@@ -126,7 +126,10 @@ func (r *Resolver) CachedLogin(sub string) (string, bool) {
 	if sub == "" || r.IDPID == "" {
 		return "", false
 	}
-	now := r.Now()
+	now := time.Now()
+	if r.Now != nil {
+		now = r.Now()
+	}
 	r.mu.Lock()
 	e := r.cache[sub]
 	r.mu.Unlock()

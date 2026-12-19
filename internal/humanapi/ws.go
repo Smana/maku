@@ -297,8 +297,11 @@ type viewer struct {
 // cached Identity resolver (and resolved best-effort for non-admins when not yet cached); admins
 // never consult GitHub on an open socket, and any failure leaves Login empty rather than failing WS.
 func (v *viewer) presenceViewer() fanout.Viewer {
+	if v.p.Sponsored || v.p.Kind != envelope.ActorHuman {
+		return fanout.Viewer{}
+	}
 	out := fanout.Viewer{Principal: v.p.ID}
-	if v.p.Sponsored || v.p.Kind != envelope.ActorHuman || v.s.Identity == nil {
+	if v.s.Identity == nil {
 		return out
 	}
 	if login, ok := v.s.Identity.CachedLogin(v.p.Sub); ok {
@@ -389,6 +392,9 @@ func (v *viewer) serve() string {
 		return v.failed(err)
 	}
 	if initial := wirePresence(v.s.Hub.Presence(v.id)); len(initial) > 0 {
+		if v.life.Err() != nil {
+			return v.ended()
+		}
 		if err := v.write(wire.ServerFrame{Type: wire.FrameTransient, Presence: initial}); err != nil {
 			return v.failed(err)
 		}
@@ -417,6 +423,9 @@ func (v *viewer) serve() string {
 		case <-feed.Dropped:
 			return dropSlowConsumer
 		case viewers := <-feed.Presence:
+			if v.life.Err() != nil {
+				return v.ended()
+			}
 			next := wirePresence(viewers)
 			if slices.Equal(next, v.lastPresence) {
 				continue
@@ -638,9 +647,12 @@ func (v *viewer) snapshot(you wire.You, st store.RoomState) (*wire.Snapshot, err
 	if err != nil {
 		return nil, err
 	}
+	following, inherited := v.s.roomFollowing(v.life, v.id, v.p)
 	snap := &wire.Snapshot{RoomID: v.id, Phase: v.room.Status.Phase, Driver: st.Driver, DriverEpoch: st.DriverEpoch,
 		DataClass: v.room.Spec.DataClass, You: you, Runs: []wire.RunView{}, Queue: []wire.QueuedView{}, Sealed: st.Sealed,
-		Approvals: []wire.ApprovalView{}, FourEyes: v.room.Spec.Approvals.FourEyes, CreatedAt: st.CreatedAt.UTC()}
+		Approvals: []wire.ApprovalView{}, FourEyes: v.room.Spec.Approvals.FourEyes,
+		Author: v.s.roomAuthorFor(v.room), Following: following, FollowInherited: inherited,
+		CreatedAt: st.CreatedAt.UTC()}
 	if st.ClosedAt != nil {
 		at := st.ClosedAt.UTC()
 		snap.ClosedAt = &at

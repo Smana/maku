@@ -299,4 +299,9 @@ func TestCachedLogin(t *testing.T) {
 	if login, ok := r.CachedLogin("sub-1"); ok || login != "" || calls != before {
 		t.Fatalf("expired = (%q, %v) calls=%d, want empty false", login, ok, calls)
 	}
+
+	nilClock := &ghidentity.Resolver{IDPID: "github", TTL: time.Minute}
+	if login, ok := nilClock.CachedLogin("sub-1"); ok || login != "" {
+		t.Fatalf("nil Now uncached = (%q, %v), want empty false", login, ok)
+	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/wire"
 )
 
 type fakeSubStore struct {
@@ -368,5 +369,45 @@ func TestRoomListFollowingFilterAndAuthorAndProjects(t *testing.T) {
 	}
 	if len(projRows) != 1 || !projRows[0].Following {
 		t.Fatalf("GET /api/projects rows = %+v, want 1 row with Following=true", projRows)
+	}
+}
+
+func TestAdHocRoomAuthorAndSnapshotFollowing(t *testing.T) {
+	w := world(map[string][]string{"Smana/a": {"dev1"}})
+	subs := newFakeSubStore()
+	r := repoRoom(roomID, "Smana/a")
+	r.Spec.Owner = "human:dev1"
+	e := setup(t, w.option(), subsOn(subs), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Rooms = roomClient(t, r)
+	})
+
+	// Prime dev1's cached GitHub login via a normal room read, then follow the room.
+	code, body := doReq(t, e, http.MethodPut, "/api/subscriptions/room/"+roomID, `{"mode":"follow"}`, header("dev1"))
+	if code != http.StatusOK {
+		t.Fatalf("PUT room follow = %d %s", code, body)
+	}
+
+	// Ad-hoc room (Task == nil) falls back to the owner's cached GitHub login.
+	code, body = get(t, e, "/api/rooms", header("dev1"))
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/rooms = %d %s", code, body)
+	}
+	var rows []roomRow
+	if err := json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Author != "dev1" || !rows[0].Following {
+		t.Fatalf("ad-hoc row = %+v, want Author=dev1 Following=true", rows)
+	}
+
+	// WebSocket FrameState snapshot carries both Author and Following for /r/{id}.
+	after := int64(10)
+	c := dial(t, e, "dev1", hello(&after, 0))
+	f := readRaw(t, c)
+	if f.Type != wire.FrameState || f.Snapshot == nil {
+		t.Fatalf("first frame = %+v, want FrameState with snapshot", f)
+	}
+	if f.Snapshot.Author != "dev1" || !f.Snapshot.Following {
+		t.Fatalf("snapshot = (author=%q, following=%v), want (dev1, true)", f.Snapshot.Author, f.Snapshot.Following)
 	}
 }

@@ -76,7 +76,7 @@ func (s *Server) loadSubscriptions(ctx context.Context, p authn.Principal) (subs
 	}
 	rows, err := s.Subscriptions.SubscriptionsFor(ctx, p.ID)
 	if err != nil {
-		s.log().WarnContext(ctx, "subscriptions unreadable", "err", err)
+		s.log().WarnContext(ctx, "subscriptions unreadable", errAttr(err))
 		return subscriptionSet{}, errSubscriptionsUnavailable
 	}
 	set := subscriptionSet{
@@ -173,7 +173,7 @@ func (s *Server) putSubscription(w http.ResponseWriter, r *http.Request) {
 		Mode:       in.Mode,
 	})
 	if err != nil {
-		s.log().WarnContext(ctx, "subscription upsert failed", "kind", kind, "err", err)
+		s.log().WarnContext(ctx, "subscription upsert failed", "kind", kind, errAttr(err))
 		http.Error(w, errSubscriptionsUnavailable.Error(), http.StatusServiceUnavailable)
 		return
 	}
@@ -215,7 +215,7 @@ func (s *Server) deleteSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.Subscriptions.DeleteSubscription(ctx, p.ID, kind, id); err != nil {
-		s.log().WarnContext(ctx, "subscription delete failed", "kind", kind, "err", err)
+		s.log().WarnContext(ctx, "subscription delete failed", "kind", kind, errAttr(err))
 		http.Error(w, errSubscriptionsUnavailable.Error(), http.StatusServiceUnavailable)
 		return
 	}
@@ -247,7 +247,7 @@ func (s *Server) verifySubscriptionTarget(ctx context.Context, p authn.Principal
 		case errors.Is(err, projectview.ErrNoProject):
 			return http.StatusNotFound, errNoSuchProject.Error()
 		case err != nil:
-			s.log().WarnContext(ctx, "project unreadable", "project", id, "err", err)
+			s.log().WarnContext(ctx, "project unreadable", "project", id, errAttr(err))
 			return http.StatusServiceUnavailable, errProjectsUnavailable.Error()
 		}
 		viewer, _, unverified := s.projectViewer(ctx, p, []string{project.Spec.Repository}, nil)
@@ -261,6 +261,45 @@ func (s *Server) verifySubscriptionTarget(ctx context.Context, p authn.Principal
 	default:
 		return http.StatusBadRequest, "kind must be room or project"
 	}
+}
+
+// roomAuthorFor returns the clean GitHub login of who started a room: Task.LabelledBy, falling
+// back to Task.IssueAuthor, then the room owner's cached linked login for ad-hoc rooms (zero I/O).
+func (s *Server) roomAuthorFor(room *v1alpha1.Room) string {
+	if room == nil {
+		return ""
+	}
+	if a := roomAuthor(room.Status.Task); a != "" {
+		return a
+	}
+	if s.Identity == nil || !strings.HasPrefix(room.Spec.Owner, "human:") {
+		return ""
+	}
+	sub := strings.TrimPrefix(room.Spec.Owner, "human:")
+	if login, ok := s.Identity.CachedLogin(sub); ok && envelope.ValidLogin(login) {
+		return login
+	}
+	return ""
+}
+
+// roomFollowing reports whether p follows roomID (directly or through a followed project) and
+// whether that follow is inherited from a followed project (no explicit room subscription row).
+// Store errors degrade to (false, false) so a room WebSocket snapshot stays open.
+func (s *Server) roomFollowing(ctx context.Context, roomID string, p authn.Principal) (following, inherited bool) {
+	subs, err := s.loadSubscriptions(ctx, p)
+	if err != nil {
+		return false, false
+	}
+	if mode, ok := subs.roomMode[roomID]; ok {
+		return mode == store.SubFollow, false
+	}
+	if !subs.hasFollowedProjects() {
+		return false, false
+	}
+	if s.followedProjectRooms(ctx, p, subs, nil)[roomID] {
+		return true, true
+	}
+	return false, false
 }
 
 // roomAuthor returns the clean GitHub login of who started a room's task (LabelledBy, falling back

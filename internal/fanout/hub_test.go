@@ -901,3 +901,77 @@ func TestPresenceConcurrentRace(t *testing.T) {
 		t.Fatalf("leftover presence after concurrent test: %+v", got)
 	}
 }
+
+func TestPresenceBroadcastClonesPerSubscriber(t *testing.T) {
+	log := &memLog{}
+	h := New(log, nil, discard)
+	ctx := t.Context()
+
+	sA, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:a", Login: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sB, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:b", Login: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = waitPresence(t, sA) // bob joined
+
+	sC, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:c", Login: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		h.Unsubscribe(sA)
+		h.Unsubscribe(sB)
+		h.Unsubscribe(sC)
+	}()
+
+	gotA := waitPresence(t, sA)
+	gotB := waitPresence(t, sB)
+	gotA[0].Login = "tampered"
+	if gotB[0].Login != "alice" {
+		t.Fatalf("mutating sA's presence slice mutated sB's slice: got %q, want alice", gotB[0].Login)
+	}
+	if cur := h.Presence(roomID); len(cur) == 0 || cur[0].Login != "alice" {
+		t.Fatalf("mutating sA's presence slice mutated hub presence: %+v", cur)
+	}
+}
+
+func TestPresenceDeterministicLoginTieBreak(t *testing.T) {
+	rm := &room{
+		subs: map[*Sub]struct{}{
+			{viewer: Viewer{Principal: "human:dup", Login: ""}}:    {},
+			{viewer: Viewer{Principal: "human:dup", Login: "zoe"}}: {},
+			{viewer: Viewer{Principal: "human:dup", Login: "amy"}}: {},
+			{viewer: Viewer{Principal: "human:dup", Login: "mia"}}: {},
+		},
+	}
+	want := []Viewer{{Principal: "human:dup", Login: "amy"}}
+	for i := range 100 {
+		if got := rm.snapshotPresence(); !slices.Equal(got, want) {
+			t.Fatalf("iteration %d: snapshotPresence() = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
+func TestOfferPresenceIgnoresDuplicateOrStaleSeq(t *testing.T) {
+	p := make(chan []Viewer, 1)
+	s := &Sub{Presence: p, presence: p}
+	alice := []Viewer{{Principal: "human:a", Login: "alice"}}
+	bob := []Viewer{{Principal: "human:b", Login: "bob"}}
+	carol := []Viewer{{Principal: "human:c", Login: "carol"}}
+
+	s.offerPresence(5, alice)
+	if got := waitPresence(t, s); !slices.Equal(got, alice) {
+		t.Fatalf("seq 5 = %+v, want %+v", got, alice)
+	}
+	s.offerPresence(5, bob)
+	assertNoPresence(t, s)
+	s.offerPresence(4, carol)
+	assertNoPresence(t, s)
+	s.offerPresence(6, bob)
+	if got := waitPresence(t, s); !slices.Equal(got, bob) {
+		t.Fatalf("seq 6 = %+v, want %+v", got, bob)
+	}
+}

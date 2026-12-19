@@ -96,6 +96,13 @@ type Snapshot struct {
 	Approvals []ApprovalView `json:"approvals"`
 	// FourEyes is the room's rule that nobody who prompted a turn decides its approvals.
 	FourEyes bool `json:"fourEyes"`
+	// Author is the clean GitHub login of who started the room's task (or cached owner login).
+	Author string `json:"author,omitempty"`
+	// Following reports whether the viewer follows this room (directly or via a followed project).
+	Following bool `json:"following,omitempty"`
+	// FollowInherited reports that Following is inherited from a followed project (so unfollowing
+	// this room alone requires setting mode="mute" rather than DELETE).
+	FollowInherited bool `json:"followInherited,omitempty"`
 	// CreatedAt is when the room was created, and ClosedAt when its log was sealed (absent while
 	// it runs): the dashboard links' {created} and {ended} (#630).
 	CreatedAt time.Time  `json:"createdAt,omitzero"`

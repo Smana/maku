@@ -122,7 +122,7 @@ func (s *Sub) drop() {
 func (s *Sub) offerPresence(seq uint64, viewers []Viewer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || seq < s.presenceSeq {
+	if s.closed || seq <= s.presenceSeq {
 		return
 	}
 	s.presenceSeq = seq
@@ -159,7 +159,7 @@ func (rm *room) snapshotPresence() []Viewer {
 			continue
 		}
 		prev, seen := byPrincipal[s.viewer.Principal]
-		if !seen || (prev == "" && s.viewer.Login != "") {
+		if !seen || (prev == "" && s.viewer.Login != "") || (s.viewer.Login != "" && prev != "" && s.viewer.Login < prev) {
 			byPrincipal[s.viewer.Principal] = s.viewer.Login
 		}
 	}
@@ -279,7 +279,7 @@ func (h *Hub) SubscribeWithViewer(ctx context.Context, roomID string, viewer Vie
 	}
 	h.mu.Unlock()
 	for _, other := range targets {
-		other.offerPresence(seq, broadcast)
+		other.offerPresence(seq, slices.Clone(broadcast))
 	}
 	h.kick()
 	return s, nil
@@ -327,7 +327,7 @@ func (h *Hub) Unsubscribe(s *Sub) {
 	}
 	h.mu.Unlock()
 	for _, other := range targets {
-		other.offerPresence(seq, broadcast)
+		other.offerPresence(seq, slices.Clone(broadcast))
 	}
 }
 
