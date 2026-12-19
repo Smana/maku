@@ -196,7 +196,8 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	s, _, retention, super := open(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	th := ChatThread{Provider: "slack", Workspace: "T01ABC", Channel: "D01", Thread: "1700000000.000100", RoomID: "room-1",
-		Repository: "Smana/maku", AuthorUser: "U1", FilerUser: "U2", IsDM: true, FeedChannelID: "C9", FeedMessageID: "m1", PinnedMessageID: "p1", TaskID: "t1"}
+		Repository: "Smana/maku", AuthorUser: "U1", FilerUser: "U2", IsDM: true, FeedChannelID: "C9", FeedMessageID: "m1",
+		PinnedMessageID: "p1", TaskID: "t1", RootMessageID: "1700000000.000050", ProjectID: "p234567a"}
 	if err := s.UpsertChatThread(ctx, th, now); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,9 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	}
 	if got := rows[0]; got.RoomID != "room-1" || !got.IsDM || got.AuthorUser != "U1" || got.FilerUser != "U2" ||
 		got.FeedChannelID != "C9" || got.FeedMessageID != "m1" || got.PinnedMessageID != "p1" || got.TaskID != "t1" ||
-		got.EndMessageID != "" || got.DoneMentioned || got.Coordination != "" || !got.ExpiresAt.Equal(now.Add(ChatThreadTTL)) {
+		got.EndMessageID != "" || got.DoneMentioned || got.Coordination != "" ||
+		got.RootMessageID != "1700000000.000050" || got.ProjectID != "p234567a" ||
+		!got.ExpiresAt.Equal(now.Add(ChatThreadTTL)) {
 		t.Fatalf("by thread: %+v", got)
 	}
 	if got, found, err := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", now); err != nil || !found || got.Thread != "1700000000.000100" {
@@ -219,15 +222,17 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 		t.Fatalf("an unbound thread: %#v %v, want an empty list", rows, err)
 	}
 	// Patch sets only the non-nil fields and refreshes the expiry.
-	pin, end, coord, done := "p2", "1700000000.000900", "parent", true
+	pin, end, coord, root, proj, done := "p2", "1700000000.000900", "parent", "1700000000.000099", "p234567b", true
 	later := now.Add(24 * time.Hour)
 	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "room-1",
-		ChatThreadPatch{PinnedMessageID: &pin, EndMessageID: &end, DoneMentioned: &done, Coordination: &coord}, later); err != nil || !ok {
+		ChatThreadPatch{PinnedMessageID: &pin, EndMessageID: &end, DoneMentioned: &done, Coordination: &coord,
+			RootMessageID: &root, ProjectID: &proj}, later); err != nil || !ok {
 		t.Fatalf("patch: %v %v", ok, err)
 	}
 	got, _, _ := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", later)
 	if got.PinnedMessageID != "p2" || got.FeedMessageID != "m1" || got.EndMessageID != end || !got.DoneMentioned ||
-		got.Coordination != "parent" || !got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) || !got.CreatedAt.Equal(now) {
+		got.Coordination != "parent" || got.RootMessageID != root || got.ProjectID != proj ||
+		!got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) || !got.CreatedAt.Equal(now) {
 		t.Fatalf("patched: %+v", got)
 	}
 	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "room-nope", ChatThreadPatch{}, later); err != nil || ok {
