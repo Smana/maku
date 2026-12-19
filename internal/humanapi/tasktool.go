@@ -229,7 +229,7 @@ func (s *Server) recentTeamComments(ctx context.Context, room *v1alpha1.Room, p 
 	}
 	evs, err := s.Mentions.LatestTeamComments(ctx, room.Name, taskMaxTeamComments)
 	if err != nil {
-		s.log().WarnContext(ctx, "task: team comments unreadable", "room", room.Name, errAttr(err))
+		s.log().WarnContext(ctx, "task: team comments unreadable", errAttr(err))
 		return nil
 	}
 	if len(evs) == 0 {

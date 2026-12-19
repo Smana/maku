@@ -126,12 +126,12 @@ func Block(in BlockIn) string {
 
 	// Budget untrusted Team comments strictly against remaining rune capacity after all trusted
 	// structural lines so Watcher comments can never push out Next: or P18 links.
-	structuralCount := len(headLines) + len(tailLines)
+	hasStructural := len(headLines) > 0 || len(tailLines) > 0
 	structuralRunes := joinedRuneCount(headLines, tailLines)
 	teamBudget := maxBlockRunes - structuralRunes
-	teamSection := formatTeamCommentsBudgeted(in.TeamComments, teamBudget, structuralCount > 0)
+	teamSection := formatTeamCommentsBudgeted(in.TeamComments, teamBudget, hasStructural)
 
-	lines := make([]string, 0, structuralCount+len(teamSection))
+	var lines []string
 	lines = append(lines, headLines...)
 	lines = append(lines, teamSection...)
 	lines = append(lines, tailLines...)
