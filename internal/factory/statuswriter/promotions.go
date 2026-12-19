@@ -34,7 +34,7 @@ func (w *Writer) Promotions(ctx context.Context, repository string) ([]v1alpha1.
 	return o.Status.Promotions, true, nil
 }
 
-// AllPromotions are every Repository object's promotion intents by spec.repository, for the
+// AllPromotions are every Repository object's promotion intents by lower-cased spec.repository, for the
 // recognizer's pass; an object with none is left out.
 func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.PromotionIntent, error) {
 	var l v1alpha1.RepositoryList
@@ -44,7 +44,10 @@ func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.Promo
 	out := map[string][]v1alpha1.PromotionIntent{}
 	for _, o := range l.Items {
 		if len(o.Status.Promotions) > 0 {
-			out[o.Spec.Repository] = o.Status.Promotions
+			k := strings.ToLower(o.Spec.Repository)
+			if _, taken := out[k]; !taken { // the first object wins, as repositoryObject's match does
+				out[k] = o.Status.Promotions
+			}
 		}
 	}
 	return out, nil
@@ -52,6 +55,9 @@ func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.Promo
 
 // PutPromotion writes p as repository's intent for p.Class, replacing the class's last one.
 func (w *Writer) PutPromotion(ctx context.Context, repository string, p v1alpha1.PromotionIntent) error {
+	if p.Class == "" {
+		return errors.New("statuswriter: a promotion intent needs a class")
+	}
 	return w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
 		if i := slices.IndexFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == p.Class }); i >= 0 {
 			ps[i] = p
@@ -79,7 +85,7 @@ func (w *Writer) editPromotions(ctx context.Context, repository string, edit fun
 		return err
 	}
 	var editErr error
-	err = update(ctx, w.Client, w.reader(), o, func() bool {
+	err = update(ctx, w.Client, freshReader{w.reader()}, o, func() bool {
 		next, err := edit(slices.Clone(o.Status.Promotions))
 		if err != nil {
 			editErr = err
@@ -122,4 +128,15 @@ func (w *Writer) reader() client.Reader {
 		return w.Client
 	}
 	return w.Reader
+}
+
+// freshReader clears a Repository's promotions before a re-read: Get decodes into the populated
+// object, and a field the server omits (an emptied list) would otherwise survive the decode.
+type freshReader struct{ client.Reader }
+
+func (f freshReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if r, ok := obj.(*v1alpha1.Repository); ok {
+		r.Status.Promotions = nil
+	}
+	return f.Reader.Get(ctx, key, obj, opts...)
 }
