@@ -553,6 +553,8 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `GET /api/rooms/{id}/summary` | The room's [`summary/v1`](#get-apiroomsidsummary): status, what needs the caller, what they can do, the agents' notes |
 | `GET /api/rooms/{id}/brief` | The room's resume brief: [`brief/v1`](#get-apiroomsidbrief), the cursor `task` takes back as `since` |
 | `GET /api/rooms/{id}/events` | A page of the room's log for the run view: [`events`](#get-apiroomsidevents) |
+| `POST /api/rooms/{id}/mentions/read` | Marks the caller's unread `team_comment` `@mentions` in room `{id}` as read after verifying room read access; returns `200 {"read": N}` (`403` for sponsored/non-human callers, `404` for unknown or unreadable rooms, `503` when mentions storage is unavailable) |
+| `GET /api/rooms/{id}/participants` | Deduplicated sorted list of lowercase GitHub logins associated with room `{id}` (task author, labeller, PR author/reviewers, approvers, past commenters) for the Team panel's `@mention` picker; returns `200 {"participants": ["alice", ...]}` after verifying room read access |
 | `GET /api/needs` | What needs the caller, across every room they may read: [`needs/v1`](#get-apineeds), in the one order, with the cursor to ask from next. Served while `human.needs.enabled` (the default); off, `404`, and `inbox` lists the caller's own tasks instead |
 | `GET /api/projects` | The [projects]({{< relref "/docs/concepts/projects.md" >}}) the caller may read, one [row](#get-apiprojects) each; `?closed=1` adds the closed ones. Registered while `human.projects.enabled` is on; off, `404` |
 | `GET /api/projects/{id}` | One project as the caller may read it: [`project/v1`](#get-apiprojectsid) |
@@ -916,6 +918,8 @@ close frame. So is a peer that does not take a frame within 10 s (`write_timeout
 | Action | Fields | Who (see [authorization]({{< relref "/docs/concepts/security.md#authorization" >}})) |
 |---|---|---|
 | `message` | `text`, `delivery: none \| queued \| steering`, `to?` | Collaborator and up; `steering` driver only |
+| `steer_now` | `text` (at most 1 KiB) | Collaborator and up, from the web UI. Under a `system:` driver, delivers to the running agent at its next step without moving the driver token (at most 10 per run per person; past that, stays queued). Under a human driver or with no live run, queues and records a notice for the holder; ack `result` carries `{result: "delivered" \| "queued", runId?, holder?, reason?, ref}` |
+| `team_comment` | `text` (at most 16 KiB) | Watcher and up, from the web UI or `maku` (refused from `/mcp`). Redacted before persistence, stored as `message{kind: "team_comment", delivery: "none", via, mentions?}`, strictly excluded from agent `room_read` and run briefs; extracted `@login` mentions (up to 10, excluding self-mentions) are recorded as unread inbox items |
 | `remove_queued`, `promote_queued` | `ref` | The author or the driver; promote: driver |
 | `interrupt` | — | Driver |
 | `driver_request`, `driver_give`, `driver_take` | `to?`, `reason?` | Request: collaborator; give: driver, to a collaborator or better (from the Room's members; an `agents-admin` who is not a member takes instead) or the room's system holder; take: owner or `agents-admin`, with a reason of at most 256 bytes |
@@ -2274,6 +2278,7 @@ one approval that binds it.
 | `room.budget_reached` | A task phase or a run end names a budget reason | `limit` |
 | `room.ended` | The task's first coarse end: `done`, `failed` or `stopped` | `state` |
 | `room.approval_closed` | An approval is `approved`, `denied`, `expired` or `superseded` | `approvalId`, `decision` |
+| `room.team_comment` | A human posts a `team_comment` from web or CLI (never echoed for inbound Slack comments); id-only, never carries text | `repo`, `seq` |
 
 A task event fires on a change of phase only: the factory rewrites a phase's facts (budget, run,
 pull request) without a new event. `repo` is on `task_received`, `task_triaged`, `room.monitor_verdict`
