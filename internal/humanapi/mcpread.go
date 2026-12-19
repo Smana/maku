@@ -80,7 +80,7 @@ func (s *Server) roomsList(ctx context.Context, p authn.Principal, args json.Raw
 // viewRow is the part of a roomRow the text view shows. TestViewRowCarriesEveryField keeps the two in step.
 func viewRow(r roomRow) roomview.Row {
 	return roomview.Row{ID: r.ID, URL: r.URL, Phase: r.Phase, State: r.State, Repository: r.Repository, Issue: r.Issue,
-		Title: r.Title, Author: r.Author, Task: r.Task, PR: r.PR, Reason: r.Reason, LastSeq: r.LastSeq, LastEventAt: r.LastEventAt,
+		Title: r.Title, Author: r.Author, Following: r.Following, Task: r.Task, PR: r.PR, Reason: r.Reason, LastSeq: r.LastSeq, LastEventAt: r.LastEventAt,
 		NeedsMe: r.NeedsMe, NeedsYou: r.NeedsYou, Need: r.Need, Step: r.Step, Coordination: r.Coordination}
 }
 

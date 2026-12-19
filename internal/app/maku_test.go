@@ -25,8 +25,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"golang.org/x/oauth2"
 
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/maku"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/wire"
@@ -60,6 +62,14 @@ type makuBroker struct {
 	summary string
 	// projects answers GET /api/projects when set; empty is a broker with the view off (404).
 	projects string
+	// projectDetail answers GET /api/projects/{id} by id when set.
+	projectDetail map[string]string
+	// roomsBody overrides GET /api/rooms when non-empty.
+	roomsBody string
+	// sub answers PUT and DELETE /api/subscriptions/{kind}/{id} when set.
+	sub func(method, kind, id string, body []byte) (int, string)
+	// ws overrides WebSocket handling after hello when set.
+	ws func(ctx context.Context, c *websocket.Conn, hello wire.ClientFrame)
 }
 
 func newMakuBroker(t *testing.T) *makuBroker {
@@ -140,9 +150,27 @@ func newMakuBroker(t *testing.T) *makuBroker {
 					return
 				}
 				_, _ = w.Write([]byte(b.projects))
+			case strings.HasPrefix(r.URL.Path, "/api/projects/"):
+				id := strings.TrimPrefix(r.URL.Path, "/api/projects/")
+				if body, ok := b.projectDetail[id]; ok {
+					_, _ = w.Write([]byte(body))
+					return
+				}
+				http.Error(w, "no such project", http.StatusNotFound)
+			case strings.HasPrefix(r.URL.Path, "/api/subscriptions/") && b.sub != nil:
+				rest := strings.TrimPrefix(r.URL.Path, "/api/subscriptions/")
+				kind, id, _ := strings.Cut(rest, "/")
+				raw, _ := io.ReadAll(r.Body)
+				code, body := b.sub(r.Method, kind, id, raw)
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(body))
 			case r.URL.Path == "/api/rooms":
 				if b.access != "" {
 					w.Header().Set("X-Rooms-Access", b.access)
+				}
+				if b.roomsBody != "" {
+					_, _ = w.Write([]byte(b.roomsBody))
+					return
 				}
 				_, _ = w.Write([]byte(`[{"id":"3kq7x2ma","repository":"Smana/a","phase":"Active","owner":"human:own","lastSeq":42,"you":{"role":"watcher"}}]`))
 			case r.URL.Path == "/api/needs":
@@ -179,6 +207,10 @@ func newMakuBroker(t *testing.T) *makuBroker {
 		defer func() { _ = c.CloseNow() }()
 		var hello wire.ClientFrame
 		if wsjson.Read(r.Context(), c, &hello) != nil {
+			return
+		}
+		if b.ws != nil {
+			b.ws(r.Context(), c, hello)
 			return
 		}
 		for {
@@ -1880,5 +1912,257 @@ func TestTerminalStartFilesIntoAProject(t *testing.T) {
 	if err := r.Run(t.Context(), []string{"start", "--project", "SSO for tenants", "fix the dead install link"}); err == nil ||
 		!strings.Contains(err.Error(), "--project") {
 		t.Fatalf("a spelling that is none: %v", err)
+	}
+}
+
+func TestMakuProjectDetailCommand(t *testing.T) {
+	const detail = `{"schema":"project/v1","id":"k3f7a2qz","title":"SSO for tenants","url":"https://github.com/acme/platform/issues/412",` +
+		`"repository":"acme/platform","issue":412,"state":"open","progress":{"done":2,"total":4},"needsYou":1,"following":true,` +
+		`"groups":[{"repository":"acme/api","members":[{"issue":42,"title":"OIDC callback","state":"open","room":"3kq7x2ma","author":"alice",` +
+		`"status":{"kind":"running","icon":"●","text":"Implementing"}}]}]}`
+
+	b := newMakuBroker(t)
+	b.projects = projectIndex
+	b.projectDetail = map[string]string{"k3f7a2qz": detail}
+	r, out := configured(t, b)
+
+	t.Run("by id renders ProjectDetail", func(t *testing.T) {
+		out.Reset()
+		if err := r.Run(t.Context(), []string{"project", "k3f7a2qz"}); err != nil {
+			t.Fatalf("maku project: %v", err)
+		}
+		for _, want := range []string{"SSO for tenants · 2 of 4 · 1 needs you", "acme/api", "#42 OIDC callback · by @alice · Implementing"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("missing %q:\n%s", want, out.String())
+			}
+		}
+	})
+
+	t.Run("by owner/name#N resolves and renders", func(t *testing.T) {
+		out.Reset()
+		if err := r.Run(t.Context(), []string{"project", "acme/platform#412"}); err != nil {
+			t.Fatalf("maku project owner/name#N: %v", err)
+		}
+		if !strings.Contains(out.String(), "SSO for tenants") {
+			t.Fatalf("unexpected out:\n%s", out.String())
+		}
+	})
+
+	t.Run("json prints raw body", func(t *testing.T) {
+		out.Reset()
+		if err := r.Run(t.Context(), []string{"project", "k3f7a2qz", "--json"}); err != nil {
+			t.Fatalf("maku project --json: %v", err)
+		}
+		if strings.TrimSpace(out.String()) != detail {
+			t.Fatalf("json = %q", out.String())
+		}
+	})
+
+	t.Run("invalid selector refused before request", func(t *testing.T) {
+		before := b.reqs
+		if err := r.Run(t.Context(), []string{"project", "not a project"}); err == nil {
+			t.Fatal("expected error for invalid selector")
+		}
+		if b.reqs != before {
+			t.Fatalf("sent %d requests on invalid selector", b.reqs-before)
+		}
+	})
+}
+
+func TestMakuFollowAndUnfollow(t *testing.T) {
+	b := newMakuBroker(t)
+	b.projects = projectIndex
+	var (
+		mu    sync.Mutex
+		calls []string
+	)
+	b.sub = func(method, kind, id string, body []byte) (int, string) {
+		mu.Lock()
+		calls = append(calls, method+" "+kind+"/"+id+" "+strings.TrimSpace(string(body)))
+		mu.Unlock()
+		// Simulate k3f7a2qz being a project (not a room) and zzzzzzzz existing as neither.
+		if (kind == "room" && id == "k3f7a2qz") || id == "zzzzzzzz" {
+			return http.StatusNotFound, "not found"
+		}
+		if method == http.MethodDelete {
+			return http.StatusNoContent, ""
+		}
+		return http.StatusOK, `{"kind":"` + kind + `","id":"` + id + `","mode":"follow"}`
+	}
+	r, out := configured(t, b)
+
+	cases := []struct {
+		name      string
+		args      []string
+		wantOut   string
+		wantCalls []string
+	}{
+		{
+			name:      "follow room auto",
+			args:      []string{"follow", "3kq7x2ma"},
+			wantOut:   "following room 3kq7x2ma",
+			wantCalls: []string{`PUT room/3kq7x2ma {"mode":"follow"}`},
+		},
+		{
+			name:      "follow project id falls back from room 404",
+			args:      []string{"follow", "k3f7a2qz"},
+			wantOut:   "following project k3f7a2qz",
+			wantCalls: []string{`PUT room/k3f7a2qz {"mode":"follow"}`, `PUT project/k3f7a2qz {"mode":"follow"}`},
+		},
+		{
+			name:      "follow project by umbrella ref",
+			args:      []string{"follow", "acme/platform#412"},
+			wantOut:   "following project k3f7a2qz",
+			wantCalls: []string{`PUT project/k3f7a2qz {"mode":"follow"}`},
+		},
+		{
+			name:      "follow --project skips room probe",
+			args:      []string{"follow", "--project", "k3f7a2qz"},
+			wantOut:   "following project k3f7a2qz",
+			wantCalls: []string{`PUT project/k3f7a2qz {"mode":"follow"}`},
+		},
+		{
+			name:      "unfollow room auto",
+			args:      []string{"unfollow", "3kq7x2ma"},
+			wantOut:   "unfollowed room 3kq7x2ma",
+			wantCalls: []string{`DELETE room/3kq7x2ma `},
+		},
+		{
+			name:      "unfollow --project",
+			args:      []string{"unfollow", "--project", "acme/platform#412"},
+			wantOut:   "unfollowed project k3f7a2qz",
+			wantCalls: []string{`DELETE project/k3f7a2qz `},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mu.Lock()
+			calls = nil
+			mu.Unlock()
+			out.Reset()
+			if err := r.Run(t.Context(), tc.args); err != nil {
+				t.Fatalf("%v: %v", tc.args, err)
+			}
+			if !strings.Contains(out.String(), tc.wantOut) {
+				t.Errorf("out = %q, want %q", out.String(), tc.wantOut)
+			}
+			mu.Lock()
+			got := slices.Clone(calls)
+			mu.Unlock()
+			if !slices.Equal(got, tc.wantCalls) {
+				t.Fatalf("calls = %v, want %v", got, tc.wantCalls)
+			}
+		})
+	}
+
+	t.Run("missing target returns error", func(t *testing.T) {
+		if err := r.Run(t.Context(), []string{"follow", "zzzzzzzz"}); err == nil || !strings.Contains(err.Error(), "no such room or project") {
+			t.Fatalf("missing target err = %v", err)
+		}
+	})
+}
+
+func TestMakuNeedsTeam(t *testing.T) {
+	b := newMakuBroker(t)
+	b.needs = `{"apiVersion":"needs/v1","scope":"team","access":"ok","items":[{"kind":"mention","type":"question","id":"12","room":"3kq7x2ma",` +
+		`"what":"@alice mentioned you","url":"https://rooms.example/r/3kq7x2ma","action":{"kind":"mention","label":"open Team","url":"https://rooms.example/r/3kq7x2ma"}}],` +
+		`"teamItems":[{"kind":"approval","type":"blocked","id":"a1","room":"5kq7x2mc","author":"alice","what":"forge.push",` +
+		`"url":"https://rooms.example/r/5kq7x2mc","action":{"kind":"approval","label":"approve on room page","url":"https://rooms.example/r/5kq7x2mc"}}],` +
+		`"cursor":"2026-12-19T12:00:00Z"}`
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"needs", "--team", "--format", "text"}); err != nil {
+		t.Fatalf("needs --team: %v", err)
+	}
+	if b.query != "/api/needs?scope=team" {
+		t.Fatalf("query = %q, want /api/needs?scope=team", b.query)
+	}
+	for _, want := range []string{
+		"Needs across rooms · 1 needs you · 1 team",
+		"@alice mentioned you",
+		"Team needs you can unblock",
+		"forge.push",
+		"by @alice",
+		"room 5kq7x2mc",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestMakuRoomsFollowing(t *testing.T) {
+	b := newMakuBroker(t)
+	b.roomsBody = `[{"id":"3kq7x2ma","repository":"Smana/a","phase":"Active","state":"running","issue":42,"title":"OAuth fix","author":"alice","following":true,"owner":"human:own","lastSeq":42,"you":{"role":"watcher"}}]`
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"rooms", "--following", "--format", "text"}); err != nil {
+		t.Fatalf("rooms --following: %v", err)
+	}
+	if b.query != "/api/rooms?following=1" {
+		t.Fatalf("query = %q, want /api/rooms?following=1", b.query)
+	}
+	for _, want := range []string{"BY", "@alice", "3kq7x2ma"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestMakuWatchProject(t *testing.T) {
+	view := projectwire.View{
+		Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO rollout", State: "open",
+		Groups: []projectwire.Group{{
+			Repository: "acme/api",
+			Members: []projectwire.Member{{
+				Issue: 42, Title: "Callback", State: "open", Room: "3kq7x2ma", Author: "alice",
+				Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Implementing"},
+			}},
+		}},
+	}
+	raw, _ := json.Marshal(view)
+	b := newMakuBroker(t)
+	b.projects = projectIndex
+	b.projectDetail = map[string]string{"k3f7a2qz": string(raw)}
+
+	sent := make(chan struct{})
+	b.ws = func(ctx context.Context, c *websocket.Conn, hello wire.ClientFrame) {
+		_ = wsjson.Write(ctx, c, wire.ServerFrame{
+			Type: wire.FrameState, ThroughSeq: 1,
+			Snapshot: &wire.Snapshot{RoomID: hello.RoomID, Phase: "Active", You: wire.You{Role: "watcher"}},
+		})
+		_ = wsjson.Write(ctx, c, wire.ServerFrame{
+			Type: wire.FrameEvent,
+			Event: &envelope.Event{
+				Seq: 1, Type: envelope.StateChanged,
+				Actor:   envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"},
+				Payload: envelope.TaskStatePayload(envelope.TaskFacts{Phase: "AwaitingHuman", PR: &envelope.PRFact{Number: 55}}),
+			},
+		})
+		close(sent)
+		<-ctx.Done()
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		select {
+		case <-sent:
+			time.Sleep(25 * time.Millisecond)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	r, out := configured(t, b)
+	if err := r.Run(ctx, []string{"watch", "--project", "acme/platform#412"}); err != nil {
+		t.Fatalf("watch --project: %v", err)
+	}
+	for _, want := range []string{"# watching project SSO rollout (k3f7a2qz) · 1 open room", "[acme/api#42 @alice] phase AwaitingHuman · PR #55"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out.String())
+		}
+	}
+
+	if err := r.Run(t.Context(), []string{"watch", "3kq7x2ma", "--project", "k3f7a2qz"}); err == nil {
+		t.Fatal("watch with both room and --project: expected error")
 	}
 }

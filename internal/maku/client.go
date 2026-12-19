@@ -55,12 +55,12 @@ type Client struct {
 
 // RoomFilter narrows the room list; the broker applies it.
 type RoomFilter struct {
-	Repo          string // owner/name
-	Project       string // a project's id, owner/name#N or its umbrella issue's URL
-	Mine, NeedsMe bool
-	All           bool            // list the rooms that ended more than a week ago too; the overview filters, not the query
-	Format        roomview.Format // how the overview is written; the zero value is Markdown, which is not for a terminal: callers set it
-	JSON          bool            // print the broker's rows unchanged; not part of the query
+	Repo                     string // owner/name
+	Project                  string // a project's id, owner/name#N or its umbrella issue's URL
+	Mine, NeedsMe, Following bool
+	All                      bool            // list the rooms that ended more than a week ago too; the overview filters, not the query
+	Format                   roomview.Format // how the overview is written; the zero value is Markdown, which is not for a terminal: callers set it
+	JSON                     bool            // print the broker's rows unchanged; not part of the query
 }
 
 func (f RoomFilter) query() string {
@@ -73,6 +73,9 @@ func (f RoomFilter) query() string {
 	}
 	if f.NeedsMe {
 		q.Set("needs_me", "1")
+	}
+	if f.Following {
+		q.Set("following", "1")
 	}
 	if f.Project != "" {
 		q.Set("project", f.Project)

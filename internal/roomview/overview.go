@@ -25,6 +25,7 @@ type Row struct {
 	Issue       int           `json:"issue"`
 	Title       string        `json:"title"`
 	Author      string        `json:"author,omitempty"`
+	Following   bool          `json:"following,omitempty"`
 	Task        string        `json:"task"`
 	PR          int           `json:"pr"`
 	Reason      string        `json:"reason"`

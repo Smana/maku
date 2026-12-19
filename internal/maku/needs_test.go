@@ -157,3 +157,20 @@ func TestNeedsRefusesAGarbledAnswer(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestNeedsTeamScope(t *testing.T) {
+	const teamBody = `{"apiVersion":"needs/v1","scope":"team","access":"ok","items":[{"kind":"mention","id":"12","room":"3kq7x2ma",` +
+		`"what":"@alice mentioned you","url":"https://rooms.example/r/3kq7x2ma"}],"teamItems":[{"kind":"approval","id":"a1","room":"5kq7x2mc",` +
+		`"author":"alice","what":"forge.push","url":"https://rooms.example/r/5kq7x2mc"}],"cursor":"2026-12-19T12:00:00Z"}`
+	b := newNeedsBroker(t, http.StatusOK, teamBody)
+	page, err := b.client(&strings.Builder{}).Needs(t.Context(), NeedsFilter{Scope: "team", Project: "k3f7a2qz"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.query != "project=k3f7a2qz&scope=team" {
+		t.Fatalf("query = %q, want project=k3f7a2qz&scope=team", b.query)
+	}
+	if page.Scope != "team" || len(page.Items) != 1 || len(page.TeamItems) != 1 || page.TeamItems[0].Author != "alice" || page.TeamItems[0].Room != "5kq7x2mc" {
+		t.Fatalf("page = %+v", page)
+	}
+}
