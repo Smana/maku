@@ -35,7 +35,7 @@ cluster_create() {
 cluster_load() {
   for _ in 1 2 3; do
     k3d image import -c "$NAME" "$1" >/dev/null
-    docker exec "k3d-$NAME-server-0" ctr -n k8s.io images ls -q | grep -qxF "$1" && return
+    grep -qxF "$1" <<<"$(docker exec "k3d-$NAME-server-0" ctr -n k8s.io images ls -q)" && return
     sleep 2
   done
   die "k3d image import: $1 never reached the node"
@@ -57,7 +57,7 @@ YAML
 
 leg_checks() {
   step "Traefik serves the web host to oauth2-proxy, and nothing reaches the broker around it"
-  k -n "$NS" get ingress rooms-web -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host}' | grep -qx 'traefik rooms.e2e.test' ||
+  grep -qx 'traefik rooms.e2e.test' <<<"$(k -n "$NS" get ingress rooms-web -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host}')" ||
     die "the rooms-web Ingress is not traefik's for rooms.e2e.test"
   local out
   out="$(curl_in "http://traefik.kube-system.svc.cluster.local/ping" rooms.e2e.test)"
