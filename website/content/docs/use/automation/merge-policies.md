@@ -36,10 +36,10 @@ Policies are managed as code — either in your cluster's `Repository` / `MergeP
 
 ## Promote a policy {#promote-a-policy}
 
-A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, that change is a relaxation and demotes the policy at once ([demotions]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).
+A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, editing it by hand demotes the policy at once; promote it instead ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 1. **Check evidence on the Policies page.** A policy is eligible once it has enough **agreed** shadow decisions (pull requests the gate would have merged that a maintainer merged unchanged at the same head) and the repository has passed a rollback drill.
-2. **Use Promote to live (or open the PR by hand).** When eligible and `Factory.spec.gitops` points at the repository's manifest, the **Policies** page offers **Promote to live**, which opens a pull request containing the one-line `mode: live` diff.
+2. **Use Promote to live.** When eligible, the **Policies** page offers **Promote to live**, opening the one-line PR on the repository itself when its own file holds the policies, else on its manifest (`Factory.spec.gitops`).
 3. **Review and merge the pull request.** Nothing merges a promotion automatically. Once merged, unattended merges under that policy are guarded by the daily cap, required CI checks, the post-merge monitor, and the regression breaker.
 
 See [Merge policies reference › Promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}) for every eligibility threshold and rollback step.

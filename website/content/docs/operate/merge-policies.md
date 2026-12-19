@@ -20,7 +20,7 @@ stateDiagram-v2
   [*] --> shadow: binding added
   shadow --> live: promotion PR merged
   live --> demoted: relaxing edit merged
-  demoted --> live: tightening edit merged
+  demoted --> live: tightening edit, or maku's promotion, merged
   live --> paused: breaker trips or merge.paused
   paused --> live: clean merges or resume
   live --> shadow: binding set back to shadow
@@ -66,24 +66,83 @@ file and against the file that relaxed it, and the new file's SHA-256 must diffe
 relaxed file, and its content differs. If the comparison itself fails, every live policy in the file
 is treated as relaxed: uncertainty fails toward shadow.
 
-Nothing else brings it back to live:
+**Or promote it**, when you meant the relaxation. **Promote to live** on its card (or
+`maku policy promote <policy> --repository owner/name`) opens a one-line pull request on the
+repository. It changes only the comment on the policy's `mode: live` line, to
+`# maku: live over relaxation <hash>`. Once a maintainer merges it unchanged, the factory recognises
+the merge and lifts the demotion within one fence read. The usual evidence gate applies.
 
 | Change | Result |
 |---|---|
 | An edit that leaves the policy as it is (a comment, another policy) | Still demoted |
-| A promotion pull request | Still demoted: the file already says `mode: live`, and no promotion lifts a demotion |
-| `mode: shadow`, then `mode: live` again | Lifted while in shadow, then demoted again: raising a mode is a relaxation |
+| Maku's promotion pull request, merged unchanged by a maintainer | Lifted: the factory opened it, recorded its commit, and checks the merge on GitHub |
+| A promotion pull request someone else opened, or maku's with a commit pushed to it | Still demoted: only the commit maku wrote and recorded is recognised |
+| `mode: shadow`, then `mode: live` again by hand | Lifted while in shadow, then demoted again: raising a mode is a relaxation |
 | Removing the binding, then adding it back live | Demoted again: a new binding is a relaxation |
 | A factory restart | Still demoted: the demotion is read back from `Repository.status` |
-
-The same comparison applies to a promotion: on a repository that keeps its policies in its own file,
-changing a binding from `mode: shadow` to `mode: live` raises its mode, which is a relaxation, so the
-policy is demoted as soon as the factory reads the file. Promotion takes a policy to live only where
-the `Repository` holds its bindings.
 
 `MakuFactoryPolicyDivergence` fires when a repository's file and the central bindings disagree, or
 dual evaluation recorded an unexplained disagreement: run `maku policy diff` and read the decision
 logs.
+
+## Promotion on a repository that keeps its own file {#repository-promotion}
+
+Changing a binding from `mode: shadow` to `mode: live` by hand raises its mode. That is a relaxation,
+so the policy is demoted as soon as the factory reads the file. To take a shadow policy live, promote
+it instead. The factory works as the writer App: the merger App, or the factory App when no merger
+is connected. It opens `factory/promote-<policy>-<base sha7>` on the repository with the one-line mode
+change, and records the commit in `Repository.status.promotions`. A maintainer merges it. The factory
+still demotes the policy when it reads the file. It lifts that demotion once all of these hold, read
+from GitHub:
+
+```mermaid
+flowchart LR
+  open["Promote to live:<br/>PR opened as the writer App"] --> intent["Commit recorded in<br/>Repository.status.promotions"]
+  intent --> merge["A maintainer merges it"]
+  merge --> verify{"Facts verified<br/>on GitHub"}
+  verify -->|all hold| lift["Demotion lifted:<br/>policy live"]
+  verify -->|head, author, base or fork changed| changed["changed"]
+  verify -->|class edited since| classchanged["class_changed"]
+  verify -->|wrong call, no drill, or non-maintainer| vetoed["vetoed"]
+```
+
+| Fact | Why |
+|---|---|
+| The pull request merged into the default branch, from a branch of the repository itself | A fork's branch is not the factory's |
+| Its head is the commit the factory wrote | A push to the branch changes the head |
+| Its author is the writer App | An agent's pull request with the same line promotes nothing |
+| A maintainer of the repository merged it | `maintainers` in the factory config |
+| The policy served from the file is the one proposed | A later edit on the default branch is judged on its own |
+| No wrong call and a passed rollback drill, checked again at merge | A wrong call after the request still stops it |
+
+With several factory replicas, the leader alone reads GitHub, records the state, comments and counts.
+Each replica then lifts its own demotion, but only of the exact file the leader recognised, because
+each one demotes on its own read of the file.
+
+Read a promotion's state on the `Repository`:
+
+```bash
+kubectl get repository <name> -n <factory namespace> \
+  -o jsonpath='{range .status.promotions[*]}{.class}{"\t"}{.pullRequest}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
+```
+
+| State | Meaning | Next step |
+|---|---|---|
+| `open` | The pull request is open, or merged and waiting for the factory's next read | Merge it unchanged, or wait up to five minutes |
+| `changed` | Its head, author, base or fork changed; the factory said so on the pull request | Close it and promote again |
+| `class_changed` | Merged, but the policy served from the file is not the one proposed | Promote again |
+| `vetoed` | Merged, but a wrong call, a missing drill, or a merge by someone who is not a maintainer (`reason`) stopped it | Clear the blocker, then promote again |
+| `recognized` | Lifted: the policy is live | Nothing |
+
+`maku_factory_policy_promotions_total{repository, class, outcome}` counts each outcome. The broker's
+record of the request closes `merged` once the policy is served live, and `abandoned` when the pull
+request closes unmerged or merges in any other state.
+
+**Optional: restrict who may push promotion branches.** Recognition never relies on it, and the
+factory does not check for it. A branch ruleset on the repository that lets only the writer App
+create, update and delete `factory/promote-*` branches stops anyone else from pushing to a promotion
+pull request in the first place. Under **Settings → Rules → Rulesets**, target `factory/promote-*`,
+restrict creations, updates and deletions, and add the writer App to the bypass list.
 
 ## Refused bindings {#merge-policy-bindings}
 

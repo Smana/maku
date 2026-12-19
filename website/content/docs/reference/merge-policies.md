@@ -759,9 +759,9 @@ shadow, logs `repository merge policy relaxed: the class runs in shadow` with th
 `maku_factory_policy_demoted` to `1`, and writes `servedMode: shadow`, `reason: relaxed`, and
 `demotedHash` to `Repository.status.classes[]`. Restarts reload that state so a demotion survives
 restarts. It lifts only on a later file whose SHA-256 differs from `demotedHash` and that tightens
-the policy while keeping it `live`; restoring the file from before the relaxation qualifies. A
-promotion pull request does not lift it, and raising a binding from `shadow` to `live` in the file
-is itself a relaxation ([what lifts a demotion]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).
+the policy while keeping it `live`; restoring the file from before the relaxation qualifies. Raising a binding from `shadow` to `live` in the file is itself a relaxation. A promotion pull
+request the factory opened, merged unchanged by a maintainer, lifts it
+([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 ### Moving a repository to its own file (`classAuthority: repository`)
 
@@ -898,12 +898,34 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
-migration. Only a served `shadow` policy is promotable. The factory re-reads the GitOps file and
+migration. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps its own file. The factory re-reads the GitOps file and
 changes only its `mode: shadow` line to `mode: live`; the pull request body carries the agreed, wrong-call
 and drill counts and the supporting pull requests. `Factory.spec.gitops` names the repository, path
 and base branch. A `requested` record resumes after a failed open; a second request is refused once
 the PR is open. There are no **Merged** or **Abandon** buttons: served live closes the record
 `merged`, and an unmerged close closes it `abandoned`, allowing another request.
+
+Where the bindings live decides what **Promote to live** opens:
+
+| Bindings | What promotion opens | What takes the policy live |
+|---|---|---|
+| The `Repository` (central authority) | A pull request on the GitOps repository (`Factory.spec.gitops`), or the `gh pr create` command when it is unset | Flux applying the merged manifest |
+| The repository's `.github/agent-factory.yaml` (`classAuthority: repository`) | A pull request on the repository itself, `factory/promote-<policy>-<base sha7>`, as the writer App; never a command | The factory recognising the merge |
+
+On a repository that keeps its own file, a demoted policy is promotable too: its pull request
+changes only the comment on its `mode: live` line. The factory decides on the file its fence last
+read, records the commit as an intent on `Repository.status.promotions`, and lifts the demotion only
+after verifying the merge on GitHub
+([the facts it checks]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
+It refuses a request in words:
+
+| Refusal | Why | Next step |
+|---|---|---|
+| `policy_moving` | The file on the default branch is not the one the factory last read | Retry after its next read, within five minutes |
+| `no_write_connection` | Neither the merger App nor the factory App can write to the repository | Connect one |
+| `promotion_open` | The policy already has an open promotion | Merge or close it |
+| `promotion_branch_exists` | A branch of that name is left on the repository | Delete it, then promote again |
+| `no_repository_object` | No `Repository` object records the promotion | Serve the repository from a `Repository` |
 
 With `gitops` unset, the response instead carries the one-line proposal and its `gh pr create`
 command; the maintainer opens the PR manually. `maku policy promote POLICY --repository owner/name`
@@ -1128,9 +1150,14 @@ Human merges still work.
 
 **A live policy went to shadow on its own.** A merged change was a relaxation; the log line
 `repository merge policy relaxed` and `Repository.status.classes[]` (`reason: relaxed`,
-`demotedHash`) say why. Restarts keep it in shadow. A later edit that tightens it lifts the
-demotion. A relaxation you meant cannot be served live on a repository that keeps its policies in
-its own file: no promotion lifts a demotion there, and raising the mode again is another relaxation.
+`demotedHash`) say why. Restarts keep it in shadow. A later edit that tightens it lifts the demotion. If you meant the relaxation, promote it: its pull
+request annotates the `mode: live` line, and the verified merge serves it live
+([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
+
+**A merged promotion was not recognised.** Read `status.promotions[].state` on the `Repository`:
+`open` waits for the factory's next read, and every other state says why the policy stays in shadow
+([states]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})). The log names
+the outcome: `repository merge policy promotion not recognized`.
 
 **My grant stopped matching.** `suspended`: the policy changed, reconfirm it. `expired`: renew it.
 `disabled`: its merge was reverted, create a new one if still right. Otherwise the pull request
