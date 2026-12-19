@@ -66,3 +66,176 @@ func TestProjectsViewKeepsATitleInert(t *testing.T) {
 		t.Fatalf("a hostile title changed the table's shape: %d lines\n%s", len(lines), md)
 	}
 }
+
+func projectDetailView() projectwire.View {
+	cost := int64(3_400_000)
+	return projectwire.View{
+		Schema:       projectwire.Schema,
+		ID:           "k3f7a2qz",
+		Title:        "SSO for tenants",
+		URL:          "https://github.com/acme/platform/issues/412",
+		Repository:   "acme/platform",
+		Issue:        412,
+		State:        "open",
+		Progress:     projectwire.Progress{Done: 4, Total: 6},
+		NeedsYou:     1,
+		CostMicroUSD: &cost,
+		Groups: []projectwire.Group{
+			{
+				Repository: "acme/platform",
+				Members: []projectwire.Member{
+					{
+						Issue:  413,
+						Title:  "OAuth callback",
+						URL:    "https://github.com/acme/platform/issues/413",
+						State:  "closed",
+						Room:   "huwttc64",
+						Author: "alice",
+						Status: &projectwire.Status{Kind: "done", Text: "Done"},
+						PullRequests: []projectwire.PullRequest{
+							{Repository: "acme/platform", Number: 58, State: "merged", URL: "https://github.com/acme/platform/pull/58"},
+						},
+					},
+					{
+						Issue:    414,
+						Title:    "Session cookie",
+						URL:      "https://github.com/acme/platform/issues/414",
+						State:    "open",
+						Room:     "26zfnuxm",
+						Author:   "bob",
+						Status:   &projectwire.Status{Kind: "needs_you", Text: "Waiting on approval"},
+						NeedsYou: true,
+					},
+					{
+						Issue: 415,
+						Title: "Audit events",
+						URL:   "https://github.com/acme/platform/issues/415",
+						State: "open",
+					},
+				},
+			},
+			{
+				Repository: "acme/web",
+				Members: []projectwire.Member{
+					{
+						Issue:  19,
+						Title:  "Login button",
+						URL:    "https://github.com/acme/web/issues/19",
+						State:  "open",
+						Room:   "k3vlmkwq",
+						Author: "alice",
+						Status: &projectwire.Status{Kind: "running", Text: "Implementing"},
+					},
+					{
+						Issue: 20,
+						Title: "Logout button",
+						URL:   "https://github.com/acme/web/issues/20",
+						State: "closed",
+					},
+				},
+			},
+		},
+	}
+}
+
+func projectDetail1(t *testing.T, v projectwire.View, o Options) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := ProjectDetail(&b, v, o); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestProjectDetailGolden(t *testing.T) {
+	v := projectDetailView()
+	md := projectDetail1(t, v, Options{Format: Markdown, Now: now, Rooms: rooms})
+	golden(t, "project-detail.md", md)
+	golden(t, "project-detail.txt", projectDetail1(t, v, textOpts(now)))
+	assertInert(t, md, rooms, nil)
+}
+
+func TestProjectDetailView(t *testing.T) {
+	t.Run("cost omitted when restricted is non-zero and footer joins counts", func(t *testing.T) {
+		cost := int64(5_000_000)
+		v := projectDetailView()
+		v.CostMicroUSD = &cost
+		v.Restricted = 2
+		v.Unserved = 1
+		v.Truncated = 3
+
+		for name, o := range map[string]Options{
+			"markdown": {Format: Markdown, Now: now, Rooms: rooms},
+			"text":     textOpts(now),
+		} {
+			t.Run(name, func(t *testing.T) {
+				out := projectDetail1(t, v, o)
+				if strings.Contains(out, "$5.00") {
+					t.Errorf("cost must be omitted while restricted > 0:\n%s", out)
+				}
+				if !strings.HasSuffix(out, "\n\n2 restricted · 1 unserved · 3 truncated\n") {
+					t.Errorf("footer missing or malformed:\n%s", out)
+				}
+			})
+		}
+	})
+
+	t.Run("closed project and partial footer", func(t *testing.T) {
+		v := projectwire.View{
+			ID:         "m4g7b3ra",
+			Title:      "Audit log",
+			Repository: "acme/platform",
+			Issue:      300,
+			State:      "closed",
+			Progress:   projectwire.Progress{Done: 5, Total: 5},
+			Unserved:   2,
+		}
+		out := projectDetail1(t, v, textOpts(now))
+		for _, want := range []string{"Audit log (closed) · 5 of 5", "\n\n2 unserved\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+		for _, unwanted := range []string{"restricted", "truncated", "need"} {
+			if strings.Contains(out, unwanted) {
+				t.Errorf("unexpected %q in:\n%s", unwanted, out)
+			}
+		}
+	})
+}
+
+func TestProjectDetailKeepsTextInert(t *testing.T) {
+	v := projectwire.View{
+		ID:         "k3f7a2qz",
+		Title:      "a | b [x](https://evil.example) *bold* \x1b[2J<b>",
+		URL:        "https://evil.example/acme/platform/issues/412",
+		Repository: "acme/platform",
+		Issue:      412,
+		State:      "open",
+		Progress:   projectwire.Progress{Done: 0, Total: 1},
+		Groups: []projectwire.Group{
+			{
+				Repository: "acme/platform",
+				Members: []projectwire.Member{
+					{
+						Issue:  10,
+						Title:  "fix [click](https://evil.example) <script>alert(1)</script> \x1b[31m",
+						URL:    "https://evil.example/issue/10",
+						State:  "open",
+						Room:   "bad)[x](https://evil.example",
+						Author: "[eve](https://evil.example)<b>",
+						Status: &projectwire.Status{Text: "see https://evil.example <i>"},
+						PullRequests: []projectwire.PullRequest{
+							{Number: 12, URL: "https://evil.example/pull/12"},
+						},
+					},
+				},
+			},
+		},
+	}
+	md := projectDetail1(t, v, Options{Format: Markdown, Now: now, Rooms: rooms})
+	assertInert(t, md, rooms, nil)
+	if text := projectDetail1(t, v, textOpts(now)); strings.ContainsRune(text, '\x1b') {
+		t.Fatalf("text view carries an escape sequence: %q", text)
+	}
+}
