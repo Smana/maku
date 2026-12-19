@@ -3,7 +3,10 @@
 package app
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -83,5 +86,26 @@ func TestRepoConnsPromotionWriterNamesItsLogin(t *testing.T) {
 	cfg.FactoryLogin = ""
 	if _, _, ok := w("o/absent"); ok {
 		t.Fatal("the factory App wrote with no factoryLogin")
+	}
+}
+
+// A connected merger with no mergerLogin writes no promotion, and says so once per repository, so
+// the operator finds why every promotion answers no_write_connection.
+func TestRepoConnsPromotionWriterLogsAMissingMergerLoginOnce(t *testing.T) {
+	var logs bytes.Buffer
+	c := &repoConns{log: slog.New(slog.NewTextHandler(&logs, nil)), by: map[string]repoConn{
+		"o/nologin": {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+		"o/other":   {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+	}}
+	w := c.promotionWriter(&config.Config{FactoryLogin: "factory[bot]", Repositories: []config.Repository{{Name: "o/nologin"}, {Name: "o/other"}}})
+	for range 3 {
+		if _, _, ok := w("o/nologin"); ok {
+			t.Fatal("a merger with no login wrote")
+		}
+	}
+	_, _, _ = w("o/other")
+	if n := strings.Count(logs.String(), "merger connected without mergerLogin"); n != 2 ||
+		strings.Count(logs.String(), "repository=o/nologin") != 1 || strings.Count(logs.String(), "repository=o/other") != 1 {
+		t.Fatalf("want one line per repository, got %d:\n%s", n, logs.String())
 	}
 }
