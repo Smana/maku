@@ -134,6 +134,9 @@ func TestProposeLift(t *testing.T) {
 // A lift with no relaxation hash would leave a dangling annotation: refused.
 func TestProposeLiftRefusesAnEmptyHash(t *testing.T) {
 	live := strings.Replace(policyFile, "mode: shadow   # promoted", "mode: live   # promoted", 1)
+	if _, _, err := ProposeLift([]byte(live), "docs-links", "abc"); err != nil {
+		t.Fatalf("the file is liftable with a hash: %v", err)
+	}
 	if _, _, err := ProposeLift([]byte(live), "docs-links", ""); !errors.Is(err, ErrLiftUnsafe) {
 		t.Fatalf("%v", err)
 	}

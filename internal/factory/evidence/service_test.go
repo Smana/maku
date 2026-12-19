@@ -192,11 +192,12 @@ func TestServiceProposesABindingsMode(t *testing.T) {
 		t.Fatalf("classes %v", names)
 	}
 	for _, c := range r.Classes {
+		if c.Proposal != nil && c.Proposal.EditURL != "" {
+			t.Fatalf("%s: a repository-held class carries an edit link: %+v", c.Class, c.Proposal)
+		}
 		switch {
 		case c.Mode == "shadow" && (c.Proposal == nil || !strings.Contains(c.Proposal.File, "mode: live")):
 			t.Fatalf("%s: %+v", c.Class, c.Proposal)
-		case c.Proposal != nil && c.Proposal.EditURL != "":
-			t.Fatalf("%s: a repository-held class carries an edit link: %+v", c.Class, c.Proposal)
 		case c.Mode != "shadow" && c.Unproposed != "not_shadow":
 			t.Fatalf("%s: %+v", c.Class, c)
 		}
