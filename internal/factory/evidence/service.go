@@ -366,8 +366,10 @@ func (s *Service) Report(ctx context.Context, repository string) (Report, error)
 // ReadSince asks for repository's evidence as computed at or after since (EvidenceAt, the start of
 // the last good read), without waiting for TTL: the promotion recognizer decides a merge only on
 // evidence read after it. It starts one read in the background, as Report does, and says whether
-// it did; it starts none while the last good read began at or after since, while a read runs, or
-// while a failed read's backoff holds, so it never reads GitHub faster than the Refresher would.
+// it did. It starts none while since is still ahead of now (a read started now could not satisfy
+// it), while the last good read began at or after since, while a read runs, or while a failed
+// read's backoff holds. Its rate is therefore bounded by its caller's (the recognizer's pass),
+// one read in flight per repository and the failure backoff, not by TTL.
 func (s *Service) ReadSince(ctx context.Context, repository string, since time.Time) bool {
 	cfg := s.Cfg.Current()
 	rc, src, err := s.resolve(cfg, repository)
@@ -376,7 +378,8 @@ func (s *Service) ReadSince(ctx context.Context, repository string, since time.T
 	}
 	s.mu.Lock()
 	e := s.entry(rc.Name)
-	start := e.done == nil && !s.Now().Before(e.retry) && e.at.Before(since)
+	now := s.Now()
+	start := e.done == nil && !now.Before(e.retry) && e.at.Before(since) && !since.After(now)
 	if start {
 		e.done = make(chan struct{})
 	}

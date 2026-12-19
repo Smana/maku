@@ -1023,6 +1023,9 @@ func TestReadSince(t *testing.T) {
 		t.Fatal("started a read while the last one is recent enough")
 	}
 	advance(time.Minute) // well within TTL: the scheduled read would not run yet
+	if s.ReadSince(t.Context(), repo, clock().Add(time.Second)) {
+		t.Fatal("started a read that cannot satisfy a since still ahead of now")
+	}
 	since := read.Add(30 * time.Second)
 	src.mu.Lock()
 	src.gate = make(chan struct{})

@@ -31,11 +31,24 @@ var (
 	bothLiveFile = strings.ReplaceAll(heldFile, "mode: shadow", "mode: live")
 )
 
+// mergeSHA is the merge commit of mergedPR.
+const mergeSHA = "e4e4e40000000000000000000000000000000000"
+
 type fakePRForge struct {
 	pr       forge.PR
 	err      error
 	reads    int
 	comments []string
+	// files serves the policy file at a commit, the merge commit among them.
+	files map[string]string
+}
+
+func (f *fakePRForge) BranchFile(_ context.Context, path, ref string) (string, string, bool, error) {
+	c, ok := f.files[ref]
+	if path != evidence.PolicyPath || !ok {
+		return "", "", false, nil
+	}
+	return c, "blob-" + short(ref), true, nil
 }
 
 func (f *fakePRForge) PullRequest(_ context.Context, n int) (forge.PR, error) {
@@ -51,7 +64,7 @@ func (f *fakePRForge) Comment(_ context.Context, _ int, body string) error {
 
 func mergedPR() forge.PR {
 	return forge.PR{State: "MERGED", BaseRef: "main", HeadSHA: testHead, Author: "ogenki-agent-merger[bot]", MergedBy: "Smana",
-		MergedAt: heldNow.Add(-time.Minute), URL: "https://github.com/Smana/ai-native-ref/pull/93",
+		MergedAt: heldNow.Add(-time.Minute), URL: "https://github.com/Smana/ai-native-ref/pull/93", MergeCommitSHA: mergeSHA,
 		Title: prText, Body: prText, HeadRef: prText, HeadMessage: prText}
 }
 
@@ -91,7 +104,7 @@ func TestRecognize(t *testing.T) {
 			state: factoryv1.PromotionRecognized, outcomes: []string{"docs-links:recognized"}},
 		"a moved head keeps it demoted and comments once": {read: []string{liveFile}, pr: func(pr *forge.PR) { pr.HeadSHA = otherHead },
 			state: factoryv1.PromotionChanged, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:changed"},
-			comment: "merged a different change than maku opened at `c0ffee0`"},
+			comment: "did not merge the change maku proposed at `c0ffee0`"},
 		"an open pull request whose head moved is marked changed before it merges": {
 			pr:    func(pr *forge.PR) { pr.State, pr.HeadSHA = "OPEN", otherHead },
 			state: factoryv1.PromotionChanged, outcomes: []string{"docs-links:changed"},
@@ -247,7 +260,8 @@ func TestRecognizeNeverOverwritesAMovedIntent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHeldRig(t, heldFile)
-			r.intend(t)
+			want := r.intend(t)
+			move(&want) // the other writer's intent, as it must stay
 			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
 			pr := mergedPR()
 			pr.HeadSHA = otherHead // would mark it changed
@@ -256,9 +270,8 @@ func TestRecognizeNeverOverwritesAMovedIntent(t *testing.T) {
 			if err := r.recognizer(f).RecognizeOnce(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			want := r.intents.by[strings.ToLower(heldRepo)][0]
-			if want.State == factoryv1.PromotionChanged && name != "another state" {
-				t.Fatalf("overwritten: %+v", want)
+			if got := r.intents.by[strings.ToLower(heldRepo)][0]; got != want {
+				t.Fatalf("stored %+v, want the other writer's %+v", got, want)
 			}
 			if len(r.metrics.got) != 0 || len(f.comments) != 0 {
 				t.Fatalf("outcomes %q comments %q", r.metrics.got, f.comments)
@@ -335,16 +348,175 @@ func TestRecognizeWaitsForTheWatchersRead(t *testing.T) {
 	}
 }
 
-// A served class already live as proposed, with no demotion on this replica (its first read
-// compared with nothing), is recognised and names the file it serves for the other replicas.
+// follower is another replica sharing r's intents, its watcher having read files in order.
+func (r *heldRig) follower(t *testing.T, files ...string) *heldRig {
+	t.Helper()
+	f := newHeldRig(t, files...)
+	f.intents = r.intents
+	return f
+}
+
+// A class the leader already serves live as proposed, with no demotion of its own (its first read
+// compared with nothing), is recognised under the file the merge produced: the policy file at the
+// merge commit. A follower demoted that file on reading the raise, whether or not the leader now
+// serves a later commit, and lifts it; an unread merged file decides nothing.
 func TestRecognizeAClassAlreadyServedAsProposed(t *testing.T) {
-	r := newHeldRig(t, liveFile)
+	later := liveFile + "# an unrelated commit after the merge\n"
+	for name, tc := range map[string]struct {
+		leader   string            // the file the leader serves, its only read
+		files    map[string]string // the forge's files by commit
+		merge    string            // the merge commit
+		state    string
+		lifted   string
+		follower []string // the follower's reads
+	}{
+		"the leader serves the merged file": {leader: liveFile, files: map[string]string{mergeSHA: liveFile}, merge: mergeSHA,
+			state: factoryv1.PromotionRecognized, lifted: hashOf(liveFile), follower: []string{heldFile, liveFile}},
+		"the leader serves a later commit than the merge": {leader: later, files: map[string]string{mergeSHA: liveFile}, merge: mergeSHA,
+			state: factoryv1.PromotionRecognized, lifted: hashOf(liveFile), follower: []string{heldFile, liveFile, later}},
+		"an unread merged file waits": {leader: liveFile, merge: mergeSHA, state: factoryv1.PromotionOpen},
+		"no merge commit waits":       {leader: liveFile, files: map[string]string{mergeSHA: liveFile}, state: factoryv1.PromotionOpen},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, tc.leader)
+			r.intend(t)
+			pr := mergedPR()
+			pr.MergeCommitSHA = tc.merge
+			if err := r.recognizer(&fakePRForge{pr: pr, files: tc.files}).RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			in, _ := r.intent()
+			if in.State != tc.state || in.LiftedHash != tc.lifted {
+				t.Fatalf("%+v", in)
+			}
+			if tc.state != factoryv1.PromotionRecognized {
+				if len(r.metrics.got) != 0 {
+					t.Fatalf("outcomes %q", r.metrics.got)
+				}
+				return
+			}
+			f := r.follower(t, tc.follower...)
+			if len(f.watch.Demotions(heldRepo)) != 1 {
+				t.Fatal("the follower did not demote the raise")
+			}
+			rec := f.recognizer(&fakePRForge{err: errors.New("a follower reads no pull request")})
+			rec.Leader = func() bool { return false }
+			if err := rec.RecognizeOnce(t.Context()); err != nil || len(f.watch.Demotions(heldRepo)) != 0 {
+				t.Fatalf("the follower kept its demotion: %v %v", err, f.watch.Demotions(heldRepo))
+			}
+		})
+	}
+}
+
+// Recognition is decided without touching the demotion: the leader lifts only once its write of
+// recognized wins. A write lost to another writer, or failed, lifts nothing, counts nothing and
+// says nothing; the demotion stays for the next pass.
+func TestRecognizeLiftsOnlyAfterItsWriteWins(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup   func(r *heldRig)
+		wantErr bool
+	}{
+		"a write lost to another writer": {setup: func(r *heldRig) {
+			r.intents.beforePut = func(factoryv1.PromotionIntent) { r.intents.by[strings.ToLower(heldRepo)][0].PullRequest = 94 }
+		}},
+		"a failed write": {wantErr: true, setup: func(r *heldRig) {
+			r.intents.putErrFor = func(factoryv1.PromotionIntent) error { return errors.New("apiserver: timeout") }
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+			tc.setup(r)
+			f := &fakePRForge{pr: mergedPR()}
+			if err := r.recognizer(f).RecognizeOnce(t.Context()); (err != nil) != tc.wantErr {
+				t.Fatalf("err %v", err)
+			}
+			if in, _ := r.intent(); in.State != factoryv1.PromotionOpen || len(r.watch.Demotions(heldRepo)) != 1 ||
+				len(r.metrics.got) != 0 || len(f.comments) != 0 {
+				t.Fatalf("intent %+v demotions %v outcomes %q comments %q", in, r.watch.Demotions(heldRepo), r.metrics.got, f.comments)
+			}
+		})
+	}
+}
+
+// A failed write is retried with the demoted file's hash even after an unrelated commit moved the
+// served file on, so a follower that demoted the merged file lifts it.
+func TestRecognizeRetriesWithTheDemotedFile(t *testing.T) {
+	later := liveFile + "# an unrelated commit after the merge\n"
+	r := newHeldRig(t, heldFile)
 	r.intend(t)
-	if err := r.recognizer(&fakePRForge{pr: mergedPR()}).RecognizeOnce(t.Context()); err != nil {
+	r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+	failed := false
+	r.intents.putErrFor = func(factoryv1.PromotionIntent) error {
+		if failed {
+			return nil
+		}
+		failed = true
+		return errors.New("apiserver: timeout")
+	}
+	rec := r.recognizer(&fakePRForge{pr: mergedPR(), files: map[string]string{mergeSHA: liveFile}})
+	if err := rec.RecognizeOnce(t.Context()); err == nil || len(r.watch.Demotions(heldRepo)) != 1 {
+		t.Fatalf("err %v demotions %v", err, r.watch.Demotions(heldRepo))
+	}
+	r.watch.Observe(t.Context(), heldRepo, []byte(later))
+	if err := rec.RecognizeOnce(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized || in.LiftedHash != hashOf(liveFile) {
-		t.Fatalf("%+v", in)
+	if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized || in.LiftedHash != hashOf(liveFile) || len(r.watch.Demotions(heldRepo)) != 0 {
+		t.Fatalf("%+v %v", in, r.watch.Demotions(heldRepo))
+	}
+	f := r.follower(t, heldFile, liveFile, later)
+	frec := f.recognizer(&fakePRForge{})
+	frec.Leader = func() bool { return false }
+	if err := frec.RecognizeOnce(t.Context()); err != nil || len(f.watch.Demotions(heldRepo)) != 0 {
+		t.Fatalf("the follower kept its demotion: %v %v", err, f.watch.Demotions(heldRepo))
+	}
+}
+
+// A lift's pull request still open on its head is never recognised, whatever the watcher serves.
+func TestRecognizeAnOpenLiftWaits(t *testing.T) {
+	r := newHeldRig(t, liveFile)
+	r.watch.Observe(t.Context(), heldRepo, []byte(looserFile))
+	want, err := r.watch.DigestOf(heldRepo, []byte(looserFile), "docs-links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := r.intend(t)
+	in.Kind, in.Want = factoryv1.PromotionKindLift, want // the served class already hashes to want
+	r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+	pr := mergedPR()
+	pr.State, pr.MergedBy, pr.MergedAt, pr.MergeCommitSHA = "OPEN", "", time.Time{}, ""
+	if err := r.recognizer(&fakePRForge{pr: pr, files: map[string]string{mergeSHA: looserFile}}).RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.intent(); got.State != factoryv1.PromotionOpen || len(r.watch.Demotions(heldRepo)) != 1 || len(r.metrics.got) != 0 {
+		t.Fatalf("%+v %v %q", got, r.watch.Demotions(heldRepo), r.metrics.got)
+	}
+}
+
+// A repository with no factory connection is said once per pass, at warn, as a count.
+func TestRecognizeWarnsOncePerPassWithoutAConnection(t *testing.T) {
+	for name, forgeFor := range map[string]func(string) (PRForge, bool){
+		"no Forge":            nil,
+		"Forge has no client": func(string) (PRForge, bool) { return nil, false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			in := r.intend(t)
+			in.Class = "revert"
+			r.intents.by[strings.ToLower(heldRepo)] = append(r.intents.by[strings.ToLower(heldRepo)], in)
+			var logs bytes.Buffer
+			rec := r.recognizer(nil)
+			rec.Forge, rec.Log = forgeFor, slog.New(slog.NewTextHandler(&logs, nil))
+			if err := rec.RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(logs.String(), "level=WARN"); n != 1 || !strings.Contains(logs.String(), "repositories=1") {
+				t.Fatalf("%d warnings:\n%s", n, logs.String())
+			}
+		})
 	}
 }
 
