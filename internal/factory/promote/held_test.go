@@ -134,6 +134,8 @@ type fakeIntents struct {
 	// beforePut runs inside a put before its predicate: another writer, between promote's read and
 	// the write's re-read.
 	beforePut func(p factoryv1.PromotionIntent)
+	// putErrFor fails the puts it answers an error for: an object that vanished before that write.
+	putErrFor func(p factoryv1.PromotionIntent) error
 	by        map[string][]factoryv1.PromotionIntent
 }
 
@@ -162,6 +164,11 @@ func (f *fakeIntents) PutPromotion(ctx context.Context, repo string, p factoryv1
 func (f *fakeIntents) PutPromotionIf(_ context.Context, repo string, p factoryv1.PromotionIntent, ok func(*factoryv1.PromotionIntent) bool) (bool, error) {
 	if f.putErr != nil {
 		return false, f.putErr
+	}
+	if f.putErrFor != nil {
+		if err := f.putErrFor(p); err != nil {
+			return false, err
+		}
 	}
 	if f.beforePut != nil {
 		f.beforePut(p)
@@ -484,6 +491,22 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 					t.Fatalf("%v outcomes %q", err, r.metrics.got)
 				}
 				recorded(t, r, 0, factoryv1.PromotionChanged)
+			},
+		},
+		"refuses no_repository_object when the object vanishes before the pull request is recorded": {
+			setup: func(_ *testing.T, r *heldRig) {
+				r.intents.putErrFor = func(p factoryv1.PromotionIntent) error {
+					if p.PullRequest == 0 {
+						return nil
+					}
+					return fmt.Errorf("update status: %w", statuswriter.ErrNoRepositoryObject)
+				}
+			},
+			check: func(t *testing.T, r *heldRig, _ Result, err error) {
+				if !errors.Is(err, ErrNoRepositoryObject) || len(r.metrics.got) != 0 {
+					t.Fatalf("%v outcomes %q", err, r.metrics.got)
+				}
+				recorded(t, r, 0, factoryv1.PromotionOpen)
 			},
 		},
 		"two concurrent resumes count opened once": {

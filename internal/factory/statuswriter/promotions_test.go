@@ -324,3 +324,53 @@ func TestPutPromotionIfWritesWhenThePredicateHolds(t *testing.T) {
 		t.Fatalf("stored %+v", got.Status.Promotions)
 	}
 }
+
+// RP11, R9: an object deleted after repositoryObject listed it, before the write or before a
+// conflict's re-read, is ErrNoRepositoryObject from Put, PutIf and Drop, never a success that
+// stored nothing.
+func TestPromotionEditsOfAVanishedObject(t *testing.T) {
+	edits := map[string]func(w *Writer) error{
+		"put": func(w *Writer) error { return w.PutPromotion(t.Context(), repo, intent("mine", 5)) },
+		"put if": func(w *Writer) error {
+			_, err := w.PutPromotionIf(t.Context(), repo, intent("mine", 5), func(*v1alpha1.PromotionIntent) bool { return true })
+			return err
+		},
+		"drop": func(w *Writer) error { return w.DropPromotion(t.Context(), repo, "mine") },
+	}
+	for _, when := range []string{"before the write", "before the re-read"} {
+		for name, do := range edits {
+			t.Run(name+" "+when, func(t *testing.T) {
+				r := repoObj("r", repo, 1)
+				r.Status.Promotions = []v1alpha1.PromotionIntent{intent("mine", 1)}
+				var base client.WithWatch
+				w, _ := putFixture(t, "ns", func(b client.WithWatch) client.Client {
+					base = b
+					return interceptor.NewClient(b, interceptor.Funcs{SubResourceUpdate: func(ctx context.Context, cl client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
+						var cur v1alpha1.Repository
+						if err := base.Get(ctx, client.ObjectKeyFromObject(o), &cur); err != nil {
+							return err
+						}
+						if when == "before the write" {
+							if err := base.Delete(ctx, &cur); err != nil {
+								t.Fatal(err)
+							}
+							return cl.SubResource(sub).Update(ctx, o, opts...)
+						}
+						cur.Status.Promotions = append(cur.Status.Promotions, intent("theirs", 2)) // a conflict
+						if err := base.Status().Update(ctx, &cur); err != nil {
+							t.Fatal(err)
+						}
+						err := cl.SubResource(sub).Update(ctx, o, opts...)
+						if err := base.Delete(ctx, &cur); err != nil {
+							t.Fatal(err)
+						}
+						return err
+					}})
+				}, r)
+				if err := do(w); !errors.Is(err, ErrNoRepositoryObject) {
+					t.Fatalf("err %v, want ErrNoRepositoryObject", err)
+				}
+			})
+		}
+	}
+}

@@ -191,8 +191,18 @@ func list(ctx context.Context, r client.Reader, l client.ObjectList, ns string) 
 // it changed. A vanished object is skipped. The first attempt uses the listed copy, so a quiet
 // pass costs no extra read.
 func update(ctx context.Context, c client.Client, r client.Reader, o client.Object, set func() bool) error {
+	err := updateOrGone(ctx, c, r, o, set)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// updateOrGone is update that answers a vanished object with the API server's NotFound, for an
+// edit whose caller must know it stored nothing (the promotion intents).
+func updateOrGone(ctx context.Context, c client.Client, r client.Reader, o client.Object, set func() bool) error {
 	first := true
-	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		if !first {
 			if err := r.Get(ctx, client.ObjectKeyFromObject(o), o); err != nil {
 				return err
@@ -204,10 +214,6 @@ func update(ctx context.Context, c client.Client, r client.Reader, o client.Obje
 		}
 		return c.Status().Update(ctx, o)
 	})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	return err
 }
 
 // keepTimes gives each desired condition the stored lastTransitionTime when its type and status

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/api/factory/v1alpha1"
@@ -107,14 +108,15 @@ func (w *Writer) DropPromotion(ctx context.Context, repository, class string) er
 }
 
 // editPromotions applies edit to the stored promotions through update: re-read on a conflict, so a
-// status pass between the read and the write is never overwritten, nor overwrites this one.
+// status pass between the read and the write is never overwritten, nor overwrites this one. An
+// object deleted since the list, at the write or the re-read, is ErrNoRepositoryObject.
 func (w *Writer) editPromotions(ctx context.Context, repository string, edit func([]v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error)) error {
 	o, err := w.repositoryObject(ctx, repository)
 	if err != nil {
 		return err
 	}
 	var editErr error
-	err = update(ctx, w.Client, freshReader{w.reader()}, o, func() bool {
+	err = updateOrGone(ctx, w.Client, freshReader{w.reader()}, o, func() bool {
 		next, err := edit(slices.Clone(o.Status.Promotions))
 		if err != nil {
 			editErr = err
@@ -131,6 +133,9 @@ func (w *Writer) editPromotions(ctx context.Context, repository string, edit fun
 	})
 	if editErr != nil {
 		return editErr
+	}
+	if apierrors.IsNotFound(err) {
+		return ErrNoRepositoryObject // deleted since the list: nothing was stored
 	}
 	if err != nil {
 		return fmt.Errorf("write the promotions of %s: %w", repository, err)
