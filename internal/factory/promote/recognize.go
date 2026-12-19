@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package promote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/statuswriter"
+)
+
+const (
+	recognizeEvery = 5 * time.Minute // the fence period
+	// settle is how long after a merge the watcher's read may still be the file before it: past it,
+	// a served class that is not the proposed one changed on the default branch.
+	settle = 10 * time.Minute
+	// orphanAfter is how long an intent may wait for its pull request (RP12).
+	orphanAfter = time.Hour
+)
+
+// The comments a changed promotion gets, once (RP8): the intent's head and class, never the pull
+// request's text.
+const (
+	openChanged   = "This pull request changed after maku opened it at `%s`. Merging it will not promote `%s`: the policy will run in shadow. Close it and promote again."
+	mergedChanged = "This pull request merged a different change than maku opened at `%s`: `%s` was not promoted and runs in shadow. Promote it again."
+)
+
+// LiftWatch is the watcher's side of recognition (RP10).
+type LiftWatch interface {
+	Served(repository, class string) (mergepolicy.Served, bool)
+	Demotions(repository string) map[string]mergepolicy.Demotion
+	LiftDemotion(ctx context.Context, repository, class, want string) bool
+}
+
+var _ LiftWatch = (*mergepolicy.Watch)(nil)
+
+// PRForge reads a promotion pull request and comments on it, as the factory App.
+type PRForge interface {
+	PullRequest(ctx context.Context, number int) (forge.PR, error)
+	Comment(ctx context.Context, number int, body string) error
+}
+
+// Recognizer lifts a demotion once a promotion pull request the factory opened merged as it was
+// opened, by a maintainer, with no veto since (RP1, RP2, RP6, RP8). Nothing is read from the pull
+// request's title, body, branch name, labels or trailers. It runs on every replica: only the
+// leader reads GitHub, moves an intent's state, comments and counts, and every replica lifts its
+// own demotion of the file the leader recognised (LiftedHash), because each replica's watcher
+// demotes on its own read.
+type Recognizer struct {
+	Cfg     config.Source
+	Intents Intents
+	Watch   LiftWatch
+	Reports Reports
+	// Forge is the repository's factory App connection; false leaves its intents for a later pass.
+	Forge   func(repository string) (PRForge, bool)
+	Metrics Recorder
+	Log     *slog.Logger
+	Now     func() time.Time
+	// Leader reports whether this replica leads; nil leads.
+	Leader func() bool
+	// Every is the pass period; recognizeEvery when zero.
+	Every time.Duration
+
+	kick chan struct{}
+	once sync.Once
+}
+
+func (r *Recognizer) init() { r.once.Do(func() { r.kick = make(chan struct{}, 1) }) }
+
+// Kick asks for a pass soon; kicks coalesce. The watcher kicks it on each demotion change.
+func (r *Recognizer) Kick() {
+	r.init()
+	select {
+	case r.kick <- struct{}{}:
+	default:
+	}
+}
+
+// NeedLeaderElection is false: every replica re-applies recognised lifts, and RecognizeOnce does
+// the leader's part only where Leader says so.
+func (*Recognizer) NeedLeaderElection() bool { return false }
+
+// Start runs a pass at once, then every period and on each kick, until ctx ends.
+func (r *Recognizer) Start(ctx context.Context) error {
+	r.init()
+	every := r.Every
+	if every <= 0 {
+		every = recognizeEvery
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if err := r.RecognizeOnce(ctx); err != nil {
+			r.log().Warn("repository merge policy promotions: pass failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		case <-r.kick:
+		}
+	}
+}
+
+// RecognizeOnce is one pass over every Repository's intents, for the repositories whose own file
+// holds the classes (RP9). An intent that fails is retried by the next pass; the others go on.
+func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
+	all, err := r.Intents.AllPromotions(ctx)
+	if err != nil {
+		return fmt.Errorf("read promotion intents: %w", err)
+	}
+	cfg := r.Cfg.Current()
+	leader := r.Leader == nil || r.Leader()
+	var errs []error
+	for repository, intents := range all {
+		if repository == "" {
+			continue // RepositoryFor would answer a one-entry list's repository
+		}
+		rc := cfg.RepositoryFor(repository)
+		if rc == nil || !cfg.RepositoryAuthoritative(rc) {
+			continue
+		}
+		for _, in := range intents {
+			switch {
+			case in.State == factoryv1.PromotionRecognized:
+				r.reapply(ctx, rc.Name, in)
+			case in.State == factoryv1.PromotionOpen && leader:
+				if err := r.recognize(ctx, rc, in); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// reapply lifts this replica's demotion of the very file a recognised promotion lifted, and of no
+// other: a later relaxation is another file, and LiftDemotion still checks want.
+func (r *Recognizer) reapply(ctx context.Context, repository string, in factoryv1.PromotionIntent) {
+	if in.LiftedHash == "" {
+		return
+	}
+	if d, ok := r.Watch.Demotions(repository)[in.Class]; ok && d.Hash == in.LiftedHash {
+		r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want)
+	}
+}
+
+// recognize moves one open intent (RP2, RP6, RP8, RP12); a state it cannot settle yet it leaves.
+func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in factoryv1.PromotionIntent) error {
+	repository := rc.Name
+	if in.PullRequest == 0 {
+		if r.now().Sub(in.OpenedAt.Time) < orphanAfter {
+			return nil
+		}
+		if err := r.Intents.DropPromotion(ctx, repository, in.Class); err != nil && !errors.Is(err, statuswriter.ErrNoRepositoryObject) {
+			return fmt.Errorf("drop the orphan promotion of %s in %s: %w", in.Class, repository, err)
+		}
+		r.log().Info("repository merge policy promotion dropped: no pull request", "repository", repository, "class", in.Class, "head", in.Head)
+		return nil
+	}
+	if r.Forge == nil {
+		return nil
+	}
+	f, ok := r.Forge(repository)
+	if !ok {
+		return nil
+	}
+	pr, err := f.PullRequest(ctx, in.PullRequest)
+	if err != nil {
+		return fmt.Errorf("read %s#%d: %w", repository, in.PullRequest, err)
+	}
+	switch pr.State {
+	case "CLOSED":
+		if err := r.Intents.DropPromotion(ctx, repository, in.Class); err != nil && !errors.Is(err, statuswriter.ErrNoRepositoryObject) {
+			return fmt.Errorf("drop the closed promotion of %s in %s: %w", in.Class, repository, err)
+		}
+		r.count(ctx, repository, in, OutcomeClosed, pr)
+		return nil
+	case "OPEN":
+		if pr.HeadSHA != in.Head {
+			return r.changed(ctx, f, repository, in, pr, openChanged)
+		}
+		return nil
+	case "MERGED":
+	default:
+		return nil
+	}
+	// RP2.2-RP2.4: the commit the factory wrote, authored by the writer App, from this repository.
+	if pr.CrossRepository || pr.HeadSHA != in.Head || in.OpenedBy == "" || !forge.SameLogin(pr.Author, in.OpenedBy) {
+		return r.changed(ctx, f, repository, in, pr, mergedChanged)
+	}
+	rep, err := r.Reports.Report(ctx, repository)
+	if err != nil || rep.DefaultBranch == "" {
+		r.count(ctx, repository, in, OutcomeUnreadable, pr) // RP6: retried next pass, never lifted
+		return nil
+	}
+	if pr.BaseRef != rep.DefaultBranch {
+		return r.changed(ctx, f, repository, in, pr, mergedChanged)
+	}
+	if pr.MergedBy == "" || !rc.IsMaintainer(pr.MergedBy) { // RP2.5
+		_, err := r.finish(ctx, repository, in, factoryv1.PromotionVetoed, OutcomeMergedByOther, "", OutcomeMergedByOther, pr)
+		return err
+	}
+	ev, ok := classEvidence(rep, in.Class)
+	if !ok {
+		r.count(ctx, repository, in, OutcomeUnreadable, pr)
+		return nil
+	}
+	if veto := vetoOf(ev); veto != "" { // RP6: the vetoes again, not the count
+		_, err := r.finish(ctx, repository, in, factoryv1.PromotionVetoed, veto, "", OutcomeVetoed, pr)
+		return err
+	}
+	// RP2.6: the class as the watcher serves it hashes to want.
+	demotion, demoted := r.Watch.Demotions(repository)[in.Class]
+	if r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want) {
+		lifted := demotion.Hash
+		if !demoted { // demoted after Demotions read it: the file served is the one lifted
+			if s, ok := r.Watch.Served(repository, in.Class); ok {
+				lifted = s.Hash
+			}
+		}
+		_, err := r.finish(ctx, repository, in, factoryv1.PromotionRecognized, "", lifted, OutcomeRecognized, pr)
+		return err
+	}
+	served, ok := r.Watch.Served(repository, in.Class)
+	switch {
+	case !ok:
+		return nil // no valid read resolves the class yet
+	case served.Digest == in.Want && served.Live && !served.Demoted:
+		// Served as proposed with nothing to lift here; another replica may hold this file demoted.
+		_, err := r.finish(ctx, repository, in, factoryv1.PromotionRecognized, "", served.Hash, OutcomeRecognized, pr)
+		return err
+	case served.Digest != in.Want && served.Read.After(pr.MergedAt.Add(settle)):
+		_, err := r.finish(ctx, repository, in, factoryv1.PromotionClassChanged, "", "", OutcomeClassChanged, pr)
+		return err
+	}
+	return nil // the watcher has not read the merged file yet
+}
+
+// changed marks in changed and says so once on the pull request (RP8): the state is written first,
+// so a later pass never comments again, and a pass that lost the write comments not at all.
+func (r *Recognizer) changed(ctx context.Context, f PRForge, repository string, in factoryv1.PromotionIntent, pr forge.PR, words string) error {
+	wrote, err := r.finish(ctx, repository, in, factoryv1.PromotionChanged, "", "", OutcomeChanged, pr)
+	if err != nil || !wrote {
+		return err
+	}
+	if err := f.Comment(ctx, in.PullRequest, fmt.Sprintf(words, short(in.Head), in.Class)); err != nil {
+		return fmt.Errorf("comment on %s#%d: %w", repository, in.PullRequest, err)
+	}
+	return nil
+}
+
+// finish moves read, the intent as this pass read it, to state, and counts outcome once. The write
+// is a compare-and-set: it holds only while the stored intent is still read (same state, head and
+// pull request), so an intent a newer request or another writer moved on is never overwritten, and
+// nothing is counted. An object deleted meanwhile took the intent with it. A failed write is
+// retried by the next pass.
+func (r *Recognizer) finish(ctx context.Context, repository string, read factoryv1.PromotionIntent, state, reason, lifted, outcome string, pr forge.PR) (bool, error) {
+	next := read
+	next.State, next.Reason, next.LiftedHash = state, reason, lifted
+	wrote, err := r.Intents.PutPromotionIf(ctx, repository, next, func(old *factoryv1.PromotionIntent) bool {
+		return old != nil && old.State == read.State && old.Head == read.Head && old.PullRequest == read.PullRequest
+	})
+	if errors.Is(err, statuswriter.ErrNoRepositoryObject) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("record the promotion of %s in %s: %w", read.Class, repository, err)
+	}
+	if !wrote {
+		r.log().Debug("repository merge policy promotion moved on during the pass", "repository", repository, "class", read.Class,
+			"pr", read.PullRequest, "head", read.Head)
+		return false, nil
+	}
+	r.count(ctx, repository, next, outcome, pr)
+	return true, nil
+}
+
+// count counts outcome and logs it: ids, logins and codes only, never pull request text.
+func (r *Recognizer) count(ctx context.Context, repository string, in factoryv1.PromotionIntent, outcome string, pr forge.PR) {
+	if r.Metrics != nil {
+		r.Metrics.PolicyPromotion(ctx, repository, in.Class, outcome)
+	}
+	if outcome == OutcomeRecognized {
+		r.log().Info("repository merge policy promotion recognized", "repository", repository, "class", in.Class,
+			"pr", in.PullRequest, "head", in.Head, "merged_by", pr.MergedBy, "lifted_hash", in.LiftedHash)
+		return
+	}
+	r.log().Info("repository merge policy promotion not recognized", "repository", repository, "class", in.Class,
+		"pr", in.PullRequest, "head", in.Head, "outcome", outcome, "reason", in.Reason)
+}
+
+// classEvidence is class's evidence in rep; false while it is unread.
+func classEvidence(rep evidence.Report, class string) (evidence.Evidence, bool) {
+	if rep.EvidenceAt == nil {
+		return evidence.Evidence{}, false
+	}
+	for _, c := range rep.Classes {
+		if c.Class == class && c.Evidence != nil {
+			return *c.Evidence, true
+		}
+	}
+	return evidence.Evidence{}, false
+}
+
+// vetoOf is the veto e carries (RP6), "" when none: a wrong call or a drill not passed, read from
+// the blockers and from the counts they come from, so neither alone can let a promotion through.
+func vetoOf(e evidence.Evidence) string {
+	for _, b := range e.Blockers {
+		if b == evidence.BlockBadOutcome || b == evidence.BlockNoDrill {
+			return b
+		}
+	}
+	switch {
+	case e.Bad > 0:
+		return evidence.BlockBadOutcome
+	case e.Drill != evidence.DrillPassed:
+		return evidence.BlockNoDrill
+	}
+	return ""
+}
+
+func (r *Recognizer) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+	return r.Now()
+}
+
+func (r *Recognizer) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return r.Log
+}
