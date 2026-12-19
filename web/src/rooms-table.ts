@@ -11,7 +11,8 @@ import { ago } from "./summary";
 // One row of GET /api/rooms (docs/reference/api.md). lastEventAt is omitted for a room with no event.
 export interface RoomRow {
   id: string; phase: string; owner: string; driver: string; dataClass: string; lastSeq: number;
-  repository?: string; issue?: number; title?: string; task?: string; pr?: number; needsYou?: number;
+  repository?: string; issue?: number; title?: string; author?: string; task?: string; pr?: number;
+  following?: boolean; needsYou?: number;
   need?: { kind: string; type?: string; id: string; what: string; url?: string };
   lastEventAt?: string;
   // status is the room page's status line, computed by the broker (summary.StatusLine): fixed words
@@ -221,6 +222,16 @@ export function statusCell(st: RowStatus | undefined, phase: string): HTMLElemen
   return td;
 }
 
+// authorChip renders a task author's GitHub login as untrusted text ("by @login"), or undefined when empty.
+export function authorChip(author?: string): HTMLSpanElement | undefined {
+  const login = author?.trim().replace(/^@/, "");
+  if (!login) return undefined;
+  const chip = document.createElement("span");
+  chip.className = "chip chip-author";
+  chip.textContent = `by @${login}`;
+  return chip;
+}
+
 // roomRow is one room's row: the needs pill, the task link, the repository, the status, the PR, the
 // last activity and the room id.
 export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
@@ -267,6 +278,8 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
     chip.title = "Project";
     task.append(" ", chip);
   }
+  const by = authorChip(row.author);
+  if (by) task.append(" ", by);
   tr.append(needs, task, repo, status, cell("td", c.pr), last, id);
   return tr;
 }

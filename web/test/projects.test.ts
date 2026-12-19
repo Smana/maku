@@ -317,4 +317,72 @@ describe("mountProject", () => {
     const root = await page(view({ state: "closed", closedAt: "2026-12-15T10:00:00Z" }));
     expect((root.querySelector("a.project-new-task") as HTMLAnchorElement).hidden).toBe(true);
   });
+
+  it("renders a by @login author chip on project member rows via textContent", async () => {
+    const v = view({
+      groups: [
+        { repository: "acme/platform", members: [
+          { issue: 413, title: "OIDC client", url: "https://github.com/acme/platform/issues/413", state: "open", room: "h2k9x4mb",
+            author: "alice", status: { kind: "running", icon: "●", text: "Implementing" }, needsYou: false, costMicroUSD: 0 },
+          { issue: 414, title: "Untrusted", url: "https://github.com/acme/platform/issues/414", state: "open", room: "j3k9x4mc",
+            author: "<img src=x onerror=alert(1)>", needsYou: false, costMicroUSD: 0 },
+          { issue: 415, title: "No task yet", url: "https://github.com/acme/platform/issues/415", state: "open", needsYou: false, costMicroUSD: 0 },
+        ] },
+      ],
+    });
+    const app = await page(v);
+    const trs = [...app.querySelectorAll("table.project-members tbody tr")];
+    expect(trs[0].querySelector(".chip-author")?.textContent).toBe("by @alice");
+    expect(trs[1].querySelector(".chip-author")?.textContent).toBe("by @<img src=x onerror=alert(1)>");
+    expect(app.querySelector("table.project-members img")).toBeNull();
+    expect(trs[2].querySelector(".chip-author")).toBeNull();
+  });
+
+  it("toggles Follow / Following in the project header via PUT and DELETE /api/subscriptions/project/{id}", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    let failNext = false;
+    const get = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+      if (url === "/api/install") return Promise.resolve(json({ unsafe: [], capabilities: { projects: true } }));
+      if (url === "/api/projects/k3f7a2qz") return Promise.resolve(json(view({ following: false })));
+      if (url === "/api/subscriptions/project/k3f7a2qz") {
+        if (failNext) return Promise.resolve(new Response("", { status: 503 }));
+        return Promise.resolve(method === "DELETE"
+          ? new Response(null, { status: 204 })
+          : json({ kind: "project", id: "k3f7a2qz", mode: "follow", updatedAt: "2026-12-19T12:00:00Z" }));
+      }
+      return Promise.resolve(new Response("", { status: 404 }));
+    }) as typeof fetch;
+
+    const app = document.createElement("div");
+    await mountProject(app, "k3f7a2qz", get);
+    const btn = app.querySelector<HTMLButtonElement>('button[data-act="follow-project"]')!;
+    expect(btn).not.toBeNull();
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+
+    // Follow -> PUT {"mode":"follow"}.
+    btn.click();
+    await vi.waitFor(() => expect(btn.getAttribute("aria-pressed")).toBe("true"));
+    expect(btn.textContent).toBe("Following");
+    expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/project/k3f7a2qz", method: "PUT", body: '{"mode":"follow"}' });
+
+    // Unfollow -> DELETE.
+    btn.click();
+    await vi.waitFor(() => expect(btn.getAttribute("aria-pressed")).toBe("false"));
+    expect(btn.textContent).toBe("Follow");
+    expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/project/k3f7a2qz", method: "DELETE", body: undefined });
+
+    // Failure preserves state and reports via notice.
+    failNext = true;
+    btn.click();
+    await vi.waitFor(() => expect(app.querySelector(".list-tools .notice")?.textContent).toMatch(/503/));
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+
+    // Initial following: true renders Following on first paint.
+    const followedApp = await page(view({ following: true }));
+    const followedBtn = followedApp.querySelector<HTMLButtonElement>('button[data-act="follow-project"]')!;
+    expect([followedBtn.textContent, followedBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+  });
 });

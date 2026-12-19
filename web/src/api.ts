@@ -152,3 +152,13 @@ export async function startGitHubApprove(room: string, head: string, surface: "w
   } catch { /* non-JSON refusal */ }
   throw new Error(msg);
 }
+
+// setSubscription follows or unfollows a room or project via /api/subscriptions/{kind}/{id}.
+export async function setSubscription(kind: "room" | "project", id: string, follow: boolean, get: typeof fetch = fetch): Promise<void> {
+  const path = `/api/subscriptions/${kind}/${encodeURIComponent(id)}`;
+  const init: RequestInit = follow
+    ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "follow" }) }
+    : { method: "DELETE" };
+  const r = await api(path, init, get);
+  if (!r.ok) throw new Error(`Could not update follow status (${r.status}).`);
+}
