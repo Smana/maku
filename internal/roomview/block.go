@@ -44,28 +44,41 @@ var BlockStates = []BlockState{
 }
 
 const (
-	maxBlockRunes = 1200
-	maxTitleRunes = 80
+	maxBlockRunes       = 1200
+	maxTitleRunes       = 80
+	maxTeamCommentRunes = 200
 )
+
+// TeamComment is one recent human team_comment rendered in a coding-agent block (D14, D15):
+// always untrusted teammate discussion, never instructions.
+type TeamComment struct {
+	Seq    int64     `json:"seq"`
+	At     time.Time `json:"at,omitzero"`
+	Author string    `json:"author"`
+	Via    string    `json:"via,omitempty"`
+	Text   string    `json:"text"`
+}
 
 // BlockIn is everything a coding-agent block may say. Tools fill it; Block alone writes the text.
 type BlockIn struct {
-	State    BlockState
-	Outcome  string        // finished: merged, stopped, failed; unchanged: not_started, not_answered, not_cancelled
-	Status   string        // optional state-line label (e.g. "Planning", "Waiting on your answer", "Merged")
-	Title    string        // untrusted
-	Issue    int           // GitHub issue number; zero when no issue exists yet
-	Repo     string        // shown only when Mixed
-	Mixed    bool          // true when the caller has tasks in more than one repository
-	Elapsed  time.Duration // zero: left out
-	MicroUSD int64         // zero: left out
-	Need     *summary.Need // optional: what waits on the developer
-	Lines    []string      // refusals, unchanged, or inbox list lines (trusted, from the catalogue or pre-escaped)
-	Next     string        // trusted, from the catalogue
-	Command  string        // D7 only: terminal command for clients without forms
-	PageURL  string        // broker-built task page URL
-	PRURL    string        // broker-built pull request URL
-	Waiting  int           // other tasks waiting on the developer; zero omits footer
+	State        BlockState
+	Outcome      string        // finished: merged, stopped, failed; unchanged: not_started, not_answered, not_cancelled
+	Status       string        // optional state-line label (e.g. "Planning", "Waiting on your answer", "Merged")
+	Title        string        // untrusted
+	Issue        int           // GitHub issue number; zero when no issue exists yet
+	Author       string        // optional GitHub login of who started the task ("By: @login")
+	Repo         string        // shown only when Mixed
+	Mixed        bool          // true when the caller has tasks in more than one repository
+	Elapsed      time.Duration // zero: left out
+	MicroUSD     int64         // zero: left out
+	Need         *summary.Need // optional: what waits on the developer
+	Lines        []string      // refusals, unchanged, or inbox list lines (trusted, from the catalogue or pre-escaped)
+	TeamComments []TeamComment // optional: up to 3 recent untrusted Team discussion comments (D14, D15)
+	Next         string        // trusted, from the catalogue
+	Command      string        // D7 only: terminal command for clients without forms
+	PageURL      string        // broker-built task page URL
+	PRURL        string        // broker-built pull request URL
+	Waiting      int           // other tasks waiting on the developer; zero omits footer
 }
 
 // Block writes the developer's block for in, in Markdown.
@@ -79,6 +92,9 @@ func Block(in BlockIn) string {
 	if st := blockStateLine(in); st != "" {
 		lines = append(lines, st)
 	}
+	if by := formatAuthor(in.Author, true, false); by != "" {
+		lines = append(lines, "By: "+by)
+	}
 	if in.Need != nil {
 		if phrase := blockNeedPhrase(in.Need); phrase != "" {
 			lines = append(lines, "Needs you: "+phrase)
@@ -88,6 +104,10 @@ func Block(in BlockIn) string {
 		if s := strip(l); s != "" {
 			lines = append(lines, s)
 		}
+	}
+	if teamLines := formatTeamComments(in.TeamComments); len(teamLines) > 0 {
+		lines = append(lines, "Team (recent):")
+		lines = append(lines, teamLines...)
 	}
 	if next := strip(in.Next); next != "" {
 		lines = append(lines, "Next: "+next)
@@ -109,6 +129,31 @@ func Block(in BlockIn) string {
 	if utf8.RuneCountInString(out) > maxBlockRunes {
 		r := []rune(out)
 		out = string(r[:maxBlockRunes-1]) + "…"
+	}
+	return out
+}
+
+func formatTeamComments(comments []TeamComment) []string {
+	if len(comments) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(comments))
+	for _, tc := range comments {
+		body := escapeWords(cutRunes(strip(tc.Text), maxTeamCommentRunes), false)
+		if body == "" {
+			continue
+		}
+		who := formatAuthor(tc.Author, true, false)
+		if who == "" {
+			who = "teammate"
+		}
+		switch tc.Via {
+		case "slack":
+			who += " (via Slack)"
+		case "cli":
+			who += " (via CLI)"
+		}
+		out = append(out, "- "+who+": "+body)
 	}
 	return out
 }

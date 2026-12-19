@@ -24,6 +24,7 @@ type Row struct {
 	Repository  string        `json:"repository"`
 	Issue       int           `json:"issue"`
 	Title       string        `json:"title"`
+	Author      string        `json:"author,omitempty"`
 	Task        string        `json:"task"`
 	PR          int           `json:"pr"`
 	Reason      string        `json:"reason"`
@@ -119,7 +120,7 @@ func Overview(w io.Writer, rows []Row, o Options) error {
 		if mixed {
 			cols = append(cols, "Repo")
 		}
-		cols = append(cols, "State", "Where it is", "PR", "Updated", "Room")
+		cols = append(cols, "By", "State", "Where it is", "PR", "Updated", "Room")
 		var table [][]string
 		for _, r := range shown {
 			if md {
@@ -182,7 +183,11 @@ func markdownRow(r Row, mixed bool, o Options) []string {
 		}
 		cells = append(cells, repo)
 	}
-	return append(cells, state, markdownWhere(r, o), pr, updated(r, o), markdownRoom(r, o))
+	by := formatAuthor(r.Author, true, true)
+	if by == "" {
+		by = "—"
+	}
+	return append(cells, by, state, markdownWhere(r, o), pr, updated(r, o), markdownRoom(r, o))
 }
 
 // markdownRoom is the room id, linked to its page when the URL is the broker's.
@@ -331,7 +336,11 @@ func textRow(r Row, mixed bool, o Options) []string {
 		}
 		cells = append(cells, repo)
 	}
-	return append(cells, stateWord(r.State, r.needsYou()), where, pr, updated(r, o), clean(r.ID))
+	by := formatAuthor(r.Author, false, false)
+	if by == "" {
+		by = "-"
+	}
+	return append(cells, by, stateWord(r.State, r.needsYou()), where, pr, updated(r, o), clean(r.ID))
 }
 
 func updated(r Row, o Options) string {

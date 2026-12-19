@@ -92,6 +92,11 @@ func TestMCPHasNoTeamWriteTool(t *testing.T) {
 						t.Errorf("MCP exposes team-write tool %q", name)
 					}
 				}
+				if rawSchema, err := json.Marshal(tl["inputSchema"]); err == nil {
+					if strings.Contains(strings.ToLower(string(rawSchema)), "team_comment") {
+						t.Errorf("MCP tool %q inputSchema accepts team_comment: %s", name, rawSchema)
+					}
+				}
 			}
 			for _, bad := range []string{"team_comment", "comment", "room_comment"} {
 				_, out := rpc(t, e, h, "tools/call", map[string]any{"name": bad, "arguments": map[string]any{"room": roomID, "text": "hi"}})

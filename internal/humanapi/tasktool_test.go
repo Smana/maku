@@ -15,17 +15,20 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/roomview"
 )
 
 type taskBody struct {
-	APIVersion  string `json:"apiVersion"`
-	Room        string `json:"room"`
-	Text        string `json:"text"`
-	Cursor      string `json:"cursor"`
-	CanStart    bool   `json:"canStart"`
-	CanStartWhy string `json:"canStartWhy"`
-	Untrusted   bool   `json:"untrusted"`
-	Status      struct {
+	APIVersion   string                 `json:"apiVersion"`
+	Room         string                 `json:"room"`
+	Author       string                 `json:"author"`
+	Text         string                 `json:"text"`
+	Cursor       string                 `json:"cursor"`
+	TeamComments []roomview.TeamComment `json:"teamComments"`
+	CanStart     bool                   `json:"canStart"`
+	CanStartWhy  string                 `json:"canStartWhy"`
+	Untrusted    bool                   `json:"untrusted"`
+	Status       struct {
 		Phase      string `json:"phase"`
 		SpendFinal bool   `json:"spendFinal"`
 	} `json:"status"`
@@ -537,5 +540,161 @@ func TestTheTaskToolLeadsWithTheCard(t *testing.T) {
 		if !strings.Contains(res.Text, want) {
 			t.Errorf("missing %q in:\n%s", want, res.Text)
 		}
+	}
+}
+
+func TestTaskAuthorAndTeamComments(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	longMsg := strings.Repeat("x", 215)
+	ms := newFakeMentionStore()
+	// Stored newest first (seq DESC), as store.LatestTeamComments returns them; 4 comments -> only 3 returned.
+	ms.comments[roomID] = []envelope.Event{
+		{
+			V: 1, Seq: 14, RoomID: roomID, TS: now.Add(-1 * time.Minute),
+			Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:carol"},
+			Type:  envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{
+				Kind: envelope.KindTeamComment, Delivery: envelope.DeliveryNone, Via: "cli", Text: longMsg,
+			}),
+		},
+		{
+			V: 1, Seq: 13, RoomID: roomID, TS: now.Add(-2 * time.Minute),
+			Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"},
+			Type:  envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{
+				Kind: envelope.KindTeamComment, Delivery: envelope.DeliveryNone, Via: "slack",
+				Text: "Yes [click](https://evil.test) @channel",
+			}),
+		},
+		{
+			V: 1, Seq: 12, RoomID: roomID, TS: now.Add(-3 * time.Minute),
+			Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+			Type:  envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{
+				Kind: envelope.KindTeamComment, Delivery: envelope.DeliveryNone, Via: "web",
+				Text: "Should we bump the timeout?",
+			}),
+		},
+		{
+			V: 1, Seq: 11, RoomID: roomID, TS: now.Add(-4 * time.Minute),
+			Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+			Type:  envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{
+				Kind: envelope.KindTeamComment, Delivery: envelope.DeliveryNone, Via: "web",
+				Text: "Older comment should be dropped",
+			}),
+		},
+	}
+
+	rm := taskFixtureRoom(roomID, "Smana/ai-native-ref", "Active", 14)
+	rm.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 412, LabelledBy: "alice"}
+	e := setup(t, mcpOn, mentionsOn(ms), func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.PublicURL = "https://rooms.example"
+		s.Now = func() time.Time { return now }
+		s.Rooms = roomClient(t, rm)
+		v.mu.Lock()
+		v.evs = []envelope.Event{{
+			V: 1, Seq: 1, RoomID: roomID, Type: envelope.StateChanged,
+			Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"},
+			TS:    now.Add(-5 * time.Minute),
+			Payload: envelope.TaskStatePayload(envelope.TaskFacts{
+				Phase: "Implementing",
+				Issue: &envelope.IssueFact{Number: 412, Title: "Fix timeout", URL: "https://github.com/Smana/ai-native-ref/issues/412"},
+			}),
+		}}
+		v.mu.Unlock()
+	})
+
+	got := call(t, e, viaRoomctl("dev"), "task", map[string]any{"task": roomID})
+	if got.isError {
+		t.Fatalf("task error: %s", got.text)
+	}
+	var res taskBody
+	if err := json.Unmarshal(got.structured, &res); err != nil {
+		t.Fatalf("decode structured: %v (%s)", err, got.structured)
+	}
+	if !res.Untrusted {
+		t.Fatalf("expected untrusted: true")
+	}
+	if res.Author != "alice" {
+		t.Fatalf("author = %q, want alice", res.Author)
+	}
+	if len(res.TeamComments) != 3 {
+		t.Fatalf("len(teamComments) = %d, want 3: %+v", len(res.TeamComments), res.TeamComments)
+	}
+	// Chronological order: seq 12, 13, 14 (seq 11 excluded).
+	if res.TeamComments[0].Seq != 12 || res.TeamComments[0].Author != "alice" || res.TeamComments[0].Via != "web" ||
+		res.TeamComments[1].Seq != 13 || res.TeamComments[1].Author != "bob" || res.TeamComments[1].Via != "slack" ||
+		res.TeamComments[2].Seq != 14 || res.TeamComments[2].Author != "carol" || res.TeamComments[2].Via != "cli" {
+		t.Fatalf("unexpected teamComments: %+v", res.TeamComments)
+	}
+	if wantTrunc := strings.Repeat("x", 199) + "…"; res.TeamComments[2].Text != wantTrunc {
+		t.Fatalf("truncated text len=%d %q, want %q", len([]rune(res.TeamComments[2].Text)), res.TeamComments[2].Text, wantTrunc)
+	}
+	for _, want := range []string{
+		"By: @alice",
+		"Team (recent):",
+		"- @alice: Should we bump the timeout?",
+		"- @bob (via Slack): Yes `[click](https://evil.test)` `@channel`",
+		"- @carol (via CLI): " + strings.Repeat("x", 199) + "…",
+	} {
+		if !strings.Contains(got.text, want) {
+			t.Errorf("block missing %q:\n%s", want, got.text)
+		}
+	}
+	if strings.Contains(got.text, "Older comment should be dropped") {
+		t.Errorf("block leaked old comment:\n%s", got.text)
+	}
+}
+
+func TestTaskRestrictedRoomOmitsAuthorAndTeamComments(t *testing.T) {
+	ms := newFakeMentionStore()
+	ms.comments[roomID] = []envelope.Event{{
+		V: 1, Seq: 12, RoomID: roomID, TS: time.Now().UTC(),
+		Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+		Type:  envelope.Message,
+		Payload: envelope.Must(envelope.MessagePayload{
+			Kind: envelope.KindTeamComment, Delivery: envelope.DeliveryNone, Via: "web",
+			Text: "Secret team discussion about rotation",
+		}),
+	}}
+	e := setup(t, mcpOn, needsOn, withSponsored(sponsoredP), internalMergeRoom(t, "internal"), chatProvider(false), mentionsOn(ms))
+	got := call(t, e, bearer("slack-app"), "task", map[string]any{"task": roomID})
+	if got.isError {
+		t.Fatalf("task restricted error: %s", got.text)
+	}
+	for _, leak := range []string{"Secret team discussion", "teamComments", "alice", "secret-repo"} {
+		if strings.Contains(got.text, leak) || strings.Contains(string(got.structured), leak) {
+			t.Fatalf("restricted task leaked %q:\ntext=%s\nstructured=%s", leak, got.text, got.structured)
+		}
+	}
+	if !strings.Contains(string(got.structured), `"restricted":true`) {
+		t.Fatalf("expected restricted stub, got %s", got.structured)
+	}
+}
+
+func TestTaskNilMentionsStoreSkipsTeamComments(t *testing.T) {
+	rm := taskFixtureRoom(roomID, "Smana/ai-native-ref", "Active", 1)
+	rm.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 412, IssueAuthor: "alice"}
+	e := setup(t, mcpOn, func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Mentions = nil
+		s.Rooms = roomClient(t, rm)
+		v.mu.Lock()
+		v.evs = []envelope.Event{progress(1, "working")}
+		v.mu.Unlock()
+	})
+	got := call(t, e, viaRoomctl("dev"), "task", map[string]any{"task": roomID})
+	if got.isError {
+		t.Fatalf("task error with nil Mentions: %s", got.text)
+	}
+	var res taskBody
+	if err := json.Unmarshal(got.structured, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Author != "alice" || len(res.TeamComments) != 0 {
+		t.Fatalf("got author=%q comments=%+v, want alice and none", res.Author, res.TeamComments)
+	}
+	if !strings.Contains(got.text, "By: @alice") || strings.Contains(got.text, "Team (recent):") {
+		t.Fatalf("unexpected block text:\n%s", got.text)
 	}
 }

@@ -180,6 +180,60 @@ func TestInboxBlockWithTeam(t *testing.T) {
 	}
 }
 
+func TestBlockAuthorAndTeamComments(t *testing.T) {
+	t.Run("renders By and compact Team (recent) section", func(t *testing.T) {
+		longBody := strings.Repeat("a", 220)
+		got := Block(BlockIn{
+			State:  BlockRunning,
+			Status: "Implementing",
+			Issue:  412,
+			Title:  "Add retry",
+			Author: "alice",
+			TeamComments: []TeamComment{
+				{Seq: 10, Author: "alice", Via: "web", Text: "Should we bump timeout?"},
+				{Seq: 11, Author: "bob", Via: "slack", Text: "Yes [click](https://evil.test) @channel **bold**"},
+				{Seq: 12, Author: "carol", Via: "cli", Text: longBody},
+			},
+			PageURL: "https://maku.example/r/k3f7q2ab",
+		})
+		for _, want := range []string{
+			"By: @alice",
+			"Team (recent):",
+			"- @alice: Should we bump timeout?",
+			"- @bob (via Slack):",
+			"`@channel`",
+			"- @carol (via CLI): " + strings.Repeat("a", 199) + "…",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("block missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, strings.Repeat("a", 200)) {
+			t.Errorf("comment body was not truncated to 200 runes:\n%s", got)
+		}
+		assertInert(t, got, "https://maku.example", nil)
+		lower := strings.ToLower(got)
+		for _, bad := range []string{"room", "factory"} {
+			if strings.Contains(lower, bad) {
+				t.Errorf("block contains forbidden word %q:\n%s", bad, got)
+			}
+		}
+	})
+
+	t.Run("omits By and Team section when empty", func(t *testing.T) {
+		got := Block(BlockIn{
+			State:   BlockRunning,
+			Status:  "Implementing",
+			Issue:   412,
+			Title:   "Add retry",
+			PageURL: "https://maku.example/r/k3f7q2ab",
+		})
+		if strings.Contains(got, "By:") || strings.Contains(got, "Team (recent):") {
+			t.Fatalf("unexpected By or Team section:\n%s", got)
+		}
+	})
+}
+
 // A refusal's candidate line names a task the developer can pick: the issue, its title made inert,
 // the repository and the id to pass back.
 func TestCandidateLine(t *testing.T) {
