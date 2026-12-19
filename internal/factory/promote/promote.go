@@ -74,7 +74,6 @@ type PolicyWatch interface {
 type Intents interface {
 	Promotions(ctx context.Context, repository string) ([]factoryv1.PromotionIntent, bool, error)
 	AllPromotions(ctx context.Context) (map[string][]factoryv1.PromotionIntent, error)
-	PutPromotion(ctx context.Context, repository string, p factoryv1.PromotionIntent) error
 	PutPromotionIf(ctx context.Context, repository string, p factoryv1.PromotionIntent, ok func(old *factoryv1.PromotionIntent) bool) (bool, error)
 	DropPromotion(ctx context.Context, repository, class string) error
 }

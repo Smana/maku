@@ -127,7 +127,7 @@ func (f *fakeRepoGit) PullRequest(_ context.Context, n int) (forge.PR, error) {
 type fakeIntents struct {
 	steps *[]string
 	none  bool // no Repository object names the repository
-	// putErr fails every PutPromotion: the Repository object vanished between read and write.
+	// putErr fails every PutPromotionIf: the Repository object vanished between read and write.
 	putErr error
 	// readErr fails every Promotions: the status read is unavailable.
 	readErr error
@@ -154,10 +154,6 @@ func (f *fakeIntents) AllPromotions(context.Context) (map[string][]factoryv1.Pro
 		out[k] = slices.Clone(v)
 	}
 	return out, nil
-}
-func (f *fakeIntents) PutPromotion(ctx context.Context, repo string, p factoryv1.PromotionIntent) error {
-	_, err := f.PutPromotionIf(ctx, repo, p, func(*factoryv1.PromotionIntent) bool { return true })
-	return err
 }
 
 // PutPromotionIf is statuswriter's compare-and-set: ok decides on the intent as the write reads it.
