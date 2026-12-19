@@ -97,7 +97,7 @@ func (s *Server) chatCommentGet(w http.ResponseWriter, r *http.Request) {
 		s.log().WarnContext(ctx, "chat comment unreadable", "read", "room", errAttr(err))
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
-	case !found:
+	case !found || roomCR.Spec.Repository == "" || !s.sponsoredRepoAllowed(p.ID, roomCR.Spec.Repository):
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
 	}
@@ -154,7 +154,7 @@ func (s *Server) chatCommentGet(w http.ResponseWriter, r *http.Request) {
 // GitHub CanRead standing (D5), dedup in chat_comment_dedup, redacts before mention extraction,
 // appends KindTeamComment, and records team_mentions.
 func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
-	_, cfg, ok := s.chatCaller(w, r)
+	p, cfg, ok := s.chatCaller(w, r)
 	if !ok {
 		return
 	}
@@ -195,7 +195,7 @@ func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
 		s.log().WarnContext(ctx, "chat comment unreadable", "read", "room", errAttr(err))
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
-	case !found:
+	case !found || roomCR.Spec.Repository == "" || !s.sponsoredRepoAllowed(p.ID, roomCR.Spec.Repository):
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
 	}
@@ -272,7 +272,7 @@ func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
 		writeChatCommentPost(w, http.StatusOK, chatCommentPostOut{Result: slackNotPermitted})
 		return
 	}
-	_, existingSeq, found, err := s.ChatCommentDedup.LookupChatCommentDedup(ctx, cfg.Name, cfg.WorkspaceID, in.Channel, in.MessageTS)
+	existingRoom, existingSeq, found, err := s.ChatCommentDedup.LookupChatCommentDedup(ctx, cfg.Name, cfg.WorkspaceID, in.Channel, in.MessageTS)
 	if err != nil {
 		s.log().WarnContext(ctx, "chat comment dedup unreadable", "room", roomCR.Name, errAttr(err))
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
@@ -280,7 +280,11 @@ func (s *Server) chatCommentPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if found {
 		s.recordChatTeamComment(ctx, via, "duplicate")
-		writeChatCommentPost(w, http.StatusOK, chatCommentPostOut{Result: chatCommentDuplicate, Seq: existingSeq})
+		out := chatCommentPostOut{Result: chatCommentDuplicate}
+		if existingRoom == roomCR.Name {
+			out.Seq = existingSeq
+		}
+		writeChatCommentPost(w, http.StatusOK, out)
 		return
 	}
 
@@ -382,6 +386,7 @@ func decodeChatCommentBody(w http.ResponseWriter, r *http.Request) (chatCommentI
 
 func chatCommentShapedIn(provider string, in chatCommentIn) bool {
 	return envelope.ValidID(in.Room) && chatChannelShaped(provider, in.Channel) &&
+		!chatIsDM(provider, in.Channel) &&
 		chatThreadShaped(provider, in.Thread) && chatThreadShaped(provider, in.MessageTS) &&
 		chatUserShaped(provider, in.User)
 }

@@ -87,21 +87,15 @@ func TestStore_ChatProjectCards(t *testing.T) {
 		t.Fatalf("expired ListChatProjectCards = (%+v, %v), want empty", list, err)
 	}
 
-	// Retention cannot select non-expiry columns, purges expired rows via PurgeExpired & PurgeChatProjectCards.
+	// Retention cannot select non-expiry columns and purges only expired rows via PurgeChatProjectCards.
 	if err := run(ctx, retention, `SELECT message_id FROM chat_project_cards`); err == nil {
 		t.Fatal("rooms_retention selected message_id from chat_project_cards")
 	}
 	exec(t, super, `UPDATE chat_project_cards SET expires_at = now() - interval '1 minute' WHERE channel_id = 'C02BETA'`)
-	r := chatRetention(t, retention)
-	if _, _, err := r.PurgeExpired(ctx); err != nil {
-		t.Fatalf("PurgeExpired: %v", err)
-	}
-	if got := query(t, super, `SELECT count(*)::text FROM chat_project_cards`); got != "2" {
-		t.Fatalf("rows left after PurgeExpired = %s, want 2", got)
-	}
 	exec(t, super, `UPDATE chat_project_cards SET expires_at = now() - interval '1 minute' WHERE workspace_id = 'T02XYZ'`)
-	if n, err := r.PurgeChatProjectCards(ctx, time.Now().UTC()); err != nil || n != 1 {
-		t.Fatalf("PurgeChatProjectCards = (%d, %v), want (1, nil)", n, err)
+	r := chatRetention(t, retention)
+	if n, err := r.PurgeChatProjectCards(ctx, time.Now().UTC()); err != nil || n != 2 {
+		t.Fatalf("PurgeChatProjectCards = (%d, %v), want (2, nil)", n, err)
 	}
 	if got := query(t, super, `SELECT count(*)::text FROM chat_project_cards`); got != "1" {
 		t.Fatalf("rows left after PurgeChatProjectCards = %s, want 1", got)

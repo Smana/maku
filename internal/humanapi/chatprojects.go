@@ -113,26 +113,47 @@ func (s *Server) chatProjectGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve Lock 3 visibility per distinct repository once.
+	// Resolve Lock 3 and sponsored-scope visibility once per distinct repository across the
+	// umbrella, every member, and every cross-repo linked pull request.
 	repoVisible := make(map[string]bool)
-	for _, repo := range projectRepos([]factoryv1.Project{project}) {
+	resolveRepo := func(repo string) {
+		if repo == "" {
+			return
+		}
+		key := strings.ToLower(repo)
+		if _, seen := repoVisible[key]; seen {
+			return
+		}
 		if !s.sponsoredRepoAllowed(p.ID, repo) {
-			repoVisible[repo] = false
-			continue
+			repoVisible[key] = false
+			return
 		}
 		if cfg.AllowPrivateRepos {
-			repoVisible[repo] = true
-			continue
+			repoVisible[key] = true
+			return
 		}
-		pub, err := s.chatRepoPublic(ctx, repo)
-		if err != nil {
-			s.log().WarnContext(ctx, "chat project visibility unverified, held private", "project", id, "repository", repo, errAttr(err))
+		pub, verr := s.chatRepoPublic(ctx, repo)
+		if verr != nil {
+			s.log().WarnContext(ctx, "chat project visibility unverified, held private", "project", id, "repository", repo, errAttr(verr))
 		}
-		repoVisible[repo] = err == nil && pub
+		repoVisible[key] = verr == nil && pub
+	}
+	resolveRepo(project.Spec.Repository)
+	for _, m := range project.Status.Members {
+		resolveRepo(m.Repository)
+		for _, pr := range m.PullRequests {
+			resolveRepo(pr.Repository)
+		}
+	}
+	isRepoVisible := func(repo string) bool {
+		if repo == "" {
+			return false
+		}
+		return repoVisible[strings.ToLower(repo)]
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	if !repoVisible[project.Spec.Repository] {
+	if !isRepoVisible(project.Spec.Repository) {
 		state := factoryv1.ProjectOpen
 		if project.Status.State == factoryv1.ProjectClosed {
 			state = factoryv1.ProjectClosed
@@ -151,37 +172,72 @@ func (s *Server) chatProjectGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Inspect live rooms for visible members, applying Room CR DataClass Lock 3 checks as well.
+	// Inspect live rooms for visible members, applying Room CR DataClass Lock 3 checks across
+	// every task (not only the newest) and stripping non-visible cross-repo linked PRs.
 	filtered := *project.DeepCopy()
 	kept := make([]factoryv1.ProjectMember, 0, len(filtered.Status.Members))
 	live := make(map[string]projectview.Live)
 	extraRestricted := 0
 	for _, m := range filtered.Status.Members {
-		if !repoVisible[m.Repository] {
+		if !isRepoVisible(m.Repository) {
 			kept = append(kept, m) // projectview.Filter counts it in Restricted
 			continue
 		}
-		if len(m.Tasks) > 0 && s.Rooms != nil {
-			roomCR, found, rerr := s.room(ctx, m.Tasks[0].Name)
-			if rerr != nil {
-				s.log().WarnContext(ctx, "chat project member room unreadable", "project", id, "room", m.Tasks[0].Name, errAttr(rerr))
-				if !cfg.AllowPrivateRepos {
-					extraRestricted++
-					continue
-				}
-			} else if found {
-				if !cfg.AllowPrivateRepos && roomCR.Spec.DataClass != "public" {
-					extraRestricted++
-					continue
-				}
-				live[roomCR.Name] = s.chatProjectRoomLive(roomCR)
+		if len(m.Tasks) > 0 {
+			if !cfg.AllowPrivateRepos && s.Rooms == nil {
+				extraRestricted++
+				continue
 			}
+			if s.Rooms != nil {
+				memberRestricted := false
+				for i, task := range m.Tasks {
+					roomCR, found, rerr := s.room(ctx, task.Name)
+					if rerr != nil {
+						s.log().WarnContext(ctx, "chat project member room unreadable", "project", id, "room", task.Name, errAttr(rerr))
+						if !cfg.AllowPrivateRepos {
+							memberRestricted = true
+							break
+						}
+						continue
+					}
+					if !found {
+						continue
+					}
+					if roomCR.Spec.Repository != "" {
+						resolveRepo(roomCR.Spec.Repository)
+						if !isRepoVisible(roomCR.Spec.Repository) {
+							memberRestricted = true
+							break
+						}
+					}
+					if !cfg.AllowPrivateRepos && roomCR.Spec.DataClass != "public" {
+						memberRestricted = true
+						break
+					}
+					if i == 0 {
+						live[roomCR.Name] = s.chatProjectRoomLive(roomCR)
+					}
+				}
+				if memberRestricted {
+					extraRestricted++
+					continue
+				}
+			}
+		}
+		if len(m.PullRequests) > 0 {
+			prs := make([]factoryv1.ProjectPullRequest, 0, len(m.PullRequests))
+			for _, pr := range m.PullRequests {
+				if isRepoVisible(cmp.Or(pr.Repository, m.Repository)) {
+					prs = append(prs, pr)
+				}
+			}
+			m.PullRequests = prs
 		}
 		kept = append(kept, m)
 	}
 	filtered.Status.Members = kept
 
-	viewer := projectview.Viewer{CanRead: func(repo string) bool { return repoVisible[repo] }}
+	viewer := projectview.Viewer{CanRead: isRepoVisible}
 	view, ok := projectview.Filter(filtered, viewer, live)
 	if !ok {
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
@@ -195,11 +251,8 @@ func (s *Server) chatProjectGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sponsoredRepoAllowed(principalID, repo string) bool {
-	if repo == "" {
+	if repo == "" || s.SponsoredRepositories == nil {
 		return false
-	}
-	if s.SponsoredRepositories == nil {
-		return true
 	}
 	allowed := s.SponsoredRepositories[principalID]
 	for r, ok := range allowed {

@@ -39,28 +39,7 @@ func (s *Store) PurgeExpired(ctx context.Context) (rooms, events int64, err erro
 		}
 		rooms, events = rooms+1, events+n
 	}
-	// Expiry-based chat multiplayer tables (20261222140000_chat_multiplayer.sql): purged alongside
-	// expired rooms so stale dedup rows and project cards never accumulate, guarded with to_regclass
-	// for older schemas.
-	for _, table := range []string{"chat_comment_dedup", "chat_project_cards"} {
-		if err := s.purgeExpiredByExpiry(ctx, table); err != nil {
-			return rooms, events, fmt.Errorf("store: purge %s: %w", table, err)
-		}
-	}
 	return rooms, events, nil
-}
-
-func (s *Store) purgeExpiredByExpiry(ctx context.Context, table string) error {
-	var exists bool
-	if err := s.pool.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
-		return nil
-	}
-	// table is one of the constants above, never input.
-	_, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE expires_at <= now()`)
-	return err
 }
 
 func (s *Store) expiredRooms(ctx context.Context) ([]string, error) {

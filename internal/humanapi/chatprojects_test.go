@@ -109,7 +109,21 @@ func TestChatProjectGet(t *testing.T) {
 		testMember("Smana/other", 11, "open"),
 	)
 
-	projStore := &fakeProjects{items: []factoryv1.Project{mixedProject, internalRoomProject, privProject, unscopedProject}}
+	crossRepoPRMember := testMember("Smana/pub", 430, "open", roomID)
+	crossRepoPRMember.PullRequests = []factoryv1.ProjectPullRequest{
+		{Repository: "Smana/pub", Number: 50, State: "open", URL: "https://github.com/Smana/pub/pull/50"},
+		{Repository: "Smana/priv", Number: 99, State: "open", URL: "https://github.com/Smana/priv/pull/99"},
+		{Repository: "Smana/other", Number: 77, State: "open", URL: "https://github.com/Smana/other/pull/77"},
+	}
+	crossRepoPRProject := testProject("c234567a", "Smana/pub", 429, factoryv1.ProjectOpen, crossRepoPRMember)
+
+	multiTaskMember := testMember("Smana/pub", 440, "open", roomID, roomC) // Tasks[0]=public, Tasks[1]=internal!
+	multiTaskMember.Title = "MULTI TASK SECRET TITLE"
+	multiTaskProject := testProject("m234567a", "Smana/pub", 439, factoryv1.ProjectOpen, multiTaskMember)
+
+	projStore := &fakeProjects{items: []factoryv1.Project{
+		mixedProject, internalRoomProject, privProject, unscopedProject, crossRepoPRProject, multiTaskProject,
+	}}
 	public := publicRepos{"smana/pub": true, "smana/other": true}
 
 	makeEnv := func(allowPrivate bool) env {
@@ -156,6 +170,11 @@ func TestChatProjectGet(t *testing.T) {
 		// Umbrella repo outside SponsoredRepositories -> 404.
 		if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects/u234567z", "slack-app", ""); code != http.StatusNotFound {
 			t.Fatalf("unscoped project = %d, want 404", code)
+		}
+		// Nil SponsoredRepositories fails closed -> 404.
+		e.srv.SponsoredRepositories = nil
+		if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects/"+projectSSO, "slack-app", ""); code != http.StatusNotFound {
+			t.Fatalf("nil SponsoredRepositories = %d, want 404", code)
 		}
 	})
 
@@ -242,6 +261,67 @@ func TestChatProjectGet(t *testing.T) {
 		}
 		if groups := out["groups"].([]any); len(groups) != 2 {
 			t.Fatalf("groups = %v, want 2", groups)
+		}
+	})
+
+	t.Run("strips private and out-of-scope cross-repo linked PRs", func(t *testing.T) {
+		e := makeEnv(false)
+		code, out := chatDo(t, e, http.MethodGet, "/api/chat/projects/c234567a", "slack-app", "")
+		if code != http.StatusOK {
+			t.Fatalf("status = %d, out = %v", code, out)
+		}
+		raw, _ := json.Marshal(out)
+		body := string(raw)
+		for _, forbidden := range []string{"Smana/priv", "/pull/99", "Smana/other", "/pull/77"} {
+			if strings.Contains(body, forbidden) {
+				t.Fatalf("non-visible cross-repo PR leaked %q in %s", forbidden, body)
+			}
+		}
+		if !strings.Contains(body, "https://github.com/Smana/pub/pull/50") {
+			t.Fatalf("visible PR stripped unexpectedly: %s", body)
+		}
+
+		// With allowPrivateRepos: true, in-scope private PR is shown while out-of-scope Smana/other stays stripped.
+		ePriv := makeEnv(true)
+		code, out = chatDo(t, ePriv, http.MethodGet, "/api/chat/projects/c234567a", "slack-app", "")
+		if code != http.StatusOK {
+			t.Fatalf("allowPrivateRepos status = %d, out = %v", code, out)
+		}
+		raw, _ = json.Marshal(out)
+		body = string(raw)
+		if !strings.Contains(body, "https://github.com/Smana/priv/pull/99") {
+			t.Fatalf("allowPrivateRepos should include in-scope private PR: %s", body)
+		}
+		if strings.Contains(body, "Smana/other") || strings.Contains(body, "/pull/77") {
+			t.Fatalf("out-of-scope PR leaked under allowPrivateRepos: %s", body)
+		}
+	})
+
+	t.Run("inspects every task in multi-task member and fails closed when s.Rooms is nil", func(t *testing.T) {
+		e := makeEnv(false)
+		code, out := chatDo(t, e, http.MethodGet, "/api/chat/projects/m234567a", "slack-app", "")
+		if code != http.StatusOK {
+			t.Fatalf("multi-task status = %d, out = %v", code, out)
+		}
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), "MULTI TASK SECRET TITLE") {
+			t.Fatalf("member with non-public Tasks[1] leaked: %s", raw)
+		}
+		if out["restricted"] != float64(1) {
+			t.Fatalf("multi-task restricted = %v, want 1", out["restricted"])
+		}
+		if _, hasCost := out["costMicroUSD"]; hasCost {
+			t.Fatalf("costMicroUSD must be withheld when restricted > 0: %v", out)
+		}
+
+		// When s.Rooms is nil and !allowPrivateRepos, members with tasks fail closed.
+		e.srv.Rooms = nil
+		code, out = chatDo(t, e, http.MethodGet, "/api/chat/projects/c234567a", "slack-app", "")
+		if code != http.StatusOK || out["restricted"] != float64(1) {
+			t.Fatalf("nil Rooms fail-closed = %d %v, want restricted=1", code, out)
+		}
+		if _, hasCost := out["costMicroUSD"]; hasCost {
+			t.Fatalf("nil Rooms must withhold costMicroUSD: %v", out)
 		}
 	})
 }

@@ -57,6 +57,13 @@ func (s *Store) LookupChatCommentDedup(ctx context.Context, provider, workspace,
 
 // PurgeChatCommentDedup deletes dedup entries expired at or before now; called as rooms_retention.
 func (s *Store) PurgeChatCommentDedup(ctx context.Context, now time.Time) (int64, error) {
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT to_regclass('public.chat_comment_dedup') IS NOT NULL`).Scan(&exists); err != nil {
+		return 0, fmt.Errorf("store: purge chat comment dedup: %w", err)
+	}
+	if !exists {
+		return 0, nil
+	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM chat_comment_dedup WHERE expires_at <= $1`, now)
 	if err != nil {
 		return 0, fmt.Errorf("store: purge chat comment dedup: %w", err)

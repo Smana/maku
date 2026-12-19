@@ -123,6 +123,9 @@ func chatCommentsEnv(t *testing.T, allowPrivate bool, dataClass string, sealed b
 			s.ChatLinks = links
 			s.ChatCommentDedup = dedup
 			s.Mentions = mentions
+			s.SponsoredRepositories = map[string]map[string]bool{
+				"system:slack-app": {"Smana/a": true},
+			}
 			s.Actor = &Actor{Log: dedupLog{acts}, Redactor: red, Rooms: cl}
 		},
 	)
@@ -203,6 +206,35 @@ func TestChatCommentGet(t *testing.T) {
 			t.Fatalf("allowPrivateRepos comment = %d %v", code, out)
 		}
 	})
+
+	t.Run("empty repository, out-of-scope repository, and nil SponsoredRepositories fail closed with 404", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			repo      string
+			sponsored map[string]map[string]bool
+		}{
+			{"empty repository (ad-hoc admin room)", "", map[string]map[string]bool{"system:slack-app": {"Smana/a": true}}},
+			{"out-of-scope repository", "Smana/other", map[string]map[string]bool{"system:slack-app": {"Smana/a": true}}},
+			{"nil SponsoredRepositories", "Smana/a", nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := world(map[string][]string{"Smana/a": {"dev1"}, "Smana/other": {"dev1"}})
+				e, _ := chatCommentsEnv(t, false, "public", false, w, nil, &memCommentDedup{}, newFakeMentionStore(), nil)
+				r := &v1alpha1.Room{
+					ObjectMeta: metav1.ObjectMeta{Name: roomID, Namespace: namespace},
+					Spec:       v1alpha1.RoomSpec{Owner: "human:boss", Repository: tc.repo, DataClass: "public"},
+					Status:     v1alpha1.RoomStatus{Phase: "Active"},
+				}
+				sc := runtime.NewScheme()
+				_ = v1alpha1.AddToScheme(sc)
+				e.srv.Rooms = fake.NewClientBuilder().WithScheme(sc).WithObjects(r).Build()
+				e.srv.SponsoredRepositories = tc.sponsored
+				if code, out := chatDo(t, e, http.MethodGet, "/api/chat/comments/"+roomID+"/2", "slack-app", ""); code != http.StatusNotFound || out["result"] != "not_found" {
+					t.Fatalf("got %d %v, want 404 not_found", code, out)
+				}
+			})
+		}
+	})
 }
 
 func TestChatCommentPost(t *testing.T) {
@@ -219,6 +251,7 @@ func TestChatCommentPost(t *testing.T) {
 			"unknown field": `{"room":"` + roomID + `","channel":"C01TEAM","thread":"1.1","messageTS":"1.2","user":"U02","text":"hi","workspace":"T01"}`,
 			"bad room":      `{"room":"bad","channel":"C01TEAM","thread":"1.1","messageTS":"1.2","user":"U02","text":"hi"}`,
 			"bad channel":   `{"room":"` + roomID + `","channel":"X01TEAM","thread":"1.1","messageTS":"1.2","user":"U02","text":"hi"}`,
+			"slack DM chan": `{"room":"` + roomID + `","channel":"D01234567","thread":"1.1","messageTS":"1.2","user":"U02","text":"hi"}`,
 			"bad thread":    `{"room":"` + roomID + `","channel":"C01TEAM","thread":"bad","messageTS":"1.2","user":"U02","text":"hi"}`,
 			"bad messageTS": `{"room":"` + roomID + `","channel":"C01TEAM","thread":"1.1","messageTS":"bad","user":"U02","text":"hi"}`,
 			"bad user":      `{"room":"` + roomID + `","channel":"C01TEAM","thread":"1.1","messageTS":"1.2","user":"bob","text":"hi"}`,
@@ -389,6 +422,56 @@ func TestChatCommentPost(t *testing.T) {
 		code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", validBody)
 		if code != http.StatusOK || out["result"] != "recorded" || len(actLog.drafts) != 1 {
 			t.Fatalf("allowPrivateRepos post = %d %v drafts=%d", code, out, len(actLog.drafts))
+		}
+	})
+
+	t.Run("empty repository, out-of-scope repository, and nil SponsoredRepositories fail closed with 404", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			repo      string
+			sponsored map[string]map[string]bool
+		}{
+			{"empty repository (ad-hoc admin room)", "", map[string]map[string]bool{"system:slack-app": {"Smana/a": true}}},
+			{"out-of-scope repository", "Smana/other", map[string]map[string]bool{"system:slack-app": {"Smana/a": true}}},
+			{"nil SponsoredRepositories", "Smana/a", nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := world(map[string][]string{"Smana/a": {"dev1"}, "Smana/other": {"dev1"}})
+				links := chatLinkTable{"slack/" + slackTeam + "/U02": "dev1"}
+				e, actLog := chatCommentsEnv(t, false, "internal", true, w, links, &memCommentDedup{}, newFakeMentionStore(), nil)
+				r := &v1alpha1.Room{
+					ObjectMeta: metav1.ObjectMeta{Name: roomID, Namespace: namespace},
+					Spec:       v1alpha1.RoomSpec{Owner: "human:boss", Repository: tc.repo, DataClass: "internal"},
+					Status:     v1alpha1.RoomStatus{Phase: "Active"},
+				}
+				sc := runtime.NewScheme()
+				_ = v1alpha1.AddToScheme(sc)
+				e.srv.Rooms = fake.NewClientBuilder().WithScheme(sc).WithObjects(r).Build()
+				e.srv.SponsoredRepositories = tc.sponsored
+				code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", validBody)
+				if code != http.StatusNotFound || out["result"] != "not_found" || len(actLog.drafts) != 0 {
+					t.Fatalf("got %d %v drafts=%d, want 404 not_found (no oracle)", code, out, len(actLog.drafts))
+				}
+			})
+		}
+	})
+
+	t.Run("cross-room dedup omits the other room's seq", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dev1"}})
+		links := chatLinkTable{"slack/" + slackTeam + "/U02": "dev1"}
+		dedup := &memCommentDedup{rows: map[string]store.ChatCommentDedup{
+			dedupKey("slack", slackTeam, "C01TEAM", "1764419001.000100"): {
+				Provider: "slack", Workspace: slackTeam, Channel: "C01TEAM", MessageID: "1764419001.000100",
+				RoomID: roomB, Seq: 42,
+			},
+		}}
+		e, actLog := chatCommentsEnv(t, false, "public", false, w, links, dedup, newFakeMentionStore(), nil)
+		code, out := chatDo(t, e, http.MethodPost, "/api/chat/comments", "slack-app", validBody)
+		if code != http.StatusOK || out["result"] != "duplicate" || len(actLog.drafts) != 0 {
+			t.Fatalf("cross-room dedup = %d %v drafts=%d, want 200 duplicate", code, out, len(actLog.drafts))
+		}
+		if _, hasSeq := out["seq"]; hasSeq {
+			t.Fatalf("cross-room dedup leaked another room's seq: %v", out)
 		}
 	})
 }

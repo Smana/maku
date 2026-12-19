@@ -170,6 +170,16 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	commentDedup, err := st.PurgeChatCommentDedup(ctx, now)
+	log.Info("purged expired chat comment dedup entries", "entries", commentDedup)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	projectCards, err := st.PurgeChatProjectCards(ctx, now)
+	log.Info("purged expired chat project cards", "cards", projectCards)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	dormantLessons, err := st.MarkDormantLessons(ctx, now)
 	log.Info("marked dormant lessons", "lessons", dormantLessons)
 	if err != nil {

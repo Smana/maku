@@ -86,6 +86,13 @@ func (s *Store) ListChatProjectCards(ctx context.Context, provider, workspace, p
 // PurgeChatProjectCards deletes project card bindings expired at or before now; called as
 // rooms_retention.
 func (s *Store) PurgeChatProjectCards(ctx context.Context, now time.Time) (int64, error) {
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT to_regclass('public.chat_project_cards') IS NOT NULL`).Scan(&exists); err != nil {
+		return 0, fmt.Errorf("store: purge chat project cards: %w", err)
+	}
+	if !exists {
+		return 0, nil
+	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM chat_project_cards WHERE expires_at <= $1`, now)
 	if err != nil {
 		return 0, fmt.Errorf("store: purge chat project cards: %w", err)

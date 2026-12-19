@@ -69,22 +69,16 @@ func TestStore_ChatCommentDedup(t *testing.T) {
 		t.Fatal("rooms_broker deleted from chat_comment_dedup")
 	}
 
-	// Retention purges only expired rows (via PurgeExpired and PurgeChatCommentDedup) and cannot
-	// read non-expiry columns (Ruling AX).
+	// Retention purges only expired rows via PurgeChatCommentDedup and cannot read non-expiry
+	// columns (Ruling AX).
 	if err := run(ctx, retention, `SELECT message_id FROM chat_comment_dedup`); err == nil {
 		t.Fatal("rooms_retention selected message_id from chat_comment_dedup")
 	}
 	exec(t, super, `UPDATE chat_comment_dedup SET expires_at = now() - interval '1 minute' WHERE message_id = '1700000001.000100' AND workspace_id = 'T01ABC' AND channel_id = 'C01TEAM'`)
-	r := chatRetention(t, retention)
-	if _, _, err := r.PurgeExpired(ctx); err != nil {
-		t.Fatalf("PurgeExpired: %v", err)
-	}
-	if got := query(t, super, `SELECT count(*)::text FROM chat_comment_dedup`); got != "3" {
-		t.Fatalf("rows left after PurgeExpired = %s, want 3", got)
-	}
 	exec(t, super, `UPDATE chat_comment_dedup SET expires_at = now() - interval '1 minute' WHERE workspace_id = 'T02XYZ'`)
-	if n, err := r.PurgeChatCommentDedup(ctx, time.Now().UTC()); err != nil || n != 1 {
-		t.Fatalf("PurgeChatCommentDedup = (%d, %v), want (1, nil)", n, err)
+	r := chatRetention(t, retention)
+	if n, err := r.PurgeChatCommentDedup(ctx, time.Now().UTC()); err != nil || n != 2 {
+		t.Fatalf("PurgeChatCommentDedup = (%d, %v), want (2, nil)", n, err)
 	}
 	if got := query(t, super, `SELECT count(*)::text FROM chat_comment_dedup`); got != "2" {
 		t.Fatalf("rows left after PurgeChatCommentDedup = %s, want 2", got)
