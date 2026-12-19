@@ -98,7 +98,31 @@ func projectRepos(projects []factoryv1.Project) []string {
 // A sponsored principal is a member of no such Room, so it reads none. access is X-Rooms-Access's
 // value for p; unverified names the repositories whose check failed, which read as unreadable.
 func (s *Server) projectViewer(ctx context.Context, p authn.Principal, repos []string, known map[string]bool) (projectview.Viewer, string, map[string]bool) {
-	if !p.Sponsored && s.Groups.IsAdmin(p) {
+	if p.Sponsored {
+		cfg, isChat := s.chatProviderOf(p.ID)
+		reads := make(map[string]bool, len(repos))
+		if isChat {
+			actx, cancel := context.WithTimeout(ctx, accessWait)
+			defer cancel()
+			for _, repo := range repos {
+				if !s.chatSponsoredRepoAllowed(p, repo) {
+					continue
+				}
+				if cfg.AllowPrivateRepos {
+					reads[repo] = true
+					continue
+				}
+				pub, err := s.chatRepoPublic(actx, repo)
+				if err != nil {
+					s.log().Warn("chat project visibility unverified, held private", "repository", repo, errAttr(err))
+					continue
+				}
+				reads[repo] = pub
+			}
+		}
+		return projectview.Viewer{CanRead: func(repo string) bool { return reads[repo] }}, accessOK, nil
+	}
+	if s.Groups.IsAdmin(p) {
 		return projectview.Viewer{Admin: true}, accessOK, nil
 	}
 	access := accessOK
@@ -166,13 +190,40 @@ func (s *Server) projectLive(ctx context.Context, p authn.Principal, projects []
 		return live
 	}
 	for i := range rows {
-		l := projectview.Live{NeedsYou: rows[i].NeedsYou > 0}
+		l := projectview.Live{NeedsYou: rows[i].NeedsYou > 0, Author: rows[i].Author}
 		if st := rows[i].Status; st != nil {
 			l.Status = &projectwire.Status{Kind: st.Kind, Icon: st.Icon, Text: st.Text}
 		}
 		live[rows[i].ID] = l
 	}
 	return live
+}
+
+// projectIndex returns every project p may see as index rows (open only unless withClosed),
+// sorted in index order, along with X-Rooms-Access's value.
+func (s *Server) projectIndex(ctx context.Context, p authn.Principal, withClosed bool) ([]projectwire.Row, string, error) {
+	all, err := s.projects(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	var kept []factoryv1.Project
+	for i := range all {
+		if withClosed || all[i].Status.State != factoryv1.ProjectClosed {
+			kept = append(kept, all[i])
+		}
+	}
+	viewer, access, _ := s.projectViewer(ctx, p, projectRepos(kept), nil)
+	live := s.projectLive(ctx, p, kept, viewer)
+	subs, _ := s.loadSubscriptions(ctx, p)
+	rows := []projectwire.Row{}
+	for i := range kept {
+		if view, ok := projectview.Filter(kept[i], viewer, live); ok {
+			view.Following = subs.followsProject(view.ID)
+			rows = append(rows, projectview.RowOf(view))
+		}
+	}
+	sortProjectRows(rows)
+	return rows, access, nil
 }
 
 // listProjects is GET /api/projects: one row per project the caller may see, the open ones
@@ -185,27 +236,11 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
-	all, err := s.projects(ctx)
+	rows, access, err := s.projectIndex(ctx, p, r.URL.Query().Get("closed") == "1")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	withClosed := r.URL.Query().Get("closed") == "1"
-	var kept []factoryv1.Project
-	for i := range all {
-		if withClosed || all[i].Status.State != factoryv1.ProjectClosed {
-			kept = append(kept, all[i])
-		}
-	}
-	viewer, access, _ := s.projectViewer(ctx, p, projectRepos(kept), nil)
-	live := s.projectLive(ctx, p, kept, viewer)
-	rows := []projectwire.Row{}
-	for i := range kept {
-		if view, ok := projectview.Filter(kept[i], viewer, live); ok {
-			rows = append(rows, projectview.RowOf(view))
-		}
-	}
-	sortProjectRows(rows)
 	w.Header().Set(accessHeader, access)
 	writeJSON(w, rows)
 }
@@ -271,6 +306,8 @@ func (s *Server) projectFor(ctx context.Context, id string, p authn.Principal) (
 	view, ok := projectview.Filter(project, viewer, s.projectLive(ctx, p, one, viewer))
 	switch {
 	case ok:
+		subs, _ := s.loadSubscriptions(ctx, p)
+		view.Following = subs.followsProject(view.ID)
 		return view, access, nil
 	case unverified[project.Spec.Repository]:
 		return projectwire.View{}, "", errAccessUnverified

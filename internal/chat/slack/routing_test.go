@@ -213,7 +213,7 @@ func TestEventsProposalControlIsVerifiedOnceThenActed(t *testing.T) {
 func TestSignedActInAChannelWithTheActOffIsDropped(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
 	eventsTransport(rig, newFakeVerify(t))
-	rig.replySaid("U02DEF", "1729.9001", "stop")
+	rig.threadMention("U02DEF", "1729.9001", "stop")
 	confirm := rig.lastPost()
 	id, value := confirmOf(t, confirm)
 	rig.app.Channels["C03"] = Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2} // stop turned off since
@@ -408,7 +408,7 @@ func TestEventsDecideAndActAreSilentWhenTheBrokerCannotVerify(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		rig, _ := actsRig(t, "stop")
 		eventsTransport(rig, newFakeVerify(t))
-		rig.replySaid("U02DEF", "1729.9001", "stop")
+		rig.threadMention("U02DEF", "1729.9001", "stop")
 		confirm := rig.lastPost()
 		id, value := confirmOf(t, confirm)
 		rig.broker.actAnswer = "unavailable"

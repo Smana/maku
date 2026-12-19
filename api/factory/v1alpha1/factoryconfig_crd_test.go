@@ -4,6 +4,8 @@ package v1alpha1
 
 import (
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -92,5 +94,45 @@ func TestFactoryResourceCRDsBoundEveryStringListAndMap(t *testing.T) {
 		spec, status := v.Properties["spec"], v.Properties["status"]
 		bounded(t, plural+".spec", &spec)
 		bounded(t, plural+".status", &status)
+	}
+}
+
+// RP11: a Repository's promotion intents are a map keyed by class, at most 32, each head and
+// digest a fixed-length lowercase hex string, each state one of five.
+func TestRepositoryCRDCarriesPromotionIntents(t *testing.T) {
+	_, crd := readCRD(t, "repositories")
+	p, ok := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["status"].Properties["promotions"]
+	if !ok {
+		t.Fatal("repositories status declares no promotions")
+	}
+	if p.XListType == nil || *p.XListType != "map" || len(p.XListMapKeys) != 1 || p.XListMapKeys[0] != "class" ||
+		p.MaxItems == nil || *p.MaxItems != 32 {
+		t.Fatalf("promotions: listType %v keys %v maxItems %v", p.XListType, p.XListMapKeys, p.MaxItems)
+	}
+	item := p.Items.Schema.Properties
+	for field, pattern := range map[string]string{"head": "^[0-9a-f]{40}$", "want": "^[0-9a-f]{64}$", "liftedHash": "^[0-9a-f]{64}$"} {
+		if item[field].Pattern != pattern {
+			t.Errorf("%s pattern %q, want %q", field, item[field].Pattern, pattern)
+		}
+	}
+	if got := len(item["state"].Enum); got != 5 {
+		t.Errorf("state enum has %d values, want 5", got)
+	}
+	if got := len(item["kind"].Enum); got != 2 {
+		t.Errorf("kind enum has %d values, want 2", got)
+	}
+	wantRequired := []string{"branch", "class", "head", "kind", "openedAt", "openedBy", "state", "want"}
+	gotRequired := append([]string(nil), p.Items.Schema.Required...)
+	sort.Strings(gotRequired)
+	if !slices.Equal(gotRequired, wantRequired) {
+		t.Errorf("required %v, want %v", gotRequired, wantRequired)
+	}
+	if item["openedAt"].Format != "date-time" {
+		t.Errorf("openedAt format %q, want date-time", item["openedAt"].Format)
+	}
+	for _, field := range []string{"class", "branch", "openedBy"} {
+		if m := item[field].MinLength; m == nil || *m != 1 {
+			t.Errorf("%s minLength %v, want 1", field, m)
+		}
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/prpattern"
@@ -64,6 +65,11 @@ type ActLog interface {
 // *redact.Redactor implements it.
 type Redactor interface {
 	Payload(ctx context.Context, raw json.RawMessage) (json.RawMessage, []string, error)
+}
+
+// MentionRecorder records @mentions extracted from a team_comment event. *store.Store implements it.
+type MentionRecorder interface {
+	RecordMentions(ctx context.Context, roomID string, seq int64, authorLogin string, targets []string) (int, error)
 }
 
 // Action is an act frame's action (docs/api.md, Actions).
@@ -153,9 +159,20 @@ type Actor struct {
 	OnReject func(ctx context.Context, reason string)
 	// OnSteer counts one steer_now attempt (rooms_steers_total{via, outcome}).
 	OnSteer func(ctx context.Context, via, outcome string)
+	// OnTeamComment counts one team_comment write attempt (rooms_team_comments_total{via, outcome}).
+	OnTeamComment func(ctx context.Context, via, outcome string)
+	// OnMention counts @mentions recorded from team_comment acts (rooms_mentions_total{via, outcome}).
+	OnMention func(ctx context.Context, via, outcome string, count int64)
 	// OnDecided observes a human decision's wait since its request
 	// (rooms_approval_decision_seconds).
 	OnDecided func(time.Duration)
+	// Mentions records @mentions extracted from team_comment events (best-effort after append).
+	// Server.Routes wires it from Server.Mentions when unset.
+	Mentions MentionRecorder
+	// AuthorLogin resolves p's linked GitHub login in room for team_comment author attribution
+	// and self-mention exclusion when Standing did not populate Login (for example, admins).
+	// Server.Routes wires it from Identity when unset.
+	AuthorLogin func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) string
 	// Now is the clock OnDecided's wait is measured on; nil means time.Now. Server.Routes
 	// hands it the Server's own when this one is unset.
 	Now func() time.Time
@@ -166,6 +183,16 @@ type Actor struct {
 	// hands it the Server's Identity and Access when this one is unset; nil refuses every
 	// digest-bound decision.
 	Writes func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (bool, error)
+	// Standing resolves p's verified GitHub standing on room's repository so Collaborator and
+	// Approver roles derive uniformly from GitHub (D2, D16). Server.Routes wires it from the
+	// Server's cached Identity and Access when unset; nil resolves with the zero GitHubStanding.
+	// A non-nil error fails the act closed before policy.Allowed (not_permitted on ErrInactive,
+	// access_unverified on lookup errors).
+	Standing func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error)
+	// ResolveGitHubLogin resolves a GitHub login (from an "@<login>" invite, D16) on repo to a
+	// room principal ("human:<sub>"), or returns a closed rejection code (not_linked,
+	// access_unverified). Server.Routes wires it from Identity and GitHubLink when unset.
+	ResolveGitHubLogin func(ctx context.Context, repo, login string) (principal, reject string)
 
 	mu          sync.Mutex
 	limiters    map[string]*rate.Limiter
@@ -226,6 +253,9 @@ const maxDecisionReason = 1 << 10
 // memberPrincipal is the Room CRD's pattern for a member.
 var memberPrincipal = regexp.MustCompile(`^human:[A-Za-z0-9@._-]{1,255}$`)
 
+// inviteGitHubLogin is GitHub's login syntax for "@<login>" room invites (D16).
+var inviteGitHubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+
 // limited takes one of principal's actions: 10/s, burst 20 (§4); per replica (P22).
 func (a *Actor) limited(principal string) bool {
 	return !a.allow(&a.limiters, principal, 10, 20)
@@ -244,7 +274,7 @@ func (a *Actor) allow(limiters *map[string]*rate.Limiter, principal string, r ra
 }
 
 var kinds = map[string]policy.Action{"remove_queued": policy.RemoveQueued, "replace_queued": policy.RemoveQueued, "promote_queued": policy.PromoteQueued,
-	"steer_now": policy.SteerNow,
+	"steer_now": policy.SteerNow, "team_comment": policy.TeamComment,
 	"interrupt": policy.Interrupt, "driver_request": policy.DriverRequest, "driver_give": policy.DriverGive,
 	"driver_take": policy.DriverTake, "start_run": policy.StartRun, "invite": policy.Invite, "close": policy.Close,
 	"decide": policy.Decide, "fork": policy.Fork,
@@ -329,7 +359,24 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if !ok {
 		return reject(rejectBadAction)
 	}
-	sub := a.Groups.Resolve(room, p, st.Driver, webUI)
+	var gh policy.GitHubStanding
+	if a.Standing != nil {
+		var standErr error
+		gh, standErr = a.Standing(ctx, room, p)
+		if standErr != nil {
+			if act.Kind == "steer_now" {
+				a.recordSteer(ctx, via, "refused")
+			}
+			if act.Kind == "team_comment" {
+				a.recordTeamComment(ctx, teamCommentMetricVia(via), "refused")
+			}
+			if errors.Is(standErr, ghidentity.ErrInactive) {
+				return reject(rejectNotPermitted)
+			}
+			return reject(reasonAccessUnverified)
+		}
+	}
+	sub := a.Groups.ResolveWithGitHub(room, p, st.Driver, webUI, gh)
 	allowed := policy.Allowed(sub, pa)
 	if act.Kind == "steer_now" && !sub.SystemHolder {
 		// D4: when a human holds the token, steer_now queues rather than overriding them;
@@ -339,6 +386,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if !allowed {
 		if act.Kind == "steer_now" {
 			a.recordSteer(ctx, via, "refused")
+		}
+		if act.Kind == "team_comment" {
+			a.recordTeamComment(ctx, teamCommentMetricVia(via), "refused")
 		}
 		return reject(rejectNotPermitted)
 	}
@@ -351,6 +401,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if st.Sealed && act.Kind != "retry" && (act.Kind != "fork" || sub.Role < policy.Owner) {
 		if act.Kind == "steer_now" {
 			a.recordSteer(ctx, via, "refused")
+		}
+		if act.Kind == "team_comment" {
+			a.recordTeamComment(ctx, teamCommentMetricVia(via), "refused")
 		}
 		return reject(rejectSealed)
 	}
@@ -387,6 +440,8 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		ack.Result, why = a.approve(ctx, p, room, act)
 	case "steer_now":
 		ev, ack.Result, why = a.steerNow(ctx, p, room, st, sub, act, via, d)
+	case "team_comment":
+		ev, why = a.teamComment(ctx, p, room, gh, act, via, d)
 	default:
 		ev, why = a.dispatch(ctx, p, room, st, act, via, d)
 	}
@@ -817,6 +872,117 @@ func (a *Actor) recordSteer(ctx context.Context, via, outcome string) {
 	}
 }
 
+func (a *Actor) recordTeamComment(ctx context.Context, via, outcome string) {
+	if a.OnTeamComment != nil {
+		a.OnTeamComment(ctx, via, outcome)
+	}
+}
+
+func (a *Actor) recordMention(ctx context.Context, via, outcome string, count int64) {
+	if a.OnMention != nil && count > 0 {
+		a.OnMention(ctx, via, outcome, count)
+	}
+}
+
+func teamCommentVia(via string) (string, bool) {
+	switch via {
+	case ViaWeb:
+		return "web", true
+	case ViaCLI, "cli":
+		return "cli", true
+	case "slack":
+		return "slack", true
+	default:
+		return "", false
+	}
+}
+
+func teamCommentMetricVia(via string) string {
+	if v, ok := teamCommentVia(via); ok {
+		return v
+	}
+	return "other"
+}
+
+// teamComment appends a human-only team discussion message (D4, D5, D15): never queued, never
+// steered, never exposed to agent room_read or briefs, and refused from MCP surfaces. Text is
+// validated and redacted before mention extraction and persistence; mentions are stored best-effort.
+func (a *Actor) teamComment(ctx context.Context, p authn.Principal, room *v1alpha1.Room, gh policy.GitHubStanding, act Action, via string, d envelope.Draft) (envelope.Event, string) {
+	cv, ok := teamCommentVia(via)
+	if !ok {
+		a.recordTeamComment(ctx, "other", "refused")
+		return envelope.Event{}, rejectNotPermitted
+	}
+	delivery := envelope.DeliveryNone
+	if act.Delivery != "" {
+		delivery = envelope.Delivery(act.Delivery)
+	}
+	payload := envelope.MessagePayload{
+		Kind:     envelope.KindTeamComment,
+		Text:     act.Text,
+		Delivery: delivery,
+		Via:      cv,
+	}
+	if err := payload.ValidateTeamComment(); err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, rejectBadAction
+	}
+	d.Type, d.Payload = envelope.Message, envelope.Must(payload)
+	d, err := a.redacted(ctx, d)
+	if err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, rejectLogUnavailable
+	}
+	var stored envelope.MessagePayload
+	if err := json.Unmarshal(d.Payload, &stored); err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, rejectLogUnavailable
+	}
+	authorLogin := strings.ToLower(strings.TrimSpace(gh.Login))
+	if authorLogin == "" && a.AuthorLogin != nil {
+		authorLogin = strings.ToLower(strings.TrimSpace(a.AuthorLogin(ctx, room, p)))
+	}
+	if !validHumanGitHubLogin(authorLogin) {
+		authorLogin = ""
+	}
+	rawMentions := envelope.ExtractMentions(stored.Text)
+	var mentions []string
+	for _, m := range rawMentions {
+		if authorLogin != "" && m == authorLogin {
+			continue
+		}
+		mentions = append(mentions, m)
+	}
+	if len(mentions) > 0 {
+		// Mentions were extracted from redacted text via envelope.ExtractMentions (already bounded
+		// to MaxTeamMentions valid lowercase logins); do not re-check len(stored.Text) <= MaxHumanMessage
+		// because [REDACTED:<rule>] substitution can legitimately expand a near-cap comment.
+		stored.Mentions = mentions
+		d.Payload = envelope.Must(stored)
+	}
+	ev, dup, err := a.Log.Append(ctx, d)
+	if err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, reason(err)
+	}
+	if dup {
+		a.recordTeamComment(ctx, cv, "duplicate")
+		return ev, ""
+	}
+	a.recordTeamComment(ctx, cv, "accepted")
+	if len(mentions) > 0 && a.Mentions != nil {
+		n, merr := a.Mentions.RecordMentions(ctx, room.Name, ev.Seq, authorLogin, mentions)
+		if merr != nil {
+			if a.Logger != nil {
+				a.Logger.WarnContext(ctx, "team comment appended, mentions not recorded", "room", room.Name, "seq", ev.Seq, errAttr(merr))
+			}
+		} else if n > 0 {
+			a.recordMention(ctx, cv, "recorded", int64(n))
+		}
+	}
+	return ev, ""
+}
+
 func (a *Actor) takeSteerSlot(runID, principal string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -962,9 +1128,27 @@ func (a *Actor) receives(room *v1alpha1.Room, st store.RoomState, to string) boo
 	return strings.HasPrefix(to, "human:") && sub.Role >= policy.Collaborator
 }
 
-// invite adds or changes a member on the Room CR and records it (§1: owner only).
+// invite adds or changes a member on the Room CR and records it (§1: owner only). Principal may be
+// a raw "human:<sub>" or "@<github-login>" resolved through ResolveGitHubLogin (D16).
 func (a *Actor) invite(ctx context.Context, room *v1alpha1.Room, st store.RoomState, act Action, d envelope.Draft) (envelope.Event, string) {
-	if !memberPrincipal.MatchString(act.Principal) || policy.ParseRole(act.MemberRole) == policy.None {
+	if policy.ParseRole(act.MemberRole) == policy.None {
+		return envelope.Event{}, rejectBadAction
+	}
+	principal := act.Principal
+	if login, ok := strings.CutPrefix(principal, "@"); ok {
+		if !inviteGitHubLogin.MatchString(login) {
+			return envelope.Event{}, rejectBadAction
+		}
+		if a.ResolveGitHubLogin == nil {
+			return envelope.Event{}, slackNotLinked
+		}
+		var why string
+		principal, why = a.ResolveGitHubLogin(ctx, room.Spec.Repository, login)
+		if why != "" {
+			return envelope.Event{}, why
+		}
+	}
+	if !memberPrincipal.MatchString(principal) {
 		return envelope.Event{}, rejectBadAction
 	}
 	if a.Rooms == nil {
@@ -973,18 +1157,18 @@ func (a *Actor) invite(ctx context.Context, room *v1alpha1.Room, st store.RoomSt
 	updated := room.DeepCopy()
 	members := []v1alpha1.Member{}
 	for _, m := range updated.Spec.Members {
-		if m.Principal != act.Principal {
+		if m.Principal != principal {
 			members = append(members, m)
 		}
 	}
 	if len(members) >= 20 { // the CRD's MaxItems
 		return envelope.Event{}, rejectBadAction
 	}
-	members = append(members, v1alpha1.Member{Principal: act.Principal, Role: act.MemberRole, Approver: act.Approver})
+	members = append(members, v1alpha1.Member{Principal: principal, Role: act.MemberRole, Approver: act.Approver})
 	updated.Spec.Members = members
 	// The token stays with a collaborator or better: the holder hands it over before
 	// being demoted (review 4.2 M6).
-	if act.Principal == st.Driver &&
+	if principal == st.Driver &&
 		a.Groups.Resolve(updated, authn.Principal{Kind: envelope.ActorHuman, ID: st.Driver}, "", true).Role < policy.Collaborator {
 		return envelope.Event{}, rejectBadAction
 	}
@@ -999,7 +1183,7 @@ func (a *Actor) invite(ctx context.Context, room *v1alpha1.Room, st store.RoomSt
 		return envelope.Event{}, rejectLogUnavailable
 	}
 	d.Type = envelope.Participant
-	d.Payload = envelope.Must(envelope.ParticipantPayload{Principal: act.Principal, Change: "role_changed",
+	d.Payload = envelope.Must(envelope.ParticipantPayload{Principal: principal, Change: "role_changed",
 		Role: act.MemberRole, Approver: act.Approver})
 	return done3(a.Log.Append(ctx, d))
 }

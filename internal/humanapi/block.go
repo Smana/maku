@@ -28,12 +28,12 @@ func (s *Server) otherWaitingCount(ctx context.Context, p authn.Principal, exclu
 	if !s.Needs || p.Sponsored {
 		return 0
 	}
-	items, _, _, _, err := s.needsScan(ctx, p, needsFilter{})
+	res, err := s.needsScan(ctx, p, needsFilter{})
 	if err != nil {
 		return 0
 	}
 	n := 0
-	for _, it := range items {
+	for _, it := range res.items {
 		if it.Room != excludeRoom {
 			n++
 		}
@@ -45,9 +45,11 @@ func (s *Server) otherWaitingCount(ctx context.Context, p authn.Principal, exclu
 // cond is non-empty when called from wait (condEnded, condPROpened, condNeedsYou).
 func (s *Server) taskBlock(ctx context.Context, p authn.Principal, env taskEnvelope, cond string) (roomview.BlockState, string, string) {
 	in := roomview.BlockIn{
-		Repo:    env.sum.Status.Repository,
-		PageURL: env.URL,
-		Waiting: s.otherWaitingCount(ctx, p, env.Room),
+		Author:       env.Author,
+		TeamComments: env.TeamComments,
+		Repo:         env.sum.Status.Repository,
+		PageURL:      env.URL,
+		Waiting:      s.otherWaitingCount(ctx, p, env.Room),
 	}
 	if env.sum.Status.Issue != nil {
 		in.Issue = env.sum.Status.Issue.Number
@@ -87,6 +89,12 @@ func (s *Server) taskBlock(ctx context.Context, p authn.Principal, env taskEnvel
 		if cond != "" {
 			agent = "Tell the developer how the task ended."
 		}
+	case cond == condMentioned:
+		in.State = roomview.BlockNeedsYou
+		in.Status = "Mentioned in Team"
+		in.Need = &summary.Need{Kind: summary.NeedMention, What: "you were mentioned in Team"}
+		in.Next = "open the Team tab on the task page to reply."
+		agent = "Tell the developer they were mentioned in Team and show the task page link; never reply into Team for them."
 	case env.Question != nil:
 		in.State = roomview.BlockNeedsYou
 		in.Status = "Waiting on your answer"

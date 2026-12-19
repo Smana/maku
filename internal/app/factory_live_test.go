@@ -17,14 +17,25 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	toolscache "k8s.io/client-go/tools/cache"
+	"sigs.k8s.io/controller-runtime/pkg/cache/informertest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllertest"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/intake"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
+	"github.com/Smana/maku/internal/factory/statuswriter"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
 
@@ -643,4 +654,105 @@ func TestRepoConnsWriteGitPrefersMergerAndFallsBackToFactory(t *testing.T) {
 	if got, ok := c.writeGit("o/unknown"); ok || got != nil {
 		t.Fatalf("unknown repo: got (%v, %v), want (nil, false)", got, ok)
 	}
+}
+
+// RP1: a Repository whose promotions changed kicks the recognizer on every replica, so a follower
+// lifts a recognised promotion without waiting for a pass; any other change does not.
+func TestPromotionKicksHearOnlyAPromotionsChange(t *testing.T) {
+	repo := func(state string) *factoryv1.Repository {
+		r := &factoryv1.Repository{}
+		r.Status.Authority = "repository"
+		if state != "" {
+			r.Status.Promotions = []factoryv1.PromotionIntent{{Class: "docs-links", State: state, PullRequest: 93}}
+		}
+		return r
+	}
+	moved := repo(factoryv1.PromotionOpen)
+	moved.Generation, moved.ResourceVersion = 2, "7"
+	for _, tc := range []struct {
+		name       string
+		prev, next any
+		kicks      bool
+	}{
+		{"an intent recognized", repo(factoryv1.PromotionOpen), repo(factoryv1.PromotionRecognized), true},
+		{"an intent written", repo(""), repo(factoryv1.PromotionOpen), true},
+		{"an intent dropped", repo(factoryv1.PromotionOpen), repo(""), true},
+		{"the same promotions", repo(factoryv1.PromotionOpen), moved, false},
+		{"not a Repository", &corev1.ConfigMap{}, &corev1.ConfigMap{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kicks := 0
+			promotionKicks(func() { kicks++ }).OnUpdate(tc.prev, tc.next)
+			if (kicks == 1) != tc.kicks {
+				t.Fatalf("kicks %d, want kick %v", kicks, tc.kicks)
+			}
+		})
+	}
+	kicks := 0
+	h := promotionKicks(func() { kicks++ })
+	h.OnAdd(repo(factoryv1.PromotionRecognized), true)
+	h.OnAdd(repo(""), true)
+	if kicks != 1 {
+		t.Fatalf("adds kicked %d times, want once, for the Repository holding promotions", kicks)
+	}
+	h.OnDelete(repo(factoryv1.PromotionRecognized))
+	h.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: repo(factoryv1.PromotionOpen)})
+	if kicks != 1 {
+		t.Fatal("a deleted Repository kicked: its intents went with it")
+	}
+}
+
+// watchPromotions hangs promotionKicks on the cached Repository informer, and starts no informer
+// when the cache was not configured for the kind (the API server does not serve it).
+func TestWatchPromotionsUsesTheCachedRepositoryInformer(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := factoryv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	inf := controllertest.NewFakeInformer()
+	informers := &informertest.FakeInformers{Scheme: scheme,
+		InformersByGVK: map[schema.GroupVersionKind]toolscache.SharedIndexInformer{factoryv1.GroupVersion.WithKind("Repository"): inf}}
+	kicks := 0
+	if err := watchPromotions(t.Context(), informers, []client.Object{&factoryv1.MergePolicy{}}, func() { kicks++ }); err != nil {
+		t.Fatal(err)
+	}
+	if err := watchPromotions(t.Context(), &informertest.FakeInformers{Error: errors.New("started")}, []client.Object{&factoryv1.Factory{}}, func() { kicks++ }); err != nil {
+		t.Fatalf("started an informer the cache was not configured for: %v", err)
+	}
+	if err := watchPromotions(t.Context(), informers, []client.Object{&factoryv1.MergePolicy{}, &factoryv1.Repository{}}, func() { kicks++ }); err != nil {
+		t.Fatal(err)
+	}
+	prev := &factoryv1.Repository{}
+	next := prev.DeepCopy()
+	next.Status.Promotions = []factoryv1.PromotionIntent{{Class: "docs-links", State: factoryv1.PromotionRecognized, PullRequest: 93}}
+	inf.Update(prev, next)
+	if kicks != 1 {
+		t.Fatalf("kicks %d, want one for the promotions change", kicks)
+	}
+}
+
+// RP1: the recognizer is a runnable every replica starts (it needs no leader election; it asks
+// Leader itself), and building it hooks its kicks into the watcher and the evidence service.
+func TestNewRecognizerRunsOnEveryReplica(t *testing.T) {
+	w, ev := &mergepolicy.Watch{}, &evidence.Service{}
+	leads := false
+	var r manager.Runnable = newRecognizer(nil, &statuswriter.Writer{}, w, ev, nil, (&repoConns{}).promotionForge, func() bool { return leads }, slog.New(slog.DiscardHandler))
+	le, ok := r.(manager.LeaderElectionRunnable)
+	if !ok || le.NeedLeaderElection() {
+		t.Fatal("the recognizer would start on the leader only: followers must reapply lifts")
+	}
+	rec := r.(*promote.Recognizer)
+	if rec.Leader == nil || rec.Leader() {
+		t.Fatal("Leader does not read the manager's election")
+	}
+	leads = true
+	if !rec.Leader() {
+		t.Fatal("Leader does not follow the election")
+	}
+	if w.OnDemotionChange == nil || ev.OnRead == nil || rec.Evidence == nil || rec.Forge == nil {
+		t.Fatalf("kicks or reads not wired: demotion %v, read %v, evidence %v, forge %v", w.OnDemotionChange != nil, ev.OnRead != nil, rec.Evidence != nil, rec.Forge != nil)
+	}
+	w.OnDemotionChange() // never blocks: both kicks coalesce
+	w.OnDemotionChange()
+	ev.OnRead("o/r")
 }

@@ -238,6 +238,15 @@ type Set struct {
 	// steerLinks is rooms_steer_links_total{outcome} (MCP steer link drafts): drafted, opened,
 	// sent or expired. No room label.
 	steerLinks metric.Int64Counter
+	// subscriptions is rooms_subscriptions_total{target,action}: room or project follow, mute or
+	// delete actions. Closed label sets only.
+	subscriptions metric.Int64Counter
+	// teamComments is rooms_team_comments_total{via,outcome}: team discussion writes by surface and
+	// closed outcome. Closed label sets only.
+	teamComments metric.Int64Counter
+	// mentions is rooms_mentions_total{via,outcome}: @mention recordings and reads by surface and
+	// closed outcome. Closed label sets only.
+	mentions metric.Int64Counter
 
 	meter             metric.Meter
 	appended          metric.Int64Counter
@@ -426,6 +435,15 @@ func New(meter metric.Meter) (*Set, error) {
 	s.steerLinks, err = meter.Int64Counter("rooms_steer_links_total",
 		metric.WithDescription("MCP steer link draft outcomes, by outcome (drafted, opened, sent, expired). No room label."))
 	check(err)
+	s.subscriptions, err = meter.Int64Counter("rooms_subscriptions_total",
+		metric.WithDescription("Room and project subscription changes, by target and action."))
+	check(err)
+	s.teamComments, err = meter.Int64Counter("rooms_team_comments_total",
+		metric.WithDescription("Team comment write attempts, by surface and closed outcome."))
+	check(err)
+	s.mentions, err = meter.Int64Counter("rooms_mentions_total",
+		metric.WithDescription("Team comment @mentions recorded and marked read, by surface and closed outcome."))
+	check(err)
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -591,14 +609,20 @@ var (
 		"text_hash_mismatch": true, "action_mismatch": true, "target_mismatch": true, "not_requester": true,
 		"confirm_expired": true, "downgrade_refused": true, "unsigned_refused": true, "too_large": true,
 		"malformed": true, "unavailable": true, "not_permitted": true, "thread_conflict": true}
-	chatActionNames    = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
-	chatActionResults  = map[string]bool{"ok": true, "refused": true, "error": true}
-	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
-	steerVias          = map[string]bool{"web": true, "slack": true}
-	steerOutcomes      = map[string]bool{"delivered": true, "queued": true, "refused": true}
-	steerLinkOutcomes  = map[string]bool{"drafted": true, "opened": true, "sent": true, "expired": true}
-	knowledgeToolNames = map[string]bool{"kb_search": true, "kb_get": true}
-	knowledgeOutcomes  = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
+	chatActionNames     = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
+	chatActionResults   = map[string]bool{"ok": true, "refused": true, "error": true}
+	chatActionProofs    = map[string]bool{"signed": true, "unsigned": true}
+	steerVias           = map[string]bool{"web": true, "slack": true}
+	steerOutcomes       = map[string]bool{"delivered": true, "queued": true, "refused": true}
+	steerLinkOutcomes   = map[string]bool{"drafted": true, "opened": true, "sent": true, "expired": true}
+	subscriptionTargets = map[string]bool{"room": true, "project": true}
+	subscriptionActions = map[string]bool{"follow": true, "mute": true, "delete": true}
+	teamCommentVias     = map[string]bool{"web": true, "slack": true, "cli": true}
+	teamCommentOutcomes = map[string]bool{"accepted": true, "refused": true, "duplicate": true, "restricted": true}
+	mentionVias         = map[string]bool{"web": true, "slack": true, "cli": true}
+	mentionOutcomes     = map[string]bool{"recorded": true, "read": true}
+	knowledgeToolNames  = map[string]bool{"kb_search": true, "kb_get": true}
+	knowledgeOutcomes   = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
 	lessonStates = map[string]bool{"active": true, "proposed": true, "stopped": true, "suspended": true,
 		"dormant": true, "codified": true, "dismissed": true}
@@ -691,6 +715,33 @@ func (s *Set) Steer(ctx context.Context, via, outcome string) {
 // Any other value is counted as other so the label stays closed.
 func (s *Set) SteerLink(ctx context.Context, outcome string) {
 	s.steerLinks.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(steerLinkOutcomes, outcome))))
+}
+
+// Subscription counts one room or project subscription change: target is room or project,
+// action is follow, mute or delete. Any other value is counted as other so labels stay closed.
+func (s *Set) Subscription(ctx context.Context, target, action string) {
+	s.subscriptions.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("target", closed(subscriptionTargets, target)),
+		attribute.String("action", closed(subscriptionActions, action))))
+}
+
+// TeamComment counts one team_comment write attempt: via is web, slack or cli, and outcome is
+// accepted, refused, duplicate or restricted. Any other value is counted as other so labels stay closed.
+func (s *Set) TeamComment(ctx context.Context, via, outcome string) {
+	s.teamComments.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("via", closed(teamCommentVias, via)),
+		attribute.String("outcome", closed(teamCommentOutcomes, outcome))))
+}
+
+// Mention counts @mention records or reads: via is web, slack or cli, and outcome is recorded or
+// read. Non-positive count is a no-op; any other label value is counted as other so labels stay closed.
+func (s *Set) Mention(ctx context.Context, via, outcome string, count int64) {
+	if count <= 0 {
+		return
+	}
+	s.mentions.Add(ctx, count, metric.WithAttributes(
+		attribute.String("via", closed(mentionVias, via)),
+		attribute.String("outcome", closed(mentionOutcomes, outcome))))
 }
 
 // CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or
@@ -870,11 +921,14 @@ func (s *Set) IntentClassifySeconds(ctx context.Context, d time.Duration) {
 // The App makes one with NewSlackProposals rather than building a Set: Set is the broker's, and a meter
 // that carries it serves maku_rooms_approvals_pending 0 even with no room at all.
 type SlackProposals struct {
-	updates     metric.Int64Counter
-	answers     metric.Int64Counter
-	projections metric.Int64Counter
-	intents     metric.Int64Counter
-	abandoned   metric.Int64Counter
+	updates          metric.Int64Counter
+	answers          metric.Int64Counter
+	projections      metric.Int64Counter
+	intents          metric.Int64Counter
+	abandoned        metric.Int64Counter
+	feedThreads      metric.Int64Counter
+	modalSubmissions metric.Int64Counter
+	projectCards     metric.Int64Counter
 }
 
 // NewSlackProposals makes both proposal families on meter.
@@ -905,6 +959,18 @@ func NewSlackProposals(meter metric.Meter) (*SlackProposals, error) {
 	if p.abandoned, err = meter.Int64Counter("slack_coordination_bind_abandoned_total",
 		metric.WithDescription("Coordination parents whose room could not be bound to their Slack thread within the budget.")); err != nil {
 		return nil, fmt.Errorf("metrics: slack_coordination_bind_abandoned_total: %w", err)
+	}
+	if p.feedThreads, err = meter.Int64Counter("slack_feed_threads_total",
+		metric.WithDescription("Universal repository channel feed thread operations, by feedMode and closed outcome (D8).")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_feed_threads_total: %w", err)
+	}
+	if p.modalSubmissions, err = meter.Int64Counter("slack_modal_submissions_total",
+		metric.WithDescription("Native Slack modal submissions handled, by closed action and outcome (D10).")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_modal_submissions_total: %w", err)
+	}
+	if p.projectCards, err = meter.Int64Counter("slack_project_cards_total",
+		metric.WithDescription("Live Project card updates in Slack umbrella channels, by closed outcome (D11).")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_project_cards_total: %w", err)
 	}
 	return &p, nil
 }
@@ -1045,6 +1111,72 @@ func (s *Set) WebhookDisabled(ctx context.Context, subscriber string, disabled b
 // CoordinationBindAbandoned counts one coordination parent the Slack App gave up binding to its thread
 // (slack_coordination_bind_abandoned_total).
 func (p *SlackProposals) CoordinationBindAbandoned(ctx context.Context) { p.abandoned.Add(ctx, 1) }
+
+func feedModeLabel(mode string) string {
+	switch mode {
+	case "all", "quiet":
+		return mode
+	}
+	return "other"
+}
+
+func feedOutcomeLabel(outcome string) string {
+	switch outcome {
+	case "opened", "updated", "restricted", "error":
+		return outcome
+	}
+	return "other"
+}
+
+// FeedThread counts one universal repository channel feed thread operation under
+// maku_slack_feed_threads_total{mode, outcome} (D8).
+func (p *SlackProposals) FeedThread(ctx context.Context, mode, outcome string) {
+	p.feedThreads.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("mode", feedModeLabel(mode)),
+		attribute.String("outcome", feedOutcomeLabel(outcome)),
+	))
+}
+
+func modalActionLabel(action string) string {
+	switch action {
+	case "answer", "plan_revise", "queue":
+		return action
+	}
+	return "other"
+}
+
+func modalOutcomeLabel(outcome string) string {
+	switch outcome {
+	case "ok", "refused", "error":
+		return outcome
+	}
+	return "other"
+}
+
+// ModalSubmission counts one native Slack modal submission under
+// maku_slack_modal_submissions_total{action, outcome} (D10).
+func (p *SlackProposals) ModalSubmission(ctx context.Context, action, outcome string) {
+	p.modalSubmissions.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("action", modalActionLabel(action)),
+		attribute.String("outcome", modalOutcomeLabel(outcome)),
+	))
+}
+
+func projectCardOutcomeLabel(outcome string) string {
+	switch outcome {
+	case "opened", "updated", "restricted", "error":
+		return outcome
+	}
+	return "other"
+}
+
+// ProjectCard counts one live Project card update in Slack under
+// maku_slack_project_cards_total{outcome} (D11).
+func (p *SlackProposals) ProjectCard(ctx context.Context, outcome string) {
+	p.projectCards.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("outcome", projectCardOutcomeLabel(outcome)),
+	))
+}
 
 // LessonCount is one repository and state observation for learning_lessons.
 type LessonCount struct {

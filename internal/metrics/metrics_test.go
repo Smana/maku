@@ -838,6 +838,115 @@ func TestSlackCoordinationProjectionCounter(t *testing.T) {
 	}
 }
 
+// D8: universal repo channel feed operations are counted by closed feedMode and outcome under maku_.
+func TestSlackFeedThreadsCounter(t *testing.T) {
+	if got := MakuName("slack_feed_threads_total"); got != "maku_slack_feed_threads_total" {
+		t.Fatalf("MakuName = %q, want maku_slack_feed_threads_total", got)
+	}
+	ctx := t.Context()
+	exp, err := NewExporter(SlackBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.FeedThread(ctx, "all", "opened")
+	p.FeedThread(ctx, "quiet", "updated")
+	p.FeedThread(ctx, "all", "restricted")
+	p.FeedThread(ctx, "quiet", "error")
+	p.FeedThread(ctx, "C03/secret", "bogus")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_slack_feed_threads_total{mode="all",outcome="opened"} 1`,
+		`maku_slack_feed_threads_total{mode="quiet",outcome="updated"} 1`,
+		`maku_slack_feed_threads_total{mode="all",outcome="restricted"} 1`,
+		`maku_slack_feed_threads_total{mode="quiet",outcome="error"} 1`,
+		`maku_slack_feed_threads_total{mode="other",outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret") || strings.Contains(body, "bogus") {
+		t.Fatal("an unbounded value reached a label")
+	}
+}
+
+// D10: native Slack modal submissions are counted by closed action and outcome under maku_.
+func TestSlackModalSubmissionsCounter(t *testing.T) {
+	if got := MakuName("slack_modal_submissions_total"); got != "maku_slack_modal_submissions_total" {
+		t.Fatalf("MakuName = %q, want maku_slack_modal_submissions_total", got)
+	}
+	ctx := t.Context()
+	exp, err := NewExporter(SlackBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ModalSubmission(ctx, "answer", "ok")
+	p.ModalSubmission(ctx, "plan_revise", "refused")
+	p.ModalSubmission(ctx, "queue", "error")
+	p.ModalSubmission(ctx, "secret_action", "bogus_outcome")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_slack_modal_submissions_total{action="answer",outcome="ok"} 1`,
+		`maku_slack_modal_submissions_total{action="plan_revise",outcome="refused"} 1`,
+		`maku_slack_modal_submissions_total{action="queue",outcome="error"} 1`,
+		`maku_slack_modal_submissions_total{action="other",outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret_action") || strings.Contains(body, "bogus_outcome") {
+		t.Fatal("an unbounded value reached a label")
+	}
+}
+
+// D11: live Project card updates in Slack are counted by closed outcome under maku_.
+func TestSlackProjectCardsCounter(t *testing.T) {
+	if got := MakuName("slack_project_cards_total"); got != "maku_slack_project_cards_total" {
+		t.Fatalf("MakuName = %q, want maku_slack_project_cards_total", got)
+	}
+	ctx := t.Context()
+	exp, err := NewExporter(SlackBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ProjectCard(ctx, "opened")
+	p.ProjectCard(ctx, "updated")
+	p.ProjectCard(ctx, "restricted")
+	p.ProjectCard(ctx, "error")
+	p.ProjectCard(ctx, "secret_project")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_slack_project_cards_total{outcome="opened"} 1`,
+		`maku_slack_project_cards_total{outcome="updated"} 1`,
+		`maku_slack_project_cards_total{outcome="restricted"} 1`,
+		`maku_slack_project_cards_total{outcome="error"} 1`,
+		`maku_slack_project_cards_total{outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret_project") {
+		t.Fatal("an unbounded value reached a label")
+	}
+}
+
 // Stage 6: a promotion record counts by repository, class and a closed change; ids never reach a label.
 func TestPolicyChangeIsBounded(t *testing.T) {
 	ctx := t.Context()
@@ -1239,5 +1348,80 @@ func TestSteerLinkMetric(t *testing.T) {
 	}
 	if strings.Contains(body, "bogus") {
 		t.Errorf("unbounded outcome leaked into metrics:\n%s", body)
+	}
+}
+
+func TestSubscriptionMetric(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Subscription(ctx, "room", "follow")
+	s.Subscription(ctx, "room", "mute")
+	s.Subscription(ctx, "project", "follow")
+	s.Subscription(ctx, "project", "delete")
+	s.Subscription(ctx, "bogus", "weird")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_subscriptions_total{action="follow",target="room"} 1`,
+		`maku_rooms_subscriptions_total{action="mute",target="room"} 1`,
+		`maku_rooms_subscriptions_total{action="follow",target="project"} 1`,
+		`maku_rooms_subscriptions_total{action="delete",target="project"} 1`,
+		`maku_rooms_subscriptions_total{action="other",target="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "bogus") || strings.Contains(body, "weird") {
+		t.Errorf("unbounded label leaked into metrics:\n%s", body)
+	}
+}
+
+func TestTeamCommentAndMentionMetrics(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TeamComment(ctx, "web", "accepted")
+	s.TeamComment(ctx, "cli", "refused")
+	s.TeamComment(ctx, "slack", "duplicate")
+	s.TeamComment(ctx, "slack", "restricted")
+	s.TeamComment(ctx, "bogus", "weird")
+	s.Mention(ctx, "web", "recorded", 2)
+	s.Mention(ctx, "cli", "recorded", 1)
+	s.Mention(ctx, "web", "read", 3)
+	s.Mention(ctx, "web", "read", 0) // zero is a no-op
+	s.Mention(ctx, "bogus", "weird", 1)
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_team_comments_total{outcome="accepted",via="web"} 1`,
+		`maku_rooms_team_comments_total{outcome="refused",via="cli"} 1`,
+		`maku_rooms_team_comments_total{outcome="duplicate",via="slack"} 1`,
+		`maku_rooms_team_comments_total{outcome="restricted",via="slack"} 1`,
+		`maku_rooms_team_comments_total{outcome="other",via="other"} 1`,
+		`maku_rooms_mentions_total{outcome="recorded",via="web"} 2`,
+		`maku_rooms_mentions_total{outcome="recorded",via="cli"} 1`,
+		`maku_rooms_mentions_total{outcome="read",via="web"} 3`,
+		`maku_rooms_mentions_total{outcome="other",via="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "bogus") || strings.Contains(body, "weird") {
+		t.Errorf("unbounded label leaked into metrics:\n%s", body)
 	}
 }

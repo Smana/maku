@@ -94,10 +94,18 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if e.Type == "routine.paused" {
 		return a.deliverRoutinePaused(ctx, e)
 	}
+	if e.Type == "project.updated" {
+		return a.deliverProjectUpdated(ctx, e)
+	}
 	if !roomRE.MatchString(e.Room) {
 		return "ignored"
 	}
-	if e.Type != "room.waiting_for_human" {
+	// Serialize per-room webhook handling so concurrent events for the same room never race to open
+	// duplicate feed roots or overwrite newer root state with an older transition.
+	unlock := a.rooms.lockKey(e.Room)
+	defer unlock()
+
+	if e.Type != "room.waiting_for_human" && e.Type != "room.team_comment" {
 		// Any other transition ends the room's pause round, however it was decided (Slack, GitHub or
 		// the Room UI): its next pause is a new card.
 		a.pauses.settle(e.Room)
@@ -109,11 +117,30 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		a.log().Warn("thread map get failed", "room", e.Room, "err", err)
 		return "error"
 	}
+	rootHandled := false
 	if !found {
 		if e.Source == "routine" {
 			return a.deliverUpkeep(ctx, e)
 		}
-		return "ignored" // a room that was not filed from Slack
+		var opened, restricted bool
+		var out string
+		th, opened, restricted, out = a.deliverFeedOpen(ctx, e)
+		if out == "error" || out == "ignored" {
+			return out
+		}
+		if opened {
+			// room.task_triaged is announced by the root message itself; restricted private rooms
+			// never post repo-bearing thread replies (Lock 3). Actionable opening events (quiet mode
+			// or missed triage) fall through to post their thread card/line and record EndMessage.
+			if e.Type == "room.task_triaged" || restricted {
+				return "posted"
+			}
+			rootHandled = true
+		}
+	}
+	// D9: mirror non-Slack Team comments into the bound non-DM thread (Lock 3 enforced by broker).
+	if e.Type == "room.team_comment" {
+		return a.deliverTeamComment(ctx, th, e)
 	}
 	// v4: a coordination parent's thread is told only what its channel may see of the family now.
 	if th.Coordination {
@@ -122,6 +149,33 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			return "ignored"
 		}
 		return a.deliverCoordination(ctx, th, ch, e.Room)
+	}
+	ch, served := a.channelOf(th.Channel)
+	if !served {
+		return "ignored"
+	}
+	// D8 + Lock 3: for universal feed threads, update the live-edited root message in place on
+	// meaningful transitions and enforce Lock 3 restriction across ALL events so private rooms never
+	// post unredacted replies under the restricted stub.
+	if th.RootMessageID != "" && !th.IsDM && !rootHandled {
+		if feedUpdateEvent(e.Type) {
+			restricted, uerr := a.updateFeedRoot(ctx, e, th, ch)
+			if uerr != nil {
+				return "error"
+			}
+			if restricted {
+				return "posted"
+			}
+			rootHandled = true
+		} else {
+			restricted, retryable := a.feedThreadRestricted(ctx, e)
+			if retryable {
+				return "error"
+			}
+			if restricted {
+				return "ignored"
+			}
+		}
 	}
 	// §5: a forge.push wait in a channel that draws cards is one card, posted or updated by its
 	// approval id. Everything else keeps today's line, with no button.
@@ -134,14 +188,10 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	// delivery itself is never the `error` the broker retries — a card the App cannot rewrite stays
 	// readable, and the store refuses a press on it anyway.
 	if e.Type == "room.approval_closed" {
-		if ch, served := a.Channels[th.Channel]; served && ch.Approvals {
+		if ch.Approvals {
 			a.count(ctx, "webhooks", a.closeCard(ctx, th, e))
 			return countedInPlace
 		}
-	}
-	ch, served := a.channelOf(th.Channel)
-	if !served {
-		return "ignored"
 	}
 	isUpkeep := ch.Upkeep != nil && e.Source == "routine"
 	if isUpkeep && e.Type == "room.ended" && e.Reason == "no_op" {
@@ -156,6 +206,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			wantMerged = ch.Upkeep.notifies("room.ended") || ch.Upkeep.notifies("room.merged")
 		}
 		if th.EndTS == "" && !wantMerged {
+			if rootHandled {
+				return "posted"
+			}
 			return "ignored"
 		}
 		return a.upsertEndLine(ctx, e.Room, th, doneEndLine(e, a.taskSummary(ctx, e.Room), th), nil, true)
@@ -165,6 +218,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			wantLine = ch.Upkeep.Notify != nil && slices.Contains(ch.Upkeep.Notify, "room.reverted")
 		}
 		if th.EndTS == "" && !wantLine {
+			if rootHandled {
+				return "posted"
+			}
 			return "ignored"
 		}
 		if th.EndTS != "" {
@@ -189,6 +245,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		notifies = ch.Upkeep.notifies(e.Type)
 	}
 	if !notifies {
+		if rootHandled {
+			return "posted"
+		}
 		return "ignored"
 	}
 	switch e.Type {
@@ -245,7 +304,8 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			return a.postPauseCard(ctx, th, e, kind, sum, tv.Restricted || !read)
 		}
 		text := waitingLine(e, sum, th, a.RoomsURL, a.escalationStop())
-		if blocks := actLineBlocks(e, ch, text); len(blocks) > 0 {
+		actsOn := func(act string) bool { return a.channelActsOn(th.Channel, act) }
+		if blocks := actLineBlocksWith(e, actsOn, text, sum); len(blocks) > 0 {
 			if _, err := a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil); err != nil {
 				a.log().Warn("slack post card failed", "room", e.Room, "err", err)
 				return "error"

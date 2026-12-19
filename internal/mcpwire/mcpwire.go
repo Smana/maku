@@ -31,6 +31,8 @@ const (
 	Answer  = "answer"
 	// Cancel is maku mcp's cancel or discard of a task, after its form (#644), listed after the six.
 	Cancel = "cancel"
+	// Project lists open projects or reads one project's consolidated view (multiplayer D14).
+	Project = "project"
 	// Notes lists, edits, or withdraws queued notes for a room's next run (Steer D8).
 	Notes = "notes"
 	// Steer drafts a room-page link with a steering note filled in for the developer to send (Steer D5, P18).
@@ -59,7 +61,7 @@ const (
 
 // ToolOrder is the order tools/list gives the default tool surface in, on every protocol
 // generation: a fixed order lets a client cache the list and keeps a model's prompt cache warm.
-var ToolOrder = []string{Start, Wait, Answer, Cancel, Task, Inbox, Handoff}
+var ToolOrder = []string{Start, Wait, Answer, Cancel, Task, Inbox, Handoff, Project}
 
 // Ordered is items with the ToolOrder tools first, in that order, then every other item in the
 // order given. items is not changed.

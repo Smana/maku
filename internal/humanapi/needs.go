@@ -12,13 +12,33 @@ import (
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/summary"
 )
 
 // needsVersion is the schema the door's answer carries, as summary/v1 names the summary's: one shape for
 // the browser, the CLI and (PR 3's tool) the App, so a client reads a version and not a guess (CD21, CD28).
 const needsVersion = "needs/v1"
+
+// The needs scopes (D14): mine (default: caller's direct needs and unread mentions) or team
+// (adds open actionable teammate needs the caller has standing to unblock).
+const (
+	needsScopeMine = "mine"
+	needsScopeTeam = "team"
+)
+
+func parseNeedsScope(raw string) (string, bool) {
+	switch raw {
+	case "", needsScopeMine:
+		return needsScopeMine, true
+	case needsScopeTeam:
+		return needsScopeTeam, true
+	default:
+		return "", false
+	}
+}
 
 // The needs list's metric labels: bounded, as every label of the set is.
 const (
@@ -37,8 +57,13 @@ const (
 // cursor to ask from next, what a room whose state could not be read was, and why the list may be short
 // (access, the X-Rooms-Access header the room list sets).
 type needsEnvelope struct {
-	APIVersion string         `json:"apiVersion"`
-	Items      []summary.Need `json:"items"`
+	APIVersion string `json:"apiVersion"`
+	// Scope is the effective scope of this answer ("mine" or "team"). Additive.
+	Scope string         `json:"scope,omitempty"`
+	Items []summary.Need `json:"items"`
+	// TeamItems holds open actionable teammate needs the caller has standing to unblock when
+	// scope is "team" (D14); omitted under scope "mine" or when empty.
+	TeamItems []summary.Need `json:"teamItems,omitempty"`
 	// Cursor is this answer's instant, truncated to the second: ask with it as `since` for what moved after.
 	Cursor string `json:"cursor"`
 	Access string `json:"access"`
@@ -57,11 +82,22 @@ type needsEnvelope struct {
 type needsFilter struct {
 	room, repo string
 	// project, when set, keeps the rooms of that project's members the caller may see.
-	project    string
+	project string
+	// scope is needsScopeMine (default when empty) or needsScopeTeam (D14).
+	scope      string
 	roomScoped bool
 	// stubAs is the chat principal whose Lock 3 decides which rooms are stubs, when the scan reads as
 	// another principal (the App Home reads as the linked person); nil means the scanning principal.
 	stubAs *authn.Principal
+}
+
+// needsResult is one needsScan answer across readable rooms.
+type needsResult struct {
+	items      []summary.Need
+	teamItems  []summary.Need
+	unread     []string
+	restricted []chatStub
+	access     string
 }
 
 // needsScan is the one scan both doors read (CD21, CD28): every room p may read, its needs from needs/v1,
@@ -69,24 +105,32 @@ type needsFilter struct {
 // route, the tool and the panel cannot disagree — and the rooms whose state could not be read. access is
 // X-Rooms-Access' value for the caller: a list may be short, and the value says why without naming a room.
 // Its one error is errRoomsUnavailable.
-func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter) (items []summary.Need, unread []string, restricted []chatStub, access string, err error) {
+func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter) (needsResult, error) {
+	// A single-room query without an explicit scope (such as the Web UI room page polling
+	// GET /api/needs?room=<id>) returns all caller-actionable needs for that room in items so it
+	// preserves CD21 parity with summary.NeedsYou even on teammates' rooms.
+	singleRoomDefault := f.room != "" && f.scope == ""
+	scope := f.scope
+	if scope == "" {
+		scope = needsScopeMine
+	}
 	var rooms v1alpha1.RoomList
 	if f.room != "" {
 		room, found, err := s.room(ctx, f.room)
 		if err != nil {
-			return nil, nil, nil, "", errRoomsUnavailable
+			return needsResult{}, errRoomsUnavailable
 		}
 		if found {
 			rooms.Items = []v1alpha1.Room{*room}
 		}
 	} else {
 		if err := s.Rooms.List(ctx, &rooms, client.InNamespace(s.Namespace)); err != nil {
-			return nil, nil, nil, "", errRoomsUnavailable
+			return needsResult{}, errRoomsUnavailable
 		}
 	}
 	actx, acancel := context.WithTimeout(ctx, accessWait)
 	defer acancel()
-	access = accessOK
+	access := accessOK
 	if !s.Groups.IsAdmin(p) && (s.Access == nil || s.Identity == nil) {
 		access = accessUnverified
 	}
@@ -95,7 +139,9 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	// sponsored principal is the exception (R13): its gate is its membership of *this* room, so two rooms
 	// on one repository answer differently and the room is the key.
 	readable := map[string]bool{}
-	items, unread = []summary.Need{}, []string{}
+	items, unread := []summary.Need{}, []string{}
+	var teamItems []summary.Need
+	var restricted []chatStub
 	stubAs := p
 	if f.stubAs != nil {
 		stubAs = *f.stubAs
@@ -103,6 +149,14 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	var inProject map[string]bool
 	if f.project != "" {
 		_, inProject = s.projectScope(ctx, p, f.project, nil)
+	}
+	var mentions *mentionLoader
+	if !f.roomScoped && s.Mentions != nil {
+		mentions = &mentionLoader{s: s, p: p, roomFilter: f.room}
+	}
+	var subs subscriptionSet
+	if !f.roomScoped && scope == needsScopeTeam {
+		subs, _ = s.loadSubscriptions(ctx, p)
 	}
 	for i := range rooms.Items {
 		room := &rooms.Items[i]
@@ -129,7 +183,7 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 		if !ok {
 			continue
 		}
-		sub, _ := s.you(room, p, room.Status.Driver)
+		sub, _ := s.you(ctx, room, p, room.Status.Driver)
 		if !policy.Allowed(sub, policy.Read) {
 			continue
 		}
@@ -143,10 +197,53 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 		if inProject != nil && !inProject[room.Name] {
 			continue
 		}
-		need, read := s.needsFor(ctx, room, p, sub, f.roomScoped)
+		facts := s.taskFacts(ctx, room)
+		web := sub
+		web.WebUI = true
+		live, _ := s.liveApprovals(ctx, room, web)
+		st := s.standing(ctx, room, p)
+		var roomMentions []store.TeamMention
+		if mentions != nil {
+			roomMentions = mentions.forRoom(ctx, room)
+		}
+		need, read := s.needsFor(ctx, room, p, sub, f.roomScoped, needsRead{
+			facts:    facts,
+			live:     live,
+			hasLive:  true,
+			standing: &st,
+			mentions: roomMentions,
+		})
+		var roomMine, roomTeam []summary.Need
+		switch {
+		case f.roomScoped || singleRoomDefault:
+			roomMine = need
+		default:
+			teammate, author := s.roomTeammate(room, facts(), live, p, st.Login)
+			if !teammate {
+				roomMine = need
+			} else {
+				muted := subs.roomMode[room.Name] == store.SubMute
+				for _, n := range need {
+					if n.Kind == summary.NeedMention || n.Kind == summary.NeedReview {
+						roomMine = append(roomMine, n)
+						continue
+					}
+					if scope == needsScopeTeam && !muted && canUnblockTeammate(n, sub, web, st) {
+						if n.Author == "" && validHumanGitHubLogin(author) {
+							n.Author = strings.ToLower(author)
+						}
+						if n.Issue == 0 && room.Status.Task != nil && room.Status.Task.Issue > 0 {
+							n.Issue = int(room.Status.Task.Issue)
+						}
+						roomTeam = append(roomTeam, n)
+					}
+				}
+			}
+		}
 		if stub, ok := s.chatStubOf(stubAs, room); ok {
 			// A restricted room is named, never described: its needs carry its title and repository.
-			if len(need) > 0 {
+			// Emit a stub only when at least one item survived for this caller and scope.
+			if len(roomMine) > 0 || len(roomTeam) > 0 {
 				restricted = append(restricted, stub)
 			}
 			continue
@@ -156,11 +253,110 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			// facts cannot be read is named, and contributes no item (Review Focus 1).
 			unread = append(unread, room.Name)
 		}
-		items = append(items, need...)
+		items = append(items, roomMine...)
+		teamItems = append(teamItems, roomTeam...)
 	}
-	// The one inbox order, over the whole list: five closed types (question, plan, review, blocked,
+	// The one inbox order, over each section: five closed types (question, plan, review, blocked,
 	// failed) with at most one entry per task (phase G5).
-	return summary.Inbox(items), unread, restricted, access, nil
+	return needsResult{
+		items:      summary.Inbox(items),
+		teamItems:  summary.Inbox(teamItems),
+		unread:     unread,
+		restricted: restricted,
+		access:     access,
+	}, nil
+}
+
+// isOwnedByCaller reports whether room directly belongs to or assigns caller p (by room
+// ownership, active driver, explicit human:<sub> membership, task attribution, or requested PR
+// review). Repo-wide github:<login> approver entries are excluded so factory rooms authored by a
+// teammate stay classified under team scope.
+func isOwnedByCaller(room *v1alpha1.Room, facts *envelope.TaskFacts, p authn.Principal, login string) bool {
+	if room.Spec.Owner == p.ID || room.Status.Driver == p.ID {
+		return true
+	}
+	for _, m := range room.Spec.Members {
+		if m.Principal == p.ID && strings.HasPrefix(m.Principal, "human:") {
+			return true
+		}
+	}
+	if login == "" {
+		return false
+	}
+	if t := room.Status.Task; t != nil {
+		for _, u := range []string{t.LabelledBy, t.IssueAuthor, t.PRAuthor} {
+			if u != "" && strings.EqualFold(u, login) {
+				return true
+			}
+		}
+		for _, rev := range t.PRReviewers {
+			if rev != "" && strings.EqualFold(rev, login) {
+				return true
+			}
+		}
+	}
+	if facts != nil && facts.Issue != nil {
+		for _, u := range []string{facts.Issue.LabelledBy, facts.Issue.Author} {
+			if u != "" && strings.EqualFold(u, login) {
+				return true
+			}
+		}
+	}
+	if facts != nil && facts.PR != nil {
+		for _, rev := range facts.PR.Reviewers {
+			if rev != "" && strings.EqualFold(rev, login) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// roomTeammate reports whether room is attributed to another teammate rather than caller p, and
+// returns that teammate's GitHub login when known. Ad-hoc human-owned rooms classify
+// deterministically by principal ID rather than Identity cache warmth; unattributed system-driven
+// fixtures return false so existing single-user rooms keep their needs in "mine".
+func (s *Server) roomTeammate(room *v1alpha1.Room, facts *envelope.TaskFacts, live []store.Approval, p authn.Principal, login string) (bool, string) {
+	if isOwnedByCaller(room, facts, p, login) {
+		return false, ""
+	}
+	author := roomAuthor(room.Status.Task)
+	if author == "" && facts != nil {
+		author = issueFactAuthor(facts.Issue)
+	}
+	if author != "" && !strings.EqualFold(author, login) {
+		return true, author
+	}
+	if room.Status.Task == nil && strings.HasPrefix(room.Spec.Owner, "human:") && !strings.HasPrefix(room.Spec.Driver, "system:") {
+		return true, s.roomAuthorFor(room)
+	}
+	if room.Spec.Approvals.FourEyes {
+		for _, a := range live {
+			for _, pr := range a.Prompters {
+				if sub, ok := strings.CutPrefix(pr, "human:"); ok && pr != p.ID {
+					var prLogin string
+					if s.Identity != nil && sub != "" {
+						if l, cached := s.Identity.CachedLogin(sub); cached && validHumanGitHubLogin(l) {
+							prLogin = l
+						}
+					}
+					return true, prLogin
+				}
+			}
+		}
+	}
+	return false, ""
+}
+
+// canUnblockTeammate reports whether caller has standing to act on teammate need n. Most kinds are
+// already standing-gated by summary.Items (four-eyes approvals by Decidable; coordination child
+// authorizations by child-repo write standing); split_proposed additionally requires parent-repo
+// write, close, or decide standing so read-only watchers are not asked to accept a split.
+func canUnblockTeammate(n summary.Need, sub, web policy.Subject, st summary.GitHubStanding) bool {
+	if n.Kind == summary.NeedPlanConfirmation && n.Source.Reason == "split_proposed" {
+		return st.MayWrite || policy.Allowed(sub, policy.Close) || policy.Allowed(web, policy.Decide)
+	}
+	return true
 }
 
 // needsRoute is GET /api/needs: the human door onto needs/v1 (CD28), for the browser and the CLI. The
@@ -175,6 +371,13 @@ func (s *Server) needsRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
 	q := r.URL.Query()
+	rawScope := q.Get("scope")
+	scope, ok := parseNeedsScope(rawScope)
+	if !ok {
+		s.needsServed(ctx, p, needsOutcomeRefused)
+		http.Error(w, "scope must be mine or team", http.StatusBadRequest)
+		return
+	}
 	// Review Focus 3: a cursor that is not an instant, or one in the future, is refused with the format
 	// the answer's own cursor has — never read as everything (a list nobody asked for), and never as
 	// nothing (a future cursor would filter every dated item away and answer a quiet list nobody is in).
@@ -188,22 +391,30 @@ func (s *Server) needsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
-	items, unread, _, access, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo"), project: q.Get("project")})
+	res, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo"), project: q.Get("project"), scope: rawScope})
 	if err != nil {
 		s.needsServed(ctx, p, needsOutcomeError)
 		http.Error(w, err.Error(), roomStatus(err))
 		return
 	}
 	outcome := needsOutcomeOK
-	if len(unread) > 0 {
+	if len(res.unread) > 0 {
 		outcome = needsOutcomeUnread
 	}
 	s.needsServed(ctx, p, outcome)
-	items = newerThan(items, since)
-	s.needsItems(items)
-	w.Header().Set(accessHeader, access)
-	writeJSON(w, needsEnvelope{APIVersion: needsVersion, Items: items, Access: access, Unread: unread,
-		Cursor: s.now().UTC().Truncate(time.Second).Format(time.RFC3339)})
+	items := newerThan(res.items, since)
+	teamItems := newerThan(res.teamItems, since)
+	s.needsItems(items, teamItems)
+	w.Header().Set(accessHeader, res.access)
+	writeJSON(w, needsEnvelope{
+		APIVersion: needsVersion,
+		Scope:      scope,
+		Items:      items,
+		TeamItems:  teamItems,
+		Access:     res.access,
+		Unread:     res.unread,
+		Cursor:     s.now().UTC().Truncate(time.Second).Format(time.RFC3339),
+	})
 }
 
 // newerThan keeps the items whose cause is newer than since. An item without a date is kept: a zero At
@@ -231,13 +442,15 @@ func (s *Server) needsServed(ctx context.Context, p authn.Principal, outcome str
 
 // needsItems records what the list just served is made of, by kind (needs_items, served as
 // maku_needs_items): the split hole and the merge hole showed here first.
-func (s *Server) needsItems(items []summary.Need) {
+func (s *Server) needsItems(groups ...[]summary.Need) {
 	if s.Metrics == nil {
 		return
 	}
 	kinds := map[string]int{}
-	for _, n := range items {
-		kinds[n.Kind]++
+	for _, items := range groups {
+		for _, n := range items {
+			kinds[n.Kind]++
+		}
 	}
 	s.Metrics.Needs(kinds)
 }

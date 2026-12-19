@@ -264,6 +264,17 @@ func newBroker(t *testing.T, n int) (*broker, *httptest.Server) {
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = io.WriteString(w, `{"enqueued":true}`)
 	})
+	mux.HandleFunc("POST /v1/events/project-updated", func(w http.ResponseWriter, r *http.Request) {
+		if b.refuse(w, r) {
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		b.mu.Lock()
+		b.bodies = append(b.bodies, string(raw))
+		b.mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"enqueued":true}`)
+	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	return b, srv
@@ -1049,6 +1060,34 @@ func TestRoutinePaused(t *testing.T) {
 	}
 	r.b.fail["/v1/events/routine-paused"], r.b.reason = http.StatusBadRequest, wire.ReasonBadMessage
 	if err := r.c.RoutinePaused(ctx, "Smana/maku", "dead-code", "low_merge_rate"); !errors.Is(err, ErrBadMessage) {
+		t.Fatalf("400 bad_message = %v, want ErrBadMessage", err)
+	}
+}
+
+func TestProjectUpdated(t *testing.T) {
+	r := newRig(t, 0)
+	ctx := t.Context()
+	if err := r.c.ProjectUpdated(ctx, "k3f7a2qz", "Smana/maku", "open"); err != nil {
+		t.Fatalf("ProjectUpdated: %v", err)
+	}
+	if got, want := r.b.bodies[len(r.b.bodies)-1], `{"project":"k3f7a2qz","repository":"Smana/maku","state":"open"}`; got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+	sent := len(r.b.auth)
+	for name, err := range map[string]error{
+		"bad project": r.c.ProjectUpdated(ctx, "NOT-BASE32", "Smana/maku", "open"),
+		"bad repo":    r.c.ProjectUpdated(ctx, "k3f7a2qz", "not-a-repo", "open"),
+		"bad state":   r.c.ProjectUpdated(ctx, "k3f7a2qz", "Smana/maku", "deleted"),
+	} {
+		if err == nil {
+			t.Errorf("%s: accepted client-side", name)
+		}
+	}
+	if len(r.b.auth) != sent {
+		t.Fatalf("%d invalid requests reached broker", len(r.b.auth)-sent)
+	}
+	r.b.fail["/v1/events/project-updated"], r.b.reason = http.StatusBadRequest, wire.ReasonBadMessage
+	if err := r.c.ProjectUpdated(ctx, "k3f7a2qz", "Smana/maku", "closed"); !errors.Is(err, ErrBadMessage) {
 		t.Fatalf("400 bad_message = %v, want ErrBadMessage", err)
 	}
 }

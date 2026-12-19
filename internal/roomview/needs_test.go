@@ -199,3 +199,148 @@ func TestNeedsEmptyHeaderNamesTheSince(t *testing.T) {
 		})
 	}
 }
+
+func TestNeedsWithTeamSection(t *testing.T) {
+	mine := []summary.Need{
+		{
+			Kind:   summary.NeedMention,
+			Type:   summary.TypeQuestion,
+			ID:     "12",
+			Room:   "3kq7x2ma",
+			Author: "alice",
+			What:   "@alice mentioned you in Team",
+			URL:    "https://rooms.test/r/3kq7x2ma#team",
+			Action: summary.NeedAction{
+				Kind:  "comment",
+				Label: "open Team discussion",
+				URL:   "https://rooms.test/r/3kq7x2ma#team",
+			},
+		},
+	}
+	team := []summary.Need{
+		{
+			Kind:   summary.NeedApproval,
+			Type:   summary.TypeBlocked,
+			ID:     "01J9A",
+			Room:   "26zfnuxm",
+			Author: "alice",
+			What:   "push to agent/26zfnuxm",
+			URL:    "https://rooms.test/r/26zfnuxm#01J9A",
+			Action: summary.NeedAction{
+				Kind:  "decide",
+				Label: "decide in the room",
+				URL:   "https://rooms.test/r/26zfnuxm#01J9A",
+			},
+		},
+		{
+			Kind:   summary.NeedReview,
+			Type:   summary.TypeReview,
+			ID:     "55",
+			Room:   "4kq7x2mb",
+			PR:     55,
+			Author: "carol",
+			What:   "a maintainer reviews PR #55: the head is yours to read and the merge follows your review",
+			URL:    "https://github.com/Smana/a/pull/55",
+			Action: summary.NeedAction{
+				Kind:  "review",
+				Label: "review PR #55",
+				URL:   "https://github.com/Smana/a/pull/55",
+			},
+		},
+	}
+
+	t.Run("mine and team renders both sections in order", func(t *testing.T) {
+		var md, text strings.Builder
+		if err := NeedsWithTeam(&md, mine, team, nil, Options{Format: Markdown, Rooms: "https://rooms.test"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := NeedsWithTeam(&text, mine, team, nil, Options{Format: Text, Rooms: "https://rooms.test"}); err != nil {
+			t.Fatal(err)
+		}
+		root, src := parse(md.String())
+		shown := plain(root, src)
+		for _, want := range []string{
+			"1 needs you",
+			"2 team",
+			"open Team discussion",
+			"Team needs you can unblock",
+			"by @carol",
+			"by @alice",
+			"review PR #55",
+			"decide in the room",
+		} {
+			if !strings.Contains(shown, want) {
+				t.Errorf("markdown plain text lacks %q:\n%s", want, shown)
+			}
+		}
+		for _, want := range []string{
+			"https://rooms.test/r/3kq7x2ma#team",
+			"**Team needs you can unblock**",
+			"https://github.com/Smana/a/pull/55",
+			"https://rooms.test/r/26zfnuxm#01J9A",
+		} {
+			if !strings.Contains(md.String(), want) {
+				t.Errorf("markdown lacks %q:\n%s", want, md.String())
+			}
+		}
+		// Team section comes after direct items and keeps inbox urgency order (review before blocked).
+		teamIdx := strings.Index(shown, "Team needs you can unblock")
+		revIdx := strings.Index(shown, "review PR #55")
+		apprIdx := strings.Index(shown, "decide in the room")
+		if teamIdx < 0 || revIdx < teamIdx || apprIdx < revIdx {
+			t.Errorf("unexpected ordering in markdown:\n%s", md.String())
+		}
+		for _, want := range []string{
+			"1 needs you · 2 team",
+			"Team needs you can unblock",
+			"by @carol",
+			"by @alice",
+		} {
+			if !strings.Contains(text.String(), want) {
+				t.Errorf("text lacks %q:\n%s", want, text.String())
+			}
+		}
+		if strings.Contains(text.String(), "](") {
+			t.Errorf("text has markdown link syntax:\n%s", text.String())
+		}
+	})
+
+	t.Run("empty mine with team still renders team section", func(t *testing.T) {
+		var b strings.Builder
+		if err := NeedsWithTeam(&b, nil, team, nil, Options{Format: Markdown, Rooms: "https://rooms.test"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"nothing needs you · 2 team", "**Team needs you can unblock**", "by @alice"} {
+			if !strings.Contains(b.String(), want) {
+				t.Errorf("lacks %q:\n%s", want, b.String())
+			}
+		}
+	})
+
+	t.Run("empty team omits team heading", func(t *testing.T) {
+		var b strings.Builder
+		if err := NeedsWithTeam(&b, mine, nil, nil, Options{Format: Markdown, Rooms: "https://rooms.test"}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(b.String(), "Team needs you can unblock") {
+			t.Errorf("unexpected team heading:\n%s", b.String())
+		}
+	})
+
+	t.Run("hostile team item text and author stay inert", func(t *testing.T) {
+		hostile := []summary.Need{{
+			Kind:   summary.NeedApproval,
+			ID:     "01BAD",
+			Room:   "26zfnuxm",
+			Author: "[bad](https://evil.test)",
+			What:   "run](https://evil.test) | <b>x</b> \u202e now",
+			URL:    "https://rooms.test/r/26zfnuxm#01BAD",
+			Action: summary.NeedAction{Kind: "decide", Label: "decide in the room", URL: "https://rooms.test/r/26zfnuxm#01BAD"},
+		}}
+		var md strings.Builder
+		if err := NeedsWithTeam(&md, nil, hostile, nil, Options{Format: Markdown, Rooms: "https://rooms.test"}); err != nil {
+			t.Fatal(err)
+		}
+		assertInert(t, md.String(), "https://rooms.test", []string{"run](https://evil.test)", "<b>x</b>"})
+	})
+}

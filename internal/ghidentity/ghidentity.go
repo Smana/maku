@@ -32,6 +32,7 @@ type Resolver struct {
 	Active  func(ctx context.Context, sub string) (bool, error)
 	Links   func(ctx context.Context, sub string) ([]Link, error)
 	LoginOf func(ctx context.Context, repo string, githubID int64) (string, error)
+	IDOf    func(ctx context.Context, repo, login string) (int64, error)
 	IDPID   string
 	TTL     time.Duration
 	Now     func() time.Time
@@ -117,6 +118,25 @@ func (r *Resolver) CheckActive(ctx context.Context, sub string) error {
 type loginFlightResult struct {
 	login string
 	repo  string
+}
+
+// CachedLogin returns sub's cached GitHub login when a fresh entry exists in memory, without
+// consulting the link source or GitHub.
+func (r *Resolver) CachedLogin(sub string) (string, bool) {
+	if sub == "" || r.IDPID == "" {
+		return "", false
+	}
+	now := time.Now()
+	if r.Now != nil {
+		now = r.Now()
+	}
+	r.mu.Lock()
+	e := r.cache[sub]
+	r.mu.Unlock()
+	if !e.at.IsZero() && now.Sub(e.at) < r.TTL {
+		return e.login, true
+	}
+	return "", false
 }
 
 // Login is sub's current GitHub login, "" when sub has no link to the GitHub IdP, or ErrInactive
@@ -242,6 +262,19 @@ func (e entry) read() time.Time {
 		return e.stateAt
 	}
 	return e.at
+}
+
+// UserID resolves a GitHub login to its numeric GitHub user id through IDOf. It returns 0 with a
+// nil error when login is empty, IDOf is unset, or GitHub knows no such user.
+func (r *Resolver) UserID(ctx context.Context, repo, login string) (int64, error) {
+	if login == "" || r.IDOf == nil {
+		return 0, nil
+	}
+	id, err := r.IDOf(ctx, repo, login)
+	if err != nil {
+		return 0, fmt.Errorf("ghidentity: cannot resolve GitHub login %q: %w", login, err)
+	}
+	return id, nil
 }
 
 // Forget drops sub's cached answers: its link was just written or removed, so the next read asks

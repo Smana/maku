@@ -3,11 +3,13 @@
 package humanapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,16 +29,18 @@ import (
 )
 
 const (
-	taskVersion     = "task/v1"
-	taskDescription = "Use to see where one task stands, what it needs and what changed since you last asked."
-	taskMaxText     = 160
-	taskMaxNotes    = 5
-	taskLabelWidth  = 10
+	taskVersion             = "task/v1"
+	taskDescription         = "Use to see where one task stands, what it needs and what changed since you last asked."
+	taskMaxText             = 160
+	taskMaxNotes            = 5
+	taskMaxTeamComments     = 3
+	taskMaxTeamCommentRunes = 200
+	taskLabelWidth          = 10
 )
 
 var (
 	taskInputSchema  = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"since":{"type":"string","pattern":"^(seq:[0-9]{1,18}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))$"}}}`)
-	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room"],"anyOf":[{"type":"object","required":["text","cursor","status","canStart","untrusted"]},{"type":"object","required":["restricted","url"],"properties":{"restricted":{"type":"boolean","const":true}}}],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"coordination":{"type":"object"},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
+	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room"],"anyOf":[{"type":"object","required":["text","cursor","status","canStart","untrusted"]},{"type":"object","required":["restricted","url"],"properties":{"restricted":{"type":"boolean","const":true}}}],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"author":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"teamComments":{"type":"array","items":{"type":"object","required":["seq","author","text"],"properties":{"seq":{"type":"integer"},"at":{"type":"string"},"author":{"type":"string"},"via":{"type":"string"},"text":{"type":"string"}}}},"coordination":{"type":"object"},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
 	taskRoomPathRE   = regexp.MustCompile(`^/r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?$`)
 )
 
@@ -46,24 +50,26 @@ type taskArgs struct {
 }
 
 type taskEnvelope struct {
-	APIVersion   string               `json:"apiVersion"`
-	Room         string               `json:"room"`
-	URL          string               `json:"url,omitempty"`
-	Since        time.Time            `json:"since,omitzero"`
-	Text         string               `json:"text"`
-	Cursor       string               `json:"cursor"`
-	Status       any                  `json:"status"`
-	Runs         []envelope.RunFact   `json:"runs,omitempty"`
-	NeedsYou     []summary.Need       `json:"needsYou,omitempty"`
-	Queued       []summary.QueuedNote `json:"queued,omitempty"`
-	Coordination json.RawMessage      `json:"coordination,omitempty"`
-	Question     *briefQuestion       `json:"question,omitempty"`
-	Items        []roomview.Milestone `json:"items,omitempty"`
-	More         int                  `json:"more,omitempty"`
-	CanStart     bool                 `json:"canStart"`
-	CanStartWhy  string               `json:"canStartWhy,omitempty"`
-	Untrusted    bool                 `json:"untrusted"`
-	sum          summary.Summary      `json:"-"`
+	APIVersion   string                 `json:"apiVersion"`
+	Room         string                 `json:"room"`
+	URL          string                 `json:"url,omitempty"`
+	Author       string                 `json:"author,omitempty"`
+	Since        time.Time              `json:"since,omitzero"`
+	Text         string                 `json:"text"`
+	Cursor       string                 `json:"cursor"`
+	Status       any                    `json:"status"`
+	Runs         []envelope.RunFact     `json:"runs,omitempty"`
+	NeedsYou     []summary.Need         `json:"needsYou,omitempty"`
+	Queued       []summary.QueuedNote   `json:"queued,omitempty"`
+	TeamComments []roomview.TeamComment `json:"teamComments,omitempty"`
+	Coordination json.RawMessage        `json:"coordination,omitempty"`
+	Question     *briefQuestion         `json:"question,omitempty"`
+	Items        []roomview.Milestone   `json:"items,omitempty"`
+	More         int                    `json:"more,omitempty"`
+	CanStart     bool                   `json:"canStart"`
+	CanStartWhy  string                 `json:"canStartWhy,omitempty"`
+	Untrusted    bool                   `json:"untrusted"`
+	sum          summary.Summary        `json:"-"`
 }
 
 func (s *Server) taskToolEntry() mcpTool {
@@ -158,18 +164,30 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 	cause, _ := summary.Cause(fold.Facts, fold.Notes)
 	repo := taskRepository(room, fold.Facts)
 	canStart, canStartWhy := s.canStart(ctx, p, repo)
+	var author string
+	if p.Sponsored {
+		author = roomAuthor(room.Status.Task)
+	} else {
+		author = s.roomAuthorFor(room)
+	}
+	if author == "" && fold.Facts != nil {
+		author = issueFactAuthor(fold.Facts.Issue)
+	}
+	teamComments := s.recentTeamComments(ctx, room, p)
 
 	text := renderTaskText(taskTextIn{
-		Sum:       sum,
-		Repo:      repo,
-		Scope:     scope,
-		Needs:     needs,
-		Blocker:   blocker,
-		Cause:     cause,
-		Changed:   changed,
-		Since:     at,
-		Now:       now,
-		PublicURL: s.PublicURL,
+		Sum:          sum,
+		Author:       author,
+		Repo:         repo,
+		Scope:        scope,
+		Needs:        needs,
+		Blocker:      blocker,
+		Cause:        cause,
+		Changed:      changed,
+		TeamComments: teamComments,
+		Since:        at,
+		Now:          now,
+		PublicURL:    s.PublicURL,
 	})
 
 	sinceAt := at
@@ -181,6 +199,7 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 		APIVersion:   taskVersion,
 		Room:         id,
 		URL:          sum.URL,
+		Author:       author,
 		Since:        sinceAt,
 		Text:         text,
 		Cursor:       cursor,
@@ -188,6 +207,7 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 		Runs:         sum.Runs,
 		NeedsYou:     sum.NeedsYou,
 		Queued:       sum.Queued.Items,
+		TeamComments: teamComments,
 		Coordination: sum.Coordination,
 		Question:     question,
 		Items:        changed.Items,
@@ -199,8 +219,89 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 	}, nil
 }
 
+// recentTeamComments returns up to taskMaxTeamComments newest human team_comment events in room,
+// ordered chronologically (seq ASC), with bodies stripped and truncated to taskMaxTeamCommentRunes
+// UTF-8 runes and authors resolved to lowercase GitHub logins when known. Always treated as
+// untrusted data (D14, D15).
+func (s *Server) recentTeamComments(ctx context.Context, room *v1alpha1.Room, p authn.Principal) []roomview.TeamComment {
+	if s.Mentions == nil || room == nil {
+		return nil
+	}
+	evs, err := s.Mentions.LatestTeamComments(ctx, room.Name, taskMaxTeamComments)
+	if err != nil {
+		s.log().WarnContext(ctx, "task: team comments unreadable", errAttr(err))
+		return nil
+	}
+	if len(evs) == 0 {
+		return nil
+	}
+	ordered := slices.Clone(evs)
+	slices.SortStableFunc(ordered, func(a, b envelope.Event) int {
+		return cmp.Compare(a.Seq, b.Seq)
+	})
+	logins := map[string]string{}
+	rctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+	resolveAuthor := func(actorID string) string {
+		sub, ok := strings.CutPrefix(actorID, "human:")
+		if !ok || sub == "" || p.Sponsored || s.Identity == nil {
+			return ""
+		}
+		if login, seen := logins[sub]; seen {
+			return login
+		}
+		var login string
+		if cached, ok := s.Identity.CachedLogin(sub); ok && validHumanGitHubLogin(cached) {
+			login = strings.ToLower(cached)
+		} else if room.Spec.Repository != "" {
+			l, err := s.Identity.Login(rctx, sub, room.Spec.Repository)
+			if err == nil && validHumanGitHubLogin(l) {
+				login = strings.ToLower(l)
+			}
+		}
+		logins[sub] = login
+		return login
+	}
+	out := make([]roomview.TeamComment, 0, len(ordered))
+	for _, ev := range ordered {
+		if ev.Type != envelope.Message || ev.Actor.Kind != envelope.ActorHuman {
+			continue
+		}
+		var mp envelope.MessagePayload
+		if json.Unmarshal(ev.Payload, &mp) != nil || mp.Kind != envelope.KindTeamComment {
+			continue
+		}
+		body := taskCutRunes(taskStrip(mp.Text), taskMaxTeamCommentRunes)
+		if body == "" {
+			continue
+		}
+		via := ""
+		switch mp.Via {
+		case "web", "slack", "cli":
+			via = mp.Via
+		}
+		out = append(out, roomview.TeamComment{
+			Seq:    ev.Seq,
+			At:     ev.TS,
+			Author: resolveAuthor(ev.Actor.ID),
+			Via:    via,
+			Text:   body,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (s *Server) summaryFromFold(ctx context.Context, id string, room *v1alpha1.Room, fold summary.State, sub policy.Subject, p authn.Principal, standing summary.GitHubStanding, coord coordFn, now time.Time) summary.Summary {
 	view := summary.View(fold, id, s.PublicURL+"/r/"+id, sub, standing, 0, now)
+	if view.Status.Repository == "" {
+		view.Status.Repository = room.Spec.Repository
+	}
+	if ref, ok := s.projectRefFor(ctx, id, p); ok {
+		view.Status.Project = &ref
+	}
 	if fold.Sealed == "" {
 		if q, err := s.Log.Queue(ctx, id); err != nil {
 			s.log().Warn("task: queue unreadable", "room", id, "err", err)
@@ -319,16 +420,18 @@ func taskRepository(room *v1alpha1.Room, facts *envelope.TaskFacts) string {
 }
 
 type taskTextIn struct {
-	Sum       summary.Summary
-	Repo      string
-	Scope     *envelope.Scope
-	Needs     []summary.Need
-	Blocker   *summary.Need
-	Cause     string
-	Changed   roomview.ChangeSet
-	Since     time.Time
-	Now       time.Time
-	PublicURL string
+	Sum          summary.Summary
+	Author       string
+	Repo         string
+	Scope        *envelope.Scope
+	Needs        []summary.Need
+	Blocker      *summary.Need
+	Cause        string
+	Changed      roomview.ChangeSet
+	TeamComments []roomview.TeamComment
+	Since        time.Time
+	Now          time.Time
+	PublicURL    string
 }
 
 func renderTaskText(in taskTextIn) string {
@@ -354,6 +457,9 @@ func renderTaskText(in taskTextIn) string {
 		b.WriteString(left + strings.Repeat(" ", pad) + taskClean(shortRepo) + "\n")
 	} else {
 		b.WriteString(left + "\n")
+	}
+	if validHumanGitHubLogin(in.Author) {
+		row("By", "@"+strings.ToLower(in.Author))
 	}
 
 	if p := in.Sum.Status.Profile; p != nil {
@@ -429,6 +535,23 @@ func renderTaskText(in taskTextIn) string {
 		b.WriteString("Notes\n")
 		for _, n := range notes {
 			b.WriteString("  " + taskClock(n.At, time.Time{}) + "  " + taskQuote(n.Text) + "\n")
+		}
+	}
+
+	if len(in.TeamComments) > 0 {
+		b.WriteString("Team (recent)\n")
+		for _, tc := range in.TeamComments {
+			who := "teammate"
+			if validHumanGitHubLogin(tc.Author) {
+				who = "@" + strings.ToLower(tc.Author)
+			}
+			switch tc.Via {
+			case "slack":
+				who += " (via Slack)"
+			case "cli":
+				who += " (via CLI)"
+			}
+			b.WriteString("  " + taskClock(tc.At, time.Time{}) + "  " + who + ": " + taskQuoteMax(tc.Text, taskMaxTeamCommentRunes) + "\n")
 		}
 	}
 
@@ -715,8 +838,21 @@ func taskBrokerText(s string) string {
 	return strings.ReplaceAll(taskStrip(s), "`", "")
 }
 
+func taskCutRunes(s string, maxLen int) string {
+	if maxLen <= 0 || utf8.RuneCountInString(s) <= maxLen {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:maxLen-1]) + "…"
+}
+
 func taskQuote(s string) string {
 	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(taskClean(s))
+	return `"` + s + `"`
+}
+
+func taskQuoteMax(s string, maxLen int) string {
+	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(taskCutRunes(taskStrip(s), maxLen))
 	return `"` + s + `"`
 }
 

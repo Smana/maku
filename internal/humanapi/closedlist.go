@@ -30,10 +30,23 @@ const (
 // them. Each goes through readRoom, the gate /r/<id> takes, so a row is exactly a room its URL
 // would open. Its access value is the default list's: unverified when a check could not run.
 // refs names each room's project; only, when set, keeps the rooms it names (projectScope).
-func (s *Server) closedRows(ctx context.Context, p authn.Principal, repo string, refs map[string]projectwire.Ref, only map[string]bool) ([]roomRow, string, error) {
+func (s *Server) closedRows(ctx context.Context, p authn.Principal, repo string, refs map[string]projectwire.Ref, only map[string]bool, following bool) ([]roomRow, string, error) {
+	subs, subErr := s.loadSubscriptions(ctx, p)
+	if subErr != nil && following {
+		return nil, "", subErr
+	}
+	var followedProjRooms map[string]bool
+	if subErr == nil && subs.hasFollowedProjects() {
+		followedProjRooms = s.followedProjectRooms(ctx, p, subs, nil)
+	}
 	out := []roomRow{}
 	access, err := s.eachClosed(ctx, p, repo, only, func(st store.RoomState, room *v1alpha1.Room, row store.RoomState) {
+		isFollowing := subs.followsRoom(room.Name, followedProjRooms[room.Name])
+		if following && !isFollowing {
+			return
+		}
 		r := s.closedRow(ctx, p, st, room, row)
+		r.Following = isFollowing
 		if ref, ok := refs[r.ID]; ok {
 			r.Project = &ref
 		}
@@ -87,7 +100,7 @@ func (s *Server) eachClosed(ctx context.Context, p authn.Principal, repo string,
 
 // closedRow is a sealed room's row of the closed view.
 func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.RoomState, room *v1alpha1.Room, row store.RoomState) roomRow {
-	_, you := s.you(room, p, row.Driver)
+	_, you := s.you(ctx, room, p, row.Driver)
 	r := roomRow{ID: room.Name, URL: s.PublicURL + "/r/" + room.Name, Phase: "Closed", Owner: room.Spec.Owner,
 		DataClass: room.Spec.DataClass, LastSeq: row.LastSeq, Repository: room.Spec.Repository, ClosedAt: st.ClosedAt, You: you}
 	r.LastEventAt = st.LastEventAt
@@ -97,7 +110,7 @@ func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.Room
 		if json.Unmarshal(raw, &f) == nil {
 			r.Task = f.Phase
 			if f.Issue != nil {
-				r.Issue, r.Title = f.Issue.Number, f.Issue.Title
+				r.Issue, r.Title, r.Author = f.Issue.Number, f.Issue.Title, issueFactAuthor(f.Issue)
 			}
 			if f.PR != nil {
 				r.PR = f.PR.Number

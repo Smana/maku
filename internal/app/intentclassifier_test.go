@@ -3,24 +3,33 @@
 package app
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/humanapi"
 )
 
-// human.slackIntents reaches the classifier as written: the sponsored principal as its system id,
-// the pinned alias on the call, and every bound the config carries.
-func TestIntentClassifierFromConfig(t *testing.T) {
+// D7: human.slackIntents stays decodable for one release cycle (with confirmTTL still readable by
+// ChatProof), emits a structured deprecation warning at startup, and leaves humans.Intents nil.
+func TestRetiredSlackIntentsConfigIsNoOpWithWarning(t *testing.T) {
 	sc := config.SlackIntentsConfig{Principal: "slack-app", TeamID: "T01ABC", URL: "http://gw/v1", APIKeyFile: "/k"}
-	got, on := config.Config{Human: config.HumanConfig{SlackIntents: &sc}}.SlackIntents()
-	if !on {
-		t.Fatal("the block is set and reads as off")
+	cfg := config.Config{Human: config.HumanConfig{SlackIntents: &sc}}
+	cfg.ApplyDefaults()
+	got, on := cfg.SlackIntents()
+	if !on || got.ConfirmTTL.Duration != 10*time.Minute {
+		t.Fatalf("SlackIntents() = (%+v, %v)", got, on)
 	}
-	c := intentClassifier(got, nil, nil)
-	if c.Principal != "system:slack-app" || c.TeamID != "T01ABC" || c.Alias != config.ClassifyModel ||
-		c.MinConfidence != 0.7 || c.ConfirmTTL != 10*time.Minute || c.MaxInputChars != 2000 ||
-		c.DailyCalls != 500 || c.PerUserPerHour != 20 || c.RetentionDays != 30 {
-		t.Fatalf("%+v", c)
+	var buf bytes.Buffer
+	humans := &humanapi.Server{}
+	wireChatIntents(cfg, humans, slog.New(slog.NewJSONHandler(&buf, nil)))
+	if humans.Intents != nil {
+		t.Fatalf("humans.Intents = %+v, want nil", humans.Intents)
+	}
+	if !strings.Contains(buf.String(), "human.slackIntents") || !strings.Contains(buf.String(), "deprecated") {
+		t.Fatalf("expected deprecation warning, got %q", buf.String())
 	}
 }

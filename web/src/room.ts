@@ -5,11 +5,11 @@
 // session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
 import { transcriptLog } from "./announce";
-import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markSteerDraftSent, recoverCoordination } from "./api";
+import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
-import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
+import { hasControls, mountControls, mountGuideComposer, mountStop, rejection, shortPrincipal } from "./controls";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
@@ -32,6 +32,8 @@ import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
 import { mountStrip } from "./strip";
+import { mountFollowButton } from "./subscription";
+import { mountTeamPanel } from "./team-panel";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { ensureSkipLink, ensureSkipTo, mountPrimaryNav, mountSystemLink } from "./settingslink";
 
@@ -119,9 +121,50 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
+  const state = new RoomState();
+  let snap: Snapshot | undefined;
+  let summary: Summary | undefined;
+  let you: Snapshot["you"] | undefined;
+  let composer: ReturnType<typeof mountGuideComposer> | undefined;
+  const sender = {
+    send: (f: Record<string, unknown>) => {
+      const sent = pending.send(conn, f);
+      sayAct(sent ? "" : "Not connected: the action was not sent. Retry once the room is live.");
+      return sent;
+    },
+  };
+  const team = mountTeamPanel({
+    roomId: id,
+    conn: sender,
+    state,
+    you: () => you,
+    snap: () => snap,
+    summary: () => summary,
+    get: o.get,
+    onPromote: (plainText) => {
+      pane.closeDrawer();
+      composer?.prefillGuide(plainText);
+    },
+    onCountChange: (n) => pane.setTeamCount(n),
+  });
   // The transcript's view (Narrative or Activity) heads it, outside main: mountViews wipes main.
   const transcriptHead = document.createElement("div");
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap?.you.principal }, needsPanel, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel);
+  const pane = mountRailPane(
+    {
+      select: (run) => { void runView.select(run); },
+      you: () => snap?.you.principal,
+      team: {
+        el: team.el,
+        onOpen: () => {
+          team.onOpen();
+          void markMentionsRead(id, o.get).then((read) => {
+            if (!stopped && read > 0) void needsPanelView.refresh(true);
+          }).catch(() => {});
+        },
+      },
+    },
+    needsPanel, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
+  );
   const { rail, body: roomBody } = pane;
   const viewToggle = mountTranscriptView(roomBody);
   transcriptHead.replaceWith(viewToggle.el);
@@ -189,15 +232,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   });
   const scrollIndex = mountScrollIndex(main.querySelector<HTMLElement>(".view-chat")!,
     { nodes: () => summary?.flow?.nodes ?? [], mark: (run) => rail.mark(run) });
-  const state = new RoomState();
-  let you: Snapshot["you"] | undefined;
-  const sender = {
-    send: (f: Record<string, unknown>) => {
-      const sent = pending.send(conn, f);
-      sayAct(sent ? "" : "Not connected: the action was not sent. Retry once the room is live.");
-      return sent;
-    },
-  };
   let enabledActs = new Set<string>(Array.isArray(o.roomActs) ? o.roomActs : []);
   const roomActsPromise = typeof o.roomActs === "function" ? o.roomActs().catch(() => [] as string[]) : undefined;
   mountPrimaryNav(headerActions, "rooms", o.get);
@@ -233,9 +267,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         go.scrollIntoView?.({ block: "start" });
         go.focus({ preventScroll: true });
       },
+      openTeam() {
+        pane.openTeam();
+        team.focusInput();
+      },
     } });
   let controls: ReturnType<typeof mountControls> | undefined;
-  let composer: ReturnType<typeof mountComposer> | undefined;
   const steerDraftParam = new URLSearchParams(location.search).get("steer")?.trim() ?? "";
   let steerDraftLoaded = false;
   const say = (text: string) => { notice.textContent = text; };
@@ -273,6 +310,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let actSaid = "";
   const sayAct = (text: string) => { say((actSaid = text)); };
   const clearAct = () => { if (notice.textContent === actSaid) sayAct(""); };
+  const roomFollow = mountFollowButton({ kind: "room", id, get: o.get, onError: sayAct, onClearError: clearAct });
+  strip.mountFollow(roomFollow.button);
   // Refusals in a row the room list answered without this room (R11); while any, the
   // page says it is checking the room rather than reconnecting.
   let absent = 0;
@@ -287,12 +326,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     banner.hidden = connection === "live" && !checking;
     banner.textContent = banner.hidden ? "" : checking ? "Checking the room…" : connection.charAt(0).toUpperCase() + connection.slice(1);
   };
-  let snap: Snapshot | undefined;
   let mark = 0; // the latest state frame's throughSeq
   // The first state frame's throughSeq: what the page loaded as history. A steer's receipt
   // after it is news to its sender, a reconnect's replay included; one at or before it is not.
   let loadedThrough: number | undefined;
-  let summary: Summary | undefined;
   let dashboards: Dashboard[] = [];
   let connection = "connecting…";
   let events = 0; // the counters' last seq, for the dock's "live · N events"
@@ -308,7 +345,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const latest = state.latest();
     strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
       sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
-      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
+      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat,
+      presence: state.presence() });
     setup.update({ roomId: id, summary: sum, snap, driver: state.driver, dashboards, running: state.running() });
     pane.sync();
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
@@ -374,6 +412,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const loadSummary = () => {
     refreshTimer = undefined;
     const n = ++requested;
+    const followEpoch = roomFollow.epoch();
     void roomLessons.refresh();
     void roomSkills.refresh();
     fetchSummary(id, o.get).then((sum) => {
@@ -386,11 +425,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
+        if (sum.status.following !== undefined) roomFollow.set(sum.status.following, { ifEpoch: followEpoch });
         refreshStrip(sum); // a strip that throws leaves the rail's blocks as they were
         renderEvidence(setup.evidence, sum, (run) => { void runView.select(run, true); });
         renderPolicy(setup.policy, sum);
         renderProfile(setup.profile, sum);
         showRail(sum);
+        team.refresh();
         coordination.set(sum.flow?.coordination, sum.coordination);
         runView.set(sum.flow?.nodes ?? []);
         shown = key;
@@ -413,7 +454,11 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     let id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return; // the run view's, not an approval
-    if (id === "approve") {
+    if (id === "team") {
+      pane.openTeam();
+      team.focusInput();
+      landed = true;
+    } else if (id === "approve") {
       const btn = needsPanel.querySelector<HTMLElement>('button[data-act="github-approve"]');
       if (btn) {
         btn.scrollIntoView?.({ block: "nearest" });
@@ -436,6 +481,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       checking = false;
       showBanner();
       state.reset(s, throughSeq);
+      if (s.following !== undefined) roomFollow.set(s.following, { inherited: Boolean(s.followInherited) });
       needsPanelView.refresh();
       showSandbox();
       refreshStrip();
@@ -454,7 +500,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         controls.refresh();
       }
       if (!composer) {
-        composer = mountComposer(composerEl, sender, state, you, { roomId: id });
+        composer = mountGuideComposer(composerEl, sender, state, you, { roomId: id });
         composer.setLive(connection === "live");
         if (steerDraftParam && !steerDraftLoaded && you.role !== "watcher") {
           steerDraftLoaded = true;
@@ -466,20 +512,33 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
             if (stopped) return;
             if (res === "expired") target.showSteerNotice("error", "This steer link expired after 10 minutes. Write your steer below.");
             else if (res === "missing") target.showSteerNotice("error", "This steer link is unavailable or belongs to another account.");
-            else target.prefillSteer(res.text, () => { void markSteerDraftSent(id, steerDraftParam, o.get).catch(() => {}); });
+            else target.prefillGuide(res.text, () => { void markSteerDraftSent(id, steerDraftParam, o.get).catch(() => {}); });
           }).catch(() => {});
         }
       }
       composer.refresh();
+      team.refresh();
       stopControl.refresh();
       showSession();
       skeleton.hidden = true;
       land();
     },
     onEvent: (e) => {
-      const at = Date.parse(e.ts);
-      if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
+      const isTeamComment = e.type === "message" && e.payload?.kind === "team_comment";
+      if (!isTeamComment) {
+        const at = Date.parse(e.ts);
+        if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
+      }
       views.apply(e);
+      if (team.apply(e) && e.seq > mark) {
+        if (!pane.isTeamVisible()) {
+          pane.markTeamUnread();
+        } else if (Array.isArray(e.payload?.mentions) && e.payload.mentions.length > 0) {
+          void markMentionsRead(id, o.get).then((read) => {
+            if (!stopped && read > 0) void needsPanelView.refresh(true);
+          }).catch(() => {});
+        }
+      }
       composer?.observe(e, e.seq > (loadedThrough ?? Infinity));
       // History the state frame already covers (a replay, a reconnect) is not news.
       if (snap && e.seq > mark) announcer.offer(e, snap.you.principal);
@@ -498,6 +557,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       refreshStrip();
       controls?.refresh();
       composer?.refresh();
+      team.refresh();
       stopControl.refresh();
       showSession();
       skeleton.hidden = true;
@@ -511,10 +571,16 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       if (f.rejected) sayAct(rejection(f.rejected, kind)); else clearAct();
       controls?.onAck(f);
       composer?.onAck(f);
+      team.onAck(f);
       fork.onAck(f);
       stopControl.onAck(f);
       needsPanelView.onAck(f);
       needsPanelView.refresh();
+    },
+    onPresence: (viewers) => {
+      state.setPresence(viewers);
+      team.refresh();
+      refreshStrip();
     },
     // Refused before it opened: an expired session (a 401 from the list signs in
     // again), a broker restarting, or a room this caller cannot read. Only the list
@@ -565,9 +631,11 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     onStatus: (s) => {
       footer.dataset.status = s.startsWith("reconnecting") ? "reconnecting" : s;
       connection = s;
+      if (s !== "live") state.setPresence([]);
       showStatus();
       showBanner();
       composer?.setLive(s === "live");
+      team.setLive(s === "live");
       showSandbox();
       refreshStrip();
       pending.status(s);

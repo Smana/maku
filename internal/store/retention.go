@@ -81,10 +81,11 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 			return 0, err
 		}
 	}
-	// output_bundles, run_screenshots, lesson_recall_runs, skill_pins and task_evidence likewise, from
-	// 20261113120000_output_bundles.sql, 20261126120000_run_screenshots.sql, 20261202120000_lessons.sql,
-	// 20261212120000_run_skills.sql and 20261220120000_task_evidence.sql.
-	for _, table := range []string{"output_bundles", "run_screenshots", "lesson_recall_runs", "skill_pins", "task_evidence"} {
+	// output_bundles, run_screenshots, lesson_recall_runs, skill_pins, task_evidence and team_mentions
+	// likewise, from 20261113120000_output_bundles.sql, 20261126120000_run_screenshots.sql,
+	// 20261202120000_lessons.sql, 20261212120000_run_skills.sql, 20261220120000_task_evidence.sql and
+	// 20261222130000_team_mentions.sql.
+	for _, table := range []string{"output_bundles", "run_screenshots", "lesson_recall_runs", "skill_pins", "task_evidence", "team_mentions"} {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
 			return 0, err
@@ -95,6 +96,16 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 		// table is one of the constants above, never input.
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE room_id = $1
 		AND room_id IN (SELECT room_id FROM rooms WHERE `+expired+`)`, roomID); err != nil {
+			return 0, err
+		}
+	}
+	var subs bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('public.room_subscriptions') IS NOT NULL`).Scan(&subs); err != nil {
+		return 0, err
+	}
+	if subs {
+		if _, err := tx.Exec(ctx, `DELETE FROM room_subscriptions WHERE target_kind = 'room' AND target_id = $1
+		AND target_id IN (SELECT room_id FROM rooms WHERE `+expired+`)`, roomID); err != nil {
 			return 0, err
 		}
 	}

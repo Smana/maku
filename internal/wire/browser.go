@@ -50,6 +50,12 @@ type You struct {
 	WebUI     bool   `json:"webUI"`
 }
 
+// Viewer is one human currently connected to a room's WebSocket on this replica.
+type Viewer struct {
+	Principal string `json:"principal"`
+	Login     string `json:"login,omitempty"`
+}
+
 // QueuedView is one message still queued for the next run.
 type QueuedView struct {
 	Ref    int64  `json:"ref"`
@@ -90,6 +96,13 @@ type Snapshot struct {
 	Approvals []ApprovalView `json:"approvals"`
 	// FourEyes is the room's rule that nobody who prompted a turn decides its approvals.
 	FourEyes bool `json:"fourEyes"`
+	// Author is the clean GitHub login of who started the room's task (or cached owner login).
+	Author string `json:"author,omitempty"`
+	// Following reports whether the viewer follows this room (directly or via a followed project).
+	Following bool `json:"following,omitempty"`
+	// FollowInherited reports that Following is inherited from a followed project (so unfollowing
+	// this room alone requires setting mode="mute" rather than DELETE).
+	FollowInherited bool `json:"followInherited,omitempty"`
 	// CreatedAt is when the room was created, and ClosedAt when its log was sealed (absent while
 	// it runs): the dashboard links' {created} and {ended} (#630).
 	CreatedAt time.Time  `json:"createdAt,omitzero"`
@@ -107,4 +120,5 @@ type ServerFrame struct {
 	Seq        int64           `json:"seq,omitempty"`
 	Rejected   string          `json:"rejected,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"` // e.g. a rendered AgentRun before SP3
+	Presence   []Viewer        `json:"presence,omitempty"`
 }

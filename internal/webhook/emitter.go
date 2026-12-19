@@ -313,6 +313,45 @@ func (e *Emitter) RoutinePaused(_ context.Context, repo, routine, reason string)
 	return enqueued
 }
 
+// ProjectUpdated enqueues an ID-only project.updated webhook for every enabled subscriber matching
+// repo and subscribed to "project.updated". It returns true if at least one subscriber was queued.
+func (e *Emitter) ProjectUpdated(_ context.Context, project, repo, state string) bool {
+	e.initSubs()
+	eventKey := strconv.FormatInt(e.pausedSeq.Add(1), 10) + ":" + strconv.FormatInt(e.Now().UnixNano(), 10)
+	var enqueued bool
+	var wake []*subState
+	var full []string
+	e.mu.Lock()
+	for _, st := range e.subs {
+		if st.disabled.Load() ||
+			!slices.Contains(st.Events, "project.updated") ||
+			!slices.ContainsFunc(st.Repositories, func(r string) bool { return strings.EqualFold(r, repo) }) {
+			continue
+		}
+		if len(st.paused) >= maxPausedQueue {
+			full = append(full, st.Name)
+			continue
+		}
+		st.paused = append(st.paused, pausedItem{
+			id: ProjectUpdatedID(st.Name, repo, project, eventKey),
+			ev: Event{Type: "project.updated", Project: project, Repo: repo, State: state},
+		})
+		wake = append(wake, st)
+		enqueued = true
+	}
+	e.mu.Unlock()
+	for _, name := range full {
+		e.Logger.Warn("webhook: project.updated queue full; dropping", "subscriber", name, "repository", repo, "project", project)
+	}
+	for _, st := range wake {
+		select {
+		case st.pausedNotify <- struct{}{}:
+		default:
+		}
+	}
+	return enqueued
+}
+
 // Start registers the subscribers, then delivers until ctx ends.
 func (e *Emitter) Start(ctx context.Context) error {
 	e.initSubs()

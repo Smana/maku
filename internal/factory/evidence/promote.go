@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
@@ -19,6 +20,8 @@ var (
 	ErrInvalidPolicy = errors.New("the repository's policy file does not parse")
 	ErrNoClass       = errors.New("the repository's policy file declares no such class")
 	ErrNotShadow     = errors.New("the class is not in shadow")
+	ErrNotLive       = errors.New("the class is not live in the file")
+	ErrLiftUnsafe    = errors.New("the annotation would change more than the mode line's comment, or nothing")
 )
 
 // Propose is file with class's mode changed from shadow to live and nothing else: the one-line
@@ -35,11 +38,10 @@ func Propose(file []byte, class string) (out []byte, line int, err error) {
 	} else if mode != string(mergepolicy.ModeShadow) {
 		return nil, 0, ErrNotShadow
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(file, &doc); err != nil || len(doc.Content) != 1 {
-		return nil, 0, ErrInvalidPolicy
+	mode, err := modeNode(file, class)
+	if err != nil {
+		return nil, 0, err
 	}
-	mode := child(binding(child(doc.Content[0], "mergePolicies"), class), "mode")
 	out, err = toLive(file, mode)
 	if err != nil {
 		return nil, 0, err
@@ -50,6 +52,32 @@ func Propose(file []byte, class string) (out []byte, line int, err error) {
 		return nil, 0, fmt.Errorf("%w: the proposal does not read back as live", ErrInvalidPolicy)
 	}
 	return out, mode.Line, nil
+}
+
+// ModeLine is the 1-based line of class's binding mode in a repository's policy file, in either
+// shape and whatever the mode reads: the line Propose changes, found by the same walk. It is
+// ErrInvalidPolicy when the file is not one YAML document, ErrNoClass when no binding of class
+// carries a mode.
+func ModeLine(file []byte, class string) (int, error) {
+	mode, err := modeNode(file, class)
+	if err != nil {
+		return 0, err
+	}
+	return mode.Line, nil
+}
+
+// modeNode is class's binding mode in a repository's policy file: the one walk to the node Propose
+// and ProposeLift edit and ModeLine reads.
+func modeNode(file []byte, class string) (*yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(file, &doc); err != nil || len(doc.Content) != 1 {
+		return nil, ErrInvalidPolicy
+	}
+	mode := child(binding(child(doc.Content[0], "mergePolicies"), class), "mode")
+	if mode == nil {
+		return nil, ErrNoClass
+	}
+	return mode, nil
 }
 
 // ProposeInManifest is a Repository manifest with class's binding mode changed from shadow to live
@@ -134,4 +162,62 @@ func child(n *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
+}
+
+// liftMark begins the comment a lift leaves on the class's mode line (RP7): a human-readable trace
+// of the relaxation served live, never read as proof.
+const liftMark = "  # maku: live over relaxation "
+
+// ProposeLift is file with the trailing comment of class's `mode: live` line replaced by the maku
+// annotation naming demotedHash's first twelve characters, and nothing else (RP7): a lift's
+// one-line change. The result must parse to the very bindings file does, and differ from it, or it
+// is refused with ErrLiftUnsafe. line is the 1-based line it changes.
+func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, err error) {
+	f, err := mergepolicy.Parse(file)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
+	}
+	if demotedHash == "" {
+		return nil, 0, ErrLiftUnsafe
+	}
+	if mode, ok := modeOf(f, class); !ok {
+		return nil, 0, ErrNoClass
+	} else if mode != string(mergepolicy.ModeLive) {
+		return nil, 0, ErrNotLive
+	}
+	mode, err := modeNode(file, class)
+	if err != nil {
+		return nil, 0, err
+	}
+	if mode.Kind != yaml.ScalarNode {
+		return nil, 0, ErrNoClass
+	}
+	lines := bytes.SplitAfter(file, []byte("\n"))
+	l := lines[mode.Line-1]
+	text := bytes.TrimRight(l, "\r\n")
+	eol := l[len(text):]
+	end := mode.Column - 1 + len("live")
+	if mode.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		end += 2 // the scalar's column is its opening quote's
+	}
+	if end > len(text) {
+		return nil, 0, ErrLiftUnsafe
+	}
+	code := text
+	if i := bytes.IndexAny(text[end:], "#"); i >= 0 && (i == 0 || text[end+i-1] == ' ' || text[end+i-1] == '\t') {
+		code = text[:end+i]
+	}
+	mark := demotedHash
+	if len(mark) > 12 {
+		mark = mark[:12]
+	}
+	lines[mode.Line-1] = slices.Concat(bytes.TrimRight(code, " \t"), []byte(liftMark+mark), eol)
+	out = bytes.Join(lines, nil)
+	if bytes.Equal(out, file) {
+		return nil, 0, ErrLiftUnsafe // already annotated: nothing to merge
+	}
+	if g, err := mergepolicy.Parse(out); err != nil || !reflect.DeepEqual(*f, *g) {
+		return nil, 0, ErrLiftUnsafe
+	}
+	return out, mode.Line, nil
 }

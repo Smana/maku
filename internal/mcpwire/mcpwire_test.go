@@ -79,8 +79,8 @@ func TestToolResultText(t *testing.T) {
 func TestOrdered(t *testing.T) {
 	name := func(s string) string { return s }
 	for in, want := range map[string]string{
-		"handoff,inbox,task,rooms_list,room_tail,room_fork":                "task,inbox,handoff,rooms_list,room_tail,room_fork",
-		"room_fork,handoff,cancel,answer,wait,start,inbox,task,rooms_list": "start,wait,answer,cancel,task,inbox,handoff,room_fork,rooms_list",
+		"handoff,inbox,task,rooms_list,room_tail,room_fork":                        "task,inbox,handoff,rooms_list,room_tail,room_fork",
+		"room_fork,project,handoff,cancel,answer,wait,start,inbox,task,rooms_list": "start,wait,answer,cancel,task,inbox,handoff,project,room_fork,rooms_list",
 		"rooms_list,room_tail": "rooms_list,room_tail",
 		"":                     "",
 	} {
@@ -96,7 +96,18 @@ func TestOrdered(t *testing.T) {
 			t.Errorf("Ordered changed its argument: %v", items)
 		}
 	}
-	if strings.Join(ToolOrder, ",") != "start,wait,answer,cancel,task,inbox,handoff" {
-		t.Fatalf("ToolOrder = %v", ToolOrder)
+	if Project != "project" {
+		t.Fatalf("Project = %q, want %q", Project, "project")
+	}
+	if got := strings.Join(ToolOrder, ","); got != "start,wait,answer,cancel,task,inbox,handoff,project" {
+		t.Fatalf("ToolOrder = %s, want 8 everyday tools ending in project", got)
+	}
+	if len(ToolOrder) != 8 {
+		t.Fatalf("len(ToolOrder) = %d, want 8", len(ToolOrder))
+	}
+	for _, n := range ToolOrder {
+		if strings.Contains(n, "comment") {
+			t.Fatalf("ToolOrder must not include a team-write tool: %q", n)
+		}
 	}
 }

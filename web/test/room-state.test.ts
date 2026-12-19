@@ -301,4 +301,27 @@ describe("RoomState", () => {
     s.apply({ ...ev(3, "state_changed", { kind: "run_phase", phase: "Running" }), runId: "d2b3c4d5" });
     expect(s.unsandboxed()).toEqual(["a2b3c4d5", "b2b3c4d5"]);
   });
+
+  it("tracks live presence and clears it on state reset", () => {
+    const s = new RoomState();
+    expect(s.presence()).toEqual([]);
+    s.setPresence([{ principal: "human:alice", login: "alice" }, { principal: "human:bob" }]);
+    expect(s.presence()).toEqual([{ principal: "human:alice", login: "alice" }, { principal: "human:bob" }]);
+    s.reset({ driver: "", driverEpoch: 0 }, 1);
+    expect(s.presence()).toEqual([]);
+  });
+
+  it("ignores team_comment for latest activity and queue", () => {
+    const s = new RoomState();
+    s.apply(ev(1, "message", { kind: "team_comment", text: "hey @bob", delivery: "none", via: "web" }));
+    expect(s.latest()).toBeUndefined();
+    expect(s.queue()).toEqual([]);
+
+    s.apply(agentEv(2, "message", { kind: "chat", text: "implementing fix", delivery: "none" }));
+    expect(s.latest()).toMatchObject({ seq: 2, text: "implementing fix", status: "message" });
+
+    s.apply(ev(3, "message", { kind: "team_comment", text: "looks good to me", delivery: "none", via: "slack" }));
+    expect(s.latest()).toMatchObject({ seq: 2, text: "implementing fix", status: "message" });
+    expect(s.queue()).toEqual([]);
+  });
 });

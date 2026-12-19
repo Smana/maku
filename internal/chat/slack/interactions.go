@@ -139,10 +139,14 @@ func (in interaction) event() chat.IncomingEvent {
 		Proof:  in.Proof}
 }
 
-// handleInteraction is §6's second body shape of the one door: a write click carries its raw request
-// to the broker as proof, any other click is verified first (R-B3), and then the press is decided on
-// and Slack told — never more than three seconds later, which is why the work is queued.
+// handleInteraction is §6's second body shape of the one door: a write click (or modal submission)
+// carries its raw request to the broker as proof, any other click is verified first (R-B3), and
+// then the press is decided on and Slack told — never more than three seconds later, which is why
+// the work is queued.
 func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []byte, proof *chat.RawProof) {
+	if a.handleViewSubmissionHTTP(w, r, body, proof) {
+		return
+	}
 	ctx := r.Context()
 	in, ok := a.acceptedPress(body)
 	if !ok {
@@ -236,6 +240,8 @@ func (a *App) dispatch(ctx context.Context, in interaction) string {
 		chat.ActionConfirmSteer, chat.ActionConfirmSteerEdit, chat.ActionConfirmSteerWithdraw, chat.ActionConfirmAmend,
 		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
 		return a.actAction(ctx, in)
+	case actionModalAnswer, actionModalPlanRevise, actionModalQueue:
+		return a.modalOpenAction(ctx, in)
 	}
 	return "ignored"
 }
@@ -259,9 +265,9 @@ func (a *App) approvalAction(ctx context.Context, in interaction) string {
 		// said and nothing is asked of the broker.
 		return "not_enabled"
 	}
-	if !a.Channels[in.Channel].Approvals {
-		// Answered locally, with no broker call (§6 step 3): the flag is off, so no card with a
-		// button was drawn here and the clicker alone is told where the decision lives.
+	if !a.Channels[in.Channel].Approvals || !chat.SignedDecisions(a.transport(), a.AllowUnsignedDecisions) {
+		// Answered locally, with no broker call (§6 step 3, D12): approvals are off in this channel,
+		// or Socket Mode is fail-closed without allowUnsignedDecisions, so no decide button was drawn.
 		a.sayNotEnabled(ctx, in)
 		return "not_enabled"
 	}
@@ -455,7 +461,8 @@ func knownAction(actionID string) bool {
 	switch actionID {
 	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile,
 		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper,
-		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
+		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline,
+		actionModalAnswer, actionModalPlanRevise, actionModalQueue:
 		return true
 	}
 	return chat.IsWriteAction(actionID)

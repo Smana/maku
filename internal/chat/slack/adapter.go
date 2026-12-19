@@ -189,6 +189,8 @@ type Slack interface {
 	// UserName is the user's handle and display name, for the link page only; "" when Slack does
 	// not say.
 	UserName(ctx context.Context, user string) (handle, display string, err error)
+	// OpenView opens a Slack modal (views.open) for the interactive trigger_id.
+	OpenView(ctx context.Context, triggerID string, view any) error
 }
 
 // Client is Slack's Web API over httpx. Token is read at use, so a rotated Secret applies.
@@ -519,6 +521,12 @@ func (c *Client) postJSON(ctx context.Context, method string, body any) (slackAn
 // PublishView is views.publish: view as userID's App Home tab.
 func (c *Client) PublishView(ctx context.Context, userID string, view json.RawMessage) error {
 	_, err := c.postJSON(ctx, "views.publish", map[string]any{"user_id": userID, "view": view})
+	return err
+}
+
+// OpenView is views.open: opens view as a modal for the interaction identified by triggerID.
+func (c *Client) OpenView(ctx context.Context, triggerID string, view any) error {
+	_, err := c.postJSON(ctx, "views.open", map[string]any{"trigger_id": triggerID, "view": view})
 	return err
 }
 

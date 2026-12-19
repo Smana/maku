@@ -36,7 +36,12 @@ type Thread struct {
 	// Coordination marks a coordination parent's thread (v4): its deliveries are recomputed against
 	// the channel at every event (projectCoordination), never posted as a single room's line.
 	Coordination bool
-	IsDM         bool
+	// RootMessageID is the ts of the universal repo channel feed's live-edited root message (D8),
+	// empty for threads without a live-edited feed root.
+	RootMessageID string
+	// ProjectID is the visible maku project id attached to this thread's task (D11), empty if none.
+	ProjectID string
+	IsDM      bool
 }
 
 // actorFor returns the one Slack user id who can act on a notification in this thread, or "" when
@@ -74,7 +79,7 @@ type BrokerThreads struct {
 // Put binds room to t's thread; the same binding again refreshes its expiry.
 func (b BrokerThreads) Put(ctx context.Context, room string, t Thread) error {
 	return b.Store.Put(ctx, chat.Thread{Channel: t.Channel, Thread: t.TS, Room: room, Repository: t.Repository,
-		Author: t.Author, Filer: t.Filer})
+		Author: t.Author, Filer: t.Filer, RootMessageID: t.RootMessageID, ProjectID: t.ProjectID})
 }
 
 // Get is the thread a room is followed in, if any.
@@ -84,7 +89,8 @@ func (b BrokerThreads) Get(ctx context.Context, room string) (Thread, bool, erro
 		return Thread{}, false, err
 	}
 	return Thread{Channel: t.Channel, TS: t.Thread, Repository: t.Repository, Author: t.Author, Filer: t.Filer,
-		EndTS: t.EndMessage, DoneMentioned: t.DoneMentioned, Coordination: t.Coordination == coordinationParent, IsDM: t.IsDM}, true, nil
+		EndTS: t.EndMessage, DoneMentioned: t.DoneMentioned, Coordination: t.Coordination == coordinationParent,
+		RootMessageID: t.RootMessageID, ProjectID: t.ProjectID, IsDM: t.IsDM}, true, nil
 }
 
 // Patch sets the room's per-thread state; a room with no binding is errNoBinding.

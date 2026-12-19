@@ -59,26 +59,43 @@ func Progress(mode string, s Sentence, c Counts) string {
 // names. The plan 2 codes (Unchecked, candidates_open) have words only under the rules that emit
 // them.
 func Blocker(code string, c Counts, r Rules) (says, next string) {
+	says, next, _ = blocker(code, &c, r)
+	return says, next
+}
+
+// UncountedBlocker is Blocker for when the counts are unknown, as in a refusal or a veto: a blocker
+// that counts is said with no count, since a made-up one would be wrong. known is false for a code
+// these words do not know; says is then the code in words.
+func UncountedBlocker(code string, r Rules) (says, next string, known bool) {
+	return blocker(code, nil, r)
+}
+
+func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 	switch code {
 	case "below_minimum":
-		n := max(1, c.Minimum-c.Agreed)
-		return "Needs " + plural(n, "more decision", "more decisions") + " you agree with.",
-			"Merge unchanged the pull requests it would have merged."
+		says = "Needs more decisions you agree with."
+		if c != nil {
+			says = "Needs " + plural(max(1, c.Minimum-c.Agreed), "more decision", "more decisions") + " you agree with."
+		}
+		return says, "Merge unchanged the pull requests it would have merged.", true
 	case "bad_outcome":
-		return plural(max(1, c.WrongCalls), "wrong call", "wrong calls") + " among its recent merges.",
-			"Read each one in the decisions list: a wrong call blocks promotion."
+		says = "Wrong calls among its recent merges."
+		if c != nil {
+			says = plural(max(1, c.WrongCalls), "wrong call", "wrong calls") + " among its recent merges."
+		}
+		return says, "Read each one in the decisions list: a wrong call blocks promotion.", true
 	case "no_drill", "drill_not_passed":
 		return "No rollback drill on this repository yet.",
-			"Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens."
+			"Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.", true
 	case "Unchecked":
 		if r.UncheckedStaysShadow {
 			return "Nothing checks what these changes mean, so this policy cannot merge alone.",
-				"Add a signal: require a plan and tests, or a shape."
+				"Add a signal: require a plan and tests, or a shape.", true
 		}
 	case "candidates_open":
 		if r.WrongLabel {
-			return "Later fixes may have corrected a merge of this policy. Answer them first.", "Answer each candidate."
+			return "Later fixes may have corrected a merge of this policy. Answer them first.", "Answer each candidate.", true
 		}
 	}
-	return strings.ReplaceAll(code, "_", " ") + ".", ""
+	return strings.ReplaceAll(code, "_", " ") + ".", "", false
 }

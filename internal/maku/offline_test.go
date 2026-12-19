@@ -218,12 +218,12 @@ func TestTheToolListSurvivesTheBroker(t *testing.T) {
 		b.status = http.StatusUnauthorized
 		s := relayTo(t, b, tok, func(r *Relay) { r.Dir = t.TempDir() })
 		res := s.request(t, 1, "tools/list", nil)
-		if got := toolNamesOf(t, res); got != "start,wait,answer,cancel,task,inbox,handoff" {
-			t.Fatalf("tools %s", got)
+		if got := toolNamesOf(t, res); got != strings.Join(mcpwire.ToolOrder, ",") {
+			t.Fatalf("tools %s, want %s", got, strings.Join(mcpwire.ToolOrder, ","))
 		}
 		for _, raw := range res["result"].(map[string]any)["tools"].([]any) {
 			tool := raw.(map[string]any)
-			if n := tool["name"]; (n == "handoff" || n == "inbox" || n == "task") &&
+			if n := tool["name"]; (n == "handoff" || n == "inbox" || n == "task" || n == "project") &&
 				(fmt.Sprint(tool["inputSchema"]) != "map[type:object]" || tool["description"] == "") {
 				t.Errorf("%s: schema %v, description %q", n, tool["inputSchema"], tool["description"])
 			}

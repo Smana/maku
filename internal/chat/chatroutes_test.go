@@ -288,3 +288,131 @@ func TestBrokerClient_Repos(t *testing.T) {
 		t.Fatalf("refusal: %v", err)
 	}
 }
+
+func TestBrokerClient_Project(t *testing.T) {
+	rs := newRouteServer(t, `{"schema":"project/v1","id":"pppppppp","title":"Auth rollout","url":"https://rooms.example/projects/pppppppp","repository":"Smana/x","issue":10,"state":"open","progress":{"done":2,"total":5},"groups":[]}`)
+	b := rs.broker(t)
+	got, err := b.Project(context.Background(), "pppppppp")
+	if err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+	if got.ID != "pppppppp" || got.Title != "Auth rollout" || got.Progress.Done != 2 || got.Progress.Total != 5 || got.Private {
+		t.Fatalf("got = %+v", got)
+	}
+	if path, _ := rs.last(); path != "/api/chat/projects/pppppppp" {
+		t.Fatalf("path = %q", path)
+	}
+	rs.set(http.StatusOK, `{"schema":"project/v1","id":"pppppppp","state":"open","restricted":3,"groups":[],"private":true}`)
+	got, err = b.Project(context.Background(), "pppppppp")
+	if err != nil || !got.Private || got.Restricted != 3 {
+		t.Fatalf("private project = %+v, err=%v", got, err)
+	}
+	rs.set(http.StatusNotFound, `{"result":"not_found"}`)
+	var re *RouteError
+	if _, err := b.Project(context.Background(), "zzzzzzzz"); !errors.As(err, &re) || re.Status != 404 || re.Code != "not_found" {
+		t.Fatalf("not found = %v", err)
+	}
+
+	rs.set(http.StatusOK, `{"schema":"project/v1","id":"pppppppp","title":"Auth rollout","repository":"Smana/x","issue":10,"state":"open","groups":[]}`)
+	got, err = b.LookupProject(context.Background(), "smana/x#10", "U02DEF", []string{"Smana/x"})
+	if err != nil || got.ID != "pppppppp" {
+		t.Fatalf("LookupProject = %+v, err=%v", got, err)
+	}
+	if path, _ := rs.last(); path != "/api/chat/projects?repo=Smana%2Fx&selector=smana%2Fx%2310&user=U02DEF" {
+		t.Fatalf("LookupProject path = %q", path)
+	}
+	rs.set(http.StatusForbidden, `{"result":"not_linked"}`)
+	if _, err := b.LookupProject(context.Background(), "pppppppp", "U99", nil); !errors.As(err, &re) || re.Status != 403 || re.Code != "not_linked" {
+		t.Fatalf("not_linked = %v", err)
+	}
+}
+
+func TestBrokerClient_Comments(t *testing.T) {
+	rs := newRouteServer(t, `{"room":"26zfnuxm","seq":7,"author":"alice","via":"web","text":"looks good","restricted":false}`)
+	b := rs.broker(t)
+	ctx := context.Background()
+
+	got, err := b.GetComment(ctx, "26zfnuxm", 7)
+	if err != nil {
+		t.Fatalf("GetComment: %v", err)
+	}
+	want := Comment{Room: "26zfnuxm", Seq: 7, Author: "alice", Via: "web", Text: "looks good"}
+	if got != want {
+		t.Fatalf("GetComment = %+v, want %+v", got, want)
+	}
+	if path, _ := rs.last(); path != "/api/chat/comments/26zfnuxm/7" {
+		t.Fatalf("GetComment path = %q", path)
+	}
+
+	rs.set(http.StatusOK, `{"room":"26zfnuxm","seq":7,"restricted":true}`)
+	got, err = b.GetComment(ctx, "26zfnuxm", 7)
+	if err != nil || !got.Restricted || got.Text != "" || got.Author != "" {
+		t.Fatalf("restricted GetComment = %+v, err=%v", got, err)
+	}
+
+	rs.set(http.StatusNotFound, `{"result":"not_found"}`)
+	var re *RouteError
+	if _, err := b.GetComment(ctx, "26zfnuxm", 99); !errors.As(err, &re) || re.Status != 404 || re.Code != "not_found" {
+		t.Fatalf("404 GetComment = %v", err)
+	}
+
+	rs.set(http.StatusOK, `{"result":"recorded","seq":11}`)
+	res, err := b.PostComment(ctx, CommentRequest{
+		Room:      "26zfnuxm",
+		Channel:   "C03",
+		Thread:    "1729.0001",
+		MessageTS: "1729.0005",
+		User:      "U02DEF",
+		Text:      "bump timeout to 30s",
+	})
+	if err != nil || res.Result != "recorded" || res.Seq != 11 || res.Status != http.StatusOK {
+		t.Fatalf("PostComment = %+v, err=%v", res, err)
+	}
+	path, body := rs.last()
+	wantBody := map[string]any{
+		"room":      "26zfnuxm",
+		"channel":   "C03",
+		"thread":    "1729.0001",
+		"messageTS": "1729.0005",
+		"user":      "U02DEF",
+		"text":      "bump timeout to 30s",
+	}
+	if path != "/api/chat/comments" || !reflect.DeepEqual(body, wantBody) {
+		t.Fatalf("PostComment sent %s %v, want %v", path, body, wantBody)
+	}
+
+	rs.set(http.StatusOK, `{"result":"not_linked"}`)
+	res, err = b.PostComment(ctx, CommentRequest{Room: "26zfnuxm", Channel: "C03", Thread: "1729.0001", MessageTS: "1729.0006", User: "U09XYZ", Text: "hi"})
+	if err != nil || res.Result != "not_linked" {
+		t.Fatalf("not_linked = %+v, err=%v", res, err)
+	}
+}
+
+func TestBrokerClient_ProjectCards(t *testing.T) {
+	rs := newRouteServer(t, `{"cards":[{"project":"pppppppp","channel":"C03","message":"1729.1000"}]}`)
+	b := rs.broker(t)
+	ctx := context.Background()
+
+	got, found, err := b.GetProjectCard(ctx, "pppppppp", "C03")
+	if err != nil || !found || got.Project != "pppppppp" || got.Channel != "C03" || got.Message != "1729.1000" {
+		t.Fatalf("GetProjectCard = %+v, found=%v, err=%v", got, found, err)
+	}
+	if path, _ := rs.last(); path != "/api/chat/project-cards?channel=C03&project=pppppppp" {
+		t.Fatalf("GetProjectCard path = %q", path)
+	}
+
+	rs.set(http.StatusOK, `{"cards":[]}`)
+	if _, found, err := b.GetProjectCard(ctx, "pppppppp", "C03"); err != nil || found {
+		t.Fatalf("empty GetProjectCard = found=%v err=%v", found, err)
+	}
+
+	rs.set(http.StatusOK, `{"result":"ok"}`)
+	if err := b.PutProjectCard(ctx, "pppppppp", "C03", "1729.1001"); err != nil {
+		t.Fatalf("PutProjectCard: %v", err)
+	}
+	path, body := rs.last()
+	wantBody := map[string]any{"project": "pppppppp", "channel": "C03", "message": "1729.1001"}
+	if path != "/api/chat/project-cards" || !reflect.DeepEqual(body, wantBody) {
+		t.Fatalf("PutProjectCard sent %s %v, want %v", path, body, wantBody)
+	}
+}

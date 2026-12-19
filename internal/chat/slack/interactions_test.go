@@ -539,6 +539,7 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 	// broker's to decide — the interaction carries no repository, and the App must not invent one.
 	t.Run("a channel whose repositories no longer list the room's", func(t *testing.T) {
 		rig := newAppRig(t, Channel{Repositories: []string{"Smana/other-repo"}, MaxCostUSD: 2, Approvals: true})
+		rig.app.AllowUnsignedDecisions = true
 		seedCard(t, rig, cardTS, cardApprovalID)
 		if st := rig.interact(pressPayload(t, nil)); st != http.StatusOK {
 			t.Fatalf("%d, want 200", st)
@@ -818,7 +819,7 @@ func TestCardOnlyForForgePush(t *testing.T) {
 		{"a wait with no branch", liveCardChannel(), func(m map[string]any) { m["branch"] = nil }, true, true},
 		{"a channel with approvals off", Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2}, nil, true, true},
 		{"a channel whose repositories do not list the room's", Channel{Repositories: []string{"Smana/other-repo"}, MaxCostUSD: 2, Approvals: true}, nil, true, true},
-		{"a room with no thread", liveCardChannel(), nil, false, false},
+		{"a room with no thread and feed off", Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2, Approvals: true, FeedMode: FeedModeOff}, nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newAppRig(t, tc.channel)

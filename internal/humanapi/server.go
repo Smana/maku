@@ -95,6 +95,8 @@ type Log interface {
 // Hub is the fan-out hub's subscription side; *fanout.Hub implements it.
 type Hub interface {
 	Subscribe(ctx context.Context, roomID string) (*fanout.Sub, error)
+	SubscribeWithViewer(ctx context.Context, roomID string, viewer fanout.Viewer) (*fanout.Sub, error)
+	Presence(roomID string) []fanout.Viewer
 	Unsubscribe(*fanout.Sub)
 }
 
@@ -175,6 +177,12 @@ type Server struct {
 	// Projects reads the factory's Project objects (human.projects.enabled). Nil while the
 	// Projects view is off: no project route, no page, and no chip on a room.
 	Projects Projects
+	// Subscriptions persists per-principal follow/mute choices on rooms and projects.
+	// Nil refuses subscription writes as unavailable and leaves Following false.
+	Subscriptions SubscriptionStore
+	// Mentions persists per-login unread @mentions from team_comment events and reads recent team
+	// comments. Nil refuses mark-read as unavailable and omits mention inbox items.
+	Mentions MentionStore
 	// SponsoredRepositories is each sponsored principal's repository upper bound, keyed by its
 	// principal id system:<name> (human.mcp.sponsored[].repositories): the only reach it has into
 	// a family's children.
@@ -227,10 +235,12 @@ type Server struct {
 	// behind /api/chat/decisions and /api/chat/{stops,retries,answers,plans,splits,steers,amends}
 	// (v5 §1.2; the loop's four write through Actor and read the Room through ChatAct). Each is served
 	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
-	ChatThreads ChatThreadStore
-	ChatLinks   ChatLinkFinder
-	ChatDecide  *SlackDecider
-	ChatAct     *SlackActor
+	ChatThreads      ChatThreadStore
+	ChatCommentDedup ChatCommentDedupStore
+	ChatProjectCards ChatProjectCardStore
+	ChatLinks        ChatLinkFinder
+	ChatDecide       *SlackDecider
+	ChatAct          *SlackActor
 	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer, plan, split,
 	// steer, amend): a provider the legacy shim synthesized serves only those whose legacy block is
 	// set, so none of the loop's. nil serves them all.
@@ -357,6 +367,24 @@ func (s *Server) Routes() http.Handler {
 	if s.Actor != nil && s.Actor.Writes == nil {
 		s.Actor.Writes = s.writes // HR28: the room page's digest-bound decisions, as Slack's step 10
 	}
+	if s.Actor != nil && s.Actor.Standing == nil {
+		s.Actor.Standing = s.actorStanding // D2, D16: unified GitHub standing on room acts
+	}
+	if s.Actor != nil && s.Actor.ResolveGitHubLogin == nil {
+		s.Actor.ResolveGitHubLogin = s.resolveGitHubLogin // D16: @github-login invites
+	}
+	if s.Actor != nil && s.Actor.Mentions == nil && s.Mentions != nil {
+		s.Actor.Mentions = s.Mentions
+	}
+	if s.Actor != nil && s.Actor.AuthorLogin == nil {
+		s.Actor.AuthorLogin = s.actorAuthorLogin
+	}
+	if s.Actor != nil && s.Actor.OnTeamComment == nil && s.Metrics != nil {
+		s.Actor.OnTeamComment = s.Metrics.TeamComment
+	}
+	if s.Actor != nil && s.Actor.OnMention == nil && s.Metrics != nil {
+		s.Actor.OnMention = s.Metrics.Mention
+	}
 	if s.Actor != nil && s.Actor.RoomActs == nil && s.RoomActs != nil {
 		s.Actor.RoomActs = s.RoomActs
 	}
@@ -393,6 +421,8 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("GET /assets/{file...}", withCSP(assets))
 	mux.Handle("GET /assets", withCSP(http.NotFoundHandler())) // not the mux's redirect to /assets/
 	mux.HandleFunc("GET /api/rooms", s.listRooms)
+	mux.HandleFunc("PUT /api/subscriptions/{kind}/{id}", s.putSubscription)
+	mux.HandleFunc("DELETE /api/subscriptions/{kind}/{id}", s.deleteSubscription)
 	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
 		mux.Handle("GET /projects", withCSP(index))
 		mux.Handle("GET /projects/{id}", withCSP(index))
@@ -414,6 +444,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/handoffs/{id}/links", s.handoffLinksRoute)
 	mux.HandleFunc("GET /api/rooms/{id}/summary", s.roomSummary)
 	mux.HandleFunc("GET /api/rooms/{id}/brief", s.roomBriefRoute)
+	mux.HandleFunc("GET /api/rooms/{id}/participants", s.roomParticipants)
+	mux.HandleFunc("POST /api/rooms/{id}/mentions/read", s.markMentionsRead)
 	mux.HandleFunc("GET /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftGet)
 	mux.HandleFunc("DELETE /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftSent)
 	mux.HandleFunc("POST /api/rooms/{id}/resume", s.roomResumeRoute)

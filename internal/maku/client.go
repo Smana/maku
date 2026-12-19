@@ -55,12 +55,12 @@ type Client struct {
 
 // RoomFilter narrows the room list; the broker applies it.
 type RoomFilter struct {
-	Repo          string // owner/name
-	Project       string // a project's id, owner/name#N or its umbrella issue's URL
-	Mine, NeedsMe bool
-	All           bool            // list the rooms that ended more than a week ago too; the overview filters, not the query
-	Format        roomview.Format // how the overview is written; the zero value is Markdown, which is not for a terminal: callers set it
-	JSON          bool            // print the broker's rows unchanged; not part of the query
+	Repo                     string // owner/name
+	Project                  string // a project's id, owner/name#N or its umbrella issue's URL
+	Mine, NeedsMe, Following bool
+	All                      bool            // list the rooms that ended more than a week ago too; the overview filters, not the query
+	Format                   roomview.Format // how the overview is written; the zero value is Markdown, which is not for a terminal: callers set it
+	JSON                     bool            // print the broker's rows unchanged; not part of the query
 }
 
 func (f RoomFilter) query() string {
@@ -73,6 +73,9 @@ func (f RoomFilter) query() string {
 	}
 	if f.NeedsMe {
 		q.Set("needs_me", "1")
+	}
+	if f.Following {
+		q.Set("following", "1")
 	}
 	if f.Project != "" {
 		q.Set("project", f.Project)
@@ -88,6 +91,9 @@ type Refusal struct {
 	Reason string // the broker's reason, when it names one maku explains
 	// Refused is the code a JSON refusal body names ({"error":"not_found"}), when it is a bounded code.
 	Refused string
+	// Blockers are the bounded codes a refusal lists beside its code ({"error":"not_eligible",
+	// "blockers":["no_drill"]}); a value that is not a bounded code is dropped, never shown.
+	Blockers []string
 	// Repository is the repository the request asked about: set, a not_found refusal names it and
 	// how to make it readable, never "no such room". Broker is the broker's URL, which a not_linked
 	// or a repository's not_found sends the developer to (<broker>/link/github).
@@ -108,10 +114,16 @@ func refusal(op string, resp *http.Response) *Refusal {
 			r.Reason = userInactive
 		}
 		var j struct {
-			Error string `json:"error"`
+			Error    string   `json:"error"`
+			Blockers []string `json:"blockers"`
 		}
 		if json.Unmarshal(body, &j) == nil && coordCodeRE.MatchString(j.Error) {
 			r.Refused = j.Error
+			for _, b := range j.Blockers {
+				if coordCodeRE.MatchString(b) {
+					r.Blockers = append(r.Blockers, b)
+				}
+			}
 		}
 	}
 	return r
@@ -802,6 +814,12 @@ func (c Client) Act(ctx context.Context, room string, action map[string]any) (wi
 			return f, nil
 		}
 	}
+}
+
+// Comment posts a human-only team_comment in roomID (D4, D15): never delivered to agents or
+// recorded as a four-eyes prompter. The broker stamps via: "cli" from the CLI OAuth client.
+func (c Client) Comment(ctx context.Context, roomID, text string) (wire.ServerFrame, error) {
+	return c.Act(ctx, roomID, map[string]any{"kind": "team_comment", "text": text})
 }
 
 // CoordinationCheckout is GET /api/coordinations/{parent}/checkout (MR14): the family's whole

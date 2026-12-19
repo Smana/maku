@@ -662,3 +662,68 @@ describe("the five inbox types in the room list (phase G5)", () => {
     expect([...root.querySelectorAll("tbody tr")].map((tr) => tr.querySelector(".room-id")?.textContent)).toEqual(["plan0001"]);
   });
 });
+
+describe("task authors and Following filter", () => {
+  afterEach(() => {
+    history.replaceState(null, "", "/");
+    document.querySelector(".skip-link")?.remove();
+  });
+
+  it("renders a by @login author chip via textContent when row.author is present", async () => {
+    const rows: RoomRow[] = [
+      { id: "aaaaaaaa", phase: "Active", owner: "system:factory", driver: "system:factory", dataClass: "public", lastSeq: 4,
+        repository: "acme/api", issue: 12, title: "Fix login", author: "alice" },
+      { id: "bbbbbbbb", phase: "Active", owner: "system:factory", driver: "system:factory", dataClass: "public", lastSeq: 3,
+        repository: "acme/api", issue: 13, title: "Untrusted author", author: "<img src=x onerror=alert(1)>" },
+      { id: "cccccccc", phase: "Open", owner: "human:1", driver: "human:1", dataClass: "internal", lastSeq: 1,
+        repository: "acme/api" },
+    ];
+    const root = document.createElement("div");
+    await listRooms(root, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
+    const trs = [...root.querySelectorAll("tbody tr")];
+    expect(trs[0].querySelector(".chip-author")?.textContent).toBe("by @alice");
+    expect(trs[1].querySelector(".chip-author")?.textContent).toBe("by @<img src=x onerror=alert(1)>");
+    expect(root.querySelector("tbody img")).toBeNull();
+    expect(trs[2].querySelector(".chip-author")).toBeNull();
+  });
+
+  it("syncs the Following filter toggle with ?following=1 and GET /api/rooms?following=1", async () => {
+    history.replaceState(null, "", "/?following=1");
+    const seen: string[] = [];
+    const followed: RoomRow = {
+      id: "aaaaaaaa", phase: "Active", owner: "system:factory", driver: "system:factory", dataClass: "public", lastSeq: 4,
+      repository: "acme/api", issue: 12, title: "Followed task", author: "alice", following: true,
+    };
+    const allRows: RoomRow[] = [
+      followed,
+      { id: "bbbbbbbb", phase: "Active", owner: "system:factory", driver: "system:factory", dataClass: "public", lastSeq: 2,
+        repository: "acme/api", issue: 13, title: "Other task", author: "bob" },
+    ];
+    const get = vi.fn(async (url: string) => {
+      seen.push(String(url));
+      if (!url.startsWith("/api/rooms")) return new Response("", { status: 404 });
+      return new Response(JSON.stringify(url.includes("following=1") ? [followed] : allRows), { status: 200 });
+    });
+    const root = document.createElement("div");
+    await listRooms(root, get as unknown as typeof fetch);
+    const asked = () => seen.filter((u) => u.startsWith("/api/rooms"));
+    const box = root.querySelector<HTMLInputElement>('input[name="following"]')!;
+    expect(box).not.toBeNull();
+    expect(box.closest("label")?.textContent?.trim()).toBe("Following");
+    expect(box.checked).toBe(true);
+    expect(asked()[0]).toBe("/api/rooms?closed_count=1&following=1");
+    expect(root.querySelectorAll("tbody tr")).toHaveLength(1);
+
+    // Unchecking drops ?following=1 and loads all rooms.
+    box.click();
+    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr")).toHaveLength(2));
+    expect(asked().at(-1)).toBe("/api/rooms");
+    expect(location.search).toBe("");
+
+    // Checking restores ?following=1 and requests /api/rooms?following=1.
+    box.click();
+    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr")).toHaveLength(1));
+    expect(asked().at(-1)).toBe("/api/rooms?following=1");
+    expect(location.search).toBe("?following=1");
+  });
+});

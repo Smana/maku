@@ -804,7 +804,7 @@ One read runs per repository at a time; a failed one is tried again after a minu
 one after a backoff doubling from 2 to 30 minutes, and either logs `policy evidence unread` with its
 `reason` (`rate_limited`, `deadline_exceeded`, `unreadable`). The page then shows the older evidence
 with its age and that reason; `maku_factory_policy_evidence_age_seconds` is its age on the leader.
-A class still pending offers no promotion, and the broker refuses one `evidence_pending`.
+A class still pending offers no promotion, and the broker or the factory refuses one `evidence_pending`.
 
 Each class's evidence:
 
@@ -818,13 +818,23 @@ Each class's evidence:
 | drill | `passed` when a `factory/drill` revert of one of the class's pull requests merged; `open`; `none` |
 
 A class is eligible with at least `mergeGuardrails.minPromotionEvidence` agreed decisions (20, the `clean` count), no
-bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side,
-records the request in `policy_promotions` with that evidence, its threshold and the requester,
-and answers the binding's `mode: shadow` changed to `mode: live`: in the repository's
-`.github/agent-factory.yaml` under repository authority, with the GitHub edit page to submit it
-from, else in its `Repository` manifest. Maku never opens the pull request nor edits `factory:`;
-the maintainer records its number, then `merged` or `abandoned`. Only a bound class is
-promotable.
+bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
+and records the request in `policy_promotions` with that evidence, its threshold and the requester.
+Where the bindings live decides the rest:
+
+- **Central authority.** The factory App opens a pull request on the GitOps repository
+  (`Factory.spec.gitops`) that changes only the binding's `mode: shadow` to `mode: live` in its
+  `Repository` manifest. Without `gitops`, the answer is that one-line change and the
+  `gh pr create` command to open it. Flux applies the manifest once a maintainer merges it.
+- **Repository authority.** Maku opens the one-line pull request on the repository itself, as the
+  writer App (the merger App, or the factory App when no merger is connected), and records its
+  commit on the `Repository`. A maintainer merges it unchanged. Maku checks that merge on GitHub
+  before it serves the policy live
+  ([what it checks]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
+
+Maku never merges a promotion and never edits `factory:`. The broker closes the record `merged` once
+the policy is served live, and `abandoned` when the pull request closes unmerged. Only a bound class
+is promotable.
 
 Below the minimum, a maintainer asks for an exception with a written justification and a lower
 minimum; one of `policyManagement.operators` approves it (for 14 days) or refuses it, once, and an
@@ -836,7 +846,7 @@ the policy's meaning shown read-only. **Check** is the factory's: each binding r
 resolves it, or refused with its reason, and the `Repository` manifest to commit. A policy is edited
 on its own page, checked against every consumer the maintainer reads, and answers the
 `mergepolicy-<name>.yaml` to commit. Under repository authority the bindings are the file's, edited
-by pull request. Editors write nothing; a configured promotion opens a pull request through the factory App, a rollback drill opens its revert through the merger App, and neither merges it ([the Policies pages]({{< relref "/docs/reference/merge-policies.md#the-settings-pages" >}})).
+by pull request. Editors write nothing; a promotion opens a pull request through the factory App, or the writer App on a repository that keeps its own file, a rollback drill opens its revert through the merger App, and neither merges it ([the Policies pages]({{< relref "/docs/reference/merge-policies.md#the-settings-pages" >}})).
 
 **The decision timeline.** For a pull request, each decision record the factory wrote renders in
 the gate's order: fixed base, author mode, class, the recorded conditions, deny, approval subset,

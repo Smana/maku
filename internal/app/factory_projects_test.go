@@ -13,7 +13,7 @@ import (
 // to, and with projects.label unset reads nothing at all.
 func TestProjectPollerWiring(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	p := projectPoller(&config.Config{}, newRepoConns(log), func(string) bool { return true }, nil, nil, "agent-system", nil, log)
+	p := projectPoller(&config.Config{}, newRepoConns(log), func(string) bool { return true }, nil, nil, "agent-system", nil, nil, log)
 	if !p.NeedLeaderElection() {
 		t.Fatal("two replicas would write the same Projects")
 	}

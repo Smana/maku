@@ -110,8 +110,8 @@ func TestFilterCopiesTheUmbrellaAndItsMembers(t *testing.T) {
 	p.Status.Members[2].Project = "n5h7c4sb" // acme/infra#3 is itself an umbrella
 	status := &projectwire.Status{Kind: "running", Icon: "●", Text: "Implementing"}
 	view, ok := Filter(p, Viewer{Admin: true}, map[string]Live{
-		"h2k9x4mb": {Status: status},
-		"a2k9x4ma": {NeedsYou: true, Status: &projectwire.Status{Kind: "waiting-you", Icon: "◷", Text: "Waiting for you"}},
+		"h2k9x4mb": {Status: status, Author: "alice"},
+		"a2k9x4ma": {NeedsYou: true, Status: &projectwire.Status{Kind: "waiting-you", Icon: "◷", Text: "Waiting for you"}, Author: "bob"},
 	})
 	if !ok {
 		t.Fatal("an admin must see the project")
@@ -125,7 +125,7 @@ func TestFilterCopiesTheUmbrellaAndItsMembers(t *testing.T) {
 	}
 	oidc := view.Groups[0].Members[0]
 	want := projectwire.Member{Issue: 413, Title: "issue 413", URL: "https://github.com/acme/platform/issues/413", State: "open",
-		Room: "h2k9x4mb", Status: status, NeedsYou: true, CostMicroUSD: 2_410_000,
+		Room: "h2k9x4mb", Author: "alice", Status: status, NeedsYou: true, CostMicroUSD: 2_410_000,
 		PullRequests: []projectwire.PullRequest{{Repository: "acme/platform", Number: 420, State: "open", URL: "https://github.com/acme/platform/pull/420"}}}
 	if !reflect.DeepEqual(oidc, want) {
 		t.Fatalf("member\n got %+v\nwant %+v", oidc, want)
@@ -147,10 +147,11 @@ func TestFilterDefaultsBeforeTheFirstSync(t *testing.T) {
 
 func TestRowOf(t *testing.T) {
 	view, _ := Filter(feature(), readsOnly("acme/platform", "acme/web"), map[string]Live{"h2k9x4mb": {NeedsYou: true}})
+	view.Following = true
 	got := RowOf(view)
 	want := projectwire.Row{ID: "k3f7a2qz", Title: "SSO for tenants", URL: "https://github.com/acme/platform/issues/412",
 		Repository: "acme/platform", Issue: 412, State: "open", Repositories: 2,
-		Progress: projectwire.Progress{Done: 1, Total: 2}, NeedsYou: 1, Open: 1}
+		Progress: projectwire.Progress{Done: 1, Total: 2}, NeedsYou: 1, Open: 1, Following: true}
 	if got != want {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}

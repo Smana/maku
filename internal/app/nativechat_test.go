@@ -3,9 +3,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,12 +107,12 @@ func nativeChat(intents *config.ChatIntentsConfig) config.Config {
 	return cfg
 }
 
-// Final review I1: a native human.chat install serves the self-serve link from its provider (with
-// linkRepository), so a linked user's onBehalfOf resolves on /v1/tasks and the act routes instead of
-// answering not_linked, and intent_classify from human.chat.intents with its caps and mode. A
-// legacy file keeps its blocks' wiring, and a provider the legacy shim synthesized grants no link
-// the file did not have.
-func TestBroker_NativeHumanChatServesLinksAndClassifier(t *testing.T) {
+// Final review I1 + D7: a native human.chat install serves the self-serve link from its provider
+// (with linkRepository), so a linked user's onBehalfOf resolves on /v1/tasks and the act routes
+// instead of answering not_linked. Legacy human.chat.intents / human.slackIntents remain accepted
+// in config for one release cycle, emit a structured startup deprecation warning, leave
+// humans.Intents nil, and never list intent_classify on /mcp.
+func TestBroker_NativeHumanChatServesLinksAndRetiresClassifier(t *testing.T) {
 	t.Run("what a native file serves", func(t *testing.T) {
 		cfg := nativeChat(&config.ChatIntentsConfig{URL: "http://gw/v1", APIKeyFile: "/k", PerUserPerHour: 7})
 		st := &memChatLinks{links: map[string]string{"slack/T01ABC/U02": "sub-dana"}}
@@ -118,13 +120,15 @@ func TestBroker_NativeHumanChatServesLinksAndClassifier(t *testing.T) {
 		factory := authn.Principal{Kind: envelope.ActorSystem, ID: "system:factory"}
 		humans := &humanapi.Server{MCP: true, Sponsored: bearerAs{"app": app}, PublicURL: "https://rooms.test"}
 		api := &bridgeapi.Server{Systems: systems{"factory": factory}}
+		var logBuf bytes.Buffer
+		log := slog.New(slog.NewJSONHandler(&logBuf, nil))
 		wireChatLink(cfg, humans, api, st)
-		wireChatIntents(cfg, humans, st, nil)
+		wireChatIntents(cfg, humans, log)
 
-		// The App lists and calls the link tools, and intent_classify with the native caps.
+		// The App lists and calls the link tools, and never lists retired intent_classify.
 		h := humans.Routes()
 		code, body := serve(t, h, http.MethodPost, "/mcp", "app", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-		if code != http.StatusOK || !strings.Contains(body, `"slack_link_code"`) || !strings.Contains(body, `"intent_classify"`) {
+		if code != http.StatusOK || !strings.Contains(body, `"slack_link_code"`) || strings.Contains(body, `"intent_classify"`) {
 			t.Fatalf("tools/list: %d %s", code, body)
 		}
 		code, body = serve(t, h, http.MethodPost, "/mcp", "app",
@@ -132,9 +136,12 @@ func TestBroker_NativeHumanChatServesLinksAndClassifier(t *testing.T) {
 		if code != http.StatusOK || !strings.Contains(body, "https://rooms.test/link/slack?code=") || len(st.minted) != 1 {
 			t.Fatalf("slack_link_code: %d %s %+v", code, body, st.minted)
 		}
-		// The link page reads the account's login on linkRepository.
-		if humans.SlackLink.Repository != "Smana/links" || humans.Intents.PerUserPerHour != 7 {
-			t.Fatalf("link %+v, classifier %+v", humans.SlackLink, humans.Intents)
+		// The link page reads the account's login on linkRepository; Intents stays nil and warned.
+		if humans.SlackLink.Repository != "Smana/links" || humans.Intents != nil {
+			t.Fatalf("link %+v, classifier %+v (want nil)", humans.SlackLink, humans.Intents)
+		}
+		if !strings.Contains(logBuf.String(), "human.chat.intents") || !strings.Contains(logBuf.String(), "deprecated") {
+			t.Fatalf("expected structured deprecation warning for human.chat.intents, got %q", logBuf.String())
 		}
 
 		// The factory resolves a linked user's onBehalfOf (/v1/tasks and the act routes) on the system API.
@@ -170,33 +177,51 @@ func TestBroker_NativeHumanChatServesLinksAndClassifier(t *testing.T) {
 		}
 	})
 
-	t.Run("the classifier", func(t *testing.T) {
-		in := &config.ChatIntentsConfig{URL: "http://gw/v1", APIKeyFile: "/k", InternalURL: "http://internal-gw/v1",
-			InternalAPIKeyFile: "/ik", Mode: config.ChatIntentsShadow, MinConfidence: 0.8, ConfirmTTL: config.Duration{Duration: 5 * time.Minute},
-			MaxInputChars: 1000, DailyCalls: 100, PerUserPerHour: 7, RetentionDays: 9}
-		ci, ok := chatIntents(nativeChat(in))
-		if !ok {
-			t.Fatal("native human.chat.intents reads as off")
-		}
-		c := ci.classifier(nil, nil)
-		if c.Principal != "system:slack-app" || c.TeamID != "T01ABC" || c.Alias != config.ClassifyModel || c.Mode != config.ChatIntentsShadow ||
-			c.MinConfidence != 0.8 || c.ConfirmTTL != 5*time.Minute || c.MaxInputChars != 1000 || c.DailyCalls != 100 ||
-			c.PerUserPerHour != 7 || c.RetentionDays != 9 || c.Internal == nil {
-			t.Fatalf("%+v", c)
-		}
-		in.Mode = config.ChatIntentsOff
-		if _, ok := chatIntents(nativeChat(in)); ok {
-			t.Fatal("mode off still lists intent_classify")
-		}
-		if _, ok := chatIntents(nativeChat(nil)); ok {
-			t.Fatal("no human.chat.intents lists intent_classify")
-		}
-		legacy := config.Config{Human: config.HumanConfig{SlackIntents: &config.SlackIntentsConfig{Principal: "app", TeamID: "T02XYZ",
-			URL: "http://gw/v1", APIKeyFile: "/k", PerUserPerHour: 3}}}
-		legacy.ApplyDefaults()
-		ci, ok = chatIntents(legacy)
-		if c := ci.classifier(nil, nil); !ok || c.Principal != "system:app" || c.PerUserPerHour != 3 || c.Mode != config.ChatIntentsOn || c.Internal != nil {
-			t.Fatalf("legacy = %+v %v", c, ok)
+	t.Run("retired classifier emits deprecation warning and stays no-op", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			cfg     config.Config
+			wantKey string
+		}{
+			{
+				name:    "native human.chat.intents",
+				cfg:     nativeChat(&config.ChatIntentsConfig{URL: "http://gw/v1", APIKeyFile: "/k", Mode: config.ChatIntentsOn}),
+				wantKey: "human.chat.intents",
+			},
+			{
+				name: "legacy human.slackIntents",
+				cfg: func() config.Config {
+					c := config.Config{Human: config.HumanConfig{SlackIntents: &config.SlackIntentsConfig{
+						Principal: "app", TeamID: "T02XYZ", URL: "http://gw/v1", APIKeyFile: "/k",
+					}}}
+					c.ApplyDefaults()
+					return c
+				}(),
+				wantKey: "human.slackIntents",
+			},
+			{
+				name:    "absent intents emits no warning",
+				cfg:     nativeChat(nil),
+				wantKey: "",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var buf bytes.Buffer
+				humans := &humanapi.Server{}
+				wireChatIntents(tc.cfg, humans, slog.New(slog.NewJSONHandler(&buf, nil)))
+				if humans.Intents != nil {
+					t.Fatalf("humans.Intents = %+v, want nil", humans.Intents)
+				}
+				if tc.wantKey == "" {
+					if buf.Len() != 0 {
+						t.Fatalf("unexpected log warning: %s", buf.String())
+					}
+					return
+				}
+				if !strings.Contains(buf.String(), tc.wantKey) || !strings.Contains(buf.String(), "deprecated") {
+					t.Fatalf("log = %q, want key %q and deprecated", buf.String(), tc.wantKey)
+				}
+			})
 		}
 	})
 }

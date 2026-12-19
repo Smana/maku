@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
@@ -103,6 +104,30 @@ func (b *stubBroker) Task(context.Context, string) (TaskResult, error) {
 
 func (b *stubBroker) Inbox(context.Context, string) ([]summary.Need, error) { return nil, nil }
 
+func (b *stubBroker) Project(context.Context, string) (chat.Project, error) {
+	return chat.Project{}, &chat.RouteError{Status: 404, Code: "not_found"}
+}
+
+func (b *stubBroker) LookupProject(context.Context, string, string, []string) (chat.Project, error) {
+	return chat.Project{}, &chat.RouteError{Status: 404, Code: "not_found"}
+}
+
+func (b *stubBroker) GetProjectCard(context.Context, string, string) (chat.ProjectCard, bool, error) {
+	return chat.ProjectCard{}, false, nil
+}
+
+func (b *stubBroker) PutProjectCard(context.Context, string, string, string) error {
+	return nil
+}
+
+func (b *stubBroker) GetComment(context.Context, string, int64) (chat.Comment, error) {
+	return chat.Comment{}, &chat.RouteError{Status: 404, Code: "not_found"}
+}
+
+func (b *stubBroker) PostComment(context.Context, chat.CommentRequest) (chat.CommentResult, error) {
+	return chat.CommentResult{Result: "recorded", Seq: 1, Status: 200}, nil
+}
+
 // filedThread is a thread the App filed: the parent mention and the Filed line that closes it, with the
 // room the marker carries ("" for a Filed line posted before markers carried one).
 func filedThread(rig *appRig, room string) {
@@ -133,7 +158,7 @@ func ask(t *testing.T, tc asked) (string, *answerBroker) {
 		tc.broker(ab)
 	}
 	rig.app.Broker = ab
-	rig.replySaid("U02DEF", "1729.9001", tc.phrase)
+	rig.threadMention("U02DEF", "1729.9001", tc.phrase)
 	posts := rig.posts()
 	if len(posts) != 1 || posts[0].channel != "C03" || posts[0].thread != proposalThreadTS {
 		t.Fatalf("%q got %d posts, want the one answer in the thread: %+v", tc.phrase, len(posts), posts)
@@ -237,7 +262,7 @@ func TestThreadAnswersAreInert(t *testing.T) {
 		{"status", "&lt;!channel&gt;"},
 		{"what changed", "&lt;https://evil.example|click&gt;"},
 	} {
-		rig.replySaid("U02DEF", "1729.90"+strconv.Itoa(i), tc.phrase)
+		rig.threadMention("U02DEF", "1729.90"+strconv.Itoa(i), tc.phrase)
 		answer := rig.lastPost().text
 		for _, n := range []string{"<https://evil.example|", "<!channel>", "\x1b"} {
 			if strings.Contains(answer, n) {
@@ -274,7 +299,7 @@ func TestThreadAnswerUnknownRoom(t *testing.T) {
 		filedThread(rig, "")
 		ab := &answerBroker{stubBroker: rig.broker, sum: answerSummary()}
 		rig.app.Broker = ab
-		rig.replySaid("U02DEF", "1729.9001", "status")
+		rig.threadMention("U02DEF", "1729.9001", "status")
 		want := "I can't tell which room this thread filed; open the room page from the Filed line above."
 		if p := rig.lastPost(); p.text != want {
 			t.Fatalf("%q, want %q", p.text, want)
@@ -293,7 +318,7 @@ func TestThreadAnswerUnknownRoom(t *testing.T) {
 		want := "The room could not be read just now; try again in a minute."
 		for i, phrase := range []string{"status", "needs me", "what changed", "pr"} {
 			before := len(ab.rooms)
-			rig.replySaid("U02DEF", "1729.91"+strconv.Itoa(i), phrase)
+			rig.threadMention("U02DEF", "1729.91"+strconv.Itoa(i), phrase)
 			if p := rig.lastPost(); p.text != want {
 				t.Fatalf("%q answered %q, want %q", phrase, p.text, want)
 			}

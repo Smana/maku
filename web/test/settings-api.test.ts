@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { conditionWords, differences, fileLine, policyState, timeText } from "../src/settings-api";
+import { conditionWords, differences, explain, explainRefusal, fileLine, policyState, Refusal, timeText } from "../src/settings-api";
 import type { Condition, Report } from "../src/settings";
 
 const report = (over: Partial<Report> = {}, conds?: Condition[], authority = "central"): Report => ({
@@ -88,5 +88,19 @@ describe("timeText", () => {
   for (const [iso, want] of cases) it(`${iso} reads ${want}`, () => {
     const t = timeText(iso, now);
     expect([t.tagName, t.dateTime, t.textContent]).toEqual(["TIME", iso, want]);
+  });
+});
+
+describe("a refusal in words", () => {
+  it("says a not_eligible's blockers with the class's counts, else in words that need none", () => {
+    const err = new Refusal("not_eligible", ["below_minimum", "bad_outcome"]);
+    expect(explainRefusal(err, { clean: 18, minimum: 20, bad: 2 })).toBe("Not eligible to promote: Needs 2 more decisions you agree with. " +
+      "Merge unchanged the pull requests it would have merged. 2 wrong calls among its recent merges. Read each one in the decisions list: a wrong call blocks promotion.");
+    expect(explainRefusal(err)).toBe("Not eligible to promote: Needs more decisions you agree with. " +
+      "Merge unchanged the pull requests it would have merged. Wrong calls among its recent merges. Read each one in the decisions list: a wrong call blocks promotion.");
+  });
+  it("says promotion_unavailable's cause as the reference does, with its next step", () => {
+    expect(explain("promotion_unavailable")).toBe("The factory could not be reached, or refused for a reason that is not about the promotion. " +
+      "Retry later; if it persists, check the factory's logs and its connection to the broker.");
   });
 });

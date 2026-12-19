@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -232,6 +233,14 @@ func (h *countingHub) Subscribe(ctx context.Context, room string) (*fanout.Sub, 
 	return sub, err
 }
 
+func (h *countingHub) SubscribeWithViewer(ctx context.Context, room string, v fanout.Viewer) (*fanout.Sub, error) {
+	sub, err := h.Hub.SubscribeWithViewer(ctx, room, v)
+	if err == nil {
+		h.open.Add(1)
+	}
+	return sub, err
+}
+
 func (h *countingHub) Unsubscribe(sub *fanout.Sub) {
 	h.open.Add(-1)
 	h.Hub.Unsubscribe(sub)
@@ -419,7 +428,7 @@ func hello(after *int64, tail int) wire.ClientFrame {
 	return wire.ClientFrame{Type: wire.FrameHello, RoomID: roomID, AfterSeq: after, Tail: tail}
 }
 
-func read(t *testing.T, c *websocket.Conn) wire.ServerFrame {
+func readRaw(t *testing.T, c *websocket.Conn) wire.ServerFrame {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -428,6 +437,17 @@ func read(t *testing.T, c *websocket.Conn) wire.ServerFrame {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func read(t *testing.T, c *websocket.Conn) wire.ServerFrame {
+	t.Helper()
+	for {
+		f := readRaw(t, c)
+		if f.Type == wire.FrameTransient {
+			continue
+		}
+		return f
+	}
 }
 
 // closed reads until the connection ends and returns how the broker closed it.
@@ -1636,4 +1656,92 @@ func TestSnapshotFourEyes(t *testing.T) {
 	if s := read(t, dial(t, e, "dev", hello(nil, 0))).Snapshot; !s.FourEyes {
 		t.Fatal("four-eyes is on")
 	}
+}
+
+func readPresence(t *testing.T, c *websocket.Conn) []wire.Viewer {
+	t.Helper()
+	for {
+		f := readRaw(t, c)
+		if f.Type == wire.FrameTransient {
+			return f.Presence
+		}
+	}
+}
+
+func TestWebSocketPresenceBroadcast(t *testing.T) {
+	t.Run("linked viewers join, dedupe tabs and leave", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}})
+		e := setup(t, w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
+			s.Rooms = roomClient(t, repoRoom(roomID, "Smana/a"))
+		})
+		after := int64(10)
+
+		// First viewer (dev1) gets FrameState followed immediately by initial FrameTransient presence.
+		c1 := dial(t, e, "dev1", hello(&after, 0))
+		f1 := readRaw(t, c1)
+		if f1.Type != wire.FrameState {
+			t.Fatalf("first frame = %+v, want FrameState", f1)
+		}
+		f2 := readRaw(t, c1)
+		wantDev1 := []wire.Viewer{{Principal: "human:dev1", Login: "dev1"}}
+		if f2.Type != wire.FrameTransient || !slices.Equal(f2.Presence, wantDev1) {
+			t.Fatalf("second frame = %+v, want FrameTransient %+v", f2, wantDev1)
+		}
+		if f3 := readRaw(t, c1); f3.Type != wire.FrameSync {
+			t.Fatalf("third frame = %+v, want FrameSync", f3)
+		}
+
+		// Second viewer (dev2) connects: dev2 gets both immediately and dev1 receives live update.
+		c2 := dial(t, e, "dev2", hello(&after, 0))
+		if f := readRaw(t, c2); f.Type != wire.FrameState {
+			t.Fatalf("c2 first frame = %+v, want FrameState", f)
+		}
+		wantBoth := []wire.Viewer{
+			{Principal: "human:dev1", Login: "dev1"},
+			{Principal: "human:dev2", Login: "dev2"},
+		}
+		if p2 := readRaw(t, c2); p2.Type != wire.FrameTransient || !slices.Equal(p2.Presence, wantBoth) {
+			t.Fatalf("c2 initial presence = %+v, want %+v", p2, wantBoth)
+		}
+		if got := readPresence(t, c1); !slices.Equal(got, wantBoth) {
+			t.Fatalf("c1 live presence on c2 join = %+v, want %+v", got, wantBoth)
+		}
+
+		// Second tab of dev1 opens and closes: dev1 stays present in hub.
+		c1Tab2 := dial(t, e, "dev1", hello(&after, 0))
+		if f := readRaw(t, c1Tab2); f.Type != wire.FrameState {
+			t.Fatalf("tab2 state = %+v", f)
+		}
+		if p := readRaw(t, c1Tab2); p.Type != wire.FrameTransient || !slices.Equal(p.Presence, wantBoth) {
+			t.Fatalf("tab2 presence = %+v, want %+v", p, wantBoth)
+		}
+		_ = c1Tab2.Close(websocket.StatusNormalClosure, "bye")
+		eventually(t, "tab2 unsubscribed", func() bool { return e.subs.open.Load() == 2 })
+		if got := wirePresence(e.hub.Presence(roomID)); !slices.Equal(got, wantBoth) {
+			t.Fatalf("presence after tab2 close = %+v, want %+v", got, wantBoth)
+		}
+
+		// dev2 disconnects: dev1 receives updated presence listing only dev1.
+		_ = c2.Close(websocket.StatusNormalClosure, "bye")
+		if got := readPresence(t, c1); !slices.Equal(got, wantDev1) {
+			t.Fatalf("c1 live presence after c2 leave = %+v, want %+v", got, wantDev1)
+		}
+	})
+
+	t.Run("viewer without identity resolver connects with principal only", func(t *testing.T) {
+		e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) { s.Identity = nil })
+		after := int64(10)
+		c, _, err := connect(t, e, admin("boss"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		send(t, c, hello(&after, 0))
+		if f := readRaw(t, c); f.Type != wire.FrameState {
+			t.Fatalf("first frame = %+v, want FrameState", f)
+		}
+		want := []wire.Viewer{{Principal: "human:boss"}}
+		if f := readRaw(t, c); f.Type != wire.FrameTransient || !slices.Equal(f.Presence, want) {
+			t.Fatalf("initial presence = %+v, want %+v", f, want)
+		}
+	})
 }

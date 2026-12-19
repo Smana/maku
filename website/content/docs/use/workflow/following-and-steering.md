@@ -44,26 +44,36 @@ Open a room and read its coloured **Now band** first:
 - **The facts** show the spend against the budget, the merge mode and who merges, and **Stop**.
 
 Below it, **Needs you** cards hold what waits for you; the transcript holds every step, as a
-**Narrative** or every **Activity**; the rail beside it draws the run path. Click a run on the
-path to see only that run. Everything on the page, and the keyboard shortcuts:
+**Narrative** or every **Activity**; the rail beside it has **Runs** (the run path and setup) and
+**Team** (human-only discussion isolated from agents). Click a run on the path to see only that run.
+Everything on the page, and the keyboard shortcuts:
 [The room page]({{< relref "/docs/use/interfaces/room-page.md" >}}). From a terminal,
 `maku status <task>` prints the same card, and `maku why <task>` says why it stopped.
 
-## Talk to the agents {#queue-a-note}
+## Guide the agent or talk to your team {#queue-a-note}
 
-The composer at the foot of the room has a **Deliver to** choice. Pick by how urgent the correction is:
+A room separates agent guidance from teammate discussion:
 
-| Deliver to | Who reads it | When | Use it for |
+- **Guide agent** (docked at the foot of the room, for collaborators and owners) sends instructions
+  to the agent with one **Send** button and a two-mode toggle:
+
+| Mode | Who reads it | When | Use it for |
 |---|---|---|---|
-| **Room** | People; an agent only if it reads the room | Now | A note to the other people in the room |
-| **Queue** | The next run, in its brief; never a reviewer | When that run starts; queuing never starts one | "Also update the README" |
-| **Steer** / **Steer now** | The running agent | At its next step, without interrupting it | "Stop, you are editing the wrong file" |
+| **Now (next step)** | The running agent (default while a run is live) | At its next step, without interrupting it | "Stop, you are editing the wrong file" |
+| **Next run** | The next run, in its brief; never a reviewer | When that run starts; queuing never starts one | "Also update the README" |
+
+- **Team** (the second tab in the right rail, for anyone who can read the repository) holds
+  human-only comments that are never delivered to agents or run briefs. Use `@login` to notify a
+  teammate in their inbox (`Needs you` and `maku needs`), or click **Use as agent note** on a
+  comment (collaborators and owners) to copy its text into the **Guide agent** bar and edit it
+  before sending.
 
 Most of the time a queued note, or a **Request changes** review on the pull request, is enough; a
 reviewer's point belongs in that review. Until a queued note is delivered you can edit or withdraw
 it under **Queued for the next run**, or from a terminal:
 
 ```bash
+maku comment <task> "hey @bob, should we bump the timeout to 30s?"
 maku post <task> --queue "the acceptance check also covers docs/README.md"
 maku queue ls <task>
 maku queue edit <task> <ref> "also cover docs/README.md and run npm test"
@@ -71,24 +81,29 @@ maku queue rm <task> <ref>
 ```
 
 Your coding agent queues with `answer` (when no question is open) and edits with `notes`; Slack
-queues with `steer: <text>`. None of them reaches a running agent.
+queues with `steer: <text>`. None of them reaches a running agent, and coding agents never post to
+**Team**.
 
 ## Steer the running agent {#steer}
 
-While the factory drives the room (the default), any collaborator presses **Steer now**: the note
-reaches the running agent at its next step and nobody takes the driver token. A steer holds 1 KiB,
-and a run takes 10; past that, the note is queued instead. Steering makes you a prompter of that run,
-so four-eyes bars you from approving its next gated action.
+While a run is live under the factory (the default), choose **Now (next step)** in the **Guide
+agent** bar and press **Send**: the note reaches the running agent at its next step and nobody takes
+the driver token. A live steer holds 1 KiB, and a run takes 10; past that, the note is queued
+instead. If another teammate holds the driver token, **Now (next step)** is replaced by a notice
+naming them and sending queues your note for them to promote or for the next run. Steering makes you
+a prompter of that run, so four-eyes bars you from approving its next gated action (team comments
+never trigger four-eyes).
 
 Your coding agent can prepare a steer but not send it: its `steer` tool returns a link that opens the
-room with the composer filled in, and you press **Steer now**
+room with the **Guide agent** bar filled in, and you press **Send**
 ([Coding agents › Steer]({{< relref "/docs/use/interfaces/coding-agents.md#steer" >}})).
 
 To **interrupt** the current step or drive the room yourself, take the driver token:
 
 1. Open **Session › Driver**, then **Request driver token** (from the factory it moves at once,
    after you confirm), or, as owner, **take** it with a reason.
-2. Choose **Steer** in the composer, or press **interrupt** to stop the current step first.
+2. Send in **Now (next step)** mode to steer directly, or press **interrupt** to stop the current
+   step first.
 3. **Give** the token back when done. While you hold it, the task waits on a *hold*
    ([chapter 6]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#hold" >}})); it returns to
    the factory after 2 minutes disconnected or 15 idle.

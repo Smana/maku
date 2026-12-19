@@ -5,20 +5,23 @@
 
 import type { Evidence } from "./settings";
 
-export interface BlockerLine { code: string; says: string; next?: string }
+// unknown marks a code these words do not know: says is then the code with spaces.
+export interface BlockerLine { code: string; says: string; next?: string; unknown?: true }
 
 // The rules of the second plan the words may name: off until the factory enforces them.
 export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad">, rules: BlockerRules = {}): BlockerLine {
+// Without the evidence (e undefined), a blocker that counts is said with no count: a made-up one
+// would be wrong.
+export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad"> | undefined, rules: BlockerRules = {}): BlockerLine {
   switch (code) {
     case "below_minimum":
-      return { code, says: `Needs ${plural(Math.max(1, e.minimum - e.clean), "more decision", "more decisions")} you agree with.`,
+      return { code, says: e ? `Needs ${plural(Math.max(1, e.minimum - e.clean), "more decision", "more decisions")} you agree with.` : "Needs more decisions you agree with.",
         next: "Merge unchanged the pull requests it would have merged." };
     case "bad_outcome":
-      return { code, says: `${plural(Math.max(1, e.bad), "wrong call", "wrong calls")} among its recent merges.`,
+      return { code, says: e ? `${plural(Math.max(1, e.bad), "wrong call", "wrong calls")} among its recent merges.` : "Wrong calls among its recent merges.",
         next: "Read each one in the decisions list: a wrong call blocks promotion." };
     case "no_drill":
     case "drill_not_passed":
@@ -32,7 +35,7 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
       if (rules.wrongLabel) return { code, says: "Later fixes may have corrected a merge of this policy. Answer them first.", next: "Answer each candidate." };
       break;
   }
-  return { code, says: `${code.replaceAll("_", " ")}.` };
+  return { code, says: `${code.replaceAll("_", " ")}.`, unknown: true };
 }
 
 export function blockerLines(e: Evidence, rules: BlockerRules = {}): BlockerLine[] {

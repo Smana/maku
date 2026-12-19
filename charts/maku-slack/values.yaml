@@ -24,13 +24,21 @@ transport: ""
 # The App's own config, verbatim (internal/chat/slack): teamID, channels (optional: DMs are served
 # without one), dmFeedChannel, allowUnsignedDecisions, confirmTTL, escalatedHours. The chart derives the
 # transport, the file paths and the three addresses; setting one here fails the render. A channel's
-# intents may be written bare (on, off): the chart renders the word quoted.
+# feedMode ("all", "quiet", "off") or legacy intents ("on", "off") may be written bare: the chart
+# renders YAML 1.1 booleans quoted.
 config: {}
 #  teamID: T0123ABCD
 #  dmFeedChannel: C0123FEED   # where a DM-filed task's lifecycle line is posted; empty posts none
 #  confirmTTL: 10m            # the broker's human.chat confirmTTL
 #  channels:
-#    C0123ABCD: {repositories: [owner/repo], maxCostUSD: 2, approvals: true, intents: "on"}
+#    C0123ABCD:
+#      repositories: [owner/repo]
+#      maxCostUSD: 2
+#      approvals: true
+#      feedMode: all          # all (default) | quiet | off
+#      syncTeamComments: true # bidirectional Team <-> Slack thread sync (default true unless feedMode is off)
+#      projectCards: true     # live debounced Project cards in umbrella channels (default true unless feedMode is off)
+#      intentActions: [answer, plan, split, steer, amend, stop, retry]
 #    C0123UPKEEP:
 #      upkeep:
 #        repositories: [owner/repo]

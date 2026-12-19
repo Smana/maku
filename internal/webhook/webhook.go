@@ -68,6 +68,10 @@ type Event struct {
 	From            string `json:"from,omitempty"`
 	To              string `json:"to,omitempty"`
 	CeilingMicroUSD int64  `json:"ceilingMicroUSD,omitempty"`
+	// Seq is the room event sequence number on room.team_comment: an id only, never comment text.
+	Seq int64 `json:"seq,omitempty"`
+	// Project is the project id on project.updated: an id only, never project titles or text (D11, R19).
+	Project string `json:"project,omitempty"`
 }
 
 // ID is a delivery's webhook-id: the same for every retry and every leader, distinct per
@@ -81,6 +85,12 @@ func ID(subscriber, room string, seq int64, typ string) string {
 // (keyed by eventKey), distinct per subscriber and per trip.
 func RoutinePausedID(subscriber, repo, routine, eventKey string) string {
 	sum := sha256.Sum256([]byte(subscriber + "\x00routine.paused\x00" + repo + "\x00" + routine + "\x00" + eventKey))
+	return "evt_" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16]))
+}
+
+// ProjectUpdatedID is a project.updated delivery's webhook-id: distinct per subscriber and update.
+func ProjectUpdatedID(subscriber, repo, project, eventKey string) string {
+	sum := sha256.Sum256([]byte(subscriber + "\x00project.updated\x00" + repo + "\x00" + project + "\x00" + eventKey))
 	return "evt_" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16]))
 }
 

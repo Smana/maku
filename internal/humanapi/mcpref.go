@@ -83,7 +83,7 @@ func (s *Server) resolveTaskRef(ctx context.Context, p authn.Principal, ref stri
 	}
 	matches, _ = matchTaskRef(ref, openRows)
 	if len(matches) == 0 {
-		if closed, _, cerr := s.closedRows(ctx, p, "", nil, nil); cerr == nil {
+		if closed, _, cerr := s.closedRows(ctx, p, "", nil, nil, false); cerr == nil {
 			if envelope.ValidID(ref) {
 				for _, row := range closed {
 					if row.ID == ref {

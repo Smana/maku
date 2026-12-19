@@ -99,6 +99,7 @@ func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv 
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	cfg.WarnDeprecated(log)
 	if err := slackRequired(cfg); err != nil {
 		return nil, err
 	}
@@ -363,6 +364,9 @@ type slackRecorder struct {
 var (
 	_ slack.ProjectionRecorder       = (*slackRecorder)(nil)
 	_ slack.CoordinationBindRecorder = (*slackRecorder)(nil)
+	_ slack.FeedRecorder             = (*slackRecorder)(nil)
+	_ slack.ModalRecorder            = (*slackRecorder)(nil)
+	_ slack.ProjectCardRecorder      = (*slackRecorder)(nil)
 )
 
 func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
@@ -415,4 +419,22 @@ func (r *slackRecorder) SlackIntent(ctx context.Context, tier, intent, outcome s
 // maku_slack_coordination_projection_total{outcome}.
 func (r *slackRecorder) CoordinationProjection(ctx context.Context, outcome string) {
 	r.proposals.CoordinationProjection(ctx, outcome)
+}
+
+// FeedThread counts one universal repository channel feed operation under
+// maku_slack_feed_threads_total{mode, outcome}.
+func (r *slackRecorder) FeedThread(ctx context.Context, mode, outcome string) {
+	r.proposals.FeedThread(ctx, mode, outcome)
+}
+
+// ModalSubmission counts one native Slack modal submission under
+// maku_slack_modal_submissions_total{action, outcome}.
+func (r *slackRecorder) ModalSubmission(ctx context.Context, action, outcome string) {
+	r.proposals.ModalSubmission(ctx, action, outcome)
+}
+
+// ProjectCard counts one live Project card update in Slack under
+// maku_slack_project_cards_total{outcome}.
+func (r *slackRecorder) ProjectCard(ctx context.Context, outcome string) {
+	r.proposals.ProjectCard(ctx, outcome)
 }

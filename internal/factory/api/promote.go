@@ -3,12 +3,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/promote"
 )
 
@@ -57,9 +63,27 @@ func (s *Server) policyPromote(w http.ResponseWriter, r *http.Request) {
 	if repo == "" {
 		return
 	}
-	out, err := s.Editor.Promote(r.Context(), repo, in.Class, in.Minimum)
+	out, err := s.Editor.Promote(r.Context(), repo, in.Class, p.ID, in.Minimum)
 	if err != nil {
-		refuse(w, http.StatusServiceUnavailable, "promotion_unavailable")
+		code, reason, blockers := promoteRefusal(err)
+		// The code only, never the error's text, which can echo a policy file's values (DigestOf). A
+		// refusal is routine, at warn; promotion_unavailable is the factory failing, an error.
+		if s.Log != nil {
+			level := slog.LevelWarn
+			if reason == reasonPromotionUnavailable {
+				level = slog.LevelError
+			}
+			attrs := []any{"repository", repo, "class", in.Class, "code", reason}
+			if reason == reasonPromotionUnavailable {
+				attrs = append(attrs, "cause", promoteCause(err))
+			}
+			s.Log.Log(r.Context(), level, "policy promote: "+reason, attrs...)
+		}
+		if blockers != nil {
+			reply(w, code, map[string]any{"error": reason, "blockers": blockers})
+			return
+		}
+		refuse(w, code, reason)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -114,6 +138,40 @@ func drillRefusal(err error) (int, string) {
 	return http.StatusBadGateway, "drill_revert_failed"
 }
 
+// promoteRefusal names why a promotion opened nothing (RP5, RP12, RP13), so the page and
+// `maku policy promote` say which, with an ineligible class's blockers in the evidence's order;
+// anything else is promotion_unavailable.
+func promoteRefusal(err error) (code int, reason string, blockers []string) {
+	var ne *promote.NotEligibleError
+	switch {
+	case errors.As(err, &ne):
+		return http.StatusConflict, "not_eligible", append([]string{}, ne.Blockers...)
+	case errors.Is(err, promote.ErrNotEligible):
+		return http.StatusConflict, "not_eligible", nil
+	case errors.Is(err, promote.ErrPolicyMoving):
+		return http.StatusConflict, "policy_moving", nil
+	case errors.Is(err, promote.ErrNoWriteConnection):
+		return http.StatusServiceUnavailable, "no_write_connection", nil
+	case errors.Is(err, promote.ErrPromotionSuperseded):
+		return http.StatusConflict, "promotion_superseded", nil
+	case errors.Is(err, promote.ErrPromotionBranch):
+		return http.StatusConflict, "promotion_branch_exists", nil
+	case errors.Is(err, promote.ErrNotPromotable):
+		return http.StatusConflict, "not_promotable", nil
+	case errors.Is(err, promote.ErrNoRepositoryObject):
+		return http.StatusServiceUnavailable, "no_repository_object", nil
+	case errors.Is(err, promote.ErrRequesterTooLong):
+		return http.StatusBadRequest, "requester_too_long", nil
+	case errors.Is(err, promote.ErrEvidencePending):
+		return http.StatusConflict, "evidence_pending", nil
+	}
+	return http.StatusServiceUnavailable, reasonPromotionUnavailable, nil
+}
+
+// reasonPromotionUnavailable is a promotion the factory failed to open for a reason that is not
+// about the promotion.
+const reasonPromotionUnavailable = "promotion_unavailable"
+
 // policyPromotionStatus reads the PR and served-mode facts that close a promotion record.
 func (s *Server) policyPromotionStatus(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.policyReader(w, r)
@@ -135,4 +193,27 @@ func (s *Server) policyPromotionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// promoteCause is a bounded class of why a promotion was unavailable, logged beside the code: read
+// with errors.As and errors.Is from the forge's, apimachinery's and the context's errors, never from
+// the error's text, which can echo a policy file's values.
+func promoteCause(err error) string {
+	var ne net.Error
+	switch status := forge.HTTPStatus(err); {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout(),
+		apierrors.IsTimeout(err), apierrors.IsServerTimeout(err):
+		return "timeout"
+	case status >= 500:
+		return "github_5xx"
+	case status >= 400:
+		return "github_4xx"
+	case apierrors.IsConflict(err):
+		return "kube_conflict"
+	}
+	var st apierrors.APIStatus
+	if errors.As(err, &st) {
+		return "kube_other"
+	}
+	return "other"
 }

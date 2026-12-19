@@ -101,11 +101,15 @@ func TestUpkeepPROpensThreadAndSubsequentEventsUpdateInPlace(t *testing.T) {
 		t.Fatalf("expected room.merged in-place update, got %+v", updates)
 	}
 
-	// Thread reply "status" works on the upkeep thread because of filedEventType MarkerPayload.
+	// D7: bare reply in an upkeep thread stays silent; explicit @maku mention answers status.
 	rig.slack.seed(Message{TS: root.ts, User: "U0BOT", Text: root.text, Metadata: root.meta})
-	rig.event(`{"type":"message","channel":"C03UP","user":"U02DEF","ts":"1729.0099","thread_ts":"` + root.ts + `","text":"status"}`)
+	rig.event(`{"type":"message","channel":"C03UP","user":"U02DEF","ts":"1729.0098","thread_ts":"` + root.ts + `","text":"status"}`)
+	if len(rig.posts()) != 2 {
+		t.Fatalf("bare reply in upkeep thread posted: %+v", rig.posts())
+	}
+	rig.event(`{"type":"app_mention","channel":"C03UP","user":"U02DEF","ts":"1729.0099","thread_ts":"` + root.ts + `","text":"<@U0BOT> status"}`)
 	if len(rig.posts()) != 3 || !strings.Contains(rig.posts()[2].text, "Room:") {
-		t.Fatalf("status reply failed: %+v", rig.posts())
+		t.Fatalf("status mention failed: %+v", rig.posts())
 	}
 }
 
@@ -197,8 +201,8 @@ func TestUpkeepThreadAllowsMembersToOpenConfirm(t *testing.T) {
 		t.Fatalf("upkeep Retry Confirm = %s %s, want confirm:retry by U09MEMBER", id, val)
 	}
 
-	// Thread reply "stop" in the upkeep thread also opens a Confirm bound to the speaker.
-	rig.event(`{"type":"message","channel":"C03UP","user":"U09MEMBER","ts":"1729.0099","thread_ts":"` + root.ts + `","text":"stop"}`)
+	// Explicit @maku "stop" mention in the upkeep thread also opens a Confirm bound to the speaker.
+	rig.event(`{"type":"app_mention","channel":"C03UP","user":"U09MEMBER","ts":"1729.0099","thread_ts":"` + root.ts + `","text":"<@U0BOT> stop"}`)
 	stopConfirm := rig.lastPost()
 	id, val = confirmOf(t, stopConfirm)
 	if id != chat.ActionConfirmStop || loopValue(t, val).By != "U09MEMBER" {

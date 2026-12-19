@@ -49,11 +49,17 @@ func roleName(r policy.Role) string {
 	return "none"
 }
 
-// you resolves p's standing in room. Only the web client is the web UI; an
-// unreadable client id ("") makes nobody one.
-func (s *Server) you(room *v1alpha1.Room, p authn.Principal, driver string) (policy.Subject, wire.You) {
+// isWebUI reports whether p authenticated through the web client. An unreadable client id ("")
+// makes nobody one.
+func (s *Server) isWebUI(p authn.Principal) bool {
 	web := s.WebClient()
-	sub := s.Groups.Resolve(room, p, driver, web != "" && p.ClientID == web)
+	return web != "" && p.ClientID == web
+}
+
+// you resolves p's standing in room, combining OIDC groups, Room CR overrides, and verified
+// GitHub standing. Only the web client is the web UI; an unreadable client id ("") makes nobody one.
+func (s *Server) you(ctx context.Context, room *v1alpha1.Room, p authn.Principal, driver string) (policy.Subject, wire.You) {
+	sub := s.resolveSubject(ctx, room, p, driver, s.isWebUI(p))
 	return sub, wire.You{Principal: p.ID, Role: roleName(sub.Role), Approver: sub.Approver, Driver: sub.Driver, WebUI: sub.WebUI}
 }
 
@@ -237,8 +243,12 @@ type roomRow struct {
 	// The task the room works on (#50): Phase above is the room's, Task the task's.
 	Issue int    `json:"issue,omitempty"`
 	Title string `json:"title,omitempty"`
-	Task  string `json:"task,omitempty"`
-	PR    int    `json:"pr,omitempty"`
+	// Author is the GitHub login that started the room's task (LabelledBy, else IssueAuthor).
+	Author string `json:"author,omitempty"`
+	Task   string `json:"task,omitempty"`
+	PR     int    `json:"pr,omitempty"`
+	// Following is true when the caller follows this room (directly or via a followed project).
+	Following bool `json:"following,omitempty"`
 	// Reason is why the task waits, from its last facts: only while it waits, as the summary's.
 	Reason   string `json:"reason,omitempty"`
 	NeedsYou int    `json:"needsYou"` // how many things wait for this caller
@@ -271,17 +281,20 @@ type rowStatus struct {
 // room (the App may see one repository and not another), at most maxLoginTries times, so a
 // broken GitHub never costs a call per room.
 type roomFilter struct {
-	repo          string
-	mine, needsMe bool
-	login         string
-	resolved      bool
-	tries         int
+	repo                     string
+	mine, needsMe, following bool
+	login                    string
+	resolved                 bool
+	tries                    int
 	// only, when set, keeps the rooms it names: a project route reads its members' rooms.
 	only map[string]bool
 	// project, when set, keeps the rooms of that project's members the caller may see.
 	project string
 	// bare skips the projects altogether: the project routes read rows for their status alone.
 	bare bool
+	// skipMentions leaves unread team_mentions out of needsFor: wait tracks mentions via its own
+	// monotonic seq cursor so an unread mention never shadows non-mention task needs.
+	skipMentions bool
 }
 
 const maxLoginTries = 3
@@ -366,13 +379,17 @@ func (s *Server) standing(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 // it without a GitHub standing — giving a link, never a decision.
 func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Principal, sub policy.Subject,
 	roomScoped bool, got ...needsRead) (items []summary.Need, read bool) {
-	r := needsRead{facts: s.taskFacts(ctx, room)} // one indexed read, which reads on its first call
+	var r needsRead
 	// Deciding happens in the web UI: judge it as the web UI would, as the summary's needsYou does.
 	web := sub
 	web.WebUI = true
 	if len(got) > 0 {
 		r = got[0]
-	} else {
+	}
+	if r.facts == nil {
+		r.facts = s.taskFacts(ctx, room) // one indexed read, which reads on its first call
+	}
+	if !r.hasLive {
 		r.live, _ = s.liveApprovals(ctx, room, web)
 	}
 	if r.coord == nil {
@@ -390,9 +407,15 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 	}
 	ended := room.Status.Phase == "Closed" || room.Status.Phase == "Sealed" ||
 		(room.Status.Task != nil && summary.IsTerminalPhase(room.Status.Task.Phase))
+	var decidable []store.Approval
+	for _, a := range r.live {
+		if summary.Decidable(web, room.Spec.Approvals.FourEyes, a.Prompters) {
+			decidable = append(decidable, a)
+		}
+	}
 	in := summary.NeedsIn{Room: room.Name, URL: s.PublicURL + "/r/" + room.Name, Repository: room.Spec.Repository,
 		Sealed:    ended,
-		FactsRead: true, Facts: r.facts(), FactsAt: s.foldFactsAt(room), Approvals: approvalsOf(r.live), Now: s.now(),
+		FactsRead: true, Facts: r.facts(), FactsAt: s.foldFactsAt(room), Approvals: approvalsOf(decidable), Now: s.now(),
 		GitHub: standing,
 		Caller: summary.Caller{WebUI: web.WebUI, CanDecide: policy.Allowed(web, policy.Decide),
 			CanClose: policy.Allowed(sub, policy.Close), CanRelease: policy.Allowed(sub, policy.StartRun),
@@ -400,7 +423,13 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 	if !in.Sealed {
 		in.Coordination, in.CoordinationStanding = s.coordinationNeedsIn(ctx, r.coord, p)
 	}
-	return summary.Ordered(summary.Items(in)), r.facts() != nil
+	items = summary.Items(in)
+	if !in.Sealed && (in.Facts == nil || !summary.IsTerminalPhase(in.Facts.Phase)) && !roomScoped && len(r.mentions) > 0 {
+		if mn, ok := mentionNeed(room, in.URL, r.mentions); ok {
+			items = append(items, mn)
+		}
+	}
+	return summary.Ordered(items), r.facts() != nil
 }
 
 // needsRead is the room data a caller of needsFor already holds: the room list reads a room's facts and its
@@ -409,8 +438,10 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 type needsRead struct {
 	facts    factsFn
 	live     []store.Approval
+	hasLive  bool
 	coord    coordFn
 	standing *summary.GitHubStanding
+	mentions []store.TeamMention
 }
 
 // foldFactsAt is when the room's task facts last landed, from the fold this broker already keeps for it: an
@@ -501,9 +532,11 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	q := r.URL.Query()
 	project := q.Get("project")
+	following := q.Get("following") == "1"
 	// One filter per read: it memoises the caller's login.
 	filter := func() *roomFilter {
-		return &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1", project: project}
+		return &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1",
+			following: following, project: project}
 	}
 	wantClosedCount := q.Get("closed") != "1" && q.Get("closed_count") == "1"
 	var (
@@ -516,7 +549,7 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case q.Get("closed") == "1": // the sealed rooms, whose Room objects are gone: closedRows
 		refs, only := s.projectScope(ctx, p, project, nil)
-		rows, access, err = s.closedRows(ctx, p, q.Get("repo"), refs, only)
+		rows, access, err = s.closedRows(ctx, p, q.Get("repo"), refs, only, following)
 	case wantClosedCount:
 		// closed_count=1 on the default view asks how many rooms the closed view would list (the page's
 		// first load, or a new repository filter, not every refresh: each costs the closed view's gates).
@@ -645,7 +678,23 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 	if !f.bare {
 		refs, inProject = s.projectScope(ctx, p, f.project, readable)
 	}
+	var subs subscriptionSet
+	var followedProjRooms map[string]bool
+	if !f.bare || f.following {
+		var subErr error
+		subs, subErr = s.loadSubscriptions(ctx, p)
+		if subErr != nil && f.following {
+			return nil, "", subErr
+		}
+		if subErr == nil && subs.hasFollowedProjects() {
+			followedProjRooms = s.followedProjectRooms(ctx, p, subs, readable)
+		}
+	}
 	standings := map[string]summary.GitHubStanding{}
+	var mentions *mentionLoader
+	if !f.bare && !f.skipMentions && s.Mentions != nil {
+		mentions = &mentionLoader{s: s, p: p}
+	}
 	out := []roomRow{}
 	var ins []summary.StatusIn   // each row's status line input, out's twin
 	failed := map[string]int64{} // the failed rows' fork points: their reason codes are read in one call
@@ -674,7 +723,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		if !ok {
 			continue
 		}
-		sub, you := s.you(room, p, room.Status.Driver)
+		sub, you := s.you(ctx, room, p, room.Status.Driver)
 		if !policy.Allowed(sub, policy.Read) {
 			continue
 		}
@@ -686,6 +735,10 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			continue
 		}
 		if inProject != nil && !inProject[room.Name] {
+			continue
+		}
+		following := subs.followsRoom(room.Name, followedProjRooms[room.Name])
+		if f.following && !following {
 			continue
 		}
 		// Deciding happens in the web UI: judge it as the web UI would, as the summary's needsYou does.
@@ -707,7 +760,10 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			st = s.standing(ctx, room, p)
 			standings[repo] = st
 		}
-		items, read := s.needsFor(ctx, room, p, sub, false, needsRead{facts: facts, live: live, coord: coord, standing: &st})
+		items, read := s.needsFor(ctx, room, p, sub, false, needsRead{
+			facts: facts, live: live, hasLive: true, coord: coord, standing: &st,
+			mentions: mentions.forRoom(ctx, room),
+		})
 		if !read && room.Status.Task != nil { // one line for a room whose state could not be read, as PR 3's list says it
 			s.log().Warn("room row: needs without facts", "room", room.Name)
 		}
@@ -717,6 +773,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		}
 		row := roomRow{ID: room.Name, URL: s.PublicURL + "/r/" + room.Name, Phase: room.Status.Phase, Owner: room.Spec.Owner,
 			Driver: room.Status.Driver, DataClass: room.Spec.DataClass, LastSeq: room.Status.LastSeq, Repository: repo,
+			Author: s.roomAuthorFor(room), Following: following,
 			NeedsMe: count > 0, NeedsYou: count, You: you}
 		if t := room.Status.Task; t != nil {
 			row.Task, row.Issue, row.Title, row.PR = t.Phase, int(t.Issue), t.IssueTitle, int(t.PR)

@@ -196,12 +196,20 @@ func (s *Store) GitHubLinkOf(ctx context.Context, sub string) (GitHubLink, bool,
 
 // GitHubLinkHolder is the sub whose link holds githubID; found is false when none does.
 func (s *Store) GitHubLinkHolder(ctx context.Context, githubID int64) (string, bool, error) {
+	if githubID <= 0 {
+		return "", false, nil
+	}
 	var sub string
 	err := s.pool.QueryRow(ctx, `SELECT sub FROM github_links WHERE github_id = $1`, githubID).Scan(&sub)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	return sub, err == nil, err
+}
+
+// SubByGitHubID returns the OIDC sub linked to githubID; found is false when no active link exists.
+func (s *Store) SubByGitHubID(ctx context.Context, githubID int64) (sub string, found bool, err error) {
+	return s.GitHubLinkHolder(ctx, githubID)
 }
 
 // UnlinkGitHub removes sub's link and appends the act: unlinked by the human, admin_unlinked when

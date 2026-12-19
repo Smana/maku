@@ -539,3 +539,30 @@ func TestStripWithDurations(t *testing.T) {
 		t.Fatalf("mixed StripWithDurations = %q, want %q", got, want)
 	}
 }
+
+// D4: team_comment messages never increment FlowNode.Chat and never consume maxHumanMsgs slots.
+func TestFoldFlowIgnoresTeamComments(t *testing.T) {
+	const a = "aaaa1111"
+	human := envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"}
+	var st State
+	foldFlow(&st, fjoin(1, a, "implementer"))
+	// Record one real steering message at seq 2.
+	foldFlow(&st, fev(2, "", envelope.Message, human, envelope.MessagePayload{
+		Kind: envelope.KindChat, Text: "focus on tests", Delivery: envelope.DeliverySteering,
+	}))
+	// Flood with more than maxHumanMsgs team_comment events while the run is open.
+	for i := range maxHumanMsgs + 10 {
+		foldFlow(&st, fev(int64(3+i), "", envelope.Message, human, envelope.MessagePayload{
+			Kind: envelope.KindTeamComment, Text: "side chat", Delivery: envelope.DeliveryNone, Via: "web",
+		}))
+	}
+	foldFlow(&st, fleft(int64(3+maxHumanMsgs+10), a))
+
+	n := joinRun(&st.flow, nil, &st.flow.runs[0]).node
+	if n.Steered != 1 || n.Chat != 0 {
+		t.Fatalf("node steered=%d chat=%d, want steered=1 chat=0 (team_comment must not count or evict human msgs)", n.Steered, n.Chat)
+	}
+	if len(st.flow.human) != 1 {
+		t.Fatalf("flow.human len = %d, want 1", len(st.flow.human))
+	}
+}

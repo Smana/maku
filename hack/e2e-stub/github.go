@@ -4,6 +4,7 @@ package main
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -76,12 +77,37 @@ func gitHubRepository(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func gitHubUser(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"id": 123, "login": "dev", "type": "User"})
+func (s *Stub) gitHubUserByID(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	p, ok := s.personaByGitHubID(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": p.GitHubID, "login": p.GitHubLogin, "type": "User"})
 }
 
-func gitHubPermission(w http.ResponseWriter, _ *http.Request) {
+func (s *Stub) gitHubUserByLogin(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.personaByGitHubLogin(r.PathValue("login"))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": p.GitHubID, "login": p.GitHubLogin, "type": "User"})
+}
+
+func (s *Stub) gitHubPermission(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.personaByGitHubLogin(r.PathValue("user"))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"permission": "write", "role_name": "write", "user": map[string]any{"id": 123, "login": "dev"},
+		"permission": p.Permission, "role_name": p.Permission,
+		"user": map[string]any{"id": p.GitHubID, "login": p.GitHubLogin},
 	})
 }

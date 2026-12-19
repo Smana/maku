@@ -44,6 +44,16 @@ func synced(stored, built v1alpha1.ProjectStatus, now time.Time, period time.Dur
 	return next, true
 }
 
+// visibleChanged reports whether built differs from stored on any user-visible project field
+// (title, URL, state, closedAt, members, unserved, or truncated), ignoring observedAt heartbeats
+// and Synced condition transitions.
+func visibleChanged(stored, built v1alpha1.ProjectStatus) bool {
+	prev := *stored.DeepCopy()
+	prev.Conditions = nil
+	prev.ObservedAt = nil
+	return !apiequality.Semantic.DeepEqual(prev, built)
+}
+
 // unsynced is the status to store after a pass that could not refresh the mirror, and whether to
 // write it: the last mirror and its observedAt untouched, Synced False with reason. It is
 // written once, when the condition changes.

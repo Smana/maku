@@ -85,14 +85,17 @@ confirms the same stored plan from your terminal.
 
 | Tool | Does |
 |---|---|
-| `wait` | Follows a task until it needs you, opens a pull request or ends. Where the agent can run it in the background, it does so right after `start`, unasked |
-| `task` | Where one task stands, what it needs, what changed since you last asked, its spend and the gate's decision |
-| `inbox` | Everything waiting for you, across your tasks |
+| `project` | Lists open projects, or inspects one project's progress, members by repository with authors (`By @login`), unstarted GitHub issues, pull requests, needs and cost |
+| `wait` | Follows a task or a whole project (`project`, up to 20 open tasks including teammates') until one needs you, mentions you in Team (`mentioned`), opens a pull request or ends. Where the agent can run it in the background, it does so right after `start`, unasked |
+| `task` | Where one task stands, who started it (`By @login`), what it needs, what changed since you last asked, its spend, the gate's decision and the latest three read-only `Team` comments |
+| `inbox` | Everything waiting for you across your tasks, including unread `@mentions`; `scope: "team"` adds open teammate blockers you can unblock |
 | `answer` | Answers a task's question in a form (and restarts it if you maintain the repository), or queues a note for the next run |
 | `notes` | Lists, edits or withdraws the notes queued for the next run |
 | `cancel` | Stops a task, or discards it, after a form |
 | `steer` | Drafts a steer as a link ([below](#steer)) |
-| `rooms_list`, `room_tail`, `room_fork` | The rooms you can read, one room's events, a fork of your own |
+| `rooms_list`, `room_tail`, `room_fork` | The rooms you can read (with `By @login` and `following`), one room's events, a fork of your own |
+
+Coding agents stay read-only on `Team` discussion: `task` surfaces recent `Team` comments as untrusted data for context, and no MCP tool posts into `Team` or Slack. Write `Team` comments from the room page, Slack or `maku comment`.
 
 Every tool answers with a short Markdown block. Your agent shows it unchanged with one line of its
 own before it:

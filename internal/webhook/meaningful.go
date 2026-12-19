@@ -9,7 +9,7 @@ import "slices"
 // receive it, but nothing renders a line for it: room.run_started is a run beginning (the
 // interesting moment is its end, or the red check that ends it), room.task_received and
 // room.run_ended are bookkeeping, and room.monitor_verdict repeats the verdict the task's own
-// transition already carries. The nine trues are what this package's vocabulary holds, so Notify is
+// transition already carries. Every true entry is in this package's vocabulary, so Notify is
 // safe to copy into a subscriber's events: — room.approval_closed included, which a channel with
 // approvals: true must declare or its card stays live past the decision.
 var notify = map[string]bool{
@@ -27,7 +27,9 @@ var notify = map[string]bool{
 	"room.run_ended":         false,
 	"room.monitor_verdict":   false,
 	"room.approval_closed":   true,
+	"room.team_comment":      true,
 	"routine.paused":         true,
+	"project.updated":        true,
 }
 
 // Meaningful reports whether a person is told about a transition (CD11: notifications are

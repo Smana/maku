@@ -73,3 +73,44 @@ func TestSteerNowDoesNotWidenUIOnly(t *testing.T) {
 		t.Error("SignedChat with Collaborator+ and SystemHolder must allow SteerNow")
 	}
 }
+
+// TestTeamCommentMatrix pins every (Kind, Role, Driver, WebUI, SignedChat, Sponsored) combination
+// for TeamComment (D4, D5): allowed for any non-sponsored human with Role >= Watcher or Driver
+// regardless of WebUI, and refused for agents, system actors, strangers, and sponsored principals.
+func TestTeamCommentMatrix(t *testing.T) {
+	kinds := []envelope.ActorKind{envelope.ActorHuman, envelope.ActorAgent, envelope.ActorSystem}
+	roles := []Role{None, Watcher, Collaborator, Owner}
+	bools := []bool{false, true}
+
+	for _, kind := range kinds {
+		for _, role := range roles {
+			for _, driver := range bools {
+				for _, webUI := range bools {
+					for _, signedChat := range bools {
+						for _, sponsored := range bools {
+							s := Subject{
+								Kind:       kind,
+								ID:         string(kind) + ":x",
+								Role:       role,
+								Driver:     driver,
+								WebUI:      webUI,
+								SignedChat: signedChat,
+								Sponsored:  sponsored,
+							}
+							want := kind == envelope.ActorHuman &&
+								!sponsored &&
+								(role >= Watcher || driver)
+							name := fmt.Sprintf("%s/role=%d/drv=%v/web=%v/signed=%v/spon=%v",
+								kind, role, driver, webUI, signedChat, sponsored)
+							t.Run(name, func(t *testing.T) {
+								if got := Allowed(s, TeamComment); got != want {
+									t.Errorf("Allowed(%+v, TeamComment) = %v, want %v", s, got, want)
+								}
+							})
+						}
+					}
+				}
+			}
+		}
+	}
+}

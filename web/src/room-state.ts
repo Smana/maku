@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import type { RoomEvent } from "./conn";
+import type { RoomEvent, Viewer } from "./conn";
 import { maxRows } from "./limits";
 
 export interface Queued { ref: number; author: string; text: string }
@@ -33,6 +33,7 @@ export class RoomState {
   // each with the principal of the run that owns it (agent:<runId>).
   private calls = new Map<string, { l: Latest; owner: string }>();
   private members_ = new Map<string, Member>();
+  private presence_: Viewer[] = [];
   // The agents present now (Q2): agent principals that joined and have not left. A
   // role change neither starts nor ends a run. ran_ says one ever was, in what the page saw.
   private agents = new Set<string>();
@@ -60,6 +61,7 @@ export class RoomState {
     this.queued = new Map((s.queue ?? []).map((q) => [q.ref, { ref: q.ref, author: q.author, text: q.text }]));
     this.pending = new Map((s.approvals ?? []).map((a) => [a.approvalId, { ...a }]));
     this.through = throughSeq;
+    this.presence_ = [];
     // A seal is for good: who closed it still holds while the frame says sealed.
     if (!this.sealed) this.closed = undefined;
     // A clamped replay may never resend the results of calls at or below the mark: they end.
@@ -121,6 +123,7 @@ export class RoomState {
         break;
       }
       case "message":
+        if (p.kind === "team_comment") break;
         if (ev.actor.kind === "agent" || ev.actor.kind === "human") {
           const said: Latest = { seq: ev.seq, text: firstLine(String(p.text ?? "")), status: "message", ts: ev.ts, ...role(ev) };
           const owner = ev.actor.kind === "agent" && ev.runId ? `agent:${ev.runId}` : ev.actor.id;
@@ -188,6 +191,14 @@ export class RoomState {
   ran(): boolean { return this.ran_; }
 
   members(): Member[] { return [...this.members_.values()].sort((a, b) => a.principal.localeCompare(b.principal)); }
+
+  setPresence(viewers: Viewer[]) {
+    this.presence_ = viewers
+      .filter((v): v is Viewer => !!v && typeof v.principal === "string" && v.principal !== "")
+      .map((v) => (typeof v.login === "string" && v.login ? { principal: v.principal, login: v.login } : { principal: v.principal }));
+  }
+
+  presence(): Viewer[] { return this.presence_.map((v) => ({ ...v })); }
 
   queue(): Queued[] { return [...this.queued.values()].sort((a, b) => a.ref - b.ref); }
 

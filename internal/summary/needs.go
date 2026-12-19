@@ -18,6 +18,7 @@ const (
 	NeedPlanReview       = "plan_review"       // a plan-first task's proposed plan waiting on approval (phase F6)
 	NeedApproval         = "approval"          // a requested approval the caller may decide here
 	NeedQuestion         = "question"          // the issue's author answers the scoper (SC8)
+	NeedMention          = "mention"           // a teammate @mentioned the caller in Team (D13)
 	NeedMerge            = "merge"             // a maintainer merges, or approves, the pull request
 	NeedReview           = "review"            // the caller is one of the pull request's requested reviewers
 	NeedFailedCheck      = "failed_check"      // a check the factory waited on never settled
@@ -38,7 +39,7 @@ const (
 var typeOrder = [...]string{TypeQuestion, TypePlan, TypeReview, TypeBlocked, TypeFailed}
 
 // kindOrder is the tie-break order within the same inbox type.
-var kindOrder = [...]string{NeedQuestion, NeedPlanConfirmation, NeedPlanReview, NeedMerge, NeedReview,
+var kindOrder = [...]string{NeedQuestion, NeedMention, NeedPlanConfirmation, NeedPlanReview, NeedMerge, NeedReview,
 	NeedApproval, NeedFailedCheck, NeedHold, NeedRecovery}
 
 // NeedKinds returns every needs/v1 kind this package derives.
@@ -50,7 +51,7 @@ func NeedTypes() []string { return slices.Clone(typeOrder[:]) }
 // NeedType folds a needs/v1 kind into its closed inbox type, or "" for an unknown kind.
 func NeedType(kind string) string {
 	switch kind {
-	case NeedQuestion:
+	case NeedQuestion, NeedMention:
 		return TypeQuestion
 	case NeedPlanConfirmation, NeedPlanReview:
 		return TypePlan
@@ -159,7 +160,7 @@ type NeedAction struct {
 // NeedSource says where an item was derived from. It is for the tests, not for the reader, so it is
 // never in the object the surfaces render.
 type NeedSource struct {
-	Kind   string `json:"kind"` // approval | facts | review_request | room
+	Kind   string `json:"kind"` // approval | facts | mention | review_request | room
 	Seq    int64  `json:"seq,omitempty"`
 	Reason string `json:"reason,omitempty"` // the factory's wait reason
 }

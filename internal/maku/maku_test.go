@@ -234,7 +234,7 @@ func newBroker(t *testing.T) *broker {
 			w.Header().Set("X-Rooms-Access", access)
 		}
 		_, _ = w.Write([]byte(`[{"id":"3kq7x2ma","repository":"Smana/a","needsMe":true,"phase":"Active","owner":"human:own","driver":"human:own","dataClass":"public",` +
-			`"lastSeq":42,"issue":2266,"title":"fix\u001b[2J the CA","task":"Reviewing","pr":2267,"needsYou":1,` +
+			`"lastSeq":42,"issue":2266,"title":"fix\u001b[2J the CA","author":"alice","following":true,"task":"Reviewing","pr":2267,"needsYou":1,` +
 			`"you":{"principal":"human:dev","role":"watcher","approver":false,"driver":false,"webUI":false}},` +
 			`{"id":"d66mo4b4","repository":"Smana/a","phase":"Idle","owner":"human:own","lastSeq":95,"needsYou":0,"you":{"role":"owner"}}]`))
 	})
@@ -332,6 +332,19 @@ func TestActSendsOneActionAndReturnsItsAck(t *testing.T) {
 	}
 	if string(b.acts[0]) != `{"delivery":"queued","kind":"message","text":"address L42"}` || b.tokens[0] != "Bearer tok" {
 		t.Fatalf("act %s, token %q", b.acts[0], b.tokens[0])
+	}
+}
+
+func TestCommentSendsTeamCommentAct(t *testing.T) {
+	b := newBroker(t)
+	f, err := b.client(fixed).Comment(t.Context(), "3kq7x2ma", "Hey @bob, please review")
+	if err != nil || f.Type != wire.FrameAck || f.Seq != 43 {
+		t.Fatalf("Comment = (%+v, %v), want ack seq 43", f, err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.acts) != 1 || string(b.acts[0]) != `{"kind":"team_comment","text":"Hey @bob, please review"}` {
+		t.Fatalf("acts = %s", b.acts)
 	}
 }
 
@@ -835,5 +848,22 @@ func TestLineSaysUnsandboxed(t *testing.T) {
 		Payload: envelope.StatePayload("run_phase", map[string]any{"phase": "Running", "unsandboxed": true})}
 	if got := Line(ev); got != "#7 system:room-broker run_phase Running unsandboxed" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestRoomsFollowingFilterAndRowFields(t *testing.T) {
+	b := newBroker(t)
+	rows, _, err := b.client(fixed).RoomRows(t.Context(), RoomFilter{Following: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	gotQuery := b.query[len(b.query)-1]
+	b.mu.Unlock()
+	if gotQuery != "following=1" {
+		t.Fatalf("query = %q, want following=1", gotQuery)
+	}
+	if len(rows) != 2 || rows[0].Author != "alice" || !rows[0].Following {
+		t.Fatalf("rows[0] = %+v, want Author=alice Following=true", rows[0])
 	}
 }

@@ -275,8 +275,13 @@ Turns RunLore's `knowledge-gap` issues into one untrusted task per run; a budget
 {{< /status-row >}}
 
 {{< status-row title="Policy demotions that survive restarts, and policy alerts" state="live" tag="v0.62.1" >}}
-A merged relaxation drops a live class to shadow (`reason: relaxed`) across restarts, until a tightening edit lifts it; three policy alerts show it.
+A merged relaxation drops a live class to shadow (`reason: relaxed`) across restarts, until a tightening edit lifts it or, under repository authority, a maintainer merges maku's promotion pull request; three policy alerts show it.
 {{< status-refs >}}[Alerts]({{< relref "/docs/reference/alerts.md" >}}) · [Merge policies]({{< relref "/docs/operate/merge-policies.md#demotions" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#evening-tests){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Promotion under repository authority" state="shipped" >}}
+Under `classAuthority: repository`, maku opens a one-line promotion pull request; a maintainer merges it unchanged and maku serves the policy live. Awaiting its live check.
+{{< status-refs >}}[Merge policies]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Routine event triggers (`on:`)" state="shipped" tag="v0.64.0 · partial" >}}
@@ -285,7 +290,7 @@ A routine fires when named checks fail on one to three consecutive default-branc
 {{< /status-row >}}
 
 {{< status-row title="Approval after a requested revision" state="live" >}}
-A requested revision runs back through the reviewer, CI, and the merge gate, so an approval of the revised head merges it like any other.
+A requested revision runs back through the reviewer, CI, and the merge gate; approving the revised head merges it.
 {{< status-refs >}}[Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -509,11 +514,6 @@ A completion judge can quote a CI log only when the sandbox's egress allow-list 
 {{< status-row title="Late cost settlement and approval-binding edges" state="limit" >}}
 Some final costs settle after task status is written, and a few approval-binding edge cases remain.
 {{< status-refs >}}[Late settlement](https://github.com/Smana/maku/issues/279) · [Approval binding](https://github.com/Smana/maku/issues/280) · [Binding edges](https://github.com/Smana/maku/issues/304){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="No promotion out of a demotion under repository authority" state="limit" >}}
-Under `classAuthority: repository` only a tightening edit lifts a demotion; a promotion has no route back to live yet.
-{{< status-refs >}}[Merge policies]({{< relref "/docs/operate/merge-policies.md#demotions" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Mistral as an implementer" state="limit" >}}

@@ -11,7 +11,8 @@ import { ago } from "./summary";
 // One row of GET /api/rooms (docs/reference/api.md). lastEventAt is omitted for a room with no event.
 export interface RoomRow {
   id: string; phase: string; owner: string; driver: string; dataClass: string; lastSeq: number;
-  repository?: string; issue?: number; title?: string; task?: string; pr?: number; needsYou?: number;
+  repository?: string; issue?: number; title?: string; author?: string; task?: string; pr?: number;
+  following?: boolean; needsYou?: number;
   need?: { kind: string; type?: string; id: string; what: string; url?: string };
   lastEventAt?: string;
   // status is the room page's status line, computed by the broker (summary.StatusLine): fixed words
@@ -157,13 +158,15 @@ export function sortRooms(rows: RoomRow[], sort: RoomSort = DEFAULT_SORT): RoomR
 
 // matchesQuery is the search box's filter over the loaded rows, case-insensitive: a number, with
 // or without its #, matches an issue or a PR by that exact number (#57 is not #579); any text
-// matches the title, repository or room id.
+// matches the title, repository, room id or author (with or without a leading @).
 export function matchesQuery(row: RoomRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const n = /^#(\d+)$/.exec(q) ?? /^(\d+)$/.exec(q);
   if (n && (row.issue === Number(n[1]) || row.pr === Number(n[1]))) return true;
   if (q.startsWith("#") && n) return false;
+  const authorQ = q.startsWith("@") ? q.slice(1) : q;
+  if (authorQ && row.author && row.author.toLowerCase().includes(authorQ)) return true;
   return [row.title, row.repository, row.id].some((f) => !!f && f.toLowerCase().includes(q));
 }
 
@@ -221,6 +224,16 @@ export function statusCell(st: RowStatus | undefined, phase: string): HTMLElemen
   return td;
 }
 
+// authorChip renders a task author's GitHub login as untrusted text ("by @login"), or undefined when empty.
+export function authorChip(author?: string): HTMLSpanElement | undefined {
+  const login = author?.trim().replace(/^@/, "");
+  if (!login) return undefined;
+  const chip = document.createElement("span");
+  chip.className = "chip chip-author";
+  chip.textContent = `by @${login}`;
+  return chip;
+}
+
 // roomRow is one room's row: the needs pill, the task link, the repository, the status, the PR, the
 // last activity and the room id.
 export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
@@ -267,6 +280,8 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
     chip.title = "Project";
     task.append(" ", chip);
   }
+  const by = authorChip(row.author);
+  if (by) task.append(" ", by);
   tr.append(needs, task, repo, status, cell("td", c.pr), last, id);
   return tr;
 }

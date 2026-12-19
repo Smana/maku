@@ -1069,3 +1069,62 @@ func TestRefreshResumedLessonsKeepsBriefSyncedAndIgnoresUntrustedFences(t *testi
 		t.Fatalf("brief lessons must match fitted slice:\n%s", fittedText[:min(len(fittedText), 700)])
 	}
 }
+
+// D4: cleanLog drops team_comment events (and undecodable messages) while preserving and sanitizing
+// other Message and Handoff events.
+func TestCleanLogDropsTeamComments(t *testing.T) {
+	const secret = "TEAM_ONLY_SECRET_CLEANLOG"
+	in := []envelope.Event{
+		{Seq: 1, Type: envelope.Handoff, Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:aaaaaaaa"},
+			Payload: envelope.Must(envelope.HandoffPayload{FromRole: "implementer", ToRole: "reviewer", Summary: "handoff with n0nce234", Commit: testHead})},
+		{Seq: 2, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTeamComment, Text: secret, Delivery: envelope.DeliveryNone, Via: "web", Mentions: []string{"bob"}})},
+		{Seq: 3, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:bbbbbbbb"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindReviewVerdict, Verdict: "changes", Text: "fix n0nce234", Commit: testHead, Delivery: envelope.DeliveryNone})},
+		{Seq: 4, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: "also update docs", Delivery: envelope.DeliveryNone})},
+		{Seq: 5, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:carol"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "normal chat", Delivery: envelope.DeliveryNone})},
+		{Seq: 6, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:dave"},
+			Payload: []byte(`{malformed`)},
+	}
+
+	got := cleanLog(in, "n0nce234")
+	if len(got) != 4 {
+		t.Fatalf("cleanLog kept %d events, want 4 (seq 1, 3, 4, 5): %+v", len(got), got)
+	}
+	wantSeqs := []int64{1, 3, 4, 5}
+	for i, seq := range wantSeqs {
+		if got[i].Seq != seq {
+			t.Fatalf("cleanLog[%d].Seq = %d, want %d", i, got[i].Seq, seq)
+		}
+		if strings.Contains(string(got[i].Payload), secret) || strings.Contains(string(got[i].Payload), "n0nce234") {
+			t.Fatalf("cleanLog[%d] leaked secret or nonce: %s", i, got[i].Payload)
+		}
+	}
+}
+
+// D4: ReviseBrief includes reviewer verdicts and human task amendments while strictly excluding
+// human team_comment messages.
+func TestReviseBriefExcludesTeamComments(t *testing.T) {
+	const secret = "TEAM_ONLY_SECRET_REVISEBRIEF"
+	evs := []envelope.Event{
+		{Seq: 1, Type: envelope.Handoff, Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:aaaaaaaa"},
+			Payload: envelope.Must(envelope.HandoffPayload{FromRole: "implementer", ToRole: "reviewer", Summary: "initial handoff", Commit: testHead})},
+		{Seq: 2, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTeamComment, Text: secret, Delivery: envelope.DeliveryNone, Via: "web"})},
+		{Seq: 3, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:bbbbbbbb"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindReviewVerdict, Verdict: "changes", Text: "add missing test", Commit: testHead, Delivery: envelope.DeliveryNone})},
+		{Seq: 4, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: "keep backwards compatibility", Delivery: envelope.DeliveryNone})},
+	}
+	b, _ := ReviseBrief(reviseTask(), evs, nil, "n0nce234")
+	if strings.Contains(b, secret) || strings.Contains(b, "team_comment") {
+		t.Fatalf("ReviseBrief leaked team_comment:\n%s", b)
+	}
+	for _, want := range []string{"initial handoff", "add missing test", "keep backwards compatibility"} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("ReviseBrief missing %q:\n%s", want, b)
+		}
+	}
+}

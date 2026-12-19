@@ -15,8 +15,15 @@ import (
 // one action's label, linked where that action happens — then the room it belongs to; and one line
 // for the rooms whose state could not be read, so a list never passes them off as quiet.
 func Needs(w io.Writer, items []summary.Need, unread []string, o Options) error {
+	return NeedsWithTeam(w, items, nil, unread, o)
+}
+
+// NeedsWithTeam writes Needs followed, when teamItems is non-empty, by a clearly separated
+// "Team needs you can unblock" section listing open actionable teammate needs in urgency order.
+func NeedsWithTeam(w io.Writer, items, teamItems []summary.Need, unread []string, o Options) error {
 	c := &card{o: o}
 	items = summary.Inbox(items)
+	teamItems = summary.Inbox(teamItems)
 	head := c.bold("Needs across rooms")
 	switch {
 	case len(items) == 0 && !o.Since.IsZero():
@@ -28,6 +35,9 @@ func Needs(w io.Writer, items []summary.Need, unread []string, o Options) error 
 	default:
 		// The words every view counts with (the overview's "N needs you").
 		head += " · " + strconv.Itoa(len(items)) + " needs you"
+	}
+	if len(teamItems) > 0 {
+		head += " · " + strconv.Itoa(len(teamItems)) + " team"
 	}
 	c.line(head)
 	groups := make(map[string][]summary.Need)
@@ -50,13 +60,20 @@ func Needs(w io.Writer, items []summary.Need, unread []string, o Options) error 
 		c.line("")
 		c.line(c.bold(t))
 		for _, n := range groups[t] {
-			c.line("- " + c.needItem(n))
+			c.line("- " + c.needItem(n, false))
 		}
 	}
 	if len(other) > 0 {
 		c.line("")
 		for _, n := range other {
-			c.line("- " + c.needItem(n))
+			c.line("- " + c.needItem(n, false))
+		}
+	}
+	if len(teamItems) > 0 {
+		c.line("")
+		c.line(c.bold("Team needs you can unblock"))
+		for _, n := range teamItems {
+			c.line("- " + c.needItem(n, true))
 		}
 	}
 	if len(unread) > 0 {
@@ -68,10 +85,11 @@ func Needs(w io.Writer, items []summary.Need, unread []string, o Options) error 
 }
 
 // needItem is one item on one line: its kind (the broker's own vocabulary), what it asks, the action and
-// where it happens, and the room. What is quoted as the room card quotes a need's words — an approval's
-// What is the agent's, so only a code span holds it — and a What carrying the broker's own code spans
-// (`/factory split`) is fenced wider rather than nested, which code's fence already does.
-func (c *card) needItem(n summary.Need) string {
+// where it happens, optionally its author (for team items), and the room. What is quoted as the room card
+// quotes a need's words — an approval's What is the agent's, so only a code span holds it — and a What
+// carrying the broker's own code spans (`/factory split`) is fenced wider rather than nested, which
+// code's fence already does.
+func (c *card) needItem(n summary.Need, showAuthor bool) string {
 	parts := []string{c.text(n.Kind, false) + " — " + c.quoted(n.What, false)}
 	if n.Action.Label != "" {
 		url := n.Action.URL
@@ -79,6 +97,11 @@ func (c *card) needItem(n summary.Need) string {
 			url = n.URL
 		}
 		parts = append(parts, "→ "+c.url(c.text(n.Action.Label, false), url))
+	}
+	if showAuthor {
+		if by := projectMemberAuthor(n.Author, c); by != "" {
+			parts = append(parts, "· "+by)
+		}
 	}
 	if room := c.roomLink(n.Room); room != "" {
 		parts = append(parts, "· "+room)

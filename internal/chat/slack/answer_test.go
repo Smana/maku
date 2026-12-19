@@ -41,16 +41,20 @@ func TestQuestionLineQuotesBrokerQuestion(t *testing.T) {
 			t.Fatalf("question line leaked %q: text=%q blocks=%s", leak, p.text, p.blocks)
 		}
 	}
-	// With stop enabled in intentActions, the question line still carries the Stop button.
+	// With answer and stop enabled in intentActions, the question line carries Answer (modal) and Stop.
 	blocks := blocksOf(t, p.blocks)
-	if len(blocks) != 2 || blocks[1].Type != "actions" || blocks[1].buttons(t)[0].Text.Text != "Stop" {
-		t.Fatalf("question line blocks = %+v, want section + Stop button", blocks)
+	if len(blocks) != 2 || blocks[1].Type != "actions" {
+		t.Fatalf("question line blocks = %+v, want section + actions", blocks)
+	}
+	btns := blocks[1].buttons(t)
+	if len(btns) != 2 || btns[0].Text.Text != modalAnswerLabel || btns[1].Text.Text != "Stop" {
+		t.Fatalf("question line buttons = %+v, want [Answer, Stop]", btns)
 	}
 }
 
 func TestAnswerConfirmShowsExactWords(t *testing.T) {
 	rig, ab := questionRig(t, "answer")
-	rig.replySaid("U02DEF", "1729.9001", "task check passes &amp; covers <@U07GHI>")
+	rig.threadMention("U02DEF", "1729.9001", "task check passes &amp; covers <@U07GHI>")
 
 	if n := len(rig.broker.intents); n != 0 {
 		t.Fatalf("answer reply called the classifier %d times", n)
@@ -105,7 +109,7 @@ func TestAnswerConfirmShowsExactWords(t *testing.T) {
 
 func TestAnswerConfirmOnlyAuthor(t *testing.T) {
 	rig, _ := questionRig(t, "answer")
-	rig.replySaid("U02DEF", "1729.9001", "task check passes")
+	rig.threadMention("U02DEF", "1729.9001", "task check passes")
 	confirm := rig.lastPost()
 
 	pressConfirm(t, rig, "U09XYZ", confirm, "1729.0601")
@@ -155,7 +159,7 @@ func TestAnswerResultLines(t *testing.T) {
 		t.Run(tc.result, func(t *testing.T) {
 			rig, _ := questionRig(t, "answer")
 			rig.broker.actAnswer = tc.result
-			rig.replySaid("U02DEF", "1729.9001", "task check passes")
+			rig.threadMention("U02DEF", "1729.9001", "task check passes")
 			confirm := rig.lastPost()
 
 			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")

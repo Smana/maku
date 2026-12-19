@@ -27,6 +27,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/githubapps"
 	"github.com/Smana/maku/internal/httpx"
@@ -65,21 +66,26 @@ const makuUsage = `usage: maku <command>
                                   judge's last evidence; the pull request and the room
   changes <room> [--cursor seq:N] [--format md|text] [--json]
                                   what changed in a room since the cursor of your last call (the first call: 24 hours)
-  rooms [--repo owner/name] [--project <project>] [--mine] [--needs-me] [--all] [--format md|text] [--json]
-                                  the rooms you can read, with each task's issue, title, phase and PR. --mine: the tasks of
+  rooms [--repo owner/name] [--project <project>] [--mine] [--needs-me] [--following] [--all] [--format md|text] [--json]
+                                  the rooms you can read, with each task's issue, title, author, phase and PR. --mine: the tasks of
                                   issues you filed or labelled, PRs you authored or review.
                                   --needs-me: an approval you could decide, a task held on your room,
-                                  or a PR waiting for your merge. --all: the rooms that ended over a week ago too.
+                                  or a PR waiting for your merge. --following: only rooms you follow, directly or through a
+                                  followed project. --all: the rooms that ended over a week ago too.
                                   --project: only the rooms of a project's issues, by its id, owner/name#N or its
                                   umbrella issue's URL
   projects [--closed] [--format md|text] [--json]
                                   the projects you can see: title, repositories, progress, what needs you, open
                                   issues, and the id --project takes. --closed: the closed projects too
-  needs [--since RFC3339] [--room id] [--repo owner/name] [--project <project>] [--format md|text] [--json]
+  project <project> [--format md|text] [--json]
+                                  one project's consolidated view: progress, members by repository with authors, PRs, needs and
+                                  cost, by its id, owner/name#N or its umbrella issue's URL
+  needs [--since RFC3339] [--room id] [--repo owner/name] [--project <project>] [--team] [--format md|text] [--json]
                                   what needs you across every room you can read, in one order: the kind, what it
                                   asks, the one action and where it happens. --since: only what moved after that
                                   instant, as the cursor of your last call, which each call stores; --room,
-                                  --repo and --project narrow it. It decides nothing: each action is a link
+                                  --repo and --project narrow it; --team adds open teammate needs you can unblock.
+                                  It decides nothing: each action is a link
   checkout <room>                 check the room's agent/<room> branch out into a new worktree beside this repository,
                                   never touching your checkout; it asks (y/N) before files that run code, and needs a terminal for that
   resume --local <room> [--transcript] [--agent claude|opencode]
@@ -91,7 +97,12 @@ const makuUsage = `usage: maku <command>
                                   parent names, under ../<this repository>.<parent>, with maku-coordination.json; this
                                   directory is the primary's clone, --workspace names each other repository's clone.
                                   All or nothing; it asks (y/N) once before files that run code
-  watch <room> [--tail N]         follow a room
+  watch [<room>] [--project <project>] [--tail N]
+                                  follow one room, or with --project multiplex up to 20 open rooms of a project
+                                  (phase transitions, PRs, needs and Team comments)
+  follow [--project] <target>     follow a room or project (id, owner/name#N or umbrella issue URL; --project skips room lookup)
+  unfollow [--project] <target>   stop following a room or project (id, owner/name#N or umbrella issue URL)
+  comment <room> <text>           post a team discussion comment (never shown to agents; @login mentions teammates)
   post <room> [--queue] <text>    chat, or queue it for the next run's brief
   cancel <task> [--discard]       stop the task now: its runs end and its room reads Stopped — cancelled, even when its
                                   issue was deleted; --discard also closes its pull request, deletes its agent/<task>
@@ -199,6 +210,8 @@ const makuUsage = `usage: maku <command>
                                   checked the meaning
   policy explain owner/name POLICY what the policy merges, what checks it, its progress and blockers
                                   (the words: docs/merge-policies.md#holds-agreed-signal-checked)
+  policy promote POLICY --repository owner/name [--exception ID]
+                                  re-check eligibility and open the one-line promotion PR; prints its URL
   policy pause --repository owner/name --reason TEXT
                                   print the merge.paused edit, or open its GitOps PR
   policy resume --repository owner/name
@@ -378,7 +391,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "projects", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "projects", "project", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "follow", "unfollow", "comment", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -440,12 +453,13 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		fs.StringVar(&f.Project, "project", "", "only the rooms of this project's issues: its id, owner/name#N or its umbrella issue's URL")
 		fs.BoolVar(&f.Mine, "mine", false, "only the tasks of issues you filed or labelled, PRs you authored or review")
 		fs.BoolVar(&f.NeedsMe, "needs-me", false, "only rooms with an approval you could decide, a task held on your room, or a PR waiting for your merge")
+		fs.BoolVar(&f.Following, "following", false, "only rooms you follow, directly or through a followed project")
 		fs.BoolVar(&f.JSON, "json", false, "print the broker's rows as is")
 		fs.BoolVar(&f.All, "all", false, "the rooms that ended over a week ago too")
 		format := fs.String("format", "", "md or text")
 		pos, err := flags(fs, args)
 		if err != nil || len(pos) != 0 {
-			return fmt.Errorf("rooms [--repo owner/name] [--project <project>] [--mine] [--needs-me] [--all] [--format md|text] [--json]: %w", errors.Join(err, errors.New("no arguments")))
+			return fmt.Errorf("rooms [--repo owner/name] [--project <project>] [--mine] [--needs-me] [--following] [--all] [--format md|text] [--json]: %w", errors.Join(err, errors.New("no arguments")))
 		}
 		if err := projectFlag("rooms", f.Project); err != nil {
 			return err
@@ -468,6 +482,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 			return err
 		}
 		return c.Projects(ctx, r.Out, f)
+	case "project":
+		return r.project(ctx, c, args)
 	case "needs":
 		return r.needs(ctx, c, filepath.Join(r.Dir, "cursors.json"), args)
 	case "stages":
@@ -493,11 +509,33 @@ func (r Maku) run(ctx context.Context, args []string) error {
 	case "watch":
 		fs := flag.NewFlagSet("watch", flag.ContinueOnError)
 		tail := fs.Int("tail", 50, "events to show first")
+		project := fs.String("project", "", "watch up to 20 open rooms of a project: its id, owner/name#N or its umbrella issue's URL")
 		pos, err := flags(fs, args)
-		if err != nil || len(pos) != 1 {
-			return fmt.Errorf("watch <room> [--tail N]: %w", errors.Join(err, errors.New("one room")))
+		if err != nil {
+			return fmt.Errorf("watch [<room>] [--project <project>] [--tail N]: %w", err)
+		}
+		if *tail < 0 {
+			return errors.New("watch: --tail must be 0 or more")
+		}
+		if *project != "" {
+			if len(pos) != 0 {
+				return errors.New("watch: pass either a room or --project, not both")
+			}
+			if err := projectFlag("watch", *project); err != nil {
+				return err
+			}
+			return c.WatchProject(ctx, *project, *tail, r.Out)
+		}
+		if len(pos) != 1 {
+			return errors.New("watch [<room>] [--project <project>] [--tail N]: one room or --project")
 		}
 		return c.Watch(ctx, pos[0], *tail, r.Out)
+	case "follow":
+		return r.subscription(ctx, c, true, args)
+	case "unfollow":
+		return r.subscription(ctx, c, false, args)
+	case "comment":
+		return r.comment(ctx, c, args)
 	case "post":
 		return r.post(ctx, c, args)
 	case "queue":
@@ -1012,7 +1050,7 @@ func (r Maku) status(ctx context.Context, c maku.Client, args []string) error {
 	return err
 }
 
-const needsUsage = "needs [--since RFC3339] [--room id] [--repo owner/name] [--project <project>] [--format md|text] [--json]"
+const needsUsage = "needs [--since RFC3339] [--room id] [--repo owner/name] [--project <project>] [--team] [--format md|text] [--json]"
 
 // needsCursor is cursors.json's entry for `maku needs`. The list spans rooms, so one entry holds the whole
 // list's cursor (cursors.go's room field is the entry's name).
@@ -1028,6 +1066,7 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 	room := fs.String("room", "", "only this room's needs")
 	repo := fs.String("repo", "", "only this repository's needs, owner/name")
 	project := fs.String("project", "", "only what waits in this project's rooms: its id, owner/name#N or its umbrella issue's URL")
+	team := fs.Bool("team", false, "also list open teammate needs you can unblock")
 	format := fs.String("format", "", "md or text")
 	asJSON := fs.Bool("json", false, "print the broker's answer as is")
 	pos, err := flags(fs, args)
@@ -1054,7 +1093,11 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 			*since = stored
 		}
 	}
-	page, err := c.Needs(ctx, maku.NeedsFilter{Since: *since, Room: *room, Repo: *repo, Project: *project})
+	scope := ""
+	if *team {
+		scope = "team"
+	}
+	page, err := c.Needs(ctx, maku.NeedsFilter{Since: *since, Room: *room, Repo: *repo, Project: *project, Scope: scope})
 	if err != nil {
 		return err
 	}
@@ -1065,7 +1108,7 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 	} else {
 		// The list was cut at since (validated above): an empty page means nothing new, not nothing open.
 		cut, _ := time.Parse(time.RFC3339, *since)
-		if err := roomview.Needs(r.Out, summary.Inbox(page.Items), page.Unread,
+		if err := roomview.NeedsWithTeam(r.Out, summary.Inbox(page.Items), summary.Inbox(page.TeamItems), page.Unread,
 			roomview.Options{Format: f, Now: time.Now(), Rooms: c.URL, Since: cut}); err != nil {
 			return err
 		}
@@ -1074,6 +1117,97 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 		return store.Put(needsCursor, page.Cursor)
 	}
 	return nil
+}
+
+// project prints one project's consolidated view (project/v1), or its raw JSON with --json.
+func (r Maku) project(ctx context.Context, c maku.Client, args []string) error {
+	fs := flag.NewFlagSet("project", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print the broker's project/v1 body as is")
+	format := fs.String("format", "", "md or text")
+	pos, err := flags(fs, args)
+	if err != nil || len(pos) != 1 {
+		return fmt.Errorf("project <project> [--format md|text] [--json]: %w", errors.Join(err, errors.New("one project")))
+	}
+	if _, err := projectwire.ParseSelector(pos[0]); err != nil {
+		return fmt.Errorf("project: %q is not a project's id, owner/name#N or its umbrella issue's URL (maku projects lists them)", maku.SafeText(pos[0]))
+	}
+	f, err := viewFormat(r.Out, *format)
+	if err != nil {
+		return err
+	}
+	return c.ProjectDetail(ctx, r.Out, pos[0], maku.ProjectDetailFilter{Format: f, JSON: *asJSON})
+}
+
+// subscription handles `maku follow` and `maku unfollow` on a room or project, auto-resolving an
+// 8-character id (room first, falling back to project on 404) unless --project is passed or the
+// target is an umbrella issue ref/URL.
+func (r Maku) subscription(ctx context.Context, c maku.Client, follow bool, args []string) error {
+	cmd := "unfollow"
+	if follow {
+		cmd = "follow"
+	}
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	isProject := fs.Bool("project", false, "treat target as a project (id, owner/name#N or umbrella issue URL)")
+	pos, err := flags(fs, args)
+	if err != nil || len(pos) != 1 {
+		return fmt.Errorf("%s [--project] <target>: %w", cmd, errors.Join(err, errors.New("one room or project")))
+	}
+	target := strings.TrimSpace(pos[0])
+	act := func(kind, id string) error {
+		if follow {
+			return c.FollowTarget(ctx, kind, id)
+		}
+		return c.Unfollow(ctx, kind, id)
+	}
+	done := func(kind, id string) error {
+		verb := "unfollowed"
+		if follow {
+			verb = "following"
+		}
+		_, err := fmt.Fprintf(r.Out, "%s %s %s\n", verb, kind, maku.SafeText(id))
+		return err
+	}
+	if *isProject {
+		if _, err := projectwire.ParseSelector(target); err != nil {
+			return fmt.Errorf("%s: %q is not a project's id, owner/name#N or its umbrella issue's URL (maku projects lists them)", cmd, maku.SafeText(target))
+		}
+		id, err := c.ResolveProjectID(ctx, target)
+		if err != nil {
+			return err
+		}
+		if err := act(maku.TargetProject, id); err != nil {
+			return err
+		}
+		return done(maku.TargetProject, id)
+	}
+	if sel, err := projectwire.ParseSelector(target); err == nil && sel.ID == "" {
+		id, err := c.ResolveProjectID(ctx, target)
+		if err != nil {
+			return err
+		}
+		if err := act(maku.TargetProject, id); err != nil {
+			return err
+		}
+		return done(maku.TargetProject, id)
+	}
+	if !envelope.ValidID(target) {
+		return fmt.Errorf("%s: %q is not a room id, project id, owner/name#N or umbrella issue URL", cmd, maku.SafeText(target))
+	}
+	err = act(maku.TargetRoom, target)
+	if err == nil {
+		return done(maku.TargetRoom, target)
+	}
+	if !errors.Is(err, maku.ErrNotFound) {
+		return err
+	}
+	err = act(maku.TargetProject, target)
+	if err == nil {
+		return done(maku.TargetProject, target)
+	}
+	if errors.Is(err, maku.ErrNotFound) {
+		return fmt.Errorf("%s: no such room or project %s (or you cannot read it)", cmd, maku.SafeText(target))
+	}
+	return err
 }
 
 // validSince reports whether s is an instant as an answer's cursor is, RFC 3339.
@@ -1102,6 +1236,30 @@ func textFormat(w io.Writer) roomview.Format {
 		return roomview.Text
 	}
 	return roomview.TextColor
+}
+
+// comment appends a human-only team_comment to a room's Team discussion (D4, D15).
+func (r Maku) comment(ctx context.Context, c maku.Client, args []string) error {
+	fs := flag.NewFlagSet("comment", flag.ContinueOnError)
+	pos, err := flags(fs, args)
+	if err != nil || len(pos) < 2 {
+		return fmt.Errorf("comment <room> <text>: %w", errors.Join(err, errors.New("a room and a text")))
+	}
+	text := strings.Join(pos[1:], " ")
+	if strings.TrimSpace(text) == "" {
+		return errors.New("comment <room> <text>: text is required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, actTimeout)
+	defer cancel()
+	f, err := c.Comment(ctx, pos[0], text)
+	if err != nil {
+		return err
+	}
+	if f.Rejected != "" {
+		return fmt.Errorf("rejected: %s", maku.Explain(f.Rejected))
+	}
+	_, err = fmt.Fprintln(r.Out, "seq", f.Seq)
+	return err
 }
 
 // post chats, or queues a message for the next run's brief: never steering.

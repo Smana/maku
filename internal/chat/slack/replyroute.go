@@ -4,7 +4,6 @@ package slack
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,54 +14,51 @@ import (
 )
 
 const (
-	// readsStayLine follows the requester-only refusal (R13): the reads stay everyone's.
-	readsStayLine = " You can still ask `status`, `needs me`, `what changed` or `the pull request`."
 	// manyRoomsLine refuses a write or a capture in a thread that follows more than one task (R14).
 	manyRoomsLine  = "This thread follows more than one task, so I won't guess which one you mean. Do it on the room page: "
 	homeUnreadLine = "Your rooms could not be read just now; try again in a minute."
 )
 
-// filedReply answers one reply in a filed thread (CD25, Phase 3). chat.ReadPhrase and chat.RouteReply
-// decide (R1) from the reply and the thread's facts: how many rooms it hosts (its markers, the latest
-// being the room it answers for), whether the speaker is its requester, the act switches where it
-// was said and, only when the decision depends on it, the latest room's pause. This does what the
-// decision names; no reply acts by itself, the most one earns is an author-only Confirm.
-func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, dm bool, msgs []Message) string {
+// filedReply answers one explicit @maku mention in a filed channel thread or a reply in a filed DM
+// thread (CD25, Phase 3, D7, D10, D12). chat.ReadPhrase and chat.RouteReply decide (R1) from the
+// message and the thread's facts: how many rooms it hosts (its markers, the latest being the room
+// it answers for), the act switches where it was said and, only when the decision depends on it,
+// the latest room's pause. Tier-1 classification is retired (D7), and any linked teammate may act
+// in the thread with unified GitHub standing enforced by the broker/factory (D2, D10). Live
+// mid-run steering (`steer now …`) stays on the OIDC room page (D12). No reply acts by itself; the
+// most one earns is a Confirm.
+func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, isDM bool, msgs []Message) string {
+	reply := slackDecode(ev.Text)
+	if arg, ok := parseProjectCommand(reply); ok {
+		return a.answerProject(ctx, ev, ch, isDM, ev.ThreadTS, arg)
+	}
 	rooms := a.threadRooms(msgs)
 	room := ""
 	if n := len(rooms); n > 0 {
 		room = rooms[n-1]
 	}
-	reply := slackDecode(ev.Text)
-	p := chat.ReadPhrase(reply)
-	a.answerCount(ctx, Question(p.Intent))
 	th := Thread{Channel: ev.Channel, TS: ev.ThreadTS}
 	if !roomRE.MatchString(room) { // no marker names a room, or one this App could not have minted
+		a.answerCount(ctx, QuestionUnknown)
 		return a.threadLine(ctx, th, unknownRoomLine)
 	}
-	f := chat.ThreadFacts{Rooms: len(rooms), Classify: dm || ch.intentsServed(), Live: dm || ch.Intents == IntentsOn,
-		Acts: func(i intent.Intent) bool { return a.channelActsOn(ev.Channel, actGate(string(i))) }}
-	var st standing
-	if p.Intent == intent.Unknown || p.Intent.Write() {
-		st = a.standingOf(ctx, room)
-		f.Requester = st.requester(ev.User)
+	if isSteerNowPhrase(reply) {
+		return a.tellSpeaker(ctx, ev, a.steerNowLine(room))
 	}
-	var task *TaskResult // the one task read a reply makes, shared by the pause and tier 1
+	p := chat.ReadPhrase(reply)
+	a.answerCount(ctx, Question(p.Intent))
+	f := chat.ThreadFacts{
+		Rooms: len(rooms),
+		Acts:  func(i intent.Intent) bool { return a.channelActsOn(ev.Channel, actGate(string(i))) },
+	}
 	if chat.NeedsPause(p, f) {
 		tv, ok := a.taskView(ctx, room)
 		if !ok { // a pause that cannot be read is neither guessed at nor taken as none
 			return a.threadLine(ctx, th, actUnavailableLine)
 		}
-		task = &tv
 		f.Pause = pauseOf(tv.Summary())
 	}
 	d := chat.RouteReply(p, f)
-	if d.Route == chat.RouteClassify {
-		d = a.tierOne(ctx, ev, ch, room, reply, f, task)
-	}
-	if d.Route == chat.RouteRequesterOnly {
-		return a.tellSpeaker(ctx, ev, st.refusal(d.Intent))
-	}
 	return a.routed(ctx, ev, th, room, d, msgs)
 }
 
@@ -80,7 +76,7 @@ func (a *App) routed(ctx context.Context, ev slackEvent, th Thread, room string,
 	case chat.RouteNotPaused:
 		return a.threadLine(ctx, th, notPausedLine(d.Intent))
 	}
-	// RouteUnknown and RouteShadow: the line that says what the thread understands.
+	// RouteUnknown: the line that says what the thread understands.
 	return a.threadLine(ctx, th, a.answer(ctx, ev, room, QuestionUnknown))
 }
 
@@ -136,68 +132,6 @@ func pauseOf(sum summary.Summary) string {
 		return chat.PauseNeedsAuthor
 	}
 	return ""
-}
-
-// standing is who may act in a room's thread (R13): its thread-map binding's Author and Filer, or
-// any channel member in an upkeep room's thread (which has no Slack author or filer; the Confirm
-// still binds the speaker and the broker enforces GitHub standing). No binding, a non-upkeep
-// binding naming neither, or a map that could not be read is no one (fail closed), as T6's
-// requesterOnly reads it for the pause openers.
-type standing struct {
-	th     Thread
-	found  bool
-	upkeep bool
-	err    error
-}
-
-func (a *App) standingOf(ctx context.Context, room string) standing {
-	th, found, err := a.Threads.Get(ctx, room)
-	if err != nil {
-		a.log().Warn("thread map read failed", "room", room, "err", err)
-	}
-	return standing{th: th, found: found, upkeep: found && a.upkeepOpenThread(th), err: err}
-}
-
-// requester reports whether user is the binding's Author or Filer (or any member of an upkeep room's
-// thread).
-func (s standing) requester(user string) bool {
-	return s.err == nil && s.found && userRE.MatchString(user) && (user == s.th.Author || user == s.th.Filer || s.upkeep)
-}
-
-// refusal is what anyone else asking for i is told, alone: who may, where a maintainer does it
-// instead (T6's actOnlyRequesterLine), and that the reads stay theirs. A map that could not be read
-// is the try-again line.
-func (s standing) refusal(i intent.Intent) string {
-	if s.err != nil {
-		return actUnavailableLine
-	}
-	var who []string
-	for _, u := range []string{s.th.Author, s.th.Filer} {
-		if s.found && userRE.MatchString(u) && !slices.Contains(who, "<@"+u+">") {
-			who = append(who, "<@"+u+">")
-		}
-	}
-	name := "the task's requester"
-	if len(who) > 0 {
-		name = strings.Join(who, " or ")
-	}
-	return fmt.Sprintf(actOnlyRequesterLine, name, replyMaintainerHint(i)) + readsStayLine
-}
-
-// replyMaintainerHint is where a maintainer takes i instead: T6's maintainerHint for stop, retry,
-// plan and split, and the GitHub or room-page route of the reply-only acts.
-func replyMaintainerHint(i intent.Intent) string {
-	switch i {
-	case intent.Answer:
-		return "edit the issue's `## Decisions` section on GitHub"
-	case intent.Steer:
-		return "queue a note on the room page"
-	case intent.SteerEdit:
-		return "edit a queued note on the room page"
-	case intent.Amend:
-		return "edit the issue on GitHub"
-	}
-	return maintainerHint(string(i))
 }
 
 // threadRooms is every room the App's markers in msgs name, each once, ordered by its latest marker:

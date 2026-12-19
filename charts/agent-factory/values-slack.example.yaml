@@ -1,4 +1,4 @@
-# Slack v5 alongside the broker and the factory (https://maku.build/docs/use/interfaces/slack/), layered over your
+# Slack alongside the broker and the factory (https://maku.build/docs/use/interfaces/slack/), layered over your
 # production or Tier-1 Pilot values file.
 #
 # One toggle (`global.slack`) wires both maku (broker `human.chat.providers.slack`) and maku-slack
@@ -7,10 +7,12 @@
 #     ingress (`expose.slack` is omitted automatically), and no signing secret.
 #   - `maku-slack` runs with `automountServiceAccountToken: false`, zero RBAC, zero apiserver egress,
 #     and never holds Slack's signing secret in either transport.
+#   - Filed threads stay silent unless `@maku` is mentioned or a button/modal is submitted; human
+#     replies sync bidirectionally with the Web UI Team panel when `syncTeamComments: true`.
 #   - `forge.push` approval cards are read-only in Socket Mode unless `allowUnsignedDecisions: true`
 #     (which surfaces `chat_unsigned_deputy` on the install banner).
-#   - DM intake works with zero static `channels:` config; add `slack.config.channels` only for
-#     channel mentions or upkeep digests.
+#   - DM intake works with zero static `channels:` config; add `slack.config.channels` for
+#     channel mentions, universal task feeds, Team sync, Project cards, or upkeep digests.
 #
 # Replace each CHANGE; the namespace in the webhook URL is the release's (`maku` here).
 
@@ -40,7 +42,13 @@ slack:
   # Optional: channel-level overrides (DMs work without any channels block).
   config:
     channels:
-      C0123ABCD: {repositories: [owner/repo], maxCostUSD: 2, approvals: true} # CHANGE
+      C0123ABCD:                              # CHANGE
+        repositories: [owner/repo]
+        maxCostUSD: 2
+        approvals: true
+        feedMode: all                         # all (default) | quiet | off
+        syncTeamComments: true                # bidirectional Team <-> Slack thread sync
+        projectCards: true                    # live debounced Project cards for umbrella repos
       # Optional dedicated upkeep channel (silent on NoOp, threads PRs/escalations/breaker alerts, weekly scorecard via brokerURL):
       # C0123UPKEEP:
       #   upkeep:
@@ -62,25 +70,21 @@ slack:
 
 maku:
   broker:
-    # Optional Tier-1 natural-language intent classification (uses maku-gateway's classifier client):
-    # chat:
-    #   intents:
-    #     enabled: true
-    #     mode: "on"                          # quote "on" / "off" (YAML 1.1 booleans)
-    #     internal:
-    #       enabled: true                     # private repos: requires maku-gateway.clients.classifierInternal.enabled
     webhooks:
       - name: slack-app
         network: cluster
         url: http://factory-slack-app.maku.svc.cluster.local:8081/webhooks
-        events: [room.task_triaged, room.waiting_for_human, room.pr_opened, room.verdict_posted, room.merged, room.reverted, room.budget_reached, room.ended, room.approval_closed, routine.paused]
+        events: [room.task_triaged, room.waiting_for_human, room.pr_opened, room.verdict_posted, room.merged, room.reverted, room.budget_reached, room.ended, room.approval_closed, room.team_comment, project.updated, routine.paused]
         existingSecret: room-broker-webhook-slack-app
         repositories: [owner/repo]            # CHANGE
     human:
       mcp:
         enabled: true
         sponsored:
-          - {name: slack-app, clientIDFile: /etc/room-broker/sponsored/slack-app-client-id}
+          # repositories bounds chat project reads and coordination families (empty fails closed).
+          - name: slack-app
+            clientIDFile: /etc/room-broker/sponsored/slack-app-client-id
+            repositories: [owner/repo]        # CHANGE
 
 maku-factory:
   config:

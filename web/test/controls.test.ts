@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Frame, Snapshot } from "../src/conn";
-import { confirmButton, hasControls, mountComposer, mountControls, mountStop, rejection } from "../src/controls";
+import { confirmButton, hasControls, mountComposer, mountControls, mountGuideComposer, mountStop, rejection } from "../src/controls";
 import { RoomState } from "../src/room-state";
 import { newRoomForm } from "../src/view";
 
@@ -60,6 +60,29 @@ describe("mountControls", () => {
     expect(c.field<HTMLInputElement>("invitee").value).toBe("");
   });
 
+  it("hints @github-login on the invite field and accepts @github-login alongside human:<sub>", () => {
+    const c = setup(you("human:o", "owner"));
+    const input = c.field<HTMLInputElement>("invitee");
+    expect(input.closest("label")?.textContent).toContain("@github-login");
+    expect(input.getAttribute("aria-label")).toContain("@github-login");
+    expect(input.getAttribute("aria-label")).toContain("human:<sub>");
+    const descId = input.getAttribute("aria-describedby")!;
+    expect(descId).toBeTruthy();
+    const hint = c.root.querySelector(`#${descId}`);
+    expect(hint?.textContent).toContain("@github-login");
+    expect(hint?.textContent).toContain("human:<sub>");
+
+    input.value = "@bob";
+    c.btn("invite")!.click();
+    expect(c.acts()).toEqual([{ kind: "invite", principal: "@bob", memberRole: "collaborator", approver: false }]);
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 6 });
+    expect(input.value).toBe("");
+    expect(rejection("not_linked", "invite")).toContain("GitHub");
+    expect(rejection("not_linked", "invite")).toContain("human:<sub>");
+    expect(rejection("access_unverified", "invite")).toContain("GitHub");
+    expect(rejection("access_unverified", "invite")).not.toMatch(/protected-path push/);
+  });
+
   it("closes the room after a confirmation, and only for an owner", () => {
     const c = setup(you("human:o", "owner"));
     c.btn("close")!.click();
@@ -83,8 +106,10 @@ describe("mountControls", () => {
 
   it("sends the composer's text with its delivery and the epoch it was decided on", () => {
     const c = setup(you("human:a", "owner"));
+    c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
+    c.controls.refresh();
     c.field<HTMLTextAreaElement>("text").value = "look at the flaky test";
-    c.pick("steering");
+    c.pick("now");
     c.btn("message")!.click();
     expect(c.sent[0]).toMatchObject({ type: "act", driverEpoch: 4,
       action: { kind: "message", text: "look at the flaky test", delivery: "steering" } });
@@ -111,43 +136,63 @@ describe("mountControls", () => {
     expect(text.value).toBe("second, typed meanwhile");
   });
 
-  it("offers steering to the driver only", () => {
+  it("handles human driver handoff cleanly without disabled radios", () => {
     const c = setup(you("human:b", "collaborator"));
     c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
     c.controls.refresh();
-    const steer = c.radio("steering");
-    expect(steer.disabled).toBe(true);
-    c.state.apply({ ...queued(1, "human:a", ""), type: "driver", payload: { from: "human:a", to: "human:b", epoch: 5, reason: "given" } });
+    // Another human (human:a) holds the token: Now (next step) is hidden, replaced by inline cue naming human:a, no disabled radios.
+    expect(shown(c.radio("now"))).toBe(false);
+    expect([...c.dock.querySelectorAll<HTMLInputElement>('input[name="delivery"]')].every((r) => !r.disabled)).toBe(true);
+    const cue = c.dock.querySelector<HTMLElement>(".steer-cue")!;
+    expect(cue.hidden).toBe(false);
+    expect(cue.textContent).toContain("human:a");
+    c.field<HTMLTextAreaElement>("text").value = "queue for holder";
+    c.btn("message")!.click();
+    expect(c.acts()).toEqual([{ kind: "steer_now", text: "queue for holder" }]);
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 1, result: { result: "queued", holder: "human:a", ref: 1 } });
+
+    // Viewer receives driver token: Now (next step) appears as default and sends steering.
+    c.state.apply({ ...queued(2, "human:a", ""), type: "driver", payload: { from: "human:a", to: "human:b", epoch: 5, reason: "given" } });
     c.controls.refresh();
-    expect(steer.disabled).toBe(false);
-    // Losing the token picks nothing for the human: queued text enters an LLM prompt,
-    // so neither the room nor the queue is a safe guess (R09, reversing review 4.5 I3).
-    c.pick("steering");
-    c.state.apply({ ...queued(2, "human:a", ""), type: "driver", payload: { from: "human:b", to: "human:c", epoch: 6, reason: "given" } });
-    c.controls.refresh();
-    expect(steer.disabled).toBe(true);
-    expect(c.delivery()).toBe("");
-    const choose = "You no longer hold the driver token: choose where this message goes.";
-    expect(c.deliveryNotice()).toBe(choose); // beside the group, not the page's act notice
-    expect(c.notices).toEqual([]);
+    expect(shown(c.radio("now"))).toBe(true);
+    expect(c.delivery()).toBe("now");
+    expect(cue.hidden).toBe(true);
+    c.field<HTMLTextAreaElement>("text").value = "steer directly";
+    c.btn("message")!.click();
+    expect(c.acts().at(-1)).toEqual({ kind: "message", text: "steer directly", delivery: "steering" });
+
+    // Losing the token to human:c keeps the draft, hides Now (next step), names human:c, and sends steer_now.
     c.field<HTMLTextAreaElement>("text").value = "steer this";
-    c.btn("message")!.click();
-    expect(c.sent).toHaveLength(0);
-    expect(c.deliveryNotice()).toBe(choose);
-    c.pick("none"); // a choice answers the notice
-    expect(c.deliveryNotice()).toBe("");
-    c.btn("message")!.click();
-    expect(c.acts()).toEqual([{ kind: "message", text: "steer this", delivery: "none" }]);
+    c.state.apply({ ...queued(3, "human:a", ""), type: "driver", payload: { from: "human:b", to: "human:c", epoch: 6, reason: "given" } });
+    c.controls.refresh();
+    expect(shown(c.radio("now"))).toBe(false);
+    expect(cue.hidden).toBe(false);
+    expect(cue.textContent).toContain("human:c");
+    expect(c.field<HTMLTextAreaElement>("text").value).toBe("steer this");
+    expect(c.deliveryNotice()).toContain("human:c");
+    expect(c.notices).toEqual([]);
   });
 
-  // R09: each choice says what it does; the room is the default, since it prompts no agent.
-  it("names where each delivery goes, the room by default, and says what the chosen one does", () => {
+  // Two-mode Guide agent bar: no Room radio, only Now (next step) and Next run.
+  it("offers only Now (next step) and Next run with no Room delivery radio", () => {
     const c = setup(you("human:a", "owner"));
-    expect(c.delivery()).toBe("none");
+    expect(c.dock.querySelector('input[name="delivery"][value="none"]')).toBeNull();
+    expect(c.dock.querySelector('input[name="delivery"][value="steering"]')).toBeNull();
     const choices = [...c.dock.querySelectorAll<HTMLInputElement>('input[name="delivery"]')];
-    expect(choices.map((r) => [r.value, r.closest("label")!.textContent])).toEqual([["none", "Room"], ["queued", "Queue"], ["steering", "Steer"]]);
+    expect(choices.map((r) => [r.value, r.closest("label")!.textContent])).toEqual([["now", "Now (next step)"], ["queued", "Next run"]]);
+    // Idle: only Next run is visible and active; no disabled radio.
+    expect(shown(c.radio("now"))).toBe(false);
+    expect(shown(c.radio("queued"))).toBe(true);
+    expect(c.delivery()).toBe("queued");
+    expect(choices.every((r) => !r.disabled)).toBe(true);
     const hint = () => c.dock.querySelector("#delivery-hint")!.textContent;
-    expect(hint()).toMatch(/^Posted to the room only\. No agent is prompted/);
+    expect(hint()).toMatch(/^Added to the next run's brief, never a reviewer's/);
+    // Live run joins: Now (next step) becomes visible and active by default.
+    c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
+    c.controls.refresh();
+    expect(shown(c.radio("now"))).toBe(true);
+    expect(c.delivery()).toBe("now");
+    expect(hint()).toMatch(/^Reaches the running agent at its next step/);
     c.pick("queued");
     expect(hint()).toMatch(/^Added to the next run's brief, never a reviewer's/);
   });
@@ -290,7 +335,7 @@ describe("mountControls", () => {
     }
   });
 
-  it("disables spellcheck and autocomplete on technical inputs and explains disabled Steer", () => {
+  it("disables spellcheck and autocomplete on technical inputs and names the human driver inline", () => {
     const c = setup(you("human:b", "owner")); // human:a drives, human:b does not
     for (const name of ["prUrl", "egress", "giveTo", "invitee"]) {
       const inp = c.field<HTMLInputElement>(name);
@@ -299,17 +344,15 @@ describe("mountControls", () => {
     }
     c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
     c.controls.refresh();
-    const steer = c.radio("steering");
     const cue = c.dock.querySelector<HTMLElement>(".steer-cue")!;
-    expect(steer.disabled).toBe(true);
-    expect(steer.closest("label")!.title).toMatch(/Only the driver can steer/);
+    expect(shown(c.radio("now"))).toBe(false);
     expect(cue.hidden).toBe(false);
+    expect(cue.textContent).toContain("human:a");
     expect(cue.textContent).toContain("Session › Driver");
-    // Once viewer becomes driver, the disabled cue hides.
+    // Once viewer becomes driver, the inline cue hides and Now (next step) appears.
     c.state.apply({ ...queued(1, "human:a", ""), type: "driver", payload: { from: "human:a", to: "human:b", epoch: 5, reason: "given" } });
     c.controls.refresh();
-    expect(steer.disabled).toBe(false);
-    expect(steer.closest("label")!.title).toBe("");
+    expect(shown(c.radio("now"))).toBe(true);
     expect(cue.hidden).toBe(true);
   });
 });
@@ -601,6 +644,7 @@ describe("mountComposer", () => {
     expect(send.disabled).toBe(false);
     c.state.apply(ev(9, "state_changed", { kind: "room_phase", phase: "Closed", reason: "owner" }));
     c.controls.refresh();
+    expect(c.dock.hidden).toBe(true);
     for (const f of [c.field("text"), c.field("delivery"), send]) expect(shown(f)).toBe(false);
   });
 
@@ -616,41 +660,55 @@ describe("mountComposer", () => {
     expect(press({}).defaultPrevented).toBe(false);
     expect(c.sent).toHaveLength(0);
     expect(press({ ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(c.acts()).toEqual([{ kind: "message", text: "first line", delivery: "none" }]);
+    expect(c.acts()).toEqual([{ kind: "message", text: "first line", delivery: "queued" }]);
     c.composer.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, rejected: "rate_limited" }); // one at a time: answered first
     press({ metaKey: true });
     expect(c.sent).toHaveLength(2);
   });
 
-  it("labels Send in words beside its icon, and says what the field is for", () => {
+  it("labels Send in words beside its icon, and switches its accessible label between idle and running", () => {
     const c = mountOwner();
     const send = c.btn("message")!;
+    const text = c.field<HTMLTextAreaElement>("text");
     expect(send.textContent).toBe("Send");
     expect(send.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(c.field("text").getAttribute("placeholder")).toBe("Message the room…");
+    // Idle: visible label and aria-label read "Add instruction for next run".
+    expect(text.getAttribute("aria-label")).toBe("Add instruction for next run");
+    expect(text.closest("label")?.querySelector(".composer-label")?.textContent).toBe("Add instruction for next run");
+    // Running: switches to "Guide the agent".
+    c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
+    c.controls.refresh();
+    expect(text.getAttribute("aria-label")).toBe("Guide the agent");
+    expect(text.closest("label")?.querySelector(".composer-label")?.textContent).toBe("Guide the agent");
   });
 
-  it("offers Steer now without the token under a system holder, with the four-eyes notice", () => {
+  it("unifies Now (next step) and Next run behind one Send button under system:factory with four-eyes notice", () => {
     const c = setup(you("human:col", "collaborator"), "system:factory", 4);
     const fourEyes = () => c.dock.querySelector<HTMLElement>(".four-eyes-notice")!;
-    // No live run yet: Steer now and four-eyes notice stay hidden.
-    expect(c.btn("steer_now")).toBeNull();
+    // No second Steer now button anywhere in the composer.
+    expect(c.dock.querySelector('button[data-act="steer_now"]')).toBeNull();
+    // Idle: only Next run is active; four-eyes notice stays hidden.
+    expect(shown(c.radio("now"))).toBe(false);
+    expect(shown(c.radio("queued"))).toBe(true);
+    expect(c.delivery()).toBe("queued");
     expect(fourEyes().hidden).toBe(true);
 
-    // Live run joins while system:factory drives: Steer now and four-eyes notice appear; the cue points to Steer now.
+    // Live run joins while system:factory drives: Now (next step) is default, one primary Send button, four-eyes notice shown.
     c.state.apply({ ...queued(1, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
     c.controls.refresh();
-    const steerNow = c.btn("steer_now")!;
-    expect(steerNow).not.toBeNull();
-    expect(steerNow.textContent).toBe("Steer now");
+    expect(c.dock.querySelectorAll("button.send")).toHaveLength(1);
+    expect(c.dock.querySelector('button[data-act="steer_now"]')).toBeNull();
+    expect(shown(c.radio("now"))).toBe(true);
+    expect(shown(c.radio("queued"))).toBe(true);
+    expect(c.delivery()).toBe("now");
     expect(fourEyes().hidden).toBe(false);
     expect(fourEyes().textContent).toBe("You will not be able to approve this run's push.");
-    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.textContent).toMatch(/^Steer now reaches the running agent/);
 
-    // Clicking Steer now sends {kind: "steer_now", text}, clears text and announces outcome on ack.
+    // Clicking Send in Now (next step) mode sends {kind: "steer_now", text}, clears text and announces outcome on ack.
     const text = c.field<HTMLTextAreaElement>("text");
+    const send = c.btn("message")!;
     text.value = "wrong file";
-    steerNow.click();
+    send.click();
     expect(c.acts()).toEqual([{ kind: "steer_now", text: "wrong file" }]);
     expect(text.value).toBe("wrong file");
     c.controls.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 9, result: { result: "delivered", runId: "r1", ref: 8 } });
@@ -660,34 +718,65 @@ describe("mountComposer", () => {
 
     // Queued due to steer cap reports why.
     text.value = "one more";
-    steerNow.click();
+    send.click();
     c.controls.onAck({ type: "ack", clientSeq: c.sent[1].clientSeq, seq: 10, result: { result: "queued", reason: "steer_cap", ref: 10 } });
     expect(receipt()).toContain("Steer limit reached");
 
-    // Socket offline disables Steer now alongside Send.
-    c.composer.setLive(false);
-    expect(steerNow.disabled).toBe(true);
-    c.composer.setLive(true);
-    expect(steerNow.disabled).toBe(false);
+    // Switching to Next run sends {kind: "message", delivery: "queued"} and hides four-eyes notice.
+    c.pick("queued");
+    expect(fourEyes().hidden).toBe(true);
+    text.value = "for next run";
+    send.click();
+    expect(c.acts().at(-1)).toEqual({ kind: "message", text: "for next run", delivery: "queued" });
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[2].clientSeq, seq: 11 });
 
-    // When a human takes the token, Steer now hides and the four-eyes notice hides too.
+    // Socket offline disables Send.
+    c.composer.setLive(false);
+    expect(send.disabled).toBe(true);
+    c.composer.setLive(true);
+    expect(send.disabled).toBe(false);
+
+    // When another human takes the token, Now (next step) is replaced by an inline cue naming them and Send sends steer_now.
     c.state.apply({ ...queued(2, "human:a", ""), type: "driver", payload: { from: "system:factory", to: "human:a", epoch: 5, reason: "requested" } });
     c.controls.refresh();
-    expect(c.btn("steer_now")).toBeNull();
+    expect(shown(c.radio("now"))).toBe(false);
     expect(fourEyes().hidden).toBe(true);
     expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.hidden).toBe(false);
+    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.textContent).toContain("human:a");
+    text.value = "for driver";
+    send.click();
+    expect(c.acts().at(-1)).toEqual({ kind: "steer_now", text: "for driver" });
 
-    // When the viewer themselves holds the token and picks Steer, the four-eyes notice shows.
+    // When the viewer themselves holds the token and a run is live, Now (next step) sends steering and shows four-eyes notice.
     const d = setup(you("human:a", "owner"), "human:a", 4);
     d.state.apply({ ...queued(1, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
     d.controls.refresh();
     const dFourEyes = d.dock.querySelector<HTMLElement>(".four-eyes-notice")!;
-    expect(d.btn("steer_now")).toBeNull();
-    expect(dFourEyes.hidden).toBe(true);
-    d.pick("steering");
+    expect(d.delivery()).toBe("now");
     expect(dFourEyes.hidden).toBe(false);
-    d.pick("none");
+    d.field<HTMLTextAreaElement>("text").value = "direct steer";
+    d.btn("message")!.click();
+    expect(d.acts()).toEqual([{ kind: "message", text: "direct steer", delivery: "steering" }]);
+    d.pick("queued");
     expect(dFourEyes.hidden).toBe(true);
+  });
+
+  it("prefillGuide populates and focuses the textarea without auto-sending", () => {
+    const dock = document.createElement("footer");
+    document.body.append(dock);
+    try {
+      const sent: Record<string, unknown>[] = [];
+      const state = new RoomState("system:factory", 4);
+      const guide = mountGuideComposer(dock, { send: (f) => { sent.push(f); return true; } }, state, you("human:c", "collaborator"));
+      guide.refresh();
+      const text = dock.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
+      guide.prefillGuide("Bump timeout to 30s");
+      expect(text.value).toBe("Bump timeout to 30s");
+      expect(document.activeElement).toBe(text);
+      expect(sent).toHaveLength(0);
+    } finally {
+      dock.remove();
+    }
   });
 });
 

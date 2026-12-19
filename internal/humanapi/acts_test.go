@@ -28,7 +28,9 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/intent"
+	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/store"
@@ -56,6 +58,7 @@ type actLog struct {
 	// replica would between an act's read and its write.
 	onRoom     func(*store.RoomState)
 	appendErr  error
+	appendDup  bool
 	queueErr   error
 	pendingErr error
 	recordErrs int // how many RecordRunRequest calls fail first
@@ -125,6 +128,9 @@ func (l *actLog) Append(_ context.Context, d envelope.Draft) (envelope.Event, bo
 	defer l.mu.Unlock()
 	if l.appendErr != nil {
 		return envelope.Event{}, false, l.appendErr
+	}
+	if l.appendDup {
+		return envelope.Event{Seq: max(int64(1), int64(len(l.drafts))), RoomID: d.RoomID}, true, nil
 	}
 	return l.appendLocked(d), false, nil
 }
@@ -747,6 +753,154 @@ func TestInviteAndClose(t *testing.T) {
 	}
 	if f := act(a, room, "human:own", 4, nil, Action{Kind: "close"}); f.Rejected != "" || log.closed != "closed by human:own" {
 		t.Fatalf("%+v %q", f, log.closed)
+	}
+}
+
+// D16: invite accepts @<github-login>, resolves it to human:<sub> via ResolveGitHubLogin, refuses
+// unlinked or failed lookups with closed codes, and keeps raw human:<sub> working.
+func TestInviteByGitHubLogin(t *testing.T) {
+	a, log, room := fixture("human:own")
+	read := rooms(t, a, room, nil)
+	a.ResolveGitHubLogin = func(_ context.Context, repo, login string) (string, string) {
+		if repo != room.Spec.Repository {
+			t.Errorf("repo = %q, want %q", repo, room.Spec.Repository)
+		}
+		switch login {
+		case "bob":
+			return "human:sub-bob", ""
+		case "ghost":
+			return "", slackNotLinked
+		case "boom":
+			return "", reasonAccessUnverified
+		default:
+			return "", slackNotLinked
+		}
+	}
+
+	// A GitHub-derived Collaborator (non-owner) cannot invite by @login; invite stays owner-only.
+	a.Standing = func(_ context.Context, _ *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error) {
+		if p.ID == "human:writer" {
+			return policy.GitHubStanding{Login: "writer", CanRead: true, CanWrite: true}, nil
+		}
+		return policy.GitHubStanding{}, nil
+	}
+	if f := act(a, read, "human:writer", 1, nil, Action{Kind: "invite", Principal: "@bob", MemberRole: "collaborator"}); f.Rejected != rejectNotPermitted {
+		t.Fatalf("GitHub-derived collaborator inviting @bob: %+v, want %s", f, rejectNotPermitted)
+	}
+
+	// Malformed @ logins and bad roles are rejected as bad_action without calling the resolver.
+	for _, bad := range []Action{
+		{Kind: "invite", Principal: "@", MemberRole: "collaborator"},
+		{Kind: "invite", Principal: "@bad/login", MemberRole: "collaborator"},
+		{Kind: "invite", Principal: "@-bad", MemberRole: "collaborator"},
+		{Kind: "invite", Principal: "@bob", MemberRole: "admin"},
+	} {
+		if f := act(a, read, "human:own", 1, nil, bad); f.Rejected != rejectBadAction {
+			t.Fatalf("%+v: got %+v, want %s", bad, f, rejectBadAction)
+		}
+	}
+
+	// Unlinked GitHub user returns not_linked; lookup error returns access_unverified.
+	if f := act(a, read, "human:own", 2, nil, Action{Kind: "invite", Principal: "@ghost", MemberRole: "collaborator"}); f.Rejected != slackNotLinked {
+		t.Fatalf("unlinked @ghost: %+v, want %s", f, slackNotLinked)
+	}
+	if f := act(a, read, "human:own", 3, nil, Action{Kind: "invite", Principal: "@boom", MemberRole: "collaborator"}); f.Rejected != reasonAccessUnverified {
+		t.Fatalf("errored @boom: %+v, want %s", f, reasonAccessUnverified)
+	}
+
+	// Linked GitHub user @bob resolves to human:sub-bob in Room.Spec.Members and participant event.
+	if f := act(a, read, "human:own", 4, nil, Action{Kind: "invite", Principal: "@bob", MemberRole: "collaborator", Approver: true}); f.Rejected != "" {
+		t.Fatalf("invite @bob: %+v", f)
+	}
+	m := members(t, a, room)
+	if len(m) != 3 || m[2] != (v1alpha1.Member{Principal: "human:sub-bob", Role: "collaborator", Approver: true}) {
+		t.Fatalf("members = %+v", m)
+	}
+	var pp envelope.ParticipantPayload
+	if err := json.Unmarshal(log.last().Payload, &pp); err != nil || pp.Principal != "human:sub-bob" || pp.Role != "collaborator" || !pp.Approver {
+		t.Fatalf("participant payload = %+v (err=%v)", pp, err)
+	}
+
+	// Raw human:<sub> keeps working alongside @login.
+	fresh := &v1alpha1.Room{}
+	if err := a.Rooms.Get(t.Context(), client.ObjectKeyFromObject(room), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if f := act(a, fresh, "human:own", 5, nil, Action{Kind: "invite", Principal: "human:raw-sub", MemberRole: "watcher"}); f.Rejected != "" {
+		t.Fatalf("invite human:raw-sub: %+v", f)
+	}
+	if m := members(t, a, room); len(m) != 4 || m[3] != (v1alpha1.Member{Principal: "human:raw-sub", Role: "watcher"}) {
+		t.Fatalf("members after raw invite = %+v", m)
+	}
+}
+
+// D16 end-to-end: Server.Routes wires Actor.ResolveGitHubLogin from Identity.UserID and
+// GitHubLink.Store.SubByGitHubID, resolving @bob on a live WebSocket invite and failing closed.
+func TestServerInviteByGitHubLoginEndToEnd(t *testing.T) {
+	ghStore := &memGitHub{
+		links: map[string]store.GitHubLink{
+			"sub-bob": {Sub: "sub-bob", GitHubID: 4242, Login: "bob"},
+		},
+	}
+	actL := &actLog{st: store.RoomState{ID: roomID, Driver: "human:own", DriverEpoch: 1}}
+	room := repoRoom(roomID, "Smana/a")
+	room.Spec.Owner = "human:own"
+	room.Spec.Driver = "human:own"
+	rc := roomClient(t, room)
+	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Rooms = rc
+		s.Actor = &Actor{Log: actL, Runs: s.Runs, Groups: groups, Redactor: testRedactor{}, Rooms: rc}
+		s.GitHubLink = &GitHubLinker{Store: ghStore, WebOrigin: "https://github.com"}
+		s.Identity.IDOf = func(_ context.Context, repo, login string) (int64, error) {
+			if repo != "Smana/a" {
+				return 0, errors.New("wrong repo")
+			}
+			switch login {
+			case "bob":
+				return 4242, nil
+			case "unlinked":
+				return 9999, nil
+			case "ghost":
+				return 0, nil
+			case "boom":
+				return 0, errors.New("github down")
+			}
+			return 0, nil
+		}
+	})
+
+	c, _, err := connect(t, e, header("own"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, c, hello(nil, 0))
+	for range 12 { // state + sync + 10 events
+		read(t, c)
+	}
+	invite := func(seq int64, principal string) wire.ServerFrame {
+		t.Helper()
+		raw, _ := json.Marshal(Action{Kind: "invite", Principal: principal, MemberRole: "collaborator", Approver: true})
+		send(t, c, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: seq, Action: raw})
+		return ack(t, c)
+	}
+	if f := invite(1, "@ghost"); f.Rejected != slackNotLinked {
+		t.Fatalf("@ghost: %+v, want %s", f, slackNotLinked)
+	}
+	if f := invite(2, "@unlinked"); f.Rejected != slackNotLinked {
+		t.Fatalf("@unlinked: %+v, want %s", f, slackNotLinked)
+	}
+	if f := invite(3, "@boom"); f.Rejected != reasonAccessUnverified {
+		t.Fatalf("@boom: %+v, want %s", f, reasonAccessUnverified)
+	}
+	if f := invite(4, "@bob"); f.Rejected != "" {
+		t.Fatalf("@bob: %+v", f)
+	}
+	got := &v1alpha1.Room{}
+	if err := rc.Get(t.Context(), client.ObjectKeyFromObject(room), got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spec.Members) != 1 || got.Spec.Members[0] != (v1alpha1.Member{Principal: "human:sub-bob", Role: "collaborator", Approver: true}) {
+		t.Fatalf("room members = %+v", got.Spec.Members)
 	}
 }
 
@@ -1532,4 +1686,262 @@ func TestSteerNowStaleEpochFallsBackToQueued(t *testing.T) {
 	if len(log.queue) != 1 || log.queue[0].State != "queued" {
 		t.Fatalf("queue = %+v", log.queue)
 	}
+}
+
+type fakeMentionRecorder struct {
+	mu    sync.Mutex
+	calls []recordedMention
+	err   error
+}
+
+type recordedMention struct {
+	roomID      string
+	seq         int64
+	authorLogin string
+	targets     []string
+}
+
+func (f *fakeMentionRecorder) RecordMentions(_ context.Context, roomID string, seq int64, authorLogin string, targets []string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return 0, f.err
+	}
+	f.calls = append(f.calls, recordedMention{
+		roomID:      roomID,
+		seq:         seq,
+		authorLogin: authorLogin,
+		targets:     slices.Clone(targets),
+	})
+	return len(targets), nil
+}
+
+func TestTeamCommentAct(t *testing.T) {
+	t.Run("watcher posts from web with redaction and self-mention excluded", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		a.Standing = func(_ context.Context, _ *v1alpha1.Room, _ authn.Principal) (policy.GitHubStanding, error) {
+			return policy.GitHubStanding{Login: "Alice", CanRead: true}, nil
+		}
+		var comments, mentions []string
+		a.OnTeamComment = func(_ context.Context, via, outcome string) { comments = append(comments, via+":"+outcome) }
+		a.OnMention = func(_ context.Context, via, outcome string, count int64) {
+			mentions = append(mentions, fmt.Sprintf("%s:%s:%d", via, outcome, count))
+		}
+
+		// human:watch has no Room CR member entry (Watcher via agents-member + CanRead).
+		f := act(a, room, "human:watch", 1, nil, Action{
+			Kind: "team_comment",
+			Text: "Hey @Alice, please check @Bob and @carol (token SECRET) and `@ignored`",
+		})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("watcher team_comment = %+v, want accepted", f)
+		}
+		if len(log.queue) != 0 {
+			t.Fatalf("team_comment must never enqueue: queue = %+v", log.queue)
+		}
+		if len(log.drafts) != 1 {
+			t.Fatalf("drafts = %d, want 1", len(log.drafts))
+		}
+		d := log.drafts[0]
+		if d.Type != envelope.Message || !slices.Equal(d.Redactions, []string{"test"}) {
+			t.Fatalf("draft type/redactions = (%s, %v), want (message, [test])", d.Type, d.Redactions)
+		}
+		var p envelope.MessagePayload
+		if err := json.Unmarshal(d.Payload, &p); err != nil {
+			t.Fatalf("unmarshal payload: %v", err)
+		}
+		if p.Kind != envelope.KindTeamComment || p.Delivery != envelope.DeliveryNone || p.Via != "web" {
+			t.Fatalf("payload = %+v, want team_comment/none/web", p)
+		}
+		if strings.Contains(p.Text, "SECRET") || !strings.Contains(p.Text, "[REDACTED:test]") {
+			t.Fatalf("payload text not redacted: %q", p.Text)
+		}
+		if !slices.Equal(p.Mentions, []string{"bob", "carol"}) {
+			t.Fatalf("mentions = %v, want [bob carol] (self @Alice excluded)", p.Mentions)
+		}
+		if len(rec.calls) != 1 || rec.calls[0].roomID != room.Name || rec.calls[0].seq != f.Seq ||
+			rec.calls[0].authorLogin != "alice" || !slices.Equal(rec.calls[0].targets, []string{"bob", "carol"}) {
+			t.Fatalf("recorded mentions = %+v", rec.calls)
+		}
+		if !slices.Equal(comments, []string{"web:accepted"}) || !slices.Equal(mentions, []string{"web:recorded:2"}) {
+			t.Fatalf("metrics comments=%v mentions=%v", comments, mentions)
+		}
+	})
+
+	t.Run("cli normalizes via to cli without machineText wrapper", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		a.AuthorLogin = func(_ context.Context, _ *v1alpha1.Room, _ authn.Principal) string { return "admin-user" }
+		var comments []string
+		a.OnTeamComment = func(_ context.Context, via, outcome string) { comments = append(comments, via+":"+outcome) }
+
+		raw, _ := json.Marshal(Action{Kind: "team_comment", Text: "Heads up @bob and @admin-user"})
+		p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:adm", Groups: []string{"agents-admin"}}
+		f := a.Handle(context.Background(), p, false, "cli1", room, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: raw})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("cli team_comment = %+v", f)
+		}
+		var payload envelope.MessagePayload
+		_ = json.Unmarshal(log.drafts[0].Payload, &payload)
+		if payload.Via != "cli" || payload.Text != "Heads up @bob and @admin-user" {
+			t.Fatalf("cli payload = %+v, want via=cli and unwrapped text", payload)
+		}
+		if !slices.Equal(payload.Mentions, []string{"bob"}) {
+			t.Fatalf("cli mentions = %v, want [bob]", payload.Mentions)
+		}
+		if !slices.Equal(comments, []string{"cli:accepted"}) {
+			t.Fatalf("comments metric = %v", comments)
+		}
+	})
+
+	t.Run("refusals: mcp, sponsored, non-human, sealed, invalid payloads", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			p      authn.Principal
+			via    string
+			sealed bool
+			action Action
+			want   string
+		}{
+			{
+				name:   "mcp is refused per D15",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:col", Groups: []string{"agents-member"}},
+				via:    ViaMCP,
+				action: Action{Kind: "team_comment", Text: "hi"},
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "sponsored caller is refused",
+				p:      authn.Principal{Kind: envelope.ActorSystem, ID: "system:slack", Sponsored: true},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi"},
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "non-human agent is refused",
+				p:      authn.Principal{Kind: envelope.ActorAgent, ID: "agent:run1"},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi"},
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "sealed room is refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:own", Groups: []string{"agents-admin"}},
+				via:    ViaWeb,
+				sealed: true,
+				action: Action{Kind: "team_comment", Text: "late note"},
+				want:   rejectSealed,
+			},
+			{
+				name:   "empty text refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "   "},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "control char refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "bad\x07bell"},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "oversized text refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: strings.Repeat("a", envelope.MaxHumanMessage+1)},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "queued delivery refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi", Delivery: "queued"},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "steering delivery refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi", Delivery: "steering"},
+				want:   rejectBadAction,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				a, log, room := fixture("system:factory")
+				log.st.Sealed = tc.sealed
+				var outcomes []string
+				a.OnTeamComment = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+				raw, _ := json.Marshal(tc.action)
+				f := a.HandleVia(context.Background(), tc.p, tc.via, "s1", room, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: raw})
+				if f.Rejected != tc.want {
+					t.Fatalf("got rejected %q, want %q", f.Rejected, tc.want)
+				}
+				if len(log.drafts) != 0 {
+					t.Fatalf("refused team_comment appended %d drafts", len(log.drafts))
+				}
+				if len(outcomes) != 1 || !strings.HasSuffix(outcomes[0], ":refused") {
+					t.Fatalf("outcomes = %v, want one :refused", outcomes)
+				}
+			})
+		}
+	})
+
+	t.Run("mention store error is best-effort and logs without leaking text", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		var logBuf bytes.Buffer
+		a.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
+		a.Mentions = &fakeMentionRecorder{err: errors.New("db down")}
+		f := act(a, room, "human:watch", 1, nil, Action{Kind: "team_comment", Text: "ping @bob secret-body-xyz"})
+		if f.Rejected != "" || f.Seq == 0 || len(log.drafts) != 1 {
+			t.Fatalf("expected append to succeed despite mention error: %+v", f)
+		}
+		if strings.Contains(logBuf.String(), "secret-body-xyz") {
+			t.Fatalf("log leaked comment text: %s", logBuf.String())
+		}
+	})
+
+	t.Run("duplicate replay counts duplicate and skips re-recording mentions", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		log.appendDup = true
+		var outcomes []string
+		a.OnTeamComment = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+		f := act(a, room, "human:watch", 1, nil, Action{Kind: "team_comment", Text: "ping @bob"})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("dup replay = %+v", f)
+		}
+		if !slices.Equal(outcomes, []string{"web:duplicate"}) || len(rec.calls) != 0 {
+			t.Fatalf("outcomes=%v rec.calls=%d, want [web:duplicate] and 0", outcomes, len(rec.calls))
+		}
+	})
+
+	t.Run("redaction expansion past MaxHumanMessage with mentions is still accepted", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		prefix := "ping @bob SECRET "
+		text := prefix + strings.Repeat("a", envelope.MaxHumanMessage-len(prefix))
+		if len(text) != envelope.MaxHumanMessage {
+			t.Fatalf("len(text) = %d, want %d", len(text), envelope.MaxHumanMessage)
+		}
+		f := act(a, room, "human:watch", 1, nil, Action{Kind: "team_comment", Text: text})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("near-cap redacted comment = %+v, want accepted", f)
+		}
+		var payload envelope.MessagePayload
+		_ = json.Unmarshal(log.drafts[0].Payload, &payload)
+		if len(payload.Text) <= envelope.MaxHumanMessage || !slices.Equal(payload.Mentions, []string{"bob"}) {
+			t.Fatalf("payload len=%d mentions=%v, want >%d and [bob]", len(payload.Text), payload.Mentions, envelope.MaxHumanMessage)
+		}
+		if len(rec.calls) != 1 || !slices.Equal(rec.calls[0].targets, []string{"bob"}) {
+			t.Fatalf("recorded mentions = %+v", rec.calls)
+		}
+	})
 }

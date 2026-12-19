@@ -35,3 +35,39 @@ func RateLimited(err error) bool {
 	var ab *github.AbuseRateLimitError
 	return errors.As(err, &rl) || errors.As(err, &ab)
 }
+
+// HTTPStatus is the status code GitHub answered, read back from the client's typed errors through
+// any wrapping: a *PermanentError, a REST *github.ErrorResponse or rate-limit error, or a GraphQL
+// status. It is 0 for an error that carries none (a network failure, a timeout, nil). Only the
+// code is read, never a message, so a caller may log it.
+func HTTPStatus(err error) int {
+	var (
+		pe  *PermanentError
+		er  *github.ErrorResponse
+		rl  *github.RateLimitError
+		ab  *github.AbuseRateLimitError
+		gql *statusError
+	)
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &pe):
+		return pe.Status
+	case errors.As(err, &rl):
+		return responseStatus(rl.Response)
+	case errors.As(err, &ab):
+		return responseStatus(ab.Response)
+	case errors.As(err, &er):
+		return responseStatus(er.Response)
+	case errors.As(err, &gql):
+		return gql.code
+	}
+	return 0
+}
+
+func responseStatus(r *http.Response) int {
+	if r == nil {
+		return 0
+	}
+	return r.StatusCode
+}

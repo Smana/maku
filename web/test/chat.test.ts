@@ -689,6 +689,17 @@ describe("ChatView task amendments", () => {
     expect(el.querySelector(".msg .bubble")?.textContent).toContain("still here");
     expect(el.querySelector(".chip-amended")).toBeNull();
   });
+  it("skips team_comment messages so human team discussion stays out of the agent transcript", () => {
+    const { el } = view([
+      ev(1, "message", { kind: "chat", text: "agent prose", delivery: "none" }),
+      ev(2, "message", { kind: "team_comment", text: "hey @bob, private team chat", delivery: "none", via: "web" }, { kind: "human", id: "human:alice" }),
+      ev(3, "tool_call", { callId: "c1", tool: "terminal", args: { command: "ls" } }),
+    ]);
+    expect(el.textContent).not.toContain("private team chat");
+    expect(el.querySelector('[data-seq="2"]')).toBeNull();
+    // Skipping team_comment does not break the active agent step.
+    expect(el.querySelector(".step")?.querySelector('[data-seq="3"]')).not.toBeNull();
+  });
 });
 
 describe("ChatView skill lines", () => {

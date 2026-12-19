@@ -570,3 +570,25 @@ func TestSlackAppAmendClientOutlastsTheAmendBudget(t *testing.T) {
 		t.Fatalf("slack API client timeout = %s, want %s", sc.HC.Timeout, slackTimeout)
 	}
 }
+
+// D7: legacy intents and collectReplies keys log a structured deprecation warning at startup and
+// do not block startup.
+func TestStartSlackApp_LogsDeprecationForLegacyIntents(t *testing.T) {
+	cfgPath := slackFiles(t, "channels:\n  C03:\n    repositories: [Smana/ai-native-ref]\n    maxCostUSD: 2\n    intents: shadow\n    collectReplies: true\n")
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	ctx, cancel := context.WithCancel(t.Context())
+	run, err := startSlackApp(ctx, log, []string{"--config", cfgPath}, func(string) string { return "" }, slackHooks{})
+	if err != nil {
+		cancel()
+		t.Fatalf("startSlackApp failed with legacy keys: %v", err)
+	}
+	cancel()
+	_ = run.Wait()
+	got := logs.String()
+	for _, want := range []string{`"key":"intents"`, `"key":"collectReplies"`, `"channel":"C03"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("startup logs %q missing %s", got, want)
+		}
+	}
+}

@@ -2,22 +2,40 @@
 title: "Slack App"
 weight: 30
 diataxis: how-to
-description: "Hand off tasks from a Slack channel or a DM, confirm them in two steps, decide plans and splits from cards, steer the next run, amend a task, and read your inbox on App Home."
+description: "Follow every task in calm repository channels, sync Team discussions bidirectionally, hand off work from channels or DMs, act as a co-maintainer with native Slack Modals, and track live Project cards."
 aliases:
   - /docs/use/slack/
   - /docs/slack/
 ---
 
-The Maku Slack App turns a mention or a direct message into a task, and keeps the task's story in
-the same thread: plan, start, pull request, what it needs, how it ended. Every write sits behind a
-ten-minute confirmation that names who may press it, checked against your linked GitHub rights.
+The Maku Slack App gives each repository channel one live-edited root message and calm thread per
+task — whether started from Slack, MCP, the Web UI, the CLI, or GitHub — and lets you hand off new
+tasks from a mention or DM. Filed threads stay silent unless you mention `@maku` or click a button
+or modal; human replies mirror bidirectionally with the room's **Team** panel, and every write is
+checked against your linked GitHub standing.
 
-![Slack. You; Slack; Maku App; Maku broker; Factory; You to Slack: @maku what should change (or a DM); Slack to Maku App: the mention; Maku App to Maku broker: plan it; Maku App to Slack: plan message: issue, workflow, cost, Confirm; You to Slack: Confirm, then the Confirm card's Confirm; Maku App to Maku broker: file and start; Maku broker to Factory: the task; and 2 more](/images/diagrams/docs-use-interfaces-slack-slack.svg)
+```mermaid
+sequenceDiagram
+  actor U as You
+  participant S as Slack
+  participant A as Maku App
+  participant B as Maku broker
+  participant F as Factory
+  U->>S: @maku what should change (or a DM)
+  S->>A: the mention
+  A->>B: plan it
+  A->>S: plan message: issue, workflow, cost, Confirm
+  U->>S: Confirm, then the Confirm card's Confirm
+  A->>B: file and start
+  B->>F: the task
+  B-->>A: signed event (ids only)
+  A->>S: live root message + thread updates
+```
 
 ## Link your account, once {#link-your-account}
 
-Mention `@maku link` in a channel the App serves, or send `link` in a DM. Open the one-time page it
-sends you, sign in, check your Slack user and GitHub login, and press **Link**. `unlink` removes it.
+Mention `@maku link` in a served channel, or send `link` in a DM. Open the one-time page it sends,
+sign in, check your Slack user and GitHub login, and press **Link**. `unlink` removes it.
 
 ## Ask for a task {#plan-and-start-a-task}
 
@@ -27,69 +45,96 @@ In a served channel, mention the App with what is wrong, what it should be and w
 @maku docs/install.md links to quickstart-old.md, which does not exist. It should link to quickstart.md.
 ```
 
-Or message the App directly: a DM needs no channel set-up. With one repository you may file into,
-the plan names it; with several, the planner asks which. Each DM request gets its own thread.
+Or message the App directly: a DM needs no channel setup. Each DM request gets its own private
+thread and never opens a channel feed thread.
 
-1. **Read the plan.** One message (`Plan v1`): the repository, the drafted **Issue**, the workflow
-   card (`Workflow`, `Will run`, `Cost`) and **Confirm** / **Cancel**. Check the issue first: the
-   planner copies your words without reading the repository. Maintainers can pick another workflow
-   from the selector.
-2. **Revise by replying.** A reply in the thread re-plans in place, as the next revision, with
-   changes marked. If the planner asks a question, answer it there.
-3. **Confirm twice.** Only the plan's author presses **Confirm**. A Confirm card then repeats the
-   exact `<repository>: <title>` line and the cost; its **Confirm**, within ten minutes, files the
-   issue and starts the task.
+1. **Read the plan.** One message (`Plan v1`): repository, drafted **Issue**, workflow card
+   (`Workflow`, `Will run`, `Cost`), and **Confirm** / **Cancel**. Maintainers can pick another
+   workflow from the selector.
+2. **Revise by replying.** A reply in an open proposal thread re-plans in place; if the planner
+   asks a question, answer it there.
+3. **Confirm twice.** Only the plan's author presses **Confirm**. A Confirm card repeats
+   `<repository>: <title>` and cost; its **Confirm**, within ten minutes, files and starts the task.
 
-A plan of several issues is filed whole where your install allows whole plans; otherwise the App
-answers `Proposal not posted: this plan covers N issues and Slack files one` and points you to your
-coding agent or **New task**.
+Multi-issue plans file whole where allowed; otherwise the App points you to your coding agent or
+**New task**.
 
 ## Follow the thread {#follow-and-act-in-a-filed-thread}
 
-The thread gets a few lines, not a stream: started, needs you, pull request opened, and one end
-line edited in place when the task merges, is reverted or stops. Anyone in the thread may ask:
+Each task on a channel's repositories gets **one root message** updated in place (status,
+`repo#issue`, title, author, Project progress badge, **Open Room**, and **Queue note** while open),
+plus a short thread of milestones and pause cards. Channel `feedMode` controls when it opens:
 
-| Reply | Answer |
+- `all` (default): when a task starts, regardless of origin.
+- `quiet`: only on pull request opened, human input needed, or escalation.
+- `off`: Slack-filed threads only.
+
+**Calm threads and Team sync.** Filed threads stay silent on plain replies. With Team sync on
+(default when `feedMode` is not `off`), replies from linked teammates mirror silently into the
+room's **Team** panel, and **Team** comments from the Web UI mirror back into the thread. An
+unlinked teammate gets one private ephemeral nudge to run `@maku link`. When private chat access is
+off, non-public tasks post a restricted stub (room link only) and never mirror comments.
+
+Mention `@maku` inside a filed thread to read the task:
+
+| Mention in thread | Answer |
 |---|---|
-| `status` | Where the task stands, its spend and the gate's decision |
-| `needs me` | What waits on you in this task |
-| `what changed` | What changed since you last asked |
-| `the pull request` | Its link and state |
+| `@maku status` | State, spend, and the gate's decision |
+| `@maku needs me` | What waits on you in this task |
+| `@maku what changed` | Recent milestones |
+| `@maku the pull request` | Pull request link and state |
 
 ## Act from the thread {#act}
 
-Where your platform turned an action on for the channel (a DM has them all), these replies or
-buttons post a confirmation card for you; nothing acts on its own.
+Any linked teammate in a filed thread can act; GitHub standing decides permission, returning a clear
+ephemeral refusal if you lack rights.
 
-| Reply or button | Does |
+**Native Slack Modals** collect structured text without cluttering the thread: **Answer** (scoper
+questions), **Revise plan** (plan reviews), and **Queue note** (open task root cards). Empty or
+invalid input returns inline modal validation errors under the Events API (or an ephemeral thread
+notice under Socket Mode); a valid submission updates pause cards in place on success and posts an
+ephemeral confirmation. Destructive and cost-bearing acts (**Stop**, **Retry**, **Run again
+deeper**, filing a task) stay behind ten-minute Confirm cards.
+
+Where enabled for the channel (a DM enables planning, split, answer, queue, and amend):
+
+| Mention or button | Does |
 |---|---|
-| **Approve plan** / **Split**, or a reply with what to change | Decides a [plan-first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}}) task's plan. The plan card shows its first five steps |
-| **Accept split** / **Keep as one** | Decides a proposed split; the parts are on the issue and in the room |
-| a reply to the scoper's question | `I understood: answer "<your words>"`, then **Answer** |
-| `steer: <text>` or `next run: <text>` | Queues a note for the task's next run. It never reaches a running agent: use **Steer now** on the room page for that |
-| `amend: <text>` | Adds an amendment (2 KiB at most) that every later brief quotes; the issue gets it as a comment |
-| `stop` or **Stop** | Ends the task's run; the pull request stays open |
-| `retry`, **Retry** or **Run again deeper** | Runs an escalated task again, or one workflow deeper |
+| **Approve plan**, **Revise plan** (modal), **Split**, or `@maku approve plan` / `@maku split` | Decides a [plan-first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}}) task's plan |
+| **Accept split**, **Keep as one**, or `@maku accept split` / `@maku decline split` | Decides a proposed split |
+| **Answer** (modal) or `@maku answer: <text>` | Answers the scoper's question |
+| **Queue note** (modal) or `@maku queue:` / `@maku steer:` / `@maku next run:` | Queues a note for the next run (never a running agent; `@maku steer now` returns a room composer link) |
+| `@maku edit: <text>` | Replaces the newest queued note for the next run |
+| `@maku amend: <text>` | Adds an amendment (2 KiB max) quoted in later briefs and mirrored to the issue |
+| `@maku stop` or **Stop** | Ends the run; the pull request stays open |
+| `@maku retry`, `@maku retry deeper`, **Retry**, or **Run again deeper** | Retries an escalated task, or steps up one workflow deeper |
 
-Plan buttons are the requester's; split buttons anyone's in the thread; stop, retry and answers
-need a maintainer, or the issue's author for an answer that a maintainer then restarts.
+**Approvals.** A `forge.push` approval posts a card in the thread. Under Socket Mode (the default),
+it renders read-only with **Open in Maku** unless your platform enables unsigned decisions; under
+the Events API, buttons are broker-verified. Other approvals stay on the room page.
 
-**Approvals.** A `forge.push` approval (an agent's push to a protected path) also posts a card in
-the thread. Every other approval stays on the room page.
+## Live Project cards {#project-cards}
+
+In channels serving a Project's umbrella repository (`projectCards` enabled by default), the App
+maintains **one live-edited Project card**, debounced over 5 seconds. It shows the title, umbrella
+link, completion (`4/6 done`), `Needs attention` count, visible cost (omitted when any member is
+restricted), **Open Project**, and up to 15 compact member lines (`repo#issue`, status, `@author`,
+PR link, and thread link, plus `+N more`). Run `@maku project <id|owner/repo#N>` (or
+`project <id|owner/repo#N>` in a DM) to post one on demand.
 
 ## Your own view: commands and App Home {#home}
 
-These are answered at once, with no model, in a DM (or by DM when you mention them in a channel):
+Answered at once, with no model, in a DM (or by DM when mentioned in a channel):
 
 | Message | Answer |
 |---|---|
-| `inbox`, `needs me` | What waits on you, with each room's link and the thread it lives in |
+| `inbox`, `needs me` | What waits on you, with room and thread links |
 | `my tasks`, `tasks`, `status` | Your open rooms |
+| `project <id\|owner/repo#N>` | Current Project card for that project |
 | `help` | What the App understands |
 
-The App's **Home** tab shows whether you are linked (and as which GitHub login), up to ten needs
-waiting on you and up to ten open rooms. Your platform may also run a team feed: one line per
-DM-filed task in a shared channel, never quoting your DM.
+The **Home** tab shows your link status, up to ten needs, and up to ten open rooms. An optional
+team feed posts one read-only line per DM-filed task in a shared channel without quoting your DM.
 
 ## When Slack says no {#slack-says-no}
 
@@ -99,18 +144,17 @@ DM-filed task in a shared channel, never quoting your DM.
 |---|---|
 | `… is not linked to a GitHub account here` | Mention `@maku link`, open the page, press **Link** |
 | `Not filed: … is not a maintainer of …` | Ask a maintainer of the repository to press **Confirm** |
-| `Not proposed: you may file in no repository from Slack` | Hand it off from your coding agent or GitHub instead, for example for a private repository chat may not file into |
+| `Not proposed: you may file in no repository from Slack` | File from your coding agent or GitHub instead (for example, private repositories chat may not file into) |
 | `Proposal not posted: this plan covers N issues …` | One mention per issue, or your coding agent |
 | `This confirmation expired.` | Press the action again |
-| No answer at all | The App is not in the channel, or the channel is not served: invite it, or ask your platform team |
+| No answer at all | Mention `@maku` in filed threads, or check that the App is invited and the channel is served |
 
 ## What stays outside Slack {#what-stays-outside-slack}
 
 <span id="setup-and-full-reference"></span>
 
-Live steering, merges, reviews and every approval but `forge.push` happen on the
-[room page]({{< relref "/docs/use/interfaces/room-page.md" >}}) or GitHub. Your platform chooses the
-App's transport: Socket Mode (the default, no public ingress), where a `forge.push` card links to the
-room page unless your platform allows unsigned decisions, or the Events API, where the broker
-verifies every press. Install values, channel settings, every phrase and refusal:
-[Slack App reference]({{< relref "/docs/reference/slack.md" >}}).
+Live mid-run steering, merges, reviews, and every approval except `forge.push` stay on the
+[room page]({{< relref "/docs/use/interfaces/room-page.md" >}}) or GitHub. Under Socket Mode
+(default, no public ingress), `forge.push` cards link to the room page unless unsigned decisions are
+enabled, and `@maku steer now` replies privately with a room composer link. Full config, commands,
+and refusals: [Slack App reference]({{< relref "/docs/reference/slack.md" >}}).

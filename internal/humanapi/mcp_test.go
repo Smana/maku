@@ -217,7 +217,7 @@ func TestHumanToolListOrderIsFixed(t *testing.T) {
 					}
 					got := strings.Join(names, ",")
 					// The default surface first, in the design's order; then the rest as declared.
-					if !strings.HasPrefix(got, "start,wait,answer,cancel,task,inbox,handoff,rooms_list,room_tail,room_fork") {
+					if !strings.HasPrefix(got, "start,wait,answer,cancel,task,inbox,handoff,project,rooms_list,room_tail,room_fork") {
 						t.Fatalf("tools/list = %s, want the developer loop first", got)
 					}
 					if again := toolNames(t, e, viaRoomctl("dev")); again != got {

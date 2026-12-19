@@ -3,10 +3,15 @@
 package app
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/skillremove"
 )
 
@@ -40,5 +45,92 @@ func TestSkillRemoverRefusesAnUnlistedRepository(t *testing.T) {
 	_, err := r.RemoveSkill(t.Context(), "o/unknown", "idle", 7, "")
 	if !errors.Is(err, skillremove.ErrOff) {
 		t.Fatalf("err %v, want ErrOff", err)
+	}
+}
+
+// RP2.4: a promotion writes as writeGit's choice and names its login: the merger App when
+// connected, else the factory App; none without a write connection or a login.
+func TestRepoConnsPromotionWriterNamesItsLogin(t *testing.T) {
+	factoryGH, mergerGH := &forge.GitHub{}, &forge.GitHub{}
+	var typedNilGH *forge.GitHub
+	c := &repoConns{by: map[string]repoConn{
+		"o/separate": {gh: factoryGH, merger: mergerGH},
+		"o/nologin":  {gh: factoryGH, merger: mergerGH},
+		"o/absent":   {gh: factoryGH, merger: forge.Absent{}},
+		"o/typednil": {gh: factoryGH, merger: typedNilGH},
+		"o/empty":    {gh: nil, merger: forge.Absent{}},
+	}}
+	cfg := &config.Config{FactoryLogin: "factory[bot]", Repositories: []config.Repository{
+		{Name: "o/separate", Merge: config.Merge{MergerLogin: "merger[bot]"}}, {Name: "o/nologin"}, {Name: "o/absent"},
+		{Name: "o/typednil"}, {Name: "o/empty"}}}
+	w := c.promotionWriter(cfg)
+	for _, tc := range []struct {
+		name, repo string
+		want       promote.RepoGit
+		login      string
+	}{
+		{"the merger App with its login when connected, whatever the case", "O/Separate", mergerGH, "merger[bot]"},
+		{"the factory App without a merger", "o/absent", factoryGH, "factory[bot]"},
+		{"the factory App when the merger is a typed-nil connection", "o/typednil", factoryGH, "factory[bot]"},
+		{"none when the connected merger names no login", "o/nologin", nil, ""},
+		{"none with no App", "o/empty", nil, ""},
+		{"none for an unlisted repository", "o/unknown", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, login, ok := w(tc.repo)
+			if ok != (tc.want != nil) || g != tc.want || login != tc.login {
+				t.Fatalf("got (%v, %q, %v), want (%v, %q)", g, login, ok, tc.want, tc.login)
+			}
+		})
+	}
+	cfg.FactoryLogin = ""
+	if _, _, ok := w("o/absent"); ok {
+		t.Fatal("the factory App wrote with no factoryLogin")
+	}
+}
+
+// A connected merger with no mergerLogin writes no promotion, and says so once per repository, so
+// the operator finds why every promotion answers no_write_connection.
+func TestRepoConnsPromotionWriterLogsAMissingMergerLoginOnce(t *testing.T) {
+	var logs bytes.Buffer
+	c := &repoConns{log: slog.New(slog.NewTextHandler(&logs, nil)), by: map[string]repoConn{
+		"o/nologin": {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+		"o/other":   {gh: &forge.GitHub{}, merger: &forge.GitHub{}},
+	}}
+	w := c.promotionWriter(&config.Config{FactoryLogin: "factory[bot]", Repositories: []config.Repository{{Name: "o/nologin"}, {Name: "o/other"}}})
+	for range 3 {
+		if _, _, ok := w("o/nologin"); ok {
+			t.Fatal("a merger with no login wrote")
+		}
+	}
+	_, _, _ = w("o/other")
+	if n := strings.Count(logs.String(), "merger connected without mergerLogin"); n != 2 ||
+		strings.Count(logs.String(), "repository=o/nologin") != 1 || strings.Count(logs.String(), "repository=o/other") != 1 {
+		t.Fatalf("want one line per repository, got %d:\n%s", n, logs.String())
+	}
+}
+
+// RP1: the recognizer reads a promotion's pull request with the repository's factory App, never
+// the merger, and has none while the factory App is not connected.
+func TestRepoConnsPromotionForgeIsTheFactoryApp(t *testing.T) {
+	factoryGH, mergerGH := &forge.GitHub{}, &forge.GitHub{}
+	c := &repoConns{by: map[string]repoConn{
+		"o/both":  {gh: factoryGH, merger: mergerGH},
+		"o/empty": {gh: nil, merger: mergerGH},
+	}}
+	for _, tc := range []struct {
+		name, repo string
+		want       promote.PRForge
+	}{
+		{"the factory App, whatever the case", "O/Both", factoryGH},
+		{"none without the factory App", "o/empty", nil},
+		{"none for an unlisted repository", "o/unknown", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, ok := c.promotionForge(tc.repo)
+			if ok != (tc.want != nil) || f != tc.want {
+				t.Fatalf("got (%v, %v), want %v", f, ok, tc.want)
+			}
+		})
 	}
 }

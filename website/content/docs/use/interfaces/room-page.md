@@ -2,18 +2,34 @@
 title: "The room page"
 weight: 15
 diataxis: how-to
-description: "Read a room from its Now band down: the transcript in Narrative or Activity, the run path and each run's own view, Needs-you cards, the composer and Steer now, and the keyboard shortcuts."
+description: "Read a room from its Now band down: the transcript in Narrative or Activity, the tabbed Runs and Team rail, Needs-you cards, the Guide agent bar, and the keyboard shortcuts."
 aliases:
   - /docs/use/room-page/
 ---
 
-Every task has a room: one live page of what each agent did and said, what the task waits on, and
-the controls to act on it. **The short version:** read the coloured **Now band** at the top, act on any **Needs you** card,
-and use the composer at the foot to leave a note or steer the run. Everything else is evidence.
+Every task has a room showing what each agent did, what waits on you, and controls to act.
+**The short version:** read the **Now band**, act on any **Needs you** card, use **Guide agent** at
+the foot to instruct the agent, and use the **Team** tab in the rail to talk with teammates.
 
 ## The page at a glance {#anatomy}
 
-![The page at a glance. Breadcrumb, project › repo › #issue,; Now band, status · now · next · facts,; Needs you, cards,; Transcript, Narrative or Activity,; Rail, path · evidence · run setup · links,; Composer, Room · Queue · Steer,; Session, run · driver · queue · room,](/images/diagrams/docs-use-interfaces-room-page-the-page-at-a-glance.svg)
+```mermaid
+flowchart TB
+  subgraph header["Header"]
+    direction LR
+    crumb["Breadcrumb<br/>project › repo › #issue"] --> band["Now band<br/>status · now · next · facts"]
+  end
+  subgraph body["Body"]
+    direction LR
+    needs["Needs you<br/>cards"] --> log["Transcript<br/>Narrative or Activity"]
+    rail["Rail (Runs | Team)<br/>path · evidence · setup · team chat"]
+  end
+  subgraph dock["Dock"]
+    direction LR
+    comp["Guide agent<br/>Now (next step) · Next run"] --> sess["Session<br/>run · driver · queue · room"]
+  end
+  header --> body --> dock
+```
 
 {{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room waiting on a maintainer: the Now band names the saved branch and the retry, beside the transcript and the rail." >}}
 
@@ -26,16 +42,14 @@ The band is tinted in the colour of the task's state, and holds what decides whe
 
 | Part | What it says |
 |---|---|
-| **Status line** | Where the task stands, in fixed words: `Running — implementer, 13 min`, `Waiting for you — approve a pending action`, `Done — merged` |
-| **Now** | The agent's latest sentence, its running call and how long ago. Press it (or `n`) to jump to that row. A run that went silent adds `quiet for N min`; with no run on, it reads `Last: … · 12 d ago` |
-| **Next** | What the room waits on and who acts, then `Why: …`. It names only what no Needs-you card already holds |
-| **Facts** | One budget meter (dollars and tokens, each *used of limit*, the bar coloured from 80 %), the merge mode with who merges (`shadow — a maintainer merges`), `Needs you · N`, `View only` when you can only watch, and **Stop** |
+| **Status line** | Task state in fixed words: `Running — implementer, 13 min`, `Waiting for you — approve a pending action`, `Done — merged` |
+| **Now** | Latest sentence or running call and age. Press (or `n`) to jump to that row; adds `quiet for N min` when silent, or `Last: …` when idle |
+| **Next** | What waits, who acts, and `Why: …`, for items outside Needs-you cards |
+| **Facts** | Budget meter (dollars and tokens), merge mode (`shadow — a maintainer merges`), `Needs you · N`, `View only`, and **Stop** |
 
-The band pulses only while an agent runs and its newest event is under two minutes old.
-
-**Stop** takes two presses. Tick **Discard PR, branch and issue** first to also close the pull
-request, delete the `agent/` branch and close the issue as not planned. Only the task's owner or a
-maintainer of its repository may stop it.
+The band pulses only while a run is live and recent. **Stop** takes two presses (tick **Discard PR,
+branch and issue** to also close the PR, delete `agent/`, and close the issue as not planned; owner
+or repository maintainer only).
 
 ## Needs you {#needs-you}
 
@@ -45,6 +59,7 @@ One card per thing waiting for you, deadlines first. Most cards act in place:
 |---|---|
 | **Approval** (a protected push, a pull request, a write tool, a flagged command, a new host) | Read its redacted `details`, then **approve** or **deny**. Unanswered, it denies itself after 30 min (attended) or 4 h (unattended). Under four-eyes, whoever prompted the turn cannot approve it |
 | **Question**, **plan**, **recovery** | Answer, approve the plan, retry or **Run again deeper**, where the broker allows room acts |
+| **Mention** | Open the **Team** tab where a teammate `@mentioned` you (opening the tab marks mentions read) |
 | **Merge** or **review** | Follow the link to GitHub: merges and reviews happen there ([Merging]({{< relref "/docs/use/workflow/merging.md" >}})) |
 
 ## The transcript {#transcript}
@@ -62,28 +77,29 @@ line. Screenshots from a
 [browser-enabled repository]({{< relref "/docs/use/repositories/browser-verification.md" >}})
 appear as cards in the transcript, each opening full size.
 
-## The rail and a run's own view {#rail}
+## The rail: Runs and Team {#rail}
 
-The rail holds the run's shape and set-up, top to bottom:
+The right rail has two tabs: **Runs** (default) and **Team**.
 
-- **Path:** one node per run (implementer, reviewer, …) with its state, the reviewer's verdict on its
-  node and the pull request beside its run; then the steps still ahead (`CI`, `maintainer review`,
-  `merged`) with the merge mode as a pill. The step the task stands at reads `· waiting`; steps to
-  come are dashed.
-- **Evidence:** the sandbox checks and screenshots of the current head, once there are any.
-- **Run setup:** the **Workflow** card (its name, **Will run**, the cost ceiling and **How it was
-  chosen**), the **Merge policy** fold, the run's id, model and effort, the data class, who drives,
-  the run skills each run loaded (with **Stop offering** buttons for writers) and the lessons it
-  recalled. It is closed while a run is on and open when none is.
-- **Links:** the issue, the pull request, the routine that started the task, and your operator's
-  dashboards.
+**Runs** holds the run's shape and setup:
 
-Hover or focus a node to see its card: start, end, tool counts, models and who steered it. On a
-touch screen, the first tap opens the card and the second opens the run.
+- **Path:** one node per run with state, verdict and PR, followed by planned steps (`CI`,
+  `maintainer review`, `merged`) and merge badge. Hover or focus a node for its detail card; click a
+  node for that run's own view (`#run=<id>`, `All runs` or `Esc` to return).
+- **Evidence:** sandbox checks and screenshots for the current head.
+- **Run setup:** Workflow card, Merge policy, run id/model/effort, data class, driver, loaded skills
+  (**Stop offering** for writers) and recalled lessons. Closed while a run is live.
+- **Links:** issue, PR, routine and operator dashboards.
 
-**Click a node to open that run's own view.** The page narrows to that run: an **All runs** bar on
-top, the run's events only, and its screenshots. The address gains `#run=<id>`, so you can share it;
-**All runs** or `Esc` returns to the whole room.
+**Team** (`Team (N)`) is human-only discussion isolated from agents — never shown in the transcript,
+run briefs or agent room reads:
+
+- **Unread dot and mentions:** a dot lights on **Team** on live comments while **Runs** is active.
+  Opening **Team** clears the dot and marks unread `@mentions` read.
+- **Reader commenting:** any repository reader (watchers included) can comment in an open room with
+  `@` participant autocomplete. Private repositories show `Local only — private repository`.
+- **Use as agent note:** collaborators and owners can pre-fill **Guide agent** from a comment to
+  edit before sending; it never auto-sends.
 
 {{< themed-img light="/images/web-ui/room-run-view-light.png" dark="/images/web-ui/room-run-view-dark.png" width="1280" height="800" alt="A merged room narrowed to its implementer run, the All runs bar under the header." caption="A run's own view, opened from its node on the rail." >}}
 
@@ -102,39 +118,33 @@ Single keys, never while you type in a field. Press `?` for the list.
 
 The first three `Tab` stops are skip links: to the main content, the transcript and the message box.
 
-## The composer and Steer now {#composer}
+## Guide agent {#composer}
 
-Your draft survives a refresh, and `Ctrl`/`Cmd`+`Enter` sends. **Deliver to** says where **Send** puts the message:
+Docked at the foot of an open room for collaborators and owners (hidden for watchers and on sealed
+rooms), the **Guide agent** bar has one **Send** button (`Ctrl`/`Cmd`+`Enter`) and keeps your draft
+across reloads:
 
-| Deliver to | Reaches | When |
+| Mode | Reaches | When |
 |---|---|---|
-| **Room** | People. An agent sees it only if it reads the room | Now |
-| **Queue** | The next run's brief, never a reviewer's | When that run starts; queuing never starts one |
-| **Steer** | The running agent, if you hold the driver token | At its next step, without interrupting it |
+| **Now (next step)** | The running agent (default while a run is live) | At its next step, without interrupting it |
+| **Next run** | The next run's brief, never a reviewer's | When that run starts; queuing never starts one |
 
-**Steer now** appears beside **Send** while the factory drives a running room. It reaches the
-running agent at its next step *without* taking the driver token. A steer holds at most 1 KiB, and a run takes 10; past that, your note is
-queued instead and the dock says so. Steering makes you a prompter of that run, so four-eyes bars
-you from approving its next gated action.
+While the factory drives a live run, **Now (next step)** steers *without* taking the driver token
+(1 KiB max, 10 per run; past that, it queues). While you hold the token, it steers directly. While
+another teammate holds it, an inline cue names them and **Send** queues your note for them. When
+idle, only **Next run** is active. Live steering triggers the four-eyes notice on **Guide agent**
+only, never in **Team**.
 
-The **Session** disclosure under the composer holds the rest:
-
-| Group | Holds |
-|---|---|
-| **Run** | Start a run in a room of your own |
-| **Driver** | **Request driver token** (from the factory it moves at once, after you confirm), **take** it as owner with a reason, **Give** it back, or **interrupt** the current step. A held token returns to the factory after 2 min disconnected or 15 min idle |
-| **Queued for the next run** | Each queued note, with **Edit**, **Remove** and **steer now** until it is delivered |
-| **Room** | Invite a member, and room-level actions |
-
-Two more actions sit on the messages themselves: **Remember this** on a human steering message
-turns it into a [repository lesson]({{< relref "/docs/use/learning/lessons.md" >}}) (repository
-writers), and **fork here** starts a room of your own from that point.
+The **Session** disclosure under **Guide agent** holds **Run** (start a run), **Driver** (request,
+take with a reason, give, interrupt; returns to the factory after 2 min disconnected or 15 min
+idle), **Queued for the next run** (**Edit**, **Remove**, **steer now**), and **Room** (invite
+`@github-login` or `human:<sub>`, close). Messages also offer **Remember this** (human steers →
+[repository lesson]({{< relref "/docs/use/learning/lessons.md" >}})) and **fork here**.
 
 ### A steer drafted by your coding agent {#steer-link}
 
-Your coding agent can draft a steer but never send one. Its `steer` tool returns a link to the room
-with `?steer=<draft>`: open it, and the composer is already filled in. Read it, then press **Steer
-now** yourself. A draft lasts 10 minutes and only you can open it
+A coding agent's `steer` tool returns a `?steer=<draft>` link (10-minute TTL, viewer-only) that
+opens the room with **Guide agent** pre-filled for you to read and **Send**
 ([Coding agents]({{< relref "/docs/use/interfaces/coding-agents.md#steer" >}})).
 
 ## On a phone {#phone}

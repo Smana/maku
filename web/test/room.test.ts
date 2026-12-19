@@ -327,26 +327,26 @@ describe("the room page", () => {
   });
 
   // Q2: once the run's agent leaves, the page says no run is on, names the last activity,
-  // stops ageing the run and offers no steering.
-  it("says there is no run once the agent leaves, and offers no steering", () => {
+  // stops ageing the run and leaves only Next run active.
+  it("says there is no run once the agent leaves, and falls back to Next run", () => {
     vi.setSystemTime(Date.parse("2026-10-06T10:00:05Z"));
     const p = page();
     p.join(snapshot({ principal: "human:a", role: "owner" }), 0); // human:a drives
-    const steer = () => p.app.querySelector<HTMLInputElement>('input[name="delivery"][value="steering"]')!;
-    const shown = () => !steer().closest("label")!.hidden;
+    const now = () => p.app.querySelector<HTMLInputElement>('input[name="delivery"][value="now"]')!;
+    const shown = () => !now().closest("label")!.hidden;
     p.last().recv(event(1, "message", { kind: "chat", text: "anyone?", delivery: "none" }));
     expect(p.app.querySelector(".now")?.textContent).toBe("No run yet"); // a human's message starts no run
     expect(shown()).toBe(false);
     p.last().recv(event(2, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
     p.last().recv(agent(3, "message", { kind: "chat", text: "on it", delivery: "none" }));
     expect(p.app.querySelector(".now")?.textContent).toBe("on it · just now");
-    expect([shown(), steer().disabled]).toEqual([true, false]);
-    steer().checked = true;
+    expect([shown(), now().disabled, now().checked]).toEqual([true, false, true]);
+    p.app.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "watch the lock";
     p.last().recv(event(4, "participant", { principal: "agent:ikely2yk", change: "left" }));
     expect(p.app.querySelector(".now")?.textContent).toBe("Last: on it · just now");
     expect(p.app.querySelector(".now-hint")?.textContent).toBe("Start one under Session › Run");
-    expect([shown(), steer().disabled]).toEqual([false, true]);
-    expect(p.app.querySelector('input[name="delivery"]:checked')).toBeNull(); // a steer with no run: chosen again
+    expect([shown(), now().disabled]).toEqual([false, false]);
+    expect(p.app.querySelector<HTMLInputElement>('input[name="delivery"]:checked')?.value).toBe("queued");
     expect(p.app.querySelector("#delivery-notice")?.textContent).toMatch(/no run/i);
   });
 
@@ -517,27 +517,26 @@ describe("the room page", () => {
   });
 
   // Review M3: an ack clears what an act said, never the lost token's notice, which
-  // now sits beside the select it is about.
+  // now sits beside the group it is about.
   it("keeps the lost token's notice past the ack of the give that lost it", () => {
     const p = page();
-    p.join(snapshot({ principal: "human:a", role: "owner" }), 0); // human:a drives
+    p.join(live({ principal: "human:a", role: "owner" }), 0); // human:a drives a live run
     const notice = () => p.app.querySelector("footer .act-notice")!.textContent;
     const beside = () => p.app.querySelector("#delivery-notice")!.textContent;
-    p.app.querySelector<HTMLInputElement>('input[name="delivery"][value="steering"]')!.checked = true;
     p.app.querySelector<HTMLInputElement>('[name="giveTo"]')!.value = "human:c";
     p.app.querySelector<HTMLButtonElement>('[data-act="driver_give"]')!.click();
     const give = p.last().sent.at(-1) as { clientSeq: number };
     p.last().recv(event(1, "driver", { from: "human:a", to: "human:c", epoch: 2, reason: "given" }));
-    const choose = "You no longer hold the driver token: choose where this message goes.";
-    expect(beside()).toBe(choose);
+    const handed = "You no longer hold the driver token: sending now queues your note for human:c.";
+    expect(beside()).toBe(handed);
     p.last().recv({ type: "ack", clientSeq: give.clientSeq, seq: 1 });
-    expect(beside()).toBe(choose);
+    expect(beside()).toBe(handed);
     // A refusal is an act's own: the next accepted ack clears it, and only it.
     p.last().recv({ type: "ack", clientSeq: give.clientSeq + 1, rejected: "rate_limited" });
     expect(notice()).toMatch(/^Too many actions/);
     p.last().recv({ type: "ack", clientSeq: give.clientSeq + 2, seq: 2 });
     expect(notice()).toBe("");
-    expect(beside()).toBe(choose);
+    expect(beside()).toBe(handed);
   });
 
   // Re-review N2: a connection the broker accepted proves the room readable, so the
@@ -567,28 +566,21 @@ describe("the room page", () => {
 
   // Re-review N1: a send that went out supersedes every notice, the lost token's too;
   // only an ack is limited to clearing what an act said.
-  it("clears the lost token's notice once the human picks a delivery and sends", () => {
+  it("clears the lost token's notice once the human sends", () => {
     const p = page();
-    p.join(snapshot({ principal: "human:a", role: "owner" }), 0); // human:a drives
+    p.join(live({ principal: "human:a", role: "owner" }), 0); // human:a drives a live run
     const notice = () => p.app.querySelector("#delivery-notice")!.textContent;
-    const radio = (v: string) => p.app.querySelector<HTMLInputElement>(`input[name="delivery"][value="${v}"]`)!;
     const text = p.app.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
     const send = p.app.querySelector<HTMLButtonElement>('[data-act="message"]')!;
-    radio("steering").checked = true;
     p.last().recv(event(1, "driver", { from: "human:a", to: "human:c", epoch: 2, reason: "taken" }));
-    const choose = "You no longer hold the driver token: choose where this message goes.";
-    expect(notice()).toBe(choose);
-    const frames = p.last().sent.length;
-    text.value = "for the room, then";
-    send.click(); // no delivery chosen: refused, and said again
-    expect(p.last().sent).toHaveLength(frames);
-    expect(notice()).toBe(choose);
-    radio("none").checked = true;
+    const handed = "You no longer hold the driver token: sending now queues your note for human:c.";
+    expect(notice()).toBe(handed);
+    text.value = "for the driver, then";
     send.click();
     const msg = p.last().sent.at(-1) as { clientSeq: number; action: unknown };
-    expect(msg.action).toEqual({ kind: "message", text: "for the room, then", delivery: "none" });
+    expect(msg.action).toEqual({ kind: "steer_now", text: "for the driver, then" });
     expect(notice()).toBe("");
-    p.last().recv({ type: "ack", clientSeq: msg.clientSeq, seq: 2 });
+    p.last().recv({ type: "ack", clientSeq: msg.clientSeq, seq: 2, result: { result: "queued", holder: "human:c", ref: 2 } });
     expect(notice()).toBe("");
   });
 
@@ -739,18 +731,19 @@ describe("the room page", () => {
   });
 
   // Review focus 5.
-  it("keeps a steering draft and moves the notice beside the delivery group when the token is lost (review focus 5)", () => {
+  it("keeps a steering draft and names the new driver when the token is lost (review focus 5)", () => {
     const p = page();
-    p.join(snapshot({ role: "collaborator", driver: true }), 0);
+    p.join({ ...live({ role: "collaborator", driver: true }), driver: "human:b" }, 0);
     const dock = p.app.querySelector("footer.page-dock")!;
     const text = dock.querySelector("textarea") as HTMLTextAreaElement;
-    const steer = dock.querySelector('input[name="delivery"][value="steering"]') as HTMLInputElement;
-    text.value = "turn left"; steer.checked = true;
+    const now = dock.querySelector('input[name="delivery"][value="now"]') as HTMLInputElement;
+    text.value = "turn left";
     p.last().recv(event(1, "driver", { from: "human:b", to: "human:c", epoch: 2 }));
     expect(text.value).toBe("turn left");
-    expect(dock.querySelector('input[name="delivery"]:checked')).toBeNull();
-    expect(steer.getAttribute("aria-describedby")).toBe("delivery-notice delivery-hint");
-    expect(dock.querySelector("#delivery-notice")?.textContent).toMatch(/choose where this message goes/);
+    expect(now.closest("label")!.hidden).toBe(true);
+    expect(now.getAttribute("aria-describedby")).toBe("delivery-notice delivery-hint");
+    expect(dock.querySelector("#delivery-notice")?.textContent).toContain("human:c");
+    expect(dock.querySelector<HTMLElement>(".steer-cue")?.textContent).toContain("human:c");
     expect((dock.querySelector('button[data-act="message"]') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -1314,6 +1307,395 @@ describe("the room page", () => {
       });
     } finally {
       p.app.remove();
+    }
+  });
+
+  it("shows Watching now presence strip when other viewers join, hides when only you are connected, and escapes logins", () => {
+    const p = page();
+    p.join(snapshot({ principal: "human:alice" }), 0);
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+
+    // Only `you` connected: hidden.
+    p.last().recv({ type: "transient", presence: [{ principal: "human:alice", login: "alice" }] });
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+
+    // Another teammate joins: renders Watching now: @alice, @bob.
+    p.last().recv({
+      type: "transient",
+      presence: [
+        { principal: "human:alice", login: "alice" },
+        { principal: "human:bob", login: "bob" },
+      ],
+    });
+    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: @alice, @bob");
+
+    // Untrusted login and unlinked principal fallback are rendered safely via textContent.
+    p.last().recv({
+      type: "transient",
+      presence: [
+        { principal: "human:alice", login: "alice" },
+        { principal: "human:evil", login: "<img src=x onerror=alert(1)>" },
+        { principal: "human:291847362183" },
+      ],
+    });
+    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: @alice, @<img src=x onerror=alert(1)>, human:2918…");
+    expect(p.app.querySelector(".strip img")).toBeNull();
+
+    // Teammates leave: back to only `you`, strip hides.
+    p.last().recv({ type: "transient", presence: [{ principal: "human:alice", login: "alice" }] });
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+
+    // Disconnecting clears stale presence.
+    p.last().recv({
+      type: "transient",
+      presence: [
+        { principal: "human:alice", login: "alice" },
+        { principal: "human:bob", login: "bob" },
+      ],
+    });
+    expect(p.app.querySelector(".chip-presence")).not.toBeNull();
+    p.last().drop(1006);
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+  });
+
+  it("toggles Follow / Following in the room header via PUT and DELETE /api/subscriptions/room/{id}", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    let failNext = false;
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/subscriptions/room/3kq7x2ma") {
+        calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+        if (failNext) return new Response("", { status: 503 });
+        return method === "DELETE"
+          ? new Response(null, { status: 204 })
+          : new Response(JSON.stringify({ kind: "room", id: "3kq7x2ma", mode: "follow", updatedAt: "2026-12-19T12:00:00Z" }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    p.join(snapshot(), 0);
+    const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
+    expect(btn).not.toBeNull();
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+
+    // Click Follow -> PUT {"mode":"follow"}.
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
+
+    // Click Following -> DELETE.
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "DELETE", body: undefined });
+
+    // Failure keeps previous state and surfaces the error in the act notice.
+    failNext = true;
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect(p.app.querySelector(".act-notice")?.textContent).toMatch(/503/);
+
+    // A snapshot carrying following: true initializes the button to Following.
+    const q = page(get);
+    q.join({ ...snapshot(), following: true }, 0);
+    const qBtn = q.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
+    expect([qBtn.textContent, qBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+  });
+
+  it("renders By @login in the room header when snapshot.author is set, and omits it when absent", () => {
+    const p = page();
+    p.join(snapshot(), 0);
+    expect(p.app.querySelector(".page-header .chip-author")).toBeNull();
+
+    const q = page();
+    q.join({ ...snapshot(), author: "alice" }, 0);
+    expect(q.app.querySelector(".page-header .chip-author")?.textContent).toBe("By @alice");
+
+    const evil = page();
+    evil.join({ ...snapshot(), author: "<img src=x onerror=alert(1)>" }, 0);
+    expect(evil.app.querySelector(".page-header .chip-author")?.textContent).toBe("By @<img src=x onerror=alert(1)>");
+    expect(evil.app.querySelector(".strip img")).toBeNull();
+  });
+
+  it("mutes an inherited-project follow on room unfollow and re-follows cleanly", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/subscriptions/room/3kq7x2ma") {
+        calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+        return new Response(JSON.stringify({ kind: "room", id: "3kq7x2ma", mode: "ok" }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    p.join({ ...snapshot(), following: true, followInherited: true }, 0);
+    const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect(calls[0]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"mute"}' });
+
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect(calls[1]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
+  });
+
+  it("routes team_comment exclusively to the Team tab, marks mentions read on open, and promotes to Guide agent without auto-sending", async () => {
+    const calls: { url: string; method: string }[] = [];
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method });
+      if (url === "/api/rooms/3kq7x2ma/mentions/read" && method === "POST") {
+        return new Response(JSON.stringify({ read: 1 }), { status: 200 });
+      }
+      if (url === "/api/rooms/3kq7x2ma/participants") {
+        return new Response(JSON.stringify({ participants: ["alice", "bob"] }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    document.body.append(p.app);
+    try {
+      p.join(snapshot({ principal: "human:alice", role: "collaborator" }), 0);
+      // Live team_comment arrives while Runs tab is active.
+      p.last().recv({
+        type: "event",
+        event: {
+          v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+          actor: { kind: "human", id: "human:bob" },
+          type: "message", origin: "client", ts: "2026-12-19T12:00:02Z",
+          redactions: [],
+          payload: { kind: "team_comment", text: "Hey @alice, bump timeout to 30s?", delivery: "none", via: "slack", mentions: ["alice"] },
+        },
+      });
+
+      // Never rendered in the main agent transcript.
+      expect(p.app.querySelector(".view-chat")?.textContent).not.toContain("bump timeout to 30s");
+      // Team tab shows count (1) and unread dot; no mentions/read call yet.
+      const teamTab = p.app.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!;
+      expect(teamTab.querySelector(".rail-tab-label")?.textContent).toBe("Team (1)");
+      expect(teamTab.querySelector<HTMLElement>(".rail-tab-unread")!.hidden).toBe(false);
+      expect(calls.some((c) => c.url.includes("/mentions/read"))).toBe(false);
+
+      // Opening Team tab clears unread dot and calls POST /api/rooms/{id}/mentions/read + GET participants.
+      teamTab.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(teamTab.querySelector<HTMLElement>(".rail-tab-unread")!.hidden).toBe(true);
+      expect(calls).toContainEqual({ url: "/api/rooms/3kq7x2ma/mentions/read", method: "POST" });
+      expect(calls).toContainEqual({ url: "/api/rooms/3kq7x2ma/participants", method: "GET" });
+
+      // Private repository room shows local-only sync line (snapshot() defaults dataClass: "internal").
+      expect(p.app.querySelector(".team-sync")?.textContent).toBe("Local only — private repository");
+
+      // Clicking "Use as agent note" prefills and focuses Guide agent textarea without auto-sending.
+      const sentBefore = p.last().sent.length;
+      const promoteBtn = p.app.querySelector<HTMLButtonElement>(".team-promote")!;
+      expect(promoteBtn.textContent).toBe("Use as agent note");
+      promoteBtn.click();
+      const guideBox = p.app.querySelector<HTMLTextAreaElement>('footer .composer textarea[name="text"]')!;
+      expect(guideBox.value).toBe("Hey @alice, bump timeout to 30s?");
+      expect(document.activeElement).toBe(guideBox);
+      expect(p.last().sent.length).toBe(sentBefore);
+    } finally {
+      p.app.remove();
+    }
+  });
+
+  it("lets a Watcher post in Team while keeping Guide agent and Use as agent note hidden", () => {
+    const p = page();
+    p.join(snapshot({ principal: "human:carol", role: "watcher" }), 0);
+    p.last().recv({
+      type: "event",
+      event: {
+        v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+        actor: { kind: "human", id: "human:bob" },
+        type: "message", origin: "client", ts: "2026-12-19T12:00:01Z",
+        redactions: [],
+        payload: { kind: "team_comment", text: "Note from bob", delivery: "none", via: "web" },
+      },
+    });
+    // Guide agent bar hidden for Watcher.
+    expect(p.app.querySelector<HTMLElement>("footer .composer")!.hidden).toBe(true);
+    // Open Team tab: Team composer visible, Use as agent note hidden.
+    p.app.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!.click();
+    const teamBox = p.app.querySelector<HTMLTextAreaElement>('.team-composer textarea[name="teamText"]')!;
+    expect(teamBox.closest("[hidden]")).toBeNull();
+    expect(p.app.querySelector<HTMLButtonElement>(".team-promote")!.hidden).toBe(true);
+    teamBox.value = "Looks good";
+    teamBox.dispatchEvent(new Event("input", { bubbles: true }));
+    p.app.querySelector<HTMLButtonElement>('button[data-act="team_comment"]')!.click();
+    expect(p.last().sent.at(-1)).toMatchObject({ type: "act", action: { kind: "team_comment", text: "Looks good" } });
+  });
+
+  it("opens the Team tab automatically when landing on #team", async () => {
+    location.hash = "#team";
+    const calls: string[] = [];
+    const get = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ read: 0, participants: [] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const p = page(get);
+      p.join(snapshot(), 0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.app.querySelector('.rail-tab[data-tab="team"]')?.getAttribute("aria-selected")).toBe("true");
+      expect(calls).toContain("/api/rooms/3kq7x2ma/mentions/read");
+    } finally {
+      location.hash = "";
+    }
+  });
+
+  it("never lets team_comment overwrite the Now band or reset quiet agent liveness", async () => {
+    const start = Date.parse("2026-12-19T12:00:00Z");
+    vi.setSystemTime(start);
+    const p = page();
+    p.join(
+      { ...snapshot({ principal: "human:alice", role: "collaborator" }), runs: [{ id: "r1", role: "implementer", phase: "Running" }] },
+      0,
+      {
+        type: "event",
+        event: {
+          v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+          actor: { kind: "agent", id: "agent:r1", role: "implementer" },
+          type: "message", origin: "bridge", ts: new Date(start).toISOString(),
+          redactions: [], payload: { kind: "chat", text: "running unit tests", delivery: "none" },
+        },
+      },
+    );
+    expect(p.app.querySelector(".strip-now")?.textContent).toContain("running unit tests");
+    expect(p.app.querySelector<HTMLElement>(".room-body")!.dataset.pulse).toBe("on");
+
+    // Advance past QUIET_AFTER_MS (2 min): pulse turns off and strip band says "quiet for".
+    vi.advanceTimersByTime(3 * 60_000);
+    expect(p.app.querySelector<HTMLElement>(".room-body")!.dataset.pulse).toBe("off");
+    expect(p.app.querySelector(".strip-band")?.textContent).toContain("quiet for");
+
+    // A live team_comment arrives: must NOT overwrite Now band or revive pulse.
+    p.last().recv({
+      type: "event",
+      event: {
+        v: 1, id: "e2", seq: 2, roomId: "3kq7x2ma",
+        actor: { kind: "human", id: "human:bob" },
+        type: "message", origin: "client", ts: new Date(Date.now()).toISOString(),
+        redactions: [], payload: { kind: "team_comment", text: "chatting in team", delivery: "none", via: "web" },
+      },
+    });
+    expect(p.app.querySelector(".strip-now")?.textContent).toContain("running unit tests");
+    expect(p.app.querySelector(".strip-now")?.textContent).not.toContain("chatting in team");
+    expect(p.app.querySelector<HTMLElement>(".room-body")!.dataset.pulse).toBe("off");
+    expect(p.app.querySelector(".strip-band")?.textContent).toContain("quiet for");
+  });
+
+  it("handles mobile drawer Team flows: promote closes drawer, closed Team suppresses read until reopen (forced needs refresh), Escape keeps drawer open", async () => {
+    const wasMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q })) as unknown as typeof matchMedia;
+    let mentionUnread = true;
+    let needsReads = 0;
+    const mentionReads: string[] = [];
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.startsWith("/api/needs")) {
+        needsReads++;
+        const items = mentionUnread ? [{
+          kind: "mention", id: "seq:2", what: "@bob mentioned you in Team",
+          url: "https://maku.example/r/3kq7x2ma#team",
+          action: { kind: "mention", label: "open the Team tab", url: "https://maku.example/r/3kq7x2ma#team" },
+        }] : [];
+        return new Response(JSON.stringify({ apiVersion: "needs/v1", items }), { status: 200 });
+      }
+      if (url === "/api/rooms/3kq7x2ma/mentions/read" && method === "POST") {
+        mentionReads.push(url);
+        const read = mentionUnread ? 1 : 0;
+        mentionUnread = false;
+        return new Response(JSON.stringify({ read }), { status: 200 });
+      }
+      if (url === "/api/rooms/3kq7x2ma/participants") {
+        return new Response(JSON.stringify({ participants: ["alice", "bob"] }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    document.body.append(p.app);
+    try {
+      p.join(snapshot({ principal: "human:alice", role: "collaborator" }), 0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(needsReads).toBe(1);
+      expect(p.app.querySelector('.needs li.need[data-kind="mention"]')).not.toBeNull();
+
+      const dots = p.app.querySelector<HTMLButtonElement>(".rail-dots")!;
+      const rail = p.app.querySelector<HTMLElement>("#task-rail")!;
+      const teamTab = p.app.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!;
+
+      // Open mobile drawer, switch to Team (clears initial mention), then close drawer while staying on Team tab.
+      dots.click();
+      teamTab.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mentionReads).toHaveLength(1);
+      // Forced refresh bypassed the 5 s routeEvery cadence and cleared the mention card immediately.
+      expect(needsReads).toBe(2);
+      expect(p.app.querySelector('.needs li.need[data-kind="mention"]')).toBeNull();
+
+      p.app.querySelector<HTMLButtonElement>(".rail-close")!.click();
+      expect(rail.classList.contains("open")).toBe(false);
+
+      // Live mention arrives while drawer is CLOSED (even though Team tab is active): must mark unread, NOT mark read.
+      mentionUnread = true;
+      p.last().recv({
+        type: "event",
+        event: {
+          v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+          actor: { kind: "human", id: "human:bob" },
+          type: "message", origin: "client", ts: "2026-12-19T12:00:05Z",
+          redactions: [],
+          payload: { kind: "team_comment", text: "Hey @alice, check retry logic", delivery: "none", via: "web", mentions: ["alice"] },
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mentionReads).toHaveLength(1); // NOT auto-read while drawer is closed
+      expect(dots.querySelector(".rail-dots-unread")).not.toBeNull();
+
+      // Reopening the drawer directly onto Team clears unread, marks mentions read, and forces a needs refresh.
+      dots.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rail.classList.contains("open")).toBe(true);
+      expect(dots.querySelector(".rail-dots-unread")).toBeNull();
+      expect(mentionReads).toHaveLength(2);
+      expect(needsReads).toBe(3);
+
+      // Opening @mention autocomplete and pressing Escape dismisses the menu WITHOUT closing the drawer.
+      const teamBox = p.app.querySelector<HTMLTextAreaElement>('.team-composer textarea[name="teamText"]')!;
+      teamBox.value = "Ping @bo";
+      teamBox.selectionStart = teamBox.selectionEnd = teamBox.value.length;
+      teamBox.dispatchEvent(new Event("input", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(0);
+      const mentionMenu = p.app.querySelector<HTMLElement>(".team-mentions")!;
+      expect(mentionMenu.hidden).toBe(false);
+      teamBox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(mentionMenu.hidden).toBe(true);
+      expect(rail.classList.contains("open")).toBe(true);
+
+      // Clicking "Use as agent note" closes the mobile drawer and focuses Guide agent textarea.
+      p.app.querySelector<HTMLButtonElement>(".team-promote")!.click();
+      expect(rail.classList.contains("open")).toBe(false);
+      const guideBox = p.app.querySelector<HTMLTextAreaElement>('footer .composer textarea[name="text"]')!;
+      expect(guideBox.value).toBe("Hey @alice, check retry logic");
+      expect(document.activeElement).toBe(guideBox);
+    } finally {
+      p.app.remove();
+      globalThis.matchMedia = wasMatchMedia;
     }
   });
 });

@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -667,14 +668,17 @@ func decodeResult(raw []byte) (json.RawMessage, error) {
 
 // The broker's /api/chat/* routes (v5 §1.2, §3.3), each as the App's sponsored principal.
 const (
-	verifyPath    = "/api/chat/verify"
-	reposPath     = "/api/chat/repos"
-	threadsPath   = "/api/chat/threads"
-	tasksPath     = "/api/chat/tasks"
-	decisionsPath = "/api/chat/decisions"
-	stopsPath     = "/api/chat/stops"
-	retriesPath   = "/api/chat/retries"
-	answersPath   = "/api/chat/answers"
+	verifyPath       = "/api/chat/verify"
+	reposPath        = "/api/chat/repos"
+	threadsPath      = "/api/chat/threads"
+	tasksPath        = "/api/chat/tasks"
+	decisionsPath    = "/api/chat/decisions"
+	stopsPath        = "/api/chat/stops"
+	retriesPath      = "/api/chat/retries"
+	answersPath      = "/api/chat/answers"
+	commentsPath     = "/api/chat/comments"
+	projectsPath     = "/api/chat/projects"
+	projectCardsPath = "/api/chat/project-cards"
 )
 
 // ActionRequest is the broker's ChatActionRequest, the one envelope every action route reads. Under
@@ -854,5 +858,179 @@ func (b Broker) Repos(ctx context.Context, user string) (Repos, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return Repos{}, fmt.Errorf("chat: repos decode: %w", err)
 	}
+	return out, nil
+}
+
+// Project is GET /api/chat/projects/{id}'s answer: the Lock-3 filtered project/v1 view plus
+// Private when Lock 3 collapsed the project's umbrella itself into a restricted stub.
+type Project struct {
+	projectwire.View
+	Private bool `json:"private,omitempty"`
+}
+
+// Project reads one Lock-3 filtered project view for the App's sponsored principal
+// (GET /api/chat/projects/{id}).
+func (b Broker) Project(ctx context.Context, id string) (Project, error) {
+	path := projectsPath + "/" + url.PathEscape(id)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Project{}, err
+	}
+	if status != http.StatusOK {
+		return Project{}, routeError(projectsPath, status, raw)
+	}
+	var out Project
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Project{}, fmt.Errorf("chat: project decode: %w", err)
+	}
+	return out, nil
+}
+
+// LookupProject resolves a project selector (8-char id, owner/name#N, or umbrella URL) on the
+// broker (GET /api/chat/projects?selector=...), enforcing optional per-user chat_links + GitHub
+// CanRead standing (user) and optional repository scope narrowing (repos).
+func (b Broker) LookupProject(ctx context.Context, selector, user string, repos []string) (Project, error) {
+	q := url.Values{"selector": {selector}}
+	if user != "" {
+		q.Set("user", user)
+	}
+	for _, r := range repos {
+		if r != "" {
+			q.Add("repo", r)
+		}
+	}
+	path := projectsPath + "?" + q.Encode()
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Project{}, err
+	}
+	if status != http.StatusOK {
+		return Project{}, routeError(projectsPath, status, raw)
+	}
+	var out Project
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Project{}, fmt.Errorf("chat: project lookup decode: %w", err)
+	}
+	return out, nil
+}
+
+// ProjectCard is one live-edited Project card binding persisted in broker chat_project_cards (D11).
+type ProjectCard struct {
+	Project   string    `json:"project"`
+	Channel   string    `json:"channel"`
+	Message   string    `json:"message"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+}
+
+// GetProjectCard looks up the live-edited Project card binding for (project, channel) in the App's
+// workspace (GET /api/chat/project-cards?project=&channel=).
+func (b Broker) GetProjectCard(ctx context.Context, project, channel string) (ProjectCard, bool, error) {
+	q := url.Values{"project": {project}}
+	if channel != "" {
+		q.Set("channel", channel)
+	}
+	path := projectCardsPath + "?" + q.Encode()
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return ProjectCard{}, false, err
+	}
+	if status != http.StatusOK {
+		return ProjectCard{}, false, routeError(projectCardsPath, status, raw)
+	}
+	var out struct {
+		Cards []ProjectCard `json:"cards"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ProjectCard{}, false, fmt.Errorf("chat: project cards decode: %w", err)
+	}
+	if len(out.Cards) == 0 {
+		return ProjectCard{}, false, nil
+	}
+	return out.Cards[0], true, nil
+}
+
+// PutProjectCard upserts the live-edited Project card message id for (project, channel) in the
+// App's workspace (PUT /api/chat/project-cards).
+func (b Broker) PutProjectCard(ctx context.Context, project, channel, message string) error {
+	body, err := json.Marshal(struct {
+		Project string `json:"project"`
+		Channel string `json:"channel"`
+		Message string `json:"message"`
+	}{Project: project, Channel: channel, Message: message})
+	if err != nil {
+		return err
+	}
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPut, path: projectCardsPath, body: body, json: true})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return routeError(projectCardsPath, status, raw)
+	}
+	return nil
+}
+
+// Comment is GET /api/chat/comments/{room}/{seq}'s answer: one redacted KindTeamComment for
+// outbound mirroring to a bound chat thread. Restricted is true under Lock 3 (zero author/text).
+type Comment struct {
+	Room       string `json:"room"`
+	Seq        int64  `json:"seq"`
+	Author     string `json:"author,omitempty"`
+	Via        string `json:"via,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Restricted bool   `json:"restricted"`
+}
+
+// CommentRequest is POST /api/chat/comments's body: one inbound human thread reply.
+type CommentRequest struct {
+	Room      string `json:"room"`
+	Channel   string `json:"channel"`
+	Thread    string `json:"thread"`
+	MessageTS string `json:"messageTS"`
+	User      string `json:"user"`
+	Text      string `json:"text"`
+}
+
+// CommentResult is POST /api/chat/comments's answer: the closed result code and event seq when
+// recorded or deduplicated.
+type CommentResult struct {
+	Result string `json:"result"`
+	Seq    int64  `json:"seq,omitempty"`
+	Status int    `json:"-"`
+}
+
+// GetComment reads one redacted team comment for outbound mirroring (GET /api/chat/comments/{room}/{seq}).
+func (b Broker) GetComment(ctx context.Context, room string, seq int64) (Comment, error) {
+	path := fmt.Sprintf("%s/%s/%d", commentsPath, url.PathEscape(room), seq)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Comment{}, err
+	}
+	if status != http.StatusOK {
+		return Comment{}, routeError(commentsPath, status, raw)
+	}
+	var out Comment
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Comment{}, fmt.Errorf("chat: comment decode: %w", err)
+	}
+	return out, nil
+}
+
+// PostComment records one inbound human thread reply as a KindTeamComment (POST /api/chat/comments).
+func (b Broker) PostComment(ctx context.Context, in CommentRequest) (CommentResult, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return CommentResult{}, err
+	}
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: commentsPath, body: body, json: true})
+	if err != nil {
+		return CommentResult{}, err
+	}
+	var out CommentResult
+	if err := json.Unmarshal(raw, &out); err != nil || out.Result == "" {
+		return CommentResult{}, fmt.Errorf("chat: %s answered %d with no result", commentsPath, status)
+	}
+	out.Status = status
 	return out, nil
 }

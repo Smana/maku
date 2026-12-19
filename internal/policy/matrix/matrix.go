@@ -56,6 +56,7 @@ type Action string
 // The §1 actions.
 const (
 	Read          Action = "read"
+	TeamComment   Action = "team_comment" // human-only discussion, never delivered to agents (D4, D5)
 	Chat          Action = "chat"
 	Queue         Action = "queue"
 	Steer         Action = "steer"
@@ -116,7 +117,7 @@ func Allowed(s Subject, a Action) bool {
 		return false
 	}
 	switch a {
-	case Read, Fork:
+	case Read, Fork, TeamComment:
 		return s.Role >= Watcher || s.Driver
 	case Chat, Queue, RemoveQueued:
 		return s.Role >= Collaborator || s.Driver

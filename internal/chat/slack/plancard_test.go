@@ -111,8 +111,9 @@ func TestPlanReviewPostsInteractiveCard(t *testing.T) {
 		t.Fatalf("pause card %s renders the agent's markup live", raw)
 	}
 	btns := pauseButtons(t, card)
-	if len(btns) != 2 || btns[0].ActionID != actionPlanApprove || btns[0].Value != pauseValue(actPlanApprove, answerRoom) ||
-		btns[1].ActionID != actionPlanSplit || btns[1].Value != pauseValue(actPlanSplit, answerRoom) {
+	if len(btns) != 3 || btns[0].ActionID != actionPlanApprove || btns[0].Value != pauseValue(actPlanApprove, answerRoom) ||
+		btns[1].ActionID != actionPlanSplit || btns[1].Value != pauseValue(actPlanSplit, answerRoom) ||
+		btns[2].ActionID != actionModalPlanRevise || btns[2].Value != modalValue(modalActionPlanRevise, answerRoom) {
 		t.Fatalf("pause buttons = %+v", btns)
 	}
 	for _, b := range btns {
@@ -289,36 +290,28 @@ func TestSplitAlreadyDecidedNamesTheSplitCommands(t *testing.T) {
 	}
 }
 
-// I1 (R13): an opener answers the thread's requester or filer only. Anyone else is told, alone, who
-// may and where a maintainer decides instead: no Confirm, no broker call. A thread that cannot be
-// read refuses too. Phase 2's Stop and Retry openers follow the same rule.
-func TestOpenersAnswerTheRequesterOnly(t *testing.T) {
+// D10: plan, stop, and retry openers allow any linked teammate in the thread to open a Confirm
+// bound to themselves; the broker and factory enforce unified GitHub standing (D2).
+func TestOpenersAllowCoMaintainers(t *testing.T) {
 	for _, tc := range []struct {
-		name, reason, opener, value, hint string
-		acts                              []string
+		name, reason, opener, value, wantGrammar string
+		acts                                     []string
 	}{
-		{"plan", "plan_review", actionPlanApprove, pauseValue(actPlanApprove, answerRoom), "/factory plan", []string{"plan"}},
-		{"stop", "plan_review", actionActStop, actValue(actStop, answerRoom), "factory/stop", []string{"stop"}},
-		{"retry", "plan_review", actionActRetry, actValue(actRetry, answerRoom), "/factory retry", []string{"retry"}},
+		{"plan", "plan_review", actionPlanApprove, pauseValue(actPlanApprove, answerRoom), chat.ActionPlanApprove, []string{"plan"}},
+		{"stop", "plan_review", actionActStop, actValue(actStop, answerRoom), chat.ActionConfirmStop, []string{"stop"}},
+		{"retry", "plan_review", actionActRetry, actValue(actRetry, answerRoom), chat.ActionConfirmRetry, []string{"retry"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig, _ := pauseRig(t, tc.reason, tc.acts...)
 			rig.slack.seed(Message{TS: "1729.3000", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "a line"})
 			pressAct(t, rig, "U09XYZ", "1729.3000", tc.opener, tc.value, "1729.0601")
-			w := rig.slack.whispers()
-			if len(w) != 1 || w[0].user != "U09XYZ" || !strings.Contains(w[0].text, "<@U02DEF> or <@U07GHI>") ||
-				!strings.Contains(w[0].text, tc.hint) {
-				t.Fatalf("whispers = %+v, want the requester-only line naming %s", w, tc.hint)
+			if w := rig.slack.whispers(); len(w) != 0 {
+				t.Fatalf("whispers = %+v, want none", w)
 			}
-			if n := len(rig.posts()); n != 0 {
-				t.Fatalf("a non-requester's opener posted %d messages", n)
-			}
-
-			// Fail closed: a thread the App cannot read refuses the requester too.
-			rig.app.Threads = failingThreads{rig.app.Threads}
-			pressAct(t, rig, "U02DEF", "1729.3000", tc.opener, tc.value, "1729.0602")
-			if w := rig.slack.whispers(); len(w) != 2 || w[1].text != actUnavailableLine || len(rig.posts()) != 0 {
-				t.Fatalf("an unreadable thread: whispers %+v, %d posts", w, len(rig.posts()))
+			confirm := rig.lastPost()
+			id, v := confirmOf(t, confirm)
+			if id != tc.wantGrammar || loopValue(t, v).By != "U09XYZ" {
+				t.Fatalf("Confirm = %s %s, want %s bound to U09XYZ", id, v, tc.wantGrammar)
 			}
 		})
 	}
@@ -344,13 +337,6 @@ func TestSplitOpenerIsOpenToTheThread(t *testing.T) {
 			t.Fatalf("%s: splits %+v", tc.act, calls)
 		}
 	}
-}
-
-// failingThreads is a thread store whose reads fail.
-type failingThreads struct{ Threads }
-
-func (failingThreads) Get(context.Context, string) (Thread, bool, error) {
-	return Thread{}, false, errors.New("broker down")
 }
 
 // m1: a fixed Confirm needs the task's issue, so a failed or restricted task read draws none.
@@ -467,7 +453,7 @@ func TestDMPauseCard(t *testing.T) {
 	rig.threads.put(answerRoom, Thread{Channel: dm, TS: proposalThreadTS, Author: "U02DEF"})
 	rig.webhook(pauseEvent("plan_review"))
 	card := rig.lastPost()
-	if card.channel != dm || len(pauseButtons(t, card)) != 2 {
+	if card.channel != dm || len(pauseButtons(t, card)) != 3 {
 		t.Fatalf("DM pause = %+v", card)
 	}
 	press := func(msgTS, id, value, ts string) {
@@ -690,7 +676,7 @@ func TestReviseClosesThePauseCard(t *testing.T) {
 		rig.webhook(pauseEvent("plan_review"))
 		card := rig.lastPost()
 		rig.broker.actAnswer = "plan_revised"
-		rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+		rig.threadMention("U02DEF", "1729.9001", "use the v2 link instead")
 		confirm := rig.lastPost()
 		if id, _ := confirmOf(t, confirm); id != chat.ActionPlanRevise {
 			t.Fatalf("Confirm %s", id)
@@ -704,7 +690,7 @@ func TestReviseClosesThePauseCard(t *testing.T) {
 		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 		rig.webhook(pauseEvent("plan_review"))
 		card := rig.lastPost()
-		rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+		rig.threadMention("U02DEF", "1729.9001", "use the v2 link instead")
 		confirm := rig.lastPost()
 		id, value := confirmOf(t, confirm)
 		if id != chat.ActionPlanRevise {
@@ -729,7 +715,7 @@ func TestReviseClosesThePauseCard(t *testing.T) {
 		rig.webhook(pauseEvent("plan_review"))
 		card := rig.lastPost()
 		rig.broker.actAnswer = "plan_approved"
-		rig.replySaid("U02DEF", "1729.9001", "approve plan")
+		rig.threadMention("U02DEF", "1729.9001", "approve plan")
 		confirm := rig.lastPost()
 		if id, _ := confirmOf(t, confirm); id != chat.ActionPlanApprove {
 			t.Fatalf("Confirm %s", id)
@@ -748,5 +734,20 @@ func TestLoopStandingRefusalLines(t *testing.T) {
 				t.Errorf("%s %s = %q, want %q", act, code, line, want)
 			}
 		}
+	}
+}
+
+// D9: receiving room.team_comment during an active pause must not settle a.pauses, or a redelivered
+// waiting_for_human webhook would post a duplicate pause card.
+func TestTeamCommentDoesNotSettlePauseCard(t *testing.T) {
+	rig, _ := pauseRig(t, "plan_review", "plan", "split")
+	rig.webhook(pauseEvent("plan_review"))
+	if got := len(rig.posts()); got != 1 {
+		t.Fatalf("initial pause posts = %d, want 1", got)
+	}
+	rig.webhook(`{"type":"room.team_comment","room":"` + answerRoom + `","repo":"Smana/ai-native-ref","seq":42}`)
+	rig.webhook(pauseEvent("plan_review"))
+	if got := len(rig.posts()); got != 1 {
+		t.Fatalf("posts after team_comment + redelivered pause = %d, want 1 (pause must stay settled=false)", got)
 	}
 }

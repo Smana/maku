@@ -52,7 +52,7 @@ export class RoomLog {
 // needs me mean nothing there, so they are left out.
 // closedCount asks the default view to also count the closed view's rooms (X-Rooms-Closed): the
 // page asks on its first load and on a new repository, not on each refresh.
-export interface RoomFilters { mine?: boolean; needsMe?: boolean; repo?: string; closed?: boolean; closedCount?: boolean; q?: string; project?: string }
+export interface RoomFilters { mine?: boolean; needsMe?: boolean; following?: boolean; repo?: string; closed?: boolean; closedCount?: boolean; q?: string; project?: string }
 
 // The closed view's window, as the API bounds it (humanapi closedWindow).
 const closedDays = 30;
@@ -65,6 +65,7 @@ function roomsURL(f: RoomFilters): string {
     if (f.needsMe) q.set("needs_me", "1");
     if (f.closedCount) q.set("closed_count", "1");
   }
+  if (f.following) q.set("following", "1");
   if (f.repo) q.set("repo", f.repo);
   if (f.project) q.set("project", f.project);
   const s = q.toString();
@@ -99,6 +100,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const resolved: RoomFilters = {
     mine: filters.mine ?? (params.get("mine") === "1"),
     needsMe: filters.needsMe ?? (params.get("needs_me") === "1"),
+    following: filters.following ?? (params.get("following") === "1"),
     closed: filters.closed ?? (params.get("closed") === "1"),
     repo: filters.repo ?? (params.get("repo") || undefined),
     project: [filters.project ?? params.get("project") ?? ""].find((id) => roomId.test(id)),
@@ -137,6 +139,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   };
   const mine = check("mine", "Mine", resolved.mine);
   const needsMe = check("needsMe", "Needs me", resolved.needsMe);
+  const following = check("following", "Following", resolved.following);
   const needTypeFilter = document.createElement("select");
   needTypeFilter.name = "needType";
   needTypeFilter.setAttribute("aria-label", "Need type");
@@ -253,7 +256,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   search.value = initialQ;
   // The filters on the left, then the search, the refresh control, More, and New task, the
   // page's one primary act, at the row's end.
-  tools.append(mine.label, needsMe.label, needTypeFilter, closed.label, repo, projectChip, search, notice);
+  tools.append(mine.label, needsMe.label, needTypeFilter, following.label, closed.label, repo, projectChip, search, notice);
 
   // The closed hint: rooms that ended are not gone, they are on the closed view.
   const hint = document.createElement("p");
@@ -319,8 +322,9 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     const visible = chosenType ? rows.filter((r) => rowNeedType(r) === chosenType) : rows;
     const query = search.value.trim();
     const sorted = sortRooms(visible.filter((r) => matchesQuery(r, query)), sort);
-    const filtered = mine.input.checked || needsMe.input.checked || !!chosenType || !!repo.value || !!project;
-    const key = JSON.stringify([filtered, closed.input.checked, chosenType, closedN, query, sort, project, sorted.map((r) => [rowCells(r, now), r.status, rowNeedType(r), r.project])]);
+    const filtered = mine.input.checked || needsMe.input.checked || following.input.checked || !!chosenType || !!repo.value || !!project;
+    const key = JSON.stringify([filtered, closed.input.checked, following.input.checked, chosenType, closedN, query, sort, project,
+      sorted.map((r) => [rowCells(r, now), r.status, rowNeedType(r), r.project, r.author, r.following])]);
     if (key === shown) return;
     shown = key;
     // The table marks the header, rebuilds the rows and puts the focus back on the same room's link.
@@ -346,6 +350,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       if (mine.input.checked) p.set("mine", "1");
       if (needsMe.input.checked) p.set("needs_me", "1");
     }
+    if (following.input.checked) p.set("following", "1");
     if (repo.value) p.set("repo", repo.value);
     if (project) p.set("project", project);
     const qv = search.value.trim();
@@ -361,8 +366,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     notice.textContent = "";
     const repoNow = repo.value;
     const recount = !closed.input.checked && repoNow !== countFor;
-    const rows = await fetchRooms({ mine: mine.input.checked, needsMe: needsMe.input.checked, repo: repoNow || undefined, closed: closed.input.checked,
-      closedCount: recount, project }, (m) => { if (mark === seq) notice.textContent = m; });
+    const rows = await fetchRooms({ mine: mine.input.checked, needsMe: needsMe.input.checked, following: following.input.checked,
+      repo: repoNow || undefined, closed: closed.input.checked, closedCount: recount, project }, (m) => { if (mark === seq) notice.textContent = m; });
     if (rows && mark === seq) {
       if (closed.input.checked) [closedN, countFor] = [rows.length, repoNow];
       else if (recount) [closedN, countFor] = [closedSeen ?? 0, repoNow];
@@ -375,6 +380,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   // click, not change: a checkbox's change event needs a connected element; click fires either way.
   mine.input.addEventListener("click", () => { syncURL(); void refetch(); });
   needsMe.input.addEventListener("click", () => { setAside(); syncURL(); void refetch(); });
+  following.input.addEventListener("click", () => { syncURL(); void refetch(); });
   needTypeFilter.addEventListener("change", () => fill(latestRows));
   closed.input.addEventListener("click", () => { setAside(); syncURL(); void refetch(); });
   repo.addEventListener("change", () => { syncURL(); void refetch(); });

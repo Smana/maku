@@ -110,10 +110,16 @@ const punct = "\\`*_{}[]<>()#+-.!|~&"
 // escapeTitle is s as plain Markdown text: its syntax escaped, and each word an autolink would
 // catch (a URL, a www. host, an email address) in a code span instead.
 func escapeTitle(s string, cell bool) string {
-	words := strings.Fields(clean(s))
+	return escapeWords(clean(s), cell)
+}
+
+// escapeWords escapes Markdown syntax in already-stripped text s without applying clean's 160-rune
+// cap, wrapping autolinkish tokens in code spans.
+func escapeWords(s string, cell bool) string {
+	words := strings.Fields(s)
 	for i, w := range words {
 		if autolinkish(w) {
-			words[i] = code(w, cell)
+			words[i] = fence(w, cell)
 			continue
 		}
 		if cell {

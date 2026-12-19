@@ -77,7 +77,7 @@ else
   exit 1
 fi
 # maku help run prints the run command's lines; an older maku prints its whole usage, run included.
-.quickstart/bin/maku help run 2>&1 | grep -q '^  run --repo' ||
+grep -q '^  run --repo' <<<"$(.quickstart/bin/maku help run 2>&1)" ||
   { echo ".quickstart/bin/maku has no run command: use a release that has it (AP_VERSION) or ROOMCTL" >&2; exit 1; }
 
 step "gVisor binaries ($GVISOR_RELEASE)"

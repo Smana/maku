@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -733,4 +735,243 @@ func (l *multiRoomLog) Range(ctx context.Context, room string, after int64, limi
 		out = append(out, envelope.Event{RoomID: room, Seq: seq, Payload: []byte(`{}`)})
 	}
 	return out, nil
+}
+
+func waitPresence(t *testing.T, sub *Sub) []Viewer {
+	t.Helper()
+	select {
+	case got := <-sub.Presence:
+		return got
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for presence update")
+		return nil
+	}
+}
+
+func assertNoPresence(t *testing.T, sub *Sub) {
+	t.Helper()
+	select {
+	case got := <-sub.Presence:
+		t.Fatalf("unexpected presence update: %+v", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+}
+
+func TestPresenceJoinDedupeLeaveAndForget(t *testing.T) {
+	log := &memLog{}
+	h := New(log, nil, discard)
+	ctx := t.Context()
+
+	// Zero-viewer Subscribe does not appear in presence.
+	bridgeSub, err := h.Subscribe(ctx, roomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Presence(roomID); len(got) != 0 {
+		t.Fatalf("bridge-only presence = %+v, want empty", got)
+	}
+
+	alice := Viewer{Principal: "human:a", Login: "alice"}
+	bob := Viewer{Principal: "human:b", Login: "bob"}
+
+	sA1, err := h.SubscribeWithViewer(ctx, roomID, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Presence(roomID); !slices.Equal(got, []Viewer{alice}) {
+		t.Fatalf("after alice join: %+v, want [%+v]", got, alice)
+	}
+
+	// Second tab for Alice deduplicates and sends no redundant update to Tab 1.
+	sA2, err := h.SubscribeWithViewer(ctx, roomID, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Presence(roomID); !slices.Equal(got, []Viewer{alice}) {
+		t.Fatalf("after alice 2nd tab: %+v, want [%+v]", got, alice)
+	}
+	assertNoPresence(t, sA1)
+
+	// Bob joins: both Alice tabs receive sorted [alice, bob].
+	sB, err := h.SubscribeWithViewer(ctx, roomID, bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBoth := []Viewer{alice, bob}
+	if got := h.Presence(roomID); !slices.Equal(got, wantBoth) {
+		t.Fatalf("after bob join: %+v, want %+v", got, wantBoth)
+	}
+	if got := waitPresence(t, sA1); !slices.Equal(got, wantBoth) {
+		t.Fatalf("sA1 presence = %+v, want %+v", got, wantBoth)
+	}
+	if got := waitPresence(t, sA2); !slices.Equal(got, wantBoth) {
+		t.Fatalf("sA2 presence = %+v, want %+v", got, wantBoth)
+	}
+
+	// Closing 1 of 2 Alice tabs keeps Alice present and sends no leave broadcast.
+	h.Unsubscribe(sA1)
+	if got := h.Presence(roomID); !slices.Equal(got, wantBoth) {
+		t.Fatalf("after alice 1st tab close: %+v, want %+v", got, wantBoth)
+	}
+	assertNoPresence(t, sB)
+
+	// Closing Alice's remaining tab notifies Bob that only Bob remains.
+	h.Unsubscribe(sA2)
+	if got := waitPresence(t, sB); !slices.Equal(got, []Viewer{bob}) {
+		t.Fatalf("sB presence after alice left = %+v, want [%+v]", got, bob)
+	}
+
+	// Double unsubscribe is safe; closing last subscriber forgets the room.
+	h.Unsubscribe(sA2)
+	h.Unsubscribe(sB)
+	h.Unsubscribe(bridgeSub)
+	if got := h.Presence(roomID); len(got) != 0 {
+		t.Fatalf("after all left: %+v, want empty", got)
+	}
+	h.mu.Lock()
+	_, exists := h.rooms[roomID]
+	h.mu.Unlock()
+	if exists {
+		t.Fatal("room entry not forgotten after last subscriber unsubscribed")
+	}
+}
+
+func TestPresenceCapAndCoalescing(t *testing.T) {
+	log := &memLog{}
+	h := New(log, nil, discard)
+	ctx := t.Context()
+
+	// Slow observer never drains Presence while 25 distinct viewers join.
+	slow, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:00", Login: "user00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs := []*Sub{slow}
+	for i := 1; i <= 24; i++ {
+		id := fmt.Sprintf("user%02d", i)
+		s, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:" + id, Login: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		subs = append(subs, s)
+	}
+	got := h.Presence(roomID)
+	if len(got) != MaxPresenceViewers {
+		t.Fatalf("len(Presence) = %d, want cap %d", len(got), MaxPresenceViewers)
+	}
+	if got[0].Login != "user00" || got[len(got)-1].Login != "user19" {
+		t.Fatalf("sorted cap = [%s .. %s], want [user00 .. user19]", got[0].Login, got[len(got)-1].Login)
+	}
+	// Coalesced channel on slow subscriber holds the latest capped snapshot without blocking.
+	latest := waitPresence(t, slow)
+	if !slices.Equal(latest, got) {
+		t.Fatalf("slow coalesced presence = %+v, want %+v", latest, got)
+	}
+	for _, s := range subs {
+		h.Unsubscribe(s)
+	}
+}
+
+func TestPresenceConcurrentRace(t *testing.T) {
+	log := &memLog{}
+	h := New(log, nil, discard)
+	ctx := t.Context()
+
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			v := Viewer{Principal: fmt.Sprintf("human:u%d", i%6), Login: fmt.Sprintf("u%d", i%6)}
+			for range 10 {
+				sub, err := h.SubscribeWithViewer(ctx, roomID, v)
+				if err != nil {
+					t.Errorf("subscribe: %v", err)
+					return
+				}
+				_ = h.Presence(roomID)
+				select {
+				case <-sub.Presence:
+				default:
+				}
+				h.Unsubscribe(sub)
+			}
+		})
+	}
+	wg.Wait()
+	if got := h.Presence(roomID); len(got) != 0 {
+		t.Fatalf("leftover presence after concurrent test: %+v", got)
+	}
+}
+
+func TestPresenceBroadcastClonesPerSubscriber(t *testing.T) {
+	log := &memLog{}
+	h := New(log, nil, discard)
+	ctx := t.Context()
+
+	sA, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:a", Login: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sB, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:b", Login: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = waitPresence(t, sA) // bob joined
+
+	sC, err := h.SubscribeWithViewer(ctx, roomID, Viewer{Principal: "human:c", Login: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		h.Unsubscribe(sA)
+		h.Unsubscribe(sB)
+		h.Unsubscribe(sC)
+	}()
+
+	gotA := waitPresence(t, sA)
+	gotB := waitPresence(t, sB)
+	gotA[0].Login = "tampered"
+	if gotB[0].Login != "alice" {
+		t.Fatalf("mutating sA's presence slice mutated sB's slice: got %q, want alice", gotB[0].Login)
+	}
+	if cur := h.Presence(roomID); len(cur) == 0 || cur[0].Login != "alice" {
+		t.Fatalf("mutating sA's presence slice mutated hub presence: %+v", cur)
+	}
+}
+
+func TestPresenceDeterministicLoginTieBreak(t *testing.T) {
+	rm := &room{
+		subs: map[*Sub]struct{}{
+			{viewer: Viewer{Principal: "human:dup", Login: ""}}:    {},
+			{viewer: Viewer{Principal: "human:dup", Login: "zoe"}}: {},
+			{viewer: Viewer{Principal: "human:dup", Login: "amy"}}: {},
+			{viewer: Viewer{Principal: "human:dup", Login: "mia"}}: {},
+		},
+	}
+	want := []Viewer{{Principal: "human:dup", Login: "amy"}}
+	for i := range 100 {
+		if got := rm.snapshotPresence(); !slices.Equal(got, want) {
+			t.Fatalf("iteration %d: snapshotPresence() = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
+func TestOfferPresenceIgnoresDuplicateOrStaleSeq(t *testing.T) {
+	p := make(chan []Viewer, 1)
+	s := &Sub{Presence: p, presence: p}
+	alice := []Viewer{{Principal: "human:a", Login: "alice"}}
+	bob := []Viewer{{Principal: "human:b", Login: "bob"}}
+	carol := []Viewer{{Principal: "human:c", Login: "carol"}}
+
+	s.offerPresence(5, alice)
+	if got := waitPresence(t, s); !slices.Equal(got, alice) {
+		t.Fatalf("seq 5 = %+v, want %+v", got, alice)
+	}
+	s.offerPresence(5, bob)
+	assertNoPresence(t, s)
+	s.offerPresence(4, carol)
+	assertNoPresence(t, s)
+	s.offerPresence(6, bob)
+	if got := waitPresence(t, s); !slices.Equal(got, bob) {
+		t.Fatalf("seq 6 = %+v, want %+v", got, bob)
+	}
 }

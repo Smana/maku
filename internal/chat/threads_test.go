@@ -48,8 +48,8 @@ type threadReq struct {
 func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 	expires := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	row := `{"channel":"D0123ABC","thread":"1729.0001","room":"26zfnuxm","repository":"Smana/x","author":"U02DEF",` +
-		`"filer":"U02DEF","feedChannel":"C0FEED","feedMessage":"1729.0002","taskID":"t-26zfnuxm","endMessage":"1729.0009",` +
-		`"doneMentioned":true,"coordination":"p-1","isDM":true,"expiresAt":"2026-12-29T12:00:00Z"}`
+		`"filer":"U02DEF","feedChannel":"C0FEED","feedMessage":"1729.0002","taskID":"t-26zfnuxm","rootMessageId":"1729.0001",` +
+		`"projectId":"pppppppp","endMessage":"1729.0009","doneMentioned":true,"coordination":"p-1","isDM":true,"expiresAt":"2026-12-29T12:00:00Z"}`
 	upkeep := `{"channel":"D0123ABC","thread":"1729.0001","room":"bbbbbbbb","repository":"Smana/x"}`
 	stored := `{"thread":` + row + `}`
 	var mu sync.Mutex
@@ -82,7 +82,8 @@ func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 	ctx := context.Background()
 	last := func() threadReq { mu.Lock(); defer mu.Unlock(); return reqs[len(reqs)-1] }
 
-	in := Thread{Channel: "D0123ABC", Thread: "1729.0001", Room: "26zfnuxm", Repository: "Smana/x", Author: "U02DEF", Filer: "U02DEF"}
+	in := Thread{Channel: "D0123ABC", Thread: "1729.0001", Room: "26zfnuxm", Repository: "Smana/x", Author: "U02DEF", Filer: "U02DEF",
+		RootMessageID: "1729.0001", ProjectID: "pppppppp"}
 	answer["PUT /api/chat/threads"] = struct {
 		status int
 		body   string
@@ -92,15 +93,15 @@ func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 	}
 	put := last()
 	wantPut := map[string]any{"channel": "D0123ABC", "thread": "1729.0001", "room": "26zfnuxm", "repository": "Smana/x",
-		"author": "U02DEF", "filer": "U02DEF"}
+		"author": "U02DEF", "filer": "U02DEF", "rootMessageId": "1729.0001", "projectId": "pppppppp"}
 	if put.method != http.MethodPut || put.path != "/api/chat/threads" || put.auth != "Bearer tok-1" ||
 		put.ctype != "application/json" || !reflect.DeepEqual(put.body, wantPut) {
 		t.Fatalf("put sent %+v, want body exactly %v", put, wantPut)
 	}
 
 	want := Thread{Channel: "D0123ABC", Thread: "1729.0001", Room: "26zfnuxm", Repository: "Smana/x", Author: "U02DEF", Filer: "U02DEF",
-		FeedChannel: "C0FEED", FeedMessage: "1729.0002", TaskID: "t-26zfnuxm", EndMessage: "1729.0009", DoneMentioned: true,
-		Coordination: "p-1", IsDM: true, ExpiresAt: expires}
+		FeedChannel: "C0FEED", FeedMessage: "1729.0002", TaskID: "t-26zfnuxm", RootMessageID: "1729.0001", ProjectID: "pppppppp",
+		EndMessage: "1729.0009", DoneMentioned: true, Coordination: "p-1", IsDM: true, ExpiresAt: expires}
 	// R-B2: a thread hosts many rooms, an upkeep row with no author or filer among them.
 	rows, err := s.ByThread(ctx, "D0123ABC", "1729.0001")
 	wantRows := []Thread{want, {Channel: "D0123ABC", Thread: "1729.0001", Room: "bbbbbbbb", Repository: "Smana/x"}}
@@ -188,7 +189,7 @@ func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 	}
 	if r := last(); !reflect.DeepEqual(r.body, map[string]any{"channel": "D0123ABC", "thread": "1729.0001", "room": "26zfnuxm",
 		"repository": "Smana/x", "author": "U02DEF", "filer": "U02DEF", "feedChannel": "C0FEED", "feedMessage": "1729.0002",
-		"taskID": "t-26zfnuxm"}) {
+		"taskID": "t-26zfnuxm", "rootMessageId": "1729.0001", "projectId": "pppppppp"}) {
 		t.Fatalf("re-put sent %v", r.body)
 	}
 	// An upkeep row is put with no author or filer: neither key is sent.

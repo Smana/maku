@@ -72,10 +72,10 @@ describe("the stored sort", () => {
 });
 
 describe("matchesQuery", () => {
-  it("matches an issue or PR number, with or without #, and text in title, repository and room id", () => {
-    const r = rows[0];
-    for (const q of ["#579", "579", " 580 ", "install", "INSTALL LINK", "o/zeta", "aaaa", ""]) expect(matchesQuery(r, q), q).toBe(true);
-    for (const q of ["#57", "581", "beta", "zzz"]) expect(matchesQuery(r, q), q).toBe(false);
+  it("matches an issue or PR number, with or without #, and text in title, repository, room id and author", () => {
+    const r = { ...rows[0], author: "alice-dev" };
+    for (const q of ["#579", "579", " 580 ", "install", "INSTALL LINK", "o/zeta", "aaaa", "alice", "@alice", "@ALICE-DEV", ""]) expect(matchesQuery(r, q), q).toBe(true);
+    for (const q of ["#57", "581", "beta", "zzz", "@bob", "@"]) expect(matchesQuery(r, q), q).toBe(false);
   });
 });
 

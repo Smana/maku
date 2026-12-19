@@ -126,9 +126,9 @@ func TestSlackEvents_CallsBrokerVerifyAndNeverHoldsSecret(t *testing.T) {
 	// An unsigned event_callback is refused before it is deduplicated or handled; its signed
 	// delivery is then handled once.
 	posts := len(rig.posts())
-	stop := rig.eventBody("EvStop", `{"type":"message","channel":"C03","user":"U02DEF","thread_ts":"`+proposalThreadTS+
-		`","ts":"1729.9001","text":"stop"}`)
-	rig.slack.seed(Message{TS: "1729.9001", ThreadTS: proposalThreadTS, User: "U02DEF", Text: "stop"})
+	stop := rig.eventBody("EvStop", `{"type":"app_mention","channel":"C03","user":"U02DEF","thread_ts":"`+proposalThreadTS+
+		`","ts":"1729.9001","text":"<@U0BOT> stop"}`)
+	rig.slack.seed(Message{TS: "1729.9001", ThreadTS: proposalThreadTS, User: "U02DEF", Text: "<@U0BOT> stop"})
 	if st := rig.postEvents(stop, false).Code; st != http.StatusUnauthorized || len(rig.posts()) != posts {
 		t.Fatalf("an unsigned event: %d, %d posts", st, len(rig.posts())-posts)
 	}
@@ -253,7 +253,7 @@ func slackActivity(rig *appRig) int {
 func TestSlackEvents_UnsignedWriteClickTouchesNothing(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
 	eventsTransport(rig, newFakeVerify(t))
-	rig.replySaid("U02DEF", "1729.9001", "stop")
+	rig.threadMention("U02DEF", "1729.9001", "stop")
 	confirm := rig.lastPost()
 	id, value := confirmOf(t, confirm)
 	forged := func(user string) string {
@@ -306,7 +306,7 @@ func TestSlackEvents_VerifiedRefusalLines(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			rig, _ := actsRig(t, "stop")
 			eventsTransport(rig, newFakeVerify(t))
-			rig.replySaid("U02DEF", "1729.9001", "stop")
+			rig.threadMention("U02DEF", "1729.9001", "stop")
 			confirm := rig.lastPost()
 			rig.broker.actAnswer = tc.code
 			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")

@@ -242,3 +242,66 @@ func TestSingleflightCoalescesConcurrentLoginsAndActive(t *testing.T) {
 		t.Fatalf("activeCalls=%d, expected coalescing", activeCalls.Load())
 	}
 }
+
+func TestResolverUserID(t *testing.T) {
+	r := &ghidentity.Resolver{
+		IDOf: func(_ context.Context, repo, login string) (int64, error) {
+			if repo == "Smana/a" && login == "bob" {
+				return 4242, nil
+			}
+			if login == "boom" {
+				return 0, errors.New("github down")
+			}
+			return 0, nil
+		},
+	}
+	if id, err := r.UserID(t.Context(), "Smana/a", "bob"); err != nil || id != 4242 {
+		t.Fatalf("bob: %d %v", id, err)
+	}
+	if id, err := r.UserID(t.Context(), "Smana/a", "ghost"); err != nil || id != 0 {
+		t.Fatalf("ghost: %d %v", id, err)
+	}
+	if id, err := r.UserID(t.Context(), "Smana/a", ""); err != nil || id != 0 {
+		t.Fatalf("empty: %d %v", id, err)
+	}
+	if _, err := r.UserID(t.Context(), "Smana/a", "boom"); err == nil {
+		t.Fatal("boom: expected error")
+	}
+	if id, err := (&ghidentity.Resolver{}).UserID(t.Context(), "Smana/a", "bob"); err != nil || id != 0 {
+		t.Fatalf("nil IDOf: %d %v", id, err)
+	}
+}
+
+func TestCachedLogin(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	var calls int
+	r := &ghidentity.Resolver{
+		IDPID: "github",
+		TTL:   5 * time.Minute,
+		Now:   func() time.Time { return now },
+		Links: func(context.Context, string) ([]ghidentity.Link, error) {
+			calls++
+			return []ghidentity.Link{{IDPID: "github", UserID: "42"}}, nil
+		},
+		LoginOf: func(context.Context, string, int64) (string, error) { return "alice", nil },
+	}
+	if login, ok := r.CachedLogin("sub-1"); ok || login != "" || calls != 0 {
+		t.Fatalf("uncached = (%q, %v) calls=%d, want empty false 0", login, ok, calls)
+	}
+	if login, err := r.Login(t.Context(), "sub-1", "Smana/a"); err != nil || login != "alice" {
+		t.Fatalf("Login = (%q, %v), want alice", login, err)
+	}
+	before := calls
+	if login, ok := r.CachedLogin("sub-1"); !ok || login != "alice" || calls != before {
+		t.Fatalf("cached = (%q, %v) calls=%d (before %d), want alice true", login, ok, calls, before)
+	}
+	now = now.Add(5 * time.Minute)
+	if login, ok := r.CachedLogin("sub-1"); ok || login != "" || calls != before {
+		t.Fatalf("expired = (%q, %v) calls=%d, want empty false", login, ok, calls)
+	}
+
+	nilClock := &ghidentity.Resolver{IDPID: "github", TTL: time.Minute}
+	if login, ok := nilClock.CachedLogin("sub-1"); ok || login != "" {
+		t.Fatalf("nil Now uncached = (%q, %v), want empty false", login, ok)
+	}
+}
