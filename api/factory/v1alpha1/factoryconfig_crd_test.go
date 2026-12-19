@@ -4,6 +4,8 @@ package v1alpha1
 
 import (
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -118,5 +120,19 @@ func TestRepositoryCRDCarriesPromotionIntents(t *testing.T) {
 	}
 	if got := len(item["kind"].Enum); got != 2 {
 		t.Errorf("kind enum has %d values, want 2", got)
+	}
+	wantRequired := []string{"branch", "class", "head", "kind", "openedAt", "openedBy", "state", "want"}
+	gotRequired := append([]string(nil), p.Items.Schema.Required...)
+	sort.Strings(gotRequired)
+	if !slices.Equal(gotRequired, wantRequired) {
+		t.Errorf("required %v, want %v", gotRequired, wantRequired)
+	}
+	if item["openedAt"].Format != "date-time" {
+		t.Errorf("openedAt format %q, want date-time", item["openedAt"].Format)
+	}
+	for _, field := range []string{"class", "branch", "openedBy"} {
+		if m := item[field].MinLength; m == nil || *m != 1 {
+			t.Errorf("%s minLength %v, want 1", field, m)
+		}
 	}
 }

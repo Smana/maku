@@ -353,6 +353,7 @@ const (
 // PromotionIntent is a promotion pull request the factory opened on the repository's own policy
 // file: the one change it recognises as this class's step to live (RP1, RP2).
 type PromotionIntent struct {
+	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	Class string `json:"class"`
 	// +kubebuilder:validation:Enum=raise;lift
@@ -361,6 +362,7 @@ type PromotionIntent struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	PullRequest int `json:"pullRequest,omitempty"`
+	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=255
 	Branch string `json:"branch"`
 	// Head is the commit the factory wrote: the merge of any other head promotes nothing (RP2.3).
@@ -372,6 +374,7 @@ type PromotionIntent struct {
 	// +kubebuilder:validation:MaxLength=64
 	Want string `json:"want"`
 	// OpenedBy is the writer App's login, the pull request's author (RP2.4).
+	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=64
 	OpenedBy string `json:"openedBy"`
 	// RequestedBy is the maintainer's principal as the factory API authenticated it.

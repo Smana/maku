@@ -1169,10 +1169,12 @@
             "properties": {
               "branch": {
                 "maxLength": 255,
+                "minLength": 1,
                 "type": "string"
               },
               "class": {
                 "maxLength": 63,
+                "minLength": 1,
                 "type": "string"
               },
               "head": {
@@ -1201,6 +1203,7 @@
               "openedBy": {
                 "description": "OpenedBy is the writer App's login, the pull request's author (RP2.4).",
                 "maxLength": 64,
+                "minLength": 1,
                 "type": "string"
               },
               "pullRequest": {
