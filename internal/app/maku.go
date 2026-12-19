@@ -199,6 +199,8 @@ const makuUsage = `usage: maku <command>
                                   checked the meaning
   policy explain owner/name POLICY what the policy merges, what checks it, its progress and blockers
                                   (the words: docs/merge-policies.md#holds-agreed-signal-checked)
+  policy promote POLICY --repository owner/name [--exception ID]
+                                  re-check eligibility and open the one-line promotion PR; prints its URL
   policy pause --repository owner/name --reason TEXT
                                   print the merge.paused edit, or open its GitOps PR
   policy resume --repository owner/name
