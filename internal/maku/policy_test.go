@@ -65,7 +65,7 @@ func TestPolicyPromoteReadsTheBrokersReply(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := Client{URL: srv.URL, HC: srv.Client(), Token: func(context.Context) (string, error) { return "tok", nil }}
-	got, err := c.PolicyPromote(t.Context(), "Smana/a", "docs")
+	got, err := c.PolicyPromote(t.Context(), "Smana/a", "docs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +75,10 @@ func TestPolicyPromoteReadsTheBrokersReply(t *testing.T) {
 	if got.Promotion != want.Promotion || got.Kind != want.Kind || got.Head != want.Head || got.Proposal.Line != 6 {
 		t.Fatalf("reply %+v", got)
 	}
-	if got, err := c.PolicyPromote(t.Context(), "Smana/a", "again"); err != nil || got.Promotion.PullRequest != 91 {
+	if got, err := c.PolicyPromote(t.Context(), "Smana/a", "again", ""); err != nil || got.Promotion.PullRequest != 91 {
 		t.Fatalf("an existing record answered 200: %+v %v", got, err)
 	}
-	_, err = c.PolicyPromote(t.Context(), "Smana/a", "blocked")
+	_, err = c.PolicyPromote(t.Context(), "Smana/a", "blocked", "")
 	var ref *Refusal
 	if !errors.As(err, &ref) || ref.Refused != "not_eligible" || !slices.Equal(ref.Blockers, []string{"no_drill", "below_minimum"}) {
 		t.Fatalf("refusal %#v", err)

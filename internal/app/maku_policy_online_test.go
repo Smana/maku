@@ -34,6 +34,8 @@ func policyOnlineApp(t *testing.T) (Maku, *strings.Builder, *strings.Builder) {
 			_, _ = w.Write([]byte(`{"repository":"Smana/a","pullRequest":42,"decisions":[{"at":"2026-11-24T12:00:00Z","head":"abc","class":"docs","verdict":"human","reason":"patch_too_large","steps":[{"row":"condition: modified lines","status":"refused","detail":"131/100"}],"commentURL":"https://github.com/Smana/a/pull/42"}]}`))
 		case "/api/policy/repositories/Smana/a":
 			_, _ = w.Write(policyReportJSON(t))
+		case "/api/policy/repositories/Smana/c":
+			_, _ = w.Write(policyPageJSON(t))
 		case "/api/policy/repositories/Smana/b/decisions/7":
 			_, _ = w.Write(timelineJSON(t))
 		case "/api/policy/repositories/Smana/a/backtest":
@@ -346,6 +348,132 @@ func TestPolicyExplainOffersPromoteOnlyWhereTheCardDoes(t *testing.T) {
 	}
 }
 
+// policyPageJSON is a repository-held page with the broker's own records: its promotion requests
+// and its operators' exceptions, as the class card reads them.
+func policyPageJSON(t *testing.T) []byte {
+	t.Helper()
+	m := fixtureMeanings()
+	ptr := func(s meaning.Sentence) *meaning.Sentence { return &s }
+	held := func(class string, e evidence.Evidence) evidence.ClassReport {
+		return evidence.ClassReport{Class: class, Mode: "shadow", Source: "repository", Meaning: ptr(m["docs"]),
+			Proposal: &evidence.Proposal{Path: ".github/agent-factory.yaml", Line: 6}, Evidence: &e}
+	}
+	eligible := evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed", Eligible: true}
+	short := evidence.Evidence{Clean: 12, Minimum: 20, Drill: "passed", Blockers: []string{"below_minimum"}}
+	rep := evidence.Report{Repository: "Smana/c", Factory: "aws-0", Classes: []evidence.ClassReport{
+		held("requested", eligible), held("opened", eligible), held("abandoned", eligible),
+		held("excepted", short), held("expired", short), held("too-short", evidence.Evidence{Clean: 8, Minimum: 20, Drill: "passed", Blockers: []string{"below_minimum"}}),
+		held("pending", short), held("wrong-call", evidence.Evidence{Clean: 12, Bad: 1, Minimum: 20, Drill: "passed", Blockers: []string{"below_minimum", "bad_outcome"}}),
+	}}
+	future, past := "2099-01-01T00:00:00Z", "2001-01-01T00:00:00Z"
+	raw, err := json.Marshal(map[string]any{"report": rep,
+		"promotions": []map[string]any{
+			{"id": "p1", "class": "requested", "state": "requested"},
+			{"id": "p2", "class": "opened", "state": "pr_opened", "pullRequest": 93},
+			{"id": "p3", "class": "abandoned", "state": "abandoned", "pullRequest": 94},
+		},
+		"exceptions": []map[string]any{
+			{"id": "x1", "class": "excepted", "minimum": 10, "state": "approved", "expiresAt": future},
+			{"id": "x2", "class": "expired", "minimum": 10, "state": "approved", "expiresAt": past},
+			{"id": "x3", "class": "too-short", "minimum": 10, "state": "approved", "expiresAt": future},
+			{"id": "x4", "class": "pending", "minimum": 10, "state": "requested"},
+			{"id": "x5", "class": "wrong-call", "minimum": 10, "state": "approved", "expiresAt": future},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// The promote command is offered where the class card offers its button (web/src/class-card.ts):
+// a policy eligible under an approved, unexpired exception counts as eligible, and its command
+// names the exception the broker must promote under; while the broker holds a promotion request
+// or its open pull request, no second command is offered.
+func TestPolicyExplainPromoteLineMatchesTheCard(t *testing.T) {
+	for _, tc := range []struct {
+		name, policy, line string
+	}{
+		{name: "a requested promotion hides the command", policy: "requested"},
+		{name: "an opened promotion hides the command", policy: "opened"},
+		{name: "a closed promotion does not hide it", policy: "abandoned",
+			line: "Promote: maku policy promote abandoned --repository Smana/c"},
+		{name: "an approved exception makes the policy eligible", policy: "excepted",
+			line: "Promote: maku policy promote excepted --repository Smana/c --exception x1"},
+		{name: "an expired exception does not", policy: "expired"},
+		{name: "an exception whose minimum is not met does not", policy: "too-short"},
+		{name: "a requested exception does not", policy: "pending"},
+		{name: "an exception does not cover a wrong call", policy: "wrong-call"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, out, _ := policyOnlineApp(t)
+			if err := m.run(t.Context(), []string{"policy", "explain", "Smana/c", tc.policy}); err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			for l := range strings.Lines(out.String()) {
+				if strings.HasPrefix(l, "Promote: ") {
+					got = strings.TrimSpace(l)
+				}
+			}
+			if got != tc.line {
+				t.Errorf("promote line %q, want %q:\n%s", got, tc.line, out.String())
+			}
+			// Under an exception the card says so in place of the blockers it lifts.
+			const under = "Eligible to promote under exception x1 (10 agreed decisions required)."
+			if tc.policy == "excepted" && (!strings.Contains(out.String(), under) || strings.Contains(out.String(), "Blocks promotion")) {
+				t.Errorf("an excepted policy reads:\n%s", out.String())
+			}
+			if tc.policy == "expired" && (strings.Contains(out.String(), "Eligible to promote") || !strings.Contains(out.String(), "Blocks promotion")) {
+				t.Errorf("an expired exception reads:\n%s", out.String())
+			}
+		})
+	}
+}
+
+// The promote command sends the exception it names, as the card's button does.
+func TestPolicyPromoteSendsTheException(t *testing.T) {
+	var got map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"promotion":{"id":"p1","state":"pr_opened","pullRequestURL":"https://github.com/Smana/c/pull/9"},"proposal":{"path":".github/agent-factory.yaml","line":6}}`))
+	}))
+	t.Cleanup(srv.Close)
+	m, out, _ := policyOnlineApp(t)
+	if err := makucli.SaveJSON(filepath.Join(m.Dir, "config.json"), &makucli.Config{URL: srv.URL, HumanMode: makucli.HumanModeLocal}); err != nil {
+		t.Fatal(err)
+	}
+	m.HC = srv.Client()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want map[string]string
+	}{
+		{name: "with an exception", args: []string{"--exception", "x1"},
+			want: map[string]string{"repository": "Smana/c", "class": "excepted", "exceptionId": "x1"}},
+		{name: "without one", want: map[string]string{"repository": "Smana/c", "class": "excepted"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got = nil
+			args := append([]string{"policy", "promote", "excepted", "--repository", "Smana/c"}, tc.args...)
+			if err := m.run(t.Context(), args); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("sent %v, want %v", got, tc.want)
+			}
+			for k, v := range tc.want {
+				if got[k] != v {
+					t.Errorf("sent %v, want %v", got, tc.want)
+				}
+			}
+			if !strings.Contains(out.String(), "https://github.com/Smana/c/pull/9") {
+				t.Errorf("out:\n%s", out.String())
+			}
+		})
+	}
+}
+
 // RP7, R11: a demoted policy whose promotion pull request is open says it runs in shadow until that
 // merges, as the card does: never to promote again, nor a promote command beside the open one.
 func TestPolicyExplainOfADemotedPolicyWithAnOpenPromotion(t *testing.T) {
@@ -501,7 +629,7 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 
 // The promote command a terminal prints carries no hidden character from the class or repository.
 func TestPromoteLineIsInert(t *testing.T) {
-	if got, want := promoteLine("docs\u202e\x1b[2J", "Smana/\u200ba"), "Promote: maku policy promote docs[2J --repository Smana/a"; got != want {
+	if got, want := promoteLine("docs\u202e\x1b[2J", "Smana/\u200ba", ""), "Promote: maku policy promote docs[2J --repository Smana/a"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
