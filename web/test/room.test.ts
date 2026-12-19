@@ -1555,4 +1555,147 @@ describe("the room page", () => {
       location.hash = "";
     }
   });
+
+  it("never lets team_comment overwrite the Now band or reset quiet agent liveness", async () => {
+    const start = Date.parse("2026-12-19T12:00:00Z");
+    vi.setSystemTime(start);
+    const p = page();
+    p.join(
+      { ...snapshot({ principal: "human:alice", role: "collaborator" }), runs: [{ id: "r1", role: "implementer", phase: "Running" }] },
+      0,
+      {
+        type: "event",
+        event: {
+          v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+          actor: { kind: "agent", id: "agent:r1", role: "implementer" },
+          type: "message", origin: "bridge", ts: new Date(start).toISOString(),
+          redactions: [], payload: { kind: "chat", text: "running unit tests", delivery: "none" },
+        },
+      },
+    );
+    expect(p.app.querySelector(".strip-now")?.textContent).toContain("running unit tests");
+    expect(p.app.querySelector<HTMLElement>(".room-body")!.dataset.pulse).toBe("on");
+
+    // Advance past QUIET_AFTER_MS (2 min): pulse turns off and strip band says "quiet for".
+    vi.advanceTimersByTime(3 * 60_000);
+    expect(p.app.querySelector<HTMLElement>(".room-body")!.dataset.pulse).toBe("off");
+    expect(p.app.querySelector(".strip-band")?.textContent).toContain("quiet for");
+
+    // A live team_comment arrives: must NOT overwrite Now band or revive pulse.
+    p.last().recv({
+      type: "event",
+      event: {
+        v: 1, id: "e2", seq: 2, roomId: "3kq7x2ma",
+        actor: { kind: "human", id: "human:bob" },
+        type: "message", origin: "client", ts: new Date(Date.now()).toISOString(),
+        redactions: [], payload: { kind: "team_comment", text: "chatting in team", delivery: "none", via: "web" },
+      },
+    });
+    expect(p.app.querySelector(".strip-now")?.textContent).toContain("running unit tests");
+    expect(p.app.querySelector(".strip-now")?.textContent).not.toContain("chatting in team");
+    expect(p.app.querySelector<HTMLElement>(".room-body")!.dataset.pulse).toBe("off");
+    expect(p.app.querySelector(".strip-band")?.textContent).toContain("quiet for");
+  });
+
+  it("handles mobile drawer Team flows: promote closes drawer, closed Team suppresses read until reopen (forced needs refresh), Escape keeps drawer open", async () => {
+    const wasMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q })) as unknown as typeof matchMedia;
+    let mentionUnread = true;
+    let needsReads = 0;
+    const mentionReads: string[] = [];
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.startsWith("/api/needs")) {
+        needsReads++;
+        const items = mentionUnread ? [{
+          kind: "mention", id: "seq:2", what: "@bob mentioned you in Team",
+          url: "https://maku.example/r/3kq7x2ma#team",
+          action: { kind: "mention", label: "open the Team tab", url: "https://maku.example/r/3kq7x2ma#team" },
+        }] : [];
+        return new Response(JSON.stringify({ apiVersion: "needs/v1", items }), { status: 200 });
+      }
+      if (url === "/api/rooms/3kq7x2ma/mentions/read" && method === "POST") {
+        mentionReads.push(url);
+        const read = mentionUnread ? 1 : 0;
+        mentionUnread = false;
+        return new Response(JSON.stringify({ read }), { status: 200 });
+      }
+      if (url === "/api/rooms/3kq7x2ma/participants") {
+        return new Response(JSON.stringify({ participants: ["alice", "bob"] }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    document.body.append(p.app);
+    try {
+      p.join(snapshot({ principal: "human:alice", role: "collaborator" }), 0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(needsReads).toBe(1);
+      expect(p.app.querySelector('.needs li.need[data-kind="mention"]')).not.toBeNull();
+
+      const dots = p.app.querySelector<HTMLButtonElement>(".rail-dots")!;
+      const rail = p.app.querySelector<HTMLElement>("#task-rail")!;
+      const teamTab = p.app.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!;
+
+      // Open mobile drawer, switch to Team (clears initial mention), then close drawer while staying on Team tab.
+      dots.click();
+      teamTab.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mentionReads).toHaveLength(1);
+      // Forced refresh bypassed the 5 s routeEvery cadence and cleared the mention card immediately.
+      expect(needsReads).toBe(2);
+      expect(p.app.querySelector('.needs li.need[data-kind="mention"]')).toBeNull();
+
+      p.app.querySelector<HTMLButtonElement>(".rail-close")!.click();
+      expect(rail.classList.contains("open")).toBe(false);
+
+      // Live mention arrives while drawer is CLOSED (even though Team tab is active): must mark unread, NOT mark read.
+      mentionUnread = true;
+      p.last().recv({
+        type: "event",
+        event: {
+          v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+          actor: { kind: "human", id: "human:bob" },
+          type: "message", origin: "client", ts: "2026-12-19T12:00:05Z",
+          redactions: [],
+          payload: { kind: "team_comment", text: "Hey @alice, check retry logic", delivery: "none", via: "web", mentions: ["alice"] },
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mentionReads).toHaveLength(1); // NOT auto-read while drawer is closed
+      expect(dots.querySelector(".rail-dots-unread")).not.toBeNull();
+
+      // Reopening the drawer directly onto Team clears unread, marks mentions read, and forces a needs refresh.
+      dots.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rail.classList.contains("open")).toBe(true);
+      expect(dots.querySelector(".rail-dots-unread")).toBeNull();
+      expect(mentionReads).toHaveLength(2);
+      expect(needsReads).toBe(3);
+
+      // Opening @mention autocomplete and pressing Escape dismisses the menu WITHOUT closing the drawer.
+      const teamBox = p.app.querySelector<HTMLTextAreaElement>('.team-composer textarea[name="teamText"]')!;
+      teamBox.value = "Ping @bo";
+      teamBox.selectionStart = teamBox.selectionEnd = teamBox.value.length;
+      teamBox.dispatchEvent(new Event("input", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(0);
+      const mentionMenu = p.app.querySelector<HTMLElement>(".team-mentions")!;
+      expect(mentionMenu.hidden).toBe(false);
+      teamBox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(mentionMenu.hidden).toBe(true);
+      expect(rail.classList.contains("open")).toBe(true);
+
+      // Clicking "Use as agent note" closes the mobile drawer and focuses Guide agent textarea.
+      p.app.querySelector<HTMLButtonElement>(".team-promote")!.click();
+      expect(rail.classList.contains("open")).toBe(false);
+      const guideBox = p.app.querySelector<HTMLTextAreaElement>('footer .composer textarea[name="text"]')!;
+      expect(guideBox.value).toBe("Hey @alice, check retry logic");
+      expect(document.activeElement).toBe(guideBox);
+    } finally {
+      p.app.remove();
+      globalThis.matchMedia = wasMatchMedia;
+    }
+  });
 });

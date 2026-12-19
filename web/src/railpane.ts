@@ -48,6 +48,11 @@ export interface RailPane {
   // step moves the focus to the previous (-1) or next (1) run on the path, opening the drawer below
   // 1100 px; a node takes the focus, never the view (shortcuts.ts [ and ]). False with no run.
   step(dir: -1 | 1): boolean;
+  // closeDrawer closes the narrow-screen modal drawer when open without moving focus.
+  closeDrawer(): void;
+  // isTeamVisible reports whether the Team panel is active and visible on screen (including open
+  // when the rail is a narrow-screen drawer).
+  isTeamVisible(): boolean;
   // Team tab helpers (no-ops when no team panel was mounted).
   setTeamCount(n: number): void;
   markTeamUnread(): void;
@@ -72,29 +77,8 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   backdrop.className = "rail-backdrop";
   backdrop.setAttribute("aria-hidden", "true");
   backdrop.hidden = true;
-  const setOpen = (open: boolean) => {
-    rail.el.classList.toggle("open", open);
-    dots.setAttribute("aria-expanded", String(open));
-    backdrop.hidden = !open;
-    if (open) {
-      rail.el.setAttribute("role", "dialog");
-      rail.el.setAttribute("aria-modal", "true");
-      rail.el.setAttribute("aria-label", h.team ? "Runs and Team" : "Run progress");
-    } else {
-      rail.el.removeAttribute("role");
-      rail.el.removeAttribute("aria-modal");
-      rail.el.removeAttribute("aria-label");
-    }
-  };
-  const closeDrawer = () => {
-    setOpen(false);
-    dots.focus();
-  };
-  const drawerClose = document.createElement("button");
-  drawerClose.type = "button";
-  drawerClose.className = "rail-close";
-  drawerClose.textContent = "Close";
-  rail.el.prepend(drawerClose);
+  // The narrow layout, where the rail is a drawer: app.css's breakpoint.
+  const narrow = () => typeof matchMedia === "function" && matchMedia("(max-width: 1099.98px)").matches;
 
   // Optional Runs | Team tabs when a Team panel is provided.
   let tab: "runs" | "team" = "runs";
@@ -107,6 +91,9 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   let unreadSr: HTMLSpanElement | undefined;
   let runsPanel: HTMLDivElement | undefined;
   let teamPanel: HTMLDivElement | undefined;
+  let items: ReturnType<typeof stripItem>[] = [];
+
+  const isTeamVisible = () => Boolean(h.team) && tab === "team" && (!narrow() || rail.el.classList.contains("open"));
 
   const updateTeamTabText = () => {
     if (!teamTabLabel || !unreadDot || !unreadSr) return;
@@ -114,6 +101,80 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
     unreadDot.hidden = !teamUnread;
     unreadSr.textContent = teamUnread ? " (unread)" : "";
   };
+
+  const renderDots = () => {
+    const unreadCue = () => {
+      const dot = document.createElement("span");
+      dot.className = "rail-dots-unread";
+      dot.setAttribute("aria-hidden", "true");
+      return dot;
+    };
+    if (teamUnread) dots.dataset.teamUnread = "true";
+    else delete dots.dataset.teamUnread;
+    // The name starts with the strip's own words, so a voice user can say what they see.
+    if (items.length) {
+      const base = `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path`;
+      dots.setAttribute("aria-label", teamUnread ? `${base}, unread Team messages` : base);
+      const nodes: (Node | string)[] = items.flatMap((x, i) => {
+        const d = document.createElement("span");
+        d.className = "rail-dot";
+        d.dataset.tone = tone(x.role);
+        d.dataset.state = x.st;
+        const g = document.createElement("span");
+        g.className = "rail-dot-glyph";
+        g.dataset.state = x.st;
+        g.textContent = x.glyph;
+        // A no-break space keeps a name with its glyph; items wrap at the separators, and
+        // .rail-dots' overflow-wrap still breaks a name too long for the line.
+        d.append(`${x.who}\u00a0`, g);
+        return i ? [" · ", d] : [d];
+      });
+      if (teamUnread) nodes.push(unreadCue());
+      const chev = icon("chevron");
+      chev.classList.add("rail-dots-chevron");
+      nodes.push(chev);
+      dots.replaceChildren(...nodes);
+    } else if (h.team) {
+      const label = teamCount > 0 ? `Runs & Team (${teamCount})` : "Runs & Team";
+      dots.setAttribute("aria-label", teamUnread ? `Show ${label}, unread Team messages` : `Show ${label}`);
+      if (teamUnread) dots.replaceChildren(label, unreadCue());
+      else dots.textContent = label;
+    } else {
+      dots.setAttribute("aria-label", "Show the run setup");
+      dots.textContent = "Run setup";
+    }
+  };
+
+  const setOpen = (open: boolean) => {
+    const wasOpen = rail.el.classList.contains("open");
+    rail.el.classList.toggle("open", open);
+    dots.setAttribute("aria-expanded", String(open));
+    backdrop.hidden = !open;
+    if (open) {
+      rail.el.setAttribute("role", "dialog");
+      rail.el.setAttribute("aria-modal", "true");
+      rail.el.setAttribute("aria-label", h.team ? "Runs and Team" : "Run progress");
+      if (!wasOpen && h.team && tab === "team") {
+        teamUnread = false;
+        updateTeamTabText();
+        renderDots();
+        h.team.onOpen?.();
+      }
+    } else {
+      rail.el.removeAttribute("role");
+      rail.el.removeAttribute("aria-modal");
+      rail.el.removeAttribute("aria-label");
+    }
+  };
+  const dismissDrawer = () => {
+    setOpen(false);
+    dots.focus();
+  };
+  const drawerClose = document.createElement("button");
+  drawerClose.type = "button";
+  drawerClose.className = "rail-close";
+  drawerClose.textContent = "Close";
+  rail.el.prepend(drawerClose);
 
   const selectTab = (next: "runs" | "team", focusTab = false) => {
     if (!h.team || !runsTab || !teamTab || !runsPanel || !teamPanel) return;
@@ -126,9 +187,10 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
     teamTab.tabIndex = isRuns ? -1 : 0;
     runsPanel.hidden = !isRuns;
     teamPanel.hidden = isRuns;
-    if (!isRuns) {
+    if (!isRuns && isTeamVisible()) {
       teamUnread = false;
       updateTeamTabText();
+      renderDots();
       if (changed) h.team.onOpen?.();
     }
     if (focusTab) (isRuns ? runsTab : teamTab).focus();
@@ -210,13 +272,14 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   }
 
   dots.onclick = () => { setOpen(true); drawerClose.focus(); };
-  drawerClose.onclick = closeDrawer;
-  backdrop.onclick = closeDrawer;
+  drawerClose.onclick = dismissDrawer;
+  backdrop.onclick = dismissDrawer;
   rail.el.addEventListener("keydown", (e) => {
     if (!rail.el.classList.contains("open")) return;
     if (e.key === "Escape") {
+      if (e.defaultPrevented) return;
       e.preventDefault();
-      closeDrawer();
+      dismissDrawer();
       return;
     }
     if (e.key === "Tab") {
@@ -241,7 +304,6 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   const body = document.createElement("div");
   body.className = "room-body";
   body.append(dots, ...regions, backdrop, rail.el);
-  let items: ReturnType<typeof stripItem>[] = [];
   // The rail is on while it has a path, a run setup, or a Team tab to show.
   const sync = () => {
     rail.sync();
@@ -250,24 +312,12 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
     body.classList.toggle("has-rail", on);
     dots.hidden = !on;
     if (!on) setOpen(false);
-    // The name starts with the strip's own words, so a voice user can say what they see.
-    if (items.length) {
-      dots.setAttribute("aria-label", `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path`);
-    } else if (h.team) {
-      const label = teamCount > 0 ? `Runs & Team (${teamCount})` : "Runs & Team";
-      dots.textContent = label;
-      dots.setAttribute("aria-label", `Show ${label}`);
-    } else {
-      dots.setAttribute("aria-label", "Show the run setup");
-      dots.textContent = "Run setup";
-    }
+    renderDots();
   };
-  // The narrow layout, where the rail is a drawer: app.css's breakpoint.
-  const narrow = () => typeof matchMedia === "function" && matchMedia("(max-width: 1099.98px)").matches;
   const step = (dir: -1 | 1): boolean => {
-    if (tab === "team") selectTab("runs");
     const nodes = [...rail.el.querySelectorAll<HTMLButtonElement>(".rail-path .rail-node > .rail-button")];
     if (!nodes.length) return false;
+    if (tab === "team") selectTab("runs");
     const at = nodes.indexOf(document.activeElement as HTMLButtonElement);
     // From outside the path, the first press lands where the reader is: the run the transcript is
     // at, else the live one, else the path's first or last.
@@ -279,22 +329,35 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   };
   return {
     body, rail, sync, step,
+    closeDrawer() {
+      if (rail.el.classList.contains("open")) setOpen(false);
+    },
+    isTeamVisible,
     setTeamCount(n: number) {
       teamCount = n;
       updateTeamTabText();
       if (!items.length && h.team) sync();
     },
     markTeamUnread() {
-      if (!h.team || tab === "team") return;
+      if (!h.team || isTeamVisible()) return;
       teamUnread = true;
       updateTeamTabText();
+      renderDots();
     },
     openTeam() {
       if (!h.team) return;
-      const wasTeam = tab === "team";
-      selectTab("team");
-      if (wasTeam) h.team.onOpen?.();
-      if (narrow() && body.classList.contains("has-rail") && !rail.el.classList.contains("open")) setOpen(true);
+      if (!body.classList.contains("has-rail")) sync();
+      const wasVisible = isTeamVisible();
+      const needOpen = narrow() && body.classList.contains("has-rail") && !rail.el.classList.contains("open");
+      if (tab !== "team") selectTab("team");
+      if (needOpen) {
+        setOpen(true);
+      } else if (wasVisible) {
+        teamUnread = false;
+        updateTeamTabText();
+        renderDots();
+        h.team.onOpen?.();
+      }
     },
     activeTab() {
       return tab;
@@ -303,25 +366,6 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
       rail.set(f, phase, now, cursor, queued, merge);
       items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];
       sync();
-      if (!items.length) return;
-      const nodes: (Node | string)[] = items.flatMap((x, i) => {
-        const d = document.createElement("span");
-        d.className = "rail-dot";
-        d.dataset.tone = tone(x.role);
-        d.dataset.state = x.st;
-        const g = document.createElement("span");
-        g.className = "rail-dot-glyph";
-        g.dataset.state = x.st;
-        g.textContent = x.glyph;
-        // A no-break space keeps a name with its glyph; items wrap at the separators, and
-        // .rail-dots' overflow-wrap still breaks a name too long for the line.
-        d.append(`${x.who}\u00a0`, g);
-        return i ? [" · ", d] : [d];
-      });
-      const chev = icon("chevron");
-      chev.classList.add("rail-dots-chevron");
-      nodes.push(chev);
-      dots.replaceChildren(...nodes);
     },
   };
 }

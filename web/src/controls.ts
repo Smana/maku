@@ -855,8 +855,7 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
       showHint();
       showFourEyes();
       measure();
-      root.hidden = you.role === "watcher";
-      write.hidden = row.hidden = state.sealed;
+      root.hidden = you.role === "watcher" || state.sealed;
     },
     onAck(f: Frame) {
       if (!f.clientSeq || f.clientSeq !== sent.seq) return;

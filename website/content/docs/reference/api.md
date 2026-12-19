@@ -1005,7 +1005,7 @@ by `ref`, or `withdraw` it. `steer` takes `{task, text}` (at most 1,024 characte
 reaches the live run: it stores a draft for 10 minutes, readable only by the caller's principal, and
 answers with the room page's composer link, `/r/<room>?steer=<draft>`, through URL-mode elicitation
 when the client declares it. The page reads the draft once (`GET /api/rooms/{id}/steer-drafts/{draft}`),
-and a person presses **Steer now** to send it (`DELETE …/steer-drafts/{draft}` marks it sent).
+and a person presses **Send** in **Guide agent** to send it (`DELETE …/steer-drafts/{draft}` marks it sent).
 `maku_rooms_steer_links_total{outcome}` counts `drafted`, `opened`, `sent` and `expired`
 ([steer link drafts]({{< relref "/docs/reference/cli.md#steer-link-drafts" >}})).
 

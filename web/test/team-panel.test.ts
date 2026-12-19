@@ -123,6 +123,40 @@ describe("TeamPanel rendering", () => {
     expect(t.panel.count()).toBe(0);
   });
 
+  it("does not prefix 36-char UUIDs with @ and refreshes existing comment authors when presence arrives", () => {
+    const uuid = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+    const t = setup({ who: you("human:alice", "collaborator") });
+    t.panel.apply(comment(1, `human:${uuid}`, "Initial comment before presence"));
+    const authorBefore = t.panel.el.querySelector(".team-author")!.textContent!;
+    expect(authorBefore.startsWith("@")).toBe(false);
+    expect(authorBefore).toContain("…");
+
+    // Presence resolves the UUID principal to @bob; refresh() updates the rendered comment in place.
+    t.state.setPresence([{ principal: `human:${uuid}`, login: "bob" }]);
+    t.panel.refresh();
+    expect(t.panel.el.querySelector(".team-author")?.textContent).toBe("@bob");
+  });
+
+  it("matches backend mention boundaries: rejects trailing hyphen (@bob-) and double hyphens (@a--b)", () => {
+    const t = setup();
+    t.panel.apply(comment(1, "human:alice", "Valid @bob-1 and @carol. Invalid @bob- and @a--b and @dave--."));
+    const mentions = [...t.panel.el.querySelectorAll(".team-mention")].map((m) => m.textContent);
+    expect(mentions).toEqual(["@bob-1", "@carol"]);
+  });
+
+  it("preserves earlier DOM nodes on append and inserts out-of-order seqs in sorted order", () => {
+    const t = setup();
+    t.panel.apply(comment(2, "human:bob", "Second"));
+    const secondNode = t.panel.el.querySelector<HTMLLIElement>('.team-msg[data-seq="2"]')!;
+    t.panel.apply(comment(3, "human:bob", "Third"));
+    expect(t.panel.el.querySelector<HTMLLIElement>('.team-msg[data-seq="2"]')).toBe(secondNode);
+
+    t.panel.apply(comment(1, "human:bob", "First"));
+    const seqs = [...t.panel.el.querySelectorAll<HTMLLIElement>(".team-msg")].map((li) => li.dataset.seq);
+    expect(seqs).toEqual(["1", "2", "3"]);
+    expect(t.panel.el.querySelector<HTMLLIElement>('.team-msg[data-seq="2"]')).toBe(secondNode);
+  });
+
   it("shows Local only — private repository sync header when dataClass is not public", () => {
     const priv = setup({ dataClass: "internal" });
     const sync = priv.panel.el.querySelector<HTMLElement>(".team-sync")!;
@@ -166,6 +200,15 @@ describe("TeamPanel composer and permissions (D4, D5)", () => {
     watcher.panel.apply(comment(1, "human:bob", "Bump timeout to 30s"));
     expect([...watcher.panel.el.querySelectorAll<HTMLButtonElement>(".team-promote")].filter(shown)).toHaveLength(0);
 
+    // Explicit allow-list: unknown/empty role cannot promote either.
+    const unknown = setup({ who: you("human:guest", "guest") });
+    unknown.panel.apply(comment(1, "human:bob", "Bump timeout to 30s"));
+    expect([...unknown.panel.el.querySelectorAll<HTMLButtonElement>(".team-promote")].filter(shown)).toHaveLength(0);
+
+    const owner = setup({ who: you("human:owner", "owner") });
+    owner.panel.apply(comment(1, "human:bob", "Bump timeout to 30s"));
+    expect([...owner.panel.el.querySelectorAll<HTMLButtonElement>(".team-promote")].filter(shown)).toHaveLength(1);
+
     const collab = setup({ who: you("human:alice", "collaborator") });
     collab.panel.apply(comment(1, "human:bob", "Bump timeout to 30s"));
     const promoteBtn = [...collab.panel.el.querySelectorAll<HTMLButtonElement>(".team-promote")].find(shown)!;
@@ -201,10 +244,34 @@ describe("TeamPanel @mention autocomplete", () => {
     const items = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
     expect(items.map((el) => el.textContent)).toEqual(["@bob", "@bobby"]);
 
-    // Clicking inserts @bob with trailing space and hides the menu.
-    items[0].click();
+    // Textarea keeps aria-controls and never carries invalid aria-expanded / aria-activedescendant.
+    expect(t.textarea.getAttribute("aria-controls")).toBe(list.id);
+    expect(t.textarea.hasAttribute("aria-expanded")).toBe(false);
+    expect(t.textarea.hasAttribute("aria-activedescendant")).toBe(false);
+
+    // Polite live region announces suggestion count and active option as the user navigates.
+    const live = t.panel.el.querySelector<HTMLElement>('.team-mention-live[role="status"]')!;
+    expect(live.textContent).toContain("2 suggestions");
+    expect(live.textContent).toContain("@bob");
+    t.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    expect(live.textContent).toContain("@bobby");
+    expect(t.textarea.hasAttribute("aria-activedescendant")).toBe(false);
+
+    // Escape stops propagation so a parent drawer never closes when dismissing autocomplete.
+    let parentSawEscape = false;
+    t.panel.el.addEventListener("keydown", (e) => { if (e.key === "Escape") parentSawEscape = true; });
+    t.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(list.hidden).toBe(true);
+    expect(live.textContent).toBe("");
+    expect(parentSawEscape).toBe(false);
+
+    // Reopen and click to insert @bob with trailing space and hide the menu.
+    t.textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(list.hidden).toBe(false));
+    list.querySelectorAll<HTMLElement>('[role="option"]')[0].click();
     expect(t.textarea.value).toBe("Hey @bob ");
     expect(list.hidden).toBe(true);
+    expect(live.textContent).toBe("");
   });
 
   it("tolerates 404 or empty participants gracefully", async () => {

@@ -180,4 +180,88 @@ describe("stepping through the runs", () => {
       globalThis.matchMedia = was;
     }
   });
+  it("stays on the Team tab when stepping on a room with no runs", () => {
+    document.body.replaceChildren();
+    const teamEl = document.createElement("section");
+    const pane = mountRailPane({ select: () => {}, team: { el: teamEl } });
+    document.body.append(pane.body);
+    pane.show(undefined, "Active", Date.now());
+    pane.openTeam();
+    expect(pane.activeTab()).toBe("team");
+    expect(pane.step(1)).toBe(false);
+    expect(pane.activeTab()).toBe("team");
+  });
+});
+
+describe("narrow-screen Team drawer interactions", () => {
+  const withNarrow = (fn: () => void) => {
+    const was = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q })) as unknown as typeof matchMedia;
+    try { fn(); } finally { globalThis.matchMedia = was; }
+  };
+
+  it("tracks isTeamVisible, shows unread cue on mobile .rail-dots when closed on Team, and calls onOpen on reopen", () => {
+    document.body.replaceChildren();
+    withNarrow(() => {
+      const teamEl = document.createElement("section");
+      let opened = 0;
+      const pane = mountRailPane({ select: () => {}, team: { el: teamEl, onOpen: () => { opened++; } } });
+      document.body.append(pane.body);
+      pane.show(flow, "running", Date.now());
+      const dots = pane.body.querySelector<HTMLButtonElement>(".rail-dots")!;
+
+      // Open drawer, switch to Team, then close drawer.
+      dots.click();
+      expect(pane.isTeamVisible()).toBe(false);
+      pane.rail.el.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!.click();
+      expect(pane.isTeamVisible()).toBe(true);
+      expect(opened).toBe(1);
+
+      pane.closeDrawer();
+      expect(pane.rail.el.classList.contains("open")).toBe(false);
+      expect(pane.activeTab()).toBe("team");
+      expect(pane.isTeamVisible()).toBe(false);
+
+      // A Team comment arriving while drawer is closed on Team marks unread on both tab and .rail-dots.
+      pane.markTeamUnread();
+      expect(pane.rail.el.querySelector<HTMLElement>(".rail-tab-unread")!.hidden).toBe(false);
+      expect(dots.querySelector(".rail-dots-unread")).not.toBeNull();
+      expect(dots.getAttribute("aria-label")).toContain("unread Team messages");
+
+      // Reopening the drawer directly onto Team clears unread and fires onOpen once.
+      dots.click();
+      expect(pane.isTeamVisible()).toBe(true);
+      expect(pane.rail.el.querySelector<HTMLElement>(".rail-tab-unread")!.hidden).toBe(true);
+      expect(dots.querySelector(".rail-dots-unread")).toBeNull();
+      expect(opened).toBe(2);
+
+      // Programmatic openTeam on mobile when closed fires onOpen once, not twice.
+      pane.closeDrawer();
+      pane.openTeam();
+      expect(pane.rail.el.classList.contains("open")).toBe(true);
+      expect(opened).toBe(3);
+    });
+  });
+
+  it("ignores Escape on the drawer when a child already prevented default", () => {
+    document.body.replaceChildren();
+    withNarrow(() => {
+      const teamEl = document.createElement("section");
+      const child = document.createElement("textarea");
+      child.addEventListener("keydown", (e) => { if (e.key === "Escape") e.preventDefault(); });
+      teamEl.append(child);
+      const pane = mountRailPane({ select: () => {}, team: { el: teamEl } });
+      document.body.append(pane.body);
+      pane.sync();
+      pane.openTeam();
+      expect(pane.rail.el.classList.contains("open")).toBe(true);
+
+      child.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(pane.rail.el.classList.contains("open")).toBe(true);
+
+      // Unhandled Escape still closes the drawer.
+      pane.rail.el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(pane.rail.el.classList.contains("open")).toBe(false);
+    });
+  });
 });

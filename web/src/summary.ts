@@ -150,7 +150,7 @@ export interface Summary {
   // question: a task the scoper bounced waits on its issue's author (scoper SC8); id is the issue
   // number, url the issue, author its author's GitHub login. approve: a merge need a maintainer's
   // approval settles (approveToMerge).
-  needsYou: { kind: "plan_confirmation" | "plan_review" | "approval" | "question" | "merge" | "review" | "failed_check" | "recovery" | "hold";
+  needsYou: { kind: "plan_confirmation" | "plan_review" | "approval" | "question" | "mention" | "merge" | "review" | "failed_check" | "recovery" | "hold";
     type?: string; act?: string;
     id: string; what: string; head?: string; deadline?: string; url: string; author?: string; approve?: boolean;
     deeper?: { workflow: string; ceilingMicroUSD?: number }; retryHeld?: boolean }[];
@@ -328,6 +328,7 @@ export function needsItems(s: Summary): NeedItem[] {
     // approve: under approveToMerge an approval of the current commit merges it (#308, #310).
     if (n.kind === "merge") out.push({ ...base, action: { kind: "merge", label: n.approve ? "approve the head on the pull request" : "open the pull request", url: n.url } });
     if (n.kind === "question") out.push({ ...base, action: { kind: "answer", label: "answer on the issue", url: n.url } });
+    if (n.kind === "mention") out.push({ ...base, action: { kind: "mention", label: "open the Team tab", url: n.url } });
     if (n.kind === "plan_confirmation") out.push({ ...base, action: { kind: "comment", label: "comment on the issue", url: n.url } });
     if (n.kind === "plan_review") out.push({ ...base, action: { kind: "plan", label: "review the plan on the issue", url: n.url } });
     if (n.kind === "recovery") out.push({ ...base, action: { kind: "retry", label: "retry the task or close the room", url: n.url } });

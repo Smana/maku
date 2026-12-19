@@ -644,6 +644,7 @@ describe("mountComposer", () => {
     expect(send.disabled).toBe(false);
     c.state.apply(ev(9, "state_changed", { kind: "room_phase", phase: "Closed", reason: "owner" }));
     c.controls.refresh();
+    expect(c.dock.hidden).toBe(true);
     for (const f of [c.field("text"), c.field("delivery"), send]) expect(shown(f)).toBe(false);
   });
 

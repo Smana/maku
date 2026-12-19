@@ -123,6 +123,7 @@ export class RoomState {
         break;
       }
       case "message":
+        if (p.kind === "team_comment") break;
         if (ev.actor.kind === "agent" || ev.actor.kind === "human") {
           const said: Latest = { seq: ev.seq, text: firstLine(String(p.text ?? "")), status: "message", ts: ev.ts, ...role(ev) };
           const owner = ev.actor.kind === "agent" && ev.runId ? `agent:${ev.runId}` : ev.actor.id;

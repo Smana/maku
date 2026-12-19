@@ -141,7 +141,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     snap: () => snap,
     summary: () => summary,
     get: o.get,
-    onPromote: (plainText) => composer?.prefillGuide(plainText),
+    onPromote: (plainText) => {
+      pane.closeDrawer();
+      composer?.prefillGuide(plainText);
+    },
     onCountChange: (n) => pane.setTeamCount(n),
   });
   // The transcript's view (Narrative or Activity) heads it, outside main: mountViews wipes main.
@@ -155,7 +158,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         onOpen: () => {
           team.onOpen();
           void markMentionsRead(id, o.get).then((read) => {
-            if (!stopped && read > 0) void needsPanelView.refresh();
+            if (!stopped && read > 0) void needsPanelView.refresh(true);
           }).catch(() => {});
         },
       },
@@ -521,15 +524,18 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       land();
     },
     onEvent: (e) => {
-      const at = Date.parse(e.ts);
-      if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
+      const isTeamComment = e.type === "message" && e.payload?.kind === "team_comment";
+      if (!isTeamComment) {
+        const at = Date.parse(e.ts);
+        if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
+      }
       views.apply(e);
       if (team.apply(e) && e.seq > mark) {
-        if (pane.activeTab() === "runs") {
+        if (!pane.isTeamVisible()) {
           pane.markTeamUnread();
         } else if (Array.isArray(e.payload?.mentions) && e.payload.mentions.length > 0) {
           void markMentionsRead(id, o.get).then((read) => {
-            if (!stopped && read > 0) void needsPanelView.refresh();
+            if (!stopped && read > 0) void needsPanelView.refresh(true);
           }).catch(() => {});
         }
       }

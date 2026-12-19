@@ -36,8 +36,10 @@ export interface TeamPanel {
   focusInput(): void;
 }
 
-const GITHUB_ALPHA_LOGIN = /^[A-Za-z][A-Za-z0-9-]{0,38}$/;
-const MENTION_TOKEN_RE = /@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)/g;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GITHUB_ALPHA_LOGIN = /^[A-Za-z](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const MENTION_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const MENTION_TOKEN_RE = /@([A-Za-z0-9-]+)/g;
 const ACTIVE_MENTION_RE = /(?:^|[\s([{"'])@([A-Za-z0-9-]*)$/;
 const MAX_SUGGESTIONS = 8;
 
@@ -53,7 +55,7 @@ function validMentionAfter(rest: string): boolean {
   if (!rest) return true;
   const ch = rest[0];
   if (/[\p{L}\p{N}\p{M}]/u.test(ch)) return false;
-  if ("_@/[".includes(ch)) return false;
+  if ("_@/[-".includes(ch)) return false;
   if (ch === ".") {
     if (rest.length === 1) return true;
     const next = rest[1];
@@ -91,7 +93,7 @@ function highlightMentions(root: HTMLElement): void {
       const end = start + m[0].length;
       const before = start > 0 ? value[start - 1] : undefined;
       const after = value.slice(end);
-      if (!validMentionBefore(before) || !validMentionAfter(after)) continue;
+      if (!MENTION_LOGIN_RE.test(m[1]) || !validMentionBefore(before) || !validMentionAfter(after)) continue;
       if (start > last) frag.append(document.createTextNode(value.slice(last, start)));
       frag.append(el("span", { className: "team-mention", textContent: m[0] }));
       last = end;
@@ -142,7 +144,11 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   mentionList.setAttribute("role", "listbox");
   mentionList.setAttribute("aria-label", "Mention a teammate");
   textarea.setAttribute("aria-controls", listId);
-  textarea.setAttribute("aria-expanded", "false");
+
+  const mentionLive = el("span", { className: "sr-only team-mention-live" });
+  mentionLive.setAttribute("role", "status");
+  mentionLive.setAttribute("aria-live", "polite");
+  mentionLive.setAttribute("aria-atomic", "true");
 
   const notice = el("span", { className: "notice team-notice" });
   notice.setAttribute("role", "status");
@@ -155,12 +161,20 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
 
   const actions = el("div", { className: "team-actions" });
   actions.append(notice, sendBtn);
-  composer.append(mentionList, field, actions);
+  composer.append(mentionList, mentionLive, field, actions);
   root.append(heading, header, empty, list, composer);
 
   // Known principal -> GitHub login cache gathered from live presence frames.
   const knownLogins = new Map<string, string>();
-  const comments = new Map<number, { ev: RoomEvent; item: HTMLLIElement }>();
+  interface CommentEntry {
+    ev: RoomEvent;
+    item: HTMLLIElement;
+    authorWrap: HTMLSpanElement;
+    authorKey: string;
+    promoteBtn: HTMLButtonElement;
+    foot: HTMLElement;
+  }
+  const comments = new Map<number, CommentEntry>();
   let participants: string[] = [];
   let participantsLoaded = false;
   let participantsLoading = false;
@@ -171,7 +185,10 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   let over: "" | "bytes" | "frame" = "";
   let sent = { seq: 0, text: "" };
 
-  const canPromote = () => !!o.you() && o.you()!.role !== "watcher" && !o.state.sealed;
+  const canPromote = () => {
+    const role = o.you()?.role;
+    return (role === "collaborator" || role === "owner") && !o.state.sealed;
+  };
   const canComment = () => !!o.you() && !o.state.sealed;
 
   const absorbPresence = () => {
@@ -180,51 +197,58 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     }
   };
 
-  const authorElements = (ev: RoomEvent): HTMLElement[] => {
+  const resolveAuthor = (ev: RoomEvent): { key: string; nodes: HTMLElement[] } => {
     const viewer = o.you()?.principal;
     const id = ev.actor.id;
     if (viewer && id === viewer) {
       const span = el("span", { className: "team-author", textContent: "you" });
       span.title = id;
-      return [span];
+      return { key: "you", nodes: [span] };
     }
     const cached = knownLogins.get(id);
     if (cached) {
       const span = el("span", { className: "team-author", textContent: `@${cached}` });
       span.title = id;
-      return [span];
+      return { key: `login:${cached}`, nodes: [span] };
     }
     if (id.startsWith("github:")) {
       const login = id.slice("github:".length);
       const span = el("span", { className: "team-author", textContent: `@${login}` });
       span.title = id;
-      return [span];
+      return { key: `gh:${login}`, nodes: [span] };
     }
     if (id.startsWith("human:")) {
       const tail = id.slice("human:".length);
-      if (GITHUB_ALPHA_LOGIN.test(tail)) {
+      if (GITHUB_ALPHA_LOGIN.test(tail) && !UUID_RE.test(tail)) {
         const span = el("span", { className: "team-author", textContent: `@${tail}` });
         span.title = id;
-        return [span];
+        return { key: `alpha:${tail}`, nodes: [span] };
       }
       const short = idTail(id);
       const span = el("span", { className: "team-author", textContent: short });
       span.title = id;
-      return short.includes("…") ? [span, el("span", { className: "sr-only", textContent: id })] : [span];
+      return {
+        key: `short:${id}`,
+        nodes: short.includes("…") ? [span, el("span", { className: "sr-only", textContent: id })] : [span],
+      };
     }
-    const span = el("span", { className: "team-author", textContent: actorName(ev.actor, viewer) });
+    const name = actorName(ev.actor, viewer);
+    const span = el("span", { className: "team-author", textContent: name });
     span.title = id;
-    return [span];
+    return { key: `actor:${name}`, nodes: [span] };
   };
 
-  const buildItem = (ev: RoomEvent): HTMLLIElement => {
+  const buildEntry = (ev: RoomEvent): CommentEntry => {
     const p = ev.payload ?? {};
     const plainText = String(p.text ?? "");
     const li = el("li", { className: "team-msg" });
     li.dataset.seq = String(ev.seq);
 
     const head = el("header", { className: "team-msg-head" });
-    head.append(...authorElements(ev));
+    const author = resolveAuthor(ev);
+    const authorWrap = el("span", { className: "team-author-wrap" });
+    authorWrap.append(...author.nodes);
+    head.append(authorWrap);
     const via = viaLabel(p.via);
     if (via) head.append(el("span", { className: `chip team-via ${via.cls}`, textContent: via.text }));
     const ts = el("time", { className: "t-time", textContent: new Date(ev.ts).toLocaleTimeString() });
@@ -247,13 +271,33 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     if (ev.redactions?.length) {
       li.append(el("div", { className: "redacted", textContent: `redacted: ${ev.redactions.join(", ")}` }));
     }
-    return li;
+    return { ev, item: li, authorWrap, authorKey: author.key, promoteBtn, foot };
   };
 
-  const renderOrder = () => {
-    const sorted = [...comments.entries()].sort((a, b) => a[0] - b[0]);
-    list.replaceChildren(...sorted.map(([, entry]) => entry.item));
-    empty.hidden = sorted.length > 0;
+  const upsertEntry = (entry: CommentEntry) => {
+    const seq = entry.ev.seq;
+    const prev = comments.get(seq);
+    if (prev) {
+      prev.item.replaceWith(entry.item);
+      comments.set(seq, entry);
+      return;
+    }
+    comments.set(seq, entry);
+    const last = list.lastElementChild as HTMLElement | null;
+    if (!last || seq > Number(last.dataset.seq)) {
+      list.append(entry.item);
+    } else {
+      let inserted = false;
+      for (let child = list.firstElementChild as HTMLElement | null; child; child = child.nextElementSibling as HTMLElement | null) {
+        if (Number(child.dataset.seq) > seq) {
+          list.insertBefore(entry.item, child);
+          inserted = true;
+          break;
+        }
+      }
+      if (!inserted) list.append(entry.item);
+    }
+    empty.hidden = comments.size > 0;
   };
 
   const syncSend = () => {
@@ -279,8 +323,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     activeIndex = 0;
     mentionList.hidden = true;
     mentionList.replaceChildren();
-    textarea.setAttribute("aria-expanded", "false");
-    textarea.removeAttribute("aria-activedescendant");
+    mentionLive.textContent = "";
   };
 
   const insertMention = (login: string) => {
@@ -312,8 +355,8 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     });
     mentionList.replaceChildren(...items);
     mentionList.hidden = false;
-    textarea.setAttribute("aria-expanded", "true");
-    textarea.setAttribute("aria-activedescendant", `${listId}-opt-${activeIndex}`);
+    const noun = matches.length === 1 ? "suggestion" : "suggestions";
+    mentionLive.textContent = `${matches.length} ${noun}, @${matches[activeIndex]} selected (${activeIndex + 1} of ${matches.length})`;
   };
 
   const updateMentions = () => {
@@ -394,6 +437,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
       }
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         closeMentions();
         return;
       }
@@ -434,10 +478,13 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     if (composer.hidden) closeMentions();
     const promoteAllowed = canPromote();
     for (const entry of comments.values()) {
-      const btn = entry.item.querySelector<HTMLButtonElement>(".team-promote");
-      const foot = entry.item.querySelector<HTMLElement>(".team-msg-foot");
-      if (btn) btn.hidden = !promoteAllowed;
-      if (foot) foot.hidden = !promoteAllowed;
+      const nextAuthor = resolveAuthor(entry.ev);
+      if (nextAuthor.key !== entry.authorKey) {
+        entry.authorWrap.replaceChildren(...nextAuthor.nodes);
+        entry.authorKey = nextAuthor.key;
+      }
+      entry.promoteBtn.hidden = !promoteAllowed;
+      entry.foot.hidden = !promoteAllowed;
     }
     syncSend();
   };
@@ -448,8 +495,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
       if (ev.type !== "message" || ev.payload?.kind !== "team_comment") return false;
       absorbPresence();
       const prevCount = comments.size;
-      comments.set(ev.seq, { ev, item: buildItem(ev) });
-      renderOrder();
+      upsertEntry(buildEntry(ev));
       if (comments.size !== prevCount) o.onCountChange?.(comments.size);
       return true;
     },
