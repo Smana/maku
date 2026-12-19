@@ -93,6 +93,12 @@ func (s *Server) taskBlock(ctx context.Context, p authn.Principal, env taskEnvel
 		in.Need = &summary.Need{Kind: "question", What: env.Question.Text}
 		in.Next = "answer here, or on the task page."
 		agent = "Call answer with this task; its form shows the question."
+	case cond == condMentioned:
+		in.State = roomview.BlockNeedsYou
+		in.Status = "Mentioned in Team"
+		in.Need = &summary.Need{Kind: summary.NeedMention, What: "you were mentioned in Team"}
+		in.Next = "open the Team tab on the task page to reply."
+		agent = "Tell the developer they were mentioned in Team and show the task page link; never reply into Team for them."
 	case len(env.NeedsYou) > 0:
 		in.State = roomview.BlockNeedsYou
 		need := env.NeedsYou[0]

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/mcpwire"
@@ -21,31 +22,36 @@ import (
 )
 
 const (
-	waitDefault  = 300 * time.Second
-	waitMax      = 1800 * time.Second
-	maxWatched   = 20
-	waitPoll     = 5 * time.Second
-	waitMaxPoll  = 30 * time.Second
-	waitPrefix   = "wait."
-	condNeedsYou = "needs_you"
-	condPROpened = "pr_opened"
-	condEnded    = "ended"
-	condTimeout  = "timeout"
+	waitDefault   = 300 * time.Second
+	waitMax       = 1800 * time.Second
+	maxWatched    = 20
+	waitPoll      = 5 * time.Second
+	waitMaxPoll   = 30 * time.Second
+	waitPrefix    = "wait."
+	condNeedsYou  = "needs_you"
+	condPROpened  = "pr_opened"
+	condMentioned = "mentioned"
+	condEnded     = "ended"
+	condTimeout   = "timeout"
 )
-const waitDescription = "Follow a task until it needs the developer, opens a pull request, or ends."
+const waitDescription = "Follow a task or project until it needs the developer, opens a pull request, mentions them, or ends."
 
-var waitSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"timeout":{"type":"integer","minimum":1,"maximum":1800}}}`)
+var waitSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"project":{"type":"string","minLength":1,"maxLength":512,"description":"a project's 8-character id, owner/name#N, or umbrella issue URL; mutually exclusive with task"},"timeout":{"type":"integer","minimum":1,"maximum":1800}}}`)
 
 type waitToolArgs struct {
 	Task    string `json:"task"`
+	Project string `json:"project"`
 	Timeout *int   `json:"timeout"`
 }
 
 func (s *Server) waitArguments(ctx context.Context, p authn.Principal, args json.RawMessage) (waitToolArgs, time.Duration, error) {
 	var a waitToolArgs
-	bad := toolError("invalid_arguments: task is a task id, timeout is 1 to 1800 seconds")
+	bad := toolError("invalid_arguments: task is a task id, project is a project selector, timeout is 1 to 1800 seconds")
 	if mcpwire.DecodeArgs(args, &a) != nil {
 		return a, 0, bad
+	}
+	if a.Task != "" && a.Project != "" {
+		return a, 0, toolError("invalid_arguments: pass either task or project, not both")
 	}
 	if a.Task != "" {
 		id, err := s.resolveTaskRef(ctx, p, a.Task)
@@ -56,6 +62,13 @@ func (s *Server) waitArguments(ctx context.Context, p authn.Principal, args json
 			return a, 0, bad
 		}
 		a.Task = id
+	}
+	if a.Project != "" {
+		view, _, err := s.resolveProject(ctx, p, a.Project)
+		if err != nil {
+			return a, 0, err
+		}
+		a.Project = view.ID
 	}
 	ttl := waitDefault
 	if a.Timeout != nil {
@@ -68,11 +81,12 @@ func (s *Server) waitArguments(ctx context.Context, p authn.Principal, args json
 }
 
 type waitMark struct {
-	Room  string `json:"r"`
-	Needs int    `json:"n,omitempty"`
-	Need  string `json:"d,omitempty"`
-	PR    bool   `json:"p,omitempty"`
-	Ended bool   `json:"e,omitempty"`
+	Room           string `json:"r"`
+	Needs          int    `json:"n,omitempty"`
+	Need           string `json:"d,omitempty"`
+	PR             bool   `json:"p,omitempty"`
+	Ended          bool   `json:"e,omitempty"`
+	UnreadMentions int    `json:"u,omitempty"`
 }
 
 func needKey(id string) string {
@@ -85,16 +99,28 @@ func needKey(id string) string {
 func rowEnded(r roomRow) bool {
 	return r.State == summary.StateDone || r.State == summary.StateFailed || r.State == summary.StateStopped
 }
-func markOf(r roomRow) waitMark {
-	m := waitMark{Room: r.ID, Needs: min(r.NeedsYou, 999), PR: r.PR > 0, Ended: rowEnded(r)}
+func markOf(r roomRow, unreadMentions int) waitMark {
+	m := waitMark{
+		Room:           r.ID,
+		Needs:          min(r.NeedsYou, 999),
+		PR:             r.PR > 0,
+		Ended:          rowEnded(r),
+		UnreadMentions: min(max(unreadMentions, 0), 999),
+	}
 	if r.Need != nil {
 		m.Need = needKey(r.Need.ID)
 	}
 	return m
 }
-func (m waitMark) condition(now roomRow) string {
+func (m waitMark) condition(now roomRow, unreadMentions int) string {
+	hasNewNeed := (now.NeedsYou > 0 && m.Needs == 0) || (now.Need != nil && needKey(now.Need.ID) != m.Need)
+	isMentionOnly := now.Need != nil && now.Need.Kind == summary.NeedMention
 	switch {
-	case (now.NeedsYou > 0 && m.Needs == 0) || (now.Need != nil && needKey(now.Need.ID) != m.Need):
+	case hasNewNeed && now.Need != nil && !isMentionOnly:
+		return condNeedsYou
+	case unreadMentions > m.UnreadMentions:
+		return condMentioned
+	case hasNewNeed:
 		return condNeedsYou
 	case !m.PR && now.PR > 0:
 		return condPROpened
@@ -124,10 +150,10 @@ func (t waitTask) rooms() []string {
 	}
 	return ids
 }
-func (t waitTask) hit(rows map[string]roomRow) (room, cond string) {
+func (t waitTask) hit(rows map[string]roomRow, mentions map[string]int) (room, cond string) {
 	for _, m := range t.Marks {
 		if now, ok := rows[m.Room]; ok {
-			if c := m.condition(now); c != "" {
+			if c := m.condition(now, mentions[m.Room]); c != "" {
 				return m.Room, c
 			}
 		}
@@ -145,16 +171,75 @@ func decodeWaitTask(id string, p authn.Principal, now time.Time) (waitTask, bool
 		return waitTask{}, false
 	}
 	for _, m := range t.Marks {
-		if !envelope.ValidID(m.Room) || m.Needs < 0 || m.Needs > 999 || (m.Need != "" && len(m.Need) != 8) {
+		if !envelope.ValidID(m.Room) || m.Needs < 0 || m.Needs > 999 || (m.Need != "" && len(m.Need) != 8) || m.UnreadMentions < 0 || m.UnreadMentions > 999 {
 			return waitTask{}, false
 		}
 	}
 	return t, true
 }
-func (s *Server) waitRows(ctx context.Context, p authn.Principal, rooms []string) (map[string]roomRow, error) {
-	rows, _, err := s.roomRows(ctx, p, &roomFilter{mine: len(rooms) == 0})
+
+// unreadMentionCounts returns the caller's unread team_mentions count for each room in rows, or
+// nil when mentions are unwired, the caller has no linked login, or the lookup fails.
+func (s *Server) unreadMentionCounts(ctx context.Context, p authn.Principal, rows map[string]roomRow) map[string]int {
+	if s.Mentions == nil || p.Sponsored || p.Kind != envelope.ActorHuman || len(rows) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(rows))
+	for id := range rows {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	// Prefer rooms with a repository first so Identity.Login can resolve the login even before
+	// CachedLogin is warm.
+	var login string
+	tries := 0
+	for _, withRepo := range []bool{true, false} {
+		for _, id := range ids {
+			if tries >= maxLoginTries || login != "" {
+				break
+			}
+			repo := rows[id].Repository
+			if (repo != "") != withRepo {
+				continue
+			}
+			tries++
+			var room *v1alpha1.Room
+			if repo != "" {
+				room = &v1alpha1.Room{Spec: v1alpha1.RoomSpec{Repository: repo}}
+			}
+			if l := s.actorAuthorLogin(ctx, room, p); l != "" {
+				login = l
+			}
+		}
+	}
+	if login == "" {
+		return nil
+	}
+	ms, err := s.Mentions.UnreadMentions(ctx, login, "")
 	if err != nil {
-		return nil, err
+		s.log().WarnContext(ctx, "wait: unread mentions unreadable", errAttr(err))
+		return nil
+	}
+	counts := make(map[string]int, len(ms))
+	for _, m := range ms {
+		if _, watched := rows[m.RoomID]; watched {
+			counts[m.RoomID]++
+		}
+	}
+	return counts
+}
+
+func (s *Server) waitRows(ctx context.Context, p authn.Principal, rooms []string, project string) (map[string]roomRow, map[string]int, error) {
+	f := &roomFilter{mine: len(rooms) == 0 && project == "", project: project}
+	if len(rooms) > 0 {
+		f.only = make(map[string]bool, len(rooms))
+		for _, id := range rooms {
+			f.only[id] = true
+		}
+	}
+	rows, _, err := s.roomRows(ctx, p, f)
+	if err != nil {
+		return nil, nil, err
 	}
 	if len(rooms) == 0 {
 		rows = slices.DeleteFunc(rows, rowEnded)
@@ -167,19 +252,21 @@ func (s *Server) waitRows(ctx context.Context, p authn.Principal, rooms []string
 			out[r.ID] = r
 		}
 	}
-	return out, nil
+	return out, s.unreadMentionCounts(ctx, p, out), nil
 }
-func (s *Server) waitBase(ctx context.Context, p authn.Principal, task string, ttl time.Duration) (t waitTask, nothing any, err error) {
+func (s *Server) waitBase(ctx context.Context, p authn.Principal, task, project string, ttl time.Duration) (t waitTask, nothing any, err error) {
 	var rooms []string
 	if task != "" {
 		rooms = []string{task}
 	}
-	rows, err := s.waitRows(ctx, p, rooms)
+	rows, mentions, err := s.waitRows(ctx, p, rooms, project)
 	switch {
 	case err != nil:
 		return t, nil, err
 	case task != "" && len(rows) == 0:
 		return t, nil, toolError("unknown_task: " + task + " is not one of the tasks you can see")
+	case project != "" && len(rows) == 0:
+		return t, viewResult{text: "This project has no open tasks to follow.", data: map[string]any{"task": "", "project": project, "condition": "none"}}, nil
 	case len(rows) == 0:
 		return t, viewResult{text: "You have no open tasks to follow.", data: map[string]any{"task": "", "condition": "none"}}, nil
 	}
@@ -190,7 +277,7 @@ func (s *Server) waitBase(ctx context.Context, p authn.Principal, task string, t
 	slices.Sort(ids)
 	t = waitTask{V: 1, By: p.ID, Created: s.now().UnixMilli(), TTL: ttl.Milliseconds()}
 	for _, id := range ids {
-		t.Marks = append(t.Marks, markOf(rows[id]))
+		t.Marks = append(t.Marks, markOf(rows[id], mentions[id]))
 	}
 	for len(t.id()) > maxTaskID && len(t.Marks) > 1 {
 		t.Marks = t.Marks[:len(t.Marks)-1]
@@ -213,11 +300,11 @@ func (s *Server) waitBounded(ctx context.Context, p authn.Principal, t waitTask,
 			return nil, ctx.Err()
 		case <-fired:
 		}
-		rows, err := s.waitRows(ctx, p, t.rooms())
+		rows, mentions, err := s.waitRows(ctx, p, t.rooms(), "")
 		if err != nil {
 			return nil, err
 		}
-		if room, cond := t.hit(rows); cond != "" {
+		if room, cond := t.hit(rows, mentions); cond != "" {
 			s.countWait(ctx, "bounded", cond)
 			return s.waitDone(ctx, p, room, cond), nil
 		}
@@ -269,6 +356,8 @@ func (s *Server) waitDone(ctx context.Context, p authn.Principal, room, cond str
 	switch {
 	case env.Question != nil:
 		data["next"] = "call answer with the task"
+	case cond == condMentioned:
+		data["next"] = "tell the developer they were mentioned in Team on the task page"
 	case len(env.NeedsYou) > 0 && env.NeedsYou[0].Kind == "approval":
 		if link := env.NeedsYou[0].URL; taskAllowedURL(link, s.PublicURL) {
 			data["link"] = link
@@ -287,7 +376,7 @@ func (s *Server) waitTool(ctx context.Context, p authn.Principal, args json.RawM
 	if err != nil {
 		return nil, err
 	}
-	t, nothing, err := s.waitBase(ctx, p, a.Task, ttl)
+	t, nothing, err := s.waitBase(ctx, p, a.Task, a.Project, ttl)
 	if err != nil || nothing != nil {
 		return nothing, err
 	}
@@ -306,7 +395,7 @@ func (s *Server) waitToolEntry() mcpTool {
 func (s *Server) countWait(ctx context.Context, mode, cond string) {
 	outcome := "settled"
 	switch cond {
-	case condNeedsYou, condPROpened:
+	case condNeedsYou, condPROpened, condMentioned:
 		outcome = "needs_you"
 	case condTimeout:
 		outcome = "timeout"
@@ -319,12 +408,12 @@ func (s *Server) countWait(ctx context.Context, mode, cond string) {
 func (s *Server) waitTaskStatus(ctx context.Context, p authn.Principal, t waitTask) (view taskView, result map[string]any, cond string, err error) {
 	now := s.now()
 	view = taskView{TaskID: t.id(), Status: taskWorking, CreatedAt: time.UnixMilli(t.Created).UTC(), LastUpdatedAt: now.UTC(), TTL: t.TTL, PollInterval: taskPoll.Milliseconds(), StatusMessage: "following tasks"}
-	rows, err := s.waitRows(ctx, p, t.rooms())
+	rows, mentions, err := s.waitRows(ctx, p, t.rooms(), "")
 	if err != nil {
 		return view, nil, "", err
 	}
 	var done blockResult
-	room, cond := t.hit(rows)
+	room, cond := t.hit(rows, mentions)
 	switch {
 	case cond != "":
 		done = s.waitDone(ctx, p, room, cond)
@@ -352,7 +441,7 @@ func (s *Server) startWait(ctx context.Context, w http.ResponseWriter, id json.R
 	if opts.TTL != nil {
 		ttl = time.Duration(min(max(*opts.TTL, minTailWait.Milliseconds()), waitMax.Milliseconds())) * time.Millisecond
 	}
-	t, nothing, err := s.waitBase(ctx, p, a.Task, ttl)
+	t, nothing, err := s.waitBase(ctx, p, a.Task, a.Project, ttl)
 	if err != nil || nothing != nil {
 		s.writeTool(ctx, w, id, p, mcpwire.Wait, nothing, err)
 		return
