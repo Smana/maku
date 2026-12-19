@@ -46,6 +46,22 @@ func TestLiftDemotionGuard(t *testing.T) {
 				w.SeedDemotions(t.Context(), "o/r", map[string]string{"docs-links": "abc"})
 			},
 			want: func(t *testing.T, w *Watch) string { return digest(t, w, looserDocs) }, demoted: 1},
+		"an invalid latest read refuses the lift": {
+			setup: func(t *testing.T, w *Watch) {
+				relaxed(t, w)
+				w.Observe(t.Context(), "o/r", []byte("factory: aws-0\nclasses: [no]\n"))
+			},
+			want: func(t *testing.T, w *Watch) string { return digest(t, w, looserDocs) }, demoted: 1},
+		"a read that is invalid yet carries classes refuses the lift": {
+			setup: func(t *testing.T, w *Watch) {
+				relaxed(t, w)
+				w.mu.Lock()
+				s := w.state["o/r"]
+				s.Err = ErrInvalid
+				w.state["o/r"] = s
+				w.mu.Unlock()
+			},
+			want: func(t *testing.T, w *Watch) string { return digest(t, w, looserDocs) }, demoted: 1},
 		"no demotion is a no-op": {
 			setup: func(t *testing.T, w *Watch) { w.Observe(t.Context(), "o/r", []byte(liveDocs)) },
 			want:  func(t *testing.T, w *Watch) string { return digest(t, w, liveDocs) }},
@@ -110,5 +126,29 @@ func TestServedIsTheLastRead(t *testing.T) {
 	sum := sha256.Sum256([]byte(looserDocs))
 	if !ok || s.Digest != want || s.Hash != hex.EncodeToString(sum[:]) || !s.Live || !s.Demoted {
 		t.Fatalf("%+v %v", s, ok)
+	}
+}
+
+// Served is false for an invalid last read and for a class the read does not resolve.
+func TestServedRefusesInvalidAndUnresolved(t *testing.T) {
+	w, _, _ := authorityRig()
+	w.Observe(t.Context(), "o/r", []byte(liveDocs))
+	if _, ok := w.Served("o/r", "nope"); ok {
+		t.Fatal("an unresolved class was served")
+	}
+	w.Observe(t.Context(), "o/r", []byte("factory: aws-0\nclasses: [no]\n"))
+	if s, ok := w.Served("o/r", "docs-links"); ok {
+		t.Fatalf("an invalid last read was served: %+v", s)
+	}
+}
+
+// Digest treats a nil and an empty approval subset alike, as resolvedChange does.
+func TestDigestNilAndEmptyApprovalAgree(t *testing.T) {
+	r := Resolved{}
+	r.Approval = nil
+	a := Digest(r)
+	r.Approval = []string{}
+	if b := Digest(r); a != b {
+		t.Fatalf("nil and empty approval digest differently: %s %s", a, b)
 	}
 }

@@ -19,6 +19,9 @@ var ErrNotResolved = errors.New("mergepolicy: the file does not resolve the clas
 // class and its approval subset, never the policy generation. A promotion's want is this digest
 // (RP4): the class is what is promoted, so a comment or another class's edit leaves it unchanged.
 func Digest(r Resolved) string {
+	if r.Approval == nil {
+		r.Approval = []string{} // resolvedChange's slices.Equal sees nil and empty alike
+	}
 	sum := sha256.Sum256([]byte(jsonOf(struct {
 		Class    config.Class `json:"class"`
 		Approval []string     `json:"approval"`
@@ -27,7 +30,7 @@ func Digest(r Resolved) string {
 }
 
 // DigestOf is the Digest of class as body resolves it for repository under the current config:
-// the want of a promotion that proposes body. ErrNotResolved when body does not resolve it.
+// the want of a promotion that proposes body. ErrNotResolved when the repository has no listed bindings or body does not resolve the class.
 func (w *Watch) DigestOf(repository string, body []byte, class string) (string, error) {
 	cfg := w.Cfg.Current()
 	rc := w.listed(cfg, repository)
