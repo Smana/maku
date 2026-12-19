@@ -25,6 +25,9 @@ const (
 	settle = 10 * time.Minute
 	// orphanAfter is how long an intent may wait for its pull request (RP12).
 	orphanAfter = time.Hour
+	// clockSkew is how far the factory's clock, which stamps EvidenceAt, may run ahead of GitHub's,
+	// which stamps MergedAt: evidence counts as read after a merge only past it.
+	clockSkew = 30 * time.Second
 )
 
 // The comments a changed promotion gets, once (RP8): the intent's head and class, never the pull
@@ -43,6 +46,14 @@ type LiftWatch interface {
 
 var _ LiftWatch = (*mergepolicy.Watch)(nil)
 
+// EvidenceReads asks for a repository's evidence as read at or after since, in the background;
+// evidence.Service.ReadSince.
+type EvidenceReads interface {
+	ReadSince(ctx context.Context, repository string, since time.Time) bool
+}
+
+var _ EvidenceReads = (*evidence.Service)(nil)
+
 // PRForge reads a promotion pull request and comments on it, as the factory App.
 type PRForge interface {
 	PullRequest(ctx context.Context, number int) (forge.PR, error)
@@ -60,6 +71,9 @@ type Recognizer struct {
 	Intents Intents
 	Watch   LiftWatch
 	Reports Reports
+	// Evidence is asked for a read when the report's evidence predates a merge; nil waits for the
+	// next scheduled read.
+	Evidence EvidenceReads
 	// Forge is the repository's factory App connection; false leaves its intents for a later pass.
 	Forge   func(repository string) (PRForge, bool)
 	Metrics Recorder
@@ -161,8 +175,9 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		if r.now().Sub(in.OpenedAt.Time) < orphanAfter {
 			return nil
 		}
-		if err := r.Intents.DropPromotion(ctx, repository, in.Class); err != nil && !errors.Is(err, statuswriter.ErrNoRepositoryObject) {
-			return fmt.Errorf("drop the orphan promotion of %s in %s: %w", in.Class, repository, err)
+		dropped, err := r.drop(ctx, repository, in)
+		if err != nil || !dropped {
+			return err
 		}
 		r.log().Info("repository merge policy promotion dropped: no pull request", "repository", repository, "class", in.Class, "head", in.Head)
 		return nil
@@ -180,8 +195,8 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	}
 	switch pr.State {
 	case "CLOSED":
-		if err := r.Intents.DropPromotion(ctx, repository, in.Class); err != nil && !errors.Is(err, statuswriter.ErrNoRepositoryObject) {
-			return fmt.Errorf("drop the closed promotion of %s in %s: %w", in.Class, repository, err)
+		if dropped, err := r.drop(ctx, repository, in); err != nil || !dropped {
+			return err
 		}
 		r.count(ctx, repository, in, OutcomeClosed, pr)
 		return nil
@@ -213,6 +228,16 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	ev, ok := classEvidence(rep, in.Class)
 	if !ok {
 		r.count(ctx, repository, in, OutcomeUnreadable, pr)
+		return nil
+	}
+	// A veto that landed between open and merge is in no evidence read before the merge: decide
+	// nothing on it, ask for a read, and come back (RP6).
+	if pr.MergedAt.IsZero() || rep.EvidenceAt.Before(pr.MergedAt.Add(clockSkew)) {
+		if r.Evidence != nil && !pr.MergedAt.IsZero() {
+			r.Evidence.ReadSince(ctx, repository, pr.MergedAt.Add(clockSkew))
+		}
+		r.log().Debug("repository merge policy promotion waits for evidence read after the merge", "repository", repository,
+			"class", in.Class, "pr", in.PullRequest, "head", in.Head)
 		return nil
 	}
 	if veto := vetoOf(ev); veto != "" { // RP6: the vetoes again, not the count
@@ -259,6 +284,31 @@ func (r *Recognizer) changed(ctx context.Context, f PRForge, repository string, 
 	return nil
 }
 
+// drop removes read, the intent as this pass read it, only while the stored intent is still read
+// (same state, head and pull request): a resume that recorded a pull request meanwhile keeps it. An
+// object deleted meanwhile took the intent with it.
+func (r *Recognizer) drop(ctx context.Context, repository string, read factoryv1.PromotionIntent) (bool, error) {
+	dropped, err := r.Intents.DropPromotionIf(ctx, repository, read.Class, func(old *factoryv1.PromotionIntent) bool {
+		return sameIntent(old, read)
+	})
+	if errors.Is(err, statuswriter.ErrNoRepositoryObject) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("drop the promotion of %s in %s: %w", read.Class, repository, err)
+	}
+	if !dropped {
+		r.log().Debug("repository merge policy promotion moved on during the pass", "repository", repository, "class", read.Class,
+			"pr", read.PullRequest, "head", read.Head)
+	}
+	return dropped, nil
+}
+
+// sameIntent is whether old, the stored intent, is still read as this pass read it.
+func sameIntent(old *factoryv1.PromotionIntent, read factoryv1.PromotionIntent) bool {
+	return old != nil && old.State == read.State && old.Head == read.Head && old.PullRequest == read.PullRequest
+}
+
 // finish moves read, the intent as this pass read it, to state, and counts outcome once. The write
 // is a compare-and-set: it holds only while the stored intent is still read (same state, head and
 // pull request), so an intent a newer request or another writer moved on is never overwritten, and
@@ -268,7 +318,7 @@ func (r *Recognizer) finish(ctx context.Context, repository string, read factory
 	next := read
 	next.State, next.Reason, next.LiftedHash = state, reason, lifted
 	wrote, err := r.Intents.PutPromotionIf(ctx, repository, next, func(old *factoryv1.PromotionIntent) bool {
-		return old != nil && old.State == read.State && old.Head == read.Head && old.PullRequest == read.PullRequest
+		return sameIntent(old, read)
 	})
 	if errors.Is(err, statuswriter.ErrNoRepositoryObject) {
 		return false, nil

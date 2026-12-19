@@ -1003,3 +1003,54 @@ func TestReportSingleflightsHeadRefresh(t *testing.T) {
 		t.Fatalf("DefaultBranch called %d times across %d concurrent Reports, want 1", got, n)
 	}
 }
+
+// ReadSince asks for evidence computed at or after since, for the promotion recognizer: it starts
+// one read in the background when the last good read began before since, and none while a read
+// runs, while the last good read is recent enough, or while a failure's backoff holds.
+func TestReadSince(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{"author:app/ogenki-agents": cleanPRs(2)}}
+	s := service(src, clock)
+	if err := s.Refresh(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	read := clock()
+	if s.ReadSince(t.Context(), repo, read) || s.ReadSince(t.Context(), repo, read.Add(-time.Minute)) {
+		t.Fatal("started a read while the last one is recent enough")
+	}
+	advance(time.Minute) // well within TTL: the scheduled read would not run yet
+	since := read.Add(30 * time.Second)
+	src.mu.Lock()
+	src.gate = make(chan struct{})
+	src.mu.Unlock()
+	if !s.ReadSince(t.Context(), repo, since) {
+		t.Fatal("no read started for evidence older than since")
+	}
+	if s.ReadSince(t.Context(), repo, since) {
+		t.Fatal("a second read started while one runs")
+	}
+	close(src.gate)
+	s.wait(t, repo)
+	r, err := s.Report(t.Context(), repo)
+	if err != nil || r.EvidenceAt == nil || r.EvidenceAt.Before(since) {
+		t.Fatalf("%+v %v", r.EvidenceAt, err)
+	}
+	src.mu.Lock()
+	src.gate, src.err = nil, errors.New("github: 502")
+	src.mu.Unlock()
+	advance(time.Minute)
+	if !s.ReadSince(t.Context(), repo, clock()) {
+		t.Fatal("no read started")
+	}
+	s.wait(t, repo)
+	if s.ReadSince(t.Context(), repo, clock()) {
+		t.Fatal("a read started inside a failure's backoff")
+	}
+	if s.ReadSince(t.Context(), "Acme/unknown", clock()) {
+		t.Fatal("a read started for a repository the config does not list")
+	}
+}

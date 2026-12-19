@@ -55,6 +55,14 @@ func mergedPR() forge.PR {
 		Title: prText, Body: prText, HeadRef: prText, HeadMessage: prText}
 }
 
+// fakeEvidenceReads records each request for evidence read after a time.
+type fakeEvidenceReads struct{ since []time.Time }
+
+func (f *fakeEvidenceReads) ReadSince(_ context.Context, _ string, since time.Time) bool {
+	f.since = append(f.since, since)
+	return true
+}
+
 func (r *heldRig) recognizer(f *fakePRForge) *Recognizer {
 	return &Recognizer{Cfg: r.s.Cfg, Intents: r.intents, Watch: r.watch, Reports: r.s.Reports, Metrics: r.metrics, Now: r.s.Now,
 		Forge: func(string) (PRForge, bool) { return f, true }}
@@ -428,5 +436,115 @@ func TestRecognizerStartAndKick(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Both drops are conditional on the intent as the pass read it: a resume that records a pull
+// request between the read and the drop keeps the intent, and nothing is counted.
+func TestRecognizeDropsOnlyTheIntentItRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before func(r *heldRig)
+		pr     func(pr *forge.PR)
+	}{
+		"an orphan a resume just gave its pull request": {
+			before: func(r *heldRig) { r.intents.by[strings.ToLower(heldRepo)][0].PullRequest = 0 }},
+		"a closed pull request whose intent moved on": {pr: func(pr *forge.PR) { pr.State = "CLOSED" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			if tc.before != nil {
+				tc.before(r)
+			}
+			pr := mergedPR()
+			if tc.pr != nil {
+				tc.pr(&pr)
+			}
+			r.intents.beforeDrop = func() { r.intents.by[strings.ToLower(heldRepo)][0].PullRequest = 94 }
+			if err := r.recognizer(&fakePRForge{pr: pr}).RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if in, ok := r.intent(); !ok || in.PullRequest != 94 || in.State != factoryv1.PromotionOpen || len(r.metrics.got) != 0 {
+				t.Fatalf("intent %+v (kept %v) outcomes %q", in, ok, r.metrics.got)
+			}
+		})
+	}
+}
+
+// A merge is decided only on evidence computed after it: evidence read before the merge leaves the
+// intent open, counts and says nothing, and asks for a read; a veto the later read finds is honoured.
+func TestRecognizeNeedsEvidenceReadAfterTheMerge(t *testing.T) {
+	for name, tc := range map[string]struct {
+		later func(e *evidence.Evidence) // the evidence a read after the merge finds
+		state string
+		out   []string
+	}{
+		"a wrong call found only after the merge vetoes": {
+			later: func(e *evidence.Evidence) { e.Bad, e.Blockers = 1, []string{evidence.BlockBadOutcome} },
+			state: factoryv1.PromotionVetoed, out: []string{"docs-links:vetoed"}},
+		"a drill lost after the merge vetoes": {
+			later: func(e *evidence.Evidence) { e.Drill, e.Blockers = evidence.DrillNone, []string{evidence.BlockNoDrill} },
+			state: factoryv1.PromotionVetoed, out: []string{"docs-links:vetoed"}},
+		"clean evidence after the merge recognises": {later: func(*evidence.Evidence) {},
+			state: factoryv1.PromotionRecognized, out: []string{"docs-links:recognized"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+			pr := mergedPR()
+			before := pr.MergedAt.Add(-time.Minute)
+			r.report.EvidenceAt = &before
+			f := &fakePRForge{pr: pr}
+			reads := &fakeEvidenceReads{}
+			rec := r.recognizer(f)
+			rec.Evidence = reads
+			for range 2 {
+				if err := rec.RecognizeOnce(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if in, _ := r.intent(); in.State != factoryv1.PromotionOpen || len(r.metrics.got) != 0 || len(f.comments) != 0 ||
+				len(r.watch.Demotions(heldRepo)) != 1 {
+				t.Fatalf("decided on evidence read before the merge: %+v outcomes %q comments %q", in, r.metrics.got, f.comments)
+			}
+			if len(reads.since) == 0 || reads.since[0].Before(pr.MergedAt) {
+				t.Fatalf("asked for evidence since %v, merged at %v", reads.since, pr.MergedAt)
+			}
+			after := heldNow
+			r.report.EvidenceAt = &after
+			tc.later(r.report.Classes[0].Evidence)
+			if err := rec.RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if in, _ := r.intent(); in.State != tc.state || !slices.Equal(r.metrics.got, tc.out) {
+				t.Fatalf("intent %+v outcomes %q", in, r.metrics.got)
+			}
+		})
+	}
+}
+
+// Evidence read just before the merge, inside the clock skew allowed between the factory and
+// GitHub, or a merge with no time, never decides.
+func TestRecognizeNeverDecidesOnEvidenceAtTheMergeEdge(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pr func(pr *forge.PR)
+	}{
+		"evidence read within the skew after the merge": {pr: func(pr *forge.PR) { pr.MergedAt = heldNow.Add(-clockSkew / 2) }},
+		"a merge GitHub gives no time":                  {pr: func(pr *forge.PR) { pr.MergedAt = time.Time{} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+			pr := mergedPR()
+			tc.pr(&pr)
+			if err := r.recognizer(&fakePRForge{pr: pr}).RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if in, _ := r.intent(); in.State != factoryv1.PromotionOpen || len(r.metrics.got) != 0 {
+				t.Fatalf("%+v outcomes %q", in, r.metrics.got)
+			}
+		})
 	}
 }

@@ -336,6 +336,10 @@ func TestPromotionEditsOfAVanishedObject(t *testing.T) {
 			return err
 		},
 		"drop": func(w *Writer) error { return w.DropPromotion(t.Context(), repo, "mine") },
+		"drop if": func(w *Writer) error {
+			_, err := w.DropPromotionIf(t.Context(), repo, "mine", func(*v1alpha1.PromotionIntent) bool { return true })
+			return err
+		},
 	}
 	for _, when := range []string{"before the write", "before the re-read"} {
 		for name, do := range edits {
@@ -372,5 +376,76 @@ func TestPromotionEditsOfAVanishedObject(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// DropPromotionIf decides on the stored intent as the write reads it: a resume that records the pull
+// request between the first read and the drop forces a conflict, the re-read intent reaches the
+// predicate, which refuses, and the intent is kept with the pull request the resume recorded.
+func TestDropPromotionIfDecidesOnTheRereadObject(t *testing.T) {
+	r := repoObj("r", repo, 1)
+	r.Status.Promotions = []v1alpha1.PromotionIntent{intent("mine", 0)}
+	first := true
+	var base client.WithWatch
+	w, b := putFixture(t, "ns", func(b client.WithWatch) client.Client {
+		base = b
+		return interceptor.NewClient(b, interceptor.Funcs{SubResourceUpdate: func(ctx context.Context, cl client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
+			if first {
+				first = false
+				var cur v1alpha1.Repository
+				if err := base.Get(ctx, client.ObjectKeyFromObject(o), &cur); err != nil {
+					t.Fatal(err)
+				}
+				cur.Status.Promotions[0].PullRequest = 93 // a resume, meanwhile
+				if err := base.Status().Update(ctx, &cur); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return cl.SubResource(sub).Update(ctx, o, opts...)
+		}})
+	}, r)
+	var seen []int
+	dropped, err := w.DropPromotionIf(t.Context(), repo, "mine", func(old *v1alpha1.PromotionIntent) bool {
+		seen = append(seen, old.PullRequest)
+		return old.PullRequest == 0
+	})
+	if err != nil || dropped {
+		t.Fatalf("dropped %v, err %v", dropped, err)
+	}
+	if !slices.Equal(seen, []int{0, 93}) {
+		t.Fatalf("the predicate saw %v", seen)
+	}
+	var got v1alpha1.Repository
+	if err := b.Get(t.Context(), client.ObjectKey{Namespace: "ns", Name: "r"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Status.Promotions) != 1 || got.Status.Promotions[0].PullRequest != 93 {
+		t.Fatalf("stored %+v", got.Status.Promotions)
+	}
+}
+
+// DropPromotionIf drops the class's intent when the predicate agrees, keeps the others, and never
+// asks about a class with no intent.
+func TestDropPromotionIfDropsWhenThePredicateHolds(t *testing.T) {
+	r := repoObj("r", repo, 1)
+	r.Status.Promotions = []v1alpha1.PromotionIntent{intent("mine", 5), intent("theirs", 6)}
+	w, b := putFixture(t, "ns", nil, r)
+	dropped, err := w.DropPromotionIf(t.Context(), repo, "mine", func(old *v1alpha1.PromotionIntent) bool { return old.PullRequest == 5 })
+	if err != nil || !dropped {
+		t.Fatalf("dropped %v, err %v", dropped, err)
+	}
+	dropped, err = w.DropPromotionIf(t.Context(), repo, "absent", func(*v1alpha1.PromotionIntent) bool {
+		t.Error("asked about a class with no intent")
+		return true
+	})
+	if err != nil || dropped {
+		t.Fatalf("absent: dropped %v, err %v", dropped, err)
+	}
+	var got v1alpha1.Repository
+	if err := b.Get(t.Context(), client.ObjectKey{Namespace: "ns", Name: "r"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Status.Promotions) != 1 || got.Status.Promotions[0].Class != "theirs" {
+		t.Fatalf("stored %+v", got.Status.Promotions)
 	}
 }

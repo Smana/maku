@@ -136,7 +136,10 @@ type fakeIntents struct {
 	beforePut func(p factoryv1.PromotionIntent)
 	// putErrFor fails the puts it answers an error for: an object that vanished before that write.
 	putErrFor func(p factoryv1.PromotionIntent) error
-	by        map[string][]factoryv1.PromotionIntent
+	// beforeDrop runs inside a drop before its predicate: another writer, between the recognizer's
+	// read and the drop's re-read.
+	beforeDrop func()
+	by         map[string][]factoryv1.PromotionIntent
 }
 
 func (f *fakeIntents) Promotions(_ context.Context, repo string) ([]factoryv1.PromotionIntent, bool, error) {
@@ -189,10 +192,23 @@ func (f *fakeIntents) PutPromotionIf(_ context.Context, repo string, p factoryv1
 	f.by[key] = ps
 	return true, nil
 }
-func (f *fakeIntents) DropPromotion(_ context.Context, repo, class string) error {
+
+// DropPromotionIf is statuswriter's conditional drop: ok decides on the intent as the drop reads it.
+func (f *fakeIntents) DropPromotionIf(_ context.Context, repo, class string, ok func(*factoryv1.PromotionIntent) bool) (bool, error) {
+	if f.beforeDrop != nil {
+		f.beforeDrop()
+	}
 	key := strings.ToLower(repo)
-	f.by[key] = slices.DeleteFunc(f.by[key], func(x factoryv1.PromotionIntent) bool { return x.Class == class })
-	return nil
+	i := slices.IndexFunc(f.by[key], func(x factoryv1.PromotionIntent) bool { return x.Class == class })
+	if i < 0 {
+		return false, nil
+	}
+	stored := f.by[key][i]
+	if !ok(&stored) {
+		return false, nil
+	}
+	f.by[key] = slices.Delete(f.by[key], i, i+1)
+	return true, nil
 }
 
 type fakeOutcomes struct{ got []string }

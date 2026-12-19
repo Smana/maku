@@ -102,9 +102,32 @@ func (w *Writer) PutPromotionIf(ctx context.Context, repository string, p v1alph
 
 // DropPromotion removes repository's intent for class; none is no error.
 func (w *Writer) DropPromotion(ctx context.Context, repository, class string) error {
-	return w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
-		return slices.DeleteFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == class }), nil
+	_, err := w.DropPromotionIf(ctx, repository, class, func(*v1alpha1.PromotionIntent) bool { return true })
+	return err
+}
+
+// DropPromotionIf removes repository's intent for class only when ok holds for it, and says whether
+// it removed one. As PutPromotionIf's, ok runs inside the write's conflict loop on the intent as
+// each attempt reads it (a copy), so a change another writer made meanwhile is decided on, never
+// dropped unseen. A class with no intent drops nothing and ok is not asked.
+func (w *Writer) DropPromotionIf(ctx context.Context, repository, class string, ok func(old *v1alpha1.PromotionIntent) bool) (bool, error) {
+	var dropped bool
+	err := w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
+		dropped = false
+		i := slices.IndexFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == class })
+		if i < 0 {
+			return ps, nil
+		}
+		if !ok(ps[i].DeepCopy()) {
+			return ps, nil // unchanged: editPromotions writes nothing
+		}
+		dropped = true
+		return slices.Delete(ps, i, i+1), nil
 	})
+	if err != nil {
+		return false, err
+	}
+	return dropped, nil
 }
 
 // editPromotions applies edit to the stored promotions through update: re-read on a conflict, so a

@@ -69,13 +69,14 @@ type PolicyWatch interface {
 }
 
 // Intents keeps promotion intents on Repository.status (RP11); the bool of Promotions is false
-// when no Repository object names the repository. PutPromotionIf is a compare-and-set: ok decides
-// on the class's stored intent as the write reads it, and the bool says whether it wrote.
+// when no Repository object names the repository. PutPromotionIf and DropPromotionIf are
+// compare-and-sets: ok decides on the class's stored intent as the write reads it, and the bool
+// says whether it wrote.
 type Intents interface {
 	Promotions(ctx context.Context, repository string) ([]factoryv1.PromotionIntent, bool, error)
 	AllPromotions(ctx context.Context) (map[string][]factoryv1.PromotionIntent, error)
 	PutPromotionIf(ctx context.Context, repository string, p factoryv1.PromotionIntent, ok func(old *factoryv1.PromotionIntent) bool) (bool, error)
-	DropPromotion(ctx context.Context, repository, class string) error
+	DropPromotionIf(ctx context.Context, repository, class string, ok func(old *factoryv1.PromotionIntent) bool) (bool, error)
 }
 
 var _ Intents = (*statuswriter.Writer)(nil)
