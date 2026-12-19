@@ -42,6 +42,7 @@ flowchart TD
 ## Contents
 
 - [How an upgrade runs](#upgrade-flow)
+- [On `main`, after v0.64.1](#unreleased)
 - [v0.64.1](#v0641)
 - [v0.64.0](#v0640)
 - [v0.63.1](#v0631)
@@ -108,6 +109,29 @@ flowchart TD
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## On `main`, after v0.64.1 {#unreleased}
+
+Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker, then
+`maku-factory`, then each developer's `maku`. No migration and no chart value changes.
+`Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`: a
+status field only, but an older CRD drops what the factory writes there.
+
+- **Promotion under repository authority.** On a repository under `classAuthority: repository`, a
+  shadow policy is now promoted, and a demoted one lifted, through a one-line pull request maku opens
+  and a maintainer merges unchanged
+  ([Merge policies]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})). Optionally, a
+  branch ruleset on `factory/promote-*` lets only the writer App push promotion branches.
+- **The merger App must not be the agents App.** Outside the demo, the factory refuses to start when
+  a repository's `merge.mergerLogin` names the same App as `agentsLogin`, compared without regard to
+  case: `<owner/name>: merge.mergerLogin must not be agentsLogin: "<login>" is the agents App, which
+  never writes a promotion (RP3)`. Set `merge.mergerLogin` to the merger App's own bot login, or to
+  `factoryLogin` when the merger signs with the factory App.
+- **Promotion refusals on the central path.** When the factory re-reads a promotion request, it
+  answers evidence still being read with `409 evidence_pending`, where it answered
+  `503 promotion_unavailable`. A policy no longer eligible answers `409 not_eligible` with its
+  `blockers`, where it also answered `503 promotion_unavailable`. A script that retried on `503`
+  should read the code: retry `evidence_pending` later, and clear each blocker before promoting again.
+
 ## v0.64.1
 
 Fixes from the reference install's live tests. No CRD change and no migration: upgrade the broker
@@ -157,8 +181,6 @@ developer's `maku`.
   [stop rules]({{< relref "/docs/operate/factory.md#hardening-non-code-outputs" >}}).
 
 ## v0.64.0
-
-<span id="unreleased"></span>
 
 Upgrade `agent-factory-crds` first, then the broker, then `maku-factory`, then each developer's
 `maku`. No migration. `Repository`, `Task` and `AgentRun` gain fields an older CRD refuses:
