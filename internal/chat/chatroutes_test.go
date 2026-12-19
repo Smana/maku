@@ -288,3 +288,28 @@ func TestBrokerClient_Repos(t *testing.T) {
 		t.Fatalf("refusal: %v", err)
 	}
 }
+
+func TestBrokerClient_Project(t *testing.T) {
+	rs := newRouteServer(t, `{"schema":"project/v1","id":"pppppppp","title":"Auth rollout","url":"https://rooms.example/projects/pppppppp","repository":"Smana/x","issue":10,"state":"open","progress":{"done":2,"total":5},"groups":[]}`)
+	b := rs.broker(t)
+	got, err := b.Project(context.Background(), "pppppppp")
+	if err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+	if got.ID != "pppppppp" || got.Title != "Auth rollout" || got.Progress.Done != 2 || got.Progress.Total != 5 || got.Private {
+		t.Fatalf("got = %+v", got)
+	}
+	if path, _ := rs.last(); path != "/api/chat/projects/pppppppp" {
+		t.Fatalf("path = %q", path)
+	}
+	rs.set(http.StatusOK, `{"schema":"project/v1","id":"pppppppp","state":"open","restricted":3,"groups":[],"private":true}`)
+	got, err = b.Project(context.Background(), "pppppppp")
+	if err != nil || !got.Private || got.Restricted != 3 {
+		t.Fatalf("private project = %+v, err=%v", got, err)
+	}
+	rs.set(http.StatusNotFound, `{"result":"not_found"}`)
+	var re *RouteError
+	if _, err := b.Project(context.Background(), "zzzzzzzz"); !errors.As(err, &re) || re.Status != 404 || re.Code != "not_found" {
+		t.Fatalf("not found = %v", err)
+	}
+}

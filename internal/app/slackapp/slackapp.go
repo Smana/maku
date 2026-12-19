@@ -364,6 +364,7 @@ type slackRecorder struct {
 var (
 	_ slack.ProjectionRecorder       = (*slackRecorder)(nil)
 	_ slack.CoordinationBindRecorder = (*slackRecorder)(nil)
+	_ slack.FeedRecorder             = (*slackRecorder)(nil)
 )
 
 func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
@@ -416,4 +417,10 @@ func (r *slackRecorder) SlackIntent(ctx context.Context, tier, intent, outcome s
 // maku_slack_coordination_projection_total{outcome}.
 func (r *slackRecorder) CoordinationProjection(ctx context.Context, outcome string) {
 	r.proposals.CoordinationProjection(ctx, outcome)
+}
+
+// FeedThread counts one universal repository channel feed operation under
+// maku_slack_feed_threads_total{mode, outcome}.
+func (r *slackRecorder) FeedThread(ctx context.Context, mode, outcome string) {
+	r.proposals.FeedThread(ctx, mode, outcome)
 }

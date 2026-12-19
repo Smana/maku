@@ -113,7 +113,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		if e.Source == "routine" {
 			return a.deliverUpkeep(ctx, e)
 		}
-		return "ignored" // a room that was not filed from Slack
+		return a.deliverFeedOpen(ctx, e)
 	}
 	// v4: a coordination parent's thread is told only what its channel may see of the family now.
 	if th.Coordination {
@@ -122,6 +122,23 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			return "ignored"
 		}
 		return a.deliverCoordination(ctx, th, ch, e.Room)
+	}
+	ch, served := a.channelOf(th.Channel)
+	if !served {
+		return "ignored"
+	}
+	// D8: for a universal feed thread, update the live-edited root message in place on meaningful
+	// transitions before posting compact milestone or card entries in the thread.
+	rootUpdated := false
+	if th.RootMessageID != "" && !th.IsDM && feedUpdateEvent(e.Type) {
+		restricted, uerr := a.updateFeedRoot(ctx, e, th, ch)
+		if uerr != nil {
+			return "error"
+		}
+		if restricted {
+			return "posted"
+		}
+		rootUpdated = true
 	}
 	// §5: a forge.push wait in a channel that draws cards is one card, posted or updated by its
 	// approval id. Everything else keeps today's line, with no button.
@@ -134,14 +151,10 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	// delivery itself is never the `error` the broker retries — a card the App cannot rewrite stays
 	// readable, and the store refuses a press on it anyway.
 	if e.Type == "room.approval_closed" {
-		if ch, served := a.Channels[th.Channel]; served && ch.Approvals {
+		if ch.Approvals {
 			a.count(ctx, "webhooks", a.closeCard(ctx, th, e))
 			return countedInPlace
 		}
-	}
-	ch, served := a.channelOf(th.Channel)
-	if !served {
-		return "ignored"
 	}
 	isUpkeep := ch.Upkeep != nil && e.Source == "routine"
 	if isUpkeep && e.Type == "room.ended" && e.Reason == "no_op" {
@@ -156,6 +169,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			wantMerged = ch.Upkeep.notifies("room.ended") || ch.Upkeep.notifies("room.merged")
 		}
 		if th.EndTS == "" && !wantMerged {
+			if rootUpdated {
+				return "posted"
+			}
 			return "ignored"
 		}
 		return a.upsertEndLine(ctx, e.Room, th, doneEndLine(e, a.taskSummary(ctx, e.Room), th), nil, true)
@@ -165,6 +181,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			wantLine = ch.Upkeep.Notify != nil && slices.Contains(ch.Upkeep.Notify, "room.reverted")
 		}
 		if th.EndTS == "" && !wantLine {
+			if rootUpdated {
+				return "posted"
+			}
 			return "ignored"
 		}
 		if th.EndTS != "" {
@@ -189,6 +208,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		notifies = ch.Upkeep.notifies(e.Type)
 	}
 	if !notifies {
+		if rootUpdated {
+			return "posted"
+		}
 		return "ignored"
 	}
 	switch e.Type {

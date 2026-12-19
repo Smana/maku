@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
@@ -102,6 +103,10 @@ func (b *stubBroker) Task(context.Context, string) (TaskResult, error) {
 }
 
 func (b *stubBroker) Inbox(context.Context, string) ([]summary.Need, error) { return nil, nil }
+
+func (b *stubBroker) Project(context.Context, string) (chat.ChatProject, error) {
+	return chat.ChatProject{}, &chat.RouteError{Status: 404, Code: "not_found"}
+}
 
 // filedThread is a thread the App filed: the parent mention and the Filed line that closes it, with the
 // room the marker carries ("" for a Filed line posted before markers carried one).

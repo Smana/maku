@@ -791,6 +791,12 @@ func (f *fakeThreads) Patch(_ context.Context, room string, p chat.ThreadPatch) 
 	if p.Coordination != nil {
 		t.Coordination = *p.Coordination == coordinationParent
 	}
+	if p.RootMessageID != nil {
+		t.RootMessageID = *p.RootMessageID
+	}
+	if p.ProjectID != nil {
+		t.ProjectID = *p.ProjectID
+	}
 	f.m[room] = t
 	return nil
 }
@@ -848,6 +854,13 @@ func (m *fakeMetrics) ThreadAnswer(_ context.Context, question string) {
 func (m *fakeMetrics) SlackIntent(_ context.Context, tier, intent, outcome string) {
 	m.mu.Lock()
 	m.n["intent/"+tier+"/"+intent+"/"+outcome]++
+	m.mu.Unlock()
+}
+
+// FeedThread is maku_slack_feed_threads_total{mode, outcome}, recorded as "mode/outcome".
+func (m *fakeMetrics) FeedThread(_ context.Context, mode, outcome string) {
+	m.mu.Lock()
+	m.n["feed/"+mode+"/"+outcome]++
 	m.mu.Unlock()
 }
 

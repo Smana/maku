@@ -818,7 +818,7 @@ func TestCardOnlyForForgePush(t *testing.T) {
 		{"a wait with no branch", liveCardChannel(), func(m map[string]any) { m["branch"] = nil }, true, true},
 		{"a channel with approvals off", Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2}, nil, true, true},
 		{"a channel whose repositories do not list the room's", Channel{Repositories: []string{"Smana/other-repo"}, MaxCostUSD: 2, Approvals: true}, nil, true, true},
-		{"a room with no thread", liveCardChannel(), nil, false, false},
+		{"a room with no thread and feed off", Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2, Approvals: true, FeedMode: FeedModeOff}, nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newAppRig(t, tc.channel)

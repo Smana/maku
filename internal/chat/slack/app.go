@@ -88,6 +88,9 @@ type BrokerAPI interface {
 	// Home is one linked user's needs and open rooms (GET /api/chat/home), what the top-level
 	// `inbox` and `my tasks` answer from (R10).
 	Home(ctx context.Context, team, user string) (chat.Home, error)
+	// Project reads one Lock-3 filtered project view for the App's sponsored principal
+	// (GET /api/chat/projects/{id}, D11).
+	Project(ctx context.Context, id string) (chat.ChatProject, error)
 }
 
 // ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may

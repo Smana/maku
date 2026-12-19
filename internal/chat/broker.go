@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -675,6 +676,7 @@ const (
 	stopsPath     = "/api/chat/stops"
 	retriesPath   = "/api/chat/retries"
 	answersPath   = "/api/chat/answers"
+	projectsPath  = "/api/chat/projects"
 )
 
 // ActionRequest is the broker's ChatActionRequest, the one envelope every action route reads. Under
@@ -853,6 +855,31 @@ func (b Broker) Repos(ctx context.Context, user string) (Repos, error) {
 	var out Repos
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return Repos{}, fmt.Errorf("chat: repos decode: %w", err)
+	}
+	return out, nil
+}
+
+// ChatProject is GET /api/chat/projects/{id}'s answer: the Lock-3 filtered project/v1 view plus
+// Private when Lock 3 collapsed the project's umbrella itself into a restricted stub.
+type ChatProject struct {
+	projectwire.View
+	Private bool `json:"private,omitempty"`
+}
+
+// Project reads one Lock-3 filtered project view for the App's sponsored principal
+// (GET /api/chat/projects/{id}).
+func (b Broker) Project(ctx context.Context, id string) (ChatProject, error) {
+	path := projectsPath + "/" + url.PathEscape(id)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return ChatProject{}, err
+	}
+	if status != http.StatusOK {
+		return ChatProject{}, routeError(projectsPath, status, raw)
+	}
+	var out ChatProject
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ChatProject{}, fmt.Errorf("chat: project decode: %w", err)
 	}
 	return out, nil
 }
