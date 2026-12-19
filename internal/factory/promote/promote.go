@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	yamlv3 "go.yaml.in/yaml/v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
@@ -101,7 +101,7 @@ var (
 	ErrRequesterTooLong   = errors.New("the requester's principal is longer than a promotion intent keeps")
 )
 
-// maxRequestedBy is PromotionIntent.requestedBy's MaxLength.
+// maxRequestedBy is PromotionIntent.requestedBy's MaxLength, which counts characters, not bytes.
 const maxRequestedBy = 64
 
 // NotEligibleError is ErrNotEligible with the evidence's blockers, in evidence's order: the codes
@@ -301,7 +301,7 @@ func (s *Service) OpenFor(ctx context.Context, req Request) (Result, error) {
 // leaves the class in shadow (RP12). It never answers a command: a pull request a person opens is
 // never recognised.
 func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *config.Repository, req Request) (Result, error) {
-	if len(req.RequestedBy) > maxRequestedBy {
+	if utf8.RuneCountInString(req.RequestedBy) > maxRequestedBy {
 		return Result{}, ErrRequesterTooLong // the intent keeps the whole principal or refuses it
 	}
 	_, c, rep, err := s.currentClass(ctx, rc.Name, req.Class)
@@ -388,16 +388,27 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	}
 	in := factoryv1.PromotionIntent{Class: req.Class, Kind: kind, Branch: branch, Head: head, Want: want, OpenedBy: login,
 		RequestedBy: req.RequestedBy, Threshold: threshold, OpenedAt: metav1.NewTime(s.now()), State: factoryv1.PromotionOpen}
-	if err := s.putIntent(ctx, rc.Name, in, "record the promotion intent"); err != nil {
+	if err := s.recordIntent(ctx, rc.Name, in); err != nil {
 		return Result{}, err
 	}
 	return s.openPR(ctx, cfg, git, rc, base, c, rep, in, evidence.Proposal{Path: evidence.PolicyPath, Line: line, File: string(out)}, &heldPR{head: head})
 }
 
-// putIntent writes in; an object that vanished since Promotions read it is the same refusal as one
-// that never existed (no_repository_object), not an unavailable factory.
-func (s *Service) putIntent(ctx context.Context, repository string, in factoryv1.PromotionIntent, what string) error {
-	return intentErr(s.Intents.PutPromotion(ctx, repository, in), what)
+// recordIntent writes in, a fresh open intent, unless the class's stored intent is open: a compare-
+// and-set, so of two opens that race, the first to record wins and the other is refused
+// (ErrPromotionOpen), its branch and commit left behind as any failure before the intent leaves
+// them (RP12, RP13). An object that vanished since Promotions read it is no_repository_object.
+func (s *Service) recordIntent(ctx context.Context, repository string, in factoryv1.PromotionIntent) error {
+	wrote, err := s.Intents.PutPromotionIf(ctx, repository, in, func(old *factoryv1.PromotionIntent) bool {
+		return old == nil || old.State != factoryv1.PromotionOpen
+	})
+	if err := intentErr(err, "record the promotion intent"); err != nil {
+		return err
+	}
+	if !wrote {
+		return ErrPromotionOpen
+	}
+	return nil
 }
 
 // intentErr is an intent write's error as promote refuses it: the object's absence is
@@ -483,41 +494,11 @@ func committedProposal(ctx context.Context, git RepoGit, class, head string) evi
 	if err != nil || !ok {
 		return p
 	}
-	p.File, p.Line = raw, modeLine([]byte(raw), class)
+	p.File = raw
+	if line, err := evidence.ModeLine([]byte(raw), class); err == nil {
+		p.Line = line
+	}
 	return p
-}
-
-// modeLine is the 1-based line of class's binding mode in a policy file, 0 when it has none.
-func modeLine(file []byte, class string) int {
-	var doc yamlv3.Node
-	if yamlv3.Unmarshal(file, &doc) != nil || len(doc.Content) != 1 {
-		return 0
-	}
-	list := mappingValue(doc.Content[0], "mergePolicies")
-	if list == nil || list.Kind != yamlv3.SequenceNode {
-		return 0
-	}
-	for _, b := range list.Content {
-		if n := mappingValue(b, "name"); n != nil && n.Value == class {
-			if m := mappingValue(b, "mode"); m != nil {
-				return m.Line
-			}
-		}
-	}
-	return 0
-}
-
-// mappingValue is mapping node n's value for key, nil when n is no mapping or has no such key.
-func mappingValue(n *yamlv3.Node, key string) *yamlv3.Node {
-	if n == nil || n.Kind != yamlv3.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i+1]
-		}
-	}
-	return nil
 }
 
 func resultOf(in factoryv1.PromotionIntent, pr forge.PR, p evidence.Proposal) Result {

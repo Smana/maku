@@ -509,6 +509,38 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 				recorded(t, r, 0, factoryv1.PromotionOpen)
 			},
 		},
+		"a concurrent open that records its intent first wins, and this one is refused": {
+			setup: func(_ *testing.T, r *heldRig) {
+				r.intents.beforePut = func(p factoryv1.PromotionIntent) {
+					if p.PullRequest == 0 && len(r.intents.by[strings.ToLower(heldRepo)]) == 0 { // between the read and this write
+						r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{{Class: "docs-links",
+							Kind: factoryv1.PromotionKindRaise, Branch: "factory/promote-docs-links-0000000", Head: otherHead,
+							OpenedBy: "ogenki-agent-merger[bot]", State: factoryv1.PromotionOpen}}
+					}
+				}
+			},
+			check: func(t *testing.T, r *heldRig, _ Result, err error) {
+				if !errors.Is(err, ErrPromotionOpen) || r.git.created != 0 || len(r.metrics.got) != 0 {
+					t.Fatalf("%v PRs %d outcomes %q", err, r.git.created, r.metrics.got)
+				}
+				if in, _ := r.intent(); in.Head != otherHead || in.State != factoryv1.PromotionOpen || len(r.intents.by[strings.ToLower(heldRepo)]) != 1 {
+					t.Fatalf("the other open intent was not kept: %+v", r.intents.by)
+				}
+			},
+		},
+		"an earlier intent that is no longer open is replaced by a fresh open": {
+			setup: func(t *testing.T, r *heldRig) {
+				in := r.intend(t)
+				in.State, in.Head = factoryv1.PromotionChanged, otherHead
+				r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if err != nil || got.PullRequest != 93 {
+					t.Fatalf("%+v %v", got, err)
+				}
+				recorded(t, r, 93, factoryv1.PromotionOpen)
+			},
+		},
 		"two concurrent resumes count opened once": {
 			setup: func(t *testing.T, r *heldRig) {
 				r.pending(t)
@@ -584,13 +616,29 @@ func TestOpenRefusalsCarryTheirReasons(t *testing.T) {
 			}
 		})
 	}
-	t.Run("an over-long requester", func(t *testing.T) {
-		r := newHeldRig(t, heldFile)
-		_, err := r.s.OpenFor(t.Context(), Request{Repository: heldRepo, Class: "docs-links", RequestedBy: strings.Repeat("h", 65)})
-		if !errors.Is(err, ErrRequesterTooLong) || len(*r.steps) != 0 {
-			t.Fatalf("%v steps %q", err, *r.steps)
-		}
-	})
+	// The CRD's maxLength counts characters, not bytes.
+	for name, tc := range map[string]struct {
+		by   string
+		want error
+	}{
+		"64 characters of 2 bytes each are kept": {by: strings.Repeat("é", 64)},
+		"65 ASCII characters are refused":        {by: strings.Repeat("h", 65), want: ErrRequesterTooLong},
+		"65 characters of 2 bytes are refused":   {by: strings.Repeat("é", 65), want: ErrRequesterTooLong},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			_, err := r.s.OpenFor(t.Context(), Request{Repository: heldRepo, Class: "docs-links", RequestedBy: tc.by})
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) || len(*r.steps) != 0 {
+					t.Fatalf("%v steps %q", err, *r.steps)
+				}
+				return
+			}
+			if in, _ := r.intent(); err != nil || in.RequestedBy != tc.by {
+				t.Fatalf("%v intent %+v", err, in)
+			}
+		})
+	}
 }
 
 // RP9: a central repository writes no intent and never asks for the repository's writer.

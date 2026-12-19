@@ -141,3 +141,28 @@ func TestProposeLiftRefusesAnEmptyHash(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// ModeLine finds a class's mode as Propose does, in either shape and whatever the mode reads: the
+// line a promotion's body cites from the committed file.
+func TestModeLine(t *testing.T) {
+	live := strings.Replace(policyFile, "mode: shadow   #", "mode: live   #", 1)
+	for name, tc := range map[string]struct {
+		file, class string
+		line        int
+		err         error
+	}{
+		"a shadow class":           {policyFile, "docs-links", 6, nil},
+		"a live class":             {live, "docs-links", 6, nil},
+		"the second class":         {policyFile, "revert", 8, nil},
+		"a binding's flow mapping": {boundFile, "docs-links", 4, nil},
+		"absent":                   {policyFile, "deps-patch", 0, ErrNoClass},
+		"not yaml":                 {"factory: aws-0\nmergePolicies: [\n", "docs-links", 0, ErrInvalidPolicy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			line, err := ModeLine([]byte(tc.file), tc.class)
+			if line != tc.line || !errors.Is(err, tc.err) {
+				t.Fatalf("line %d err %v, want %d %v", line, err, tc.line, tc.err)
+			}
+		})
+	}
+}

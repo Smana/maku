@@ -38,11 +38,10 @@ func Propose(file []byte, class string) (out []byte, line int, err error) {
 	} else if mode != string(mergepolicy.ModeShadow) {
 		return nil, 0, ErrNotShadow
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(file, &doc); err != nil || len(doc.Content) != 1 {
-		return nil, 0, ErrInvalidPolicy
+	mode, err := modeNode(file, class)
+	if err != nil {
+		return nil, 0, err
 	}
-	mode := child(binding(child(doc.Content[0], "mergePolicies"), class), "mode")
 	out, err = toLive(file, mode)
 	if err != nil {
 		return nil, 0, err
@@ -53,6 +52,32 @@ func Propose(file []byte, class string) (out []byte, line int, err error) {
 		return nil, 0, fmt.Errorf("%w: the proposal does not read back as live", ErrInvalidPolicy)
 	}
 	return out, mode.Line, nil
+}
+
+// ModeLine is the 1-based line of class's binding mode in a repository's policy file, in either
+// shape and whatever the mode reads: the line Propose changes, found by the same walk. It is
+// ErrInvalidPolicy when the file is not one YAML document, ErrNoClass when no binding of class
+// carries a mode.
+func ModeLine(file []byte, class string) (int, error) {
+	mode, err := modeNode(file, class)
+	if err != nil {
+		return 0, err
+	}
+	return mode.Line, nil
+}
+
+// modeNode is class's binding mode in a repository's policy file: the one walk to the node Propose
+// and ProposeLift edit and ModeLine reads.
+func modeNode(file []byte, class string) (*yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(file, &doc); err != nil || len(doc.Content) != 1 {
+		return nil, ErrInvalidPolicy
+	}
+	mode := child(binding(child(doc.Content[0], "mergePolicies"), class), "mode")
+	if mode == nil {
+		return nil, ErrNoClass
+	}
+	return mode, nil
 }
 
 // ProposeInManifest is a Repository manifest with class's binding mode changed from shadow to live
@@ -160,12 +185,11 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 	} else if mode != string(mergepolicy.ModeLive) {
 		return nil, 0, ErrNotLive
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(file, &doc); err != nil || len(doc.Content) != 1 {
-		return nil, 0, ErrInvalidPolicy
+	mode, err := modeNode(file, class)
+	if err != nil {
+		return nil, 0, err
 	}
-	mode := child(binding(child(doc.Content[0], "mergePolicies"), class), "mode")
-	if mode == nil || mode.Kind != yaml.ScalarNode {
+	if mode.Kind != yaml.ScalarNode {
 		return nil, 0, ErrNoClass
 	}
 	lines := bytes.SplitAfter(file, []byte("\n"))
