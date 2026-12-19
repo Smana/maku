@@ -272,6 +272,11 @@ tasks:
     cmds:
       - bash charts/agent-factory/tests/identity.sh
 
+  chart:multiplayer:k3d:
+    desc: Prove multi-persona GitHub standing, Follow subscriptions, live WebSocket presence and @github-login invite against the in-cluster stub on throwaway k3d (docker, k3d; not part of check)
+    cmds:
+      - bash hack/e2e/multiplayer.sh
+
   chart:expose:probe:
     desc: Assert what expose.mode and the web front door rely on (Traefik, agentgateway, oauth2-proxy) on a throwaway k3d (docker, k3d; not part of check)
     cmds:
