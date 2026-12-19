@@ -28,7 +28,9 @@ const splitRoom = "26zfnuxm"
 // needsBody is GET /api/needs' answer, as a client reads it (CD28).
 type needsBody struct {
 	APIVersion string         `json:"apiVersion"`
+	Scope      string         `json:"scope"`
 	Items      []summary.Need `json:"items"`
+	TeamItems  []summary.Need `json:"teamItems"`
 	Cursor     string         `json:"cursor"`
 	Access     string         `json:"access"`
 	Unread     []string       `json:"unread"`
@@ -391,4 +393,189 @@ func TestNeedsRoomFilterLooksUpSingleRoomWithoutList(t *testing.T) {
 	if wrapped.listCalls != 0 {
 		t.Fatalf("listCalls=%d after missing/invalid rooms, want 0", wrapped.listCalls)
 	}
+}
+
+func TestNeedsRefusesInvalidScope(t *testing.T) {
+	e := setup(t, needsOn, needsWorld(t, nil))
+	for _, scope := range []string{"all", "other", "MINE", "team "} {
+		t.Run(scope, func(t *testing.T) {
+			code, body := get(t, e, "/api/needs?scope="+url.QueryEscape(scope), admin("dev"))
+			if code != http.StatusBadRequest || !strings.Contains(body, "scope") {
+				t.Fatalf("scope=%q: got %d %q, want 400", scope, code, body)
+			}
+		})
+	}
+}
+
+func TestNeedsScopeMineAndTeam(t *testing.T) {
+	const (
+		roomOwn      = "aaaa1111"
+		roomMention  = "bbbb2222"
+		roomFourEyes = "cccc3333"
+		roomReview   = "dddd4444"
+		roomSplit    = "eeee5555"
+		roomMuted    = "ffff6666"
+		roomSecret   = "gggg7777"
+		roomSealed   = "hhhh2222"
+	)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	ms := newFakeMentionStore()
+	_, _ = ms.RecordMentions(t.Context(), roomMention, 12, "alice", []string{"bob"})
+	_, _ = ms.RecordMentions(t.Context(), roomSecret, 13, "mallory", []string{"bob"})
+	_, _ = ms.RecordMentions(t.Context(), roomSealed, 14, "alice", []string{"bob"})
+
+	subs := newFakeSubStore()
+	if _, err := subs.UpsertSubscription(t.Context(), store.Subscription{
+		Principal:  "human:bob",
+		TargetKind: store.TargetRoom,
+		TargetID:   roomMuted,
+		Mode:       store.SubMute,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rOwn := repoRoom(roomOwn, "Smana/a")
+	rOwn.Spec.Owner = "system:factory"
+	rOwn.Status.Task = &v1alpha1.TaskStatus{Phase: "AwaitingHuman", Issue: 10, PR: 11, LabelledBy: "bob"}
+
+	rMention := repoRoom(roomMention, "Smana/a")
+	rMention.Spec.Owner = "system:factory"
+	rMention.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 20, LabelledBy: "alice"}
+
+	rFourEyes := repoRoom(roomFourEyes, "Smana/a")
+	rFourEyes.Spec.Owner = "system:factory"
+	rFourEyes.Spec.Approvals.FourEyes = true
+	rFourEyes.Spec.Members = []v1alpha1.Member{
+		{Principal: v1alpha1.GitHubMemberPrefix + "alice", Role: "watcher", Approver: true},
+		{Principal: v1alpha1.GitHubMemberPrefix + "bob", Role: "watcher", Approver: true},
+	}
+	rFourEyes.Status.PendingApprovals = 1
+	rFourEyes.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 30, LabelledBy: "alice"}
+
+	rReview := repoRoom(roomReview, "Smana/a")
+	rReview.Spec.Owner = "system:factory"
+	rReview.Status.Task = &v1alpha1.TaskStatus{Phase: "AwaitingHuman", Issue: 40, PR: 41, LabelledBy: "alice", PRReviewers: []string{"bob"}}
+
+	rSplit := repoRoom(roomSplit, "Smana/a")
+	rSplit.Spec.Owner = "system:factory"
+	rSplit.Status.Task = &v1alpha1.TaskStatus{Phase: "Escalated", Issue: 50, LabelledBy: "alice"}
+
+	rMuted := repoRoom(roomMuted, "Smana/a")
+	rMuted.Spec.Owner = "system:factory"
+	rMuted.Status.Task = &v1alpha1.TaskStatus{Phase: "AwaitingHuman", Issue: 60, LabelledBy: "alice"}
+
+	rSecret := repoRoom(roomSecret, "Smana/secret")
+	rSecret.Spec.Owner = "system:factory"
+	rSecret.Status.Task = &v1alpha1.TaskStatus{Phase: "Escalated", Issue: 70, LabelledBy: "mallory"}
+
+	rSealed := repoRoom(roomSealed, "Smana/a")
+	rSealed.Spec.Owner = "system:factory"
+	rSealed.Status.Phase = "Closed"
+	rSealed.Status.Task = &v1alpha1.TaskStatus{Phase: "Done", Issue: 80, LabelledBy: "alice"}
+
+	w := world(map[string][]string{
+		"Smana/a":      {"alice", "bob", "carol"},
+		"Smana/secret": {"mallory"},
+	})
+	w.set(func() {
+		w.writes = map[string][]string{"Smana/a": {"alice", "bob"}}
+	})
+
+	e := setup(t, needsOn, w.option(), mentionsOn(ms), subsOn(subs), func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Now = func() time.Time { return now }
+		s.PublicURL = "https://rooms.test"
+		s.Rooms = roomClient(t, rOwn, rMention, rFourEyes, rReview, rSplit, rMuted, rSecret, rSealed)
+		v.approvals = []store.Approval{{
+			ID:          "01FOUR",
+			RoomID:      roomFourEyes,
+			Class:       "forge.push",
+			State:       store.ApprovalPending,
+			Prompters:   []string{"human:alice"},
+			RequestedAt: now.Add(-5 * time.Minute),
+			ExpiresAt:   now.Add(time.Hour),
+		}}
+		v.evs = append(v.evs,
+			needsFacts(roomOwn, 1, envelope.TaskFacts{Phase: "AwaitingHuman", PR: &envelope.PRFact{Number: 11, URL: "https://github.com/Smana/a/pull/11"}}),
+			needsFacts(roomMention, 2, envelope.TaskFacts{Phase: "Implementing", Issue: &envelope.IssueFact{Number: 20, URL: "https://github.com/Smana/a/issues/20"}}),
+			needsFacts(roomFourEyes, 3, envelope.TaskFacts{Phase: "Implementing", Issue: &envelope.IssueFact{Number: 30, URL: "https://github.com/Smana/a/issues/30"}}),
+			needsFacts(roomReview, 4, envelope.TaskFacts{Phase: "AwaitingHuman", PR: &envelope.PRFact{Number: 41, URL: "https://github.com/Smana/a/pull/41"}}),
+			needsFacts(roomSplit, 5, envelope.TaskFacts{Phase: "Escalated", Reason: "split_proposed", Issue: &envelope.IssueFact{Number: 50, URL: "https://github.com/Smana/a/issues/50"}}),
+			needsFacts(roomMuted, 6, envelope.TaskFacts{Phase: "AwaitingHuman", Reason: "plan_review", Issue: &envelope.IssueFact{Number: 60, URL: "https://github.com/Smana/a/issues/60"}}),
+			needsFacts(roomSecret, 7, envelope.TaskFacts{Phase: "Escalated", Reason: "split_proposed", Issue: &envelope.IssueFact{Number: 70, URL: "https://github.com/Smana/secret/issues/70"}}),
+		)
+	})
+
+	t.Run("default mine scope keeps bob's own task and unread mention only", func(t *testing.T) {
+		got := mustNeeds(t, e, "", header("bob"))
+		if got.Scope != "mine" {
+			t.Errorf("scope = %q, want mine", got.Scope)
+		}
+		wantMine := []string{roomMention + "/mention/12", roomOwn + "/merge/11"}
+		if keys := needKeys(got.Items); !slices.Equal(keys, wantMine) {
+			t.Fatalf("mine items = %v, want %v", keys, wantMine)
+		}
+		if len(got.TeamItems) != 0 {
+			t.Fatalf("mine teamItems = %+v, want empty", got.TeamItems)
+		}
+	})
+
+	t.Run("team scope adds actionable teammate unblocks and excludes muted and unreadable", func(t *testing.T) {
+		got := mustNeeds(t, e, "?scope=team", header("bob"))
+		if got.Scope != "team" {
+			t.Errorf("scope = %q, want team", got.Scope)
+		}
+		wantMine := []string{roomMention + "/mention/12", roomOwn + "/merge/11"}
+		if keys := needKeys(got.Items); !slices.Equal(keys, wantMine) {
+			t.Fatalf("items = %v, want %v", keys, wantMine)
+		}
+		// Urgency order: plan (split), review (PR review), blocked (four-eyes approval).
+		wantTeam := []string{
+			roomSplit + "/plan_confirmation/50",
+			roomReview + "/review/41",
+			roomFourEyes + "/approval/01FOUR",
+		}
+		if keys := needKeys(got.TeamItems); !slices.Equal(keys, wantTeam) {
+			t.Fatalf("teamItems = %v, want %v", keys, wantTeam)
+		}
+		for _, item := range got.TeamItems {
+			if item.Author != "alice" {
+				t.Errorf("team item %s author = %q, want alice", item.Key(), item.Author)
+			}
+		}
+	})
+
+	t.Run("alice cannot decide her own four-eyes approval", func(t *testing.T) {
+		got := mustNeeds(t, e, "?scope=team", header("alice"))
+		for _, n := range append(slices.Clone(got.Items), got.TeamItems...) {
+			if n.Room == roomFourEyes && n.Kind == summary.NeedApproval {
+				t.Fatalf("alice received her own four-eyes approval: %+v", n)
+			}
+		}
+	})
+
+	t.Run("read-only watcher carol gets no team unblocks she cannot act on", func(t *testing.T) {
+		got := mustNeeds(t, e, "?scope=team", header("carol"))
+		if len(got.Items) != 0 || len(got.TeamItems) != 0 {
+			t.Fatalf("carol items=%v teamItems=%v, want empty", needKeys(got.Items), needKeys(got.TeamItems))
+		}
+	})
+
+	t.Run("room and since filters apply to team items too", func(t *testing.T) {
+		byRoom := mustNeeds(t, e, "?scope=team&room="+roomFourEyes, header("bob"))
+		if len(byRoom.Items) != 0 || !slices.Equal(needKeys(byRoom.TeamItems), []string{roomFourEyes + "/approval/01FOUR"}) {
+			t.Fatalf("room filter: items=%v team=%v", needKeys(byRoom.Items), needKeys(byRoom.TeamItems))
+		}
+		// Approval was requested at now-5m, so since=now-2m filters it out while undated facts stay.
+		since := now.Add(-2 * time.Minute).UTC().Format(time.RFC3339)
+		cut := mustNeeds(t, e, "?scope=team&since="+url.QueryEscape(since), header("bob"))
+		if slices.Contains(needKeys(cut.TeamItems), roomFourEyes+"/approval/01FOUR") {
+			t.Fatalf("since filter kept older approval: %v", needKeys(cut.TeamItems))
+		}
+		// Repo filter narrows both mine and team items without leaking unreadable repositories.
+		otherRepo := mustNeeds(t, e, "?scope=team&repo=Smana/secret", header("bob"))
+		if len(otherRepo.Items) != 0 || len(otherRepo.TeamItems) != 0 {
+			t.Fatalf("unreadable repo filter leaked: items=%v team=%v", otherRepo.Items, otherRepo.TeamItems)
+		}
+	})
 }

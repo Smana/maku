@@ -28,12 +28,12 @@ func (s *Server) otherWaitingCount(ctx context.Context, p authn.Principal, exclu
 	if !s.Needs || p.Sponsored {
 		return 0
 	}
-	items, _, _, _, err := s.needsScan(ctx, p, needsFilter{})
+	res, err := s.needsScan(ctx, p, needsFilter{})
 	if err != nil {
 		return 0
 	}
 	n := 0
-	for _, it := range items {
+	for _, it := range res.items {
 		if it.Room != excludeRoom {
 			n++
 		}

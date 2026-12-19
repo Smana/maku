@@ -297,27 +297,57 @@ func cutRunes(s string, maxLen int) string {
 
 // InboxBlock renders the everyday inbox list block (no "room" or "factory" words).
 func InboxBlock(items []InboxItem) string {
-	if len(items) == 0 {
+	return InboxBlockWithTeam(items, nil)
+}
+
+// InboxBlockWithTeam renders InboxBlock followed, when team is non-empty, by a clearly separated
+// "Team needs you can unblock" section.
+func InboxBlockWithTeam(items, team []InboxItem) string {
+	if len(items) == 0 && len(team) == 0 {
 		return "**Nothing is waiting on you.**"
 	}
-	lines := make([]string, 0, len(items)+1)
-	lines = append(lines, "**Waiting on you**")
-	for _, it := range items {
-		var parts []string
-		subj := blockSubject(it.Issue, it.Title, it.Repo, it.Mixed)
-		if subj == "" {
-			subj = escapeTitle(it.ID, false)
+	lines := make([]string, 0, len(items)+len(team)+3)
+	if len(items) == 0 {
+		lines = append(lines, "**Nothing is waiting on you.**")
+	} else {
+		lines = append(lines, "**Waiting on you**")
+		for _, it := range items {
+			lines = append(lines, formatInboxItem(it))
 		}
-		parts = append(parts, subj)
-		if w := escapeTitle(clean(it.Need), false); w != "" {
-			parts = append(parts, w)
+	}
+	if len(team) > 0 {
+		lines = append(lines, "", "**Team needs you can unblock**")
+		for _, it := range team {
+			lines = append(lines, formatInboxItem(it))
 		}
-		if it.Elapsed > 0 {
-			parts = append(parts, formatBlockElapsed(it.Elapsed))
-		}
-		lines = append(lines, "- "+strings.Join(parts, " · "))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func formatInboxItem(it InboxItem) string {
+	var parts []string
+	subj := blockSubject(it.Issue, it.Title, it.Repo, it.Mixed)
+	if subj == "" {
+		subj = escapeTitle(it.ID, false)
+	}
+	parts = append(parts, subj)
+	if by := projectMemberAuthor(it.Author, true); by != "" {
+		parts = append(parts, by)
+	}
+	if w := escapeTitle(clean(it.Need), false); w != "" {
+		parts = append(parts, w)
+	}
+	if it.Elapsed > 0 {
+		parts = append(parts, formatBlockElapsed(it.Elapsed))
+	}
+	if u := strip(it.URL); u != "" {
+		label := "open"
+		if strings.HasSuffix(u, "#team") {
+			label = "Team"
+		}
+		parts = append(parts, fmt.Sprintf("[%s](%s)", label, u))
+	}
+	return "- " + strings.Join(parts, " · ")
 }
 
 // CandidateLine is one task a refusal offers the developer to pick from (task_ambiguous): the
@@ -337,6 +367,8 @@ type InboxItem struct {
 	Title   string
 	Repo    string
 	Mixed   bool
+	Author  string
 	Need    string
+	URL     string
 	Elapsed time.Duration
 }

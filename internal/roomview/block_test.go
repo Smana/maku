@@ -132,6 +132,54 @@ func TestInboxBlock(t *testing.T) {
 	}
 }
 
+func TestInboxBlockWithTeam(t *testing.T) {
+	if got := InboxBlockWithTeam(nil, nil); got != "**Nothing is waiting on you.**" {
+		t.Fatalf("empty = %q", got)
+	}
+	mine := []InboxItem{
+		{
+			ID:      "3kq7x2ma",
+			Issue:   77,
+			Need:    "@alice mentioned you in Team",
+			URL:     "https://rooms.test/r/3kq7x2ma#team",
+			Elapsed: 5 * time.Minute,
+		},
+	}
+	team := []InboxItem{
+		{
+			ID:      "26zfnuxm",
+			Issue:   412,
+			Author:  "alice",
+			Need:    "approve push to agent/26zfnuxm",
+			Elapsed: 3 * time.Minute,
+		},
+	}
+	got := InboxBlockWithTeam(mine, team)
+	for _, want := range []string{
+		"**Waiting on you**",
+		"#77",
+		"`@alice` mentioned you in Team",
+		"[Team](https://rooms.test/r/3kq7x2ma#team)",
+		"**Team needs you can unblock**",
+		"#412 · by @alice · approve push to agent/26zfnuxm · 3 min",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("InboxBlockWithTeam lacks %q:\n%s", want, got)
+		}
+	}
+	lower := strings.ToLower(got)
+	for _, bad := range []string{"room", "factory"} {
+		if strings.Contains(lower, bad) && !strings.Contains(got, "https://rooms.test") {
+			t.Errorf("InboxBlockWithTeam contains forbidden word %q:\n%s", bad, got)
+		}
+	}
+
+	onlyTeam := InboxBlockWithTeam(nil, team)
+	if !strings.HasPrefix(onlyTeam, "**Nothing is waiting on you.**\n\n**Team needs you can unblock**\n") {
+		t.Fatalf("only team =\n%s", onlyTeam)
+	}
+}
+
 // A refusal's candidate line names a task the developer can pick: the issue, its title made inert,
 // the repository and the id to pass back.
 func TestCandidateLine(t *testing.T) {
