@@ -131,7 +131,7 @@ type PromotionIntent struct {
 |---|---|---|---|
 | Web card (`class-card.ts:258`) | Replaces "To promote, set mode: live…" with "Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow." The **Promote to live** button keeps its gating | "Demoted: a merged edit relaxed this live policy (`<why>`). Promote to serve it live as written, or tighten it in the file." **Promote to live** when eligible. The `relaxed` unproposed words go | "Pull request #N open: merge it unchanged." `changed`: "#N changed after maku opened it: merging it will not promote. Close it and promote again." `vetoed`: the blocker line. `recognized`: "Live since #N" |
 | `maku policy explain o/n <p>` | Same sentence as the card, plus `Promote: maku policy promote <p> --repository o/n` | `demotedWords` (`maku_policy_online.go:302`) gains the promote line; blockers print again for a demoted class | One line per state, as on the card, with the URL |
-| `maku policy promote` | Prints the PR URL. `--output json` adds `kind` and `head` | Same, `kind: lift` | Refusals in words: `policy_moving`, `no_write_connection`, `promotion_open`, `promotion_superseded` (another request or the recognizer moved the intent on, or the branch's pull request is not open on its head, while this request opened it), `promotion_branch_exists`, `no_repository_object`, `requester_too_long` (the principal exceeds the intent's 64 characters) |
+| `maku policy promote` | Prints the PR URL. `--output json` adds `kind` and `head` | Same, `kind: lift` | Refusals in words: `policy_moving`, `no_write_connection`, `promotion_open`, `promotion_superseded` (another request or the recognizer moved the intent on, or the branch's pull request is not open on its head, while this request opened it), `promotion_branch_exists`, `no_repository_object`, `requester_too_long` (the principal exceeds the intent's 64 characters), `evidence_pending` (the class's evidence or proposal is not read yet: the factory's `ErrEvidencePending`, `409`, forwarded by the broker) |
 | Reader pages | `reference/merge-policies.md` §Promotion: a repository-authority row and the recognition rules. `operate/merge-policies.md` §demotions: the "promotion pull request → still demoted" row becomes "lifted when maku opened it and it merged unchanged", and the closing paragraph (`:79-82`) is replaced. Troubleshooting (`reference :1131-1133`) is reversed. The state diagram's `demoted --> live` edge gains "or maku's promotion merged" | | |
 
 ## Observability
@@ -148,7 +148,7 @@ fires that alert, and its runbook gains the row "a merged promotion not recognis
 read of a promotion merge, and the operate page's expectation ("only with a pull request you meant") already
 covers it. The broker's `maku_rooms_policy_changes_total{change=~"promotion_.*"}` is unchanged. Logs
 carry `repository merge policy promotion recognized` (repository, class, PR, head, merged by) or `…
-not recognized` with the outcome; never PR text. There is no span: the recognizer is not a task. There is
+not recognized` with the outcome; never PR text. A verified merge still undecided more than an hour after GitHub merged it logs `repository merge policy promotion merged but undecided` at warn on each pass, with a reason code. The factory API logs a promotion refusal at warn with its code only, and `promotion_unavailable` at error, also code only. There is no span: the recognizer is not a task. There is
 no new alert.
 
 ## Tests
