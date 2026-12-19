@@ -75,7 +75,8 @@ In your ZITADEL project (hosted ZITADEL Cloud or self-hosted in the cluster or t
    - `factory-slack-app`: `bot-token` (`xoxb-`), `bot-user-id`, and `app-token` (`xapp-` with
      `connections:write`).
    - `factory-slack-principal`: `client-id`, `client-secret`, and `project-id`.
-   - `agent-factory-sponsored`: `slack-app-client-id` (the Slack machine user's client ID, matching `room-broker-oidc`).
+   - `agent-factory-sponsored`: `slack-app-client-id` and `project-id` (the Slack machine user's
+     client ID and ZITADEL project ID, matching `room-broker-oidc`).
    - `room-broker-webhook-slack-app`: `signing-key` (32+ random bytes, base64-encoded).
 
 ### 3. Layer ZITADEL and Slack Socket Mode values
@@ -109,6 +110,8 @@ expose:
         podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
 
 slack:
+  image:
+    tag: <release-tag>@sha256:<digest>    # digest-pinned maku-slack release image
   preset: zitadel
   issuerURL: https://your-org.zitadel.cloud
   roomsURL: https://maku.tailnet-name.ts.net
@@ -131,6 +134,7 @@ maku:
     human:
       mode: oidc
       preset: zitadel
+      tokenUse: access                    # explicit so layering over generic/Pilot values never leaves id
       issuer: https://your-org.zitadel.cloud
       origin: https://maku.tailnet-name.ts.net
       access: {ttl: 5m}
@@ -161,6 +165,8 @@ maku-factory:
   config:
     api:
       preset: zitadel
+      tokenUse: access
+      projectIDFile: /etc/agent-factory-sponsored/project-id
       humanIssuer: https://your-org.zitadel.cloud
       groups: {admin: agents-admin, member: agents-member}
       access: {links: broker}
@@ -171,13 +177,16 @@ maku-factory:
           repositories: [acme/api]
           dailyUSD: 10
           maxCostUSD: 5
+          onBehalfOf:
+            slackLinks: true
 ```
 
 Under `transport: socket`, the umbrella chart omits `expose.slack` automatically and requires no
-Slack signing secret. High-risk approvals (`forge.push` and other approval classes) stay in the
-OIDC web UI: Slack renders a read-only link to the room page unless you explicitly set
-`global.slack.allowUnsignedDecisions: true`
-([What each transport proves]({{< relref "/docs/reference/slack.md#what-each-transport-proves" >}})).
+Slack signing secret. Every approval class other than `forge.push` always stays in the OIDC web
+UI; under Socket Mode, `forge.push` cards also render as read-only links to the room page unless
+`global.slack.allowUnsignedDecisions: true` is set (which raises the persistent
+`chat_unsigned_deputy` install-banner warning;
+[What each transport proves]({{< relref "/docs/reference/slack.md#what-each-transport-proves" >}})).
 
 ### 4. Onboard each developer once
 
@@ -188,7 +197,7 @@ Every teammate completes three one-time steps:
 2. **Link Slack**: mention `@maku link` in Slack (or DM the App) and confirm the link page in the
    browser ([Link your account]({{< relref "/docs/use/interfaces/slack.md#link-your-account" >}})).
 3. **Configure the CLI**: run `maku configure --from <roomsURL>` and `maku login`, then
-   `maku setup` to register your coding agent.
+   `maku setup <agent>` (for example `maku setup claude`) to register your coding agent.
 
 ## Offline multi-persona verification on k3d
 

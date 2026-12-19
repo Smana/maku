@@ -54,7 +54,10 @@ pf_pids=()
 onexit() {
   local rc=$?
   trap - EXIT
-  for pid in "${pf_pids[@]}"; do kill "$pid" >/dev/null 2>&1 || true; done
+  if ((${#pf_pids[@]} > 0)); then
+    for pid in "${pf_pids[@]}"; do kill "$pid" >/dev/null 2>&1 || true; done
+    wait "${pf_pids[@]}" >/dev/null 2>&1 || true
+  fi
   if [[ $rc -ne 0 ]] && $created; then
     k get pods -A -o wide >&2 || true
     k -n "$NS" logs deploy/room-broker --all-containers --tail=120 >&2 || true
@@ -139,31 +142,39 @@ stub='' broker=''
 forward e2e svc/e2e-stub 443 stub
 forward "$NS" deploy/room-broker 8080 broker
 
-persona_token() {
-  curl -fsS --cacert "$work/ca.crt" --resolve "e2e-stub.e2e.svc.cluster.local:$stub:127.0.0.1" \
-    "https://e2e-stub.e2e.svc.cluster.local:$stub/test/id-token?persona=$1&aud=rooms-web" | jq -r .id_token
+write_persona_token() { # write_persona_token NAME -> writes $work/token-NAME and $work/auth-NAME.cfg
+  local name="$1" tok
+  tok="$(curl -fsS --cacert "$work/ca.crt" --resolve "e2e-stub.e2e.svc.cluster.local:$stub:127.0.0.1" \
+    "https://e2e-stub.e2e.svc.cluster.local:$stub/test/id-token?persona=$name&aud=rooms-web" | jq -r .id_token)"
+  [[ -n $tok && $tok != null ]] || die "failed to mint token for $name"
+  printf '%s' "$tok" >"$work/token-$name"
+  printf 'header = "Authorization: Bearer %s"\nheader = "X-Forwarded-Access-Token: opaque-access-token"\n' \
+    "$tok" >"$work/auth-$name.cfg"
 }
 
-api() { # api METHOD PATH BEARER [BODY]
+api() { # api METHOD PATH PERSONA [BODY]
   local args=(-sS -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$1" \
-    -H "Origin: $origin" -H "Authorization: Bearer $3" -H 'X-Forwarded-Access-Token: opaque-access-token')
+    -H "Origin: $origin" -K "$work/auth-$3.cfg")
   [[ -n ${4:-} ]] && args+=(-H 'Content-Type: application/json' --data "$4")
   curl "${args[@]}" "http://127.0.0.1:$broker$2"
 }
 
-link_req() { # link_req METHOD PATH BEARER [COOKIE] [FORM]
+link_req() { # link_req METHOD PATH PERSONA [COOKIE] [FORM]
   local args=(-sS -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$1" -H "Origin: $origin")
-  [[ -n ${3:-} ]] && args+=(-H "Authorization: Bearer $3" -H 'X-Forwarded-Access-Token: opaque-access-token')
-  [[ -n ${4:-} ]] && args+=(-H "Cookie: __Host-maku-ghlink=$4")
+  [[ -n ${3:-} ]] && args+=(-K "$work/auth-$3.cfg")
+  if [[ -n ${4:-} ]]; then
+    printf 'header = "Cookie: __Host-maku-ghlink=%s"\n' "$4" >"$work/cookie.cfg"
+    args+=(-K "$work/cookie.cfg")
+  fi
   [[ -n ${5:-} ]] && args+=(-H 'Content-Type: application/x-www-form-urlencoded' --data "$5")
   curl "${args[@]}" "http://127.0.0.1:$broker$2"
 }
 
 header() { sed -n "s/^$1: //Ip" "$work/headers" | tr -d '\r' | head -1; }
 
-link_persona() { # link_persona NAME GITHUB_ID BEARER
-  local name="$1" gh_id="$2" bearer="$3" code location nonce back callback state
-  code="$(link_req POST /link/github/start "$bearer" '' 'x=1')"
+link_persona() { # link_persona NAME GITHUB_ID
+  local name="$1" gh_id="$2" code location nonce back callback state
+  code="$(link_req POST /link/github/start "$name" '' 'x=1')"
   location="$(header Location)"
   nonce="$(header Set-Cookie | sed -n 's/^__Host-maku-ghlink=\([^;]*\);.*/\1/p')"
   [[ $code == 303 && $location == https://e2e-stub.e2e.svc.cluster.local/login/oauth/authorize\?* && -n $nonce ]] ||
@@ -178,19 +189,19 @@ link_persona() { # link_persona NAME GITHUB_ID BEARER
   if [[ $code != 200 ]] || ! grep -qF -- "GitHub says you are <strong>@$name</strong> (id $gh_id)" "$work/body"; then
     die "$name callback: $code $(cat "$work/body")"
   fi
-  code="$(link_req POST /link/github/confirm "$bearer" "$nonce" "state=$state")"
+  code="$(link_req POST /link/github/confirm "$name" "$nonce" "state=$state")"
   if [[ $code != 200 ]] || ! grep -qF -- "Linked: rooms and the factory now know you as @$name." "$work/body"; then
     die "$name confirm: $code $(cat "$work/body")"
   fi
 }
 
 step "mint OIDC tokens and link GitHub accounts for alice, bob, and carol"
-alice_tok="$(persona_token alice)"
-bob_tok="$(persona_token bob)"
-carol_tok="$(persona_token carol)"
-link_persona alice 1001 "$alice_tok"
-link_persona bob 1002 "$bob_tok"
-link_persona carol 1003 "$carol_tok"
+write_persona_token alice
+write_persona_token bob
+write_persona_token carol
+link_persona alice 1001
+link_persona bob 1002
+link_persona carol 1003
 counts="$(curl -fsS --cacert "$work/ca.crt" --resolve "e2e-stub.e2e.svc.cluster.local:$stub:127.0.0.1" \
   "https://e2e-stub.e2e.svc.cluster.local:$stub/__oauth")"
 [[ $(jq -r '.revoked, .liveTokens, .zitadel' <<<"$counts" | paste -sd' ') == "3 0 0" ]] ||
@@ -234,14 +245,22 @@ import socket
 import struct
 import sys
 import time
+import urllib.parse
 
 
-def ws_connect(port, room_id, token, origin):
+def read_token(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read().strip()
+
+
+def ws_connect(port, room_id, token_file, origin):
+    token = read_token(token_file)
+    host = urllib.parse.urlsplit(origin).netloc
     sock = socket.create_connection(("127.0.0.1", int(port)), timeout=15)
     key = base64.b64encode(os.urandom(16)).decode()
     lines = [
         f"GET /v1/ws?room={room_id} HTTP/1.1",
-        f"Host: 127.0.0.1:{port}",
+        f"Host: {host}",
         "Upgrade: websocket",
         "Connection: Upgrade",
         f"Sec-WebSocket-Key: {key}",
@@ -321,8 +340,8 @@ def wait_for(sock, pred, timeout=10.0):
     raise TimeoutError("timed out waiting for matching frame")
 
 
-def cmd_act(port, room_id, origin, token, action_json):
-    sock = ws_connect(port, room_id, token, origin)
+def cmd_act(port, room_id, origin, token_file, action_json):
+    sock = ws_connect(port, room_id, token_file, origin)
     try:
         state = wait_for(sock, lambda f: f.get("type") == "state")
         ws_send(
@@ -340,12 +359,12 @@ def cmd_act(port, room_id, origin, token, action_json):
         sock.close()
 
 
-def cmd_presence(port, room_id, origin, alice_tok, bob_tok):
-    a = ws_connect(port, room_id, alice_tok, origin)
+def cmd_presence(port, room_id, origin, alice_token_file, bob_token_file):
+    a = ws_connect(port, room_id, alice_token_file, origin)
     b = None
     try:
         wait_for(a, lambda f: f.get("type") == "state")
-        b = ws_connect(port, room_id, bob_tok, origin)
+        b = ws_connect(port, room_id, bob_token_file, origin)
         wait_for(b, lambda f: f.get("type") == "state")
         both = wait_for(
             a,
@@ -381,9 +400,18 @@ else:
     raise SystemExit(f"unknown mode: {mode}")
 PY
 
-assert_standing() { # assert_standing NAME BEARER WANT_ROLE WANT_APPROVER
-  local name="$1" bearer="$2" want_role="$3" want_approver="$4" code row
-  code="$(api GET /api/rooms "$bearer")"
+has_standing() { # has_standing PERSONA WANT_ROLE WANT_APPROVER -> returns 0 if matched
+  local name="$1" want_role="$2" want_approver="$3" code row
+  code="$(api GET /api/rooms "$name")"
+  [[ $code == 200 ]] || return 1
+  row="$(jq -c --arg id "$ROOM_ID" '.[] | select(.id == $id)' "$work/body")"
+  [[ -n $row ]] || return 1
+  [[ $(jq -r '.you.role' <<<"$row") == "$want_role" && $(jq -r '.you.approver' <<<"$row") == "$want_approver" ]]
+}
+
+assert_standing() { # assert_standing PERSONA WANT_ROLE WANT_APPROVER
+  local name="$1" want_role="$2" want_approver="$3" code row
+  code="$(api GET /api/rooms "$name")"
   [[ $code == 200 ]] || die "$name GET /api/rooms: $code $(cat "$work/body")"
   row="$(jq -c --arg id "$ROOM_ID" '.[] | select(.id == $id)' "$work/body")"
   [[ -n $row ]] || die "$name did not see room $ROOM_ID: $(cat "$work/body")"
@@ -392,47 +420,51 @@ assert_standing() { # assert_standing NAME BEARER WANT_ROLE WANT_APPROVER
 }
 
 step "verify unified GitHub standing on the factory room (alice, bob, carol)"
-assert_standing alice "$alice_tok" owner true
-assert_standing bob "$bob_tok" collaborator true
-assert_standing carol "$carol_tok" watcher false
+assert_standing alice owner true
+assert_standing bob collaborator true
+assert_standing carol watcher false
 echo "ok   standing derived from GitHub without manual invites: alice=owner/approver, bob=collaborator/approver, carol=watcher"
 
-bob_queue="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$bob_tok" '{"kind":"message","delivery":"queued","text":"bob next-run guidance"}')"
+bob_queue="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$work/token-bob" '{"kind":"message","delivery":"queued","text":"bob next-run guidance"}')"
 [[ $(jq -r '.you.role == "collaborator" and .you.approver == true and ((.ack.rejected // "") == "")' <<<"$bob_queue") == true ]] ||
   die "bob queueing a note on factory room failed: $bob_queue"
-carol_queue="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$carol_tok" '{"kind":"message","delivery":"queued","text":"carol should be refused"}')"
+carol_queue="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$work/token-carol" '{"kind":"message","delivery":"queued","text":"carol should be refused"}')"
 [[ $(jq -r '.you.role == "watcher" and .you.approver == false and .ack.rejected == "not_permitted"' <<<"$carol_queue") == true ]] ||
   die "carol queueing a note was not refused as watcher: $carol_queue"
 echo "ok   bob queued a next-run note as collaborator; carol was refused (not_permitted) as watcher"
 
 step "verify Follow subscriptions and ?following=1 filter"
-code="$(api PUT "/api/subscriptions/room/$ROOM_ID" "$bob_tok" '{"mode":"follow"}')"
+code="$(api PUT "/api/subscriptions/room/$ROOM_ID" bob '{"mode":"follow"}')"
 [[ $code == 200 || $code == 204 ]] || die "bob follow room: $code $(cat "$work/body")"
-code="$(api GET '/api/rooms?following=1' "$bob_tok")"
+code="$(api GET '/api/rooms?following=1' bob)"
 [[ $code == 200 && $(jq -r --arg id "$ROOM_ID" '[.[] | select(.id == $id and .following == true)] | length' "$work/body") == 1 ]] ||
   die "bob GET /api/rooms?following=1: $code $(cat "$work/body")"
-code="$(api GET '/api/rooms?following=1' "$carol_tok")"
+code="$(api GET '/api/rooms?following=1' carol)"
 [[ $code == 200 && $(jq length "$work/body") == 0 ]] ||
   die "carol GET /api/rooms?following=1 expected empty: $code $(cat "$work/body")"
-code="$(api DELETE "/api/subscriptions/room/$ROOM_ID" "$bob_tok")"
+code="$(api DELETE "/api/subscriptions/room/$ROOM_ID" bob)"
 [[ $code == 200 || $code == 204 ]] || die "bob unfollow room: $code $(cat "$work/body")"
-code="$(api GET '/api/rooms?following=1' "$bob_tok")"
+code="$(api GET '/api/rooms?following=1' bob)"
 [[ $code == 200 && $(jq length "$work/body") == 0 ]] ||
   die "bob GET /api/rooms?following=1 after unfollow: $code $(cat "$work/body")"
 echo "ok   bob followed and unfollowed $ROOM_ID; ?following=1 filtered accurately"
 
 step "verify ephemeral live presence (Watching now) over /v1/ws"
-presence="$(python3 "$work/ws_probe.py" presence "$broker" "$ROOM_ID" "$origin" "$alice_tok" "$bob_tok")"
+presence="$(python3 "$work/ws_probe.py" presence "$broker" "$ROOM_ID" "$origin" "$work/token-alice" "$work/token-bob")"
 echo "ok   live presence frames observed join and leave: $presence"
 
 step "verify @carol invite override by alice"
-invite_out="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$alice_tok" '{"kind":"invite","principal":"@carol","memberRole":"collaborator","approver":false}')"
+invite_out="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$work/token-alice" '{"kind":"invite","principal":"@carol","memberRole":"collaborator","approver":false}')"
 [[ $(jq -r '(.ack.rejected // "") == ""' <<<"$invite_out") == true ]] ||
   die "alice inviting @carol failed: $invite_out"
-members_json="$(k -n "$NS" get room "$ROOM_ID" -o jsonpath='{.spec.members}')"
+members_json="$(k -n "$NS" get room "$ROOM_ID" -o json | jq -c '.spec.members // []')"
 [[ $(jq -r '[.[] | select(.principal == "human:carol" and .role == "collaborator")] | length' <<<"$members_json") == 1 ]] ||
   die "Room.spec.members missing human:carol override: $members_json"
-assert_standing carol "$carol_tok" collaborator false
+for _ in $(seq 1 10); do
+  has_standing carol collaborator false && break
+  sleep 1
+done
+assert_standing carol collaborator false
 echo "ok   alice invited @carol -> Room.spec.members recorded human:carol and carol upgraded to collaborator"
 
 echo "multiplayer k3d OK"
