@@ -22,18 +22,34 @@
 #      GET /api/rooms?following=1 with following=true while carol sees none, then unfollows cleanly.
 #   4. Live presence: alice and bob connect to /v1/ws; both appear in transient presence frames,
 #      and bob disappears when his socket closes.
-#   5. GitHub-login invite override: alice invites @carol as collaborator; Room.spec.members records
+#   5. Team comments & @mentions (Phase 2): while still a watcher, carol posts a team_comment
+#      mentioning @bob; /api/rooms/<id>/participants lists all three logins; bob sees the unread
+#      mention in GET /api/needs and clears it via POST /api/rooms/<id>/mentions/read.
+#   6. Projects, inherited follow & MCP read-only surface (Phase 4): a mirrored Project CR
+#      referencing the room exposes project subscription inheritance (?following=1 with
+#      followInherited=true), GET /api/needs?scope=team, and POST /mcp tools (project, task with
+#      recent Team comments, inbox(scope="team"), and zero Team/comment write tools).
+#   7. GitHub-login invite override: alice invites @carol as collaborator; Room.spec.members records
 #      human:carol and carol's standing upgrades from watcher to collaborator.
 #
+# PREBUILT=1 reuses local ghcr.io/smana/{maku-broker,maku-e2e-stub}:${TAG:-e2e} images (CI's
+# demo-e2e/images artifact) instead of rebuilding them.
 # The cluster, its kubeconfig and the images' tag belong to this run alone: the current kubectl
 # context is never read or changed.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-TAG="${TAG:-multiplayer-$(date +%s)-$$}"
-NAME="maku-${TAG}"
+PREBUILT="${PREBUILT:-}"
+if [[ -n $PREBUILT ]]; then
+  TAG="${TAG:-e2e}"
+else
+  TAG="${TAG:-mp-$(date +%s)-$$}"
+fi
+# k3d caps cluster names at 32 characters.
+NAME="${CLUSTER_NAME:-maku-mp-$$}"
 NS=maku
 ROOM_ID="${ROOM_ID:-mp222222}"
+PROJECT_ID="${PROJECT_ID:-mpproj22}"
 K3S_IMAGE="${K3S_IMAGE:-rancher/k3s:v1.35.0-k3s1}"
 VALUES=charts/agent-factory/tests/identity-values.yaml
 LINK_VALUES=charts/agent-factory/tests/identity-link-values.yaml
@@ -67,15 +83,25 @@ onexit() {
     step "delete the cluster $NAME"
     k3d cluster delete "$NAME" >/dev/null || true
   fi
-  for image in "${images[@]}"; do docker rmi "ghcr.io/smana/$image:$TAG" >/dev/null 2>&1 || true; done
+  if [[ -z $PREBUILT ]]; then
+    for image in "${images[@]}"; do docker rmi "ghcr.io/smana/$image:$TAG" >/dev/null 2>&1 || true; done
+  fi
   rm -rf "$work"
   exit "$rc"
 }
 trap onexit EXIT
 
-step "build the broker and the stub from this checkout, tag $TAG"
-docker build -q -f images/maku-broker/Dockerfile -t "ghcr.io/smana/maku-broker:$TAG" . >/dev/null
-docker build -q -f hack/e2e-stub/Dockerfile -t "ghcr.io/smana/maku-e2e-stub:$TAG" . >/dev/null
+if [[ -n $PREBUILT ]]; then
+  step "verify prebuilt broker and stub images, tag $TAG"
+  for image in "${images[@]}"; do
+    docker image inspect "ghcr.io/smana/$image:$TAG" >/dev/null 2>&1 ||
+      die "PREBUILT=1: missing local image ghcr.io/smana/$image:$TAG"
+  done
+else
+  step "build the broker and the stub from this checkout, tag $TAG"
+  docker build -q -f images/maku-broker/Dockerfile -t "ghcr.io/smana/maku-broker:$TAG" . >/dev/null
+  docker build -q -f hack/e2e-stub/Dockerfile -t "ghcr.io/smana/maku-e2e-stub:$TAG" . >/dev/null
+fi
 
 step "create the k3d cluster $NAME"
 ! k3d cluster get "$NAME" >/dev/null 2>&1 || die "cluster $NAME already exists; refusing to adopt or delete it"
@@ -121,6 +147,8 @@ h install multiplayer charts/agent-factory -n "$NS" \
   -f charts/agent-factory/values-demo.yaml -f charts/agent-factory/tests/values-demo-secret.yaml \
   -f "$VALUES" -f "$LINK_VALUES" \
   --set maku.e2e.unpinnedImages=true --set "maku.broker.image.tag=$TAG" \
+  --set maku.broker.human.mcp.enabled=true --set maku.broker.human.projects.enabled=true \
+  --set maku.preflight.enabled=false \
   --set maku.runController.enabled=false --set maku-factory.enabled=false \
   --set demo.model.baseURL=http://model.e2e.test/v1 --set demo.model.name=m --set demo.model.apiKey=e2e-throwaway \
   --set demo.githubApp.id=1 --set-file demo.githubApp.privateKey="$work/app.pem" --timeout 5m >/dev/null
@@ -142,14 +170,24 @@ stub='' broker=''
 forward e2e svc/e2e-stub 443 stub
 forward "$NS" deploy/room-broker 8080 broker
 
-write_persona_token() { # write_persona_token NAME -> writes $work/token-NAME and $work/auth-NAME.cfg
-  local name="$1" tok
+write_persona_token() { # write_persona_token NAME [AUD] [SUFFIX] -> writes token and auth cfg
+  local name="$1" aud="${2:-rooms-web}" suffix="${3:-$1}" tok
   tok="$(curl -fsS --cacert "$work/ca.crt" --resolve "e2e-stub.e2e.svc.cluster.local:$stub:127.0.0.1" \
-    "https://e2e-stub.e2e.svc.cluster.local:$stub/test/id-token?persona=$name&aud=rooms-web" | jq -r .id_token)"
-  [[ -n $tok && $tok != null ]] || die "failed to mint token for $name"
-  printf '%s' "$tok" >"$work/token-$name"
+    "https://e2e-stub.e2e.svc.cluster.local:$stub/test/id-token?persona=$name&aud=$aud" | jq -r .id_token)"
+  [[ -n $tok && $tok != null ]] || die "failed to mint token for $name ($aud)"
+  printf '%s' "$tok" >"$work/token-$suffix"
   printf 'header = "Authorization: Bearer %s"\nheader = "X-Forwarded-Access-Token: opaque-access-token"\n' \
-    "$tok" >"$work/auth-$name.cfg"
+    "$tok" >"$work/auth-$suffix.cfg"
+}
+
+mcp_call() { # mcp_call AUTH_SUFFIX BODY -> HTTP status, body in $work/body
+  curl -sS -o "$work/body" -D "$work/headers" -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json' \
+    -H 'MCP-Protocol-Version: 2025-06-18' \
+    -K "$work/auth-$1.cfg" \
+    --data "$2" \
+    "http://127.0.0.1:$broker/mcp"
 }
 
 api() { # api METHOD PATH PERSONA [BODY]
@@ -235,6 +273,34 @@ for _ in $(seq 1 60); do
 done
 [[ $(k -n "$NS" get room "$ROOM_ID" -o jsonpath='{.status.phase}') == Open ]] ||
   die "room $ROOM_ID never reached Open phase"
+
+# Create the mirrored Project CR before the first GET /api/rooms call so the broker's projectList
+# cache populates with it immediately (no TTL wait).
+k apply -f - >/dev/null <<YAML
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Project
+metadata:
+  name: $PROJECT_ID
+  namespace: $NS
+spec:
+  repository: owner/repo
+  issue: 42
+YAML
+k -n "$NS" patch project "$PROJECT_ID" --subresource=status --type=merge -p "$(jq -cn --arg room "$ROOM_ID" '{
+  status: {
+    title: "Multiplayer rollout",
+    url: "https://github.com/owner/repo/issues/42",
+    state: "open",
+    members: [{
+      repository: "owner/repo",
+      issue: 43,
+      title: "Rollout task",
+      url: "https://github.com/owner/repo/issues/43",
+      state: "open",
+      tasks: [{name: $room}]
+    }]
+  }
+}')" >/dev/null
 
 # Write a stdlib-only Python WebSocket helper for snapshot, act, and live presence checks.
 cat >"$work/ws_probe.py" <<'PY'
@@ -452,6 +518,59 @@ echo "ok   bob followed and unfollowed $ROOM_ID; ?following=1 filtered accuratel
 step "verify ephemeral live presence (Watching now) over /v1/ws"
 presence="$(python3 "$work/ws_probe.py" presence "$broker" "$ROOM_ID" "$origin" "$work/token-alice" "$work/token-bob")"
 echo "ok   live presence frames observed join and leave: $presence"
+
+step "verify Phase 2 Team comments, @mentions, participants, and read-through as watcher"
+carol_comment="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$work/token-carol" '{"kind":"team_comment","text":"Hey @bob please check the migration rollback"}')"
+[[ $(jq -r '.you.role == "watcher" and ((.ack.rejected // "") == "") and (.ack.seq > 0)' <<<"$carol_comment") == true ]] ||
+  die "carol watcher team_comment failed: $carol_comment"
+code="$(api GET "/api/rooms/$ROOM_ID/participants" bob)"
+[[ $code == 200 && $(jq -r '(.participants | index("alice") != null) and (.participants | index("bob") != null) and (.participants | index("carol") != null)' "$work/body") == true ]] ||
+  die "participants missing alice/bob/carol: $code $(cat "$work/body")"
+code="$(api GET /api/needs bob)"
+[[ $code == 200 && $(jq -r --arg id "$ROOM_ID" '[.items[] | select(.room == $id and .kind == "mention")] | length' "$work/body") == 1 ]] ||
+  die "bob GET /api/needs missing carol's unread @mention: $code $(cat "$work/body")"
+code="$(api POST "/api/rooms/$ROOM_ID/mentions/read" bob '{}')"
+[[ $code == 200 && $(jq -r '.read >= 1' "$work/body") == true ]] ||
+  die "bob POST /api/rooms/$ROOM_ID/mentions/read failed: $code $(cat "$work/body")"
+code="$(api GET /api/needs bob)"
+[[ $code == 200 && $(jq -r --arg id "$ROOM_ID" '[.items[] | select(.room == $id and .kind == "mention")] | length' "$work/body") == 0 ]] ||
+  die "bob GET /api/needs still shows cleared mention: $code $(cat "$work/body")"
+echo "ok   carol posted team_comment as watcher; @bob mention surfaced in /api/needs and cleared cleanly"
+
+step "verify Phase 4 Project follow inheritance, team needs, and read-only MCP tools"
+code="$(api PUT "/api/subscriptions/project/$PROJECT_ID" bob '{"mode":"follow"}')"
+[[ $code == 200 || $code == 204 ]] || die "bob follow project $PROJECT_ID: $code $(cat "$work/body")"
+code="$(api GET '/api/rooms?following=1' bob)"
+[[ $code == 200 && $(jq -r --arg id "$ROOM_ID" --arg proj "$PROJECT_ID" '[.[] | select(.id == $id and .following == true and .project.id == $proj)] | length' "$work/body") == 1 ]] ||
+  die "bob GET /api/rooms?following=1 missing inherited project follow: $code $(cat "$work/body")"
+code="$(api DELETE "/api/subscriptions/project/$PROJECT_ID" bob)"
+[[ $code == 200 || $code == 204 ]] || die "bob unfollow project $PROJECT_ID: $code $(cat "$work/body")"
+code="$(api GET '/api/rooms?following=1' bob)"
+[[ $code == 200 && $(jq length "$work/body") == 0 ]] ||
+  die "bob GET /api/rooms?following=1 after project unfollow expected empty: $code $(cat "$work/body")"
+
+code="$(api GET '/api/needs?scope=team' bob)"
+[[ $code == 200 && $(jq -r '.scope == "team"' "$work/body") == true ]] ||
+  die "bob GET /api/needs?scope=team failed: $code $(cat "$work/body")"
+
+write_persona_token bob maku-cli bob-cli
+code="$(mcp_call bob-cli '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}')"
+[[ $code == 200 ]] || die "MCP tools/list failed: $code $(cat "$work/body")"
+[[ $(jq -r '([.result.tools[].name] | (index("project") != null and index("inbox") != null and index("task") != null and index("wait") != null and index("comment") == null and index("team_comment") == null))' "$work/body") == true ]] ||
+  die "MCP tools/list missing multiplayer tools or leaked comment write tool: $(cat "$work/body")"
+
+code="$(mcp_call bob-cli "$(jq -cn --arg proj "$PROJECT_ID" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"project","arguments":{"project":$proj}}}')")"
+[[ $code == 200 && $(jq -r '(.result.isError != true) and ([.result.content[]?.text] | join("\n") | contains("Multiplayer rollout"))' "$work/body") == true ]] ||
+  die "MCP project tool failed: $code $(cat "$work/body")"
+
+code="$(mcp_call bob-cli "$(jq -cn --arg room "$ROOM_ID" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"task","arguments":{"task":$room}}}')")"
+[[ $code == 200 && $(jq -r '(.result.isError != true) and ([.result.content[]?.text] | join("\n") | contains("migration rollback"))' "$work/body") == true ]] ||
+  die "MCP task tool did not surface recent Team comment: $code $(cat "$work/body")"
+
+code="$(mcp_call bob-cli '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inbox","arguments":{"scope":"team"}}}')"
+[[ $code == 200 && $(jq -r '.result.isError != true' "$work/body") == true ]] ||
+  die "MCP inbox(scope=team) failed: $code $(cat "$work/body")"
+echo "ok   Project follow inheritance, /api/needs?scope=team, and read-only MCP project/task/inbox verified"
 
 step "verify @carol invite override by alice"
 invite_out="$(python3 "$work/ws_probe.py" act "$broker" "$ROOM_ID" "$origin" "$work/token-alice" '{"kind":"invite","principal":"@carol","memberRole":"collaborator","approver":false}')"
