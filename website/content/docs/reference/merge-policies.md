@@ -754,16 +754,15 @@ including a rewritten pattern, is a relaxation.
 | A new binding | `relaxation` | `the class is new` (a new binding in `mode: disabled` is a tightening) |
 | A removed binding | `tightening` | |
 
-On a cut-over repository, a relaxation of a policy that is `live` in the new file runs that policy in
-shadow, logs `repository merge policy relaxed: the class runs in shadow` with the why, sets
+On a cut-over repository, a relaxation of a policy that is `live` in the new file runs that policy
+in shadow, logs `repository merge policy relaxed: the class runs in shadow` with the why, sets
 `maku_factory_policy_demoted` to `1`, and writes `servedMode: shadow`, `reason: relaxed`, and
 `demotedHash` to `Repository.status.classes[]`. Restarts reload that state so a demotion survives
 restarts. It lifts only on a later file whose SHA-256 differs from `demotedHash` and that tightens
 the policy while keeping it `live`; restoring the file from before the relaxation qualifies. Raising
-a binding from `shadow` to `live` in the file is itself a relaxation. A promotion pull
-request the factory opened, merged unchanged by a maintainer, lifts it
-([promotion on a repository that keeps its own file]({{< relref
-"/docs/operate/merge-policies.md#repository-promotion" >}})).
+a binding from `shadow` to `live` in the file is itself a relaxation. A promotion pull request the
+factory opened, merged unchanged by a maintainer, lifts it
+([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 ### Moving a repository to its own file (`classAuthority: repository`)
 
@@ -901,12 +900,12 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
 migration. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
-its own file. The factory re-reads the GitOps file and
-changes only its `mode: shadow` line to `mode: live`; the pull request body carries the agreed, wrong-call
-and drill counts and the supporting pull requests. `Factory.spec.gitops` names the repository, path
-and base branch. A `requested` record resumes after a failed open; a second request is refused once
-the PR is open. There are no **Merged** or **Abandon** buttons: served live closes the record
-`merged`, and an unmerged close closes it `abandoned`, allowing another request.
+its own file. The factory re-reads the GitOps file and changes only its `mode: shadow` line to
+`mode: live`; the pull request body carries the agreed, wrong-call and drill counts and the
+supporting pull requests. `Factory.spec.gitops` names the repository, path and base branch. A
+`requested` record resumes after a failed open; a second request is refused once the PR is open.
+There are no **Merged** or **Abandon** buttons: served live closes the record `merged`, and an
+unmerged close closes it `abandoned`, allowing another request.
 
 Where the bindings live decides what **Promote to live** opens:
 
@@ -1154,10 +1153,9 @@ Human merges still work.
 **A live policy went to shadow on its own.** A merged change was a relaxation; the log line
 `repository merge policy relaxed` and `Repository.status.classes[]` (`reason: relaxed`,
 `demotedHash`) say why. Restarts keep it in shadow. A later edit that tightens it lifts the
-demotion. If you meant the relaxation, promote it: its pull
-request annotates the `mode: live` line, and the verified merge serves it live
-([promotion on a repository that keeps its own file]({{< relref
-"/docs/operate/merge-policies.md#repository-promotion" >}})).
+demotion. If you meant the relaxation, promote it: its pull request annotates the `mode: live` line,
+and the verified merge serves it live
+([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 **A merged promotion was not recognised.** Read `status.promotions[].state` on the `Repository`:
 `open` waits for the factory's next read, and every other state says why the policy stays in shadow
