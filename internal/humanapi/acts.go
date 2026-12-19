@@ -954,11 +954,10 @@ func (a *Actor) teamComment(ctx context.Context, p authn.Principal, room *v1alph
 		mentions = append(mentions, m)
 	}
 	if len(mentions) > 0 {
+		// Mentions were extracted from redacted text via envelope.ExtractMentions (already bounded
+		// to MaxTeamMentions valid lowercase logins); do not re-check len(stored.Text) <= MaxHumanMessage
+		// because [REDACTED:<rule>] substitution can legitimately expand a near-cap comment.
 		stored.Mentions = mentions
-		if err := stored.ValidateTeamComment(); err != nil {
-			a.recordTeamComment(ctx, cv, "refused")
-			return envelope.Event{}, rejectBadAction
-		}
 		d.Payload = envelope.Must(stored)
 	}
 	ev, dup, err := a.Log.Append(ctx, d)

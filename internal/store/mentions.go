@@ -14,7 +14,10 @@ import (
 )
 
 // maxLatestTeamComments bounds how many team_comment events LatestTeamComments may read in one call.
-const maxLatestTeamComments = 100
+const (
+	maxLatestTeamComments = 100
+	maxUnreadMentions     = 500
+)
 
 // TeamMention is one @mention of a GitHub user recorded for a room's team_comment event.
 type TeamMention struct {
@@ -27,7 +30,7 @@ type TeamMention struct {
 	ReadAt      *time.Time
 }
 
-const mentionCols = `mention_id, room_id, seq, target_login, author_login, created_at, read_at`
+const mentionCols = `m.mention_id, m.room_id, m.seq, m.target_login, m.author_login, m.created_at, m.read_at`
 
 func scanMention(r pgx.Row) (m TeamMention, err error) {
 	err = r.Scan(&m.ID, &m.RoomID, &m.Seq, &m.TargetLogin, &m.AuthorLogin, &m.CreatedAt, &m.ReadAt)
@@ -51,9 +54,10 @@ func (s *Store) RecordMentions(ctx context.Context, roomID string, seq int64, au
 	return int(tag.RowsAffected()), nil
 }
 
-// UnreadMentions returns every unread mention targeting login (case-insensitive), optionally
-// narrowed to roomFilter when non-empty, ordered newest first (created_at DESC, mention_id DESC).
-// When login is empty or has no unread mentions, it returns an empty, non-nil slice.
+// UnreadMentions returns up to maxUnreadMentions unread mentions targeting login
+// (case-insensitive) in open (unsealed) rooms, optionally narrowed to roomFilter when non-empty,
+// ordered newest first (created_at DESC, mention_id DESC). When login is empty or has no unread
+// mentions, it returns an empty, non-nil slice.
 func (s *Store) UnreadMentions(ctx context.Context, login, roomFilter string) ([]TeamMention, error) {
 	target := strings.ToLower(strings.TrimSpace(login))
 	if target == "" {
@@ -64,13 +68,17 @@ func (s *Store) UnreadMentions(ctx context.Context, login, roomFilter string) ([
 		err  error
 	)
 	if roomFilter != "" {
-		rows, err = s.pool.Query(ctx, `SELECT `+mentionCols+` FROM team_mentions
-			WHERE target_login = $1 AND room_id = $2 AND read_at IS NULL
-			ORDER BY created_at DESC, mention_id DESC`, target, roomFilter)
+		rows, err = s.pool.Query(ctx, `SELECT `+mentionCols+` FROM team_mentions m
+			JOIN rooms r ON r.room_id = m.room_id AND NOT r.sealed
+			WHERE m.target_login = $1 AND m.room_id = $2 AND m.read_at IS NULL
+			ORDER BY m.created_at DESC, m.mention_id DESC
+			LIMIT $3`, target, roomFilter, maxUnreadMentions)
 	} else {
-		rows, err = s.pool.Query(ctx, `SELECT `+mentionCols+` FROM team_mentions
-			WHERE target_login = $1 AND read_at IS NULL
-			ORDER BY created_at DESC, mention_id DESC`, target)
+		rows, err = s.pool.Query(ctx, `SELECT `+mentionCols+` FROM team_mentions m
+			JOIN rooms r ON r.room_id = m.room_id AND NOT r.sealed
+			WHERE m.target_login = $1 AND m.read_at IS NULL
+			ORDER BY m.created_at DESC, m.mention_id DESC
+			LIMIT $2`, target, maxUnreadMentions)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("store: unread mentions: %w", err)
@@ -105,8 +113,8 @@ func (s *Store) MarkMentionsRead(ctx context.Context, roomID, login string, now 
 	return tag.RowsAffected(), nil
 }
 
-// LatestTeamComments returns up to limit newest team_comment events in roomID, ordered newest
-// first (seq DESC). Non-positive limits return an empty, non-nil slice; limits above
+// LatestTeamComments returns up to limit newest human-authored team_comment events in roomID,
+// ordered newest first (seq DESC). Non-positive limits return an empty, non-nil slice; limits above
 // maxLatestTeamComments are capped.
 func (s *Store) LatestTeamComments(ctx context.Context, roomID string, limit int) ([]envelope.Event, error) {
 	if limit <= 0 {
@@ -116,9 +124,9 @@ func (s *Store) LatestTeamComments(ctx context.Context, roomID string, limit int
 		limit = maxLatestTeamComments
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM events
-		WHERE room_id = $1 AND type = $2 AND payload->>'kind' = $3
-		ORDER BY seq DESC LIMIT $4`,
-		roomID, string(envelope.Message), string(envelope.KindTeamComment), limit)
+		WHERE room_id = $1 AND type = $2 AND actor_kind = $3 AND payload->>'kind' = $4
+		ORDER BY seq DESC LIMIT $5`,
+		roomID, string(envelope.Message), string(envelope.ActorHuman), string(envelope.KindTeamComment), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: latest team comments in room %s: %w", roomID, err)
 	}

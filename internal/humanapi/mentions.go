@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/summary"
@@ -47,7 +48,7 @@ func validHumanGitHubLogin(s string) bool {
 }
 
 // actorAuthorLogin resolves p's linked GitHub login in room for team_comment attribution, mention
-// reads, and inbox mention folding. Returns "" when unlinked, sponsored, non-human, or unverified.
+// reads, and inbox mention folding. Returns "" when unlinked, inactive, sponsored, non-human, or unverified.
 func (s *Server) actorAuthorLogin(ctx context.Context, room *v1alpha1.Room, p authn.Principal) string {
 	if p.Sponsored || p.Kind != envelope.ActorHuman || s.Identity == nil {
 		return ""
@@ -55,8 +56,15 @@ func (s *Server) actorAuthorLogin(ctx context.Context, room *v1alpha1.Room, p au
 	if room != nil && room.Spec.Repository != "" {
 		rctx, cancel := context.WithTimeout(ctx, accessWait)
 		defer cancel()
-		if login, err := s.Identity.Login(rctx, p.Sub, room.Spec.Repository); err == nil && validHumanGitHubLogin(login) {
-			return strings.ToLower(login)
+		login, err := s.Identity.Login(rctx, p.Sub, room.Spec.Repository)
+		switch {
+		case errors.Is(err, ghidentity.ErrInactive):
+			return ""
+		case err == nil:
+			if validHumanGitHubLogin(login) {
+				return strings.ToLower(login)
+			}
+			return ""
 		}
 	}
 	if login, ok := s.Identity.CachedLogin(p.Sub); ok && validHumanGitHubLogin(login) {
@@ -66,13 +74,14 @@ func (s *Server) actorAuthorLogin(ctx context.Context, room *v1alpha1.Room, p au
 }
 
 // markMentionsRead serves POST /api/rooms/{id}/mentions/read: marks the caller's unread
-// team_mentions in {id} as read after verifying they may read the room.
+// team_mentions in {id} as read after verifying they may read the room. Refused to direct MCP
+// clients (D15), sponsored principals, and non-humans.
 func (s *Server) markMentionsRead(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
 	if !ok || !s.readAllowed(w, r, p) {
 		return
 	}
-	if p.Sponsored || p.Kind != envelope.ActorHuman || !memberPrincipal.MatchString(p.ID) {
+	if p.Sponsored || p.Kind != envelope.ActorHuman || !memberPrincipal.MatchString(p.ID) || s.isMCPClient(p) {
 		http.Error(w, "not permitted", http.StatusForbidden)
 		return
 	}

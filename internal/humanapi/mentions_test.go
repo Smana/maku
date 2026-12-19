@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/metrics"
@@ -158,15 +159,23 @@ func TestMarkMentionsReadRoute(t *testing.T) {
 	w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}})
 	e := setup(t, w.option(), mentionsOn(ms), func(s *Server, _ *fanout.Hub, _ *hubView) {
 		s.Metrics = m
+		s.MCPDirect = true
+		s.MCPClient = func() string { return "mcp-direct" }
 		s.Rooms = roomClient(t, repoRoom(roomID, "Smana/a"), repoRoom(roomB, "Smana/secret"))
 	})
 
-	// Unauthenticated and non-member are refused.
+	// Unauthenticated, non-member, and direct MCP client tokens are refused (D15).
 	if code, _ := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/mentions/read", "", http.Header{}); code != http.StatusUnauthorized {
 		t.Fatalf("unauth = %d, want 401", code)
 	}
 	if code, _ := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/mentions/read", "", header("stranger")); code != http.StatusForbidden {
 		t.Fatalf("stranger = %d, want 403", code)
+	}
+	if code, _ := doReq(t, e, http.MethodPost, "/api/rooms/"+roomID+"/mentions/read", "", header("dev1", "X-Test-Client", "mcp-direct")); code != http.StatusForbidden {
+		t.Fatalf("direct MCP client = %d, want 403", code)
+	}
+	if rem, _ := ms.UnreadMentions(t.Context(), "dev1", roomID); len(rem) != 2 {
+		t.Fatalf("direct MCP client cleared mentions: remaining = %+v, want 2", rem)
 	}
 
 	// Unreadable room and missing room both answer 404 (fail-closed, indistinguishable).
@@ -459,5 +468,93 @@ func TestEndToEndTeamCommentWebSocketAndInbox(t *testing.T) {
 		if !strings.Contains(body, want+"\n") {
 			t.Errorf("metrics missing %s:\n%s", want, body)
 		}
+	}
+}
+
+func TestDirectMCPClientCannotTeamCommentOverWS(t *testing.T) {
+	ms := newFakeMentionStore()
+	log := &actLog{st: store.RoomState{ID: roomID, Driver: "system:factory"}}
+	w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}})
+	r1 := repoRoom(roomID, "Smana/a")
+	r1.Status.Phase = "Active"
+
+	e := setup(t, w.option(), mentionsOn(ms), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.MCPDirect = true
+		s.MCPClient = func() string { return "mcp-direct" }
+		s.Rooms = roomClient(t, r1)
+		s.Actor = &Actor{
+			Log:      log,
+			Groups:   s.Groups,
+			Runs:     s.Runs,
+			Redactor: testRedactor{},
+		}
+	})
+
+	conn, resp, err := connect(t, e, header("dev1", "X-Test-Client", "mcp-direct"))
+	if err != nil {
+		t.Fatalf("ws dial: %v (resp=%v)", err, resp)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if err := wsjson.Write(t.Context(), conn, wire.ClientFrame{Type: wire.FrameHello, RoomID: roomID}); err != nil {
+		t.Fatal(err)
+	}
+	var snap wire.ServerFrame
+	if err := wsjson.Read(t.Context(), conn, &snap); err != nil || snap.Type != wire.FrameState {
+		t.Fatalf("hello snap = (%+v, %v)", snap, err)
+	}
+	actRaw, _ := json.Marshal(Action{Kind: "team_comment", Text: "Hey @dev2 from MCP"})
+	if err := wsjson.Write(t.Context(), conn, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: actRaw}); err != nil {
+		t.Fatal(err)
+	}
+	var ack wire.ServerFrame
+	for {
+		if err := wsjson.Read(t.Context(), conn, &ack); err != nil {
+			t.Fatalf("read ack: %v", err)
+		}
+		if ack.Type == wire.FrameAck {
+			break
+		}
+	}
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	if ack.Rejected != rejectNotPermitted {
+		t.Fatalf("direct MCP team_comment ack = %+v, want rejected=%s", ack, rejectNotPermitted)
+	}
+	if len(log.drafts) != 0 {
+		t.Fatalf("direct MCP team_comment appended %d drafts, want 0", len(log.drafts))
+	}
+	if unread, _ := ms.UnreadMentions(t.Context(), "dev2", roomID); len(unread) != 0 {
+		t.Fatalf("direct MCP team_comment recorded mentions: %+v", unread)
+	}
+}
+
+func TestActorAuthorLoginNoStaleFallbackOnInactiveOrUnlinked(t *testing.T) {
+	w := world(map[string][]string{"Smana/a": {"dev1", "dev2"}})
+	r1 := repoRoom(roomID, "Smana/a")
+	e := setup(t, w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Rooms = roomClient(t, r1)
+	})
+	p1 := authn.Principal{Kind: envelope.ActorHuman, ID: "human:dev1", Sub: "dev1"}
+	p2 := authn.Principal{Kind: envelope.ActorHuman, ID: "human:dev2", Sub: "dev2"}
+
+	// Populate the login cache for both principals.
+	if got := e.srv.actorAuthorLogin(t.Context(), r1, p1); got != "dev1" {
+		t.Fatalf("initial p1 login = %q, want dev1", got)
+	}
+	if got := e.srv.actorAuthorLogin(t.Context(), r1, p2); got != "dev2" {
+		t.Fatalf("initial p2 login = %q, want dev2", got)
+	}
+
+	// Expire cache TTL and make dev1 inactive and dev2 unlinked.
+	w.set(func() {
+		w.now = w.now.Add(10 * time.Minute)
+		w.inactive["dev1"] = true
+		w.unlinked["dev2"] = true
+	})
+
+	if got := e.srv.actorAuthorLogin(t.Context(), r1, p1); got != "" {
+		t.Fatalf("inactive p1 login = %q, want empty (no stale cache fallback)", got)
+	}
+	if got := e.srv.actorAuthorLogin(t.Context(), r1, p2); got != "" {
+		t.Fatalf("unlinked p2 login = %q, want empty (no stale cache fallback)", got)
 	}
 }

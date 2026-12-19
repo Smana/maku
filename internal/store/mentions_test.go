@@ -209,6 +209,23 @@ func TestLatestTeamComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Defense-in-depth: an agent-authored message carrying kind=team_comment must be ignored.
+	if _, _, err := s.Append(ctx, envelope.Draft{
+		RoomID:       room,
+		RunID:        "7f3cq2xz",
+		Actor:        envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:7f3cq2xz", Role: "implementer"},
+		Type:         envelope.Message,
+		Origin:       envelope.OriginHarness,
+		OriginClient: "agent:x",
+		OriginSeq:    2,
+		Payload: envelope.Must(envelope.MessagePayload{
+			Kind:     envelope.KindTeamComment,
+			Text:     "spoofed by agent",
+			Delivery: envelope.DeliveryNone,
+		}),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// limit <= 0 returns empty non-nil slice.
 	zero, err := s.LatestTeamComments(ctx, room, 0)
@@ -275,6 +292,10 @@ func TestMentionRetentionAndGrants(t *testing.T) {
 	if err := s.CloseRoom(ctx, expiredRoom, "done"); err != nil {
 		t.Fatal(err)
 	}
+	// Sealed rooms are excluded from UnreadMentions even before retention purges their rows.
+	if sealedMentions, err := s.UnreadMentions(ctx, "bob", expiredRoom); err != nil || len(sealedMentions) != 0 {
+		t.Fatalf("UnreadMentions for sealed room = (%+v, %v), want empty", sealedMentions, err)
+	}
 	forge(t, super, `UPDATE rooms SET closed_at = now() - interval '2 days' WHERE room_id = 'expiredm'`)
 
 	// Broker cannot DELETE from team_mentions, and SC-10 events grants stay append-only.
@@ -320,9 +341,9 @@ func TestMentionRetentionAndGrants(t *testing.T) {
 	if err != nil || purgedRooms != 1 {
 		t.Fatalf("PurgeExpired = (%d, %v), want 1 room", purgedRooms, err)
 	}
-	expMentions, err := s.UnreadMentions(ctx, "bob", expiredRoom)
-	if err != nil || len(expMentions) != 0 {
-		t.Fatalf("expired room mentions after purge = (%+v, %v), want empty", expMentions, err)
+	var remainingExpired int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM team_mentions WHERE room_id = $1`, expiredRoom).Scan(&remainingExpired); err != nil || remainingExpired != 0 {
+		t.Fatalf("expired room team_mentions rows after purge = (%d, %v), want 0", remainingExpired, err)
 	}
 	liveMentions, err := s.UnreadMentions(ctx, "bob", room)
 	if err != nil || len(liveMentions) != 1 {

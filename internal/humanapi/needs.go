@@ -150,7 +150,7 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 		var need []summary.Need
 		var read bool
 		if mentions != nil {
-			need, read = s.needsFor(ctx, room, p, sub, f.roomScoped, needsRead{mentions: mentions.forRoom(actx, room)})
+			need, read = s.needsFor(ctx, room, p, sub, f.roomScoped, needsRead{mentions: mentions.forRoom(ctx, room)})
 		} else {
 			need, read = s.needsFor(ctx, room, p, sub, f.roomScoped)
 		}

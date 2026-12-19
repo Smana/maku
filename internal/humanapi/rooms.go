@@ -753,7 +753,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		}
 		items, read := s.needsFor(ctx, room, p, sub, false, needsRead{
 			facts: facts, live: live, hasLive: true, coord: coord, standing: &st,
-			mentions: mentions.forRoom(actx, room),
+			mentions: mentions.forRoom(ctx, room),
 		})
 		if !read && room.Status.Task != nil { // one line for a room whose state could not be read, as PR 3's list says it
 			s.log().Warn("room row: needs without facts", "room", room.Name)

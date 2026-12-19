@@ -160,7 +160,7 @@ type NeedAction struct {
 // NeedSource says where an item was derived from. It is for the tests, not for the reader, so it is
 // never in the object the surfaces render.
 type NeedSource struct {
-	Kind   string `json:"kind"` // approval | facts | review_request | room
+	Kind   string `json:"kind"` // approval | facts | mention | review_request | room
 	Seq    int64  `json:"seq,omitempty"`
 	Reason string `json:"reason,omitempty"` // the factory's wait reason
 }

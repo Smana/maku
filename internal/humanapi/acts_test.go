@@ -1921,4 +1921,27 @@ func TestTeamCommentAct(t *testing.T) {
 			t.Fatalf("outcomes=%v rec.calls=%d, want [web:duplicate] and 0", outcomes, len(rec.calls))
 		}
 	})
+
+	t.Run("redaction expansion past MaxHumanMessage with mentions is still accepted", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		prefix := "ping @bob SECRET "
+		text := prefix + strings.Repeat("a", envelope.MaxHumanMessage-len(prefix))
+		if len(text) != envelope.MaxHumanMessage {
+			t.Fatalf("len(text) = %d, want %d", len(text), envelope.MaxHumanMessage)
+		}
+		f := act(a, room, "human:watch", 1, nil, Action{Kind: "team_comment", Text: text})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("near-cap redacted comment = %+v, want accepted", f)
+		}
+		var payload envelope.MessagePayload
+		_ = json.Unmarshal(log.drafts[0].Payload, &payload)
+		if len(payload.Text) <= envelope.MaxHumanMessage || !slices.Equal(payload.Mentions, []string{"bob"}) {
+			t.Fatalf("payload len=%d mentions=%v, want >%d and [bob]", len(payload.Text), payload.Mentions, envelope.MaxHumanMessage)
+		}
+		if len(rec.calls) != 1 || !slices.Equal(rec.calls[0].targets, []string{"bob"}) {
+			t.Fatalf("recorded mentions = %+v", rec.calls)
+		}
+	})
 }
