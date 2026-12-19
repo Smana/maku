@@ -58,19 +58,45 @@ func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.Promo
 
 // PutPromotion writes p as repository's intent for p.Class, replacing the class's last one.
 func (w *Writer) PutPromotion(ctx context.Context, repository string, p v1alpha1.PromotionIntent) error {
+	_, err := w.PutPromotionIf(ctx, repository, p, func(*v1alpha1.PromotionIntent) bool { return true })
+	return err
+}
+
+// PutPromotionIf writes p as repository's intent for p.Class only when ok holds for the class's
+// stored intent (nil when it has none), and says whether it wrote. ok runs inside the write's
+// conflict loop on the object as each attempt reads it, a fresh one after a conflict, so it is a
+// compare-and-set: a change another writer made meanwhile is seen, never overwritten. ok may run
+// more than once and gets a copy.
+func (w *Writer) PutPromotionIf(ctx context.Context, repository string, p v1alpha1.PromotionIntent, ok func(old *v1alpha1.PromotionIntent) bool) (bool, error) {
 	if p.Class == "" {
-		return errors.New("statuswriter: a promotion intent needs a class")
+		return false, errors.New("statuswriter: a promotion intent needs a class")
 	}
-	return w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
-		if i := slices.IndexFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == p.Class }); i >= 0 {
+	var put bool
+	err := w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
+		put = false
+		i := slices.IndexFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == p.Class })
+		var old *v1alpha1.PromotionIntent
+		if i >= 0 {
+			stored := *ps[i].DeepCopy()
+			old = &stored
+		}
+		if !ok(old) {
+			return ps, nil // unchanged: editPromotions writes nothing
+		}
+		if i < 0 && len(ps) >= maxPromotions {
+			return nil, fmt.Errorf("statuswriter: %s already holds %d promotion intents", repository, maxPromotions)
+		}
+		put = true
+		if i >= 0 {
 			ps[i] = p
 			return ps, nil
 		}
-		if len(ps) >= maxPromotions {
-			return nil, fmt.Errorf("statuswriter: %s already holds %d promotion intents", repository, maxPromotions)
-		}
 		return append(ps, p), nil
 	})
+	if err != nil {
+		return false, err
+	}
+	return put, nil
 }
 
 // DropPromotion removes repository's intent for class; none is no error.

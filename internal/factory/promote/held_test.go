@@ -131,7 +131,10 @@ type fakeIntents struct {
 	putErr error
 	// readErr fails every Promotions: the status read is unavailable.
 	readErr error
-	by      map[string][]factoryv1.PromotionIntent
+	// beforePut runs inside a put before its predicate: another writer, between promote's read and
+	// the write's re-read.
+	beforePut func(p factoryv1.PromotionIntent)
+	by        map[string][]factoryv1.PromotionIntent
 }
 
 func (f *fakeIntents) Promotions(_ context.Context, repo string) ([]factoryv1.PromotionIntent, bool, error) {
@@ -150,20 +153,38 @@ func (f *fakeIntents) AllPromotions(context.Context) (map[string][]factoryv1.Pro
 	}
 	return out, nil
 }
-func (f *fakeIntents) PutPromotion(_ context.Context, repo string, p factoryv1.PromotionIntent) error {
+func (f *fakeIntents) PutPromotion(ctx context.Context, repo string, p factoryv1.PromotionIntent) error {
+	_, err := f.PutPromotionIf(ctx, repo, p, func(*factoryv1.PromotionIntent) bool { return true })
+	return err
+}
+
+// PutPromotionIf is statuswriter's compare-and-set: ok decides on the intent as the write reads it.
+func (f *fakeIntents) PutPromotionIf(_ context.Context, repo string, p factoryv1.PromotionIntent, ok func(*factoryv1.PromotionIntent) bool) (bool, error) {
 	if f.putErr != nil {
-		return f.putErr
+		return false, f.putErr
+	}
+	if f.beforePut != nil {
+		f.beforePut(p)
 	}
 	key := strings.ToLower(repo)
-	*f.steps = append(*f.steps, fmt.Sprintf("intent %s pr=%d", p.State, p.PullRequest))
 	ps := f.by[key]
-	if i := slices.IndexFunc(ps, func(x factoryv1.PromotionIntent) bool { return x.Class == p.Class }); i >= 0 {
+	i := slices.IndexFunc(ps, func(x factoryv1.PromotionIntent) bool { return x.Class == p.Class })
+	var old *factoryv1.PromotionIntent
+	if i >= 0 {
+		stored := ps[i]
+		old = &stored
+	}
+	if !ok(old) {
+		return false, nil
+	}
+	*f.steps = append(*f.steps, fmt.Sprintf("intent %s pr=%d", p.State, p.PullRequest))
+	if i >= 0 {
 		ps[i] = p
 	} else {
 		ps = append(ps, p)
 	}
 	f.by[key] = ps
-	return nil
+	return true, nil
 }
 func (f *fakeIntents) DropPromotion(_ context.Context, repo, class string) error {
 	key := strings.ToLower(repo)
@@ -441,6 +462,22 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 			setup: func(t *testing.T, r *heldRig) {
 				r.pending(t)
 				r.git.onCreate = func() { r.intents.by[strings.ToLower(heldRepo)][0].State = factoryv1.PromotionChanged }
+			},
+			check: func(t *testing.T, r *heldRig, _ Result, err error) {
+				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {
+					t.Fatalf("%v outcomes %q", err, r.metrics.got)
+				}
+				recorded(t, r, 0, factoryv1.PromotionChanged)
+			},
+		},
+		"the recognizer moving the intent on inside the write is never overwritten": {
+			setup: func(t *testing.T, r *heldRig) {
+				r.pending(t)
+				r.intents.beforePut = func(p factoryv1.PromotionIntent) {
+					if p.PullRequest != 0 { // after promote read the intent open, before the write re-reads it
+						r.intents.by[strings.ToLower(heldRepo)][0].State = factoryv1.PromotionChanged
+					}
+				}
 			},
 			check: func(t *testing.T, r *heldRig, _ Result, err error) {
 				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {

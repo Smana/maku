@@ -69,13 +69,17 @@ type PolicyWatch interface {
 }
 
 // Intents keeps promotion intents on Repository.status (RP11); the bool of Promotions is false
-// when no Repository object names the repository.
+// when no Repository object names the repository. PutPromotionIf is a compare-and-set: ok decides
+// on the class's stored intent as the write reads it, and the bool says whether it wrote.
 type Intents interface {
 	Promotions(ctx context.Context, repository string) ([]factoryv1.PromotionIntent, bool, error)
 	AllPromotions(ctx context.Context) (map[string][]factoryv1.PromotionIntent, error)
 	PutPromotion(ctx context.Context, repository string, p factoryv1.PromotionIntent) error
+	PutPromotionIf(ctx context.Context, repository string, p factoryv1.PromotionIntent, ok func(old *factoryv1.PromotionIntent) bool) (bool, error)
 	DropPromotion(ctx context.Context, repository, class string) error
 }
+
+var _ Intents = (*statuswriter.Writer)(nil)
 
 // Recorder counts a repository-held promotion's outcomes.
 type Recorder interface {
@@ -393,7 +397,12 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 // putIntent writes in; an object that vanished since Promotions read it is the same refusal as one
 // that never existed (no_repository_object), not an unavailable factory.
 func (s *Service) putIntent(ctx context.Context, repository string, in factoryv1.PromotionIntent, what string) error {
-	err := s.Intents.PutPromotion(ctx, repository, in)
+	return intentErr(s.Intents.PutPromotion(ctx, repository, in), what)
+}
+
+// intentErr is an intent write's error as promote refuses it: the object's absence is
+// no_repository_object, anything else is wrapped with what the write was for.
+func intentErr(err error, what string) error {
 	if errors.Is(err, statuswriter.ErrNoRepositoryObject) {
 		return ErrNoRepositoryObject
 	}
@@ -405,9 +414,10 @@ func (s *Service) putIntent(ctx context.Context, repository string, in factoryv1
 
 // openPR opens in's pull request and records its number on the intent; an earlier call's lost
 // answer is read back (forge.ErrPRExists), and kept only while it is open on the intent's head.
-// The number is recorded, and opened counted, only on the intent as this call found it: still
-// open, on the same head, with no pull request. Another request that recorded this pull request
-// meanwhile answers it uncounted; an intent the recognizer or a newer request moved on refuses.
+// The number is recorded, and opened counted, only through a compare-and-set on the stored intent:
+// still open, on the same head, with no pull request. Another request that recorded this pull
+// request meanwhile answers it uncounted; an intent the recognizer or a newer request moved on
+// refuses.
 func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent, p evidence.Proposal, held *heldPR) (Result, error) {
 	pr, err := git.CreatePR(ctx, base, in.Branch, titleFor(rc.Name, in.Class), bodyFor(cfg, rc.Name, in.Class, c, rep, p, held), false)
@@ -425,27 +435,20 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 	if err != nil {
 		return Result{}, fmt.Errorf("open the promotion pull request: %w", err)
 	}
-	ps, found, err := s.Intents.Promotions(ctx, rc.Name)
-	if err != nil {
-		return Result{}, fmt.Errorf("read promotion intents: %w", err)
-	}
-	if !found {
-		return Result{}, ErrNoRepositoryObject
-	}
-	stored, ok := intentFor(ps, in.Class)
-	if !ok || stored.State != factoryv1.PromotionOpen || stored.Head != in.Head {
-		return Result{}, ErrPromotionOpen
-	}
-	switch stored.PullRequest {
-	case pr.Number:
-		return resultOf(stored, pr, p), nil // another request recorded and counted it
-	case 0:
-	default:
-		return Result{}, ErrPromotionOpen
-	}
 	in.PullRequest = pr.Number
-	if err := s.putIntent(ctx, rc.Name, in, "record the promotion pull request"); err != nil {
+	var stored *factoryv1.PromotionIntent // the intent as the write's last attempt read it
+	wrote, err := s.Intents.PutPromotionIf(ctx, rc.Name, in, func(old *factoryv1.PromotionIntent) bool {
+		stored = old
+		return old != nil && old.State == factoryv1.PromotionOpen && old.Head == in.Head && old.PullRequest == 0
+	})
+	if err := intentErr(err, "record the promotion pull request"); err != nil {
 		return Result{}, err
+	}
+	if !wrote {
+		if stored != nil && stored.State == factoryv1.PromotionOpen && stored.Head == in.Head && stored.PullRequest == pr.Number {
+			return resultOf(*stored, pr, p), nil // another request recorded and counted it
+		}
+		return Result{}, ErrPromotionOpen
 	}
 	if s.Metrics != nil {
 		s.Metrics.PolicyPromotion(ctx, rc.Name, in.Class, OutcomeOpened)

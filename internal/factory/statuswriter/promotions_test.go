@@ -255,3 +255,72 @@ func TestAllPromotionsFirstObjectWinsWhenEmpty(t *testing.T) {
 		}
 	}
 }
+
+// RP11, RP12: PutPromotionIf decides on the stored intent as the write reads it. Another writer
+// that moves the intent on between the first read and the write forces a conflict; the re-read
+// object reaches the predicate, which refuses, and nothing is written over the other's change.
+func TestPutPromotionIfDecidesOnTheRereadObject(t *testing.T) {
+	r := repoObj("r", repo, 1)
+	r.Status.Promotions = []v1alpha1.PromotionIntent{intent("mine", 0)}
+	first := true
+	var base client.WithWatch
+	w, b := putFixture(t, "ns", func(b client.WithWatch) client.Client {
+		base = b
+		return interceptor.NewClient(b, interceptor.Funcs{SubResourceUpdate: func(ctx context.Context, cl client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
+			if first {
+				first = false
+				var cur v1alpha1.Repository
+				if err := base.Get(ctx, client.ObjectKeyFromObject(o), &cur); err != nil {
+					t.Fatal(err)
+				}
+				cur.Status.Promotions[0].State = v1alpha1.PromotionChanged // the recognizer, meanwhile
+				if err := base.Status().Update(ctx, &cur); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return cl.SubResource(sub).Update(ctx, o, opts...)
+		}})
+	}, r)
+	var seen []string
+	wrote, err := w.PutPromotionIf(t.Context(), repo, intent("mine", 93), func(old *v1alpha1.PromotionIntent) bool {
+		if old == nil {
+			seen = append(seen, "none")
+			return false
+		}
+		seen = append(seen, old.State)
+		return old.State == v1alpha1.PromotionOpen && old.PullRequest == 0
+	})
+	if err != nil || wrote {
+		t.Fatalf("wrote %v, err %v", wrote, err)
+	}
+	if !slices.Equal(seen, []string{v1alpha1.PromotionOpen, v1alpha1.PromotionChanged}) {
+		t.Fatalf("the predicate saw %q", seen)
+	}
+	var got v1alpha1.Repository
+	if err := b.Get(t.Context(), client.ObjectKey{Namespace: "ns", Name: "r"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if p := got.Status.Promotions[0]; p.State != v1alpha1.PromotionChanged || p.PullRequest != 0 {
+		t.Fatalf("stored %+v", p)
+	}
+}
+
+// PutPromotionIf hands the predicate nil when the class has no intent, and writes when it agrees.
+func TestPutPromotionIfWritesWhenThePredicateHolds(t *testing.T) {
+	w, b := putFixture(t, "ns", nil, repoObj("r", repo, 1))
+	var sawNil bool
+	wrote, err := w.PutPromotionIf(t.Context(), repo, intent("mine", 0), func(old *v1alpha1.PromotionIntent) bool {
+		sawNil = old == nil
+		return true
+	})
+	if err != nil || !wrote || !sawNil {
+		t.Fatalf("wrote %v, err %v, nil %v", wrote, err, sawNil)
+	}
+	var got v1alpha1.Repository
+	if err := b.Get(t.Context(), client.ObjectKey{Namespace: "ns", Name: "r"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Status.Promotions) != 1 || got.Status.Promotions[0].Class != "mine" {
+		t.Fatalf("stored %+v", got.Status.Promotions)
+	}
+}
