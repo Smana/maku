@@ -31,13 +31,13 @@ func TestPutAndDropPromotion(t *testing.T) {
 	r.Namespace = "ns"
 	c := fake.NewClientBuilder().WithScheme(fakeScheme(t)).WithObjects(&r).WithStatusSubresource(&r).Build()
 	w := &Writer{Client: c, Namespace: "ns"}
-	if err := w.PutPromotion(t.Context(), "acme/app", intent("docs-links", 0)); err != nil {
+	if err := putAny(t.Context(), w, "acme/app", intent("docs-links", 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.PutPromotion(t.Context(), "acme/app", intent("docs-links", 93)); err != nil {
+	if err := putAny(t.Context(), w, "acme/app", intent("docs-links", 93)); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.PutPromotion(t.Context(), "acme/app", intent("revert", 94)); err != nil {
+	if err := putAny(t.Context(), w, "acme/app", intent("revert", 94)); err != nil {
 		t.Fatal(err)
 	}
 	ps, found, err := w.Promotions(t.Context(), "ACME/app")
@@ -48,7 +48,7 @@ func TestPutAndDropPromotion(t *testing.T) {
 	if err != nil || len(all["acme/app"]) != 2 {
 		t.Fatalf("%+v %v", all, err)
 	}
-	if err := w.DropPromotion(t.Context(), "acme/app", "docs-links"); err != nil {
+	if err := dropAny(t.Context(), w, "acme/app", "docs-links"); err != nil {
 		t.Fatal(err)
 	}
 	if ps, _, _ := w.Promotions(t.Context(), "acme/app"); len(ps) != 1 || ps[0].Class != "revert" {
@@ -57,7 +57,7 @@ func TestPutAndDropPromotion(t *testing.T) {
 	if _, found, err := w.Promotions(t.Context(), "acme/other"); err != nil || found {
 		t.Fatalf("an unnamed repository: %v %v", found, err)
 	}
-	if err := w.PutPromotion(t.Context(), "acme/other", intent("docs-links", 1)); !errors.Is(err, ErrNoRepositoryObject) {
+	if err := putAny(t.Context(), w, "acme/other", intent("docs-links", 1)); !errors.Is(err, ErrNoRepositoryObject) {
 		t.Fatalf("put without an object: %v", err)
 	}
 }
@@ -73,7 +73,7 @@ func TestStatusPassKeepsAPromotionWrittenMeanwhile(t *testing.T) {
 		SubResourceUpdate: func(ctx context.Context, cl client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
 			if first {
 				first = false
-				if err := (&Writer{Client: base, Namespace: "ns"}).PutPromotion(ctx, repo, intent("docs-links", 93)); err != nil {
+				if err := putAny(ctx, &Writer{Client: base, Namespace: "ns"}, repo, intent("docs-links", 93)); err != nil {
 					t.Fatal(err)
 				}
 				return apierrors.NewConflict(schema.GroupResource{Resource: "repositories"}, o.GetName(), errors.New("moved"))
@@ -132,13 +132,13 @@ func TestPutPromotionRefusals(t *testing.T) {
 		r.Status.Promotions = append(r.Status.Promotions, intent("c"+strings.Repeat("x", i), i+1))
 	}
 	w, _ := putFixture(t, "ns", nil, r)
-	if err := w.PutPromotion(t.Context(), repo, intent("overflow", 1)); err == nil || !strings.Contains(err.Error(), "already holds") {
+	if err := putAny(t.Context(), w, repo, intent("overflow", 1)); err == nil || !strings.Contains(err.Error(), "already holds") {
 		t.Fatalf("cap: %v", err)
 	}
-	if err := w.PutPromotion(t.Context(), repo, intent("c", 7)); err != nil {
+	if err := putAny(t.Context(), w, repo, intent("c", 7)); err != nil {
 		t.Fatalf("replace at the cap: %v", err)
 	}
-	if err := w.PutPromotion(t.Context(), repo, intent("", 1)); err == nil {
+	if err := putAny(t.Context(), w, repo, intent("", 1)); err == nil {
 		t.Fatal("an empty class was accepted")
 	}
 }
@@ -154,7 +154,7 @@ func TestNoopDropWritesNothing(t *testing.T) {
 			return cl.SubResource(sub).Update(ctx, o, opts...)
 		}})
 	}, r)
-	if err := w.DropPromotion(t.Context(), repo, "absent"); err != nil || writes != 0 {
+	if err := dropAny(t.Context(), w, repo, "absent"); err != nil || writes != 0 {
 		t.Fatalf("%v %d writes", err, writes)
 	}
 }
@@ -166,8 +166,8 @@ func TestPromotionEditsSurviveAConflict(t *testing.T) {
 		do   func(w *Writer) error
 		want []string
 	}{
-		{"put", func(w *Writer) error { return w.PutPromotion(t.Context(), repo, intent("mine", 5)) }, []string{"mine", "theirs"}},
-		{"drop", func(w *Writer) error { return w.DropPromotion(t.Context(), repo, "mine") }, []string{"theirs"}},
+		{"put", func(w *Writer) error { return putAny(t.Context(), w, repo, intent("mine", 5)) }, []string{"mine", "theirs"}},
+		{"drop", func(w *Writer) error { return dropAny(t.Context(), w, repo, "mine") }, []string{"theirs"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := repoObj("r", repo, 1)
@@ -230,7 +230,7 @@ func TestRereadClearsEmptiedPromotions(t *testing.T) {
 			return cl.SubResource(sub).Update(ctx, o, opts...)
 		}})
 	}, r)
-	if err := w.PutPromotion(t.Context(), repo, intent("b", 2)); err != nil {
+	if err := putAny(t.Context(), w, repo, intent("b", 2)); err != nil {
 		t.Fatal(err)
 	}
 	var got v1alpha1.Repository
@@ -330,12 +330,12 @@ func TestPutPromotionIfWritesWhenThePredicateHolds(t *testing.T) {
 // stored nothing.
 func TestPromotionEditsOfAVanishedObject(t *testing.T) {
 	edits := map[string]func(w *Writer) error{
-		"put": func(w *Writer) error { return w.PutPromotion(t.Context(), repo, intent("mine", 5)) },
+		"put": func(w *Writer) error { return putAny(t.Context(), w, repo, intent("mine", 5)) },
 		"put if": func(w *Writer) error {
 			_, err := w.PutPromotionIf(t.Context(), repo, intent("mine", 5), func(*v1alpha1.PromotionIntent) bool { return true })
 			return err
 		},
-		"drop": func(w *Writer) error { return w.DropPromotion(t.Context(), repo, "mine") },
+		"drop": func(w *Writer) error { return dropAny(t.Context(), w, repo, "mine") },
 		"drop if": func(w *Writer) error {
 			_, err := w.DropPromotionIf(t.Context(), repo, "mine", func(*v1alpha1.PromotionIntent) bool { return true })
 			return err
@@ -448,4 +448,16 @@ func TestDropPromotionIfDropsWhenThePredicateHolds(t *testing.T) {
 	if len(got.Status.Promotions) != 1 || got.Status.Promotions[0].Class != "theirs" {
 		t.Fatalf("stored %+v", got.Status.Promotions)
 	}
+}
+
+// putAny writes p whatever the class's stored intent is.
+func putAny(ctx context.Context, w *Writer, repository string, p v1alpha1.PromotionIntent) error {
+	_, err := w.PutPromotionIf(ctx, repository, p, func(*v1alpha1.PromotionIntent) bool { return true })
+	return err
+}
+
+// dropAny removes class's intent whatever it is.
+func dropAny(ctx context.Context, w *Writer, repository, class string) error {
+	_, err := w.DropPromotionIf(ctx, repository, class, func(*v1alpha1.PromotionIntent) bool { return true })
+	return err
 }

@@ -52,11 +52,10 @@ func (w *Watch) DigestOf(repository string, body []byte, class string) (string, 
 	return Digest(r), nil
 }
 
-// Served is a class as the watcher serves it from its last read: the class's Digest, the read
-// file's SHA-256, whether the file says live, and whether a demotion holds it in shadow.
+// Served is a class as the watcher serves it from its last read: the class's Digest, whether the
+// file says live, whether a demotion holds it in shadow, and when the file was read.
 type Served struct {
 	Digest  string
-	Hash    string
 	Live    bool
 	Demoted bool
 	Read    time.Time
@@ -77,5 +76,5 @@ func (w *Watch) Served(repository, class string) (Served, bool) {
 		return Served{}, false
 	}
 	_, demoted := w.demoted[key][class]
-	return Served{Digest: Digest(r), Hash: s.Hash, Live: r.Class.Live, Demoted: demoted, Read: s.Read}, true
+	return Served{Digest: Digest(r), Live: r.Class.Live, Demoted: demoted, Read: s.Read}, true
 }

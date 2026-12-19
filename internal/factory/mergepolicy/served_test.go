@@ -3,8 +3,6 @@
 package mergepolicy
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
@@ -158,7 +156,7 @@ func TestDigestOfIsTheResolvedClass(t *testing.T) {
 	}
 }
 
-// Served is the last valid read's class: its digest and file hash, live or not, demoted or not.
+// Served is the last valid read's class: its digest, live or not, demoted or not.
 func TestServedIsTheLastRead(t *testing.T) {
 	w, _, _ := authorityRig()
 	if _, ok := w.Served("o/r", "docs-links"); ok {
@@ -168,8 +166,7 @@ func TestServedIsTheLastRead(t *testing.T) {
 	w.Observe(t.Context(), "o/r", []byte(looserDocs))
 	s, ok := w.Served("O/R", "docs-links")
 	want, _ := w.DigestOf("o/r", []byte(looserDocs), "docs-links")
-	sum := sha256.Sum256([]byte(looserDocs))
-	if !ok || s.Digest != want || s.Hash != hex.EncodeToString(sum[:]) || !s.Live || !s.Demoted {
+	if !ok || s.Digest != want || !s.Live || !s.Demoted {
 		t.Fatalf("%+v %v", s, ok)
 	}
 }

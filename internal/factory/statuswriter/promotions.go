@@ -57,12 +57,6 @@ func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.Promo
 	return out, nil
 }
 
-// PutPromotion writes p as repository's intent for p.Class, replacing the class's last one.
-func (w *Writer) PutPromotion(ctx context.Context, repository string, p v1alpha1.PromotionIntent) error {
-	_, err := w.PutPromotionIf(ctx, repository, p, func(*v1alpha1.PromotionIntent) bool { return true })
-	return err
-}
-
 // PutPromotionIf writes p as repository's intent for p.Class only when ok holds for the class's
 // stored intent (nil when it has none), and says whether it wrote. ok runs inside the write's
 // conflict loop on the object as each attempt reads it, a fresh one after a conflict, so it is a
@@ -98,12 +92,6 @@ func (w *Writer) PutPromotionIf(ctx context.Context, repository string, p v1alph
 		return false, err
 	}
 	return put, nil
-}
-
-// DropPromotion removes repository's intent for class; none is no error.
-func (w *Writer) DropPromotion(ctx context.Context, repository, class string) error {
-	_, err := w.DropPromotionIf(ctx, repository, class, func(*v1alpha1.PromotionIntent) bool { return true })
-	return err
 }
 
 // DropPromotionIf removes repository's intent for class only when ok holds for it, and says whether

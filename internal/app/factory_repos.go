@@ -257,7 +257,8 @@ func connectedMerger[T any](m forge.Merger) (T, bool) {
 	return g, ok
 }
 
-// warnNoMergerLogin logs, once per repository, why a promotion there has no writer.
+// warnNoMergerLogin logs, once per repository, why a promotion there has no writer. Config
+// validation normally prevents the case; this stays as defence in depth.
 func (c *repoConns) warnNoMergerLogin(name string) {
 	if _, seen := c.loginWarned.LoadOrStore(strings.ToLower(name), true); seen || c.log == nil {
 		return
