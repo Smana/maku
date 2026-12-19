@@ -313,3 +313,64 @@ func TestBrokerClient_Project(t *testing.T) {
 		t.Fatalf("not found = %v", err)
 	}
 }
+
+func TestBrokerClient_Comments(t *testing.T) {
+	rs := newRouteServer(t, `{"room":"26zfnuxm","seq":7,"author":"alice","via":"web","text":"looks good","restricted":false}`)
+	b := rs.broker(t)
+	ctx := context.Background()
+
+	got, err := b.GetComment(ctx, "26zfnuxm", 7)
+	if err != nil {
+		t.Fatalf("GetComment: %v", err)
+	}
+	want := Comment{Room: "26zfnuxm", Seq: 7, Author: "alice", Via: "web", Text: "looks good"}
+	if got != want {
+		t.Fatalf("GetComment = %+v, want %+v", got, want)
+	}
+	if path, _ := rs.last(); path != "/api/chat/comments/26zfnuxm/7" {
+		t.Fatalf("GetComment path = %q", path)
+	}
+
+	rs.set(http.StatusOK, `{"room":"26zfnuxm","seq":7,"restricted":true}`)
+	got, err = b.GetComment(ctx, "26zfnuxm", 7)
+	if err != nil || !got.Restricted || got.Text != "" || got.Author != "" {
+		t.Fatalf("restricted GetComment = %+v, err=%v", got, err)
+	}
+
+	rs.set(http.StatusNotFound, `{"result":"not_found"}`)
+	var re *RouteError
+	if _, err := b.GetComment(ctx, "26zfnuxm", 99); !errors.As(err, &re) || re.Status != 404 || re.Code != "not_found" {
+		t.Fatalf("404 GetComment = %v", err)
+	}
+
+	rs.set(http.StatusOK, `{"result":"recorded","seq":11}`)
+	res, err := b.PostComment(ctx, CommentRequest{
+		Room:      "26zfnuxm",
+		Channel:   "C03",
+		Thread:    "1729.0001",
+		MessageTS: "1729.0005",
+		User:      "U02DEF",
+		Text:      "bump timeout to 30s",
+	})
+	if err != nil || res.Result != "recorded" || res.Seq != 11 || res.Status != http.StatusOK {
+		t.Fatalf("PostComment = %+v, err=%v", res, err)
+	}
+	path, body := rs.last()
+	wantBody := map[string]any{
+		"room":      "26zfnuxm",
+		"channel":   "C03",
+		"thread":    "1729.0001",
+		"messageTS": "1729.0005",
+		"user":      "U02DEF",
+		"text":      "bump timeout to 30s",
+	}
+	if path != "/api/chat/comments" || !reflect.DeepEqual(body, wantBody) {
+		t.Fatalf("PostComment sent %s %v, want %v", path, body, wantBody)
+	}
+
+	rs.set(http.StatusOK, `{"result":"not_linked"}`)
+	res, err = b.PostComment(ctx, CommentRequest{Room: "26zfnuxm", Channel: "C03", Thread: "1729.0001", MessageTS: "1729.0006", User: "U09XYZ", Text: "hi"})
+	if err != nil || res.Result != "not_linked" {
+		t.Fatalf("not_linked = %+v, err=%v", res, err)
+	}
+}

@@ -115,6 +115,10 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		}
 		return a.deliverFeedOpen(ctx, e)
 	}
+	// D9: mirror non-Slack Team comments into the bound non-DM thread (Lock 3 enforced by broker).
+	if e.Type == "room.team_comment" {
+		return a.deliverTeamComment(ctx, th, e)
+	}
 	// v4: a coordination parent's thread is told only what its channel may see of the family now.
 	if th.Coordination {
 		ch, served := a.Channels[th.Channel]

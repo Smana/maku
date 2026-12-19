@@ -91,6 +91,10 @@ type BrokerAPI interface {
 	// Project reads one Lock-3 filtered project view for the App's sponsored principal
 	// (GET /api/chat/projects/{id}, D11).
 	Project(ctx context.Context, id string) (chat.ChatProject, error)
+	// GetComment and PostComment sync KindTeamComment entries bidirectionally between Maku Team
+	// and bound Slack threads (GET /api/chat/comments/{room}/{seq}, POST /api/chat/comments, D9, D17).
+	GetComment(ctx context.Context, room string, seq int64) (chat.Comment, error)
+	PostComment(ctx context.Context, in chat.CommentRequest) (chat.CommentResult, error)
 }
 
 // ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may
@@ -173,6 +177,7 @@ type App struct {
 	// post a pending pause's card once more, as Phase 2's stepped may repeat a step-up line.
 	pauses     pauseMemo
 	digestSent seen        // channel+UTC-minute digest slots already attempted
+	nudged     nudgeLRU    // (user, channel, thread) tuples already nudged for unlinked replies (D17)
 	edits      threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
 
 	poolOnce sync.Once

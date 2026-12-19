@@ -233,8 +233,11 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 			return "ignored"
 		}
 		if !isDM {
-			// D7: filed channel threads stay silent unless @maku is explicitly mentioned
-			// (app_mention). Human replies without a mention never enter filedReply.
+			// D7, D9: filed channel threads stay silent to @maku commands unless explicitly
+			// mentioned (app_mention). When Team sync is enabled, mirror the human reply to Maku.
+			if ch.syncTeamComments() {
+				return a.syncSlackComment(ctx, ev, ch, msgs)
+			}
 			return "ignored"
 		}
 		return a.filedReply(ctx, ev, ch, true, msgs)

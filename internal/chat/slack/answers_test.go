@@ -108,6 +108,14 @@ func (b *stubBroker) Project(context.Context, string) (chat.ChatProject, error) 
 	return chat.ChatProject{}, &chat.RouteError{Status: 404, Code: "not_found"}
 }
 
+func (b *stubBroker) GetComment(context.Context, string, int64) (chat.Comment, error) {
+	return chat.Comment{}, &chat.RouteError{Status: 404, Code: "not_found"}
+}
+
+func (b *stubBroker) PostComment(context.Context, chat.CommentRequest) (chat.CommentResult, error) {
+	return chat.CommentResult{Result: "recorded", Seq: 1, Status: 200}, nil
+}
+
 // filedThread is a thread the App filed: the parent mention and the Filed line that closes it, with the
 // room the marker carries ("" for a Filed line posted before markers carried one).
 func filedThread(rig *appRig, room string) {

@@ -676,6 +676,7 @@ const (
 	stopsPath     = "/api/chat/stops"
 	retriesPath   = "/api/chat/retries"
 	answersPath   = "/api/chat/answers"
+	commentsPath  = "/api/chat/comments"
 	projectsPath  = "/api/chat/projects"
 )
 
@@ -881,5 +882,69 @@ func (b Broker) Project(ctx context.Context, id string) (ChatProject, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return ChatProject{}, fmt.Errorf("chat: project decode: %w", err)
 	}
+	return out, nil
+}
+
+// Comment is GET /api/chat/comments/{room}/{seq}'s answer: one redacted KindTeamComment for
+// outbound mirroring to a bound chat thread. Restricted is true under Lock 3 (zero author/text).
+type Comment struct {
+	Room       string `json:"room"`
+	Seq        int64  `json:"seq"`
+	Author     string `json:"author,omitempty"`
+	Via        string `json:"via,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Restricted bool   `json:"restricted"`
+}
+
+// CommentRequest is POST /api/chat/comments's body: one inbound human thread reply.
+type CommentRequest struct {
+	Room      string `json:"room"`
+	Channel   string `json:"channel"`
+	Thread    string `json:"thread"`
+	MessageTS string `json:"messageTS"`
+	User      string `json:"user"`
+	Text      string `json:"text"`
+}
+
+// CommentResult is POST /api/chat/comments's answer: the closed result code and event seq when
+// recorded or deduplicated.
+type CommentResult struct {
+	Result string `json:"result"`
+	Seq    int64  `json:"seq,omitempty"`
+	Status int    `json:"-"`
+}
+
+// GetComment reads one redacted team comment for outbound mirroring (GET /api/chat/comments/{room}/{seq}).
+func (b Broker) GetComment(ctx context.Context, room string, seq int64) (Comment, error) {
+	path := fmt.Sprintf("%s/%s/%d", commentsPath, url.PathEscape(room), seq)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Comment{}, err
+	}
+	if status != http.StatusOK {
+		return Comment{}, routeError(commentsPath, status, raw)
+	}
+	var out Comment
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Comment{}, fmt.Errorf("chat: comment decode: %w", err)
+	}
+	return out, nil
+}
+
+// PostComment records one inbound human thread reply as a KindTeamComment (POST /api/chat/comments).
+func (b Broker) PostComment(ctx context.Context, in CommentRequest) (CommentResult, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return CommentResult{}, err
+	}
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: commentsPath, body: body, json: true})
+	if err != nil {
+		return CommentResult{}, err
+	}
+	var out CommentResult
+	if err := json.Unmarshal(raw, &out); err != nil || out.Result == "" {
+		return CommentResult{}, fmt.Errorf("chat: %s answered %d with no result", commentsPath, status)
+	}
+	out.Status = status
 	return out, nil
 }
