@@ -5,7 +5,9 @@ package humanapi
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +19,9 @@ import (
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -49,30 +53,31 @@ func (c *stepClock) on(s *Server, _ *fanout.Hub, _ *hubView) {
 func TestWaitConditions(t *testing.T) {
 	open := waitMark{Room: roomID}
 	need := &summary.Need{Kind: "question", ID: "q1"}
-	mentionNeed := &summary.Need{Kind: summary.NeedMention, ID: "42"}
+	approval := &summary.Need{Kind: "approval", ID: "a1"}
 	for name, tc := range map[string]struct {
-		base   waitMark
-		now    roomRow
-		unread int
-		want   string
+		base       waitMark
+		now        roomRow
+		mentionSeq int64
+		want       string
 	}{
 		"none":                       {open, roomRow{ID: roomID, State: "running"}, 0, ""},
 		"need":                       {open, roomRow{ID: roomID, NeedsYou: 1, Need: need}, 0, condNeedsYou},
+		"second need":                {waitMark{Room: roomID, Needs: 1, Need: needKey("q1")}, roomRow{ID: roomID, NeedsYou: 2, Need: need}, 0, condNeedsYou},
 		"pr":                         {open, roomRow{ID: roomID, PR: 7}, 0, condPROpened},
 		"ended":                      {open, roomRow{ID: roomID, State: summary.StateDone}, 0, condEnded},
-		"mention from zero":          {open, roomRow{ID: roomID, State: "running", NeedsYou: 1, Need: mentionNeed}, 1, condMentioned},
-		"mention from zero bare row": {open, roomRow{ID: roomID, State: "running"}, 1, condMentioned},
-		"second mention":             {waitMark{Room: roomID, Needs: 1, Need: needKey("40"), UnreadMentions: 1}, roomRow{ID: roomID, State: "running", NeedsYou: 1, Need: mentionNeed}, 2, condMentioned},
-		"mention alongside approval": {waitMark{Room: roomID, Needs: 1, Need: needKey("q1"), UnreadMentions: 0}, roomRow{ID: roomID, State: "running", NeedsYou: 2, Need: need}, 1, condMentioned},
-		"same mention count quiet":   {waitMark{Room: roomID, Needs: 1, Need: needKey("42"), UnreadMentions: 1}, roomRow{ID: roomID, State: "running", NeedsYou: 1, Need: mentionNeed}, 1, ""},
-		"mentions marked read quiet": {waitMark{Room: roomID, Needs: 1, Need: needKey("42"), UnreadMentions: 1}, roomRow{ID: roomID, State: "running"}, 0, ""},
-		"new approval beats mention": {open, roomRow{ID: roomID, State: "running", NeedsYou: 2, Need: need}, 1, condNeedsYou},
+		"mention from zero":          {open, roomRow{ID: roomID, State: "running"}, 11, condMentioned},
+		"new mention higher seq":     {waitMark{Room: roomID, MentionSeq: 9}, roomRow{ID: roomID, State: "running"}, 15, condMentioned},
+		"mention alongside question": {waitMark{Room: roomID, Needs: 1, Need: needKey("q1"), MentionSeq: 0}, roomRow{ID: roomID, State: "running", NeedsYou: 1, Need: need}, 12, condMentioned},
+		"same mention seq quiet":     {waitMark{Room: roomID, MentionSeq: 9}, roomRow{ID: roomID, State: "running"}, 9, ""},
+		"mentions marked read quiet": {waitMark{Room: roomID, MentionSeq: 9}, roomRow{ID: roomID, State: "running"}, 0, ""},
+		"new approval with mention":  {waitMark{Room: roomID, MentionSeq: 9}, roomRow{ID: roomID, State: "running", NeedsYou: 1, Need: approval}, 9, condNeedsYou},
+		"new approval beats mention": {open, roomRow{ID: roomID, State: "running", NeedsYou: 1, Need: approval}, 12, condNeedsYou},
 	} {
 		t.Run(name, func(t *testing.T) {
 			task := waitTask{V: 1, By: "human:dev", Marks: []waitMark{tc.base}}
-			mentions := map[string]int{}
-			if tc.unread > 0 {
-				mentions[roomID] = tc.unread
+			mentions := map[string]int64{}
+			if tc.mentionSeq > 0 {
+				mentions[roomID] = tc.mentionSeq
 			}
 			if _, got := task.hit(map[string]roomRow{roomID: tc.now}, mentions); got != tc.want {
 				t.Fatalf("hit = %q, want %q", got, tc.want)
@@ -83,27 +88,25 @@ func TestWaitConditions(t *testing.T) {
 
 func TestWaitTaskIDIsBound(t *testing.T) {
 	now := time.Now()
-	task := waitTask{V: 1, By: "human:dev", Marks: []waitMark{{Room: roomID, UnreadMentions: 2}}, Created: now.UnixMilli(), TTL: 300000}
+	task := waitTask{V: 1, By: "human:dev", Marks: []waitMark{{Room: roomID, MentionSeq: 42}}, Created: now.UnixMilli(), TTL: 300000}
 	p := authn.Principal{ID: "human:dev"}
 	got, ok := decodeWaitTask(task.id(), p, now)
-	if !ok || len(got.Marks) != 1 || got.Marks[0].UnreadMentions != 2 {
-		t.Fatalf("valid id refused or lost UnreadMentions: %+v %v", got, ok)
+	if !ok || len(got.Marks) != 1 || got.Marks[0].MentionSeq != 42 {
+		t.Fatalf("valid id refused or lost MentionSeq: %+v %v", got, ok)
 	}
-	// Legacy encoded waitTask without "u" field stays valid and decodes UnreadMentions as 0.
+	// Legacy encoded waitTask without "s" field stays valid and decodes MentionSeq as 0.
 	legacyJSON, _ := json.Marshal(map[string]any{
 		"v": 1, "by": "human:dev", "m": []map[string]any{{"r": roomID}},
 		"created": now.UnixMilli(), "ttl": 300000,
 	})
 	legacyID := waitPrefix + base64.RawURLEncoding.EncodeToString(legacyJSON)
-	if dec, ok := decodeWaitTask(legacyID, p, now); !ok || dec.Marks[0].UnreadMentions != 0 {
+	if dec, ok := decodeWaitTask(legacyID, p, now); !ok || dec.Marks[0].MentionSeq != 0 {
 		t.Fatalf("legacy id refused: %+v %v", dec, ok)
 	}
-	// Out-of-range UnreadMentions is refused.
-	for _, badU := range []int{-1, 1000} {
-		bad := waitTask{V: 1, By: "human:dev", Marks: []waitMark{{Room: roomID, UnreadMentions: badU}}, Created: now.UnixMilli(), TTL: 300000}
-		if _, ok := decodeWaitTask(bad.id(), p, now); ok {
-			t.Fatalf("UnreadMentions=%d accepted", badU)
-		}
+	// Negative MentionSeq is refused.
+	bad := waitTask{V: 1, By: "human:dev", Marks: []waitMark{{Room: roomID, MentionSeq: -1}}, Created: now.UnixMilli(), TTL: 300000}
+	if _, ok := decodeWaitTask(bad.id(), p, now); ok {
+		t.Fatal("negative MentionSeq accepted")
 	}
 	p.ID = "human:eve"
 	if _, ok := decodeWaitTask(task.id(), p, now); ok {
@@ -172,6 +175,24 @@ func TestWaitProjectUnknownRefusal(t *testing.T) {
 	}
 }
 
+func TestWaitProjectRefusesSponsoredPrincipal(t *testing.T) {
+	var srv *Server
+	e := setup(t, mcpOn, withSponsored(sponsoredP), projectsOn(ssoProjects()),
+		func(s *Server, _ *fanout.Hub, _ *hubView) { srv = s })
+
+	_, out := rpc(t, e, bearer("slack-app"), "tools/call", map[string]any{
+		"name":      "wait",
+		"arguments": map[string]any{"project": projectSSO},
+	})
+	if rpcCode(out) != -32602 || !strings.Contains(fmt.Sprint(out["error"]), "unknown tool: wait") {
+		t.Fatalf("sponsored wait RPC = %v, want -32602 unknown tool", out)
+	}
+	sp := authn.Principal{ID: sponsoredP.ID, Sponsored: true}
+	if _, err := srv.waitTool(t.Context(), sp, json.RawMessage(`{"project":"`+projectSSO+`"}`)); !errors.Is(err, errProjectUnknown) {
+		t.Fatalf("direct waitTool for sponsored = %v, want errProjectUnknown", err)
+	}
+}
+
 func TestWaitProjectWatchesTeammatesRooms(t *testing.T) {
 	teammateRoom := "t3ammate"
 	doneRoom := "doneroom"
@@ -230,6 +251,50 @@ func TestWaitProjectWatchesTeammatesRooms(t *testing.T) {
 					t.Fatalf("got task=%q cond=%q, want task=%q cond=%q", sc.Task, sc.Condition, teammateRoom, condPROpened)
 				}
 			})
+		}
+	})
+
+	t.Run("omits restricted and done rooms and ignores mutations in secret room", func(t *testing.T) {
+		tr := mkRoom(teammateRoom, "Smana/a", "bob", "Implementing", 413)
+		dr := mkRoom(doneRoom, "Smana/a", "bob", "Done", 414)
+		sr := mkRoom(secretRoom, "Smana/b", "bob", "Implementing", 7)
+		rooms := roomClient(t, tr, dr, sr)
+		w := world(map[string][]string{"Smana/a": {"alice"}})
+		clock := &stepClock{now: time.Now()}
+		clock.onTick = func(tick int) {
+			if tick != 1 {
+				return
+			}
+			var cur v1alpha1.Room
+			if err := rooms.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: secretRoom}, &cur); err == nil {
+				cur.Status.Task.PR = 99
+				cur.Status.Task.Phase = "Done"
+				_ = rooms.Update(t.Context(), &cur)
+			}
+		}
+		e := setup(t, mcpDirectOn, w.option(), projectsOn(&fakeProjects{items: []factoryv1.Project{proj}}), clock.on,
+			func(s *Server, _ *fanout.Hub, _ *hubView) { s.Rooms = rooms })
+
+		// Task-mode check: waitTask marks include only teammateRoom (not doneRoom or secretRoom).
+		_, out := rpc28(t, e, viaMCP("alice"), "tools/call", map[string]any{
+			"name":      "wait",
+			"arguments": map[string]any{"project": projectSSO, "timeout": 300},
+		}, taskCaps)
+		res, _, _ := result28(out)
+		id, _ := res["taskId"].(string)
+		wt, ok := decodeWaitTask(id, authn.Principal{ID: "human:alice"}, clock.now)
+		if !ok {
+			t.Fatalf("decodeWaitTask(%q) failed: %v", id, out)
+		}
+		if gotRooms := wt.rooms(); !slices.Equal(gotRooms, []string{teammateRoom}) {
+			t.Fatalf("watched rooms = %v, want only [%s] (omitting %s and %s)", gotRooms, teammateRoom, doneRoom, secretRoom)
+		}
+
+		// Bounded wait: mutating secretRoom must not wake alice.
+		got := call(t, e, viaMCP("alice"), "wait", map[string]any{"project": projectSSO, "timeout": 10})
+		var sc struct{ Condition string }
+		if got.isError || json.Unmarshal(got.structured, &sc) != nil || sc.Condition != condTimeout {
+			t.Fatalf("mutating secretRoom woke wait: %+v", got)
 		}
 	})
 
@@ -329,6 +394,136 @@ func TestWaitMentionedWakeUp(t *testing.T) {
 		}
 		if len(clock.waits) != 2 {
 			t.Errorf("waited %d ticks, want 2 (existing unread mention must not trigger tick 1)", len(clock.waits))
+		}
+	})
+
+	t.Run("read-then-new-mention still wakes with mentioned despite equal unread count", func(t *testing.T) {
+		ms := newFakeMentionStore()
+		_, _ = ms.RecordMentions(t.Context(), roomID, 9, "bob", []string{"alice"})
+		w := world(map[string][]string{"Smana/maku": {"alice", "bob"}})
+		now := time.Now()
+		clock := &stepClock{now: now}
+		clock.onTick = func(tick int) {
+			switch tick {
+			case 1:
+				_, _ = ms.MarkMentionsRead(t.Context(), roomID, "alice", now.Add(time.Second))
+			case 2:
+				_, _ = ms.RecordMentions(t.Context(), roomID, 15, "bob", []string{"alice"})
+			}
+		}
+		e := setup(t, mcpDirectOn, w.option(), mentionsOn(ms), clock.on)
+
+		got := call(t, e, viaMCP("alice"), "wait", map[string]any{"task": roomID})
+		var sc struct {
+			Task      string `json:"task"`
+			Condition string `json:"condition"`
+		}
+		if got.isError || json.Unmarshal(got.structured, &sc) != nil {
+			t.Fatalf("wait failed: %+v", got)
+		}
+		if sc.Task != roomID || sc.Condition != condMentioned {
+			t.Fatalf("got task=%q condition=%q, want task=%q condition=%q", sc.Task, sc.Condition, roomID, condMentioned)
+		}
+		if !strings.Contains(got.text, "Mentioned in Team") {
+			t.Errorf("block text missing mention status:\n%s", got.text)
+		}
+		if len(clock.waits) != 2 {
+			t.Errorf("waited %d ticks, want 2", len(clock.waits))
+		}
+	})
+
+	t.Run("existing unread mention does not shadow a new forge.push approval", func(t *testing.T) {
+		ms := newFakeMentionStore()
+		_, _ = ms.RecordMentions(t.Context(), roomID, 9, "bob", []string{"alice"})
+		w := world(map[string][]string{"Smana/maku": {"alice", "bob"}})
+		w.set(func() { w.writes = map[string][]string{"Smana/maku": {"alice", "bob"}} })
+		r := &v1alpha1.Room{
+			ObjectMeta: metav1.ObjectMeta{Name: roomID, Namespace: namespace},
+			Spec: v1alpha1.RoomSpec{
+				Owner: "system:factory", Driver: "system:factory", DataClass: "public", Repository: "Smana/maku",
+				Members: []v1alpha1.Member{{Principal: v1alpha1.GitHubMemberPrefix + "alice", Role: "watcher", Approver: true}},
+			},
+			Status: v1alpha1.RoomStatus{
+				Phase: "Active", LastSeq: 10, Driver: "system:factory",
+				Task: &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 42, IssueTitle: "push gate", LabelledBy: "bob"},
+			},
+		}
+		rooms := roomClient(t, r)
+		now := time.Now()
+		clock := &stepClock{now: now}
+		var log *memLog
+		clock.onTick = func(tick int) {
+			if tick != 1 {
+				return
+			}
+			log.mu.Lock()
+			log.approvals = append(log.approvals, store.Approval{
+				ID:          "a1",
+				RoomID:      roomID,
+				Class:       "forge.push",
+				State:       store.ApprovalPending,
+				Action:      json.RawMessage(`{"branch":"agent/123"}`),
+				RequestedAt: now.Add(time.Second),
+				ExpiresAt:   now.Add(10 * time.Minute),
+			})
+			log.mu.Unlock()
+			var cur v1alpha1.Room
+			if err := rooms.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: roomID}, &cur); err == nil {
+				cur.Status.PendingApprovals = 1
+				_ = rooms.Update(t.Context(), &cur)
+			}
+		}
+		e := setup(t, mcpDirectOn, w.option(), mentionsOn(ms), clock.on,
+			func(s *Server, _ *fanout.Hub, v *hubView) {
+				s.Rooms = rooms
+				log = v.memLog
+			})
+
+		got := call(t, e, viaMCP("alice"), "wait", map[string]any{"task": roomID})
+		var sc struct {
+			Task      string `json:"task"`
+			Condition string `json:"condition"`
+		}
+		if got.isError || json.Unmarshal(got.structured, &sc) != nil {
+			t.Fatalf("wait failed: %+v", got)
+		}
+		if sc.Task != roomID || sc.Condition != condNeedsYou {
+			t.Fatalf("got task=%q condition=%q, want task=%q condition=%q (unread mention shadowed approval)", sc.Task, sc.Condition, roomID, condNeedsYou)
+		}
+	})
+
+	t.Run("mention on room with open scoper question renders Mentioned in Team and D15 guardrail", func(t *testing.T) {
+		ms := newFakeMentionStore()
+		w := world(map[string][]string{"Smana/maku": {"alice", "bob"}})
+		clock := &stepClock{now: time.Now()}
+		clock.onTick = func(tick int) {
+			if tick == 1 {
+				_, _ = ms.RecordMentions(t.Context(), roomID, 12, "bob", []string{"alice"})
+			}
+		}
+		e := setup(t, mcpDirectOn, w.option(), mentionsOn(ms), clock.on,
+			handoffScope(&envelope.Scope{State: envelope.ScopeQuestion, Question: "Which API version?", Assumptions: []string{"v2"}}))
+
+		got := call(t, e, viaMCP("alice"), "wait", map[string]any{"task": roomID})
+		var sc struct {
+			Task      string `json:"task"`
+			Condition string `json:"condition"`
+			Next      string `json:"next"`
+		}
+		if got.isError || json.Unmarshal(got.structured, &sc) != nil {
+			t.Fatalf("wait failed: %+v", got)
+		}
+		if sc.Task != roomID || sc.Condition != condMentioned {
+			t.Fatalf("got task=%q condition=%q, want %q", sc.Task, sc.Condition, condMentioned)
+		}
+		if !strings.Contains(got.text, "Mentioned in Team") {
+			t.Errorf("block text missing Mentioned in Team:\n%s", got.text)
+		}
+		if !strings.Contains(got.agent, "never reply into Team for them") {
+			t.Errorf("agent instruction missing D15 guardrail: %q", got.agent)
+		}
+		if !strings.Contains(sc.Next, "mentioned in Team") {
+			t.Errorf("structured next = %q, want mention next step", sc.Next)
 		}
 	})
 

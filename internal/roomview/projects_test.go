@@ -238,4 +238,21 @@ func TestProjectDetailKeepsTextInert(t *testing.T) {
 	if text := projectDetail1(t, v, textOpts(now)); strings.ContainsRune(text, '\x1b') {
 		t.Fatalf("text view carries an escape sequence: %q", text)
 	}
+	slack := projectDetail1(t, v, Options{Format: Slack, Now: now, Rooms: rooms})
+	if strings.Contains(slack, "<b>") || strings.Contains(slack, "<script>") {
+		t.Fatalf("slack view carries unescaped angle brackets:\n%s", slack)
+	}
+	// Hidden-only room ID must not emit an empty room token.
+	hidden := projectwire.View{
+		ID:       "k3f7a2qz",
+		Title:    "Hidden room",
+		Progress: projectwire.Progress{Done: 0, Total: 1},
+		Groups: []projectwire.Group{{
+			Repository: "acme/platform",
+			Members:    []projectwire.Member{{Issue: 1, Title: "x", State: "open", Room: "\u200b"}},
+		}},
+	}
+	if out := projectDetail1(t, hidden, Options{Format: Markdown, Now: now, Rooms: rooms}); strings.Contains(out, "`  `") {
+		t.Fatalf("hidden-only room emitted empty code span:\n%s", out)
+	}
 }

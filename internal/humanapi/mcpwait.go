@@ -81,12 +81,12 @@ func (s *Server) waitArguments(ctx context.Context, p authn.Principal, args json
 }
 
 type waitMark struct {
-	Room           string `json:"r"`
-	Needs          int    `json:"n,omitempty"`
-	Need           string `json:"d,omitempty"`
-	PR             bool   `json:"p,omitempty"`
-	Ended          bool   `json:"e,omitempty"`
-	UnreadMentions int    `json:"u,omitempty"`
+	Room       string `json:"r"`
+	Needs      int    `json:"n,omitempty"`
+	Need       string `json:"d,omitempty"`
+	PR         bool   `json:"p,omitempty"`
+	Ended      bool   `json:"e,omitempty"`
+	MentionSeq int64  `json:"s,omitempty"`
 }
 
 func needKey(id string) string {
@@ -99,29 +99,25 @@ func needKey(id string) string {
 func rowEnded(r roomRow) bool {
 	return r.State == summary.StateDone || r.State == summary.StateFailed || r.State == summary.StateStopped
 }
-func markOf(r roomRow, unreadMentions int) waitMark {
+func markOf(r roomRow, mentionSeq int64) waitMark {
 	m := waitMark{
-		Room:           r.ID,
-		Needs:          min(r.NeedsYou, 999),
-		PR:             r.PR > 0,
-		Ended:          rowEnded(r),
-		UnreadMentions: min(max(unreadMentions, 0), 999),
+		Room:       r.ID,
+		Needs:      min(r.NeedsYou, 999),
+		PR:         r.PR > 0,
+		Ended:      rowEnded(r),
+		MentionSeq: max(mentionSeq, 0),
 	}
 	if r.Need != nil {
 		m.Need = needKey(r.Need.ID)
 	}
 	return m
 }
-func (m waitMark) condition(now roomRow, unreadMentions int) string {
-	hasNewNeed := (now.NeedsYou > 0 && m.Needs == 0) || (now.Need != nil && needKey(now.Need.ID) != m.Need)
-	isMentionOnly := now.Need != nil && now.Need.Kind == summary.NeedMention
+func (m waitMark) condition(now roomRow, latestMentionSeq int64) string {
 	switch {
-	case hasNewNeed && now.Need != nil && !isMentionOnly:
+	case (now.NeedsYou > 0 && m.Needs == 0) || min(now.NeedsYou, 999) > m.Needs || (now.Need != nil && needKey(now.Need.ID) != m.Need):
 		return condNeedsYou
-	case unreadMentions > m.UnreadMentions:
+	case latestMentionSeq > m.MentionSeq:
 		return condMentioned
-	case hasNewNeed:
-		return condNeedsYou
 	case !m.PR && now.PR > 0:
 		return condPROpened
 	case !m.Ended && rowEnded(now):
@@ -150,7 +146,7 @@ func (t waitTask) rooms() []string {
 	}
 	return ids
 }
-func (t waitTask) hit(rows map[string]roomRow, mentions map[string]int) (room, cond string) {
+func (t waitTask) hit(rows map[string]roomRow, mentions map[string]int64) (room, cond string) {
 	for _, m := range t.Marks {
 		if now, ok := rows[m.Room]; ok {
 			if c := m.condition(now, mentions[m.Room]); c != "" {
@@ -171,16 +167,16 @@ func decodeWaitTask(id string, p authn.Principal, now time.Time) (waitTask, bool
 		return waitTask{}, false
 	}
 	for _, m := range t.Marks {
-		if !envelope.ValidID(m.Room) || m.Needs < 0 || m.Needs > 999 || (m.Need != "" && len(m.Need) != 8) || m.UnreadMentions < 0 || m.UnreadMentions > 999 {
+		if !envelope.ValidID(m.Room) || m.Needs < 0 || m.Needs > 999 || (m.Need != "" && len(m.Need) != 8) || m.MentionSeq < 0 {
 			return waitTask{}, false
 		}
 	}
 	return t, true
 }
 
-// unreadMentionCounts returns the caller's unread team_mentions count for each room in rows, or
-// nil when mentions are unwired, the caller has no linked login, or the lookup fails.
-func (s *Server) unreadMentionCounts(ctx context.Context, p authn.Principal, rows map[string]roomRow) map[string]int {
+// latestUnreadMentionSeqs returns the caller's highest unread team_mentions seq for each room in
+// rows, or nil when mentions are unwired, the caller has no linked login, or the lookup fails.
+func (s *Server) latestUnreadMentionSeqs(ctx context.Context, p authn.Principal, rows map[string]roomRow) map[string]int64 {
 	if s.Mentions == nil || p.Sponsored || p.Kind != envelope.ActorHuman || len(rows) == 0 {
 		return nil
 	}
@@ -220,17 +216,17 @@ func (s *Server) unreadMentionCounts(ctx context.Context, p authn.Principal, row
 		s.log().WarnContext(ctx, "wait: unread mentions unreadable", errAttr(err))
 		return nil
 	}
-	counts := make(map[string]int, len(ms))
+	seqs := make(map[string]int64, len(ms))
 	for _, m := range ms {
-		if _, watched := rows[m.RoomID]; watched {
-			counts[m.RoomID]++
+		if _, watched := rows[m.RoomID]; watched && m.Seq > seqs[m.RoomID] {
+			seqs[m.RoomID] = m.Seq
 		}
 	}
-	return counts
+	return seqs
 }
 
-func (s *Server) waitRows(ctx context.Context, p authn.Principal, rooms []string, project string) (map[string]roomRow, map[string]int, error) {
-	f := &roomFilter{mine: len(rooms) == 0 && project == "", project: project}
+func (s *Server) waitRows(ctx context.Context, p authn.Principal, rooms []string, project string) (map[string]roomRow, map[string]int64, error) {
+	f := &roomFilter{mine: len(rooms) == 0 && project == "", project: project, skipMentions: true}
 	if len(rooms) > 0 {
 		f.only = make(map[string]bool, len(rooms))
 		for _, id := range rooms {
@@ -252,7 +248,7 @@ func (s *Server) waitRows(ctx context.Context, p authn.Principal, rooms []string
 			out[r.ID] = r
 		}
 	}
-	return out, s.unreadMentionCounts(ctx, p, out), nil
+	return out, s.latestUnreadMentionSeqs(ctx, p, out), nil
 }
 func (s *Server) waitBase(ctx context.Context, p authn.Principal, task, project string, ttl time.Duration) (t waitTask, nothing any, err error) {
 	var rooms []string
@@ -354,10 +350,10 @@ func (s *Server) waitDone(ctx context.Context, p authn.Principal, room, cond str
 		return blockResult{state: roomview.BlockRunning, block: block, agent: "Call task to see where it stands.", data: data}
 	}
 	switch {
-	case env.Question != nil:
-		data["next"] = "call answer with the task"
 	case cond == condMentioned:
 		data["next"] = "tell the developer they were mentioned in Team on the task page"
+	case env.Question != nil:
+		data["next"] = "call answer with the task"
 	case len(env.NeedsYou) > 0 && env.NeedsYou[0].Kind == "approval":
 		if link := env.NeedsYou[0].URL; taskAllowedURL(link, s.PublicURL) {
 			data["link"] = link

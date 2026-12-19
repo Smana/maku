@@ -292,6 +292,9 @@ type roomFilter struct {
 	project string
 	// bare skips the projects altogether: the project routes read rows for their status alone.
 	bare bool
+	// skipMentions leaves unread team_mentions out of needsFor: wait tracks mentions via its own
+	// monotonic seq cursor so an unread mention never shadows non-mention task needs.
+	skipMentions bool
 }
 
 const maxLoginTries = 3
@@ -683,7 +686,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 	}
 	standings := map[string]summary.GitHubStanding{}
 	var mentions *mentionLoader
-	if !f.bare && s.Mentions != nil {
+	if !f.bare && !f.skipMentions && s.Mentions != nil {
 		mentions = &mentionLoader{s: s, p: p}
 	}
 	out := []roomRow{}

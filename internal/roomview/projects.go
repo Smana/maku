@@ -173,7 +173,7 @@ func projectMemberLine(m projectwire.Member, c *card) string {
 	if len(subject) > 0 {
 		parts = append(parts, strings.Join(subject, " "))
 	}
-	if a := projectMemberAuthor(m.Author, c.md()); a != "" {
+	if a := projectMemberAuthor(m.Author, c); a != "" {
 		parts = append(parts, a)
 	}
 	if st := projectMemberStatus(m, c); st != "" {
@@ -188,7 +188,7 @@ func projectMemberLine(m projectwire.Member, c *card) string {
 	if len(prs) > 0 {
 		parts = append(parts, strings.Join(prs, ", "))
 	}
-	if m.Room != "" {
+	if clean(m.Room) != "" {
 		id := c.token(m.Room, false)
 		if base := strings.TrimRight(c.o.Rooms, "/"); base != "" {
 			parts = append(parts, c.url(id, base+"/r/"+m.Room))
@@ -199,25 +199,29 @@ func projectMemberLine(m projectwire.Member, c *card) string {
 	return strings.Join(parts, " · ")
 }
 
-func projectMemberAuthor(author string, md bool) string {
+func projectMemberAuthor(author string, c *card) string {
 	a := strings.TrimPrefix(clean(author), "@")
 	if a == "" {
 		return ""
 	}
-	if !md {
+	switch {
+	case c.md():
+		if envelope.ValidLogin(a) && !strings.HasSuffix(a, "[bot]") {
+			return "by @" + a
+		}
+		return "by " + escapeTitle("@"+a, false)
+	case c.slack():
+		return "by @" + slackEscaper.Replace(a)
+	default:
 		return "by @" + a
 	}
-	if envelope.ValidLogin(a) && !strings.HasSuffix(a, "[bot]") {
-		return "by @" + a
-	}
-	return "by " + escapeTitle("@"+a, false)
 }
 
 func projectMemberStatus(m projectwire.Member, c *card) string {
 	if m.Status != nil && clean(m.Status.Text) != "" {
 		return c.text(m.Status.Text, false)
 	}
-	if m.Room == "" {
+	if clean(m.Room) == "" {
 		if m.State == "closed" {
 			return "closed"
 		}
