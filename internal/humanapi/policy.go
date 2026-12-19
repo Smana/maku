@@ -445,18 +445,7 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 	}
 	opened, err := s.Policy.Factory.PolicyPromote(r.Context(), p.AccessToken, rep.Repository, c.Class, threshold)
 	if err != nil {
-		var ref runrequest.ErrRefused
-		switch {
-		case errors.As(err, &ref) && len(ref.Blockers) > 0: // a not_eligible names what blocks it
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(ref.Status)
-			writeJSON(w, map[string]any{"error": ref.Reason, "blockers": ref.Blockers})
-			return
-		case errors.As(err, &ref): // the factory's bounded code: policy_moving, promotion_superseded, …
-			refuseJSON(w, ref.Status, ref.Reason)
-			return
-		}
-		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
+		s.promotionRefused(r.Context(), w, rep.Repository, c.Class, err)
 		return
 	}
 	if opened.PullRequest > 0 {
@@ -475,6 +464,38 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 		Kind      string            `json:"kind,omitempty"`
 		Head      string            `json:"head,omitempty"`
 	}{out, opened.Proposal, opened.Command, opened.Kind, opened.Head})
+}
+
+// forwardedPromotion is the factory's promotion refusals the page reads in the factory's words
+// (RP5, RP12, RP13). Its auth and plumbing refusals are the broker's to answer, never the page's.
+var forwardedPromotion = map[string]bool{"policy_moving": true, "no_write_connection": true, "promotion_superseded": true,
+	"promotion_branch_exists": true, "no_repository_object": true, "requester_too_long": true, "not_eligible": true,
+	"not_promotable": true, "promotion_unavailable": true}
+
+// promotionRefused answers a promotion the factory opened nothing for: a forwardedPromotion code
+// with the factory's status, a not_eligible with its blockers; anything else is
+// promotion_unavailable, with the factory's code logged, never an error's text.
+func (s *Server) promotionRefused(ctx context.Context, w http.ResponseWriter, repository, class string, err error) {
+	var ref runrequest.ErrRefused
+	if !errors.As(err, &ref) {
+		code := "transport"
+		if errors.Is(err, runrequest.ErrForbidden) {
+			code = "no_token"
+		}
+		s.log().WarnContext(ctx, "policy promote: factory call failed", "repository", repository, "class", class, "code", code)
+		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
+		return
+	}
+	switch {
+	case !forwardedPromotion[ref.Reason]:
+		s.log().WarnContext(ctx, "policy promote: factory refused", "repository", repository, "class", class,
+			"status", ref.Status, "code", ref.Reason)
+		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
+	case ref.Reason == "not_eligible" && len(ref.Blockers) > 0:
+		refuseJSONBody(w, ref.Status, map[string]any{"error": ref.Reason, "blockers": ref.Blockers})
+	default:
+		refuseJSON(w, ref.Status, ref.Reason)
+	}
 }
 
 func (s *Server) promotionToResume(r *http.Request, repository, class string) (store.Promotion, error) {
@@ -501,9 +522,7 @@ func promotionRefusal(w http.ResponseWriter, ev evidence.Evidence, threshold int
 	if ev.Drill != evidence.DrillPassed {
 		blockers = append(blockers, "no_drill")
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusConflict)
-	writeJSON(w, map[string]any{"error": "not_eligible", "blockers": blockers,
+	refuseJSONBody(w, http.StatusConflict, map[string]any{"error": "not_eligible", "blockers": blockers,
 		"counts": map[string]any{"clean": ev.Clean, "minimum": threshold, "bad": ev.Bad, "drill": ev.Drill}})
 }
 

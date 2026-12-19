@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -799,8 +800,7 @@ func TestPolicyRepositorySummarySkipsAuditRolesAndCatalogue(t *testing.T) {
 	}
 }
 
-// RP5, RP12: the factory's refusal reaches the page in its own words, and a repository-held
-// promotion answers its pull request, its kind and its head, with no command.
+// RP12: a repository-held promotion answers its pull request, its kind and its head, with no command.
 func TestPromotionForwardsTheFactorysAnswer(t *testing.T) {
 	f, m := newPolicy(20)
 	f.promoted = promotepkg.Result{PullRequest: 93, PullRequestURL: "https://github.com/Smana/maku/pull/93", Branch: "factory/promote-docs-links-ba5e000",
@@ -812,25 +812,59 @@ func TestPromotionForwardsTheFactorysAnswer(t *testing.T) {
 		strings.Contains(body, `"command"`) {
 		t.Fatalf("%d %s", code, body)
 	}
-	for _, tc := range []struct {
+}
+
+// RP5, RP12: the factory's promotion refusals reach the page in its own words, a not_eligible with
+// its blockers; its auth and plumbing refusals, and anything unexpected, read promotion_unavailable,
+// with the factory's code logged.
+func TestPromotionForwardsOnlyThePromotionRefusals(t *testing.T) {
+	refused := func(status int, reason string, blockers ...string) error {
+		return runrequest.ErrRefused{Status: status, Reason: reason, Blockers: blockers}
+	}
+	unavailable := `{"error":"promotion_unavailable"}`
+	for name, tc := range map[string]struct {
 		err    error
 		code   int
-		reason string
+		body   string
+		logged string
 	}{
-		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "policy_moving"}, http.StatusConflict, "policy_moving"},
-		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "not_eligible", Blockers: []string{"below_minimum", "no_drill"}},
-			http.StatusConflict, `blockers":["below_minimum","no_drill"],"error":"not_eligible`},
-		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "promotion_superseded"}, http.StatusConflict, "promotion_superseded"},
-		{runrequest.ErrRefused{Status: http.StatusBadRequest, Reason: "requester_too_long"}, http.StatusBadRequest, "requester_too_long"},
-		{runrequest.ErrRefused{Status: http.StatusServiceUnavailable, Reason: "no_write_connection"}, http.StatusServiceUnavailable, "no_write_connection"},
-		{errors.New("dial tcp: connection refused"), http.StatusServiceUnavailable, "promotion_unavailable"},
+		"policy_moving is forwarded":           {refused(http.StatusConflict, "policy_moving"), http.StatusConflict, `{"error":"policy_moving"}`, ""},
+		"no_write_connection is forwarded":     {refused(http.StatusServiceUnavailable, "no_write_connection"), http.StatusServiceUnavailable, `{"error":"no_write_connection"}`, ""},
+		"promotion_superseded is forwarded":    {refused(http.StatusConflict, "promotion_superseded"), http.StatusConflict, `{"error":"promotion_superseded"}`, ""},
+		"promotion_branch_exists is forwarded": {refused(http.StatusConflict, "promotion_branch_exists"), http.StatusConflict, `{"error":"promotion_branch_exists"}`, ""},
+		"no_repository_object is forwarded":    {refused(http.StatusServiceUnavailable, "no_repository_object"), http.StatusServiceUnavailable, `{"error":"no_repository_object"}`, ""},
+		"requester_too_long is forwarded":      {refused(http.StatusBadRequest, "requester_too_long"), http.StatusBadRequest, `{"error":"requester_too_long"}`, ""},
+		"not_promotable is forwarded":          {refused(http.StatusConflict, "not_promotable"), http.StatusConflict, `{"error":"not_promotable"}`, ""},
+		"the factory's promotion_unavailable is forwarded": {refused(http.StatusServiceUnavailable, "promotion_unavailable"),
+			http.StatusServiceUnavailable, unavailable, ""},
+		"not_eligible is forwarded with its blockers": {refused(http.StatusConflict, "not_eligible", "below_minimum", "no_drill"),
+			http.StatusConflict, `{"blockers":["below_minimum","no_drill"],"error":"not_eligible"}`, ""},
+		"unauthenticated reads promotion_unavailable":    {refused(http.StatusUnauthorized, "unauthenticated"), http.StatusServiceUnavailable, unavailable, "unauthenticated"},
+		"human_only reads promotion_unavailable":         {refused(http.StatusForbidden, "human_only"), http.StatusServiceUnavailable, unavailable, "human_only"},
+		"not_a_maintainer reads promotion_unavailable":   {refused(http.StatusForbidden, "not_a_maintainer"), http.StatusServiceUnavailable, unavailable, "not_a_maintainer"},
+		"link_unverified reads promotion_unavailable":    {refused(http.StatusServiceUnavailable, "link_unverified"), http.StatusServiceUnavailable, unavailable, "link_unverified"},
+		"an unreadable code reads promotion_unavailable": {refused(http.StatusBadGateway, "refused"), http.StatusServiceUnavailable, unavailable, "refused"},
+		"an unknown code reads promotion_unavailable, its blockers dropped": {refused(http.StatusConflict, "brand_new_code", "no_drill"),
+			http.StatusServiceUnavailable, unavailable, "brand_new_code"},
+		"a transport error reads promotion_unavailable": {errors.New("dial tcp: connection refused"), http.StatusServiceUnavailable, unavailable, "transport"},
 	} {
-		f2, m2 := newPolicy(20)
-		f2.promoteErr = tc.err
-		e2 := setup(t, policyOn(f2, m2))
-		if code, body := promote(t, e2, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"}); code != tc.code ||
-			!strings.Contains(body, `"`+tc.reason+`"`) {
-			t.Errorf("%v: %d %s", tc.err, code, body)
-		}
+		t.Run(name, func(t *testing.T) {
+			f, m := newPolicy(20)
+			f.promoteErr = tc.err
+			var logs syncBuffer
+			e := setup(t, policyOn(f, m), func(s *Server, _ *fanout.Hub, _ *hubView) {
+				s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			})
+			code, body := promote(t, e, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"})
+			if code != tc.code || strings.TrimSpace(body) != tc.body {
+				t.Fatalf("%d %s (want %d %s)", code, body, tc.code, tc.body)
+			}
+			if tc.logged != "" && !strings.Contains(logs.String(), "code="+tc.logged) {
+				t.Fatalf("the factory's code is not logged: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), "connection refused") {
+				t.Fatalf("an error's text is logged: %s", logs.String())
+			}
+		})
 	}
 }
