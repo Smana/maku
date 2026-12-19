@@ -323,49 +323,28 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 		// The approval a maintainer read is the one the value names, or nothing is decided.
 		return chatTextHashMismatch, ""
 	}
-	// 7–10. The two standings, in one read bounded as the room page's gate is (accessWait). The
-	// zero Groups is D15: an empty group name never matches, so the role is exactly the CR's.
-	// WebUI true is a fact about the surface, not a grant: Decide is uiOnly, and nothing here is
-	// reachable by a token a local agent can drive.
-	rctx, cancel := context.WithTimeout(ctx, accessWait)
-	defer cancel()
-	subj := d.Groups.Resolve(room, authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}, "", true)
-	// A caller without the CR's standing by principal may still be one of the approvers the room
-	// lists by GitHub login (#879): a factory room's maintainers, whose subs the factory never knows.
-	// That is decided at step 9, on the login read there; a room listing none reads no login for it.
-	approvers := policy.GitHubApprovers(room)
-	byLogin := !policy.Allowed(subj, policy.Decide)
-	if byLogin && len(approvers) == 0 {
+	// 7–10. The two standings, through ResolveWithGitHub. The zero Groups is D15: an empty group
+	// name never matches, so admin standing never short-cuts here. WebUI true is a fact about the
+	// surface, not a grant: Decide is uiOnly, and nothing here is reachable by a token a local
+	// agent can drive.
+	p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}
+	// Fast path before any GitHub read: if neither the Room CR nor any github:<login> approver
+	// grants Decide, no GitHub check can make p an approver here (D15).
+	if !policy.Allowed(d.Groups.Resolve(room, p, "", true), policy.Decide) && len(policy.GitHubApprovers(room)) == 0 {
 		return slackNotPermitted, ""
 	}
-	// 8. A room without a repository is admins-only on the room page, and nobody is an admin here;
-	// with the GitHub check unwired nothing can say who the caller is, so it fails the same way.
-	if room.Spec.Repository == "" || d.Identity == nil || d.Access == nil {
-		return slackNotPermitted, ""
+	gh, reject := chatGitHubStanding(ctx, d.Identity, d.Access, room, sub)
+	if reject != "" {
+		return reject, ""
 	}
-	// 9. The account: the current login, never one the App cached or the click named.
-	login, err := d.Identity.Login(rctx, sub, room.Spec.Repository)
-	switch {
-	case errors.Is(err, ghidentity.ErrInactive):
-		return slackNotLinked, ""
-	case err != nil:
-		return slackLinkUnverified, ""
-	case login == "":
-		return slackNotLinked, ""
-	}
-	if byLogin { // the approver flag alone, through the matrix as every standing is
-		subj.Approver = slices.ContainsFunc(approvers, func(a string) bool { return strings.EqualFold(a, login) })
-		if !policy.Allowed(subj, policy.Decide) {
-			return slackNotPermitted, ""
+	subj := d.Groups.ResolveWithGitHub(room, p, "", true, gh)
+	if !policy.Allowed(subj, policy.Decide) {
+		if !gh.CanWrite && policy.IsGitHubApprover(room, gh.Login) {
+			return slackRepositoryPermission, ""
 		}
+		return slackNotPermitted, ""
 	}
-	// 10. Repository write, which is the second standing a repository maintainer outside the room
-	// does not have.
-	writes, err := d.Access.CanWrite(rctx, room.Spec.Repository, login)
-	switch {
-	case err != nil:
-		return slackLinkUnverified, ""
-	case !writes:
+	if !gh.CanWrite {
 		return slackRepositoryPermission, ""
 	}
 	// 11. The binding (D5, D6): the row recorded the run's branch when it was requested, and the

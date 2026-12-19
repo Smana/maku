@@ -18,7 +18,6 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/runrequest"
@@ -286,34 +285,23 @@ func (s *Server) chatSteer(ctx context.Context, a chatLoopAct, room *v1alpha1.Ro
 	return chatActAnswer{Result: chatQueued, Seq: ev.Seq}
 }
 
-// chatLoopStanding is the steer's standing (R8), as decideAs reads a decider's: the room's policy
-// for human:<sub> with the zero Groups (D15: the Room CR's alone), the current GitHub login, and
-// write on the room's repository.
+// chatLoopStanding is the steer's standing (R8, D2), sharing ResolveWithGitHub with the room page:
+// a linked active GitHub account with write on the room's repository grants Collaborator standing
+// (with zero Groups, since the broker holds no OIDC token for the linked human).
 func (s *Server) chatLoopStanding(ctx context.Context, sub string, room *v1alpha1.Room, st store.RoomState) string {
-	subj := policy.Groups{}.Resolve(room, authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}, st.Driver, false)
+	if s.ChatAct == nil {
+		return slackNotPermitted
+	}
+	gh, reject := chatGitHubStanding(ctx, s.ChatAct.Identity, s.ChatAct.Access, room, sub)
+	if reject != "" {
+		return reject
+	}
+	p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}
+	subj := policy.Groups{}.ResolveWithGitHub(room, p, st.Driver, false, gh)
 	if !policy.Allowed(subj, policy.Queue) {
 		return slackNotPermitted
 	}
-	act := s.ChatAct
-	if room.Spec.Repository == "" || act.Identity == nil || act.Access == nil {
-		return slackNotPermitted
-	}
-	rctx, cancel := context.WithTimeout(ctx, accessWait)
-	defer cancel()
-	login, err := act.Identity.Login(rctx, sub, room.Spec.Repository)
-	switch {
-	case errors.Is(err, ghidentity.ErrInactive):
-		return slackNotLinked
-	case err != nil:
-		return slackLinkUnverified
-	case login == "":
-		return slackNotLinked
-	}
-	writes, err := act.Access.CanWrite(rctx, room.Spec.Repository, login)
-	switch {
-	case err != nil:
-		return slackLinkUnverified
-	case !writes:
+	if !gh.CanWrite {
 		return slackRepositoryPermission
 	}
 	return ""

@@ -357,6 +357,9 @@ func (s *Server) Routes() http.Handler {
 	if s.Actor != nil && s.Actor.Writes == nil {
 		s.Actor.Writes = s.writes // HR28: the room page's digest-bound decisions, as Slack's step 10
 	}
+	if s.Actor != nil && s.Actor.Standing == nil {
+		s.Actor.Standing = s.actorStanding // D2, D16: unified GitHub standing on room acts
+	}
 	if s.Actor != nil && s.Actor.RoomActs == nil && s.RoomActs != nil {
 		s.Actor.RoomActs = s.RoomActs
 	}

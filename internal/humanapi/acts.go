@@ -166,6 +166,10 @@ type Actor struct {
 	// hands it the Server's Identity and Access when this one is unset; nil refuses every
 	// digest-bound decision.
 	Writes func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (bool, error)
+	// Standing resolves p's verified GitHub standing on room's repository so Collaborator and
+	// Approver roles derive uniformly from GitHub (D2, D16). Server.Routes wires it from the
+	// Server's cached Identity and Access when unset; nil resolves with the zero GitHubStanding.
+	Standing func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) policy.GitHubStanding
 
 	mu          sync.Mutex
 	limiters    map[string]*rate.Limiter
@@ -329,7 +333,11 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if !ok {
 		return reject(rejectBadAction)
 	}
-	sub := a.Groups.Resolve(room, p, st.Driver, webUI)
+	var gh policy.GitHubStanding
+	if a.Standing != nil {
+		gh = a.Standing(ctx, room, p)
+	}
+	sub := a.Groups.ResolveWithGitHub(room, p, st.Driver, webUI, gh)
 	allowed := policy.Allowed(sub, pa)
 	if act.Kind == "steer_now" && !sub.SystemHolder {
 		// D4: when a human holds the token, steer_now queues rather than overriding them;

@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package humanapi
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
+	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/repoaccess"
+)
+
+// githubStanding resolves p's verified GitHub identity and repository access for room from the
+// broker's cached Identity and Access readers. Sponsored principals, non-humans, admins, rooms
+// without a repository, and installs without Identity or Access return the zero standing without
+// consulting GitHub. Any lookup error returns an error and zero standing so callers fail closed.
+func (s *Server) githubStanding(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error) {
+	if p.Sponsored || p.Kind != envelope.ActorHuman || s.Groups.IsAdmin(p) ||
+		room == nil || room.Spec.Repository == "" || s.Identity == nil || s.Access == nil {
+		return policy.GitHubStanding{}, nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+	login, err := s.Identity.Login(rctx, p.Sub, room.Spec.Repository)
+	switch {
+	case errors.Is(err, repoaccess.ErrNoRepository), errors.Is(err, ghidentity.ErrInactive):
+		return policy.GitHubStanding{}, nil
+	case err != nil:
+		return policy.GitHubStanding{}, err
+	case login == "":
+		return policy.GitHubStanding{}, nil
+	}
+	canRead, err := s.Access.CanRead(rctx, room.Spec.Repository, login)
+	if err != nil {
+		return policy.GitHubStanding{}, err
+	}
+	if !canRead {
+		return policy.GitHubStanding{Login: login}, nil
+	}
+	canWrite, err := s.Access.CanWrite(rctx, room.Spec.Repository, login)
+	if err != nil {
+		return policy.GitHubStanding{}, err
+	}
+	return policy.GitHubStanding{
+		Login:        login,
+		CanRead:      canRead,
+		CanWrite:     canWrite,
+		IsMaintainer: canWrite && policy.IsGitHubApprover(room, login),
+	}, nil
+}
+
+// resolveSubject computes p's standing in room from OIDC groups, Room CR overrides, and verified
+// GitHub standing. Any GitHub lookup failure fails closed to zero GitHub standing.
+func (s *Server) resolveSubject(ctx context.Context, room *v1alpha1.Room, p authn.Principal, driver string, webUI bool) policy.Subject {
+	gh, err := s.githubStanding(ctx, room, p)
+	if err != nil {
+		s.log().WarnContext(ctx, "room standing: GitHub access unverified", "room", room.Name, "err", err)
+		gh = policy.GitHubStanding{}
+	}
+	return s.Groups.ResolveWithGitHub(room, p, driver, webUI, gh)
+}
+
+// actorStanding is Actor.Standing wired by Server.Routes: it resolves p's GitHub standing for room,
+// failing closed to zero on any lookup error.
+func (s *Server) actorStanding(ctx context.Context, room *v1alpha1.Room, p authn.Principal) policy.GitHubStanding {
+	gh, err := s.githubStanding(ctx, room, p)
+	if err != nil {
+		s.log().WarnContext(ctx, "room act standing: GitHub access unverified", "room", room.Name, "err", err)
+		return policy.GitHubStanding{}
+	}
+	return gh
+}
+
+// chatGitHubStanding resolves sub's GitHub login and write access on room's repository for chat
+// routes (chatLoopStanding and decideAs). On refusal it returns the closed chat/Slack code.
+func chatGitHubStanding(ctx context.Context, id *ghidentity.Resolver, access *repoaccess.Checker,
+	room *v1alpha1.Room, sub string) (policy.GitHubStanding, string) {
+	if room == nil || room.Spec.Repository == "" || id == nil || access == nil {
+		return policy.GitHubStanding{}, slackNotPermitted
+	}
+	rctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+	login, err := id.Login(rctx, sub, room.Spec.Repository)
+	switch {
+	case errors.Is(err, ghidentity.ErrInactive):
+		return policy.GitHubStanding{}, slackNotLinked
+	case err != nil:
+		return policy.GitHubStanding{}, slackLinkUnverified
+	case login == "":
+		return policy.GitHubStanding{}, slackNotLinked
+	}
+	writes, err := access.CanWrite(rctx, room.Spec.Repository, login)
+	if err != nil {
+		return policy.GitHubStanding{}, slackLinkUnverified
+	}
+	return policy.GitHubStanding{
+		Login:        login,
+		CanRead:      writes,
+		CanWrite:     writes,
+		IsMaintainer: writes && policy.IsGitHubApprover(room, login),
+	}, ""
+}
