@@ -281,6 +281,13 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 			return nil // lifted between the two reads: the next pass reads the class served
 		}
 		lifted = d.Hash // the file this replica demoted, whatever it serves since
+	case served.Digest == in.Want && served.Live && in.Kind == factoryv1.PromotionKindLift:
+		// Nothing demoted here, but a follower may hold the relaxation demoted: the file the lift was
+		// opened against, not the merged annotation, which no replica demoted.
+		if !isSHA256(in.DemotedHash) {
+			return nil // nothing a follower could lift: decide nothing
+		}
+		lifted = in.DemotedHash
 	case served.Digest == in.Want && served.Live:
 		// Nothing demoted here (this replica's first read compared with nothing, or a tightening
 		// lifted it), but another replica may hold the raise demoted. It demoted the file it read the
@@ -303,6 +310,19 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	}
 	r.reapply(ctx, repository, stored) // the lift every replica makes, the leader's first, on the intent as written
 	return nil
+}
+
+// isSHA256 is whether h reads as a SHA-256 in lower-case hex, as a policy file's hash is written.
+func isSHA256(h string) bool {
+	if len(h) != sha256.Size*2 {
+		return false
+	}
+	for _, c := range h {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // mergedFile is the SHA-256 of the policy file at pr's merge commit, "" when GitHub names no merge

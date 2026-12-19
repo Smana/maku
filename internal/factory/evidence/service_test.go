@@ -4,6 +4,8 @@ package evidence
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -1055,5 +1057,37 @@ func TestReadSince(t *testing.T) {
 	}
 	if s.ReadSince(t.Context(), "Acme/unknown", clock()) {
 		t.Fatal("a read started for a repository the config does not list")
+	}
+}
+
+// A report names the file its evidence was read against, not the head read again since: a
+// promotion decided on a newer file than the evidence's waits for the next read (RP5).
+func TestReportNamesTheFileItsEvidenceRead(t *testing.T) {
+	hash := func(b string) string {
+		sum := sha256.Sum256([]byte(b))
+		return hex.EncodeToString(sum[:])
+	}
+	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	src := &fakeSource{file: policyFile, found: true}
+	s := service(src, func() time.Time { return now })
+	if r, err := s.Report(t.Context(), "Smana/cloud-native-ref"); err != nil || r.EvidenceFileHash != "" {
+		t.Fatalf("before any read: %q %v", r.EvidenceFileHash, err)
+	}
+	s.wait(t, "Smana/cloud-native-ref")
+	if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+		t.Fatal(err)
+	}
+	edited := policyFile + "# edited\n"
+	src.mu.Lock()
+	src.file = edited
+	src.mu.Unlock()
+	now = now.Add(TTL)
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref") // the head is read again, the evidence is not yet
+	if err != nil || r.File != edited || r.EvidenceFileHash != hash(policyFile) {
+		t.Fatalf("file %q evidence file %q %v", r.File, r.EvidenceFileHash, err)
+	}
+	s.wait(t, "Smana/cloud-native-ref")
+	if r, _ := s.Report(t.Context(), "Smana/cloud-native-ref"); r.EvidenceFileHash != hash(edited) {
+		t.Fatalf("after the read: %q", r.EvidenceFileHash)
 	}
 }

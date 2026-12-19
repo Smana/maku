@@ -258,6 +258,9 @@ func newHeldRig(t *testing.T, files ...string) *heldRig {
 	r.s = &Service{Cfg: cfg, Watch: w, Intents: r.intents, Metrics: r.metrics, Now: func() time.Time { return heldNow },
 		Reports: reportFunc(func(context.Context, string) (evidence.Report, error) { return *r.report, nil }),
 		Writer:  func(string) (RepoGit, string, bool) { return r.git, "ogenki-agent-merger[bot]", true }}
+	if len(files) > 0 {
+		r.report.EvidenceFileHash = hashOf(files[len(files)-1]) // the evidence read the watcher's last file
+	}
 	return r
 }
 
@@ -328,6 +331,10 @@ func TestOpenOnRepositoryHeldClass(t *testing.T) {
 			mutate: func(_ *testing.T, r *heldRig) {
 				r.git.file = strings.Replace(heldFile, "name: revert\n", "name: revert   # edited\n", 1)
 			}, want: ErrPolicyMoving},
+		"refuses policy_moving when the evidence was read against an older file": {
+			mutate: func(_ *testing.T, r *heldRig) { r.report.EvidenceFileHash = hashOf(liveFile) }, want: ErrPolicyMoving},
+		"refuses policy_moving before the evidence's first read": {
+			mutate: func(_ *testing.T, r *heldRig) { r.report.EvidenceFileHash = "" }, want: ErrPolicyMoving},
 		"refuses no_write_connection and prints no command": {
 			mutate: func(_ *testing.T, r *heldRig) {
 				r.s.Writer = func(string) (RepoGit, string, bool) { return nil, "", false }
@@ -716,7 +723,7 @@ func TestOpenLiftsADemotedClass(t *testing.T) {
 	}
 	in, _ := r.intent()
 	digest, _ := r.watch.DigestOf(heldRepo, []byte(looserFile), "docs-links")
-	if in.Kind != factoryv1.PromotionKindLift || in.Want != digest {
+	if in.Kind != factoryv1.PromotionKindLift || in.Want != digest || in.DemotedHash != d.Hash {
 		t.Fatalf("%+v", in)
 	}
 	for _, w := range []string{strings.Join(d.Why, "; "), "Merge this pull request unchanged", "line 4"} {
@@ -729,9 +736,19 @@ func TestOpenLiftsADemotedClass(t *testing.T) {
 	}
 }
 
-// A lift keeps every guard a raise has: the watcher must hold the demotion the report names
-// (policy_moving otherwise), a line ProposeLift refuses is not promotable, and a lift resumed
-// after a cut-short call still reads as a lift.
+// stickyDemotions is a watcher that still holds demotions a read has since lifted: the report and
+// the watcher one read apart.
+type stickyDemotions struct {
+	PolicyWatch
+	held map[string]mergepolicy.Demotion
+}
+
+func (w stickyDemotions) Demotions(string) map[string]mergepolicy.Demotion { return w.held }
+
+// A lift keeps every guard a raise has: the watcher must hold the demotion the report names and the
+// evidence must be read against the file decided on (policy_moving otherwise), a line ProposeLift
+// refuses is not promotable, and a lift resumed after a cut-short call still reads as a lift, naming
+// the relaxation only while the demotion it was opened against still holds.
 func TestOpenLiftGuards(t *testing.T) {
 	annotate := func(t *testing.T, r *heldRig) string {
 		t.Helper()
@@ -742,18 +759,40 @@ func TestOpenLiftGuards(t *testing.T) {
 		}
 		return string(out)
 	}
-	for name, tc := range map[string]struct {
+	// resumable records a lift cut short before its pull request, opened against demoted.
+	resumable := func(t *testing.T, r *heldRig, demoted string) {
+		t.Helper()
+		r.git.file = looserFile
+		annotated := annotate(t, r)
+		in := r.intend(t)
+		in.Kind, in.PullRequest, in.DemotedHash = factoryv1.PromotionKindLift, 0, demoted
+		r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+		r.git.refs = map[string]string{testHead: annotated}
+	}
+	for _, tc := range []struct {
+		name  string
 		read  []string
 		setup func(t *testing.T, r *heldRig)
 		want  error
 		check func(t *testing.T, r *heldRig, got Result)
 	}{
-		"refuses policy_moving when the watcher holds no demotion of the class": {
+		{
+			name:  "refuses policy_moving when the watcher holds no demotion of the class",
 			read:  []string{looserFile}, // a first read demotes nothing
 			setup: func(_ *testing.T, r *heldRig) { r.git.file = looserFile },
 			want:  ErrPolicyMoving,
 		},
-		"refuses a line already annotated as not promotable": {
+		{
+			name: "refuses policy_moving when the evidence was read against the file before the relaxation",
+			read: []string{liveFile, looserFile},
+			setup: func(_ *testing.T, r *heldRig) {
+				r.git.file = looserFile
+				r.report.EvidenceFileHash = hashOf(liveFile)
+			},
+			want: ErrPolicyMoving,
+		},
+		{
+			name: "refuses a line already annotated as not promotable",
 			read: []string{liveFile, looserFile},
 			setup: func(t *testing.T, r *heldRig) {
 				annotated := annotate(t, r)
@@ -761,20 +800,25 @@ func TestOpenLiftGuards(t *testing.T) {
 				if _, ok := r.watch.Demotions(heldRepo)["docs-links"]; !ok {
 					t.Fatal("the annotation lifted the demotion")
 				}
-				r.git.file = annotated
+				r.git.file, r.report.EvidenceFileHash = annotated, hashOf(annotated)
 			},
 			want: ErrNotPromotable,
 		},
-		"resumes a lift with no pull request as a lift": {
+		{
+			name: "refuses a line that reads shadow again while the demotion still holds as not promotable",
 			read: []string{liveFile, looserFile},
 			setup: func(t *testing.T, r *heldRig) {
-				r.git.file = looserFile
-				annotated := annotate(t, r)
-				in := r.intend(t)
-				in.Kind, in.PullRequest = factoryv1.PromotionKindLift, 0
-				r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
-				r.git.refs = map[string]string{testHead: annotated}
+				held := r.watch.Demotions(heldRepo)
+				r.watch.Observe(t.Context(), heldRepo, []byte(heldFile))
+				r.s.Watch = stickyDemotions{PolicyWatch: r.watch, held: held}
+				r.git.file, r.report.EvidenceFileHash = heldFile, hashOf(heldFile)
 			},
+			want: ErrNotPromotable,
+		},
+		{
+			name:  "resumes a lift with no pull request as a lift",
+			read:  []string{liveFile, looserFile},
+			setup: func(t *testing.T, r *heldRig) { resumable(t, r, hashOf(looserFile)) },
 			check: func(t *testing.T, r *heldRig, got Result) {
 				d := r.watch.Demotions(heldRepo)["docs-links"]
 				if got.PullRequest != 93 || got.Kind != factoryv1.PromotionKindLift || got.Proposal.Line != 4 {
@@ -784,13 +828,28 @@ func TestOpenLiftGuards(t *testing.T) {
 					!strings.Contains(r.git.body, strings.Join(d.Why, "; ")) {
 					t.Fatalf("body:\n%s", r.git.body)
 				}
-				if in, _ := r.intent(); in.Kind != factoryv1.PromotionKindLift || in.PullRequest != 93 {
+				if in, _ := r.intent(); in.Kind != factoryv1.PromotionKindLift || in.PullRequest != 93 || in.DemotedHash != hashOf(looserFile) {
 					t.Fatalf("intent %+v", in)
 				}
 			},
 		},
+		{
+			name:  "resumes a lift whose demotion moved on without naming the newer relaxation",
+			read:  []string{liveFile, looserFile},
+			setup: func(t *testing.T, r *heldRig) { resumable(t, r, hashOf(liveFile)) },
+			check: func(t *testing.T, r *heldRig, got Result) {
+				d := r.watch.Demotions(heldRepo)["docs-links"]
+				if got.PullRequest != 93 || got.Kind != factoryv1.PromotionKindLift {
+					t.Fatalf("%+v", got)
+				}
+				if !strings.Contains(r.git.body, "Only the comment of `.github/agent-factory.yaml` line 4 changes") ||
+					strings.Contains(r.git.body, strings.Join(d.Why, "; ")) {
+					t.Fatalf("body:\n%s", r.git.body)
+				}
+			},
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			r := newHeldRig(t, tc.read...)
 			r.report.Classes[0].Reason = "relaxed"
 			tc.setup(t, r)

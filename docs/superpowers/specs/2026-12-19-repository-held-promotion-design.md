@@ -106,6 +106,9 @@ type PromotionIntent struct {
 	// State: open, changed, class_changed, vetoed, recognized. Reason is a blocker code when vetoed, or `merged_by_other` when someone who is not a maintainer merged it.
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
+	// DemotedHash is a lift's: the relaxed file's hash it was opened against, recorded as LiftedHash
+	// when the leader holds no demotion of its own.
+	DemotedHash string `json:"demotedHash,omitempty"`
 	// LiftedHash is the file hash every replica lifts once the leader recognised it.
 	LiftedHash string `json:"liftedHash,omitempty"`
 }

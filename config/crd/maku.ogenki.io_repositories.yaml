@@ -1155,6 +1155,13 @@ spec:
                       maxLength: 63
                       minLength: 1
                       type: string
+                    demotedHash:
+                      description: |-
+                        DemotedHash is a lift's: the SHA-256 of the relaxed policy file whose demotion it was opened
+                        against, which every replica that demoted that file lifts once the merge is recognised (RP1).
+                      maxLength: 64
+                      pattern: ^[0-9a-f]{64}$
+                      type: string
                     head:
                       description: 'Head is the commit the factory wrote: the merge
                         of any other head promotes nothing (RP2.3).'

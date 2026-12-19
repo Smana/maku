@@ -5,6 +5,8 @@ package evidence
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,6 +154,10 @@ type Report struct {
 	// reason the newest read failed (Reason), "" when it did not: the evidence shown is then older.
 	EvidenceAt    *time.Time `json:"evidenceAt,omitempty"`
 	EvidenceError string     `json:"evidenceError,omitempty"`
+	// EvidenceFileHash is the SHA-256 of the policy file the evidence shown was read against, ""
+	// before the first good read. File may be newer: the head is read again apart from the evidence,
+	// so a promotion compares this, not File, with the file it decides on (RP5).
+	EvidenceFileHash string `json:"-"`
 	// The editor's inputs: the policy file as read ("" when absent), its parsed form when it
 	// parses, the factory it must keep naming, the default branch its edit link opens, the central
 	// harness profiles a class may reference, and the guardrails it is validated against.
@@ -270,10 +276,12 @@ type entry struct {
 	// a later read compare old evidence structurally; unknown generations never count.
 	resolved map[string]map[string]config.Class
 	at       time.Time // the last good read of classes
-	reason   string    // the newest read's failure, "" after a success
-	retry    time.Time // no read before
-	backoff  time.Duration
-	done     chan struct{} // open while a read runs
+	// evaluated is the SHA-256 of the policy file classes were read against.
+	evaluated string
+	reason    string    // the newest read's failure, "" after a success
+	retry     time.Time // no read before
+	backoff   time.Duration
+	done      chan struct{} // open while a read runs
 }
 
 var closed = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
@@ -346,7 +354,7 @@ func (s *Service) Report(ctx context.Context, repository string) (Report, error)
 	}
 	s.mu.Lock()
 	e := s.entry(rc.Name)
-	classes, at, reason := e.classes, e.at, e.reason
+	classes, evaluated, at, reason := e.classes, e.evaluated, e.at, e.reason
 	start := e.due(now)
 	if start {
 		e.done = make(chan struct{})
@@ -360,7 +368,9 @@ func (s *Service) Report(ctx context.Context, repository string) (Report, error)
 			_ = s.read(context.WithoutCancel(ctx), cfg, rc, src)
 		}()
 	}
-	return s.build(ctx, cfg, rc, h, classes, at, reason)
+	r, err := s.build(ctx, cfg, rc, h, classes, at, reason)
+	r.EvidenceFileHash = evaluated
+	return r, err
 }
 
 // ReadSince asks for repository's evidence as computed at or after since (EvidenceAt, the start of
@@ -586,7 +596,8 @@ func (s *Service) read(ctx context.Context, cfg *config.Config, rc *config.Repos
 	if e.head.readAt.Before(h.readAt) {
 		e.head = h
 	}
-	e.classes, e.at, e.reason, e.backoff, e.retry = classes, start, "", 0, time.Time{}
+	sum := sha256.Sum256(h.body)
+	e.classes, e.evaluated, e.at, e.reason, e.backoff, e.retry = classes, hex.EncodeToString(sum[:]), start, "", 0, time.Time{}
 	return nil
 }
 

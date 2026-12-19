@@ -392,6 +392,12 @@ type PromotionIntent struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	Reason string `json:"reason,omitempty"`
+	// DemotedHash is a lift's: the SHA-256 of the relaxed policy file whose demotion it was opened
+	// against, which every replica that demoted that file lifts once the merge is recognised (RP1).
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	DemotedHash string `json:"demotedHash,omitempty"`
 	// LiftedHash is the SHA-256 of the policy file whose demotion the recognizer lifted: every
 	// replica lifts its own demotion of that file, and of no other.
 	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`

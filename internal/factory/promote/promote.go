@@ -368,8 +368,8 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	}
 	snap, read := s.Watch.Snapshot(rc.Name)
 	sum := sha256.Sum256([]byte(raw))
-	if !exists || !read || snap.Err != nil || snap.Hash != hex.EncodeToString(sum[:]) {
-		return Result{}, ErrPolicyMoving // RP5: decide on the very file the gate serves
+	if !exists || !read || snap.Err != nil || snap.Hash != hex.EncodeToString(sum[:]) || rep.EvidenceFileHash != snap.Hash {
+		return Result{}, ErrPolicyMoving // RP5: decide on the very file the gate serves and the evidence read
 	}
 	held, err := s.heldFor(rc.Name, req.Class, kind)
 	if err != nil {
@@ -402,7 +402,7 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	if err != nil {
 		return Result{}, fmt.Errorf("commit the promotion: %w", err)
 	}
-	in := factoryv1.PromotionIntent{Class: req.Class, Kind: kind, Branch: branch, Head: head, Want: want, OpenedBy: login,
+	in := factoryv1.PromotionIntent{Class: req.Class, Kind: kind, DemotedHash: held.hash, Branch: branch, Head: head, Want: want, OpenedBy: login,
 		RequestedBy: req.RequestedBy, Threshold: threshold, OpenedAt: metav1.NewTime(s.now()), State: factoryv1.PromotionOpen}
 	if err := s.recordIntent(ctx, rc.Name, in); err != nil {
 		return Result{}, err
@@ -491,8 +491,8 @@ func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, r
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent) (Result, error) {
 	p := committedProposal(ctx, git, in.Class, in.Head)
 	held, err := s.heldFor(rc.Name, in.Class, in.Kind)
-	if err != nil {
-		held = &heldPR{kind: in.Kind} // the demotion moved on: the body names no relaxation
+	if err != nil || held.hash != in.DemotedHash {
+		held = &heldPR{kind: in.Kind} // the demotion moved on: the body names no other relaxation
 	}
 	held.head = in.Head
 	if in.PullRequest == 0 {

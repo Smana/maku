@@ -334,6 +334,64 @@ func TestRecognizeALift(t *testing.T) {
 	}
 }
 
+// A lift the leader serves as proposed with no demotion of its own (its first read was the merged
+// annotation) records the relaxed file the lift was opened against, not the merged file: a follower
+// demoted the relaxation, and lifts it once its served class is the want.
+func TestRecognizeALiftAFollowerDemoted(t *testing.T) {
+	f := newHeldRig(t, liveFile, looserFile)
+	d, ok := f.watch.Demotions(heldRepo)["docs-links"]
+	if !ok {
+		t.Fatal("the follower did not demote the relaxation")
+	}
+	lifted, _, err := evidence.ProposeLift([]byte(looserFile), "docs-links", d.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newHeldRig(t, string(lifted)) // the leader: a first read compares with nothing
+	f.intents = r.intents
+	in := r.intend(t)
+	in.Kind, in.DemotedHash = factoryv1.PromotionKindLift, d.Hash
+	if in.Want, err = r.watch.DigestOf(heldRepo, lifted, "docs-links"); err != nil {
+		t.Fatal(err)
+	}
+	r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+	if err := r.recognizer(&fakePRForge{pr: mergedPR(), files: map[string]string{mergeSHA: string(lifted)}}).RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.intent(); got.State != factoryv1.PromotionRecognized || got.LiftedHash != d.Hash {
+		t.Fatalf("%+v (want liftedHash %s)", got, d.Hash)
+	}
+	f.watch.Observe(t.Context(), heldRepo, lifted)
+	rec := f.recognizer(&fakePRForge{err: errors.New("a follower reads no pull request")})
+	rec.Leader = func() bool { return false }
+	if err := rec.RecognizeOnce(t.Context()); err != nil || len(f.watch.Demotions(heldRepo)) != 0 {
+		t.Fatalf("the follower kept its demotion: %v %v", err, f.watch.Demotions(heldRepo))
+	}
+}
+
+// A lift with no recorded demoted file names nothing a follower could lift: the leader waits.
+func TestRecognizeALiftWithoutItsDemotedFileWaits(t *testing.T) {
+	r := newHeldRig(t, liveFile, looserFile)
+	d := r.watch.Demotions(heldRepo)["docs-links"]
+	lifted, _, err := evidence.ProposeLift([]byte(looserFile), "docs-links", d.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = newHeldRig(t, string(lifted))
+	in := r.intend(t)
+	in.Kind = factoryv1.PromotionKindLift
+	if in.Want, err = r.watch.DigestOf(heldRepo, lifted, "docs-links"); err != nil {
+		t.Fatal(err)
+	}
+	r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+	if err := r.recognizer(&fakePRForge{pr: mergedPR(), files: map[string]string{mergeSHA: string(lifted)}}).RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.intent(); got.State != factoryv1.PromotionOpen || got.LiftedHash != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 // Either order converges (RP1): a pass before the watcher's read waits, the read demotes as
 // before, and the next pass lifts it and records the file it lifted.
 func TestRecognizeWaitsForTheWatchersRead(t *testing.T) {
