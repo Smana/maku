@@ -256,7 +256,10 @@ func TestRecognizeNeverOverwritesAMovedIntent(t *testing.T) {
 	for name, move := range map[string]func(in *factoryv1.PromotionIntent){
 		"another head":         func(in *factoryv1.PromotionIntent) { in.Head = otherHead },
 		"another pull request": func(in *factoryv1.PromotionIntent) { in.PullRequest = 94 },
-		"another state":        func(in *factoryv1.PromotionIntent) { in.State = factoryv1.PromotionChanged },
+		// a reason the recognizer never writes on changed, so equality alone proves no overwrite
+		"another state": func(in *factoryv1.PromotionIntent) {
+			in.State, in.Reason = factoryv1.PromotionChanged, "another-writer"
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHeldRig(t, heldFile)

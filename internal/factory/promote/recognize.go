@@ -244,7 +244,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		return r.changed(ctx, f, repository, in, pr, mergedChanged)
 	}
 	if pr.MergedBy == "" || !rc.IsMaintainer(pr.MergedBy) { // RP2.5
-		_, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: OutcomeMergedByOther, Outcome: OutcomeMergedByOther}, pr)
+		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: OutcomeMergedByOther, Outcome: OutcomeMergedByOther}, pr)
 		return err
 	}
 	ev, ok := classEvidence(rep, in.Class)
@@ -263,7 +263,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		return nil
 	}
 	if veto := vetoOf(ev); veto != "" { // RP6: the vetoes again, not the count
-		_, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: veto, Outcome: OutcomeVetoed}, pr)
+		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: veto, Outcome: OutcomeVetoed}, pr)
 		return err
 	}
 	// RP2.6: the class as the watcher serves it hashes to want. Decided on reads alone: nothing is
@@ -292,18 +292,16 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		}
 		lifted = h
 	case served.Digest != in.Want && served.Read.After(pr.MergedAt.Add(settle)):
-		_, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionClassChanged, Outcome: OutcomeClassChanged}, pr)
+		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionClassChanged, Outcome: OutcomeClassChanged}, pr)
 		return err
 	default:
 		return nil // the watcher has not read the merged file yet
 	}
-	next := in
-	next.State, next.LiftedHash = factoryv1.PromotionRecognized, lifted
-	wrote, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionRecognized, LiftedHash: lifted, Outcome: OutcomeRecognized}, pr)
+	stored, wrote, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionRecognized, LiftedHash: lifted, Outcome: OutcomeRecognized}, pr)
 	if err != nil || !wrote {
 		return err
 	}
-	r.reapply(ctx, repository, next) // the lift every replica makes, the leader's first
+	r.reapply(ctx, repository, stored) // the lift every replica makes, the leader's first, on the intent as written
 	return nil
 }
 
@@ -327,7 +325,7 @@ func mergedFile(ctx context.Context, f PRForge, pr forge.PR) (string, error) {
 // changed marks in changed and says so once on the pull request (RP8): the state is written first,
 // so a later pass never comments again, and a pass that lost the write comments not at all.
 func (r *Recognizer) changed(ctx context.Context, f PRForge, repository string, in factoryv1.PromotionIntent, pr forge.PR, words string) error {
-	wrote, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionChanged, Outcome: OutcomeChanged}, pr)
+	_, wrote, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionChanged, Outcome: OutcomeChanged}, pr)
 	if err != nil || !wrote {
 		return err
 	}
@@ -362,30 +360,31 @@ func sameIntent(old *factoryv1.PromotionIntent, read factoryv1.PromotionIntent) 
 	return old != nil && old.State == read.State && old.Head == read.Head && old.PullRequest == read.PullRequest
 }
 
-// finish moves read, the intent as this pass read it, to v, and counts v.Outcome once. The write
+// finish moves read, the intent as this pass read it, to v, and counts v.Outcome once; it returns
+// the intent it wrote, or would have written, and whether it wrote. The write
 // is a compare-and-set: it holds only while the stored intent is still read (same state, head and
 // pull request), so an intent a newer request or another writer moved on is never overwritten, and
 // nothing is counted. An object deleted meanwhile took the intent with it. A failed write is
 // retried by the next pass.
-func (r *Recognizer) finish(ctx context.Context, repository string, read factoryv1.PromotionIntent, v verdict, pr forge.PR) (bool, error) {
+func (r *Recognizer) finish(ctx context.Context, repository string, read factoryv1.PromotionIntent, v verdict, pr forge.PR) (factoryv1.PromotionIntent, bool, error) {
 	next := read
 	next.State, next.Reason, next.LiftedHash = v.State, v.Reason, v.LiftedHash
 	wrote, err := r.Intents.PutPromotionIf(ctx, repository, next, func(old *factoryv1.PromotionIntent) bool {
 		return sameIntent(old, read)
 	})
 	if errors.Is(err, statuswriter.ErrNoRepositoryObject) {
-		return false, nil
+		return next, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("record the promotion of %s in %s: %w", read.Class, repository, err)
+		return next, false, fmt.Errorf("record the promotion of %s in %s: %w", read.Class, repository, err)
 	}
 	if !wrote {
 		r.log().Debug("repository merge policy promotion moved on during the pass", "repository", repository, "class", read.Class,
 			"pr", read.PullRequest, "head", read.Head)
-		return false, nil
+		return next, false, nil
 	}
 	r.count(ctx, repository, next, v.Outcome, pr)
-	return true, nil
+	return next, true, nil
 }
 
 // count counts outcome and logs it: ids, logins and codes only, never pull request text.
