@@ -611,13 +611,15 @@ func (c *Client) GitHubLink(ctx context.Context, sub string) (GitHubLink, bool, 
 }
 
 const (
-	handoffStartRoute  = "/v1/handoff-starts"
-	routinePausedRoute = "/v1/events/routine-paused"
+	handoffStartRoute   = "/v1/handoff-starts"
+	routinePausedRoute  = "/v1/events/routine-paused"
+	projectUpdatedRoute = "/v1/events/project-updated"
 )
 
 var (
 	routinePausedRepoRE = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 	breakerReasons      = []string{"consecutive_closed", "low_merge_rate", "consecutive_failures"}
+	projectStates       = []string{"open", "closed"}
 )
 
 // RoutinePaused notifies the broker that a routine's yield breaker tripped so matching
@@ -641,6 +643,29 @@ func (c *Client) RoutinePaused(ctx context.Context, repository, routine, reason 
 		Enqueued bool `json:"enqueued"`
 	}
 	return c.call(ctx, http.MethodPost, routinePausedRoute, routinePausedRoute, "", "", in, maxReplyOverhead, &out)
+}
+
+// ProjectUpdated notifies the broker that a Project's meaningful visible status changed so
+// matching webhook subscribers receive an ID-only project.updated event.
+func (c *Client) ProjectUpdated(ctx context.Context, project, repository, state string) error {
+	if !envelope.ValidID(project) {
+		return fmt.Errorf("rooms: %q is not a valid project id", project)
+	}
+	if len(repository) > 140 || !routinePausedRepoRE.MatchString(repository) {
+		return fmt.Errorf("rooms: %q is not a repository", repository)
+	}
+	if !slices.Contains(projectStates, state) {
+		return fmt.Errorf("rooms: %q is not a known project state", state)
+	}
+	in := struct {
+		Project    string `json:"project"`
+		Repository string `json:"repository"`
+		State      string `json:"state"`
+	}{project, repository, state}
+	var out struct {
+		Enqueued bool `json:"enqueued"`
+	}
+	return c.call(ctx, http.MethodPost, projectUpdatedRoute, projectUpdatedRoute, "", "", in, maxReplyOverhead, &out)
 }
 
 // ErrHandoffStartsUnserved is a handoff start read the broker will not answer by retrying: 403 (it

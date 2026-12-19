@@ -95,7 +95,8 @@ func TestEvents(t *testing.T) {
 	}
 	wantTypes := []string{"room.task_received", "room.task_triaged", "room.run_started", "room.run_ended",
 		"room.waiting_for_human", "room.pr_opened", "room.verdict_posted", "room.merged", "room.reverted", "room.monitor_verdict",
-		"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "room.team_comment", "routine.paused"}
+		"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "room.team_comment", "routine.paused",
+		"project.updated"}
 	if !slices.Equal(Types(), wantTypes) {
 		t.Fatalf("Types() = %v, want %v", Types(), wantTypes)
 	}
@@ -567,5 +568,26 @@ func TestTeamCommentEvent(t *testing.T) {
 	got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", commentEv(2, "web"))
 	if len(got) != 1 || got[0].Type != "room.team_comment" || got[0].Seq != 2 || got[0].Origin != "abcdefgh" {
 		t.Fatalf("got %+v, want room.team_comment seq=2 origin=abcdefgh", got)
+	}
+}
+
+// D11: project.updated is an ID-only webhook carrying type, project, repo and state (open|closed)
+// with zero titles or prose (R19).
+func TestProjectUpdatedEvent(t *testing.T) {
+	if !slices.Contains(Types(), "project.updated") {
+		t.Fatalf("Types() missing project.updated: %v", Types())
+	}
+	if !Meaningful("project.updated") || !slices.Contains(Notify(), "project.updated") {
+		t.Fatalf("project.updated must be meaningful and in Notify(): %v", Notify())
+	}
+	if want := []string{"open", "closed"}; !slices.Equal(ProjectStates(), want) {
+		t.Fatalf("ProjectStates() = %v, want %v", ProjectStates(), want)
+	}
+	b, err := json.Marshal(Event{Type: "project.updated", Project: "k3f7a2qz", Repo: "Smana/maku", State: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"type":"project.updated","repo":"Smana/maku","state":"open","project":"k3f7a2qz"}` {
+		t.Fatalf("project.updated json = %s", b)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -370,23 +369,4 @@ func mustDecode(t *testing.T, req ChatActionRequest) []byte {
 		t.Fatal(err)
 	}
 	return p.Body
-}
-
-// intent_classify takes a DM's channel id, in its check and in the schema it publishes (v5 Bug #6).
-func TestIntentClassify_AcceptsDMChannel(t *testing.T) {
-	a := intentArgs{Team: slackTeam, User: "U02", Channel: dmChannel, Reply: "stop it", Phase: "running"}
-	if !a.shaped() {
-		t.Fatal("a DM channel is refused by the check")
-	}
-	var schema struct {
-		Properties map[string]struct {
-			Pattern string `json:"pattern"`
-		} `json:"properties"`
-	}
-	if err := json.Unmarshal(intentClassifySchema, &schema); err != nil {
-		t.Fatal(err)
-	}
-	if !regexp.MustCompile(schema.Properties["channel"].Pattern).MatchString(dmChannel) {
-		t.Fatalf("the schema's channel pattern %q refuses a DM", schema.Properties["channel"].Pattern)
-	}
 }

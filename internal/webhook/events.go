@@ -13,11 +13,12 @@ import (
 	"github.com/Smana/maku/internal/summary"
 )
 
-// types are R19's eleven events, the monitor's verdict, an approval's close, team_comment and
-// routine.paused, sixteen, in the design's order.
+// types are R19's eleven events, the monitor's verdict, an approval's close, team_comment,
+// routine.paused and project.updated, seventeen, in the design's order.
 var types = []string{"room.task_received", "room.task_triaged", "room.run_started", "room.run_ended",
 	"room.waiting_for_human", "room.pr_opened", "room.verdict_posted", "room.merged", "room.reverted", "room.monitor_verdict",
-	"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "room.team_comment", "routine.paused"}
+	"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "room.team_comment", "routine.paused",
+	"project.updated"}
 
 // Types lists the events a subscriber may ask for.
 func Types() []string { return slices.Clone(types) }
@@ -52,6 +53,11 @@ var breakerReasons = []string{"consecutive_closed", "low_merge_rate", "consecuti
 
 // BreakerReasons lists the closed yield-breaker pause reasons carried by routine.paused.
 func BreakerReasons() []string { return slices.Clone(breakerReasons) }
+
+var projectStates = []string{"open", "closed"}
+
+// ProjectStates lists the closed project lifecycle states carried by project.updated.
+func ProjectStates() []string { return slices.Clone(projectStates) }
 
 // Reasons lists the values an event's reason may hold: the wait reasons the summary has prose
 // for, the run ends that escalate a task, the broker's approval, and the three escalations the

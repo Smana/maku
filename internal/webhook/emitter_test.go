@@ -947,3 +947,68 @@ func TestEmitterStartDeliversRoutinePausedAndCapsQueue(t *testing.T) {
 		t.Fatal("disabled subscriber must not enqueue routine.paused")
 	}
 }
+
+func TestEmitterProjectUpdated(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	var ids []string
+	var wrongHits atomic.Int32
+
+	matchSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		ids = append(ids, r.Header.Get("webhook-id"))
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer matchSrv.Close()
+	wrongSrv := counting(&wrongHits)
+	defer wrongSrv.Close()
+
+	rig := newEmitterRig(t, matchSrv.URL, []string{"project.updated"})
+	rig.addSubscriber("other-repo", wrongSrv.URL, []string{"project.updated"})
+	rig.em.Subs[1].Repositories = []string{"Smana/other"}
+	rig.addSubscriber("other-event", wrongSrv.URL, []string{"room.ended"})
+	runner := rig.em.PausedRunner()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = runner.Start(rig.ctx)
+	}()
+	t.Cleanup(func() {
+		rig.cancel()
+		<-done
+	})
+
+	if !rig.em.ProjectUpdated(rig.ctx, "k3f7a2qz", "smana/ai-native-ref", "open") {
+		t.Fatal("expected ProjectUpdated to enqueue matching subscriber")
+	}
+	if !rig.em.ProjectUpdated(rig.ctx, "k3f7a2qz", "smana/ai-native-ref", "closed") {
+		t.Fatal("expected second ProjectUpdated to enqueue matching subscriber")
+	}
+	waitFor(t, "two project.updated deliveries", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(bodies) == 2
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if bodies[0] != `{"type":"project.updated","repo":"smana/ai-native-ref","state":"open","project":"k3f7a2qz"}` {
+		t.Fatalf("body 0 = %s", bodies[0])
+	}
+	if bodies[1] != `{"type":"project.updated","repo":"smana/ai-native-ref","state":"closed","project":"k3f7a2qz"}` {
+		t.Fatalf("body 1 = %s", bodies[1])
+	}
+	if !strings.HasPrefix(ids[0], "evt_") || ids[0] == ids[1] {
+		t.Fatalf("webhook-ids = %v", ids)
+	}
+	if wrongHits.Load() != 0 {
+		t.Fatalf("non-matching subscribers hit %d times", wrongHits.Load())
+	}
+	// Disabled subscriber rejects new ProjectUpdated enqueues.
+	rig.em.subs[0].disabled.Store(true)
+	if rig.em.ProjectUpdated(rig.ctx, "k3f7a2qz", "smana/ai-native-ref", "open") {
+		t.Fatal("disabled subscriber must not enqueue project.updated")
+	}
+}

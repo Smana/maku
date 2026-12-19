@@ -927,7 +927,11 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	runnables = append(runnables, pollers)
 	// Projects: the leader mirrors each umbrella issue into a Project. projects.label is read every
 	// pass, so the poller is always added: with the label unset a pass reads nothing.
-	runnables = append(runnables, projectPoller(live, conns, fenced.Owned, mgr.GetClient(), ledgers, ns, m, log))
+	var notifyProjectUpdated func(ctx context.Context, project, repository, state string) error
+	if broker != nil {
+		notifyProjectUpdated = broker.ProjectUpdated
+	}
+	runnables = append(runnables, projectPoller(live, conns, fenced.Owned, mgr.GetClient(), ledgers, ns, notifyProjectUpdated, m, log))
 	// #784 (D11): leader-only poller answering factory/ready once on unserved or fence-missing repositories.
 	runnables = append(runnables, &intake.Unserved{
 		App: &forge.AppClient{API: githubAPIURL(), HTTP: httpx.New(githubTimeout, nil),

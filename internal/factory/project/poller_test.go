@@ -586,3 +586,71 @@ func TestStartPollsAtOnceThenOnEveryTick(t *testing.T) {
 		t.Fatal("a period that is not positive is refused")
 	}
 }
+
+func TestPollerNotifiesProjectUpdatedOnlyOnVisibleChange(t *testing.T) {
+	type call struct{ project, repo, state string }
+	var calls []call
+	var notifyErr error
+
+	r := sso(t)
+	r.p.NotifyProjectUpdated = func(_ context.Context, project, repository, state string) error {
+		calls = append(calls, call{project, repository, state})
+		return notifyErr
+	}
+
+	// First pass creates the Project and writes its initial status -> notifies once (open).
+	r.poll()
+	wantID := id("acme/platform", 412)
+	if len(calls) != 1 || calls[0] != (call{wantID, "acme/platform", v1alpha1.ProjectOpen}) {
+		t.Fatalf("after initial sync: calls = %+v", calls)
+	}
+
+	// Immediate second pass with no changes -> no status write, no notification.
+	r.after(30 * time.Second)
+	if len(calls) != 1 {
+		t.Fatalf("unchanged pass notified: calls = %+v", calls)
+	}
+
+	// Heartbeat pass past 1.5*period with no visible change -> ObservedAt rewrites, NO notification!
+	beforeObserved := r.must("acme/platform", 412).Status.ObservedAt.Time
+	r.after(2 * time.Minute)
+	afterObserved := r.must("acme/platform", 412).Status.ObservedAt.Time
+	if !afterObserved.After(beforeObserved) {
+		t.Fatalf("expected heartbeat ObservedAt rewrite (%v -> %v)", beforeObserved, afterObserved)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("heartbeat ObservedAt rewrite must not notify: calls = %+v", calls)
+	}
+
+	// Transient GitHub outage and recovery with no visible change -> NO notification!
+	r.gh["acme/platform"].FailLabeled(errors.New("502"))
+	r.after(time.Minute)
+	r.gh["acme/platform"].FailLabeled(nil)
+	r.after(time.Minute)
+	if len(calls) != 1 {
+		t.Fatalf("condition-only recovery must not notify: calls = %+v", calls)
+	}
+
+	// Member issue closes -> visible status changed -> notifies (open).
+	closed413 := sub("acme/platform", 413, 0)
+	closed413.State = "closed"
+	r.gh["acme/platform"].SetSubIssues(412, closed413, sub("acme/web", 7, 0), sub("acme/secret", 9, 0))
+	notifyErr = errors.New("broker blip") // best-effort: must not fail the sync result
+	beforeErrors := r.m.results[resultError]
+	r.after(time.Minute)
+	if len(calls) != 2 || calls[1] != (call{wantID, "acme/platform", v1alpha1.ProjectOpen}) {
+		t.Fatalf("member change did not notify: calls = %+v", calls)
+	}
+	if r.m.results[resultError] != beforeErrors {
+		t.Fatalf("notify failure must be best-effort, not increment resultError")
+	}
+
+	// Umbrella closes -> retire syncs ProjectClosed -> notifies (closed).
+	notifyErr = nil
+	r.gh["acme/platform"].SetLabeled(projectLabel)
+	r.gh["acme/platform"].SetIssue(forge.Issue{Number: 412, State: "CLOSED", ClosedAt: r.now})
+	r.after(time.Minute)
+	if len(calls) != 3 || calls[2] != (call{wantID, "acme/platform", v1alpha1.ProjectClosed}) {
+		t.Fatalf("umbrella close did not notify closed: calls = %+v", calls)
+	}
+}

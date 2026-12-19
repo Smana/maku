@@ -428,3 +428,22 @@ func TestTheRoutinePausedClientSpeaksTheBrokerRoute(t *testing.T) {
 		t.Fatalf("RoutinePaused against bridgeapi: %v", err)
 	}
 }
+
+func TestTheProjectUpdatedClientSpeaksTheBrokerRoute(t *testing.T) {
+	srv := &bridgeapi.Server{Redactor: noRedact{}, Runs: systems{}, Systems: systems{}, Watch: noRuns{}}
+	ts := httptest.NewTLSServer(srv.Routes())
+	defer ts.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(ts.Certificate())
+	tok := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tok, []byte("factory-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(ts.URL, tok, httpx.New(5*time.Second, roots), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ProjectUpdated(t.Context(), "k3f7a2qz", "Smana/maku", "open"); err != nil {
+		t.Fatalf("ProjectUpdated against bridgeapi: %v", err)
+	}
+}

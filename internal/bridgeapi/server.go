@@ -164,6 +164,9 @@ type Server struct {
 	// RoutinePaused enqueues routine.paused webhooks when POST /v1/events/routine-paused is called;
 	// nil when no webhook subscribers are configured.
 	RoutinePaused RoutinePausedEmitter
+	// ProjectUpdated enqueues project.updated webhooks when POST /v1/events/project-updated is
+	// called; nil when no webhook subscribers are configured.
+	ProjectUpdated ProjectUpdatedEmitter
 	// Lessons serves the factory's repository-lesson routes when learning.enabled is true; nil
 	// answers every lesson route with 404 learning_disabled.
 	Lessons LessonStore
@@ -216,6 +219,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/grants/{id}/use", s.bounded(maxGrantBody, s.grantUse))
 	mux.HandleFunc("POST /v1/grants/{id}/disable", s.bounded(maxGrantBody, s.grantDisable))
 	mux.HandleFunc("POST /v1/events/routine-paused", s.bounded(maxRoutinePausedBody, s.routinePaused))
+	mux.HandleFunc("POST /v1/events/project-updated", s.bounded(maxProjectUpdatedBody, s.projectUpdated))
 	mux.HandleFunc("POST /v1/lessons", s.bounded(maxLessonBody, s.teachLesson))
 	mux.HandleFunc("POST /v1/skills/pin", s.bounded(maxSkillPinBody, s.pinSkills))
 	mux.HandleFunc("POST /v1/skills/evidence", s.bounded(maxEvidenceBody, s.taskEvidence))
