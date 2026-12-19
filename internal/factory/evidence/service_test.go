@@ -1091,3 +1091,37 @@ func TestReportNamesTheFileItsEvidenceRead(t *testing.T) {
 		t.Fatalf("after the read: %q", r.EvidenceFileHash)
 	}
 }
+
+// OnRead hears of each good read, by the configured name, once the read released its claim: the
+// promotion recognizer decides a merge waiting on it without a full pass. A failed read says nothing.
+func TestOnReadHearsGoodReadsOnly(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{"author:app/ogenki-agents": cleanPRs(2)}}
+	s := service(src, func() time.Time { return now })
+	var mu sync.Mutex
+	var heard []string
+	s.OnRead = func(repository string) {
+		// Called with no lock held: a read of the service from the hook must not deadlock.
+		if !s.due(repository) && s.ReadSince(t.Context(), repository, now) {
+			t.Error("a read started from the hook while the last one is recent enough")
+		}
+		mu.Lock()
+		heard = append(heard, repository)
+		mu.Unlock()
+	}
+	if err := s.Refresh(t.Context(), "smana/CLOUD-native-ref"); err != nil {
+		t.Fatal(err)
+	}
+	src.mu.Lock()
+	src.err = errors.New("github: 502")
+	src.mu.Unlock()
+	if err := s.Refresh(t.Context(), repo); err == nil {
+		t.Fatal("a failed read reported no error")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(heard) != 1 || heard[0] != repo {
+		t.Fatalf("heard %v, want one good read of %s", heard, repo)
+	}
+}

@@ -249,6 +249,10 @@ type Service struct {
 	// (mergepolicy.Watch.Demotions); nil reports none.
 	Demoted func(repository string) map[string]mergepolicy.Demotion
 	Log     *slog.Logger
+	// OnRead, optional, hears of each good read of a repository's evidence, by its configured name,
+	// once the read has released its claim and with no lock held; it must not block (the promotion
+	// recognizer's Kick). A failed read says nothing.
+	OnRead func(repository string)
 	// Parallel bounds the searches one read runs at once, DefaultParallel when 0; Deadline bounds
 	// the read, DefaultDeadline when 0.
 	Parallel int
@@ -570,6 +574,12 @@ func (s *Service) read(ctx context.Context, cfg *config.Config, rc *config.Repos
 	start := s.Now()
 	h, classes, err := s.collectAll(ctx, cfg, rc, src, start)
 	now := s.Now()
+	// Deferred before the lock: it runs once the claim is released and the lock dropped.
+	defer func() {
+		if err == nil && s.OnRead != nil {
+			s.OnRead(rc.Name)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entry(rc.Name)

@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
@@ -311,9 +312,14 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository 
 		}
 		state := ""
 		switch {
-		case status.ServedMode == config.ModeLive:
+		case status.ServedMode == config.ModeLive, status.Intent == factoryv1.PromotionRecognized:
+			// A recognised repository-held promotion is merged before every replica lifts its demotion.
 			state = store.PromotionMerged
 		case status.PullRequestState == "CLOSED":
+			state = store.PromotionAbandoned
+		case status.PullRequestState == "MERGED" && failedIntent(status.Intent):
+			// RP8: a repository-held promotion that merged changed, class_changed or vetoed promotes
+			// nothing; read from the factory's intent, never from the pull request's text.
 			state = store.PromotionAbandoned
 		}
 		if state == "" {
@@ -326,6 +332,16 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository 
 		}
 	}
 	return records
+}
+
+// failedIntent is whether state, a repository-held promotion's intent as the factory reads it
+// (Repository.status.promotions[].state), is final and leaves the policy in shadow.
+func failedIntent(state string) bool {
+	switch state {
+	case factoryv1.PromotionChanged, factoryv1.PromotionClassChanged, factoryv1.PromotionVetoed:
+		return true
+	}
+	return false
 }
 
 // catalogueFor is what the repository offers at intake, for the page's Profiles rows (profile

@@ -109,3 +109,28 @@ func TestRepoConnsPromotionWriterLogsAMissingMergerLoginOnce(t *testing.T) {
 		t.Fatalf("want one line per repository, got %d:\n%s", n, logs.String())
 	}
 }
+
+// RP1: the recognizer reads a promotion's pull request with the repository's factory App, never
+// the merger, and has none while the factory App is not connected.
+func TestRepoConnsPromotionForgeIsTheFactoryApp(t *testing.T) {
+	factoryGH, mergerGH := &forge.GitHub{}, &forge.GitHub{}
+	c := &repoConns{by: map[string]repoConn{
+		"o/both":  {gh: factoryGH, merger: mergerGH},
+		"o/empty": {gh: nil, merger: mergerGH},
+	}}
+	for _, tc := range []struct {
+		name, repo string
+		want       promote.PRForge
+	}{
+		{"the factory App, whatever the case", "O/Both", factoryGH},
+		{"none without the factory App", "o/empty", nil},
+		{"none for an unlisted repository", "o/unknown", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, ok := c.promotionForge(tc.repo)
+			if ok != (tc.want != nil) || f != tc.want {
+				t.Fatalf("got (%v, %v), want %v", f, ok, tc.want)
+			}
+		})
+	}
+}

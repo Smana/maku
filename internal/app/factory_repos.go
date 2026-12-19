@@ -266,6 +266,16 @@ func (c *repoConns) warnNoMergerLogin(name string) {
 		"repository", name)
 }
 
+// promotionForge is the connection the promotion recognizer reads a repository's pull requests,
+// policy file and comments with (RP1, RP2): the factory App, false while it is not connected.
+func (c *repoConns) promotionForge(repository string) (promote.PRForge, bool) {
+	rc, ok := c.get(repository)
+	if !ok || rc.gh == nil {
+		return nil, false // a nil interface, never a typed-nil *forge.GitHub
+	}
+	return rc.gh, true
+}
+
 // promotionWriter is a repository's promotion connection and the login it writes as (RP2.4):
 // writeGit's choice, the merger App when connected, else the factory App. The login becomes the
 // intent's openedBy, which the recognizer compares with the pull request's author, so a writer

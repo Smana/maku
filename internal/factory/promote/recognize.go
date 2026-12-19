@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,6 +71,10 @@ var _ PRForge = (*forge.GitHub)(nil)
 // connection: RecognizeOnce says so once per pass, as a count.
 var errNoConnection = errors.New("the repository has no factory connection")
 
+// errAwaitsEvidence is a merge left for a later pass until evidence read after it: RecognizeOnce
+// remembers its repository, so the read's completion kicks a pass (EvidenceRead).
+var errAwaitsEvidence = errors.New("the merge awaits an evidence read after it")
+
 // verdict is what a pass writes on an intent and counts.
 type verdict struct {
 	State, Reason, LiftedHash, Outcome string
@@ -101,6 +106,12 @@ type Recognizer struct {
 
 	kick chan struct{}
 	once sync.Once
+
+	mu sync.Mutex
+	// awaiting are the lower-cased repositories whose merges wait on an evidence read: added as a
+	// pass finds one, so a read completing before the pass ends still kicks, and reset to that
+	// pass's own at its end.
+	awaiting map[string]bool
 }
 
 func (r *Recognizer) init() { r.once.Do(func() { r.kick = make(chan struct{}, 1) }) }
@@ -112,6 +123,29 @@ func (r *Recognizer) Kick() {
 	case r.kick <- struct{}{}:
 	default:
 	}
+}
+
+// EvidenceRead hears of a good evidence read of repository (evidence.Service.OnRead): it kicks a
+// pass when the last pass left a merge of repository waiting on one, and does nothing otherwise.
+// It never blocks.
+func (r *Recognizer) EvidenceRead(repository string) {
+	r.mu.Lock()
+	waits := r.awaiting[strings.ToLower(repository)]
+	r.mu.Unlock()
+	if waits {
+		r.Kick()
+	}
+}
+
+// await records at once that repository's merge waits on an evidence read, before the read is
+// asked for: a read that completes before the pass ends still finds it.
+func (r *Recognizer) await(repository string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.awaiting == nil {
+		r.awaiting = map[string]bool{}
+	}
+	r.awaiting[strings.ToLower(repository)] = true
 }
 
 // NeedLeaderElection is false: every replica re-applies recognised lifts, and RecognizeOnce does
@@ -151,6 +185,12 @@ func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
 	leader := r.Leader == nil || r.Leader()
 	var errs []error
 	unconnected := map[string]bool{}
+	waiting := map[string]bool{}
+	defer func() {
+		r.mu.Lock()
+		r.awaiting = waiting
+		r.mu.Unlock()
+	}()
 	for repository, intents := range all {
 		if repository == "" {
 			continue // RepositoryFor would answer a one-entry list's repository
@@ -167,6 +207,8 @@ func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
 				switch err := r.recognize(ctx, rc, in); {
 				case errors.Is(err, errNoConnection):
 					unconnected[rc.Name] = true
+				case errors.Is(err, errAwaitsEvidence):
+					waiting[strings.ToLower(rc.Name)] = true
 				case err != nil:
 					errs = append(errs, err)
 				}
@@ -255,12 +297,13 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	// A veto that landed between open and merge is in no evidence read before the merge: decide
 	// nothing on it, ask for a read, and come back (RP6).
 	if pr.MergedAt.IsZero() || rep.EvidenceAt.Before(pr.MergedAt.Add(clockSkew)) {
+		r.await(repository)
 		if r.Evidence != nil && !pr.MergedAt.IsZero() {
 			r.Evidence.ReadSince(ctx, repository, pr.MergedAt.Add(clockSkew))
 		}
 		r.log().Debug("repository merge policy promotion waits for evidence read after the merge", "repository", repository,
 			"class", in.Class, "pr", in.PullRequest, "head", in.Head)
-		return nil
+		return errAwaitsEvidence
 	}
 	if veto := vetoOf(ev); veto != "" { // RP6: the vetoes again, not the count
 		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: veto, Outcome: OutcomeVetoed}, pr)

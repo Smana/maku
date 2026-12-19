@@ -788,3 +788,52 @@ func TestRecognizeNeverDecidesOnEvidenceAtTheMergeEdge(t *testing.T) {
 		})
 	}
 }
+
+// A good evidence read kicks a pass only for a repository the last pass left waiting on one, by
+// any case of its name; once a pass decides the merge, a read no longer kicks.
+func TestEvidenceReadKicksOnlyAWaitingRepository(t *testing.T) {
+	r := newHeldRig(t, heldFile)
+	r.intend(t)
+	r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+	pr := mergedPR()
+	before := pr.MergedAt.Add(-time.Minute)
+	r.report.EvidenceAt = &before
+	rec := r.recognizer(&fakePRForge{pr: pr})
+	rec.Evidence = &fakeEvidenceReads{}
+	kicked := func() bool {
+		rec.init()
+		select {
+		case <-rec.kick:
+			return true
+		default:
+			return false
+		}
+	}
+	rec.EvidenceRead(heldRepo)
+	if kicked() {
+		t.Fatal("a read kicked before any pass waited on it")
+	}
+	if err := rec.RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rec.EvidenceRead("acme/other")
+	if kicked() {
+		t.Fatal("a read of another repository kicked")
+	}
+	rec.EvidenceRead(strings.ToUpper(heldRepo))
+	if !kicked() {
+		t.Fatal("a read of the repository the pass waits on did not kick")
+	}
+	after := heldNow
+	r.report.EvidenceAt = &after
+	if err := rec.RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized {
+		t.Fatalf("intent %+v", in)
+	}
+	rec.EvidenceRead(heldRepo)
+	if kicked() {
+		t.Fatal("a read kicked once nothing waits on it")
+	}
+}

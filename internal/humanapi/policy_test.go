@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -740,6 +741,35 @@ func TestPromotionRecordsCloseFromFactoryState(t *testing.T) {
 	}
 	if got := m.promotions["qqqqqqqq"]; got.State != store.PromotionMerged {
 		t.Fatalf("a served live binding did not close merged: %+v", got)
+	}
+	// RP8: a repository-held promotion closes by its intent's state as the factory reads it: a merge
+	// the recognizer recognised closes merged, a changed, class_changed or vetoed merge promotes
+	// nothing and closes abandoned, so the next request can open; one still open stays.
+	for i, tc := range []struct {
+		name   string
+		status promotepkg.Status
+		want   string
+	}{
+		{"an open pull request that changed stays open", promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow", Intent: "changed"}, store.PromotionPROpened},
+		{"an open pull request with an open intent stays open", promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow", Intent: "open"}, store.PromotionPROpened},
+		{"a merge awaiting recognition stays open", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "open"}, store.PromotionPROpened},
+		{"a merged change abandons", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "changed"}, store.PromotionAbandoned},
+		{"a merge whose class changed abandons", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "class_changed"}, store.PromotionAbandoned},
+		{"a vetoed merge abandons", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "vetoed"}, store.PromotionAbandoned},
+		{"a recognised merge closes merged before this replica lifts", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "recognized"}, store.PromotionMerged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := fmt.Sprintf("rrrrrrr%d", i)
+			m.promotions[id] = store.Promotion{ID: id, Repository: policyRepo, Class: "docs-links", State: store.PromotionPROpened, PullRequest: 93 + i}
+			f.status = tc.status
+			if code, body := getPolicy(t, e, "/api/policy/repositories/Smana/maku", header("anyone")); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			if got := m.promotions[id]; got.State != tc.want {
+				t.Fatalf("state %q, want %q: %+v", got.State, tc.want, got)
+			}
+			delete(m.promotions, id) // the next case reads only its own record
+		})
 	}
 }
 
