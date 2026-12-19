@@ -163,3 +163,30 @@ export async function setSubscription(kind: "room" | "project", id: string, mode
   const r = await api(path, init, get);
   if (!r.ok) throw new Error(`Could not update follow status (${r.status}).`);
 }
+
+// fetchParticipants loads deduplicated lowercase GitHub logins associated with room id for the
+// Team panel's @mention picker. Tolerates 404 or empty responses.
+export async function fetchParticipants(id: string, get: typeof fetch = fetch): Promise<string[]> {
+  const r = await api(`/api/rooms/${encodeURIComponent(id)}/participants`, {}, get);
+  if (!r.ok) return [];
+  try {
+    const body = (await r.json()) as { participants?: unknown };
+    return Array.isArray(body?.participants)
+      ? body.participants.filter((x): x is string => typeof x === "string" && x.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+// markMentionsRead marks the caller's unread @mentions in room id as read.
+export async function markMentionsRead(id: string, get: typeof fetch = fetch): Promise<number> {
+  const r = await api(`/api/rooms/${encodeURIComponent(id)}/mentions/read`, { method: "POST" }, get);
+  if (!r.ok) return 0;
+  try {
+    const body = (await r.json()) as { read?: unknown };
+    return typeof body?.read === "number" ? body.read : 0;
+  } catch {
+    return 0;
+  }
+}

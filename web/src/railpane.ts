@@ -27,6 +27,17 @@ function stripItem(f: Flow, i: number): { who: string; role: string; glyph: stri
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+let railTabIds = 0;
+
+export interface RailTeam {
+  el: HTMLElement;
+  onOpen?: () => void;
+}
+
+export interface RailPaneHandlers extends RailHandlers {
+  team?: RailTeam;
+}
+
 export interface RailPane {
   body: HTMLElement; // div.room-body: dots, the regions, backdrop, then the rail
   rail: Rail;
@@ -37,11 +48,17 @@ export interface RailPane {
   // step moves the focus to the previous (-1) or next (1) run on the path, opening the drawer below
   // 1100 px; a node takes the focus, never the view (shortcuts.ts [ and ]). False with no run.
   step(dir: -1 | 1): boolean;
+  // Team tab helpers (no-ops when no team panel was mounted).
+  setTeamCount(n: number): void;
+  markTeamUnread(): void;
+  openTeam(): void;
+  activeTab(): "runs" | "team";
 }
 
 // mountRailPane puts regions in order inside the body. h.select is called with the run a node
-// picks, after the drawer has closed; h.you goes to the rail as is.
-export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailPane {
+// picks, after the drawer has closed; h.you goes to the rail as is. When h.team is set, the rail
+// hosts accessible Runs | Team tabs and stays visible even with no flow.
+export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): RailPane {
   const rail = mountRail({ select: (run) => { setOpen(false); h.select(run); }, you: h.you });
   const dots = document.createElement("button");
   dots.type = "button";
@@ -62,7 +79,7 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
     if (open) {
       rail.el.setAttribute("role", "dialog");
       rail.el.setAttribute("aria-modal", "true");
-      rail.el.setAttribute("aria-label", "Run progress");
+      rail.el.setAttribute("aria-label", h.team ? "Runs and Team" : "Run progress");
     } else {
       rail.el.removeAttribute("role");
       rail.el.removeAttribute("aria-modal");
@@ -78,6 +95,120 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
   drawerClose.className = "rail-close";
   drawerClose.textContent = "Close";
   rail.el.prepend(drawerClose);
+
+  // Optional Runs | Team tabs when a Team panel is provided.
+  let tab: "runs" | "team" = "runs";
+  let teamCount = 0;
+  let teamUnread = false;
+  let runsTab: HTMLButtonElement | undefined;
+  let teamTab: HTMLButtonElement | undefined;
+  let teamTabLabel: HTMLSpanElement | undefined;
+  let unreadDot: HTMLSpanElement | undefined;
+  let unreadSr: HTMLSpanElement | undefined;
+  let runsPanel: HTMLDivElement | undefined;
+  let teamPanel: HTMLDivElement | undefined;
+
+  const updateTeamTabText = () => {
+    if (!teamTabLabel || !unreadDot || !unreadSr) return;
+    teamTabLabel.textContent = teamCount > 0 ? `Team (${teamCount})` : "Team";
+    unreadDot.hidden = !teamUnread;
+    unreadSr.textContent = teamUnread ? " (unread)" : "";
+  };
+
+  const selectTab = (next: "runs" | "team", focusTab = false) => {
+    if (!h.team || !runsTab || !teamTab || !runsPanel || !teamPanel) return;
+    const changed = tab !== next;
+    tab = next;
+    const isRuns = next === "runs";
+    runsTab.setAttribute("aria-selected", String(isRuns));
+    runsTab.tabIndex = isRuns ? 0 : -1;
+    teamTab.setAttribute("aria-selected", String(!isRuns));
+    teamTab.tabIndex = isRuns ? -1 : 0;
+    runsPanel.hidden = !isRuns;
+    teamPanel.hidden = isRuns;
+    if (!isRuns) {
+      teamUnread = false;
+      updateTeamTabText();
+      if (changed) h.team.onOpen?.();
+    }
+    if (focusTab) (isRuns ? runsTab : teamTab).focus();
+  };
+
+  if (h.team) {
+    const seq = ++railTabIds;
+    const tablist = document.createElement("div");
+    tablist.className = "rail-tabs";
+    tablist.setAttribute("role", "tablist");
+    tablist.setAttribute("aria-label", "Room panels");
+
+    runsTab = document.createElement("button");
+    runsTab.type = "button";
+    runsTab.className = "rail-tab";
+    runsTab.id = `rail-tab-runs-${seq}`;
+    runsTab.dataset.tab = "runs";
+    runsTab.setAttribute("role", "tab");
+    runsTab.setAttribute("aria-selected", "true");
+    runsTab.setAttribute("aria-controls", `rail-panel-runs-${seq}`);
+    runsTab.textContent = "Runs";
+
+    teamTab = document.createElement("button");
+    teamTab.type = "button";
+    teamTab.className = "rail-tab";
+    teamTab.id = `rail-tab-team-${seq}`;
+    teamTab.dataset.tab = "team";
+    teamTab.setAttribute("role", "tab");
+    teamTab.setAttribute("aria-selected", "false");
+    teamTab.setAttribute("aria-controls", `rail-panel-team-${seq}`);
+    teamTab.tabIndex = -1;
+
+    teamTabLabel = document.createElement("span");
+    teamTabLabel.className = "rail-tab-label";
+    teamTabLabel.textContent = "Team";
+    unreadDot = document.createElement("span");
+    unreadDot.className = "rail-tab-unread";
+    unreadDot.setAttribute("aria-hidden", "true");
+    unreadDot.hidden = true;
+    unreadSr = document.createElement("span");
+    unreadSr.className = "sr-only rail-tab-unread-sr";
+    teamTab.append(teamTabLabel, unreadDot, unreadSr);
+
+    runsTab.onclick = () => selectTab("runs");
+    teamTab.onclick = () => selectTab("team");
+    tablist.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        selectTab(tab === "runs" ? "team" : "runs", true);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        selectTab("runs", true);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        selectTab("team", true);
+      }
+    });
+    tablist.append(runsTab, teamTab);
+
+    runsPanel = document.createElement("div");
+    runsPanel.className = "rail-panel rail-panel-runs";
+    runsPanel.id = `rail-panel-runs-${seq}`;
+    runsPanel.setAttribute("role", "tabpanel");
+    runsPanel.setAttribute("aria-labelledby", runsTab.id);
+
+    const railNav = rail.el.querySelector(":scope > nav");
+    if (railNav) runsPanel.append(railNav);
+    runsPanel.append(rail.extras);
+
+    teamPanel = document.createElement("div");
+    teamPanel.className = "rail-panel rail-panel-team";
+    teamPanel.id = `rail-panel-team-${seq}`;
+    teamPanel.setAttribute("role", "tabpanel");
+    teamPanel.setAttribute("aria-labelledby", teamTab.id);
+    teamPanel.hidden = true;
+    teamPanel.append(h.team.el);
+
+    drawerClose.after(tablist, runsPanel, teamPanel);
+  }
+
   dots.onclick = () => { setOpen(true); drawerClose.focus(); };
   drawerClose.onclick = closeDrawer;
   backdrop.onclick = closeDrawer;
@@ -111,20 +242,30 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
   body.className = "room-body";
   body.append(dots, ...regions, backdrop, rail.el);
   let items: ReturnType<typeof stripItem>[] = [];
-  // The rail is on while it has a path or a run setup to show; with no path the dots say what opens.
+  // The rail is on while it has a path, a run setup, or a Team tab to show.
   const sync = () => {
     rail.sync();
-    const on = rail.visible();
+    const on = rail.visible() || Boolean(h.team);
+    rail.el.hidden = !on;
     body.classList.toggle("has-rail", on);
     dots.hidden = !on;
     if (!on) setOpen(false);
     // The name starts with the strip's own words, so a voice user can say what they see.
-    dots.setAttribute("aria-label", items.length ? `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path` : "Show the run setup");
-    if (!items.length) dots.textContent = "Run setup";
+    if (items.length) {
+      dots.setAttribute("aria-label", `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path`);
+    } else if (h.team) {
+      const label = teamCount > 0 ? `Runs & Team (${teamCount})` : "Runs & Team";
+      dots.textContent = label;
+      dots.setAttribute("aria-label", `Show ${label}`);
+    } else {
+      dots.setAttribute("aria-label", "Show the run setup");
+      dots.textContent = "Run setup";
+    }
   };
   // The narrow layout, where the rail is a drawer: app.css's breakpoint.
   const narrow = () => typeof matchMedia === "function" && matchMedia("(max-width: 1099.98px)").matches;
   const step = (dir: -1 | 1): boolean => {
+    if (tab === "team") selectTab("runs");
     const nodes = [...rail.el.querySelectorAll<HTMLButtonElement>(".rail-path .rail-node > .rail-button")];
     if (!nodes.length) return false;
     const at = nodes.indexOf(document.activeElement as HTMLButtonElement);
@@ -138,6 +279,26 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
   };
   return {
     body, rail, sync, step,
+    setTeamCount(n: number) {
+      teamCount = n;
+      updateTeamTabText();
+      if (!items.length && h.team) sync();
+    },
+    markTeamUnread() {
+      if (!h.team || tab === "team") return;
+      teamUnread = true;
+      updateTeamTabText();
+    },
+    openTeam() {
+      if (!h.team) return;
+      const wasTeam = tab === "team";
+      selectTab("team");
+      if (wasTeam) h.team.onOpen?.();
+      if (narrow() && body.classList.contains("has-rail") && !rail.el.classList.contains("open")) setOpen(true);
+    },
+    activeTab() {
+      return tab;
+    },
     show(f, phase, now, cursor, queued, merge) {
       rail.set(f, phase, now, cursor, queued, merge);
       items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];

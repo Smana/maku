@@ -1448,4 +1448,111 @@ describe("the room page", () => {
     expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
     expect(calls[1]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
   });
+
+  it("routes team_comment exclusively to the Team tab, marks mentions read on open, and promotes to Guide agent without auto-sending", async () => {
+    const calls: { url: string; method: string }[] = [];
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method });
+      if (url === "/api/rooms/3kq7x2ma/mentions/read" && method === "POST") {
+        return new Response(JSON.stringify({ read: 1 }), { status: 200 });
+      }
+      if (url === "/api/rooms/3kq7x2ma/participants") {
+        return new Response(JSON.stringify({ participants: ["alice", "bob"] }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    document.body.append(p.app);
+    try {
+      p.join(snapshot({ principal: "human:alice", role: "collaborator" }), 0);
+      // Live team_comment arrives while Runs tab is active.
+      p.last().recv({
+        type: "event",
+        event: {
+          v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+          actor: { kind: "human", id: "human:bob" },
+          type: "message", origin: "client", ts: "2026-12-19T12:00:02Z",
+          redactions: [],
+          payload: { kind: "team_comment", text: "Hey @alice, bump timeout to 30s?", delivery: "none", via: "slack", mentions: ["alice"] },
+        },
+      });
+
+      // Never rendered in the main agent transcript.
+      expect(p.app.querySelector(".view-chat")?.textContent).not.toContain("bump timeout to 30s");
+      // Team tab shows count (1) and unread dot; no mentions/read call yet.
+      const teamTab = p.app.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!;
+      expect(teamTab.querySelector(".rail-tab-label")?.textContent).toBe("Team (1)");
+      expect(teamTab.querySelector<HTMLElement>(".rail-tab-unread")!.hidden).toBe(false);
+      expect(calls.some((c) => c.url.includes("/mentions/read"))).toBe(false);
+
+      // Opening Team tab clears unread dot and calls POST /api/rooms/{id}/mentions/read + GET participants.
+      teamTab.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(teamTab.querySelector<HTMLElement>(".rail-tab-unread")!.hidden).toBe(true);
+      expect(calls).toContainEqual({ url: "/api/rooms/3kq7x2ma/mentions/read", method: "POST" });
+      expect(calls).toContainEqual({ url: "/api/rooms/3kq7x2ma/participants", method: "GET" });
+
+      // Private repository room shows local-only sync line (snapshot() defaults dataClass: "internal").
+      expect(p.app.querySelector(".team-sync")?.textContent).toBe("Local only — private repository");
+
+      // Clicking "Use as agent note" prefills and focuses Guide agent textarea without auto-sending.
+      const sentBefore = p.last().sent.length;
+      const promoteBtn = p.app.querySelector<HTMLButtonElement>(".team-promote")!;
+      expect(promoteBtn.textContent).toBe("Use as agent note");
+      promoteBtn.click();
+      const guideBox = p.app.querySelector<HTMLTextAreaElement>('footer .composer textarea[name="text"]')!;
+      expect(guideBox.value).toBe("Hey @alice, bump timeout to 30s?");
+      expect(document.activeElement).toBe(guideBox);
+      expect(p.last().sent.length).toBe(sentBefore);
+    } finally {
+      p.app.remove();
+    }
+  });
+
+  it("lets a Watcher post in Team while keeping Guide agent and Use as agent note hidden", () => {
+    const p = page();
+    p.join(snapshot({ principal: "human:carol", role: "watcher" }), 0);
+    p.last().recv({
+      type: "event",
+      event: {
+        v: 1, id: "e1", seq: 1, roomId: "3kq7x2ma",
+        actor: { kind: "human", id: "human:bob" },
+        type: "message", origin: "client", ts: "2026-12-19T12:00:01Z",
+        redactions: [],
+        payload: { kind: "team_comment", text: "Note from bob", delivery: "none", via: "web" },
+      },
+    });
+    // Guide agent bar hidden for Watcher.
+    expect(p.app.querySelector<HTMLElement>("footer .composer")!.hidden).toBe(true);
+    // Open Team tab: Team composer visible, Use as agent note hidden.
+    p.app.querySelector<HTMLButtonElement>('.rail-tab[data-tab="team"]')!.click();
+    const teamBox = p.app.querySelector<HTMLTextAreaElement>('.team-composer textarea[name="teamText"]')!;
+    expect(teamBox.closest("[hidden]")).toBeNull();
+    expect(p.app.querySelector<HTMLButtonElement>(".team-promote")!.hidden).toBe(true);
+    teamBox.value = "Looks good";
+    teamBox.dispatchEvent(new Event("input", { bubbles: true }));
+    p.app.querySelector<HTMLButtonElement>('button[data-act="team_comment"]')!.click();
+    expect(p.last().sent.at(-1)).toMatchObject({ type: "act", action: { kind: "team_comment", text: "Looks good" } });
+  });
+
+  it("opens the Team tab automatically when landing on #team", async () => {
+    location.hash = "#team";
+    const calls: string[] = [];
+    const get = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ read: 0, participants: [] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const p = page(get);
+      p.join(snapshot(), 0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.app.querySelector('.rail-tab[data-tab="team"]')?.getAttribute("aria-selected")).toBe("true");
+      expect(calls).toContain("/api/rooms/3kq7x2ma/mentions/read");
+    } finally {
+      location.hash = "";
+    }
+  });
 });

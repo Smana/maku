@@ -78,7 +78,8 @@ export type NeedType = (typeof NEED_TYPES)[number];
 
 export function needType(kind: string): NeedType | "" {
   switch (kind) {
-    case "question": return "question";
+    case "question":
+    case "mention": return "question";
     case "plan_confirmation":
     case "plan_review": return "plan";
     case "merge":
@@ -102,6 +103,7 @@ export function needTypeRank(t: string): number {
 export interface NeedHands {
   openSession?(to: "driver" | "close"): void;
   focusCoordination?(): void;
+  openTeam?(): void;
   retry?(deeper: boolean): void;
   answer?(text: string): void;
   split?(decision: "accept" | "decline"): void;
@@ -113,6 +115,7 @@ const NEED_TITLE: Record<string, string> = {
   plan_confirmation: "Confirm the proposed plan",
   plan_review: "Review the proposed plan",
   question: "Answer the scoper's question",
+  mention: "Mentioned in Team",
   merge: "Merge the pull request",
   review: "Review the pull request",
   failed_check: "A check needs a re-run",
@@ -222,7 +225,9 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
   const approveHead = n.kind === "merge" && ctx.githubApprove
     ? (validCommit(n.head) ? n.head : validCommit(ctx.githubApprove.head) ? ctx.githubApprove.head : "")
     : "";
-  if (a?.kind === "release") {
+  if (n.kind === "mention" && ctx.hands.openTeam) {
+    bar.append(primary(button("Open Team", "need-team", () => ctx.hands.openTeam!())));
+  } else if (a?.kind === "release") {
     // A hold the driver releases: one press here, when the viewer drives; else the Driver group.
     if (/wait for the other run/.test(label)) bar.append(where("Nothing to do here: the task starts when the other run in the room ends."));
     else if (ctx.release) bar.append(primary(button("Hand the driver back to the factory", "need-release", ctx.release)));

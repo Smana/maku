@@ -138,6 +138,8 @@ export interface Summary {
     };
     // Folded sandbox checks and per-run screenshot counts for the PR's head (evidence.ts renders it).
     evidence?: Evidence;
+    // Bound Slack thread for synced team comments, when present.
+    slackThread?: { channel?: string; url?: string };
   };
   // A hold (N3): a factory task waits on the viewer's hold on this room; id is its wait reason.
   runs?: { id: string; role: string; provenance?: { servedModels?: string[] } }[]; // the task's run history, oldest first
@@ -187,7 +189,7 @@ export function changesSummary(e: RoomEvent): boolean {
   const kind = e.payload?.kind;
   switch (e.type) {
     case "state_changed": return kind === "task" || kind === "room_phase" || kind === "limit" || kind === "run_phase" || kind === "queued_removed" || kind === "queued_consumed";
-    case "message": return e.actor?.kind === "human" || e.payload?.delivery === "queued" || kind === "progress" || kind === "checks_result" || kind === "review_verdict" || kind === "judge_verdict" || kind === "task_amended" || kind === "skills_pinned" || kind === "skill_loaded";
+    case "message": return (kind !== "team_comment" && e.actor?.kind === "human") || e.payload?.delivery === "queued" || kind === "progress" || kind === "checks_result" || kind === "review_verdict" || kind === "judge_verdict" || kind === "task_amended" || kind === "skills_pinned" || kind === "skill_loaded";
     case "handoff": case "participant": case "screenshot": return true;
     case "approval_requested": case "approval_decided": return true;
   }

@@ -685,6 +685,7 @@ export class ChatView {
     };
     switch (ev.type) {
       case "message": {
+        if (p.kind === "team_comment") break; // routed exclusively to the isolated Team rail tab
         if (!ev.actor.role && ev.actor.kind !== "human" && (p.kind === "skills_pinned" || p.kind === "skill_loaded")) {
           const note = skillNote(ev);
           if (boring(ev)) note.dataset.boring = "1";

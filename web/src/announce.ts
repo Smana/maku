@@ -19,7 +19,7 @@ export function spoken(e: RoomEvent, you?: string): string {
   if (e.type !== "message" || (e.actor.kind !== "agent" && e.actor.kind !== "human")) return "";
   if (e.actor.id === you || boring(e) || briefKind(e)) return "";
   const p = e.payload ?? {};
-  if (p.kind === "skills_pinned" || p.kind === "skill_loaded" || p.kind === "task_state") return "";
+  if (p.kind === "skills_pinned" || p.kind === "skill_loaded" || p.kind === "task_state" || p.kind === "team_comment") return "";
   let text = String(p.text ?? "").replace(/[`*]/g, "").replace(/^\s*[#>]+\s*/gm, "").replace(/\s+/g, " ").trim();
   if (!text) return "";
   if (text.length > MAX_CHARS) text = `${text.slice(0, MAX_CHARS - 1).trimEnd()}…`;
