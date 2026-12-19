@@ -88,6 +88,8 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 	s.PolicyLoadError(t.Context(), "Smana/a", "stale")
 	s.PolicyChange(t.Context(), "Smana/a", "docs-links", "relaxation")
 	s.PolicyChange(t.Context(), "Smana/a", "docs-links", "not-a-change")
+	s.PolicyPromotion(t.Context(), "Smana/a", "docs-links", "opened")
+	s.PolicyPromotion(t.Context(), "Smana/a", "docs-links", "not-an-outcome")
 	s.PolicyDemoted(t.Context(), "Smana/a", "docs-links", true)
 	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "clean", 4)
 	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "changed", 1)
@@ -104,6 +106,7 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 		`maku_factory_approval_grant_events_total{class="docs-broad",event="disabled",repository="Smana/a"`,
 		`maku_factory_policy_load_errors_total{reason="stale",repository="Smana/a"`,
 		`maku_factory_policy_changes_total{change="relaxation",class="docs-links",repository="Smana/a"`,
+		`maku_factory_policy_promotions_total{class="docs-links",outcome="opened",repository="Smana/a"`,
 		`maku_factory_policy_demoted{class="docs-links",repository="Smana/a"} 1`,
 		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="clean"} 4`,
 		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="changed"} 1`,
@@ -115,7 +118,8 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 		}
 	}
 	if strings.Contains(out, "not-a-reason") || strings.Contains(out, "not-an-agreement") || strings.Contains(out, "not-an-event") ||
-		strings.Contains(out, "not-a-change") || strings.Contains(out, "not-a-result") || strings.Contains(out, "docs-zero") {
+		strings.Contains(out, "not-a-change") || strings.Contains(out, "not-a-result") || strings.Contains(out, "docs-zero") ||
+		strings.Contains(out, "not-an-outcome") {
 		t.Fatal("a reason outside the list")
 	}
 	s.PolicyDemoted(t.Context(), "Smana/a", "docs-links", false)
