@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	yamlv3 "go.yaml.in/yaml/v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
@@ -82,7 +83,9 @@ type Recorder interface {
 }
 
 // A repository-held promotion's refusals (RP5, RP12, RP13), each a distinct reason on
-// POST /v1/policy/promote. ErrNotEligible is the central path's too.
+// POST /v1/policy/promote. ErrNotEligible is the central path's too, carried by a
+// *NotEligibleError. ErrPromotionOpen also refuses a pull request that is not open on the intent's
+// head, and an intent the recognizer or another request moved on while this one opened its PR.
 var (
 	ErrNotEligible        = errors.New("promotion is not eligible")
 	ErrNotPromotable      = errors.New("the policy is neither in shadow nor demoted in the repository's file")
@@ -91,7 +94,22 @@ var (
 	ErrPromotionOpen      = errors.New("the policy already has an open promotion")
 	ErrPromotionBranch    = errors.New("a promotion branch of that name is left on the repository")
 	ErrNoRepositoryObject = errors.New("no Repository object records the repository's promotions")
+	ErrRequesterTooLong   = errors.New("the requester's principal is longer than a promotion intent keeps")
 )
+
+// maxRequestedBy is PromotionIntent.requestedBy's MaxLength.
+const maxRequestedBy = 64
+
+// NotEligibleError is ErrNotEligible with the evidence's blockers, in evidence's order: the codes
+// evidence.Block* name, at most one each.
+type NotEligibleError struct {
+	Blockers []string
+}
+
+func (e *NotEligibleError) Error() string { return ErrNotEligible.Error() }
+
+// Unwrap is ErrNotEligible, so callers keep matching the sentinel.
+func (e *NotEligibleError) Unwrap() error { return ErrNotEligible }
 
 // The outcomes of a repository-held promotion: the metric's closed label values.
 const (
@@ -192,8 +210,8 @@ func (s *Service) openCentral(ctx context.Context, repository, class string, min
 	if err != nil {
 		return Result{}, err
 	}
-	if !eligible(*c.Evidence, minimum) {
-		return Result{}, ErrNotEligible
+	if err := notEligible(*c.Evidence, minimum); err != nil {
+		return Result{}, err
 	}
 	branch := branchName(repository, class)
 	if len(cfg.GitOps) == 0 {
@@ -279,6 +297,9 @@ func (s *Service) OpenFor(ctx context.Context, req Request) (Result, error) {
 // leaves the class in shadow (RP12). It never answers a command: a pull request a person opens is
 // never recognised.
 func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *config.Repository, req Request) (Result, error) {
+	if len(req.RequestedBy) > maxRequestedBy {
+		return Result{}, ErrRequesterTooLong // the intent keeps the whole principal or refuses it
+	}
 	_, c, rep, err := s.currentClass(ctx, rc.Name, req.Class)
 	if err != nil {
 		return Result{}, err
@@ -290,8 +311,8 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	if err != nil {
 		return Result{}, err
 	}
-	if !eligible(*c.Evidence, threshold) {
-		return Result{}, ErrNotEligible
+	if err := notEligible(*c.Evidence, threshold); err != nil {
+		return Result{}, err
 	}
 	if c.Reason == "relaxed" || c.Mode != config.ModeShadow {
 		return Result{}, ErrNotPromotable
@@ -362,7 +383,7 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 		return Result{}, fmt.Errorf("commit the promotion: %w", err)
 	}
 	in := factoryv1.PromotionIntent{Class: req.Class, Kind: kind, Branch: branch, Head: head, Want: want, OpenedBy: login,
-		RequestedBy: bounded(req.RequestedBy, 64), Threshold: threshold, OpenedAt: metav1.NewTime(s.now()), State: factoryv1.PromotionOpen}
+		RequestedBy: req.RequestedBy, Threshold: threshold, OpenedAt: metav1.NewTime(s.now()), State: factoryv1.PromotionOpen}
 	if err := s.putIntent(ctx, rc.Name, in, "record the promotion intent"); err != nil {
 		return Result{}, err
 	}
@@ -383,7 +404,10 @@ func (s *Service) putIntent(ctx context.Context, repository string, in factoryv1
 }
 
 // openPR opens in's pull request and records its number on the intent; an earlier call's lost
-// answer is read back (forge.ErrPRExists).
+// answer is read back (forge.ErrPRExists), and kept only while it is open on the intent's head.
+// The number is recorded, and opened counted, only on the intent as this call found it: still
+// open, on the same head, with no pull request. Another request that recorded this pull request
+// meanwhile answers it uncounted; an intent the recognizer or a newer request moved on refuses.
 func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent, p evidence.Proposal, held *heldPR) (Result, error) {
 	pr, err := git.CreatePR(ctx, base, in.Branch, titleFor(rc.Name, in.Class), bodyFor(cfg, rc.Name, in.Class, c, rep, p, held), false)
@@ -393,11 +417,31 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 		case ferr != nil:
 			return Result{}, fmt.Errorf("find the promotion pull request: %w", ferr)
 		case n > 0:
-			pr, err = git.PullRequest(ctx, n)
+			if pr, err = git.PullRequest(ctx, n); err == nil && (pr.State != "OPEN" || pr.HeadSHA != in.Head) {
+				return Result{}, ErrPromotionOpen // RP13: a pushed-to or closed branch PR is never adopted
+			}
 		}
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("open the promotion pull request: %w", err)
+	}
+	ps, found, err := s.Intents.Promotions(ctx, rc.Name)
+	if err != nil {
+		return Result{}, fmt.Errorf("read promotion intents: %w", err)
+	}
+	if !found {
+		return Result{}, ErrNoRepositoryObject
+	}
+	stored, ok := intentFor(ps, in.Class)
+	if !ok || stored.State != factoryv1.PromotionOpen || stored.Head != in.Head {
+		return Result{}, ErrPromotionOpen
+	}
+	switch stored.PullRequest {
+	case pr.Number:
+		return resultOf(stored, pr, p), nil // another request recorded and counted it
+	case 0:
+	default:
+		return Result{}, ErrPromotionOpen
 	}
 	in.PullRequest = pr.Number
 	if err := s.putIntent(ctx, rc.Name, in, "record the promotion pull request"); err != nil {
@@ -413,10 +457,7 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 // is the intent's, the pull request a cut-short call never opened, else a refusal.
 func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent) (Result, error) {
-	p := evidence.Proposal{Path: evidence.PolicyPath}
-	if c.Proposal != nil {
-		p = *c.Proposal
-	}
+	p := committedProposal(ctx, git, in.Class, in.Head)
 	if in.PullRequest == 0 {
 		return s.openPR(ctx, cfg, git, rc, base, c, rep, in, p, &heldPR{head: in.Head})
 	}
@@ -428,6 +469,52 @@ func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, r
 		return resultOf(in, pr, p), nil
 	}
 	return Result{}, ErrPromotionOpen
+}
+
+// committedProposal is the one-line change as the commit maku wrote reads it: the file at head and
+// the line of class's mode in it, or no line when that file cannot be read, never the report's
+// line, which is the base's.
+func committedProposal(ctx context.Context, git RepoGit, class, head string) evidence.Proposal {
+	p := evidence.Proposal{Path: evidence.PolicyPath}
+	raw, _, ok, err := git.BranchFile(ctx, evidence.PolicyPath, head)
+	if err != nil || !ok {
+		return p
+	}
+	p.File, p.Line = raw, modeLine([]byte(raw), class)
+	return p
+}
+
+// modeLine is the 1-based line of class's binding mode in a policy file, 0 when it has none.
+func modeLine(file []byte, class string) int {
+	var doc yamlv3.Node
+	if yamlv3.Unmarshal(file, &doc) != nil || len(doc.Content) != 1 {
+		return 0
+	}
+	list := mappingValue(doc.Content[0], "mergePolicies")
+	if list == nil || list.Kind != yamlv3.SequenceNode {
+		return 0
+	}
+	for _, b := range list.Content {
+		if n := mappingValue(b, "name"); n != nil && n.Value == class {
+			if m := mappingValue(b, "mode"); m != nil {
+				return m.Line
+			}
+		}
+	}
+	return 0
+}
+
+// mappingValue is mapping node n's value for key, nil when n is no mapping or has no such key.
+func mappingValue(n *yamlv3.Node, key string) *yamlv3.Node {
+	if n == nil || n.Kind != yamlv3.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
 }
 
 func resultOf(in factoryv1.PromotionIntent, pr forge.PR, p evidence.Proposal) Result {
@@ -458,9 +545,23 @@ func thresholdOf(minimum int, c evidence.ClassReport, rep evidence.Report) (int,
 	return minimum, nil
 }
 
-// eligible is RP5's gate: agreed decisions at the threshold, no wrong call, a passed drill.
-func eligible(e evidence.Evidence, threshold int) bool {
-	return e.Clean >= threshold && e.Bad == 0 && e.Drill == evidence.DrillPassed
+// notEligible is RP5's gate: agreed decisions at the threshold, no wrong call, a passed drill; nil
+// when every one holds, else a *NotEligibleError naming each that does not, as the broker does.
+func notEligible(e evidence.Evidence, threshold int) error {
+	var blockers []string
+	if e.Clean < threshold {
+		blockers = append(blockers, evidence.BlockBelowMinimum)
+	}
+	if e.Bad > 0 {
+		blockers = append(blockers, evidence.BlockBadOutcome)
+	}
+	if e.Drill != evidence.DrillPassed {
+		blockers = append(blockers, evidence.BlockNoDrill)
+	}
+	if len(blockers) == 0 {
+		return nil
+	}
+	return &NotEligibleError{Blockers: blockers}
 }
 
 // repositoryBranch is a repository-held promotion's branch (RP13): one per class and base commit.
@@ -475,13 +576,6 @@ func short(sha string) string {
 	return sha
 }
 
-func bounded(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
-
 func (s *Service) now() time.Time {
 	if s.Now == nil {
 		return time.Now()
@@ -491,8 +585,9 @@ func (s *Service) now() time.Time {
 
 // Status reads the facts that close a promotion record without trusting a button.
 func (s *Service) Status(ctx context.Context, repository, class string, number int) (Status, error) {
-	if live := s.Cfg.Current(); live.RepositoryFor(repository) != nil && live.RepositoryAuthoritative(live.RepositoryFor(repository)) {
-		return s.statusInRepository(ctx, live.RepositoryFor(repository), class, number)
+	live := s.Cfg.Current()
+	if rc := live.RepositoryFor(repository); rc != nil && live.RepositoryAuthoritative(rc) {
+		return s.statusInRepository(ctx, rc, class, number)
 	}
 	cfg, c, _, err := s.currentClass(ctx, repository, class)
 	if err != nil {
@@ -646,7 +741,11 @@ func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassRepor
 			fmt.Fprintf(&body, "- https://github.com/%s/pull/%d\n", repository, n)
 		}
 	}
-	fmt.Fprintf(&body, "\nOnly `%s` line %d changes, from `mode: shadow` to `mode: live`.\n", p.Path, p.Line)
+	if p.Line > 0 {
+		fmt.Fprintf(&body, "\nOnly `%s` line %d changes, from `mode: shadow` to `mode: live`.\n", p.Path, p.Line)
+	} else {
+		fmt.Fprintf(&body, "\nOnly `%s` changes, from `mode: shadow` to `mode: live`.\n", p.Path)
+	}
 	if held != nil {
 		fmt.Fprintf(&body, "Merge this pull request unchanged. Maku recognises the commit `%s`; a push to it, or editing `mode` by hand, runs the policy in shadow.\n", short(held.head))
 	}

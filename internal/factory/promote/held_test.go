@@ -61,6 +61,13 @@ type fakeRepoGit struct {
 	base, body string
 	pr         forge.PR
 	created    int
+	// refs serves the policy file at commits other than head: CommitFile adds the one it writes.
+	refs map[string]string
+	// createErr fails CreatePR; existing is the open pull request PullRequestForBranchInto finds.
+	createErr error
+	existing  int
+	// onCreate runs inside CreatePR: what a concurrent request or the recognizer does meanwhile.
+	onCreate func()
 }
 
 func (f *fakeRepoGit) RepositoryInfo(context.Context) (forge.RepositoryInfo, error) {
@@ -68,10 +75,16 @@ func (f *fakeRepoGit) RepositoryInfo(context.Context) (forge.RepositoryInfo, err
 }
 func (f *fakeRepoGit) DefaultBranchHead(context.Context) (string, error) { return f.head, nil }
 func (f *fakeRepoGit) BranchFile(_ context.Context, path, ref string) (string, string, bool, error) {
-	if path != evidence.PolicyPath || ref != f.head {
+	if path != evidence.PolicyPath {
 		return "", "", false, nil
 	}
-	return f.file, f.blob, true, nil
+	if ref == f.head {
+		return f.file, f.blob, true, nil
+	}
+	if c, ok := f.refs[ref]; ok {
+		return c, "blob-" + short(ref), true, nil
+	}
+	return "", "", false, nil
 }
 func (f *fakeRepoGit) CreateBranchAt(_ context.Context, branch, sha string) error {
 	if f.branchErr != nil {
@@ -82,17 +95,28 @@ func (f *fakeRepoGit) CreateBranchAt(_ context.Context, branch, sha string) erro
 }
 func (f *fakeRepoGit) CommitFile(_ context.Context, path, _, _ string, content []byte, blob string) (string, error) {
 	f.committed, f.commitBlob = content, blob
+	if f.refs == nil {
+		f.refs = map[string]string{}
+	}
+	f.refs[testHead] = string(content)
 	*f.steps = append(*f.steps, "commit "+path)
 	return testHead, nil
 }
 func (f *fakeRepoGit) CreatePR(_ context.Context, base, head, _, body string, _ bool) (forge.PR, error) {
+	if f.onCreate != nil {
+		f.onCreate()
+	}
+	if f.createErr != nil {
+		f.body = body
+		return forge.PR{}, f.createErr
+	}
 	f.created++
 	f.base, f.body = base, body
 	*f.steps = append(*f.steps, "pr "+head)
 	return forge.PR{Number: 93, URL: "https://github.com/Smana/ai-native-ref/pull/93", State: "OPEN", HeadSHA: testHead}, nil
 }
 func (f *fakeRepoGit) PullRequestForBranchInto(context.Context, string, string) (int, error) {
-	return 0, nil
+	return f.existing, nil
 }
 func (f *fakeRepoGit) PullRequest(_ context.Context, n int) (forge.PR, error) {
 	pr := f.pr
@@ -105,10 +129,15 @@ type fakeIntents struct {
 	none  bool // no Repository object names the repository
 	// putErr fails every PutPromotion: the Repository object vanished between read and write.
 	putErr error
-	by     map[string][]factoryv1.PromotionIntent
+	// readErr fails every Promotions: the status read is unavailable.
+	readErr error
+	by      map[string][]factoryv1.PromotionIntent
 }
 
 func (f *fakeIntents) Promotions(_ context.Context, repo string) ([]factoryv1.PromotionIntent, bool, error) {
+	if f.readErr != nil {
+		return nil, false, f.readErr
+	}
 	if f.none {
 		return nil, false, nil
 	}
@@ -307,6 +336,201 @@ func TestOpenOnRepositoryHeldClass(t *testing.T) {
 			tc.check(t, r, got)
 		})
 	}
+}
+
+func (r *heldRig) open(t *testing.T) (Result, error) {
+	t.Helper()
+	return r.s.OpenFor(t.Context(), Request{Repository: heldRepo, Class: "docs-links", RequestedBy: "human:291"})
+}
+
+// pending is intend's intent before its pull request: a call cut short between intent and PR.
+func (r *heldRig) pending(t *testing.T) {
+	t.Helper()
+	in := r.intend(t)
+	in.PullRequest = 0
+	r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+	r.git.refs = map[string]string{testHead: liveFile}
+}
+
+// The RP12 recovery paths: each leaves the class in shadow until one pull request, whose head is
+// the commit the factory wrote, is recorded on the intent and counted once.
+func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
+	recorded := func(t *testing.T, r *heldRig, pr int, state string) {
+		t.Helper()
+		if in, ok := r.intent(); !ok || in.PullRequest != pr || in.State != state || in.Head != testHead {
+			t.Fatalf("intent %+v (want pr=%d state=%s)", in, pr, state)
+		}
+	}
+	for name, tc := range map[string]struct {
+		setup func(t *testing.T, r *heldRig)
+		check func(t *testing.T, r *heldRig, got Result, err error)
+	}{
+		"reads back a pull request an earlier call opened, while its head is the intent's": {
+			setup: func(_ *testing.T, r *heldRig) {
+				r.git.createErr, r.git.existing = forge.ErrPRExists, 93
+				r.git.pr = forge.PR{State: "OPEN", HeadSHA: testHead, URL: "https://github.com/Smana/ai-native-ref/pull/93"}
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if err != nil || got.PullRequest != 93 || got.Head != testHead {
+					t.Fatalf("%+v %v", got, err)
+				}
+				recorded(t, r, 93, factoryv1.PromotionOpen)
+				if !slices.Equal(r.metrics.got, []string{"docs-links:opened"}) {
+					t.Fatalf("outcomes %q", r.metrics.got)
+				}
+			},
+		},
+		"refuses a pull request read back whose head moved, recording and counting nothing": {
+			setup: func(_ *testing.T, r *heldRig) {
+				r.git.createErr, r.git.existing = forge.ErrPRExists, 93
+				r.git.pr = forge.PR{State: "OPEN", HeadSHA: otherHead} // a push to factory/promote-*
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if !errors.Is(err, ErrPromotionOpen) || got.PullRequest != 0 || len(r.metrics.got) != 0 {
+					t.Fatalf("%+v %v outcomes %q", got, err, r.metrics.got)
+				}
+				recorded(t, r, 0, factoryv1.PromotionOpen)
+			},
+		},
+		"refuses a pull request read back that is closed": {
+			setup: func(_ *testing.T, r *heldRig) {
+				r.git.createErr, r.git.existing = forge.ErrPRExists, 93
+				r.git.pr = forge.PR{State: "CLOSED", HeadSHA: testHead}
+			},
+			check: func(t *testing.T, r *heldRig, _ Result, err error) {
+				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {
+					t.Fatalf("%v outcomes %q", err, r.metrics.got)
+				}
+				recorded(t, r, 0, factoryv1.PromotionOpen)
+			},
+		},
+		"resumes an intent with no pull request, citing the committed file's line": {
+			setup: func(t *testing.T, r *heldRig) {
+				r.pending(t)
+				r.report.Classes[0].Proposal.Line = 9 // the report's line is not the commit's
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if err != nil || got.PullRequest != 93 || got.Proposal.Line != 4 || r.git.created != 1 {
+					t.Fatalf("%+v %v", got, err)
+				}
+				if !strings.Contains(r.git.body, "Only `.github/agent-factory.yaml` line 4 changes") {
+					t.Fatalf("body:\n%s", r.git.body)
+				}
+				recorded(t, r, 93, factoryv1.PromotionOpen)
+				if !slices.Equal(r.metrics.got, []string{"docs-links:opened"}) {
+					t.Fatalf("outcomes %q", r.metrics.got)
+				}
+			},
+		},
+		"resumes without a line when the committed file cannot be read, never line 0": {
+			setup: func(t *testing.T, r *heldRig) {
+				r.pending(t)
+				r.git.refs = nil
+				r.report.Classes[0].Proposal = nil
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if err != nil || got.PullRequest != 93 {
+					t.Fatalf("%+v %v", got, err)
+				}
+				if strings.Contains(r.git.body, "line 0") || !strings.Contains(r.git.body, "Only `.github/agent-factory.yaml` changes") {
+					t.Fatalf("body:\n%s", r.git.body)
+				}
+			},
+		},
+		"a stale resume never reopens an intent the recognizer moved on": {
+			setup: func(t *testing.T, r *heldRig) {
+				r.pending(t)
+				r.git.onCreate = func() { r.intents.by[strings.ToLower(heldRepo)][0].State = factoryv1.PromotionChanged }
+			},
+			check: func(t *testing.T, r *heldRig, _ Result, err error) {
+				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {
+					t.Fatalf("%v outcomes %q", err, r.metrics.got)
+				}
+				recorded(t, r, 0, factoryv1.PromotionChanged)
+			},
+		},
+		"two concurrent resumes count opened once": {
+			setup: func(t *testing.T, r *heldRig) {
+				r.pending(t)
+				// the other resume records the same pull request while this one opens it
+				r.git.onCreate = func() { r.intents.by[strings.ToLower(heldRepo)][0].PullRequest = 93 }
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if err != nil || got.PullRequest != 93 || len(r.metrics.got) != 0 {
+					t.Fatalf("%+v %v outcomes %q", got, err, r.metrics.got)
+				}
+				recorded(t, r, 93, factoryv1.PromotionOpen)
+			},
+		},
+		"a failed CreatePR leaves the intent without a pull request, and the next request opens it": {
+			setup: func(t *testing.T, r *heldRig) {
+				r.git.createErr = errors.New("github: 502")
+				if _, err := r.open(t); err == nil {
+					t.Fatal("a failed CreatePR answered no error")
+				}
+				recorded(t, r, 0, factoryv1.PromotionOpen)
+				r.git.createErr = nil
+			},
+			check: func(t *testing.T, r *heldRig, got Result, err error) {
+				if err != nil || got.PullRequest != 93 || got.Proposal.Line != 4 || r.git.created != 1 {
+					t.Fatalf("%+v %v", got, err)
+				}
+				recorded(t, r, 93, factoryv1.PromotionOpen)
+				if !slices.Equal(r.metrics.got, []string{"docs-links:opened"}) {
+					t.Fatalf("outcomes %q", r.metrics.got)
+				}
+			},
+		},
+		"a failed intent read refuses before any write": {
+			setup: func(_ *testing.T, r *heldRig) { r.intents.readErr = errors.New("apiserver: timeout") },
+			check: func(t *testing.T, r *heldRig, _ Result, err error) {
+				if err == nil || errors.Is(err, ErrNoRepositoryObject) || len(*r.steps) != 0 || len(r.metrics.got) != 0 {
+					t.Fatalf("%v steps %q", err, *r.steps)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			tc.setup(t, r)
+			got, err := r.open(t)
+			tc.check(t, r, got, err)
+		})
+	}
+}
+
+// An ineligible class is refused with its blockers, as the broker names them, and the refusal is
+// still ErrNotEligible; an over-long requester is refused, never cut.
+func TestOpenRefusalsCarryTheirReasons(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate   func(r *heldRig)
+		blockers []string
+	}{
+		"below the minimum": {mutate: func(r *heldRig) { r.report.Classes[0].Evidence.Clean = 12 }, blockers: []string{evidence.BlockBelowMinimum}},
+		"a wrong call and no drill": {
+			mutate: func(r *heldRig) {
+				r.report.Classes[0].Evidence.Bad, r.report.Classes[0].Evidence.Drill = 1, evidence.DrillNone
+			},
+			blockers: []string{evidence.BlockBadOutcome, evidence.BlockNoDrill},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			tc.mutate(r)
+			_, err := r.open(t)
+			var ne *NotEligibleError
+			if !errors.Is(err, ErrNotEligible) || !errors.As(err, &ne) || !slices.Equal(ne.Blockers, tc.blockers) || len(*r.steps) != 0 {
+				t.Fatalf("%v %+v steps %q", err, ne, *r.steps)
+			}
+		})
+	}
+	t.Run("an over-long requester", func(t *testing.T) {
+		r := newHeldRig(t, heldFile)
+		_, err := r.s.OpenFor(t.Context(), Request{Repository: heldRepo, Class: "docs-links", RequestedBy: strings.Repeat("h", 65)})
+		if !errors.Is(err, ErrRequesterTooLong) || len(*r.steps) != 0 {
+			t.Fatalf("%v steps %q", err, *r.steps)
+		}
+	})
 }
 
 // RP9: a central repository writes no intent and never asks for the repository's writer.
