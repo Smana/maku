@@ -95,6 +95,7 @@ export interface Summary {
     task?: string; // the room's Task, named as the room; absent without one
     repository?: string; // owner/name from Room CR
     project?: { id: string; title: string }; // the maku project the room's issue belongs to, when the viewer may see it
+    following?: boolean; // whether the caller follows this room, when the broker includes it
     source?: string; // task intake source kind (e.g. "routine", "schedule")
     routine?: string; // upkeep routine name when source is "routine"
     run: { id: string; role: string; trigger?: string; startedAt?: string; endedAt?: string } | null;

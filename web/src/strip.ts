@@ -10,7 +10,7 @@
 // summary arrives, so a summary that cannot be fetched leaves a working strip. Every string here may
 // be agent- or human-written: all of it enters the DOM as text.
 
-import type { Snapshot } from "./conn";
+import type { Snapshot, Viewer } from "./conn";
 import { el, shortPrincipal } from "./controls";
 import { span, timeEl } from "./duration";
 import { statusIcon } from "./icons";
@@ -42,6 +42,8 @@ export interface StripInput {
   cardActs?: string[];
   // Whether the page may move (liveness.ts pulse): the band's dot, sheen and quiet line follow it.
   pulse?: Pulse;
+  // Ephemeral live WebSocket presence for this room (hidden when empty or only `you` is connected).
+  presence?: Viewer[];
 }
 
 // The reason whose Next is a card's acts as slash commands, by the act the card offers.
@@ -271,6 +273,26 @@ function mergeChip(st: Summary["status"]): HTMLElement | undefined {
   return c;
 }
 
+// stripAuthorChip renders "By @login" in the room header when snapshot.author is set.
+function stripAuthorChip(i: StripInput): HTMLElement | undefined {
+  const login = i.snap?.author?.trim().replace(/^@/, "");
+  if (!login) return undefined;
+  return chip("chip-author", label("By"), " ", el("span", { className: "author-login", textContent: `@${login}` }));
+}
+
+// presenceChip renders "Watching now: @alice, @bob" when at least one viewer other than `you` is
+// connected. Returns undefined when empty or when only `you` is connected. All logins go in as text.
+function presenceChip(i: StripInput): HTMLElement | undefined {
+  const viewers = i.presence ?? [];
+  const you = i.snap?.you.principal;
+  if (!viewers.some((v) => !you || v.principal !== you)) return undefined;
+  const names = viewers.map((v) => {
+    const login = v.login?.trim().replace(/^@/, "");
+    return login ? `@${login}` : shortPrincipal(v.principal);
+  });
+  return chip("chip-presence", label("Watching now"), ": ", el("span", { className: "presence-names", textContent: names.join(", ") }));
+}
+
 // viewOnly is a watcher who cannot approve, who can only read: the one role worth saying, in the
 // band where the acts the viewer does not have would be.
 function viewOnly(i: StripInput): HTMLElement | undefined {
@@ -372,6 +394,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   root.append(head, band, statusLive);
   header.append(root);
   const pill = el("button", { type: "button", className: "needs-pill" });
+  let followEl: HTMLElement | undefined;
   let onNeeds = () => {};
   let onNow = (_seq: number) => {};
   let onApprovals = () => {};
@@ -379,6 +402,11 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const shown = { head: "", now: "", tail: "", status: "", crumbs: "" };
   return {
     stopSlot,
+    mountFollow(btn: HTMLElement): void {
+      followEl?.remove();
+      followEl = btn;
+      acts.insertBefore(btn, stopSlot);
+    },
     update(i: StripInput): void {
       const t = now();
       const st = i.summary?.status;
@@ -400,13 +428,18 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       const { now: latest, sealedBy, needs, approvals: _pend, pulse: beat, ...rest } = i;
       const status = statusOf(i, t);
       const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
-        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.snap?.you]);
+        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.snap?.you, rest.snap?.author, rest.presence]);
       if (headKey !== shown.head) {
-        factsInfo.replaceChildren(...(st ? [budgetChip(st), mergeChip(st)].filter((x): x is HTMLElement => !!x) : []));
+        const infoChips = [
+          stripAuthorChip(i),
+          ...(st ? [budgetChip(st), mergeChip(st)] : []),
+          presenceChip(i),
+        ].filter((x): x is HTMLElement => !!x);
+        factsInfo.replaceChildren(...infoChips);
         acts.querySelectorAll(":scope > :is(.chip-you, .chip-you-role)").forEach((x) => x.remove());
         const you = viewOnly(i);
         if (you) {
-          acts.insertBefore(you, stopSlot);
+          acts.insertBefore(you, followEl ?? stopSlot);
           you.after(el("span", { className: "sr-only chip-you-role", textContent: you.title })); // the role, not in a tooltip only
         }
         shown.head = headKey;

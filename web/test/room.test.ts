@@ -1316,4 +1316,115 @@ describe("the room page", () => {
       p.app.remove();
     }
   });
+
+  it("shows Watching now presence strip when other viewers join, hides when only you are connected, and escapes logins", () => {
+    const p = page();
+    p.join(snapshot({ principal: "human:alice" }), 0);
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+
+    // Only `you` connected: hidden.
+    p.last().recv({ type: "transient", presence: [{ principal: "human:alice", login: "alice" }] });
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+
+    // Another teammate joins: renders Watching now: @alice, @bob.
+    p.last().recv({
+      type: "transient",
+      presence: [
+        { principal: "human:alice", login: "alice" },
+        { principal: "human:bob", login: "bob" },
+      ],
+    });
+    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: @alice, @bob");
+
+    // Untrusted login and unlinked principal fallback are rendered safely via textContent.
+    p.last().recv({
+      type: "transient",
+      presence: [
+        { principal: "human:alice", login: "alice" },
+        { principal: "human:evil", login: "<img src=x onerror=alert(1)>" },
+        { principal: "human:291847362183" },
+      ],
+    });
+    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: @alice, @<img src=x onerror=alert(1)>, human:2918…");
+    expect(p.app.querySelector(".strip img")).toBeNull();
+
+    // Teammates leave: back to only `you`, strip hides.
+    p.last().recv({ type: "transient", presence: [{ principal: "human:alice", login: "alice" }] });
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+
+    // Disconnecting clears stale presence.
+    p.last().recv({
+      type: "transient",
+      presence: [
+        { principal: "human:alice", login: "alice" },
+        { principal: "human:bob", login: "bob" },
+      ],
+    });
+    expect(p.app.querySelector(".chip-presence")).not.toBeNull();
+    p.last().drop(1006);
+    expect(p.app.querySelector(".chip-presence")).toBeNull();
+  });
+
+  it("toggles Follow / Following in the room header via PUT and DELETE /api/subscriptions/room/{id}", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    let failNext = false;
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/subscriptions/room/3kq7x2ma") {
+        calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+        if (failNext) return new Response("", { status: 503 });
+        return method === "DELETE"
+          ? new Response(null, { status: 204 })
+          : new Response(JSON.stringify({ kind: "room", id: "3kq7x2ma", mode: "follow", updatedAt: "2026-12-19T12:00:00Z" }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    p.join(snapshot(), 0);
+    const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
+    expect(btn).not.toBeNull();
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+
+    // Click Follow -> PUT {"mode":"follow"}.
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
+
+    // Click Following -> DELETE.
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "DELETE", body: undefined });
+
+    // Failure keeps previous state and surfaces the error in the act notice.
+    failNext = true;
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect(p.app.querySelector(".act-notice")?.textContent).toMatch(/503/);
+
+    // A snapshot carrying following: true initializes the button to Following.
+    const q = page(get);
+    q.join({ ...snapshot(), following: true }, 0);
+    const qBtn = q.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
+    expect([qBtn.textContent, qBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+  });
+
+  it("renders By @login in the room header when snapshot.author is set, and omits it when absent", () => {
+    const p = page();
+    p.join(snapshot(), 0);
+    expect(p.app.querySelector(".page-header .chip-author")).toBeNull();
+
+    const q = page();
+    q.join({ ...snapshot(), author: "alice" }, 0);
+    expect(q.app.querySelector(".page-header .chip-author")?.textContent).toBe("By @alice");
+
+    const evil = page();
+    evil.join({ ...snapshot(), author: "<img src=x onerror=alert(1)>" }, 0);
+    expect(evil.app.querySelector(".page-header .chip-author")?.textContent).toBe("By @<img src=x onerror=alert(1)>");
+    expect(evil.app.querySelector(".strip img")).toBeNull();
+  });
 });

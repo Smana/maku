@@ -7,6 +7,7 @@ export interface RoomEvent {
   actor: { kind: string; id: string; role?: string }; type: string; causedBy?: number;
   origin: string; ts: string; redactions: string[]; payload: any;
 }
+export interface Viewer { principal: string; login?: string }
 export interface Snapshot {
   roomId: string; phase: string; driver: string; driverEpoch: number; dataClass: string;
   you: { principal: string; role: string; approver: boolean; driver: boolean; webUI: boolean };
@@ -15,17 +16,21 @@ export interface Snapshot {
   sealed?: boolean;
   approvals?: { approvalId: string; runId: string; callId: string; class: string; action: unknown; expiresAt: string; seq: number; prompters?: string[] }[];
   fourEyes?: boolean;
+  // Task author login and caller's follow state when the broker includes them.
+  author?: string;
+  following?: boolean;
   // When the room was created, and when its log was sealed (absent while it runs).
   createdAt?: string; closedAt?: string;
 }
 export interface Frame { type: string; throughSeq?: number; fromSeq?: number; snapshot?: Snapshot; event?: RoomEvent;
-  clientSeq?: number; seq?: number; rejected?: string; result?: unknown }
+  clientSeq?: number; seq?: number; rejected?: string; result?: unknown; presence?: Viewer[] }
 
 export interface Handlers {
   onEvent(e: RoomEvent): void;
   onState(s: Snapshot, throughSeq: number): void;
   onStatus(s: string): void;
   onAck?(f: Frame): void;
+  onPresence?(viewers: Viewer[]): void;
   // A socket that closed before it opened: a refused upgrade, an expired session among them.
   onRefused?(): void;
   // After every sync and event frame, delivered or not, so the footer is never stale.
@@ -152,6 +157,9 @@ export class RoomConnection {
       }
       case "ack":
         this.h.onAck?.(f);
+        break;
+      case "transient":
+        if (Array.isArray(f.presence)) this.h.onPresence?.(f.presence);
         break;
     }
   }

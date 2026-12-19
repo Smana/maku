@@ -49,6 +49,8 @@ const actRejections: Record<string, string> = {
   "driver_give:bad_action": "The broker refused the give: a give goes to a member who can drive, or to the room's system holder.",
   // internal/humanapi/acts.go steerNow: empty, or over intent.MaxSteerText bytes.
   "steer_now:bad_action": "The broker refused the steer: it is empty, or over 1 KiB once encoded as UTF-8. Shorten it, or Send it to the queue.",
+  // internal/humanapi/acts.go invite: @github-login is not linked to a Maku account yet.
+  "invite:not_linked": "That GitHub user has not linked their Maku account yet: ask them to sign in and link GitHub, or invite their human:<sub>.",
 };
 
 // rejection is a refused act's copy; kind, the act's own (PendingActs.ack), picks its narrower words.
@@ -495,7 +497,9 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   memberList.setAttribute("aria-label", "Members");
   const memberRows = keyed(memberList);
   const inviteForm = el("form", { className: "invite" });
-  const invitee = named(el("input", { name: "invitee", spellcheck: false, autocomplete: "off" }), "Invite (a member, human:<sub>)");
+  const invitee = named(el("input", { name: "invitee", spellcheck: false, autocomplete: "off" }), "Invite @github-login (or human:<sub>)");
+  const inviteHint = el("span", { className: "hint", id: `invite-hint-${++noteIds}`, textContent: "Use @github-login or human:<sub>." });
+  invitee.setAttribute("aria-describedby", inviteHint.id);
   const memberRole = select("memberRole", "as (the invited member's role)", [["watcher", "watcher"], ["collaborator", "collaborator"], ["owner", "owner"]]);
   memberRole.value = "collaborator";
   const approver = named(el("input", { name: "inviteApprover", type: "checkbox" }), "approver (may decide approvals)");
@@ -507,7 +511,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     if (!principal) return;
     invited = { seq: send({ kind: "invite", principal, memberRole: memberRole.value, approver: approver.checked }), who: invitee.value };
   };
-  inviteForm.append(labelled("Invite", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite));
+  inviteForm.append(labelled("Invite @github-login", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite), inviteHint);
   inviteForm.onsubmit = (e) => { e.preventDefault(); invite(); };
   // Closing seals the room for good: it asks first.
   const closer = confirmButton("close room", "close", () => send({ kind: "close" }));
