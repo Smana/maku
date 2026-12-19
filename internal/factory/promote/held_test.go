@@ -695,3 +695,116 @@ func TestStatusOnRepositoryHeldClass(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// RP7: a demoted class's promotion annotates only its mode line, names the relaxation it serves
+// live, and its want is the served class: a comment changes nothing the gate reads.
+func TestOpenLiftsADemotedClass(t *testing.T) {
+	r := newHeldRig(t, liveFile, looserFile) // the meant relaxation, demoted on read
+	d, ok := r.watch.Demotions(heldRepo)["docs-links"]
+	if !ok {
+		t.Fatal("not demoted")
+	}
+	r.git.file = looserFile
+	r.report.Classes[0].Reason = "relaxed"
+	got, err := r.s.OpenFor(t.Context(), Request{Repository: heldRepo, Class: "docs-links", RequestedBy: "human:291"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(looserFile, "    mode: live\n", "    mode: live  # maku: live over relaxation "+d.Hash[:12]+"\n", 1)
+	if string(r.git.committed) != want || got.Kind != factoryv1.PromotionKindLift {
+		t.Fatalf("%+v\n%s", got, r.git.committed)
+	}
+	in, _ := r.intent()
+	digest, _ := r.watch.DigestOf(heldRepo, []byte(looserFile), "docs-links")
+	if in.Kind != factoryv1.PromotionKindLift || in.Want != digest {
+		t.Fatalf("%+v", in)
+	}
+	for _, w := range []string{strings.Join(d.Why, "; "), "Merge this pull request unchanged", "line 4"} {
+		if !strings.Contains(r.git.body, w) {
+			t.Errorf("body lacks %q:\n%s", w, r.git.body)
+		}
+	}
+	if strings.Contains(r.git.body, "from `mode: shadow` to `mode: live`") {
+		t.Errorf("a lift's body says it raises:\n%s", r.git.body)
+	}
+}
+
+// A lift keeps every guard a raise has: the watcher must hold the demotion the report names
+// (policy_moving otherwise), a line ProposeLift refuses is not promotable, and a lift resumed
+// after a cut-short call still reads as a lift.
+func TestOpenLiftGuards(t *testing.T) {
+	annotate := func(t *testing.T, r *heldRig) string {
+		t.Helper()
+		d := r.watch.Demotions(heldRepo)["docs-links"]
+		out, _, err := evidence.ProposeLift([]byte(looserFile), "docs-links", d.Hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	for name, tc := range map[string]struct {
+		read  []string
+		setup func(t *testing.T, r *heldRig)
+		want  error
+		check func(t *testing.T, r *heldRig, got Result)
+	}{
+		"refuses policy_moving when the watcher holds no demotion of the class": {
+			read:  []string{looserFile}, // a first read demotes nothing
+			setup: func(_ *testing.T, r *heldRig) { r.git.file = looserFile },
+			want:  ErrPolicyMoving,
+		},
+		"refuses a line already annotated as not promotable": {
+			read: []string{liveFile, looserFile},
+			setup: func(t *testing.T, r *heldRig) {
+				annotated := annotate(t, r)
+				r.watch.Observe(t.Context(), heldRepo, []byte(annotated))
+				if _, ok := r.watch.Demotions(heldRepo)["docs-links"]; !ok {
+					t.Fatal("the annotation lifted the demotion")
+				}
+				r.git.file = annotated
+			},
+			want: ErrNotPromotable,
+		},
+		"resumes a lift with no pull request as a lift": {
+			read: []string{liveFile, looserFile},
+			setup: func(t *testing.T, r *heldRig) {
+				r.git.file = looserFile
+				annotated := annotate(t, r)
+				in := r.intend(t)
+				in.Kind, in.PullRequest = factoryv1.PromotionKindLift, 0
+				r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
+				r.git.refs = map[string]string{testHead: annotated}
+			},
+			check: func(t *testing.T, r *heldRig, got Result) {
+				d := r.watch.Demotions(heldRepo)["docs-links"]
+				if got.PullRequest != 93 || got.Kind != factoryv1.PromotionKindLift || got.Proposal.Line != 4 {
+					t.Fatalf("%+v", got)
+				}
+				if !strings.Contains(r.git.body, "Only the comment of `.github/agent-factory.yaml` line 4 changes") ||
+					!strings.Contains(r.git.body, strings.Join(d.Why, "; ")) {
+					t.Fatalf("body:\n%s", r.git.body)
+				}
+				if in, _ := r.intent(); in.Kind != factoryv1.PromotionKindLift || in.PullRequest != 93 {
+					t.Fatalf("intent %+v", in)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, tc.read...)
+			r.report.Classes[0].Reason = "relaxed"
+			tc.setup(t, r)
+			got, err := r.open(t)
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) || r.git.created != 0 || len(*r.steps) != 0 {
+					t.Fatalf("err %v (want %v), steps %q", err, tc.want, *r.steps)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.check(t, r, got)
+		})
+	}
+}

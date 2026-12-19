@@ -302,23 +302,30 @@ func TestRecognizeRecordsTheDemotedFile(t *testing.T) {
 	}
 }
 
-// A lift (RP7): the class demoted by a relaxation, maku's pull request annotates its mode line,
-// which reads unchanged; the verified merge lifts the demotion of the relaxed file.
+// A lift (RP7), a guard test: it passes before Open lifts, since recognition never reads the kind.
+// The class is demoted by a relaxation; maku's pull request annotates its mode line exactly as
+// evidence.ProposeLift writes it, which reads unchanged, so the annotation alone lifts nothing and
+// only the verified merge lifts the demotion of the relaxed file.
 func TestRecognizeALift(t *testing.T) {
-	r := newHeldRig(t, liveFile)
-	r.watch.Observe(t.Context(), heldRepo, []byte(looserFile))
-	if len(r.watch.Demotions(heldRepo)) != 1 {
+	r := newHeldRig(t, liveFile, looserFile)
+	d, ok := r.watch.Demotions(heldRepo)["docs-links"]
+	if !ok {
 		t.Fatal("the relaxation is not demoted")
 	}
-	annotated := strings.Replace(looserFile, "    mode: live\n", "    mode: live # maku: live over relaxation "+hashOf(looserFile)[:12]+"\n", 1)
-	want, err := r.watch.DigestOf(heldRepo, []byte(annotated), "docs-links")
+	lifted, _, err := evidence.ProposeLift([]byte(looserFile), "docs-links", d.Hash)
 	if err != nil {
 		t.Fatal(err)
 	}
 	in := r.intend(t)
-	in.Kind, in.Want = factoryv1.PromotionKindLift, want
+	in.Kind = factoryv1.PromotionKindLift
+	if in.Want, err = r.watch.DigestOf(heldRepo, lifted, "docs-links"); err != nil {
+		t.Fatal(err)
+	}
 	r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
-	r.watch.Observe(t.Context(), heldRepo, []byte(annotated))
+	r.watch.Observe(t.Context(), heldRepo, lifted)
+	if _, ok := r.watch.Demotions(heldRepo)["docs-links"]; !ok {
+		t.Fatal("the annotation alone lifted the demotion")
+	}
 	if err := r.recognizer(&fakePRForge{pr: mergedPR()}).RecognizeOnce(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -320,10 +320,13 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	if err := notEligible(*c.Evidence, threshold); err != nil {
 		return Result{}, err
 	}
-	if c.Reason == "relaxed" || c.Mode != config.ModeShadow {
+	kind := factoryv1.PromotionKindRaise
+	switch {
+	case c.Reason == "relaxed":
+		kind = factoryv1.PromotionKindLift // RP7: served live as written, after a verified merge
+	case c.Mode != config.ModeShadow:
 		return Result{}, ErrNotPromotable
 	}
-	kind := factoryv1.PromotionKindRaise
 	if s.Writer == nil {
 		return Result{}, ErrNoWriteConnection
 	}
@@ -368,10 +371,21 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	if !exists || !read || snap.Err != nil || snap.Hash != hex.EncodeToString(sum[:]) {
 		return Result{}, ErrPolicyMoving // RP5: decide on the very file the gate serves
 	}
-	out, line, err := evidence.Propose([]byte(raw), req.Class)
-	if errors.Is(err, evidence.ErrNotShadow) || errors.Is(err, evidence.ErrNoClass) {
+	held, err := s.heldFor(rc.Name, req.Class, kind)
+	if err != nil {
+		return Result{}, err
+	}
+	var out []byte
+	var line int
+	if kind == factoryv1.PromotionKindLift {
+		out, line, err = evidence.ProposeLift([]byte(raw), req.Class, held.hash)
+	} else {
+		out, line, err = evidence.Propose([]byte(raw), req.Class)
+	}
+	switch {
+	case errors.Is(err, evidence.ErrNotShadow), errors.Is(err, evidence.ErrNotLive), errors.Is(err, evidence.ErrNoClass), errors.Is(err, evidence.ErrLiftUnsafe):
 		return Result{}, ErrNotPromotable
-	} else if err != nil {
+	case err != nil:
 		return Result{}, fmt.Errorf("propose %s: %w", req.Class, err)
 	}
 	want, err := s.Watch.DigestOf(rc.Name, out, req.Class)
@@ -393,7 +407,8 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	if err := s.recordIntent(ctx, rc.Name, in); err != nil {
 		return Result{}, err
 	}
-	return s.openPR(ctx, cfg, git, rc, base, c, rep, in, evidence.Proposal{Path: evidence.PolicyPath, Line: line, File: string(out)}, &heldPR{head: head})
+	held.head = head
+	return s.openPR(ctx, cfg, git, rc, base, c, rep, in, evidence.Proposal{Path: evidence.PolicyPath, Line: line, File: string(out)}, held)
 }
 
 // recordIntent writes in, a fresh open intent, unless the class's stored intent is open: a compare-
@@ -475,8 +490,13 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent) (Result, error) {
 	p := committedProposal(ctx, git, in.Class, in.Head)
+	held, err := s.heldFor(rc.Name, in.Class, in.Kind)
+	if err != nil {
+		held = &heldPR{kind: in.Kind} // the demotion moved on: the body names no relaxation
+	}
+	held.head = in.Head
 	if in.PullRequest == 0 {
-		return s.openPR(ctx, cfg, git, rc, base, c, rep, in, p, &heldPR{head: in.Head})
+		return s.openPR(ctx, cfg, git, rc, base, c, rep, in, p, held)
 	}
 	pr, err := git.PullRequest(ctx, in.PullRequest)
 	if err != nil {
@@ -701,9 +721,31 @@ func titleFor(repository, class string) string {
 	return fmt.Sprintf("Promote %s to live in %s", class, repository)
 }
 
-// heldPR is what a repository-held promotion's body adds (RP12): the commit maku recognises.
+// heldPR is what a repository-held promotion's body adds (RP7, RP12): the commit maku recognises
+// and, for a lift, the demoted file's hash and the relaxation it serves live.
 type heldPR struct {
 	head string
+	kind string
+	hash string
+	why  []string
+}
+
+// heldFor is a promotion's kind facts: a lift names its demotion, which must still hold on this
+// replica's watcher, else the report and the watcher disagree for one read (policy_moving).
+func (s *Service) heldFor(repository, class, kind string) (*heldPR, error) {
+	h := &heldPR{kind: kind}
+	if kind != factoryv1.PromotionKindLift {
+		return h, nil
+	}
+	if s.Watch == nil {
+		return nil, ErrPolicyMoving
+	}
+	d, ok := s.Watch.Demotions(repository)[class]
+	if !ok {
+		return nil, ErrPolicyMoving
+	}
+	h.hash, h.why = d.Hash, d.Why
+	return h, nil
 }
 
 // bodyFor is the promotion pull request's body: what the policy will do once live and what checks
@@ -728,10 +770,18 @@ func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassRepor
 			fmt.Fprintf(&body, "- https://github.com/%s/pull/%d\n", repository, n)
 		}
 	}
+	where := fmt.Sprintf("`%s`", p.Path)
 	if p.Line > 0 {
-		fmt.Fprintf(&body, "\nOnly `%s` line %d changes, from `mode: shadow` to `mode: live`.\n", p.Path, p.Line)
+		where = fmt.Sprintf("`%s` line %d", p.Path, p.Line)
+	}
+	if held != nil && held.kind == factoryv1.PromotionKindLift {
+		fmt.Fprintf(&body, "\nOnly the comment of %s changes: the policy stays `mode: live` and is served live over the relaxation it was demoted for", where)
+		if len(held.why) > 0 {
+			fmt.Fprintf(&body, " (%s)", strings.Join(held.why, "; "))
+		}
+		body.WriteString(".\n")
 	} else {
-		fmt.Fprintf(&body, "\nOnly `%s` changes, from `mode: shadow` to `mode: live`.\n", p.Path)
+		fmt.Fprintf(&body, "\nOnly %s changes, from `mode: shadow` to `mode: live`.\n", where)
 	}
 	if held != nil {
 		fmt.Fprintf(&body, "Merge this pull request unchanged. Maku recognises the commit `%s`; a push to it, or editing `mode` by hand, runs the policy in shadow.\n", short(held.head))
