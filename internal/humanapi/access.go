@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Smana/maku/api/v1alpha1"
@@ -42,10 +43,16 @@ func (s *Server) admits(ctx context.Context, room *v1alpha1.Room, p authn.Princi
 
 // gate is admits, saying also when the caller is denied for having no GitHub link.
 func (s *Server) gate(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (verdict, error) {
-	if p.Sponsored { // R13: only the rooms of its own tasks, by membership, never through GitHub
+	if p.Sponsored {
 		if slices.ContainsFunc(room.Spec.Members, func(m v1alpha1.Member) bool {
 			return m.Principal == p.ID && policy.ParseRole(m.Role) >= policy.Watcher
 		}) {
+			return admitted, nil
+		}
+		// D8: a configured chat provider's sponsored principal reads rooms in its configured
+		// repositories without needing explicit Room.spec.members (Lock 3 chatStubOf still collapses
+		// non-public rooms when allowPrivateRepos is false).
+		if s.chatSponsoredRepoAllowed(p, room.Spec.Repository) {
 			return admitted, nil
 		}
 		return denied, nil
@@ -70,6 +77,25 @@ func (s *Server) gate(ctx context.Context, room *v1alpha1.Room, p authn.Principa
 		return denied, err
 	}
 	return admitted, err
+}
+
+// chatSponsoredRepoAllowed reports whether p is a configured chat provider's sponsored principal
+// whose explicit SponsoredRepositories upper bound covers repo (D8, D11). Non-chat sponsored
+// principals, empty repositories, and nil/empty allowlists fail closed.
+func (s *Server) chatSponsoredRepoAllowed(p authn.Principal, repo string) bool {
+	if !p.Sponsored || repo == "" || s.SponsoredRepositories == nil {
+		return false
+	}
+	if _, isChat := s.chatProviderOf(p.ID); !isChat {
+		return false
+	}
+	allowed := s.SponsoredRepositories[p.ID]
+	for r, ok := range allowed {
+		if ok && (r == "*" || strings.EqualFold(r, repo)) {
+			return true
+		}
+	}
+	return false
 }
 
 // writes reports whether p may write room's repository on GitHub, through the same Identity and

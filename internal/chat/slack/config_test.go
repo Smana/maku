@@ -398,6 +398,9 @@ channels:
 				if ch.Upkeep == nil || len(ch.Repositories) != 0 || ch.MaxCostUSD != 0 {
 					t.Fatalf("unexpected channel: %+v", ch)
 				}
+				if ch.FeedMode != FeedModeOff || ch.SyncTeamComments == nil || *ch.SyncTeamComments || ch.ProjectCards == nil || *ch.ProjectCards {
+					t.Fatalf("upkeep-only channel should default feed/sync/projectCards off: %+v", ch)
+				}
 				if !ch.Upkeep.notifies("room.pr_opened") || !ch.Upkeep.notifies("routine.paused") || ch.Upkeep.notifies("room.task_triaged") {
 					t.Fatalf("default upkeep notify mismatch")
 				}
@@ -579,5 +582,26 @@ func TestSlackConfig_ChannelKeysNullNotifyAndTTL(t *testing.T) {
 	}
 	if _, err := loadConfigText(t, goodConfig+"confirmTTL: 2h\n"); err == nil || !strings.Contains(err.Error(), "confirmTTL") {
 		t.Fatalf("confirmTTL 2h: %v", err)
+	}
+}
+
+// D8: two channels cannot both run an active feed for the same repository (case-insensitively), or
+// tasks would spawn orphaned root messages; setting feedMode: off on one channel is permitted.
+func TestLoadConfigOverlappingFeedReposRefused(t *testing.T) {
+	overlap := goodConfig + `  C04:
+    repositories: [smana/ai-native-ref]
+    maxCostUSD: 2
+`
+	if _, err := loadConfigText(t, overlap); err == nil || !strings.Contains(err.Error(), "already has an active feed") ||
+		!strings.Contains(err.Error(), "C03") || !strings.Contains(err.Error(), "C04") {
+		t.Fatalf("overlapping active feeds: err = %v, want error naming C03, C04, and overlap", err)
+	}
+	oneOff := goodConfig + `  C04:
+    repositories: [smana/ai-native-ref]
+    maxCostUSD: 2
+    feedMode: off
+`
+	if _, err := loadConfigText(t, oneOff); err != nil {
+		t.Fatalf("overlapping repo with one feedMode: off refused: %v", err)
 	}
 }

@@ -201,6 +201,12 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 
 func (s *Server) summaryFromFold(ctx context.Context, id string, room *v1alpha1.Room, fold summary.State, sub policy.Subject, p authn.Principal, standing summary.GitHubStanding, coord coordFn, now time.Time) summary.Summary {
 	view := summary.View(fold, id, s.PublicURL+"/r/"+id, sub, standing, 0, now)
+	if view.Status.Repository == "" {
+		view.Status.Repository = room.Spec.Repository
+	}
+	if ref, ok := s.projectRefFor(ctx, id, p); ok {
+		view.Status.Project = &ref
+	}
 	if fold.Sealed == "" {
 		if q, err := s.Log.Queue(ctx, id); err != nil {
 			s.log().Warn("task: queue unreadable", "room", id, "err", err)

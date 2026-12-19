@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/policy"
 )
 
 // internalMergeRoom is sponsoredMergeRoom on a private repository: an internal room the App is a
@@ -165,4 +167,176 @@ func TestTaskOutputSchemaAdmitsTheStubAsItsOwnBranch(t *testing.T) {
 		strings.Join(stub.Required, ",") != "restricted,url" || stub.Properties["restricted"].Const == nil || !*stub.Properties["restricted"].Const {
 		t.Fatalf("%s", taskOutputSchema)
 	}
+}
+
+// D8, D11: a configured chat provider's sponsored principal reads non-Slack factory rooms (where
+// the sponsored principal is NOT in Room.Spec.Members) for repositories in its SponsoredRepositories:
+// public rooms return full task/v1 including Status.Repository and visible Status.Project; private
+// rooms return the Lock-3 restricted stub when allowPrivateRepos is false; out-of-scope, empty-repo,
+// and non-chat sponsored reads remain refused; and standing grants Read only (never writes).
+func TestChatSponsored_NonSlackFactoryRoomTaskAndProject(t *testing.T) {
+	pubRoom := repoRoom(roomID, "Smana/pub")
+	pubRoom.Spec.Owner = "system:factory"
+	pubRoom.Spec.DataClass = "public"
+	pubRoom.Spec.Members = nil // non-Slack origin: no sponsored member
+	pubRoom.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 413, IssueTitle: "Public feature", LabelledBy: "alice"}
+
+	privRoom := repoRoom(roomB, "Smana/priv")
+	privRoom.Spec.Owner = "system:factory"
+	privRoom.Spec.DataClass = "internal"
+	privRoom.Spec.Members = nil
+	privRoom.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 7, IssueTitle: "Secret private task"}
+
+	outOfScopeRoom := repoRoom(roomC, "Smana/other")
+	outOfScopeRoom.Spec.Owner = "system:factory"
+	outOfScopeRoom.Spec.DataClass = "public"
+	outOfScopeRoom.Spec.Members = nil
+
+	emptyRepoRoom := repoRoom("eeeeeeee", "")
+	emptyRepoRoom.Spec.Owner = "system:factory"
+	emptyRepoRoom.Spec.DataClass = "public"
+	emptyRepoRoom.Spec.Members = nil
+
+	pubInPrivProjRoom := repoRoom("ffffffff", "Smana/pub")
+	pubInPrivProjRoom.Spec.Owner = "system:factory"
+	pubInPrivProjRoom.Spec.DataClass = "public"
+	pubInPrivProjRoom.Spec.Members = nil
+
+	pubProj := testProject(projectSSO, "Smana/pub", 412, factoryv1.ProjectOpen,
+		testMember("Smana/pub", 413, "open", roomID),
+	)
+	pubProj.Status.Title = "Auth rollout"
+
+	privProj := testProject(projectOld, "Smana/priv", 300, factoryv1.ProjectOpen,
+		testMember("Smana/pub", 500, "open", pubInPrivProjRoom.Name),
+	)
+	privProj.Status.Title = "Secret roadmap"
+
+	makeEnv := func(allowPrivate bool, facts ...envelope.Event) env {
+		return setup(t,
+			mcpOn,
+			needsOn,
+			withSponsored(sponsoredP, otherBot),
+			chatProvider(allowPrivate),
+			projectsOn(&fakeProjects{items: []factoryv1.Project{pubProj, privProj}}),
+			func(s *Server, _ *fanout.Hub, v *hubView) {
+				s.Rooms = roomClient(t, pubRoom, privRoom, outOfScopeRoom, emptyRepoRoom, pubInPrivProjRoom)
+				s.PublicURL = "https://rooms.test"
+				s.Visibility = publicRepos{"smana/pub": true, "smana/other": true}
+				s.SponsoredRepositories = map[string]map[string]bool{
+					sponsoredP.ID: {"Smana/pub": true, "Smana/priv": true},
+					otherBot.ID:   {"Smana/pub": true},
+				}
+				v.evs = append(v.evs, facts...)
+			},
+		)
+	}
+
+	pubFacts := needsFacts(roomID, 11, envelope.TaskFacts{
+		Phase: "Implementing",
+		Issue: &envelope.IssueFact{Number: 413, URL: "https://github.com/Smana/pub/issues/413", Title: "Public feature", LabelledBy: "alice"},
+	})
+	privFacts := needsFacts(roomB, 11, envelope.TaskFacts{
+		Phase: "Implementing",
+		Issue: &envelope.IssueFact{Number: 7, URL: "https://github.com/Smana/priv/issues/7", Title: "Secret private task"},
+	})
+	childFacts := needsFacts(pubInPrivProjRoom.Name, 11, envelope.TaskFacts{
+		Phase: "Implementing",
+		Issue: &envelope.IssueFact{Number: 500, URL: "https://github.com/Smana/pub/issues/500", Title: "Public child"},
+	})
+
+	t.Run("public non-Slack room returns full task with Status.Project and Read-only standing", func(t *testing.T) {
+		e := makeEnv(false, pubFacts)
+		got := call(t, e, bearer("slack-app"), "task", map[string]any{"task": roomID})
+		if got.isError {
+			t.Fatalf("task on public non-Slack room failed: %s", got.text)
+		}
+		var out struct {
+			Room   string `json:"room"`
+			Status struct {
+				Repository string `json:"repository"`
+				Project    *struct {
+					ID    string `json:"id"`
+					Title string `json:"title"`
+				} `json:"project"`
+			} `json:"status"`
+		}
+		if err := json.Unmarshal(got.structured, &out); err != nil {
+			t.Fatalf("decode task: %v (%s)", err, got.structured)
+		}
+		if out.Room != roomID || out.Status.Repository != "Smana/pub" {
+			t.Fatalf("task status = %+v", out)
+		}
+		if out.Status.Project == nil || out.Status.Project.ID != projectSSO || out.Status.Project.Title != "Auth rollout" {
+			t.Fatalf("Status.Project = %+v, want %s / Auth rollout", out.Status.Project, projectSSO)
+		}
+		// Standing stays Read-only: zero writes, acts, or team_comment granted to sponsored principal.
+		sub, _ := e.srv.you(t.Context(), pubRoom, sponsoredP, "system:factory")
+		if !policy.Allowed(sub, policy.Read) {
+			t.Fatalf("expected Read allowed for chat sponsored principal, got %+v", sub)
+		}
+		for _, deniedAct := range []policy.Action{policy.Chat, policy.TeamComment, policy.Queue, policy.Steer, policy.SteerNow, policy.Decide, policy.Close} {
+			if policy.Allowed(sub, deniedAct) {
+				t.Fatalf("sponsored principal must not be allowed %s: %+v", deniedAct, sub)
+			}
+		}
+	})
+
+	t.Run("public room in private project hides Status.Project when allowPrivateRepos is false", func(t *testing.T) {
+		e := makeEnv(false, childFacts)
+		got := call(t, e, bearer("slack-app"), "task", map[string]any{"task": pubInPrivProjRoom.Name})
+		if got.isError {
+			t.Fatalf("task failed: %s", got.text)
+		}
+		if strings.Contains(string(got.structured), "Secret roadmap") || strings.Contains(string(got.structured), projectOld) {
+			t.Fatalf("private project leaked into public room task: %s", got.structured)
+		}
+	})
+
+	t.Run("private non-Slack room returns Lock-3 stub when allowPrivateRepos is false", func(t *testing.T) {
+		e := makeEnv(false, privFacts)
+		got := call(t, e, bearer("slack-app"), "task", map[string]any{"task": roomB})
+		if got.isError {
+			t.Fatalf("task on private non-Slack room failed: %s", got.text)
+		}
+		var stub struct {
+			Room       string `json:"room"`
+			Restricted bool   `json:"restricted"`
+			URL        string `json:"url"`
+		}
+		if err := json.Unmarshal(got.structured, &stub); err != nil || !stub.Restricted || stub.Room != roomB {
+			t.Fatalf("expected restricted stub, got %s", got.structured)
+		}
+		for _, leak := range []string{"Smana/priv", "Secret private task", "Secret roadmap"} {
+			if strings.Contains(string(got.structured), leak) || strings.Contains(got.text, leak) {
+				t.Fatalf("restricted private room leaked %q:\n%s\n%s", leak, got.text, got.structured)
+			}
+		}
+	})
+
+	t.Run("private non-Slack room returns full task when allowPrivateRepos is true", func(t *testing.T) {
+		e := makeEnv(true, privFacts)
+		got := call(t, e, bearer("slack-app"), "task", map[string]any{"task": roomB})
+		if got.isError || strings.Contains(string(got.structured), `"restricted"`) || !strings.Contains(string(got.structured), "Secret private task") {
+			t.Fatalf("allowPrivateRepos=true got %s (err=%v)", got.structured, got.isError)
+		}
+	})
+
+	t.Run("out-of-scope repo, empty-repo room, and non-chat sponsored principal stay refused", func(t *testing.T) {
+		e := makeEnv(false)
+		for name, tc := range map[string]struct {
+			who, room string
+		}{
+			"out of scope repo":      {"slack-app", roomC},
+			"empty repo room":        {"slack-app", emptyRepoRoom.Name},
+			"non-chat sponsored bot": {"other-bot", roomID},
+		} {
+			t.Run(name, func(t *testing.T) {
+				got := call(t, e, bearer(tc.who), "task", map[string]any{"task": tc.room})
+				if !got.isError || !strings.Contains(got.text, noSuchRoom) {
+					t.Fatalf("%s: got %+v, want %s", name, got, noSuchRoom)
+				}
+			})
+		}
+	})
 }

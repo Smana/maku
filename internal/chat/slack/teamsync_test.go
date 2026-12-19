@@ -173,10 +173,10 @@ func TestTeamSync_OutboundSkipsUnboundDMDisabledRestrictedAndSlackVia(t *testing
 			wantGet: 1,
 		},
 		{
-			name:    "slack-originated comment skipped to prevent echo",
+			name:    "slack-originated comment skipped to prevent echo (case-insensitive)",
 			channel: Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2},
 			bind:    &Thread{Channel: "C03", TS: "1729.0001", Repository: "Smana/ai-native-ref"},
-			comment: chat.Comment{Room: "aaaaaaaa", Seq: 5, Author: "alice", Via: "slack", Text: "already in slack"},
+			comment: chat.Comment{Room: "aaaaaaaa", Seq: 5, Author: "alice", Via: "SLACK", Text: "already in slack"},
 			wantGet: 1,
 		},
 	}
@@ -229,7 +229,7 @@ func TestTeamSync_InboundPostsCommentAndStaysSilent(t *testing.T) {
 			cb := &commentSyncBroker{BrokerAPI: rig.broker, postRes: chat.CommentResult{Result: result, Seq: 9}}
 			rig.app.Broker = cb
 
-			rig.replySaid("U02DEF", "1729.9001", "bump timeout &amp; retry")
+			rig.replySaid("U02DEF", "1729.9001", "bump timeout &amp; see <https://example.com/pr/1|PR #1>")
 
 			calls := cb.posted()
 			if len(calls) != 1 {
@@ -241,13 +241,30 @@ func TestTeamSync_InboundPostsCommentAndStaysSilent(t *testing.T) {
 				Thread:    proposalThreadTS,
 				MessageTS: "1729.9001",
 				User:      "U02DEF",
-				Text:      "bump timeout & retry",
+				Text:      "bump timeout & see https://example.com/pr/1",
 			}
 			if calls[0] != want {
 				t.Fatalf("PostComment = %+v, want %+v", calls[0], want)
 			}
 			if len(rig.posts()) != 0 || len(rig.slack.whispers()) != 0 {
 				t.Fatalf("expected total silence, got posts=%+v whispers=%+v", rig.posts(), rig.slack.whispers())
+			}
+		})
+	}
+
+	for _, transient := range []string{"unavailable", "access_unverified", "rate_limited"} {
+		t.Run("transient="+transient, func(t *testing.T) {
+			rig, _ := withProposals(t)
+			filedThread(rig, answerRoom)
+			rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Repository: "Smana/ai-native-ref"})
+			rig.app.Broker = &commentSyncBroker{BrokerAPI: rig.broker, postRes: chat.CommentResult{Result: transient, Status: 503}}
+
+			rig.replySaid("U02DEF", "1729.9001", "retryable comment")
+			if got := rig.metrics.count("events", "error"); got != 1 {
+				t.Fatalf("transient %s counted events/error=%d, want 1", transient, got)
+			}
+			if len(rig.posts()) != 0 || len(rig.slack.whispers()) != 0 {
+				t.Fatalf("transient failure must stay silent: posts=%+v whispers=%+v", rig.posts(), rig.slack.whispers())
 			}
 		})
 	}

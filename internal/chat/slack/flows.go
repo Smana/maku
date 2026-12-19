@@ -29,7 +29,14 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 		return a.topLevel(ctx, ev, thread, c, false)
 	}
 	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
-		if msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS); err == nil {
+		msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS)
+		if errors.Is(err, ErrThreadTooLong) {
+			if _, perr := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, threadTooLongLine, nil); perr != nil {
+				return "error"
+			}
+			return "refused"
+		}
+		if err == nil {
 			if _, closed := a.threadProposal(msgs); closed && !a.threadCancelled(msgs) {
 				if text == "" {
 					return "ignored"
@@ -214,6 +221,10 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 		unlock()
 		a.log().Warn("slack thread fetch failed", "channel", ev.Channel, "err", err)
 		if errors.Is(err, ErrThreadTooLong) {
+			if !isDM {
+				// D7: bare non-@maku replies in long channel threads stay silent.
+				return "ignored"
+			}
 			if _, perr := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, threadTooLongLine, nil); perr != nil {
 				return "error"
 			}

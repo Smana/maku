@@ -97,6 +97,11 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if !roomRE.MatchString(e.Room) {
 		return "ignored"
 	}
+	// Serialize per-room webhook handling so concurrent events for the same room never race to open
+	// duplicate feed roots or overwrite newer root state with an older transition.
+	unlock := a.rooms.lockKey(e.Room)
+	defer unlock()
+
 	if e.Type != "room.waiting_for_human" && e.Type != "room.team_comment" {
 		// Any other transition ends the room's pause round, however it was decided (Slack, GitHub or
 		// the Room UI): its next pause is a new card.
@@ -109,11 +114,26 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		a.log().Warn("thread map get failed", "room", e.Room, "err", err)
 		return "error"
 	}
+	rootHandled := false
 	if !found {
 		if e.Source == "routine" {
 			return a.deliverUpkeep(ctx, e)
 		}
-		return a.deliverFeedOpen(ctx, e)
+		var opened, restricted bool
+		var out string
+		th, opened, restricted, out = a.deliverFeedOpen(ctx, e)
+		if out == "error" || out == "ignored" {
+			return out
+		}
+		if opened {
+			// room.task_triaged is announced by the root message itself; restricted private rooms
+			// never post repo-bearing thread replies (Lock 3). Actionable opening events (quiet mode
+			// or missed triage) fall through to post their thread card/line and record EndMessage.
+			if e.Type == "room.task_triaged" || restricted {
+				return "posted"
+			}
+			rootHandled = true
+		}
 	}
 	// D9: mirror non-Slack Team comments into the bound non-DM thread (Lock 3 enforced by broker).
 	if e.Type == "room.team_comment" {
@@ -131,18 +151,28 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if !served {
 		return "ignored"
 	}
-	// D8: for a universal feed thread, update the live-edited root message in place on meaningful
-	// transitions before posting compact milestone or card entries in the thread.
-	rootUpdated := false
-	if th.RootMessageID != "" && !th.IsDM && feedUpdateEvent(e.Type) {
-		restricted, uerr := a.updateFeedRoot(ctx, e, th, ch)
-		if uerr != nil {
-			return "error"
+	// D8 + Lock 3: for universal feed threads, update the live-edited root message in place on
+	// meaningful transitions and enforce Lock 3 restriction across ALL events so private rooms never
+	// post unredacted replies under the restricted stub.
+	if th.RootMessageID != "" && !th.IsDM && !rootHandled {
+		if feedUpdateEvent(e.Type) {
+			restricted, uerr := a.updateFeedRoot(ctx, e, th, ch)
+			if uerr != nil {
+				return "error"
+			}
+			if restricted {
+				return "posted"
+			}
+			rootHandled = true
+		} else {
+			restricted, retryable := a.feedThreadRestricted(ctx, e)
+			if retryable {
+				return "error"
+			}
+			if restricted {
+				return "ignored"
+			}
 		}
-		if restricted {
-			return "posted"
-		}
-		rootUpdated = true
 	}
 	// §5: a forge.push wait in a channel that draws cards is one card, posted or updated by its
 	// approval id. Everything else keeps today's line, with no button.
@@ -173,7 +203,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			wantMerged = ch.Upkeep.notifies("room.ended") || ch.Upkeep.notifies("room.merged")
 		}
 		if th.EndTS == "" && !wantMerged {
-			if rootUpdated {
+			if rootHandled {
 				return "posted"
 			}
 			return "ignored"
@@ -185,7 +215,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			wantLine = ch.Upkeep.Notify != nil && slices.Contains(ch.Upkeep.Notify, "room.reverted")
 		}
 		if th.EndTS == "" && !wantLine {
-			if rootUpdated {
+			if rootHandled {
 				return "posted"
 			}
 			return "ignored"
@@ -212,7 +242,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		notifies = ch.Upkeep.notifies(e.Type)
 	}
 	if !notifies {
-		if rootUpdated {
+		if rootHandled {
 			return "posted"
 		}
 		return "ignored"

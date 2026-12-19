@@ -168,10 +168,13 @@ const (
 )
 
 func (c Channel) feedMode() string {
-	if c.FeedMode == "" {
-		return FeedModeAll
+	if c.FeedMode != "" {
+		return c.FeedMode
 	}
-	return c.FeedMode
+	if c.Upkeep != nil && len(c.Repositories) == 0 {
+		return FeedModeOff
+	}
+	return FeedModeAll
 }
 
 func (c Channel) syncTeamComments() bool {
@@ -278,7 +281,11 @@ func (c *Config) ApplyDefaults() {
 		}
 		switch ch.FeedMode {
 		case "":
-			ch.FeedMode = FeedModeAll
+			if ch.Upkeep != nil && len(ch.Repositories) == 0 {
+				ch.FeedMode = FeedModeOff
+			} else {
+				ch.FeedMode = FeedModeAll
+			}
 		case "false":
 			ch.FeedMode = FeedModeOff
 		}
@@ -373,6 +380,7 @@ func (c Config) Validate() error {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	feedRepoOwner := map[string]string{}
 	for _, id := range ids {
 		ch := c.Channels[id]
 		if !feedChannelRE.MatchString(id) {
@@ -395,6 +403,15 @@ func (c Config) Validate() error {
 		for _, r := range ch.Repositories {
 			if !repoRE.MatchString(r) {
 				errs = append(errs, fmt.Errorf("channels.%s: repository %q is not owner/name", id, r))
+				continue
+			}
+			if ch.feedMode() != FeedModeOff {
+				key := strings.ToLower(r)
+				if prev, dup := feedRepoOwner[key]; dup && prev != id {
+					errs = append(errs, fmt.Errorf("channels.%s: repository %q already has an active feed in channels.%s: set feedMode: off on one channel", id, r, prev))
+				} else {
+					feedRepoOwner[key] = id
+				}
 			}
 		}
 		switch ch.FeedMode {

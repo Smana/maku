@@ -101,7 +101,7 @@ func (a *App) deliverTeamComment(ctx context.Context, th Thread, e webhook.Event
 		return "error"
 	}
 	// Lock 3 and echo-loop defense in depth: never post restricted or Slack-originated comments.
-	if c.Restricted || c.Via == "slack" {
+	if c.Restricted || strings.EqualFold(strings.TrimSpace(c.Via), "slack") {
 		return "ignored"
 	}
 	body := teamMirrorText(c.Text)
@@ -141,7 +141,7 @@ func (a *App) syncSlackComment(ctx context.Context, ev slackEvent, _ Channel, ms
 	if !found || th.IsDM || th.Channel != ev.Channel || th.TS != ev.ThreadTS {
 		return "ignored"
 	}
-	text := strings.TrimSpace(slackDecode(ev.Text))
+	text := strings.TrimSpace(unwrapSlackLinks(ev.Text))
 	if text == "" {
 		return "ignored"
 	}
@@ -175,7 +175,14 @@ func (a *App) syncSlackComment(ctx context.Context, ev slackEvent, _ Channel, ms
 		return "nudged"
 	case "restricted", "sealed", "not_permitted":
 		return "ignored"
+	case "unavailable", "access_unverified", "rate_limited":
+		a.log().Warn("team comment sync transient failure", "room", room, "result", res.Result)
+		return "error"
 	default:
+		if res.Status >= http.StatusInternalServerError || res.Status == http.StatusTooManyRequests {
+			a.log().Warn("team comment sync transient status", "room", room, "status", res.Status, "result", res.Result)
+			return "error"
+		}
 		a.log().Info("team comment sync refused", "room", room, "result", res.Result)
 		return "ignored"
 	}

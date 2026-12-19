@@ -179,6 +179,7 @@ type App struct {
 	digestSent seen        // channel+UTC-minute digest slots already attempted
 	nudged     nudgeLRU    // (user, channel, thread) tuples already nudged for unlinked replies (D17)
 	edits      threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
+	rooms      threadLocks // serializes webhook feed/root operations per room (D8)
 
 	poolOnce sync.Once
 	poolMu   sync.Mutex  // guards draining and every send on queue
@@ -208,7 +209,11 @@ type threadLockEntry struct {
 
 // lock acquires the mutex for (channel, thread) and returns an idempotent unlock function.
 func (l *threadLocks) lock(channel, thread string) func() {
-	key := channel + "\x00" + thread
+	return l.lockKey(channel + "\x00" + thread)
+}
+
+// lockKey acquires the per-key mutex and returns an idempotent unlock function.
+func (l *threadLocks) lockKey(key string) func() {
 	l.mu.Lock()
 	if l.locks == nil {
 		l.locks = make(map[string]*threadLockEntry)

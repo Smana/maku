@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Smana/maku/internal/chat"
@@ -202,8 +203,9 @@ func TestUniversalFeed_MissedTriageOpensOnLaterMeaningfulEvent(t *testing.T) {
 	rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
 
 	rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","repo":"Smana/ai-native-ref","pr":9}`)
-	if len(rig.posts()) != 1 || rig.posts()[0].thread != "" {
-		t.Fatalf("posts = %+v, want 1 root post", rig.posts())
+	posts := rig.posts()
+	if len(posts) != 2 || posts[0].thread != "" || posts[1].thread != posts[0].ts {
+		t.Fatalf("posts = %+v, want root + compact PR thread line", posts)
 	}
 	if c := rig.metrics.counted("feed"); c["all/opened"] != 1 {
 		t.Fatalf("feed metrics = %v", c)
@@ -235,8 +237,9 @@ func TestUniversalFeed_QuietMode(t *testing.T) {
 			rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
 			rig.webhook(tc.event)
 			if tc.wantOpen {
-				if len(rig.posts()) != 1 || rig.posts()[0].thread != "" {
-					t.Fatalf("posts = %+v, want 1 root post", rig.posts())
+				posts := rig.posts()
+				if len(posts) != 2 || posts[0].thread != "" || posts[1].thread != posts[0].ts {
+					t.Fatalf("posts = %+v, want root + opening thread line", posts)
 				}
 				if c := rig.metrics.counted("feed"); c["quiet/opened"] != 1 {
 					t.Fatalf("feed metrics = %v, want quiet/opened=1", c)
@@ -251,6 +254,47 @@ func TestUniversalFeed_QuietMode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Blocker 4: when feedMode: quiet opens on an actionable event (waiting_for_human approval card or
+// escalated room.ended with Retry buttons), it posts the root message AND falls through to post the
+// interactive card/buttons in the thread and persist EndMessage.
+func TestUniversalFeed_QuietModeActionableOpeningDeliversCardsAndEndLine(t *testing.T) {
+	t.Run("forge.push waiting_for_human posts root and approval card", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			Approvals:    true,
+			FeedMode:     FeedModeQuiet,
+		})
+		sum := sampleFeedSummary()
+		rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
+		rig.webhook(`{"type":"room.waiting_for_human","room":"aaaaaaaa","repo":"Smana/ai-native-ref","reason":"approval","approvalId":"01M4A1B2C3D4E5F6G7H8J9K0MN","class":"forge.push","branch":"agent/aaaaaaaa"}`)
+		posts := rig.posts()
+		if len(posts) != 2 || posts[0].thread != "" || posts[1].thread != posts[0].ts || len(posts[1].blocks) == 0 {
+			t.Fatalf("posts = %+v, want root + approval card in thread", posts)
+		}
+	})
+
+	t.Run("escalated room.ended posts root, retry card in thread, and patches EndMessage", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories:  []string{"Smana/ai-native-ref"},
+			MaxCostUSD:    2,
+			FeedMode:      FeedModeQuiet,
+			IntentActions: []string{"retry"},
+		})
+		sum := sampleFeedSummary()
+		rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
+		rig.webhook(`{"type":"room.ended","room":"aaaaaaaa","repo":"Smana/ai-native-ref","state":"failed","reason":"ci_red"}`)
+		posts := rig.posts()
+		if len(posts) != 2 || posts[0].thread != "" || posts[1].thread != posts[0].ts || len(posts[1].blocks) == 0 {
+			t.Fatalf("posts = %+v, want root + retry buttons in thread", posts)
+		}
+		th, found, _ := rig.threads.Get(t.Context(), "aaaaaaaa")
+		if !found || th.RootMessageID != posts[0].ts || th.EndTS != posts[1].ts {
+			t.Fatalf("thread = %+v, want root=%s end=%s", th, posts[0].ts, posts[1].ts)
+		}
+	})
 }
 
 func TestUniversalFeed_OffModeStaysIgnored(t *testing.T) {
@@ -379,19 +423,254 @@ func TestUniversalFeed_SyncOffOmitsMirrorFooterAndPrivateProjectHidden(t *testin
 }
 
 func TestUniversalFeed_ErrorCountsMetricAndFailsWebhook(t *testing.T) {
+	t.Run("transient task error with repo returns 502 and counts error", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+		})
+		rig.app.Broker = &feedTestBroker{
+			BrokerAPI: rig.broker,
+			taskErr:   errors.New("broker down"),
+		}
+		if st := rig.webhookStatus(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`, "signed"); st != 502 {
+			t.Fatalf("status = %d, want 502 on task error", st)
+		}
+		if c := rig.metrics.counted("feed"); c["all/error"] != 1 {
+			t.Fatalf("feed metrics = %v, want all/error=1", c)
+		}
+	})
+
+	t.Run("transient task error without repo returns 502 and counts error", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeQuiet,
+		})
+		rig.app.Broker = &feedTestBroker{
+			BrokerAPI: rig.broker,
+			taskErr:   errors.New("broker timeout"),
+		}
+		if st := rig.webhookStatus(`{"type":"room.pr_opened","room":"aaaaaaaa","pr":7}`, "signed"); st != 502 {
+			t.Fatalf("status = %d, want 502 on transient empty-repo task error", st)
+		}
+		if c := rig.metrics.counted("feed"); c["quiet/error"] != 1 {
+			t.Fatalf("feed metrics = %v, want quiet/error=1", c)
+		}
+	})
+
+	t.Run("permanent task refusal returns 200 ignored so subscriber is never disabled", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+		})
+		rig.app.Broker = &feedTestBroker{
+			BrokerAPI: rig.broker,
+			taskErr:   Refused("no such room"),
+		}
+		if st := rig.webhookStatus(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`, "signed"); st != 200 {
+			t.Fatalf("status = %d, want 200 on permanent refusal", st)
+		}
+		if len(rig.posts()) != 0 || len(rig.metrics.counted("feed")) != 0 {
+			t.Fatalf("permanent refusal posted=%+v feed=%v, want none", rig.posts(), rig.metrics.counted("feed"))
+		}
+	})
+}
+
+// Blocker 3: Lock 3 fail-closed checks on project read error, nil Broker, and non-update events
+// under a restricted private feed thread.
+func TestUniversalFeed_Lock3FailClosedProjectErrorAndNonUpdateEvents(t *testing.T) {
+	t.Run("project fetch error fails closed without leaking refTitle or persisting projectID", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+		})
+		sum := sampleFeedSummary()
+		rig.app.Broker = &feedTestBroker{
+			BrokerAPI: rig.broker,
+			task:      taskFromSummary(sum, summaryChangeSet()),
+			projErr:   errors.New("project store down"),
+		}
+		rig.webhook(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`)
+		root := rig.lastPost()
+		if strings.Contains(root.text, "Project:") || strings.Contains(root.text, "Auth rollout") {
+			t.Fatalf("project lookup error leaked project badge: %q", root.text)
+		}
+		th, found, _ := rig.threads.Get(t.Context(), "aaaaaaaa")
+		if !found || th.ProjectID != "" {
+			t.Fatalf("project lookup error persisted ProjectID: %+v", th)
+		}
+	})
+
+	t.Run("nil Broker fails closed with zero posts", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+		})
+		rig.app.Broker = nil
+		rig.webhook(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`)
+		if len(rig.posts()) != 0 {
+			t.Fatalf("nil Broker posted %+v, want none", rig.posts())
+		}
+	})
+
+	t.Run("non-update events on a restricted feed thread post zero unredacted replies", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/secret-repo"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+			Notify:       []string{"room.task_triaged", "room.stepped_up", "room.approval_closed", "room.budget_reached", "room.run_started"},
+		})
+		rig.app.Broker = &feedTestBroker{
+			BrokerAPI: rig.broker,
+			task:      TaskResult{Room: "aaaaaaaa", URL: "https://rooms.example/r/aaaaaaaa", Restricted: true},
+		}
+		rig.threads.put("aaaaaaaa", Thread{
+			Channel:       "C03",
+			TS:            "1729.0001",
+			RootMessageID: "1729.0001",
+			Repository:    "Smana/secret-repo",
+		})
+		for _, ev := range []string{
+			`{"type":"room.stepped_up","room":"aaaaaaaa","repo":"Smana/secret-repo","from":"standard","to":"careful","ceilingMicroUSD":5000000}`,
+			`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/secret-repo"}`,
+			`{"type":"room.approval_closed","room":"aaaaaaaa","approvalId":"01M4A1B2C3D4E5F6G7H8J9K0MN","decision":"approved"}`,
+			`{"type":"room.budget_reached","room":"aaaaaaaa","limit":"budget-run"}`,
+			`{"type":"room.run_started","room":"aaaaaaaa","run":"r1"}`,
+		} {
+			rig.webhook(ev)
+		}
+		if len(rig.posts()) != 0 {
+			t.Fatalf("restricted feed thread leaked non-update replies: %+v", rig.posts())
+		}
+	})
+}
+
+type blockingFeedBroker struct {
+	BrokerAPI
+	task    TaskResult
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingFeedBroker) Task(context.Context, string) (TaskResult, error) {
+	b.once.Do(func() {
+		close(b.entered)
+		<-b.release
+	})
+	return b.task, nil
+}
+
+// Blocker 2: two concurrent webhooks for the same unbound room serialize on the per-room lock so
+// only ONE root message is opened and the second webhook updates it in place.
+func TestUniversalFeed_ConcurrentWebhooksSerializeWithoutDuplicateRoot(t *testing.T) {
 	rig := newAppRig(t, Channel{
 		Repositories: []string{"Smana/ai-native-ref"},
 		MaxCostUSD:   2,
 		FeedMode:     FeedModeAll,
 	})
-	rig.app.Broker = &feedTestBroker{
+	sum := sampleFeedSummary()
+	bb := &blockingFeedBroker{
 		BrokerAPI: rig.broker,
-		taskErr:   errors.New("broker down"),
+		task:      taskFromSummary(sum, summaryChangeSet()),
+		entered:   make(chan struct{}),
+		release:   make(chan struct{}),
 	}
-	if st := rig.webhookStatus(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`, "signed"); st != 502 {
-		t.Fatalf("status = %d, want 502 on task error", st)
+	rig.app.Broker = bb
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		rig.webhook(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`)
+	}()
+	<-bb.entered
+	go func() {
+		defer wg.Done()
+		rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","repo":"Smana/ai-native-ref","pr":12}`)
+	}()
+	close(bb.release)
+	wg.Wait()
+
+	var roots []post
+	for _, p := range rig.posts() {
+		if p.thread == "" {
+			roots = append(roots, p)
+		}
 	}
-	if c := rig.metrics.counted("feed"); c["all/error"] != 1 {
-		t.Fatalf("feed metrics = %v, want all/error=1", c)
+	if len(roots) != 1 {
+		t.Fatalf("concurrent webhooks opened %d root messages, want 1: %+v", len(roots), rig.posts())
 	}
+	if len(rig.slack.updatesMade()) != 1 || rig.slack.updatesMade()[0].ts != roots[0].ts {
+		t.Fatalf("second webhook did not update the single root in place: updates=%+v", rig.slack.updatesMade())
+	}
+}
+
+type putErrThreads struct {
+	*fakeThreads
+	putErr   error
+	onPut    func()
+	putCalls int
+}
+
+func (p *putErrThreads) Put(ctx context.Context, room string, t Thread) error {
+	p.putCalls++
+	if p.onPut != nil {
+		p.onPut()
+	}
+	if p.putErr != nil {
+		return p.putErr
+	}
+	return p.fakeThreads.Put(ctx, room, t)
+}
+
+// Blocker 2: transient Threads.Put errors return 502 (never swallowed as posted), while
+// chat.ErrThreadConflict adopts the winning binding cleanly without returning 502.
+func TestUniversalFeed_ThreadsPutConflictAndTransientError(t *testing.T) {
+	t.Run("transient Put error returns 502 and counts error", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+		})
+		sum := sampleFeedSummary()
+		rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
+		rig.app.Threads = &putErrThreads{fakeThreads: rig.threads, putErr: errors.New("broker 503")}
+		if st := rig.webhookStatus(`{"type":"room.task_triaged","room":"aaaaaaaa","repo":"Smana/ai-native-ref"}`, "signed"); st != 502 {
+			t.Fatalf("status = %d, want 502 on transient Threads.Put failure", st)
+		}
+		if c := rig.metrics.counted("feed"); c["all/error"] != 1 {
+			t.Fatalf("feed metrics = %v, want all/error=1", c)
+		}
+	})
+
+	t.Run("ErrThreadConflict re-reads winning binding and delivers cleanly", func(t *testing.T) {
+		rig := newAppRig(t, Channel{
+			Repositories: []string{"Smana/ai-native-ref"},
+			MaxCostUSD:   2,
+			FeedMode:     FeedModeAll,
+		})
+		sum := sampleFeedSummary()
+		rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
+		rig.app.Threads = &putErrThreads{
+			fakeThreads: rig.threads,
+			putErr:      chat.ErrThreadConflict,
+			onPut: func() {
+				// Simulate another replica having already bound the winning thread.
+				rig.threads.put("aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001", RootMessageID: "1729.0001", Repository: "Smana/ai-native-ref"})
+			},
+		}
+		if st := rig.webhookStatus(`{"type":"room.pr_opened","room":"aaaaaaaa","repo":"Smana/ai-native-ref","pr":12}`, "signed"); st != 200 {
+			t.Fatalf("status = %d, want 200 after adopting winning binding", st)
+		}
+		// Winning root 1729.0001 was updated in place!
+		updates := rig.slack.updatesMade()
+		if len(updates) != 1 || updates[0].ts != "1729.0001" {
+			t.Fatalf("updates = %+v, want in-place update on winning root 1729.0001", updates)
+		}
+	})
 }

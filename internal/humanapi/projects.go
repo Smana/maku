@@ -98,7 +98,31 @@ func projectRepos(projects []factoryv1.Project) []string {
 // A sponsored principal is a member of no such Room, so it reads none. access is X-Rooms-Access's
 // value for p; unverified names the repositories whose check failed, which read as unreadable.
 func (s *Server) projectViewer(ctx context.Context, p authn.Principal, repos []string, known map[string]bool) (projectview.Viewer, string, map[string]bool) {
-	if !p.Sponsored && s.Groups.IsAdmin(p) {
+	if p.Sponsored {
+		cfg, isChat := s.chatProviderOf(p.ID)
+		reads := make(map[string]bool, len(repos))
+		if isChat {
+			actx, cancel := context.WithTimeout(ctx, accessWait)
+			defer cancel()
+			for _, repo := range repos {
+				if !s.chatSponsoredRepoAllowed(p, repo) {
+					continue
+				}
+				if cfg.AllowPrivateRepos {
+					reads[repo] = true
+					continue
+				}
+				pub, err := s.chatRepoPublic(actx, repo)
+				if err != nil {
+					s.log().Warn("chat project visibility unverified, held private", "repository", repo, errAttr(err))
+					continue
+				}
+				reads[repo] = pub
+			}
+		}
+		return projectview.Viewer{CanRead: func(repo string) bool { return reads[repo] }}, accessOK, nil
+	}
+	if s.Groups.IsAdmin(p) {
 		return projectview.Viewer{Admin: true}, accessOK, nil
 	}
 	access := accessOK

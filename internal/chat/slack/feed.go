@@ -5,8 +5,10 @@ package slack
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -20,11 +22,11 @@ import (
 
 // Universal repository channel feed (Slack v6, D8, D11):
 // When a non-routine task enters Maku from any surface (MCP, Web UI, CLI, GitHub) and has no
-// chat_threads binding yet, configured repository channels whose feedMode qualifies open one
+// chat_threads binding yet, the configured repository channel whose feedMode qualifies opens one
 // live-edited root message + thread. Subsequent meaningful events update that root message in place
 // via chat.update while keeping thread replies compact. DM-filed tasks are already bound with
 // is_dm: true and never open a channel feed thread; private repos under Lock 3 render a restricted
-// stub with zero title, repo or Team sync footer.
+// stub with zero title, repo or Team sync footer and fail closed on every event.
 
 const (
 	feedMirrorFooter  = "Replies mirror to Maku Team · mention `@maku` to command"
@@ -41,6 +43,18 @@ func (a *App) feedCount(ctx context.Context, mode, outcome string) {
 	if r, ok := a.Metrics.(FeedRecorder); ok {
 		r.FeedThread(ctx, mode, outcome)
 	}
+}
+
+// isPermanentTaskErr reports whether err is a broker refusal that retrying the webhook will never
+// cure (not_found, no such room, not_permitted, bad_request), so one inaccessible room never
+// exhausts retries and disables the Slack webhook subscriber.
+func isPermanentTaskErr(err error) bool {
+	var refused Refused
+	if errors.As(err, &refused) {
+		return true
+	}
+	var re *chat.RouteError
+	return errors.As(err, &re) && (re.Status == http.StatusBadRequest || re.Status == http.StatusForbidden || re.Status == http.StatusNotFound)
 }
 
 // feedQualifies reports whether an unbound non-routine room event opens a channel feed thread
@@ -64,7 +78,7 @@ func feedQualifies(mode string, e webhook.Event) bool {
 	return false
 }
 
-// feedUpdateEvent reports whether eType updates an existing feed thread's live-edited root message.
+// feedUpdateEvent reports whether eventType updates an existing feed thread's live-edited root message.
 func feedUpdateEvent(eventType string) bool {
 	switch eventType {
 	case "room.pr_opened", "room.waiting_for_human", "room.verdict_posted",
@@ -94,133 +108,163 @@ func (a *App) feedChannels(repo string, e webhook.Event) []string {
 	return out
 }
 
-// anyFeedChannelQualifies reports whether at least one configured channel could open a feed thread
-// for e (used to avoid broker calls when e cannot match any channel).
-func (a *App) anyFeedChannelQualifies(e webhook.Event) bool {
-	for _, ch := range a.Channels {
+// firstQualifyingFeedMode returns the feedMode of the first configured channel (sorted by id) that
+// qualifies for e, or "" when no channel qualifies.
+func (a *App) firstQualifyingFeedMode(e webhook.Event) string {
+	for _, chID := range slices.Sorted(maps.Keys(a.Channels)) {
+		ch := a.Channels[chID]
 		if len(ch.Repositories) > 0 && feedQualifies(ch.feedMode(), e) {
-			return true
+			return ch.feedMode()
 		}
 	}
-	return false
+	return ""
 }
 
-// deliverFeedOpen opens one live-edited root message in qualifying repository channel(s) for an
-// unbound non-routine task and binds the primary channel thread in broker chat_threads.
-func (a *App) deliverFeedOpen(ctx context.Context, e webhook.Event) string {
-	if !a.anyFeedChannelQualifies(e) {
-		return "ignored"
+// deliverFeedOpen opens one live-edited root message in the primary qualifying repository channel
+// for an unbound non-routine task and binds it in broker chat_threads.
+//
+// Return values:
+//   - outcome == "ignored" | "error": caller returns outcome immediately.
+//   - opened == true: a new root message was posted and bound in th; caller decides whether to fall
+//     through and post the opening event's thread card/line (skipped for room.task_triaged or when
+//     restricted is true).
+//   - opened == false && outcome == "": Threads.Put hit ErrThreadConflict (cross-replica / Slack
+//     filing race) and re-read the winning binding into th; caller continues delivering e on th.
+func (a *App) deliverFeedOpen(ctx context.Context, e webhook.Event) (th Thread, opened, restricted bool, outcome string) {
+	// Fail closed if Broker is unwired: we cannot verify Lock 3 visibility without it.
+	if a.Broker == nil {
+		return Thread{}, false, false, "ignored"
 	}
+	fallbackMode := a.firstQualifyingFeedMode(e)
+	if fallbackMode == "" {
+		return Thread{}, false, false, "ignored"
+	}
+
 	repo := e.Repo
 	var (
 		channels []string
 		tv       TaskResult
-		taskRead bool
 	)
 	if repoRE.MatchString(repo) {
 		channels = a.feedChannels(repo, e)
 		if len(channels) == 0 {
-			return "ignored"
-		}
-		if a.Broker != nil {
-			var err error
-			tv, err = a.Broker.Task(ctx, e.Room)
-			if err != nil {
-				a.log().Warn("feed task read failed", "room", e.Room, "err", err)
-				a.feedCount(ctx, a.Channels[channels[0]].feedMode(), "error")
-				return "error"
-			}
-			taskRead = true
-		}
-	} else {
-		// Some non-routine webhook events omit repo; read task once to resolve it from summary.
-		if a.Broker == nil {
-			return "ignored"
+			return Thread{}, false, false, "ignored"
 		}
 		var err error
 		tv, err = a.Broker.Task(ctx, e.Room)
 		if err != nil {
-			a.log().Warn("feed task read failed while resolving repo", "room", e.Room, "err", err)
-			return "ignored"
+			if isPermanentTaskErr(err) {
+				a.log().Info("feed task inaccessible, skipping", "room", e.Room, "err", err)
+				return Thread{}, false, false, "ignored"
+			}
+			a.log().Warn("feed task read failed", "room", e.Room, "err", err)
+			a.feedCount(ctx, a.Channels[channels[0]].feedMode(), "error")
+			return Thread{}, false, false, "error"
 		}
-		taskRead = true
+	} else {
+		// Some non-routine webhook events omit repo; read task once to resolve it from summary.
+		var err error
+		tv, err = a.Broker.Task(ctx, e.Room)
+		if err != nil {
+			if isPermanentTaskErr(err) {
+				a.log().Info("feed task inaccessible while resolving repo, skipping", "room", e.Room, "err", err)
+				return Thread{}, false, false, "ignored"
+			}
+			a.log().Warn("feed task read failed while resolving repo", "room", e.Room, "err", err)
+			a.feedCount(ctx, fallbackMode, "error")
+			return Thread{}, false, false, "error"
+		}
 		if tv.Restricted {
-			return "ignored"
+			return Thread{}, false, true, "ignored"
 		}
 		repo = repoFromSummary(tv.Summary())
 		channels = a.feedChannels(repo, e)
 		if len(channels) == 0 {
-			return "ignored"
+			return Thread{}, false, false, "ignored"
 		}
+	}
+
+	// Bind and post to one deterministic primary channel so a room never spawns orphaned secondary roots.
+	chID := channels[0]
+	ch := a.Channels[chID]
+	canonRepo, _ := canonicalRepo(ch.Repositories, repo)
+	if canonRepo == "" {
+		canonRepo = repo
 	}
 
 	sum := tv.Summary()
 	var projBadge, projectID string
-	if taskRead && !tv.Restricted {
+	if !tv.Restricted {
 		projBadge, projectID = a.feedProjectBadge(ctx, sum, "")
 	}
 
-	var firstCh, firstTS, firstRepo string
-	for _, chID := range channels {
-		ch := a.Channels[chID]
-		canonRepo, _ := canonicalRepo(ch.Repositories, repo)
-		if canonRepo == "" {
-			canonRepo = repo
-		}
-		markerRepo := canonRepo
-		if tv.Restricted {
-			markerRepo = "" // Lock 3: never leak private repository name into Slack metadata.
-		}
-		var meta *Metadata
-		if payload, err := metaPayload(MarkerPayload{Repo: markerRepo, Room: e.Room}); err == nil {
-			meta = &Metadata{EventType: filedEventType, EventPayload: payload}
-		}
-		text := a.feedRootText(e, ch, canonRepo, tv, sum, projBadge)
-		ts, err := a.Slack.Post(ctx, chID, "", text, meta)
-		if err != nil {
-			a.log().Warn("feed root post failed", "channel", chID, "room", e.Room, "err", err)
-			a.feedCount(ctx, ch.feedMode(), "error")
-			if firstTS == "" {
-				return "error"
-			}
-			continue
-		}
-		outcome := "opened"
-		if tv.Restricted {
-			outcome = "restricted"
-		}
-		a.feedCount(ctx, ch.feedMode(), outcome)
-		if firstTS == "" {
-			firstCh, firstTS, firstRepo = chID, ts, canonRepo
-		}
+	markerRepo := canonRepo
+	if tv.Restricted {
+		markerRepo = "" // Lock 3: never leak private repository name into Slack metadata.
 	}
-	if firstTS == "" {
-		return "error"
+	var meta *Metadata
+	if payload, err := metaPayload(MarkerPayload{Repo: markerRepo, Room: e.Room}); err == nil {
+		meta = &Metadata{EventType: filedEventType, EventPayload: payload}
 	}
-	if err := a.Threads.Put(ctx, e.Room, Thread{
-		Channel:       firstCh,
-		TS:            firstTS,
-		Repository:    firstRepo,
-		RootMessageID: firstTS,
+	text := a.feedRootText(e, ch, canonRepo, tv, sum, projBadge)
+	ts, err := a.Slack.Post(ctx, chID, "", text, meta)
+	if err != nil {
+		a.log().Warn("feed root post failed", "channel", chID, "room", e.Room, "err", err)
+		a.feedCount(ctx, ch.feedMode(), "error")
+		return Thread{}, false, tv.Restricted, "error"
+	}
+
+	bound := Thread{
+		Channel:       chID,
+		TS:            ts,
+		Repository:    canonRepo,
+		RootMessageID: ts,
 		ProjectID:     projectID,
-	}); err != nil {
-		a.log().Warn("feed thread map put failed", "room", e.Room, "err", err)
 	}
-	return "posted"
+	if err := a.Threads.Put(ctx, e.Room, bound); err != nil {
+		if errors.Is(err, chat.ErrThreadConflict) {
+			a.log().Info("feed thread already bound concurrently, adopting existing binding", "room", e.Room, "channel", chID)
+			existing, found, gerr := a.Threads.Get(ctx, e.Room)
+			if gerr != nil {
+				a.log().Warn("feed thread re-read after conflict failed", "room", e.Room, "err", gerr)
+				a.feedCount(ctx, ch.feedMode(), "error")
+				return Thread{}, false, false, "error"
+			}
+			if found {
+				return existing, false, tv.Restricted, ""
+			}
+			a.feedCount(ctx, ch.feedMode(), "error")
+			return Thread{}, false, false, "error"
+		}
+		a.log().Warn("feed thread map put failed", "room", e.Room, "err", err)
+		a.feedCount(ctx, ch.feedMode(), "error")
+		return Thread{}, false, tv.Restricted, "error"
+	}
+
+	metricOutcome := "opened"
+	if tv.Restricted {
+		metricOutcome = "restricted"
+	}
+	a.feedCount(ctx, ch.feedMode(), metricOutcome)
+	return bound, true, tv.Restricted, "posted"
 }
 
 // updateFeedRoot edits a universal feed thread's root message in place on subsequent meaningful
-// events. Returns restricted=true when Lock 3 collapsed the room so the caller never posts
-// repo-bearing details in the thread.
+// events. Returns restricted=true when Lock 3 collapsed the room (or the room became inaccessible)
+// so the caller never posts repo-bearing details in the thread.
 func (a *App) updateFeedRoot(ctx context.Context, e webhook.Event, th Thread, ch Channel) (restricted bool, err error) {
-	var tv TaskResult
-	if a.Broker != nil {
-		tv, err = a.Broker.Task(ctx, e.Room)
-		if err != nil {
-			a.log().Warn("feed task read for root update failed", "room", e.Room, "err", err)
-			a.feedCount(ctx, ch.feedMode(), "error")
-			return false, err
+	if a.Broker == nil {
+		return true, nil
+	}
+	tv, err := a.Broker.Task(ctx, e.Room)
+	if err != nil {
+		if isPermanentTaskErr(err) {
+			a.log().Info("feed task inaccessible for root update, skipping", "room", e.Room, "err", err)
+			return true, nil
 		}
+		a.log().Warn("feed task read for root update failed", "room", e.Room, "err", err)
+		a.feedCount(ctx, ch.feedMode(), "error")
+		return false, err
 	}
 	sum := tv.Summary()
 	var projBadge, projectID string
@@ -247,8 +291,28 @@ func (a *App) updateFeedRoot(ctx context.Context, e webhook.Event, th Thread, ch
 	return tv.Restricted, nil
 }
 
+// feedThreadRestricted checks Lock 3 restriction for non-update events on a universal feed thread so
+// events like room.stepped_up, room.approval_closed or room.budget_reached never post unredacted
+// replies under a private stub. Fails closed when Broker is nil or returns a permanent error.
+func (a *App) feedThreadRestricted(ctx context.Context, e webhook.Event) (restricted, retryableErr bool) {
+	if a.Broker == nil {
+		return true, false
+	}
+	tv, err := a.Broker.Task(ctx, e.Room)
+	if err != nil {
+		if isPermanentTaskErr(err) {
+			a.log().Info("feed task inaccessible for non-update event, skipping", "room", e.Room, "err", err)
+			return true, false
+		}
+		a.log().Warn("feed task read failed for non-update event", "room", e.Room, "err", err)
+		return false, true
+	}
+	return tv.Restricted, false
+}
+
 // feedProjectBadge resolves the optional "Project: <title> (done/total)" badge for a visible
-// project under Lock 3. Private projects return empty strings so nothing private leaks.
+// project under Lock 3. Fails closed (returns empty strings) whenever Broker is nil, the lookup
+// fails, or Lock 3 marks the project private — never falling back to unverified titles or ids.
 func (a *App) feedProjectBadge(ctx context.Context, sum summary.Summary, existingProjectID string) (badge, projectID string) {
 	var refTitle string
 	if sum.Status.Project != nil && roomRE.MatchString(sum.Status.Project.ID) {
@@ -257,25 +321,20 @@ func (a *App) feedProjectBadge(ctx context.Context, sum summary.Summary, existin
 	} else if roomRE.MatchString(existingProjectID) {
 		projectID = existingProjectID
 	}
-	if projectID == "" {
+	if projectID == "" || a.Broker == nil {
 		return "", ""
 	}
-	if a.Broker != nil {
-		proj, err := a.Broker.Project(ctx, projectID)
-		if err == nil {
-			if proj.Private {
-				return "", ""
-			}
-			title := strings.TrimSpace(cmp.Or(proj.Title, refTitle))
-			if title != "" {
-				return fmt.Sprintf("Project: %s (%d/%d)", answerText(title), proj.Progress.Done, proj.Progress.Total), projectID
-			}
-			return "", projectID
-		}
-		a.log().Warn("feed project read failed", "project", projectID, "err", err)
+	proj, err := a.Broker.Project(ctx, projectID)
+	if err != nil {
+		a.log().Warn("feed project read failed, failing closed", "project", projectID, "err", err)
+		return "", ""
 	}
-	if refTitle != "" {
-		return "Project: " + answerText(refTitle), projectID
+	if proj.Private {
+		return "", ""
+	}
+	title := strings.TrimSpace(cmp.Or(proj.Title, refTitle))
+	if title != "" {
+		return fmt.Sprintf("Project: %s (%d/%d)", answerText(title), proj.Progress.Done, proj.Progress.Total), projectID
 	}
 	return "", projectID
 }
@@ -293,11 +352,11 @@ func (a *App) feedRootText(e webhook.Event, ch Channel, repo string, tv TaskResu
 
 	target := slackText(repo)
 	if sum.Status.Issue != nil && sum.Status.Issue.Number > 0 {
-		ref := fmt.Sprintf("%s#%d", slackText(repo), sum.Status.Issue.Number)
-		if link := brokerLink(sum.Status.Issue.URL, ref); link != "" {
+		rawRef := fmt.Sprintf("%s#%d", repo, sum.Status.Issue.Number)
+		if link := brokerLink(sum.Status.Issue.URL, rawRef); link != "" {
 			target = link
 		} else {
-			target = ref
+			target = slackText(rawRef)
 		}
 	}
 	if target != "" {
