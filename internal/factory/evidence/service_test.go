@@ -150,7 +150,7 @@ func TestServiceReportsAndProposes(t *testing.T) {
 	}
 	c := r.Classes[0]
 	if c.Class != "docs-links" || c.Source != "repository" || c.Mode != "shadow" || c.Evidence == nil || !c.Evidence.Eligible || c.Evidence.Clean != 20 ||
-		c.Proposal == nil || c.Proposal.Line != 6 || c.Proposal.EditURL != "https://github.com/Smana/cloud-native-ref/edit/main/.github/agent-factory.yaml" ||
+		c.Proposal == nil || c.Proposal.Line != 6 || c.Proposal.EditURL != "" ||
 		!strings.Contains(c.Proposal.File, "mode: live   # promoted") {
 		t.Fatalf("%+v", c)
 	}
@@ -202,8 +202,8 @@ func TestServiceProposesABindingsMode(t *testing.T) {
 }
 
 // D10: a cut-over repository's class reads as it is served. A live binding a relaxing edit demoted
-// reads shadow, reason relaxed, with no proposal: its file already says live, and a promotion edit
-// cannot lift a demotion. Its sentence is the shadow one.
+// reads shadow, reason relaxed, and offers a lift: maku's pull request annotates its mode
+// line. Its sentence is the shadow one.
 func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 	src := &fakeSource{file: strings.Replace(boundFile, "{name: docs-links, mode: shadow", "{name: docs-links, mode: live", 1), found: true}
 	s := cutOver(src, time.Now)
@@ -226,8 +226,10 @@ func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 		t.Fatalf("%+v", r.Classes)
 	}
 	c := r.Classes[i]
-	if c.Source != "repository" || c.Mode != "shadow" || c.Reason != "relaxed" || c.Proposal != nil || c.Unproposed != "relaxed" {
-		t.Fatalf("%+v", c)
+	if c.Source != "repository" || c.Mode != "shadow" || c.Reason != "relaxed" || c.Unproposed != "" || c.Proposal == nil ||
+		c.Proposal.Line != 4 || c.Proposal.EditURL != "" ||
+		!strings.Contains(c.Proposal.File, "{name: docs-links, mode: live, holdoutChecks: ['Check the documentation links 🔗']}  # maku: live over relaxation abc\n") {
+		t.Fatalf("%+v %+v", c, c.Proposal)
 	}
 	if c.Meaning == nil || !strings.HasPrefix(c.Meaning.Lead, "Would merge") {
 		t.Fatalf("the shadow sentence: %+v", c.Meaning)
@@ -236,6 +238,26 @@ func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 		if other.Class != "docs-links" && other.Reason != "" {
 			t.Fatalf("only the demoted class carries a reason: %+v", other)
 		}
+	}
+}
+
+// RP7: a demoted class whose line cannot be annotated, here a file read before the relaxation
+// landed, is not proposed: lift_refused, and the card says to tighten it by hand.
+func TestADemotedClassWhoseLineCannotBeAnnotatedIsNotProposed(t *testing.T) {
+	s := cutOver(&fakeSource{file: boundFile, found: true}, time.Now) // docs-links reads shadow here
+	s.Cfg.Current().SetClassSource(func(string) (map[string]config.Class, bool) {
+		return map[string]config.Class{"docs-links": {Shadow: true}, "revert": {Shadow: true}}, true
+	})
+	s.Demoted = func(string) map[string]mergepolicy.Demotion {
+		return map[string]mergepolicy.Demotion{"docs-links": {Hash: "abc"}}
+	}
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Classes, func(c ClassReport) bool { return c.Class == "docs-links" })
+	if i < 0 || r.Classes[i].Proposal != nil || r.Classes[i].Unproposed != "lift_refused" {
+		t.Fatalf("%+v", r.Classes)
 	}
 }
 

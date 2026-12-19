@@ -54,8 +54,10 @@ const (
 	maxBackoff = 30 * time.Minute
 )
 
-// Proposal is the promotion's one-line change: the file as it would be, the line it changes, and
-// the GitHub page the maintainer submits it from. Maku never opens the pull request (MP1).
+// Proposal is the promotion's one-line change: the file as it would be and the line it changes.
+// Under central authority the factory opens it on the GitOps repository, or answers the command to
+// open it; under repository authority it opens it on the repository itself and recognises its
+// merge (RP1). EditURL is empty for a repository-held class: editing the file by hand demotes it.
 type Proposal struct {
 	Path    string `json:"path"`
 	Line    int    `json:"line"`
@@ -656,8 +658,14 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 		case !c.inFile && !c.manifest:
 			cr.Unproposed = "not_in_repository_policy"
 		case relaxed:
-			// The file already says live: only a later edit that tightens the class lifts it.
-			cr.Unproposed = "relaxed"
+			// RP7: a meant relaxation is served live by maku's one-line pull request annotating the
+			// mode line; a line it cannot annotate safely is tightened by hand instead.
+			out, line, err := ProposeLift(h.body, c.name, demoted[c.name].Hash)
+			if err != nil {
+				cr.Unproposed = "lift_refused"
+				break
+			}
+			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out)}
 		case c.mode != string(mergepolicy.ModeShadow) || c.written != string(mergepolicy.ModeShadow):
 			cr.Unproposed = "not_shadow"
 		default:
@@ -665,8 +673,7 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
-			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out),
-				EditURL: EditURL(rc.Name, h.branch)}
+			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out)}
 		}
 		r.Classes = append(r.Classes, cr)
 	}
