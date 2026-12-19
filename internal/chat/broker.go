@@ -886,6 +886,34 @@ func (b Broker) Project(ctx context.Context, id string) (Project, error) {
 	return out, nil
 }
 
+// LookupProject resolves a project selector (8-char id, owner/name#N, or umbrella URL) on the
+// broker (GET /api/chat/projects?selector=...), enforcing optional per-user chat_links + GitHub
+// CanRead standing (user) and optional repository scope narrowing (repos).
+func (b Broker) LookupProject(ctx context.Context, selector, user string, repos []string) (Project, error) {
+	q := url.Values{"selector": {selector}}
+	if user != "" {
+		q.Set("user", user)
+	}
+	for _, r := range repos {
+		if r != "" {
+			q.Add("repo", r)
+		}
+	}
+	path := projectsPath + "?" + q.Encode()
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Project{}, err
+	}
+	if status != http.StatusOK {
+		return Project{}, routeError(projectsPath, status, raw)
+	}
+	var out Project
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Project{}, fmt.Errorf("chat: project lookup decode: %w", err)
+	}
+	return out, nil
+}
+
 // ProjectCard is one live-edited Project card binding persisted in broker chat_project_cards (D11).
 type ProjectCard struct {
 	Project   string    `json:"project"`

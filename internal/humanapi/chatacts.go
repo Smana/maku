@@ -91,6 +91,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 		s.chatProjectCardRoutes(mux)
 	}
 	if s.Projects != nil {
+		mux.HandleFunc("GET "+chatProjectsPath, s.chatProjectQuery)
 		mux.HandleFunc("GET "+chatProjectsPath+"/{id}", s.chatProjectGet)
 	}
 	mux.HandleFunc("GET "+chatCommentsPath+"/{room}/{seq}", s.chatCommentGet)

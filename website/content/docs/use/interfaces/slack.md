@@ -90,10 +90,11 @@ Any linked teammate in a filed thread can act; GitHub standing decides permissio
 ephemeral refusal if you lack rights.
 
 **Native Slack Modals** collect structured text without cluttering the thread: **Answer** (scoper
-questions), **Revise plan** (plan reviews), and **Queue note** (open task root cards). Submitting
-validates input inline, updates pause cards in place on success, and posts an ephemeral confirmation.
-Destructive and cost-bearing acts (**Stop**, **Retry**, **Run again deeper**, filing a task) stay
-behind ten-minute Confirm cards.
+questions), **Revise plan** (plan reviews), and **Queue note** (open task root cards). Empty or
+invalid input returns inline modal validation errors under the Events API (or an ephemeral thread
+notice under Socket Mode); a valid submission updates pause cards in place on success and posts an
+ephemeral confirmation. Destructive and cost-bearing acts (**Stop**, **Retry**, **Run again
+deeper**, filing a task) stay behind ten-minute Confirm cards.
 
 Where enabled for the channel (a DM enables planning, split, answer, queue, and amend):
 
@@ -103,7 +104,8 @@ Where enabled for the channel (a DM enables planning, split, answer, queue, and 
 | **Accept split**, **Keep as one**, or `@maku accept split` / `@maku decline split` | Decides a proposed split |
 | **Answer** (modal) or `@maku answer: <text>` | Answers the scoper's question |
 | **Queue note** (modal) or `@maku queue:` / `@maku steer:` / `@maku next run:` | Queues a note for the next run (never a running agent; `@maku steer now` returns a room composer link) |
-| `@maku edit: <text>` / `@maku amend: <text>` | Adds an amendment (2 KiB max) quoted in later briefs and mirrored to the issue |
+| `@maku edit: <text>` | Replaces the newest queued note for the next run |
+| `@maku amend: <text>` | Adds an amendment (2 KiB max) quoted in later briefs and mirrored to the issue |
 | `@maku stop` or **Stop** | Ends the run; the pull request stays open |
 | `@maku retry`, `@maku retry deeper`, **Retry**, or **Run again deeper** | Retries an escalated task, or steps up one workflow deeper |
 

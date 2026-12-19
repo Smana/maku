@@ -1819,6 +1819,12 @@ otherwise), scoped strictly to the caller's configured provider and workspace.
   `human.mcp.sponsored[].repositories` list (`404 not_found` outside it — empty fails closed). When
   `allowPrivateRepos` is false, private member repositories or non-public member rooms collapse into
   `restricted` counts and omit `costMicroUSD`.
+- **`GET /api/chat/projects?selector=<id|owner/name#N|url>[&user=<u>][&repo=<r>...]`** resolves a
+  project selector server-side (case-insensitive repository matching) for on-demand chat lookups.
+  Optional repeated `repo` parameters restrict the umbrella repository to a channel's served list
+  (`404 not_found` outside it). When `user` is supplied (DM lookups), the broker enforces active
+  `chat_links` (`403 not_linked`), active GitHub identity, and GitHub `CanRead` standing on the
+  umbrella (`404 not_found` when unreadable) and each member repository before applying Lock 3.
 - **`GET /api/chat/project-cards?project=<id>[&channel=<ch>]`** returns
   `200 {"cards": [{"project", "channel", "message", "updatedAt", "expiresAt"}]}` from Postgres
   `chat_project_cards`.

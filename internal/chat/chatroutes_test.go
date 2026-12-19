@@ -312,6 +312,19 @@ func TestBrokerClient_Project(t *testing.T) {
 	if _, err := b.Project(context.Background(), "zzzzzzzz"); !errors.As(err, &re) || re.Status != 404 || re.Code != "not_found" {
 		t.Fatalf("not found = %v", err)
 	}
+
+	rs.set(http.StatusOK, `{"schema":"project/v1","id":"pppppppp","title":"Auth rollout","repository":"Smana/x","issue":10,"state":"open","groups":[]}`)
+	got, err = b.LookupProject(context.Background(), "smana/x#10", "U02DEF", []string{"Smana/x"})
+	if err != nil || got.ID != "pppppppp" {
+		t.Fatalf("LookupProject = %+v, err=%v", got, err)
+	}
+	if path, _ := rs.last(); path != "/api/chat/projects?repo=Smana%2Fx&selector=smana%2Fx%2310&user=U02DEF" {
+		t.Fatalf("LookupProject path = %q", path)
+	}
+	rs.set(http.StatusForbidden, `{"result":"not_linked"}`)
+	if _, err := b.LookupProject(context.Background(), "pppppppp", "U99", nil); !errors.As(err, &re) || re.Status != 403 || re.Code != "not_linked" {
+		t.Fatalf("not_linked = %v", err)
+	}
 }
 
 func TestBrokerClient_Comments(t *testing.T) {

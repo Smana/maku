@@ -4,26 +4,35 @@ package slack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Smana/maku/internal/chat"
-	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/projectwire"
 )
 
+type lookupCall struct {
+	selector string
+	user     string
+	repos    []string
+}
+
 type projectCardBroker struct {
 	BrokerAPI
-	mu        sync.Mutex
-	projects  map[string]chat.Project
-	projErr   error
-	projCalls []string
-	cards     map[string]chat.ProjectCard // project+"/"+channel -> card
-	cardErr   error
+	mu          sync.Mutex
+	projects    map[string]chat.Project
+	projErr     error
+	lookupErr   error
+	projCalls   []string
+	lookupCalls []lookupCall
+	cards       map[string]chat.ProjectCard // project+"/"+channel -> card
+	cardErr     error
 }
 
 func (b *projectCardBroker) Project(_ context.Context, id string) (chat.Project, error) {
@@ -35,6 +44,28 @@ func (b *projectCardBroker) Project(_ context.Context, id string) (chat.Project,
 	}
 	if p, ok := b.projects[id]; ok {
 		return p, nil
+	}
+	return chat.Project{}, &chat.RouteError{Status: http.StatusNotFound, Code: "not_found"}
+}
+
+func (b *projectCardBroker) LookupProject(_ context.Context, selector, user string, repos []string) (chat.Project, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lookupCalls = append(b.lookupCalls, lookupCall{selector: selector, user: user, repos: slices.Clone(repos)})
+	if b.lookupErr != nil {
+		return chat.Project{}, b.lookupErr
+	}
+	if b.projErr != nil {
+		return chat.Project{}, b.projErr
+	}
+	sel, err := projectwire.ParseSelector(selector)
+	if err != nil {
+		return chat.Project{}, &chat.RouteError{Status: http.StatusBadRequest, Code: "bad_request"}
+	}
+	for _, p := range b.projects {
+		if sel.Matches(p.ID, p.Repository, p.Issue) {
+			return p, nil
+		}
 	}
 	return chat.Project{}, &chat.RouteError{Status: http.StatusNotFound, Code: "not_found"}
 }
@@ -364,15 +395,12 @@ func TestProjectCardLock3PrivateAndDisabledChannel(t *testing.T) {
 }
 
 func TestProjectOnDemandCommand(t *testing.T) {
-	umbrellaID := taskid.Name(taskid.ProjectKey("Smana/ai-native-ref", 412))
-
-	t.Run("channel mention by id and by owner/name#N", func(t *testing.T) {
+	t.Run("channel mention resolves id and case-insensitive owner/name#N via broker", func(t *testing.T) {
 		rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
 		pb := &projectCardBroker{
 			BrokerAPI: rig.broker,
 			projects: map[string]chat.Project{
 				"pppppppp": sampleProjectView("pppppppp", 0, 3),
-				umbrellaID: sampleProjectView(umbrellaID, 0, 2),
 			},
 		}
 		rig.app.Broker = pb
@@ -382,34 +410,164 @@ func TestProjectOnDemandCommand(t *testing.T) {
 			t.Fatalf("@maku project <id> = %+v", p)
 		}
 
-		// Case-insensitive owner/name#N resolves via channel canonical repo spelling.
-		rig.mention("C03", "1729.0200", "<@U0BOT> project smana/ai-native-ref#412")
-		if p := rig.lastPost(); p.channel != "C03" || p.thread != "1729.0200" || !strings.Contains(p.text+string(p.blocks), umbrellaID) {
+		// Case-insensitive owner/name#N resolves server-side without local hashing.
+		rig.mention("C03", "1729.0200", "<@U0BOT> project smana/AI-NATIVE-REF#412")
+		if p := rig.lastPost(); p.channel != "C03" || p.thread != "1729.0200" || !strings.Contains(p.text+string(p.blocks), "pppppppp") {
 			t.Fatalf("@maku project owner/name#N = %+v", p)
+		}
+		if len(pb.lookupCalls) != 2 || pb.lookupCalls[1].user != "" || !slices.Equal(pb.lookupCalls[1].repos, []string{"Smana/ai-native-ref"}) {
+			t.Fatalf("lookupCalls = %+v, want channel repos passed with empty user", pb.lookupCalls)
 		}
 		if len(rig.broker.handoffCalls()) != 0 {
 			t.Fatal("@maku project triggered handoff planner")
 		}
 	})
 
-	t.Run("DM command posts project card inline and rejects bad selector", func(t *testing.T) {
-		rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	t.Run("channel refuses unserved repository by selector, id, or private stub", func(t *testing.T) {
+		rig := newAppRig(t, Channel{Repositories: []string{"Smana/pub"}, MaxCostUSD: 2})
+		secretProj := sampleProjectView("s234567a", 0, 2)
+		secretProj.Repository = "Smana/secret"
+		secretProj.Issue = 99
+		privStub := chat.Project{
+			View: projectwire.View{
+				Schema: projectwire.Schema, ID: "q234567b", URL: "https://rooms.example/projects/q234567b",
+				State: "open", Restricted: 2, Groups: []projectwire.Group{},
+			},
+			Private: true,
+		}
+		pb := &projectCardBroker{
+			BrokerAPI: rig.broker,
+			projects:  map[string]chat.Project{"s234567a": secretProj, "q234567b": privStub},
+		}
+		rig.app.Broker = pb
+
+		// Unserved owner/name#N refused before even calling the broker.
+		rig.mention("C03", "1729.0300", "<@U0BOT> project smana/secret#99")
+		if p := rig.lastPost(); p.text != projectNotFoundLine {
+			t.Fatalf("unserved repo selector = %+v, want not found", p)
+		}
+		if len(pb.lookupCalls) != 0 {
+			t.Fatalf("unserved repo selector hit broker: %+v", pb.lookupCalls)
+		}
+
+		// Even if a broker returned an unserved repo or private stub for an ID lookup, the channel
+		// adapter refuses to post it (defense in depth).
+		rig.mention("C03", "1729.0301", "<@U0BOT> project s234567a")
+		if p := rig.lastPost(); p.text != projectNotFoundLine {
+			t.Fatalf("unserved repo by ID = %+v, want not found", p)
+		}
+		rig.mention("C03", "1729.0302", "<@U0BOT> project q234567b")
+		if p := rig.lastPost(); p.text != projectNotFoundLine {
+			t.Fatalf("private stub by ID in public channel = %+v, want not found", p)
+		}
+	})
+
+	t.Run("DM-only install passes requesting user and handles unlinked, unauthorized, and authorized", func(t *testing.T) {
+		// Zero channels configured (DM-only install).
+		rig := newAppRig(t, Channel{})
+		rig.app.Channels = nil
 		pb := &projectCardBroker{
 			BrokerAPI: rig.broker,
 			projects:  map[string]chat.Project{"pppppppp": sampleProjectView("pppppppp", 0, 2)},
 		}
 		rig.app.Broker = pb
 
-		got := rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U02DEF", TS: "1729.0001", Text: "project pppppppp"})
+		// Case-insensitive owner/name#N works in DM with zero configured channels and passes ev.User.
+		got := rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U02DEF", TS: "1729.0001", Text: "project smana/AI-NATIVE-REF#412"})
 		if p := rig.lastPost(); got != "answered" || p.channel != dmChan || !strings.Contains(p.text+string(p.blocks), "Open Project") {
-			t.Fatalf("DM project = %q %+v", got, p)
+			t.Fatalf("DM authorized project = %q %+v", got, p)
+		}
+		if len(pb.lookupCalls) != 1 || pb.lookupCalls[0].user != "U02DEF" || pb.lookupCalls[0].repos != nil {
+			t.Fatalf("DM lookupCalls = %+v, want user=U02DEF repos=nil", pb.lookupCalls)
 		}
 
-		got = rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U02DEF", TS: "1729.0002", Text: "project not-valid"})
-		if p := rig.lastPost(); got != "refused" || !strings.Contains(p.text, "project") {
+		// Unlinked DM user (broker 403 not_linked) gets clear link guidance.
+		pb.lookupErr = &chat.RouteError{Status: http.StatusForbidden, Code: "not_linked"}
+		got = rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U99NEW", TS: "1729.0002", Text: "project pppppppp"})
+		if p := rig.lastPost(); got != "refused" || !strings.Contains(p.text, "not linked") || !strings.Contains(p.text, "`link`") {
+			t.Fatalf("DM unlinked = %q %+v", got, p)
+		}
+
+		// Unauthorized DM user (broker 404 not_found) gets not-found refusal.
+		pb.lookupErr = &chat.RouteError{Status: http.StatusNotFound, Code: "not_found"}
+		got = rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U03EVE", TS: "1729.0003", Text: "project pppppppp"})
+		if p := rig.lastPost(); got != "refused" || p.text != projectNotFoundLine {
+			t.Fatalf("DM unauthorized = %q %+v", got, p)
+		}
+
+		// Invalid selector refused before calling broker.
+		pb.lookupErr = nil
+		got = rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U02DEF", TS: "1729.0004", Text: "project not-valid"})
+		if p := rig.lastPost(); got != "refused" || p.text != projectUsageLine {
 			t.Fatalf("DM bad project = %q %+v", got, p)
 		}
 	})
+}
+
+func TestProjectCardSelfHealsDeletedMessage(t *testing.T) {
+	projID := "pppppppp"
+	rig := newAppRig(t, Channel{
+		Repositories: []string{"Smana/ai-native-ref"},
+		MaxCostUSD:   2,
+		ProjectCards: boolPtr(true),
+	})
+	pb := &projectCardBroker{
+		BrokerAPI: rig.broker,
+		projects:  map[string]chat.Project{projID: sampleProjectView(projID, 0, 2)},
+		cards: map[string]chat.ProjectCard{
+			projID + "/C03": {Project: projID, Channel: "C03", Message: "1729.9999"},
+		},
+	}
+	rig.app.Broker = pb
+	rig.slack.updateErr = errors.New("slackapp: slack: message_not_found")
+	timer := newControlledTimer()
+	rig.app.ProjectCardAfter = timer.after
+
+	rig.webhook(`{"type":"project.updated","project":"` + projID + `","repo":"Smana/ai-native-ref","state":"open"}`)
+	timer.waitScheduled(t, 1)
+	timer.fireLatest()
+	waitUntil(t, func() bool { return len(rig.posts()) == 1 })
+
+	posts := rig.posts()
+	if posts[0].channel != "C03" || posts[0].thread != "" {
+		t.Fatalf("replacement card = %+v, want top-level in C03", posts[0])
+	}
+	pb.mu.Lock()
+	saved := pb.cards[projID+"/C03"]
+	pb.mu.Unlock()
+	if saved.Message != posts[0].ts {
+		t.Fatalf("saved card binding = %q, want replacement ts %q", saved.Message, posts[0].ts)
+	}
+	if got := rig.metrics.counted("project_card"); got["opened"] != 1 || got["error"] != 0 {
+		t.Fatalf("project_card metrics = %v, want opened=1 error=0", got)
+	}
+	if err := rig.app.Wait(t.Context()); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+}
+
+func TestJoinProjectMemberLinesTruncatesOnWholeLines(t *testing.T) {
+	lines := make([]string, 0, 10)
+	for i := 1; i <= 10; i++ {
+		lines = append(lines, fmt.Sprintf("• <https://github.com/Smana/very-long-repo-name/issues/%d|Smana/very-long-repo-name#%d> · ● Running · @alice · <https://github.com/Smana/very-long-repo-name/pull/%d|PR #%d>", i, i, i, i))
+	}
+	body := joinProjectMemberLines(lines, 2, "https://rooms.example/projects/pppppppp", 420)
+	if len([]rune(body)) > 420 {
+		t.Fatalf("body length = %d, exceeds 420:\n%s", len([]rune(body)), body)
+	}
+	// Every rendered line must be either an intact original line or the "+N more" trailer (zero broken mrkdwn).
+	gotLines := strings.Split(body, "\n")
+	if len(gotLines) < 2 {
+		t.Fatalf("expected at least one line plus trailer, got %q", body)
+	}
+	if strings.Count(body, "<") != strings.Count(body, ">") {
+		t.Fatalf("unbalanced mrkdwn brackets in truncated body:\n%s", body)
+	}
+	keptCount := len(gotLines) - 1
+	wantMore := fmt.Sprintf("+%d more", (len(lines)-keptCount)+2)
+	if !strings.Contains(gotLines[len(gotLines)-1], wantMore) {
+		t.Fatalf("trailer = %q, want %q", gotLines[len(gotLines)-1], wantMore)
+	}
 }
 
 func waitUntil(t *testing.T, cond func() bool) {

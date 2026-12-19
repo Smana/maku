@@ -128,7 +128,7 @@ Exported by `maku-slack` on its ops port (`:9090`). Labels are closed sets only;
 | `maku_slack_socket_state` | gauge | — | `1` while the Socket Mode WebSocket connection's hello holds, `0` while disconnected (`SlackSocketDown` fires when `0` for 5 minutes) |
 | `maku_slack_feed_threads_total` | counter | `mode`, `outcome` | Universal repository channel feed root messages: `mode` is `all`, `quiet`, or `other`; `outcome` is `opened`, `updated`, `restricted`, `error`, or `other` |
 | `maku_slack_modal_submissions_total` | counter | `action`, `outcome` | Native Slack Modal (`view_submission`) dispatches: `action` is `answer`, `plan_revise`, `queue`, or `other`; `outcome` is `ok`, `refused`, `error`, or `other` |
-| `maku_slack_project_cards_total` | counter | `outcome` | Live Project card renders in umbrella channels (and on-demand `@maku project`): `outcome` is `opened`, `updated`, `restricted`, `error`, or `other` |
+| `maku_slack_project_cards_total` | counter | `outcome` | Live webhook-driven Project card renders in umbrella channels (`project.updated`): `outcome` is `opened`, `updated`, `restricted`, `error`, or `other` |
 | `maku_slack_intents_total` | counter | `tier`, `intent`, `outcome` | **Deprecated:** previously counted Tier-1 (`intent_classify`) filed-thread classifications; Tier-1 reply classification is retired |
 | `maku_slack_thread_answers_total` | counter | `question` | Explicit `@maku` command readings in filed threads, by closed label (`status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`, `answer`, `plan_*`, `split_*`, `steer`, `amend`, or `unknown`) |
 | `maku_slack_proposal_updates_total` | counter | `action` | Proposal lifecycle actions (`mention`, `reply`, `confirm`, `cancel`, `repost`, `unrewritten`) |

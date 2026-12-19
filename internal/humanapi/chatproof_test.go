@@ -924,4 +924,103 @@ func TestSlackVerifierViewSubmission(t *testing.T) {
 			t.Fatalf("wrong route code = %q, want action_mismatch", code)
 		}
 	})
+
+	t.Run("enterprise install and malformed metadata are rejected", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			mut  func(map[string]any)
+		}{
+			{"enterprise install", func(m map[string]any) { m["is_enterprise_install"] = true }},
+			{"bad room", func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"BAD!","channel":"C03","thread":"1764419000.000100"}`
+			}},
+			{"bad channel", func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"X03","thread":"1764419000.000100"}`
+			}},
+			{"bad thread", func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"not-a-ts"}`
+			}},
+			{"bad cardTS", func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"1764419000.000100","cardTS":"bad"}`
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := newChatRig(t, config.ChatTransportEvents, false)
+				m := map[string]any{
+					"type":       "view_submission",
+					"team":       map[string]string{"id": chatTeam},
+					"user":       map[string]string{"id": "U02DEF"},
+					"trigger_id": "trig.bad",
+					"view": map[string]any{
+						"id":               "V0123",
+						"callback_id":      "maku_modal_answer",
+						"private_metadata": `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"1764419000.000100"}`,
+						"hash":             "1764420000.abcdef",
+						"state": map[string]any{
+							"values": map[string]any{
+								"maku_modal_input": map[string]any{
+									"text": map[string]any{"type": "plain_text_input", "value": "use postgres 17"},
+								},
+							},
+						},
+					},
+				}
+				tc.mut(m)
+				raw, err := json.Marshal(m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := []byte(url.Values{"payload": {string(raw)}}.Encode())
+				req := signedAction(body, chatSecret, "use postgres 17")
+				req.Room = "aaaaaaaa"
+				if _, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatAnswer, req); err == nil {
+					t.Fatal("malformed submission was accepted")
+				} else if code, status := proofCode(t, err); code != "bad_request" || status != http.StatusBadRequest {
+					t.Fatalf("got %s %d, want bad_request 400", code, status)
+				}
+			})
+		}
+	})
+
+	t.Run("empty view id and hash fall back to trigger_id for nonce", func(t *testing.T) {
+		r := newChatRig(t, config.ChatTransportEvents, false)
+		raw, err := json.Marshal(map[string]any{
+			"type":       "view_submission",
+			"team":       map[string]string{"id": chatTeam},
+			"user":       map[string]string{"id": "U02DEF"},
+			"trigger_id": "trig.fallback",
+			"view": map[string]any{
+				"id":               "",
+				"callback_id":      "maku_modal_answer",
+				"private_metadata": `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"1764419000.000100"}`,
+				"hash":             "",
+				"state": map[string]any{
+					"values": map[string]any{
+						"maku_modal_input": map[string]any{
+							"text": map[string]any{"type": "plain_text_input", "value": "use postgres 17"},
+						},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := []byte(url.Values{"payload": {string(raw)}}.Encode())
+		req := signedAction(body, chatSecret, "use postgres 17")
+		req.Room = "aaaaaaaa"
+		va, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatAnswer, req)
+		if err != nil {
+			t.Fatalf("VerifyAction: %v", err)
+		}
+		var val struct {
+			Nonce string `json:"n"`
+		}
+		if err := json.Unmarshal(va.Value, &val); err != nil {
+			t.Fatal(err)
+		}
+		if val.Nonce != "trig.fallback" {
+			t.Fatalf("nonce = %q, want trig.fallback (not \":\")", val.Nonce)
+		}
+	})
 }

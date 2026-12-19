@@ -5,6 +5,7 @@ package slack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -526,6 +527,59 @@ func TestSocketModeFailClosedBoundary(t *testing.T) {
 					t.Fatalf("whispers = %+v, want ephemeral room composer link", w)
 				}
 			})
+		}
+	})
+
+	t.Run("openModal fails closed when Slack.Message errors", func(t *testing.T) {
+		rig, _ := questionRig(t, "answer")
+		rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"needs_author"}`)
+		card := rig.lastPost()
+		rig.slack.msgErr = errors.New("slackapp: slack: channel_not_found")
+
+		rig.app.SocketInteractive(t.Context(), []byte(pressPayload(t, func(m map[string]any) {
+			m["user"] = map[string]any{"id": readerUser}
+			m["trigger_id"] = "trig.msg.err"
+			m["container"] = map[string]any{"type": "message", "message_ts": card.ts, "thread_ts": proposalThreadTS, "channel_id": "C03"}
+			m["message"] = map[string]any{"ts": card.ts, "thread_ts": proposalThreadTS, "blocks": card.blocks}
+			m["actions"] = action(actionModalAnswer, modalValue(modalActionAnswer, answerRoom))
+		})))
+
+		if views := rig.slack.openedViews(); len(views) != 0 {
+			t.Fatalf("OpenView called despite Slack.Message error: %+v", views)
+		}
+		w := rig.slack.whispers()
+		if len(w) != 1 || w[0].text != actUnreadableLine {
+			t.Fatalf("whispers = %+v, want actUnreadableLine", w)
+		}
+		if got := rig.metrics.count("interactions", "error"); got != 1 {
+			t.Fatalf("interactions error count = %d, want 1", got)
+		}
+	})
+
+	t.Run("modal submission with empty view id and hash falls back to random nonce", func(t *testing.T) {
+		rig, _ := questionRig(t, "steer")
+		rig.app.Transport = chat.TransportSocket
+		meta, _ := json.Marshal(modalMeta{Action: modalActionQueue, Room: answerRoom, Channel: "C03", Thread: proposalThreadTS})
+		payload := modalSubmissionPayload(t, func(m map[string]any) {
+			v := m["view"].(map[string]any)
+			v["id"] = ""
+			v["hash"] = ""
+			v["callback_id"] = modalCallbackID(modalActionQueue)
+			v["private_metadata"] = string(meta)
+		})
+		rig.app.SocketInteractive(t.Context(), []byte(payload))
+		calls := rig.broker.loopCalls(&rig.broker.steers)
+		if len(calls) != 1 {
+			t.Fatalf("steers = %+v, want 1", calls)
+		}
+		var val struct {
+			Nonce string `json:"n"`
+		}
+		if err := json.Unmarshal([]byte(calls[0].Value), &val); err != nil {
+			t.Fatal(err)
+		}
+		if val.Nonce == "" || val.Nonce == ":" {
+			t.Fatalf("nonce = %q, want generated non-empty fallback nonce", val.Nonce)
 		}
 	})
 }

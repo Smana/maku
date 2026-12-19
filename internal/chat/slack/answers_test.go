@@ -108,6 +108,10 @@ func (b *stubBroker) Project(context.Context, string) (chat.Project, error) {
 	return chat.Project{}, &chat.RouteError{Status: 404, Code: "not_found"}
 }
 
+func (b *stubBroker) LookupProject(context.Context, string, string, []string) (chat.Project, error) {
+	return chat.Project{}, &chat.RouteError{Status: 404, Code: "not_found"}
+}
+
 func (b *stubBroker) GetProjectCard(context.Context, string, string) (chat.ProjectCard, bool, error) {
 	return chat.ProjectCard{}, false, nil
 }

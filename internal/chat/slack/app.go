@@ -91,6 +91,9 @@ type BrokerAPI interface {
 	// Project reads one Lock-3 filtered project view for the App's sponsored principal
 	// (GET /api/chat/projects/{id}, D11).
 	Project(ctx context.Context, id string) (chat.Project, error)
+	// LookupProject resolves a project selector server-side (GET /api/chat/projects?selector=...)
+	// with optional per-user GitHub authorization (for DMs) and repository narrowing (for channels).
+	LookupProject(ctx context.Context, selector, user string, repos []string) (chat.Project, error)
 	// GetProjectCard and PutProjectCard read and upsert the single live-edited Project card message
 	// id per (project, channel) in the App's workspace (/api/chat/project-cards, D11).
 	GetProjectCard(ctx context.Context, project, channel string) (chat.ProjectCard, bool, error)

@@ -27,6 +27,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/metrics"
 )
@@ -814,8 +815,9 @@ func chatWriteAction(id string) bool {
 
 // slackBlockActions is what VerifyAction reads of a verified block_actions payload (v5 §3.3 step 4).
 type slackBlockActions struct {
-	Type string `json:"type"`
-	Team struct {
+	Type                string `json:"type"`
+	IsEnterpriseInstall bool   `json:"is_enterprise_install"`
+	Team                struct {
 		ID string `json:"id"`
 	} `json:"team"`
 	User struct {
@@ -877,8 +879,9 @@ func slackBoundText(blocks []slackBlock) (string, bool) {
 
 // slackViewSubmission is what VerifyAction reads of a verified Slack Modal view_submission (D10).
 type slackViewSubmission struct {
-	Type string `json:"type"`
-	Team struct {
+	Type                string `json:"type"`
+	IsEnterpriseInstall bool   `json:"is_enterprise_install"`
+	Team                struct {
 		ID string `json:"id"`
 	} `json:"team"`
 	User struct {
@@ -955,7 +958,7 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 
 func verifySlackViewSubmission(cfg ProviderConfig, raw []byte, sig string, signedAt time.Time) (VerifiedAction, error) {
 	var p slackViewSubmission
-	if err := json.Unmarshal(raw, &p); err != nil || p.Type != "view_submission" || p.User.ID == "" {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Type != "view_submission" || p.IsEnterpriseInstall || p.User.ID == "" {
 		return VerifiedAction{}, errChatMalformed
 	}
 	if p.Team.ID != cfg.WorkspaceID {
@@ -982,7 +985,8 @@ func verifySlackViewSubmission(cfg ProviderConfig, raw []byte, sig string, signe
 	default:
 		return VerifiedAction{}, errChatAction
 	}
-	if meta.Room == "" || meta.Channel == "" || meta.Thread == "" {
+	if !envelope.ValidID(meta.Room) || !chatChannelShaped("slack", meta.Channel) ||
+		!chatThreadShaped("slack", meta.Thread) || (meta.CardTS != "" && !chatThreadShaped("slack", meta.CardTS)) {
 		return VerifiedAction{}, errChatMalformed
 	}
 	inputVal := p.View.State.Values["maku_modal_input"]["text"].Value
@@ -996,7 +1000,7 @@ func verifySlackViewSubmission(cfg ProviderConfig, raw []byte, sig string, signe
 		Room:  meta.Room,
 		TH:    TextHash(bound),
 		By:    p.User.ID,
-		Nonce: cmp.Or(p.View.ID+":"+p.View.Hash, p.TriggerID),
+		Nonce: cmp.Or(slackModalViewNonce(p.View.ID, p.View.Hash), p.TriggerID),
 	})
 	if err != nil {
 		return VerifiedAction{}, errChatMalformed
@@ -1011,6 +1015,17 @@ func verifySlackViewSubmission(cfg ProviderConfig, raw []byte, sig string, signe
 		SignedAt:  signedAt,
 		BoundText: bound, Bound: true,
 	}, nil
+}
+
+func slackModalViewNonce(viewID, viewHash string) string {
+	switch {
+	case viewID != "" && viewHash != "":
+		return viewID + ":" + viewHash
+	case viewID != "":
+		return viewID
+	default:
+		return viewHash
+	}
 }
 
 func normalizeSlackModalText(text string, oneLine bool) string {

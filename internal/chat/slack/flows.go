@@ -29,7 +29,7 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 		return a.topLevel(ctx, ev, thread, c, false)
 	}
 	if arg, ok := parseProjectCommand(text); ok {
-		return a.answerProject(ctx, ev, ch, thread, arg)
+		return a.answerProject(ctx, ev, ch, false, thread, arg)
 	}
 	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
 		msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS)
@@ -78,7 +78,7 @@ func (a *App) dm(ctx context.Context, ev slackEvent) string {
 		return a.topLevel(ctx, ev, thread, c, true)
 	}
 	if arg, ok := parseProjectCommand(text); ok {
-		return a.answerProject(ctx, ev, Channel{}, thread, arg)
+		return a.answerProject(ctx, ev, Channel{}, true, thread, arg)
 	}
 	ch, line, ok := a.dmChannel(ctx, ev.User)
 	if !ok {

@@ -27,10 +27,10 @@ const (
 // in the thread with unified GitHub standing enforced by the broker/factory (D2, D10). Live
 // mid-run steering (`steer now …`) stays on the OIDC room page (D12). No reply acts by itself; the
 // most one earns is a Confirm.
-func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, _ bool, msgs []Message) string {
+func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, isDM bool, msgs []Message) string {
 	reply := slackDecode(ev.Text)
 	if arg, ok := parseProjectCommand(reply); ok {
-		return a.answerProject(ctx, ev, ch, ev.ThreadTS, arg)
+		return a.answerProject(ctx, ev, ch, isDM, ev.ThreadTS, arg)
 	}
 	rooms := a.threadRooms(msgs)
 	room := ""

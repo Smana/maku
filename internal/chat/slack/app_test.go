@@ -81,6 +81,7 @@ type fakeSlack struct {
 	failOpenViews       int // the next n OpenViews fail
 	threadErr           error
 	msgErr              error
+	updateErr           error
 	names               map[string][2]string // user -> handle, display name
 	reads               []string             // every conversations.replies the App made: "message" or "thread"
 }
@@ -183,6 +184,11 @@ func (f *fakeSlack) PostCard(_ context.Context, channel, threadTS, text string, 
 func (f *fakeSlack) Update(_ context.Context, channel, ts, text string, blocks json.RawMessage) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.updateErr != nil {
+		err := f.updateErr
+		f.updateErr = nil
+		return err
+	}
 	if f.failUpdates > 0 {
 		f.failUpdates--
 		return errors.New("cant_update_message")

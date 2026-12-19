@@ -254,13 +254,16 @@ func (a *App) openModal(ctx context.Context, in interaction) string {
 		return "ignored"
 	}
 	thread := cmp.Or(in.ThreadTS, in.MessageTS)
-	if msg, err := a.Slack.Message(ctx, in.Channel, in.MessageTS); err == nil {
-		if msg.User == "" || msg.User != a.BotUserID || (msg.Metadata != nil && msg.Metadata.EventType == actClosedEventType) {
-			return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
-		}
-		if msg.ThreadTS != "" {
-			thread = msg.ThreadTS
-		}
+	msg, err := a.Slack.Message(ctx, in.Channel, in.MessageTS)
+	if err != nil {
+		a.log().Warn("slack modal trigger message unreadable", "channel", in.Channel, "ts", in.MessageTS, "err", err)
+		return a.pressAnswer(ctx, in, thread, actUnreadableLine, "error")
+	}
+	if msg.User == "" || msg.User != a.BotUserID || (msg.Metadata != nil && msg.Metadata.EventType == actClosedEventType) {
+		return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
+	}
+	if msg.ThreadTS != "" {
+		thread = msg.ThreadTS
 	}
 	if !a.channelActsOn(in.Channel, modalActGate(act)) {
 		return a.pressAnswer(ctx, in, thread, actDisabledLine(modalInternalAct(act)), "not_enabled")
@@ -484,7 +487,7 @@ func (a *App) submitModal(ctx context.Context, sub viewSubmission) string {
 	grammarID := actGrammar[act]
 	val := ""
 	if sub.Proof == nil {
-		nonce := cmp.Or(sub.ViewID+":"+sub.ViewHash, confirmNonce())
+		nonce := cmp.Or(modalViewNonce(sub.ViewID, sub.ViewHash), confirmNonce())
 		if v, err := chat.ButtonValue(grammarID, chat.ConfirmPayload{Room: sub.Meta.Room, Nonce: nonce}, sub.Text, sub.User); err == nil {
 			val = v
 		}
@@ -584,4 +587,15 @@ func isSteerNowPhrase(text string) bool {
 
 func (a *App) steerNowLine(room string) string {
 	return fmt.Sprintf(steerNowLineFormat, a.roomLink(room))
+}
+
+func modalViewNonce(viewID, viewHash string) string {
+	switch {
+	case viewID != "" && viewHash != "":
+		return viewID + ":" + viewHash
+	case viewID != "":
+		return viewID
+	default:
+		return viewHash
+	}
 }

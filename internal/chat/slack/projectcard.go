@@ -17,7 +17,6 @@ import (
 
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -192,6 +191,12 @@ func (d *projectCardDebouncer) schedule(ctx context.Context, key string, delay t
 			done := d.stopped || !slot.dirty
 			if done {
 				delete(d.pending, key)
+			} else {
+				// Drain any reset queued while fn ran so the follow-up waitDebounce starts cleanly.
+				select {
+				case <-slot.reset:
+				default:
+				}
 			}
 			d.mu.Unlock()
 			cancel()
@@ -309,20 +314,26 @@ func (a *App) refreshProjectCard(ctx context.Context, channel, projectID string)
 	text, blocks := a.renderProjectCard(ctx, proj)
 
 	if found && tsRE.MatchString(existing.Message) {
-		if err := a.Slack.Update(ctx, channel, existing.Message, text, blocks); err != nil {
+		err := a.Slack.Update(ctx, channel, existing.Message, text, blocks)
+		switch {
+		case err == nil:
+			if perr := a.Broker.PutProjectCard(ctx, projectID, channel, existing.Message); perr != nil {
+				a.log().Warn("project card expiry refresh failed", "channel", channel, "project", projectID, "err", perr)
+			}
+			outcome := "updated"
+			if proj.Private {
+				outcome = "restricted"
+			}
+			a.projectCardCount(ctx, outcome)
+			return
+		case isSlackMessageNotFound(err):
+			// Self-heal a card that was manually deleted in Slack by posting a fresh replacement.
+			a.log().Info("project card missing in Slack, posting replacement", "channel", channel, "project", projectID, "ts", existing.Message)
+		default:
 			a.log().Warn("project card update failed", "channel", channel, "project", projectID, "ts", existing.Message, "err", err)
 			a.projectCardCount(ctx, "error")
 			return
 		}
-		if err := a.Broker.PutProjectCard(ctx, projectID, channel, existing.Message); err != nil {
-			a.log().Warn("project card expiry refresh failed", "channel", channel, "project", projectID, "err", err)
-		}
-		outcome := "updated"
-		if proj.Private {
-			outcome = "restricted"
-		}
-		a.projectCardCount(ctx, outcome)
-		return
 	}
 
 	var meta *Metadata
@@ -404,19 +415,7 @@ func (a *App) renderProjectCard(ctx context.Context, proj chat.Project) (string,
 	blocks := []cardBlock{{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: headerText}}}
 
 	memberLines, remaining := a.renderProjectMemberLines(ctx, proj)
-	if remaining > 0 {
-		moreLabel := fmt.Sprintf("+%d more", remaining)
-		if link := brokerLink(projURL, moreLabel); link != "" {
-			memberLines = append(memberLines, link)
-		} else {
-			memberLines = append(memberLines, moreLabel)
-		}
-	}
-	if len(memberLines) > 0 {
-		body := strings.Join(memberLines, "\n")
-		if r := []rune(body); len(r) > maxProjectSectionChars {
-			body = string(r[:maxProjectSectionChars]) + "…"
-		}
+	if body := joinProjectMemberLines(memberLines, remaining, projURL, maxProjectSectionChars); body != "" {
 		blocks = append(blocks, cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: body}})
 	}
 
@@ -425,6 +424,50 @@ func (a *App) renderProjectCard(ctx context.Context, proj chat.Project) (string,
 		return headerText, nil
 	}
 	return headerText, raw
+}
+
+func isSlackMessageNotFound(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "message_not_found")
+}
+
+func projectMoreLine(projURL string, count int) string {
+	label := fmt.Sprintf("+%d more", count)
+	if link := brokerLink(projURL, label); link != "" {
+		return link
+	}
+	return label
+}
+
+// joinProjectMemberLines joins member lines up to maxChars on whole-line boundaries so mrkdwn links
+// are never split mid-token, folding any omitted lines into the "+N more" trailer.
+func joinProjectMemberLines(lines []string, remaining int, projURL string, maxChars int) string {
+	if len(lines) == 0 && remaining <= 0 {
+		return ""
+	}
+	var kept []string
+	used := 0
+	for i, line := range lines {
+		lineLen := len([]rune(line))
+		sep := 0
+		if len(kept) > 0 {
+			sep = 1 // newline
+		}
+		after := len(lines) - (i + 1) + remaining
+		reserve := 0
+		if after > 0 {
+			reserve = 1 + len([]rune(projectMoreLine(projURL, after)))
+		}
+		if used+sep+lineLen+reserve > maxChars {
+			remaining += len(lines) - i
+			break
+		}
+		kept = append(kept, line)
+		used += sep + lineLen
+	}
+	if remaining > 0 {
+		kept = append(kept, projectMoreLine(projURL, remaining))
+	}
+	return strings.Join(kept, "\n")
 }
 
 func (a *App) renderProjectMemberLines(ctx context.Context, proj chat.Project) (lines []string, remaining int) {
@@ -522,8 +565,18 @@ func cleanProjectArg(raw string) string {
 	return strings.TrimSpace(slackDecode(s))
 }
 
+func projectNotLinkedLine(user string, isDM bool) string {
+	if isDM {
+		return "<@" + user + "> is not linked to a GitHub account here; send `link` to link it, then try again."
+	}
+	return "<@" + user + "> is not linked to a GitHub account here; mention me with `link` to link it, then try again."
+}
+
 // answerProject posts the current Project card on demand in response to "@maku project <selector>".
-func (a *App) answerProject(ctx context.Context, ev slackEvent, ch Channel, thread, rawArg string) string {
+// In channels it enforces the channel's configured repository list (both via broker query scope and
+// defense-in-depth response checks); in DMs it passes the requesting Slack user to the broker so
+// active chat_links and GitHub CanRead standing are enforced.
+func (a *App) answerProject(ctx context.Context, ev slackEvent, ch Channel, isDM bool, thread, rawArg string) string {
 	th := Thread{Channel: ev.Channel, TS: thread}
 	arg := cleanProjectArg(rawArg)
 	sel, err := projectwire.ParseSelector(arg)
@@ -534,55 +587,71 @@ func (a *App) answerProject(ctx context.Context, ev slackEvent, ch Channel, thre
 		}
 		return "refused"
 	}
-	projectID := sel.ID
-	if projectID == "" {
-		repo := a.resolveProjectRepo(ctx, ch, ev.User, sel.Repository)
-		projectID = taskid.Name(taskid.ProjectKey(repo, sel.Issue))
-	}
 	if a.Broker == nil {
 		return a.threadLine(ctx, th, projectUnavailableLine)
 	}
-	proj, err := a.Broker.Project(ctx, projectID)
-	if err != nil {
-		var re *chat.RouteError
-		if errors.As(err, &re) && re.Status == http.StatusNotFound {
+	var user string
+	var repos []string
+	if isDM {
+		user = ev.User
+	} else {
+		if len(ch.Repositories) == 0 || (sel.Repository != "" && !servesRepo(ch.Repositories, sel.Repository)) {
 			if _, perr := a.Slack.Post(ctx, th.Channel, th.TS, projectNotFoundLine, nil); perr != nil {
 				a.log().Warn("slack project not-found post failed", "channel", th.Channel, "err", perr)
 				return "error"
 			}
 			return "refused"
 		}
-		a.log().Warn("project on-demand read failed", "project", projectID, "err", err)
+		repos = ch.Repositories
+	}
+	proj, err := a.Broker.LookupProject(ctx, arg, user, repos)
+	if err != nil {
+		var re *chat.RouteError
+		if errors.As(err, &re) {
+			switch {
+			case re.Status == http.StatusForbidden && re.Code == "not_linked":
+				if _, perr := a.Slack.Post(ctx, th.Channel, th.TS, projectNotLinkedLine(ev.User, isDM), nil); perr != nil {
+					a.log().Warn("slack project not-linked post failed", "channel", th.Channel, "err", perr)
+					return "error"
+				}
+				return "refused"
+			case re.Status == http.StatusNotFound:
+				if _, perr := a.Slack.Post(ctx, th.Channel, th.TS, projectNotFoundLine, nil); perr != nil {
+					a.log().Warn("slack project not-found post failed", "channel", th.Channel, "err", perr)
+					return "error"
+				}
+				return "refused"
+			}
+		}
+		a.log().Warn("project on-demand read failed", "selector", arg, "err", err)
 		if _, perr := a.Slack.Post(ctx, th.Channel, th.TS, projectUnavailableLine, nil); perr != nil {
 			a.log().Warn("slack project error post failed", "channel", th.Channel, "err", perr)
 		}
 		return "error"
 	}
+	// Defense in depth in channels: never post a card or private stub for an umbrella repository
+	// this channel does not serve.
+	if !isDM {
+		if proj.Private {
+			if sel.Repository == "" || !servesRepo(ch.Repositories, sel.Repository) {
+				if _, perr := a.Slack.Post(ctx, th.Channel, th.TS, projectNotFoundLine, nil); perr != nil {
+					a.log().Warn("slack project private-stub refusal post failed", "channel", th.Channel, "err", perr)
+					return "error"
+				}
+				return "refused"
+			}
+		} else if !servesRepo(ch.Repositories, proj.Repository) {
+			if _, perr := a.Slack.Post(ctx, th.Channel, th.TS, projectNotFoundLine, nil); perr != nil {
+				a.log().Warn("slack project unserved-repo post failed", "channel", th.Channel, "err", perr)
+				return "error"
+			}
+			return "refused"
+		}
+	}
 	text, blocks := a.renderProjectCard(ctx, proj)
 	if _, err := a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil); err != nil {
-		a.log().Warn("slack project card post failed", "channel", th.Channel, "project", projectID, "err", err)
+		a.log().Warn("slack project card post failed", "channel", th.Channel, "project", proj.ID, "err", err)
 		return "error"
 	}
 	return "answered"
-}
-
-func (a *App) resolveProjectRepo(ctx context.Context, ch Channel, user, typed string) string {
-	if canon, ok := canonicalRepo(ch.Repositories, typed); ok {
-		return canon
-	}
-	for _, chID := range slices.Sorted(maps.Keys(a.Channels)) {
-		if canon, ok := canonicalRepo(a.Channels[chID].Repositories, typed); ok {
-			return canon
-		}
-	}
-	if a.Repos != nil && userRE.MatchString(user) {
-		if repos, err := a.Repos.Repos(ctx, user); err == nil {
-			for _, r := range repos.Repositories {
-				if strings.EqualFold(r.Repository, typed) {
-					return r.Repository
-				}
-			}
-		}
-	}
-	return typed
 }
