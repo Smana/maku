@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/prpattern"
@@ -169,7 +170,9 @@ type Actor struct {
 	// Standing resolves p's verified GitHub standing on room's repository so Collaborator and
 	// Approver roles derive uniformly from GitHub (D2, D16). Server.Routes wires it from the
 	// Server's cached Identity and Access when unset; nil resolves with the zero GitHubStanding.
-	Standing func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) policy.GitHubStanding
+	// A non-nil error fails the act closed before policy.Allowed (not_permitted on ErrInactive,
+	// access_unverified on lookup errors).
+	Standing func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error)
 	// ResolveGitHubLogin resolves a GitHub login (from an "@<login>" invite, D16) on repo to a
 	// room principal ("human:<sub>"), or returns a closed rejection code (not_linked,
 	// access_unverified). Server.Routes wires it from Identity and GitHubLink when unset.
@@ -342,7 +345,17 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	}
 	var gh policy.GitHubStanding
 	if a.Standing != nil {
-		gh = a.Standing(ctx, room, p)
+		var standErr error
+		gh, standErr = a.Standing(ctx, room, p)
+		if standErr != nil {
+			if act.Kind == "steer_now" {
+				a.recordSteer(ctx, via, "refused")
+			}
+			if errors.Is(standErr, ghidentity.ErrInactive) {
+				return reject(rejectNotPermitted)
+			}
+			return reject(reasonAccessUnverified)
+		}
 	}
 	sub := a.Groups.ResolveWithGitHub(room, p, st.Driver, webUI, gh)
 	allowed := policy.Allowed(sub, pa)

@@ -180,6 +180,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/user/999" && strings.HasPrefix(auth, "ghs_installation-"):
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case r.Method == http.MethodGet && r.URL.Path == "/users/octocat" && strings.HasPrefix(auth, "ghs_installation-"):
+		if auth == f.stale {
+			f.refused++
+			http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+			return
+		}
 		if f.permCode != 0 {
 			http.Error(w, `{"message":"nope"}`, f.permCode)
 			return
@@ -923,6 +928,16 @@ func TestUserIDResolvesALoginToItsNumericID(t *testing.T) {
 	if f.repoOf[f.current] != "cloud-native-ref" {
 		t.Fatalf("lookup did not use repository installation token: %v", f.repoOf)
 	}
+	// A 401 on a stale installation token evicts it and retries once.
+	f.locked(func() { f.stale = f.current })
+	if id, err := a.UserID(t.Context(), "Smana", "cloud-native-ref", "octocat"); err != nil || id != 583231 {
+		t.Fatalf("UserID after 401 retry = %d, %v; want 583231, nil", id, err)
+	}
+	f.locked(func() {
+		if f.tokens != 2 || f.refused != 1 {
+			t.Fatalf("%d mints, %d refused: want one fresh token and one retry", f.tokens, f.refused)
+		}
+	})
 	// Unknown GitHub user (404) answers 0, nil rather than an outage error.
 	if id, err := a.UserID(t.Context(), "Smana", "cloud-native-ref", "ghost"); err != nil || id != 0 {
 		t.Fatalf("UserID(ghost) = %d, %v; want 0, nil", id, err)
@@ -931,6 +946,12 @@ func TestUserIDResolvesALoginToItsNumericID(t *testing.T) {
 	f.locked(func() { f.permCode = http.StatusInternalServerError })
 	if _, err := a.UserID(t.Context(), "Smana", "cloud-native-ref", "octocat"); err == nil {
 		t.Fatal("a 5xx must be an error")
+	}
+	// Missing installation is ErrNoInstallation.
+	aMissing, fMissing, _ := app(t)
+	fMissing.locked(func() { fMissing.missing = true })
+	if _, err := aMissing.UserID(t.Context(), "Smana", "cloud-native-ref", "octocat"); !errors.Is(err, ErrNoInstallation) {
+		t.Fatalf("missing installation: %v, want ErrNoInstallation", err)
 	}
 	// Unsafe repo paths or logins never reach GitHub.
 	a2, f2, _ := app(t)

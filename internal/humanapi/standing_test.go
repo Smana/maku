@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -263,34 +264,121 @@ func TestStandingAdHocRoomWriterIsCollaborator(t *testing.T) {
 	}
 }
 
-// D2: when GitHub standing lookup fails past the cache, acts fail closed without granting elevated
-// Collaborator standing.
+// D2: when GitHub standing lookup fails past the cache, acts fail closed with access_unverified
+// (never silently falling back), including for explicit Room CR owners and members on an open
+// WebSocket; a deactivated user (ghidentity.ErrInactive) fails closed with not_permitted.
 func TestStandingFailsClosedOnGitHubError(t *testing.T) {
-	w := world(map[string][]string{"Smana/a": {"dave"}})
-	w.writes = map[string][]string{"Smana/a": {"dave"}}
-	actL := &actLog{st: store.RoomState{ID: roomID, Driver: "system:factory", DriverEpoch: 3}}
-	e := setup(t, w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
-		s.Rooms = roomClient(t, standingFactoryRoom())
-		s.Actor = &Actor{Log: actL, Runs: s.Runs, Groups: groups, Redactor: testRedactor{}}
+	t.Run("non-admin writer during outage gets access_unverified", func(t *testing.T) {
+		w := world(map[string][]string{"Smana/a": {"dave"}})
+		w.writes = map[string][]string{"Smana/a": {"dave"}}
+		actL := &actLog{st: store.RoomState{ID: roomID, Driver: "system:factory", DriverEpoch: 3}}
+		var steered []string
+		e := setup(t, w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
+			s.Rooms = roomClient(t, standingFactoryRoom())
+			s.Actor = &Actor{
+				Log: actL, Runs: s.Runs, Groups: groups, Redactor: testRedactor{},
+				OnSteer: func(_ context.Context, via, outcome string) { steered = append(steered, via+":"+outcome) },
+			}
+		})
+		c, _, err := connect(t, e, header("dave"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		send(t, c, hello(nil, 0))
+		if snap := read(t, c); snap.Snapshot == nil || snap.Snapshot.You.Role != "collaborator" {
+			t.Fatalf("initial snapshot = %+v", snap.Snapshot)
+		}
+		for range 11 {
+			read(t, c)
+		}
+		// Expire the cache and bring GitHub down: acts must fail closed with access_unverified.
+		w.set(func() { w.down, w.now = true, w.now.Add(10*time.Minute) })
+		send(t, c, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1,
+			Action: json.RawMessage(`{"kind":"message","text":"after outage","delivery":"queued"}`)})
+		if f := ack(t, c); f.Rejected != reasonAccessUnverified {
+			t.Fatalf("queue after GitHub outage: %+v, want %s", f, reasonAccessUnverified)
+		}
+		send(t, c, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 2,
+			Action: json.RawMessage(`{"kind":"steer_now","text":"after outage"}`)})
+		if f := ack(t, c); f.Rejected != reasonAccessUnverified {
+			t.Fatalf("steer_now after GitHub outage: %+v, want %s", f, reasonAccessUnverified)
+		}
+		if len(steered) != 1 || steered[0] != ViaWeb+":refused" {
+			t.Fatalf("steer outcomes = %v, want [web:refused]", steered)
+		}
 	})
-	c, _, err := connect(t, e, header("dave"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	send(t, c, hello(nil, 0))
-	if snap := read(t, c); snap.Snapshot == nil || snap.Snapshot.You.Role != "collaborator" {
-		t.Fatalf("initial snapshot = %+v", snap.Snapshot)
-	}
-	for range 11 {
-		read(t, c)
-	}
-	// Expire the cache and bring GitHub down: the act must fail closed.
-	w.set(func() { w.down, w.now = true, w.now.Add(10*time.Minute) })
-	send(t, c, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1,
-		Action: json.RawMessage(`{"kind":"message","text":"after outage","delivery":"queued"}`)})
-	if f := ack(t, c); f.Rejected != rejectNotPermitted {
-		t.Fatalf("act after GitHub outage: %+v, want %s", f, rejectNotPermitted)
-	}
+
+	t.Run("explicit CR owner and member approver fail closed on outage and deactivation", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			user   string
+			action string
+			outage func(*gitHubWorld)
+			want   string
+		}{
+			{
+				name:   "CR owner during GitHub outage",
+				user:   "own",
+				action: `{"kind":"message","text":"still acting","delivery":"queued"}`,
+				outage: func(w *gitHubWorld) { w.down = true },
+				want:   reasonAccessUnverified,
+			},
+			{
+				name:   "CR owner after deactivation",
+				user:   "own",
+				action: `{"kind":"message","text":"after disable","delivery":"queued"}`,
+				outage: func(w *gitHubWorld) { w.inactive["own"] = true },
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "CR member approver during GitHub outage",
+				user:   "apr",
+				action: `{"kind":"decide","approvalId":"` + ap1 + `","decision":"approved"}`,
+				outage: func(w *gitHubWorld) { w.down = true },
+				want:   reasonAccessUnverified,
+			},
+			{
+				name:   "CR member approver after deactivation",
+				user:   "apr",
+				action: `{"kind":"decide","approvalId":"` + ap1 + `","decision":"approved"}`,
+				outage: func(w *gitHubWorld) { w.inactive["apr"] = true },
+				want:   rejectNotPermitted,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := world(map[string][]string{"Smana/a": {"own", "apr"}})
+				w.writes = map[string][]string{"Smana/a": {"own", "apr"}}
+				room := repoRoom(roomID, "Smana/a")
+				room.Spec.Owner = "human:own"
+				room.Spec.Members = []v1alpha1.Member{{Principal: "human:apr", Role: "collaborator", Approver: true}}
+				ap := store.Approval{
+					ID: ap1, RoomID: roomID, RunID: slackRun, Class: "forge.pr", State: store.ApprovalPending,
+					RequestedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour),
+				}
+				actL := &actLog{
+					st:        store.RoomState{ID: roomID, Driver: "system:factory", DriverEpoch: 3},
+					approvals: map[string]store.Approval{ap1: ap},
+				}
+				e := setup(t, w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
+					s.Rooms = roomClient(t, room)
+					s.Actor = &Actor{Log: actL, Runs: s.Runs, Groups: groups, Redactor: testRedactor{}}
+				})
+				c, _, err := connect(t, e, header(tc.user))
+				if err != nil {
+					t.Fatal(err)
+				}
+				send(t, c, hello(nil, 0))
+				for range 12 { // state + sync + 10 replay events
+					read(t, c)
+				}
+				w.set(func() { tc.outage(w); w.now = w.now.Add(10 * time.Minute) })
+				send(t, c, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: json.RawMessage(tc.action)})
+				if f := ack(t, c); f.Rejected != tc.want {
+					t.Fatalf("%s: got %+v, want %s", tc.name, f, tc.want)
+				}
+			})
+		}
+	})
 }
 
 // D2: POST /api/chat/steers on a factory room succeeds for any linked human with CanWrite on the
@@ -410,5 +498,27 @@ func TestStandingChatSteerOwnerWithoutWriteReturnsRepositoryPermission(t *testin
 	text := "check timeout handling"
 	if got, res, _ := loopPost(t, e.env, chatSteerPath, signedClick(t, "U02", "confirm:steer", loopValue(t, text), roomID, text)); got != http.StatusOK || res != slackRepositoryPermission {
 		t.Fatalf("owner without write: %d %s, want 200 %s", got, res, slackRepositoryPermission)
+	}
+}
+
+// NIT: on a factory room, decideAs rejects a user who is neither a CR approver nor listed in
+// github:<login> approvers before spending a GitHub CanWrite permission lookup.
+func TestDecideAsSkipsCanWriteForUnlistedFactoryRoomUser(t *testing.T) {
+	var permCalls int
+	var decisions []decided
+	e := setup(t, withSponsored(sponsoredP), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions), factoryRoomA(t),
+		func(s *Server, _ *fanout.Hub, _ *hubView) {
+			orig := s.SlackDecide.Access.Perm
+			s.SlackDecide.Access.Perm = func(ctx context.Context, owner, repo, login string) (string, error) {
+				permCalls++
+				return orig(ctx, owner, repo, login)
+			}
+		})
+	// U02 (login "own") is not listed in factoryRoomA's github: approvers.
+	if got, res := decide(t, e, press(slackTeam, "U02", ap1, slackBranch, "approved")); got != http.StatusOK || res != slackNotPermitted {
+		t.Fatalf("unlisted user: %d %s, want 200 %s", got, res, slackNotPermitted)
+	}
+	if permCalls != 0 {
+		t.Fatalf("CanWrite/Perm called %d times for unlisted user, want 0", permCalls)
 	}
 }

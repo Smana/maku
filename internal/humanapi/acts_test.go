@@ -30,6 +30,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/intent"
+	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/store"
@@ -770,6 +771,17 @@ func TestInviteByGitHubLogin(t *testing.T) {
 		default:
 			return "", slackNotLinked
 		}
+	}
+
+	// A GitHub-derived Collaborator (non-owner) cannot invite by @login; invite stays owner-only.
+	a.Standing = func(_ context.Context, _ *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error) {
+		if p.ID == "human:writer" {
+			return policy.GitHubStanding{Login: "writer", CanRead: true, CanWrite: true}, nil
+		}
+		return policy.GitHubStanding{}, nil
+	}
+	if f := act(a, read, "human:writer", 1, nil, Action{Kind: "invite", Principal: "@bob", MemberRole: "collaborator"}); f.Rejected != rejectNotPermitted {
+		t.Fatalf("GitHub-derived collaborator inviting @bob: %+v, want %s", f, rejectNotPermitted)
 	}
 
 	// Malformed @ logins and bad roles are rejected as bad_action without calling the resolver.

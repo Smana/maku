@@ -116,12 +116,12 @@ func (g Groups) ResolveWithGitHub(room *v1alpha1.Room, p authn.Principal, driver
 		s.Role = Watcher
 	}
 	// GitHub standing applies to admitted humans (or when Groups is zero, as on chat routes where
-	// the broker holds no OIDC token for the linked human).
-	if (g.Admin == "" && g.Member == "") || g.Admitted(p) {
+	// the broker holds no OIDC token for the linked human) on rooms tied to a repository.
+	if room.Spec.Repository != "" && ((g.Admin == "" && g.Member == "") || g.Admitted(p)) {
 		if gh.CanRead {
 			s.Role = max(s.Role, Watcher)
 		}
-		if gh.CanWrite && room.Spec.Repository != "" {
+		if gh.CanWrite {
 			s.Role = max(s.Role, Collaborator)
 			if gh.IsMaintainer || IsGitHubApprover(room, gh.Login) {
 				s.Approver = true

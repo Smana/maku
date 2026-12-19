@@ -328,23 +328,38 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 	// surface, not a grant: Decide is uiOnly, and nothing here is reachable by a token a local
 	// agent can drive.
 	p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}
+	crDecides := policy.Allowed(d.Groups.Resolve(room, p, "", true), policy.Decide)
 	// Fast path before any GitHub read: if neither the Room CR nor any github:<login> approver
 	// grants Decide, no GitHub check can make p an approver here (D15).
-	if !policy.Allowed(d.Groups.Resolve(room, p, "", true), policy.Decide) && len(policy.GitHubApprovers(room)) == 0 {
+	if !crDecides && len(policy.GitHubApprovers(room)) == 0 {
 		return slackNotPermitted, ""
 	}
-	gh, reject := chatGitHubStanding(ctx, d.Identity, d.Access, room, sub)
+	if room.Spec.Repository == "" || d.Identity == nil || d.Access == nil {
+		return slackNotPermitted, ""
+	}
+	login, reject := chatGitHubLogin(ctx, d.Identity, room, sub)
 	if reject != "" {
 		return reject, ""
 	}
+	// Before spending a CanWrite read on a factory room, require either CR approver standing or a
+	// github:<login> approver entry (#879, D15).
+	isApprover := policy.IsGitHubApprover(room, login)
+	if !crDecides && !isApprover {
+		return slackNotPermitted, ""
+	}
+	writes, reject := chatGitHubCanWrite(ctx, d.Access, room.Spec.Repository, login)
+	if reject != "" {
+		return reject, ""
+	}
+	gh := policy.GitHubStanding{Login: login, CanWrite: writes, IsMaintainer: writes && isApprover}
 	subj := d.Groups.ResolveWithGitHub(room, p, "", true, gh)
 	if !policy.Allowed(subj, policy.Decide) {
-		if !gh.CanWrite && policy.IsGitHubApprover(room, gh.Login) {
+		if !writes && isApprover {
 			return slackRepositoryPermission, ""
 		}
 		return slackNotPermitted, ""
 	}
-	if !gh.CanWrite {
+	if !writes {
 		return slackRepositoryPermission, ""
 	}
 	// 11. The binding (D5, D6): the row recorded the run's branch when it was requested, and the

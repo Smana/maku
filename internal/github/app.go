@@ -530,7 +530,7 @@ func (a *App) UserID(ctx context.Context, owner, repo, login string) (int64, err
 		var out struct {
 			ID int64 `json:"id"`
 		}
-		err = a.do(ctx, api, http.MethodGet, "users/"+login, "", tok, nil, &out, maxReply)
+		err = a.do(ctx, api, http.MethodGet, "users/"+url.PathEscape(login), "", tok, nil, &out, maxReply)
 		var ae *APIError
 		switch {
 		case errors.As(err, &ae) && ae.Status == http.StatusNotFound:

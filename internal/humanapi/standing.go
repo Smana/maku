@@ -17,7 +17,8 @@ import (
 // githubStanding resolves p's verified GitHub identity and repository access for room from the
 // broker's cached Identity and Access readers. Sponsored principals, non-humans, admins, rooms
 // without a repository, and installs without Identity or Access return the zero standing without
-// consulting GitHub. Any lookup error returns an error and zero standing so callers fail closed.
+// consulting GitHub. Any lookup error (including ghidentity.ErrInactive) returns an error and zero
+// standing so callers fail closed.
 func (s *Server) githubStanding(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error) {
 	if p.Sponsored || p.Kind != envelope.ActorHuman || s.Groups.IsAdmin(p) ||
 		room == nil || room.Spec.Repository == "" || s.Identity == nil || s.Access == nil {
@@ -27,7 +28,7 @@ func (s *Server) githubStanding(ctx context.Context, room *v1alpha1.Room, p auth
 	defer cancel()
 	login, err := s.Identity.Login(rctx, p.Sub, room.Spec.Repository)
 	switch {
-	case errors.Is(err, repoaccess.ErrNoRepository), errors.Is(err, ghidentity.ErrInactive):
+	case errors.Is(err, repoaccess.ErrNoRepository):
 		return policy.GitHubStanding{}, nil
 	case err != nil:
 		return policy.GitHubStanding{}, err
@@ -58,48 +59,80 @@ func (s *Server) githubStanding(ctx context.Context, room *v1alpha1.Room, p auth
 func (s *Server) resolveSubject(ctx context.Context, room *v1alpha1.Room, p authn.Principal, driver string, webUI bool) policy.Subject {
 	gh, err := s.githubStanding(ctx, room, p)
 	if err != nil {
-		s.log().WarnContext(ctx, "room standing: GitHub access unverified", "room", room.Name, "err", err)
+		if !errors.Is(err, ghidentity.ErrInactive) {
+			s.log().WarnContext(ctx, "room standing: GitHub access unverified", "room", room.Name, "err", err)
+		}
 		gh = policy.GitHubStanding{}
 	}
 	return s.Groups.ResolveWithGitHub(room, p, driver, webUI, gh)
 }
 
-// actorStanding is Actor.Standing wired by Server.Routes: it resolves p's GitHub standing for room,
-// failing closed to zero on any lookup error.
-func (s *Server) actorStanding(ctx context.Context, room *v1alpha1.Room, p authn.Principal) policy.GitHubStanding {
+// actorStanding is Actor.Standing wired by Server.Routes: it resolves p's GitHub standing for room
+// and propagates lookup errors (including ghidentity.ErrInactive) so HandleVia fails closed even
+// for explicit Room CR owners or members on an open WebSocket.
+func (s *Server) actorStanding(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error) {
 	gh, err := s.githubStanding(ctx, room, p)
 	if err != nil {
-		s.log().WarnContext(ctx, "room act standing: GitHub access unverified", "room", room.Name, "err", err)
-		return policy.GitHubStanding{}
+		if !errors.Is(err, ghidentity.ErrInactive) {
+			s.log().WarnContext(ctx, "room act standing: GitHub access unverified", "room", room.Name, "err", err)
+		}
+		return policy.GitHubStanding{}, err
 	}
-	return gh
+	return gh, nil
 }
 
-// chatGitHubStanding resolves sub's GitHub login and write access on room's repository for chat
-// routes (chatLoopStanding and decideAs). On refusal it returns the closed chat/Slack code.
-func chatGitHubStanding(ctx context.Context, id *ghidentity.Resolver, access *repoaccess.Checker,
-	room *v1alpha1.Room, sub string) (policy.GitHubStanding, string) {
-	if room == nil || room.Spec.Repository == "" || id == nil || access == nil {
-		return policy.GitHubStanding{}, slackNotPermitted
+// chatGitHubLogin resolves sub's active linked GitHub login for room's repository. On refusal it
+// returns the closed chat/Slack code.
+func chatGitHubLogin(ctx context.Context, id *ghidentity.Resolver, room *v1alpha1.Room, sub string) (string, string) {
+	if room == nil || room.Spec.Repository == "" || id == nil {
+		return "", slackNotPermitted
 	}
 	rctx, cancel := context.WithTimeout(ctx, accessWait)
 	defer cancel()
 	login, err := id.Login(rctx, sub, room.Spec.Repository)
 	switch {
 	case errors.Is(err, ghidentity.ErrInactive):
-		return policy.GitHubStanding{}, slackNotLinked
+		return "", slackNotLinked
 	case err != nil:
-		return policy.GitHubStanding{}, slackLinkUnverified
+		return "", slackLinkUnverified
 	case login == "":
-		return policy.GitHubStanding{}, slackNotLinked
+		return "", slackNotLinked
 	}
-	writes, err := access.CanWrite(rctx, room.Spec.Repository, login)
+	return login, ""
+}
+
+// chatGitHubCanWrite checks whether login may write repo on GitHub. On failure it returns the
+// closed chat/Slack code.
+func chatGitHubCanWrite(ctx context.Context, access *repoaccess.Checker, repo, login string) (bool, string) {
+	if repo == "" || access == nil {
+		return false, slackNotPermitted
+	}
+	rctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+	writes, err := access.CanWrite(rctx, repo, login)
 	if err != nil {
-		return policy.GitHubStanding{}, slackLinkUnverified
+		return false, slackLinkUnverified
+	}
+	return writes, ""
+}
+
+// chatGitHubStanding resolves sub's GitHub login and write access on room's repository for chat
+// routes. CanRead is left false because chat write gates check CanWrite and never depend on read.
+func chatGitHubStanding(ctx context.Context, id *ghidentity.Resolver, access *repoaccess.Checker,
+	room *v1alpha1.Room, sub string) (policy.GitHubStanding, string) {
+	if room == nil || room.Spec.Repository == "" || id == nil || access == nil {
+		return policy.GitHubStanding{}, slackNotPermitted
+	}
+	login, reject := chatGitHubLogin(ctx, id, room, sub)
+	if reject != "" {
+		return policy.GitHubStanding{}, reject
+	}
+	writes, reject := chatGitHubCanWrite(ctx, access, room.Spec.Repository, login)
+	if reject != "" {
+		return policy.GitHubStanding{}, reject
 	}
 	return policy.GitHubStanding{
 		Login:        login,
-		CanRead:      writes,
 		CanWrite:     writes,
 		IsMaintainer: writes && policy.IsGitHubApprover(room, login),
 	}, ""

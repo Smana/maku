@@ -420,6 +420,15 @@ func TestResolveWithGitHub(t *testing.T) {
 			wantRole: Watcher,
 		},
 		{
+			name:     "room without repository ignores CanRead too under zero Groups",
+			groups:   Groups{},
+			room:     noRepoRoom,
+			p:        humanP("human:bob"),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "bob", CanRead: true, CanWrite: true, IsMaintainer: true},
+			wantRole: None,
+		},
+		{
 			name:     "sponsored principal ignores GitHubStanding and stays Watcher",
 			groups:   g,
 			room:     factoryRoom,
