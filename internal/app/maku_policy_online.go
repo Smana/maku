@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
@@ -30,6 +31,7 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 	repository := fs.String("repository", "", "owner/name")
 	since := fs.String("since", "", "merged since a YYYY-MM-DD or RFC3339 date")
 	output := fs.String("output", "", "json")
+	exception := fs.String("exception", "", "promote under this approved exception's minimum")
 	pos, err := flags(fs, args)
 	if err != nil {
 		return err
@@ -106,7 +108,7 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 		if *repository == "" || len(pos) != 1 {
 			return errors.New("policy promote takes a policy name and --repository owner/name")
 		}
-		reply, err := client.PolicyPromote(ctx, *repository, pos[0])
+		reply, err := client.PolicyPromote(ctx, *repository, pos[0], *exception)
 		if err != nil {
 			return promoteRefusal(err)
 		}
@@ -320,9 +322,36 @@ func demotedLine(why string, promotionOpen, liftRefused bool) string {
 	return "Demoted: a merged edit relaxed this live policy" + why + ". " + next
 }
 
-// promoteLine is the command that promotes class on repository, on one inert line.
-func promoteLine(class, repository string) string {
-	return "Promote: maku policy promote " + oneLine(class) + " --repository " + oneLine(repository)
+// promoteLine is the command that promotes class on repository, under exception when one is
+// named, on one inert line.
+func promoteLine(class, repository, exception string) string {
+	line := "Promote: maku policy promote " + oneLine(class) + " --repository " + oneLine(repository)
+	if exception = oneLine(exception); exception != "" {
+		line += " --exception " + exception
+	}
+	return line
+}
+
+// usableException is the approved, unexpired exception of class whose minimum e meets, as the class
+// card reads it: under it an ineligible policy may be promoted.
+func usableException(es []makucli.Exception, class string, e *evidence.Evidence, now time.Time) (makucli.Exception, bool) {
+	if e == nil || e.Bad > 0 || e.Drill != evidence.DrillPassed {
+		return makucli.Exception{}, false
+	}
+	for _, x := range es {
+		if x.Class == class && x.State == "approved" && x.ExpiresAt != nil && x.ExpiresAt.After(now) && e.Clean >= x.Minimum {
+			return x, true
+		}
+	}
+	return makucli.Exception{}, false
+}
+
+// recordOpen is whether the broker holds an open promotion record of class: requested, or with its
+// pull request opened. The broker refuses a second request then (promotion_open).
+func recordOpen(ps []makucli.PromotionRecord, class string) bool {
+	return slices.ContainsFunc(ps, func(p makucli.PromotionRecord) bool {
+		return p.Class == class && (p.State == "requested" || p.State == "pr_opened")
+	})
 }
 
 // heldWords is the class card's promotion sentence for a policy the repository's own file holds.
@@ -446,10 +475,11 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	if strings.Count(repository, "/") != 1 {
 		return fmt.Errorf("policy explain: %q is not owner/name", repository)
 	}
-	rep, err := client.PolicyRepository(ctx, repository)
+	page, err := client.PolicyRepositoryPage(ctx, repository)
 	if err != nil {
 		return err
 	}
+	rep := page.Report
 	i := slices.IndexFunc(rep.Classes, func(c evidence.ClassReport) bool { return c.Class == policy })
 	if i < 0 {
 		return fmt.Errorf("policy explain: %s has no policy %q", repository, policy)
@@ -474,9 +504,22 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	case held && c.Mode == "shadow":
 		lines = append(lines, heldWords)
 	}
+	// Eligible under an approved exception, as the card counts it: its blockers are the default
+	// minimum's, so they give way to the exception's line.
+	var exc makucli.Exception
+	underException := false
+	if c.Evidence != nil && !c.Evidence.Eligible {
+		exc, underException = usableException(page.Exceptions, c.Class, c.Evidence, time.Now())
+	}
 	if e := c.Evidence; e != nil && c.Meaning != nil {
 		lines = append(lines, meaning.Progress(c.Mode, *c.Meaning, countsOf(e)))
+		if underException {
+			lines = append(lines, fmt.Sprintf("Eligible to promote under exception %s (%d agreed decisions required).", oneLine(exc.ID), exc.Minimum))
+		}
 		for _, code := range e.Blockers {
+			if underException {
+				break
+			}
 			says, next := meaning.Blocker(code, countsOf(e), meaning.InForce)
 			if next != "" {
 				says += " " + next
@@ -488,9 +531,15 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 		lines = append(lines, words)
 	}
 	// The command is offered where the card offers its button: a proposal maku can open (the file
-	// binds the class and maku can write its line), evidence that is eligible, and no open promotion.
-	if held && c.Mode == "shadow" && !promotionOpen && c.Proposal != nil && c.Evidence != nil && c.Evidence.Eligible {
-		lines = append(lines, promoteLine(c.Class, repository))
+	// binds the class and maku can write its line), evidence that is eligible or meets an approved
+	// exception, and no open promotion, the factory's or the broker's own record.
+	eligible := c.Evidence != nil && (c.Evidence.Eligible || underException)
+	if held && c.Mode == "shadow" && !promotionOpen && !recordOpen(page.Promotions, c.Class) && c.Proposal != nil && eligible {
+		id := ""
+		if underException {
+			id = exc.ID
+		}
+		lines = append(lines, promoteLine(c.Class, repository, id))
 	}
 	lines = append(lines, "The words: https://github.com/Smana/maku/blob/main/docs/merge-policies.md#holds-agreed-signal-checked")
 	_, err = fmt.Fprintln(r.Out, strings.Join(lines, "\n"))
