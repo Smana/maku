@@ -33,6 +33,8 @@ const (
 	// clockSkew is how far the factory's clock, which stamps EvidenceAt, may run ahead of GitHub's,
 	// which stamps MergedAt: evidence counts as read after a merge only past it.
 	clockSkew = 30 * time.Second
+	// undecidedAfter is how long a merge may wait for a decision before each pass says so at warn.
+	undecidedAfter = time.Hour
 	// liftSettle is how long after a recognised decision a replica's demotion may have been first
 	// read and still be lifted by it: it covers followers reading the merged file after the leader
 	// decides (one or two fence periods). A demotion first read later is a later edit of the
@@ -285,6 +287,8 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	default:
 		return nil
 	}
+	var stuck string // why this pass leaves a verified merge undecided, a code for warnUndecided
+	defer func() { r.warnUndecided(repository, in, pr, stuck) }()
 	// RP2.2-RP2.4: the commit the factory wrote, authored by the writer App, from this repository.
 	if pr.CrossRepository || pr.HeadSHA != in.Head || in.OpenedBy == "" || !forge.SameLogin(pr.Author, in.OpenedBy) {
 		return r.changed(ctx, f, repository, in, pr, mergedChanged)
@@ -292,6 +296,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	rep, err := r.Reports.Report(ctx, repository)
 	if err != nil || rep.DefaultBranch == "" {
 		r.count(ctx, repository, in, OutcomeUnreadable, pr) // RP6: retried next pass, never lifted
+		stuck = OutcomeUnreadable
 		return nil
 	}
 	if pr.BaseRef != rep.DefaultBranch {
@@ -304,6 +309,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	ev, ok := classEvidence(rep, in.Class)
 	if !ok {
 		r.count(ctx, repository, in, OutcomeUnreadable, pr)
+		stuck = OutcomeUnreadable
 		return nil
 	}
 	// A veto that landed between open and merge is in no evidence read before the merge: decide
@@ -322,6 +328,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		}
 		r.log().Debug("repository merge policy promotion waits for evidence read after the merge", "repository", repository,
 			"class", in.Class, "pr", in.PullRequest, "head", in.Head)
+		stuck = "awaits_evidence"
 		return errAwaitsEvidence
 	}
 	if veto := vetoOf(ev); veto != "" { // RP6: the vetoes again, not the count
@@ -333,6 +340,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	// and the next pass decides again with the same hash.
 	served, ok := r.Watch.Served(repository, in.Class)
 	if !ok {
+		stuck = "class_unresolved"
 		return nil // no valid read resolves the class yet
 	}
 	var lifted string
@@ -347,6 +355,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		// Nothing demoted here, but a follower may hold the relaxation demoted: the file the lift was
 		// opened against, not the merged annotation, which no replica demoted.
 		if !isSHA256(in.DemotedHash) {
+			stuck = "no_demoted_file"
 			return nil // nothing a follower could lift: decide nothing
 		}
 		lifted = in.DemotedHash
@@ -357,6 +366,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		// recorded, not the file served here, which a later commit may have moved on.
 		h, err := mergedFile(ctx, f, pr)
 		if err != nil || h == "" {
+			stuck = "merged_file_unread"
 			return err // unread: decide nothing, the next pass reads it again
 		}
 		lifted = h
@@ -364,6 +374,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionClassChanged, Outcome: OutcomeClassChanged}, pr)
 		return err
 	default:
+		stuck = "not_read_yet"
 		return nil // the watcher has not read the merged file yet
 	}
 	stored, wrote, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionRecognized, LiftedHash: lifted, Outcome: OutcomeRecognized}, pr)
@@ -372,6 +383,17 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	}
 	r.reapply(ctx, repository, stored) // the lift every replica makes, the leader's first, on the intent as written
 	return nil
+}
+
+// warnUndecided says at warn that a verified merge is still undecided more than undecidedAfter
+// after GitHub merged it, once per pass, with a reason code: an intent that never settles (an
+// invalid file never resolves the class) would otherwise wait silently. Ids and codes only.
+func (r *Recognizer) warnUndecided(repository string, in factoryv1.PromotionIntent, pr forge.PR, reason string) {
+	if reason == "" || pr.MergedAt.IsZero() || r.now().Sub(pr.MergedAt) <= undecidedAfter {
+		return
+	}
+	r.log().Warn("repository merge policy promotion merged but undecided", "repository", repository, "class", in.Class,
+		"pr", in.PullRequest, "head", in.Head, "reason", reason)
 }
 
 // isSHA256 is whether h reads as a SHA-256 in lower-case hex, as a policy file's hash is written.

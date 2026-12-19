@@ -970,3 +970,59 @@ func TestEvidenceReadDuringAPass(t *testing.T) {
 		t.Fatal("the waiting repository's read did not kick after the passes")
 	}
 }
+
+// M1: a merge left undecided for more than an hour is said at warn once per pass, with its
+// repository, class, pull request and a reason code, so an intent that will never settle (an
+// invalid file, evidence that never reads) is visible. Within the hour, it waits quietly.
+func TestRecognizeWarnsOnAMergeLongUndecided(t *testing.T) {
+	const invalidFile = "mergePolicies: [nope\n"
+	for name, tc := range map[string]struct {
+		merged time.Duration // before heldNow
+		before func(t *testing.T, r *heldRig)
+		warns  int
+		reason string
+	}{
+		"an invalid file two hours after the merge": {merged: 2 * time.Hour, warns: 2, reason: "class_unresolved",
+			before: func(t *testing.T, r *heldRig) { r.watch.Observe(t.Context(), heldRepo, []byte(invalidFile)) }},
+		"no evidence read two hours after the merge": {merged: 2 * time.Hour, warns: 2, reason: "awaits_evidence",
+			before: func(_ *testing.T, r *heldRig) {
+				at := heldNow.Add(-3 * time.Hour)
+				r.report.EvidenceAt = &at
+			}},
+		"an invalid file within the hour of the merge": {merged: 30 * time.Minute,
+			before: func(t *testing.T, r *heldRig) { r.watch.Observe(t.Context(), heldRepo, []byte(invalidFile)) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			tc.before(t, r)
+			pr := mergedPR()
+			pr.MergedAt = heldNow.Add(-tc.merged)
+			var logs bytes.Buffer
+			rec := r.recognizer(&fakePRForge{pr: pr})
+			rec.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			for range 2 {
+				if err := rec.RecognizeOnce(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if in, _ := r.intent(); in.State != factoryv1.PromotionOpen {
+				t.Fatalf("decided: %+v", in)
+			}
+			out := logs.String()
+			if n := strings.Count(out, "level=WARN"); n != tc.warns {
+				t.Fatalf("%d warnings, want %d:\n%s", n, tc.warns, out)
+			}
+			if tc.warns > 0 {
+				for _, want := range []string{"reason=" + tc.reason, "pr=93", "class=docs-links", "repository=" + heldRepo} {
+					if !strings.Contains(out, want) {
+						t.Fatalf("no %q in:\n%s", want, out)
+					}
+				}
+			}
+			if strings.Contains(out, prText) {
+				t.Fatalf("pull request text leaked:\n%s", out)
+			}
+		})
+	}
+}
