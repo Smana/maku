@@ -391,24 +391,37 @@ func (w *Watch) Demotions(repository string) map[string]Demotion {
 	return out
 }
 
-// LiftDemotion clears a class's demotion (for example after a promotion PR merges).
-func (w *Watch) LiftDemotion(ctx context.Context, repository, class string) {
+// LiftDemotion lifts class's demotion when, and only when, the class the current read resolves
+// hashes to want (RP10): the promotion's recognizer calls it once the merge is verified. A
+// demotion seeded from status (no relaxed class yet) compares against the current read too, and
+// waits while there is none. It returns whether a demotion was lifted; it does nothing when the
+// class is not demoted. The tightening lift (demote) and the "no longer live" lift (observe)
+// are unchanged: each ends in the same delete, and the first one wins.
+func (w *Watch) LiftDemotion(ctx context.Context, repository, class, want string) bool {
+	if want == "" {
+		return false
+	}
 	key := strings.ToLower(repository)
 	w.mu.Lock()
-	_, ok := w.demoted[key][class]
+	_, demoted := w.demoted[key][class]
+	s, read := w.state[key]
+	r, resolved := s.Classes[class]
+	ok := demoted && read && s.Err == nil && resolved && Digest(r) == want
 	if ok {
 		delete(w.demoted[key], class)
 	}
 	w.mu.Unlock()
 	if !ok {
-		return
+		return false
 	}
 	if w.Metrics != nil {
 		w.Metrics.PolicyDemoted(ctx, repository, class, false)
 	}
+	w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", s.Hash)
 	if w.OnDemotionChange != nil {
 		w.OnDemotionChange()
 	}
+	return true
 }
 
 // demote compares a cut-over repository's new valid file with its last (MP8), under w.mu: a
