@@ -285,7 +285,9 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
         try {
           const out = (await post("/api/policy/promotions", { repository: r.repository, class: c.class, ...(exc && !e.eligible ? { exceptionId: exc.id } : {}) }, ctx.get)) as { promotion: Promotion; proposal: Proposal; command?: string };
           if (out.promotion.pullRequestURL) showPromotionPR(ctx.main, out.promotion.pullRequestURL);
-          else showProposal(ctx.main, out.proposal, out.command, policyState(r) === "repository");
+          // A demoted class's file already says live: only maku's pull request lifts it, so it is
+          // held whatever the authority reads.
+          else showProposal(ctx.main, out.proposal, out.command, policyState(r) === "repository" || c.reason === "relaxed");
         } catch (err) {
           ctx.say.textContent = explainRefusal(err, e);
           b.disabled = false;
@@ -332,8 +334,8 @@ export function intentLine(i: PromotionIntent | undefined, c: ClassReport, repos
     case "vetoed":
       if (i.reason === "merged_by_other") words = `${n} was merged by someone who is not a maintainer here: the policy runs in shadow.`;
       else {
-        const why = i.reason ? ` ${blockerLine(i.reason, c.evidence ?? { clean: 0, minimum: 0, bad: 1 }).says}` : "";
-        words = `${n} merged but did not promote.${why}`;
+        const l = i.reason ? blockerLine(i.reason, c.evidence) : undefined;
+        words = `${n} merged but did not promote${!l ? "." : l.unknown ? ` (${l.code}).` : `. ${l.says}`}`;
       }
       break;
     case "recognized": words = `Live since ${n}.`; break;

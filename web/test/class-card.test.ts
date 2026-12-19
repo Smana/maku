@@ -270,6 +270,7 @@ describe("a class card", () => {
     ["vetoed", "merged_by_other", "#93 was merged by someone who is not a maintainer here: the policy runs in shadow."],
     ["vetoed", "no_drill", "#93 merged but did not promote. No rollback drill on this repository yet."],
     ["vetoed", undefined, "#93 merged but did not promote."],
+    ["vetoed", "brand_new_reason", "#93 merged but did not promote (brand_new_reason)."],
     ["recognized", undefined, "Live since #93."],
   ])("says the factory's promotion pull request in state %s (%s)", (state, reason, words) => {
     const p = page();
@@ -294,6 +295,33 @@ describe("a class card", () => {
     c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".promotion-intent")).toBeNull();
     expect(c.textContent).not.toContain("onerror");
+  });
+  it("says a vetoed blocker without the class's evidence in words that need no count", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.classes[0] = { ...p.report.classes[0], evidence: undefined };
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository", promotions: [
+      { class: "docs", kind: "raise", pullRequest: 93, branch: "b", head: "c".repeat(40), want: "d".repeat(64), openedBy: "m[bot]",
+        openedAt: "2026-12-19T12:00:00Z", state: "vetoed", reason: "below_minimum" }] } };
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".promotion-intent")?.textContent)
+      .toBe("#93 merged but did not promote. Needs more decisions you agree with.");
+  });
+  it.each<[string, string | undefined, string | undefined]>([
+    ["a repository-held class", "repository", undefined],
+    ["a demoted class, whatever the authority reads", undefined, "relaxed"],
+  ])("shows the promotion of %s with no pull request back as maku's to open, never a hand edit", async (_, authority, reason) => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: authority ? { authority } : {} };
+    p.report.classes[0] = { ...p.report.classes[0], ...(reason ? { reason } : {}), evidence: ev({ eligible: true, blockers: [], clean: 20 }),
+      proposal: { path: ".github/agent-factory.yaml", line: 4, file: "mode: live\n", editURL: "" } };
+    const get = (async () => new Response(JSON.stringify({ promotion: { id: "p1" }, proposal: p.report.classes[0].proposal }), { status: 201 })) as typeof fetch;
+    const cx = { ...ctx(p), get };
+    classCard(p.report.classes[0], cx).querySelector<HTMLButtonElement>("button.primary")!.click();
+    await vi.waitFor(() => expect(cx.main.querySelector(".proposal")).not.toBeNull());
+    expect(cx.main.querySelector(".proposal p")?.textContent).toBe(
+      "The policy runs in shadow until a promotion pull request maku opens on .github/agent-factory.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
+    expect(cx.main.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
   });
   it("offers no second promotion while the factory's pull request is open", () => {
     const p = page();

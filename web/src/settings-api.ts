@@ -42,7 +42,7 @@ const reasons: Record<string, string> = {
   promotion_branch_exists: "A promotion branch for this policy is left on the repository. Delete it, then promote again.",
   no_repository_object: "This repository has no Repository object to record the promotion on. Serve the repository from a Repository.",
   requester_too_long: "Your principal is longer than the 64 characters a promotion records. Promote from an account with a shorter principal.",
-  promotion_unavailable: "The factory could not open the promotion. Retry later; if it persists, check the factory's logs and its connection to the broker.",
+  promotion_unavailable: "The factory could not be reached, or refused for a reason that is not about the promotion. Retry later; if it persists, check the factory's logs and its connection to the broker.",
   exception_unusable: "The exception is not an approved, unexpired one of this class.",
   minimum_not_below: "An exception's minimum is below the configured one, and at least 1.",
   justification_length: "A justification is 20 to 2,000 characters.",
@@ -57,10 +57,10 @@ export function explain(code: string): string {
 }
 
 // explainRefusal is a refused call in words: a not_eligible that names its blockers says each one
-// with its next step, read against the class's evidence; any other refusal is explain's.
+// with its next step, counted from the class's evidence when given; any other refusal is explain's.
 export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad">): string {
   if (err instanceof Refusal && err.message === "not_eligible" && err.blockers.length) {
-    const lines = err.blockers.map((b) => blockerLine(b, e ?? { clean: 0, minimum: 0, bad: 0 }));
+    const lines = err.blockers.map((b) => blockerLine(b, e));
     return `Not eligible to promote: ${lines.map((l) => l.next ? `${l.says} ${l.next}` : l.says).join(" ")}`;
   }
   return explain(err instanceof Error ? err.message : String(err));
