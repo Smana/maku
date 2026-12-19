@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="Electron">
-  <diagram id="Kpx83pUSl2k6E0AR6XX5" name="pageWithNumber">
+  <diagram id="lS7jOXnE9XKWTkrmDgUc" name="pageWithNumber">
     <mxGraphModel dx="-658" dy="-154" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -118,7 +118,7 @@
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <UserObject label="thread line, end line edited in place" mermaidId="e:A-&gt;S#1" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="thread line, end line edited in place" id="15">
+        <UserObject label="live root message + thread updates" mermaidId="e:A-&gt;S#1" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="live root message + thread updates" id="15">
           <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
