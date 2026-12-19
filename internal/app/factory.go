@@ -855,7 +855,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				return nil, false
 			}
 			return c.merger, true
-		}, Intents: statusWriter, Writer: conns.promotionWriter(live), Metrics: m, Now: time.Now}
+		}, Intents: statusWriter, Writer: conns.promotionWriter(live), Metrics: m, Now: time.Now, Evidence: ev}
 		if policyWatch != nil { // a nil *Watch in the interface would not read as nil
 			promotions.Watch = policyWatch
 		}

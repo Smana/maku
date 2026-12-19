@@ -736,6 +736,36 @@ func TestOpenLiftsADemotedClass(t *testing.T) {
 	}
 }
 
+// A refusal on evidence read against an older file asks for one fresh read, so a retry soon after
+// is decided on it; no reader is fine, and a refusal for another reason or an open asks none.
+func TestOpenOnStaleEvidenceAsksForARead(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(r *heldRig)
+		want   error
+		reads  int
+	}{
+		{name: "evidence read against an older file asks for one read", want: ErrPolicyMoving, reads: 1,
+			mutate: func(r *heldRig) { r.report.EvidenceFileHash = hashOf(liveFile) }},
+		{name: "a file the watcher has not read asks for none", want: ErrPolicyMoving,
+			mutate: func(r *heldRig) { r.git.file = liveFile }},
+		{name: "an open asks for none", mutate: func(*heldRig) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			reads := &fakeEvidenceReads{}
+			r.s.Evidence = reads
+			tc.mutate(r)
+			if _, err := r.open(t); !errors.Is(err, tc.want) && (tc.want != nil || err != nil) {
+				t.Fatalf("err %v (want %v)", err, tc.want)
+			}
+			if len(reads.since) != tc.reads || (tc.reads > 0 && !reads.since[0].Equal(heldNow)) {
+				t.Fatalf("reads %v, want %d at %s", reads.since, tc.reads, heldNow)
+			}
+		})
+	}
+}
+
 // stickyDemotions is a watcher that still holds demotions a read has since lifted: the report and
 // the watcher one read apart.
 type stickyDemotions struct {

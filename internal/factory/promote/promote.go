@@ -158,6 +158,9 @@ type Service struct {
 	Writer  func(repository string) (RepoGit, string, bool)
 	Metrics Recorder
 	Now     func() time.Time
+	// Evidence, when set, is asked for a fresh evidence read when a promotion is refused because
+	// the evidence was read against an older file, so a retry soon after can be decided.
+	Evidence EvidenceReads
 }
 
 // Result is a promotion PR, or the command to open it when gitops is not configured. Kind and Head
@@ -368,8 +371,14 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	}
 	snap, read := s.Watch.Snapshot(rc.Name)
 	sum := sha256.Sum256([]byte(raw))
-	if !exists || !read || snap.Err != nil || snap.Hash != hex.EncodeToString(sum[:]) || rep.EvidenceFileHash != snap.Hash {
-		return Result{}, ErrPolicyMoving // RP5: decide on the very file the gate serves and the evidence read
+	if !exists || !read || snap.Err != nil || snap.Hash != hex.EncodeToString(sum[:]) {
+		return Result{}, ErrPolicyMoving // RP5: decide on the very file the gate serves
+	}
+	if rep.EvidenceFileHash != snap.Hash { // and on evidence read against it
+		if s.Evidence != nil {
+			s.Evidence.ReadSince(ctx, rc.Name, s.now()) // so a retry soon after is decided
+		}
+		return Result{}, ErrPolicyMoving
 	}
 	held, err := s.heldFor(rc.Name, req.Class, kind)
 	if err != nil {
