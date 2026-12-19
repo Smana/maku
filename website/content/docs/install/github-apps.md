@@ -24,7 +24,7 @@ Each key is a Secret with the keys `app_id` and `private_key`. The chart
 ([`charts/maku-factory`](https://github.com/Smana/maku/blob/main/charts/maku-factory/README.md)) mounts it and writes the config keys
 that read it:
 
-![Github Apps. factory,; apps.agents.existingSecret,; apps.factory.existingSecret,; apps.merger.existingSecret,; run pods,; GitHub,; apps.agents.existingSecret, to factory,: /etc/agent-factory-agents; apps.factory.existingSecret, to factory,: /etc/agent-factory-github; apps.merger.existingSecret, to factory,: separate mode only, /etc/agent-factory-merger; and 3 more](/images/diagrams/docs-install-github-apps-github-apps.svg)
+![Github Apps. factory; apps.agents.existingSecret; apps.factory.existingSecret; apps.merger.existingSecret; run pods; GitHub; apps.agents.existingSecret to factory: /etc/agent-factory-agents; apps.factory.existingSecret to factory: /etc/agent-factory-github; apps.merger.existingSecret to factory: separate mode only, /etc/agent-factory-merger; and 3 more](/images/diagrams/docs-install-github-apps-github-apps.svg)
 
 ## The agents App
 

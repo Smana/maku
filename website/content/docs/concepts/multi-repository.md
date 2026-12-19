@@ -15,7 +15,7 @@ files and admits only while every repository involved passes the
 [execution prerequisites](#execution-prerequisites); a repository that does not leaves the family
 drafted and confirmed, but not started.
 
-![Multi Repository. coordination_plan (MCP),; PUT /v1/coordinations/{task}/draft,; parent Task: Coordinating,; POST .../confirmations: parent + each child's maintainer,; parent issue + one issue per child,; child A: its repository's gate,; child B: admitted once A's artifact landed,; integration Task: triager on the primary, no branch,; parent Done,; and 3 more](/images/diagrams/docs-concepts-multi-repository-multi-repository.svg)
+![Multi Repository. coordination_plan (MCP); PUT /v1/coordinations/{task}/draft; parent Task: Coordinating; POST .../confirmations: parent + each child's maintainer; parent issue + one issue per child; child A: its repository's gate; child B: admitted once A's artifact landed; integration Task: triager on the primary, no branch; parent Done; and 3 more](/images/diagrams/docs-concepts-multi-repository-multi-repository.svg)
 
 ## The switch
 

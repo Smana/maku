@@ -10,7 +10,7 @@ aliases:
 The factory can offer the [scoper]({{< relref "/docs/concepts/glossary.md#glossary" >}}) approved workflows and record which one each task used. This
 walkthrough adds a default workflow and a frontier one to the [quickstart demo]({{< relref "/docs/get-started/quickstart.md" >}}). It changes no model or App secret.
 
-![Team Evaluation. Scoper recommends, review-frontier,; evaluation.mode,; Task runs review-frontier, source: scoper · cohort: treatment,; Task runs review-floor, recommended: review-frontier,; maku_factory_profile_recommendations_total, maku_factory_task_outcomes_total,; evaluation.mode, to Task runs review-frontier, source: scoper · cohort: treatment,: apply; and 1 more](/images/diagrams/docs-get-started-team-evaluation-team-evaluation.svg)
+![Team Evaluation. Scoper recommends, review-frontier; evaluation.mode; Task runs review-frontier, source: scoper · cohort: treatment; Task runs review-floor, recommended: review-frontier; maku_factory_profile_recommendations_total, maku_factory_task_outcomes_total; evaluation.mode to Task runs review-frontier, source: scoper · cohort: treatment: apply; and 1 more](/images/diagrams/docs-get-started-team-evaluation-team-evaluation.svg)
 
 Create `.demo/evaluation.yaml`, replacing the repository, maintainer and App login placeholders and
 keeping the repository's existing values if you changed them. Helm replaces the repository list whole,

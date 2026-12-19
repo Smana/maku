@@ -75,7 +75,7 @@ For a `Factory` without `mergeDefaults`, `--merge-defaults=false` writes the fou
 
 ## Preflight CLI permissions and checks
 
-![Preflight CLI permissions and checks. maku preflight,; preflight Job, in-cluster checks,; outside checks:, web and Slack hosts,; one table by seam,, exit 0, 1 (fail) or 2,; maku preflight, to preflight Job, in-cluster checks,: creates a Job, from the release's CronJob; preflight Job, in-cluster checks, to maku preflight,: report in its log; and 1 more](/images/diagrams/docs-reference-support-preflight-cli-permissions-and-checks.svg)
+![Preflight CLI permissions and checks. maku preflight; preflight Job, in-cluster checks; outside checks: web and Slack hosts; one table by seam, exit 0, 1 (fail) or 2; maku preflight to preflight Job, in-cluster checks: creates a Job, from the release's CronJob; preflight Job, in-cluster checks to maku preflight: report in its log; and 1 more](/images/diagrams/docs-reference-support-preflight-cli-permissions-and-checks.svg)
 
 
 It adds the checks that only your machine can make, the `cli` rows of the table below: each hostname

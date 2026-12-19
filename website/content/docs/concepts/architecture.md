@@ -23,7 +23,7 @@ change `.agents/skills/`. Every model call crosses the **model gateway** (agentg
 holds the provider keys. Nothing dials into a sandbox: every connection from the runs namespace is
 one the pod opens.
 
-![Architecture. Browser, web UI,; maku CLI,; Coding agent, (Claude Code, Codex, OpenCode…),; Slack,; maku-broker, :8080 UI + /mcp · :8443 · :8090,; maku-factory, reconciler · issue, project and routine pollers, meter · applier · API :8082,; maku-slack, (internal/chat),; Postgres, room logs,; AgentRun pod, harness · maku-bridge · browser + gate,; maku-run-controller, + egress proxy,; and 12 more](/images/diagrams/docs-concepts-architecture-architecture.svg)
+![Architecture. Browser, web UI; maku CLI; Coding agent, (Claude Code, Codex, OpenCode…); Slack; maku-broker, :8080 UI + /mcp · :8443 · :8090; maku-factory, reconciler · issue, project and routine pollers, meter · applier · API :8082; maku-slack, (internal/chat); Postgres, room logs; runs namespace · gVisor; AgentRun pod, harness · maku-bridge · browser + gate; and 13 more](/images/diagrams/docs-concepts-architecture-architecture.svg)
 
 For listening ports, container images, release signing, Kubernetes resources and Go package layout, see [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}).
 
@@ -55,7 +55,7 @@ For listening ports, container images, release signing, Kubernetes resources and
 
 ## Trust boundaries
 
-![Trust boundaries. harness, 127.0.0.1:8000,; maku-bridge,; maku-broker,; maku-factory,; Postgres,; Browser, maku,, coding agent,; oauth2-proxy,; Coding agent, (direct MCP),; egress proxy,; GitHub,; model gateway,; maku-bridge, to harness, 127.0.0.1:8000,: loopback poll; maku-factory, to maku-broker,: :8443 system API; maku-broker, to Postgres,: append-only role; and 8 more](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
+![Trust boundaries. runs namespace · gVisor · default-deny; harness, 127.0.0.1:8000; maku-bridge; maku-broker; maku-factory; Postgres; Browser, maku, coding agent; oauth2-proxy; Coding agent, (direct MCP); egress proxy; GitHub; model gateway; maku-bridge to harness, 127.0.0.1:8000: loopback poll; maku-factory to maku-broker: :8443 system API; maku-broker to Postgres: append-only role; and 8 more](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
 
 | Boundary | Crossed by | Control |
 |---|---|---|
@@ -153,7 +153,7 @@ Every factory replica builds its configuration from two inputs: the config file 
 and the `Factory`, `Repository`, `MergePolicy` and `Routine` resources in `agent-system`. A change to a
 resource applies without a restart.
 
-![How the factory reads its configuration. config.yaml, (chart ConfigMap),; Factory, Repository,, MergePolicy, Routine, (agent-system),; configsource.Source, every replica,; resources.Assemble,; config.Live,; Readers, call Current() once per decision,; Subscribers, connections, fence, pollers,, meter, metrics,; and 2 more](/images/diagrams/docs-concepts-architecture-how-the-factory-reads-its-configuration.svg)
+![How the factory reads its configuration. config.yaml, (chart ConfigMap); Factory, Repository, MergePolicy, Routine, (agent-system); configsource.Source, every replica; resources.Assemble; config.Live; Readers, call Current() once per decision; Subscribers, connections, fence, pollers, meter, metrics; and 2 more](/images/diagrams/docs-concepts-architecture-how-the-factory-reads-its-configuration.svg)
 
 `Source` lists the four kinds through the uncached API reader, so a replica never serves a stale
 cache. When `Assemble` refuses an object, `Source` substitutes the last spec it accepted for that

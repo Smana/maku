@@ -54,7 +54,7 @@ The repository's default branch must contain `.github/agent-factory.yaml` with `
 
 ## Watch the loop
 
-![Watch the loop. factory/ready, on the issue,; maku-factory, triage,; Room at :8080, scoper · implementer · judge · reviewer,; Pull request, ci runs,; maku/merge-gate,; You merge,; Gate merges,; Room at :8080, scoper · implementer · judge · reviewer, to Pull request, ci runs,: the App opens; maku/merge-gate, to You merge,: shadow; maku/merge-gate, to Gate merges,: DEMO_LIVE=1](/images/diagrams/docs-get-started-quickstart-watch-the-loop.svg)
+![Watch the loop. factory/ready, on the issue; maku-factory, triage; Room at :8080, scoper · implementer · judge · reviewer; Pull request, ci runs; maku/merge-gate; You merge; Gate merges; Room at :8080, scoper · implementer · judge · reviewer to Pull request, ci runs: the App opens; maku/merge-gate to You merge: shadow; maku/merge-gate to Gate merges: DEMO_LIVE=1](/images/diagrams/docs-get-started-quickstart-watch-the-loop.svg)
 
 1. Open the seeded `class:docs-links` issue and add **`factory/ready`**. The demo factory polls issues every 15 seconds.
 2. Open **http://localhost:8080**. A room appears; its Now band says what is happening, and the rail shows its steps in order: the [scoper]({{< relref "/docs/concepts/glossary.md#glossary" >}}), the implementer, the [judge]({{< relref "/docs/concepts/glossary.md#glossary" >}}), and the reviewer (`room_verdict`). The implementer shows a **Not sandboxed** banner.

@@ -20,7 +20,7 @@ issuer. ZITADEL is one preset among others. This page covers:
 Four clients at the issuer sign in four kinds of caller, and every token ends at the broker, which
 forwards it to the factory for a second check:
 
-![Identity. browser,; oauth2-proxy,; room-broker,; maku CLI, maku mcp,; coding agent, direct,; Slack App,; agent-factory,; OIDC issuer,; browser, to oauth2-proxy,: web client (confidential); oauth2-proxy, to room-broker,: ID token + access header; maku CLI, maku mcp, to room-broker,: CLI client (public, device grant); coding agent, direct, to room-broker,: MCP client (public, PKCE); and 4 more](/images/diagrams/docs-install-identity-identity.svg)
+![Identity. browser; oauth2-proxy; room-broker; maku CLI, maku mcp; coding agent, direct; Slack App; agent-factory; OIDC issuer; browser to oauth2-proxy: web client (confidential); oauth2-proxy to room-broker: ID token + access header; maku CLI, maku mcp to room-broker: CLI client (public, device grant); coding agent, direct to room-broker: MCP client (public, PKCE); and 4 more](/images/diagrams/docs-install-identity-identity.svg)
 
 ## The presets
 

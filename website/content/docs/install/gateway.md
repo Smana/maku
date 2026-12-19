@@ -14,7 +14,7 @@ skill recommender each call it with their own projected ServiceAccount token. Th
 with a key that only the gateway holds. This page covers the seam, the values, the provider presets and
 the identity model. The chart's own [README](https://github.com/Smana/maku/blob/main/charts/maku-gateway/README.md) lists what it renders.
 
-![Gateway. listener: verify the token (issuer, exp, sub, class),; route: require the alias's audience,; backend: model forced to the alias, preset fields, key from a Secret or Workload Identity,; run pod, token aud maku-gateway.public.tier-light,; broker, tokens aud maku-gateway.client.planner, .classifier, .recommender,; and 2 more](/images/diagrams/docs-install-gateway-gateway.svg)
+![Gateway. listener: verify the token (issuer, exp, sub, class); route: require the alias's audience; backend: model forced to the alias, preset fields, key from a Secret or Workload Identity; run pod, token aud maku-gateway.public.tier-light; broker, tokens aud maku-gateway.client.planner, .classifier, .recommender; and 2 more](/images/diagrams/docs-install-gateway-gateway.svg)
 
 ## Contents
 

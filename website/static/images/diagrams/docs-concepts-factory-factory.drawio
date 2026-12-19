@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="Electron">
-  <diagram id="_O9YlBLKPwg4W5p0HzC6" name="pageWithNumber">
-    <mxGraphModel dx="-1111" dy="-80" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+  <diagram id="sB3AvKleGDQ3ajDFk5yU" name="pageWithNumber">
+    <mxGraphModel dx="-1116" dy="-80" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -20,9 +20,9 @@
             <mxGeometry height="71.0" width="201.0" x="133.5" y="250.0" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:left&quot;&gt;pull request&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:left&quot;&gt;agent/&amp;amp;lt;task&amp;amp;gt;&lt;/div&gt;" mermaidId="n:pr" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:left&quot;&gt;pull request&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:left&quot;&gt;agent/&amp;amp;lt;task&amp;amp;gt;&lt;/div&gt;" id="5">
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:left&quot;&gt;pull request&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:left&quot;&gt;agent/&amp;lt;task&amp;gt;&lt;/div&gt;" mermaidId="n:pr" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:left&quot;&gt;pull request&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:left&quot;&gt;agent/&amp;lt;task&amp;gt;&lt;/div&gt;" id="5">
           <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;rounded=1;arcSize=10;absoluteArcSize=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=50;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
-            <mxGeometry height="71.0" width="201.0" x="133.5" y="384.0" as="geometry" />
+            <mxGeometry height="71.0" width="173.0" x="147.5" y="384.0" as="geometry" />
           </mxCell>
         </UserObject>
         <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;merge gate&lt;/div&gt;" mermaidId="n:gate" mermaidBaseStyle="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;merge gate&lt;/div&gt;" id="6">

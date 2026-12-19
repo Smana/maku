@@ -14,7 +14,7 @@ operator watches and does, from the first shadow week to a demotion.
 would have done, and a maintainer merges. Only a promotion merged in Git makes a policy `live`, and
 any relaxation of a live policy drops it back to shadow until a reviewed change lifts it.
 
-![Merge Policies. shadow,; live,; demoted,; paused,; shadow, to live,: promotion PR merged; live, to demoted,: relaxing edit merged; demoted, to live,: tightening edit, or maku's promotion, merged; live, to paused,: breaker trips or merge.paused; paused, to live,: clean merges or resume; live, to shadow,: binding set back to shadow](/images/diagrams/docs-operate-merge-policies-merge-policies.svg)
+![Merge Policies. shadow; live; demoted; paused; shadow to live: promotion PR merged; live to demoted: relaxing edit merged; demoted to live: tightening edit, or maku's promotion, merged; live to paused: breaker trips or merge.paused; paused to live: clean merges or resume; live to shadow: binding set back to shadow](/images/diagrams/docs-operate-merge-policies-merge-policies.svg)
 
 ## Before a promotion: the shadow tally {#shadow-tally}
 
@@ -87,7 +87,7 @@ change, and records the commit in `Repository.status.promotions`. A maintainer m
 still demotes the policy when it reads the file. It lifts that demotion once all of these hold, read
 from GitHub:
 
-![Promotion on a repository that keeps its own file. Promote to live:, PR opened as the writer App,; Commit recorded in, Repository.status.promotions,; A maintainer merges it,; Facts verified, on GitHub,; Demotion lifted:, policy live,; changed,; class_changed,; vetoed,; Facts verified, on GitHub, to Demotion lifted:, policy live,: all hold; and 3 more](/images/diagrams/docs-operate-merge-policies-promotion-on-a-repository-that-keeps-its-own-file.svg)
+![Promotion on a repository that keeps its own file. Promote to live: PR opened as the writer App; Commit recorded in, Repository.status.promotions; A maintainer merges it; Facts verified, on GitHub; Demotion lifted: policy live; changed; class_changed; vetoed; Facts verified, on GitHub to Demotion lifted: policy live: all hold; and 3 more](/images/diagrams/docs-operate-merge-policies-promotion-on-a-repository-that-keeps-its-own-file.svg)
 
 | Fact | Why |
 |---|---|

@@ -83,7 +83,7 @@ The exact column list of the `UPDATE` grant and the trigger's error messages are
 
 A queued message's row:
 
-![The guarantees. queued,; removed,; promoted,; consumed,; queued, to removed,: its author or the driver, or an edit by its author; queued, to promoted,: the driver, as steering for the running run; queued, to consumed,: the next run's brief](/images/diagrams/docs-reference-room-log-the-guarantees.svg)
+![The guarantees. queued; removed; promoted; consumed; queued to removed: its author or the driver, or an edit by its author; queued to promoted: the driver, as steering for the running run; queued to consumed: the next run's brief](/images/diagrams/docs-reference-room-log-the-guarantees.svg)
 
 An edit (`maku queue edit`, the `notes` tool's `edit`, or the room's dock) is one transaction: the new text is enqueued by the same author, `causedBy` the old note, and the old one moves to `removed` with `state_changed{queued_removed, ref, replacedBy}`. Only the author may edit; the driver may remove someone else's note, never rewrite it.
 
@@ -193,7 +193,7 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 
 ## Migrations with Atlas
 
-![Migrations with Atlas. internal/store/migrations/*.sql, embedded in maku-broker,; init container, maku-broker migrate, (rooms_owner DSN),; rooms database,; maku-broker serve, (rooms_broker DSN),; refuses to start,; init container, maku-broker migrate, (rooms_owner DSN), to rooms database,: applies in name order,, records each file's SHA-256; and 1 more](/images/diagrams/docs-reference-room-log-migrations-with-atlas.svg)
+![Migrations with Atlas. internal/store/migrations/*.sql, embedded in maku-broker; init container, maku-broker migrate, (rooms_owner DSN); rooms database; maku-broker serve, (rooms_broker DSN); refuses to start; init container, maku-broker migrate, (rooms_owner DSN) to rooms database: applies in name order, records each file's SHA-256; and 1 more](/images/diagrams/docs-reference-room-log-migrations-with-atlas.svg)
 
 | Item | Where |
 |---|---|
