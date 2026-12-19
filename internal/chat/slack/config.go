@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -94,14 +95,21 @@ type Channel struct {
 	// Approvals draws this channel's forge.push approvals as a card with two buttons (v3.x Slack push
 	// approval D14). Off, the thread keeps today's line and a press answers not_enabled.
 	Approvals bool `json:"approvals,omitempty" yaml:"approvals,omitempty"`
-	// Intents is the second reading of a filed thread's replies (natural-language intents, SI20):
-	// off (the default), shadow or on. It narrows the broker's own mode, which stays the authority.
-	// Shadow classifies a requester's reply tier 0 does not know, counts and logs it, and posts today's
-	// unknown line. On lets a label the broker does not mark shadow act: a read answers, a write posts
-	// its author-only Confirm (behind IntentActions), never an action.
+	// FeedMode controls universal repository channel feed threads (D8): "all" (default, opens at
+	// room.task_triaged or later meaningful events), "quiet" (opens at PR opened, waiting for human,
+	// or escalated end), or "off".
+	FeedMode string `json:"feedMode,omitempty" yaml:"feedMode,omitempty"`
+	// SyncTeamComments mirrors human Team comments bidirectionally with bound non-DM threads in this
+	// channel (D9). Defaults to true when FeedMode != "off", false when FeedMode == "off".
+	SyncTeamComments *bool `json:"syncTeamComments,omitempty" yaml:"syncTeamComments,omitempty"`
+	// ProjectCards maintains one live-edited Project card per umbrella repository served by this
+	// channel (D11). Defaults to true when FeedMode != "off", false when FeedMode == "off".
+	ProjectCards *bool `json:"projectCards,omitempty" yaml:"projectCards,omitempty"`
+	// Intents is deprecated (D7): Tier-1 LLM classification is retired. Accepted for one release
+	// cycle with a startup deprecation warning and no-op behavior.
 	Intents string `json:"intents,omitempty" yaml:"intents,omitempty"`
-	// CollectReplies is the channel's agreement that its replies are stored with their label for
-	// retentionDays (SI19). Without it nothing a person typed here is kept. It needs intents.
+	// CollectReplies is deprecated (D7): Tier-1 reply collection is retired. Accepted for one
+	// release cycle with a startup deprecation warning and no-op behavior.
 	CollectReplies bool `json:"collectReplies,omitempty" yaml:"collectReplies,omitempty"`
 	// IntentActions is the App's per-action switch for the write intents (SI21): any of stop, retry,
 	// answer, steer, amend, plan and split, each once. Each turns on its tier 0 phrase or capture and
@@ -145,15 +153,40 @@ func (u UpkeepChannel) notifies(t string) bool {
 // room.reverted edit the thread's one end line rather than posting a separate line by default.
 var defaultNotify = []string{"room.task_triaged", "room.waiting_for_human", "room.pr_opened", "room.stepped_up", "room.ended"}
 
-// The values of a channel's intents switch (SI20).
+// The deprecated values of a channel's intents switch (retired in D7, accepted for one cycle).
 const (
 	IntentsOff    = "off"
 	IntentsShadow = "shadow"
 	IntentsOn     = "on"
 )
 
-// intentsServed reports whether tier 1 reads this channel's unknown replies: shadow or on.
-func (c Channel) intentsServed() bool { return c.Intents == IntentsShadow || c.Intents == IntentsOn }
+// The values of a channel's universal repository feed mode (D8).
+const (
+	FeedModeAll   = "all"
+	FeedModeQuiet = "quiet"
+	FeedModeOff   = "off"
+)
+
+func (c Channel) feedMode() string {
+	if c.FeedMode == "" {
+		return FeedModeAll
+	}
+	return c.FeedMode
+}
+
+func (c Channel) syncTeamComments() bool {
+	if c.SyncTeamComments != nil {
+		return *c.SyncTeamComments
+	}
+	return c.feedMode() != FeedModeOff
+}
+
+func (c Channel) projectCards() bool {
+	if c.ProjectCards != nil {
+		return *c.ProjectCards
+	}
+	return c.feedMode() != FeedModeOff
+}
 
 // actsOn reports whether act (one of intentActionNames) is turned on in this channel's
 // intentActions, independent of the channel's intents switch.
@@ -203,7 +236,13 @@ func LoadConfig(path string) (Config, error) {
 // quoted "yes" into a bool and names no key when a scalar stands where a list belongs, so both are
 // checked on the document first: the error names the key, and nothing but true or false is a switch.
 var (
-	boolKeys = map[string]bool{"approvals": true, "collectReplies": true, "allowUnsignedDecisions": true}
+	boolKeys = map[string]bool{
+		"approvals":              true,
+		"collectReplies":         true,
+		"allowUnsignedDecisions": true,
+		"syncTeamComments":       true,
+		"projectCards":           true,
+	}
 	listKeys = map[string]bool{"repositories": true, "routines": true, "notify": true, "intentActions": true, "scopes": true}
 )
 
@@ -244,7 +283,46 @@ func (c *Config) ApplyDefaults() {
 		case "true":
 			ch.Intents = IntentsOn
 		}
+		switch ch.FeedMode {
+		case "":
+			ch.FeedMode = FeedModeAll
+		case "false":
+			ch.FeedMode = FeedModeOff
+		}
+		if ch.SyncTeamComments == nil {
+			v := ch.FeedMode != FeedModeOff
+			ch.SyncTeamComments = &v
+		}
+		if ch.ProjectCards == nil {
+			v := ch.FeedMode != FeedModeOff
+			ch.ProjectCards = &v
+		}
 		c.Channels[id] = ch
+	}
+}
+
+// WarnDeprecated logs structured deprecation warnings for retired Tier-1 config keys
+// (channels.<id>.intents and channels.<id>.collectReplies, D7). Both keys remain accepted for one
+// release cycle as no-ops so existing Helm configs do not fail strict decoding on upgrade.
+func (c Config) WarnDeprecated(log *slog.Logger) {
+	if log == nil {
+		return
+	}
+	ids := make([]string, 0, len(c.Channels))
+	for id := range c.Channels {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		ch := c.Channels[id]
+		if ch.Intents != "" {
+			log.Warn("channels.<id>.intents is deprecated and ignored: Tier-1 intent classification is retired (D7); remove intents from Slack config",
+				"channel", id, "key", "intents")
+		}
+		if ch.CollectReplies {
+			log.Warn("channels.<id>.collectReplies is deprecated and ignored: Tier-1 intent classification is retired (D7); remove collectReplies from Slack config",
+				"channel", id, "key", "collectReplies")
+		}
 	}
 }
 
@@ -326,13 +404,15 @@ func (c Config) Validate() error {
 				errs = append(errs, fmt.Errorf("channels.%s: repository %q is not owner/name", id, r))
 			}
 		}
+		switch ch.FeedMode {
+		case "", FeedModeAll, FeedModeQuiet, FeedModeOff:
+		default:
+			errs = append(errs, fmt.Errorf("channels.%s: feedMode %q is not all, quiet or off", id, ch.FeedMode))
+		}
 		switch ch.Intents {
 		case "", IntentsOff, IntentsShadow, IntentsOn:
 		default:
 			errs = append(errs, fmt.Errorf("channels.%s: intents %q is not off, shadow or on", id, ch.Intents))
-		}
-		if ch.CollectReplies && !ch.intentsServed() {
-			errs = append(errs, fmt.Errorf("channels.%s: collectReplies needs intents shadow or on: nothing is classified, so nothing is collected", id))
 		}
 		listedActions := make(map[string]struct{}, len(ch.IntentActions))
 		for _, act := range ch.IntentActions {

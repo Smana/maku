@@ -66,17 +66,17 @@ func confirms(rig *appRig) []post {
 	return out
 }
 
-// Bug #5, R13: a linked reader reads; a write, a capture or tier 1 is the requester's or the filer's.
+// Bug #5, R13: a linked reader reads; a write or a capture is the requester's or the filer's.
 func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
 	rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "stop", "steer", "amend", "answer")
 	rig.broker.intentResult = IntentResult{Intent: "stop", Confidence: 0.99}
 
-	rig.replySaid(readerUser, "1729.9001", "status")
+	rig.threadMention(readerUser, "1729.9001", "status")
 	if p := rig.lastPost(); p.thread != proposalThreadTS || !strings.HasPrefix(p.text, "State: ") {
 		t.Fatalf("a reader's status = %+v", p)
 	}
 	for i, text := range []string{"stop", "steer: x", "use postgres 17"} {
-		rig.replySaid(readerUser, "1729.910"+string(rune('0'+i)), text)
+		rig.threadMention(readerUser, "1729.910"+string(rune('0'+i)), text)
 	}
 	if c := confirms(rig); len(c) != 0 {
 		t.Fatalf("a reader drew %d Confirms", len(c))
@@ -95,7 +95,7 @@ func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
 	}
 
 	// The filer acts as the requester does.
-	rig.replySaid(filerUser, "1729.9201", "stop")
+	rig.threadMention(filerUser, "1729.9201", "stop")
 	if c := confirms(rig); len(c) != 1 {
 		t.Fatalf("the filer's stop drew %d Confirms", len(c))
 	} else if m, _ := c[0].meta.actPayload(); m.Presser != filerUser || m.Action != actStop {
@@ -106,7 +106,7 @@ func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
 func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 	t.Run("needs_author", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "answer")
-		rig.replySaid("U02DEF", "1729.9001", "use postgres 17")
+		rig.threadMention("U02DEF", "1729.9001", "use postgres 17")
 		c := confirms(rig)
 		if len(c) != 1 {
 			t.Fatalf("Confirms = %d", len(c))
@@ -121,7 +121,7 @@ func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 	})
 	t.Run("plan_review", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOn, chat.PausePlanReview, "plan")
-		rig.replySaid("U02DEF", "1729.9001", "also update\n  docs")
+		rig.threadMention("U02DEF", "1729.9001", "also update\n  docs")
 		c := confirms(rig)
 		if len(c) != 1 {
 			t.Fatalf("Confirms = %d", len(c))
@@ -142,15 +142,15 @@ func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 			t.Fatalf("DM Confirms = %+v", c)
 		}
 	})
-	// R14: a thread following two rooms refuses the capture with the room page, and skips tier 1.
+	// R14: a thread following two rooms refuses the capture with the room page, and never classifies.
 	t.Run("two rooms", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "answer", "stop")
 		rig.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Filed #43",
 			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: otherRoom})})
 		rig.threads.put(otherRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
-		rig.replySaid("U02DEF", "1729.9001", "use postgres 17")
-		rig.replySaid("U02DEF", "1729.9002", "stop")
-		rig.replySaid("U02DEF", "1729.9003", "status")
+		rig.threadMention("U02DEF", "1729.9001", "use postgres 17")
+		rig.threadMention("U02DEF", "1729.9002", "stop")
+		rig.threadMention("U02DEF", "1729.9003", "status")
 		w := rig.slack.whispers()
 		if len(confirms(rig)) != 0 || len(rig.broker.intents) != 0 || len(w) != 2 ||
 			!strings.HasPrefix(w[0].text, manyRoomsLine) || !strings.Contains(w[0].text, "/r/"+otherRoom) {
@@ -159,102 +159,43 @@ func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 		if p := rig.lastPost(); !strings.HasPrefix(p.text, "State: ") {
 			t.Fatalf("a read in two rooms = %q, want the latest room's status", p.text)
 		}
-		// Free text with no capture on is the unknown line: tier 1 is skipped, not asked.
+		// Free text with no capture on is the unknown line; Tier-1 is retired.
 		rig2, _ := routerRig(t, IntentsOn, "", "stop")
 		rig2.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Filed #43",
 			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: otherRoom})})
 		rig2.threads.put(otherRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
-		rig2.replySaid("U02DEF", "1729.9001", "how about the other one")
+		rig2.threadMention("U02DEF", "1729.9001", "how about the other one")
 		if len(rig2.broker.intents) != 0 || !strings.HasPrefix(rig2.lastPost().text, "I only understand these here") {
 			t.Fatalf("two rooms asked tier 1: %d", len(rig2.broker.intents))
 		}
 	})
 }
 
-// Bug #3a: under the broker's live mode a label earns its Confirm or its answer; shadow records only.
-func TestRouter_Tier1LiveGraduatesReadAndWrite(t *testing.T) {
-	live := func(t *testing.T, intents string, res IntentResult) *appRig {
-		t.Helper()
-		rig, _ := routerRig(t, intents, "", "retry")
-		rig.broker.intentResult = res
-		rig.replySaid("U02DEF", "1729.9001", "can you bump to a stronger model and try again?")
-		return rig
-	}
-	t.Run("a live write label posts its Confirm", func(t *testing.T) {
-		rig := live(t, IntentsOn, IntentResult{Intent: "retry_deeper", Confidence: 0.91})
-		c := confirms(rig)
-		if len(c) != 1 {
-			t.Fatalf("Confirms = %d", len(c))
-		}
-		if id, v := confirmOf(t, c[0]); id != chat.ActionConfirmRetryDeeper || loopValue(t, v).By != "U02DEF" {
-			t.Fatalf("Confirm %s %s", id, v)
-		}
-		if got := intentCounts(rig); got["1/retry_deeper/proposed"] != 1 {
-			t.Fatalf("counted %v", got)
-		}
-		if n := len(rig.broker.retriedCalls()); n != 0 {
-			t.Fatalf("a label acted: %d retries", n)
-		}
-	})
-	t.Run("a live read label answers", func(t *testing.T) {
-		rig := live(t, IntentsOn, IntentResult{Intent: "pr", Confidence: 0.95})
-		if p := rig.lastPost(); p.text != noPRLine {
-			t.Fatalf("answer = %q", p.text)
-		}
-		if got := intentCounts(rig); got["1/pr/answered"] != 1 {
-			t.Fatalf("counted %v", got)
-		}
-	})
-	t.Run("unknown or low confidence hints", func(t *testing.T) {
-		rig := live(t, IntentsOn, IntentResult{Intent: "unknown", Confidence: 0.4})
-		if p := rig.lastPost(); !strings.HasPrefix(p.text, "I only understand these here") || len(confirms(rig)) != 0 {
-			t.Fatalf("hint = %q", p.text)
-		}
-		if got := intentCounts(rig); got["1/unknown/hinted"] != 1 {
-			t.Fatalf("counted %v", got)
-		}
-	})
-	for name, tc := range map[string]struct {
-		intents string
-		res     IntentResult
-	}{
-		"the broker marks shadow": {IntentsOn, IntentResult{Intent: "retry_deeper", Confidence: 0.91, Shadow: true}},
-		"the channel is shadow":   {IntentsShadow, IntentResult{Intent: "retry_deeper", Confidence: 0.91}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rig := live(t, tc.intents, tc.res)
-			if len(confirms(rig)) != 0 || !strings.HasPrefix(rig.lastPost().text, "I only understand these here") {
-				t.Fatalf("shadow acted: %+v", rig.posts())
+// D7: Tier-1 LLM classification is retired; even with legacy intents: on/shadow or in a DM,
+// unknown phrases never call IntentClassify and never act as Tier-1 writes.
+func TestRouter_Tier1RetiredNeverInvoked(t *testing.T) {
+	for _, intents := range []string{IntentsOff, IntentsShadow, IntentsOn} {
+		t.Run("channel mention intents="+intents, func(t *testing.T) {
+			rig, _ := routerRig(t, intents, "", "retry", "stop", "amend")
+			rig.broker.intentResult = IntentResult{Intent: "retry_deeper", Confidence: 0.99}
+			rig.threadMention("U02DEF", "1729.9001", "can you bump to a stronger model and try again?")
+			if n := len(rig.broker.intents); n != 0 {
+				t.Fatalf("IntentClassify called %d times, want 0", n)
 			}
-			if got := intentCounts(rig); got["1/retry_deeper/shadowed"] != 1 {
-				t.Fatalf("counted %v", got)
+			if len(confirms(rig)) != 0 || !strings.HasPrefix(rig.lastPost().text, "I only understand these here") {
+				t.Fatalf("posts = %+v", rig.posts())
 			}
 		})
 	}
-	t.Run("off never asks", func(t *testing.T) {
-		rig := live(t, IntentsOff, IntentResult{Intent: "retry_deeper", Confidence: 0.91})
-		if n := len(rig.broker.intents); n != 0 {
-			t.Fatalf("%d classifications", n)
-		}
-	})
-	t.Run("an act that is off narrows the label", func(t *testing.T) {
-		rig, _ := routerRig(t, IntentsOn, "", "retry")
-		rig.broker.intentResult = IntentResult{Intent: "amend", Text: "also the docs", Confidence: 0.9}
-		rig.replySaid("U02DEF", "1729.9001", "oh and also the docs")
-		if len(confirms(rig)) != 0 || rig.lastPost().text != actAmendDisabledLine {
-			t.Fatalf("posts %+v", rig.posts())
-		}
-		if got := intentCounts(rig); got["1/amend/act_off"] != 1 {
-			t.Fatalf("counted %v", got)
-		}
-	})
-	t.Run("a DM follows the broker", func(t *testing.T) {
+	t.Run("DM unknown reply never classifies", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOff, "")
-		rig.broker.intentResult = IntentResult{Intent: "amend", Text: "also the docs", Confidence: 0.9}
+		rig.broker.intentResult = IntentResult{Intent: "amend", Text: "also the docs", Confidence: 0.99}
 		dmReply(rig, "oh and also the docs")
-		c := confirms(rig)
-		if len(rig.broker.intents) != 1 || len(c) != 1 || boundOf(t, c[0]) != "also the docs" {
-			t.Fatalf("DM: intents %d, confirms %+v", len(rig.broker.intents), c)
+		if n := len(rig.broker.intents); n != 0 {
+			t.Fatalf("DM called IntentClassify %d times, want 0", n)
+		}
+		if len(confirms(rig)) != 0 || !strings.HasPrefix(rig.lastPost().text, "I only understand these here") {
+			t.Fatalf("DM posts = %+v", rig.posts())
 		}
 	})
 }
@@ -263,7 +204,7 @@ func TestRouter_Tier1LiveGraduatesReadAndWrite(t *testing.T) {
 func TestRouter_ConfirmClickExecutesActionWithTextHash(t *testing.T) {
 	t.Run("steer under socket", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOff, "", "steer", "amend")
-		rig.replySaid("U02DEF", "1729.9001", "steer: prefer the smaller diff")
+		rig.threadMention("U02DEF", "1729.9001", "steer: prefer the smaller diff")
 		c := confirms(rig)
 		if len(c) != 1 {
 			t.Fatalf("Confirms = %d", len(c))
@@ -285,7 +226,7 @@ func TestRouter_ConfirmClickExecutesActionWithTextHash(t *testing.T) {
 		rig, ab := routerRig(t, IntentsOff, "", "steer")
 		ab.sum.Queued.Items = []summary.QueuedNote{{Ref: 11, Author: "human:u2", Text: "old typo"}}
 		rig.broker.steerSeq = 15
-		rig.replySaid("U02DEF", "1729.9001", "edit: fixed note")
+		rig.threadMention("U02DEF", "1729.9001", "edit: fixed note")
 		c := confirms(rig)
 		if len(c) != 1 {
 			t.Fatalf("Confirms = %d", len(c))
@@ -311,7 +252,7 @@ func TestRouter_ConfirmClickExecutesActionWithTextHash(t *testing.T) {
 	})
 	t.Run("amend cancelled", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOff, "", "amend")
-		rig.replySaid("U02DEF", "1729.9001", "amend: also fix the docs")
+		rig.threadMention("U02DEF", "1729.9001", "amend: also fix the docs")
 		c := confirms(rig)
 		if len(c) != 1 {
 			t.Fatalf("Confirms = %d", len(c))
@@ -326,7 +267,7 @@ func TestRouter_ConfirmClickExecutesActionWithTextHash(t *testing.T) {
 	})
 	t.Run("steer under events carries the raw proof", func(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOff, "", "steer")
-		rig.replySaid("U02DEF", "1729.9001", "steer: prefer the smaller diff")
+		rig.threadMention("U02DEF", "1729.9001", "steer: prefer the smaller diff")
 		confirm := confirms(rig)[0]
 		eventsTransport(rig, newFakeVerify(t))
 		rig.broker.actAnswer = "queued"
@@ -349,16 +290,16 @@ func TestRouter_ConfirmClickExecutesActionWithTextHash(t *testing.T) {
 // Tier 0's loop phrases: a phase-bound write outside its pause, and an act that is off.
 func TestRouterTier0LoopPhrases(t *testing.T) {
 	rig, _ := routerRig(t, IntentsOff, "", "plan")
-	rig.replySaid("U02DEF", "1729.9001", "approve plan")
+	rig.threadMention("U02DEF", "1729.9001", "approve plan")
 	if p := rig.lastPost(); p.text != actNoPlanLine {
 		t.Fatalf("approve plan while running = %q", p.text)
 	}
-	rig.replySaid("U02DEF", "1729.9002", "amend: x")
+	rig.threadMention("U02DEF", "1729.9002", "amend: x")
 	if p := rig.lastPost(); p.text != actAmendDisabledLine {
 		t.Fatalf("amend off = %q", p.text)
 	}
 	rig2, _ := routerRig(t, IntentsOff, chat.PausePlanReview, "plan")
-	rig2.replySaid("U02DEF", "1729.9001", "approve plan")
+	rig2.threadMention("U02DEF", "1729.9001", "approve plan")
 	c := confirms(rig2)
 	if len(c) != 1 {
 		t.Fatalf("Confirms = %d", len(c))
@@ -460,13 +401,13 @@ func TestTopLevelCommands(t *testing.T) {
 func TestRouterLoopConfirmRefusalsAreSaid(t *testing.T) {
 	rig, ab := routerRig(t, IntentsOff, chat.PausePlanReview, "plan")
 	ab.sumErr = errLogUnreadable
-	rig.replySaid("U02DEF", "1729.9001", "approve plan")
+	rig.threadMention("U02DEF", "1729.9001", "approve plan")
 	if len(confirms(rig)) != 0 || rig.lastPost().text != actUnavailableLine {
 		t.Fatalf("unreadable task: %+v", rig.posts())
 	}
 	rig2, ab2 := routerRig(t, IntentsOff, chat.PausePlanReview, "plan")
 	rig2.app.Broker = restrictedBroker{ab2}
-	rig2.replySaid("U02DEF", "1729.9001", "approve plan")
+	rig2.threadMention("U02DEF", "1729.9001", "approve plan")
 	if len(confirms(rig2)) != 0 || rig2.lastPost().text != actPrivateLine {
 		t.Fatalf("restricted task: %+v", rig2.posts())
 	}
@@ -487,8 +428,8 @@ func TestRouterRequesterFailsClosed(t *testing.T) {
 			rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "stop", "answer")
 			rig.broker.intentResult = IntentResult{Intent: "stop", Confidence: 0.99}
 			tc.bind(rig)
-			rig.replySaid("U02DEF", "1729.9001", "use postgres 17") // the thread's root author
-			rig.replySaid("U02DEF", "1729.9002", "stop")
+			rig.threadMention("U02DEF", "1729.9001", "use postgres 17") // the thread's root author
+			rig.threadMention("U02DEF", "1729.9002", "stop")
 			if len(confirms(rig)) != 0 || len(rig.broker.intents) != 0 {
 				t.Fatalf("confirms %d, classifications %d", len(confirms(rig)), len(rig.broker.intents))
 			}
@@ -499,13 +440,14 @@ func TestRouterRequesterFailsClosed(t *testing.T) {
 	}
 }
 
-// spec §4.3: `answer: …` and `next run: …` are tier 0 phrases.
+// spec §4.3, D7: `answer: …`, `queue: …`, and `next run: …` are tier 0 phrases.
 func TestRouterAnswerAndNextRunPrefixes(t *testing.T) {
 	rig, _ := routerRig(t, IntentsOff, chat.PauseNeedsAuthor, "answer", "steer")
-	rig.replySaid("U02DEF", "1729.9001", "answer: postgres 17")
-	rig.replySaid("U02DEF", "1729.9002", "next run: prefer the smaller diff")
+	rig.threadMention("U02DEF", "1729.9001", "answer: postgres 17")
+	rig.threadMention("U02DEF", "1729.9002", "next run: prefer the smaller diff")
+	rig.threadMention("U02DEF", "1729.9003", "queue: add unit tests")
 	c := confirms(rig)
-	if len(c) != 2 {
+	if len(c) != 3 {
 		t.Fatalf("Confirms = %d", len(c))
 	}
 	if id, _ := confirmOf(t, c[0]); id != chat.ActionConfirmAnswer || boundOf(t, c[0]) != "postgres 17" {
@@ -514,6 +456,9 @@ func TestRouterAnswerAndNextRunPrefixes(t *testing.T) {
 	if id, _ := confirmOf(t, c[1]); id != chat.ActionConfirmSteer || boundOf(t, c[1]) != "prefer the smaller diff" {
 		t.Fatalf("next run: Confirm %s %q", id, boundOf(t, c[1]))
 	}
+	if id, _ := confirmOf(t, c[2]); id != chat.ActionConfirmSteer || boundOf(t, c[2]) != "add unit tests" {
+		t.Fatalf("queue: Confirm %s %q", id, boundOf(t, c[2]))
+	}
 }
 
 // Final review I2: anyone in the thread may say `accept split` or `decline split`; the Confirm is
@@ -521,7 +466,7 @@ func TestRouterAnswerAndNextRunPrefixes(t *testing.T) {
 func TestRouterSplitPhrasesAreOpenToTheThread(t *testing.T) {
 	rig, ab := routerRig(t, IntentsOff, "", "split", "plan")
 	ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "split_proposed"
-	rig.replySaid(readerUser, "1729.9001", "decline split")
+	rig.threadMention(readerUser, "1729.9001", "decline split")
 	c := confirms(rig)
 	if len(c) != 1 {
 		t.Fatalf("Confirms = %d, whispers %+v", len(c), rig.slack.whispers())
@@ -529,7 +474,7 @@ func TestRouterSplitPhrasesAreOpenToTheThread(t *testing.T) {
 	if id, v := confirmOf(t, c[0]); id != chat.ActionSplitDecline || loopValue(t, v).By != readerUser {
 		t.Fatalf("Confirm %s %s", id, v)
 	}
-	rig.replySaid(readerUser, "1729.9002", "approve plan")
+	rig.threadMention(readerUser, "1729.9002", "approve plan")
 	if w := rig.slack.whispers(); len(w) != 1 || !strings.Contains(w[0].text, "/factory plan") {
 		t.Fatalf("a reader's approve plan: %+v", w)
 	}

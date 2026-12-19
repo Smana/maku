@@ -1107,6 +1107,17 @@ func (r *appRig) replySaid(user, ts, text string) {
 		`","ts":"` + ts + `","text":` + jsonString(text) + `}`)
 }
 
+// threadMention is an explicit @maku mention inside the thread (app_mention): what filed channel
+// threads respond to under D7.
+func (r *appRig) threadMention(user, ts, text string) {
+	r.t.Helper()
+	full := "<@U0BOT> " + text
+	r.slack.seed(Message{TS: ts, ThreadTS: proposalThreadTS, User: user, Text: full})
+	r.seq++
+	r.event(`{"type":"app_mention","channel":"C03","user":"` + user + `","thread_ts":"` + proposalThreadTS +
+		`","ts":"` + ts + `","text":` + jsonString(full) + `}`)
+}
+
 // replyEvent is a reply as the events door decodes it: what a worker hands the flow, so a test can
 // run two of them at once.
 func replyEvent(user, ts, text string) slackEvent {
@@ -1243,10 +1254,10 @@ func TestAppCallsOnlyNewTools(t *testing.T) {
 		t.Fatalf("confirm:task: %q", got)
 	}
 
-	// 5. Thread questions -> task and inbox
-	rig.replySaid("U02DEF", "1729.9002", "status")
-	rig.replySaid("U02DEF", "1729.9003", "what changed")
-	rig.replySaid("U02DEF", "1729.9004", "needs me")
+	// 5. Thread questions via @maku -> task and inbox
+	rig.threadMention("U02DEF", "1729.9002", "status")
+	rig.threadMention("U02DEF", "1729.9003", "what changed")
+	rig.threadMention("U02DEF", "1729.9004", "needs me")
 
 	mu.Lock()
 	called := slices.Clone(tools)

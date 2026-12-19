@@ -99,6 +99,7 @@ func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv 
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	cfg.WarnDeprecated(log)
 	if err := slackRequired(cfg); err != nil {
 		return nil, err
 	}

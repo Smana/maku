@@ -196,7 +196,7 @@ func TestFiledThreadReadOnlyRepliesDoNotHoldLockAcrossBroker(t *testing.T) {
 	done1 := make(chan string, 1)
 	go func() {
 		done1 <- rig.app.reply(t.Context(), slackEvent{
-			Type: "message", Channel: "C03", User: "U02DEF", TS: "1729.0003", ThreadTS: "1729.0001",
+			Type: "message", Channel: "D0123ABC", User: "U02DEF", TS: "1729.0003", ThreadTS: "1729.0001",
 			Text: "status",
 		})
 	}()
@@ -209,7 +209,7 @@ func TestFiledThreadReadOnlyRepliesDoNotHoldLockAcrossBroker(t *testing.T) {
 	done2 := make(chan string, 1)
 	go func() {
 		done2 <- rig.app.reply(t.Context(), slackEvent{
-			Type: "message", Channel: "C03", User: "U02DEF", TS: "1729.0004", ThreadTS: "1729.0001",
+			Type: "message", Channel: "D0123ABC", User: "U02DEF", TS: "1729.0004", ThreadTS: "1729.0001",
 			Text: "status",
 		})
 	}()

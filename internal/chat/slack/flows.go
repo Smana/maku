@@ -227,12 +227,17 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	prop, closed := a.threadProposal(msgs)
 	if closed {
 		// Once a thread is closed (filed or cancelled), its proposal is never edited again; release
-		// the per-thread lock before read-only broker queries, Slack posts or tier-1 classification.
+		// the per-thread lock before read-only broker queries or Slack posts.
 		unlock()
 		if a.threadCancelled(msgs) {
 			return "ignored"
 		}
-		return a.filedReply(ctx, ev, ch, isDM, msgs)
+		if !isDM {
+			// D7: filed channel threads stay silent unless @maku is explicitly mentioned
+			// (app_mention). Human replies without a mention never enter filedReply.
+			return "ignored"
+		}
+		return a.filedReply(ctx, ev, ch, true, msgs)
 	}
 	_, q, hasAsked := a.threadAsked(msgs)
 	var (

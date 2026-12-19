@@ -146,7 +146,12 @@ func TestUnknownPhraseListsWhatWorks(t *testing.T) {
 	rig.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT",
 		Text:     "Filed #42 for <@U02DEF>; the factory starts it. Room: https://rooms.example/r/26zfnuxm",
 		Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: "26zfnuxm"})})
-	rig.replySaid("U02DEF", "1729.9001", "please fix the tests")
+	// D7: a bare reply without @maku stays silent; an explicit @maku mention answers the help line.
+	rig.replySaid("U02DEF", "1729.9000", "please fix the tests")
+	if len(rig.posts()) != 0 {
+		t.Fatalf("bare reply in filed thread posted %+v, want silence", rig.posts())
+	}
+	rig.threadMention("U02DEF", "1729.9001", "please fix the tests")
 	got := rig.lastPost().text
 	for _, s := range []string{"`status`", "`needs me`", "`what changed`", "`the pull request`", "`stop`",
 		"<https://rooms.example/r/26zfnuxm|the room page>"} {

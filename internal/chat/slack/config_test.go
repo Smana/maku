@@ -3,6 +3,8 @@
 package slack
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -193,31 +195,31 @@ func TestConfig(t *testing.T) {
 	}
 }
 
-// Natural-language intents: a channel's intents switch is off, shadow or on (SI20), collectReplies is its
-// agreement to storing replies and needs a switch that classifies (SI19), and intentActions lists only
-// the four write intents, each once (SI21).
+// D7: legacy intents and collectReplies keys remain accepted for one release cycle as no-ops with
+// a structured deprecation warning on load/startup; intentActions stays validated strictly.
 func TestLoadIntents(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		line    string
 		intent  string
 		collect bool
+		warnKey []string
 		errHas  []string
 	}{
-		{name: "absent is off", line: "", intent: ""},
-		{name: "off", line: "    intents: off\n", intent: "off"},
-		{name: "shadow", line: "    intents: shadow\n", intent: "shadow"},
-		{name: "on", line: "    intents: \"on\"\n", intent: "on"},
-		{name: "bare off, which YAML 1.1 reads as false", line: "    intents: off\n", intent: "off"},
-		{name: "bare on, which YAML 1.1 reads as true", line: "    intents: on\n", intent: "on"},
+		{name: "absent is off and silent", line: "", intent: ""},
+		{name: "off warns deprecated", line: "    intents: off\n", intent: "off", warnKey: []string{`"key":"intents"`}},
+		{name: "shadow warns deprecated", line: "    intents: shadow\n", intent: "shadow", warnKey: []string{`"key":"intents"`}},
+		{name: "on warns deprecated", line: "    intents: \"on\"\n", intent: "on", warnKey: []string{`"key":"intents"`}},
+		{name: "bare off, which YAML 1.1 reads as false", line: "    intents: off\n", intent: "off", warnKey: []string{`"key":"intents"`}},
+		{name: "bare on, which YAML 1.1 reads as true", line: "    intents: on\n", intent: "on", warnKey: []string{`"key":"intents"`}},
 		{name: "a number is not a state", line: "    intents: 1\n", errHas: []string{"intents"}},
 		{name: "another word", line: "    intents: live\n", errHas: []string{`intents "live"`, "C03"}},
-		{name: "collecting under shadow", line: "    intents: shadow\n    collectReplies: true\n", intent: "shadow", collect: true},
-		{name: "collecting with no switch", line: "    collectReplies: true\n", errHas: []string{"collectReplies needs intents"}},
-		{name: "collecting under off", line: "    intents: off\n    collectReplies: true\n", errHas: []string{"collectReplies needs intents"}},
-		{name: "the four actions", line: "    intents: \"on\"\n    intentActions: [stop, retry, steer, amend]\n", intent: "on"},
+		{name: "collecting under shadow warns both", line: "    intents: shadow\n    collectReplies: true\n", intent: "shadow", collect: true, warnKey: []string{`"key":"intents"`, `"key":"collectReplies"`}},
+		{name: "collecting alone accepted with deprecation warning", line: "    collectReplies: true\n", collect: true, warnKey: []string{`"key":"collectReplies"`}},
+		{name: "collecting under off accepted with deprecation warnings", line: "    intents: off\n    collectReplies: true\n", intent: "off", collect: true, warnKey: []string{`"key":"intents"`, `"key":"collectReplies"`}},
+		{name: "the four actions", line: "    intents: \"on\"\n    intentActions: [stop, retry, steer, amend]\n", intent: "on", warnKey: []string{`"key":"intents"`}},
 		{name: "plan and split (R4)", line: "    intentActions: [plan, split]\n", intent: ""},
-		{name: "stop, retry and answer without intents on", line: "    intents: off\n    intentActions: [stop, retry, answer]\n", intent: "off"},
+		{name: "stop, retry and answer without intents on", line: "    intents: off\n    intentActions: [stop, retry, answer]\n", intent: "off", warnKey: []string{`"key":"intents"`}},
 		{name: "a read intent is no action", line: "    intentActions: [status]\n", errHas: []string{`intentActions "status"`}},
 		{name: "an action twice", line: "    intentActions: [stop, stop]\n", errHas: []string{"more than once"}},
 	} {
@@ -239,6 +241,67 @@ func TestLoadIntents(t *testing.T) {
 			}
 			if got := c.Channels["C03"]; got.Intents != tc.intent || got.CollectReplies != tc.collect {
 				t.Fatalf("channel = %+v", got)
+			}
+			var logs bytes.Buffer
+			c.WarnDeprecated(slog.New(slog.NewJSONHandler(&logs, nil)))
+			if len(tc.warnKey) == 0 {
+				if logs.Len() != 0 {
+					t.Fatalf("unexpected deprecation warning: %s", logs.String())
+				}
+				return
+			}
+			for _, w := range tc.warnKey {
+				if !strings.Contains(logs.String(), w) || !strings.Contains(logs.String(), `"channel":"C03"`) {
+					t.Fatalf("deprecation log %q missing %s", logs.String(), w)
+				}
+			}
+		})
+	}
+}
+
+// D8, D9, D11: feedMode defaults to "all", syncTeamComments and projectCards default to true when
+// feedMode != "off" and false when feedMode == "off"; invalid values are refused strictly.
+func TestLoadConfigFeedAndMultiplayer(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		line     string
+		wantMode string
+		wantSync bool
+		wantProj bool
+		errHas   []string
+	}{
+		{name: "absent defaults to all with sync and project cards on", line: "", wantMode: FeedModeAll, wantSync: true, wantProj: true},
+		{name: "explicit all", line: "    feedMode: all\n", wantMode: FeedModeAll, wantSync: true, wantProj: true},
+		{name: "quiet defaults sync and project cards on", line: "    feedMode: quiet\n", wantMode: FeedModeQuiet, wantSync: true, wantProj: true},
+		{name: "off defaults sync and project cards off", line: "    feedMode: off\n", wantMode: FeedModeOff, wantSync: false, wantProj: false},
+		{name: "quoted off defaults sync and project cards off", line: "    feedMode: \"off\"\n", wantMode: FeedModeOff, wantSync: false, wantProj: false},
+		{name: "all with explicit opt-out", line: "    feedMode: all\n    syncTeamComments: false\n    projectCards: false\n", wantMode: FeedModeAll, wantSync: false, wantProj: false},
+		{name: "off with explicit opt-in", line: "    feedMode: off\n    syncTeamComments: true\n    projectCards: true\n", wantMode: FeedModeOff, wantSync: true, wantProj: true},
+		{name: "invalid feedMode refused", line: "    feedMode: loud\n", errHas: []string{"C03", "feedMode", `"loud"`}},
+		{name: "syncTeamComments non-bool refused", line: "    syncTeamComments: \"yes\"\n", errHas: []string{"syncTeamComments"}},
+		{name: "projectCards non-bool refused", line: "    projectCards: \"yes\"\n", errHas: []string{"projectCards"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadConfigText(t, withChannelKey(tc.line))
+			if len(tc.errHas) > 0 {
+				if err == nil {
+					t.Fatalf("accepted %q, want error naming %v", tc.line, tc.errHas)
+				}
+				for _, h := range tc.errHas {
+					if !strings.Contains(err.Error(), h) {
+						t.Fatalf("error %q does not name %q", err, h)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			ch := c.Channels["C03"]
+			if ch.FeedMode != tc.wantMode || ch.SyncTeamComments == nil || *ch.SyncTeamComments != tc.wantSync ||
+				ch.ProjectCards == nil || *ch.ProjectCards != tc.wantProj {
+				t.Fatalf("channel = %+v (sync=%v proj=%v), want mode=%q sync=%v proj=%v",
+					ch, ch.SyncTeamComments, ch.ProjectCards, tc.wantMode, tc.wantSync, tc.wantProj)
 			}
 		})
 	}
