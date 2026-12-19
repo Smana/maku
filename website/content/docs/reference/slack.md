@@ -13,24 +13,7 @@ For an overview and everyday Slack workflows, start with [Use › Slack App]({{<
 
 The adapter holds no Slack signing secret and no Kubernetes access. By default it runs in **Socket Mode**: it opens an outbound WebSocket to Slack with an app-level token, so nothing of it is public. With `transport: events` it serves Slack's Events API instead, and every request is verified by `maku-broker`, which alone holds the signing secret. Its thread map (which room is narrated in which thread) is the broker's, kept in Postgres (`chat_threads`).
 
-```mermaid
-sequenceDiagram
-  participant U as Slack user
-  participant S as Slack
-  participant A as maku-slack
-  participant B as maku-broker
-  participant F as maku-factory
-  U->>S: @maku what to do (or a DM)
-  S->>A: app_mention / message (Socket Mode, or Events API)
-  A->>B: handoff
-  A->>S: proposal message (metadata)
-  U->>S: Confirm, then the Confirm card's Confirm
-  S->>A: block_actions
-  A->>B: POST /api/chat/tasks (confirm:task)
-  B->>F: task
-  B-->>A: webhook (signed, ids only)
-  A->>S: thread line (end line edited in place)
-```
+![Slack. Slack user; Slack; maku-slack; maku-broker; maku-factory; Slack user to Slack: @maku what to do (or a DM); Slack to maku-slack: app_mention / message (Socket Mode, or Events API); maku-slack to maku-broker: handoff; maku-slack to Slack: proposal message (metadata); Slack user to Slack: Confirm, then the Confirm card's Confirm; Slack to maku-slack: block_actions; and 4 more](/images/diagrams/docs-reference-slack-slack.svg)
 
 ## Install
 
@@ -105,38 +88,7 @@ expose:
     hostnames: [factory-slack.example.com]    # Event Subscriptions + Interactivity -> POST /slack/events
 ```
 
-```mermaid
-sequenceDiagram
-  participant U as Slack user
-  participant S as Slack
-  participant A as maku-slack (no signing-secret)
-  participant B as maku-broker
-  participant PG as Postgres
-
-  alt Socket Mode (transport: socket, default)
-    A->>S: Outbound WSS (xapp- connections:write)
-    U->>S: Click Confirm / Decide
-    S->>A: block_actions over WSS (no HMAC)
-    A->>B: POST /api/chat/* (Bearer JWT + identity envelope)
-    B->>B: Check chat_links, GitHub standing, budgets, four-eyes
-    Note over B: Lifecycle writes record proof: unsigned — forge.push fails closed (403) unless allowUnsignedDecisions is true
-  else Hardened Events API (transport: events)
-    U->>S: Mention / message or click Confirm / Decide
-    S->>A: HTTPS POST /slack/events (raw body + X-Slack-Signature)
-    opt Non-write event or non-write click
-      A->>B: POST /api/chat/verify (raw body + headers)
-      B->>B: Verify HMAC-SHA256 with broker-only signing-secret (+/-5m)
-      B-->>A: 200 ok
-    end
-    opt Write click (Confirm or forge.push Decide)
-      A->>B: POST /api/chat/* (rawBodyBase64 + headers)
-      B->>B: Verify HMAC-SHA256, route/action/target/by/TTL, th + maku_text
-      B->>PG: INSERT chat_replay_fence (single-use across replicas)
-      B->>B: Check chat_links, GitHub standing, budgets, four-eyes
-      Note over B: Records proof: signed — downgrade to socket refused 403
-    end
-  end
-```
+![What each transport proves. Slack user; Slack; maku-slack (no signing-secret); maku-broker; Postgres; alt; opt; Lifecycle writes record proof: unsigned — forge.push fails closed (403) unless allowUnsignedDecisions is true; Records proof: signed — downgrade to socket refused 403; maku-slack (no signing-secret) to Slack: Outbound WSS (xapp- connections:write); and 9 more](/images/diagrams/docs-reference-slack-what-each-transport-proves.svg)
 
 ## Manifest
 

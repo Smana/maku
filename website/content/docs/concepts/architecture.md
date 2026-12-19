@@ -23,40 +23,7 @@ change `.agents/skills/`. Every model call crosses the **model gateway** (agentg
 holds the provider keys. Nothing dials into a sandbox: every connection from the runs namespace is
 one the pod opens.
 
-```mermaid
-flowchart LR
-  subgraph people["People and their tools"]
-    web["Browser<br/>web UI"]
-    cli["maku CLI"]
-    agent["Coding agent<br/>(Claude Code, Codex, OpenCode…)"]
-    slack["Slack"]
-  end
-  subgraph sys["agent-system"]
-    broker["maku-broker<br/>:8080 UI + /mcp · :8443 · :8090"]
-    factory["maku-factory<br/>reconciler · issue, project and routine pollers<br/>meter · applier · API :8082"]
-    slackapp["maku-slack<br/>(internal/chat)"]
-    pg[("Postgres<br/>room logs")]
-  end
-  subgraph runs["runs namespace · gVisor"]
-    pod["AgentRun pod<br/>harness · maku-bridge · browser + gate"]
-  end
-  ctl["maku-run-controller<br/>+ egress proxy"]
-  gw["Model gateway<br/>(agentgateway)"]
-  gh["GitHub<br/>factory · merger · agents Apps"]
-
-  web --> broker
-  cli --> broker
-  agent -->|"MCP: direct, or via maku mcp"| broker
-  slack <--> slackapp -->|"/mcp, /api/chat"| broker
-  broker --> pg
-  factory -->|"system API, Room CRs"| broker
-  factory -->|"AgentRun claims"| ctl -->|creates| pod
-  pod -->|"bridge :8443"| broker
-  pod -->|"model calls"| gw
-  gw -->|"room_* tools :8090"| broker
-  pod -->|"git push, gh pr create"| gh
-  factory <-->|"poll, narrate, merge"| gh
-```
+![Architecture. Browser, web UI,; maku CLI,; Coding agent, (Claude Code, Codex, OpenCode…),; Slack,; maku-broker, :8080 UI + /mcp · :8443 · :8090,; maku-factory, reconciler · issue, project and routine pollers, meter · applier · API :8082,; maku-slack, (internal/chat),; Postgres, room logs,; AgentRun pod, harness · maku-bridge · browser + gate,; maku-run-controller, + egress proxy,; and 12 more](/images/diagrams/docs-concepts-architecture-architecture.svg)
 
 For listening ports, container images, release signing, Kubernetes resources and Go package layout, see [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}).
 
@@ -88,32 +55,7 @@ For listening ports, container images, release signing, Kubernetes resources and
 
 ## Trust boundaries
 
-```mermaid
-flowchart LR
-  human["Browser, maku,<br/>coding agent"] -->|"Gateway / Ingress<br/>OIDC"| proxy["oauth2-proxy"]
-  proxy -->|":8080 · UI, /mcp"| broker
-  coding["Coding agent<br/>(direct MCP)"] -->|"/mcp · OAuth access token"| broker
-  subgraph agents["runs namespace · gVisor · default-deny"]
-    subgraph pod["AgentRun pod"]
-      harness["harness<br/>127.0.0.1:8000"]
-      bridge["maku-bridge"]
-      bridge -->|"loopback poll"| harness
-    end
-  end
-  bridge -->|":8443 TLS · run token"| broker
-  harness -->|"CONNECT, allowed hosts only"| egress["egress proxy"]
-  egress --> gh["GitHub"]
-  harness -->|"per-run token"| gw["model gateway"]
-  gw -->|":8090 · injected key, x-ar-agent"| broker
-  subgraph sys["agent-system"]
-    factory["maku-factory"]
-    broker["maku-broker"]
-    pg[("Postgres")]
-  end
-  factory -->|":8443 system API"| broker
-  factory -->|"factory · merger Apps"| gh
-  broker -->|"append-only role"| pg
-```
+![Trust boundaries. harness, 127.0.0.1:8000,; maku-bridge,; maku-broker,; maku-factory,; Postgres,; Browser, maku,, coding agent,; oauth2-proxy,; Coding agent, (direct MCP),; egress proxy,; GitHub,; model gateway,; maku-bridge, to harness, 127.0.0.1:8000,: loopback poll; maku-factory, to maku-broker,: :8443 system API; maku-broker, to Postgres,: append-only role; and 8 more](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
 
 | Boundary | Crossed by | Control |
 |---|---|---|
@@ -143,34 +85,7 @@ Work starts from a labelled issue, a coding agent's hand-off, **New task**, Slac
 RunLore finding; each ends as a `Task`. The factory opens a room, starts runs in it, narrates on the
 issue and merges when the gate allows. The pull request is opened by the run, not by the factory.
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant M as Maintainer
-  participant GH as GitHub
-  participant F as maku-factory
-  participant BR as maku-broker
-  participant P as AgentRun pod
-
-  M->>GH: label the issue (or hand off, New task, Slack)
-  F->>GH: poll the issue
-  F->>F: create the Task; triage the workflow, tier and budget
-  F->>GH: workflow card on the issue: Will run, cost ceiling
-  F->>BR: create the Room
-  F->>P: implementer run (scoper and tester first when the workflow says so)
-  P->>BR: the bridge mirrors every step into the room
-  P->>GH: push agent/<task>, open the pull request
-  F->>P: reviewer run in the same room
-  P->>BR: verdict (approve or changes)
-  F->>GH: Evidence comment for this head: verdict, checks, screenshots
-  alt a live policy holds and CI is green
-    F->>GH: merge as the merger App (merge path auto)
-  else a maintainer decides
-    M->>GH: approve the head (or maku approve)
-    F->>GH: merge as the merger App (merge path approved)
-  end
-  F->>GH: narrate the outcome; the room is sealed
-```
+![One task's life. Maintainer; GitHub; maku-factory; maku-broker; AgentRun pod; alt; Maintainer to GitHub: label the issue (or hand off, New task, Slack); maku-factory to GitHub: poll the issue; maku-factory to GitHub: workflow card on the issue: Will run, cost ceiling; maku-factory to maku-broker: create the Room; and 10 more](/images/diagrams/docs-concepts-architecture-one-task-s-life.svg)
 
 | Step | What happens | Detail |
 |---|---|---|
@@ -198,24 +113,7 @@ the log: `maku-bridge gate`, an init container between the bridge and the harnes
 harness only once the bridge holds the lease. A room still busy after 3 minutes fails the pod
 before the harness runs, and the run ends `room_busy`.
 
-```mermaid
-sequenceDiagram
-  participant BR as maku-bridge (sidecar)
-  participant G as maku-bridge gate (init)
-  participant H as harness
-  participant B as maku-broker
-  BR->>B: POST /v1/bridge/hello
-  alt the lease is free
-    B-->>BR: 200 resume
-    G->>BR: GET /admission → 200
-    G-->>H: exit 0: the harness starts
-  else another live run holds it for 3 min
-    B-->>BR: 409 room_busy (retried)
-    G->>BR: GET /admission → 409 room_busy
-    G-->>H: exit 1: the pod fails, the harness never starts
-    B->>B: run_phase Failed, reason room_busy
-  end
-```
+![Outcome-overlap evaluation. maku-bridge (sidecar); maku-bridge gate (init); harness; maku-broker; alt; maku-bridge (sidecar) to maku-broker: POST /v1/bridge/hello; maku-broker to maku-bridge (sidecar): 200 resume; maku-bridge gate (init) to maku-bridge (sidecar): GET /admission → 200; maku-bridge gate (init) to harness: exit 0: the harness starts; and 3 more](/images/diagrams/docs-concepts-architecture-outcome-overlap-evaluation.svg)
 
 ## Replicas and the leader
 
@@ -255,21 +153,7 @@ Every factory replica builds its configuration from two inputs: the config file 
 and the `Factory`, `Repository`, `MergePolicy` and `Routine` resources in `agent-system`. A change to a
 resource applies without a restart.
 
-```mermaid
-flowchart LR
-  file["config.yaml<br/>(chart ConfigMap)"]
-  res["Factory, Repository,<br/>MergePolicy, Routine<br/>(agent-system)"]
-  src["configsource.Source<br/>every replica"]
-  asm["resources.Assemble"]
-  live[("config.Live")]
-  rd["Readers<br/>call Current() once per decision"]
-  sub["Subscribers<br/>connections, fence, pollers,<br/>meter, metrics"]
-  res -- "list + watch, 5 min resync" --> src
-  file --> src
-  src --> asm --> live
-  live --> rd
-  live -- "on publish" --> sub
-```
+![How the factory reads its configuration. config.yaml, (chart ConfigMap),; Factory, Repository,, MergePolicy, Routine, (agent-system),; configsource.Source, every replica,; resources.Assemble,; config.Live,; Readers, call Current() once per decision,; Subscribers, connections, fence, pollers,, meter, metrics,; and 2 more](/images/diagrams/docs-concepts-architecture-how-the-factory-reads-its-configuration.svg)
 
 `Source` lists the four kinds through the uncached API reader, so a replica never serves a stale
 cache. When `Assemble` refuses an object, `Source` substitutes the last spec it accepted for that

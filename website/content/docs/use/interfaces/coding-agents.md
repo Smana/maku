@@ -14,25 +14,7 @@ does that, and approvals stay on the [room page]({{< relref "/docs/use/interface
 
 ## How a hand-off flows {#flow}
 
-```mermaid
-sequenceDiagram
-  actor You
-  participant A as Coding agent
-  participant B as Maku broker (/mcp)
-  participant G as GitHub
-  participant F as Factory
-  You->>A: "hand this to Maku: …"
-  A->>B: handoff (your words, or compiled issues)
-  B-->>A: the drafted issue, workflow and cost
-  A->>B: start
-  B-->>You: form: File and start?
-  You->>B: yes
-  B->>G: files the issue for your GitHub login, labels factory/ready
-  G->>F: the factory picks the task up
-  A->>B: wait (in the background)
-  B-->>A: needs you · PR opened · ended
-  A-->>You: one line, then Maku's block
-```
+![How a hand-off flows. You; Coding agent; Maku broker (/mcp); GitHub; Factory; You to Coding agent: "hand this to Maku: …"; Coding agent to Maku broker (/mcp): handoff (your words, or compiled issues); Maku broker (/mcp) to Coding agent: the drafted issue, workflow and cost; Coding agent to Maku broker (/mcp): start; Maku broker (/mcp) to You: form: File and start?; and 6 more](/images/diagrams/docs-use-interfaces-coding-agents-how-a-hand-off-flows.svg)
 
 ## Connect your agent {#connect}
 

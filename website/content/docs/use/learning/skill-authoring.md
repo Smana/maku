@@ -89,15 +89,7 @@ draft, copy, or dismiss it.
 
 ### How recommendations work
 
-```mermaid
-flowchart LR
-  runs["Normal task runs"] -->|"CI failures, changed dirs, lessons, loads & outcomes"| db[("Broker PostgreSQL")]
-  db -->|"Live on tab open (0 LLM cost)"| rules["6 deterministic rules (up to 10 cards)"]
-  db -->|"On-demand Find more (redacted 90d summary, no code)"| model["Optional model pass (up to 5 cards, cached 30d)"]
-  rules --> cards["Recommended cards on Learning → Skills"]
-  model --> cards
-  cards --> act["Draft it (issue → PR) · Copy prompt · Dismiss"]
-```
+![How recommendations work. Normal task runs,; Broker PostgreSQL,; 6 deterministic rules (up to 10 cards),; Optional model pass (up to 5 cards, cached 30d),; Recommended cards on Learning → Skills,; Draft it (issue → PR) · Copy prompt · Dismiss,; Normal task runs, to Broker PostgreSQL,: CI failures, changed dirs, lessons, loads & outcomes; and 2 more](/images/diagrams/docs-use-learning-skill-authoring-how-recommendations-work.svg)
 
 1. **Passive evidence collection (automatic, zero model cost):** As normal tasks run, the factory
    reports small redacted facts to the broker's PostgreSQL database — failing CI check names (with

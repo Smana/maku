@@ -39,6 +39,7 @@
   {{- end -}}
 {{- end -}}
 
+{{- $isDiagram := and $staticPath (strings.Contains $url.Path "images/diagrams/") -}}
 {{- $attributes := "" -}}
 {{- range $key, $value := .Attributes -}}
   {{- if $value -}}
@@ -67,9 +68,9 @@
 
 {{- with .Title -}}
   <figure>
-    <img src="{{ $dest | safeURL }}" title="{{ . }}" alt="{{ $alt }}"{{ $attributes | safeHTMLAttr }}{{ if $enableImageZoom }} data-zoomable{{ end }}{{ if $lazyLoading }} loading="lazy"{{ end }} decoding="async" />
+    <img src="{{ $dest | safeURL }}" title="{{ . }}" alt="{{ $alt }}"{{ $attributes | safeHTMLAttr }}{{ if and $enableImageZoom (not $isDiagram) }} data-zoomable{{ end }}{{ if $lazyLoading }} loading="lazy"{{ end }} decoding="async" />
     <figcaption>{{ . }}</figcaption>
   </figure>
 {{- else -}}
-  <img src="{{ $dest | safeURL }}" alt="{{ $alt }}"{{ $attributes | safeHTMLAttr }}{{ if $enableImageZoom }} data-zoomable{{ end }}{{ if $lazyLoading }} loading="lazy"{{ end }} decoding="async" />
+  <img src="{{ $dest | safeURL }}" alt="{{ $alt }}"{{ $attributes | safeHTMLAttr }}{{ if and $enableImageZoom (not $isDiagram) }} data-zoomable{{ end }}{{ if $lazyLoading }} loading="lazy"{{ end }} decoding="async" />
 {{- end -}}

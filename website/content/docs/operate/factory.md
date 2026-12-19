@@ -18,15 +18,7 @@ probes. Three topics have their own page:
 | Caps, the day ledger, per-person enforcement, stage costs | [Budgets and the ledger]({{< relref "/docs/operate/budgets.md" >}}) |
 | Shadow tallies, demotions, refused bindings, approval reuse, `maku/config`, merge caps | [Operating merge policies]({{< relref "/docs/operate/merge-policies.md" >}}) |
 
-```mermaid
-flowchart LR
-  in["Intake<br/>labels · handoffs · routines · RunLore"] -->|"maku_factory_tasks"| tr["Triage & scoper"]
-  tr -->|"maku_factory_scoper_runs_total"| run["Sandbox runs<br/>per-run tokens"]
-  run -->|"maku_factory_run_spend_usd"| out["Safe-output applier<br/>& pull request"]
-  out -->|"maku_factory_prs_opened_total"| gate["Merge gate<br/>& post-merge monitor"]
-  gate -->|"maku_factory_merge_decisions_total"| led["Ledger settle<br/>& room close"]
-  led -->|"maku_factory_charged_usd_total"| done["Task settled"]
-```
+![Factory. Intake, labels · handoffs · routines · RunLore,; Triage & scoper,; Sandbox runs, per-run tokens,; Safe-output applier, & pull request,; Merge gate, & post-merge monitor,; Ledger settle, & room close,; Task settled,; Intake, labels · handoffs · routines · RunLore, to Triage & scoper,: maku_factory_tasks; and 5 more](/images/diagrams/docs-operate-factory-factory.svg)
 
 ## Factory metrics
 

@@ -13,23 +13,7 @@ the foot to instruct the agent, and use the **Team** tab in the rail to talk wit
 
 ## The page at a glance {#anatomy}
 
-```mermaid
-flowchart TB
-  subgraph header["Header"]
-    direction LR
-    crumb["Breadcrumb<br/>project › repo › #issue"] --> band["Now band<br/>status · now · next · facts"]
-  end
-  subgraph body["Body"]
-    direction LR
-    needs["Needs you<br/>cards"] --> log["Transcript<br/>Narrative or Activity"]
-    rail["Rail (Runs | Team)<br/>path · evidence · setup · team chat"]
-  end
-  subgraph dock["Dock"]
-    direction LR
-    comp["Guide agent<br/>Now (next step) · Next run"] --> sess["Session<br/>run · driver · queue · room"]
-  end
-  header --> body --> dock
-```
+![The page at a glance. Breadcrumb, project › repo › #issue,; Now band, status · now · next · facts,; Needs you, cards,; Transcript, Narrative or Activity,; Rail (Runs | Team), path · evidence · setup · team chat,; Guide agent, Now (next step) · Next run,; Session, run · driver · queue · room,](/images/diagrams/docs-use-interfaces-room-page-the-page-at-a-glance.svg)
 
 {{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room waiting on a maintainer: the Now band names the saved branch and the retry, beside the transcript and the rail." >}}
 

@@ -10,15 +10,7 @@ Maku is model-agnostic: `maku-gateway` ships presets for OpenAI-compatible and A
 
 ## Data-class separation {#data-classes}
 
-```mermaid
-flowchart LR
-  task["Task<br/>dataClass"] -->|public| pubtok["run token<br/>maku-gateway.public.&lt;alias&gt;"]
-  task -->|internal| inttok["run token<br/>maku-gateway.internal.&lt;alias&gt;"]
-  pubtok --> pub[":8080 public listener<br/>tier-* and provider aliases"]
-  inttok --> int[":8081 internal listener<br/>tier-* only"]
-  pub --> provA["Z.ai, Kimi, Mistral,<br/>Gemini, DeepSeek…"]
-  int --> provB["Anthropic, Vertex AI,<br/>self-hosted"]
-```
+![Data-class separation. Task, dataClass,; run token, maku-gateway.public. ,; run token, maku-gateway.internal. ,; :8080 public listener, tier-* and provider aliases,; :8081 internal listener, tier-* only,; Z.ai, Kimi, Mistral,, Gemini, DeepSeek…,; Anthropic, Vertex AI,, self-hosted,; Task, dataClass, to run token, maku-gateway.public. ,: public; and 1 more](/images/diagrams/docs-concepts-providers-data-class-separation.svg)
 
 Each repository and task carries a **data class**: `public` or `internal`. Providers approved only for public repositories are isolated structurally across three layers:
 

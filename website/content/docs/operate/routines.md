@@ -14,19 +14,7 @@ an operator turns on, watches and stops.
 firing passes the same gates (kill switch, ownership, pause, breaker, open-PR cap, cooldown,
 upkeep budget, probe) before it becomes a task charged to `system:upkeep`.
 
-```mermaid
-flowchart LR
-  cron["cron tick"] --> gates
-  red["defaultBranchRed<br/>checks red on N heads"] --> gates
-  rl["runlore<br/>finding matches alerts"] --> gates
-  manual["maku routine run<br/>or Run now"] --> gates
-  gates{"Gates<br/>kill switch · paused · breaker<br/>open PRs · cooldown · budget"} -->|skip + reason| skips["maku_factory_routine_skips_total"]
-  gates -->|pass| probe{"Probe<br/>findings?"}
-  probe -->|none| skips
-  probe -->|findings or none needed| task["Task<br/>charged to system:upkeep"]
-  task -->|"mode pr / draft / propose"| out["PR, draft PR<br/>or proposal issue"]
-  out --> breaker["Yield breaker<br/>merge rate"]
-```
+![Routines. cron tick,; Gates, kill switch · paused · breaker, open PRs · cooldown · budget,; defaultBranchRed, checks red on N heads,; runlore, finding matches alerts,; maku routine run, or Run now,; maku_factory_routine_skips_total,; Probe, findings?,; Task, charged to system:upkeep,; PR, draft PR, or proposal issue,; Yield breaker, merge rate,; and 5 more](/images/diagrams/docs-operate-routines-routines.svg)
 
 ## Turn routines on {#turn-on}
 

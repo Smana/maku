@@ -374,6 +374,11 @@ tasks:
     cmds:
       - bash web/scripts/demo-site.sh web/.demo-site
 
+  site:diagrams:
+    desc: Export the editable Ogenki draw.io sources under website/static/images/diagrams to SVG (needs the draw.io desktop CLI and uv)
+    cmds:
+      - uv run website/scripts/build_diagrams.py --export-only
+
   site:build:
     desc: Build maku.build (Hugo + Hextra) and mount the static Room Replay at /demo/ into _site
     cmds:

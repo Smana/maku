@@ -22,17 +22,7 @@ Your gateway or Ingress terminates TLS: the chart never issues a certificate.
 GitHub's account-link callback (`/link/github/callback`) is a browser redirect, not a call from
 GitHub, so it rides the web host, which may stay private.
 
-```mermaid
-flowchart LR
-  B["browser, maku CLI"] -->|https| G["your Gateway or Ingress"]
-  C["coding agent<br/>(direct MCP)"] -->|"https /mcp + OAuth metadata"| G
-  S["Slack<br/>(transport: events)"] -->|"https POST /slack/events"| G2["your public Gateway or Ingress"]
-  G -->|"http, identity headers removed"| P["rooms-web-proxy<br/>oauth2-proxy"]
-  G -->|"http, direct MCP paths only"| R
-  P -->|"http, identity headers set"| R["room-broker :8080"]
-  G2 -->|http| A["factory-slack-app :8080"]
-  A2["factory-slack-app<br/>(transport: socket)"] -.->|"outbound WebSocket, no route"| S2["Slack"]
-```
+![What must be public. browser, maku CLI,; your Gateway or Ingress,; coding agent, (direct MCP),; Slack, (transport: events),; your public Gateway or Ingress,; rooms-web-proxy, oauth2-proxy,; room-broker :8080,; factory-slack-app :8080,; factory-slack-app, (transport: socket),; Slack,; browser, maku CLI, to your Gateway or Ingress,: https; and 7 more](/images/diagrams/docs-install-exposure-what-must-be-public.svg)
 
 Each hop inside the cluster is plain HTTP, inside the default-deny policies.
 

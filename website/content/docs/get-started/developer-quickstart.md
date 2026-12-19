@@ -9,15 +9,7 @@ aliases:
 
 Your team already runs Maku. You have a repository, a small fix in mind, and no time to learn a platform. This page takes you from nothing to a merged pull request. It uses eight words, defined where they first appear.
 
-```mermaid
-flowchart LR
-  access["1 · Access<br/>rooms URL, sign in"] --> setup["2 · maku setup<br/>your coding agent"]
-  setup --> ready["3 · Repository ready<br/>three small files"]
-  ready --> handoff["4 · Hand off<br/>agent, web or label"]
-  handoff -->|issue + room| follow["5 · Follow<br/>room, inbox"]
-  follow -->|pull request| review["6 · Review"]
-  review -->|approve| merge["7 · Merged"]
-```
+![Developer Quickstart. 1 · Access, rooms URL, sign in,; 2 · maku setup, your coding agent,; 3 · Repository ready, three small files,; 4 · Hand off, agent, web or label,; 5 · Follow, room, inbox,; 6 · Review,; 7 · Merged,; 4 · Hand off, agent, web or label, to 5 · Follow, room, inbox,: issue + room; 5 · Follow, room, inbox, to 6 · Review,: pull request; 6 · Review, to 7 · Merged,: approve](/images/diagrams/docs-get-started-developer-quickstart-developer-quickstart.svg)
 
 ## 1. Get access {#access}
 

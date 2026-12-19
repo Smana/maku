@@ -43,18 +43,7 @@ prints `Phase`, `Driver`, `Seq`, `Pending` and `Class`.
 
 The broker's leader writes `status` from the log and the room's runs every 15 seconds:
 
-```mermaid
-stateDiagram-v2
-  [*] --> Open: created, log seq 1
-  Open --> Active: a run is Running
-  Active --> Idle: run ended
-  Idle --> Active: next run starts
-  Active --> AwaitingHuman: approval pending, or 30 min without an event
-  AwaitingHuman --> Active: decided, or events resume
-  Idle --> Closed: closed, sealed, or deleted
-  Active --> Closed: log sealed
-  Closed --> [*]: retention elapsed
-```
+![Room Crd. Open,; Active,; Idle,; AwaitingHuman,; Closed,; Open, to Active,: a run is Running; Active, to Idle,: run ended; Idle, to Active,: next run starts; Active, to AwaitingHuman,: approval pending, or 30 min without an event; AwaitingHuman, to Active,: decided, or events resume; Idle, to Closed,: closed, sealed, or deleted; Active, to Closed,: log sealed](/images/diagrams/docs-reference-room-crd-room-crd.svg)
 
 Deleting a `Room` runs the `maku.ogenki.io/room-log` finalizer: its runs are deleted and the log is
 sealed, then kept for `retention` ([a room's phases]({{< relref "/docs/concepts/glossary.md#a-rooms-phases" >}})).

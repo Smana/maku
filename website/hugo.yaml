@@ -101,8 +101,6 @@ params:
   imageZoom:
     enable: true
     base: "https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist"
-  mermaid:
-    base: "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist"
   theme:
     default: light
     displayToggle: false

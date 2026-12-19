@@ -22,22 +22,7 @@ Start from the symptom or the firing alert below to jump to the matching check, 
 | A routine stopped firing | `FactoryRoutinePaused`, `FactoryUpkeepBudgetExhausted` | [Operating routines]({{< relref "/docs/operate/routines.md#skips" >}}) |
 | Burst of Slack `forge.push` decisions, failing card updates, or a dead Socket Mode connection | `SlackDecisionsSpike`, `SlackCardUpdatesFailing`, `SlackSocketDown` | [Slack alerts](#slack-alerts) |
 
-```mermaid
-flowchart TD
-  start{"What do you see?"} -->|"an alert"| group{"Its rule group"}
-  start -->|"one task stopped"| why["maku why &lt;room&gt;<br/>Why a task stopped"]
-  group -->|"maku-rooms, maku-slack"| room["Broker probes, database,<br/>JWKS, room log"]
-  group -->|"maku-run-path"| runp["Run-controller preflight,<br/>egress proxy, sandbox pool"]
-  group -->|"maku-factory"| fac["Task status, App keys,<br/>ruleset, bindings, policies"]
-  group -->|"maku-gateway, maku-budgets"| gw["Gateway errors, prices,<br/>meter, ledger"]
-  room --> fix["Repair the dependency<br/>or rotate the Secret"]
-  runp --> fix
-  gw --> fix
-  fac --> safe{"Is the fleet unsafe?"}
-  safe -->|"no"| fix
-  safe -->|"yes"| stop["kubectl create configmap<br/>agent-factory-stop"]
-  why -->|"provider, budget, closed issue"| act["Act on the reason:<br/>recharge, retry, split, nothing"]
-```
+![Failures. What do you see?,; Its rule group,; maku why , Why a task stopped,; Broker probes, database,, JWKS, room log,; Run-controller preflight,, egress proxy, sandbox pool,; Task status, App keys,, ruleset, bindings, policies,; Gateway errors, prices,, meter, ledger,; Repair the dependency, or rotate the Secret,; Is the fleet unsafe?,; and 11 more](/images/diagrams/docs-operate-failures-failures.svg)
 
 ## Alerts
 

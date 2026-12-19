@@ -31,12 +31,7 @@ Confirming files every slice in order (**Start all N** in the web UI) and starts
 that depends on another waits, reading `Waits for #N`, until that issue's pull request merges
 (`waiting_dependency`); if the dependency closes unmerged, it ends `dependency_dropped`.
 
-```mermaid
-flowchart LR
-  A["#101 schema<br/>starts now"] -->|"merged"| B["#102 API<br/>waits for #101"]
-  A -->|"merged"| C["#103 docs<br/>waits for #101"]
-  B -->|"merged"| D["#104 UI<br/>waits for #102"]
-```
+![Whole plans and dependencies. #101 schema, starts now,; #102 API, waits for #101,; #103 docs, waits for #101,; #104 UI, waits for #102,; #101 schema, starts now, to #102 API, waits for #101,: merged; #101 schema, starts now, to #103 docs, waits for #101,: merged; #102 API, waits for #101, to #104 UI, waits for #102,: merged](/images/diagrams/docs-use-workflow-plans-and-splits-whole-plans-and-dependencies.svg)
 
 Do not split a single pull request's steps into issues: an intermediate slice that cannot pass CI
 alone fails. Keep those steps in the issue's `## Checklist`

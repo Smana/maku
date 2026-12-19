@@ -69,17 +69,7 @@ did not.
 **Chosen**: the skill plus `roomctl` (D2), the deterministic summary plus notes (D3), and
 GitHub-backed room visibility (D7).
 
-```mermaid
-flowchart TB
-  T["token: sub"] --> B{"broker: read room R (repo X)"}
-  B -->|agents-admin| OK["allowed"]
-  B -->|cache hit < 5 min| C{"can read X?"}
-  B -->|cache miss| L["ZITADEL link -> GitHub id -> login"] --> G["GitHub: permission of login on X"] --> C
-  L -->|ZITADEL / GitHub unreachable: fail closed| D
-  G -->|unreachable: fail closed| D
-  C -->|yes| S["standing rules: watch / steer / approve"]
-  C -->|no| D["404: no such room"]
-```
+![Decision Outcome. token: sub,; broker: read room R (repo X),; allowed,; can read X?,; ZITADEL link -> GitHub id -> login,; GitHub: permission of login on X,; 404: no such room,; standing rules: watch / steer / approve,; broker: read room R (repo X), to allowed,: agents-admin; broker: read room R (repo X), to can read X?,: cache hit < 5 min; and 5 more](/images/diagrams/docs-decisions-0056-local-first-factory-ux-decision-outcome.svg)
 
 D7 in one line: GitHub is a link-only IdP in ZITADEL. On a cache miss the broker lists the caller's
 IdP links (`ListIDPLinks`, read-only `ORG_OWNER_VIEWER` machine user), takes the GitHub link's numeric

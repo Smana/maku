@@ -10,16 +10,7 @@ run only if its ceiling fits, and the meter revokes it when it spends past a cap
 and the keys are in [Budgets]({{< relref "/docs/reference/budgets.md" >}}); this page is what an
 operator sets, watches and does.
 
-```mermaid
-flowchart LR
-  run["A run"] -->|"80% of its cap"| wrap["Wrap-up warning<br/>in the run"]
-  wrap -->|"100%"| stop["Harness stops,<br/>branch saved"]
-  run -->|"priced calls"| gw["maku-gateway<br/>per-run token"]
-  gw -->|"token counters"| meter["Meter<br/>each tick"]
-  meter -->|"spent + settled"| ledger[("Day ledger<br/>ConfigMap per UTC day")]
-  adm["Admission<br/>reserve the ceiling"] -->|"reserved.runId"| ledger
-  ledger -->|"day spent"| revoke["Revoke live runs<br/>refuse new ones"]
-```
+![Budgets. A run,; Wrap-up warning, in the run,; Harness stops,, branch saved,; maku-gateway, per-run token,; Meter, each tick,; Day ledger, ConfigMap per UTC day,; Admission, reserve the ceiling,; Revoke live runs, refuse new ones,; A run, to Wrap-up warning, in the run,: 80% of its cap; Wrap-up warning, in the run, to Harness stops,, branch saved,: 100%; and 5 more](/images/diagrams/docs-operate-budgets-budgets.svg)
 
 ## The limits, from smallest to largest {#limits}
 

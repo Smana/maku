@@ -17,19 +17,7 @@ Read every section between your release and the target first: a skipped release 
 a value change that the next one assumes. Then roll the charts in this order unless a section says
 otherwise:
 
-```mermaid
-flowchart TD
-  notes["Read the sections<br/>from your release to the target"] --> crds["agent-factory-crds<br/>(CRDs first: new fields, new kinds)"]
-  crds --> values{"A value renamed<br/>or refused?"}
-  values -- "yes" --> edit["Edit values / Factory / Repository<br/>(maku config validate, maku repo lint)"]
-  values -- "no" --> broker
-  edit --> broker["charts/maku: the broker<br/>migrate init container, then serve"]
-  broker --> factory["charts/maku-factory<br/>(or the agent-factory umbrella)"]
-  factory --> runs["run-controller, harness images,<br/>maku-gateway, maku-slack"]
-  runs --> cli["Developers update maku"]
-  cli --> verify["Verify: /system Environment<br/>shows no skew; preflight passes"]
-  verify -- "skew or a failed check" --> notes
-```
+![How an upgrade runs. Read the sections, from your release to the target,; agent-factory-crds, (CRDs first: new fields, new kinds),; A value renamed, or refused?,; Edit values / Factory / Repository, (maku config validate, maku repo lint),; charts/maku: the broker, migrate init container, then serve,; charts/maku-factory, (or the agent-factory umbrella),; and 6 more](/images/diagrams/docs-operate-upgrading-how-an-upgrade-runs.svg)
 
 | Step | What happens | How to check it |
 |---|---|---|
@@ -905,11 +893,7 @@ evaluates the rule from the merge on.
 
 ## Rollout stages
 
-```mermaid
-flowchart LR
-  s1["read<br/>observe fence file, compare"] --> s2["simulate<br/>maku policy diff | simulate + dual="]
-  s2 --> s3["manage (default)<br/>repository authority, grants, promotion UI"]
-```
+![Rollout stages. read, observe fence file, compare,; simulate, maku policy diff | simulate + dual=,; manage (default), repository authority, grants, promotion UI,](/images/diagrams/docs-operate-upgrading-rollout-stages.svg)
 
 `policyManagement.stage` controls how far repository-file management, simulation and the settings UI
 are enabled (`manage` when omitted):
@@ -1243,13 +1227,7 @@ removes or flips is one row below: what replaces it, the release that ships the 
 subsection with the details. Rows 1 to 3, 11 to 13, 19 and 21 to 23 shipped in v0.48.0; the others
 ship in the release after it, except row 14, which ships in the release after v0.49.0.
 
-```mermaid
-flowchart LR
-  v047["v0.47.0 or older"] --> v048["v0.48.0<br/>rows 1–3, 11–13, 19, 21–23"]
-  v048 --> s8["the next v0.4x<br/>rows 4–10, 15–18, 20"]
-  s8 --> f["after v0.49.0<br/>row 14"]
-  f --> v4["the v4.0 candidate"]
-```
+![The clean-up (v0.48.0). v0.47.0 or older,; v0.48.0, rows 1–3, 11–13, 19, 21–23,; the next v0.4x, rows 4–10, 15–18, 20,; after v0.49.0, row 14,; the v4.0 candidate,](/images/diagrams/docs-operate-upgrading-the-clean-up-v0-48-0.svg)
 
 | # | Removed or flipped | Instead | Release | Details |
 |---|---|---|---|---|

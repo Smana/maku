@@ -15,18 +15,7 @@ files and admits only while every repository involved passes the
 [execution prerequisites](#execution-prerequisites); a repository that does not leaves the family
 drafted and confirmed, but not started.
 
-```mermaid
-flowchart LR
-  planner["coordination_plan (MCP)"] --> draft["PUT /v1/coordinations/{task}/draft"]
-  draft --> parent["parent Task: Coordinating"]
-  confirm["POST .../confirmations: parent + each child's maintainer"] --> parent
-  parent -->|"execute only, prerequisites pass"| file["parent issue + one issue per child"]
-  file --> a["child A: its repository's gate"]
-  file --> b["child B: admitted once A's artifact landed"]
-  a -->|"merge commit + artifact"| int["integration Task: triager on the primary, no branch"]
-  b --> int
-  int -->|"final pass over both merge commits"| done["parent Done"]
-```
+![Multi Repository. coordination_plan (MCP),; PUT /v1/coordinations/{task}/draft,; parent Task: Coordinating,; POST .../confirmations: parent + each child's maintainer,; parent issue + one issue per child,; child A: its repository's gate,; child B: admitted once A's artifact landed,; integration Task: triager on the primary, no branch,; parent Done,; and 3 more](/images/diagrams/docs-concepts-multi-repository-multi-repository.svg)
 
 ## The switch
 

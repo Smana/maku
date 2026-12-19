@@ -16,29 +16,7 @@ Read it with `kubectl get tasks -n agent-system` when the room or `maku why` is 
 
 ## Lifecycle
 
-```mermaid
-stateDiagram-v2
-  direction LR
-  [*] --> Received
-  Received --> Rejected: refused at admission
-  Received --> Triaged
-  Triaged --> Queued: workflow, tier and budget fixed
-  Queued --> Implementing: a run slot frees
-  Implementing --> NoOp: nothing to change
-  Implementing --> Reviewing: pull request opened
-  Implementing --> Split: the scoper's split approved
-  Reviewing --> Implementing: changes requested
-  Reviewing --> AwaitingCI
-  AwaitingCI --> AutoMerging: a live policy holds
-  AwaitingCI --> AwaitingHuman: a maintainer decides
-  AutoMerging --> Merged
-  AwaitingHuman --> Merged
-  Merged --> Verifying: post-merge monitor
-  Verifying --> Done
-  Verifying --> Reverted
-  Implementing --> Escalated: stalled, failed or over budget
-  Escalated --> Queued: retry or step-up
-```
+![Lifecycle. Received,; Rejected,; Triaged,; Queued,; Implementing,; NoOp,; Reviewing,; Split,; AwaitingCI,; AutoMerging,; AwaitingHuman,; Merged,; Verifying,; Done,; Reverted,; Escalated,; Received, to Rejected,: refused at admission; Triaged, to Queued,: workflow, tier and budget fixed; Queued, to Implementing,: a run slot frees; Implementing, to NoOp,: nothing to change; and 8 more](/images/diagrams/docs-reference-task-crd-lifecycle.svg)
 
 `Closed` (the issue or pull request closed) and `Stopped` (a stop label, `maku cancel`, the global
 stop) can follow almost any phase. `Coordinating` is a multi-repository parent's phase.

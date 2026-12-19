@@ -14,23 +14,7 @@ tasks from a mention or DM. Filed threads stay silent unless you mention `@maku`
 or modal; human replies mirror bidirectionally with the room's **Team** panel, and every write is
 checked against your linked GitHub standing.
 
-```mermaid
-sequenceDiagram
-  actor U as You
-  participant S as Slack
-  participant A as Maku App
-  participant B as Maku broker
-  participant F as Factory
-  U->>S: @maku what should change (or a DM)
-  S->>A: the mention
-  A->>B: plan it
-  A->>S: plan message: issue, workflow, cost, Confirm
-  U->>S: Confirm, then the Confirm card's Confirm
-  A->>B: file and start
-  B->>F: the task
-  B-->>A: signed event (ids only)
-  A->>S: live root message + thread updates
-```
+![Slack. You; Slack; Maku App; Maku broker; Factory; You to Slack: @maku what should change (or a DM); Slack to Maku App: the mention; Maku App to Maku broker: plan it; Maku App to Slack: plan message: issue, workflow, cost, Confirm; You to Slack: Confirm, then the Confirm card's Confirm; Maku App to Maku broker: file and start; Maku broker to Factory: the task; and 2 more](/images/diagrams/docs-use-interfaces-slack-slack.svg)
 
 ## Link your account, once {#link-your-account}
 

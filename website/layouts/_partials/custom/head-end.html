@@ -17,12 +17,12 @@
 <link rel="preload" href="{{ "fonts/Inter-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="{{ "fonts/JetBrainsMono-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />
 <script>
-// Mermaid click-to-zoom dialog using native <dialog>, keyboard Expand button, and captured pointer drag.
+// Draw.io click-to-zoom dialog using native <dialog>, keyboard Expand button, and captured pointer drag.
 (function () {
   function openZoom(container, opener) {
     if (document.querySelector('dialog.maku-diagram-zoom')) { return; }
-    var svg = container.querySelector('svg');
-    if (!svg) { return; }
+    var image = container.matches('img') ? container : container.querySelector('img[src*="images/diagrams/"]');
+    if (!image) { return; }
 
     var dialog = document.createElement('dialog');
     dialog.className = 'maku-diagram-zoom';
@@ -58,9 +58,10 @@
     var stage = document.createElement('div');
     stage.className = 'maku-diagram-stage';
 
-    var clone = svg.cloneNode(true);
+    var clone = image.cloneNode(true);
     clone.removeAttribute('width');
     clone.removeAttribute('height');
+    clone.removeAttribute('loading');
     clone.style.maxWidth = 'none';
     stage.appendChild(clone);
 
@@ -146,15 +147,16 @@
     closeBtn.focus();
   }
 
-  function enhanceMermaid() {
-    document.querySelectorAll('.mermaid').forEach(function (el) {
+  function enhanceDiagrams() {
+    document.querySelectorAll('img[src*="images/diagrams/"]').forEach(function (el) {
       if (el.closest('.maku-diagram-frame')) { return; }
-      var parent = el.parentNode;
+      var host = el.tagName === 'IMG' && el.parentElement && el.parentElement.tagName === 'P' ? el.parentElement : el;
+      var parent = host.parentNode;
       if (!parent) { return; }
       var frame = document.createElement('div');
       frame.className = 'maku-diagram-frame';
-      parent.insertBefore(frame, el);
-      frame.appendChild(el);
+      parent.insertBefore(frame, host);
+      frame.appendChild(host);
 
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -167,13 +169,13 @@
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', enhanceMermaid);
+    document.addEventListener('DOMContentLoaded', enhanceDiagrams);
   } else {
-    enhanceMermaid();
+    enhanceDiagrams();
   }
 
   document.addEventListener('click', function (e) {
-    var target = e.target && e.target.closest && e.target.closest('.mermaid');
+    var target = e.target && e.target.closest && e.target.closest('img[src*="images/diagrams/"]');
     if (!target || e.target.closest('.maku-diagram-expand')) { return; }
     var frame = target.closest('.maku-diagram-frame');
     var opener = frame ? frame.querySelector('.maku-diagram-expand') : document.activeElement;

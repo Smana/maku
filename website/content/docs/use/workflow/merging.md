@@ -16,20 +16,7 @@ merges the commit you approved within a minute. No agent merges its own work.
 
 ## How a pull request gets merged {#flow}
 
-```mermaid
-flowchart TD
-  pr["Agent pushes a head"] --> rev["Reviewer verdict<br/>on that head"]
-  rev --> ci{"CI green?"}
-  ci -- "red" --> fix["CI fix run, or rebase run"] --> pr
-  ci -- "green" --> gate{"A live merge policy<br/>holds on this head?"}
-  gate -- "yes" --> auto["Merged by the policy"]
-  gate -- "no: a reason" --> you["Hand-off to a maintainer"]
-  you -- "approve this head" --> appr["Merged by the merger"]
-  you -- "request changes" --> pr
-  you -- "by-hand reason" --> hand["A maintainer merges by hand"]
-  auto --> mon["Watched: revert on red"]
-  appr --> mon
-```
+![How a pull request gets merged. Agent pushes a head,; Reviewer verdict, on that head,; CI green?,; CI fix run, or rebase run,; A live merge policy, holds on this head?,; Merged by the policy,; Hand-off to a maintainer,; Merged by the merger,; A maintainer merges by hand,; Watched: revert on red,; CI green?, to CI fix run, or rebase run,: red; and 6 more](/images/diagrams/docs-use-workflow-merging-how-a-pull-request-gets-merged.svg)
 
 ## Live and shadow {#live-and-shadow}
 

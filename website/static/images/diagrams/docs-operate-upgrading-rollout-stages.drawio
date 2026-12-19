@@ -1,0 +1,38 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="Electron">
+  <diagram id="EfL0heeYhhbwT59RDvI-" name="pageWithNumber">
+    <mxGraphModel dx="-535" dy="-38" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;read&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:center&quot;&gt;observe fence file, compare&lt;/div&gt;" mermaidId="n:s1" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;read&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:center&quot;&gt;observe fence file, compare&lt;/div&gt;" id="2">
+          <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;rounded=1;arcSize=10;absoluteArcSize=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=16;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="71.0" width="242.0" x="0.0" y="-0.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:left&quot;&gt;simulate&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:left&quot;&gt;maku policy diff | simulate + dual=&lt;/div&gt;" mermaidId="n:s2" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:left&quot;&gt;simulate&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:left&quot;&gt;maku policy diff | simulate + dual=&lt;/div&gt;" id="3">
+          <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#f1edff;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;rounded=1;arcSize=10;absoluteArcSize=1;align=left;verticalAlign=middle;spacing=0;spacingLeft=50;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="71.0" width="322.0" x="285.0" y="-0.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;manage (default)&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:center&quot;&gt;repository authority, grants, promotion UI&lt;/div&gt;" mermaidId="n:s3" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;manage (default)&lt;/div&gt;&lt;div style=&quot;font-family:Inter;font-weight:400;font-size:15px;line-height:1.4;text-align:center&quot;&gt;repository authority, grants, promotion UI&lt;/div&gt;" id="4">
+          <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;rounded=1;arcSize=10;absoluteArcSize=1;align=center;verticalAlign=middle;spacing=0;spacingLeft=16;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="71.0" width="337.0" x="650.0" y="-0.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <mxCell id="ogenki-icon-3" value="" style="shape=image;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIyNyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMEEwQTBGIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWRhc2hhcnJheT0iMTMwIDQwIiB0cmFuc2Zvcm09InJvdGF0ZSgtMyAzMiAzMikiLz4KICA8Y2lyY2xlIGN4PSI1MSIgY3k9IjEzIiByPSI0IiBmaWxsPSIjOEI1Q0Y2Ii8+CiAgPHBhdGggZD0iTTMyIDE1IEwzNiAzMiBMMzIgNDkgTDI4IDMyIFoiIGZpbGw9IiM4QjVDRjYiLz4KICA8cGF0aCBkPSJNMzIgMTUgTDE3IDIzIEwxNyA0MSBMMzIgNDkgTDI3LjUgMzIgWiIgZmlsbD0iIzBBMEEwRiIvPgogIDxwYXRoIGQ9Ik0zMiAxNSBMNDcgMjMgTDQ3IDQxIEwzMiA0OSBMMzYuNSAzMiBaIiBmaWxsPSIjMEEwQTBGIi8+Cjwvc3ZnPgo=;imageAspect=0;aspect=fixed;pointerEvents=0;" vertex="1" parent="3"><mxGeometry x="12" y="23.5" width="24" height="24" as="geometry" /></mxCell><UserObject label="" mermaidId="e:s1-&gt;s2#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=block;endSize=7;strokeColor=light-dark(#333333,#cccccc);exitX=1;exitY=0.51;entryX=0;entryY=0.51;" mermaidBaseValue="" id="5">
+          <mxCell edge="1" parent="1" source="2" style="startArrow=none;endArrow=block;endSize=7;strokeColor=#545b85;exitX=1.0000;exitY=0.5000;entryX=0.0000;entryY=0.5000;fontColor=#545b85;fontFamily=Inter;fontSize=12;strokeWidth=1.5;labelBackgroundColor=#fdfdff;html=1;whiteSpace=wrap;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="3">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="256.1" y="35.5" /><mxPoint x="270.3" y="35.5" /></Array></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="" mermaidId="e:s2-&gt;s3#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=block;endSize=7;strokeColor=light-dark(#333333,#cccccc);exitX=1;exitY=0.51;entryX=0;entryY=0.51;" mermaidBaseValue="" id="6">
+          <mxCell edge="1" parent="1" source="3" style="startArrow=none;endArrow=block;endSize=7;strokeColor=#545b85;exitX=1.0000;exitY=0.5000;entryX=0.0000;entryY=0.5000;fontColor=#545b85;fontFamily=Inter;fontSize=12;strokeWidth=1.5;labelBackgroundColor=#fdfdff;html=1;whiteSpace=wrap;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="4">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="621.3" y="35.5" /><mxPoint x="635.5" y="35.5" /></Array></mxGeometry>
+          </mxCell>
+        </UserObject>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

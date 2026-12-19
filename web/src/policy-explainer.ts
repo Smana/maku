@@ -15,7 +15,7 @@ export const DOCS_SECTION = `${DOCS_PAGE}#holds-agreed-signal-checked`;
 // step so h1 -> h3 is never skipped inside a page, and literal emoji are stripped.
 export function explainerSource(src = HOW_POLICIES_DECIDE): string {
   return src
-    .replace(/```mermaid[\s\S]*?```/g, `The diagram of the flow is on [the docs page](${DOCS_SECTION}).`)
+    .replace(/!\[[^\]]*\]\(\/images\/diagrams\/[^)]+\)/g, `The diagram of the flow is on [the docs page](${DOCS_SECTION}).`)
     .replace(/^(#{3,6}) /gm, (_, hashes: string) => `${hashes.slice(1)} `)
     .replace(/\s*\u{1F517}/gu, "")
     .replace(/\]\(#([^)]+)\)/g, `](${DOCS_PAGE}#$1)`)

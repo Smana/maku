@@ -19,15 +19,7 @@ aliases:
 
 ## The loop
 
-```mermaid
-flowchart LR
-  I[Critical alert on resource X] --> R[RunLore investigates<br/>instant recall, kb_search]
-  R -->|unresolved, recurrence_threshold times| G[knowledge-gap issue<br/>filed by RunLore]
-  G -->|maintainer labels factory/ready<br/>or the kb-gaps routine| M[Maku run drafts<br/>one Playbook entry]
-  M --> P[PR on the KB repository<br/>shadow decision]
-  P -->|maintainer reviews + merges<br/>Refs #gap| KB[(knowledge base)]
-  KB -->|git sync| R
-```
+![The loop. Critical alert on resource X,; RunLore investigates, instant recall, kb_search,; knowledge-gap issue, filed by RunLore,; Maku run drafts, one Playbook entry,; PR on the KB repository, shadow decision,; knowledge base,; RunLore investigates, instant recall, kb_search, to knowledge-gap issue, filed by RunLore,: unresolved, recurrence_threshold times; and 3 more](/images/diagrams/docs-concepts-self-improving-sre-loop-the-loop.svg)
 
 Without Maku, the arrow from the gap issue to an entry is a person. Everything else is unchanged.
 

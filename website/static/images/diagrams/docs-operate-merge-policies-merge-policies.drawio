@@ -1,0 +1,78 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="Electron">
+  <diagram id="MIkdYK5RgDZ7R-W6k4Lh" name="pageWithNumber">
+    <mxGraphModel dx="-513" dy="-71" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <UserObject label="" mermaidId="n:root_start" mermaidBaseStyle="ellipse;html=1;fillColor=light-dark(#333333,#cccccc);strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="" id="2">
+          <mxCell parent="1" style="ellipse;html=1;fillColor=#545b85;strokeColor=#545b85;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;strokeWidth=1.5;centerColor=#545b85;" vertex="1">
+            <mxGeometry height="22.0" width="22.0" x="260.0" y="-0.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;shadow&lt;/div&gt;" mermaidId="n:shadow" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;shadow&lt;/div&gt;" id="3">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;align=center;verticalAlign=middle;spacing=0;spacingLeft=16;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="56.0" width="104.0" x="219.0" y="85.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;live&lt;/div&gt;" mermaidId="n:live" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;live&lt;/div&gt;" id="4">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;align=center;verticalAlign=middle;spacing=0;spacingLeft=16;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="56.0" width="67.0" x="237.5" y="204.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;demoted&lt;/div&gt;" mermaidId="n:demoted" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;demoted&lt;/div&gt;" id="5">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;align=center;verticalAlign=middle;spacing=0;spacingLeft=16;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="56.0" width="114.0" x="32.0" y="338.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;paused&lt;/div&gt;" mermaidId="n:paused" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25;text-align:center&quot;&gt;paused&lt;/div&gt;" id="6">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=16;shadow=0;align=center;verticalAlign=middle;spacing=0;spacingLeft=16;spacingRight=16;spacingTop=0;spacingBottom=0;" vertex="1">
+            <mxGeometry height="56.0" width="100.0" x="388.0" y="338.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="binding added" mermaidId="e:root_start-&gt;shadow#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=1;exitY=0.5;entryX=0;entryY=0.5;" mermaidBaseValue="binding added" id="7">
+          <mxCell edge="1" parent="1" source="2" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.5000;exitY=1.0000;entryX=0.5000;entryY=0.0000;strokeWidth=1.5;whiteSpace=wrap;labelWidth=91;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="3">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="271.0" y="36.9" /><mxPoint x="271.0" y="64.0" /></Array><mxPoint x="45.5" y="0.0" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="promotion PR merged" mermaidId="e:shadow-&gt;live#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=1;exitY=0.825;entryX=0;entryY=0.825;curved=1;exitX=1;exitY=0.83;entryX=0;entryY=0.83;" mermaidBaseValue="promotion PR merged" id="8">
+          <mxCell edge="1" parent="1" source="3" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.0059;exitY=1.0000;entryX=0.0000;entryY=0.1588;strokeWidth=1.5;whiteSpace=wrap;labelWidth=134;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="4">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="198.6" y="152.6" /><mxPoint x="179.0" y="163.0" /><mxPoint x="179.0" y="163.0" /><mxPoint x="179.0" y="163.0" /><mxPoint x="179.0" y="182.0" /><mxPoint x="179.0" y="182.0" /><mxPoint x="179.0" y="182.0" /><mxPoint x="210.8" y="198.9" /></Array><mxPoint x="67.2" y="-9.7" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="relaxing edit merged" mermaidId="e:live-&gt;demoted#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=1;exitY=0.825;entryX=0;entryY=0.825;curved=1;exitX=1;exitY=0.83;entryX=0;entryY=0.83;" mermaidBaseValue="relaxing edit merged" id="9">
+          <mxCell edge="1" parent="1" source="4" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.0000;exitY=0.6268;entryX=0.0640;entryY=0.0000;strokeWidth=1.5;whiteSpace=wrap;labelWidth=127;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="5">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="164.6" y="252.2" /><mxPoint x="0.0" y="282.0" /><mxPoint x="0.0" y="282.0" /><mxPoint x="0.0" y="282.0" /><mxPoint x="0.0" y="316.0" /><mxPoint x="0.0" y="316.0" /><mxPoint x="0.0" y="316.0" /><mxPoint x="18.9" y="326.4" /></Array><mxPoint x="-15.8" y="31.4" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="tightening edit, or maku's promotion, merged" mermaidId="e:demoted-&gt;live#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=0;exitY=0.175;entryX=1;entryY=0.175;curved=1;exitX=0;exitY=0.18;entryX=1;entryY=0.18;" mermaidBaseValue="tightening edit, or maku's promotion, merged" id="10">
+          <mxCell edge="1" parent="1" source="5" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.7183;exitY=0.0000;entryX=0.0000;entryY=0.7971;strokeWidth=1.5;whiteSpace=wrap;labelWidth=155;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="4">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="136.1" y="313.6" /><mxPoint x="165.0" y="282.0" /><mxPoint x="165.0" y="282.0" /><mxPoint x="165.0" y="282.0" /><mxPoint x="206.2" y="263.0" /></Array><mxPoint x="75.8" y="17.8" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="breaker trips or merge.paused" mermaidId="e:live-&gt;paused#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=1;exitY=0.825;entryX=0;entryY=0.825;curved=1;exitX=1;exitY=0.83;entryX=0;entryY=0.83;" mermaidBaseValue="breaker trips or merge.paused" id="11">
+          <mxCell edge="1" parent="1" source="4" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.9834;exitY=1.0000;entryX=0.0923;entryY=0.0000;strokeWidth=1.5;whiteSpace=wrap;labelWidth=97;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="6">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="316.7" y="271.6" /><mxPoint x="329.0" y="282.0" /><mxPoint x="329.0" y="282.0" /><mxPoint x="329.0" y="282.0" /><mxPoint x="365.0" y="316.0" /><mxPoint x="365.0" y="316.0" /><mxPoint x="365.0" y="316.0" /><mxPoint x="380.5" y="326.4" /></Array><mxPoint x="64.6" y="-1.8" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="clean merges or resume" mermaidId="e:paused-&gt;live#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=0;exitY=0.175;entryX=1;entryY=0.175;curved=1;exitX=0;exitY=0.18;entryX=1;entryY=0.18;" mermaidBaseValue="clean merges or resume" id="12">
+          <mxCell edge="1" parent="1" source="6" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.6620;exitY=0.0000;entryX=1.0000;entryY=0.6682;strokeWidth=1.5;whiteSpace=wrap;labelWidth=148;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="4">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="460.8" y="326.4" /><mxPoint x="467.0" y="316.0" /><mxPoint x="467.0" y="316.0" /><mxPoint x="467.0" y="316.0" /><mxPoint x="467.0" y="282.0" /><mxPoint x="467.0" y="282.0" /><mxPoint x="467.0" y="282.0" /><mxPoint x="360.7" y="255.4" /></Array><mxPoint x="127.0" y="30.1" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+        <UserObject label="binding set back to shadow" mermaidId="e:live-&gt;shadow#0" mermaidBaseStyle="curved=1;startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=light-dark(#333333,#cccccc);html=1;fontSize=16;labelBackgroundColor=#E8E8E88D;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);exitX=0;exitY=0.175;entryX=1;entryY=0.175;curved=1;exitX=0;exitY=0.18;entryX=1;entryY=0.18;" mermaidBaseValue="binding set back to shadow" id="13">
+          <mxCell edge="1" parent="1" source="4" style="startArrow=none;endArrow=classic;endSize=9;fillColor=none;strokeColor=#545b85;html=1;fontSize=12;labelBackgroundColor=#fdfdff;fontFamily=Inter;fontColor=#545b85;exitX=0.9001;exitY=0.0000;entryX=0.7578;entryY=1.0000;strokeWidth=1.5;whiteSpace=wrap;labelWidth=167;align=center;edgeStyle=none;rounded=1;arcSize=16;exitPerimeter=1;entryPerimeter=1;" target="3">
+            <mxGeometry relative="1" as="geometry">
+              <Array as="points"><mxPoint x="308.8" y="192.4" /><mxPoint x="319.0" y="182.0" /><mxPoint x="319.0" y="182.0" /><mxPoint x="319.0" y="182.0" /><mxPoint x="319.0" y="163.0" /><mxPoint x="319.0" y="163.0" /><mxPoint x="319.0" y="163.0" /><mxPoint x="308.8" y="152.6" /></Array><mxPoint x="84.0" y="0.0" as="offset" /></mxGeometry>
+          </mxCell>
+        </UserObject>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

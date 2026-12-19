@@ -13,29 +13,7 @@ it serves. `maku install --print` writes plain manifests for review; apply them 
 Argo CD. Optional capabilities (Projects, routines, the browser, OpenCode, Slack, lessons) are
 [feature switches]({{< relref "/docs/install/features.md" >}}) you turn on afterwards.
 
-```mermaid
-flowchart LR
-  subgraph rel["release namespace (maku)"]
-    BR["room-broker"]
-    FA["agent-factory"]
-    RC["run-controller"]
-    GW["model-gateway"]
-    WP["rooms-web-proxy"]
-    SL["factory-slack-app"]
-  end
-  subgraph runs["runs namespace (agents), sandbox nodes"]
-    RUN["run pods: harness + bridge"]
-  end
-  PG[("Postgres 16+: rooms-db or yours")]
-  WP -->|"signed-in requests"| BR
-  SL -->|"chat API"| BR
-  BR -->|"room log"| PG
-  FA -->|"AgentRun"| RC -->|"creates"| RUN
-  RUN -->|"events :8443"| BR
-  RUN -->|"model calls"| GW -->|"provider key"| LLM["model providers"]
-  FA <-->|"polls, posts (two Apps)"| GH["GitHub"]
-  BR & FA -.->|"verify tokens"| IDP["OIDC issuer"]
-```
+![_Index. room-broker,; agent-factory,; run-controller,; model-gateway,; rooms-web-proxy,; factory-slack-app,; run pods: harness + bridge,; Postgres 16+: rooms-db or yours,; model providers,; GitHub,; OIDC issuer,; rooms-web-proxy, to room-broker,: signed-in requests; factory-slack-app, to room-broker,: chat API; agent-factory, to run-controller,: AgentRun; and 8 more](/images/diagrams/docs-install-section-index.svg)
 
 The factory never takes a webhook: it polls GitHub. Only the web front door, and Slack under
 `transport: events`, need a route ([exposure]({{< relref "/docs/install/exposure.md" >}})).

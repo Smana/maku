@@ -192,25 +192,7 @@ inherits the guardrail's daily cap.
 
 ## Concepts
 
-```mermaid
-flowchart LR
-  subgraph central["Central config and objects (operators, Flux-managed)"]
-    mg["mergeGuardrails"]
-    pm["policyManagement.stage"]
-    ca["Repository.spec.classAuthority"]
-    cat["Catalog + platform MergePolicy objects"]
-  end
-  subgraph repo["Repository default branch"]
-    file[".github/agent-factory.yaml<br/>factory + optional mergePolicies"]
-  end
-  file -->|"fence read, every 5 min"| watch["Watch<br/>Parse → Validate → resolve each binding"]
-  cat --> watch
-  mg --> watch
-  watch -->|"snapshot + hash"| gate["Merge gate<br/>DecideArm / select.go"]
-  ca --> gate
-  pm --> gate
-  gate -->|"maku/merge-gate + comment"| record["Decision record<br/>class= considered= policy= dual= grant="]
-```
+![Concepts. mergeGuardrails,; policyManagement.stage,; Repository.spec.classAuthority,; Catalog + platform MergePolicy objects,; .github/agent-factory.yaml, factory + optional mergePolicies,; Watch, Parse → Validate → resolve each binding,; Merge gate, DecideArm / select.go,; Decision record, class= considered= policy= dual= grant=,; and 3 more](/images/diagrams/docs-reference-merge-policies-concepts.svg)
 
 | Term | Meaning | Code |
 |---|---|---|
@@ -251,33 +233,7 @@ decides on. Each binding resolves on its own: one that does not drops its policy
 The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.go`, the selection in
 `select.go`, then `withApproval` in `evaluate.go`). The first row that refuses names the reason.
 
-```mermaid
-flowchart TD
-  pr["Pull request, exact head"] --> base{"Fixed base<br/>leak scan, required CI, contract,<br/>ownership fence, policy-bot, factory/hold"}
-  base -->|refuse or wait| out1["human / escalate / wait"]
-  base -->|pass| author{"Author mode<br/>agents login, or adopted login + branch;<br/>a maintainer's approval"}
-  author -->|fail| out2["human"]
-  author -->|approved, approveToMerge| ap["arm: maintainer_approved"]
-  author -->|pass| one{"Findings, or adopted?"}
-  one -->|yes| cls["Its one class, as below"]
-  one -->|no| evidence{"Evidence<br/>verdict, reported head, trailer"}
-  evidence -->|fail| out4["human"]
-  evidence -->|pass| each["Each candidate policy:<br/>live or shadow, not adopted, no oracle"]
-  each --> conds{"Conditions, in order:<br/>allowedFiles, protectedFiles,<br/>modifyOnly, maxPatchFiles, maxModifiedLines,<br/>diffShape, releaseAgeCheck, holdoutChecks;<br/>then a reviewer's verdict (MR12)"}
-  conds -->|refuse| cons["considered=policy:reason"]
-  conds -->|hold| pick{"Strictest live policy that holds"}
-  pick -->|none, a shadow one holds| shadow["shadow: shadow_would_arm"]
-  pick -->|none at all| none["human: no_policy_matched"]
-  pick -->|paused / capped| out7["human: class_paused / auto_merge_cap"]
-  pick -->|pass| arm["arm"]
-  shadow --> subset{"requiresApproval<br/>caught a file?"}
-  arm --> subset
-  subset -->|no| done["as decided"]
-  subset -->|yes, shadow| wsa["shadow: shadow_would_require_approval"]
-  subset -->|yes, live| grant{"Active grant covers it?<br/>(approvalMemory)"}
-  grant -->|yes| armg["arm, grant=id:version"]
-  grant -->|no| appr["human: approval_required"]
-```
+![Resolution order. Pull request, exact head,; Fixed base, leak scan, required CI, contract,, ownership fence, policy-bot, factory/hold,; human / escalate / wait,; Author mode, agents login, or adopted login + branch;, a maintainer's approval,; human,; arm: maintainer_approved,; Findings, or adopted?,; Its one class, as below,; Evidence, verdict, reported head, trailer,; and 34 more](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
 
 ### Selection from the diff
 
@@ -867,26 +823,7 @@ consumer's change, live consumers first.
 
 ### Promotion: shadow to live
 
-```mermaid
-sequenceDiagram
-  participant M as Maintainer
-  participant UI as /policies or maku
-  participant B as Broker
-  participant F as Factory
-  participant GH as GitHub
-  M->>UI: Promote to live
-  UI->>B: POST /api/policy/promotions
-  B->>F: GET /v1/policy/evidence (caller's token)
-  F->>GH: 180 days of the policy's pull requests
-  F-->>B: clean, bad, drill, proposal
-  B->>B: eligible? record in policy_promotions
-  B->>F: POST /v1/policy/promote
-  F->>GH: open factory/promote-<repository>-<policy>, one mode line
-  F-->>UI: pull request URL
-  M->>GH: review and merge it
-  B->>F: read served mode and PR state
-  F-->>B: close merged when live, abandoned when closed unmerged
-```
+![Promotion: shadow to live. Maintainer; /policies or maku; Broker; Factory; GitHub; Maintainer to /policies or maku: Promote to live; /policies or maku to Broker: POST /api/policy/promotions; Broker to Factory: GET /v1/policy/evidence (caller's token); Factory to GitHub: 180 days of the policy's pull requests; Factory to Broker: clean, bad, drill, proposal; and 6 more](/images/diagrams/docs-reference-merge-policies-promotion-shadow-to-live.svg)
 
 A policy is eligible when all three hold (`evidence.Evaluate`):
 
@@ -966,24 +903,7 @@ optional diff shape (`links-only`, `semver-patch`, `semver-minor`) holds. The lo
 A grant never bypasses the fixed base, the policy's conditions and deny, the breaker, the caps, a
 policy in shadow or disabled, a policy change, or its expiry.
 
-```mermaid
-stateDiagram-v2
-  [*] --> active: created (maintainer)
-  active --> suspended: lookup under another policy hash
-  suspended --> active: reconfirm (maintainer)
-  active --> expired: past expiry or maxGrantLifetime
-  suspended --> expired
-  expired --> active: renew (maintainer)
-  active --> active: renew, used
-  active --> revoked: revoke (maintainer or admin)
-  suspended --> revoked
-  expired --> revoked
-  active --> disabled: a merge it authorized reverted
-  suspended --> disabled
-  expired --> disabled
-  revoked --> [*]
-  disabled --> [*]
-```
+![Approval memory. active,; suspended,; expired,; revoked,; disabled,; active, to suspended,: lookup under another policy hash; suspended, to active,: reconfirm (maintainer); active, to expired,: past expiry or maxGrantLifetime; expired, to active,: renew (maintainer); active, to active,: renew, used; active, to revoked,: revoke (maintainer or admin); and 1 more](/images/diagrams/docs-reference-merge-policies-approval-memory.svg)
 
 | Action | Who | Note |
 |---|---|---|
