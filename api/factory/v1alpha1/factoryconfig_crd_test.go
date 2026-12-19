@@ -94,3 +94,29 @@ func TestFactoryResourceCRDsBoundEveryStringListAndMap(t *testing.T) {
 		bounded(t, plural+".status", &status)
 	}
 }
+
+// RP11: a Repository's promotion intents are a map keyed by class, at most 32, each head and
+// digest a fixed-length lowercase hex string, each state one of five.
+func TestRepositoryCRDCarriesPromotionIntents(t *testing.T) {
+	_, crd := readCRD(t, "repositories")
+	p, ok := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["status"].Properties["promotions"]
+	if !ok {
+		t.Fatal("repositories status declares no promotions")
+	}
+	if p.XListType == nil || *p.XListType != "map" || len(p.XListMapKeys) != 1 || p.XListMapKeys[0] != "class" ||
+		p.MaxItems == nil || *p.MaxItems != 32 {
+		t.Fatalf("promotions: listType %v keys %v maxItems %v", p.XListType, p.XListMapKeys, p.MaxItems)
+	}
+	item := p.Items.Schema.Properties
+	for field, pattern := range map[string]string{"head": "^[0-9a-f]{40}$", "want": "^[0-9a-f]{64}$", "liftedHash": "^[0-9a-f]{64}$"} {
+		if item[field].Pattern != pattern {
+			t.Errorf("%s pattern %q, want %q", field, item[field].Pattern, pattern)
+		}
+	}
+	if got := len(item["state"].Enum); got != 5 {
+		t.Errorf("state enum has %d values, want 5", got)
+	}
+	if got := len(item["kind"].Enum); got != 2 {
+		t.Errorf("kind enum has %d values, want 2", got)
+	}
+}

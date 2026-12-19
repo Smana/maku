@@ -265,6 +265,14 @@ type RepositoryStatus struct {
 	// Config holds the newest valid default-branch revisions of factory-managed repository files (D6).
 	// +optional
 	Config *RepositoryConfigStatus `json:"config,omitempty"`
+	// Promotions are the promotion pull requests the factory opened on the repository's own policy
+	// file, one per class, replaced by the class's next request (RP11). Only the factory writes them:
+	// Open adds one, the recognizer alone moves its state.
+	// +listType=map
+	// +listMapKey=class
+	// +kubebuilder:validation:MaxItems=32
+	// +optional
+	Promotions []PromotionIntent `json:"promotions,omitempty"`
 }
 
 // RepositoryConfigStatus persists the newest valid default-branch revisions of factory-managed
@@ -325,6 +333,68 @@ type BindingStatus struct {
 	// +kubebuilder:validation:MaxLength=63
 	LastDecision   string       `json:"lastDecision,omitempty"`
 	LastDecisionAt *metav1.Time `json:"lastDecisionAt,omitempty"`
+}
+
+// The kinds and states of a PromotionIntent (RP1, RP8).
+const (
+	// PromotionKindRaise takes a shadow class live; PromotionKindLift serves a demoted live class
+	// as written.
+	PromotionKindRaise = "raise"
+	PromotionKindLift  = "lift"
+
+	// PromotionOpen waits for the merge and the watcher's read; the others are final.
+	PromotionOpen         = "open"
+	PromotionChanged      = "changed"
+	PromotionClassChanged = "class_changed"
+	PromotionVetoed       = "vetoed"
+	PromotionRecognized   = "recognized"
+)
+
+// PromotionIntent is a promotion pull request the factory opened on the repository's own policy
+// file: the one change it recognises as this class's step to live (RP1, RP2).
+type PromotionIntent struct {
+	// +kubebuilder:validation:MaxLength=63
+	Class string `json:"class"`
+	// +kubebuilder:validation:Enum=raise;lift
+	Kind string `json:"kind"`
+	// PullRequest is 0 between the commit and the pull request (RP12).
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	PullRequest int `json:"pullRequest,omitempty"`
+	// +kubebuilder:validation:MaxLength=255
+	Branch string `json:"branch"`
+	// Head is the commit the factory wrote: the merge of any other head promotes nothing (RP2.3).
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
+	// +kubebuilder:validation:MaxLength=40
+	Head string `json:"head"`
+	// Want is the SHA-256 of the resolved class as proposed (mergepolicy.Digest, RP4).
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=64
+	Want string `json:"want"`
+	// OpenedBy is the writer App's login, the pull request's author (RP2.4).
+	// +kubebuilder:validation:MaxLength=64
+	OpenedBy string `json:"openedBy"`
+	// RequestedBy is the maintainer's principal as the factory API authenticated it.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	RequestedBy string `json:"requestedBy,omitempty"`
+	// Threshold is the agreed-decision minimum the request was checked against.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Threshold int         `json:"threshold,omitempty"`
+	OpenedAt  metav1.Time `json:"openedAt"`
+	// +kubebuilder:validation:Enum=open;changed;class_changed;vetoed;recognized
+	State string `json:"state"`
+	// Reason is a blocker code, or merged_by_other, when State is vetoed.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// LiftedHash is the SHA-256 of the policy file whose demotion the recognizer lifted: every
+	// replica lifts its own demotion of that file, and of no other.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	LiftedHash string `json:"liftedHash,omitempty"`
 }
 
 // Repository is one repository a Factory serves (D3).
