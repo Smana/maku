@@ -668,13 +668,13 @@ func decodeResult(raw []byte) (json.RawMessage, error) {
 
 // The broker's /api/chat/* routes (v5 §1.2, §3.3), each as the App's sponsored principal.
 const (
-	verifyPath    = "/api/chat/verify"
-	reposPath     = "/api/chat/repos"
-	threadsPath   = "/api/chat/threads"
-	tasksPath     = "/api/chat/tasks"
-	decisionsPath = "/api/chat/decisions"
-	stopsPath     = "/api/chat/stops"
-	retriesPath   = "/api/chat/retries"
+	verifyPath       = "/api/chat/verify"
+	reposPath        = "/api/chat/repos"
+	threadsPath      = "/api/chat/threads"
+	tasksPath        = "/api/chat/tasks"
+	decisionsPath    = "/api/chat/decisions"
+	stopsPath        = "/api/chat/stops"
+	retriesPath      = "/api/chat/retries"
 	answersPath      = "/api/chat/answers"
 	commentsPath     = "/api/chat/comments"
 	projectsPath     = "/api/chat/projects"

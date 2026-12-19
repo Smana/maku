@@ -450,10 +450,16 @@ func TestModalSubmissionsSocketAndEvents(t *testing.T) {
 		rig, _ := actsRig(t, "answer", "plan", "steer")
 		for _, mutate := range []func(map[string]any){
 			func(m map[string]any) { m["team"] = map[string]any{"id": "T09OTHER"} },
-			func(m map[string]any) { m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"bad","channel":"C03","thread":"1729.0001"}` },
-			func(m map[string]any) { m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"C99","thread":"1729.0001"}` },
+			func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"bad","channel":"C03","thread":"1729.0001"}`
+			},
+			func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"C99","thread":"1729.0001"}`
+			},
 			func(m map[string]any) { m["view"].(map[string]any)["callback_id"] = "maku_modal_queue" },
-			func(m map[string]any) { m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"1729.0001","extra":"bad"}` },
+			func(m map[string]any) {
+				m["view"].(map[string]any)["private_metadata"] = `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"1729.0001","extra":"bad"}`
+			},
 		} {
 			rig.app.SocketInteractive(t.Context(), []byte(modalSubmissionPayload(t, mutate)))
 		}

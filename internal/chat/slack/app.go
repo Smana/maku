@@ -164,13 +164,13 @@ type App struct {
 	// Repos reads the repositories a chat user may file into; nil when the broker serves none.
 	Repos ReposAPI
 	// Home publishes the App Home tab on app_home_opened; nil ignores the event.
-	Home           HomeOpener
-	EscalatedHours      *int                                  // the factory's caps.escalatedHours; nil is its default, 0 no limit
-	PlanningAfter       time.Duration                         // how long a plan runs before the thread shows a "planning…" status; zero means 4s
-	DigestEvery         time.Duration                         // optional override for StartDigest ticker interval; zero means 30s
-	ProjectCardDebounce time.Duration                         // optional override for project.updated debounce window; zero means 5s
-	ProjectCardAfter    func(time.Duration) <-chan time.Time  // optional injectable timer seam for project.updated debounce (tests)
-	Async               func(func())                          // runs an event's handling after the 200 (tests); nil means the App's workers
+	Home                HomeOpener
+	EscalatedHours      *int                                 // the factory's caps.escalatedHours; nil is its default, 0 no limit
+	PlanningAfter       time.Duration                        // how long a plan runs before the thread shows a "planning…" status; zero means 4s
+	DigestEvery         time.Duration                        // optional override for StartDigest ticker interval; zero means 30s
+	ProjectCardDebounce time.Duration                        // optional override for project.updated debounce window; zero means 5s
+	ProjectCardAfter    func(time.Duration) <-chan time.Time // optional injectable timer seam for project.updated debounce (tests)
+	Async               func(func())                         // runs an event's handling after the 200 (tests); nil means the App's workers
 	Now                 func() time.Time
 	Metrics             Recorder
 	Logger              *slog.Logger
