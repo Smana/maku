@@ -273,19 +273,22 @@ function mergeChip(st: Summary["status"]): HTMLElement | undefined {
   return c;
 }
 
-// stripAuthorChip renders "By @login" in the room header when snapshot.author is set.
+// stripAuthorChip renders "By @login" in the room header from snapshot.author, falling back to
+// summary.status.issue.labelledBy or issue.author. All logins enter the DOM via textContent.
 function stripAuthorChip(i: StripInput): HTMLElement | undefined {
-  const login = i.snap?.author?.trim().replace(/^@/, "");
+  const raw = i.snap?.author || i.summary?.status.issue?.labelledBy || i.summary?.status.issue?.author;
+  const login = raw?.trim().replace(/^@/, "");
   if (!login) return undefined;
   return chip("chip-author", label("By"), " ", el("span", { className: "author-login", textContent: `@${login}` }));
 }
 
 // presenceChip renders "Watching now: @alice, @bob" when at least one viewer other than `you` is
-// connected. Returns undefined when empty or when only `you` is connected. All logins go in as text.
+// connected (or at least 2 viewers when snap has not arrived yet). All logins go in as text.
 function presenceChip(i: StripInput): HTMLElement | undefined {
   const viewers = i.presence ?? [];
   const you = i.snap?.you.principal;
-  if (!viewers.some((v) => !you || v.principal !== you)) return undefined;
+  const hasOther = you ? viewers.some((v) => v.principal !== you) : viewers.length >= 2;
+  if (!hasOther) return undefined;
   const names = viewers.map((v) => {
     const login = v.login?.trim().replace(/^@/, "");
     return login ? `@${login}` : shortPrincipal(v.principal);
@@ -428,7 +431,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       const { now: latest, sealedBy, needs, approvals: _pend, pulse: beat, ...rest } = i;
       const status = statusOf(i, t);
       const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
-        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.snap?.you, rest.snap?.author, rest.presence]);
+        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.summary?.status.issue?.labelledBy,
+        rest.summary?.status.issue?.author, rest.snap?.you, rest.snap?.author, rest.presence]);
       if (headKey !== shown.head) {
         const infoChips = [
           stripAuthorChip(i),

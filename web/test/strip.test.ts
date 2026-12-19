@@ -828,3 +828,31 @@ describe("firstSentence", () => {
     ["v1.2.3 is out. Tagging.", "v1.2.3 is out."],
   ])("%s", (src, want) => expect(firstSentence(src)).toBe(want));
 });
+
+describe("room header author fallback and presence solo-viewer guard", () => {
+  it("falls back to summary.status.issue.labelledBy then issue.author when snap.author is absent", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: summary({ issue: { number: 74, url: "https://github.com/o/r/issues/74", title: "T", author: "issue-op", labelledBy: "triager1" } }) }));
+    expect(h.querySelector(".chip-author")?.textContent).toBe("By @triager1");
+
+    strip.update(input({ summary: summary({ issue: { number: 74, url: "https://github.com/o/r/issues/74", title: "T", author: "issue-op" } }) }));
+    expect(h.querySelector(".chip-author")?.textContent).toBe("By @issue-op");
+
+    // snap.author wins over summary issue fields when present.
+    strip.update(input({ snap: { ...snap, author: "snap-author" },
+      summary: summary({ issue: { number: 74, url: "https://github.com/o/r/issues/74", title: "T", author: "issue-op", labelledBy: "triager1" } }) }));
+    expect(h.querySelector(".chip-author")?.textContent).toBe("By @snap-author");
+  });
+
+  it("hides Watching now for a single viewer even before snap arrives, and shows it for 2+ viewers", () => {
+    const { h, strip } = mount();
+    strip.update({ roomId: "3kq7x2ma", phase: "Active", driver: "", needs: 0, presence: [{ principal: "human:alice", login: "alice" }] });
+    expect(h.querySelector(".chip-presence")).toBeNull();
+
+    strip.update({
+      roomId: "3kq7x2ma", phase: "Active", driver: "", needs: 0,
+      presence: [{ principal: "human:alice", login: "alice" }, { principal: "human:bob", login: "bob" }],
+    });
+    expect(h.querySelector(".chip-presence")?.textContent).toBe("Watching now: @alice, @bob");
+  });
+});

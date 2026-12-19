@@ -19,6 +19,8 @@ export interface Snapshot {
   // Task author login and caller's follow state when the broker includes them.
   author?: string;
   following?: boolean;
+  // True when following is inherited from a followed project rather than an explicit room follow.
+  followInherited?: boolean;
   // When the room was created, and when its log was sealed (absent while it runs).
   createdAt?: string; closedAt?: string;
 }

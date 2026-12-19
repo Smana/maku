@@ -158,13 +158,15 @@ export function sortRooms(rows: RoomRow[], sort: RoomSort = DEFAULT_SORT): RoomR
 
 // matchesQuery is the search box's filter over the loaded rows, case-insensitive: a number, with
 // or without its #, matches an issue or a PR by that exact number (#57 is not #579); any text
-// matches the title, repository or room id.
+// matches the title, repository, room id or author (with or without a leading @).
 export function matchesQuery(row: RoomRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const n = /^#(\d+)$/.exec(q) ?? /^(\d+)$/.exec(q);
   if (n && (row.issue === Number(n[1]) || row.pr === Number(n[1]))) return true;
   if (q.startsWith("#") && n) return false;
+  const authorQ = q.startsWith("@") ? q.slice(1) : q;
+  if (authorQ && row.author && row.author.toLowerCase().includes(authorQ)) return true;
   return [row.title, row.repository, row.id].some((f) => !!f && f.toLowerCase().includes(q));
 }
 

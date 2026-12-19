@@ -378,6 +378,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const loadSummary = () => {
     refreshTimer = undefined;
     const n = ++requested;
+    const followEpoch = roomFollow.epoch();
     void roomLessons.refresh();
     void roomSkills.refresh();
     fetchSummary(id, o.get).then((sum) => {
@@ -390,7 +391,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
-        if (sum.status.following !== undefined) roomFollow.set(sum.status.following);
+        if (sum.status.following !== undefined) roomFollow.set(sum.status.following, { ifEpoch: followEpoch });
         refreshStrip(sum); // a strip that throws leaves the rail's blocks as they were
         renderEvidence(setup.evidence, sum, (run) => { void runView.select(run, true); });
         renderPolicy(setup.policy, sum);
@@ -441,7 +442,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       checking = false;
       showBanner();
       state.reset(s, throughSeq);
-      if (s.following !== undefined) roomFollow.set(s.following);
+      if (s.following !== undefined) roomFollow.set(s.following, { inherited: Boolean(s.followInherited) });
       needsPanelView.refresh();
       showSandbox();
       refreshStrip();

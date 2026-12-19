@@ -385,4 +385,41 @@ describe("mountProject", () => {
     const followedBtn = followedApp.querySelector<HTMLButtonElement>('button[data-act="follow-project"]')!;
     expect([followedBtn.textContent, followedBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
   });
+
+  it("does not let a stale background refresh overwrite a user Follow toggle", async () => {
+    const m = manual();
+    let resolveSlowRefresh!: (r: Response) => void;
+    let projectReads = 0;
+    const get = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/install") return Promise.resolve(json({ unsafe: [], capabilities: { projects: true } }));
+      if (url === "/api/projects/k3f7a2qz") {
+        projectReads++;
+        if (projectReads === 1) return Promise.resolve(json(view({ following: false })));
+        return new Promise<Response>((res) => { resolveSlowRefresh = res; });
+      }
+      if (url === "/api/subscriptions/project/k3f7a2qz" && init?.method === "PUT") {
+        return Promise.resolve(json({ kind: "project", id: "k3f7a2qz", mode: "follow", updatedAt: "2026-12-19T12:00:00Z" }));
+      }
+      return Promise.resolve(new Response("", { status: 404 }));
+    }) as typeof fetch;
+
+    const app = document.createElement("div");
+    await mountProject(app, "k3f7a2qz", get, undefined, m.refresh, () => NOW);
+    const btn = app.querySelector<HTMLButtonElement>('button[data-act="follow-project"]')!;
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+
+    // Start a slow background refresh before the user clicks Follow.
+    m.fires.at(-1)!();
+    await vi.waitFor(() => expect(projectReads).toBe(2));
+
+    // User toggles Follow while the refresh is still in flight.
+    btn.click();
+    await vi.waitFor(() => expect(btn.getAttribute("aria-pressed")).toBe("true"));
+
+    // The stale refresh resolves with following=false: must NOT overwrite the user's Following state.
+    resolveSlowRefresh(json(view({ title: "Refreshed title", following: false })));
+    await vi.waitFor(() => expect(app.querySelector("h1")?.textContent).toBe("Refreshed title"));
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+  });
 });

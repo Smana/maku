@@ -1427,4 +1427,32 @@ describe("the room page", () => {
     expect(evil.app.querySelector(".page-header .chip-author")?.textContent).toBe("By @<img src=x onerror=alert(1)>");
     expect(evil.app.querySelector(".strip img")).toBeNull();
   });
+
+  it("mutes an inherited-project follow on room unfollow and re-follows cleanly", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/subscriptions/room/3kq7x2ma") {
+        calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+        return new Response(JSON.stringify({ kind: "room", id: "3kq7x2ma", mode: "ok" }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const p = page(get);
+    p.join({ ...snapshot(), following: true, followInherited: true }, 0);
+    const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect(calls[0]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"mute"}' });
+
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect(calls[1]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
+  });
 });

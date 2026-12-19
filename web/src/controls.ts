@@ -49,8 +49,9 @@ const actRejections: Record<string, string> = {
   "driver_give:bad_action": "The broker refused the give: a give goes to a member who can drive, or to the room's system holder.",
   // internal/humanapi/acts.go steerNow: empty, or over intent.MaxSteerText bytes.
   "steer_now:bad_action": "The broker refused the steer: it is empty, or over 1 KiB once encoded as UTF-8. Shorten it, or Send it to the queue.",
-  // internal/humanapi/acts.go invite: @github-login is not linked to a Maku account yet.
+  // internal/humanapi/acts.go invite: @github-login lookup failures.
   "invite:not_linked": "That GitHub user has not linked their Maku account yet: ask them to sign in and link GitHub, or invite their human:<sub>.",
+  "invite:access_unverified": "Could not verify that GitHub account right now. Retry, or invite their human:<sub>.",
 };
 
 // rejection is a refused act's copy; kind, the act's own (PendingActs.ack), picks its narrower words.

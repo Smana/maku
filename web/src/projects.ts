@@ -308,12 +308,12 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
   // paint leaves the DOM, and so the focus, alone when a refresh changes nothing.
   let shown = "";
-  const paint = (v: ProjectView) => {
+  const paint = (v: ProjectView, followEpoch?: number) => {
     document.title = `${v.title} · Maku projects`;
     if (h1) h1.textContent = v.title;
     if (crumb) crumb.textContent = v.title;
     newTask.hidden = v.state !== "open"; // a closed project takes no new work
-    follow.set(Boolean(v.following));
+    follow.set(Boolean(v.following), followEpoch !== undefined ? { ifEpoch: followEpoch } : undefined);
     const at = now();
     const key = JSON.stringify([v, staleWords(v.observedAt, at)]);
     if (key === shown) return;
@@ -322,10 +322,11 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   };
   paint(first.view);
   mountAutoRefresh(tools, async () => {
+    const followEpoch = follow.epoch();
     const next = await read();
     if ("view" in next) {
       notice.textContent = "";
-      paint(next.view);
+      paint(next.view, followEpoch);
       return true;
     }
     notice.textContent = "missing" in next ? "This project is gone, or you can no longer read it." : next.error;

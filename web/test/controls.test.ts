@@ -79,6 +79,8 @@ describe("mountControls", () => {
     expect(input.value).toBe("");
     expect(rejection("not_linked", "invite")).toContain("GitHub");
     expect(rejection("not_linked", "invite")).toContain("human:<sub>");
+    expect(rejection("access_unverified", "invite")).toContain("GitHub");
+    expect(rejection("access_unverified", "invite")).not.toMatch(/protected-path push/);
   });
 
   it("closes the room after a confirmation, and only for an owner", () => {
