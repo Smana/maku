@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
@@ -74,57 +73,52 @@ func TestDrillRefusalNamesAndLogsItsCause(t *testing.T) {
 	}
 }
 
-// RP5, RP12, RP13: a promotion that opens nothing says why, and the factory logs the cause.
+// RP5, RP12, RP13: a promotion that opens nothing says why, an ineligible class with its blockers in
+// the evidence's order, and the factory logs the cause.
 func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
-	for _, tc := range []struct {
-		err    error
-		code   int
-		reason string
+	for name, tc := range map[string]struct {
+		err  error
+		code int
+		body string
 	}{
-		{promote.ErrPolicyMoving, http.StatusConflict, "policy_moving"},
-		{promote.ErrNoWriteConnection, http.StatusServiceUnavailable, "no_write_connection"},
-		{fmt.Errorf("open: %w", promote.ErrPromotionSuperseded), http.StatusConflict, "promotion_superseded"},
-		{promote.ErrPromotionBranch, http.StatusConflict, "promotion_branch_exists"},
-		{promote.ErrNotEligible, http.StatusConflict, "not_eligible"},
-		{promote.ErrNotPromotable, http.StatusConflict, "not_promotable"},
-		{promote.ErrNoRepositoryObject, http.StatusServiceUnavailable, "no_repository_object"},
-		{promote.ErrRequesterTooLong, http.StatusBadRequest, "requester_too_long"},
-		{errors.New("GitHub answered 502"), http.StatusServiceUnavailable, "promotion_unavailable"},
+		"a moving policy file is policy_moving": {promote.ErrPolicyMoving, http.StatusConflict, `{"error":"policy_moving"}`},
+		"no writer is no_write_connection": {promote.ErrNoWriteConnection, http.StatusServiceUnavailable,
+			`{"error":"no_write_connection"}`},
+		"an overtaken request, wrapped, is promotion_superseded": {fmt.Errorf("open: %w", promote.ErrPromotionSuperseded),
+			http.StatusConflict, `{"error":"promotion_superseded"}`},
+		"a leftover branch is promotion_branch_exists": {promote.ErrPromotionBranch, http.StatusConflict,
+			`{"error":"promotion_branch_exists"}`},
+		"an ineligible class names its blockers": {fmt.Errorf("open: %w", &promote.NotEligibleError{Blockers: []string{"below_minimum", "no_drill"}}),
+			http.StatusConflict, `{"blockers":["below_minimum","no_drill"],"error":"not_eligible"}`},
+		"a bare not-eligible is not_eligible":       {promote.ErrNotEligible, http.StatusConflict, `{"error":"not_eligible"}`},
+		"a class in neither mode is not_promotable": {promote.ErrNotPromotable, http.StatusConflict, `{"error":"not_promotable"}`},
+		"no Repository object is no_repository_object": {promote.ErrNoRepositoryObject, http.StatusServiceUnavailable,
+			`{"error":"no_repository_object"}`},
+		"an over-long principal is requester_too_long": {promote.ErrRequesterTooLong, http.StatusBadRequest,
+			`{"error":"requester_too_long"}`},
+		"anything else is promotion_unavailable": {errors.New("GitHub answered 502"), http.StatusServiceUnavailable,
+			`{"error":"promotion_unavailable"}`},
 	} {
-		s := policiesServer(true)
-		s.Editor.(*fakeEditor).promoteErr = tc.err
-		var logs bytes.Buffer
-		s.Log = slog.New(slog.NewTextHandler(&logs, nil))
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/promote",
-			strings.NewReader(`{"repository":"`+coordPrimary+`","class":"docs"}`))
-		req.Header.Set("Authorization", "Bearer human")
-		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
-		if w.Code != tc.code || !strings.Contains(w.Body.String(), `"error":"`+tc.reason+`"`) {
-			t.Errorf("%v: %d %s", tc.err, w.Code, w.Body)
-		}
-		if !strings.Contains(logs.String(), tc.reason) {
-			t.Errorf("%v: not logged: %s", tc.err, logs.String())
-		}
-	}
-}
-
-// RP5: an ineligible class's refusal names its blockers, in the evidence's order.
-func TestPromoteNotEligibleNamesItsBlockers(t *testing.T) {
-	s := policiesServer(true)
-	s.Editor.(*fakeEditor).promoteErr = fmt.Errorf("open: %w", &promote.NotEligibleError{Blockers: []string{"below_minimum", "no_drill"}})
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/promote",
-		strings.NewReader(`{"repository":"`+coordPrimary+`","class":"docs"}`))
-	req.Header.Set("Authorization", "Bearer human")
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
-	var got struct {
-		Error    string   `json:"error"`
-		Blockers []string `json:"blockers"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusConflict || got.Error != "not_eligible" ||
-		!slices.Equal(got.Blockers, []string{"below_minimum", "no_drill"}) {
-		t.Fatalf("%d %s (%v)", w.Code, w.Body, err)
+		t.Run(name, func(t *testing.T) {
+			s := policiesServer(true)
+			s.Editor.(*fakeEditor).promoteErr = tc.err
+			var logs bytes.Buffer
+			s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/promote",
+				strings.NewReader(`{"repository":"`+coordPrimary+`","class":"docs"}`))
+			req.Header.Set("Authorization", "Bearer human")
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, req)
+			if w.Code != tc.code || strings.TrimSpace(w.Body.String()) != tc.body {
+				t.Fatalf("%d %s (want %d %s)", w.Code, w.Body, tc.code, tc.body)
+			}
+			var reason struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &reason); err != nil || !strings.Contains(logs.String(), "policy promote: "+reason.Error) {
+				t.Fatalf("not logged: %s (%v)", logs.String(), err)
+			}
+		})
 	}
 }
 
