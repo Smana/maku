@@ -216,7 +216,9 @@ an isolated throwaway cluster and kubeconfig):
 task chart:multiplayer:k3d
 ```
 
-`hack/e2e/multiplayer.sh` builds `maku-broker` and `maku-e2e-stub` from your checkout, links
-`alice`, `bob` and `carol` through the GitHub OAuth PKCE flow, creates a factory-owned `Room`, and
-asserts per-persona standing, Follow subscriptions, live WebSocket presence and `@carol` invite
-overrides before deleting the throwaway cluster.
+`hack/e2e/multiplayer.sh` builds `maku-broker` and `maku-e2e-stub` from your checkout (or reuses
+prebuilt images when `PREBUILT=1`), links `alice`, `bob` and `carol` through the GitHub OAuth PKCE
+flow, creates a factory-owned `Room` and `Project`, and asserts per-persona GitHub standing, room
+and inherited project Follow subscriptions, live WebSocket presence, watcher `Team` comments with
+`@mention` inbox delivery and read-through, `GET /api/needs?scope=team`, read-only MCP `project`,
+`task` and `inbox` tools, and `@carol` invite overrides before deleting the throwaway cluster.
