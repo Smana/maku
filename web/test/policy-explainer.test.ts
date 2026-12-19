@@ -26,6 +26,8 @@ describe("How merge policies decide (correctness signals W9)", () => {
     }
     expect(box.querySelector(`a[href="${DOCS_SECTION}"]`)).not.toBeNull();
     expect(box.textContent).not.toContain("flowchart");
+    expect(box.textContent).not.toContain("[image:");
+    expect(box.querySelector("img")).toBeNull();
     for (const a of box.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").toMatch(/^https:\/\//);
   });
   it("points the docs' relative links at the docs", () => {
