@@ -6,7 +6,7 @@ description: "Try Maku on your laptop in 15 minutes, connect your coding agent t
 
 Choose the entry path that matches where you are today.
 
-![_Index. Where are you?; Quickstart task demo; Tier-1 Pilot; Developer quickstart maku setup; Team evaluation; Where are you? to Quickstart task demo: curious, have a laptop; Where are you? to Tier-1 Pilot: platform team, real repositories; Where are you? to Developer quickstart maku setup: developer, Maku already runs; Quickstart task demo to Team evaluation: compare workflows; Quickstart task demo to...](/images/diagrams/docs-get-started-section-index.svg)
+![_Index. Where are you?,; Quickstart, task demo,; Tier-1 Pilot,; Developer quickstart, maku setup,; Team evaluation,; Where are you?, to Quickstart, task demo,: curious, have a laptop; Where are you?, to Tier-1 Pilot,: platform team, real repositories; Where are you?, to Developer quickstart, maku setup,: developer, Maku already runs; and 3 more](/images/diagrams/docs-get-started-section-index.svg)
 
 ## Try or deploy Maku
 

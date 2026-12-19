@@ -54,7 +54,7 @@ account) and needs an `https` `publicURL`.
 
 ## The flow
 
-![The flow. Browser (web session); Broker; GitHub; Browser (web session) to Broker: POST /link/github/start (same origin); Broker to Browser (web session): 303 to GitHub's authorize, cookie __Host-maku-ghlink=nonce; Browser (web session) to GitHub: authorize (state, S256 challenge); GitHub to Browser (web session): 302 to /link/github/callback?code&state; Browser (web session) to Broker: GET /link/github/c...](/images/diagrams/docs-install-github-link-the-flow.svg)
+![The flow. Browser (web session); Broker; GitHub; Browser (web session) to Broker: POST /link/github/start (same origin); Broker to Browser (web session): 303 to GitHub's authorize, cookie __Host-maku-ghlink=nonce; Browser (web session) to GitHub: authorize (state, S256 challenge); GitHub to Browser (web session): 302 to /link/github/callback?code&state; and 4 more](/images/diagrams/docs-install-github-link-the-flow.svg)
 
 - **Start** needs the web UI's session (the CLI and MCP bearers are refused `not_web`) and the
   broker's own `Origin`. It makes a 32-byte `state` and a 32-byte nonce, stores only their SHA-256

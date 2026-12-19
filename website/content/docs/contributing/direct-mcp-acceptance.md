@@ -11,7 +11,7 @@ off a small task, answer one planner question, and follow the task to its result
 take the task and form paths; OpenCode the bounded-wait path. It is run by hand, once per release
 that changes `/mcp`, and its filled results table is committed.
 
-![Direct Mcp Acceptance. Add the server URL + client ID; Sign in browser, PKCE; handoff one planner question; Answer the question form, or text; start the developer confirms; wait task, or bounded; Result pull request and verdict](/images/diagrams/docs-contributing-direct-mcp-acceptance-direct-mcp-acceptance.svg)
+![Direct Mcp Acceptance. Add the server, URL + client ID,; Sign in, browser, PKCE,; handoff, one planner question,; Answer the question, form, or text,; start, the developer confirms,; wait, task, or bounded,; Result, pull request and verdict,](/images/diagrams/docs-contributing-direct-mcp-acceptance-direct-mcp-acceptance.svg)
 
 ## Before you start
 

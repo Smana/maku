@@ -13,7 +13,7 @@ and use the composer at the foot to leave a note or steer the run. Everything el
 
 ## The page at a glance {#anatomy}
 
-![The page at a glance. Breadcrumb project › repo › #issue; Now band status · now · next · facts; Needs you cards; Transcript Narrative or Activity; Rail path · evidence · run setup · links; Composer Room · Queue · Steer; Session run · driver · queue · room](/images/diagrams/docs-use-interfaces-room-page-the-page-at-a-glance.svg)
+![The page at a glance. Breadcrumb, project › repo › #issue,; Now band, status · now · next · facts,; Needs you, cards,; Transcript, Narrative or Activity,; Rail, path · evidence · run setup · links,; Composer, Room · Queue · Steer,; Session, run · driver · queue · room,](/images/diagrams/docs-use-interfaces-room-page-the-page-at-a-glance.svg)
 
 {{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room waiting on a maintainer: the Now band names the saved branch and the retry, beside the transcript and the rail." >}}
 

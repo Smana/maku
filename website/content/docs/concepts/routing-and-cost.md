@@ -15,7 +15,7 @@ This page covers Maku's routing, metering, and cost model. Gateway wiring and id
 
 Every routing choice for an agent run is decided once at task intake and pinned for the entire run. There is no per-request failover or canary: escalation starts a fresh run at a higher tier rather than switching models mid-trajectory.
 
-![How a run gets its model. workflow: label or a confirmed plan's choice; task source revert, oracle, routine; repository default standard; triage.controlPercent sampled?; frontier; the workflow's budget tier; tier alias, role override, model: label,, evaluation.treatmentModel; spec.dataClass; public listener provider presets and aliases; internal listener e.g. Anthropic, Vertex AI, self-hosted; s...](/images/diagrams/docs-concepts-routing-and-cost-how-a-run-gets-its-model.svg)
+![How a run gets its model. workflow: label, or a confirmed plan's choice,; task source, revert, oracle, routine,; repository default, standard,; triage.controlPercent, sampled?,; frontier,; the workflow's budget tier,; tier alias, role override,, model: label,, evaluation.treatmentModel,; spec.dataClass,; public listener, provider presets and aliases,; and 6 more](/images/diagrams/docs-concepts-routing-and-cost-how-a-run-gets-its-model.svg)
 
 A run's projected ServiceAccount token names its exact data class and alias (`maku-gateway.<class>.<alias>`). `maku-gateway` refuses any other alias with `403` before making an upstream call and forces the upstream `model` field to the alias's configured target.
 
@@ -49,7 +49,7 @@ When every tier points at `agent-default`, the tier sets the dollar ceilings, de
 
 `meter.prices` in the `Factory` specification is the single source of truth for per-model pricing (fresh input, cache read, cache creation, and output per million tokens).
 
-![Metering and layered budgets. agentgateway gen_ai_client_token_usage; Prometheus / VictoriaMetrics by ar_agent, model, token_type; maku-factory run meter; meter.prices keyed by served model; fresh = input - cached_input - cache_creation cost = fresh·in + cached·read + creation·write + out·out; run cost >= runUSD?; wrap-up message, then the harness stops itself; revoke run: budget-run (backstop); task remaining >= one run?;...](/images/diagrams/docs-concepts-routing-and-cost-metering-and-layered-budgets.svg)
+![Metering and layered budgets. agentgateway, gen_ai_client_token_usage,; Prometheus / VictoriaMetrics, by ar_agent, model, token_type,; maku-factory, run meter,; meter.prices, keyed by served model,; fresh = input - cached_input - cache_creation, cost = fresh·in + cached·read + creation·write + out·out,; run cost >= runUSD?,; wrap-up message,, then the harness stops itself,; and 10 more](/images/diagrams/docs-concepts-routing-and-cost-metering-and-layered-budgets.svg)
 
 Key guarantees of the meter:
 
@@ -61,7 +61,7 @@ Key guarantees of the meter:
 
 Three budget layers back each other up (example figures from the reference deployment):
 
-![Metering and layered budgets. run cap: runUSD e.g. $0.51 · $2.55 · $6.80; task cap: taskUSD e.g. $1.02 · $5.10 · $13.60; daily caps: factoryDailyUSD · humanDailyUSD · upkeepDailyUSD; per-run reference-token ceiling; fleet & per-provider daily ceilings; 3 · gateway local cap: raw tokens/hour per run sub](/images/diagrams/docs-concepts-routing-and-cost-metering-and-layered-budgets-2.svg)
+![Metering and layered budgets. run cap: runUSD, e.g. $0.51 · $2.55 · $6.80,; task cap: taskUSD, e.g. $1.02 · $5.10 · $13.60,; daily caps: factoryDailyUSD · humanDailyUSD · upkeepDailyUSD,; per-run reference-token ceiling,; fleet & per-provider daily ceilings,; 3 · gateway local cap: raw tokens/hour per run sub,](/images/diagrams/docs-concepts-routing-and-cost-metering-and-layered-budgets-2.svg)
 
 ## Efficiency lessons from live runs {#efficiency}
 

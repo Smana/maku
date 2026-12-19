@@ -10,7 +10,7 @@ A project shows one feature on one page: every issue under a GitHub umbrella iss
 that works on each. It groups and reports; it never starts a run. For what a project is and who may
 see it, read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
 
-![Projects. Umbrella issue labelled maku/project; #413 API; #414 docs; #88 UI; #89 UI tests; Task and room; Project page: progress, needs you, cost; Umbrella issue labelled maku/project to #413 API: sub-issue; Umbrella issue labelled maku/project to #414 docs: sub-issue; Umbrella issue labelled maku/project to #88 UI: sub-issue, other repo,, same owner; #88 UI to #89 UI tests: sub-issue; #413 API to Task a...](/images/diagrams/docs-use-repositories-projects-projects.svg)
+![Projects. Umbrella issue, labelled maku/project,; #413 API,; #414 docs,; #88 UI,; #89 UI tests,; Task and room,; Project page:, progress, needs you, cost,; Umbrella issue, labelled maku/project, to #413 API,: sub-issue; Umbrella issue, labelled maku/project, to #414 docs,: sub-issue; Umbrella issue, labelled maku/project, to #88 UI,: sub-issue, other repo,, same owner; and 4 more](/images/diagrams/docs-use-repositories-projects-projects.svg)
 
 Each viewer sees only the members in repositories their GitHub account can read; the page counts
 the rest without naming them.

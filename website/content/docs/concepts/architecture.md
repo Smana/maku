@@ -23,7 +23,7 @@ change `.agents/skills/`. Every model call crosses the **model gateway** (agentg
 holds the provider keys. Nothing dials into a sandbox: every connection from the runs namespace is
 one the pod opens.
 
-![Architecture. Browser web UI; maku CLI; Coding agent (Claude Code, Codex, OpenCode…); Slack; maku-broker :8080 UI + /mcp · :8443 · :8090; maku-factory reconciler · issue, project and routine pollers, meter · applier · API :8082; maku-slack (internal/chat); Postgres room logs; AgentRun pod harness · maku-bridge · browser + gate; maku-run-controller + egress proxy; Model gateway (agentgateway); GitHub factory...](/images/diagrams/docs-concepts-architecture-architecture.svg)
+![Architecture. Browser, web UI,; maku CLI,; Coding agent, (Claude Code, Codex, OpenCode…),; Slack,; maku-broker, :8080 UI + /mcp · :8443 · :8090,; maku-factory, reconciler · issue, project and routine pollers, meter · applier · API :8082,; maku-slack, (internal/chat),; Postgres, room logs,; AgentRun pod, harness · maku-bridge · browser + gate,; maku-run-controller, + egress proxy,; and 12 more](/images/diagrams/docs-concepts-architecture-architecture.svg)
 
 For listening ports, container images, release signing, Kubernetes resources and Go package layout, see [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}).
 
@@ -55,7 +55,7 @@ For listening ports, container images, release signing, Kubernetes resources and
 
 ## Trust boundaries
 
-![Trust boundaries. harness 127.0.0.1:8000; maku-bridge; maku-broker; maku-factory; Postgres; Browser, maku, coding agent; oauth2-proxy; Coding agent (direct MCP); egress proxy; GitHub; model gateway; maku-bridge to harness 127.0.0.1:8000: loopback poll; maku-factory to maku-broker: :8443 system API; maku-broker to Postgres: append-only role; Browser, maku, coding agent to oauth2-proxy: Gateway / Ingress, OIDC; oa...](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
+![Trust boundaries. harness, 127.0.0.1:8000,; maku-bridge,; maku-broker,; maku-factory,; Postgres,; Browser, maku,, coding agent,; oauth2-proxy,; Coding agent, (direct MCP),; egress proxy,; GitHub,; model gateway,; maku-bridge, to harness, 127.0.0.1:8000,: loopback poll; maku-factory, to maku-broker,: :8443 system API; maku-broker, to Postgres,: append-only role; and 8 more](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
 
 | Boundary | Crossed by | Control |
 |---|---|---|
@@ -85,7 +85,7 @@ Work starts from a labelled issue, a coding agent's hand-off, **New task**, Slac
 RunLore finding; each ends as a `Task`. The factory opens a room, starts runs in it, narrates on the
 issue and merges when the gate allows. The pull request is opened by the run, not by the factory.
 
-![One task's life. Maintainer; GitHub; maku-factory; maku-broker; AgentRun pod; alt; Maintainer to GitHub: label the issue (or hand off, New task, Slack); maku-factory to GitHub: poll the issue; maku-factory to GitHub: workflow card on the issue: Will run, cost ceiling; maku-factory to maku-broker: create the Room; maku-factory to AgentRun pod: implementer run (scoper and tester first when the workflow says so);...](/images/diagrams/docs-concepts-architecture-one-task-s-life.svg)
+![One task's life. Maintainer; GitHub; maku-factory; maku-broker; AgentRun pod; alt; Maintainer to GitHub: label the issue (or hand off, New task, Slack); maku-factory to GitHub: poll the issue; maku-factory to GitHub: workflow card on the issue: Will run, cost ceiling; maku-factory to maku-broker: create the Room; and 10 more](/images/diagrams/docs-concepts-architecture-one-task-s-life.svg)
 
 | Step | What happens | Detail |
 |---|---|---|
@@ -113,7 +113,7 @@ the log: `maku-bridge gate`, an init container between the bridge and the harnes
 harness only once the bridge holds the lease. A room still busy after 3 minutes fails the pod
 before the harness runs, and the run ends `room_busy`.
 
-![Outcome-overlap evaluation. maku-bridge (sidecar); maku-bridge gate (init); harness; maku-broker; alt; maku-bridge (sidecar) to maku-broker: POST /v1/bridge/hello; maku-broker to maku-bridge (sidecar): 200 resume; maku-bridge gate (init) to maku-bridge (sidecar): GET /admission → 200; maku-bridge gate (init) to harness: exit 0: the harness starts; maku-broker to maku-bridge (sidecar): 409 room_busy (retried); maku-bridge...](/images/diagrams/docs-concepts-architecture-outcome-overlap-evaluation.svg)
+![Outcome-overlap evaluation. maku-bridge (sidecar); maku-bridge gate (init); harness; maku-broker; alt; maku-bridge (sidecar) to maku-broker: POST /v1/bridge/hello; maku-broker to maku-bridge (sidecar): 200 resume; maku-bridge gate (init) to maku-bridge (sidecar): GET /admission → 200; maku-bridge gate (init) to harness: exit 0: the harness starts; and 3 more](/images/diagrams/docs-concepts-architecture-outcome-overlap-evaluation.svg)
 
 ## Replicas and the leader
 
@@ -153,7 +153,7 @@ Every factory replica builds its configuration from two inputs: the config file 
 and the `Factory`, `Repository`, `MergePolicy` and `Routine` resources in `agent-system`. A change to a
 resource applies without a restart.
 
-![How the factory reads its configuration. config.yaml (chart ConfigMap); Factory, Repository, MergePolicy, Routine, (agent-system); configsource.Source every replica; resources.Assemble; config.Live; Readers call Current() once per decision; Subscribers connections, fence, pollers,, meter, metrics; Factory, Repository, MergePolicy, Routine, (agent-system) to configsource.Source every replica: list + watch, 5 min resync; config.Live to...](/images/diagrams/docs-concepts-architecture-how-the-factory-reads-its-configuration.svg)
+![How the factory reads its configuration. config.yaml, (chart ConfigMap),; Factory, Repository,, MergePolicy, Routine, (agent-system),; configsource.Source, every replica,; resources.Assemble,; config.Live,; Readers, call Current() once per decision,; Subscribers, connections, fence, pollers,, meter, metrics,; and 2 more](/images/diagrams/docs-concepts-architecture-how-the-factory-reads-its-configuration.svg)
 
 `Source` lists the four kinds through the uncached API reader, so a replica never serves a stale
 cache. When `Assemble` refuses an object, `Source` substitutes the last spec it accepted for that

@@ -166,7 +166,7 @@ agents App (`github.agentsAppIDFile` and `agentsKeyFile`, which the chart's
 shared `agent-git` and `agent-git-read` writer is removed; a laptop's one PAT
 (`runController.gitSecret`, demo-only) is the only shared token left:
 
-![`demo`. factory (minter); GitHub; runs namespace; run-controller; harness; loop; factory (minter) to runs namespace: create the AgentRun (the leader mints at once, a follower leaves it to the leader); factory (minter) to GitHub: installation of owner/repo; a token on repo alone, the role's permissions; factory (minter) to runs namespace: apply -git (token, expires-at, owned by the run); run-controller...](/images/diagrams/docs-reference-config-demo.svg)
+![`demo`. factory (minter); GitHub; runs namespace; run-controller; harness; loop; factory (minter) to runs namespace: create the AgentRun (the leader mints at once, a follower leaves it to the leader); factory (minter) to GitHub: installation of owner/repo; a token on repo alone, the role's permissions; factory (minter) to runs namespace: apply -git (token, expires-at, owned by the run); and 7 more](/images/diagrams/docs-reference-config-demo.svg)
 
 - **Only the leader mints.** The replica that creates a run mints its first token at once when it
   is the leader; on a follower the leader mints at its next 30-second pass. So no two replicas

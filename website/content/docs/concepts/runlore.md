@@ -8,7 +8,7 @@ diataxis: explanation
 
 [RunLore](https://github.com/Smana/runlore) investigates operational alerts. With Maku it works agent to agent through the factory's standard [HTTP API]({{< relref "/docs/reference/api.md" >}}) as an internal [sponsored principal]({{< relref "/docs/reference/sponsored-principals.md" >}}) with a sponsor, a cost ceiling, and a daily cap. One incident runs end to end: an alert, an `investigate` task, a proposal, `factory/publish`, a fix pull request, its merge, a soak, and a verdict (`resolved` or `persisting`) recorded on the task's monitor.
 
-![Runlore. Alertmanager; RunLore; The factory; Maintainer; Alertmanager to RunLore: alert firing; RunLore to The factory: POST /v1/tasks (system:runlore, internal, investigate); The factory to RunLore: signed webhooks, into the Slack incident thread; The factory to Maintainer: stub issue factory/proposed, with the proposal; Maintainer to The factory: factory/publish; The factory to Maintainer: the fix iss...](/images/diagrams/docs-concepts-runlore-runlore.svg)
+![Runlore. Alertmanager; RunLore; The factory; Maintainer; Alertmanager to RunLore: alert firing; RunLore to The factory: POST /v1/tasks (system:runlore, internal, investigate); The factory to RunLore: signed webhooks, into the Slack incident thread; The factory to Maintainer: stub issue factory/proposed, with the proposal; Maintainer to The factory: factory/publish; and 4 more](/images/diagrams/docs-concepts-runlore-runlore.svg)
 
 | You want to… | Do this |
 |---|---|

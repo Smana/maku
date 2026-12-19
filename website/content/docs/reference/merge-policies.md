@@ -192,7 +192,7 @@ inherits the guardrail's daily cap.
 
 ## Concepts
 
-![Concepts. mergeGuardrails; policyManagement.stage; Repository.spec.classAuthority; Catalog + platform MergePolicy objects; .github/agent-factory.yaml factory + optional mergePolicies; Watch Parse → Validate → resolve each binding; Merge gate DecideArm / select.go; Decision record class= considered= policy= dual= grant=; .github/agent-factory.yaml factory + optional mergePolicies to Watch Parse → Validate...](/images/diagrams/docs-reference-merge-policies-concepts.svg)
+![Concepts. mergeGuardrails,; policyManagement.stage,; Repository.spec.classAuthority,; Catalog + platform MergePolicy objects,; .github/agent-factory.yaml, factory + optional mergePolicies,; Watch, Parse → Validate → resolve each binding,; Merge gate, DecideArm / select.go,; Decision record, class= considered= policy= dual= grant=,; and 3 more](/images/diagrams/docs-reference-merge-policies-concepts.svg)
 
 | Term | Meaning | Code |
 |---|---|---|
@@ -233,7 +233,7 @@ decides on. Each binding resolves on its own: one that does not drops its policy
 The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.go`, the selection in
 `select.go`, then `withApproval` in `evaluate.go`). The first row that refuses names the reason.
 
-![Resolution order. Pull request, exact head; Fixed base leak scan, required CI, contract,, ownership fence, policy-bot, factory/hold; human / escalate / wait; Author mode agents login, or adopted login + branch;, a maintainer's approval; human; arm: maintainer_approved; Findings, or adopted?; Its one class, as below; Evidence verdict, reported head, trailer; Each candidate policy: live or shadow, not adopted, no...](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
+![Resolution order. Pull request, exact head,; Fixed base, leak scan, required CI, contract,, ownership fence, policy-bot, factory/hold,; human / escalate / wait,; Author mode, agents login, or adopted login + branch;, a maintainer's approval,; human,; arm: maintainer_approved,; Findings, or adopted?,; Its one class, as below,; Evidence, verdict, reported head, trailer,; and 34 more](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
 
 ### Selection from the diff
 
@@ -823,7 +823,7 @@ consumer's change, live consumers first.
 
 ### Promotion: shadow to live
 
-![Promotion: shadow to live. Maintainer; /policies or maku; Broker; Factory; GitHub; Maintainer to /policies or maku: Promote to live; /policies or maku to Broker: POST /api/policy/promotions; Broker to Factory: GET /v1/policy/evidence (caller's token); Factory to GitHub: 180 days of the policy's pull requests; Factory to Broker: clean, bad, drill, proposal; Broker to Factory: POST /v1/policy/promote; Factory to GitHub: op...](/images/diagrams/docs-reference-merge-policies-promotion-shadow-to-live.svg)
+![Promotion: shadow to live. Maintainer; /policies or maku; Broker; Factory; GitHub; Maintainer to /policies or maku: Promote to live; /policies or maku to Broker: POST /api/policy/promotions; Broker to Factory: GET /v1/policy/evidence (caller's token); Factory to GitHub: 180 days of the policy's pull requests; Factory to Broker: clean, bad, drill, proposal; and 6 more](/images/diagrams/docs-reference-merge-policies-promotion-shadow-to-live.svg)
 
 A policy is eligible when all three hold (`evidence.Evaluate`):
 
@@ -872,7 +872,7 @@ optional diff shape (`links-only`, `semver-patch`, `semver-minor`) holds. The lo
 A grant never bypasses the fixed base, the policy's conditions and deny, the breaker, the caps, a
 policy in shadow or disabled, a policy change, or its expiry.
 
-![Approval memory. active; suspended; expired; revoked; disabled; 2 to active: created (maintainer); active to suspended: lookup under another policy hash; suspended to active: reconfirm (maintainer); active to expired: past expiry or maxGrantLifetime; expired to active: renew (maintainer); active to active: renew, used; active to revoked: revoke (maintainer or admin); active to disabled: a merge it authorized re...](/images/diagrams/docs-reference-merge-policies-approval-memory.svg)
+![Approval memory. active,; suspended,; expired,; revoked,; disabled,; active, to suspended,: lookup under another policy hash; suspended, to active,: reconfirm (maintainer); active, to expired,: past expiry or maxGrantLifetime; expired, to active,: renew (maintainer); active, to active,: renew, used; active, to revoked,: revoke (maintainer or admin); and 1 more](/images/diagrams/docs-reference-merge-policies-approval-memory.svg)
 
 | Action | Who | Note |
 |---|---|---|

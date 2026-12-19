@@ -1,265 +1,265 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="Electron">
-  <diagram id="46I7YKurMlK-vz0uRX29" name="pageWithNumber">
+  <diagram id="pVxJQfzNSzOtZkhNgP41" name="pageWithNumber">
     <mxGraphModel dx="-834" dy="-260" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <UserObject label="Maintainer" mermaidId="n:M" mermaidBaseStyle="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=2;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=light-dark(#9370DB,#cccccc);size=65;lifelineMirror=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Maintainer" id="2">
-          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=100;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;spacingTop=26;align=center;spacingLeft=0;" vertex="1">
-            <mxGeometry height="1491.0" width="170.8" as="geometry" x="40.0" y="24.0" />
+          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=65;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;" vertex="1">
+            <mxGeometry height="994" width="150" as="geometry" />
           </mxCell>
         </UserObject>
         <UserObject label="GitHub" mermaidId="n:GH" mermaidBaseStyle="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=2;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=light-dark(#9370DB,#cccccc);size=65;lifelineMirror=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="GitHub" id="3">
-          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=100;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;spacingTop=26;align=center;spacingLeft=0;" vertex="1">
-            <mxGeometry height="1491.0" width="170.8" x="234.80000000000004" as="geometry" y="24.0" />
+          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=65;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;" vertex="1">
+            <mxGeometry height="994" width="150" x="366" as="geometry" />
           </mxCell>
         </UserObject>
         <UserObject label="maku-factory" mermaidId="n:F" mermaidBaseStyle="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=2;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=light-dark(#9370DB,#cccccc);size=65;lifelineMirror=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="maku-factory" id="4">
-          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=100;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;spacingTop=26;align=center;spacingLeft=0;" vertex="1">
-            <mxGeometry height="1491.0" width="170.8" x="429.6" as="geometry" y="24.0" />
+          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=65;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;" vertex="1">
+            <mxGeometry height="994" width="150" x="854" as="geometry" />
           </mxCell>
         </UserObject>
         <UserObject label="maku-broker" mermaidId="n:BR" mermaidBaseStyle="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=2;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=light-dark(#9370DB,#cccccc);size=65;lifelineMirror=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="maku-broker" id="5">
-          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=100;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;spacingTop=26;align=center;spacingLeft=0;" vertex="1">
-            <mxGeometry height="1491.0" width="170.8" x="624.4000000000001" as="geometry" y="24.0" />
+          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=65;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;" vertex="1">
+            <mxGeometry height="994" width="150" x="1119" as="geometry" />
           </mxCell>
         </UserObject>
         <UserObject label="AgentRun pod" mermaidId="n:P" mermaidBaseStyle="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=2;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=light-dark(#9370DB,#cccccc);size=65;lifelineMirror=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="AgentRun pod" id="6">
-          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=100;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;spacingTop=26;align=center;spacingLeft=0;" vertex="1">
-            <mxGeometry height="1491.0" width="170.8" x="819.2" as="geometry" y="24.0" />
+          <mxCell parent="1" style="html=1;shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};lifelineDashed=0;strokeWidth=1.5;rounded=1;absoluteArcSize=1;arcSize=6;lifelineColor=#6a4bd8;size=65;lifelineMirror=1;fillColor=#eef0fa;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=14;fontStyle=1;" vertex="1">
+            <mxGeometry height="994" width="150" x="1470" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25&quot;&gt;alt&lt;/div&gt;" mermaidId="n:f0" mermaidBaseStyle="html=1;shape=umlFrame;dashed=1;fixDash=1;dashPattern=2 2;strokeWidth=2;pointerEvents=0;dropTarget=0;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontSize=16;align=center;verticalAlign=middle;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);height=20;width=50;" mermaidBaseValue="&lt;div data-ogenki-title=&quot;true&quot; style=&quot;font-family:Space Grotesk;font-weight:700;font-size:17px;line-height:1.25&quot;&gt;alt&lt;/div&gt;" id="7">
-          <mxCell parent="1" style="html=1;shape=umlFrame;dashed=1;fixDash=1;dashPattern=2 2;strokeWidth=1.25;pointerEvents=0;dropTarget=0;fillColor=#eceef8;strokeColor=#b9bfdc;fontSize=16;align=center;verticalAlign=middle;fontFamily=Space Grotesk;fontColor=#12163a;height=20;width=50;fontStyle=1;rounded=1;arcSize=10;spacingTop=7;" vertex="1">
-            <mxGeometry height="343.5" width="336.20000000000005" x="24.0" y="978.0" as="geometry" />
+        <UserObject label="alt" mermaidId="n:f0" mermaidBaseStyle="html=1;shape=umlFrame;dashed=1;fixDash=1;dashPattern=2 2;strokeWidth=2;pointerEvents=0;dropTarget=0;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontSize=16;align=center;verticalAlign=middle;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontColor=light-dark(#333333,#cccccc);height=20;width=50;" mermaidBaseValue="alt" id="7">
+          <mxCell parent="1" style="html=1;shape=umlFrame;dashed=1;fixDash=1;dashPattern=2 2;strokeWidth=1.25;pointerEvents=0;dropTarget=0;fillColor=#eceef8;strokeColor=#9aa0c4;fontSize=14;align=center;verticalAlign=middle;fontFamily=Space Grotesk;fontColor=#12163a;height=20;width=50;fontStyle=1;" vertex="1">
+            <mxGeometry height="229" width="914" x="45" y="636" as="geometry" />
           </mxCell>
         </UserObject>
-        <mxCell id="8" parent="7" style="strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=16;fontFamily=Inter;fontColor=#12163a;" value="[a live policy holds and CI is green]" vertex="1">
-          <mxGeometry height="16" width="239.80000000000004" x="88.4" y="3.0" as="geometry" />
+        <mxCell id="8" parent="7" style="text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontFamily=Inter;fontColor=#12163a;" value="[a live policy holds and CI is green]" vertex="1">
+          <mxGeometry height="16" width="860" x="54" y="2" as="geometry" />
         </mxCell>
-        <mxCell id="9" parent="7" style="shape=line;dashed=1;fixDash=1;dashPattern=2 2;strokeColor=#6a4bd8;fontColor=#12163a;fontFamily=Inter;" vertex="1">
-          <mxGeometry height="1" width="280" y="181.5" as="geometry" x="16" />
+        <mxCell id="9" parent="7" style="shape=line;dashed=1;fixDash=1;dashPattern=2 2;strokeColor=#9aa0c4;fontColor=#12163a;fontFamily=Inter;fontSize=14;" vertex="1">
+          <mxGeometry height="1" width="914" y="121" as="geometry" />
         </mxCell>
-        <mxCell id="10" parent="7" style="strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=16;fontFamily=Inter;fontColor=#12163a;" value="[a maintainer decides]" vertex="1">
-          <mxGeometry height="16" width="280" y="184.5" as="geometry" x="16" />
+        <mxCell id="10" parent="7" style="text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontFamily=Inter;fontColor=#12163a;" value="[a maintainer decides]" vertex="1">
+          <mxGeometry height="16" width="914" y="123" as="geometry" />
         </mxCell>
         <UserObject label="label the issue (or hand off, New task, Slack)" mermaidId="e:M-&gt;GH#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="label the issue (or hand off, New task, Slack)" id="11">
-          <mxCell edge="1" parent="1" source="2" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="2" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="206.8" y="163.5" />
+                <mxPoint x="258" y="109" />
               </Array>
-              <mxPoint x="109.4" y="163.5" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="163.5" as="targetPoint" />
+              <mxPoint x="75" y="109" as="sourcePoint" />
+              <mxPoint x="441" y="109" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="12" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="1" vertex="1">
-          <mxGeometry height="20" width="20.0" x="115.4" y="172.5" as="geometry" />
+        <mxCell id="12" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="1" vertex="1">
+          <mxGeometry height="20" width="20" x="65" y="99" as="geometry" />
         </mxCell>
         <UserObject label="poll the issue" mermaidId="e:F-&gt;GH#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="poll the issue" id="13">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="401.6" y="229.5" />
+                <mxPoint x="685" y="153" />
               </Array>
-              <mxPoint x="499.0" y="229.5" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="229.5" as="targetPoint" />
+              <mxPoint x="929" y="153" as="sourcePoint" />
+              <mxPoint x="441" y="153" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="14" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="2" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="238.5" as="geometry" />
+        <mxCell id="14" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="2" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="143" as="geometry" />
         </mxCell>
         <UserObject label="" mermaidId="e:F-&gt;F#0" mermaidBaseStyle="edgeStyle=none;curved=1;endArrow=block;endSize=9;verticalAlign=bottom;align=center;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="" id="15">
-          <mxCell edge="1" parent="1" source="4" style="edgeStyle=none;curved=1;endArrow=block;endSize=9;verticalAlign=bottom;align=center;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;rounded=1;whiteSpace=wrap;html=1;labelWidth=180;" target="4">
+          <mxCell edge="1" parent="1" source="4" style="edgeStyle=none;curved=1;endArrow=block;endSize=9;verticalAlign=bottom;align=center;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="4">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="533.0" y="366.0" />
-                <mxPoint x="545.0" y="384.0" />
-                <mxPoint x="533.0" y="402.0" />
+                <mxPoint x="964" y="244" />
+                <mxPoint x="968" y="256" />
+                <mxPoint x="964" y="268" />
               </Array>
-              <mxPoint x="499.0" y="366.0" as="sourcePoint" />
-              <mxPoint x="499.0" y="402.0" as="targetPoint" />
+              <mxPoint x="929" y="244" as="sourcePoint" />
+              <mxPoint x="929" y="268" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="16" parent="1" style="html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Inter;fontSize=16;fontColor=#12163a;" value="create the Task; triage the workflow, tier and budget" vertex="1">
-          <mxGeometry height="18" width="160" x="184.20000000000005" y="354.0" as="geometry" />
+        <mxCell id="16" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Inter;fontSize=14;fontColor=#12163a;" value="create the Task; triage the workflow, tier and budget" vertex="1">
+          <mxGeometry height="18" width="200" x="829" y="220" as="geometry" />
         </mxCell>
-        <mxCell id="17" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="3" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="375.0" as="geometry" />
+        <mxCell id="17" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="3" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="234" as="geometry" />
         </mxCell>
         <UserObject label="workflow card on the issue: Will run, cost ceiling" mermaidId="e:F-&gt;GH#1" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="workflow card on the issue: Will run, cost ceiling" id="18">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="401.6" y="477.0" />
+                <mxPoint x="685" y="318" />
               </Array>
-              <mxPoint x="499.0" y="477.0" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="477.0" as="targetPoint" />
+              <mxPoint x="929" y="318" as="sourcePoint" />
+              <mxPoint x="441" y="318" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="19" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="4" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="486.0" as="geometry" />
+        <mxCell id="19" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="4" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="308" as="geometry" />
         </mxCell>
         <UserObject label="create the Room" mermaidId="e:F-&gt;BR#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="create the Room" id="20">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="5">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="5">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="596.7675471698113" y="543.0" />
+                <mxPoint x="1062" y="362" />
               </Array>
-              <mxPoint x="499.0" y="543.0" as="sourcePoint" />
-              <mxPoint x="693.8000000000001" y="543.0" as="targetPoint" />
+              <mxPoint x="929" y="362" as="sourcePoint" />
+              <mxPoint x="1194" y="362" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="21" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="5" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="552.0" as="geometry" />
+        <mxCell id="21" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="5" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="352" as="geometry" />
         </mxCell>
         <UserObject label="implementer run (scoper and tester first when the workflow says so)" mermaidId="e:F-&gt;P#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="implementer run (scoper and tester first when the workflow says so)" id="22">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="6">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="6">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="717.6643874643876" y="609.0" />
+                <mxPoint x="1237" y="406" />
               </Array>
-              <mxPoint x="499.0" y="609.0" as="sourcePoint" />
-              <mxPoint x="888.6" y="609.0" as="targetPoint" />
+              <mxPoint x="929" y="406" as="sourcePoint" />
+              <mxPoint x="1545" y="406" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="23" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="6" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="618.0" as="geometry" />
+        <mxCell id="23" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="6" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="396" as="geometry" />
         </mxCell>
         <UserObject label="the bridge mirrors every step into the room" mermaidId="e:P-&gt;BR#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="the bridge mirrors every step into the room" id="24">
-          <mxCell edge="1" parent="1" source="6" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="5">
+          <mxCell edge="1" parent="1" source="6" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="5">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="791.477492877493" y="675.0" />
+                <mxPoint x="1370" y="450" />
               </Array>
-              <mxPoint x="888.6" y="675.0" as="sourcePoint" />
-              <mxPoint x="693.8000000000001" y="675.0" as="targetPoint" />
+              <mxPoint x="1545" y="450" as="sourcePoint" />
+              <mxPoint x="1194" y="450" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="25" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="7" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="684.0" as="geometry" />
+        <mxCell id="25" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="7" vertex="1">
+          <mxGeometry height="20" width="20" x="1535" y="440" as="geometry" />
         </mxCell>
-        <UserObject label="push agent/&lt;task&gt;, open the pull request" mermaidId="e:P-&gt;GH#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="push agent/&lt;task&gt;, open the pull request" id="26">
-          <mxCell edge="1" parent="1" source="6" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+        <UserObject label="push agent/&amp;lt;task&amp;gt;, open the pull request" mermaidId="e:P-&gt;GH#0" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="push agent/&amp;lt;task&amp;gt;, open the pull request" id="26">
+          <mxCell edge="1" parent="1" source="6" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="546.046037735849" y="741.0" />
+                <mxPoint x="993" y="494" />
               </Array>
-              <mxPoint x="888.6" y="741.0" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="741.0" as="targetPoint" />
+              <mxPoint x="1545" y="494" as="sourcePoint" />
+              <mxPoint x="441" y="494" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="27" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="8" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="750.0" as="geometry" />
+        <mxCell id="27" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="8" vertex="1">
+          <mxGeometry height="20" width="20" x="1535" y="484" as="geometry" />
         </mxCell>
         <UserObject label="reviewer run in the same room" mermaidId="e:F-&gt;P#1" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="reviewer run in the same room" id="28">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="6">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="6">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="717.6643874643876" y="807.0" />
+                <mxPoint x="1237" y="538" />
               </Array>
-              <mxPoint x="499.0" y="807.0" as="sourcePoint" />
-              <mxPoint x="888.6" y="807.0" as="targetPoint" />
+              <mxPoint x="929" y="538" as="sourcePoint" />
+              <mxPoint x="1545" y="538" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="29" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="9" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="816.0" as="geometry" />
+        <mxCell id="29" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="9" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="528" as="geometry" />
         </mxCell>
         <UserObject label="verdict (approve or changes)" mermaidId="e:P-&gt;BR#1" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="verdict (approve or changes)" id="30">
-          <mxCell edge="1" parent="1" source="6" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="5">
+          <mxCell edge="1" parent="1" source="6" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="5">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="791.477492877493" y="873.0" />
+                <mxPoint x="1370" y="582" />
               </Array>
-              <mxPoint x="888.6" y="873.0" as="sourcePoint" />
-              <mxPoint x="693.8000000000001" y="873.0" as="targetPoint" />
+              <mxPoint x="1545" y="582" as="sourcePoint" />
+              <mxPoint x="1194" y="582" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="31" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="10" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="882.0" as="geometry" />
+        <mxCell id="31" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="10" vertex="1">
+          <mxGeometry height="20" width="20" x="1535" y="572" as="geometry" />
         </mxCell>
         <UserObject label="Evidence comment for this head: verdict, checks, screenshots" mermaidId="e:F-&gt;GH#2" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="Evidence comment for this head: verdict, checks, screenshots" id="32">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="401.6" y="939.0" />
+                <mxPoint x="685" y="626" />
               </Array>
-              <mxPoint x="499.0" y="939.0" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="939.0" as="targetPoint" />
+              <mxPoint x="929" y="626" as="sourcePoint" />
+              <mxPoint x="441" y="626" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="33" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="11" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="948.0" as="geometry" />
+        <mxCell id="33" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="11" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="616" as="geometry" />
         </mxCell>
         <UserObject label="merge as the merger App (merge path auto)" mermaidId="e:F-&gt;GH#3" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="merge as the merger App (merge path auto)" id="34">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="401.6" y="1066.5" />
+                <mxPoint x="685" y="711" />
               </Array>
-              <mxPoint x="499.0" y="1066.5" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="1066.5" as="targetPoint" />
+              <mxPoint x="929" y="711" as="sourcePoint" />
+              <mxPoint x="441" y="711" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="35" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="12" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="1075.5" as="geometry" />
+        <mxCell id="35" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="12" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="701" as="geometry" />
         </mxCell>
         <UserObject label="approve the head (or maku approve)" mermaidId="e:M-&gt;GH#1" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="approve the head (or maku approve)" id="36">
-          <mxCell edge="1" parent="1" source="2" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="2" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="206.8" y="1201.5" />
+                <mxPoint x="258" y="801" />
               </Array>
-              <mxPoint x="109.4" y="1201.5" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="1201.5" as="targetPoint" />
+              <mxPoint x="75" y="801" as="sourcePoint" />
+              <mxPoint x="441" y="801" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="37" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="13" vertex="1">
-          <mxGeometry height="20" width="20.0" x="115.4" y="1210.5" as="geometry" />
+        <mxCell id="37" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="13" vertex="1">
+          <mxGeometry height="20" width="20" x="65" y="791" as="geometry" />
         </mxCell>
         <UserObject label="merge as the merger App (merge path approved)" mermaidId="e:F-&gt;GH#4" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="merge as the merger App (merge path approved)" id="38">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="401.6" y="1282.5" />
+                <mxPoint x="685" y="855" />
               </Array>
-              <mxPoint x="499.0" y="1282.5" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="1282.5" as="targetPoint" />
+              <mxPoint x="929" y="855" as="sourcePoint" />
+              <mxPoint x="441" y="855" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="39" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="14" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="1291.5" as="geometry" />
+        <mxCell id="39" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="14" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="845" as="geometry" />
         </mxCell>
         <UserObject label="narrate the outcome; the room is sealed" mermaidId="e:F-&gt;GH#5" mermaidBaseStyle="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=16;labelBackgroundColor=none;strokeWidth=1.5;strokeColor=light-dark(#333333,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;" mermaidBaseValue="narrate the outcome; the room is sealed" id="40">
-          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=1;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;whiteSpace=wrap;html=1;labelWidth=180;" target="3">
+          <mxCell edge="1" parent="1" source="4" style="endArrow=block;endSize=9;verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;fontSize=12;labelBackgroundColor=#fdfdff;strokeWidth=1.5;strokeColor=#545b85;fontColor=#545b85;fontFamily=Inter;html=1;" target="3">
             <mxGeometry relative="1" as="geometry">
               <Array as="points">
-                <mxPoint x="401.6" y="1363.5" />
+                <mxPoint x="685" y="909" />
               </Array>
-              <mxPoint x="499.0" y="1363.5" as="sourcePoint" />
-              <mxPoint x="304.20000000000005" y="1363.5" as="targetPoint" />
+              <mxPoint x="929" y="909" as="sourcePoint" />
+              <mxPoint x="441" y="909" as="targetPoint" />
             </mxGeometry>
           </mxCell>
         </UserObject>
-        <mxCell id="41" parent="1" style="aspect=fixed;fillColor=#6a4bd8;align=center;verticalAlign=middle;fontColor=#fdfdff;fontSize=12;fontFamily=Inter;shape=ellipse;strokeColor=#6a4bd8;" value="15" vertex="1">
-          <mxGeometry height="20" width="20.0" x="324.20000000000005" y="1372.5" as="geometry" />
+        <mxCell id="41" parent="1" style="ellipse;aspect=fixed;fillColor=light-dark(#333333,#cccccc);align=center;verticalAlign=middle;fontColor=#12163a;fontSize=14;fontFamily=Inter;" value="15" vertex="1">
+          <mxGeometry height="20" width="20" x="919" y="899" as="geometry" />
         </mxCell>
-      <mxCell id="ogenki-icon-2" value="" style="shape=image;image=data:image/png%3Bbase64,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;imageAspect=0;aspect=fixed;pointerEvents=0;" vertex="1" parent="2"><mxGeometry x="73.4" y="8" width="24" height="24" as="geometry" /></mxCell><mxCell id="ogenki-icon-3" value="" style="shape=image;image=data:image/png%3Bbase64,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;imageAspect=0;aspect=fixed;pointerEvents=0;" vertex="1" parent="3"><mxGeometry x="73.4" y="8" width="24" height="24" as="geometry" /></mxCell><mxCell id="ogenki-icon-4" value="" style="shape=image;image=data:image/png%3Bbase64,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;imageAspect=0;aspect=fixed;pointerEvents=0;" vertex="1" parent="4"><mxGeometry x="73.4" y="8" width="24" height="24" as="geometry" /></mxCell><mxCell id="ogenki-icon-5" value="" style="shape=image;image=data:image/png%3Bbase64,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;imageAspect=0;aspect=fixed;pointerEvents=0;" vertex="1" parent="5"><mxGeometry x="73.4" y="8" width="24" height="24" as="geometry" /></mxCell><mxCell id="ogenki-icon-6" value="" style="shape=image;image=data:image/png%3Bbase64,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;imageAspect=0;aspect=fixed;pointerEvents=0;" vertex="1" parent="6"><mxGeometry x="73.4" y="8" width="24" height="24" as="geometry" /></mxCell></root>
+      </root>
     </mxGraphModel>
   </diagram>
 </mxfile>

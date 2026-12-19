@@ -12,7 +12,7 @@ The Maku Slack App turns a mention or a direct message into a task, and keeps th
 the same thread: plan, start, pull request, what it needs, how it ended. Every write sits behind a
 ten-minute confirmation that names who may press it, checked against your linked GitHub rights.
 
-![Slack. You; Slack; Maku App; Maku broker; Factory; You to Slack: @maku what should change (or a DM); Slack to Maku App: the mention; Maku App to Maku broker: plan it; Maku App to Slack: plan message: issue, workflow, cost, Confirm; You to Slack: Confirm, then the Confirm card's Confirm; Maku App to Maku broker: file and start; Maku broker to Factory: the task; Maku broker to Maku App: signed event (id...](/images/diagrams/docs-use-interfaces-slack-slack.svg)
+![Slack. You; Slack; Maku App; Maku broker; Factory; You to Slack: @maku what should change (or a DM); Slack to Maku App: the mention; Maku App to Maku broker: plan it; Maku App to Slack: plan message: issue, workflow, cost, Confirm; You to Slack: Confirm, then the Confirm card's Confirm; Maku App to Maku broker: file and start; Maku broker to Factory: the task; and 2 more](/images/diagrams/docs-use-interfaces-slack-slack.svg)
 
 ## Link your account, once {#link-your-account}
 

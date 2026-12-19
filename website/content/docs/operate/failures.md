@@ -22,7 +22,7 @@ Start from the symptom or the firing alert below to jump to the matching check, 
 | A routine stopped firing | `FactoryRoutinePaused`, `FactoryUpkeepBudgetExhausted` | [Operating routines]({{< relref "/docs/operate/routines.md#skips" >}}) |
 | Burst of Slack `forge.push` decisions, failing card updates, or a dead Socket Mode connection | `SlackDecisionsSpike`, `SlackCardUpdatesFailing`, `SlackSocketDown` | [Slack alerts](#slack-alerts) |
 
-![Failures. What do you see?; Its rule group; maku why Why a task stopped; Broker probes, database, JWKS, room log; Run-controller preflight, egress proxy, sandbox pool; Task status, App keys, ruleset, bindings, policies; Gateway errors, prices, meter, ledger; Repair the dependency or rotate the Secret; Is the fleet unsafe?; kubectl create configmap agent-factory-stop; Act on the reason: recha...](/images/diagrams/docs-operate-failures-failures.svg)
+![Failures. What do you see?,; Its rule group,; maku why , Why a task stopped,; Broker probes, database,, JWKS, room log,; Run-controller preflight,, egress proxy, sandbox pool,; Task status, App keys,, ruleset, bindings, policies,; Gateway errors, prices,, meter, ledger,; Repair the dependency, or rotate the Secret,; Is the fleet unsafe?,; and 11 more](/images/diagrams/docs-operate-failures-failures.svg)
 
 ## Alerts
 

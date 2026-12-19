@@ -14,7 +14,7 @@ does that, and approvals stay on the [room page]({{< relref "/docs/use/interface
 
 ## How a hand-off flows {#flow}
 
-![How a hand-off flows. You; Coding agent; Maku broker (/mcp); GitHub; Factory; You to Coding agent: "hand this to Maku: …"; Coding agent to Maku broker (/mcp): handoff (your words, or compiled issues); Maku broker (/mcp) to Coding agent: the drafted issue, workflow and cost; Coding agent to Maku broker (/mcp): start; Maku broker (/mcp) to You: form: File and start?; You to Maku broker (/mcp): yes; Maku broker (/mcp)...](/images/diagrams/docs-use-interfaces-coding-agents-how-a-hand-off-flows.svg)
+![How a hand-off flows. You; Coding agent; Maku broker (/mcp); GitHub; Factory; You to Coding agent: "hand this to Maku: …"; Coding agent to Maku broker (/mcp): handoff (your words, or compiled issues); Maku broker (/mcp) to Coding agent: the drafted issue, workflow and cost; Coding agent to Maku broker (/mcp): start; Maku broker (/mcp) to You: form: File and start?; and 6 more](/images/diagrams/docs-use-interfaces-coding-agents-how-a-hand-off-flows.svg)
 
 ## Connect your agent {#connect}
 

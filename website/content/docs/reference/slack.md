@@ -13,7 +13,7 @@ For an overview and everyday Slack workflows, start with [Use › Slack App]({{<
 
 The adapter holds no Slack signing secret and no Kubernetes access. By default it runs in **Socket Mode**: it opens an outbound WebSocket to Slack with an app-level token, so nothing of it is public. With `transport: events` it serves Slack's Events API instead, and every request is verified by `maku-broker`, which alone holds the signing secret. Its thread map (which room is narrated in which thread) is the broker's, kept in Postgres (`chat_threads`).
 
-![Slack. Slack user; Slack; maku-slack; maku-broker; maku-factory; Slack user to Slack: @maku what to do (or a DM); Slack to maku-slack: app_mention / message (Socket Mode, or Events API); maku-slack to maku-broker: handoff; maku-slack to Slack: proposal message (metadata); Slack user to Slack: Confirm, then the Confirm card's Confirm; Slack to maku-slack: block_actions; maku-slack to maku-broker: POST...](/images/diagrams/docs-reference-slack-slack.svg)
+![Slack. Slack user; Slack; maku-slack; maku-broker; maku-factory; Slack user to Slack: @maku what to do (or a DM); Slack to maku-slack: app_mention / message (Socket Mode, or Events API); maku-slack to maku-broker: handoff; maku-slack to Slack: proposal message (metadata); Slack user to Slack: Confirm, then the Confirm card's Confirm; Slack to maku-slack: block_actions; and 4 more](/images/diagrams/docs-reference-slack-slack.svg)
 
 ## Install
 
@@ -88,7 +88,7 @@ expose:
     hostnames: [factory-slack.example.com]    # Event Subscriptions + Interactivity -> POST /slack/events
 ```
 
-![What each transport proves. Slack user; Slack; maku-slack (no signing-secret); maku-broker; Postgres; alt; opt; Lifecycle writes record proof: unsigned — forge.push fails closed (403) unless allowUnsignedDecisions is true; Records proof: signed — downgrade to socket refused 403; maku-slack (no signing-secret) to Slack: Outbound WSS (xapp- connections:write); Slack user to Slack: Click Confirm / Decide; Slack to maku-slack...](/images/diagrams/docs-reference-slack-what-each-transport-proves.svg)
+![What each transport proves. Slack user; Slack; maku-slack (no signing-secret); maku-broker; Postgres; alt; opt; Lifecycle writes record proof: unsigned — forge.push fails closed (403) unless allowUnsignedDecisions is true; Records proof: signed — downgrade to socket refused 403; maku-slack (no signing-secret) to Slack: Outbound WSS (xapp- connections:write); and 9 more](/images/diagrams/docs-reference-slack-what-each-transport-proves.svg)
 
 ## Manifest
 

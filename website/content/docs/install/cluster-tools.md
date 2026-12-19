@@ -9,7 +9,7 @@ By default a run has one MCP server: the broker's room tools. Cluster tools give
 one more, a gateway that federates read-only tools (cluster state, metrics, logs) and authorizes
 each call itself. It is off by default, and a run that does not match is not changed at all.
 
-![Cluster Tools. Harness of a matching run; Broker; Gateway /mcp; Read-only MCP servers; Harness of a matching run to Broker: platform: token for the room tools; Harness of a matching run to Gateway /mcp: cluster: token for the gateway](/images/diagrams/docs-install-cluster-tools-cluster-tools.svg)
+![Cluster Tools. Harness of a matching run,; Broker,; Gateway /mcp,; Read-only MCP servers,; Harness of a matching run, to Broker,: platform: token for the room tools; Harness of a matching run, to Gateway /mcp,: cluster: token for the gateway](/images/diagrams/docs-install-cluster-tools-cluster-tools.svg)
 
 ## Turn it on
 

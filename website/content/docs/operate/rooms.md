@@ -19,7 +19,7 @@ cluster `xplane-rooms-cnpg-cluster`. On a chart install, use your release namesp
 default) and your database's own client.
 {{< /callout >}}
 
-![Rooms. Prometheus; maku-broker; kubelet; room-bridge in each run pod; harness; Web UI · maku · MCP; PostgreSQL room log; retention CronJob daily; Object storage or volume snapshots; Prometheus to maku-broker: :9090/metrics; kubelet to maku-broker: :9090 /startupz /readyz /healthz; room-bridge in each run pod to maku-broker: :8443 TLS + run token; room-bridge in each run pod to harness: loopback; Web U...](/images/diagrams/docs-operate-rooms-rooms.svg)
+![Rooms. Prometheus,; maku-broker,; kubelet,; room-bridge, in each run pod,; harness,; Web UI · maku · MCP,; PostgreSQL, room log,; retention CronJob, daily,; Object storage, or volume snapshots,; Prometheus, to maku-broker,: :9090/metrics; kubelet, to maku-broker,: :9090 /startupz /readyz /healthz; room-bridge, in each run pod, to maku-broker,: :8443 TLS + run token; and 5 more](/images/diagrams/docs-operate-rooms-rooms.svg)
 
 ## Health at a glance
 

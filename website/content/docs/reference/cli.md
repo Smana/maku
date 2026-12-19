@@ -259,7 +259,7 @@ Steering is a person's act on the room page, never an agent's. When you ask your
 steer a run ("tell the implementer to keep the old flag"), it calls `steer`, which turns your words
 into a link instead of a message:
 
-![Steer link drafts. You; Coding agent; maku-broker /mcp; Room page; You to Coding agent: "tell the implementer to keep the old flag"; Coding agent to maku-broker /mcp: steer {task, text}; maku-broker /mcp to Coding agent: room link ?steer= (kept 10 min, yours only); Coding agent to You: URL prompt, or the link in the answer; You to Room page: open the link: the composer is filled in; You to Room page: read it, pre...](/images/diagrams/docs-reference-cli-steer-link-drafts.svg)
+![Steer link drafts. You; Coding agent; maku-broker /mcp; Room page; You to Coding agent: "tell the implementer to keep the old flag"; Coding agent to maku-broker /mcp: steer {task, text}; maku-broker /mcp to Coding agent: room link ?steer= (kept 10 min, yours only); Coding agent to You: URL prompt, or the link in the answer; You to Room page: open the link: the composer is filled in; and 2 more](/images/diagrams/docs-reference-cli-steer-link-drafts.svg)
 
 The draft expires after 10 minutes, opens for the person who drafted it only, and is used once.
 `maku_rooms_steer_links_total{outcome}` counts drafts `drafted`, `opened`, `sent` and `expired`.

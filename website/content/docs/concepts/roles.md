@@ -12,7 +12,7 @@ The factory's [merge gate]({{< relref "/docs/use/automation/merge-policies.md" >
 
 ## The roles {#roles}
 
-![The roles. Labelled issue; Scoper; Author; Split proposal; Tester failing test contract; Implementer search tool · repo checks; Completion judge; Reviewer other tier; Maintainer; Pull request; Merge gate; Merger App; Scoper to Author: a question; Scoper to Split proposal: hard issue; Scoper to Tester failing test contract: bounded task, + checks; Completion judge to Implementer search tool · repo checks:...](/images/diagrams/docs-concepts-roles-the-roles.svg)
+![The roles. Labelled issue,; Scoper,; Author,; Split proposal,; Tester, failing test contract,; Implementer, search tool · repo checks,; Completion, judge,; Reviewer, other tier,; Maintainer,; Pull request,; Merge gate,; Merger App,; Scoper, to Author,: a question; Scoper, to Split proposal,: hard issue; Scoper, to Tester, failing test contract,: bounded task, + checks; and 8 more](/images/diagrams/docs-concepts-roles-the-roles.svg)
 
 {{< hero-video clip="agent-factory-v3" width="720" height="854" alt="Animation: a workflow picks the roles. quick runs the implementer alone; standard adds a reviewer; careful adds a scoper that bounds the task or asks the author one question, the repository search, and a judge call. The merge gate then reads the diff: a live policy merges alone, a shadow one only records, otherwise one approval merges." >}}
 
@@ -73,7 +73,7 @@ replays a workflow over recent ended tasks and estimates its cost before you shi
 
 You see a task's phase in its room (the task's live log), with `maku status <room>`, and in `kubectl get tasks`. The diagram keeps the main path; [The factory]({{< relref "/docs/concepts/factory.md" >}}) documents every transition.
 
-![A task's life. Received; Implementing; Escalated; Reviewing; AwaitingCI; AutoMerging; AwaitingHuman; Done; Verifying; Reverted; 2 to Received: factory/ready, hand-off, New task, Slack, routine, RunLore; Received to Implementing: triaged; Implementing to Escalated: the run cannot finish; Escalated to Implementing: retry, or step up (Run again deeper); Implementing to Reviewing: PR opened, judge met; Reviewing...](/images/diagrams/docs-concepts-roles-a-task-s-life.svg)
+![A task's life. Received,; Implementing,; Escalated,; Reviewing,; AwaitingCI,; AutoMerging,; AwaitingHuman,; Done,; Verifying,; Reverted,; Received, to Implementing,: triaged; Implementing, to Escalated,: the run cannot finish; Escalated, to Implementing,: retry, or step up (Run again deeper); Implementing, to Reviewing,: PR opened, judge met; Reviewing, to Implementing,: changes; and 7 more](/images/diagrams/docs-concepts-roles-a-task-s-life.svg)
 
 What the diagram leaves out:
 

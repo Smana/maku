@@ -10,7 +10,7 @@ aliases:
 
 Add a GitHub repository to a running Maku install, verify every seam with `maku repo check`, and run your first task on it. If you do not have a cluster install yet, start with [Install on your cluster]({{< relref "/docs/install/_index.md" >}}) or try the local loop in [Quickstart]({{< relref "/docs/get-started/quickstart.md" >}}).
 
-![Onboard A Repository. Maintainer; maku CLI; GitHub repository; Cluster (Factory); Maintainer to maku CLI: maku repo add acme/my-service --out ./onboard ...; maku CLI to GitHub repository: Read default branch, visibility & required checks via gh; maku CLI to Maintainer: Write repo/, factory/, github/ & README.md; Maintainer to GitHub repository: Commit .github/agent-factory.yaml to default branch; Maintainer to GitHu...](/images/diagrams/docs-use-repositories-onboard-a-repository-onboard-a-repository.svg)
+![Onboard A Repository. Maintainer; maku CLI; GitHub repository; Cluster (Factory); Maintainer to maku CLI: maku repo add acme/my-service --out ./onboard ...; maku CLI to GitHub repository: Read default branch, visibility & required checks via gh; maku CLI to Maintainer: Write repo/, factory/, github/ & README.md; and 10 more](/images/diagrams/docs-use-repositories-onboard-a-repository-onboard-a-repository.svg)
 
 ## Before you start
 

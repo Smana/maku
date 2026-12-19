@@ -21,9 +21,8 @@
 (function () {
   function openZoom(container, opener) {
     if (document.querySelector('dialog.maku-diagram-zoom')) { return; }
-    var svg = container.querySelector('svg');
     var image = container.matches('img') ? container : container.querySelector('img[src*="images/diagrams/"]');
-    if (!svg && !image) { return; }
+    if (!image) { return; }
 
     var dialog = document.createElement('dialog');
     dialog.className = 'maku-diagram-zoom';
@@ -59,7 +58,7 @@
     var stage = document.createElement('div');
     stage.className = 'maku-diagram-stage';
 
-    var clone = (svg || image).cloneNode(true);
+    var clone = image.cloneNode(true);
     clone.removeAttribute('width');
     clone.removeAttribute('height');
     clone.removeAttribute('loading');
@@ -149,7 +148,7 @@
   }
 
   function enhanceDiagrams() {
-    document.querySelectorAll('.mermaid, img[src*="images/diagrams/"]').forEach(function (el) {
+    document.querySelectorAll('img[src*="images/diagrams/"]').forEach(function (el) {
       if (el.closest('.maku-diagram-frame')) { return; }
       var host = el.tagName === 'IMG' && el.parentElement && el.parentElement.tagName === 'P' ? el.parentElement : el;
       var parent = host.parentNode;
@@ -176,7 +175,7 @@
   }
 
   document.addEventListener('click', function (e) {
-    var target = e.target && e.target.closest && e.target.closest('.mermaid, img[src*="images/diagrams/"]');
+    var target = e.target && e.target.closest && e.target.closest('img[src*="images/diagrams/"]');
     if (!target || e.target.closest('.maku-diagram-expand')) { return; }
     var frame = target.closest('.maku-diagram-frame');
     var opener = frame ? frame.querySelector('.maku-diagram-expand') : document.activeElement;

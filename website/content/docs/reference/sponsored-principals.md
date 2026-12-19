@@ -11,7 +11,7 @@ at your identity provider that the config binds to a maintainer, with a day in d
 Its request becomes a `Task` of `spec.source.kind: api`, which triage, the gate and narration then
 treat as any other. Source: `internal/factory/api/tasks.go`.
 
-![Sponsored Principals. sponsored client client credentials; broker /mcp; factory :8082; Task + room; triage: task at the ceiling, each run at a third; ledger: system:name's day; sponsored client client credentials to broker /mcp: run_create; broker /mcp to factory :8082: POST /v1/tasks, same token, Idempotency-Key; factory :8082 to Task + room: Task source.kind api, sponsor, maxMicroUSD](/images/diagrams/docs-reference-sponsored-principals-sponsored-principals.svg)
+![Sponsored Principals. sponsored client, client credentials,; broker /mcp,; factory :8082,; Task + room,; triage: task at the ceiling,, each run at a third,; ledger: system:name's day,; sponsored client, client credentials, to broker /mcp,: run_create; broker /mcp, to factory :8082,: POST /v1/tasks, same token, Idempotency-Key; and 1 more](/images/diagrams/docs-reference-sponsored-principals-sponsored-principals.svg)
 
 What a sponsored principal may and may not do:
 
@@ -125,7 +125,7 @@ never reads as a refusal), `dailyTasks`, `maxOpenTasks`, the day. The dedup key 
 a new one. The public issue is the same stub `/intake/runlore` files, from the same code
 (`internal/factory/finding`).
 
-![Internal principals. RunLore; factory; maintainer; alt; investigate: the triager's proposal stays in the room; RunLore to factory: POST /v1/tasks (incident, internal); factory to RunLore: 201 task, stub issue (factory/proposed); maintainer to factory: label the stub factory/publish; factory to maintainer: new issue (no trigger label, class: ), status.published recorded; maintainer to factory: label the new issue fa...](/images/diagrams/docs-reference-sponsored-principals-internal-principals.svg)
+![Internal principals. RunLore; factory; maintainer; alt; investigate: the triager's proposal stays in the room; RunLore to factory: POST /v1/tasks (incident, internal); factory to RunLore: 201 task, stub issue (factory/proposed); maintainer to factory: label the stub factory/publish; factory to maintainer: new issue (no trigger label, class: ), status.published recorded; and 1 more](/images/diagrams/docs-reference-sponsored-principals-internal-principals.svg)
 
 **`factory/publish`.** The issue poller (leader only) reads it on the stub issue of an `investigate`
 task. Only the last label event's actor counts, through the same maintainer and write checks as

@@ -27,7 +27,7 @@ task quickstart                 # kind + Cilium + gVisor + cert-manager + CNPG +
 | `GITHUB_TOKEN`, `REPO` | Fine-grained PAT with Contents read/write on **one throwaway repository**, and `owner/name` with a `main` branch and at least one commit |
 | Images | Latest `Smana/maku` release (`AP_VERSION` on `main`, v0.30.0+; GitHub API limit 60/hour unauthenticated). `maku` is checksum-verified into `.quickstart/bin/`; `ROOMCTL=<path>` uses a local build |
 
-![Prerequisites. preflight tools, secrets, release images; kind no CNI, no kube-proxy, runsc mounted; Cilium kube-proxy replacement; cert-manager self-signed CA; CNPG one-instance rooms database; Secrets agent-model, agent-git; helm install agent-factory-crds the CRDs; helm install maku values-quickstart.yaml; gVisor probe runsc, DNS, broker :8443; print the port-forward and maku commands; maku run room, start_...](/images/diagrams/docs-contributing-one-run-quickstart-prerequisites.svg)
+![Prerequisites. preflight, tools, secrets, release images,; kind, no CNI, no kube-proxy, runsc mounted,; Cilium, kube-proxy replacement,; cert-manager, self-signed CA,; CNPG, one-instance rooms database,; Secrets, agent-model, agent-git,; helm install agent-factory-crds, the CRDs,; helm install maku, values-quickstart.yaml,; gVisor probe, runsc, DNS, broker :8443,; and 3 more](/images/diagrams/docs-contributing-one-run-quickstart-prerequisites.svg)
 
 The script is idempotent, pins versions in `hack/quickstart/versions.env`, upgrades on re-run, and writes `.quickstart/kubeconfig` (`export KUBECONFIG=$PWD/.quickstart/kubeconfig`).
 

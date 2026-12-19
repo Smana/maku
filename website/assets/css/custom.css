@@ -585,7 +585,7 @@ img[src*="images/diagrams/"] {
 }
 
 /* Diagram zoom frame & native <dialog> overlay */
-pre.mermaid {
+.maku-diagram-frame img[src*="images/diagrams/"] {
   cursor: zoom-in;
 }
 .maku-diagram-frame {
@@ -597,7 +597,6 @@ pre.mermaid {
   background: var(--surface-100);
   overflow-x: auto;
 }
-.maku-diagram-frame pre.mermaid,
 .maku-diagram-frame p {
   margin: 0;
 }
@@ -731,17 +730,14 @@ dialog.maku-diagram-zoom::backdrop {
 .maku-diagram-stage.is-dragging {
   cursor: grabbing;
 }
-.maku-diagram-stage svg,
 .maku-diagram-stage img {
   width: 90%;
   height: 90%;
-  object-fit: contain;
-  transform-origin: center;
-}
-.maku-diagram-stage img {
   max-width: none;
   padding: 0;
   border: 0;
+  object-fit: contain;
+  transform-origin: center;
 }
 
 /* ── Footer navigation & sponsor line ────────────────────────────────────── */

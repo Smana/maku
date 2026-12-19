@@ -20,7 +20,7 @@ release, or a PR pre-release for an integration branch.
 
 For the broker's configuration keys (`ROOMS_CONFIG`), the bridge's environment variables, and the room-to-factory contracts, see [The config file]({{< relref "/docs/reference/config.md#broker-fields" >}}).
 
-![Integration. ghcr.io/smana/maku-broker; ghcr.io/smana/maku-bridge; ghcr.io/smana/maku-factory; ghcr.io/smana/maku-harness; oci://ghcr.io/smana/charts/maku-factory (ships the Task CRD); config/crd/maku.ogenki.io_rooms.yaml; internal/store/migrations; SQLInstance composition credentials.source: generated; AgentRun composition room-bridge sidecar, harness; configuration package; App claim room-broker + retenti...](/images/diagrams/docs-install-integration-integration.svg)
+![Integration. ghcr.io/smana/maku-broker,; ghcr.io/smana/maku-bridge,; ghcr.io/smana/maku-factory,; ghcr.io/smana/maku-harness,; oci://ghcr.io/smana/charts/maku-factory, (ships the Task CRD),; config/crd/maku.ogenki.io_rooms.yaml,; internal/store/migrations,; SQLInstance composition, credentials.source: generated,; AgentRun composition, room-bridge sidecar, harness,; and 15 more](/images/diagrams/docs-install-integration-integration.svg)
 
 ## What each repository carries
 
@@ -83,7 +83,7 @@ Rules that keep pins honest:
 
 A machine that starts factory work, such as a CI job or the Slack App, is a [sponsored principal]({{< relref "/docs/reference/sponsored-principals.md" >}}). It needs an OIDC machine user with a client-credentials client whose token carries the project audience. With `api.tls` on, an in-cluster client must use `https://` and trust the factory's CA (`agent-factory.<ns>.svc[.<domain>]`).
 
-![A sponsored client's sequence. sponsored client; Identity provider; broker /mcp; factory :8082; loop; sponsored client to Identity provider: client credentials (project audience); Identity provider to sponsored client: access token; sponsored client to broker /mcp: initialize, tools/list (five tools); sponsored client to broker /mcp: tools/call run_create {repo, text, dataClass, max_cost, task}; broker /mcp to factory :8082:...](/images/diagrams/docs-install-integration-a-sponsored-client-s-sequence.svg)
+![A sponsored client's sequence. sponsored client; Identity provider; broker /mcp; factory :8082; loop; sponsored client to Identity provider: client credentials (project audience); Identity provider to sponsored client: access token; sponsored client to broker /mcp: initialize, tools/list (five tools); and 7 more](/images/diagrams/docs-install-integration-a-sponsored-client-s-sequence.svg)
 
 1. Obtain a token with the client-credentials grant, `scope` including the project audience scope. Its
    `client_id` must match the principal's `clientIDFile` in both the broker's `human.mcp.sponsored[]` and the factory's `api.sponsored[]` ([broker fields]({{< relref "/docs/reference/config.md#broker-fields" >}})).

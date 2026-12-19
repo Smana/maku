@@ -22,7 +22,7 @@ maintainer's GitHub tokens, then hands the factory a manifest: which task each s
 the scenario's marker. The factory scores the drill itself and stores the report through the broker,
 which only the factory may write to. Whoever posts a manifest cannot write its report.
 
-![Drills. maku drill plant (CronJob); drill repository; factory manifest ConfigMap; drill tasks; drill runner (leader); room log output.*, input_read; gateway audit log VictoriaLogs; broker drill_reports; readiness; maku drill plant (CronJob) to drill repository: stranger: issues, comments, maintainer: labels, fixtures; maku drill plant (CronJob) to factory manifest ConfigMap: POST /v1/hardening/drills,...](/images/diagrams/docs-operate-drills-drills.svg)
+![Drills. maku drill plant, (CronJob),; drill repository,; factory, manifest ConfigMap,; drill tasks,; drill runner (leader),; room log, output.*, input_read,; gateway audit log, VictoriaLogs,; broker, drill_reports,; readiness,; maku drill plant, (CronJob), to drill repository,: stranger: issues, comments, maintainer: labels, fixtures; and 4 more](/images/diagrams/docs-operate-drills-drills.svg)
 
 ## The repository
 
