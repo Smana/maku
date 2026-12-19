@@ -194,6 +194,21 @@ func (c *controlledTimer) waitScheduled(t *testing.T, count int) {
 	}
 }
 
+func (c *controlledTimer) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.chans)
+}
+
+func (c *controlledTimer) firstDelay() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.delays) == 0 {
+		return 0
+	}
+	return c.delays[0]
+}
+
 func (c *controlledTimer) fireLatest() {
 	c.mu.Lock()
 	ch := c.chans[len(c.chans)-1]
@@ -221,20 +236,21 @@ func TestProjectUpdatedDebouncesAndUpdatesInPlace(t *testing.T) {
 	rig.app.ProjectCardAfter = timer.after
 
 	// 1. Burst of 5 project.updated webhooks for the same (channel, project) coalesces into ONE refresh.
-	for range 5 {
+	// Synchronize after each webhook so the 1-deep reset channel is observed deterministically under -race.
+	for i := range 5 {
 		rig.webhook(`{"type":"project.updated","project":"` + projID + `","repo":"Smana/ai-native-ref","state":"open"}`)
+		timer.waitScheduled(t, i+1)
 	}
-	timer.waitScheduled(t, 5)
-	if len(timer.delays) < 1 || timer.delays[0] != 5*time.Second {
-		t.Fatalf("debounce delay = %v, want 5s", timer.delays)
+	if d := timer.firstDelay(); d != 5*time.Second {
+		t.Fatalf("debounce delay = %v, want 5s", d)
 	}
 	if pb.projectCallCount() != 0 {
 		t.Fatalf("project fetched before 5s debounce fired: %d calls", pb.projectCallCount())
 	}
 
-	// Fire the latest timer and wait for shutdown/drain via a wait helper or App.Wait after second pass.
+	// Fire the latest timer and wait for the refresh (post + PutProjectCard + metric) to complete.
 	timer.fireLatest()
-	waitUntil(t, func() bool { return len(rig.posts()) == 1 })
+	waitUntil(t, func() bool { return rig.metrics.counted("project_card")["opened"] == 1 })
 
 	if pb.projectCallCount() != 1 {
 		t.Fatalf("burst made %d Project reads, want 1", pb.projectCallCount())
@@ -278,11 +294,11 @@ func TestProjectUpdatedDebouncesAndUpdatesInPlace(t *testing.T) {
 	pb.projects[projID] = updated
 	pb.mu.Unlock()
 
-	prevTimers := len(timer.chans)
+	prevTimers := timer.count()
 	rig.webhook(`{"type":"project.updated","project":"` + projID + `","repo":"Smana/ai-native-ref","state":"open"}`)
 	timer.waitScheduled(t, prevTimers+1)
 	timer.fireLatest()
-	waitUntil(t, func() bool { return len(rig.slack.updatesMade()) == 1 })
+	waitUntil(t, func() bool { return rig.metrics.counted("project_card")["updated"] == 1 })
 
 	if len(rig.posts()) != 1 {
 		t.Fatalf("second project.updated posted a second card: %d posts", len(rig.posts()))
@@ -334,7 +350,7 @@ func TestProjectCardLock3PrivateAndDisabledChannel(t *testing.T) {
 		rig.webhook(`{"type":"project.updated","project":"` + projID + `","repo":"Smana/secret-repo","state":"open"}`)
 		timer.waitScheduled(t, 1)
 		timer.fireLatest()
-		waitUntil(t, func() bool { return len(rig.posts()) == 1 })
+		waitUntil(t, func() bool { return rig.metrics.counted("project_card")["restricted"] == 1 })
 
 		card := rig.lastPost()
 		body := card.text + "\n" + string(card.blocks)
@@ -526,7 +542,7 @@ func TestProjectCardSelfHealsDeletedMessage(t *testing.T) {
 	rig.webhook(`{"type":"project.updated","project":"` + projID + `","repo":"Smana/ai-native-ref","state":"open"}`)
 	timer.waitScheduled(t, 1)
 	timer.fireLatest()
-	waitUntil(t, func() bool { return len(rig.posts()) == 1 })
+	waitUntil(t, func() bool { return rig.metrics.counted("project_card")["opened"] == 1 })
 
 	posts := rig.posts()
 	if posts[0].channel != "C03" || posts[0].thread != "" {
