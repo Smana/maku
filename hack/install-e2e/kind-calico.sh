@@ -36,7 +36,7 @@ k() { "$KUBECTL" --context "$CTX" "$@"; }
 h() { "$HELM" --kube-context "$CTX" "$@"; }
 
 cluster_create() {
-  ! kind get clusters 2>/dev/null | grep -qxF "$NAME" || die "cluster $NAME already exists; refusing to adopt or delete it"
+  ! grep -qxF "$NAME" <<<"$(kind get clusters 2>/dev/null)" || die "cluster $NAME already exists; refusing to adopt or delete it"
   bash hack/quickstart/fetch-runsc.sh >/dev/null
   cat >"$work/kind.yaml" <<YAML
 kind: Cluster

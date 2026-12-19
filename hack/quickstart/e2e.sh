@@ -144,7 +144,7 @@ if [[ $E2E_NETPOL == kubernetes ]]; then
     { cat .quickstart/e2e/proxy.log >&2; echo "the egress proxy has no 'allow run=$id github.com:443'" >&2; exit 1; }
   kubectl -n agents get networkpolicy "$claim" >/dev/null || { echo "the run has no NetworkPolicy $claim" >&2; exit 1; }
   [[ -z $(kubectl -n agents get cnp -o name) ]] || { echo "a CiliumNetworkPolicy exists in agents in mode kubernetes" >&2; exit 1; }
-  kubectl -n maku logs deploy/run-controller --tail=-1 | grep -qF "preflight passed" ||
+  grep -qF "preflight passed" <<<"$(kubectl -n maku logs deploy/run-controller --tail=-1)" ||
     { echo "the run-controller never logged 'preflight passed'" >&2; exit 1; }
   echo "ok: the proxy allowed run $id github.com:443, its NetworkPolicy exists, no CNP, and the preflight passed"
 fi

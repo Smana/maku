@@ -294,7 +294,7 @@ yq -e '.maku-factory.config | has("skillScan") | not' "$tmp/values.yaml" >/dev/n
 yq -e '.maku.broker.modelGateway.service == "model-gateway" and .maku.broker.factoryApp.publicEgress == true and (.maku.broker.human.skillRecommendations | (tag == "!!map" and length == 0)) and .maku-gateway.clients.recommender.enabled == true and .maku-gateway.clients.recommender.provider == "demo" and .maku-gateway.clients.recommender.model == "m'"'"'1"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: Find more on by default" >&2; fail=1; }
 helm dependency build charts/agent-factory >/dev/null
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/scan.yaml")"; then
-  yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "maku-skill-scan-deny") | .metadata.name' - <<<"$out" | grep -qx maku-skill-scan-deny || { echo "FAIL: the scan's NetworkPolicy is not rendered" >&2; fail=1; }
+  grep -qx maku-skill-scan-deny <<<"$(yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "maku-skill-scan-deny") | .metadata.name' - <<<"$out")" || { echo "FAIL: the scan's NetworkPolicy is not rendered" >&2; fail=1; }
   yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/scan-config.yaml"
   CHART_DEMO_FACTORY_CONFIG="$tmp/scan-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/scan-parse.log" 2>&1 || { echo "FAIL: the scan config does not parse:" >&2; cat "$tmp/scan-parse.log" >&2; fail=1; }
 else

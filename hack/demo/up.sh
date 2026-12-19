@@ -333,7 +333,7 @@ cluster() {
     local exists=0
     case $CLUSTER_KIND in
     k3d) k3d cluster get "$NAME" >/dev/null 2>&1 && exists=1 ;;
-    kind) kind get clusters 2>/dev/null | grep -qx "$NAME" && exists=1 ;;
+    kind) grep -qx "$NAME" <<<"$(kind get clusters 2>/dev/null)" && exists=1 ;;
     esac
     if [[ $exists == 1 ]]; then
       demo_state_done "$DEMO_DIR" cluster || die "a $CLUSTER_KIND cluster named $NAME exists and this script did not create it: delete it or use another CLUSTER"

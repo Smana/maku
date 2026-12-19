@@ -71,7 +71,7 @@ done
 ca_secret=$(yq '.broker.tls.caSecretName' "$vals")
 grep -qF "\"metadata\": {\"name\": \"$ca_secret\"}" "$qs/up.sh" || bad "up.sh does not create the CA Secret $ca_secret"
 [[ $(yq '.broker.caSecret' - <<<"$cfg") == "$ca_secret" ]] || bad "the run controller does not read the CA from $ca_secret"
-! grep -F -- 'room-broker-ca' "$qs/up.sh" | grep -q 'tls\.key' || bad "up.sh copies tls.key into the CA Secret"
+! grep -q 'tls\.key' <<<"$(grep -F -- 'room-broker-ca' "$qs/up.sh")" || bad "up.sh copies tls.key into the CA Secret"
 [[ $(grep -c '"data": {"ca.crt": .data."tls.crt"}' "$qs/up.sh") == 1 ]] || bad "up.sh does not build the CA Secret data from tls.crt alone"
 [[ $(yq ".. | select(has(\"namespace\")) | .namespace" - <<<"$cfg" | head -1) == "$runs_ns" ]] || bad "run-controller namespace is not $runs_ns"
 grep -q "create namespace $runs_ns " "$qs/up.sh" || bad "up.sh does not create namespace $runs_ns"
@@ -95,7 +95,7 @@ grep -qF 'runPodPolicy.extraImages={${PROBE_IMAGE%%[:@]*}}' "$qs/up.sh" || bad "
 [[ $(yq ea 'select(.kind=="Pod") | .spec.securityContext.runAsNonRoot' "$tmp/gvisor-probe.yaml") == true ]] || bad "the probe pod is not runAsNonRoot"
 [[ $PROBE_IMAGE == *@sha256:* ]] || bad "PROBE_IMAGE is not pinned by digest: the run-pod policy refuses it"
 grep -qF 'unsandboxed == 0 ]]; then' "$qs/up.sh" || bad "up.sh does not skip the probe under ALLOW_UNSANDBOXED=1"
-for t in sha256sum sha512sum bzip2 tar; do grep -E "^for t in " "$qs/up.sh" | grep -qw "$t" || bad "up.sh does not check for $t (fetch-runsc.sh needs sha512sum, bzip2 and tar; qs_fetch_roomctl needs sha256sum)"; done
+for t in sha256sum sha512sum bzip2 tar; do grep -qw "$t" <<<"$(grep -E "^for t in " "$qs/up.sh")" || bad "up.sh does not check for $t (fetch-runsc.sh needs sha512sum, bzip2 and tar; qs_fetch_roomctl needs sha256sum)"; done
 # fetch-runsc.sh installs through qs_install_gvisor, never wipes .quickstart/bin: maku lives there (H-6)
 # shellcheck disable=SC2016 # the literal $tmp, $dir and $want are fetch-runsc.sh's text
 {

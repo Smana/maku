@@ -45,7 +45,7 @@ gitops_apply() {
 
 gitops_order() {
   local crds umbrella
-  k -n "$NS" get "$HR/$RELEASE" -o jsonpath='{.spec.dependsOn[*].name}' | grep -qxF "$RELEASE-crds" ||
+  grep -qxF "$RELEASE-crds" <<<"$(k -n "$NS" get "$HR/$RELEASE" -o jsonpath='{.spec.dependsOn[*].name}')" ||
     die "the HelmRelease $RELEASE does not depend on $RELEASE-crds"
   crds=$(k -n "$NS" get "$HR/$RELEASE-crds" -o jsonpath='{.status.history[0].firstDeployed}')
   umbrella=$(k -n "$NS" get "$HR/$RELEASE" -o jsonpath='{.status.history[0].firstDeployed}')
