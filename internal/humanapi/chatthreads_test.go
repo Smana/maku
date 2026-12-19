@@ -82,7 +82,8 @@ func (m *memThreads) PatchChatThread(_ context.Context, provider, workspace, roo
 		return false, nil
 	}
 	for dst, src := range map[*string]*string{&t.FeedChannelID: p.FeedChannelID, &t.FeedMessageID: p.FeedMessageID,
-		&t.PinnedMessageID: p.PinnedMessageID, &t.TaskID: p.TaskID, &t.EndMessageID: p.EndMessageID, &t.Coordination: p.Coordination} {
+		&t.PinnedMessageID: p.PinnedMessageID, &t.TaskID: p.TaskID, &t.EndMessageID: p.EndMessageID, &t.Coordination: p.Coordination,
+		&t.RootMessageID: p.RootMessageID, &t.ProjectID: p.ProjectID} {
 		if src != nil {
 			*dst = *src
 		}
@@ -290,6 +291,21 @@ func TestChatThreads_ScopedToCallerProviderWorkspace(t *testing.T) {
 		t.Fatal("a PUT naming an unknown room wrote a row")
 	}
 
+	// PUT also accepts rootMessageId and projectId and rejects bad shapes.
+	withRoot := strings.Replace(dmThread, `"feedMessage":"1764419001.000100"`,
+		`"feedMessage":"1764419001.000100","rootMessageId":"1764419000.000050","projectId":"p234567a"`, 1)
+	withRoot = strings.Replace(withRoot, roomID, roomB, 1)
+	if got, out := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app", withRoot); got != http.StatusOK {
+		t.Fatalf("put with rootMessageId/projectId: %d %v", got, out)
+	}
+	if r := threads.rows[roomKey("slack", slackTeam, roomB)]; r.RootMessageID != "1764419000.000050" || r.ProjectID != "p234567a" {
+		t.Fatalf("stored rootMessageId/projectId: %+v", r)
+	}
+	if got, _ := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app",
+		strings.Replace(withRoot, "p234567a", "bad-proj", 1)); got != http.StatusBadRequest {
+		t.Fatalf("bad projectId on put: %d, want 400", got)
+	}
+
 	// Only a configured chat provider's principal reaches the routes.
 	if got, _ := chatDo(t, e, http.MethodGet, "/api/chat/threads/"+roomID, "other-bot", ""); got != http.StatusForbidden {
 		t.Fatalf("another sponsored principal: %d, want 403", got)
@@ -327,15 +343,16 @@ func TestChatThreads_ManyRoomsPerThread(t *testing.T) {
 
 	// PATCH sets the per-room thread state on one room, never its siblings.
 	if got, out := chatDo(t, e, http.MethodPatch, "/api/chat/threads/"+roomB, "slack-app",
-		`{"endMessage":"1764419500.000100","doneMentioned":true,"coordination":"parent"}`); got != http.StatusOK {
+		`{"endMessage":"1764419500.000100","doneMentioned":true,"coordination":"parent","rootMessageId":"1764419000.000050","projectId":"p234567a"}`); got != http.StatusOK {
 		t.Fatalf("patch: %d %v", got, out)
 	}
 	got, out = chatDo(t, e, http.MethodGet, "/api/chat/threads/"+roomB, "slack-app", "")
 	if th := threadOf(t, out); got != http.StatusOK || th["endMessage"] != "1764419500.000100" || th["doneMentioned"] != true ||
-		th["coordination"] != "parent" {
+		th["coordination"] != "parent" || th["rootMessageId"] != "1764419000.000050" || th["projectId"] != "p234567a" {
 		t.Fatalf("patched room: %d %v", got, out)
 	}
-	if r := threads.rows[roomKey("slack", slackTeam, roomID)]; r.EndMessageID != "" || r.DoneMentioned || r.Coordination != "" {
+	if r := threads.rows[roomKey("slack", slackTeam, roomID)]; r.EndMessageID != "" || r.DoneMentioned || r.Coordination != "" ||
+		r.RootMessageID != "" || r.ProjectID != "" {
 		t.Fatalf("a sibling room was patched: %+v", r)
 	}
 	// An empty value clears; a bad shape is refused before any write.
@@ -349,6 +366,8 @@ func TestChatThreads_ManyRoomsPerThread(t *testing.T) {
 		"bad end message":  `{"endMessage":"../x"}`,
 		"bad coordination": `{"coordination":"a b"}`,
 		"done as a string": `{"doneMentioned":"yes"}`,
+		"bad root message": `{"rootMessageId":"../x"}`,
+		"bad project id":   `{"projectId":"not-base32"}`,
 	} {
 		if got, _ := chatDo(t, e, http.MethodPatch, "/api/chat/threads/"+roomB, "slack-app", body); got != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", name, got)

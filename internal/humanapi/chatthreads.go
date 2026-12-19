@@ -55,6 +55,8 @@ type chatThreadIn struct {
 	FeedMessage   string `json:"feedMessage,omitempty"`
 	PinnedMessage string `json:"pinnedMessage,omitempty"`
 	TaskID        string `json:"taskID,omitempty"`
+	RootMessageID string `json:"rootMessageId,omitempty"`
+	ProjectID     string `json:"projectId,omitempty"`
 }
 
 // chatThreadOut is one binding as the routes answer it: the room's per-thread state (its end line,
@@ -72,7 +74,8 @@ type chatThreadOut struct {
 func chatThreadOutOf(t store.ChatThread) chatThreadOut {
 	return chatThreadOut{chatThreadIn: chatThreadIn{Channel: t.Channel, Thread: t.Thread, Room: t.RoomID, Repository: t.Repository,
 		Author: t.AuthorUser, Filer: t.FilerUser, FeedChannel: t.FeedChannelID, FeedMessage: t.FeedMessageID,
-		PinnedMessage: t.PinnedMessageID, TaskID: t.TaskID}, EndMessage: t.EndMessageID, DoneMentioned: t.DoneMentioned,
+		PinnedMessage: t.PinnedMessageID, TaskID: t.TaskID, RootMessageID: t.RootMessageID, ProjectID: t.ProjectID},
+		EndMessage: t.EndMessageID, DoneMentioned: t.DoneMentioned,
 		Coordination: t.Coordination, IsDM: t.IsDM, ExpiresAt: t.ExpiresAt}
 }
 
@@ -85,6 +88,8 @@ type chatThreadPatch struct {
 	EndMessage    *string `json:"endMessage,omitempty"`
 	DoneMentioned *bool   `json:"doneMentioned,omitempty"`
 	Coordination  *string `json:"coordination,omitempty"`
+	RootMessageID *string `json:"rootMessageId,omitempty"`
+	ProjectID     *string `json:"projectId,omitempty"`
 }
 
 // chatThreadRoutes registers the four thread routes.
@@ -184,7 +189,7 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 	err := s.ChatThreads.UpsertChatThread(r.Context(), store.ChatThread{Provider: cfg.Name, Workspace: cfg.WorkspaceID,
 		Channel: in.Channel, Thread: in.Thread, RoomID: in.Room, Repository: in.Repository, AuthorUser: in.Author,
 		FilerUser: in.Filer, IsDM: chatIsDM(cfg.Name, in.Channel), FeedChannelID: in.FeedChannel, FeedMessageID: in.FeedMessage,
-		PinnedMessageID: in.PinnedMessage, TaskID: in.TaskID}, s.now())
+		PinnedMessageID: in.PinnedMessage, TaskID: in.TaskID, RootMessageID: in.RootMessageID, ProjectID: in.ProjectID}, s.now())
 	switch {
 	case errors.Is(err, store.ErrChatThreadConflict):
 		s.ChatProof.countedResult(r.Context(), cfg, "", chatThreadConflict, nil)
@@ -212,7 +217,8 @@ func (s *Server) chatThreadPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := s.ChatThreads.PatchChatThread(r.Context(), cfg.Name, cfg.WorkspaceID, room,
 		store.ChatThreadPatch{FeedChannelID: in.FeedChannel, FeedMessageID: in.FeedMessage, PinnedMessageID: in.PinnedMessage,
-			TaskID: in.TaskID, EndMessageID: in.EndMessage, DoneMentioned: in.DoneMentioned, Coordination: in.Coordination}, s.now())
+			TaskID: in.TaskID, EndMessageID: in.EndMessage, DoneMentioned: in.DoneMentioned, Coordination: in.Coordination,
+			RootMessageID: in.RootMessageID, ProjectID: in.ProjectID}, s.now())
 	switch {
 	case err != nil:
 		s.log().WarnContext(r.Context(), "chat thread unwritable", "err", err)
@@ -250,7 +256,9 @@ func chatThreadShapedIn(provider string, in chatThreadIn) bool {
 		(in.FeedChannel == "" || chatChannelShaped(provider, in.FeedChannel)) &&
 		(in.FeedMessage == "" || chatThreadShaped(provider, in.FeedMessage)) &&
 		(in.PinnedMessage == "" || chatThreadShaped(provider, in.PinnedMessage)) &&
-		(in.TaskID == "" || envelope.ValidID(in.TaskID))
+		(in.TaskID == "" || envelope.ValidID(in.TaskID)) &&
+		(in.RootMessageID == "" || chatThreadShaped(provider, in.RootMessageID)) &&
+		(in.ProjectID == "" || envelope.ValidID(in.ProjectID))
 }
 
 // chatPatchShaped is chatThreadShapedIn for the fields a patch sets; an empty value clears one. The
@@ -262,7 +270,9 @@ func chatPatchShaped(provider string, in chatThreadPatch) bool {
 		ok(in.PinnedMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
 		ok(in.TaskID, envelope.ValidID) &&
 		ok(in.EndMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
-		ok(in.Coordination, chatIDRE.MatchString)
+		ok(in.Coordination, chatIDRE.MatchString) &&
+		ok(in.RootMessageID, func(v string) bool { return chatThreadShaped(provider, v) }) &&
+		ok(in.ProjectID, envelope.ValidID)
 }
 
 // chatChannelShaped is a provider's channel (or DM) id: Slack's C…/G…/D….

@@ -701,6 +701,7 @@ func slackAndChatRoutes(humans *humanapi.Server, cfg config.Config, st *store.St
 		// The chat routes (v5 §1.2): the thread bindings, the links a clicker resolves through, and the
 		// same decide and act cores the legacy /api/slack/* routes run. Groups stays zero (D15).
 		humans.ChatThreads, humans.ChatLinks = st, st
+		humans.ChatCommentDedup, humans.ChatProjectCards = st, st
 		// A provider the legacy shim synthesized serves only the act routes whose legacy block is set
 		// (final review I2): an upgrade grants no authority the file did not already give.
 		synth := cfg.ChatSynthesized()
