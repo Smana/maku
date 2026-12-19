@@ -2107,6 +2107,30 @@ func TestMakuRoomsFollowing(t *testing.T) {
 	}
 }
 
+type syncLineWriter struct {
+	mu      sync.Mutex
+	buf     strings.Builder
+	onWrite func(all string)
+}
+
+func (w *syncLineWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	n, err := w.buf.Write(p)
+	all := w.buf.String()
+	cb := w.onWrite
+	w.mu.Unlock()
+	if cb != nil {
+		cb(all)
+	}
+	return n, err
+}
+
+func (w *syncLineWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
 func TestMakuWatchProject(t *testing.T) {
 	view := projectwire.View{
 		Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO rollout", State: "open",
@@ -2123,7 +2147,6 @@ func TestMakuWatchProject(t *testing.T) {
 	b.projects = projectIndex
 	b.projectDetail = map[string]string{"k3f7a2qz": string(raw)}
 
-	sent := make(chan struct{})
 	b.ws = func(ctx context.Context, c *websocket.Conn, hello wire.ClientFrame) {
 		_ = wsjson.Write(ctx, c, wire.ServerFrame{
 			Type: wire.FrameState, ThroughSeq: 1,
@@ -2137,22 +2160,20 @@ func TestMakuWatchProject(t *testing.T) {
 				Payload: envelope.TaskStatePayload(envelope.TaskFacts{Phase: "AwaitingHuman", PR: &envelope.PRFact{Number: 55}}),
 			},
 		})
-		close(sent)
 		<-ctx.Done()
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	go func() {
-		select {
-		case <-sent:
-			time.Sleep(25 * time.Millisecond)
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-
-	r, out := configured(t, b)
+	r, _ := configured(t, b)
+	out := &syncLineWriter{
+		onWrite: func(all string) {
+			if strings.Contains(all, "[acme/api#42 @alice] phase AwaitingHuman · PR #55") {
+				cancel()
+			}
+		},
+	}
+	r.Out = out
 	if err := r.Run(ctx, []string{"watch", "--project", "acme/platform#412"}); err != nil {
 		t.Fatalf("watch --project: %v", err)
 	}

@@ -91,10 +91,10 @@ When `start` says the work started:
   Call it again when it times out.
 - **Otherwise** do not wait. Say they can ask about it at any time. Every Maku block ends with what
   else is waiting on them, so nothing is missed.
-- **Following a project or team:** call `wait` with `project` in the background to follow a whole
-  project (including teammates' tasks); it wakes on needs, pull requests, endings or `mentioned`
-  when a teammate `@mentions` the developer. Call `inbox` with `scope: "team"` to check team
-  blockers they can unblock alongside their own needs and unread `@mentions`.
+- **Following a project or team:** when your client supports it, call `wait` with `project` in the
+  background to follow a whole project (including teammates' tasks); it wakes on needs, pull
+  requests, endings or `mentioned` when a teammate `@mentions` the developer. Call `inbox` with
+  `scope: "team"` to check team blockers they can unblock alongside their own needs and `@mentions`.
 
 Approvals stay on the task's page: the block has the link.
 

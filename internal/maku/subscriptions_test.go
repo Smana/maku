@@ -359,10 +359,51 @@ func TestProjectWatchLine(t *testing.T) {
 	}
 }
 
+type watchOut struct {
+	mu      sync.Mutex
+	buf     strings.Builder
+	onWrite func(all string)
+}
+
+func (w *watchOut) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	n, err := w.buf.Write(p)
+	all := w.buf.String()
+	cb := w.onWrite
+	w.mu.Unlock()
+	if cb != nil {
+		cb(all)
+	}
+	return n, err
+}
+
+func (w *watchOut) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+type failAfterWriter struct {
+	mu        sync.Mutex
+	failAfter int
+	writes    int
+	err       error
+}
+
+func (f *failAfterWriter) Write(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes++
+	if f.writes > f.failAfter {
+		return 0, f.err
+	}
+	return len(p), nil
+}
+
 func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
-	t.Run("multiplexes open rooms with prefix and cancels cleanly", func(t *testing.T) {
+	t.Run("multiplexes open rooms with prefix, skips nil-status rooms, and cancels cleanly", func(t *testing.T) {
 		view := projectwire.View{
-			Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO rollout", State: "open",
+			Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "SSO\nrollout", State: "open",
 			Groups: []projectwire.Group{
 				{
 					Repository: "acme/api",
@@ -373,6 +414,7 @@ func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
 							Status: &projectwire.Status{Kind: summary.KindDone, Text: "Done"}},
 						{Issue: 44, Title: "Closed item", State: "closed", Room: "aaaaaaa4", Author: "bob"},
 						{Issue: 45, Title: "Not started", State: "open"},
+						{Issue: 46, Title: "Deleted room CR", State: "open", Room: "aaaaaaa6", Author: "dave"},
 					},
 				},
 				{
@@ -388,8 +430,6 @@ func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
 			mu     sync.Mutex
 			dialed []string
 		)
-		sentBoth := make(chan struct{})
-		var sentCount atomic.Int32
 		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/projects/k3f7a2qz" {
 				_ = json.NewEncoder(w).Encode(view)
@@ -437,27 +477,22 @@ func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
 						})},
 				})
 			}
-			if sentCount.Add(1) == 2 {
-				close(sentBoth)
-			}
 			<-r.Context().Done()
 		}))
 		t.Cleanup(srv.Close)
 
-		ctx, cancel := context.WithCancel(t.Context())
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		go func() {
-			select {
-			case <-sentBoth:
-				time.Sleep(30 * time.Millisecond)
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
-
-		var out strings.Builder
+		out := &watchOut{
+			onWrite: func(all string) {
+				if strings.Contains(all, "[acme/api#42 @alice] phase Reviewing · PR #91") &&
+					strings.Contains(all, "[acme/web#7 @carol] team human:bob (via web): Looks great @carol") {
+					cancel()
+				}
+			},
+		}
 		c := Client{URL: srv.URL, Token: fixed, HC: srv.Client(), Stream: srv.Client(), Backoff: time.Millisecond}
-		if err := c.WatchProject(ctx, "k3f7a2qz", 10, &out); err != nil {
+		if err := c.WatchProject(ctx, "k3f7a2qz", 10, out); err != nil {
 			t.Fatalf("WatchProject: %v", err)
 		}
 		mu.Lock()
@@ -496,7 +531,8 @@ func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
 			Groups: []projectwire.Group{{Repository: "acme/api", Members: members}},
 		}
 		var dialed atomic.Int32
-		allConnected := make(chan struct{})
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
 		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/projects/k3f7a2qz" {
 				_ = json.NewEncoder(w).Encode(view)
@@ -516,26 +552,15 @@ func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
 				Snapshot: &wire.Snapshot{RoomID: hello.RoomID, Phase: "Active", You: wire.You{Role: "watcher"}},
 			})
 			if dialed.Add(1) == MaxProjectWatchRooms {
-				close(allConnected)
+				cancel()
 			}
 			<-r.Context().Done()
 		}))
 		t.Cleanup(srv.Close)
 
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		go func() {
-			select {
-			case <-allConnected:
-				time.Sleep(20 * time.Millisecond)
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
-
-		var out strings.Builder
+		out := &watchOut{}
 		c := Client{URL: srv.URL, Token: fixed, HC: srv.Client(), Stream: srv.Client(), Backoff: time.Millisecond}
-		if err := c.WatchProject(ctx, "k3f7a2qz", 0, &out); err != nil {
+		if err := c.WatchProject(ctx, "k3f7a2qz", 0, out); err != nil {
 			t.Fatalf("WatchProject cap: %v", err)
 		}
 		if got := dialed.Load(); got != MaxProjectWatchRooms {
@@ -543,6 +568,229 @@ func TestWatchProjectStreamsAndCapsRooms(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), "+5 not watched; max 20") {
 			t.Fatalf("missing cap notice:\n%s", out.String())
+		}
+	})
+
+	t.Run("stops watching room when snapshot is Closed or Sealed", func(t *testing.T) {
+		view := projectwire.View{
+			Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "Closing project", State: "open",
+			Groups: []projectwire.Group{{
+				Repository: "acme/api",
+				Members: []projectwire.Member{
+					{Issue: 1, State: "open", Room: "aaaaaaa2", Author: "alice",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+					{Issue: 2, State: "open", Room: "bbbbbbb2", Author: "bob",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+				},
+			}},
+		}
+		var dials atomic.Int32
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/projects/k3f7a2qz" {
+				_ = json.NewEncoder(w).Encode(view)
+				return
+			}
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer func() { _ = c.CloseNow() }()
+			var hello wire.ClientFrame
+			if wsjson.Read(r.Context(), c, &hello) != nil {
+				return
+			}
+			dials.Add(1)
+			phase := "Closed"
+			if hello.RoomID == "bbbbbbb2" {
+				phase = "Sealed"
+			}
+			_ = wsjson.Write(r.Context(), c, wire.ServerFrame{
+				Type: wire.FrameState, ThroughSeq: 5,
+				Snapshot: &wire.Snapshot{RoomID: hello.RoomID, Phase: phase, You: wire.You{Role: "watcher"}},
+			})
+			<-r.Context().Done()
+		}))
+		t.Cleanup(srv.Close)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		out := &watchOut{}
+		c := Client{URL: srv.URL, Token: fixed, HC: srv.Client(), Stream: srv.Client(), Backoff: time.Millisecond}
+		if err := c.WatchProject(ctx, "k3f7a2qz", 10, out); err != nil {
+			t.Fatalf("WatchProject closed/sealed: %v", err)
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("WatchProject did not exit on Closed/Sealed before context deadline: %v", ctx.Err())
+		}
+		if got := dials.Load(); got != 2 {
+			t.Fatalf("dials = %d, want 2 (no reconnect on Closed/Sealed)", got)
+		}
+		if strings.Contains(out.String(), "disconnected:") {
+			t.Fatalf("unexpected disconnected line:\n%s", out.String())
+		}
+	})
+
+	t.Run("emit write error cancels peers and returns without reconnecting", func(t *testing.T) {
+		view := projectwire.View{
+			Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "Pipe test", State: "open",
+			Groups: []projectwire.Group{{
+				Repository: "acme/api",
+				Members: []projectwire.Member{
+					{Issue: 1, State: "open", Room: "aaaaaaa2", Author: "alice",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+					{Issue: 2, State: "open", Room: "bbbbbbb2", Author: "bob",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+				},
+			}},
+		}
+		var dials atomic.Int32
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/projects/k3f7a2qz" {
+				_ = json.NewEncoder(w).Encode(view)
+				return
+			}
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer func() { _ = c.CloseNow() }()
+			var hello wire.ClientFrame
+			if wsjson.Read(r.Context(), c, &hello) != nil {
+				return
+			}
+			dials.Add(1)
+			_ = wsjson.Write(r.Context(), c, wire.ServerFrame{
+				Type: wire.FrameState, ThroughSeq: 1,
+				Snapshot: &wire.Snapshot{RoomID: hello.RoomID, Phase: "Active", You: wire.You{Role: "watcher"}},
+			})
+			if hello.RoomID == "aaaaaaa2" {
+				_ = wsjson.Write(r.Context(), c, wire.ServerFrame{
+					Type: wire.FrameEvent,
+					Event: &envelope.Event{Seq: 1, Type: envelope.StateChanged,
+						Actor:   envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"},
+						Payload: envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Implementing"})},
+				})
+			}
+			<-r.Context().Done()
+		}))
+		t.Cleanup(srv.Close)
+
+		brokenPipe := errors.New("broken pipe")
+		// Allow header line (write #1), fail on the first emitted event line (write #2).
+		w := &failAfterWriter{failAfter: 1, err: brokenPipe}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		c := Client{URL: srv.URL, Token: fixed, HC: srv.Client(), Stream: srv.Client(), Backoff: time.Millisecond}
+		err := c.WatchProject(ctx, "k3f7a2qz", 10, w)
+		if !errors.Is(err, brokenPipe) {
+			t.Fatalf("WatchProject err = %v, want %v", err, brokenPipe)
+		}
+		if got := dials.Load(); got > 2 {
+			t.Fatalf("reconnected after emit failure: dials = %d", got)
+		}
+	})
+
+	t.Run("reconnect before first event keeps Tail and nil AfterSeq", func(t *testing.T) {
+		view := projectwire.View{
+			Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "Early drop", State: "open",
+			Groups: []projectwire.Group{{
+				Repository: "acme/api",
+				Members: []projectwire.Member{
+					{Issue: 1, State: "open", Room: "aaaaaaa2", Author: "alice",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+				},
+			}},
+		}
+		var (
+			mu     sync.Mutex
+			hellos []wire.ClientFrame
+		)
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/projects/k3f7a2qz" {
+				_ = json.NewEncoder(w).Encode(view)
+				return
+			}
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer func() { _ = c.CloseNow() }()
+			var hello wire.ClientFrame
+			if wsjson.Read(r.Context(), c, &hello) != nil {
+				return
+			}
+			mu.Lock()
+			hellos = append(hellos, hello)
+			attempt := len(hellos)
+			mu.Unlock()
+			_ = wsjson.Write(r.Context(), c, wire.ServerFrame{
+				Type: wire.FrameState, ThroughSeq: 50,
+				Snapshot: &wire.Snapshot{RoomID: hello.RoomID, Phase: "Active", You: wire.You{Role: "watcher"}},
+			})
+			if attempt == 1 {
+				_ = c.Close(websocket.StatusGoingAway, "restart")
+				return
+			}
+			_ = wsjson.Write(r.Context(), c, wire.ServerFrame{
+				Type: wire.FrameEvent,
+				Event: &envelope.Event{Seq: 51, Type: envelope.StateChanged,
+					Actor:   envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"},
+					Payload: envelope.TaskStatePayload(envelope.TaskFacts{Phase: "Reviewing"})},
+			})
+			<-r.Context().Done()
+		}))
+		t.Cleanup(srv.Close)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		out := &watchOut{
+			onWrite: func(all string) {
+				if strings.Contains(all, "phase Reviewing") {
+					cancel()
+				}
+			},
+		}
+		c := Client{URL: srv.URL, Token: fixed, HC: srv.Client(), Stream: srv.Client(), Backoff: time.Millisecond}
+		if err := c.WatchProject(ctx, "k3f7a2qz", 12, out); err != nil {
+			t.Fatalf("WatchProject reconnect: %v", err)
+		}
+		mu.Lock()
+		gotHellos := slices.Clone(hellos)
+		mu.Unlock()
+		if len(gotHellos) != 2 {
+			t.Fatalf("hellos = %+v, want 2 attempts", gotHellos)
+		}
+		if gotHellos[1].AfterSeq != nil || gotHellos[1].Tail != 12 {
+			t.Fatalf("reconnect hello = %+v, want AfterSeq=nil Tail=12", gotHellos[1])
+		}
+	})
+
+	t.Run("all initial dials failing returns an error", func(t *testing.T) {
+		view := projectwire.View{
+			Schema: projectwire.Schema, ID: "k3f7a2qz", Title: "Outage", State: "open",
+			Groups: []projectwire.Group{{
+				Repository: "acme/api",
+				Members: []projectwire.Member{
+					{Issue: 1, State: "open", Room: "aaaaaaa2", Author: "alice",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+					{Issue: 2, State: "open", Room: "bbbbbbb2", Author: "bob",
+						Status: &projectwire.Status{Kind: summary.KindRunning, Text: "Running"}},
+				},
+			}},
+		}
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/projects/k3f7a2qz" {
+				_ = json.NewEncoder(w).Encode(view)
+				return
+			}
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		}))
+		t.Cleanup(srv.Close)
+
+		out := &watchOut{}
+		c := Client{URL: srv.URL, Token: fixed, HC: srv.Client(), Stream: srv.Client(), Backoff: time.Millisecond}
+		if err := c.WatchProject(t.Context(), "k3f7a2qz", 10, out); err == nil {
+			t.Fatal("WatchProject with all dials failing: expected non-nil error")
 		}
 	})
 }

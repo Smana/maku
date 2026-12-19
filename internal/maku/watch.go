@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -27,6 +28,11 @@ import (
 // MaxProjectWatchRooms bounds the number of concurrent room WebSocket tails `maku watch --project`
 // opens, matching the MCP `wait` project cap (D14).
 const MaxProjectWatchRooms = 20
+
+var (
+	errEmit      = errors.New("write project watch line")
+	errRoomEnded = errors.New("room ended")
+)
 
 type projectWatchTarget struct {
 	roomID string
@@ -46,8 +52,10 @@ func (c Client) WatchProject(ctx context.Context, selector string, tail int, out
 	emit := func(line string) error {
 		outMu.Lock()
 		defer outMu.Unlock()
-		_, err := fmt.Fprintln(out, printable(line))
-		return err
+		if _, err := fmt.Fprintln(out, printable(line)); err != nil {
+			return fmt.Errorf("%w: %w", errEmit, err)
+		}
+		return nil
 	}
 	label := projectWatchLabel(view)
 	if len(targets) == 0 {
@@ -64,22 +72,49 @@ func (c Client) WatchProject(ctx context.Context, selector string, tail int, out
 	if err := emit(head); err != nil {
 		return err
 	}
+	var (
+		everConnected atomic.Bool
+		errMu         sync.Mutex
+		firstDialErr  error
+	)
+	recordDialErr := func(e error) {
+		errMu.Lock()
+		if firstDialErr == nil {
+			firstDialErr = e
+		}
+		errMu.Unlock()
+	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(MaxProjectWatchRooms)
 	for _, target := range targets {
 		g.Go(func() error {
-			return c.watchProjectRoom(gctx, target, tail, emit)
+			return c.watchProjectRoom(gctx, target, tail, emit, func() { everConnected.Store(true) }, recordDialErr)
 		})
 	}
 	err = g.Wait()
+	if errors.Is(err, errEmit) {
+		return err
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if !everConnected.Load() {
+		errMu.Lock()
+		dialErr := firstDialErr
+		errMu.Unlock()
+		if dialErr != nil {
+			return fmt.Errorf("watch project: no room could be watched: %w", dialErr)
+		}
+		return errors.New("watch project: no room could be watched")
+	}
+	return nil
 }
 
 func projectWatchLabel(view projectwire.View) string {
-	if t := strings.TrimSpace(view.Title); t != "" {
+	if t := OneLine(view.Title); t != "" {
 		return t
 	}
 	if view.Repository != "" && view.Issue > 0 {
@@ -110,14 +145,12 @@ func projectOpenTargets(view projectwire.View) (targets []projectWatchTarget, sk
 }
 
 func projectMemberOpen(m projectwire.Member) bool {
-	if m.State == "closed" {
+	if m.State == "closed" || m.Status == nil {
 		return false
 	}
-	if m.Status != nil {
-		switch m.Status.Kind {
-		case summary.KindDone, summary.KindFailed, summary.KindStopped:
-			return false
-		}
+	switch m.Status.Kind {
+	case summary.KindDone, summary.KindFailed, summary.KindStopped:
+		return false
 	}
 	return true
 }
@@ -133,7 +166,7 @@ func projectRoomPrefix(repo string, issue int, roomID, author string) string {
 	return "[" + printable(ref) + "]"
 }
 
-func (c Client) watchProjectRoom(ctx context.Context, target projectWatchTarget, tail int, emit func(string) error) error {
+func (c Client) watchProjectRoom(ctx context.Context, target projectWatchTarget, tail int, emit func(string) error, onConnect func(), onDialErr func(error)) error {
 	first := c.Backoff
 	if first <= 0 {
 		first = time.Second
@@ -145,9 +178,15 @@ func (c Client) watchProjectRoom(ctx context.Context, target projectWatchTarget,
 	var last int64
 	for {
 		prevStates := states
-		err := c.watchProjectConn(ctx, hello, target.prefix, &connected, &states, &last, emit)
+		err := c.watchProjectConn(ctx, hello, target.prefix, &connected, &states, &last, emit, onConnect)
 		if states > prevStates {
 			wait = first
+		}
+		if errors.Is(err, errEmit) {
+			return err
+		}
+		if errors.Is(err, errRoomEnded) {
+			return nil
 		}
 		if ctx.Err() != nil {
 			return nil
@@ -158,7 +197,10 @@ func (c Client) watchProjectRoom(ctx context.Context, target projectWatchTarget,
 		}
 		if !connected || !again(err) {
 			if err != nil {
-				_ = emit(target.prefix + " disconnected: " + OneLine(err.Error()))
+				onDialErr(err)
+				if emitErr := emit(target.prefix + " disconnected: " + OneLine(err.Error())); emitErr != nil {
+					return emitErr
+				}
 			}
 			return nil
 		}
@@ -170,12 +212,16 @@ func (c Client) watchProjectRoom(ctx context.Context, target projectWatchTarget,
 		case <-timer.C:
 		}
 		wait = min(wait*2, maxBackoff)
-		after := last
-		hello = wire.ClientFrame{Type: wire.FrameHello, RoomID: target.roomID, AfterSeq: &after}
+		if last > 0 {
+			after := last
+			hello = wire.ClientFrame{Type: wire.FrameHello, RoomID: target.roomID, AfterSeq: &after}
+		} else {
+			hello = wire.ClientFrame{Type: wire.FrameHello, RoomID: target.roomID, Tail: tail}
+		}
 	}
 }
 
-func (c Client) watchProjectConn(ctx context.Context, hello wire.ClientFrame, prefix string, connected *bool, states *int, last *int64, emit func(string) error) error {
+func (c Client) watchProjectConn(ctx context.Context, hello wire.ClientFrame, prefix string, connected *bool, states *int, last *int64, emit func(string) error, onConnect func()) error {
 	conn, err := c.dial(ctx, hello)
 	if err != nil {
 		return err
@@ -193,6 +239,10 @@ func (c Client) watchProjectConn(ctx context.Context, hello wire.ClientFrame, pr
 		case f.Type == wire.FrameState:
 			*states++
 			*connected = true
+			onConnect()
+			if f.Snapshot != nil && (f.Snapshot.Phase == "Closed" || f.Snapshot.Phase == "Sealed") {
+				return errRoomEnded
+			}
 		case f.Type == wire.FrameEvent && f.Event != nil && f.Event.Seq > *last:
 			*last = f.Event.Seq
 			if line, ok := ProjectWatchLine(*f.Event); ok {
@@ -242,9 +292,14 @@ func ProjectWatchLine(ev envelope.Event) (string, bool) {
 			parts = append(parts, "@", p.Commit)
 		}
 		s := strings.Join(strings.Fields(strings.Join(parts, " ")), " ")
-		if p.Scope != nil && clipOneLine(p.Scope.Question) != "" {
-			s += " · needs answer: " + clipOneLine(p.Scope.Question)
-		} else if p.Split != nil {
+		var question string
+		if p.Scope != nil {
+			question = clipOneLine(p.Scope.Question)
+		}
+		switch {
+		case question != "":
+			s += " · needs answer: " + question
+		case p.Split != nil:
 			s += " · needs split decision"
 		}
 		if sum := clipOneLine(p.Summary); sum != "" {
