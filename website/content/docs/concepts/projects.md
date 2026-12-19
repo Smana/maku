@@ -16,7 +16,7 @@ only when a maintainer puts the trigger label on that member, as for any other i
 
 ## How a project reaches the page
 
-![How a project reaches the page. GitHub, umbrella issue and sub-issues,; factory, project poller,; Tasks,; Project object,; broker :8080,; Rooms,; web UI, /projects,; GitHub, umbrella issue and sub-issues, to factory, project poller,: polled every minute; Tasks, to factory, project poller,: joined by repository and issue; factory, project poller, to Project object,: writes its status; and 3 more](/images/diagrams/docs-concepts-projects-how-a-project-reaches-the-page.svg)
+![How a project reaches the page. GitHub, umbrella issue and sub-issues; factory, project poller; Tasks; Project object; broker :8080; Rooms; web UI, /projects; GitHub, umbrella issue and sub-issues to factory, project poller: polled every minute; Tasks to factory, project poller: joined by repository and issue; factory, project poller to Project object: writes its status; and 3 more](/images/diagrams/docs-concepts-projects-how-a-project-reaches-the-page.svg)
 
 1. A maintainer puts the project label on an issue in a repository the factory serves. The
    label is the factory's `projects.label`; with no label configured the feature is off.

@@ -19,7 +19,7 @@ aliases:
 
 ## The loop
 
-![The loop. Critical alert on resource X,; RunLore investigates, instant recall, kb_search,; knowledge-gap issue, filed by RunLore,; Maku run drafts, one Playbook entry,; PR on the KB repository, shadow decision,; knowledge base,; RunLore investigates, instant recall, kb_search, to knowledge-gap issue, filed by RunLore,: unresolved, recurrence_threshold times; and 3 more](/images/diagrams/docs-concepts-self-improving-sre-loop-the-loop.svg)
+![The loop. Critical alert on resource X; RunLore investigates, instant recall, kb_search; knowledge-gap issue, filed by RunLore; Maku run drafts, one Playbook entry; PR on the KB repository, shadow decision; knowledge base; RunLore investigates, instant recall, kb_search to knowledge-gap issue, filed by RunLore: unresolved, recurrence_threshold times; and 3 more](/images/diagrams/docs-concepts-self-improving-sre-loop-the-loop.svg)
 
 Without Maku, the arrow from the gap issue to an entry is a person. Everything else is unchanged.
 

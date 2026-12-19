@@ -5,8 +5,8 @@
 # ///
 """Build editable Ogenki draw.io diagrams and their SVG exports from website Mermaid blocks.
 
-`--export-only` (`task site:diagrams`) re-exports the committed .drawio sources to SVG and needs
-the draw.io desktop CLI. A full build converts the Mermaid blocks still in website/content:
+`--export-only` (`task site:diagrams`) re-exports the committed .drawio sources to SVG, then
+rewrites each page's alt text from its .drawio; it needs the draw.io desktop CLI. A full build converts the Mermaid blocks still in website/content:
 draw.io imports each block, Graphviz `dot` lays out flowcharts and state diagrams from label
 sizes measured with the site's own fonts, and sequence and ER diagrams keep the import's layout.
 Run either through `uv run`, which brings fontTools for the measurement and the font subsets.
@@ -210,7 +210,9 @@ def escape_plain_labels(root: ET.Element) -> None:
     for wrapper, cell in each_cell(root):
         label = label_of(wrapper, cell)
         if label and "data-ogenki" not in label and any(char in label for char in "<>&"):
-            set_label(wrapper, cell, html.escape(label, quote=False))
+            # An entity the Mermaid source already wrote (`&lt;name&gt;`) stays as it is.
+            escaped = re.sub(r"&(?!#?\w+;)", "&amp;", label).replace("<", "&lt;").replace(">", "&gt;")
+            set_label(wrapper, cell, escaped)
 
 
 def prepare_styles(path: Path, kind: str) -> None:
@@ -527,8 +529,21 @@ def midpoint(points: list[tuple[float, float]]) -> tuple[float, float]:
     return points[-1]
 
 
-def dot_layout(path: Path, icons: dict[str, str], prefer: str) -> None:
-    """Lay a flowchart or state diagram out with Graphviz, then write positions and routes back."""
+SUBGRAPH_DIRECTION = re.compile(r"^\s*subgraph\s+([A-Za-z0-9_]+)[^\n]*\n\s*direction\s+(TB|TD|BT|LR|RL)\b", re.MULTILINE)
+
+
+def inner_directions(source: str) -> dict[str, str]:
+    """The subgraphs that set their own `direction`, by Mermaid id."""
+    return {name: "TB" if way == "TD" else way for name, way in SUBGRAPH_DIRECTION.findall(source)}
+
+
+def dot_layout(path: Path, icons: dict[str, str], prefer: str, inner: dict[str, str] | None = None) -> None:
+    """Lay a flowchart or state diagram out with Graphviz, then write positions and routes back.
+
+    Graphviz has one direction per graph. A top-level subgraph that sets its own `direction` is laid
+    out alone in that direction, then placed in the page as one fixed-size block, so a column of
+    left-to-right lanes stays a column instead of a staircase.
+    """
     tree = ET.parse(path)
     root = tree.getroot()
     graph_root = root.find(".//root")
@@ -538,6 +553,18 @@ def dot_layout(path: Path, icons: dict[str, str], prefer: str) -> None:
     children: dict[str, list[str]] = {}
     for cid, (_, cell) in cells.items():
         children.setdefault(cell.get("parent", ""), []).append(cid)
+    by_mermaid = {wrapper.get("mermaidId", "")[2:]: cid for cid, (wrapper, _) in cells.items() if wrapper.get("mermaidId", "").startswith("n:")}
+    own_way = {
+        by_mermaid[name]: way for name, way in (inner or {}).items()
+        if name in by_mermaid and by_mermaid[name] in cluster_titles and cells[by_mermaid[name]][1].get("parent") == "1"
+    }
+    edges = [cid for cid, (_, cell) in cells.items() if cell.get("edge") == "1"]
+
+    def descendants(cid: str) -> set[str]:
+        found = {cid}
+        for child in children.get(cid, []):
+            found |= descendants(child)
+        return found
 
     def anchor(cid: str) -> str | None:
         if cid in boxes:
@@ -550,66 +577,136 @@ def dot_layout(path: Path, icons: dict[str, str], prefer: str) -> None:
                 return found
         return f"{cid}-empty"
 
-    def emit(parent: str, out: list[str]) -> None:
-        for cid in children.get(parent, []):
-            if cid in cluster_titles:
-                out.append(f'subgraph "cluster_{cid}" {{ label={fixed_label(cluster_titles[cid], 30)}; margin=16;')
-                if anchor(cid) == f"{cid}-empty":
-                    out.append(f'"{cid}-empty" [width=0.3, height=0.3];')
-                emit(cid, out)
-                out.append("}")
-            elif cid in boxes:
-                width, height = boxes[cid]
-                out.append(f'"{cid}" [width={width / 72:.4f}, height={height / 72:.4f}];')
+    def emit_item(cid: str, out: list[str], blocks: dict[str, tuple[float, float]]) -> None:
+        if cid in blocks:
+            width, height = blocks[cid]
+            out.append(f'"{cid}" [width={width / 72:.4f}, height={height / 72:.4f}];')
+        elif cid in cluster_titles:
+            out.append(f'subgraph "cluster_{cid}" {{ label={fixed_label(cluster_titles[cid], 30)}; margin=16;')
+            if anchor(cid) == f"{cid}-empty":
+                out.append(f'"{cid}-empty" [width=0.3, height=0.3];')
+            for child in children.get(cid, []):
+                emit_item(child, out, blocks)
+            out.append("}")
+        elif cid in boxes:
+            width, height = boxes[cid]
+            out.append(f'"{cid}" [width={width / 72:.4f}, height={height / 72:.4f}];')
 
-    def graph(rankdir: str) -> dict:
+    def edge_line(cid: str, tail: str, head: str, ltail: str | None, lhead: str | None) -> str:
+        attributes = [f'id="{cid}"']
+        if ltail:
+            attributes.append(f'ltail="cluster_{ltail}"')
+        if lhead:
+            attributes.append(f'lhead="cluster_{lhead}"')
+        if cid in edge_labels:
+            attributes.append(f"label={fixed_label(*edge_labels[cid])}")
+        return f'"{tail}" -> "{head}" [{", ".join(attributes)}];'
+
+    def run(rankdir: str, body: list[str]) -> dict:
         out = [
             "digraph G {",
             f"graph [rankdir={rankdir}, splines=polyline, compound=true, nodesep=0.5, ranksep=0.6, newrank=true];",
             'node [shape=box, fixedsize=true, label=""];',
             "edge [dir=none];",
+            *body,
+            "}",
         ]
-        emit("1", out)
-        for cid, (_, cell) in cells.items():
-            if cell.get("edge") != "1":
-                continue
-            source, target = cell.get("source", ""), cell.get("target", "")
-            tail, head = anchor(source), anchor(target)
-            if not tail or not head:
-                continue
-            attributes = [f'id="{cid}"']
-            if source in cluster_titles:
-                attributes.append(f'ltail="cluster_{source}"')
-            if target in cluster_titles:
-                attributes.append(f'lhead="cluster_{target}"')
-            if cid in edge_labels:
-                attributes.append(f"label={fixed_label(*edge_labels[cid])}")
-            out.append(f'"{tail}" -> "{head}" [{", ".join(attributes)}];')
-        out.append("}")
         result = subprocess.run(["dot", "-Tjson"], input="\n".join(out), capture_output=True, text=True, check=True)
         return json.loads(result.stdout)
 
-    layout = graph(prefer)
+    def plain(cid: str, inside: set[str]) -> tuple[str, str | None] | None:
+        """An edge end as Graphviz names it, with the cluster it clips to."""
+        if cid not in inside:
+            return None
+        head = anchor(cid)
+        return (head, cid if cid in cluster_titles else None) if head else None
+
+    alone: dict[str, dict] = {}
+
+    def block(cid: str) -> dict:
+        """The subgraph laid out alone, in its own direction."""
+        if cid not in alone:
+            inside = descendants(cid)
+            body: list[str] = []
+            emit_item(cid, body, {})
+            linked: set[str] = set()
+            for eid in edges:
+                _, cell = cells[eid]
+                tail, head = plain(cell.get("source", ""), inside - {cid}), plain(cell.get("target", ""), inside - {cid})
+                if tail and head:
+                    body.append(edge_line(eid, tail[0], head[0], tail[1], head[1]))
+                    linked |= {cell.get("source", ""), cell.get("target", "")}
+            # A lane's unlinked cards keep their source order along the lane, as Mermaid shows them.
+            row = [child for child in children.get(cid, []) if child in boxes]
+            for left, right in zip(row, row[1:]):
+                if left not in linked or right not in linked:
+                    body.append(f'"{left}" -> "{right}" [style=invis];')
+            alone[cid] = run(own_way[cid], body)
+        return alone[cid]
+
+    def flatten(layout: dict) -> tuple[dict[str, tuple[float, float, float, float]], list[tuple[str, list[tuple[float, float]], tuple[float, float] | None]]]:
+        top = float(layout["bb"].split(",")[3])
+
+        def point(text: str) -> tuple[float, float]:
+            x, y = (float(value) for value in text.split(",")[-2:])
+            return x, top - y
+
+        placed: dict[str, tuple[float, float, float, float]] = {}
+        for item in layout.get("objects", []):
+            name = item.get("name", "")
+            if name.startswith("cluster_") and "bb" in item:
+                left, bottom, right, upper = (float(value) for value in item["bb"].split(","))
+                placed[name[len("cluster_"):]] = (left, top - upper, right - left, upper - bottom)
+            elif "pos" in item and name in cells:
+                x, y = point(item["pos"])
+                width, height = float(item["width"]) * 72, float(item["height"]) * 72
+                placed[name] = (x - width / 2, y - height / 2, width, height)
+        routes = []
+        for edge in layout.get("edges", []):
+            if edge.get("id") in cells and "pos" in edge:
+                points = [point(token) for token in edge["pos"].split() if not token.startswith(("e,", "s,"))]
+                routes.append((edge["id"], points, point(edge["lp"]) if "lp" in edge else None))
+        return placed, routes
+
+    def page(rankdir: str) -> dict:
+        blocks: dict[str, tuple[float, float]] = {}
+        for cid, way in own_way.items():
+            if way != rankdir:
+                placed, _ = flatten(block(cid))
+                blocks[cid] = placed[cid][2:]
+        owner = {member: cid for cid in blocks for member in descendants(cid)}
+        body: list[str] = []
+        for cid in children.get("1", []):
+            emit_item(cid, body, blocks)
+        everything = set(cells)
+        for eid in edges:
+            _, cell = cells[eid]
+            source, target = cell.get("source", ""), cell.get("target", "")
+            if source in owner and owner[source] == owner.get(target):
+                continue
+            tail = (owner[source], None) if source in owner else plain(source, everything)
+            head = (owner[target], None) if target in owner else plain(target, everything)
+            if tail and head:
+                body.append(edge_line(eid, tail[0], head[0], tail[1], head[1]))
+        layout = run(rankdir, body)
+        layout["blocks"] = blocks
+        return layout
+
+    layout = page(prefer)
     if prefer == "LR" and float(layout["bb"].split(",")[2]) > MAX_WIDTH:
-        upright = graph("TB")
+        upright = page("TB")
         if float(upright["bb"].split(",")[2]) < float(layout["bb"].split(",")[2]):
             layout = upright
-    top = float(layout["bb"].split(",")[3])
-
-    def point(text: str) -> tuple[float, float]:
-        x, y = (float(value) for value in text.split(",")[-2:])
-        return x, top - y
-
-    absolute: dict[str, tuple[float, float, float, float]] = {}
-    for item in layout.get("objects", []):
-        name = item.get("name", "")
-        if name.startswith("cluster_") and "bb" in item:
-            left, bottom, right, upper = (float(value) for value in item["bb"].split(","))
-            absolute[name[len("cluster_"):]] = (left, top - upper, right - left, upper - bottom)
-        elif "pos" in item and name in cells:
-            x, y = point(item["pos"])
-            width, height = float(item["width"]) * 72, float(item["height"]) * 72
-            absolute[name] = (x - width / 2, y - height / 2, width, height)
+    absolute, routes = flatten(layout)
+    for cid in layout["blocks"]:
+        placed, inner_routes = flatten(block(cid))
+        bx, by = absolute[cid][:2]
+        ox, oy = placed[cid][:2]
+        for name, (x, y, width, height) in placed.items():
+            absolute[name] = (bx + x - ox, by + y - oy, width, height)
+        for eid, points, label in inner_routes:
+            moved = [(x + bx - ox, y + by - oy) for x, y in points]
+            routes.append((eid, moved, (label[0] + bx - ox, label[1] + by - oy) if label else None))
 
     for cid, (x, y, width, height) in absolute.items():
         _, cell = cells[cid]
@@ -625,17 +722,12 @@ def dot_layout(path: Path, icons: dict[str, str], prefer: str) -> None:
         return f"{min(1, max(0, (end[0] - x) / width)):.4f}", f"{min(1, max(0, (end[1] - y) / height)):.4f}"
 
     routed = []
-    for edge in layout.get("edges", []):
-        cid = edge.get("id")
-        if cid not in cells or "pos" not in edge:
-            continue
+    for cid, corners, label in routes:
         wrapper, cell = cells[cid]
         source, target = cell.get("source", ""), cell.get("target", "")
         if source not in absolute or target not in absolute:
             continue
-        points = [point(token) for token in edge["pos"].split() if not token.startswith(("e,", "s,"))]
         # Every control point, not every third: a bend Graphviz draws as one curve keeps its detour.
-        corners = points
         # Graphviz may list a reversed (upward) edge's points from its head.
         if box_distance(corners[0], absolute[source]) > box_distance(corners[0], absolute[target]):
             corners.reverse()
@@ -656,10 +748,9 @@ def dot_layout(path: Path, icons: dict[str, str], prefer: str) -> None:
             array = ET.SubElement(geometry, "Array", {"as": "points"})
             for x, y in corners[1:-1]:
                 ET.SubElement(array, "mxPoint", {"x": f"{x:.1f}", "y": f"{y:.1f}"})
-        if "lp" in edge:
-            lx, ly = point(edge["lp"])
+        if label:
             mx, my = midpoint(corners)
-            ET.SubElement(geometry, "mxPoint", {"x": f"{lx - mx:.1f}", "y": f"{ly - my:.1f}", "as": "offset"})
+            ET.SubElement(geometry, "mxPoint", {"x": f"{label[0] - mx:.1f}", "y": f"{label[1] - my:.1f}", "as": "offset"})
         routed.append(wrapper)
     # Edges go last, so they draw above the clusters they cross.
     for wrapper in routed:
@@ -963,6 +1054,55 @@ def slugify(value: str) -> str:
     return value[:72].strip("-")
 
 
+# draw.io's Mermaid import misreads `'`, `[` and `]` inside a quoted label (`log[("the room's log")]`,
+# `"routines[]"`): it splits the node. They cross the import as private-use characters instead.
+SHIELDED = {"'": "\ue000", "[": "\ue001", "]": "\ue002"}
+
+
+def shield(source: str) -> str:
+    def inside(match: re.Match[str]) -> str:
+        text = match.group(0)
+        for plain_char, stand_in in SHIELDED.items():
+            text = text.replace(plain_char, stand_in)
+        return text
+
+    return re.sub(r'"[^"\n]*"', inside, source)
+
+
+def unshield(text: str) -> str:
+    for plain_char, stand_in in SHIELDED.items():
+        text = text.replace(stand_in, "&#39;" if plain_char == "'" else plain_char)
+    return text
+
+
+HEADING = re.compile(r"^#{2,6}\s+(.+?)(?:\s+\{[^}]+\})?$", re.MULTILINE)
+IMAGE = re.compile(r"!\[(?:\\.|[^\]\\])*\]\(/images/diagrams/([a-z0-9-]+)\.svg\)")
+
+
+def heading_before(text: str, position: int, relative: Path) -> str:
+    """A diagram's title: the last heading above it, else the page's name."""
+    headings = HEADING.findall(text[:position])
+    return headings[-1] if headings else relative.name.replace("-", " ").title()
+
+
+def refresh_alt() -> None:
+    """Rewrite every diagram's alt text from its .drawio, the diagrams' source of truth."""
+    for page in sorted(CONTENT.rglob("*.md")):
+        text = page.read_text()
+        relative = page.relative_to(CONTENT).with_suffix("")
+
+        def swap(match: re.Match[str]) -> str:
+            source = OUTPUT / f"{match.group(1)}.drawio"
+            if not source.exists():
+                return match.group(0)
+            alt = alt_text(source, heading_before(text, match.start(), relative))
+            return f"![{alt}](/images/diagrams/{match.group(1)}.svg)"
+
+        updated = IMAGE.sub(swap, text)
+        if updated != text:
+            page.write_text(updated)
+
+
 def discover() -> tuple[list[Diagram], dict[Path, list[Diagram]]]:
     diagrams: list[Diagram] = []
     pages: dict[Path, list[Diagram]] = {}
@@ -977,8 +1117,7 @@ def discover() -> tuple[list[Diagram], dict[Path, list[Diagram]]]:
         pages[page] = []
         for match in matches:
             source = match.group(1)
-            headings = re.findall(r"^#{2,6}\s+(.+?)(?:\s+\{[^}]+\})?$", text[: match.start()], re.MULTILINE)
-            title = headings[-1] if headings else relative.name.replace("-", " ").title()
+            title = heading_before(text, match.start(), relative)
             base = f"{page_slug}-{slugify(title)}"
             slug = base
             suffix = 2
@@ -1001,10 +1140,13 @@ def direction(source: str) -> str:
 
 
 def clean_text(value: str) -> str:
-    value = html.unescape(re.sub(r"<br\s*/?>|</div>", ", ", value)).replace("\n", ", ")
-    value = re.sub(r"<[^>]+>", " ", value)
+    """A label as one line of plain text: tags out first, so an escaped `<name>` survives."""
+    value = re.sub(r"<br\s*/?>|</div>", ", ", value).replace("\n", ", ")
+    value = html.unescape(re.sub(r"<[^>]+>", " ", value))
     value = re.sub(r"\s+", " ", value).strip()
-    return value.replace("[", "(").replace("]", ")")
+    # A line that ends in a comma or colon, then the comma that joins lines: `token,, seq`.
+    value = re.sub(r"\s*,(\s*,)+", ",", value)
+    return re.sub(r":\s*,", ":", value).strip(" ,")
 
 
 def alt_text(path: Path, title: str, limit: int = 400) -> str:
@@ -1028,7 +1170,10 @@ def alt_text(path: Path, title: str, limit: int = 400) -> str:
             text += f"; and {len(items) - index} more"
             break
         text += separator + item
-    return clean_text(text)
+    # The site's image hook reads `.PlainText`, which keeps a backslash and strips `<name>` as a tag:
+    # brackets go in as entities, a placeholder in angle brackets as `‹name›`.
+    text = re.sub(r"\s+", " ", text).strip()
+    return text.translate({ord("["): "&#91;", ord("]"): "&#93;", ord("<"): "‹", ord(">"): "›"})
 
 
 def update_pages(pages: dict[Path, list[Diagram]]) -> None:
@@ -1052,7 +1197,8 @@ def main() -> None:
     if args.export_only:
         with tempfile.TemporaryDirectory(prefix=".diagram-export-", dir=ROOT / "website") as temporary:
             export_all(args.drawio, Path(temporary), only)
-        print("Exported the draw.io sources to SVG")
+        refresh_alt()
+        print("Exported the draw.io sources to SVG and refreshed their alt text")
         return
     diagrams, pages = discover()
     if not pages:
@@ -1065,14 +1211,16 @@ def main() -> None:
         mmd.mkdir()
         raw.mkdir()
         for diagram in diagrams:
-            (mmd / f"{diagram.slug}.mmd").write_text(diagram.source + "\n")
+            (mmd / f"{diagram.slug}.mmd").write_text(shield(diagram.source) + "\n")
         run_drawio(["-x", "-f", "xml", "-o", str(raw), str(mmd)], args.drawio)
+        for source in raw.glob("*.xml"):
+            source.write_text(unshield(source.read_text()))
         icons = load_icons()
         for diagram in diagrams:
             source = raw / f"{diagram.slug}.xml"
             prepare_styles(source, diagram.kind)
             if diagram.kind in {"flow", "state"}:
-                dot_layout(source, icons, direction(diagram.source))
+                dot_layout(source, icons, direction(diagram.source), inner_directions(diagram.source))
             elif diagram.kind == "custom":
                 place_custom_icons(source, icons)
             shutil.copyfile(source, OUTPUT / f"{diagram.slug}.drawio")

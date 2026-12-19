@@ -30,7 +30,7 @@ What alternatives did we consider for each layer of Maku, and why did the curren
 
 A self-hosted coding-agent factory has five layers. Most "agent platforms" cover one or two of them; Maku needs all five.
 
-![Where each tool fits. Ours: maku-factory controller, + maku/merge-gate,; Temporal: durable, workflows (watched),; dsh-superagent: LLM router, + tickets, no sandbox,; Ours: rooms, (maku-broker + Postgres log),; kagent sessions:, single owner,; agentgateway, (chosen),; otari: LLM gateway, (watched),; agentmesh: agent network, behind a gateway (watched),; OpenHands, (default),; and 5 more](/images/diagrams/docs-concepts-alternatives-where-each-tool-fits.svg)
+![Where each tool fits. Ours: maku-factory controller, + maku/merge-gate; Temporal: durable, workflows (watched); dsh-superagent: LLM router, + tickets, no sandbox; Ours: rooms, (maku-broker + Postgres log); kagent sessions: single owner; agentgateway, (chosen); otari: LLM gateway, (watched); agentmesh: agent network, behind a gateway (watched); OpenHands, (default); OpenCode, (opt-in); and 4 more](/images/diagrams/docs-concepts-alternatives-where-each-tool-fits.svg)
 
 ## Decisions at a glance
 

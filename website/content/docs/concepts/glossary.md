@@ -12,7 +12,7 @@ A room is a flight recorder and a group chat for one piece of agent work. While 
 
 ## In one picture
 
-![In one picture. The agent,; Its bridge,; The factory, opens the room, posts the brief,; The room, one ordered log,; Humans, watch · steer · approve,; The pull request,; The record, audit · fork · hand off,; Its bridge, to The room, one ordered log,: every step, as events; The room, one ordered log, to Its bridge,: steering, decisions; The agent, to The pull request,: opens](/images/diagrams/docs-concepts-glossary-in-one-picture.svg)
+![In one picture. The agent; Its bridge; The factory, opens the room, posts the brief; The room, one ordered log; Humans, watch · steer · approve; The pull request; The record, audit · fork · hand off; Its bridge to The room, one ordered log: every step, as events; The room, one ordered log to Its bridge: steering, decisions; The agent to The pull request: opens](/images/diagrams/docs-concepts-glossary-in-one-picture.svg)
 
 Everything that happens in a room is an event in its log, assigned a gapless sequence number by the broker alone.
 
@@ -117,7 +117,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 
 The broker projects `status.phase` from the log and the room's runs every 15 s.
 
-![A room's phases. Open,; Active,; Idle,; AwaitingHuman,; Closed,; Open, to Active,: a run is Running; Active, to Idle,: run ended, no successor yet; Idle, to Active,: the next run starts; Active, to AwaitingHuman,: approval pending, or no event for 30 min; AwaitingHuman, to Active,: decided, expired, or events resume; Idle, to Closed,: owner or the factory closes, or the Room is deleted; and 1 more](/images/diagrams/docs-concepts-glossary-a-room-s-phases.svg)
+![A room's phases. Open; Active; Idle; AwaitingHuman; Closed; Open to Active: a run is Running; Active to Idle: run ended, no successor yet; Idle to Active: the next run starts; Active to AwaitingHuman: approval pending, or no event for 30 min; AwaitingHuman to Active: decided, expired, or events resume; Idle to Closed: owner or the factory closes, or the Room is deleted; and 1 more](/images/diagrams/docs-concepts-glossary-a-room-s-phases.svg)
 
 `AwaitingHuman` reflects a pending approval or a 30-minute stall. Deleting a `Room` runs the `maku.ogenki.io/room-log` finalizer, which deletes its runs and seals the log; the sealed log keeps its own retention clock after the CR is gone.
 

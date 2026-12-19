@@ -18,7 +18,7 @@ do the one-time [set-up]({{< relref "/docs/use/workflow/before-your-first-task.m
 
 ## A task's life {#lifecycle}
 
-![A task's life. You ask, Slack · coding agent, New task · issue label,; Issue labelled, factory/ready,; Triage, workflow, budget,; Implementer, branch, checks, PR,; Reviewer, verdict,; Merge gate, CI, policy,; Merged,; You review, and approve,; Watched, revert if red,; Reviewer, verdict, to Implementer, branch, checks, PR,: changes; and 4 more](/images/diagrams/docs-use-workflow-section-a-task-s-life.svg)
+![A task's life. You ask, Slack · coding agent, New task · issue label; Issue labelled, factory/ready; Triage, workflow, budget; Implementer, branch, checks, PR; Reviewer, verdict; Merge gate, CI, policy; Merged; You review, and approve; Watched, revert if red; Reviewer, verdict to Implementer, branch, checks, PR: changes; Merge gate, CI, policy to Merged: a live policy holds; and 3 more](/images/diagrams/docs-use-workflow-section-a-task-s-life.svg)
 
 At any point the task can stop and ask for you: a question, a plan to approve, an approval, a failed
 check. Its room shows every step live.

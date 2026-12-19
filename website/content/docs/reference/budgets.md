@@ -64,7 +64,7 @@ One ConfigMap per UTC day, `agent-factory-ledger-usd-<YYYYMMDD>`, holds the days
 | `reserved.<runId>` | `{principal, person?, sponsor?, room?, maxMicroUSD, repository?, role?, branch?}`, dropped when the run ends | Admission |
 | `settled.<runId>` | The micro-USD charged to that run that day, in the same write as `spent`; on the first day a run taken as already charged at the switch (below) is next charged, it also holds that spend (a run whose early days were pruned is lifted the same way), which `spent` never counts | The meter |
 
-![Daily budgets. admission: POST /v1/runs, Queued,; agent-factory-ledger-usd-YYYYMMDD,; meter, each tick,; admission: POST /v1/runs, Queued, to agent-factory-ledger-usd-YYYYMMDD,: reserved.runId: maxMicroUSD; agent-factory-ledger-usd-YYYYMMDD, to admission: POST /v1/runs, Queued,: spent plus reserved: does the run fit the day?; and 2 more](/images/diagrams/docs-reference-budgets-daily-budgets.svg)
+![Daily budgets. admission: POST /v1/runs, Queued; agent-factory-ledger-usd-YYYYMMDD; meter, each tick; admission: POST /v1/runs, Queued to agent-factory-ledger-usd-YYYYMMDD: reserved.runId: maxMicroUSD; agent-factory-ledger-usd-YYYYMMDD to admission: POST /v1/runs, Queued: spent plus reserved: does the run fit the day?; and 2 more](/images/diagrams/docs-reference-budgets-daily-budgets.svg)
 
 Admission refuses (enforced) or counts (shadow) a run whose reservation does not fit beside the day's spend and reservations: a task run reserves its `runUSD`, or its `runTokens` at $1.70 per million on a tier capped in tokens, and a `POST /v1/runs` its `maxTokens` at $1.70 per million.
 
@@ -99,7 +99,7 @@ When admission reserves a linked chat task through `ledger.ReserveSponsored`, it
 
 **Chat `max_cost` derivation.** When a chat task is filed in a 1:1 DM (no static channel cap), its `max_cost` ceiling defaults to `min(workflowCeiling, principal.maxCostUSD)`; in a bound team channel it uses `min(workflowCeiling, channel.maxCostUSD, principal.maxCostUSD)`. Confirmed plans display the exact USD ceiling before the user clicks Confirm.
 
-![Per-person caps. factory/ready by alice,; intake: alice's day spent?,; comment, no Task, label removed,; Queued: reserve alice + fleet,; POST /v1/runs, alice's token,; reserve alice + fleet,; Escalated budget-person,; waiting_daily_budget,; 429 person_budget_exhausted,; run,; meter settles to alice and the fleet,; and 7 more](/images/diagrams/docs-reference-budgets-per-person-caps.svg)
+![Per-person caps. factory/ready by alice; intake: alice's day spent?; comment, no Task, label removed; Queued: reserve alice + fleet; POST /v1/runs, alice's token; reserve alice + fleet; Escalated budget-person; waiting_daily_budget; 429 person_budget_exhausted; run; meter settles to alice and the fleet; intake: alice's day spent? to comment, no Task, label removed: yes, enforced; and 6 more](/images/diagrams/docs-reference-budgets-per-person-caps.svg)
 
 | Setting | Effect |
 |---|---|

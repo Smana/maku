@@ -11,7 +11,7 @@ a piece of recurring upkeep does; a `Repository` turns it on by binding it under
 never runs. Source: `api/factory/v1alpha1/routine_types.go`, `internal/factory/config/routines.go`.
 How to use routines day to day: [Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}).
 
-![Routine Crd. Routine, (what to do, caps),; "Repository.spec.routines(,; Task, source.kind: routine,; maku routine run, /routines › Run now,; pull request,, proposal or draft,; yield breaker,; Routine, (what to do, caps), to "Repository.spec.routines(,: bound by name; "Repository.spec.routines(, to Task, source.kind: routine,: cron tick; and 5 more](/images/diagrams/docs-reference-routine-crd-routine-crd.svg)
+![Routine Crd. Routine, (what to do, caps); Repository.spec.routines&#91;&#93;, (mode, cron, on:); Task, source.kind: routine; maku routine run, /routines › Run now; pull request, proposal or draft; yield breaker; Routine, (what to do, caps) to Repository.spec.routines&#91;&#93;, (mode, cron, on:): bound by name; Repository.spec.routines&#91;&#93;, (mode, cron, on:) to Task, source.kind: routine: cron tick; and 5 more](/images/diagrams/docs-reference-routine-crd-routine-crd.svg)
 
 ## A Routine and its binding
 
