@@ -16,7 +16,7 @@ const approval = { approvalId: "01M4A", runId: "ikely2yk", callId: "c9", class: 
 const sum = (needs: Summary["needsYou"]): Summary => ({ apiVersion: "summary/v1", room: "r", url: "u",
   status: { phase: "Implementing", run: null, budget: null, pr: null, issue: null, lastVerdict: null }, needsYou: needs, actions: [],
   notes: { untrusted: true, items: [] }, cursor: "seq:1" });
-function mount(state = new RoomState(), sent: Record<string, unknown>[] = [], opts: { needs?: () => Promise<NeedsPage> } = {}) {
+function mount(state = new RoomState(), sent: Record<string, unknown>[] = [], opts: { needs?: () => Promise<NeedsPage>; hands?: NeedHands } = {}) {
   const root = document.createElement("section");
   const row = document.createElement("details"); row.dataset.callId = "c9"; row.dataset.seq = "12";
   const needs = mountNeeds(root, { send: (f) => { sent.push(f); return true; } }, state, () => you, { rowFor: (id) => (id === "c9" ? row : undefined) }, () => undefined, opts);
@@ -219,6 +219,63 @@ describe("the panel's list from the needs route", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("bypasses the route cadence when refresh(true) is called, including while a read is in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      let releaseFirst: (() => void) | undefined;
+      const { needs: panel } = mount(new RoomState(), [], {
+        needs: async () => {
+          const n = ++reads;
+          if (n === 1) await new Promise<void>((r) => { releaseFirst = r; });
+          return { apiVersion: "needs/v1", items: [] };
+        },
+      });
+      vi.setSystemTime(new Date(2026, 10, 5, 10, 0, 0));
+      const first = panel.refresh();
+      const forcedWhileInFlight = panel.refresh(true);
+      expect(reads).toBe(1);
+      releaseFirst!();
+      await first;
+      await forcedWhileInFlight;
+      expect(reads).toBe(2);
+
+      // Even immediately after (within routeEvery), refresh(true) reads again while refresh() stays throttled.
+      await panel.refresh();
+      expect(reads).toBe(2);
+      await panel.refresh(true);
+      expect(reads).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders a Team-specific card for mention needs with and without hands.openTeam", async () => {
+    let opened = 0;
+    const mentionItem = {
+      kind: "mention", id: "seq:9", what: "@bob mentioned you in Team",
+      url: "https://maku.example/r/3kq7x2ma#team",
+      action: { kind: "mention", label: "open the Team tab", url: "https://maku.example/r/3kq7x2ma#team" },
+    };
+    const withHand = mount(new RoomState(), [], {
+      needs: async () => ({ apiVersion: "needs/v1", items: [mentionItem] }),
+      hands: { openTeam: () => { opened++; } },
+    });
+    await withHand.needs.refresh();
+    const btn = withHand.root.querySelector<HTMLButtonElement>('button[data-act="need-team"]')!;
+    expect(btn.textContent).toBe("Open Team");
+    btn.click();
+    expect(opened).toBe(1);
+
+    // Without hands.openTeam (standalone / preview), never fall back to "This happens on GitHub."
+    const withoutHand = mount(new RoomState(), [], {
+      needs: async () => ({ apiVersion: "needs/v1", items: [mentionItem] }),
+    });
+    await withoutHand.needs.refresh();
+    expect(withoutHand.root.querySelector(".need-where")?.textContent).toBe("Open the Team tab to read the mention.");
+    expect(withoutHand.root.textContent).not.toContain("GitHub");
   });
 
   // Fix round 1: a read that failed is itself something to show. With no summary items, no earlier

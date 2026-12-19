@@ -8,9 +8,11 @@ aliases:
   - /docs/use/web-ui/
 ---
 
-The web UI is where you watch rooms, steer runs, decide approvals and run the factory's day to day.
-The broker serves it behind your organisation's sign-in. This page tours every top-level page; the
-room itself has its own: [The room page]({{< relref "/docs/use/interfaces/room-page.md" >}}).
+The web UI is where you watch rooms, guide running agents, discuss work with teammates in the
+isolated **Team** rail tab, decide approvals and run the factory's day to day. The broker serves it
+behind your organisation's sign-in. This page tours every top-level page; the room itself —
+including the two-mode **Guide agent** bar, **Team** discussion, `@mentions` and **Use as agent
+note** — has its own guide: [The room page]({{< relref "/docs/use/interfaces/room-page.md" >}}).
 
 <span id="the-room-page"></span><span id="approvals"></span>
 

@@ -308,8 +308,10 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-ra
    lines, the textarea's min-height) and sits at its bottom edge, beside the last line typed: a
    field grown to eight lines no longer stretches Send into a slab. */
 .composer-write { display: flex; gap: 8px; align-items: flex-end; min-width: 0; }
+.composer-field { flex: 1 1 auto; display: grid; gap: 4px; min-width: 0; }
+.composer-label { font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground); }
 .composer-write textarea {
-  flex: 1 1 auto; min-width: 0; box-sizing: border-box; font: inherit;
+  flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; font: inherit;
   padding: 8px 10px; border-radius: var(--radius-row); resize: vertical;
   /* Grows with the text from two lines to eight where the browser can; rows=2 elsewhere. */
   field-sizing: content; min-height: calc(2lh + 18px); max-height: calc(8lh + 18px);
@@ -318,9 +320,6 @@ button.send { display: inline-flex; gap: 6px; align-items: center; justify-conte
 /* The arrow beside a 700 label carries its weight: 2.5, not the set's 1.5. The icon side's
    padding is the text side's less 2 px, so the pair reads centred. */
 button.send .icon { stroke-width: 2.5; }
-/* Steer now, beside Send while a system principal drives a running room: a secondary button at
-   Send's resting height and bottom edge, so the pair reads as one row of actions. */
-button.steer-now { min-width: 7rem; padding: 0 14px; font-weight: 700; border-radius: var(--radius-row); block-size: calc(2 * var(--leading-body) + 18px); }
 .composer-row, .dock-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; min-width: 0; }
 .composer-row .hint { color: var(--muted-foreground); font-size: var(--text-small); }
 .composer-row .keys { margin-left: auto; }
@@ -344,9 +343,9 @@ fieldset.delivery > legend, fieldset.view-toggle > legend, .view-live { position
    edge and the cursor say "not now", and the steer cue beside says why. */
 .seg input:disabled { cursor: not-allowed; }
 .seg input:disabled + span { color: var(--muted-foreground); border-style: dashed; border-color: var(--input); }
-/* Send or Steer now while its act awaits the broker's ack: its label says so, at full strength.
+/* Send while its act awaits the broker's ack: its label says so, at full strength.
    Send's arrow steps aside for the longer label, and 7 rem holds either: the field never jumps. */
-button.send[aria-busy="true"]:disabled, button.steer-now[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
+button.send[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
 button.send[aria-busy="true"] .icon { display: none; }
 /* The size, only near the cap; over it, in the notice's colour and weight. */
 .composer-count { margin-left: auto; font-size: var(--text-small); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
@@ -1361,6 +1360,91 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 .rail-merge-mode[data-mode="live"] { color: var(--success-text); }
 .rail-merge-mode[data-mode="shadow"] { color: var(--link); }
+/* Tabbed rail header (railpane.ts): Runs | Team (N) with unread indicator. */
+.rail-tabs {
+  display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
+}
+.rail-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px; min-height: var(--hit); border: 0; border-radius: 0;
+  background: transparent; color: var(--muted-foreground); font-size: var(--text-small);
+  box-shadow: none; transition-property: color; transition-duration: 150ms; transition-timing-function: ease-out;
+}
+.rail-tab:hover { color: var(--foreground); box-shadow: none; }
+.rail-tab[aria-selected="true"] { color: var(--foreground); }
+.rail-tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary);
+}
+.rail-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-control); }
+.rail-tab-unread {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--primary); flex: none;
+}
+.rail-tab-unread[hidden], .rail-panel[hidden] { display: none; }
+
+/* Isolated Team discussion panel (team-panel.ts). */
+.team-panel { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.team-header { display: grid; gap: 4px; }
+.team-note, .team-sync, .team-empty { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
+.team-sync[hidden], .team-empty[hidden], .team-composer[hidden] { display: none; }
+.team-sync a { color: var(--link); }
+.team-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.team-msg {
+  display: grid; gap: 6px; padding: 8px 10px;
+  background: var(--card); color: var(--card-foreground);
+  border: 1px solid var(--border); border-radius: var(--radius-row);
+}
+.team-msg-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: var(--text-small); }
+.team-author { font-weight: 700; color: var(--card-foreground); }
+.team-via {
+  font-size: var(--text-small); color: var(--muted-foreground); background: var(--muted);
+  border-radius: var(--radius-control); padding: 0 6px;
+}
+.team-msg-head .t-time { margin-left: auto; color: var(--muted-foreground); }
+.team-msg-body { font-size: var(--text-small); color: var(--card-foreground); min-width: 0; overflow-wrap: anywhere; }
+.team-msg-body .md p:first-child { margin-top: 0; }
+.team-msg-body .md p:last-child { margin-bottom: 0; }
+.team-mention {
+  color: var(--link); font-weight: 700;
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  border-radius: 4px; padding: 0 3px;
+}
+.team-msg-foot { display: flex; justify-content: flex-end; }
+.team-msg-foot[hidden], .team-promote[hidden] { display: none; }
+.team-promote {
+  position: relative; font-size: var(--text-small); color: var(--link); background: transparent;
+  border: 1px solid var(--input); border-radius: var(--radius-control); padding: 4px 10px;
+}
+.team-promote::after {
+  content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2) 0;
+}
+@media (max-width: 640px) {
+  .team-promote { min-height: var(--hit); }
+}
+.team-composer { position: relative; display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.team-field { display: grid; gap: 4px; min-width: 0; }
+.team-label { font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground); }
+.team-composer textarea {
+  width: 100%; min-width: 0; box-sizing: border-box; font: inherit;
+  padding: 8px 10px; border: 1px solid var(--input); border-radius: var(--radius-row);
+  background: var(--card); color: var(--card-foreground); resize: vertical;
+  field-sizing: content; min-height: calc(2lh + 18px); max-height: calc(6lh + 18px);
+}
+.team-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.team-notice { margin-right: auto; font-size: var(--text-small); color: var(--destructive-text); overflow-wrap: anywhere; }
+.team-notice:empty { display: none; }
+.team-send { min-height: var(--hit); font-weight: 700; border-radius: var(--radius-row); padding: 0 14px; }
+.team-mentions {
+  list-style: none; margin: 0; padding: 4px; display: grid; gap: 2px;
+  background: var(--card); color: var(--card-foreground);
+  border: 1px solid var(--border); border-radius: var(--radius-control); box-shadow: var(--shadow-border);
+}
+.team-mentions[hidden] { display: none; }
+.team-mention-option {
+  padding: 6px 8px; border-radius: 4px; cursor: pointer; font-size: var(--text-small); color: var(--card-foreground);
+}
+.team-mention-option[aria-selected="true"], .team-mention-option:hover {
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
 /* Under the path (run-setup.ts): Evidence, the Run setup disclosure and the Links block, each set
    off by a hairline and space, not a card: the rail is already the panel. */
 .rail-extras { display: grid; gap: 16px; margin-top: 16px; }
@@ -1445,6 +1529,10 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-dot[data-state="running"] .rail-dot-glyph, .rail-dot[data-state="live"] .rail-dot-glyph { color: var(--primary); }
 .rail-dot[data-state="failed"] .rail-dot-glyph { color: var(--destructive); }
 .rail-dot[data-state="ghost"] .rail-dot-glyph { color: var(--flow-plan); }
+.rail-dots-unread {
+  display: inline-block; width: 8px; height: 8px; margin-left: 6px; vertical-align: middle;
+  border-radius: 50%; background: var(--primary);
+}
 .rail-backdrop {
   position: fixed; inset: 0; z-index: 25;
   background: color-mix(in srgb, var(--background) 55%, transparent);

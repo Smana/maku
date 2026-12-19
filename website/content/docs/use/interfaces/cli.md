@@ -78,6 +78,7 @@ moved. Most read commands take `--json` and `--format md|text`.
 
 | Command | Does |
 |---|---|
+| `maku comment <room> "<text>"` | Posts a human-only comment to the room's **Team** tab (never shown to agents; `@login` mentions notify teammates in their inbox; open to any repository reader) |
 | `maku post <room> --queue "<note>"` | Queues a note for the next run's brief (without `--queue`, a room message) |
 | `maku queue ls <room>` · `edit <room> <ref> "<text>"` · `rm <room> <ref>` | Lists, edits or withdraws queued notes before they are delivered |
 | `maku answer <task> "<one line>"` | Answers the task's question, recorded on the issue; restarts it if you maintain the repository |

@@ -78,7 +78,8 @@ export type NeedType = (typeof NEED_TYPES)[number];
 
 export function needType(kind: string): NeedType | "" {
   switch (kind) {
-    case "question": return "question";
+    case "question":
+    case "mention": return "question";
     case "plan_confirmation":
     case "plan_review": return "plan";
     case "merge":
@@ -102,6 +103,7 @@ export function needTypeRank(t: string): number {
 export interface NeedHands {
   openSession?(to: "driver" | "close"): void;
   focusCoordination?(): void;
+  openTeam?(): void;
   retry?(deeper: boolean): void;
   answer?(text: string): void;
   split?(decision: "accept" | "decline"): void;
@@ -113,6 +115,7 @@ const NEED_TITLE: Record<string, string> = {
   plan_confirmation: "Confirm the proposed plan",
   plan_review: "Review the proposed plan",
   question: "Answer the scoper's question",
+  mention: "Mentioned in Team",
   merge: "Merge the pull request",
   review: "Review the pull request",
   failed_check: "A check needs a re-run",
@@ -222,7 +225,11 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
   const approveHead = n.kind === "merge" && ctx.githubApprove
     ? (validCommit(n.head) ? n.head : validCommit(ctx.githubApprove.head) ? ctx.githubApprove.head : "")
     : "";
-  if (a?.kind === "release") {
+  if (n.kind === "mention") {
+    bar.append(ctx.hands.openTeam
+      ? primary(button("Open Team", "need-team", () => ctx.hands.openTeam!()))
+      : where("Open the Team tab to read the mention."));
+  } else if (a?.kind === "release") {
     // A hold the driver releases: one press here, when the viewer drives; else the Driver group.
     if (/wait for the other run/.test(label)) bar.append(where("Nothing to do here: the task starts when the other run in the room ends."));
     else if (ctx.release) bar.append(primary(button("Hand the driver back to the factory", "need-release", ctx.release)));
@@ -331,7 +338,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   chat: { rowFor(callId: string): HTMLElement | undefined; reveal?(): void }, fourEyes: () => boolean | undefined = () => undefined,
   opts: { needs?: () => Promise<NeedsPage>; hands?: NeedHands; roomActs?: string[] | (() => Promise<string[]>);
     roomId?: string; get?: typeof fetch; githubApprove?: boolean | (() => Promise<boolean>) } = {}):
-  { refresh(): Promise<void>; onAck(f: Frame): void; setSummary(s: Summary): void; count(): number; approvalCounts(): { total: number; mine: number }; focusFirst(): void;
+  { refresh(force?: boolean): Promise<void>; onAck(f: Frame): void; setSummary(s: Summary): void; count(): number; approvalCounts(): { total: number; mine: number }; focusFirst(): void;
     offers(act: string): boolean } {
   root.classList.add("needs");
   root.setAttribute("aria-labelledby", "needs-title");
@@ -367,6 +374,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   let unread: string[] = [];
   let stale = "";
   let reading: Promise<void> | undefined; // one read at a time
+  let readAgain = false; // a forced refresh arrived while a read was already in flight
   let readAt = 0; // when the last read started, for routeEvery
   // Enabled broker room acts (human.roomActs from GET /api/roomctl): when omitted, only retry is
   // enabled by default for backwards compatibility with standalone callers; an explicit array or
@@ -523,7 +531,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const c = ctx();
     const actSig = [...enabledActs].sort().join(",");
     const items = (listedItems ?? summarisedItems).map((n) => {
-      const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, actSig,
+      const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, !!c.hands.openTeam, actSig,
         n.kind === "plan_review" ? c.plan ?? null : null,
         n.kind === "merge" ? [!!c.githubApprove, c.githubApprove?.head ?? "", !!c.githubApprove?.blocked] : null]);
       let li = cards.get(key);
@@ -590,12 +598,17 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   };
 
   const panel = {
-    // refresh draws the panel and, on its cadence, reads the route beside it: the page calls it on
-    // every frame, and the one read it starts is the promise a caller can wait on.
-    refresh(): Promise<void> {
+    // refresh draws the panel and, on its cadence (or immediately when force is true), reads the
+    // route beside it: the page calls it on every frame, and the one read it starts is the promise
+    // a caller can wait on.
+    refresh(force = false): Promise<void> {
       render();
-      if (reading) return reading;
-      if (Date.now() - readAt < routeEvery) return Promise.resolve();
+      if (reading) {
+        if (!force) return reading;
+        readAgain = true;
+        return reading.then(() => (readAgain ? (readAgain = false, read()) : reading ?? Promise.resolve()));
+      }
+      if (!force && Date.now() - readAt < routeEvery) return Promise.resolve();
       return read();
     },
     // onAck answers a card's act: accepted, its status replaces the buttons (and the stall clock
