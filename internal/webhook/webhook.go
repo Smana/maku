@@ -68,6 +68,8 @@ type Event struct {
 	From            string `json:"from,omitempty"`
 	To              string `json:"to,omitempty"`
 	CeilingMicroUSD int64  `json:"ceilingMicroUSD,omitempty"`
+	// Seq is the room event sequence number on room.team_comment: an id only, never comment text.
+	Seq int64 `json:"seq,omitempty"`
 }
 
 // ID is a delivery's webhook-id: the same for every retry and every leader, distinct per

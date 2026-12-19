@@ -95,7 +95,7 @@ func TestEvents(t *testing.T) {
 	}
 	wantTypes := []string{"room.task_received", "room.task_triaged", "room.run_started", "room.run_ended",
 		"room.waiting_for_human", "room.pr_opened", "room.verdict_posted", "room.merged", "room.reverted", "room.monitor_verdict",
-		"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "routine.paused"}
+		"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "room.team_comment", "routine.paused"}
 	if !slices.Equal(Types(), wantTypes) {
 		t.Fatalf("Types() = %v, want %v", Types(), wantTypes)
 	}
@@ -465,5 +465,92 @@ func TestSourceRoutineAndNoOpAndRoutinePaused(t *testing.T) {
 	}
 	if string(b) != `{"type":"routine.paused","repo":"Smana/ai-native-ref","routine":"dead-code","reason":"consecutive_closed"}` {
 		t.Fatalf("routine.paused json = %s", b)
+	}
+}
+
+// D9: human team_comment events written outside Slack emit an ID-only room.team_comment webhook
+// carrying room, repo and seq (zero comment text, mentions or actor); inbound Slack comments
+// (via == "slack") emit nothing so they never loop back.
+func TestTeamCommentEvent(t *testing.T) {
+	if !slices.Contains(Types(), "room.team_comment") {
+		t.Fatalf("Types() missing room.team_comment: %v", Types())
+	}
+	if !Meaningful("room.team_comment") || !slices.Contains(Notify(), "room.team_comment") {
+		t.Fatalf("room.team_comment must be meaningful and in Notify(): %v", Notify())
+	}
+
+	const secret = "PRIVATE_COMMENT_BODY_NEVER_ON_WEBHOOK"
+	commentEv := func(seq int64, via string) envelope.Event {
+		return envelope.Event{
+			RoomID: "aaaaaaaa",
+			Seq:    seq,
+			Type:   envelope.Message,
+			Actor:  envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+			Payload: envelope.Must(envelope.MessagePayload{
+				Kind:       envelope.KindTeamComment,
+				Text:       secret,
+				Delivery:   envelope.DeliveryNone,
+				Via:        via,
+				Mentions:   []string{"bob"},
+				ExternalID: "slack:C0123:173456.000100",
+			}),
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		ev   envelope.Event
+		want string // "" means no event
+	}{
+		{"via empty emits", commentEv(5, ""), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":5}`},
+		{"via web emits", commentEv(6, "web"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":6}`},
+		{"via cli emits", commentEv(7, "cli"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":7}`},
+		{"via slack suppressed", commentEv(8, "slack"), ""},
+		{"chat message ignored", envelope.Event{RoomID: "aaaaaaaa", Seq: 9, Type: envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: secret, Delivery: envelope.DeliveryNone})}, ""},
+		{"task_amended ignored", envelope.Event{RoomID: "aaaaaaaa", Seq: 10, Type: envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: secret, Delivery: envelope.DeliveryNone})}, ""},
+		{"malformed payload ignored", envelope.Event{RoomID: "aaaaaaaa", Seq: 11, Type: envelope.Message,
+			Payload: json.RawMessage(`{bad`)}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tr Tracker
+			got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", tc.ev)
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("got %+v, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("got %d events (%+v), want 1", len(got), got)
+			}
+			b, err := json.Marshal(got[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != tc.want {
+				t.Fatalf("json = %s, want %s", b, tc.want)
+			}
+			if strings.Contains(string(b), secret) || strings.Contains(string(b), "bob") || strings.Contains(string(b), "alice") {
+				t.Fatalf("team_comment payload leaked into webhook: %s", b)
+			}
+			// Replaying the same seq emits nothing.
+			if again := tr.Events("aaaaaaaa", "Smana/ai-native-ref", tc.ev); len(again) != 0 {
+				t.Fatalf("replay emitted %+v", again)
+			}
+		})
+	}
+
+	// Origin is repeated on room.team_comment just like every other event of an origin room (RA10),
+	// and non-team_comment events still omit seq.
+	var tr Tracker
+	first := tr.Events("aaaaaaaa", "Smana/ai-native-ref", fact(1, envelope.TaskFacts{Phase: "Received", Origin: "abcdefgh"}))
+	if b, _ := json.Marshal(first[0]); strings.Contains(string(b), `"seq"`) {
+		t.Fatalf("non-team_comment event carried seq: %s", b)
+	}
+	got := tr.Events("aaaaaaaa", "Smana/ai-native-ref", commentEv(2, "web"))
+	if len(got) != 1 || got[0].Type != "room.team_comment" || got[0].Seq != 2 || got[0].Origin != "abcdefgh" {
+		t.Fatalf("got %+v, want room.team_comment seq=2 origin=abcdefgh", got)
 	}
 }

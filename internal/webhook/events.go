@@ -13,11 +13,11 @@ import (
 	"github.com/Smana/maku/internal/summary"
 )
 
-// types are R19's eleven events, the monitor's verdict, an approval's close and routine.paused,
-// fifteen, in the design's order.
+// types are R19's eleven events, the monitor's verdict, an approval's close, team_comment and
+// routine.paused, sixteen, in the design's order.
 var types = []string{"room.task_received", "room.task_triaged", "room.run_started", "room.run_ended",
 	"room.waiting_for_human", "room.pr_opened", "room.verdict_posted", "room.merged", "room.reverted", "room.monitor_verdict",
-	"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "routine.paused"}
+	"room.budget_reached", "room.stepped_up", "room.ended", "room.approval_closed", "room.team_comment", "routine.paused"}
 
 // Types lists the events a subscriber may ask for.
 func Types() []string { return slices.Clone(types) }
@@ -146,7 +146,9 @@ type Tracker struct {
 }
 
 // Events is what ev means to a subscriber of room, whose repository is repo: none, one or a few
-// events, each carrying ids, states and codes only. A message is never decoded (M3).
+// events, each carrying ids, states and codes only. Regular messages are never decoded (M3);
+// team_comment messages written outside Slack emit an id-only room.team_comment carrying room, repo
+// and seq (never comment text).
 func (t *Tracker) Events(room, repo string, ev envelope.Event) []Event {
 	out := t.events(room, repo, ev)
 	for i := range out {
@@ -196,6 +198,16 @@ func (t *Tracker) events(room, repo string, ev envelope.Event) []Event {
 			return nil // a close the App cannot act on is not an event
 		}
 		return []Event{{Type: "room.approval_closed", Room: room, ApprovalID: p.ApprovalID, Decision: p.Decision}}
+	}
+	if ev.Type == envelope.Message {
+		var p struct {
+			Kind envelope.MessageKind `json:"kind"`
+			Via  string               `json:"via"`
+		}
+		if json.Unmarshal(ev.Payload, &p) == nil && p.Kind == envelope.KindTeamComment && p.Via != "slack" {
+			return []Event{{Type: "room.team_comment", Room: room, Repo: repo, Seq: ev.Seq}}
+		}
+		return nil
 	}
 	if ev.Type != envelope.StateChanged {
 		return nil

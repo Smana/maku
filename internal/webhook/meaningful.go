@@ -27,6 +27,7 @@ var notify = map[string]bool{
 	"room.run_ended":         false,
 	"room.monitor_verdict":   false,
 	"room.approval_closed":   true,
+	"room.team_comment":      true,
 	"routine.paused":         true,
 }
 
