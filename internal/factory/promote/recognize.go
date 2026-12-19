@@ -296,9 +296,16 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	}
 	// A veto that landed between open and merge is in no evidence read before the merge: decide
 	// nothing on it, ask for a read, and come back (RP6).
-	if pr.MergedAt.IsZero() || rep.EvidenceAt.Before(pr.MergedAt.Add(clockSkew)) {
+	// A merge GitHub gives no time waits for the next pass: no evidence read can settle it, so it is
+	// not awaited and no read is asked for.
+	if pr.MergedAt.IsZero() {
+		r.log().Debug("repository merge policy promotion waits for the merge's time", "repository", repository,
+			"class", in.Class, "pr", in.PullRequest, "head", in.Head)
+		return nil
+	}
+	if rep.EvidenceAt.Before(pr.MergedAt.Add(clockSkew)) {
 		r.await(repository)
-		if r.Evidence != nil && !pr.MergedAt.IsZero() {
+		if r.Evidence != nil {
 			r.Evidence.ReadSince(ctx, repository, pr.MergedAt.Add(clockSkew))
 		}
 		r.log().Debug("repository merge policy promotion waits for evidence read after the merge", "repository", repository,

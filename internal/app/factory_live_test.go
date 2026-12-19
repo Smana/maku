@@ -695,6 +695,11 @@ func TestPromotionKicksHearOnlyAPromotionsChange(t *testing.T) {
 	if kicks != 1 {
 		t.Fatalf("adds kicked %d times, want once, for the Repository holding promotions", kicks)
 	}
+	h.OnDelete(repo(factoryv1.PromotionRecognized))
+	h.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: repo(factoryv1.PromotionOpen)})
+	if kicks != 1 {
+		t.Fatal("a deleted Repository kicked: its intents went with it")
+	}
 }
 
 // watchPromotions hangs promotionKicks on the cached Repository informer, and starts no informer

@@ -342,14 +342,15 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, rep evidenc
 }
 
 // intentGone is whether a repository-held class's Repository status, as rep read it, holds no
-// intent for class on pull request number: dropped, or replaced by a newer request's. A central
+// intent for class on pull request number: dropped, or replaced by a newer request's. An intent for
+// class with no pull request yet (Open's second write not yet seen) is not gone. A central
 // repository (no intent is ever written) or a status rep did not read decides nothing.
 func intentGone(rep evidence.Report, class string, number int) bool {
 	if rep.RepositoryStatus == nil || rep.RepositoryStatus.Status.Authority != config.ClassAuthorityRepository {
 		return false
 	}
 	for _, in := range rep.RepositoryStatus.Status.Promotions {
-		if in.Class == class && in.PullRequest == number {
+		if in.Class == class && (in.PullRequest == number || in.PullRequest == 0) {
 			return false
 		}
 	}

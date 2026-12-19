@@ -1451,13 +1451,10 @@ func elected(mgr manager.Manager) func() bool {
 
 // promotionKicks kicks the promotion recognizer when a Repository's status.promotions change, on
 // every replica: the config source ignores status-only updates, and a follower must lift the
-// demotion the leader recognised without waiting for its next pass (RP1). kick must not block
-// (Recognizer.Kick coalesces).
+// demotion the leader recognised without waiting for its next pass (RP1). A deleted Repository
+// kicks nothing: its intents went with it. kick must not block (Recognizer.Kick coalesces).
 func promotionKicks(kick func()) toolscache.ResourceEventHandlerFuncs {
 	promotions := func(obj any) ([]factoryv1.PromotionIntent, bool) {
-		if d, ok := obj.(toolscache.DeletedFinalStateUnknown); ok {
-			obj = d.Obj
-		}
 		r, ok := obj.(*factoryv1.Repository)
 		if !ok {
 			return nil, false

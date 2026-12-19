@@ -12,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -835,5 +836,71 @@ func TestEvidenceReadKicksOnlyAWaitingRepository(t *testing.T) {
 	rec.EvidenceRead(heldRepo)
 	if kicked() {
 		t.Fatal("a read kicked once nothing waits on it")
+	}
+}
+
+// A merge GitHub gives no time waits, but on no evidence read: no read can settle it, so a read of
+// its repository kicks no pass.
+func TestEvidenceReadIgnoresAMergeWithNoTime(t *testing.T) {
+	r := newHeldRig(t, heldFile)
+	r.intend(t)
+	r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+	pr := mergedPR()
+	pr.MergedAt = time.Time{}
+	reads := &fakeEvidenceReads{}
+	rec := r.recognizer(&fakePRForge{pr: pr})
+	rec.Evidence = reads
+	if err := rec.RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rec.EvidenceRead(heldRepo)
+	rec.init()
+	select {
+	case <-rec.kick:
+		t.Fatal("a read kicked a pass for a merge with no time")
+	default:
+	}
+	if in, _ := r.intent(); in.State != factoryv1.PromotionOpen || len(reads.since) != 0 {
+		t.Fatalf("intent %+v, reads asked %v", in, reads.since)
+	}
+}
+
+// EvidenceRead runs on the evidence service's goroutines while a pass reads and resets the
+// awaiting set: under -race, the two never touch it unguarded.
+func TestEvidenceReadDuringAPass(t *testing.T) {
+	r := newHeldRig(t, heldFile)
+	r.intend(t)
+	r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+	pr := mergedPR()
+	before := pr.MergedAt.Add(-time.Minute)
+	r.report.EvidenceAt = &before
+	rec := r.recognizer(&fakePRForge{pr: pr})
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					rec.EvidenceRead(strings.ToUpper(heldRepo))
+				}
+			}
+		})
+	}
+	for range 20 {
+		if err := rec.RecognizeOnce(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+	close(stop)
+	wg.Wait()
+	rec.EvidenceRead(heldRepo)
+	rec.init()
+	select {
+	case <-rec.kick:
+	default:
+		t.Fatal("the waiting repository's read did not kick after the passes")
 	}
 }

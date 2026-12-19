@@ -800,6 +800,9 @@ func TestPromotionRecordsCloseFromFactoryState(t *testing.T) {
 		{"a merge whose intent the status still holds stays open",
 			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen}),
 			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"a merge whose intent awaits its pull request number stays open",
+			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen, PullRequest: -1}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
 		{"a central repository's merge not yet served stays open",
 			&evidence.RepositoryStatusView{Status: factoryv1.RepositoryStatus{Authority: config.ClassAuthorityCentral}},
 			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
@@ -812,8 +815,11 @@ func TestPromotionRecordsCloseFromFactoryState(t *testing.T) {
 			f.repoStatus, f.status = tc.repo, tc.status
 			if f.repoStatus != nil {
 				for j := range f.repoStatus.Status.Promotions {
-					if f.repoStatus.Status.Promotions[j].PullRequest == 0 {
+					switch f.repoStatus.Status.Promotions[j].PullRequest {
+					case 0:
 						f.repoStatus.Status.Promotions[j].PullRequest = number // the record's own intent
+					case -1:
+						f.repoStatus.Status.Promotions[j].PullRequest = 0 // Open's second write not yet seen
 					}
 				}
 			}
