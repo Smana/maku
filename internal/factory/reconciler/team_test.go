@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
+	"github.com/Smana/maku/internal/factory/intake"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/triage"
@@ -1227,5 +1228,81 @@ func TestApprovalDuringReviewCarriesThroughTheReviewRound(t *testing.T) {
 	}
 	if ap == nil || ap.Commit != head1 || ap.Reused != 1 {
 		t.Fatalf("Approval = %+v, want %s's approval carried once", ap, head1)
+	}
+}
+
+// D4: human team_comment events in a room log must never leak into reviewer briefs, revision
+// implementer briefs, custom role findings, or overlap scoper evidence.
+func TestTeamExcludesTeamCommentsFromBriefsAndFindings(t *testing.T) {
+	const secret = "TEAM_ONLY_SECRET_NOTE_D4"
+	teamEv := func(seq int64, runID string) envelope.Event {
+		return envelope.Event{
+			Seq:    seq,
+			RunID:  runID,
+			Type:   envelope.Message,
+			Origin: envelope.OriginClient,
+			Actor:  envelope.Actor{Kind: envelope.ActorHuman, ID: "human:carol"},
+			Payload: envelope.Must(envelope.MessagePayload{
+				Kind:     envelope.KindTeamComment,
+				Text:     secret,
+				Delivery: envelope.DeliveryNone,
+				Via:      "web",
+				Mentions: []string{"alice"},
+			}),
+		}
+	}
+
+	// 1. Pair workflow: reviewer brief and follow-up implementer brief ignore team_comment.
+	g := pairRig(t)
+	g.log.evs = append(g.log.evs, teamEv(int64(len(g.log.evs)+1), ""))
+	if strings.Contains(g.runs.specs[rid(1)].TaskText, secret) {
+		t.Fatalf("team_comment leaked into reviewer brief:\n%s", g.runs.specs[rid(1)].TaskText)
+	}
+	g.log.verdict(rid(1), "changes", head1, "Fix the edge case.")
+	g.log.evs = append(g.log.evs, teamEv(int64(len(g.log.evs)+1), rid(1)))
+	g.finish(rid(1), "Succeeded", "agent_finished")
+	tk := g.reconcile(t, "3buqdlot", 2)
+	if tk.Status.Phase != v1alpha1.PhaseImplementing {
+		t.Fatalf("phase = %s, want Implementing", tk.Status.Phase)
+	}
+	if implBrief := g.runs.specs[rid(2)].TaskText; strings.Contains(implBrief, secret) || !strings.Contains(implBrief, "Fix the edge case.") {
+		t.Fatalf("implementer revision brief leaked team_comment or dropped verdict:\n%s", implBrief)
+	}
+
+	// 2. roleFindingsText ignores team_comment even if tagged with the run ID.
+	if got := g.r.roleFindingsText(t.Context(), tk); strings.Contains(got, secret) {
+		t.Fatalf("roleFindingsText returned team_comment: %q", got)
+	}
+	// Put a team_comment with the current implementer's RunID to prove roleFindingsText still skips it.
+	g.log.evs = append(g.log.evs, teamEv(int64(len(g.log.evs)+1), rid(2)))
+	if got := g.r.roleFindingsText(t.Context(), tk); strings.Contains(got, secret) {
+		t.Fatalf("roleFindingsText returned run-tagged team_comment: %q", got)
+	}
+
+	// 3. cleanLog drops team_comment altogether.
+	cleaned := cleanLog([]envelope.Event{teamEv(1, "")}, "n0nce234")
+	if len(cleaned) != 0 {
+		t.Fatalf("cleanLog kept team_comment: %+v", cleaned)
+	}
+
+	// 4. Overlap evaluator's room-evidence scan skips team_comment.
+	existing := overlapTask("aaaaaaa2", "issue", "Smana/cloud-native-ref", "Fix the link.")
+	existing.Status.Phase = v1alpha1.PhaseImplementing
+	existing.Status.RoomRef = existing.Name
+	cur := overlapTask("bbbbbbb3", "issue", "Smana/cloud-native-ref", "fix THE link")
+	og := newRig(t, cur, existing)
+	og.log.evs = []envelope.Event{
+		{Seq: 1, RunID: "ccccccc4", Type: envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "agent progress"})},
+		teamEv(2, ""),
+	}
+	candidates := []intake.OverlapCandidate{{
+		Match: v1alpha1.OverlapMatch{Task: existing.Name},
+	}}
+	eval := taskOverlapEvaluator{r: og.r}
+	eval.readRooms(t.Context(), candidates, map[string]*v1alpha1.Task{existing.Name: existing}, map[string]string{}, func(string) {}, func(string) {})
+	joined := strings.Join(candidates[0].Evidence, "\n")
+	if strings.Contains(joined, secret) || !strings.Contains(joined, "agent progress") {
+		t.Fatalf("overlap readRooms leaked team_comment or lost chat: %q", joined)
 	}
 }

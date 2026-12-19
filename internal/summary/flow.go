@@ -200,7 +200,8 @@ func foldFlow(st *State, ev envelope.Event) {
 // waits for the next run).
 func (f *flowState) noteHuman(ev envelope.Event) {
 	var m envelope.MessagePayload
-	if json.Unmarshal(ev.Payload, &m) != nil || (m.Delivery != envelope.DeliverySteering && m.Delivery != envelope.DeliveryNone) {
+	if json.Unmarshal(ev.Payload, &m) != nil || m.Kind == envelope.KindTeamComment ||
+		(m.Delivery != envelope.DeliverySteering && m.Delivery != envelope.DeliveryNone) {
 		return
 	}
 	f.human = append(f.human, humanMsg{ev.Seq, m.Delivery == envelope.DeliverySteering})

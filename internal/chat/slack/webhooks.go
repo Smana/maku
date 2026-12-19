@@ -97,7 +97,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if !roomRE.MatchString(e.Room) {
 		return "ignored"
 	}
-	if e.Type != "room.waiting_for_human" {
+	if e.Type != "room.waiting_for_human" && e.Type != "room.team_comment" {
 		// Any other transition ends the room's pause round, however it was decided (Slack, GitHub or
 		// the Room UI): its next pause is a new card.
 		a.pauses.settle(e.Room)

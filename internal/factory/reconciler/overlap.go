@@ -4,6 +4,7 @@ package reconciler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -237,7 +238,16 @@ func (e taskOverlapEvaluator) readRooms(ctx context.Context, candidates []intake
 	for _, room := range names {
 		check("rooms")
 		events, _, err := e.r.Rooms.EventsSince(ctx, room, 0, func(event envelope.Event) bool {
-			return event.Type == envelope.Handoff || event.Type == envelope.Message
+			if event.Type == envelope.Handoff {
+				return true
+			}
+			if event.Type != envelope.Message {
+				return false
+			}
+			var p struct {
+				Kind envelope.MessageKind `json:"kind"`
+			}
+			return json.Unmarshal(event.Payload, &p) == nil && p.Kind != envelope.KindTeamComment
 		})
 		if err != nil {
 			fail("rooms")
