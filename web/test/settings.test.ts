@@ -97,6 +97,21 @@ describe("evidence", () => {
     expect(explain("not_eligible")).toMatch(/minimum/);
     expect(explain("brand_new")).toBe("Refused: brand_new");
   });
+  it.each<[string, RegExp]>([
+    ["not_eligible", /minimum.*lines under the policy/],
+    ["not_promotable", /neither a shadow class nor a demoted one/],
+    ["policy_moving", /within five minutes/],
+    ["no_write_connection", /merge\.mergerLogin.*factory App/],
+    ["promotion_open", /open promotion.*Merge or close it/],
+    ["promotion_superseded", /maku policy explain.*promote again once none is open/],
+    ["promotion_branch_exists", /Delete it, then promote again/],
+    ["no_repository_object", /Serve the repository from a Repository/],
+    ["requester_too_long", /64 characters.*shorter principal/],
+    ["promotion_unavailable", /Retry later.*factory's logs/],
+  ])("says the promotion refusal %s in words, with its next step", (code, words) => {
+    expect(explain(code)).toMatch(words);
+    expect(explain(code)).not.toContain("Refused:");
+  });
 });
 
 describe("the repository page", () => {

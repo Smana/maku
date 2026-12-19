@@ -6,23 +6,43 @@
 
 import { api } from "./api";
 import { ago } from "./duration";
+import { blockerLine } from "./promote-blockers";
 import type { Condition, Evidence, Report } from "./settings";
 
-// A refusal's bounded code, as the broker writes it, else the status.
-async function refusal(r: Response): Promise<string> {
+// Refusal is a refused call: its message is the broker's bounded code, else the status, and
+// blockers are a not_eligible's blocker codes, each bounded the same way.
+export class Refusal extends Error {
+  constructor(code: string, readonly blockers: string[] = []) { super(code); }
+}
+
+// A blocker code: the evidence's are lower case, the meaning's (Unchecked) are not.
+const BLOCKER = /^[a-z][a-z0-9_]{0,47}$/i;
+
+async function refusal(r: Response): Promise<Refusal> {
   try {
-    const body = (await r.json()) as { error?: unknown };
-    if (typeof body.error === "string" && /^[a-z][a-z0-9_]{0,47}$/.test(body.error)) return body.error;
+    const body = (await r.json()) as { error?: unknown; blockers?: unknown };
+    if (typeof body.error === "string" && /^[a-z][a-z0-9_]{0,47}$/.test(body.error)) {
+      const blockers = Array.isArray(body.blockers) ? body.blockers.filter((b): b is string => typeof b === "string" && BLOCKER.test(b)).slice(0, 8) : [];
+      return new Refusal(body.error, blockers);
+    }
   } catch { /* not JSON */ }
-  return `HTTP ${r.status}`;
+  return new Refusal(`HTTP ${r.status}`);
 }
 
 const reasons: Record<string, string> = {
   not_a_maintainer: "Only a maintainer of the repository (write on GitHub) may do this.",
   not_an_operator: "Only a platform operator may decide an exception.",
-  not_eligible: "The evidence does not meet the minimum, has a bad outcome, or has no passed drill.",
-  not_promotable: "The class is not a shadow class of the repository's own policy file.",
-  promotion_open: "The class already has an open promotion request.",
+  not_eligible: "The evidence does not meet the minimum, has a bad outcome, or has no passed drill: the lines under the policy say what to do next.",
+  not_promotable: "The class is neither a shadow class nor a demoted one of the repository's own policy file, or is not served from a Repository.",
+  promotion_open: "The policy already has an open promotion. Merge or close it first.",
+  // The factory's promotion refusals the broker forwards (RP5, RP12, RP13), as the reference's refusal table says them.
+  policy_moving: "The factory has not read the latest policy file yet. Try again after its next read, within five minutes.",
+  no_write_connection: "The factory has no connection that can write to this repository, so it cannot open the promotion pull request. Connect a merger App and set its login (merge.mergerLogin), or connect the factory App.",
+  promotion_superseded: "Another request or the factory moved this promotion on while it was opening, or its pull request was closed or pushed to. Read the policy's promotion with maku policy explain, then promote again once none is open.",
+  promotion_branch_exists: "A promotion branch for this policy is left on the repository. Delete it, then promote again.",
+  no_repository_object: "This repository has no Repository object to record the promotion on. Serve the repository from a Repository.",
+  requester_too_long: "Your principal is longer than the 64 characters a promotion records. Promote from an account with a shorter principal.",
+  promotion_unavailable: "The factory could not open the promotion. Retry later; if it persists, check the factory's logs and its connection to the broker.",
   exception_unusable: "The exception is not an approved, unexpired one of this class.",
   minimum_not_below: "An exception's minimum is below the configured one, and at least 1.",
   justification_length: "A justification is 20 to 2,000 characters.",
@@ -36,15 +56,25 @@ export function explain(code: string): string {
   return reasons[code] ?? `Refused: ${code}`;
 }
 
+// explainRefusal is a refused call in words: a not_eligible that names its blockers says each one
+// with its next step, read against the class's evidence; any other refusal is explain's.
+export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad">): string {
+  if (err instanceof Refusal && err.message === "not_eligible" && err.blockers.length) {
+    const lines = err.blockers.map((b) => blockerLine(b, e ?? { clean: 0, minimum: 0, bad: 0 }));
+    return `Not eligible to promote: ${lines.map((l) => l.next ? `${l.says} ${l.next}` : l.says).join(" ")}`;
+  }
+  return explain(err instanceof Error ? err.message : String(err));
+}
+
 export async function post(path: string, body: unknown, get: typeof fetch): Promise<unknown> {
   const r = await api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, get);
-  if (!r.ok) throw new Error(await refusal(r));
+  if (!r.ok) throw await refusal(r);
   return r.json();
 }
 
 export async function read<T>(path: string, get: typeof fetch): Promise<T> {
   const r = await api(path, {}, get);
-  if (!r.ok) throw new Error(await refusal(r));
+  if (!r.ok) throw await refusal(r);
   return (await r.json()) as T;
 }
 

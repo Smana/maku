@@ -43,7 +43,7 @@ describe("a bound repository's page", () => {
     cut.report.repositoryStatus!.status.authority = "repository";
     const app2 = document.createElement("div");
     await mountSettings(app2, "/settings/merge-policies/Smana/ai-native-ref", fakeFetch({ "/api/policy/repositories/Smana/ai-native-ref": cut }));
-    expect(card(app2, "docs-links").textContent).toContain("To promote, set mode: live on the binding in .github/agent-factory.yaml and merge the change.");
+    expect(card(app2, "docs-links").textContent).toContain("Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow.");
   });
 
   it("shows no healthy status chips and keeps the merge settings available", async () => {

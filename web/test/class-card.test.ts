@@ -208,20 +208,117 @@ describe("a class card", () => {
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".class-actions")?.textContent)
       .toBe("Not promotable here: the class is not declared in the repository's policy file.");
   });
-  it("says a demoted class runs in shadow because an edit relaxed it, and how to lift it, with no promotion", () => {
+  it("says a demoted class runs in shadow because an edit relaxed it, and offers its promotion when eligible", () => {
     const p = page();
     p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository",
+      classes: [{ name: "docs", mode: "live", accepted: true, reason: "relaxed", message: "maxModifiedLines raised or removed" }] } };
     p.report.policy = { factory: "aws-0", mergePolicies: [{ name: "docs", mode: "live" }] };
-    p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", unproposed: "relaxed", evidence: ev({ eligible: true, blockers: [] }), meaning: docsMeaning };
+    p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", evidence: ev({ eligible: true, blockers: [] }),
+      meaning: docsMeaning, proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".mode-badge")?.textContent).toBe("Shadow");
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
-      "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion.");
+      "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Promote to serve it live as written, or tighten it in the file.");
     expect(c.querySelector(".promote-where")).toBeNull();
-    expect(c.querySelector(".evidence-eligibility")).toBeNull();
-    expect(c.querySelector("button")).toBeNull();
-    expect(c.querySelector(".class-actions")?.textContent)
-      .toBe("Not promotable here: a promotion cannot lift a demotion; tighten the policy in the file instead.");
+    expect(c.querySelector(".evidence-eligibility")?.textContent).toContain("Eligible to promote");
+    const b = c.querySelector<HTMLButtonElement>("button.primary");
+    expect(b?.textContent).toBe("Promote to live");
+    expect(b?.disabled).toBe(false);
+  });
+  it("says a demoted class with maku's promotion open runs in shadow until it merges, and offers no second one", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository",
+      classes: [{ name: "docs", mode: "live", accepted: true, reason: "relaxed", message: "maxModifiedLines raised or removed" }],
+      promotions: [{ class: "docs", kind: "lift", pullRequest: 94, branch: "factory/promote-docs-ba5e000", head: "c".repeat(40), want: "d".repeat(64),
+        openedBy: "merger[bot]", openedAt: "2026-12-19T12:00:00Z", state: "open" }] } };
+    p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", evidence: ev({ eligible: true, blockers: [] }),
+      meaning: docsMeaning, proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".class-demoted")?.textContent).toBe(
+      "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). It runs in shadow until maku's promotion pull request is merged unchanged.");
+    expect(c.querySelector(".promotion-intent")?.textContent).toBe("Pull request #94 open: merge it unchanged.");
+    expect(c.querySelector("button.primary")).toBeNull();
+  });
+  it("says a repository-held promotion opens a pull request, never to set mode: live by hand", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository" } };
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".promote-where")?.textContent).toBe(
+      "Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow.");
+    expect(c.textContent).not.toContain("set mode: live");
+  });
+  it("says how to promote only while no promotion pull request of maku's is open (R11)", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository", promotions: [
+      { class: "docs", kind: "raise", pullRequest: 93, branch: "b", head: "c".repeat(40), want: "d".repeat(64), openedBy: "m[bot]",
+        openedAt: "2026-12-19T12:00:00Z", state: "open" }] } };
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".promote-where")).toBeNull();
+    p.report.repositoryStatus.status.promotions![0].state = "changed";
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".promote-where")).not.toBeNull();
+    p.report.repositoryStatus.status.promotions![0].class = "other";
+    p.report.repositoryStatus.status.promotions![0].state = "open";
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".promote-where")).not.toBeNull();
+  });
+  it.each<[string, string | undefined, string]>([
+    ["open", undefined, "Pull request #93 open: merge it unchanged."],
+    ["changed", undefined, "#93 changed after maku opened it: merging it will not promote. Close it and promote again."],
+    ["class_changed", undefined, "#93 merged, but the policy changed on the default branch since: it runs in shadow. Promote again."],
+    ["vetoed", "merged_by_other", "#93 was merged by someone who is not a maintainer here: the policy runs in shadow."],
+    ["vetoed", "no_drill", "#93 merged but did not promote. No rollback drill on this repository yet."],
+    ["vetoed", undefined, "#93 merged but did not promote."],
+    ["recognized", undefined, "Live since #93."],
+  ])("says the factory's promotion pull request in state %s (%s)", (state, reason, words) => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository", promotions: [
+      { class: "docs", kind: "raise", pullRequest: 93, branch: "factory/promote-docs-ba5e000", head: "c".repeat(40), want: "d".repeat(64),
+        openedBy: "merger[bot]", openedAt: "2026-12-19T12:00:00Z", state, ...(reason ? { reason } : {}) }] } };
+    const line = classCard(p.report.classes[0], ctx(p)).querySelector(".promotion-intent");
+    expect(line?.textContent).toBe(words);
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/o/r/pull/93");
+  });
+  it("shows no intent line before the pull request exists, nor for an unknown state, and never the branch", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    const intent = { class: "docs", kind: "raise", branch: "<img src=x onerror=alert(1)>", head: "c".repeat(40), want: "d".repeat(64),
+      openedBy: "m[bot]", openedAt: "2026-12-19T12:00:00Z", state: "open" };
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository", promotions: [intent] } };
+    let c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".promotion-intent")).toBeNull();
+    expect(c.querySelector("img")).toBeNull();
+    p.report.repositoryStatus.status.promotions = [{ ...intent, pullRequest: 5, state: "brand_new" }];
+    c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".promotion-intent")).toBeNull();
+    expect(c.textContent).not.toContain("onerror");
+  });
+  it("offers no second promotion while the factory's pull request is open", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.classes[0] = { ...p.report.classes[0], evidence: ev({ eligible: true, blockers: [], clean: 20 }),
+      proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository", promotions: [
+      { class: "docs", kind: "raise", pullRequest: 93, branch: "b", head: "c".repeat(40), want: "d".repeat(64), openedBy: "m[bot]",
+        openedAt: "2026-12-19T12:00:00Z", state: "open" }] } };
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector("button.primary")).toBeNull();
+  });
+  it("says a factory refusal's blockers, each with its next step, when Promote to live is refused", async () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository" } };
+    p.report.classes[0] = { ...p.report.classes[0], evidence: ev({ eligible: true, blockers: [], clean: 20 }),
+      proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+    const get = (async () => new Response(JSON.stringify({ error: "not_eligible", blockers: ["no_drill"] }), { status: 409 })) as typeof fetch;
+    const cx = { ...ctx(p), get };
+    const b = classCard(p.report.classes[0], cx).querySelector<HTMLButtonElement>("button.primary")!;
+    b.click();
+    await vi.waitFor(() => expect(cx.say.textContent).not.toBe(""));
+    expect(cx.say.textContent).toBe("Not eligible to promote: No rollback drill on this repository yet. " +
+      "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.");
+    expect(b.disabled).toBe(false);
   });
   it("shows a class's last decision from the Repository's status", () => {
     const p = page();
@@ -320,5 +417,16 @@ describe("a class card", () => {
     expect(promote.disabled).toBe(true);
     expect(promote.textContent).toBe("Requesting\u2026");
     resolvePromote(new Response(JSON.stringify({ promotion: { id: "p1", pullRequestURL: "https://github.com/o/r/pull/1" }, proposal: p2.report.classes[0].proposal })));
+  });
+
+  it("never tells a repository-held class to edit mode by hand, nor that Flux applies it, when no pull request came back", () => {
+    const main = document.createElement("main");
+    showProposal(main, { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" }, "", true);
+    const box = main.querySelector(".proposal")!;
+    expect(box.querySelector("p")?.textContent).toBe(
+      "The policy runs in shadow until a promotion pull request maku opens on .github/agent-factory.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
+    expect(box.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
+    expect(box.querySelector("button")).toBeNull();
+    expect(box.querySelector("pre")).toBeNull();
   });
 });
