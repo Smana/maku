@@ -373,6 +373,51 @@ tests.append({
         ], "29m"),
     ],
 })
+
+# Multiplayer broker and Slack v6 panels (agent-room.json and agent-factory.json).
+tests.append({
+    "interval": "1m",
+    "input_series": [
+        {"series": 'maku_rooms_team_comments_total{via="web", outcome="accepted"}', "values": "0 3x30"},
+        {"series": 'maku_rooms_team_comments_total{via="slack", outcome="restricted"}', "values": "0 1x30"},
+        {"series": 'maku_rooms_subscriptions_total{target="room", action="follow"}', "values": "0 4x30"},
+        {"series": 'maku_rooms_subscriptions_total{target="project", action="follow"}', "values": "0 2x30"},
+        {"series": 'maku_rooms_mentions_total{via="web", outcome="recorded"}', "values": "0 5x30"},
+        {"series": 'maku_rooms_mentions_total{via="web", outcome="read"}', "values": "0 5x30"},
+        {"series": 'maku_slack_feed_threads_total{mode="all", outcome="opened"}', "values": "0 6x30"},
+        {"series": 'maku_slack_feed_threads_total{mode="quiet", outcome="updated"}', "values": "0 2x30"},
+        {"series": 'maku_slack_modal_submissions_total{action="answer", outcome="ok"}', "values": "0 3x30"},
+        {"series": 'maku_slack_modal_submissions_total{action="queue", outcome="refused"}', "values": "0 1x30"},
+        {"series": 'maku_slack_project_cards_total{outcome="opened"}', "values": "0 2x30"},
+        {"series": 'maku_slack_project_cards_total{outcome="updated"}', "values": "0 7x30"},
+    ],
+    "promql_expr_test": [
+        rows(prep(expr("agent-room", "Team comments, by surface and outcome"), rng="30m"), [
+            {"labels": '{via="web", outcome="accepted"}', "value": 3},
+            {"labels": '{via="slack", outcome="restricted"}', "value": 1},
+        ], "4m"),
+        rows(prep(expr("agent-room", "Subscriptions, by target and action"), rng="30m"), [
+            {"labels": '{target="room", action="follow"}', "value": 4},
+            {"labels": '{target="project", action="follow"}', "value": 2},
+        ], "4m"),
+        rows(prep(expr("agent-room", "Team mentions, by surface and outcome"), rng="30m"), [
+            {"labels": '{via="web", outcome="recorded"}', "value": 5},
+            {"labels": '{via="web", outcome="read"}', "value": 5},
+        ], "4m"),
+        rows(prep(expr("agent-factory", "Slack feed threads, by mode and outcome"), rng="30m"), [
+            {"labels": '{mode="all", outcome="opened"}', "value": 6},
+            {"labels": '{mode="quiet", outcome="updated"}', "value": 2},
+        ], "4m"),
+        rows(prep(expr("agent-factory", "Slack modal submissions, by action and outcome"), rng="30m"), [
+            {"labels": '{action="answer", outcome="ok"}', "value": 3},
+            {"labels": '{action="queue", outcome="refused"}', "value": 1},
+        ], "4m"),
+        rows(prep(expr("agent-factory", "Slack Project cards, by outcome"), rng="30m"), [
+            {"labels": '{outcome="opened"}', "value": 2},
+            {"labels": '{outcome="updated"}', "value": 7},
+        ], "4m"),
+    ],
+})
 open(os.path.join(out, "rules.yaml"), "w").write("groups: []\n")
 yaml.safe_dump({"rule_files": ["recording.yaml"], "evaluation_interval": "1m", "tests": tests},
                open(os.path.join(out, "queries.test.yaml"), "w"), sort_keys=False, width=100000)

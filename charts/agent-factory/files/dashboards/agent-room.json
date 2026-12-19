@@ -1295,13 +1295,103 @@
       ]
     },
     {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Team comments, by surface and outcome",
+      "description": "Human-only Team discussion comments posted across rooms, by surface (web, slack, cli) and outcome (accepted, refused, duplicate, restricted).",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{via}} {{outcome}}",
+          "expr": "sum by (via, outcome) (increase(maku_rooms_team_comments_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Subscriptions, by target and action",
+      "description": "Room and project Follow/mute subscription updates across rooms, by target (room, project) and action (follow, mute, delete).",
+      "gridPos": {
+        "x": 8,
+        "y": 36,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{target}} {{action}}",
+          "expr": "sum by (target, action) (increase(maku_rooms_subscriptions_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Team mentions, by surface and outcome",
+      "description": "Teammate @mentions in Team comments across rooms, by surface (web, slack, cli) and outcome (recorded, read).",
+      "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{via}} {{outcome}}",
+          "expr": "sum by (via, outcome) (increase(maku_rooms_mentions_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
       "id": 30,
       "type": "row",
       "title": "Broker health: log, bridge, sign-in keys, knowledge",
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 43,
         "w": 24,
         "h": 1
       },
@@ -1313,7 +1403,7 @@
           "description": "1 = the broker is scraped and up (RoomBrokerDown).",
           "gridPos": {
             "x": 0,
-            "y": 37,
+            "y": 44,
             "w": 8,
             "h": 7
           },
@@ -1343,7 +1433,7 @@
           "description": "Events the log refused, and secrets redacted before storage (RoomLogAppendErrors, RoomRedactionsSpike).",
           "gridPos": {
             "x": 8,
-            "y": 37,
+            "y": 44,
             "w": 8,
             "h": 7
           },
@@ -1373,7 +1463,7 @@
           "description": "Bridges whose harness stopped answering, and items stored as stubs (RoomBridgeHarnessStalled, RoomBridgeItemsRefused, RoomBridgeItemsUnstorable).",
           "gridPos": {
             "x": 16,
-            "y": 37,
+            "y": 44,
             "w": 8,
             "h": 7
           },
@@ -1403,7 +1493,7 @@
           "description": "Seconds since each issuer's keys were last fetched (RoomAuthnJWKSStale, RoomAuthnHumanIssuerNeverFetched).",
           "gridPos": {
             "x": 0,
-            "y": 44,
+            "y": 51,
             "w": 8,
             "h": 7
           },
@@ -1433,7 +1523,7 @@
           "description": "Calls the broker forwarded to the knowledge base (RoomKnowledgeFailing).",
           "gridPos": {
             "x": 8,
-            "y": 44,
+            "y": 51,
             "w": 8,
             "h": 7
           },
@@ -1463,7 +1553,7 @@
           "description": "Signed chat decisions the broker verified or refused (RoomChatProofRefusalsHigh).",
           "gridPos": {
             "x": 16,
-            "y": 44,
+            "y": 51,
             "w": 8,
             "h": 7
           },
@@ -1493,7 +1583,7 @@
           "description": "The oldest active room's silence (RoomStalled).",
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 58,
             "w": 8,
             "h": 7
           },
