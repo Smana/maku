@@ -19,6 +19,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/store"
@@ -277,18 +278,58 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, id string, p aut
 
 // viewer is one open WebSocket.
 type viewer struct {
-	s       *Server
-	c       *websocket.Conn
-	base    context.Context // I/O: ends with the handler
-	life    context.Context // the connection's life: token, shutdown, liveness
-	cancel  context.CancelCauseFunc
-	p       authn.Principal
-	room    *v1alpha1.Room
-	id      string
-	session string         // this connection's idempotency scope
-	last    int64          // the last seq written
-	gated   bool           // D7 is re-checked on every ping; an admin bypasses it
-	wg      sync.WaitGroup // the reader and the pinger
+	s            *Server
+	c            *websocket.Conn
+	base         context.Context // I/O: ends with the handler
+	life         context.Context // the connection's life: token, shutdown, liveness
+	cancel       context.CancelCauseFunc
+	p            authn.Principal
+	room         *v1alpha1.Room
+	id           string
+	session      string         // this connection's idempotency scope
+	last         int64          // the last seq written
+	lastPresence []wire.Viewer  // the last presence list written to this socket
+	gated        bool           // D7 is re-checked on every ping; an admin bypasses it
+	wg           sync.WaitGroup // the reader and the pinger
+}
+
+// presenceViewer builds the ephemeral presence identity for this WebSocket. Login is read from the
+// cached Identity resolver (and resolved best-effort for non-admins when not yet cached); admins
+// never consult GitHub on an open socket, and any failure leaves Login empty rather than failing WS.
+func (v *viewer) presenceViewer() fanout.Viewer {
+	if v.p.Sponsored || v.p.Kind != envelope.ActorHuman {
+		return fanout.Viewer{}
+	}
+	out := fanout.Viewer{Principal: v.p.ID}
+	if v.s.Identity == nil {
+		return out
+	}
+	if login, ok := v.s.Identity.CachedLogin(v.p.Sub); ok {
+		if envelope.ValidLogin(login) {
+			out.Login = login
+		}
+		return out
+	}
+	if v.s.Groups.IsAdmin(v.p) || v.room == nil || v.room.Spec.Repository == "" {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(v.life, accessWait)
+	defer cancel()
+	if login, err := v.s.Identity.Login(ctx, v.p.Sub, v.room.Spec.Repository); err == nil && envelope.ValidLogin(login) {
+		out.Login = login
+	}
+	return out
+}
+
+func wirePresence(viewers []fanout.Viewer) []wire.Viewer {
+	if len(viewers) == 0 {
+		return nil
+	}
+	out := make([]wire.Viewer, len(viewers))
+	for i, vw := range viewers {
+		out[i] = wire.Viewer{Principal: vw.Principal, Login: vw.Login}
+	}
+	return out
 }
 
 // write sends one frame within WriteWait. A peer that does not take it in time
@@ -332,7 +373,7 @@ func (v *viewer) serve() string {
 		_ = v.c.Close(websocket.StatusPolicyViolation, "hello first")
 		return dropProtocol
 	}
-	feed, err := v.s.Hub.Subscribe(v.life, v.id)
+	feed, err := v.s.Hub.SubscribeWithViewer(v.life, v.id, v.presenceViewer())
 	if err != nil {
 		return v.failed(errors.Join(errLog, err))
 	}
@@ -349,6 +390,15 @@ func (v *viewer) serve() string {
 	}
 	if err := v.write(wire.ServerFrame{Type: wire.FrameState, ThroughSeq: st.LastSeq, Snapshot: snap}); err != nil {
 		return v.failed(err)
+	}
+	if initial := wirePresence(v.s.Hub.Presence(v.id)); len(initial) > 0 {
+		if v.life.Err() != nil {
+			return v.ended()
+		}
+		if err := v.write(wire.ServerFrame{Type: wire.FrameTransient, Presence: initial}); err != nil {
+			return v.failed(err)
+		}
+		v.lastPresence = initial
 	}
 	after := max(st.LastSeq-defaultTail, 0)
 	if hello.Tail > 0 {
@@ -372,6 +422,18 @@ func (v *viewer) serve() string {
 			return v.ended()
 		case <-feed.Dropped:
 			return dropSlowConsumer
+		case viewers := <-feed.Presence:
+			if v.life.Err() != nil {
+				return v.ended()
+			}
+			next := wirePresence(viewers)
+			if slices.Equal(next, v.lastPresence) {
+				continue
+			}
+			if err := v.write(wire.ServerFrame{Type: wire.FrameTransient, Presence: next}); err != nil {
+				return v.failed(err)
+			}
+			v.lastPresence = next
 		case ev := <-feed.C:
 			if ev.Seq <= v.last {
 				feed.Sent(ev)
@@ -585,9 +647,12 @@ func (v *viewer) snapshot(you wire.You, st store.RoomState) (*wire.Snapshot, err
 	if err != nil {
 		return nil, err
 	}
+	following, inherited := v.s.roomFollowing(v.life, v.id, v.p)
 	snap := &wire.Snapshot{RoomID: v.id, Phase: v.room.Status.Phase, Driver: st.Driver, DriverEpoch: st.DriverEpoch,
 		DataClass: v.room.Spec.DataClass, You: you, Runs: []wire.RunView{}, Queue: []wire.QueuedView{}, Sealed: st.Sealed,
-		Approvals: []wire.ApprovalView{}, FourEyes: v.room.Spec.Approvals.FourEyes, CreatedAt: st.CreatedAt.UTC()}
+		Approvals: []wire.ApprovalView{}, FourEyes: v.room.Spec.Approvals.FourEyes,
+		Author: v.s.roomAuthorFor(v.room), Following: following, FollowInherited: inherited,
+		CreatedAt: st.CreatedAt.UTC()}
 	if st.ClosedAt != nil {
 		at := st.ClosedAt.UTC()
 		snap.ClosedAt = &at

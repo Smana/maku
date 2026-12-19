@@ -120,6 +120,25 @@ type loginFlightResult struct {
 	repo  string
 }
 
+// CachedLogin returns sub's cached GitHub login when a fresh entry exists in memory, without
+// consulting the link source or GitHub.
+func (r *Resolver) CachedLogin(sub string) (string, bool) {
+	if sub == "" || r.IDPID == "" {
+		return "", false
+	}
+	now := time.Now()
+	if r.Now != nil {
+		now = r.Now()
+	}
+	r.mu.Lock()
+	e := r.cache[sub]
+	r.mu.Unlock()
+	if !e.at.IsZero() && now.Sub(e.at) < r.TTL {
+		return e.login, true
+	}
+	return "", false
+}
+
 // Login is sub's current GitHub login, "" when sub has no link to the GitHub IdP, or ErrInactive
 // when sub is not an active user. A cached answer stands for TTL; past it a failure is an error
 // and nothing is cached, so the caller fails closed.

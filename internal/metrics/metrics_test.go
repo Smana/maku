@@ -1241,3 +1241,36 @@ func TestSteerLinkMetric(t *testing.T) {
 		t.Errorf("unbounded outcome leaked into metrics:\n%s", body)
 	}
 }
+
+func TestSubscriptionMetric(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Subscription(ctx, "room", "follow")
+	s.Subscription(ctx, "room", "mute")
+	s.Subscription(ctx, "project", "follow")
+	s.Subscription(ctx, "project", "delete")
+	s.Subscription(ctx, "bogus", "weird")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_subscriptions_total{action="follow",target="room"} 1`,
+		`maku_rooms_subscriptions_total{action="mute",target="room"} 1`,
+		`maku_rooms_subscriptions_total{action="follow",target="project"} 1`,
+		`maku_rooms_subscriptions_total{action="delete",target="project"} 1`,
+		`maku_rooms_subscriptions_total{action="other",target="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "bogus") || strings.Contains(body, "weird") {
+		t.Errorf("unbounded label leaked into metrics:\n%s", body)
+	}
+}

@@ -466,6 +466,9 @@ func pump(t *testing.T, c *websocket.Conn) *pumped {
 				}
 				return
 			}
+			if f.Type == wire.FrameTransient {
+				continue
+			}
 			select {
 			case p.frames <- f:
 			case <-t.Context().Done():

@@ -29,11 +29,13 @@ type View struct {
 	NeedsYou   int        `json:"needsYou"`
 	// CostMicroUSD is the visible members' cost. Nil, and so absent, while Restricted is above
 	// zero: a total that leaves members out would read as the feature's cost.
-	CostMicroUSD *int64  `json:"costMicroUSD,omitempty"`
-	Restricted   int     `json:"restricted"`
-	Unserved     int     `json:"unserved"`
-	Truncated    int     `json:"truncated"`
-	Groups       []Group `json:"groups"`
+	CostMicroUSD *int64 `json:"costMicroUSD,omitempty"`
+	Restricted   int    `json:"restricted"`
+	Unserved     int    `json:"unserved"`
+	Truncated    int    `json:"truncated"`
+	// Following is true when the caller explicitly follows this project.
+	Following bool    `json:"following,omitempty"`
+	Groups    []Group `json:"groups"`
 }
 
 // Group is the visible members of one repository.
@@ -46,11 +48,13 @@ type Group struct {
 // Status is that room's status line, absent once the room is gone. Project is the id of a nested
 // project when the member is itself an umbrella.
 type Member struct {
-	Issue        int           `json:"issue"`
-	Title        string        `json:"title"`
-	URL          string        `json:"url"`
-	State        string        `json:"state"` // open or closed
-	Room         string        `json:"room,omitempty"`
+	Issue int    `json:"issue"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	State string `json:"state"` // open or closed
+	Room  string `json:"room,omitempty"`
+	// Author is the GitHub login that started the member's newest task, absent when unknown.
+	Author       string        `json:"author,omitempty"`
 	Status       *Status       `json:"status,omitempty"`
 	NeedsYou     bool          `json:"needsYou"`
 	PullRequests []PullRequest `json:"pullRequests,omitempty"`
@@ -86,6 +90,8 @@ type Row struct {
 	Progress     Progress `json:"progress"`
 	NeedsYou     int      `json:"needsYou"`
 	Open         int      `json:"open"`
+	// Following is true when the caller explicitly follows this project.
+	Following bool `json:"following,omitempty"`
 }
 
 // Progress is the closed members over all the visible ones.

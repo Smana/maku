@@ -98,6 +98,16 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 			return 0, err
 		}
 	}
+	var subs bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('public.room_subscriptions') IS NOT NULL`).Scan(&subs); err != nil {
+		return 0, err
+	}
+	if subs {
+		if _, err := tx.Exec(ctx, `DELETE FROM room_subscriptions WHERE target_kind = 'room' AND target_id = $1
+		AND target_id IN (SELECT room_id FROM rooms WHERE `+expired+`)`, roomID); err != nil {
+			return 0, err
+		}
+	}
 	tag, err := tx.Exec(ctx, `DELETE FROM events WHERE room_id = $1
 		AND room_id IN (SELECT room_id FROM rooms WHERE `+expired+`)`, roomID)
 	if err != nil {
