@@ -89,6 +89,9 @@ word the operator wrote, quoted, so no YAML reader takes it for a bool again. */
 {{- if and (kindIs "map" $ch) (kindIs "bool" $ch.intents) -}}
 {{- $_ := set $ch "intents" (ternary "on" "off" $ch.intents) -}}
 {{- end -}}
+{{- if and (kindIs "map" $ch) (kindIs "bool" $ch.feedMode) -}}
+{{- $_ := set $ch "feedMode" (ternary "on" "off" $ch.feedMode) -}}
+{{- end -}}
 {{- end -}}
 {{- toYaml (merge $c $cfg) -}}
 {{- end }}

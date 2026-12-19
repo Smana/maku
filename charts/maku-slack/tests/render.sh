@@ -100,7 +100,17 @@ cfgof >"$tmp/intents.yaml"
 for want in 'intents: "on"' 'intents: "off"' 'intents: shadow'; do
   grep -qF -- "$want" "$tmp/intents.yaml" || { echo "FAIL: intents: the config lacks $want: $(cat "$tmp/intents.yaml")" >&2; fail=1; }
 done
-(cd ../.. && go run ./charts/maku/tests/loadconfig slack-app "$tmp/zitadel.yaml" "$tmp/events.yaml" "$tmp/generic.yaml" "$tmp/upkeep.yaml" "$tmp/dm.yaml" "$tmp/intents.yaml") || fail=1
+# v6 multiplayer channel keys: feedMode (including bare YAML 1.1 off), syncTeamComments, projectCards
+printf '%s\n' 'config:' '  channels:' \
+  '    C0123ALL: {repositories: [owner/repo], maxCostUSD: 2, feedMode: all, syncTeamComments: true, projectCards: true}' \
+  '    C0123QUIET: {repositories: [owner/repo], maxCostUSD: 2, feedMode: quiet, syncTeamComments: false, projectCards: false}' \
+  '    C0123OFF: {repositories: [owner/repo], maxCostUSD: 2, feedMode: off}' >"$tmp/v6-values.yaml"
+out="$(helm template s . -n agent-system "${base[@]:0:8}" -f "$tmp/v6-values.yaml")"
+cfgof >"$tmp/v6.yaml"
+grep -qF -- 'feedMode: "off"' "$tmp/v6.yaml" || { echo "FAIL: v6: bare feedMode: off did not render quoted: $(cat "$tmp/v6.yaml")" >&2; fail=1; }
+yq -o=json -I0 '.' "$tmp/v6.yaml" | jq -e '.channels.C0123ALL.feedMode == "all" and .channels.C0123ALL.syncTeamComments == true and .channels.C0123ALL.projectCards == true and .channels.C0123QUIET.feedMode == "quiet" and .channels.C0123QUIET.syncTeamComments == false and .channels.C0123QUIET.projectCards == false and .channels.C0123OFF.feedMode == "off"' >/dev/null ||
+  { echo "FAIL: v6 channel flags did not render as expected: $(cat "$tmp/v6.yaml")" >&2; fail=1; }
+(cd ../.. && go run ./charts/maku/tests/loadconfig slack-app "$tmp/zitadel.yaml" "$tmp/events.yaml" "$tmp/generic.yaml" "$tmp/upkeep.yaml" "$tmp/dm.yaml" "$tmp/intents.yaml" "$tmp/v6.yaml") || fail=1
 
 # global.slack inheritance (umbrella one-toggle): inherits transport, teamID, dmFeedChannel,
 # allowUnsignedDecisions; ignores global.slack.signingSecret (broker-only); local values win.
@@ -131,6 +141,7 @@ bad 'config.brokerURL: the chart derives it' "${base[@]}" --set config.brokerURL
 bad 'config.transport: the chart derives it' "${base[@]}" --set config.transport=socket
 bad 'config.appTokenFile: the chart derives it' "${base[@]}" --set config.appTokenFile=/x
 bad "at '/transport': value must be one of" "${base[@]}" --set transport=webhooks
+bad "at '/config/channels/C0123ABCD/feedMode': value must be one of" "${base[@]}" --set config.channels.C0123ABCD.feedMode=loud
 bad 'maku-broker' "${base[@]}" --set signingSecret=factory-slack-signing
 bad 'maku-broker' "${base[@]}" --set config.signingSecretFile=/etc/factory-slack-app/slack/signing-secret
 helm template s . -n agent-system --set e2e.unpinnedImages=true --set image.tag=e2e "${base[@]:2}" >/dev/null || { echo 'FAIL: e2e.unpinnedImages admits a plain tag' >&2; fail=1; }

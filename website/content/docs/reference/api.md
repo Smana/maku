@@ -82,6 +82,7 @@ that ends, is revoked or is deleted has its streams cut on the watch event.
 | `POST /v1/skills/pin` | The factory | Stores a run's pinned skills from the default branch, strips secrets and stopped skills, and appends `skills_pinned` |
 | `GET /v1/skills/stopped?repository=` | The factory | Lists a repository's stopped skill names, sorted |
 | `POST /v1/skills/evidence` | The factory | Records per-task failing CI checks or merged pull request directories for skill recommendations |
+| `POST /v1/events/project-updated` | System | Enqueues an ID-only `project.updated` webhook when a Project's visible status changes |
 
 ### `POST /v1/bridge/hello`
 
@@ -500,6 +501,10 @@ Query: `repository=<owner/name>`. Returns `200 {"stopped": [...]}`: the reposito
 
 Body at most 32 KiB: `{"roomID", "repository", "kind", "pr"?, "items", "details"?}`. `kind` is `ci_failure` or `changed_path`; `items` holds 1 to 50 non-empty single-line strings (1 to 200 bytes each); optional `pr` is a positive 32-bit integer; optional `details` maps item names to 1–200 byte summaries (at most 50 entries). The broker checks that `repository` matches the room's own repository (`400 bad_message` otherwise), drops any item or detail flagged by the redactor (never storing redacted secrets as evidence), inserts into `task_evidence`, and increments `maku_rooms_task_evidence_total{kind, outcome}`. Response `200`: `{"stored": n}`. Refuses `400 bad_message`, `401`, `403 not_permitted`, `429 rate_limited`, `503 log_unavailable`.
 
+### `POST /v1/events/project-updated`
+
+For system callers (`system:*`): notifies the broker when a `Project`'s visible mirrored status changed so subscribers receive an ID-only `project.updated` webhook. Body at most 4 KiB: `{"project": "<8-char base32>", "repository": "owner/name", "state": "open"|"closed"}`. Response `202 {"enqueued": true|false}` (or `200 {"enqueued": false}` when webhooks are not wired). Refuses `400 bad_message`, `401`, `403 not_permitted`, `429 rate_limited`.
+
 ## `:9090` — probes and metrics
 
 | Path | Answers `200` when | Used as |
@@ -562,7 +567,9 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `POST /mcp` | The [MCP server](#post-mcp) a coding agent reaches, directly or through `maku mcp`, when `human.mcp.enabled`; else `404` |
 | `POST /api/chat/verify` | Edge-event signature verification (`transport: events` only) for non-write callbacks and non-write `block_actions` clicks, so the adapter never holds `signing-secret` ([`/api/chat/verify`](#post-apichatverify)) |
 | `GET /api/chat/repos`, `GET /api/chat/home` | Dynamic per-user eligible repository resolution and App Home dashboard for a linked chat user, scoped to the calling provider and workspace; Lock 3 stubs non-public rooms while `allowPrivateRepos: false` ([`/api/chat/repos`](#get-apichatrepos), [`/api/chat/home`](#get-apichathome)) |
-| `GET` / `PUT /api/chat/threads`, `GET` / `PATCH /api/chat/threads/{room}` | Broker-backed `room ↔ thread` map in Postgres `chat_threads`, scoped to the calling provider and workspace, bound at first write (`409 thread_conflict` on reassignment; [`/api/chat/threads`](#get-put-and-patch-apichatthreads)) |
+| `GET` / `PUT /api/chat/threads`, `GET` / `PATCH /api/chat/threads/{room}` | Broker-backed `room ↔ thread` map in Postgres `chat_threads` (including `rootMessageId` and `projectId`), scoped to the calling provider and workspace, bound at first write (`409 thread_conflict` on reassignment; [`/api/chat/threads`](#get-put-and-patch-apichatthreads)) |
+| `GET /api/chat/comments/{room}/{seq}`, `POST /api/chat/comments` | Bidirectional **Team** comment mirroring for bound non-DM threads under Lock 3, active `chat_links`, GitHub `CanRead` standing, deduplication, and redaction ([`/api/chat/comments`](#get-apichatcommentsroomseq-and-post-apichatcomments)) |
+| `GET /api/chat/projects/{id}`, `GET` / `PUT /api/chat/project-cards` | Lock-3 filtered `project/v1` reads for chat (bounded by `human.mcp.sponsored[].repositories`) and per-workspace live Project card message bindings in Postgres `chat_project_cards` ([`/api/chat/projects`](#get-apichatprojectsid-and-get--put-apichatproject-cards)) |
 | `POST /api/chat/tasks` | Files a confirmed `handoff` plan (`confirm:task`) from the broker's stored plan and binds its room threads; required on `transport: events` ([`/api/chat/tasks`](#post-apichattasks)) |
 | `POST /api/chat/decisions`, `/stops`, `/retries`, `/answers` | Proof-verified `forge.push` approval decisions (`decide:approve`/`deny`; fail closed on `socket` unless `allowUnsignedDecisions: true`), stops, retries (`confirm:retry`, `confirm:retry_deeper`) and scoper question answers ([`/api/chat/decisions`, `/stops`, `/retries` and `/answers`](#post-apichatdecisions-stops-retries-and-answers)) |
 | `POST /api/chat/plans`, `/splits`, `/steers`, `/amends` | Conversational loop routes for `plan_review`, `split_proposed`, queued next-run `steer` notes and `task_amended` spec amendments ([`/api/chat/plans`, `/splits`, `/steers` and `/amends`](#post-apichatplans-splits-steers-and-amends)) |
@@ -1045,7 +1052,7 @@ disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, status, runs?, needsYou?, coordination?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
 | `room_fork` | as the `fork` action | `room`, `at`, `role?`, `prUrl?`, `egress?`, `note?` | `{room, url, run?, runError?}`. The note is machine-sent |
-| `intent_classify` | a chat provider's sponsored principal alone, when `human.chat.intents` (or legacy `human.slackIntents`) is set and `mode` is not `off` | `team`, `user`, `channel` (Slack channel or DM ids), `room`, `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?, shadow?, reason?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads the room's data class and task pause, never its text, and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
+| `intent_classify` | **Retired (no-op):** no longer listed on `/mcp`; `human.chat.intents` and `human.slackIntents` log a one-time deprecation warning at startup and never call the model gateway ([`intent_classify`](#intent_classify-on-mcp)) | — | — |
 | `coordination_plan` | any caller, when `human.intake.plan.enabled` and `coordination.mode` is not `off` | `text`, `candidates` (2 to 20), `primary`, `context?`, `id?`, `version?`, and a sponsored principal's `on_behalf_of` | A validated two-repository `CoordinationPlan`, its hash, diagnostics and the attempt's planning record. One call on the planner's route; it files nothing ([coordination](#coordination-on-mcp)) |
 
 `maku mcp --advanced` also lists `room_checkout`, `coordination_checkout` and `coordination_open`, which it serves on the developer's machine; it changes nothing else in the broker's list.
@@ -1444,57 +1451,14 @@ from its creation, then `failed` (`no such room`). A slow triage can flip a `fai
 
 ### `intent_classify` on `/mcp`
 
-`intent_classify` is the second reading of a reply in a filed Slack thread ([Slack]({{< relref "/docs/reference/slack.md#understanding-a-reply" >}})):
-the App sends the reply alone, with the thread's room and phase, and gets back one label. It is listed to
-the one sponsored principal that `human.slackIntents.principal` names and to nobody else, and only while
-`human.slackIntents` is set; off, it is `unknown tool: intent_classify`. It reads two facts of the room and
-none of its text, holds no tool, stores nothing unless the caller says the channel opted in, and decides
-nothing: a label is never an action.
+> **Retired:** Tier-1 LLM reply classification is retired. Filed Slack threads stay silent unless
+> `@maku` is mentioned or a button/modal is submitted, and non-`@maku` replies mirror to **Team**
+> when enabled ([Slack]({{< relref "/docs/reference/slack.md#understanding-a-reply" >}})).
 
-| Argument | Meaning |
-|---|---|
-| `team`, `user` | The Slack ids of the reply's author. `team` must be `human.slackIntents.teamID` and the user must be linked (`not_linked` otherwise, with no model call) |
-| `channel` | The channel's id (`C`, `G` or a DM's `D`), for the opt-in sample and the log line |
-| `room` | The room the reply's thread names. The broker reads the Room's `dataClass` for the route and the task's pause from the room's own log. An older App that sends no `room` gets `invalid_arguments` |
-| `reply` | The reply as Slack decoded it, at most 64 KiB. The model is shown at most `maxInputChars` of it |
-| `phase` | One of `queued`, `running`, `waiting-you`, `waiting-other`, `waiting-pr`, `waiting`, `done`, `failed`, `stopped`, `unknown`: the kind of the one status line of the room's summary the App already read. It is shown to the model and gates nothing. Any other word is `invalid_arguments` |
-| `collect` | `true` only for a channel with `collectReplies`: the reply is stored, redacted, for `retentionDays` |
-
-The checks run in one order, and nothing reaches the model before all of them pass: the arguments, the
-caller (`not_permitted`), the link (`not_linked`, or `link_unverified` when the link table cannot be read),
-the room's route, then the App's own caps (`capped`: `dailyCalls` a UTC day for the whole App,
-`perUserPerHour` for the author; neither is the author's own budget).
-
-The room is read once, as the App reads any room: only a room of its own tasks, where it is a member. The
-route follows that Room's `dataClass`. Only a `public` Room's reply goes to `human.chat.intents.url`. An
-`internal` one, one with no `dataClass`, or a Room the App may not or cannot read goes to `internalURL`
-alone, and is in no pause. With no `internalURL`, the
-answer is `unknown` with `reason: private_classifier_unavailable`, no gateway is called and no cap is spent.
-
-The answer's `intent` is one of `status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`,
-`answer`, `plan_approve`, `plan_revise`, `plan_split`, `split_accept`, `split_decline`, `steer`, `amend` or
-`unknown`. A model answer that is not the closed shape, names another intent or carries a `confidence` under
-`minConfidence` is `unknown`. Some labels are read only while the room's task waits on that decision, as
-the factory's facts in the room's log state it:
-
-| Labels | Read only while the task is |
-|---|---|
-| `plan_approve`, `plan_revise`, `plan_split` | `AwaitingHuman`, `plan_review` |
-| `split_accept`, `split_decline` | `Escalated`, `split_proposed` |
-| `answer` | `Escalated`, `needs_author` |
-
-Outside its pause, such a label is `unknown` with `reason: phase_gated`. For `steer`, `amend`, `answer` and
-`plan_revise`, `text` is a contiguous span of the reply (case and whitespace folded), or the whole reply.
-Every other intent carries no text. `textHash` is the SHA-256 of `text`, and `expires` is now plus
-`confirmTTL`, set here so the App holds no copy of the lifetime. `shadow: true` means
-`human.chat.intents.mode` is `shadow`, and the App records the answer without acting on it. A sample is
-never stored for an `internal` Room or a DM, whatever `collect` says. A model that times out or cannot be
-reached is `unavailable`.
-
-Every call leaves one log line with the channel, the room, the label (with `model_intent`, the model's own
-label, when the pause gate changed it), the confidence, the latency, the alias, and the
-reply's SHA-256 and length, never the reply, and counts `maku_intent_classify_total{outcome}` and
-`maku_intent_classify_duration_seconds`.
+The broker no longer lists `intent_classify` in `/mcp` `tools/list`, and calling it answers
+`unknown tool: intent_classify`. Existing configurations that still set `human.chat.intents` or
+`human.slackIntents` remain accepted for one release cycle with a one-time startup deprecation
+warning and perform no model gateway calls.
 
 ### `POST /api/slack/decisions`
 
@@ -1750,13 +1714,13 @@ is followed in. A thread hosts several rooms, and a room is bound to its thread 
 |---|---|
 | `GET /api/chat/threads?channel=<c>&thread=<t>` | `200 {"threads": [<thread>…]}`: every live room the thread hosts, oldest binding first; `[]` when none |
 | `GET /api/chat/threads/{room}` | `200 {"thread": <thread>}`, or `404 not_found` |
-| `PUT /api/chat/threads` | binds `room` (body: `channel`, `thread`, `room`, `repository`, `author`, `filer`, and optional `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`); `200 ok`. `author` and `filer` may be `""` for an upkeep room. The room must exist (`404 not_found`). The same binding again refreshes the expiry and leaves the other fields to `PATCH`; the room bound to another thread or identity is `409 thread_conflict`; another room of the same thread is not |
-| `PATCH /api/chat/threads/{room}` | sets the fields the body names, among `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `endMessage` (the room's end line), `doneMentioned` (a boolean: its done notification already mentioned) and `coordination` (a coordination parent's marker); `""` clears one. `200 ok`, or `404 not_found` |
+| `PUT /api/chat/threads` | binds `room` (body: `channel`, `thread`, `room`, `repository`, `author`, `filer`, and optional `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `rootMessageId`, `projectId`); `200 ok`. `author` and `filer` may be `""` for an upkeep or universal-feed room. The room must exist (`404 not_found`). The same binding again refreshes the expiry and leaves the other fields to `PATCH`; the room bound to another thread or identity is `409 thread_conflict`; another room of the same thread is not |
+| `PATCH /api/chat/threads/{room}` | sets the fields the body names, among `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `endMessage` (the room's end line), `doneMentioned` (a boolean: its done notification already mentioned), `coordination` (a coordination parent's marker), `rootMessageId` (universal feed root message ts), and `projectId` (associated project id); `""` clears one. `200 ok`, or `404 not_found` |
 
 A `<thread>` is `{channel, thread, room, repository, author, filer, feedChannel?, feedMessage?,
-pinnedMessage?, taskID?, endMessage?, doneMentioned?, coordination?, isDM, expiresAt}`. `isDM` is the
-broker's, from the channel id. Each write pushes the row's expiry 30 days out. Bodies are
-`application/json`, at most 8 KiB, unknown fields refused (`400 bad_request`).
+pinnedMessage?, taskID?, rootMessageId?, projectId?, endMessage?, doneMentioned?, coordination?,
+isDM, expiresAt}`. `isDM` is the broker's, from the channel id. Each write pushes the row's expiry
+30 days out. Bodies are `application/json`, at most 8 KiB, unknown fields refused (`400 bad_request`).
 
 ### `POST /api/chat/verify`
 
@@ -1768,10 +1732,11 @@ The adapter never holds the signing secret. The broker accepts:
 - An Events API callback (`app_mention`, `message`, `app_home_opened`), a slash command, or Slack's
   `url_verification` challenge.
 - A `block_actions` click (form-encoded `payload=`) whose every `action_id` is outside the action
-  routes' grammar: cancel, a profile pin, plan-first, or a Stop or Retry button that only opens its
-  Confirm. An Events API adapter verifies each such click here before it acts. A click that an action
-  route accepts (`confirm:*`, `decide:*`, `plan:*`, `split:*`) is refused `403`: a write is verified,
-  fenced and acted on by its own route only.
+  routes' grammar: cancel, a profile pin, plan-first, a modal trigger (`Answer`, `Revise plan`,
+  `Queue note`), or a Stop or Retry button that only opens its Confirm. An Events API adapter
+  verifies each such click here before it acts. A write click (`confirm:*`, `decide:*`, `plan:*`,
+  `split:*`) or modal `view_submission` is verified, fenced, and acted on by its own `/api/chat/*`
+  action route instead (`403` here).
 
 The signature, the ±5-minute timestamp window and the size are checked as for any chat proof, and the
 team must be the configured workspace. Nothing is fenced: Slack retries a slow ACK with the same
@@ -1824,6 +1789,42 @@ This read is delegated, and wider than every other chat read:
   any linked user's Home; Lock 3 still stubs non-public rooms while `allowPrivateRepos` is false.
 - **Revoking it:** deactivate the person in ZITADEL, or remove their link (`chat_unlink`). Removing
   them from the agents group alone does not stop it.
+
+### `GET /api/chat/comments/{room}/{seq}` and `POST /api/chat/comments`
+
+Served when a chat provider is enabled, to that provider's sponsored principal only (`403`
+otherwise), supporting bidirectional **Team** comment sync between the Web UI and bound non-DM
+threads.
+
+- **`GET /api/chat/comments/{room}/{seq}`** returns one redacted `team_comment` event as
+  `200 {"room", "seq", "author"?, "via"?, "text"?, "restricted"}` (`Cache-Control: no-store`).
+  Non-`team_comment` events or unknown rooms return `404 not_found`. When the room's `dataClass` is
+  not `public` and the provider's `allowPrivateRepos` is false, it returns
+  `{"room", "seq", "restricted": true}` with zero author or text.
+- **`POST /api/chat/comments`** (body at most 32 KiB: `{"room", "channel", "thread", "messageTS",
+  "user", "text"}`) appends one inbound human thread reply as a `team_comment` (`via: "slack"`,
+  `externalId: "slack:<channel>:<messageTS>"`) after verifying Lock 3 (`restricted`), active
+  `chat_links` (`not_linked`), GitHub `CanRead` on the room's repository (`not_permitted`),
+  deduplication in Postgres `chat_comment_dedup` (`duplicate`), gitleaks redaction, and `@mention`
+  extraction. Response `200 {"result": "recorded"|"duplicate"|"not_linked"|"not_permitted"|"restricted"|"sealed", "seq"?}`.
+
+### `GET /api/chat/projects/{id}` and `GET` / `PUT /api/chat/project-cards`
+
+Served when a chat provider is enabled, to that provider's sponsored principal only (`403`
+otherwise), scoped strictly to the caller's configured provider and workspace.
+
+- **`GET /api/chat/projects/{id}`** returns a Lock-3 filtered [`project/v1`](#get-apiprojectsid)
+  view (plus optional `"private": true` when Lock 3 collapsed the umbrella repository itself into a
+  restricted stub) for projects whose umbrella repository is in the principal's
+  `human.mcp.sponsored[].repositories` list (`404 not_found` outside it — empty fails closed). When
+  `allowPrivateRepos` is false, private member repositories or non-public member rooms collapse into
+  `restricted` counts and omit `costMicroUSD`.
+- **`GET /api/chat/project-cards?project=<id>[&channel=<ch>]`** returns
+  `200 {"cards": [{"project", "channel", "message", "updatedAt", "expiresAt"}]}` from Postgres
+  `chat_project_cards`.
+- **`PUT /api/chat/project-cards`** (body: `{"project", "channel", "message"}`) upserts the single
+  live Project card message binding for `(provider, workspace, project, channel)` and returns
+  `200 {"result": "ok"}`.
 
 ## `:8082` — the factory's task intake
 
@@ -2278,7 +2279,9 @@ one approval that binds it.
 | `room.budget_reached` | A task phase or a run end names a budget reason | `limit` |
 | `room.ended` | The task's first coarse end: `done`, `failed` or `stopped` | `state` |
 | `room.approval_closed` | An approval is `approved`, `denied`, `expired` or `superseded` | `approvalId`, `decision` |
-| `room.team_comment` | A human posts a `team_comment` from web or CLI (never echoed for inbound Slack comments); id-only, never carries text | `repo`, `seq` |
+| `room.team_comment` | A human posts a `team_comment` from web or CLI (never echoed for inbound Slack comments); IDs only, never carries text | `repo`, `seq` |
+| `routine.paused` | An upkeep routine's yield breaker pauses the routine | `repo`, `routine`, `reason` (`consecutive_closed`, `low_merge_rate`, `consecutive_failures`) |
+| `project.updated` | A mirrored `Project`'s visible status changes (`POST /v1/events/project-updated`) | `project`, `repo`, `state` (`open` or `closed`; IDs only, never titles) |
 
 A task event fires on a change of phase only: the factory rewrites a phase's facts (budget, run,
 pull request) without a new event. `repo` is on `task_received`, `task_triaged`, `room.monitor_verdict`

@@ -18,7 +18,34 @@
     "e2e": {"type": "object", "additionalProperties": false, "properties": {"unpinnedImages": {"type": "boolean"}}},
     "transport": {"description": "socket (Socket Mode, no public port), events (the Events API on :8080), or empty (inherits global.slack.transport, else socket).", "type": "string", "enum": ["", "socket", "events"]},
     "signingSecret": {"description": "Refused by the render: Slack's signing secret is maku-broker's (human.chat), never the App's."},
-    "config": {"description": "The App's config, verbatim: teamID, channels, dmFeedChannel, allowUnsignedDecisions, confirmTTL, escalatedHours.", "type": "object"},
+    "config": {
+      "description": "The App's config, verbatim: teamID, channels (feedMode, syncTeamComments, projectCards, repositories, maxCostUSD, approvals, intentActions, notify, upkeep), dmFeedChannel, allowUnsignedDecisions, confirmTTL, escalatedHours.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "channels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "feedMode": {
+                "description": "Universal repository channel feed mode: all (default), quiet, or off (also accepts YAML 1.1 boolean false for bare off).",
+                "enum": ["all", "quiet", "off", false]
+              },
+              "syncTeamComments": {
+                "description": "Mirror human Team comments bidirectionally with bound non-DM threads in this channel (default true when feedMode != off).",
+                "type": "boolean"
+              },
+              "projectCards": {
+                "description": "Maintain one debounced live-edited Project card per umbrella repository served by this channel (default true when feedMode != off).",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
     "brokerURL": {"type": "string", "pattern": "^(https?://[^\\s/]+)?$"},
     "roomsURL": {"type": "string", "pattern": "^(https?://[^\\s]+)?$"},
     "issuerURL": {"type": "string", "pattern": "^(https://[^\\s]+)?$"},

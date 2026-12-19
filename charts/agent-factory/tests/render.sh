@@ -1131,8 +1131,10 @@ yq 'select(.metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"
 yq 'select(.metadata.name == "factory-slack-app-config") | .data."config.yaml"' - <<<"$out" >"$tmp/pilot-slack-app.yaml"
 yq -e '.human.chat.providers.slack | (.enabled == true and .transport == "socket" and .principal == "slack-app" and .workspaceID == "T01234567" and .allowUnsignedDecisions == true)' "$tmp/pilot-slack-broker.yaml" >/dev/null 2>&1 ||
   { echo "FAIL: Pilot + Socket Mode: broker config did not inherit global.slack" >&2; fail=1; }
-yq -e '.transport == "socket" and .teamID == "T01234567" and .dmFeedChannel == "C0123FEED" and .allowUnsignedDecisions == true and .appTokenFile == "/etc/factory-slack-app/slack/app-token"' "$tmp/pilot-slack-app.yaml" >/dev/null 2>&1 ||
-  { echo "FAIL: Pilot + Socket Mode: slack-app config did not inherit global.slack" >&2; fail=1; }
+yq -o=json -I0 '.' "$tmp/pilot-slack-broker.yaml" | jq -e '(.webhooks[0].events | contains(["room.team_comment", "project.updated"])) and (.human.mcp.sponsored[0].repositories == ["owner/repo"])' >/dev/null 2>&1 ||
+  { echo "FAIL: Pilot + Socket Mode: broker config lacks room.team_comment, project.updated, or sponsored repositories" >&2; fail=1; }
+yq -e '.transport == "socket" and .teamID == "T01234567" and .dmFeedChannel == "C0123FEED" and .allowUnsignedDecisions == true and .appTokenFile == "/etc/factory-slack-app/slack/app-token" and .channels.C0123ABCD.feedMode == "all" and .channels.C0123ABCD.syncTeamComments == true and .channels.C0123ABCD.projectCards == true' "$tmp/pilot-slack-app.yaml" >/dev/null 2>&1 ||
+  { echo "FAIL: Pilot + Socket Mode: slack-app config did not inherit global.slack or v6 channel keys" >&2; fail=1; }
 (cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/pilot-slack-broker.yaml" && go run ./charts/maku/tests/loadconfig slack-app "$tmp/pilot-slack-app.yaml") ||
   { echo "FAIL: Pilot + Socket Mode: broker or slack-app config does not load strictly" >&2; fail=1; }
 
