@@ -243,8 +243,12 @@ type roomRow struct {
 	// The task the room works on (#50): Phase above is the room's, Task the task's.
 	Issue int    `json:"issue,omitempty"`
 	Title string `json:"title,omitempty"`
-	Task  string `json:"task,omitempty"`
-	PR    int    `json:"pr,omitempty"`
+	// Author is the GitHub login that started the room's task (LabelledBy, else IssueAuthor).
+	Author string `json:"author,omitempty"`
+	Task   string `json:"task,omitempty"`
+	PR     int    `json:"pr,omitempty"`
+	// Following is true when the caller follows this room (directly or via a followed project).
+	Following bool `json:"following,omitempty"`
 	// Reason is why the task waits, from its last facts: only while it waits, as the summary's.
 	Reason   string `json:"reason,omitempty"`
 	NeedsYou int    `json:"needsYou"` // how many things wait for this caller
@@ -277,11 +281,11 @@ type rowStatus struct {
 // room (the App may see one repository and not another), at most maxLoginTries times, so a
 // broken GitHub never costs a call per room.
 type roomFilter struct {
-	repo          string
-	mine, needsMe bool
-	login         string
-	resolved      bool
-	tries         int
+	repo                     string
+	mine, needsMe, following bool
+	login                    string
+	resolved                 bool
+	tries                    int
 	// only, when set, keeps the rooms it names: a project route reads its members' rooms.
 	only map[string]bool
 	// project, when set, keeps the rooms of that project's members the caller may see.
@@ -507,9 +511,11 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	q := r.URL.Query()
 	project := q.Get("project")
+	following := q.Get("following") == "1"
 	// One filter per read: it memoises the caller's login.
 	filter := func() *roomFilter {
-		return &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1", project: project}
+		return &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1",
+			following: following, project: project}
 	}
 	wantClosedCount := q.Get("closed") != "1" && q.Get("closed_count") == "1"
 	var (
@@ -522,7 +528,7 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case q.Get("closed") == "1": // the sealed rooms, whose Room objects are gone: closedRows
 		refs, only := s.projectScope(ctx, p, project, nil)
-		rows, access, err = s.closedRows(ctx, p, q.Get("repo"), refs, only)
+		rows, access, err = s.closedRows(ctx, p, q.Get("repo"), refs, only, following)
 	case wantClosedCount:
 		// closed_count=1 on the default view asks how many rooms the closed view would list (the page's
 		// first load, or a new repository filter, not every refresh: each costs the closed view's gates).
@@ -651,6 +657,18 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 	if !f.bare {
 		refs, inProject = s.projectScope(ctx, p, f.project, readable)
 	}
+	var subs subscriptionSet
+	var followedProjRooms map[string]bool
+	if !f.bare || f.following {
+		var subErr error
+		subs, subErr = s.loadSubscriptions(ctx, p)
+		if subErr != nil && f.following {
+			return nil, "", subErr
+		}
+		if subErr == nil && subs.hasFollowedProjects() {
+			followedProjRooms = s.followedProjectRooms(ctx, p, subs, readable)
+		}
+	}
 	standings := map[string]summary.GitHubStanding{}
 	out := []roomRow{}
 	var ins []summary.StatusIn   // each row's status line input, out's twin
@@ -694,6 +712,10 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		if inProject != nil && !inProject[room.Name] {
 			continue
 		}
+		following := subs.followsRoom(room.Name, followedProjRooms[room.Name])
+		if f.following && !following {
+			continue
+		}
 		// Deciding happens in the web UI: judge it as the web UI would, as the summary's needsYou does.
 		web := sub
 		web.WebUI = true
@@ -723,6 +745,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		}
 		row := roomRow{ID: room.Name, URL: s.PublicURL + "/r/" + room.Name, Phase: room.Status.Phase, Owner: room.Spec.Owner,
 			Driver: room.Status.Driver, DataClass: room.Spec.DataClass, LastSeq: room.Status.LastSeq, Repository: repo,
+			Author: roomAuthor(room.Status.Task), Following: following,
 			NeedsMe: count > 0, NeedsYou: count, You: you}
 		if t := room.Status.Task; t != nil {
 			row.Task, row.Issue, row.Title, row.PR = t.Phase, int(t.Issue), t.IssueTitle, int(t.PR)

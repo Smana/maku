@@ -175,6 +175,9 @@ type Server struct {
 	// Projects reads the factory's Project objects (human.projects.enabled). Nil while the
 	// Projects view is off: no project route, no page, and no chip on a room.
 	Projects Projects
+	// Subscriptions persists per-principal follow/mute choices on rooms and projects.
+	// Nil refuses subscription writes as unavailable and leaves Following false.
+	Subscriptions SubscriptionStore
 	// SponsoredRepositories is each sponsored principal's repository upper bound, keyed by its
 	// principal id system:<name> (human.mcp.sponsored[].repositories): the only reach it has into
 	// a family's children.
@@ -399,6 +402,8 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("GET /assets/{file...}", withCSP(assets))
 	mux.Handle("GET /assets", withCSP(http.NotFoundHandler())) // not the mux's redirect to /assets/
 	mux.HandleFunc("GET /api/rooms", s.listRooms)
+	mux.HandleFunc("PUT /api/subscriptions/{kind}/{id}", s.putSubscription)
+	mux.HandleFunc("DELETE /api/subscriptions/{kind}/{id}", s.deleteSubscription)
 	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
 		mux.Handle("GET /projects", withCSP(index))
 		mux.Handle("GET /projects/{id}", withCSP(index))

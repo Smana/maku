@@ -85,6 +85,26 @@ func TestRowAndRefKeys(t *testing.T) {
 	}
 }
 
+func TestAuthorAndFollowingSerializeWhenSet(t *testing.T) {
+	v := example()
+	v.Following = true
+	v.Groups[0].Members[0].Author = "alice"
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"following":true`) || !strings.Contains(string(raw), `"author":"alice"`) {
+		t.Fatalf("expected following and author in view JSON: %s", raw)
+	}
+	row, err := json.Marshal(Row{ID: "k3f7a2qz", Title: "SSO", Following: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(row), `"following":true`) {
+		t.Fatalf("expected following in row JSON: %s", row)
+	}
+}
+
 // The CLI and the MCP relay import this package: it links the standard library and nothing else.
 func TestImportsTheStandardLibraryOnly(t *testing.T) {
 	entries, err := os.ReadDir(".")

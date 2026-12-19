@@ -166,7 +166,7 @@ func (s *Server) projectLive(ctx context.Context, p authn.Principal, projects []
 		return live
 	}
 	for i := range rows {
-		l := projectview.Live{NeedsYou: rows[i].NeedsYou > 0}
+		l := projectview.Live{NeedsYou: rows[i].NeedsYou > 0, Author: rows[i].Author}
 		if st := rows[i].Status; st != nil {
 			l.Status = &projectwire.Status{Kind: st.Kind, Icon: st.Icon, Text: st.Text}
 		}
@@ -199,9 +199,11 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer, access, _ := s.projectViewer(ctx, p, projectRepos(kept), nil)
 	live := s.projectLive(ctx, p, kept, viewer)
+	subs, _ := s.loadSubscriptions(ctx, p)
 	rows := []projectwire.Row{}
 	for i := range kept {
 		if view, ok := projectview.Filter(kept[i], viewer, live); ok {
+			view.Following = subs.followsProject(view.ID)
 			rows = append(rows, projectview.RowOf(view))
 		}
 	}
@@ -271,6 +273,8 @@ func (s *Server) projectFor(ctx context.Context, id string, p authn.Principal) (
 	view, ok := projectview.Filter(project, viewer, s.projectLive(ctx, p, one, viewer))
 	switch {
 	case ok:
+		subs, _ := s.loadSubscriptions(ctx, p)
+		view.Following = subs.followsProject(view.ID)
 		return view, access, nil
 	case unverified[project.Spec.Repository]:
 		return projectwire.View{}, "", errAccessUnverified

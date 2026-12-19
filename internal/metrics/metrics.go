@@ -238,6 +238,9 @@ type Set struct {
 	// steerLinks is rooms_steer_links_total{outcome} (MCP steer link drafts): drafted, opened,
 	// sent or expired. No room label.
 	steerLinks metric.Int64Counter
+	// subscriptions is rooms_subscriptions_total{target,action}: room or project follow, mute or
+	// delete actions. Closed label sets only.
+	subscriptions metric.Int64Counter
 
 	meter             metric.Meter
 	appended          metric.Int64Counter
@@ -426,6 +429,9 @@ func New(meter metric.Meter) (*Set, error) {
 	s.steerLinks, err = meter.Int64Counter("rooms_steer_links_total",
 		metric.WithDescription("MCP steer link draft outcomes, by outcome (drafted, opened, sent, expired). No room label."))
 	check(err)
+	s.subscriptions, err = meter.Int64Counter("rooms_subscriptions_total",
+		metric.WithDescription("Room and project subscription changes, by target and action."))
+	check(err)
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -591,14 +597,16 @@ var (
 		"text_hash_mismatch": true, "action_mismatch": true, "target_mismatch": true, "not_requester": true,
 		"confirm_expired": true, "downgrade_refused": true, "unsigned_refused": true, "too_large": true,
 		"malformed": true, "unavailable": true, "not_permitted": true, "thread_conflict": true}
-	chatActionNames    = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
-	chatActionResults  = map[string]bool{"ok": true, "refused": true, "error": true}
-	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
-	steerVias          = map[string]bool{"web": true, "slack": true}
-	steerOutcomes      = map[string]bool{"delivered": true, "queued": true, "refused": true}
-	steerLinkOutcomes  = map[string]bool{"drafted": true, "opened": true, "sent": true, "expired": true}
-	knowledgeToolNames = map[string]bool{"kb_search": true, "kb_get": true}
-	knowledgeOutcomes  = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
+	chatActionNames     = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
+	chatActionResults   = map[string]bool{"ok": true, "refused": true, "error": true}
+	chatActionProofs    = map[string]bool{"signed": true, "unsigned": true}
+	steerVias           = map[string]bool{"web": true, "slack": true}
+	steerOutcomes       = map[string]bool{"delivered": true, "queued": true, "refused": true}
+	steerLinkOutcomes   = map[string]bool{"drafted": true, "opened": true, "sent": true, "expired": true}
+	subscriptionTargets = map[string]bool{"room": true, "project": true}
+	subscriptionActions = map[string]bool{"follow": true, "mute": true, "delete": true}
+	knowledgeToolNames  = map[string]bool{"kb_search": true, "kb_get": true}
+	knowledgeOutcomes   = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
 	lessonStates = map[string]bool{"active": true, "proposed": true, "stopped": true, "suspended": true,
 		"dormant": true, "codified": true, "dismissed": true}
@@ -691,6 +699,14 @@ func (s *Set) Steer(ctx context.Context, via, outcome string) {
 // Any other value is counted as other so the label stays closed.
 func (s *Set) SteerLink(ctx context.Context, outcome string) {
 	s.steerLinks.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(steerLinkOutcomes, outcome))))
+}
+
+// Subscription counts one room or project subscription change: target is room or project,
+// action is follow, mute or delete. Any other value is counted as other so labels stay closed.
+func (s *Set) Subscription(ctx context.Context, target, action string) {
+	s.subscriptions.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("target", closed(subscriptionTargets, target)),
+		attribute.String("action", closed(subscriptionActions, action))))
 }
 
 // CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or

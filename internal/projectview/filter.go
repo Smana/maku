@@ -35,10 +35,11 @@ func (v Viewer) reads(repository string) bool {
 }
 
 // Live is what only a live room knows of a task, keyed by room id in Filter's argument: its
-// status line and whether it waits on the viewer.
+// status line, whether it waits on the viewer, and who started the task.
 type Live struct {
 	Status   *projectwire.Status
 	NeedsYou bool
+	Author   string
 }
 
 // Filter is p as v may read it, and whether v may read it at all. Without read on the umbrella's
@@ -95,7 +96,7 @@ func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.Vie
 func RowOf(view projectwire.View) projectwire.Row {
 	return projectwire.Row{ID: view.ID, Title: view.Title, URL: view.URL, Repository: view.Repository, Issue: view.Issue,
 		State: view.State, Repositories: len(view.Groups), Progress: view.Progress, NeedsYou: view.NeedsYou,
-		Open: view.Progress.Total - view.Progress.Done}
+		Open: view.Progress.Total - view.Progress.Done, Following: view.Following}
 }
 
 // RefFor maps each room to the project v may see it in: every task of every member v reads, in
@@ -141,6 +142,7 @@ func memberOf(m v1alpha1.ProjectMember, live map[string]Live) projectwire.Member
 			out.Room = t.Name
 			if ok {
 				out.Status = l.Status
+				out.Author = l.Author
 			}
 		}
 		out.NeedsYou = out.NeedsYou || (ok && l.NeedsYou)
