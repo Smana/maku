@@ -457,3 +457,127 @@ func TestChatActKindsIncludePlanAndSplit(t *testing.T) {
 		}
 	}
 }
+
+// A team_comment message is human-only discussion (multiplayer D4, D5): never delivered to a run,
+// bounded UTF-8 text, optional closed via, up to MaxTeamMentions valid user logins, bounded plain externalId.
+func TestMessagePayload_KindTeamCommentValidation(t *testing.T) {
+	tenMentions := []string{"u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"}
+	elevenMentions := append(append([]string(nil), tenMentions...), "u11")
+	for _, c := range []struct {
+		name string
+		p    MessagePayload
+		ok   bool
+	}{
+		{"minimal valid comment", MessagePayload{Kind: KindTeamComment, Text: "looks good", Delivery: DeliveryNone}, true},
+		{"at max human message bound", MessagePayload{Kind: KindTeamComment, Text: strings.Repeat("x", MaxHumanMessage), Delivery: DeliveryNone}, true},
+		{"via web", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "web"}, true},
+		{"via slack", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "slack"}, true},
+		{"via cli", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "cli"}, true},
+		{"invalid via", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "mcp"}, false},
+		{"uppercase via refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "Web"}, false},
+		{"ten valid mentions", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: tenMentions}, true},
+		{"mixed case and hyphenated mention", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"Alice-1", strings.Repeat("a", 39)}}, true},
+		{"eleven mentions refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: elevenMentions}, false},
+		{"empty mention refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{""}}, false},
+		{"leading hyphen mention refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"-alice"}}, false},
+		{"trailing hyphen mention refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"alice-"}}, false},
+		{"double hyphen mention refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"a--b"}}, false},
+		{"oversized mention refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{strings.Repeat("a", 40)}}, false},
+		{"mention with at sign refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"@alice"}}, false},
+		{"mention with underscore refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"alice_b"}}, false},
+		{"bot mention refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"dependabot[bot]"}}, false},
+		{"valid externalId", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: "slack:C0123:173456.000100"}, true},
+		{"externalId at bound", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: strings.Repeat("x", MaxExternalID)}, true},
+		{"externalId over bound", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: strings.Repeat("x", MaxExternalID+1)}, false},
+		{"externalId with newline", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: "slack:C1\n1"}, false},
+		{"externalId with tab", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: "slack:C1\t1"}, false},
+		{"externalId with nul", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: "slack:C1\x001"}, false},
+		{"externalId with zwsp", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: "slack:C1\u200b1"}, false},
+		{"externalId invalid utf8", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, ExternalID: "\xff"}, false},
+		{"queued delivery refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryQueued}, false},
+		{"steering delivery refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliverySteering}, false},
+		{"empty delivery refused", MessagePayload{Kind: KindTeamComment, Text: "hi"}, false},
+		{"wrong kind refused", MessagePayload{Kind: KindChat, Text: "hi", Delivery: DeliveryNone}, false},
+		{"empty text refused", MessagePayload{Kind: KindTeamComment, Text: "", Delivery: DeliveryNone}, false},
+		{"whitespace text refused", MessagePayload{Kind: KindTeamComment, Text: " \t\n ", Delivery: DeliveryNone}, false},
+		{"oversized text refused", MessagePayload{Kind: KindTeamComment, Text: strings.Repeat("x", MaxHumanMessage+1), Delivery: DeliveryNone}, false},
+		{"invalid utf8 text refused", MessagePayload{Kind: KindTeamComment, Text: "\xff", Delivery: DeliveryNone}, false},
+		{"signed proof accepted", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Proof: ProofSigned}, true},
+		{"unsigned proof accepted", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Proof: ProofUnsigned}, true},
+		{"unknown proof refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Proof: "forged"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.p.ValidateTeamComment(); (err == nil) != c.ok {
+				t.Fatalf("ValidateTeamComment() = %v, want ok %v", err, c.ok)
+			}
+		})
+	}
+}
+
+func TestMessagePayload_TeamCommentFieldsAdditive(t *testing.T) {
+	bare := string(Must(MessagePayload{Kind: KindChat, Text: "x", Delivery: DeliveryNone}))
+	for _, key := range []string{"via", "mentions", "externalId"} {
+		if strings.Contains(bare, key) {
+			t.Fatalf("unset %s was written: %s", key, bare)
+		}
+	}
+	want := MessagePayload{
+		Kind:       KindTeamComment,
+		Text:       "ptal @alice",
+		Delivery:   DeliveryNone,
+		Via:        "slack",
+		Mentions:   []string{"alice"},
+		ExternalID: "slack:C0123:173456.000100",
+	}
+	raw := Must(want)
+	var got MessagePayload
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestExtractMentions(t *testing.T) {
+	login39 := strings.Repeat("a", 39)
+	login40 := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"empty", "", nil},
+		{"no mentions", "just a normal comment", nil},
+		{"single mention", "ptal @alice", []string{"alice"}},
+		{"start of text", "@alice can you look?", []string{"alice"}},
+		{"dedup and lowercase preserving order", "hi @Alice, cc @bob-2 and @ALICE then @Bob-2", []string{"alice", "bob-2"}},
+		{"punctuation boundaries", "(@alice), [@bob]: @carol! @dave? @eve. @frank's **@grace**", []string{"alice", "bob", "carol", "dave", "eve", "frank", "grace"}},
+		{"sentence period at end", "ask @alice.", []string{"alice"}},
+		{"ignores emails", "email a@b.com, foo.bar@baz.io, user+tag@example.com, git@github.com:org/repo, tool@v1.2.3", nil},
+		{"ignores email-like prefixes and double at", "foo_@alice foo-@bob foo.@carol foo/@dave @@eve", nil},
+		{"ignores dotted host scoped team underscore and bot", "see @example.com @types/node @org/team @alice_bob @dependabot[bot]", nil},
+		{"ignores invalid logins", "bad @ @-alice @alice- @a--b @" + login40, nil},
+		{"accepts 39-char login", "cc @" + login39, []string{login39}},
+		{"ignores inline code spans", "check `@alice` and ``@bob`` and ```@carol``` and `` `@dave` `` then @eve", []string{"eve"}},
+		{"unclosed inline backtick keeps later mention", "don't use ` here, ask @alice", []string{"alice"}},
+		{"unclosed inline backtick stops at blank line", "oops `unclosed\n\nping @alice\n\nbacktick ` here", []string{"alice"}},
+		{"strikethrough keeps mention", "~~@alice~~", []string{"alice"}},
+		{"email beside mention keeps only mention", "mail a@b.com and ask @alice", []string{"alice"}},
+		{"ignores fenced backtick code block", "before @alice\n```go\n// @bob\nfunc f() { // ``` not closing\n}\n```\nafter @carol", []string{"alice", "carol"}},
+		{"ignores crlf fenced code block", "before @alice\r\n```\r\n@bob\r\n```\r\nafter @carol", []string{"alice", "carol"}},
+		{"ignores indented fenced code block", "   ```\n@ignored\n   ```\n@kept", []string{"kept"}},
+		{"ignores tilde fenced code block", "~~~\n@ignored\n~~~\n@kept", []string{"kept"}},
+		{"ignores unclosed fenced code block", "@kept\n```\n@ignored\n@also-ignored", []string{"kept"}},
+		{"caps at 10 unique mentions", "@u1 @u2 @u3 @u4 @u5 @u6 @u7 @u8 @u9 @u10 @u11 @u12", []string{"u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExtractMentions(tc.text)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ExtractMentions(%q) = %#v, want %#v", tc.text, got, tc.want)
+			}
+		})
+	}
+}

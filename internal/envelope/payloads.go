@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,10 +39,19 @@ const (
 	// alone appends it, as the human, with DeliveryNone. It reaches no running harness; every later
 	// run's brief quotes it as data, and the factory mirrors it onto the task's issue.
 	KindTaskAmended MessageKind = "task_amended"
+	// KindTeamComment is a human-only team discussion message: redacted, stored in the room log,
+	// mirrored to Slack when enabled, and strictly excluded from agent room_read and run briefs.
+	KindTeamComment MessageKind = "team_comment"
 )
 
 // MaxAmendText bounds a task_amended message's text, in bytes.
 const MaxAmendText = 2 << 10
+
+// MaxTeamMentions bounds the number of @mentions carried on a team_comment message.
+const MaxTeamMentions = 10
+
+// MaxExternalID bounds MessagePayload.ExternalID, in bytes.
+const MaxExternalID = 256
 
 // ValidateTaskAmended refuses a payload that is not a task_amended message delivered to no run,
 // with non-empty valid UTF-8 text of at most MaxAmendText bytes.
@@ -103,6 +113,242 @@ type MessagePayload struct {
 	Proof string `json:"proof,omitempty"`
 	// Timings is a run_timings message's numeric-only phase breakdown, check run count, and step count.
 	Timings *RunTimings `json:"timings,omitempty"`
+	// Via names the human surface that wrote a message ("web", "slack", or "cli"). Additive.
+	Via string `json:"via,omitempty"`
+	// Mentions are resolved GitHub user logins @mentioned in a team_comment, at most MaxTeamMentions. Additive.
+	Mentions []string `json:"mentions,omitempty"`
+	// ExternalID is an optional provider deduplication key (e.g. "slack:C0123:173456.000100") on
+	// a team_comment mirrored from chat, at most MaxExternalID bytes of plain text. Additive.
+	ExternalID string `json:"externalId,omitempty"`
+}
+
+func validCommentVia(v string) bool {
+	switch v {
+	case "", "web", "slack", "cli":
+		return true
+	}
+	return false
+}
+
+func validMentionLogin(s string) bool {
+	return ValidLogin(s) && !strings.HasSuffix(s, "[bot]")
+}
+
+// ValidateTeamComment refuses a payload that is not a team_comment delivered to no run,
+// with non-empty valid UTF-8 text of at most MaxHumanMessage bytes, an optional known via
+// surface ("web", "slack", "cli"), at most MaxTeamMentions valid GitHub user logins, and
+// an optional plain externalId of at most MaxExternalID bytes.
+func (p MessagePayload) ValidateTeamComment() error {
+	switch {
+	case p.Kind != KindTeamComment:
+		return fmt.Errorf("message kind %q is not %s", p.Kind, KindTeamComment)
+	case p.Delivery != DeliveryNone:
+		return errors.New("a team comment is delivered to no run")
+	case strings.TrimSpace(p.Text) == "" || len(p.Text) > MaxHumanMessage || !utf8.ValidString(p.Text):
+		return fmt.Errorf("a team comment is 1 to %d bytes of UTF-8 text", MaxHumanMessage)
+	case !validCommentVia(p.Via):
+		return fmt.Errorf("a team comment's via %q is web, slack or cli", p.Via)
+	case len(p.Mentions) > MaxTeamMentions:
+		return fmt.Errorf("a team comment has at most %d mentions", MaxTeamMentions)
+	case !plainPartText(p.ExternalID, MaxExternalID):
+		return fmt.Errorf("a team comment's externalId is at most %d bytes of plain text", MaxExternalID)
+	case p.Proof != "" && p.Proof != ProofSigned && p.Proof != ProofUnsigned:
+		return fmt.Errorf("a team comment's proof is %s or %s", ProofSigned, ProofUnsigned)
+	}
+	for _, m := range p.Mentions {
+		if !validMentionLogin(m) {
+			return fmt.Errorf("a team comment mention %q is not a GitHub login", m)
+		}
+	}
+	return nil
+}
+
+// ExtractMentions extracts deduplicated lowercase GitHub user logins from @login tokens in text,
+// preserving first-seen order and capping at MaxTeamMentions. Email addresses, dotted/scoped
+// identifiers, inline code spans, and fenced code blocks are ignored.
+func ExtractMentions(text string) []string {
+	var out []string
+	var seen map[string]struct{}
+	for i := 0; i < len(text); {
+		if i == 0 || text[i-1] == '\n' {
+			if after, ok := skipFencedBlock(text, i); ok {
+				i = after
+				continue
+			}
+		}
+		if text[i] == '`' {
+			i = skipInlineCode(text, i)
+			continue
+		}
+		if text[i] != '@' {
+			i++
+			continue
+		}
+		if i > 0 && !validMentionBefore(text[:i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(text) && isLoginChar(text[j]) {
+			j++
+		}
+		cand := text[i+1 : j]
+		if cand != "" && validMentionAfter(text[j:]) && validMentionLogin(cand) {
+			lower := strings.ToLower(cand)
+			if seen == nil {
+				seen = make(map[string]struct{})
+			}
+			if _, dup := seen[lower]; !dup {
+				seen[lower] = struct{}{}
+				out = append(out, lower)
+				if len(out) == MaxTeamMentions {
+					return out
+				}
+			}
+		}
+		if j == i+1 {
+			i++
+		} else {
+			i = j
+		}
+	}
+	return out
+}
+
+func isASCIIAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+func isLoginChar(b byte) bool {
+	return isASCIIAlnum(b) || b == '-'
+}
+
+func validMentionBefore(prefix string) bool {
+	r, _ := utf8.DecodeLastRuneInString(prefix)
+	if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		return false
+	}
+	switch r {
+	case '_', '.', '+', '-', '%', '/', '@':
+		return false
+	}
+	return true
+}
+
+func validMentionAfter(rest string) bool {
+	if rest == "" {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		return false
+	}
+	switch r {
+	case '_', '@', '/', '[':
+		return false
+	case '.':
+		return len(rest) == 1 || !isASCIIAlnum(rest[1])
+	}
+	return true
+}
+
+func skipFencedBlock(text string, lineStart int) (int, bool) {
+	p := lineStart
+	for p < len(text) && p-lineStart < 3 && text[p] == ' ' {
+		p++
+	}
+	if p >= len(text) || (text[p] != '`' && text[p] != '~') {
+		return 0, false
+	}
+	ch := text[p]
+	fenceLen := 0
+	for p+fenceLen < len(text) && text[p+fenceLen] == ch {
+		fenceLen++
+	}
+	if fenceLen < 3 {
+		return 0, false
+	}
+	var info string
+	var next int
+	if eol := strings.IndexByte(text[p+fenceLen:], '\n'); eol < 0 {
+		info = text[p+fenceLen:]
+		next = len(text)
+	} else {
+		info = text[p+fenceLen : p+fenceLen+eol]
+		next = p + fenceLen + eol + 1
+	}
+	if ch == '`' && strings.IndexByte(info, '`') >= 0 {
+		// CommonMark: backtick fence info strings cannot contain backticks; treat as inline code.
+		return 0, false
+	}
+	for next < len(text) {
+		var line string
+		var after int
+		if le := strings.IndexByte(text[next:], '\n'); le < 0 {
+			line = text[next:]
+			after = len(text)
+		} else {
+			line = text[next : next+le]
+			after = next + le + 1
+		}
+		if isClosingFence(line, ch, fenceLen) {
+			return after, true
+		}
+		next = after
+	}
+	return len(text), true
+}
+
+func isClosingFence(line string, ch byte, minLen int) bool {
+	i := 0
+	for i < len(line) && i < 3 && line[i] == ' ' {
+		i++
+	}
+	n := 0
+	for i+n < len(line) && line[i+n] == ch {
+		n++
+	}
+	if n < minLen {
+		return false
+	}
+	for j := i + n; j < len(line); j++ {
+		if line[j] != ' ' && line[j] != '\t' && line[j] != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+func skipInlineCode(text string, start int) int {
+	n := 0
+	for start+n < len(text) && text[start+n] == '`' {
+		n++
+	}
+	for j := start + n; j < len(text); {
+		if text[j] == '\n' && isBlankLineAfter(text, j+1) {
+			return start + n
+		}
+		if text[j] != '`' {
+			j++
+			continue
+		}
+		m := 0
+		for j+m < len(text) && text[j+m] == '`' {
+			m++
+		}
+		if m == n {
+			return j + m
+		}
+		j += m
+	}
+	return start + n
+}
+
+func isBlankLineAfter(text string, pos int) bool {
+	for pos < len(text) && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r') {
+		pos++
+	}
+	return pos < len(text) && text[pos] == '\n'
 }
 
 // The integration states, as the Task CRD's status.result enumerates them. A run reports only a
