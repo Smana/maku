@@ -128,9 +128,10 @@ GitHub's `merged_by`, so a promotion merged through a merge queue always ends `v
 With several factory replicas, the leader alone reads GitHub, records the state, comments and counts.
 Each replica then lifts its own demotion, but only of the exact file the leader recognised, because
 each one demotes on its own read of the file. It lifts only a demotion it first read within 15
-minutes of the leader's decision (`decidedAt` on the intent). If the default branch later returns to
-that file byte for byte, for example when a maintainer tightens the policy and someone reverts the
-change, that is a new hand edit. The policy stays demoted until you tighten or promote it again.
+minutes of the leader's decision (`decidedAt` on the intent), and at most once per decision. If the
+default branch later returns to that file byte for byte, for example when a maintainer tightens the
+policy and someone reverts the change, that is a new hand edit. The policy stays demoted until you
+tighten or promote it again.
 
 Read a promotion's state on the `Repository`:
 

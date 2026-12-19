@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -121,6 +122,11 @@ type Recognizer struct {
 	// pass finds one, so a read completing before the pass ends still kicks, and reset to that
 	// pass's own at its end.
 	awaiting map[string]bool
+	// lifted are the recognised decisions (liftKey) this replica has lifted for: each lifts at most
+	// once here. Pruned each pass to the recognised intents on status.
+	lifted map[string]bool
+	// pass are the liftKeys of the recognised intents the running pass met; lifted keeps only these.
+	pass map[string]bool
 }
 
 func (r *Recognizer) init() { r.once.Do(func() { r.kick = make(chan struct{}, 1) }) }
@@ -195,9 +201,18 @@ func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
 	var errs []error
 	unconnected := map[string]bool{}
 	waiting := map[string]bool{}
+	r.mu.Lock()
+	r.pass = map[string]bool{}
+	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
 		r.awaiting = waiting
+		for k := range r.lifted { // forget the lifts of intents gone or no longer recognised
+			if !r.pass[k] {
+				delete(r.lifted, k)
+			}
+		}
+		r.pass = nil
 		r.mu.Unlock()
 	}()
 	for repository, intents := range all {
@@ -235,15 +250,42 @@ func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
 // demotion first read no later than liftSettle after the decision: the intent stays on status, and
 // a file restored to the same bytes later (a tighten, then a revert) is a new hand edit no earlier
 // decision covers. An intent with no decision time lifts nothing.
+//
+// It also lifts at most once per decision on this replica: once it has lifted for one, a later
+// demotion of the same file, even inside the window, is a later edit and stays demoted.
 func (r *Recognizer) reapply(ctx context.Context, repository string, in factoryv1.PromotionIntent) {
 	if in.LiftedHash == "" || in.DecidedAt == nil || in.DecidedAt.IsZero() {
+		return
+	}
+	key := liftKey(repository, in)
+	r.mu.Lock()
+	if r.pass != nil {
+		r.pass[key] = true
+	}
+	done := r.lifted[key]
+	r.mu.Unlock()
+	if done {
 		return
 	}
 	d, ok := r.Watch.Demotions(repository)[in.Class]
 	if !ok || d.Hash != in.LiftedHash || d.FirstRead.After(in.DecidedAt.Add(liftSettle)) {
 		return
 	}
-	r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want)
+	if !r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want) {
+		return
+	}
+	r.mu.Lock()
+	if r.lifted == nil {
+		r.lifted = map[string]bool{}
+	}
+	r.lifted[key] = true
+	r.mu.Unlock()
+}
+
+// liftKey names one recognised decision: the repository, the class and the decision time in whole
+// seconds, as Repository.status keeps it.
+func liftKey(repository string, in factoryv1.PromotionIntent) string {
+	return strings.ToLower(repository) + "\x00" + in.Class + "\x00" + strconv.FormatInt(in.DecidedAt.Unix(), 10)
 }
 
 // recognize moves one open intent (RP2, RP6, RP8, RP12); a state it cannot settle yet it leaves.
@@ -473,7 +515,9 @@ func sameIntent(old *factoryv1.PromotionIntent, read factoryv1.PromotionIntent) 
 func (r *Recognizer) finish(ctx context.Context, repository string, read factoryv1.PromotionIntent, v verdict, pr forge.PR) (factoryv1.PromotionIntent, bool, error) {
 	next := read
 	next.State, next.Reason, next.LiftedHash = v.State, v.Reason, v.LiftedHash
-	next.DecidedAt = &metav1.Time{Time: r.now()} // reapply's window starts at the decision
+	// reapply's window starts at the decision; whole seconds, as the status round trip keeps it, so
+	// the intent this pass returns and the one later passes read name the same decision.
+	next.DecidedAt = &metav1.Time{Time: r.now().UTC().Truncate(time.Second)}
 	wrote, err := r.Intents.PutPromotionIf(ctx, repository, next, func(old *factoryv1.PromotionIntent) bool {
 		return sameIntent(old, read)
 	})

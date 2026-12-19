@@ -655,12 +655,19 @@ func TestARecognizedLiftCoversOnlyReadsNearItsDecision(t *testing.T) {
 			reads: []timedRead{{0, heldFile}, {liftSettle, liveFile}}},
 		"a follower first reading the merged file past the window keeps it": {follower: true,
 			reads: []timedRead{{0, heldFile}, {liftSettle + time.Second, liveFile}}, demoted: 1},
+		// Lift once: a replica that already lifted for the decision never lifts again for it, even
+		// for a restore inside the window.
+		"the leader keeps a byte-identical restore within the window demoted": {
+			reads: []timedRead{{5 * time.Minute, heldFile}, {6 * time.Minute, liveFile}}, demoted: 1},
+		"a follower that lifted keeps a byte-identical restore within the window demoted": {follower: true,
+			reads: []timedRead{{0, heldFile}, {time.Minute, liveFile}, {5 * time.Minute, heldFile}, {6 * time.Minute, liveFile}}, demoted: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHeldRig(t, heldFile)
 			r.intend(t)
 			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
-			if err := r.recognizer(&fakePRForge{pr: mergedPR()}).RecognizeOnce(t.Context()); err != nil {
+			rec := r.recognizer(&fakePRForge{pr: mergedPR()}) // the leader, which keeps what it lifted
+			if err := rec.RecognizeOnce(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized || in.DecidedAt == nil || !in.DecidedAt.Time.Equal(heldNow) {
@@ -669,10 +676,11 @@ func TestARecognizedLiftCoversOnlyReadsNearItsDecision(t *testing.T) {
 			replica := r
 			if tc.follower {
 				replica = r.follower(t)
+				rec = replica.recognizer(&fakePRForge{err: errors.New("a follower reads no pull request")})
+				rec.Leader = func() bool { return false }
 			}
 			clock := heldNow
 			replica.watch.Now = func() time.Time { return clock }
-			rec := replica.recognizer(&fakePRForge{err: errors.New("a replica past its decision reads no pull request")})
 			rec.Now = func() time.Time { return clock }
 			for _, rd := range tc.reads {
 				clock = heldNow.Add(rd.after)
@@ -686,6 +694,46 @@ func TestARecognizedLiftCoversOnlyReadsNearItsDecision(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A replica forgets what it lifted once the intent is gone or no longer recognised: the memory
+// stays bounded by the recognised intents on status.
+func TestReapplyForgetsLiftsOfGoneIntents(t *testing.T) {
+	for name, gone := range map[string]func(r *heldRig){
+		"the intent is dropped": func(r *heldRig) { r.intents.by[strings.ToLower(heldRepo)] = nil },
+		"the intent is replaced by an open one": func(r *heldRig) {
+			r.intents.by[strings.ToLower(heldRepo)][0].State = factoryv1.PromotionOpen
+			r.intents.by[strings.ToLower(heldRepo)][0].PullRequest = 0
+			r.intents.by[strings.ToLower(heldRepo)][0].OpenedAt = metav1.NewTime(heldNow)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+			rec := r.recognizer(&fakePRForge{pr: mergedPR()})
+			if err := rec.RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if n := rec.liftedCount(); n != 1 {
+				t.Fatalf("remembered %d lifts, want 1", n)
+			}
+			gone(r)
+			if err := rec.RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if n := rec.liftedCount(); n != 0 {
+				t.Fatalf("remembered %d lifts of a gone intent", n)
+			}
+		})
+	}
+}
+
+// liftedCount is how many lifts r remembers.
+func (r *Recognizer) liftedCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.lifted)
 }
 
 // timedRead is a file a watcher reads some time after a decision.
