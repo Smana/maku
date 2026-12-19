@@ -212,10 +212,17 @@ func policyReportJSON(t *testing.T) []byte {
 			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "none", Blockers: []string{"no_drill"}}},
 		{Class: "changelog", Mode: "shadow", Source: "repository", Reason: "relaxed", Meaning: ptr(m["docs"]),
 			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed"}},
+		{Class: "faq", Mode: "shadow", Source: "repository", Meaning: ptr(m["docs"]), Proposal: &evidence.Proposal{Path: ".github/agent-factory.yaml", Line: 6},
+			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed", Eligible: true}},
+		{Class: "glossary", Mode: "shadow", Source: "repository", Unproposed: "not_in_repository_policy", Meaning: ptr(m["docs"]),
+			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed", Eligible: true}},
+		{Class: "notes", Mode: "shadow", Source: "repository", Reason: "relaxed", Unproposed: "lift_refused", Meaning: ptr(m["docs"]),
+			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed", Eligible: true}},
 	}}
 	rep.RepositoryStatus = &evidence.RepositoryStatusView{Namespace: "agent-system", Generation: 3, Status: factoryv1.RepositoryStatus{Authority: "repository",
 		Classes: []factoryv1.BindingStatus{{Name: "readme", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"},
-			{Name: "changelog", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "allowedFiles widened"}},
+			{Name: "changelog", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "allowedFiles widened"},
+			{Name: "notes", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"}},
 		Promotions: []factoryv1.PromotionIntent{{Class: "alert-rules", Kind: "raise", PullRequest: 91, State: "open"},
 			{Class: "changelog", Kind: "lift", PullRequest: 92, State: "open"}}}}
 	raw, err := json.Marshal(map[string]any{"report": rep})
@@ -290,12 +297,52 @@ func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Promote to serve it live as written, or tighten it in the file.",
-		"Promote: maku policy promote readme --repository Smana/a",
 		"Blocks promotion: No rollback drill on this repository yet.",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in\n%s", want, out.String())
 		}
+	}
+	if strings.Contains(out.String(), "Promote: ") {
+		t.Errorf("a blocked policy offers a promote command:\n%s", out.String())
+	}
+}
+
+// M4: the promote command is offered as the card offers its button: an eligible policy maku can
+// propose, with no promotion open. A policy the file does not bind, or whose mode line maku cannot
+// annotate, gets none, and a demoted one maku cannot lift is told only to tighten it.
+func TestPolicyExplainOffersPromoteOnlyWhereTheCardDoes(t *testing.T) {
+	for _, tc := range []struct {
+		policy  string
+		promote bool
+		want    []string
+		not     []string
+	}{
+		{policy: "faq", promote: true},
+		{policy: "glossary"},
+		{policy: "notes", want: []string{"Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Tighten it in the file to serve it live."},
+			not: []string{"Promote to serve it live"}},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			m, out, _ := policyOnlineApp(t)
+			if err := m.run(t.Context(), []string{"policy", "explain", "Smana/a", tc.policy}); err != nil {
+				t.Fatal(err)
+			}
+			line := "Promote: maku policy promote " + tc.policy + " --repository Smana/a"
+			if strings.Contains(out.String(), line) != tc.promote {
+				t.Errorf("promote line %v, want %v:\n%s", !tc.promote, tc.promote, out.String())
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("missing %q in\n%s", want, out.String())
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(out.String(), not) {
+					t.Errorf("says %q:\n%s", not, out.String())
+				}
+			}
+		})
 	}
 }
 

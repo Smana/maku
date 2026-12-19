@@ -217,10 +217,13 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   // the card says how to promote nowhere (R11): the pull request is the way.
   const intent = r.repositoryStatus?.status.promotions?.find((x) => x.class === c.class);
   const intentOpen = intent?.state === "open";
-  // D10, RP7: the file says live and the factory serves shadow until maku's promotion merges, or an edit tightens it.
+  // D10, RP7: the file says live and the factory serves shadow until maku's promotion merges, or an
+  // edit tightens it; where maku cannot annotate the mode line (lift_refused), only the tightening.
   if (c.reason === "relaxed") {
     const why = r.repositoryStatus?.status.classes?.find((x) => x.name === c.class)?.message;
-    const next = intentOpen ? "It runs in shadow until maku's promotion pull request is merged unchanged." : "Promote to serve it live as written, or tighten it in the file.";
+    const next = intentOpen ? "It runs in shadow until maku's promotion pull request is merged unchanged."
+      : c.unproposed === "lift_refused" ? "Tighten it in the file to serve it live."
+      : "Promote to serve it live as written, or tighten it in the file.";
     card.append(el("p", `Demoted: a merged edit relaxed this live policy${why ? ` (${why})` : ""}. ${next}`, "class-demoted"));
   }
   const patterns = binding?.allowedFiles?.length ? binding.allowedFiles : (Array.isArray(spec.allowedFiles) ? spec.allowedFiles as string[] : []);

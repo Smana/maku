@@ -303,15 +303,19 @@ func printPolicies(out interface{ Write([]byte) (int, error) }, rows []policyRow
 }
 
 // demotedLine says why a policy its file writes live runs in shadow, and what serves it live
-// (D10, RP7): with maku's promotion pull request open, its merge; else a promotion or a tightening.
-// The web class card says the same.
-func demotedLine(why string, promotionOpen bool) string {
+// (D10, RP7): with maku's promotion pull request open, its merge; where maku cannot annotate the
+// mode line (lift_refused), a tightening only; else a promotion or a tightening. The web class card
+// says the same.
+func demotedLine(why string, promotionOpen, liftRefused bool) string {
 	if why = oneLine(why); why != "" {
 		why = " (" + why + ")"
 	}
 	next := "Promote to serve it live as written, or tighten it in the file."
-	if promotionOpen {
+	switch {
+	case promotionOpen:
 		next = "It runs in shadow until maku's promotion pull request is merged unchanged."
+	case liftRefused:
+		next = "Tighten it in the file to serve it live."
 	}
 	return "Demoted: a merged edit relaxed this live policy" + why + ". " + next
 }
@@ -466,7 +470,7 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	promotionOpen := ok && intent.State == factoryv1.PromotionOpen
 	switch {
 	case c.Reason == "relaxed":
-		lines = append(lines, demotedLine(demotedWhy(rep, c.Class), promotionOpen))
+		lines = append(lines, demotedLine(demotedWhy(rep, c.Class), promotionOpen, c.Unproposed == "lift_refused"))
 	case held && c.Mode == "shadow":
 		lines = append(lines, heldWords)
 	}
@@ -483,7 +487,9 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	if words := intentWords(rep, c.Class); words != "" {
 		lines = append(lines, words)
 	}
-	if held && c.Mode == "shadow" && !promotionOpen {
+	// The command is offered where the card offers its button: a proposal maku can open (the file
+	// binds the class and maku can write its line), evidence that is eligible, and no open promotion.
+	if held && c.Mode == "shadow" && !promotionOpen && c.Proposal != nil && c.Evidence != nil && c.Evidence.Eligible {
 		lines = append(lines, promoteLine(c.Class, repository))
 	}
 	lines = append(lines, "The words: https://github.com/Smana/maku/blob/main/docs/merge-policies.md#holds-agreed-signal-checked")

@@ -226,6 +226,19 @@ describe("a class card", () => {
     expect(b?.textContent).toBe("Promote to live");
     expect(b?.disabled).toBe(false);
   });
+  it("tells a demoted class maku cannot annotate only to tighten it, and offers no promotion", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository",
+      classes: [{ name: "docs", mode: "live", accepted: true, reason: "relaxed", message: "maxModifiedLines raised or removed" }] } };
+    p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", unproposed: "lift_refused",
+      evidence: ev({ eligible: true, blockers: [] }), meaning: docsMeaning };
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".class-demoted")?.textContent).toBe(
+      "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Tighten it in the file to serve it live.");
+    expect(c.textContent).not.toContain("Promote to serve it live");
+    expect(c.querySelector("button.primary")).toBeNull();
+  });
   it("says a demoted class with maku's promotion open runs in shadow until it merges, and offers no second one", () => {
     const p = page();
     p.report.repositoryObject = "r";
