@@ -42,15 +42,34 @@ func (g *GitHub) CreateBranch(ctx context.Context, branch, base string) error {
 // UpdateFile writes content to path on branch, requiring the blob read to still match when
 // blob is non-empty, and creating the file when blob is empty.
 func (g *GitHub) UpdateFile(ctx context.Context, path, branch, message string, content []byte, blob string) error {
+	_, err := g.writeFile(ctx, path, branch, message, content, blob)
+	return err
+}
+
+// CommitFile writes content to path on branch, as UpdateFile does, and returns the commit it made:
+// a promotion records it as the only head its pull request may merge (RP2.3).
+func (g *GitHub) CommitFile(ctx context.Context, path, branch, message string, content []byte, blob string) (string, error) {
+	resp, err := g.writeFile(ctx, path, branch, message, content, blob)
+	if err != nil {
+		return "", err
+	}
+	sha := resp.Commit.GetSHA()
+	if !commitSHA.MatchString(sha) {
+		return "", errors.New("forge: the commit GitHub answered is not a commit sha")
+	}
+	return sha, nil
+}
+
+func (g *GitHub) writeFile(ctx context.Context, path, branch, message string, content []byte, blob string) (*github.RepositoryContentResponse, error) {
 	opts := &github.RepositoryContentFileOptions{
 		Message: new(message), Content: content, Branch: new(branch),
 	}
 	if blob != "" {
 		opts.SHA = new(blob)
 	}
-	_, _, err := g.rest.Repositories.UpdateFile(ctx, g.owner, g.name, path, opts)
+	resp, _, err := g.rest.Repositories.UpdateFile(ctx, g.owner, g.name, path, opts)
 	if err != nil {
-		return fmt.Errorf("forge: update policy manifest: %w", err)
+		return nil, fmt.Errorf("forge: update policy manifest: %w", err)
 	}
-	return nil
+	return resp, nil
 }

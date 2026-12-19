@@ -181,3 +181,41 @@ func TestCreateBranch422(t *testing.T) {
 		})
 	}
 }
+
+// RP2.3: a promotion records the commit it wrote, so CommitFile returns it, and refuses a reply
+// without one.
+func TestCommitFileReturnsTheCommit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reply string
+		want  string
+	}{
+		"the commit":    {`{"content":{"sha":"newblob"},"commit":{"sha":"c0ffee0000000000000000000000000000000000"}}`, "c0ffee0000000000000000000000000000000000"},
+		"no commit sha": {`{"content":{"sha":"newblob"},"commit":{}}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got map[string]any
+			mux := http.NewServeMux()
+			mux.HandleFunc("PUT /repos/owner/repo/contents/.github/agent-factory.yaml", func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+					t.Error(err)
+				}
+				_, _ = io.WriteString(w, tc.reply)
+			})
+			g := connectToMux(t, mux)
+			sha, err := g.CommitFile(t.Context(), ".github/agent-factory.yaml", "factory/promote-docs-links-ba5e000", "Promote docs-links",
+				[]byte("factory: aws-0\n"), "blob1")
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("a reply with no commit sha was accepted: %q", sha)
+				}
+				return
+			}
+			if err != nil || sha != tc.want {
+				t.Fatalf("%q %v", sha, err)
+			}
+			if got["branch"] != "factory/promote-docs-links-ba5e000" || got["sha"] != "blob1" {
+				t.Fatalf("request %v", got)
+			}
+		})
+	}
+}
