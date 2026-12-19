@@ -48,7 +48,9 @@ const actRejections: Record<string, string> = {
   "message:bad_action": "The broker refused the message: it is empty, or over 16 KiB once encoded as UTF-8. Shorten it, then send it again.",
   "driver_give:bad_action": "The broker refused the give: a give goes to a member who can drive, or to the room's system holder.",
   // internal/humanapi/acts.go steerNow: empty, or over intent.MaxSteerText bytes.
-  "steer_now:bad_action": "The broker refused the steer: it is empty, or over 1 KiB once encoded as UTF-8. Shorten it, or Send it to the queue.",
+  "steer_now:bad_action": "The broker refused the steer: it is empty, or over 1 KiB once encoded as UTF-8. Shorten it, or switch to Next run.",
+  // internal/humanapi/acts.go teamComment: empty, over 16 KiB, or disallowed characters.
+  "team_comment:bad_action": "The broker refused the comment: it is empty, over 16 KiB, or contains disallowed characters.",
   // internal/humanapi/acts.go invite: @github-login lookup failures.
   "invite:not_linked": "That GitHub user has not linked their Maku account yet: ask them to sign in and link GitHub, or invite their human:<sub>.",
   "invite:access_unverified": "Could not verify that GitHub account right now. Retry, or invite their human:<sub>.",
@@ -563,15 +565,11 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   };
 }
 
-// The three places a message can go, the room first: it prompts no agent (R09). Each
-// says, once chosen, what really happens to it: the room's is read by an agent only through
-// room_read; the queue goes into the next brief but a reviewer's (internal/humanapi/startrun.go,
-// internal/factory/reconciler), and starts nothing; a steer reaches the agent at its next step,
-// and rejects a step waiting on an approval (internal/bridge/confirm.go).
-const deliveries: [value: string, label: string, hint: string][] = [
-  ["none", "Room", "Posted to the room only. No agent is prompted; an agent sees it only if it reads the room."],
-  ["queued", "Queue", "Added to the next run's brief, never a reviewer's. It does not start a run."],
-  ["steering", "Steer", "Reaches the running agent at its next step, without interrupting it. A step waiting on an approval is rejected."],
+// The two places agent guidance can go: Now (next step) while a run is live, or Next run
+// (added to the next run's brief). Human-only discussion lives in the dedicated Team rail tab.
+const guideModes: [value: "now" | "queued", label: string][] = [
+  ["now", "Now (next step)"],
+  ["queued", "Next run"],
 ];
 
 // maxMessageBytes is the broker's cap on a message's text, in UTF-8 bytes (envelope.MaxHumanMessage);
@@ -596,9 +594,10 @@ export function messageSize(text: string): { bytes: number; over: "" | "bytes" |
   return { bytes, over: "" };
 }
 const size = (n: number) => n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(1)} KiB`;
-// maxSteerBytes is Steer now's cap (intent.MaxSteerText): a steer is a short correction.
+// maxSteerBytes is Now (next step)'s steer_now cap (intent.MaxSteerText): a steer is a short correction.
 export const maxSteerBytes = 1 << 10;
-const tooLongToSteer = "Too long for Steer now: it takes at most 1 KiB. Shorten it, or Send it to the queue.";
+const tooLongToSteer = "Too long for Now (next step): it takes at most 1 KiB. Shorten it, or switch to Next run.";
+const tooLongForHolderSteer = "Too long to queue for the current driver: it takes at most 1 KiB. Shorten it.";
 const tooLong = {
   bytes: "Too long to send: a message holds at most 16 KiB. Shorten it, or split it into two messages.",
   frame: "Too long to send once encoded: its quotes, backslashes or control characters take extra room. Shorten it, or split it into two messages.",
@@ -606,24 +605,20 @@ const tooLong = {
 
 // takeoverNote is what requesting the token from a system holder does (internal/humanapi/acts.go
 // driver_request; the factory's waiting_human_driver hold; internal/store/driver.go's lapse). While a
-// run is on, it points to Steer now first, which reaches the agent and moves no token.
+// run is on, it points to Now (next step) first, which reaches the agent and moves no token.
 export function takeoverNote(holder: string, running = false): string {
   const who = holder === "system:factory" ? "the factory" : shortPrincipal(holder);
   const Who = who.charAt(0).toUpperCase() + who.slice(1);
-  return (running ? "Steer now reaches the agent without the token: take it only to interrupt or drive the room. " : "") +
+  return (running ? "Now (next step) reaches the agent without the token: take it only to interrupt or drive the room. " : "") +
     `${Who} hands you the driver token at once, and its next run waits until you give the token back. ` +
     `It returns to ${who} if you are disconnected for 2 min or do not act for 15 min.`;
 }
 
-// steerCue says how a human who does not drive reaches the running agent: under a system holder
-// Steer now does it (internal/humanapi/acts.go steerNow), else only the token's holder steers.
-function steerCue(holder: string): string {
-  if (holder.startsWith("system:")) {
-    return "Steer now reaches the running agent at its next step, without the driver token. " +
-      "Request the token (Session › Driver) only to interrupt or drive the room.";
-  }
-  if (!holder) return "Steer needs the driver token: request it under Session › Driver.";
-  return `Steer needs the driver token, held by ${shortPrincipal(holder)}. Request it under Session › Driver: they can give it to you.`;
+// humanDriverCue explains what happens when another human holds the driver token while a run is live:
+// sending queues via steer_now for the holder to promote or for the next run (D4).
+function humanDriverCue(holder: string): string {
+  return `${shortPrincipal(holder)} drives this room — your note queues for them to steer, or waits for the next run. ` +
+    "Request the driver token under Session › Driver.";
 }
 
 // undelivered is a harness's refusal of a steer in plain words: the bridge settles a 4xx no
@@ -648,51 +643,78 @@ function steerNowOutcome(r: { result?: string; reason?: string; holder?: string 
 // the tab forgets, since a draft may hold a secret the human never sent.
 const draftKey = (room: string) => `maku.draft.${room}`;
 
-// mountComposer renders the dock's composer into root: the text, Send and, while a system
-// principal drives a running room, Steer now; then where Send's message goes (a segmented radio
-// group), the hint for that choice, the notice, the four-eyes notice, the steer receipt and, near
-// a cap, the size. The text stays until its own ack accepts it: a rejected message is not lost,
-// and with a roomId it outlives a refresh of the tab. The composer takes one act at a time,
-// whichever button sent it: both are busy until the broker answers it or the socket drops.
-// setLive disables both while the socket is down and hides nothing, so the draft stays in view; a
-// sealed room hides the composer, and a watcher has none. Ctrl or Cmd with Enter is Send's; Enter
-// alone is a new line, so a multi-line message is never sent half-typed.
-export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState, you: Snapshot["you"],
+// mountGuideComposer renders the dock's Guide agent bar into root: visible label, textarea, one
+// primary Send button, and a two-mode segmented toggle (Now (next step) while a run is live under
+// a system driver or the viewer, and Next run). When another human holds the driver token during a
+// live run, Now (next step) is replaced by an inline cue naming the holder and Send queues for them
+// via steer_now. Hidden for Watchers and on sealed rooms. Ctrl or Cmd with Enter sends; Enter alone
+// inserts a new line.
+export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomState, you: Snapshot["you"],
   o: { roomId?: string; storage?: Storage } = {}) {
   const isDriver = () => state.driver === you.principal;
   const isSystemDriver = () => state.driver.startsWith("system:");
-  // Steer now (internal/humanapi/acts.go steerNow): a system holder's fence, no token moved.
-  const canSteerNow = () => !state.sealed && state.running() && isSystemDriver() && you.role !== "watcher";
+  const otherHumanDriver = () => state.running() && !isDriver() && !isSystemDriver() && state.driver !== "";
+  const canSteerMode = () => state.running() && (isDriver() || isSystemDriver());
+
+  const idleLabel = "Add instruction for next run";
+  const runningLabel = "Guide the agent";
+  const fieldLabel = el("span", { className: "composer-label", textContent: idleLabel });
   // The hard cap is generous: a paste is never cut short in silence, and Send, not the field,
   // refuses a message over the broker's bytes (a UTF-16 maxLength let 48 KiB of CJK through).
-  const text = named(el("textarea", { name: "text", maxLength: 4 * maxMessageBytes, rows: 2, placeholder: "Message the room…" }), "message to the room");
+  const text = named(el("textarea", { name: "text", maxLength: 4 * maxMessageBytes, rows: 2, placeholder: `${idleLabel}…` }), idleLabel);
   text.setAttribute("aria-keyshortcuts", "/");
   text.id = "message-box"; // the skip link's target (room.ts)
+  const textField = el("label", { className: "composer-field" });
+  textField.append(fieldLabel, text);
+
   const group = el("fieldset", { className: "delivery" });
   group.append(el("legend", { textContent: "Deliver to" }));
-  const radios = new Map<string, HTMLInputElement>();
-  for (const [value, label] of deliveries) {
-    const r = named(el("input", { type: "radio", name: "delivery", value, checked: value === "none" }), label);
+  const radios = new Map<"now" | "queued", HTMLInputElement>();
+  for (const [value, labelText] of guideModes) {
+    const r = named(el("input", { type: "radio", name: "delivery", value, checked: value === "queued" }), labelText);
     r.setAttribute("aria-describedby", "delivery-notice delivery-hint");
     radios.set(value, r);
     const l = el("label", { className: "seg" });
-    l.append(r, el("span", { textContent: label }));
+    l.append(r, el("span", { textContent: labelText }));
     group.append(l);
   }
-  const steering = radios.get("steering")!;
-  const chosen = () => [...radios.values()].find((r) => r.checked)?.value ?? "";
+  const nowRadio = radios.get("now")!;
+  const queuedRadio = radios.get("queued")!;
+  const nowLabel = nowRadio.closest("label")!;
+  const chosen = () => ([...radios.values()].find((r) => r.checked)?.value ?? "queued") as "now" | "queued";
+  const usingSteerNow = () => state.running() && (otherHumanDriver() || (isSystemDriver() && chosen() === "now"));
+
   const hint = el("span", { id: "delivery-hint", className: "hint" });
-  const showHint = () => { hint.textContent = deliveries.find(([v]) => v === chosen())?.[2] ?? ""; };
-  // Steering makes the human a prompter of the run: four-eyes keeps them from approving its push.
+  const showHint = () => {
+    if (otherHumanDriver()) {
+      hint.textContent = "";
+      hint.hidden = true;
+      return;
+    }
+    hint.hidden = false;
+    if (chosen() === "now" && canSteerMode()) {
+      hint.textContent = isSystemDriver()
+        ? "Reaches the running agent at its next step without taking the driver token."
+        : "Reaches the running agent at its next step, without interrupting it. A step waiting on an approval is rejected.";
+    } else {
+      hint.textContent = "Added to the next run's brief, never a reviewer's. It does not start a run.";
+    }
+  };
+  // Steering a live run makes the human a prompter of the run: four-eyes keeps them from approving its push.
   const fourEyes = el("span", { id: "four-eyes-notice", className: "hint four-eyes-notice", hidden: true, textContent: "You will not be able to approve this run's push." });
-  const showFourEyes = () => { fourEyes.hidden = state.sealed || !(canSteerNow() || (steering.checked && !steering.disabled)); };
-  const choose = "You no longer hold the driver token: choose where this message goes.";
-  const noRun = "No run is on now, so no agent to steer: choose where this message goes.";
+  const showFourEyes = () => { fourEyes.hidden = state.sealed || !(canSteerMode() && chosen() === "now"); };
   // The notice sits beside the group it is about, so the page's act notice keeps its own.
   const notice = el("span", { id: "delivery-notice", className: "notice" });
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
-  group.onchange = () => { notice.textContent = ""; showHint(); showFourEyes(); };
+  let userPicked: "now" | "queued" | null = null;
+  group.onchange = () => {
+    userPicked = chosen();
+    notice.textContent = "";
+    showHint();
+    showFourEyes();
+    measure();
+  };
   // The size, only near a cap; the field names it as its description.
   const count = el("span", { id: "composer-count", className: "composer-count", hidden: true });
   text.setAttribute("aria-describedby", count.id);
@@ -712,67 +734,58 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   };
   let live = true;
   let over: "" | "bytes" | "frame" = "";
-  let steerOver = false; // over Steer now's 1 KiB
-  let onSteerSent: (() => void) | undefined;
+  let steerOver = false; // over steer_now's 1 KiB
+  let onDraftSent: (() => void) | undefined;
   let sent = { seq: 0, text: "", steerNow: false }; // the act awaiting its ack, seq 0 when none
   const label = el("span", { textContent: "Send" });
-  const steerLabel = el("span", { textContent: "Steer now" });
   const sync = () => {
     const busy = sent.seq !== 0;
-    sendBtn.disabled = !live || busy || over !== "";
-    steerNowBtn.disabled = !live || busy || over !== "" || steerOver;
-    label.textContent = busy && !sent.steerNow ? "Sending…" : "Send";
-    steerLabel.textContent = busy && sent.steerNow ? "Steering…" : "Steer now";
-    for (const [b, mine] of [[sendBtn, !sent.steerNow], [steerNowBtn, sent.steerNow]] as const) {
-      if (busy && mine) b.setAttribute("aria-busy", "true"); else b.removeAttribute("aria-busy");
-    }
+    sendBtn.disabled = !live || busy || over !== "" || (usingSteerNow() && steerOver);
+    label.textContent = busy ? "Sending…" : "Send";
+    if (busy) sendBtn.setAttribute("aria-busy", "true"); else sendBtn.removeAttribute("aria-busy");
   };
   let tooLongShown = ""; // the too-long copy the notice holds, if any
   const measure = () => {
     const m = messageSize(text.value);
     over = m.over;
     steerOver = m.bytes > maxSteerBytes;
-    // Steer now's 1 KiB counts only while it shows; Send's 16 KiB always.
-    const steer = !steerNowBtn.hidden && !over && m.bytes >= maxSteerBytes * 0.8;
-    count.hidden = !over && !steer && m.bytes < nearBytes;
+    const steerLimit = usingSteerNow();
+    const steerNear = steerLimit && !over && m.bytes >= maxSteerBytes * 0.8;
+    count.hidden = !over && !steerNear && m.bytes < nearBytes;
     count.textContent = over === "frame" ? "too long once encoded"
       : over ? `${size(m.bytes - maxMessageBytes)} over 16 KiB`
-      : steer && steerOver ? `${size(m.bytes - maxSteerBytes)} over Steer now's 1 KiB`
-      : steer ? `${size(maxSteerBytes - m.bytes)} left for Steer now`
+      : steerNear && steerOver ? `${size(m.bytes - maxSteerBytes)} over 1 KiB`
+      : steerNear ? `${size(maxSteerBytes - m.bytes)} left for Now (next step)`
       : `${size(maxMessageBytes - m.bytes)} left`;
-    count.dataset.over = String(over !== "" || (steer && steerOver));
-    // The notice says why a button went off, once, and takes it back when it no longer holds.
-    const now = over ? tooLong[over] : steer && steerOver ? tooLongToSteer : "";
-    if (now !== tooLongShown) {
-      if (now) notice.textContent = now;
+    count.dataset.over = String(over !== "" || (steerNear && steerOver));
+    const nowNotice = over ? tooLong[over]
+      : steerNear && steerOver ? (otherHumanDriver() ? tooLongForHolderSteer : tooLongToSteer)
+      : "";
+    if (nowNotice !== tooLongShown) {
+      if (nowNotice) notice.textContent = nowNotice;
       else if (notice.textContent === tooLongShown) notice.textContent = "";
-      tooLongShown = now;
+      tooLongShown = nowNotice;
     }
     sync();
   };
-  // go sends the composer's one act; action builds it, or says why not and returns undefined.
-  const go = (steerNow: boolean, action: () => Record<string, unknown> | undefined) => {
+  const go = (action: () => Record<string, unknown> | undefined) => {
     if (sent.seq || !text.value.trim()) return; // one at a time: the last awaits its ack
     measure();
-    if (over || (steerNow && steerOver)) return;
+    if (over || (usingSteerNow() && steerOver)) return;
     const a = action();
     if (!a) return;
+    const steerNow = a.kind === "steer_now";
     sent = { seq: act(conn, state, a), text: text.value, steerNow };
     if (sent.seq) { notice.textContent = ""; say("", ""); } // an act that went out supersedes the notice
     sync();
   };
-  const sendBtn = button("", "message", () => go(false, () => {
-    const delivery = chosen();
-    if (!delivery) { notice.textContent = choose; return undefined; }
+  const sendBtn = button("", "message", () => go(() => {
+    if (usingSteerNow()) return { kind: "steer_now", text: text.value };
+    const delivery = canSteerMode() && chosen() === "now" ? "steering" : "queued";
     return { kind: "message", text: text.value, delivery };
   }));
   sendBtn.replaceChildren(label, icon("send"));
   sendBtn.classList.add("primary", "send");
-  const steerNowBtn = button("", "steer_now", () => go(true, () => ({ kind: "steer_now", text: text.value })));
-  steerNowBtn.replaceChildren(steerLabel);
-  steerNowBtn.classList.add("steer-now");
-  steerNowBtn.setAttribute("aria-describedby", "four-eyes-notice");
-  steerNowBtn.hidden = true;
   text.oninput = () => { keep(text.value); measure(); };
   text.onkeydown = (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -782,42 +795,66 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   };
   const cue = el("span", { className: "hint steer-cue", hidden: true });
   const write = el("div", { className: "composer-write" });
-  write.append(text, sendBtn, steerNowBtn);
+  write.append(textField, sendBtn);
   const row = el("div", { className: "composer-row" });
-  row.append(group, hint, notice, fourEyes, receipt, cue, count, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
+  row.append(group, hint, notice, cue, fourEyes, receipt, count, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
   root.replaceChildren(write, row);
   if (store && o.roomId && !text.value) {
     try { text.value = store.getItem(draftKey(o.roomId)) ?? ""; } catch { /* no draft */ }
   }
   showHint();
   measure();
-  // The seqs of this human's steering messages, Steer now's included: a receipt names its ref.
+  // The seqs of this human's steering messages, steer_now included: a receipt names its ref.
   const mine = new Set<number>();
+  let prevRunning = false;
+  let wasCanSteerMode = false;
+  let wasViewerDriver = isDriver();
   return {
     refresh() {
-      // Steering needs the token and an agent present now (Q2): with no run it is not offered.
-      const label = steering.closest("label")!;
-      label.hidden = !state.running();
-      steering.disabled = !isDriver() || label.hidden;
-      const steerBlocked = !label.hidden && !isDriver();
-      const blockedReason = steerBlocked && !isSystemDriver()
-        ? "Only the driver can steer the running agent — request the driver token under Session › Driver."
-        : "";
-      label.title = blockedReason;
-      steering.title = blockedReason;
-      cue.hidden = !steerBlocked;
-      cue.textContent = steerBlocked ? steerCue(state.driver) : "";
-      const wasHidden = steerNowBtn.hidden;
-      steerNowBtn.hidden = !canSteerNow();
-      if (wasHidden !== steerNowBtn.hidden) measure(); // its 1 KiB counts only while it shows
-      // A lost token or an ended run picks no other delivery for the human: both prompt or
-      // skip an agent the human meant to reach (R09, reversing review 4.5 I3). The draft stays.
-      if (steering.disabled && steering.checked) {
-        steering.checked = false;
-        showHint();
-        notice.textContent = isDriver() ? noRun : choose;
+      const running = state.running();
+      const canSteer = canSteerMode();
+      const otherHuman = otherHumanDriver();
+      const prevNowChecked = nowRadio.checked;
+
+      const labelWords = running ? runningLabel : idleLabel;
+      fieldLabel.textContent = labelWords;
+      text.setAttribute("aria-label", labelWords);
+      text.placeholder = `${labelWords}…`;
+
+      if (canSteer) {
+        group.hidden = false;
+        nowLabel.hidden = false;
+        cue.hidden = true;
+        cue.textContent = "";
+        if ((!prevRunning || !wasCanSteerMode) && userPicked !== "queued") {
+          nowRadio.checked = true;
+        }
+      } else if (otherHuman) {
+        nowLabel.hidden = true;
+        group.hidden = true;
+        cue.hidden = false;
+        cue.textContent = humanDriverCue(state.driver);
+        if (wasViewerDriver && prevNowChecked) {
+          notice.textContent = `You no longer hold the driver token: sending now queues your note for ${shortPrincipal(state.driver)}.`;
+        }
+      } else {
+        group.hidden = false;
+        nowLabel.hidden = true;
+        cue.hidden = true;
+        cue.textContent = "";
+        if (prevRunning && prevNowChecked && text.value.trim()) {
+          notice.textContent = "No run is on now: your note will queue for the next run.";
+        }
+        queuedRadio.checked = true;
+        if (!running) userPicked = null;
       }
+
+      prevRunning = running;
+      wasCanSteerMode = canSteer;
+      wasViewerDriver = isDriver();
+      showHint();
       showFourEyes();
+      measure();
       root.hidden = you.role === "watcher";
       write.hidden = row.hidden = state.sealed;
     },
@@ -829,9 +866,9 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
           keep("");
           measure();
         }
-        if (sent.steerNow && onSteerSent) {
-          const cb = onSteerSent;
-          onSteerSent = undefined;
+        if (onDraftSent) {
+          const cb = onDraftSent;
+          onDraftSent = undefined;
           cb();
         }
         const outcome = sent.steerNow && f.result && typeof f.result === "object" ? steerNowOutcome(f.result as Record<string, string>) : undefined;
@@ -849,20 +886,21 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
       if (p.kind === "undeliverable") say("error", `Your steer #${p.ref} was not delivered: ${undelivered(p.code)}. Queue it for the next run instead.`);
       else if (p.kind === "delivered") say("ok", `Your steer #${p.ref} reached the agent.`);
     },
-    // A dropped socket leaves no ack to wait for (PendingActs says the act may be lost): both
-    // buttons come back with the connection.
+    // A dropped socket leaves no ack to wait for (PendingActs says the act may be lost):
+    // Send comes back with the connection.
     setLive(on: boolean) {
       live = on;
       if (!on) sent = { seq: 0, text: "", steerNow: false };
       sync();
     },
-    // prefillSteer loads an MCP steer link draft (?steer=<id>) into the composer and focuses it;
-    // onSent runs once a steer_now act is acknowledged.
-    prefillSteer(draftText: string, onSent?: () => void) {
+    // prefillGuide populates and focuses the Guide agent textarea (used by ?steer= drafts and
+    // Team's "Use as agent note") without auto-sending; onSent runs once the next accepted send completes.
+    prefillGuide(draftText: string, onSent?: () => void) {
       text.value = draftText;
       keep(draftText);
-      onSteerSent = onSent;
+      onDraftSent = onSent;
       measure();
+      text.scrollIntoView?.({ block: "nearest" });
       text.focus();
     },
     showSteerNotice(tone: "ok" | "queued" | "error", words: string) {
@@ -870,3 +908,6 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
     },
   };
 }
+
+// mountComposer aliases mountGuideComposer for existing callers and tests.
+export const mountComposer = mountGuideComposer;

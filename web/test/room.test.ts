@@ -327,26 +327,26 @@ describe("the room page", () => {
   });
 
   // Q2: once the run's agent leaves, the page says no run is on, names the last activity,
-  // stops ageing the run and offers no steering.
-  it("says there is no run once the agent leaves, and offers no steering", () => {
+  // stops ageing the run and leaves only Next run active.
+  it("says there is no run once the agent leaves, and falls back to Next run", () => {
     vi.setSystemTime(Date.parse("2026-10-06T10:00:05Z"));
     const p = page();
     p.join(snapshot({ principal: "human:a", role: "owner" }), 0); // human:a drives
-    const steer = () => p.app.querySelector<HTMLInputElement>('input[name="delivery"][value="steering"]')!;
-    const shown = () => !steer().closest("label")!.hidden;
+    const now = () => p.app.querySelector<HTMLInputElement>('input[name="delivery"][value="now"]')!;
+    const shown = () => !now().closest("label")!.hidden;
     p.last().recv(event(1, "message", { kind: "chat", text: "anyone?", delivery: "none" }));
     expect(p.app.querySelector(".now")?.textContent).toBe("No run yet"); // a human's message starts no run
     expect(shown()).toBe(false);
     p.last().recv(event(2, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
     p.last().recv(agent(3, "message", { kind: "chat", text: "on it", delivery: "none" }));
     expect(p.app.querySelector(".now")?.textContent).toBe("on it · just now");
-    expect([shown(), steer().disabled]).toEqual([true, false]);
-    steer().checked = true;
+    expect([shown(), now().disabled, now().checked]).toEqual([true, false, true]);
+    p.app.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "watch the lock";
     p.last().recv(event(4, "participant", { principal: "agent:ikely2yk", change: "left" }));
     expect(p.app.querySelector(".now")?.textContent).toBe("Last: on it · just now");
     expect(p.app.querySelector(".now-hint")?.textContent).toBe("Start one under Session › Run");
-    expect([shown(), steer().disabled]).toEqual([false, true]);
-    expect(p.app.querySelector('input[name="delivery"]:checked')).toBeNull(); // a steer with no run: chosen again
+    expect([shown(), now().disabled]).toEqual([false, false]);
+    expect(p.app.querySelector<HTMLInputElement>('input[name="delivery"]:checked')?.value).toBe("queued");
     expect(p.app.querySelector("#delivery-notice")?.textContent).toMatch(/no run/i);
   });
 
@@ -517,27 +517,26 @@ describe("the room page", () => {
   });
 
   // Review M3: an ack clears what an act said, never the lost token's notice, which
-  // now sits beside the select it is about.
+  // now sits beside the group it is about.
   it("keeps the lost token's notice past the ack of the give that lost it", () => {
     const p = page();
-    p.join(snapshot({ principal: "human:a", role: "owner" }), 0); // human:a drives
+    p.join(live({ principal: "human:a", role: "owner" }), 0); // human:a drives a live run
     const notice = () => p.app.querySelector("footer .act-notice")!.textContent;
     const beside = () => p.app.querySelector("#delivery-notice")!.textContent;
-    p.app.querySelector<HTMLInputElement>('input[name="delivery"][value="steering"]')!.checked = true;
     p.app.querySelector<HTMLInputElement>('[name="giveTo"]')!.value = "human:c";
     p.app.querySelector<HTMLButtonElement>('[data-act="driver_give"]')!.click();
     const give = p.last().sent.at(-1) as { clientSeq: number };
     p.last().recv(event(1, "driver", { from: "human:a", to: "human:c", epoch: 2, reason: "given" }));
-    const choose = "You no longer hold the driver token: choose where this message goes.";
-    expect(beside()).toBe(choose);
+    const handed = "You no longer hold the driver token: sending now queues your note for human:c.";
+    expect(beside()).toBe(handed);
     p.last().recv({ type: "ack", clientSeq: give.clientSeq, seq: 1 });
-    expect(beside()).toBe(choose);
+    expect(beside()).toBe(handed);
     // A refusal is an act's own: the next accepted ack clears it, and only it.
     p.last().recv({ type: "ack", clientSeq: give.clientSeq + 1, rejected: "rate_limited" });
     expect(notice()).toMatch(/^Too many actions/);
     p.last().recv({ type: "ack", clientSeq: give.clientSeq + 2, seq: 2 });
     expect(notice()).toBe("");
-    expect(beside()).toBe(choose);
+    expect(beside()).toBe(handed);
   });
 
   // Re-review N2: a connection the broker accepted proves the room readable, so the
@@ -567,28 +566,21 @@ describe("the room page", () => {
 
   // Re-review N1: a send that went out supersedes every notice, the lost token's too;
   // only an ack is limited to clearing what an act said.
-  it("clears the lost token's notice once the human picks a delivery and sends", () => {
+  it("clears the lost token's notice once the human sends", () => {
     const p = page();
-    p.join(snapshot({ principal: "human:a", role: "owner" }), 0); // human:a drives
+    p.join(live({ principal: "human:a", role: "owner" }), 0); // human:a drives a live run
     const notice = () => p.app.querySelector("#delivery-notice")!.textContent;
-    const radio = (v: string) => p.app.querySelector<HTMLInputElement>(`input[name="delivery"][value="${v}"]`)!;
     const text = p.app.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
     const send = p.app.querySelector<HTMLButtonElement>('[data-act="message"]')!;
-    radio("steering").checked = true;
     p.last().recv(event(1, "driver", { from: "human:a", to: "human:c", epoch: 2, reason: "taken" }));
-    const choose = "You no longer hold the driver token: choose where this message goes.";
-    expect(notice()).toBe(choose);
-    const frames = p.last().sent.length;
-    text.value = "for the room, then";
-    send.click(); // no delivery chosen: refused, and said again
-    expect(p.last().sent).toHaveLength(frames);
-    expect(notice()).toBe(choose);
-    radio("none").checked = true;
+    const handed = "You no longer hold the driver token: sending now queues your note for human:c.";
+    expect(notice()).toBe(handed);
+    text.value = "for the driver, then";
     send.click();
     const msg = p.last().sent.at(-1) as { clientSeq: number; action: unknown };
-    expect(msg.action).toEqual({ kind: "message", text: "for the room, then", delivery: "none" });
+    expect(msg.action).toEqual({ kind: "steer_now", text: "for the driver, then" });
     expect(notice()).toBe("");
-    p.last().recv({ type: "ack", clientSeq: msg.clientSeq, seq: 2 });
+    p.last().recv({ type: "ack", clientSeq: msg.clientSeq, seq: 2, result: { result: "queued", holder: "human:c", ref: 2 } });
     expect(notice()).toBe("");
   });
 
@@ -739,18 +731,19 @@ describe("the room page", () => {
   });
 
   // Review focus 5.
-  it("keeps a steering draft and moves the notice beside the delivery group when the token is lost (review focus 5)", () => {
+  it("keeps a steering draft and names the new driver when the token is lost (review focus 5)", () => {
     const p = page();
-    p.join(snapshot({ role: "collaborator", driver: true }), 0);
+    p.join({ ...live({ role: "collaborator", driver: true }), driver: "human:b" }, 0);
     const dock = p.app.querySelector("footer.page-dock")!;
     const text = dock.querySelector("textarea") as HTMLTextAreaElement;
-    const steer = dock.querySelector('input[name="delivery"][value="steering"]') as HTMLInputElement;
-    text.value = "turn left"; steer.checked = true;
+    const now = dock.querySelector('input[name="delivery"][value="now"]') as HTMLInputElement;
+    text.value = "turn left";
     p.last().recv(event(1, "driver", { from: "human:b", to: "human:c", epoch: 2 }));
     expect(text.value).toBe("turn left");
-    expect(dock.querySelector('input[name="delivery"]:checked')).toBeNull();
-    expect(steer.getAttribute("aria-describedby")).toBe("delivery-notice delivery-hint");
-    expect(dock.querySelector("#delivery-notice")?.textContent).toMatch(/choose where this message goes/);
+    expect(now.closest("label")!.hidden).toBe(true);
+    expect(now.getAttribute("aria-describedby")).toBe("delivery-notice delivery-hint");
+    expect(dock.querySelector("#delivery-notice")?.textContent).toContain("human:c");
+    expect(dock.querySelector<HTMLElement>(".steer-cue")?.textContent).toContain("human:c");
     expect((dock.querySelector('button[data-act="message"]') as HTMLButtonElement).disabled).toBe(false);
   });
 

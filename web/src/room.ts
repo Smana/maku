@@ -9,7 +9,7 @@ import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, mar
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
-import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
+import { hasControls, mountControls, mountGuideComposer, mountStop, rejection, shortPrincipal } from "./controls";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
@@ -236,7 +236,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       },
     } });
   let controls: ReturnType<typeof mountControls> | undefined;
-  let composer: ReturnType<typeof mountComposer> | undefined;
+  let composer: ReturnType<typeof mountGuideComposer> | undefined;
   const steerDraftParam = new URLSearchParams(location.search).get("steer")?.trim() ?? "";
   let steerDraftLoaded = false;
   const say = (text: string) => { notice.textContent = text; };
@@ -461,7 +461,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         controls.refresh();
       }
       if (!composer) {
-        composer = mountComposer(composerEl, sender, state, you, { roomId: id });
+        composer = mountGuideComposer(composerEl, sender, state, you, { roomId: id });
         composer.setLive(connection === "live");
         if (steerDraftParam && !steerDraftLoaded && you.role !== "watcher") {
           steerDraftLoaded = true;
@@ -473,7 +473,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
             if (stopped) return;
             if (res === "expired") target.showSteerNotice("error", "This steer link expired after 10 minutes. Write your steer below.");
             else if (res === "missing") target.showSteerNotice("error", "This steer link is unavailable or belongs to another account.");
-            else target.prefillSteer(res.text, () => { void markSteerDraftSent(id, steerDraftParam, o.get).catch(() => {}); });
+            else target.prefillGuide(res.text, () => { void markSteerDraftSent(id, steerDraftParam, o.get).catch(() => {}); });
           }).catch(() => {});
         }
       }

@@ -47,10 +47,9 @@ describe("the delivery hints", () => {
   // Each hint states what really happens (internal/humanapi/startrun.go, internal/factory/reconciler,
   // internal/bridge/confirm.go): one line, visible, never a tooltip.
   it.each([
-    ["none", /^Posted to the room only\. No agent is prompted; an agent sees it only if it reads the room\.$/],
     ["queued", /^Added to the next run's brief, never a reviewer's\. It does not start a run\.$/],
-    ["steering", /^Reaches the running agent at its next step, without interrupting it\. A step waiting on an approval is rejected\.$/],
-  ])("says what %s does", (value, copy) => {
+    ["now", /^Reaches the running agent at its next step, without interrupting it\. A step waiting on an approval is rejected\.$/],
+  ])("says what %s does when the viewer drives", (value, copy) => {
     const c = setup();
     c.state.apply(event(1, "participant", "system:room-broker", { principal: "agent:r1", change: "joined" }));
     c.composer.refresh();
@@ -59,6 +58,15 @@ describe("the delivery hints", () => {
     expect(hint.textContent).toMatch(copy);
     expect(shown(hint)).toBe(true);
     expect(hint.title).toBe("");
+  });
+
+  it("explains Now (next step) without taking the token under a system driver", () => {
+    const c = setup({ who: you("human:b", "collaborator"), driver: "system:factory" });
+    c.state.apply(event(1, "participant", "system:room-broker", { principal: "agent:r1", change: "joined" }));
+    c.composer.refresh();
+    const hint = c.q("#delivery-hint");
+    expect(hint.textContent).toBe("Reaches the running agent at its next step without taking the driver token.");
+    expect(shown(hint)).toBe(true);
   });
 });
 
@@ -228,16 +236,16 @@ describe("the steer cue and the driver request", () => {
     return { ...c, root, ctl, request, acts: () => sent.map((f) => f.action) };
   }
 
-  it("asks before taking the token from the factory, and points to Steer now first", () => {
+  it("asks before taking the token from the factory, and points to Now (next step) first", () => {
     const c = both("system:factory");
-    expect(c.q(".steer-cue").textContent).toBe("Steer now reaches the running agent at its next step, without the driver token. " +
-      "Request the token (Session › Driver) only to interrupt or drive the room.");
+    expect(c.q("#delivery-hint").textContent).toBe("Reaches the running agent at its next step without taking the driver token.");
+    expect(c.q(".steer-cue").hidden).toBe(true);
     c.request.click();
     expect(c.acts()).toEqual([]); // the first press asks
     expect(c.request.textContent).toBe("confirm: take the token now");
     const note = c.root.querySelector<HTMLElement>(".confirm-note")!;
     expect(shown(note)).toBe(true);
-    expect(note.textContent).toBe("Steer now reaches the agent without the token: take it only to interrupt or drive the room. " +
+    expect(note.textContent).toBe("Now (next step) reaches the agent without the token: take it only to interrupt or drive the room. " +
       "The factory hands you the driver token at once, and its next run waits until you give the token back. " +
       "It returns to the factory if you are disconnected for 2 min or do not act for 15 min.");
     expect(c.request.getAttribute("aria-describedby")).toBe(note.id);
@@ -248,9 +256,9 @@ describe("the steer cue and the driver request", () => {
     expect(c.request.textContent).toBe("Request driver token");
   });
 
-  it("asks a human holder at once, as before", () => {
+  it("asks a human holder at once and names them in the inline steer cue", () => {
     const c = both("human:a");
-    expect(c.q(".steer-cue").textContent).toBe("Steer needs the driver token, held by human:a. Request it under Session › Driver: they can give it to you.");
+    expect(c.q(".steer-cue").textContent).toBe("human:a drives this room — your note queues for them to steer, or waits for the next run. Request the driver token under Session › Driver.");
     c.request.click();
     expect(c.acts()).toEqual([{ kind: "driver_request" }]);
     expect(c.root.querySelector(".confirm-note")).toBeNull();
@@ -267,36 +275,34 @@ describe("the steer cue and the driver request", () => {
   });
 });
 
-describe("Steer now", () => {
+describe("Now (next step) under a system holder", () => {
   // A collaborator in a running room the factory drives (internal/humanapi/acts.go steerNow).
   function steerable() {
     const c = setup({ who: you("human:b", "collaborator"), driver: "system:factory" });
     c.state.apply(event(1, "participant", "system:room-broker", { principal: "agent:r1", change: "joined" }));
     c.composer.refresh();
-    const steerNow = c.q('button[data-act="steer_now"]') as HTMLButtonElement;
-    return { ...c, steerNow };
+    return c;
   }
 
-  it("shares the composer's one act in flight with Send, and Ctrl+Enter stays Send's", () => {
+  it("uses the single Send button and Ctrl+Enter for both Now (next step) and Next run", () => {
     const c = steerable();
-    expect(shown(c.steerNow)).toBe(true);
+    expect(c.dock.querySelector('button[data-act="steer_now"]')).toBeNull();
     c.type("wrong file");
-    c.steerNow.click();
-    c.steerNow.click();
+    c.send.click();
     c.send.click();
     c.ctrlEnter();
     expect(c.sent.map((f) => f.action)).toEqual([{ kind: "steer_now", text: "wrong file" }]);
-    expect(c.steerNow.textContent).toBe("Steering…");
-    expect(c.steerNow.getAttribute("aria-busy")).toBe("true");
+    expect(c.send.textContent).toBe("Sending…");
+    expect(c.send.getAttribute("aria-busy")).toBe("true");
     expect(c.send.disabled).toBe(true);
-    expect(c.send.hasAttribute("aria-busy")).toBe(false); // the busy one is the one that sent
     c.composer.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 9, result: { result: "delivered", runId: "r1", ref: 8 } });
-    expect(c.steerNow.disabled).toBe(false);
-    expect(c.steerNow.textContent).toBe("Steer now");
+    expect(c.send.disabled).toBe(false);
+    expect(c.send.textContent).toBe("Send");
     expect(c.text.value).toBe("");
+    c.pick("queued");
     c.type("a note");
     c.ctrlEnter();
-    expect(c.sent.at(-1)!.action).toEqual({ kind: "message", text: "a note", delivery: "none" });
+    expect(c.sent.at(-1)!.action).toEqual({ kind: "message", text: "a note", delivery: "queued" });
   });
 
   it.each([
@@ -307,7 +313,7 @@ describe("Steer now", () => {
   ])("says what became of it in the one receipt: %o", (result, tone, words) => {
     const c = steerable();
     c.type("wrong file");
-    c.steerNow.click();
+    c.send.click();
     c.composer.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 9, result });
     const receipt = c.q(".steer-receipt");
     expect(receipt.textContent).toBe(words);
@@ -315,45 +321,50 @@ describe("Steer now", () => {
     expect(c.q("#delivery-notice").textContent).toBe("");
   });
 
-  it("takes at most 1 KiB, counted in bytes, while Send keeps its 16 KiB", () => {
+  it("enforces 1 KiB in Now (next step) mode and lifts to 16 KiB when switching to Next run", () => {
     const c = steerable();
     c.type("é".repeat(maxSteerBytes / 2 - 10)); // 1,004 bytes
-    expect(c.q(".composer-count").textContent).toBe("20 bytes left for Steer now");
-    expect(c.steerNow.disabled).toBe(false);
-    c.type("é".repeat(maxSteerBytes / 2 + 1));
-    expect(c.steerNow.disabled).toBe(true);
+    expect(c.q(".composer-count").textContent).toBe("20 bytes left for Now (next step)");
     expect(c.send.disabled).toBe(false);
-    expect(c.q(".composer-count").textContent).toBe("2 bytes over Steer now's 1 KiB");
-    expect(c.q("#delivery-notice").textContent).toBe("Too long for Steer now: it takes at most 1 KiB. Shorten it, or Send it to the queue.");
+    c.type("é".repeat(maxSteerBytes / 2 + 1));
+    expect(c.send.disabled).toBe(true);
+    expect(c.q(".composer-count").textContent).toBe("2 bytes over 1 KiB");
+    expect(c.q("#delivery-notice").textContent).toBe("Too long for Now (next step): it takes at most 1 KiB. Shorten it, or switch to Next run.");
+    // Switching to Next run re-enables Send up to 16 KiB.
+    c.pick("queued");
+    expect(c.send.disabled).toBe(false);
+    expect(c.q("#delivery-notice").textContent).toBe("");
+    c.pick("now");
+    expect(c.send.disabled).toBe(true);
     c.type("short");
-    expect(c.steerNow.disabled).toBe(false);
+    expect(c.send.disabled).toBe(false);
     expect(c.q("#delivery-notice").textContent).toBe("");
     expect(rejection("bad_action", "steer_now")).toMatch(/over 1 KiB/);
   });
 
-  it("names no Steer now in the takeover note when no run is on", () => {
+  it("names no Now (next step) in the takeover note when no run is on", () => {
     expect(takeoverNote("system:factory")).toMatch(/^The factory hands you/);
-    expect(takeoverNote("system:factory", true)).toMatch(/^Steer now reaches the agent without the token/);
+    expect(takeoverNote("system:factory", true)).toMatch(/^Now \(next step\) reaches the agent without the token/);
   });
 
-  it("prefills a steer link draft and reports sent once steer_now is acknowledged", () => {
+  it("prefills a steer link draft via prefillGuide and reports sent once acknowledged", () => {
     const c = steerable();
     let markedSent = 0;
-    c.composer.prefillSteer("use the existing helper instead", () => { markedSent++; });
+    c.composer.prefillGuide("use the existing helper instead", () => { markedSent++; });
     expect(c.text.value).toBe("use the existing helper instead");
-    expect(c.steerNow.disabled).toBe(false);
-    // A rejected steer_now does not mark the draft sent.
-    c.steerNow.click();
+    expect(c.send.disabled).toBe(false);
+    // A rejected send does not mark the draft sent.
+    c.send.click();
     c.composer.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, rejected: "rate_limited" });
     expect(markedSent).toBe(0);
-    // An acknowledged steer_now marks the draft sent once.
-    c.steerNow.click();
+    // An acknowledged send marks the draft sent once.
+    c.send.click();
     c.composer.onAck({ type: "ack", clientSeq: c.sent[1].clientSeq, seq: 9, result: { result: "delivered", runId: "r1", ref: 8 } });
     expect(markedSent).toBe(1);
     expect(c.text.value).toBe("");
-    // A later steer_now does not fire the callback again.
+    // A later send does not fire the callback again.
     c.type("follow up");
-    c.steerNow.click();
+    c.send.click();
     c.composer.onAck({ type: "ack", clientSeq: c.sent[2].clientSeq, seq: 10, result: { result: "delivered", runId: "r1", ref: 9 } });
     expect(markedSent).toBe(1);
   });
