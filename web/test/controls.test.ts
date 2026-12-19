@@ -60,6 +60,29 @@ describe("mountControls", () => {
     expect(c.field<HTMLInputElement>("invitee").value).toBe("");
   });
 
+  it("hints @github-login on the invite field and accepts @github-login alongside human:<sub>", () => {
+    const c = setup(you("human:o", "owner"));
+    const input = c.field<HTMLInputElement>("invitee");
+    expect(input.closest("label")?.textContent).toContain("@github-login");
+    expect(input.getAttribute("aria-label")).toContain("@github-login");
+    expect(input.getAttribute("aria-label")).toContain("human:<sub>");
+    const descId = input.getAttribute("aria-describedby")!;
+    expect(descId).toBeTruthy();
+    const hint = c.root.querySelector(`#${descId}`);
+    expect(hint?.textContent).toContain("@github-login");
+    expect(hint?.textContent).toContain("human:<sub>");
+
+    input.value = "@bob";
+    c.btn("invite")!.click();
+    expect(c.acts()).toEqual([{ kind: "invite", principal: "@bob", memberRole: "collaborator", approver: false }]);
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 6 });
+    expect(input.value).toBe("");
+    expect(rejection("not_linked", "invite")).toContain("GitHub");
+    expect(rejection("not_linked", "invite")).toContain("human:<sub>");
+    expect(rejection("access_unverified", "invite")).toContain("GitHub");
+    expect(rejection("access_unverified", "invite")).not.toMatch(/protected-path push/);
+  });
+
   it("closes the room after a confirmation, and only for an owner", () => {
     const c = setup(you("human:o", "owner"));
     c.btn("close")!.click();

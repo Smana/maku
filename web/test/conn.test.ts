@@ -206,4 +206,21 @@ describe("RoomConnection", () => {
     sockets[1].drop(1006);
     expect(refused).toEqual([1]);
   });
+
+  it("delivers transient presence frames to onPresence without disturbing seq tracking", () => {
+    const seenPresence: { principal: string; login?: string }[][] = [];
+    const sockets: FakeSocket[] = [];
+    const conn = new RoomConnection("3kq7x2ma", {
+      onEvent: () => {},
+      onState: () => {},
+      onStatus: () => {},
+      onPresence: (v) => seenPresence.push(v),
+    }, { socket: (url) => { const s = new FakeSocket(url); sockets.push(s); return s; }, random: () => 0 });
+    conn.connect();
+    sockets[0].open();
+    sockets[0].recv({ type: "transient", presence: [{ principal: "human:alice", login: "alice" }, { principal: "human:bob", login: "bob" }] });
+    sockets[0].recv({ type: "transient" }); // missing presence array ignored
+    expect(seenPresence).toEqual([[{ principal: "human:alice", login: "alice" }, { principal: "human:bob", login: "bob" }]]);
+    expect(conn.counters()).toEqual({ last: 0, gaps: 0, duplicates: 0 });
+  });
 });

@@ -876,6 +876,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .composer-row select { max-width: 100%; }
 .controls .advanced { flex: 1 1 100%; }
 .controls .advanced > summary { cursor: pointer; color: var(--muted-foreground); font-size: var(--text-small); }
+.controls .invite .hint { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--text-small); }
 .members { margin: 0; padding-left: 18px; } .members li { overflow-wrap: anywhere; }
 .stop { margin: 0; }
 .task-cancel .hint { margin: 4px 0 0; color: var(--muted-foreground); font-size: var(--text-small); }
@@ -1132,6 +1133,37 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms a.chip-project { display: inline-block; max-width: 24ch; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--link); text-decoration: none; }
 .rooms a.chip-project:hover { text-decoration: underline; }
 .rooms a.chip-project:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Task author attribution on room rows and project member rows. */
+.rooms .chip-author {
+  display: inline-block; max-width: 24ch; margin-left: 6px; overflow: hidden;
+  text-overflow: ellipsis; vertical-align: bottom;
+  color: var(--muted-foreground); background: transparent; border-color: var(--border);
+}
+/* Follow / Following toggle button on project and room headers. On the project page, Following
+   uses a bordered primary tint so it stays distinct from the solid-primary New task CTA beside it. */
+.follow-sub {
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--hit); padding: 0 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: var(--card); color: var(--card-foreground); font-size: var(--text-small); font-weight: 500;
+}
+.follow-sub[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--primary);
+  font-weight: 700;
+}
+.follow-sub[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
+.follow-sub:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.page-header button.follow-sub {
+  position: relative;
+  min-height: 32px;
+  border-color: color-mix(in srgb, var(--brand-header-foreground) 50%, var(--brand-header));
+}
+.page-header button.follow-sub::after { content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2) 0; }
+.page-header button.follow-sub[aria-pressed="true"] {
+  border-color: var(--primary); background: var(--primary); color: var(--primary-foreground);
+}
+.page-header .chip-presence { color: var(--brand-header-foreground); }
 /* The strip's phase chip (.page-header .chip), on the card's tokens; 50%, so its border holds 3:1 on a card
    and on a hovered row. */
 .rooms .chip-phase {

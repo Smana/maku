@@ -301,4 +301,13 @@ describe("RoomState", () => {
     s.apply({ ...ev(3, "state_changed", { kind: "run_phase", phase: "Running" }), runId: "d2b3c4d5" });
     expect(s.unsandboxed()).toEqual(["a2b3c4d5", "b2b3c4d5"]);
   });
+
+  it("tracks live presence and clears it on state reset", () => {
+    const s = new RoomState();
+    expect(s.presence()).toEqual([]);
+    s.setPresence([{ principal: "human:alice", login: "alice" }, { principal: "human:bob" }]);
+    expect(s.presence()).toEqual([{ principal: "human:alice", login: "alice" }, { principal: "human:bob" }]);
+    s.reset({ driver: "", driverEpoch: 0 }, 1);
+    expect(s.presence()).toEqual([]);
+  });
 });

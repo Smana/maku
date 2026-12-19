@@ -32,6 +32,7 @@ import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
 import { mountStrip } from "./strip";
+import { mountFollowButton } from "./subscription";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { ensureSkipLink, ensureSkipTo, mountPrimaryNav, mountSystemLink } from "./settingslink";
 
@@ -273,6 +274,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let actSaid = "";
   const sayAct = (text: string) => { say((actSaid = text)); };
   const clearAct = () => { if (notice.textContent === actSaid) sayAct(""); };
+  const roomFollow = mountFollowButton({ kind: "room", id, get: o.get, onError: sayAct, onClearError: clearAct });
+  strip.mountFollow(roomFollow.button);
   // Refusals in a row the room list answered without this room (R11); while any, the
   // page says it is checking the room rather than reconnecting.
   let absent = 0;
@@ -308,7 +311,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const latest = state.latest();
     strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
       sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
-      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
+      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat,
+      presence: state.presence() });
     setup.update({ roomId: id, summary: sum, snap, driver: state.driver, dashboards, running: state.running() });
     pane.sync();
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
@@ -374,6 +378,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const loadSummary = () => {
     refreshTimer = undefined;
     const n = ++requested;
+    const followEpoch = roomFollow.epoch();
     void roomLessons.refresh();
     void roomSkills.refresh();
     fetchSummary(id, o.get).then((sum) => {
@@ -386,6 +391,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
+        if (sum.status.following !== undefined) roomFollow.set(sum.status.following, { ifEpoch: followEpoch });
         refreshStrip(sum); // a strip that throws leaves the rail's blocks as they were
         renderEvidence(setup.evidence, sum, (run) => { void runView.select(run, true); });
         renderPolicy(setup.policy, sum);
@@ -436,6 +442,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       checking = false;
       showBanner();
       state.reset(s, throughSeq);
+      if (s.following !== undefined) roomFollow.set(s.following, { inherited: Boolean(s.followInherited) });
       needsPanelView.refresh();
       showSandbox();
       refreshStrip();
@@ -516,6 +523,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       needsPanelView.onAck(f);
       needsPanelView.refresh();
     },
+    onPresence: (viewers) => {
+      state.setPresence(viewers);
+      refreshStrip();
+    },
     // Refused before it opened: an expired session (a 401 from the list signs in
     // again), a broker restarting, or a room this caller cannot read. Only the list
     // tells the last apart, and it says the same of a room that does not exist: no
@@ -565,6 +576,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     onStatus: (s) => {
       footer.dataset.status = s.startsWith("reconnecting") ? "reconnecting" : s;
       connection = s;
+      if (s !== "live") state.setPresence([]);
       showStatus();
       showBanner();
       composer?.setLive(s === "live");

@@ -8,8 +8,9 @@
 import { api, SignInRequired } from "./api";
 import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
 import { el, renderFetchError } from "./controls";
-import { cell, statusCell, type RowStatus } from "./rooms-table";
+import { authorChip, cell, statusCell, type RowStatus } from "./rooms-table";
 import { mountShell } from "./shell";
+import { mountFollowButton } from "./subscription";
 import { ago, safeLink, usd } from "./summary";
 import type { ThemeController } from "./theme";
 
@@ -18,7 +19,7 @@ export interface ProjectProgress { done: number; total: number }
 // One row of GET /api/projects (docs/reference/api.md): the counts cover the members the viewer sees.
 export interface ProjectRow {
   id: string; title: string; url: string; repository: string; issue: number; state: string;
-  repositories: number; progress: ProjectProgress; needsYou: number; open: number;
+  repositories: number; progress: ProjectProgress; needsYou: number; open: number; following?: boolean;
 }
 
 export interface ProjectPullRequest { repository: string; number: number; state: string; url: string }
@@ -26,7 +27,7 @@ export interface ProjectPullRequest { repository: string; number: number; state:
 // A member of a project: room is its newest task's room, status that room's status line (absent
 // once the room is gone), project the id of a nested project when the member is itself an umbrella.
 export interface ProjectMember {
-  issue: number; title: string; url: string; state: string; room?: string; status?: RowStatus; needsYou: boolean;
+  issue: number; title: string; url: string; state: string; room?: string; author?: string; status?: RowStatus; needsYou: boolean;
   pullRequests?: ProjectPullRequest[]; costMicroUSD: number; project?: string;
 }
 
@@ -36,7 +37,7 @@ export interface ProjectGroup { repository: string; members: ProjectMember[] }
 export interface ProjectView {
   schema: "project/v1"; id: string; title: string; url: string; repository: string; issue: number; state: string;
   closedAt?: string; observedAt?: string; progress: ProjectProgress; needsYou: number; costMicroUSD?: number;
-  restricted: number; unserved: number; truncated: number; groups: ProjectGroup[];
+  restricted: number; unserved: number; truncated: number; following?: boolean; groups: ProjectGroup[];
 }
 
 // A project's id, as the broker names it.
@@ -190,6 +191,8 @@ function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
     name.append(safeLink(text, m.url));
   }
   if (m.needsYou) name.append(" ", el("span", { className: "needs-pill", textContent: "Needs you" }));
+  const by = authorChip(m.author);
+  if (by) name.append(" ", by);
   const prs = cell("td");
   const links = el("span", { className: "pr-links" });
   for (const pr of m.pullRequests ?? []) {
@@ -287,21 +290,30 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   const tools = el("div", { className: "list-tools" });
+  const follow = mountFollowButton({
+    kind: "project",
+    id,
+    initial: first.view.following,
+    get,
+    onError: (msg) => { notice.textContent = msg; },
+    onClearError: () => { notice.textContent = ""; },
+  });
   // New task files into this project: the Rooms page's form, opened with the project named.
   const newTask = el("a", { className: "project-new-task", textContent: "New task", href: `/?new=1&into=${encodeURIComponent(id)}` });
   newTask.dataset.act = "new-task";
-  tools.append(notice, newTask);
+  tools.append(follow.button, newTask, notice);
   const body = el("div", { className: "project" });
   shell.main.append(tools, body);
   const h1 = shell.header.querySelector("h1");
   const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
   // paint leaves the DOM, and so the focus, alone when a refresh changes nothing.
   let shown = "";
-  const paint = (v: ProjectView) => {
+  const paint = (v: ProjectView, followEpoch?: number) => {
     document.title = `${v.title} · Maku projects`;
     if (h1) h1.textContent = v.title;
     if (crumb) crumb.textContent = v.title;
     newTask.hidden = v.state !== "open"; // a closed project takes no new work
+    follow.set(Boolean(v.following), followEpoch !== undefined ? { ifEpoch: followEpoch } : undefined);
     const at = now();
     const key = JSON.stringify([v, staleWords(v.observedAt, at)]);
     if (key === shown) return;
@@ -310,10 +322,11 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   };
   paint(first.view);
   mountAutoRefresh(tools, async () => {
+    const followEpoch = follow.epoch();
     const next = await read();
     if ("view" in next) {
       notice.textContent = "";
-      paint(next.view);
+      paint(next.view, followEpoch);
       return true;
     }
     notice.textContent = "missing" in next ? "This project is gone, or you can no longer read it." : next.error;
