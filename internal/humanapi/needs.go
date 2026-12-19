@@ -104,6 +104,10 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	if f.project != "" {
 		_, inProject = s.projectScope(ctx, p, f.project, nil)
 	}
+	var mentions *mentionLoader
+	if !f.roomScoped && s.Mentions != nil {
+		mentions = &mentionLoader{s: s, p: p, roomFilter: f.room}
+	}
 	for i := range rooms.Items {
 		room := &rooms.Items[i]
 		repo := room.Spec.Repository
@@ -143,7 +147,13 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 		if inProject != nil && !inProject[room.Name] {
 			continue
 		}
-		need, read := s.needsFor(ctx, room, p, sub, f.roomScoped)
+		var need []summary.Need
+		var read bool
+		if mentions != nil {
+			need, read = s.needsFor(ctx, room, p, sub, f.roomScoped, needsRead{mentions: mentions.forRoom(actx, room)})
+		} else {
+			need, read = s.needsFor(ctx, room, p, sub, f.roomScoped)
+		}
 		if stub, ok := s.chatStubOf(stubAs, room); ok {
 			// A restricted room is named, never described: its needs carry its title and repository.
 			if len(need) > 0 {

@@ -177,6 +177,7 @@ func TestEveryNeedKindHasAType(t *testing.T) {
 	}
 	wantMap := map[string]string{
 		summary.NeedQuestion:         summary.TypeQuestion,
+		summary.NeedMention:          summary.TypeQuestion,
 		summary.NeedPlanConfirmation: summary.TypePlan,
 		summary.NeedPlanReview:       summary.TypePlan,
 		summary.NeedMerge:            summary.TypeReview,
@@ -228,6 +229,47 @@ func TestEveryNeedKindHasAType(t *testing.T) {
 	recIn.Facts = &envelope.TaskFacts{Phase: "Escalated", Reason: "budget_reached", Issue: prIn.Facts.Issue}
 	if got := summary.Items(recIn); len(got) != 1 || got[0].Act != "retry" || got[0].Type != summary.TypeFailed {
 		t.Fatalf("recovery = %+v", got)
+	}
+}
+
+// Phase G5: one entry per task (its most urgent type), ordered question, plan, review, blocked, failed.
+func TestNeedMentionRanking(t *testing.T) {
+	items := []summary.Need{
+		{Room: "r2222222", Kind: summary.NeedPlanReview, ID: "20"},
+		{Room: "r1111111", Kind: summary.NeedMention, ID: "5"},
+		{Room: "r1111111", Kind: summary.NeedQuestion, ID: "10"},
+		{Room: "r3333333", Kind: summary.NeedMention, ID: "8"},
+		{Room: "r4444444", Kind: summary.NeedMerge, ID: "40"},
+	}
+	ordered := summary.Ordered(items)
+	var orderedKeys []string
+	for _, n := range ordered {
+		orderedKeys = append(orderedKeys, n.Key())
+	}
+	wantOrdered := []string{
+		"r1111111/question/10",
+		"r1111111/mention/5",
+		"r3333333/mention/8",
+		"r2222222/plan_review/20",
+		"r4444444/merge/40",
+	}
+	if !slices.Equal(orderedKeys, wantOrdered) {
+		t.Fatalf("Ordered = %v, want %v", orderedKeys, wantOrdered)
+	}
+	// Inbox deduplicates per room: question beats mention in r1111111, mention stays in r3333333.
+	inbox := summary.Inbox(items)
+	var inboxKeys []string
+	for _, n := range inbox {
+		inboxKeys = append(inboxKeys, n.Key())
+	}
+	wantInbox := []string{
+		"r1111111/question/10",
+		"r3333333/mention/8",
+		"r2222222/plan_review/20",
+		"r4444444/merge/40",
+	}
+	if !slices.Equal(inboxKeys, wantInbox) {
+		t.Fatalf("Inbox = %v, want %v", inboxKeys, wantInbox)
 	}
 }
 

@@ -1274,3 +1274,45 @@ func TestSubscriptionMetric(t *testing.T) {
 		t.Errorf("unbounded label leaked into metrics:\n%s", body)
 	}
 }
+
+func TestTeamCommentAndMentionMetrics(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TeamComment(ctx, "web", "accepted")
+	s.TeamComment(ctx, "cli", "refused")
+	s.TeamComment(ctx, "slack", "duplicate")
+	s.TeamComment(ctx, "slack", "restricted")
+	s.TeamComment(ctx, "bogus", "weird")
+	s.Mention(ctx, "web", "recorded", 2)
+	s.Mention(ctx, "cli", "recorded", 1)
+	s.Mention(ctx, "web", "read", 3)
+	s.Mention(ctx, "web", "read", 0) // zero is a no-op
+	s.Mention(ctx, "bogus", "weird", 1)
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_team_comments_total{outcome="accepted",via="web"} 1`,
+		`maku_rooms_team_comments_total{outcome="refused",via="cli"} 1`,
+		`maku_rooms_team_comments_total{outcome="duplicate",via="slack"} 1`,
+		`maku_rooms_team_comments_total{outcome="restricted",via="slack"} 1`,
+		`maku_rooms_team_comments_total{outcome="other",via="other"} 1`,
+		`maku_rooms_mentions_total{outcome="recorded",via="web"} 2`,
+		`maku_rooms_mentions_total{outcome="recorded",via="cli"} 1`,
+		`maku_rooms_mentions_total{outcome="read",via="web"} 3`,
+		`maku_rooms_mentions_total{outcome="other",via="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "bogus") || strings.Contains(body, "weird") {
+		t.Errorf("unbounded label leaked into metrics:\n%s", body)
+	}
+}

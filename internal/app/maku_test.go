@@ -316,6 +316,49 @@ func TestMakuPostAndFork(t *testing.T) {
 	}
 }
 
+func TestMakuComment(t *testing.T) {
+	b := newMakuBroker(t)
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"comment", "3kq7x2ma", "Hey @bob please check"}); err != nil {
+		t.Fatalf("comment single arg: %v", err)
+	}
+	if err := r.Run(t.Context(), []string{"comment", "3kq7x2ma", "split", "words", "@carol"}); err != nil {
+		t.Fatalf("comment multi arg: %v", err)
+	}
+	b.mu.Lock()
+	gotActs := slices.Clone(b.acts)
+	gotBearers := slices.Clone(b.bearer)
+	b.mu.Unlock()
+	want := []string{
+		`{"kind":"team_comment","text":"Hey @bob please check"}`,
+		`{"kind":"team_comment","text":"split words @carol"}`,
+	}
+	if len(gotActs) != len(want) {
+		t.Fatalf("got %d acts, want %d", len(gotActs), len(want))
+	}
+	for i, w := range want {
+		if raw, _ := json.Marshal(gotActs[i]); string(raw) != w || gotBearers[i] != "Bearer tok-dev" {
+			t.Errorf("act %d: %s (%s), want %s", i, raw, gotBearers[i], w)
+		}
+	}
+	if !strings.Contains(out.String(), "seq 43") {
+		t.Fatalf("output lacks seq 43:\n%s", out.String())
+	}
+
+	// Missing args or whitespace-only text are refused before dialing.
+	for _, bad := range [][]string{{"comment"}, {"comment", "3kq7x2ma"}, {"comment", "3kq7x2ma", "   "}} {
+		if err := r.Run(t.Context(), bad); err == nil {
+			t.Errorf("%v: accepted, want error", bad)
+		}
+	}
+
+	// Help lists comment as an everyday command.
+	helpOut, err := runHelp(t, "help", "comment")
+	if err != nil || !strings.HasPrefix(helpOut, "  comment <room> <text>") {
+		t.Fatalf("help comment = (%q, %v)", helpOut, err)
+	}
+}
+
 func TestMakuQueue(t *testing.T) {
 	b := newMakuBroker(t)
 	b.summary = `{"apiVersion":"summary/v1","room":"3kq7x2ma","queued":{"untrusted":true,"items":[{"ref":7,"author":"human:dev","text":"fix typo\u001b[2J"}]}}`

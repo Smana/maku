@@ -67,6 +67,11 @@ type Redactor interface {
 	Payload(ctx context.Context, raw json.RawMessage) (json.RawMessage, []string, error)
 }
 
+// MentionRecorder records @mentions extracted from a team_comment event. *store.Store implements it.
+type MentionRecorder interface {
+	RecordMentions(ctx context.Context, roomID string, seq int64, authorLogin string, targets []string) (int, error)
+}
+
 // Action is an act frame's action (docs/api.md, Actions).
 type Action struct {
 	Kind           string   `json:"kind"`
@@ -154,9 +159,20 @@ type Actor struct {
 	OnReject func(ctx context.Context, reason string)
 	// OnSteer counts one steer_now attempt (rooms_steers_total{via, outcome}).
 	OnSteer func(ctx context.Context, via, outcome string)
+	// OnTeamComment counts one team_comment write attempt (rooms_team_comments_total{via, outcome}).
+	OnTeamComment func(ctx context.Context, via, outcome string)
+	// OnMention counts @mentions recorded from team_comment acts (rooms_mentions_total{via, outcome}).
+	OnMention func(ctx context.Context, via, outcome string, count int64)
 	// OnDecided observes a human decision's wait since its request
 	// (rooms_approval_decision_seconds).
 	OnDecided func(time.Duration)
+	// Mentions records @mentions extracted from team_comment events (best-effort after append).
+	// Server.Routes wires it from Server.Mentions when unset.
+	Mentions MentionRecorder
+	// AuthorLogin resolves p's linked GitHub login in room for team_comment author attribution
+	// and self-mention exclusion when Standing did not populate Login (for example, admins).
+	// Server.Routes wires it from Identity when unset.
+	AuthorLogin func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) string
 	// Now is the clock OnDecided's wait is measured on; nil means time.Now. Server.Routes
 	// hands it the Server's own when this one is unset.
 	Now func() time.Time
@@ -258,7 +274,7 @@ func (a *Actor) allow(limiters *map[string]*rate.Limiter, principal string, r ra
 }
 
 var kinds = map[string]policy.Action{"remove_queued": policy.RemoveQueued, "replace_queued": policy.RemoveQueued, "promote_queued": policy.PromoteQueued,
-	"steer_now": policy.SteerNow,
+	"steer_now": policy.SteerNow, "team_comment": policy.TeamComment,
 	"interrupt": policy.Interrupt, "driver_request": policy.DriverRequest, "driver_give": policy.DriverGive,
 	"driver_take": policy.DriverTake, "start_run": policy.StartRun, "invite": policy.Invite, "close": policy.Close,
 	"decide": policy.Decide, "fork": policy.Fork,
@@ -351,6 +367,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 			if act.Kind == "steer_now" {
 				a.recordSteer(ctx, via, "refused")
 			}
+			if act.Kind == "team_comment" {
+				a.recordTeamComment(ctx, teamCommentMetricVia(via), "refused")
+			}
 			if errors.Is(standErr, ghidentity.ErrInactive) {
 				return reject(rejectNotPermitted)
 			}
@@ -368,6 +387,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		if act.Kind == "steer_now" {
 			a.recordSteer(ctx, via, "refused")
 		}
+		if act.Kind == "team_comment" {
+			a.recordTeamComment(ctx, teamCommentMetricVia(via), "refused")
+		}
 		return reject(rejectNotPermitted)
 	}
 	if roomActKinds[act.Kind] && !a.roomActEnabled(act.Kind) {
@@ -379,6 +401,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if st.Sealed && act.Kind != "retry" && (act.Kind != "fork" || sub.Role < policy.Owner) {
 		if act.Kind == "steer_now" {
 			a.recordSteer(ctx, via, "refused")
+		}
+		if act.Kind == "team_comment" {
+			a.recordTeamComment(ctx, teamCommentMetricVia(via), "refused")
 		}
 		return reject(rejectSealed)
 	}
@@ -415,6 +440,8 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		ack.Result, why = a.approve(ctx, p, room, act)
 	case "steer_now":
 		ev, ack.Result, why = a.steerNow(ctx, p, room, st, sub, act, via, d)
+	case "team_comment":
+		ev, why = a.teamComment(ctx, p, room, gh, act, via, d)
 	default:
 		ev, why = a.dispatch(ctx, p, room, st, act, via, d)
 	}
@@ -843,6 +870,118 @@ func (a *Actor) recordSteer(ctx context.Context, via, outcome string) {
 	if a.OnSteer != nil {
 		a.OnSteer(ctx, via, outcome)
 	}
+}
+
+func (a *Actor) recordTeamComment(ctx context.Context, via, outcome string) {
+	if a.OnTeamComment != nil {
+		a.OnTeamComment(ctx, via, outcome)
+	}
+}
+
+func (a *Actor) recordMention(ctx context.Context, via, outcome string, count int64) {
+	if a.OnMention != nil && count > 0 {
+		a.OnMention(ctx, via, outcome, count)
+	}
+}
+
+func teamCommentVia(via string) (string, bool) {
+	switch via {
+	case ViaWeb:
+		return "web", true
+	case ViaCLI, "cli":
+		return "cli", true
+	case "slack":
+		return "slack", true
+	default:
+		return "", false
+	}
+}
+
+func teamCommentMetricVia(via string) string {
+	if v, ok := teamCommentVia(via); ok {
+		return v
+	}
+	return "other"
+}
+
+// teamComment appends a human-only team discussion message (D4, D5, D15): never queued, never
+// steered, never exposed to agent room_read or briefs, and refused from MCP surfaces. Text is
+// validated and redacted before mention extraction and persistence; mentions are stored best-effort.
+func (a *Actor) teamComment(ctx context.Context, p authn.Principal, room *v1alpha1.Room, gh policy.GitHubStanding, act Action, via string, d envelope.Draft) (envelope.Event, string) {
+	cv, ok := teamCommentVia(via)
+	if !ok {
+		a.recordTeamComment(ctx, "other", "refused")
+		return envelope.Event{}, rejectNotPermitted
+	}
+	delivery := envelope.DeliveryNone
+	if act.Delivery != "" {
+		delivery = envelope.Delivery(act.Delivery)
+	}
+	payload := envelope.MessagePayload{
+		Kind:     envelope.KindTeamComment,
+		Text:     act.Text,
+		Delivery: delivery,
+		Via:      cv,
+	}
+	if err := payload.ValidateTeamComment(); err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, rejectBadAction
+	}
+	d.Type, d.Payload = envelope.Message, envelope.Must(payload)
+	d, err := a.redacted(ctx, d)
+	if err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, rejectLogUnavailable
+	}
+	var stored envelope.MessagePayload
+	if err := json.Unmarshal(d.Payload, &stored); err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, rejectLogUnavailable
+	}
+	authorLogin := strings.ToLower(strings.TrimSpace(gh.Login))
+	if authorLogin == "" && a.AuthorLogin != nil {
+		authorLogin = strings.ToLower(strings.TrimSpace(a.AuthorLogin(ctx, room, p)))
+	}
+	if !validHumanGitHubLogin(authorLogin) {
+		authorLogin = ""
+	}
+	rawMentions := envelope.ExtractMentions(stored.Text)
+	var mentions []string
+	for _, m := range rawMentions {
+		if authorLogin != "" && m == authorLogin {
+			continue
+		}
+		mentions = append(mentions, m)
+	}
+	if len(mentions) > 0 {
+		stored.Mentions = mentions
+		if err := stored.ValidateTeamComment(); err != nil {
+			a.recordTeamComment(ctx, cv, "refused")
+			return envelope.Event{}, rejectBadAction
+		}
+		d.Payload = envelope.Must(stored)
+	}
+	ev, dup, err := a.Log.Append(ctx, d)
+	if err != nil {
+		a.recordTeamComment(ctx, cv, "refused")
+		return envelope.Event{}, reason(err)
+	}
+	if dup {
+		a.recordTeamComment(ctx, cv, "duplicate")
+		return ev, ""
+	}
+	a.recordTeamComment(ctx, cv, "accepted")
+	if len(mentions) > 0 && a.Mentions != nil {
+		n, merr := a.Mentions.RecordMentions(ctx, room.Name, ev.Seq, authorLogin, mentions)
+		if merr != nil {
+			if a.Logger != nil {
+				a.Logger.WarnContext(ctx, "team comment appended, mentions not recorded", "room", room.Name, "seq", ev.Seq, errAttr(merr))
+			}
+		} else if n > 0 {
+			a.recordMention(ctx, cv, "recorded", int64(n))
+		}
+	}
+	return ev, ""
 }
 
 func (a *Actor) takeSteerSlot(runID, principal string) bool {

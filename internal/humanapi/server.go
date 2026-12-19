@@ -180,6 +180,9 @@ type Server struct {
 	// Subscriptions persists per-principal follow/mute choices on rooms and projects.
 	// Nil refuses subscription writes as unavailable and leaves Following false.
 	Subscriptions SubscriptionStore
+	// Mentions persists per-login unread @mentions from team_comment events and reads recent team
+	// comments. Nil refuses mark-read as unavailable and omits mention inbox items.
+	Mentions MentionStore
 	// SponsoredRepositories is each sponsored principal's repository upper bound, keyed by its
 	// principal id system:<name> (human.mcp.sponsored[].repositories): the only reach it has into
 	// a family's children.
@@ -368,6 +371,18 @@ func (s *Server) Routes() http.Handler {
 	if s.Actor != nil && s.Actor.ResolveGitHubLogin == nil {
 		s.Actor.ResolveGitHubLogin = s.resolveGitHubLogin // D16: @github-login invites
 	}
+	if s.Actor != nil && s.Actor.Mentions == nil && s.Mentions != nil {
+		s.Actor.Mentions = s.Mentions
+	}
+	if s.Actor != nil && s.Actor.AuthorLogin == nil {
+		s.Actor.AuthorLogin = s.actorAuthorLogin
+	}
+	if s.Actor != nil && s.Actor.OnTeamComment == nil && s.Metrics != nil {
+		s.Actor.OnTeamComment = s.Metrics.TeamComment
+	}
+	if s.Actor != nil && s.Actor.OnMention == nil && s.Metrics != nil {
+		s.Actor.OnMention = s.Metrics.Mention
+	}
 	if s.Actor != nil && s.Actor.RoomActs == nil && s.RoomActs != nil {
 		s.Actor.RoomActs = s.RoomActs
 	}
@@ -427,6 +442,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/handoffs/{id}/links", s.handoffLinksRoute)
 	mux.HandleFunc("GET /api/rooms/{id}/summary", s.roomSummary)
 	mux.HandleFunc("GET /api/rooms/{id}/brief", s.roomBriefRoute)
+	mux.HandleFunc("GET /api/rooms/{id}/participants", s.roomParticipants)
+	mux.HandleFunc("POST /api/rooms/{id}/mentions/read", s.markMentionsRead)
 	mux.HandleFunc("GET /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftGet)
 	mux.HandleFunc("DELETE /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftSent)
 	mux.HandleFunc("POST /api/rooms/{id}/resume", s.roomResumeRoute)

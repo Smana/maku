@@ -58,6 +58,7 @@ type actLog struct {
 	// replica would between an act's read and its write.
 	onRoom     func(*store.RoomState)
 	appendErr  error
+	appendDup  bool
 	queueErr   error
 	pendingErr error
 	recordErrs int // how many RecordRunRequest calls fail first
@@ -127,6 +128,9 @@ func (l *actLog) Append(_ context.Context, d envelope.Draft) (envelope.Event, bo
 	defer l.mu.Unlock()
 	if l.appendErr != nil {
 		return envelope.Event{}, false, l.appendErr
+	}
+	if l.appendDup {
+		return envelope.Event{Seq: max(int64(1), int64(len(l.drafts))), RoomID: d.RoomID}, true, nil
 	}
 	return l.appendLocked(d), false, nil
 }
@@ -1682,4 +1686,239 @@ func TestSteerNowStaleEpochFallsBackToQueued(t *testing.T) {
 	if len(log.queue) != 1 || log.queue[0].State != "queued" {
 		t.Fatalf("queue = %+v", log.queue)
 	}
+}
+
+type fakeMentionRecorder struct {
+	mu    sync.Mutex
+	calls []recordedMention
+	err   error
+}
+
+type recordedMention struct {
+	roomID      string
+	seq         int64
+	authorLogin string
+	targets     []string
+}
+
+func (f *fakeMentionRecorder) RecordMentions(_ context.Context, roomID string, seq int64, authorLogin string, targets []string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return 0, f.err
+	}
+	f.calls = append(f.calls, recordedMention{
+		roomID:      roomID,
+		seq:         seq,
+		authorLogin: authorLogin,
+		targets:     slices.Clone(targets),
+	})
+	return len(targets), nil
+}
+
+func TestTeamCommentAct(t *testing.T) {
+	t.Run("watcher posts from web with redaction and self-mention excluded", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		a.Standing = func(_ context.Context, _ *v1alpha1.Room, _ authn.Principal) (policy.GitHubStanding, error) {
+			return policy.GitHubStanding{Login: "Alice", CanRead: true}, nil
+		}
+		var comments, mentions []string
+		a.OnTeamComment = func(_ context.Context, via, outcome string) { comments = append(comments, via+":"+outcome) }
+		a.OnMention = func(_ context.Context, via, outcome string, count int64) {
+			mentions = append(mentions, fmt.Sprintf("%s:%s:%d", via, outcome, count))
+		}
+
+		// human:watch has no Room CR member entry (Watcher via agents-member + CanRead).
+		f := act(a, room, "human:watch", 1, nil, Action{
+			Kind: "team_comment",
+			Text: "Hey @Alice, please check @Bob and @carol (token SECRET) and `@ignored`",
+		})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("watcher team_comment = %+v, want accepted", f)
+		}
+		if len(log.queue) != 0 {
+			t.Fatalf("team_comment must never enqueue: queue = %+v", log.queue)
+		}
+		if len(log.drafts) != 1 {
+			t.Fatalf("drafts = %d, want 1", len(log.drafts))
+		}
+		d := log.drafts[0]
+		if d.Type != envelope.Message || !slices.Equal(d.Redactions, []string{"test"}) {
+			t.Fatalf("draft type/redactions = (%s, %v), want (message, [test])", d.Type, d.Redactions)
+		}
+		var p envelope.MessagePayload
+		if err := json.Unmarshal(d.Payload, &p); err != nil {
+			t.Fatalf("unmarshal payload: %v", err)
+		}
+		if p.Kind != envelope.KindTeamComment || p.Delivery != envelope.DeliveryNone || p.Via != "web" {
+			t.Fatalf("payload = %+v, want team_comment/none/web", p)
+		}
+		if strings.Contains(p.Text, "SECRET") || !strings.Contains(p.Text, "[REDACTED:test]") {
+			t.Fatalf("payload text not redacted: %q", p.Text)
+		}
+		if !slices.Equal(p.Mentions, []string{"bob", "carol"}) {
+			t.Fatalf("mentions = %v, want [bob carol] (self @Alice excluded)", p.Mentions)
+		}
+		if len(rec.calls) != 1 || rec.calls[0].roomID != room.Name || rec.calls[0].seq != f.Seq ||
+			rec.calls[0].authorLogin != "alice" || !slices.Equal(rec.calls[0].targets, []string{"bob", "carol"}) {
+			t.Fatalf("recorded mentions = %+v", rec.calls)
+		}
+		if !slices.Equal(comments, []string{"web:accepted"}) || !slices.Equal(mentions, []string{"web:recorded:2"}) {
+			t.Fatalf("metrics comments=%v mentions=%v", comments, mentions)
+		}
+	})
+
+	t.Run("cli normalizes via to cli without machineText wrapper", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		a.AuthorLogin = func(_ context.Context, _ *v1alpha1.Room, _ authn.Principal) string { return "admin-user" }
+		var comments []string
+		a.OnTeamComment = func(_ context.Context, via, outcome string) { comments = append(comments, via+":"+outcome) }
+
+		raw, _ := json.Marshal(Action{Kind: "team_comment", Text: "Heads up @bob and @admin-user"})
+		p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:adm", Groups: []string{"agents-admin"}}
+		f := a.Handle(context.Background(), p, false, "cli1", room, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: raw})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("cli team_comment = %+v", f)
+		}
+		var payload envelope.MessagePayload
+		_ = json.Unmarshal(log.drafts[0].Payload, &payload)
+		if payload.Via != "cli" || payload.Text != "Heads up @bob and @admin-user" {
+			t.Fatalf("cli payload = %+v, want via=cli and unwrapped text", payload)
+		}
+		if !slices.Equal(payload.Mentions, []string{"bob"}) {
+			t.Fatalf("cli mentions = %v, want [bob]", payload.Mentions)
+		}
+		if !slices.Equal(comments, []string{"cli:accepted"}) {
+			t.Fatalf("comments metric = %v", comments)
+		}
+	})
+
+	t.Run("refusals: mcp, sponsored, non-human, sealed, invalid payloads", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			p      authn.Principal
+			via    string
+			sealed bool
+			action Action
+			want   string
+		}{
+			{
+				name:   "mcp is refused per D15",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:col", Groups: []string{"agents-member"}},
+				via:    ViaMCP,
+				action: Action{Kind: "team_comment", Text: "hi"},
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "sponsored caller is refused",
+				p:      authn.Principal{Kind: envelope.ActorSystem, ID: "system:slack", Sponsored: true},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi"},
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "non-human agent is refused",
+				p:      authn.Principal{Kind: envelope.ActorAgent, ID: "agent:run1"},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi"},
+				want:   rejectNotPermitted,
+			},
+			{
+				name:   "sealed room is refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:own", Groups: []string{"agents-admin"}},
+				via:    ViaWeb,
+				sealed: true,
+				action: Action{Kind: "team_comment", Text: "late note"},
+				want:   rejectSealed,
+			},
+			{
+				name:   "empty text refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "   "},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "control char refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "bad\x07bell"},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "oversized text refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: strings.Repeat("a", envelope.MaxHumanMessage+1)},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "queued delivery refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi", Delivery: "queued"},
+				want:   rejectBadAction,
+			},
+			{
+				name:   "steering delivery refused",
+				p:      authn.Principal{Kind: envelope.ActorHuman, ID: "human:watch", Groups: []string{"agents-member"}},
+				via:    ViaWeb,
+				action: Action{Kind: "team_comment", Text: "hi", Delivery: "steering"},
+				want:   rejectBadAction,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				a, log, room := fixture("system:factory")
+				log.st.Sealed = tc.sealed
+				var outcomes []string
+				a.OnTeamComment = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+				raw, _ := json.Marshal(tc.action)
+				f := a.HandleVia(context.Background(), tc.p, tc.via, "s1", room, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: raw})
+				if f.Rejected != tc.want {
+					t.Fatalf("got rejected %q, want %q", f.Rejected, tc.want)
+				}
+				if len(log.drafts) != 0 {
+					t.Fatalf("refused team_comment appended %d drafts", len(log.drafts))
+				}
+				if len(outcomes) != 1 || !strings.HasSuffix(outcomes[0], ":refused") {
+					t.Fatalf("outcomes = %v, want one :refused", outcomes)
+				}
+			})
+		}
+	})
+
+	t.Run("mention store error is best-effort and logs without leaking text", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		var logBuf bytes.Buffer
+		a.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
+		a.Mentions = &fakeMentionRecorder{err: errors.New("db down")}
+		f := act(a, room, "human:watch", 1, nil, Action{Kind: "team_comment", Text: "ping @bob secret-body-xyz"})
+		if f.Rejected != "" || f.Seq == 0 || len(log.drafts) != 1 {
+			t.Fatalf("expected append to succeed despite mention error: %+v", f)
+		}
+		if strings.Contains(logBuf.String(), "secret-body-xyz") {
+			t.Fatalf("log leaked comment text: %s", logBuf.String())
+		}
+	})
+
+	t.Run("duplicate replay counts duplicate and skips re-recording mentions", func(t *testing.T) {
+		a, log, room := fixture("system:factory")
+		rec := &fakeMentionRecorder{}
+		a.Mentions = rec
+		log.appendDup = true
+		var outcomes []string
+		a.OnTeamComment = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+		f := act(a, room, "human:watch", 1, nil, Action{Kind: "team_comment", Text: "ping @bob"})
+		if f.Rejected != "" || f.Seq == 0 {
+			t.Fatalf("dup replay = %+v", f)
+		}
+		if !slices.Equal(outcomes, []string{"web:duplicate"}) || len(rec.calls) != 0 {
+			t.Fatalf("outcomes=%v rec.calls=%d, want [web:duplicate] and 0", outcomes, len(rec.calls))
+		}
+	})
 }

@@ -813,6 +813,12 @@ func (c Client) Act(ctx context.Context, room string, action map[string]any) (wi
 	}
 }
 
+// Comment posts a human-only team_comment in roomID (D4, D15): never delivered to agents or
+// recorded as a four-eyes prompter. The broker stamps via: "cli" from the CLI OAuth client.
+func (c Client) Comment(ctx context.Context, roomID, text string) (wire.ServerFrame, error) {
+	return c.Act(ctx, roomID, map[string]any{"kind": "team_comment", "text": text})
+}
+
 // CoordinationCheckout is GET /api/coordinations/{parent}/checkout (MR14): the family's whole
 // checkout document, or an error; never a partial one.
 func (c Client) CoordinationCheckout(ctx context.Context, parent string) (coordinationview.CheckoutDocument, error) {
