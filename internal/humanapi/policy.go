@@ -446,7 +446,13 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 	opened, err := s.Policy.Factory.PolicyPromote(r.Context(), p.AccessToken, rep.Repository, c.Class, threshold)
 	if err != nil {
 		var ref runrequest.ErrRefused
-		if errors.As(err, &ref) { // the factory's bounded code: policy_moving, promotion_superseded, …
+		switch {
+		case errors.As(err, &ref) && len(ref.Blockers) > 0: // a not_eligible names what blocks it
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(ref.Status)
+			writeJSON(w, map[string]any{"error": ref.Reason, "blockers": ref.Blockers})
+			return
+		case errors.As(err, &ref): // the factory's bounded code: policy_moving, promotion_superseded, …
 			refuseJSON(w, ref.Status, ref.Reason)
 			return
 		}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +91,36 @@ func TestInstallReadsTheFactorysCodes(t *testing.T) {
 	if err != nil || len(legacy.Unsafe) != 1 || legacy.Unsafe[0] != "private_code_unacknowledged" ||
 		legacy.Version != "" || legacy.Factory != "" || legacy.RoutinesUIWrite != nil {
 		t.Fatalf("legacy: %+v %v", legacy, err)
+	}
+}
+
+// RP5: a promotion refusal keeps the factory's blockers, codes only and bounded, so a forwarded
+// not_eligible still names what blocks it; free text and overflow never pass.
+func TestPolicyPromoteRefusalKeepsBoundedBlockers(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"the evidence's codes, in order", `{"error":"not_eligible","blockers":["below_minimum","no_drill"]}`,
+			[]string{"below_minimum", "no_drill"}},
+		{"none when the refusal names none", `{"error":"policy_moving"}`, nil},
+		{"free text, an over-long code and a non-string are dropped",
+			`{"error":"not_eligible","blockers":["Below minimum!","` + strings.Repeat("a", 49) + `",7,"bad_outcome"]}`, []string{"bad_outcome"}},
+		{"at most maxBlockers are kept",
+			`{"error":"not_eligible","blockers":["a","b","c","d","e","f","g","h","i","j"]}`, []string{"a", "b", "c", "d", "e", "f", "g", "h"}},
+		{"a refusal with an unreadable code keeps no blockers", `{"error":"Not Eligible","blockers":["no_drill"]}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			_, err := Factory{URL: srv.URL, HC: srv.Client()}.PolicyPromote(t.Context(), "tok", "Smana/maku", "docs-links", 0)
+			var ref ErrRefused
+			if !errors.As(err, &ref) || ref.Status != http.StatusConflict || !slices.Equal(ref.Blockers, tc.want) {
+				t.Fatalf("%v: %+v (want blockers %q)", err, ref, tc.want)
+			}
+		})
 	}
 }

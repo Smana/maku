@@ -818,6 +818,8 @@ func TestPromotionForwardsTheFactorysAnswer(t *testing.T) {
 		reason string
 	}{
 		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "policy_moving"}, http.StatusConflict, "policy_moving"},
+		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "not_eligible", Blockers: []string{"below_minimum", "no_drill"}},
+			http.StatusConflict, `blockers":["below_minimum","no_drill"],"error":"not_eligible`},
 		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "promotion_superseded"}, http.StatusConflict, "promotion_superseded"},
 		{runrequest.ErrRefused{Status: http.StatusBadRequest, Reason: "requester_too_long"}, http.StatusBadRequest, "requester_too_long"},
 		{runrequest.ErrRefused{Status: http.StatusServiceUnavailable, Reason: "no_write_connection"}, http.StatusServiceUnavailable, "no_write_connection"},
