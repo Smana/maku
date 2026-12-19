@@ -42,12 +42,15 @@ func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.Promo
 		return nil, fmt.Errorf("list repositories: %w", err)
 	}
 	out := map[string][]v1alpha1.PromotionIntent{}
+	seen := map[string]bool{}
 	for _, o := range l.Items {
+		k := strings.ToLower(o.Spec.Repository)
+		if seen[k] { // the first object wins, as repositoryObject's match does, empty or not
+			continue
+		}
+		seen[k] = true
 		if len(o.Status.Promotions) > 0 {
-			k := strings.ToLower(o.Spec.Repository)
-			if _, taken := out[k]; !taken { // the first object wins, as repositoryObject's match does
-				out[k] = o.Status.Promotions
-			}
+			out[k] = o.Status.Promotions
 		}
 	}
 	return out, nil

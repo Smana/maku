@@ -239,3 +239,19 @@ func TestRereadClearsEmptiedPromotions(t *testing.T) {
 		t.Fatalf("%+v", got.Status.Promotions)
 	}
 }
+
+// RP11: the first object per repository decides, even when it holds no intents.
+func TestAllPromotionsFirstObjectWinsWhenEmpty(t *testing.T) {
+	for _, second := range []string{"acme/app", "ACME/App"} {
+		a, b := repoObj("a", "Acme/App", 1), repoObj("b", second, 1)
+		b.Status.Promotions = []v1alpha1.PromotionIntent{intent("two", 2)}
+		w, _ := putFixture(t, "ns", nil, a, b)
+		all, err := w.AllPromotions(t.Context())
+		if err != nil || len(all) != 0 {
+			t.Fatalf("%s: %+v %v", second, all, err)
+		}
+		if ps, found, _ := w.Promotions(t.Context(), "acme/app"); !found || len(ps) != 0 {
+			t.Fatalf("%s: %+v", second, ps)
+		}
+	}
+}
