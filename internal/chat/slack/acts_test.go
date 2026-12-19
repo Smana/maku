@@ -121,7 +121,7 @@ func TestStopPhraseDrawsConfirm(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(tc.phrase, func(t *testing.T) {
 			rig, ab := actsRig(t, "stop", "retry")
-			rig.replySaid("U02DEF", "1729.90"+strconv.Itoa(i), tc.phrase)
+			rig.threadMention("U02DEF", "1729.90"+strconv.Itoa(i), tc.phrase)
 
 			if n := len(rig.broker.intents); n != 0 {
 				t.Fatalf("%q called the classifier %d times with intents off", tc.phrase, n)
@@ -169,7 +169,7 @@ func TestStopPhraseDrawsConfirm(t *testing.T) {
 func TestStopPhraseWithoutSwitch(t *testing.T) {
 	t.Run("stop without switch answers the label line", func(t *testing.T) {
 		rig, ab := actsRig(t)
-		rig.replySaid("U02DEF", "1729.9001", "stop")
+		rig.threadMention("U02DEF", "1729.9001", "stop")
 
 		p := rig.lastPost()
 		if !strings.Contains(p.text, "factory/stop") || len(p.blocks) != 0 || p.meta != nil {
@@ -182,7 +182,7 @@ func TestStopPhraseWithoutSwitch(t *testing.T) {
 
 	t.Run("retry without switch answers the comment line", func(t *testing.T) {
 		rig, ab := actsRig(t)
-		rig.replySaid("U02DEF", "1729.9002", "try again")
+		rig.threadMention("U02DEF", "1729.9002", "try again")
 
 		p := rig.lastPost()
 		if !strings.Contains(p.text, "/factory retry") || len(p.blocks) != 0 || p.meta != nil {
@@ -224,7 +224,7 @@ func TestStopButtonNamesPresser(t *testing.T) {
 
 func TestStopConfirmOnlyNamedPresser(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
-	rig.replySaid("U02DEF", "1729.9001", "stop")
+	rig.threadMention("U02DEF", "1729.9001", "stop")
 	confirm := rig.lastPost()
 
 	pressConfirm(t, rig, "U09XYZ", confirm, "1729.0601")
@@ -249,7 +249,7 @@ func TestStopConfirmOnlyNamedPresser(t *testing.T) {
 
 func TestStopConfirmExpires(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
-	rig.replySaid("U02DEF", "1729.9001", "stop")
+	rig.threadMention("U02DEF", "1729.9001", "stop")
 	confirm := rig.lastPost()
 
 	rig.now = rig.now.Add(10*time.Minute + time.Second)
@@ -281,7 +281,7 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 		t.Run("stop/"+tc.result, func(t *testing.T) {
 			rig, _ := actsRig(t, "stop")
 			rig.broker.actAnswer = tc.result
-			rig.replySaid("U02DEF", "1729.9001", "stop")
+			rig.threadMention("U02DEF", "1729.9001", "stop")
 			confirm := rig.lastPost()
 
 			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
@@ -317,7 +317,7 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 		t.Run("retry/"+tc.result, func(t *testing.T) {
 			rig, _ := actsRig(t, "retry")
 			rig.broker.actAnswer = tc.result
-			rig.replySaid("U02DEF", "1729.9001", "retry")
+			rig.threadMention("U02DEF", "1729.9001", "retry")
 			confirm := rig.lastPost()
 
 			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
@@ -337,7 +337,7 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 
 	t.Run("cancel rewrites in place without calling broker", func(t *testing.T) {
 		rig, _ := actsRig(t, "stop")
-		rig.replySaid("U02DEF", "1729.9001", "stop")
+		rig.threadMention("U02DEF", "1729.9001", "stop")
 		confirm := rig.lastPost()
 
 		pressAct(t, rig, "U02DEF", confirm.ts, actionActCancel, "v1|act|stop|"+answerRoom, "1729.0601")
@@ -407,7 +407,7 @@ func (b *blockingStopBroker) Stop(_ context.Context, _ chat.ActionRequest) (chat
 
 func TestActPressSerializesDoubleClick(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
-	rig.replySaid("U02DEF", "1729.9001", "stop")
+	rig.threadMention("U02DEF", "1729.9001", "stop")
 	confirmPost := rig.lastPost()
 	confirmTS := confirmPost.ts
 	_, confirmValue := confirmOf(t, confirmPost)

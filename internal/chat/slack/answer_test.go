@@ -50,7 +50,7 @@ func TestQuestionLineQuotesBrokerQuestion(t *testing.T) {
 
 func TestAnswerConfirmShowsExactWords(t *testing.T) {
 	rig, ab := questionRig(t, "answer")
-	rig.replySaid("U02DEF", "1729.9001", "task check passes &amp; covers <@U07GHI>")
+	rig.threadMention("U02DEF", "1729.9001", "task check passes &amp; covers <@U07GHI>")
 
 	if n := len(rig.broker.intents); n != 0 {
 		t.Fatalf("answer reply called the classifier %d times", n)
@@ -105,7 +105,7 @@ func TestAnswerConfirmShowsExactWords(t *testing.T) {
 
 func TestAnswerConfirmOnlyAuthor(t *testing.T) {
 	rig, _ := questionRig(t, "answer")
-	rig.replySaid("U02DEF", "1729.9001", "task check passes")
+	rig.threadMention("U02DEF", "1729.9001", "task check passes")
 	confirm := rig.lastPost()
 
 	pressConfirm(t, rig, "U09XYZ", confirm, "1729.0601")
@@ -155,7 +155,7 @@ func TestAnswerResultLines(t *testing.T) {
 		t.Run(tc.result, func(t *testing.T) {
 			rig, _ := questionRig(t, "answer")
 			rig.broker.actAnswer = tc.result
-			rig.replySaid("U02DEF", "1729.9001", "task check passes")
+			rig.threadMention("U02DEF", "1729.9001", "task check passes")
 			confirm := rig.lastPost()
 
 			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")

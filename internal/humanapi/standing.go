@@ -64,7 +64,13 @@ func (s *Server) resolveSubject(ctx context.Context, room *v1alpha1.Room, p auth
 		}
 		gh = policy.GitHubStanding{}
 	}
-	return s.Groups.ResolveWithGitHub(room, p, driver, webUI, gh)
+	sub := s.Groups.ResolveWithGitHub(room, p, driver, webUI, gh)
+	// D8: a configured chat provider's sponsored principal gets read-only Watcher standing on rooms
+	// in its configured repositories. matrix.Allowed keeps sponsored principals strictly Read-only.
+	if p.Sponsored && sub.Role < policy.Watcher && s.chatSponsoredRepoAllowed(p, room.Spec.Repository) {
+		sub.Role = policy.Watcher
+	}
+	return sub
 }
 
 // actorStanding is Actor.Standing wired by Server.Routes: it resolves p's GitHub standing for room

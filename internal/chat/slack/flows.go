@@ -29,7 +29,14 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 		return a.topLevel(ctx, ev, thread, c, false)
 	}
 	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
-		if msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS); err == nil {
+		msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS)
+		if errors.Is(err, ErrThreadTooLong) {
+			if _, perr := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, threadTooLongLine, nil); perr != nil {
+				return "error"
+			}
+			return "refused"
+		}
+		if err == nil {
 			if _, closed := a.threadProposal(msgs); closed && !a.threadCancelled(msgs) {
 				if text == "" {
 					return "ignored"
@@ -214,6 +221,10 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 		unlock()
 		a.log().Warn("slack thread fetch failed", "channel", ev.Channel, "err", err)
 		if errors.Is(err, ErrThreadTooLong) {
+			if !isDM {
+				// D7: bare non-@maku replies in long channel threads stay silent.
+				return "ignored"
+			}
 			if _, perr := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, threadTooLongLine, nil); perr != nil {
 				return "error"
 			}
@@ -227,12 +238,20 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	prop, closed := a.threadProposal(msgs)
 	if closed {
 		// Once a thread is closed (filed or cancelled), its proposal is never edited again; release
-		// the per-thread lock before read-only broker queries, Slack posts or tier-1 classification.
+		// the per-thread lock before read-only broker queries or Slack posts.
 		unlock()
 		if a.threadCancelled(msgs) {
 			return "ignored"
 		}
-		return a.filedReply(ctx, ev, ch, isDM, msgs)
+		if !isDM {
+			// D7, D9: filed channel threads stay silent to @maku commands unless explicitly
+			// mentioned (app_mention). When Team sync is enabled, mirror the human reply to Maku.
+			if ch.syncTeamComments() {
+				return a.syncSlackComment(ctx, ev, ch, msgs)
+			}
+			return "ignored"
+		}
+		return a.filedReply(ctx, ev, ch, true, msgs)
 	}
 	_, q, hasAsked := a.threadAsked(msgs)
 	var (

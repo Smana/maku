@@ -88,6 +88,13 @@ type BrokerAPI interface {
 	// Home is one linked user's needs and open rooms (GET /api/chat/home), what the top-level
 	// `inbox` and `my tasks` answer from (R10).
 	Home(ctx context.Context, team, user string) (chat.Home, error)
+	// Project reads one Lock-3 filtered project view for the App's sponsored principal
+	// (GET /api/chat/projects/{id}, D11).
+	Project(ctx context.Context, id string) (chat.Project, error)
+	// GetComment and PostComment sync KindTeamComment entries bidirectionally between Maku Team
+	// and bound Slack threads (GET /api/chat/comments/{room}/{seq}, POST /api/chat/comments, D9, D17).
+	GetComment(ctx context.Context, room string, seq int64) (chat.Comment, error)
+	PostComment(ctx context.Context, in chat.CommentRequest) (chat.CommentResult, error)
 }
 
 // ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may
@@ -170,7 +177,9 @@ type App struct {
 	// post a pending pause's card once more, as Phase 2's stepped may repeat a step-up line.
 	pauses     pauseMemo
 	digestSent seen        // channel+UTC-minute digest slots already attempted
+	nudged     nudgeLRU    // (user, channel, thread) tuples already nudged for unlinked replies (D17)
 	edits      threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
+	rooms      threadLocks // serializes webhook feed/root operations per room (D8)
 
 	poolOnce sync.Once
 	poolMu   sync.Mutex  // guards draining and every send on queue
@@ -200,7 +209,11 @@ type threadLockEntry struct {
 
 // lock acquires the mutex for (channel, thread) and returns an idempotent unlock function.
 func (l *threadLocks) lock(channel, thread string) func() {
-	key := channel + "\x00" + thread
+	return l.lockKey(channel + "\x00" + thread)
+}
+
+// lockKey acquires the per-key mutex and returns an idempotent unlock function.
+func (l *threadLocks) lockKey(key string) func() {
 	l.mu.Lock()
 	if l.locks == nil {
 		l.locks = make(map[string]*threadLockEntry)

@@ -13,9 +13,9 @@ import (
 
 // The router reads one reply in a filed thread (R1): the reply and the thread's facts in, a route,
 // an intent and a text out. It reads nothing, posts nothing and acts on nothing; the adapter does
-// what the decision names. Tier 0 is the closed phrase table below, tier 1 the broker's
-// intent_classify, which the router only graduates (Graduate). No decision ever executes a write:
-// the most a reply earns is RouteConfirm, a Confirm card only the requester can press.
+// what the decision names. Tier 0 is the closed phrase table below; Tier-1 classification is retired
+// (D7). No decision ever executes a write: the most a reply earns is RouteConfirm, a Confirm card
+// only the requester can press.
 
 // The pauses a filed task can wait in, as the factory's reason codes name them.
 const (
@@ -46,10 +46,6 @@ const (
 	RouteNotEnabled Route = "not_enabled"
 	// RouteNotPaused says the task is not waiting on Intent's decision.
 	RouteNotPaused Route = "not_paused"
-	// RouteClassify asks tier 1; its answer goes through Graduate.
-	RouteClassify Route = "classify"
-	// RouteShadow is a tier 1 label recorded and never acted on: the thread gets the unknown line.
-	RouteShadow Route = "shadow"
 	// RouteUnknown is the unknown line: the phrases the thread understands and the room page.
 	RouteUnknown Route = "unknown"
 )
@@ -73,10 +69,6 @@ type ThreadFacts struct {
 	Pause string
 	// Acts is whether a write intent's act is on where the reply was made; nil is every act off.
 	Acts func(intent.Intent) bool
-	// Classify is whether tier 1 reads an unknown reply here; Live whether its label may act. A
-	// channel narrows the broker (off: neither; shadow: Classify; on: both), and a DM follows the
-	// broker's mode (both, with the broker's shadow flag the authority).
-	Classify, Live bool
 }
 
 func (f ThreadFacts) on(i intent.Intent) bool { return f.Acts != nil && f.Acts(i) }
@@ -105,12 +97,13 @@ var tier0 = map[string]intent.Intent{
 	"decline split": intent.SplitDecline, "decline the split": intent.SplitDecline,
 }
 
-// The prefixes whose text is the act's (spec §4.3): `steer: …` and `next run: …` (a note queued for
-// the next run), `amend: …`, and `answer: …` (read only while the task waits on its author).
+// The prefixes whose text is the act's (spec §4.3, D7): `queue: …`, `steer: …` and `next run: …`
+// (a note queued for the next run), `edit: …`, `amend: …`, and `answer: …` (read only while the
+// task waits on its author).
 var textPrefixes = []struct {
 	prefix string
 	intent intent.Intent
-}{{"steer:", intent.Steer}, {"next run:", intent.Steer}, {"edit:", intent.SteerEdit}, {"amend:", intent.Amend}, {"answer:", intent.Answer}}
+}{{"queue:", intent.Steer}, {"steer:", intent.Steer}, {"next run:", intent.Steer}, {"edit:", intent.SteerEdit}, {"amend:", intent.Amend}, {"answer:", intent.Answer}}
 
 // ReadPhrase reads text, already decoded from its transport, against tier 0.
 func ReadPhrase(text string) Phrase {
@@ -172,10 +165,9 @@ func NeedsPause(p Phrase, f ThreadFacts) bool {
 func OpenToThread(i intent.Intent) bool { return i == intent.SplitAccept || i == intent.SplitDecline }
 
 // RouteReply routes a tier 0 reading. A read answers anyone. A write is the requester's (a split
-// decision anyone's, OpenToThread), in a
-// single-room thread, in its pause, behind its Confirm. Free text from the requester is captured
-// while the task waits on it (needs_author: an answer; plan_review: a revise note), else goes to
-// tier 1 where it is served; anything else is the unknown line.
+// decision anyone's, OpenToThread), in a single-room thread, in its pause, behind its Confirm. Free
+// text from the requester is captured while the task waits on it (needs_author: an answer;
+// plan_review: a revise note); anything else is the unknown line.
 func RouteReply(p Phrase, f ThreadFacts) Decision {
 	switch {
 	case p.Intent == intent.Unknown:
@@ -183,31 +175,7 @@ func RouteReply(p Phrase, f ThreadFacts) Decision {
 	case !p.Intent.Write():
 		return Decision{Route: RouteAnswer, Intent: p.Intent}
 	}
-	return write(p.Intent, p.Text, f, false)
-}
-
-// Graduate routes tier 1's answer to reply (Bug #3a). A label the broker marks shadow, or one read
-// where the place is not live, is recorded only. A read label answers; a write label earns its
-// Confirm under the same rules as tier 0's, never an action. The broker gated a phase-bound label
-// against the room's own pause already, so it is not checked again here.
-func Graduate(res IntentResult, reply string, f ThreadFacts) Decision {
-	i := intent.Intent(res.Intent)
-	if !i.Valid() {
-		i = intent.Unknown
-	}
-	switch {
-	case res.Shadow || !f.Live:
-		return Decision{Route: RouteShadow, Intent: i}
-	case i == intent.Unknown:
-		return Decision{Route: RouteUnknown, Intent: i}
-	case !i.Write():
-		return Decision{Route: RouteAnswer, Intent: i}
-	}
-	text := res.Text
-	if Bound(i, text) == "" { // no span, or one that bounds to nothing: the whole reply (SI4)
-		text = reply
-	}
-	return write(i, text, f, true)
+	return write(p.Intent, p.Text, f)
 }
 
 func freeText(text string, f ThreadFacts) Decision {
@@ -229,20 +197,15 @@ func freeText(text string, f ThreadFacts) Decision {
 		if b := Bound(capture, text); b != "" {
 			return Decision{Route: RouteConfirm, Intent: capture, Text: b}
 		}
-		return unknown
 	}
-	if f.Rooms > 1 || !f.Classify {
-		return unknown
-	}
-	return Decision{Route: RouteClassify, Intent: intent.Unknown}
+	return unknown
 }
 
-// write routes a write intent. tier1 is a label the broker read: its phase gate was the broker's,
-// and a stop or retry whose act is off says so as the loop acts do, where tier 0's phrase keeps the
-// line that says where it is done.
-func write(i intent.Intent, text string, f ThreadFacts, tier1 bool) Decision {
+// write routes a write intent. A stop or retry whose act is off keeps the line that says where it
+// is done; loop acts say they are off.
+func write(i intent.Intent, text string, f ThreadFacts) Decision {
 	switch {
-	case !f.on(i) && !tier1 && (i == intent.Stop || i == intent.Retry || i == intent.RetryDeeper):
+	case !f.on(i) && (i == intent.Stop || i == intent.Retry || i == intent.RetryDeeper):
 		return Decision{Route: RouteAnswer, Intent: i}
 	case !f.on(i):
 		return Decision{Route: RouteNotEnabled, Intent: i}
@@ -250,7 +213,7 @@ func write(i intent.Intent, text string, f ThreadFacts, tier1 bool) Decision {
 		return Decision{Route: RouteRequesterOnly, Intent: i}
 	case f.Rooms > 1:
 		return Decision{Route: RouteManyRooms, Intent: i}
-	case !tier1 && i.PhaseBound() && f.Pause != pauseOf(i):
+	case i.PhaseBound() && f.Pause != pauseOf(i):
 		return Decision{Route: RouteNotPaused, Intent: i}
 	}
 	if !textIntent(i) {

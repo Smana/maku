@@ -926,6 +926,7 @@ type SlackProposals struct {
 	projections metric.Int64Counter
 	intents     metric.Int64Counter
 	abandoned   metric.Int64Counter
+	feedThreads metric.Int64Counter
 }
 
 // NewSlackProposals makes both proposal families on meter.
@@ -956,6 +957,10 @@ func NewSlackProposals(meter metric.Meter) (*SlackProposals, error) {
 	if p.abandoned, err = meter.Int64Counter("slack_coordination_bind_abandoned_total",
 		metric.WithDescription("Coordination parents whose room could not be bound to their Slack thread within the budget.")); err != nil {
 		return nil, fmt.Errorf("metrics: slack_coordination_bind_abandoned_total: %w", err)
+	}
+	if p.feedThreads, err = meter.Int64Counter("slack_feed_threads_total",
+		metric.WithDescription("Universal repository channel feed thread operations, by feedMode and closed outcome (D8).")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_feed_threads_total: %w", err)
 	}
 	return &p, nil
 }
@@ -1096,6 +1101,31 @@ func (s *Set) WebhookDisabled(ctx context.Context, subscriber string, disabled b
 // CoordinationBindAbandoned counts one coordination parent the Slack App gave up binding to its thread
 // (slack_coordination_bind_abandoned_total).
 func (p *SlackProposals) CoordinationBindAbandoned(ctx context.Context) { p.abandoned.Add(ctx, 1) }
+
+func feedModeLabel(mode string) string {
+	switch mode {
+	case "all", "quiet":
+		return mode
+	}
+	return "other"
+}
+
+func feedOutcomeLabel(outcome string) string {
+	switch outcome {
+	case "opened", "updated", "restricted", "error":
+		return outcome
+	}
+	return "other"
+}
+
+// FeedThread counts one universal repository channel feed thread operation under
+// maku_slack_feed_threads_total{mode, outcome} (D8).
+func (p *SlackProposals) FeedThread(ctx context.Context, mode, outcome string) {
+	p.feedThreads.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("mode", feedModeLabel(mode)),
+		attribute.String("outcome", feedOutcomeLabel(outcome)),
+	))
+}
 
 // LessonCount is one repository and state observation for learning_lessons.
 type LessonCount struct {

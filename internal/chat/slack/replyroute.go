@@ -22,12 +22,13 @@ const (
 	homeUnreadLine = "Your rooms could not be read just now; try again in a minute."
 )
 
-// filedReply answers one reply in a filed thread (CD25, Phase 3). chat.ReadPhrase and chat.RouteReply
-// decide (R1) from the reply and the thread's facts: how many rooms it hosts (its markers, the latest
-// being the room it answers for), whether the speaker is its requester, the act switches where it
-// was said and, only when the decision depends on it, the latest room's pause. This does what the
-// decision names; no reply acts by itself, the most one earns is an author-only Confirm.
-func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, dm bool, msgs []Message) string {
+// filedReply answers one explicit @maku mention in a filed channel thread or a reply in a filed DM
+// thread (CD25, Phase 3, D7). chat.ReadPhrase and chat.RouteReply decide (R1) from the message and
+// the thread's facts: how many rooms it hosts (its markers, the latest being the room it answers
+// for), whether the speaker is its requester, the act switches where it was said and, only when
+// the decision depends on it, the latest room's pause. Tier-1 classification is retired (D7): no
+// LLM intent_classify call is ever made. No reply acts by itself; the most one earns is a Confirm.
+func (a *App) filedReply(ctx context.Context, ev slackEvent, _ Channel, _ bool, msgs []Message) string {
 	rooms := a.threadRooms(msgs)
 	room := ""
 	if n := len(rooms); n > 0 {
@@ -40,26 +41,23 @@ func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, dm bool
 	if !roomRE.MatchString(room) { // no marker names a room, or one this App could not have minted
 		return a.threadLine(ctx, th, unknownRoomLine)
 	}
-	f := chat.ThreadFacts{Rooms: len(rooms), Classify: dm || ch.intentsServed(), Live: dm || ch.Intents == IntentsOn,
-		Acts: func(i intent.Intent) bool { return a.channelActsOn(ev.Channel, actGate(string(i))) }}
+	f := chat.ThreadFacts{
+		Rooms: len(rooms),
+		Acts:  func(i intent.Intent) bool { return a.channelActsOn(ev.Channel, actGate(string(i))) },
+	}
 	var st standing
 	if p.Intent == intent.Unknown || p.Intent.Write() {
 		st = a.standingOf(ctx, room)
 		f.Requester = st.requester(ev.User)
 	}
-	var task *TaskResult // the one task read a reply makes, shared by the pause and tier 1
 	if chat.NeedsPause(p, f) {
 		tv, ok := a.taskView(ctx, room)
 		if !ok { // a pause that cannot be read is neither guessed at nor taken as none
 			return a.threadLine(ctx, th, actUnavailableLine)
 		}
-		task = &tv
 		f.Pause = pauseOf(tv.Summary())
 	}
 	d := chat.RouteReply(p, f)
-	if d.Route == chat.RouteClassify {
-		d = a.tierOne(ctx, ev, ch, room, reply, f, task)
-	}
 	if d.Route == chat.RouteRequesterOnly {
 		return a.tellSpeaker(ctx, ev, st.refusal(d.Intent))
 	}
@@ -80,7 +78,7 @@ func (a *App) routed(ctx context.Context, ev slackEvent, th Thread, room string,
 	case chat.RouteNotPaused:
 		return a.threadLine(ctx, th, notPausedLine(d.Intent))
 	}
-	// RouteUnknown and RouteShadow: the line that says what the thread understands.
+	// RouteUnknown: the line that says what the thread understands.
 	return a.threadLine(ctx, th, a.answer(ctx, ev, room, QuestionUnknown))
 }
 

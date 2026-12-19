@@ -838,6 +838,43 @@ func TestSlackCoordinationProjectionCounter(t *testing.T) {
 	}
 }
 
+// D8: universal repo channel feed operations are counted by closed feedMode and outcome under maku_.
+func TestSlackFeedThreadsCounter(t *testing.T) {
+	if got := MakuName("slack_feed_threads_total"); got != "maku_slack_feed_threads_total" {
+		t.Fatalf("MakuName = %q, want maku_slack_feed_threads_total", got)
+	}
+	ctx := t.Context()
+	exp, err := NewExporter(SlackBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.FeedThread(ctx, "all", "opened")
+	p.FeedThread(ctx, "quiet", "updated")
+	p.FeedThread(ctx, "all", "restricted")
+	p.FeedThread(ctx, "quiet", "error")
+	p.FeedThread(ctx, "C03/secret", "bogus")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_slack_feed_threads_total{mode="all",outcome="opened"} 1`,
+		`maku_slack_feed_threads_total{mode="quiet",outcome="updated"} 1`,
+		`maku_slack_feed_threads_total{mode="all",outcome="restricted"} 1`,
+		`maku_slack_feed_threads_total{mode="quiet",outcome="error"} 1`,
+		`maku_slack_feed_threads_total{mode="other",outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret") || strings.Contains(body, "bogus") {
+		t.Fatal("an unbounded value reached a label")
+	}
+}
+
 // Stage 6: a promotion record counts by repository, class and a closed change; ids never reach a label.
 func TestPolicyChangeIsBounded(t *testing.T) {
 	ctx := t.Context()

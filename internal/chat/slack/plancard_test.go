@@ -690,7 +690,7 @@ func TestReviseClosesThePauseCard(t *testing.T) {
 		rig.webhook(pauseEvent("plan_review"))
 		card := rig.lastPost()
 		rig.broker.actAnswer = "plan_revised"
-		rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+		rig.threadMention("U02DEF", "1729.9001", "use the v2 link instead")
 		confirm := rig.lastPost()
 		if id, _ := confirmOf(t, confirm); id != chat.ActionPlanRevise {
 			t.Fatalf("Confirm %s", id)
@@ -704,7 +704,7 @@ func TestReviseClosesThePauseCard(t *testing.T) {
 		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 		rig.webhook(pauseEvent("plan_review"))
 		card := rig.lastPost()
-		rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+		rig.threadMention("U02DEF", "1729.9001", "use the v2 link instead")
 		confirm := rig.lastPost()
 		id, value := confirmOf(t, confirm)
 		if id != chat.ActionPlanRevise {
@@ -729,7 +729,7 @@ func TestReviseClosesThePauseCard(t *testing.T) {
 		rig.webhook(pauseEvent("plan_review"))
 		card := rig.lastPost()
 		rig.broker.actAnswer = "plan_approved"
-		rig.replySaid("U02DEF", "1729.9001", "approve plan")
+		rig.threadMention("U02DEF", "1729.9001", "approve plan")
 		confirm := rig.lastPost()
 		if id, _ := confirmOf(t, confirm); id != chat.ActionPlanApprove {
 			t.Fatalf("Confirm %s", id)

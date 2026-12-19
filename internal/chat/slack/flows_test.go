@@ -120,16 +120,20 @@ func TestUnfollowableRoomIsSaid(t *testing.T) {
 	}
 }
 
-// With proposals on, a thread too long to read may be a proposal, a filed one asking a question, or a
-// draft: the App cannot tell which, so its one line names none of them and says where to go instead.
+// With proposals on, a bare non-@maku reply in a too-long channel thread stays silent (D7), while
+// an explicit @maku mention answers with threadTooLongLine naming no draft.
 func TestLongProposalThreadSaysNoDraft(t *testing.T) {
 	rig, _, _ := proposalAt(t, 1)
 	rig.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Filed #42",
 		Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: "26zfnuxm"})})
 	rig.slack.threadErr = ErrThreadTooLong
 	rig.replySaid("U02DEF", "1729.9001", "status")
+	if len(rig.posts()) != 0 {
+		t.Fatalf("bare reply on too-long channel thread posted %+v, want silence", rig.posts())
+	}
+	rig.threadMention("U02DEF", "1729.9002", "status")
 	if p := rig.lastPost(); p.text != threadTooLongLine || strings.Contains(p.text, "draft") {
-		t.Fatalf("the reply got %q, want %q", p.text, threadTooLongLine)
+		t.Fatalf("the mention got %q, want %q", p.text, threadTooLongLine)
 	}
 	if got := rig.metrics.count("events", "refused"); got != 1 {
 		t.Fatalf("events/refused counted %d times, want 1", got)
@@ -646,7 +650,7 @@ func TestReplyBounds(t *testing.T) {
 		}
 	})
 
-	t.Run("a closed thread is never edited", func(t *testing.T) {
+	t.Run("a closed thread is never edited and stays silent without @maku", func(t *testing.T) {
 		rig, _, _ := proposalAt(t, 1)
 		rig.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT",
 			Text:     "Filed #42 for <@U02DEF>; the factory starts it. Room: https://rooms.example/r/26zfnuxm",
@@ -655,19 +659,18 @@ func TestReplyBounds(t *testing.T) {
 		if n := len(rig.slack.proposalEdits()); n != 0 {
 			t.Fatalf("a filed thread was edited: %+v", rig.slack.proposalEdits())
 		}
-		// CD25: the filed thread is not edited and not re-planned, and a reply that is no question of
-		// the five is answered with where things happen rather than left silent.
-		want := "I only understand these here: `status`, `needs me`, `what changed`, `the pull request` " +
-			"(and `stop`, which says how to stop). Progress is in this thread; approvals and steering are on " +
-			"<https://rooms.example/r/26zfnuxm|the room page>."
-		if posts := rig.posts(); len(posts) != 1 || posts[0].text != want || posts[0].meta != nil {
-			t.Fatalf("a filed thread answered %+v, want the one pointer line", posts)
+		// D7: a filed channel thread stays silent on human replies without @maku.
+		if posts := rig.posts(); len(posts) != 0 {
+			t.Fatalf("a filed thread answered without @maku: %+v", posts)
 		}
 		if n := len(rig.broker.handoffCalls()); n != 0 {
 			t.Fatalf("a filed thread planned %d times", n)
 		}
-		if got := rig.metrics.count("events", "answered"); got != 1 {
-			t.Fatalf("the answer was counted %d times as answered", got)
+		if n := len(rig.broker.intents); n != 0 {
+			t.Fatalf("a filed thread classified %d times", n)
+		}
+		if got := rig.metrics.count("events", "ignored"); got != 1 {
+			t.Fatalf("the silent reply was counted %d times as ignored", got)
 		}
 	})
 
@@ -1135,6 +1138,70 @@ func TestMentionInFiledThreadDispatchesToFiledReply(t *testing.T) {
 		p := rig.lastPost()
 		if !strings.Contains(p.text, "already filed or cancelled") {
 			t.Fatalf("cancelled thread mention answered %q", p.text)
+		}
+	})
+
+	t.Run("filed channel thread ignores human messages without @maku and never classifies", func(t *testing.T) {
+		rig, _ := actsRig(t, "stop", "retry", "steer", "amend", "answer", "plan", "split")
+		ch := rig.app.Channels["C03"]
+		ch.Intents = IntentsOn
+		ch.CollectReplies = true
+		rig.app.Channels["C03"] = ch
+		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
+		rig.broker.intentResult = IntentResult{Intent: "stop", Confidence: 0.99}
+
+		for i, text := range []string{
+			"hey @bob should we bump the timeout?",
+			"status",
+			"stop",
+			"queue: prefer the CLI",
+			"please stop the task",
+		} {
+			rig.replySaid("U02DEF", fmt.Sprintf("1729.91%02d", i), text)
+		}
+		if posts := rig.posts(); len(posts) != 0 {
+			t.Fatalf("silent filed thread posted %+v, want zero posts", posts)
+		}
+		if n := len(rig.broker.intents); n != 0 {
+			t.Fatalf("retired Tier-1 called IntentClassify %d times, want 0", n)
+		}
+	})
+
+	t.Run("explicit @maku mentions in filed thread route Tier-0 commands including queue:", func(t *testing.T) {
+		rig, ab := actsRig(t, "stop", "retry", "steer", "amend", "answer", "plan", "split")
+		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
+
+		rig.threadMention("U02DEF", "1729.9201", "status")
+		if p := rig.lastPost(); !strings.HasPrefix(p.text, "State: ") {
+			t.Fatalf("status = %+v", p)
+		}
+		rig.threadMention("U02DEF", "1729.9202", "queue: use smaller batches")
+		if c := confirms(rig); len(c) != 1 {
+			t.Fatalf("queue: confirms = %d, want 1", len(c))
+		} else if id, _ := confirmOf(t, c[0]); id != chat.ActionConfirmSteer {
+			t.Fatalf("queue: action = %s, want %s", id, chat.ActionConfirmSteer)
+		}
+		rig.threadMention("U02DEF", "1729.9203", "stop")
+		if c := confirms(rig); len(c) != 2 {
+			t.Fatalf("stop confirms = %d, want 2", len(c))
+		}
+		ab.sum.Status.Phase, ab.sum.Status.ReasonCode, ab.sum.Status.Question = "Escalated", "needs_author", "which db?"
+		rig.threadMention("U02DEF", "1729.9204", "answer: postgres 17")
+		if c := confirms(rig); len(c) != 3 {
+			t.Fatalf("answer: confirms = %d, want 3", len(c))
+		}
+		ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "AwaitingHuman", "plan_review"
+		rig.threadMention("U02DEF", "1729.9205", "approve plan")
+		if c := confirms(rig); len(c) != 4 {
+			t.Fatalf("approve plan confirms = %d, want 4", len(c))
+		}
+		ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "split_proposed"
+		rig.threadMention("U02DEF", "1729.9206", "accept split")
+		if c := confirms(rig); len(c) != 5 {
+			t.Fatalf("accept split confirms = %d, want 5", len(c))
+		}
+		if n := len(rig.broker.intents); n != 0 {
+			t.Fatalf("Tier-1 called %d times, want 0", n)
 		}
 	})
 }

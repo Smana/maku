@@ -721,3 +721,31 @@ func TestEscalatedEndLineUpdatesClearOldBlocks(t *testing.T) {
 		})
 	}
 }
+
+// D8: a feed thread with RootMessageID updates its root message in place on room.waiting_for_human
+// even when the thread reply itself is handled as a forge.push approval card.
+func TestFeedRootUpdatesAlongsideApprovalCard(t *testing.T) {
+	rig := newAppRig(t, Channel{
+		Repositories: []string{"Smana/ai-native-ref"},
+		MaxCostUSD:   2,
+		Approvals:    true,
+		FeedMode:     FeedModeAll,
+	})
+	sum := sampleFeedSummary()
+	rig.app.Broker = &feedTestBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, summaryChangeSet())}
+	rig.threads.put("aaaaaaaa", Thread{
+		Channel:       "C03",
+		TS:            "1729.0001",
+		Repository:    "Smana/ai-native-ref",
+		RootMessageID: "1729.0001",
+	})
+	rig.webhook(`{"type":"room.waiting_for_human","room":"aaaaaaaa","repo":"Smana/ai-native-ref","reason":"approval","approvalId":"01M4A1B2C3D4E5F6G7H8J9K0MN","class":"forge.push","branch":"agent/aaaaaaaa"}`)
+	updates := rig.slack.updatesMade()
+	if len(updates) != 1 || updates[0].ts != "1729.0001" || !strings.Contains(updates[0].text, "Waiting (approval)") {
+		t.Fatalf("root updates = %+v, want 1 in-place update on 1729.0001", updates)
+	}
+	posts := rig.posts()
+	if len(posts) != 1 || posts[0].thread != "1729.0001" || len(posts[0].blocks) == 0 {
+		t.Fatalf("approval card posts = %+v, want 1 card in thread 1729.0001", posts)
+	}
+}

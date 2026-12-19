@@ -27,6 +27,8 @@ type Thread struct {
 	FeedMessage   string    `json:"feedMessage,omitempty"`
 	PinnedMessage string    `json:"pinnedMessage,omitempty"`
 	TaskID        string    `json:"taskID,omitempty"`
+	RootMessageID string    `json:"rootMessageId,omitempty"`
+	ProjectID     string    `json:"projectId,omitempty"`
 	EndMessage    string    `json:"endMessage,omitempty"`
 	DoneMentioned bool      `json:"doneMentioned,omitempty"`
 	Coordination  string    `json:"coordination,omitempty"`
@@ -43,6 +45,8 @@ type ThreadPatch struct {
 	EndMessage    *string `json:"endMessage,omitempty"`
 	DoneMentioned *bool   `json:"doneMentioned,omitempty"`
 	Coordination  *string `json:"coordination,omitempty"`
+	RootMessageID *string `json:"rootMessageId,omitempty"`
+	ProjectID     *string `json:"projectId,omitempty"`
 }
 
 // ErrThreadConflict is a thread or a room already bound to another binding (409 thread_conflict).
@@ -79,6 +83,8 @@ type threadPut struct {
 	FeedMessage   string `json:"feedMessage,omitempty"`
 	PinnedMessage string `json:"pinnedMessage,omitempty"`
 	TaskID        string `json:"taskID,omitempty"`
+	RootMessageID string `json:"rootMessageId,omitempty"`
+	ProjectID     string `json:"projectId,omitempty"`
 }
 
 // Put binds a room to its thread at the room's first write (PUT /api/chat/threads, keyed by room);
@@ -87,7 +93,7 @@ type threadPut struct {
 func (s BrokerThreadStore) Put(ctx context.Context, t Thread) error {
 	body, err := json.Marshal(threadPut{Channel: t.Channel, Thread: t.Thread, Room: t.Room, Repository: t.Repository,
 		Author: t.Author, Filer: t.Filer, FeedChannel: t.FeedChannel, FeedMessage: t.FeedMessage,
-		PinnedMessage: t.PinnedMessage, TaskID: t.TaskID})
+		PinnedMessage: t.PinnedMessage, TaskID: t.TaskID, RootMessageID: t.RootMessageID, ProjectID: t.ProjectID})
 	if err != nil {
 		return err
 	}
