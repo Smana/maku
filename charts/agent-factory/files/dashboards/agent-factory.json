@@ -1443,6 +1443,96 @@
               "expr": "sum by (verdict) (increase(maku_factory_monitor_verdicts_total[$__rate_interval]))"
             }
           ]
+        },
+        {
+          "id": 53,
+          "type": "timeseries",
+          "title": "Slack feed threads, by mode and outcome",
+          "description": "Universal repository channel feed threads opened or updated in Slack, by feedMode (all, quiet) and outcome (opened, updated, restricted, error).",
+          "gridPos": {
+            "x": 0,
+            "y": 143,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{mode}} {{outcome}}",
+              "expr": "sum by (mode, outcome) (increase(maku_slack_feed_threads_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 54,
+          "type": "timeseries",
+          "title": "Slack modal submissions, by action and outcome",
+          "description": "Native Slack modal submissions (answer, plan_revise, queue), by action and outcome (ok, refused, error).",
+          "gridPos": {
+            "x": 8,
+            "y": 143,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{action}} {{outcome}}",
+              "expr": "sum by (action, outcome) (increase(maku_slack_modal_submissions_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 55,
+          "type": "timeseries",
+          "title": "Slack Project cards, by outcome",
+          "description": "Live Project cards posted or updated in umbrella Slack channels, by outcome (opened, updated, restricted, error).",
+          "gridPos": {
+            "x": 16,
+            "y": 143,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_slack_project_cards_total[$__rate_interval]))"
+            }
+          ]
         }
       ]
     },
