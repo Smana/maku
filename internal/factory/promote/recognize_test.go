@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
@@ -622,7 +624,7 @@ func TestEveryReplicaReappliesARecognizedLift(t *testing.T) {
 	if err := rec.RecognizeOnce(t.Context()); err != nil || f.reads != 0 || len(r.watch.Demotions(heldRepo)) != 1 {
 		t.Fatalf("a follower acted on an open intent: %v reads %d", err, f.reads)
 	}
-	in.State, in.LiftedHash = factoryv1.PromotionRecognized, hashOf(liveFile)
+	in.State, in.LiftedHash, in.DecidedAt = factoryv1.PromotionRecognized, hashOf(liveFile), &metav1.Time{Time: heldNow}
 	r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
 	if err := rec.RecognizeOnce(t.Context()); err != nil || len(r.watch.Demotions(heldRepo)) != 0 || f.reads != 0 || len(r.metrics.got) != 0 {
 		t.Fatalf("not re-applied: %v %v reads %d outcomes %q", err, r.watch.Demotions(heldRepo), f.reads, r.metrics.got)
@@ -633,18 +635,82 @@ func TestEveryReplicaReappliesARecognizedLift(t *testing.T) {
 	}
 }
 
+// A recognised intent is no standing authorization: it lifts only a demotion first read within
+// liftSettle of its decision, the window in which a follower reads the merged file. A file the
+// default branch later returns to byte for byte (a tighten, then a revert) is a new hand edit and
+// stays demoted, on the leader and on every follower.
+func TestARecognizedLiftCoversOnlyReadsNearItsDecision(t *testing.T) {
+	for name, tc := range map[string]struct {
+		follower bool
+		reads    []timedRead // after the decision at heldNow
+		demoted  int
+	}{
+		"the leader keeps a byte-identical restore demoted": {
+			reads: []timedRead{{time.Hour, heldFile}, {time.Hour + time.Minute, liveFile}}, demoted: 1},
+		"a follower keeps a byte-identical restore demoted": {follower: true,
+			reads: []timedRead{{0, heldFile}, {0, liveFile}, {time.Hour, heldFile}, {time.Hour + time.Minute, liveFile}}, demoted: 1},
+		"a follower reading the merged file within the window lifts": {follower: true,
+			reads: []timedRead{{0, heldFile}, {10 * time.Minute, liveFile}}},
+		"a follower reading the merged file at the window's edge lifts": {follower: true,
+			reads: []timedRead{{0, heldFile}, {liftSettle, liveFile}}},
+		"a follower first reading the merged file past the window keeps it": {follower: true,
+			reads: []timedRead{{0, heldFile}, {liftSettle + time.Second, liveFile}}, demoted: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+			if err := r.recognizer(&fakePRForge{pr: mergedPR()}).RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized || in.DecidedAt == nil || !in.DecidedAt.Time.Equal(heldNow) {
+				t.Fatalf("%+v", in)
+			}
+			replica := r
+			if tc.follower {
+				replica = r.follower(t)
+			}
+			clock := heldNow
+			replica.watch.Now = func() time.Time { return clock }
+			rec := replica.recognizer(&fakePRForge{err: errors.New("a replica past its decision reads no pull request")})
+			rec.Now = func() time.Time { return clock }
+			for _, rd := range tc.reads {
+				clock = heldNow.Add(rd.after)
+				replica.watch.Observe(t.Context(), heldRepo, []byte(rd.file))
+				if err := rec.RecognizeOnce(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := len(replica.watch.Demotions(heldRepo)); got != tc.demoted {
+				t.Fatalf("demotions %v, want %d", replica.watch.Demotions(heldRepo), tc.demoted)
+			}
+		})
+	}
+}
+
+// timedRead is a file a watcher reads some time after a decision.
+type timedRead struct {
+	after time.Duration
+	file  string
+}
+
 // A replica lifts only its demotion of the file the leader named, even when the class it serves
 // hashes to want: a recognised intent with no lifted file, or another file, lifts nothing.
 func TestReapplyNeedsTheLiftedFile(t *testing.T) {
-	for name, lifted := range map[string]string{
-		"no lifted file":      "",
-		"another lifted file": hashOf(liveFile + "# another file\n"),
+	decided := &metav1.Time{Time: heldNow}
+	for name, tc := range map[string]struct {
+		lifted  string
+		decided *metav1.Time
+	}{
+		"no lifted file":      {decided: decided},
+		"another lifted file": {lifted: hashOf(liveFile + "# another file\n"), decided: decided},
+		"no decision time":    {lifted: hashOf(liveFile)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHeldRig(t, heldFile)
 			in := r.intend(t)
 			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
-			in.State, in.LiftedHash = factoryv1.PromotionRecognized, lifted
+			in.State, in.LiftedHash, in.DecidedAt = factoryv1.PromotionRecognized, tc.lifted, tc.decided
 			r.intents.by[strings.ToLower(heldRepo)] = []factoryv1.PromotionIntent{in}
 			if err := r.recognizer(&fakePRForge{}).RecognizeOnce(t.Context()); err != nil || len(r.watch.Demotions(heldRepo)) != 1 {
 				t.Fatalf("%v %v", err, r.watch.Demotions(heldRepo))

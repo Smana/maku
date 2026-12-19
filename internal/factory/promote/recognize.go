@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
@@ -31,6 +33,11 @@ const (
 	// clockSkew is how far the factory's clock, which stamps EvidenceAt, may run ahead of GitHub's,
 	// which stamps MergedAt: evidence counts as read after a merge only past it.
 	clockSkew = 30 * time.Second
+	// liftSettle is how long after a recognised decision a replica's demotion may have been first
+	// read and still be lifted by it: it covers followers reading the merged file after the leader
+	// decides (one or two fence periods). A demotion first read later is a later edit of the
+	// default branch, even one that restores the recognised file byte for byte: it stays demoted.
+	liftSettle = 15 * time.Minute
 )
 
 // The comments a changed promotion gets, once (RP8): the intent's head and class, never the pull
@@ -222,14 +229,19 @@ func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
 }
 
 // reapply lifts this replica's demotion of the very file a recognised promotion lifted, and of no
-// other: a later relaxation is another file, and LiftDemotion still checks want.
+// other: a later relaxation is another file, and LiftDemotion still checks want. It lifts only a
+// demotion first read no later than liftSettle after the decision: the intent stays on status, and
+// a file restored to the same bytes later (a tighten, then a revert) is a new hand edit no earlier
+// decision covers. An intent with no decision time lifts nothing.
 func (r *Recognizer) reapply(ctx context.Context, repository string, in factoryv1.PromotionIntent) {
-	if in.LiftedHash == "" {
+	if in.LiftedHash == "" || in.DecidedAt == nil || in.DecidedAt.IsZero() {
 		return
 	}
-	if d, ok := r.Watch.Demotions(repository)[in.Class]; ok && d.Hash == in.LiftedHash {
-		r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want)
+	d, ok := r.Watch.Demotions(repository)[in.Class]
+	if !ok || d.Hash != in.LiftedHash || d.FirstRead.After(in.DecidedAt.Add(liftSettle)) {
+		return
 	}
+	r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want)
 }
 
 // recognize moves one open intent (RP2, RP6, RP8, RP12); a state it cannot settle yet it leaves.
@@ -439,6 +451,7 @@ func sameIntent(old *factoryv1.PromotionIntent, read factoryv1.PromotionIntent) 
 func (r *Recognizer) finish(ctx context.Context, repository string, read factoryv1.PromotionIntent, v verdict, pr forge.PR) (factoryv1.PromotionIntent, bool, error) {
 	next := read
 	next.State, next.Reason, next.LiftedHash = v.State, v.Reason, v.LiftedHash
+	next.DecidedAt = &metav1.Time{Time: r.now()} // reapply's window starts at the decision
 	wrote, err := r.Intents.PutPromotionIf(ctx, repository, next, func(old *factoryv1.PromotionIntent) bool {
 		return sameIntent(old, read)
 	})

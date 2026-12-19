@@ -1177,6 +1177,11 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "decidedAt": {
+                "description": "DecidedAt is when the recognizer moved the intent out of open. A recognised intent lifts a\nreplica's demotion only when that demotion was first read soon after it: a file restored byte\nfor byte later is a new hand edit, which no earlier decision covers. Unset never lifts.",
+                "format": "date-time",
+                "type": "string"
+              },
               "demotedHash": {
                 "description": "DemotedHash is a lift's: the SHA-256 of the relaxed policy file whose demotion it was opened\nagainst, which every replica that demoted that file lifts once the merge is recognised (RP1).",
                 "maxLength": 64,

@@ -404,6 +404,11 @@ type PromotionIntent struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	LiftedHash string `json:"liftedHash,omitempty"`
+	// DecidedAt is when the recognizer moved the intent out of open. A recognised intent lifts a
+	// replica's demotion only when that demotion was first read soon after it: a file restored byte
+	// for byte later is a new hand edit, which no earlier decision covers. Unset never lifts.
+	// +optional
+	DecidedAt *metav1.Time `json:"decidedAt,omitempty"`
 }
 
 // Repository is one repository a Factory serves (D3).

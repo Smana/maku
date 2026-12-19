@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"testing"
+	"time"
 )
 
 // RP10: LiftDemotion lifts only a demoted class whose current read resolves to want, and says so.
@@ -91,6 +92,50 @@ func TestLiftDemotionGuard(t *testing.T) {
 	}
 	if len(w.Demotions("o/r")) != 0 {
 		t.Fatalf("a tightening edit no longer lifts: %v", w.Demotions("o/r"))
+	}
+}
+
+// A demotion remembers when its file was first read: the read that demoted it, kept while the same
+// file stays demoted, a new one once a lift is followed by a relaxation to the same bytes. A seeded
+// demotion was first read, as far as this process knows, when it was seeded.
+func TestDemotionFirstRead(t *testing.T) {
+	w, _, now := authorityRig()
+	t0 := *now
+	first := func(t *testing.T) time.Time {
+		t.Helper()
+		d, ok := w.Demotions("o/r")["docs-links"]
+		if !ok {
+			t.Fatal("not demoted")
+		}
+		return d.FirstRead
+	}
+	w.Observe(t.Context(), "o/r", []byte(liveDocs))
+	*now = t0.Add(time.Minute)
+	w.Observe(t.Context(), "o/r", []byte(looserDocs))
+	if got := first(t); !got.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("first read %s, want the demoting read", got)
+	}
+	*now = t0.Add(2 * time.Minute)
+	w.Observe(t.Context(), "o/r", []byte(looserDocs))
+	if got := first(t); !got.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("a later read of the same file moved the first read to %s", got)
+	}
+	want, _ := w.DigestOf("o/r", []byte(looserDocs), "docs-links")
+	if !w.LiftDemotion(t.Context(), "o/r", "docs-links", want) {
+		t.Fatal("not lifted")
+	}
+	*now = t0.Add(time.Hour)
+	w.Observe(t.Context(), "o/r", []byte(liveDocs))
+	*now = t0.Add(time.Hour + time.Minute)
+	w.Observe(t.Context(), "o/r", []byte(looserDocs)) // byte for byte the file lifted before
+	if got := first(t); !got.Equal(t0.Add(time.Hour + time.Minute)) {
+		t.Fatalf("a restored file kept the old first read %s", got)
+	}
+	s, _, now2 := authorityRig()
+	*now2 = t0.Add(3 * time.Hour)
+	s.SeedDemotions(t.Context(), "o/r", map[string]string{"docs-links": "abc"})
+	if d := s.Demotions("o/r")["docs-links"]; !d.FirstRead.Equal(t0.Add(3 * time.Hour)) {
+		t.Fatalf("a seeded demotion's first read %s, want the seed time", d.FirstRead)
 	}
 }
 

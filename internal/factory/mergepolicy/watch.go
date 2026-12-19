@@ -44,15 +44,20 @@ type Recorder interface {
 
 // Demotion is a cut-over repository's relaxed live class held in shadow.
 // Hash is the SHA-256 hex digest of the relaxed file; Why names the structural relaxations.
+// FirstRead is when this process first read the file it demotes (or seeded the demotion): a
+// recognised promotion lifts only a demotion first read close to its decision, so a later
+// byte-identical restore of the file is a new hand edit, never covered by an old decision.
 type Demotion struct {
-	Hash string
-	Why  []string
+	Hash      string
+	Why       []string
+	FirstRead time.Time
 }
 
 type demotedClass struct {
-	hash    string
-	why     []string
-	relaxed *Resolved // nil when seeded from Repository.status until the relaxed file is observed
+	hash      string
+	why       []string
+	relaxed   *Resolved // nil when seeded from Repository.status until the relaxed file is observed
+	firstRead time.Time
 }
 
 // Snapshot is the last file read for a repository, and what it came to: what a decision binds to
@@ -365,7 +370,7 @@ func (w *Watch) SeedDemotions(ctx context.Context, repository string, demoted ma
 		if _, exists := w.demoted[key][class]; exists {
 			continue
 		}
-		w.demoted[key][class] = demotedClass{hash: hash}
+		w.demoted[key][class] = demotedClass{hash: hash, firstRead: w.now()}
 		seeded = append(seeded, class)
 	}
 	w.mu.Unlock()
@@ -386,7 +391,7 @@ func (w *Watch) Demotions(repository string) map[string]Demotion {
 	}
 	out := make(map[string]Demotion, len(m))
 	for class, d := range m {
-		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why)}
+		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why), FirstRead: d.firstRead}
 	}
 	return out
 }
@@ -454,7 +459,11 @@ func (w *Watch) demote(cfg *config.Config, rc *config.Repository, key string, la
 				w.demoted[key] = map[string]demotedClass{}
 			}
 			res := next.Classes[c.Class]
-			w.demoted[key][c.Class] = demotedClass{hash: next.Hash, why: slices.Clone(c.Why), relaxed: &res}
+			first := next.Read
+			if d, ok := w.demoted[key][c.Class]; ok && d.hash == next.Hash && !d.firstRead.IsZero() {
+				first = d.firstRead // the same file demoted again (a config re-comparison): first read then
+			}
+			w.demoted[key][c.Class] = demotedClass{hash: next.Hash, why: slices.Clone(c.Why), relaxed: &res, firstRead: first}
 			newlyDemoted = append(newlyDemoted, c.Class)
 		case c.Kind == KindTightening:
 			if d, ok := w.demoted[key][c.Class]; ok && next.Hash != d.hash {
