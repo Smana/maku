@@ -23,11 +23,13 @@ func (g *GitHub) BranchFile(ctx context.Context, path, ref string) (string, stri
 // CreateBranch creates branch at base's current head.
 func (g *GitHub) CreateBranch(ctx context.Context, branch, base string) error {
 	b, _, err := g.rest.Repositories.GetBranch(ctx, g.owner, g.name, base, 0)
+	g.mark(err)
 	if err != nil {
 		return fmt.Errorf("forge: read base branch: %w", err)
 	}
 	_, _, err = g.rest.Git.CreateRef(ctx, g.owner, g.name, github.CreateRef{Ref: "refs/heads/" + branch,
 		SHA: b.GetCommit().GetSHA()})
+	g.mark(err)
 	if err != nil {
 		var ge *github.ErrorResponse
 		if errors.As(err, &ge) && ge.Response != nil && ge.Response.StatusCode == 422 &&
@@ -60,6 +62,7 @@ func (g *GitHub) CommitFile(ctx context.Context, path, branch, message string, c
 	return sha, nil
 }
 
+// writeFile is the one contents write UpdateFile and CommitFile share.
 func (g *GitHub) writeFile(ctx context.Context, path, branch, message string, content []byte, blob string) (*github.RepositoryContentResponse, error) {
 	opts := &github.RepositoryContentFileOptions{
 		Message: new(message), Content: content, Branch: new(branch),
@@ -68,6 +71,7 @@ func (g *GitHub) writeFile(ctx context.Context, path, branch, message string, co
 		opts.SHA = new(blob)
 	}
 	resp, _, err := g.rest.Repositories.UpdateFile(ctx, g.owner, g.name, path, opts)
+	g.mark(err)
 	if err != nil {
 		return nil, fmt.Errorf("forge: update policy manifest: %w", err)
 	}

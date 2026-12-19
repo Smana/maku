@@ -189,8 +189,9 @@ func TestCommitFileReturnsTheCommit(t *testing.T) {
 		reply string
 		want  string
 	}{
-		"the commit":    {`{"content":{"sha":"newblob"},"commit":{"sha":"c0ffee0000000000000000000000000000000000"}}`, "c0ffee0000000000000000000000000000000000"},
-		"no commit sha": {`{"content":{"sha":"newblob"},"commit":{}}`, ""},
+		"the commit":       {`{"content":{"sha":"newblob"},"commit":{"sha":"c0ffee0000000000000000000000000000000000"}}`, "c0ffee0000000000000000000000000000000000"},
+		"no commit object": {`{"content":{"sha":"newblob"}}`, ""},
+		"no commit sha":    {`{"content":{"sha":"newblob"},"commit":{}}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got map[string]any
@@ -215,6 +216,39 @@ func TestCommitFileReturnsTheCommit(t *testing.T) {
 			}
 			if got["branch"] != "factory/promote-docs-links-ba5e000" || got["sha"] != "blob1" {
 				t.Fatalf("request %v", got)
+			}
+		})
+	}
+}
+
+// A successful policy-change write is a call that succeeded: it refreshes /readyz's freshness.
+func TestPolicyChangeWritesMarkFreshness(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /repos/owner/repo/contents/p.yaml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"commit":{"sha":"c0ffee0000000000000000000000000000000000"}}`)
+	})
+	mux.HandleFunc("GET /repos/owner/repo/branches/main", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"name":"main","commit":{"sha":"c0ffee0000000000000000000000000000000000"}}`)
+	})
+	mux.HandleFunc("POST /repos/owner/repo/git/refs", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"ref":"refs/heads/b"}`)
+	})
+	for name, call := range map[string]func(g *GitHub) error{
+		"UpdateFile": func(g *GitHub) error { return g.UpdateFile(t.Context(), "p.yaml", "b", "m", []byte("x"), "") },
+		"CommitFile": func(g *GitHub) error {
+			_, err := g.CommitFile(t.Context(), "p.yaml", "b", "m", []byte("x"), "")
+			return err
+		},
+		"CreateBranch": func(g *GitHub) error { return g.CreateBranch(t.Context(), "b", "main") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := connectToMux(t, mux)
+			g.last.Store(0)
+			if err := call(g); err != nil {
+				t.Fatal(err)
+			}
+			if g.last.Load() == 0 {
+				t.Fatal("a successful write did not mark freshness")
 			}
 		})
 	}
