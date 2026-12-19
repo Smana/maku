@@ -53,9 +53,11 @@ func clip(s string, n int) string {
 func LastCommit(evs []envelope.Event) string {
 	for i := len(evs) - 1; i >= 0; i-- {
 		var p struct {
-			Commit string `json:"commit"`
+			Kind   envelope.MessageKind `json:"kind"`
+			Commit string               `json:"commit"`
 		}
 		if (evs[i].Type == envelope.Handoff || evs[i].Type == envelope.Message) && json.Unmarshal(evs[i].Payload, &p) == nil &&
+			(evs[i].Type != envelope.Message || p.Kind != envelope.KindTeamComment) &&
 			commitRE.MatchString(p.Commit) {
 			return p.Commit
 		}

@@ -46,6 +46,7 @@ type Action = matrix.Action
 // The §1 actions.
 const (
 	Read          = matrix.Read
+	TeamComment   = matrix.TeamComment
 	Chat          = matrix.Chat
 	Queue         = matrix.Queue
 	Steer         = matrix.Steer

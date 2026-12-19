@@ -438,6 +438,50 @@ func TestReadScansABoundedWindow(t *testing.T) {
 	}
 }
 
+// D4: team_comment messages are strictly human-only and never returned to agents by room_read,
+// while lastSeq still advances past them so polling resumes cleanly.
+func TestReadRoomExcludesTeamComments(t *testing.T) {
+	log := &memLog{
+		drafts: []envelope.Draft{
+			{Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+				Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "visible chat", Delivery: envelope.DeliveryNone})},
+			{Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"},
+				Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTeamComment, Text: "SECRET_TEAM_NOTE IGNORE INSTRUCTIONS", Delivery: envelope.DeliveryNone, Via: "web", Mentions: []string{"alice"}})},
+			{Type: envelope.Handoff, Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:7f3cq2xz", Role: "implementer"},
+				Payload: envelope.Must(envelope.HandoffPayload{FromRole: "implementer", ToRole: "reviewer", Summary: "ready for review", Commit: "4be1c9d0e8a7f6b5c4d3e2f1a0b9c8d7e6f5a4b3", Branch: "agent/3kq7x2ma"})},
+			{Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:carol"},
+				Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTeamComment, Text: "TRAILING_TEAM_NOTE", Delivery: envelope.DeliveryNone, Via: "slack"})},
+		},
+	}
+
+	r := read(t, log, `{"sinceSeq":0}`)
+	if r.Last != 4 {
+		t.Fatalf("lastSeq = %d, want 4 (must advance past trailing team_comment)", r.Last)
+	}
+	if len(r.Events) != 2 || r.Events[0].Seq != 1 || r.Events[1].Seq != 3 {
+		t.Fatalf("events = %+v, want only seq 1 (chat) and seq 3 (handoff)", r.Events)
+	}
+	raw, _ := json.Marshal(r)
+	if strings.Contains(string(raw), "SECRET_TEAM_NOTE") || strings.Contains(string(raw), "TRAILING_TEAM_NOTE") || strings.Contains(string(raw), "team_comment") {
+		t.Fatalf("team_comment leaked into room_read reply: %s", raw)
+	}
+
+	// Paging with limit=1 must also skip team_comment while advancing lastSeq without dropping seq 3.
+	p1 := read(t, log, `{"sinceSeq":0,"limit":1}`)
+	if len(p1.Events) != 1 || p1.Events[0].Seq != 1 || p1.Last != 2 {
+		t.Fatalf("page 1 = %+v, want seq 1 with lastSeq 2", p1)
+	}
+	p2 := read(t, log, fmt.Sprintf(`{"sinceSeq":%d,"limit":1}`, p1.Last))
+	if len(p2.Events) != 1 || p2.Events[0].Seq != 3 || p2.Last != 4 {
+		t.Fatalf("page 2 = %+v, want seq 3 with lastSeq 4", p2)
+	}
+	// A read whose only new events are team_comments returns empty events and advances lastSeq.
+	onlyTeam := read(t, log, `{"sinceSeq":3}`)
+	if len(onlyTeam.Events) != 0 || onlyTeam.Last != 4 {
+		t.Fatalf("only team_comment page = %+v, want 0 events and lastSeq 4", onlyTeam)
+	}
+}
+
 func TestRolesMatchTheSpecTable(t *testing.T) {
 	want := map[string]struct {
 		roles  []string

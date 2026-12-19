@@ -39,6 +39,7 @@ func TestTheSection1Matrix(t *testing.T) {
 		want map[string]bool
 	}{
 		{Read, map[string]bool{"watcher": true, "collab": true, "driver": true, "owner": true, "agent": true, "factory": true, "stranger": false}},
+		{TeamComment, map[string]bool{"watcher": true, "collab": true, "driver": true, "owner": true, "agent": false, "factory": false, "sysDriver": false, "stranger": false}},
 		{Chat, map[string]bool{"watcher": false, "collab": true, "driver": true, "owner": true, "agent": true, "factory": true}},
 		{Queue, map[string]bool{"watcher": false, "collab": true, "driver": true, "owner": true, "agent": false, "factory": true}},
 		{Steer, map[string]bool{"watcher": false, "collab": false, "driver": true, "owner": false, "agent": false, "factory": false, "sysDriver": true}},
@@ -84,7 +85,8 @@ func TestCLITokensNeverSteerOrDecide(t *testing.T) {
 		{"owner driver", ownerDriver, DriverTake, false}, {"owner driver", ownerDriver, PromoteQueued, false},
 		{"collaborator", collab, DriverRequest, false},
 		{"collaborator sys-held", Subject{Kind: envelope.ActorHuman, ID: "human:x", Role: Collaborator, SystemHolder: true}, SteerNow, false},
-		{"owner driver", ownerDriver, Read, true}, {"owner driver", ownerDriver, Chat, true},
+		{"owner driver", ownerDriver, Read, true}, {"owner driver", ownerDriver, TeamComment, true}, {"owner driver", ownerDriver, Chat, true},
+		{"watcher", cli(human(Watcher, false, false)), TeamComment, true},
 		{"owner driver", ownerDriver, Queue, true}, {"owner driver", ownerDriver, Fork, true},
 	}
 	for _, c := range cases {
@@ -196,7 +198,7 @@ func TestIsAdmin(t *testing.T) {
 // reads, posts and queued messages (internal/bridgeapi/system.go), StartRun is the factory's
 // admission check (internal/factory/api/server.go). Fork, Invite and Close are the section 1 matrix's system grants, kept explicit.
 func TestASystemActorIsGrantedNothingByDefault(t *testing.T) {
-	all := []Action{Read, Chat, Queue, Steer, SteerNow, Interrupt, Decide, DriverRequest, DriverGive, DriverTake,
+	all := []Action{Read, TeamComment, Chat, Queue, Steer, SteerNow, Interrupt, Decide, DriverRequest, DriverGive, DriverTake,
 		PromoteQueued, RemoveQueued, StartRun, Fork, Invite, Close}
 	granted := []Action{Read, Chat, Queue, StartRun, Fork, Invite, Close}
 	sys := Subject{Kind: envelope.ActorSystem, ID: "system:factory"}
@@ -212,7 +214,7 @@ func TestASystemActorIsGrantedNothingByDefault(t *testing.T) {
 // R13, I1: a sponsored subject reads and nothing else, whatever its kind is granted.
 func TestAllowedSponsoredReadsOnly(t *testing.T) {
 	s := Subject{Kind: envelope.ActorSystem, ID: "system:slack-app", Role: Watcher, Sponsored: true}
-	all := []Action{Read, Chat, Queue, Steer, SteerNow, Interrupt, StartRun, Decide, DriverRequest, DriverGive, DriverTake,
+	all := []Action{Read, TeamComment, Chat, Queue, Steer, SteerNow, Interrupt, StartRun, Decide, DriverRequest, DriverGive, DriverTake,
 		Fork, Invite, Close, PromoteQueued, RemoveQueued}
 	for _, a := range all {
 		if got := Allowed(s, a); got != (a == Read) {

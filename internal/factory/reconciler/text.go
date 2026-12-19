@@ -1298,7 +1298,7 @@ func cleanLog(evs []envelope.Event, nonce string) []envelope.Event {
 		switch e.Type {
 		case envelope.Message:
 			var p envelope.MessagePayload
-			if json.Unmarshal(e.Payload, &p) != nil {
+			if json.Unmarshal(e.Payload, &p) != nil || p.Kind == envelope.KindTeamComment {
 				continue
 			}
 			p.Text = defang(p.Text)

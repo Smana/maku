@@ -309,7 +309,7 @@ func readRoom(ctx context.Context, log Log, room string, since int64, limit int)
 			return nil, 0, err
 		}
 		for _, e := range evs {
-			if e.Type == envelope.Message || e.Type == envelope.Handoff {
+			if isAgentReadable(e) {
 				if len(out) == limit || (len(out) > 0 && size+len(e.Payload) > readBudget) {
 					return out, last, nil
 				}
@@ -323,6 +323,24 @@ func readRoom(ctx context.Context, log Log, room string, since int64, limit int)
 		}
 	}
 	return out, last, nil
+}
+
+// isAgentReadable reports whether an event may be returned by room_read to an agent run.
+// Human team_comment messages are strictly excluded (D4), though lastSeq still advances past them.
+func isAgentReadable(e envelope.Event) bool {
+	switch e.Type {
+	case envelope.Handoff:
+		return true
+	case envelope.Message:
+		var p struct {
+			Kind envelope.MessageKind `json:"kind"`
+		}
+		if json.Unmarshal(e.Payload, &p) == nil && p.Kind == envelope.KindTeamComment {
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 // verdictCommit is the commit a verdict records. A run given a head (the claim's, never the
