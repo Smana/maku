@@ -43,7 +43,6 @@ import (
 	"github.com/Smana/maku/internal/humanapi"
 	"github.com/Smana/maku/internal/humanapi/ui"
 	"github.com/Smana/maku/internal/intake"
-	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/metrics"
@@ -168,6 +167,16 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	}
 	replays, err := st.PurgeChatReplayFence(ctx, now)
 	log.Info("purged expired chat replay keys", "keys", replays)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	commentDedup, err := st.PurgeChatCommentDedup(ctx, now)
+	log.Info("purged expired chat comment dedup entries", "entries", commentDedup)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	projectCards, err := st.PurgeChatProjectCards(ctx, now)
+	log.Info("purged expired chat project cards", "cards", projectCards)
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
@@ -421,7 +430,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
 	}
 	slackAndChatRoutes(humans, cfg, st, mgr.GetClient(), ns, m, log)
-	wireChatIntents(cfg, humans, st, red)
+	wireChatIntents(cfg, humans, log)
 	if v := coordinationViews(cfg, mgr.GetAPIReader(), ns); v != nil {
 		humans.CoordinationViews = v
 		if g := coordinationWrites(cfg); g != nil {
@@ -479,6 +488,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 			return fmt.Errorf("room-broker: webhook paused runner: %w", err)
 		}
 		api.RoutinePaused = em
+		api.ProjectUpdated = em
 	}
 	down := newDrainFlag(ctx)
 	ops := withPreflight(opsHandler(st.Ping, st.SchemaReady, boundedSync(rw.synced), down.Draining, exp.Handler()),
@@ -701,6 +711,7 @@ func slackAndChatRoutes(humans *humanapi.Server, cfg config.Config, st *store.St
 		// The chat routes (v5 §1.2): the thread bindings, the links a clicker resolves through, and the
 		// same decide and act cores the legacy /api/slack/* routes run. Groups stays zero (D15).
 		humans.ChatThreads, humans.ChatLinks = st, st
+		humans.ChatCommentDedup, humans.ChatProjectCards = st, st
 		// A provider the legacy shim synthesized serves only the act routes whose legacy block is set
 		// (final review I2): an upgrade grants no authority the file did not already give.
 		synth := cfg.ChatSynthesized()
@@ -765,17 +776,21 @@ func wireChatLink(cfg config.Config, humans *humanapi.Server, api *bridgeapi.Ser
 	}
 }
 
-// intentStore is what intent_classify reads and writes: the links its author resolves through and
-// the opt-in samples; *store.Store has it.
-type intentStore interface {
-	humanapi.SlackLinkFinder
-	humanapi.IntentSamples
-}
-
-// wireChatIntents serves intent_classify (chatIntents), the App's read-only classification.
-func wireChatIntents(cfg config.Config, humans *humanapi.Server, st intentStore, red humanapi.Redactor) {
-	if ci, on := chatIntents(cfg); on {
-		humans.Intents = ci.classifier(st, red)
+// wireChatIntents logs a structured startup deprecation warning when legacy Tier-1 classifier
+// keys (human.slackIntents or human.chat.intents) are present in config (D7). Tier-1 intent
+// classification is retired: humans.Intents stays nil and zero model gateway calls are made.
+func wireChatIntents(cfg config.Config, humans *humanapi.Server, log *slog.Logger) {
+	humans.Intents = nil
+	if log == nil {
+		return
+	}
+	switch {
+	case cfg.Human.SlackIntents != nil:
+		log.Warn("human.slackIntents is deprecated and ignored: Tier-1 intent classification is retired (D7); remove human.slackIntents from broker config",
+			"key", "human.slackIntents")
+	case cfg.Human.Chat.Intents != nil:
+		log.Warn("human.chat.intents is deprecated and ignored: Tier-1 intent classification is retired (D7); remove human.chat.intents from broker config",
+			"key", "human.chat.intents")
 	}
 }
 
@@ -794,59 +809,6 @@ func chatLink(cfg config.Config) (chatLinkConfig, bool) {
 		return chatLinkConfig{principal: s.Principal, team: s.WorkspaceID, repository: s.LinkRepository}, true
 	}
 	return chatLinkConfig{}, false
-}
-
-// chatIntentsConfig is intent_classify's wiring: the route, principal and caps in the legacy
-// block's shape, the mode, and the internal route private repositories' replies are held to.
-type chatIntentsConfig struct {
-	sc                           config.SlackIntentsConfig
-	mode                         string
-	internalURL, internalKeyFile string
-}
-
-// chatIntents is intent_classify's wiring: human.slackIntents when the file has it, else a native
-// human.chat.intents for the native provider's principal and workspace (final review I1), off under
-// mode off.
-func chatIntents(cfg config.Config) (chatIntentsConfig, bool) {
-	if sc, on := cfg.SlackIntents(); on {
-		return chatIntentsConfig{sc: sc, mode: config.ChatIntentsOn}, true
-	}
-	ci, on := cfg.ChatIntents()
-	s := cfg.Human.Chat.Providers.Slack
-	if !on || cfg.ChatSynthesized() || s == nil || !s.Enabled || ci.Mode == config.ChatIntentsOff {
-		return chatIntentsConfig{}, false
-	}
-	return chatIntentsConfig{
-		sc: config.SlackIntentsConfig{Principal: s.Principal, TeamID: s.WorkspaceID, URL: ci.URL, APIKeyFile: ci.APIKeyFile,
-			Model: config.ClassifyModel, Deadline: config.Duration{Duration: config.DefaultClassifyDeadline},
-			MinConfidence: ci.MinConfidence, ConfirmTTL: ci.ConfirmTTL, MaxInputChars: ci.MaxInputChars,
-			DailyCalls: ci.DailyCalls, PerUserPerHour: ci.PerUserPerHour, RetentionDays: ci.RetentionDays},
-		mode: ci.Mode, internalURL: ci.InternalURL, internalKeyFile: ci.InternalAPIKeyFile,
-	}, true
-}
-
-// classifier is the wiring as the human API serves it.
-func (c chatIntentsConfig) classifier(st intentStore, red humanapi.Redactor) *humanapi.IntentClassifier {
-	ic := intentClassifier(c.sc, st, red)
-	ic.Mode = c.mode
-	if c.internalURL != "" {
-		ic.Internal = intent.Model{URL: c.internalURL, Alias: c.sc.Model, KeyFile: c.internalKeyFile, Deadline: c.sc.Deadline.Duration,
-			HC: httpx.New(c.sc.Deadline.Duration, nil)}
-	}
-	return ic
-}
-
-// intentClassifier is human.slackIntents as the human API serves it: the one bounded call through the
-// audited egress client to the gateway's `classifier` client, the link tables the author is resolved
-// through, and the opt-in sample store behind the redactor (SI3, SI12, SI19).
-func intentClassifier(sc config.SlackIntentsConfig, st intentStore, red humanapi.Redactor) *humanapi.IntentClassifier {
-	return &humanapi.IntentClassifier{
-		Principal: "system:" + sc.Principal, TeamID: sc.TeamID, Alias: sc.Model,
-		Model: intent.Model{URL: sc.URL, Alias: sc.Model, KeyFile: sc.APIKeyFile, Deadline: sc.Deadline.Duration,
-			HC: httpx.New(sc.Deadline.Duration, nil)},
-		Links: st, Samples: st, Redactor: red,
-		MinConfidence: sc.MinConfidence, ConfirmTTL: sc.ConfirmTTL.Duration, MaxInputChars: sc.MaxInputChars,
-		DailyCalls: sc.DailyCalls, PerUserPerHour: sc.PerUserPerHour, RetentionDays: sc.RetentionDays, Now: time.Now}
 }
 
 // intakeServer is human.intake.plan as the human API serves it (v3.x conversational intake): the

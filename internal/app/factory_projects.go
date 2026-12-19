@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 // come from the manager's cache; Projects go through live, an uncached client: no informer is
 // started for the kind, so a cluster whose CRD chart is older still starts the factory.
 func projectPoller(cfg config.Source, conns *repoConns, owned func(string) bool, tasks client.Reader, live client.Client,
-	namespace string, m *fmetrics.Set, log *slog.Logger) *project.Poller {
+	namespace string, notify func(ctx context.Context, project, repository, state string) error, m *fmetrics.Set, log *slog.Logger) *project.Poller {
 	return &project.Poller{Cfg: cfg, Repositories: conns.names,
 		Forges: func(repo string) (project.Forge, bool) {
 			c, ok := conns.get(repo)
@@ -27,5 +28,6 @@ func projectPoller(cfg config.Source, conns *repoConns, owned func(string) bool,
 			return c.gh, true
 		},
 		Owned: owned, Tasks: tasks, Projects: live, Namespace: namespace, Now: time.Now, Metrics: m,
-		Log: log.With("poller", "projects")}
+		NotifyProjectUpdated: notify,
+		Log:                  log.With("poller", "projects")}
 }

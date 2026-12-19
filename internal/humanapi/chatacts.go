@@ -87,8 +87,18 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 	if s.ChatThreads != nil {
 		s.chatThreadRoutes(mux)
 	}
+	if s.ChatProjectCards != nil {
+		s.chatProjectCardRoutes(mux)
+	}
+	if s.Projects != nil {
+		mux.HandleFunc("GET "+chatProjectsPath+"/{id}", s.chatProjectGet)
+	}
+	mux.HandleFunc("GET "+chatCommentsPath+"/{room}/{seq}", s.chatCommentGet)
 	if s.ChatLinks == nil {
 		return
+	}
+	if s.ChatCommentDedup != nil {
+		mux.HandleFunc("POST "+chatCommentsPath, s.chatCommentPost)
 	}
 	mux.HandleFunc("GET "+chatReposPath, s.chatRepos)
 	mux.HandleFunc("GET "+chatHomePath, s.chatHome)

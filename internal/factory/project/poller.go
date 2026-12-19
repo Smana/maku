@@ -79,6 +79,9 @@ type Poller struct {
 	Log *slog.Logger
 	// Ticker starts the period; nil means a time.Ticker.
 	Ticker func(d time.Duration) (c <-chan time.Time, stop func())
+	// NotifyProjectUpdated, when set, notifies the broker after a Project's visible status
+	// changes (never on heartbeat observedAt rewrites or condition-only updates). Best-effort.
+	NotifyProjectUpdated func(ctx context.Context, project, repository, state string) error
 
 	// The last GraphQL reads, replaced each pass by the entries that pass used: at most
 	// MaxOpenProjects x MaxMembers. Poll runs on one goroutine, so they need no lock.
@@ -311,12 +314,18 @@ func (p *Poller) sync(ctx context.Context, ps *pass, pr *v1alpha1.Project, title
 	}
 	built := v1alpha1.ProjectStatus{Title: clip(title, maxTitle), URL: link(url), State: st, ClosedAt: closedAt,
 		Members: t.members, Unserved: t.unserved, Truncated: t.truncated}
+	changed := visibleChanged(pr.Status, built)
 	next, write := synced(pr.Status, built, ps.now, ps.period)
 	if write {
 		pr.Status = next
 		if err := p.Projects.Status().Update(ctx, pr); err != nil {
 			p.log().Warn("project status write failed", "project", pr.Name, "err", err)
 			return resultError
+		}
+		if changed && p.NotifyProjectUpdated != nil {
+			if err := p.NotifyProjectUpdated(ctx, pr.Name, pr.Spec.Repository, pr.Status.State); err != nil {
+				p.log().Warn("project updated notification failed", "project", pr.Name, "repository", pr.Spec.Repository, "err", err)
+			}
 		}
 	}
 	if built.Truncated > 0 {

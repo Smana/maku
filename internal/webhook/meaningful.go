@@ -29,6 +29,7 @@ var notify = map[string]bool{
 	"room.approval_closed":   true,
 	"room.team_comment":      true,
 	"routine.paused":         true,
+	"project.updated":        true,
 }
 
 // Meaningful reports whether a person is told about a transition (CD11: notifications are

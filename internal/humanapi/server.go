@@ -235,10 +235,12 @@ type Server struct {
 	// behind /api/chat/decisions and /api/chat/{stops,retries,answers,plans,splits,steers,amends}
 	// (v5 §1.2; the loop's four write through Actor and read the Room through ChatAct). Each is served
 	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
-	ChatThreads ChatThreadStore
-	ChatLinks   ChatLinkFinder
-	ChatDecide  *SlackDecider
-	ChatAct     *SlackActor
+	ChatThreads      ChatThreadStore
+	ChatCommentDedup ChatCommentDedupStore
+	ChatProjectCards ChatProjectCardStore
+	ChatLinks        ChatLinkFinder
+	ChatDecide       *SlackDecider
+	ChatAct          *SlackActor
 	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer, plan, split,
 	// steer, amend): a provider the legacy shim synthesized serves only those whose legacy block is
 	// set, so none of the loop's. nil serves them all.
