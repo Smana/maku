@@ -117,9 +117,20 @@ flowchart LR
 | The policy served from the file is the one proposed | A later edit on the default branch is judged on its own |
 | No wrong call and a passed rollback drill, checked again at merge | A wrong call after the request still stops it |
 
+The factory decides only on evidence read after the merge. Once GitHub reports the merge, it waits
+for an evidence read that started at least 30 seconds after the merge time, and asks for one. Count
+on one fence read plus one evidence read, a few minutes at most.
+
+A merge queue merges as its bot, not as the maintainer who queued the pull request. The factory reads
+GitHub's `merged_by`, so a promotion merged through a merge queue always ends `vetoed` with
+`reason: merged_by_other`. Merge promotion pull requests directly.
+
 With several factory replicas, the leader alone reads GitHub, records the state, comments and counts.
 Each replica then lifts its own demotion, but only of the exact file the leader recognised, because
-each one demotes on its own read of the file.
+each one demotes on its own read of the file. It lifts only a demotion it first read within 15
+minutes of the leader's decision (`decidedAt` on the intent). If the default branch later returns to
+that file byte for byte, for example when a maintainer tightens the policy and someone reverts the
+change, that is a new hand edit. The policy stays demoted until you tighten or promote it again.
 
 Read a promotion's state on the `Repository`:
 
@@ -130,7 +141,7 @@ kubectl get repository <name> -n <factory namespace> \
 
 | State | Meaning | Next step |
 |---|---|---|
-| `open` | The pull request is open, or merged and waiting for the factory's next read | Merge it unchanged, or wait up to five minutes |
+| `open` | The pull request is open, or merged and waiting for the factory's next fence and evidence reads | Merge it unchanged, or wait a few minutes. Still `open` an hour after the merge: see below |
 | `changed` | Its head, author, base or fork changed; the factory said so on the pull request | Close it and promote again |
 | `class_changed` | Merged, but the policy served from the file is not the one proposed | Promote again |
 | `vetoed` | Merged, but a wrong call, a missing drill, or a merge by someone who is not a maintainer (`reason`) stopped it | Clear the blocker, then promote again |
@@ -139,6 +150,27 @@ kubectl get repository <name> -n <factory namespace> \
 `maku_factory_policy_promotions_total{repository, class, outcome}` counts each outcome. The broker's
 record of the request closes `merged` once the policy is served live, and `abandoned` when the pull
 request closes unmerged or merges in any other state.
+
+**A merged promotion that stays `open`.** Some merges never settle. For example, the merged file is
+invalid, so no read resolves the policy. Each recognizer pass then logs `repository merge policy
+promotion merged but undecided` at warn, more than an hour after the merge, with the repository,
+policy, pull request and a `reason` code (`class_unresolved`, `awaits_evidence`, `unreadable`,
+`not_read_yet`, `merged_file_unread`, `no_demoted_file`). While the intent is `open`, a new request
+is refused with `promotion_open`. Clear it in one of two ways:
+
+1. Fix the cause on the default branch, for example make the file valid again. The next pass decides
+   the intent.
+2. Remove the intent from the `Repository`'s status, then promote again. The factory keeps the status
+   promotions it reads, so the removal sticks. The broker closes its record `abandoned`, unless the
+   policy is served live.
+
+```bash
+# Find the intent's index, then remove it; the test op refuses if the index names another policy.
+kubectl get repository <name> -n <factory namespace> \
+  -o jsonpath='{range .status.promotions[*]}{.class}{"\n"}{end}'
+kubectl patch repository <name> -n <factory namespace> --subresource=status --type=json \
+  -p '[{"op":"test","path":"/status/promotions/0/class","value":"<policy>"},{"op":"remove","path":"/status/promotions/0"}]'
+```
 
 **Optional: restrict who may push promotion branches.** Recognition never relies on it, and the
 factory does not check for it. A branch ruleset on the repository that lets only the writer App

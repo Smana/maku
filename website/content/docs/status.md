@@ -279,6 +279,11 @@ A merged relaxation drops a live class to shadow (`reason: relaxed`) across rest
 {{< status-refs >}}[Alerts]({{< relref "/docs/reference/alerts.md" >}}) · [Merge policies]({{< relref "/docs/operate/merge-policies.md#demotions" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#evening-tests){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Promotion under repository authority" state="shipped" >}}
+Under `classAuthority: repository`, maku opens a one-line promotion pull request; a maintainer merges it unchanged and maku serves the policy live. Awaiting its live check.
+{{< status-refs >}}[Merge policies]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< status-row title="Routine event triggers (`on:`)" state="shipped" tag="v0.64.0 · partial" >}}
 A routine fires when named checks fail on one to three consecutive default-branch heads (`defaultBranchRed`), or when a RunLore finding's alert matches (`runlore`), beside or instead of its cron. Bindings load and list live; none has fired yet. `on: runlore` from RunLore's API: fixed in v0.64.1, awaiting a live occurrence.
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#v0641" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#evening-tests){{< /status-refs >}}
@@ -509,11 +514,6 @@ A completion judge can quote a CI log only when the sandbox's egress allow-list 
 {{< status-row title="Late cost settlement and approval-binding edges" state="limit" >}}
 Some final costs settle after task status is written, and a few approval-binding edge cases remain.
 {{< status-refs >}}[Late settlement](https://github.com/Smana/maku/issues/279) · [Approval binding](https://github.com/Smana/maku/issues/280) · [Binding edges](https://github.com/Smana/maku/issues/304){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="No promotion out of a demotion under repository authority" state="limit" >}}
-Under `classAuthority: repository` only a tightening edit lifts a demotion; a promotion has no route back to live yet.
-{{< status-refs >}}[Merge policies]({{< relref "/docs/operate/merge-policies.md#demotions" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Mistral as an implementer" state="limit" >}}

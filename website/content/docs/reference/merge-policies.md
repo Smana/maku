@@ -918,13 +918,16 @@ changes only the comment on its `mode: live` line. The factory decides on the fi
 read, records the commit as an intent on `Repository.status.promotions`, and lifts the demotion only
 after verifying the merge on GitHub
 ([the facts it checks]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
-It refuses a request in words:
+A refused request is answered in words. The broker answers `promotion_open` itself, before it calls
+the factory. Either one answers `evidence_pending`. The broker forwards the factory's other refusals
+with the factory's status:
 
 | Refusal | Why | Next step |
 |---|---|---|
-| `policy_moving` | The file on the default branch is not the one the factory last read | Retry after its next read, within five minutes |
+| `policy_moving` | The file on the default branch is not the one the factory last read, or the evidence was read against an older file than the one the factory now serves (the factory asks for a fresh evidence read) | Retry after the factory's next read, within five minutes; for an evidence read, retry in a minute |
 | `no_write_connection` | Neither the merger App nor the factory App can write to the repository | Connect a merger App and set its login (`merge.mergerLogin`), or connect the factory App |
-| `promotion_open` | The policy already has an open promotion | Merge or close it |
+| `promotion_open` (the broker) | The broker holds an open promotion record for the policy | Merge or close its pull request |
+| `evidence_pending` | The policy's evidence, or its proposal, is still being read from GitHub | Wait for it, then retry |
 | `promotion_superseded` | Another request or the factory moved the promotion on while this one opened it, or the branch's pull request is closed or was pushed to | Read the policy's promotion with `maku policy explain`, then promote again once none is open |
 | `promotion_branch_exists` | A branch of that name is left on the repository | Delete it, then promote again |
 | `no_repository_object` | No `Repository` object records the promotion | Serve the repository from a `Repository` |
