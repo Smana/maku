@@ -106,5 +106,4 @@ later edit of the file tightens it again and keeps it `live`; restoring the file
 the relaxation does that. If you meant the relaxation, **Promote to live** opens a one-line pull
 request that annotates the policy's mode line; merge it unchanged and the policy runs live.
 Switching it to shadow and back does not lift it. Lowering a mode or narrowing a pattern is a
-tightening and applies at once
-([what lifts a demotion]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).
+tightening and applies at once ([what lifts a demotion]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).

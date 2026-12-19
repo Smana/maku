@@ -761,8 +761,7 @@ in shadow, logs `repository merge policy relaxed: the class runs in shadow` with
 restarts. It lifts only on a later file whose SHA-256 differs from `demotedHash` and that tightens
 the policy while keeping it `live`; restoring the file from before the relaxation qualifies. Raising
 a binding from `shadow` to `live` in the file is itself a relaxation. A promotion pull request the
-factory opened, merged unchanged by a maintainer, lifts it
-([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
+factory opened, merged unchanged by a maintainer, lifts it ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 ### Moving a repository to its own file (`classAuthority: repository`)
 
@@ -1154,8 +1153,7 @@ Human merges still work.
 `repository merge policy relaxed` and `Repository.status.classes[]` (`reason: relaxed`,
 `demotedHash`) say why. Restarts keep it in shadow. A later edit that tightens it lifts the
 demotion. If you meant the relaxation, promote it: its pull request annotates the `mode: live` line,
-and the verified merge serves it live
-([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
+and the verified merge serves it live ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 **A merged promotion was not recognised.** Read `status.promotions[].state` on the `Repository`:
 `open` waits for the factory's next read, and every other state says why the policy stays in shadow
