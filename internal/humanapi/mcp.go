@@ -165,6 +165,14 @@ var everydayToolMeta = map[string]struct {
 			OpenWorldHint:   mcpwire.BoolPtr(true),
 		},
 	},
+	mcpwire.Project: {
+		title: "Where a project stands",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:    mcpwire.BoolPtr(true),
+			DestructiveHint: mcpwire.BoolPtr(false),
+			OpenWorldHint:   mcpwire.BoolPtr(false),
+		},
+	},
 }
 
 // viewResult is a tool's answer in two forms: text, the view the model shows as it is, and data,
@@ -184,7 +192,7 @@ func (e toolError) Error() string { return string(e) }
 func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 	all := []mcpTool{
 		s.startToolEntry(), s.waitToolEntry(), s.answerToolEntry(), s.cancelToolEntry(),
-		s.taskToolEntry(), s.inboxToolEntry(), s.handoffToolEntry(),
+		s.taskToolEntry(), s.inboxToolEntry(), s.handoffToolEntry(), s.projectToolEntry(),
 		{name: "rooms_list", call: s.roomsList,
 			description: "The factory rooms you can read, as a table to show as it is (text), and one row each as structuredContent: its state (queued, running, waiting_for_human, done, failed, stopped), " +
 				"phase, the task's issue, title, phase, reason and PR, what waits for you (needsYou) and its url. access says why the list may be short. " +

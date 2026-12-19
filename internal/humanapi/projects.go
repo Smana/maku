@@ -175,22 +175,13 @@ func (s *Server) projectLive(ctx context.Context, p authn.Principal, projects []
 	return live
 }
 
-// listProjects is GET /api/projects: one row per project the caller may see, the open ones
-// unless closed=1 asks for the closed too. X-Rooms-Access says why the list may be short, about
-// the caller alone.
-func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.principal(w, r)
-	if !ok || !s.readAllowed(w, r, p) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
-	defer cancel()
+// projectIndex returns every project p may see as index rows (open only unless withClosed),
+// sorted in index order, along with X-Rooms-Access's value.
+func (s *Server) projectIndex(ctx context.Context, p authn.Principal, withClosed bool) ([]projectwire.Row, string, error) {
 	all, err := s.projects(ctx)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
+		return nil, "", err
 	}
-	withClosed := r.URL.Query().Get("closed") == "1"
 	var kept []factoryv1.Project
 	for i := range all {
 		if withClosed || all[i].Status.State != factoryv1.ProjectClosed {
@@ -208,6 +199,24 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sortProjectRows(rows)
+	return rows, access, nil
+}
+
+// listProjects is GET /api/projects: one row per project the caller may see, the open ones
+// unless closed=1 asks for the closed too. X-Rooms-Access says why the list may be short, about
+// the caller alone.
+func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.principal(w, r)
+	if !ok || !s.readAllowed(w, r, p) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+	rows, access, err := s.projectIndex(ctx, p, r.URL.Query().Get("closed") == "1")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set(accessHeader, access)
 	writeJSON(w, rows)
 }
