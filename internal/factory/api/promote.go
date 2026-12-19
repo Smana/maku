@@ -57,9 +57,17 @@ func (s *Server) policyPromote(w http.ResponseWriter, r *http.Request) {
 	if repo == "" {
 		return
 	}
-	out, err := s.Editor.Promote(r.Context(), repo, in.Class, in.Minimum)
+	out, err := s.Editor.Promote(r.Context(), repo, in.Class, p.ID, in.Minimum)
 	if err != nil {
-		refuse(w, http.StatusServiceUnavailable, "promotion_unavailable")
+		code, reason, blockers := promoteRefusal(err)
+		if s.Log != nil {
+			s.Log.ErrorContext(r.Context(), "policy promote: "+reason, "repository", repo, "class", in.Class, "error", err)
+		}
+		if blockers != nil {
+			reply(w, code, map[string]any{"error": reason, "blockers": blockers})
+			return
+		}
+		refuse(w, code, reason)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -112,6 +120,36 @@ func drillRefusal(err error) (int, string) {
 		return http.StatusServiceUnavailable, "drill_no_merger"
 	}
 	return http.StatusBadGateway, "drill_revert_failed"
+}
+
+// promoteRefusal names why a promotion opened nothing (RP5, RP12, RP13), so the page and
+// `maku policy promote` say which, with an ineligible class's blockers in the evidence's order;
+// anything else is promotion_unavailable.
+func promoteRefusal(err error) (code int, reason string, blockers []string) {
+	var ne *promote.NotEligibleError
+	switch {
+	case errors.As(err, &ne):
+		return http.StatusConflict, "not_eligible", append([]string{}, ne.Blockers...)
+	case errors.Is(err, promote.ErrNotEligible):
+		return http.StatusConflict, "not_eligible", nil
+	case errors.Is(err, promote.ErrPolicyMoving):
+		return http.StatusConflict, "policy_moving", nil
+	case errors.Is(err, promote.ErrNoWriteConnection):
+		return http.StatusServiceUnavailable, "no_write_connection", nil
+	case errors.Is(err, promote.ErrPromotionOpen):
+		return http.StatusConflict, "promotion_open", nil
+	case errors.Is(err, promote.ErrPromotionSuperseded):
+		return http.StatusConflict, "promotion_superseded", nil
+	case errors.Is(err, promote.ErrPromotionBranch):
+		return http.StatusConflict, "promotion_branch_exists", nil
+	case errors.Is(err, promote.ErrNotPromotable):
+		return http.StatusConflict, "not_promotable", nil
+	case errors.Is(err, promote.ErrNoRepositoryObject):
+		return http.StatusServiceUnavailable, "no_repository_object", nil
+	case errors.Is(err, promote.ErrRequesterTooLong):
+		return http.StatusBadRequest, "requester_too_long", nil
+	}
+	return http.StatusServiceUnavailable, "promotion_unavailable", nil
 }
 
 // policyPromotionStatus reads the PR and served-mode facts that close a promotion record.

@@ -925,8 +925,10 @@ It refuses a request in words:
 | `policy_moving` | The file on the default branch is not the one the factory last read | Retry after its next read, within five minutes |
 | `no_write_connection` | Neither the merger App nor the factory App can write to the repository | Connect one |
 | `promotion_open` | The policy already has an open promotion | Merge or close it |
+| `promotion_superseded` | Another request or the factory moved the promotion on while this one opened it, or the branch's pull request is closed or was pushed to | Read the policy's promotion with `maku policy explain`, then promote again once none is open |
 | `promotion_branch_exists` | A branch of that name is left on the repository | Delete it, then promote again |
 | `no_repository_object` | No `Repository` object records the promotion | Serve the repository from a `Repository` |
+| `requester_too_long` | Your principal is longer than the 64 characters a promotion records | Promote from an account with a shorter principal |
 
 With `gitops` unset, the response instead carries the one-line proposal and its `gh pr create`
 command; the maintainer opens the PR manually. `maku policy promote POLICY --repository owner/name`

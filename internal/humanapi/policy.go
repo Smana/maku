@@ -445,6 +445,11 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 	}
 	opened, err := s.Policy.Factory.PolicyPromote(r.Context(), p.AccessToken, rep.Repository, c.Class, threshold)
 	if err != nil {
+		var ref runrequest.ErrRefused
+		if errors.As(err, &ref) { // the factory's bounded code: policy_moving, promotion_superseded, …
+			refuseJSON(w, ref.Status, ref.Reason)
+			return
+		}
 		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
 		return
 	}
@@ -461,7 +466,9 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 		Promotion store.Promotion   `json:"promotion"`
 		Proposal  evidence.Proposal `json:"proposal"`
 		Command   string            `json:"command,omitempty"`
-	}{out, opened.Proposal, opened.Command})
+		Kind      string            `json:"kind,omitempty"`
+		Head      string            `json:"head,omitempty"`
+	}{out, opened.Proposal, opened.Command, opened.Kind, opened.Head})
 }
 
 func (s *Server) promotionToResume(r *http.Request, repository, class string) (store.Promotion, error) {

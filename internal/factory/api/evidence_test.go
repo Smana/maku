@@ -42,6 +42,8 @@ type fakeEditor struct {
 	previews, timelines, recents, backtests int
 	backtestErr                             error
 	drillErr                                error
+	promoteErr                              error
+	promotedBy                              string
 }
 
 func (f *fakeEditor) Preview(context.Context, string, string) (any, error) {
@@ -77,7 +79,11 @@ func (f *fakeEditor) Backtest(_ context.Context, repo, _, _ string, _ []config.B
 	return map[string]any{"valid": true, "repository": repo, "since": since}, nil
 }
 
-func (f *fakeEditor) Promote(_ context.Context, repo, class string, _ int) (any, error) {
+func (f *fakeEditor) Promote(_ context.Context, repo, class, requestedBy string, _ int) (any, error) {
+	f.promotedBy = requestedBy
+	if f.promoteErr != nil {
+		return nil, f.promoteErr
+	}
 	return map[string]any{"repository": repo, "class": class, "pullRequest": 42, "pullRequestURL": "https://github.com/example/repo/pull/42"}, nil
 }
 

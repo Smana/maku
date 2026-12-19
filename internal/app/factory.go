@@ -847,6 +847,18 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			}
 			return policyWatch.Snapshot(repo)
 		}
+		promotions := &promote.Service{Cfg: live, Reports: ev, Git: conns.writeGit, Merger: func(repo string) (promote.Reverter, bool) {
+			// A drill's revert is a merge-side call (R16): the merger App holds contents: write, the
+			// factory App does not when the merger is separate.
+			c, ok := conns.get(repo)
+			if !ok || c.merger == nil {
+				return nil, false
+			}
+			return c.merger, true
+		}, Intents: statusWriter, Writer: conns.promotionWriter(live), Metrics: m, Now: time.Now}
+		if policyWatch != nil { // a nil *Watch in the interface would not read as nil
+			promotions.Watch = policyWatch
+		}
 		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally, OnPromotionETA: m.PolicyPromotionETA}
 		apiSrv.Editor = policyEditor{Service: &policyview.Service{Cfg: live, Reports: ev, Namespace: ns, Comments: func(repo string) (policyview.CommentReader, bool) {
 			c, ok := conns.get(repo)
@@ -866,15 +878,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				return nil, false
 			}
 			return c.gh, true
-		}}, Promotions: &promote.Service{Cfg: live, Reports: ev, Git: conns.writeGit, Merger: func(repo string) (promote.Reverter, bool) {
-			// A drill's revert is a merge-side call (R16): the merger App holds contents: write, the
-			// factory App does not when the merger is separate.
-			c, ok := conns.get(repo)
-			if !ok || c.merger == nil {
-				return nil, false
-			}
-			return c.merger, true
-		}}}
+		}}, Promotions: promotions}
 	}
 	apiSrv.Redact = redactor
 	codifyGit := conns.writeGit
@@ -1592,8 +1596,8 @@ func (e policyEditor) Backtest(ctx context.Context, repository, kind, file strin
 	return e.Service.Backtest(ctx, repository, policyview.BacktestRequest{Kind: kind, File: file, Bindings: bindings, Policy: policy, Spec: spec}, since)
 }
 
-func (e policyEditor) Promote(ctx context.Context, repository, class string, minimum int) (any, error) {
-	return e.Promotions.Open(ctx, repository, class, minimum)
+func (e policyEditor) Promote(ctx context.Context, repository, class, requestedBy string, minimum int) (any, error) {
+	return e.Promotions.OpenFor(ctx, promote.Request{Repository: repository, Class: class, Minimum: minimum, RequestedBy: requestedBy})
 }
 
 func (e policyEditor) PromotionStatus(ctx context.Context, repository, class string, number int) (any, error) {

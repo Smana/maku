@@ -4,10 +4,13 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,5 +71,73 @@ func TestDrillRefusalNamesAndLogsItsCause(t *testing.T) {
 		if !strings.Contains(logs.String(), tc.reason) || !strings.Contains(logs.String(), tc.err.Error()) {
 			t.Errorf("%v: not logged: %s", tc.err, logs.String())
 		}
+	}
+}
+
+// RP5, RP12, RP13: a promotion that opens nothing says why, and the factory logs the cause.
+func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		code   int
+		reason string
+	}{
+		{promote.ErrPolicyMoving, http.StatusConflict, "policy_moving"},
+		{promote.ErrNoWriteConnection, http.StatusServiceUnavailable, "no_write_connection"},
+		{promote.ErrPromotionOpen, http.StatusConflict, "promotion_open"},
+		{fmt.Errorf("open: %w", promote.ErrPromotionSuperseded), http.StatusConflict, "promotion_superseded"},
+		{promote.ErrPromotionBranch, http.StatusConflict, "promotion_branch_exists"},
+		{promote.ErrNotEligible, http.StatusConflict, "not_eligible"},
+		{promote.ErrNotPromotable, http.StatusConflict, "not_promotable"},
+		{promote.ErrNoRepositoryObject, http.StatusServiceUnavailable, "no_repository_object"},
+		{promote.ErrRequesterTooLong, http.StatusBadRequest, "requester_too_long"},
+		{errors.New("GitHub answered 502"), http.StatusServiceUnavailable, "promotion_unavailable"},
+	} {
+		s := policiesServer(true)
+		s.Editor.(*fakeEditor).promoteErr = tc.err
+		var logs bytes.Buffer
+		s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/promote",
+			strings.NewReader(`{"repository":"`+coordPrimary+`","class":"docs"}`))
+		req.Header.Set("Authorization", "Bearer human")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, req)
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), `"error":"`+tc.reason+`"`) {
+			t.Errorf("%v: %d %s", tc.err, w.Code, w.Body)
+		}
+		if !strings.Contains(logs.String(), tc.reason) {
+			t.Errorf("%v: not logged: %s", tc.err, logs.String())
+		}
+	}
+}
+
+// RP5: an ineligible class's refusal names its blockers, in the evidence's order.
+func TestPromoteNotEligibleNamesItsBlockers(t *testing.T) {
+	s := policiesServer(true)
+	s.Editor.(*fakeEditor).promoteErr = fmt.Errorf("open: %w", &promote.NotEligibleError{Blockers: []string{"below_minimum", "no_drill"}})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/promote",
+		strings.NewReader(`{"repository":"`+coordPrimary+`","class":"docs"}`))
+	req.Header.Set("Authorization", "Bearer human")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	var got struct {
+		Error    string   `json:"error"`
+		Blockers []string `json:"blockers"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusConflict || got.Error != "not_eligible" ||
+		!slices.Equal(got.Blockers, []string{"below_minimum", "no_drill"}) {
+		t.Fatalf("%d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
+// The intent names who asked: the principal the factory authenticated, never a body field.
+func TestPromoteForwardsTheRequester(t *testing.T) {
+	s := policiesServer(true)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/promote",
+		strings.NewReader(`{"repository":"`+coordPrimary+`","class":"docs"}`))
+	req.Header.Set("Authorization", "Bearer human")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if got := s.Editor.(*fakeEditor).promotedBy; w.Code != http.StatusOK || got != coordHuman.ID {
+		t.Fatalf("%d %s, requester %q (want %q)", w.Code, w.Body, got, coordHuman.ID)
 	}
 }

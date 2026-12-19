@@ -36,6 +36,9 @@ type fakePolicyFactory struct {
 	// minimum is the class's own (MR4); 0 is standard's 20.
 	minimum int
 	status  promotepkg.Status
+	// promoted and promoteErr are PolicyPromote's answer when set.
+	promoted   promotepkg.Result
+	promoteErr error
 }
 
 func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository string) (evidence.Report, error) {
@@ -96,6 +99,12 @@ func (f *fakePolicyFactory) PolicyBacktest(_ context.Context, token, repository 
 
 func (f *fakePolicyFactory) PolicyPromote(_ context.Context, token, _, class string, _ int) (promotepkg.Result, error) {
 	f.tokens = append(f.tokens, token)
+	if f.promoteErr != nil {
+		return promotepkg.Result{}, f.promoteErr
+	}
+	if f.promoted.PullRequest != 0 {
+		return f.promoted, nil
+	}
 	return promotepkg.Result{Proposal: evidence.Proposal{Path: evidence.PolicyPath, Line: 6, File: "factory: aws-0\n"},
 		PullRequest: 91, PullRequestURL: "https://github.com/Smana/maku/pull/91", Branch: "factory/promote-Smana-maku-" + class}, nil
 }
@@ -787,5 +796,39 @@ func TestPolicyRepositorySummarySkipsAuditRolesAndCatalogue(t *testing.T) {
 	}
 	if strings.Contains(body, `"promotions"`) || strings.Contains(body, `"catalogue"`) {
 		t.Fatalf("summary included full fields: %s", body)
+	}
+}
+
+// RP5, RP12: the factory's refusal reaches the page in its own words, and a repository-held
+// promotion answers its pull request, its kind and its head, with no command.
+func TestPromotionForwardsTheFactorysAnswer(t *testing.T) {
+	f, m := newPolicy(20)
+	f.promoted = promotepkg.Result{PullRequest: 93, PullRequestURL: "https://github.com/Smana/maku/pull/93", Branch: "factory/promote-docs-links-ba5e000",
+		Kind: "raise", Head: "c0ffee0000000000000000000000000000000000", Proposal: evidence.Proposal{Path: evidence.PolicyPath, Line: 4, File: "factory: aws-0\n"}}
+	e := setup(t, policyOn(f, m))
+	code, body := promote(t, e, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"})
+	if code != http.StatusCreated || !strings.Contains(body, `"pullRequestURL":"https://github.com/Smana/maku/pull/93"`) ||
+		!strings.Contains(body, `"kind":"raise"`) || !strings.Contains(body, `"head":"c0ffee0000000000000000000000000000000000"`) ||
+		strings.Contains(body, `"command"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	for _, tc := range []struct {
+		err    error
+		code   int
+		reason string
+	}{
+		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "policy_moving"}, http.StatusConflict, "policy_moving"},
+		{runrequest.ErrRefused{Status: http.StatusConflict, Reason: "promotion_superseded"}, http.StatusConflict, "promotion_superseded"},
+		{runrequest.ErrRefused{Status: http.StatusBadRequest, Reason: "requester_too_long"}, http.StatusBadRequest, "requester_too_long"},
+		{runrequest.ErrRefused{Status: http.StatusServiceUnavailable, Reason: "no_write_connection"}, http.StatusServiceUnavailable, "no_write_connection"},
+		{errors.New("dial tcp: connection refused"), http.StatusServiceUnavailable, "promotion_unavailable"},
+	} {
+		f2, m2 := newPolicy(20)
+		f2.promoteErr = tc.err
+		e2 := setup(t, policyOn(f2, m2))
+		if code, body := promote(t, e2, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"}); code != tc.code ||
+			!strings.Contains(body, `"`+tc.reason+`"`) {
+			t.Errorf("%v: %d %s", tc.err, code, body)
+		}
 	}
 }

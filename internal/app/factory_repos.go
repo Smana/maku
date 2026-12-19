@@ -235,15 +235,49 @@ func (c *repoConns) writeGit(name string) (promote.Git, bool) {
 	if !ok {
 		return nil, false
 	}
-	if g, ok := rc.merger.(promote.Git); ok && g != nil {
-		if gh, isGH := g.(*forge.GitHub); !isGH || gh != nil {
-			return g, true
-		}
+	if g, ok := connectedMerger[promote.Git](rc.merger); ok {
+		return g, true
 	}
 	if rc.gh == nil {
 		return nil, false
 	}
 	return rc.gh, true
+}
+
+// connectedMerger is m as T when it is a connection: neither nil nor a typed-nil *forge.GitHub,
+// which an interface holds as non-nil. forge.Absent implements no write method, so it is never one.
+func connectedMerger[T any](m forge.Merger) (T, bool) {
+	var none T
+	if gh, isGH := m.(*forge.GitHub); m == nil || isGH && gh == nil {
+		return none, false
+	}
+	g, ok := m.(T)
+	return g, ok
+}
+
+// promotionWriter is a repository's promotion connection and the login it writes as (RP2.4):
+// writeGit's choice, the merger App when connected, else the factory App. The login becomes the
+// intent's openedBy, which the recognizer compares with the pull request's author, so a writer
+// with no login is none.
+func (c *repoConns) promotionWriter(src config.Source) func(string) (promote.RepoGit, string, bool) {
+	return func(name string) (promote.RepoGit, string, bool) {
+		rc, ok := c.get(name)
+		if !ok {
+			return nil, "", false
+		}
+		cfg := src.Current()
+		if g, ok := connectedMerger[promote.RepoGit](rc.merger); ok {
+			r := cfg.RepositoryFor(name)
+			if r == nil || r.Merge.MergerLogin == "" {
+				return nil, "", false
+			}
+			return g, r.Merge.MergerLogin, true
+		}
+		if rc.gh == nil || cfg.FactoryLogin == "" {
+			return nil, "", false
+		}
+		return rc.gh, cfg.FactoryLogin, true
+	}
 }
 
 // skillRemoveGit is name's connection for a removal pull request: writeGit's (the merger when
