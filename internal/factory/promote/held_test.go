@@ -336,7 +336,7 @@ func TestOpenOnRepositoryHeldClass(t *testing.T) {
 				}
 			},
 		},
-		"refuses while the open PR's head moved": {
+		"refuses promotion_open while the open PR's head moved": {
 			mutate: func(t *testing.T, r *heldRig) {
 				r.intend(t)
 				r.git.pr = forge.PR{State: "OPEN", HeadSHA: otherHead}
@@ -404,25 +404,25 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 				}
 			},
 		},
-		"refuses a pull request read back whose head moved, recording and counting nothing": {
+		"refuses a pull request read back whose head moved as superseded, recording and counting nothing": {
 			setup: func(_ *testing.T, r *heldRig) {
 				r.git.createErr, r.git.existing = forge.ErrPRExists, 93
 				r.git.pr = forge.PR{State: "OPEN", HeadSHA: otherHead} // a push to factory/promote-*
 			},
 			check: func(t *testing.T, r *heldRig, got Result, err error) {
-				if !errors.Is(err, ErrPromotionOpen) || got.PullRequest != 0 || len(r.metrics.got) != 0 {
+				if !errors.Is(err, ErrPromotionSuperseded) || got.PullRequest != 0 || len(r.metrics.got) != 0 {
 					t.Fatalf("%+v %v outcomes %q", got, err, r.metrics.got)
 				}
 				recorded(t, r, 0, factoryv1.PromotionOpen)
 			},
 		},
-		"refuses a pull request read back that is closed": {
+		"refuses a pull request read back that is closed as superseded": {
 			setup: func(_ *testing.T, r *heldRig) {
 				r.git.createErr, r.git.existing = forge.ErrPRExists, 93
 				r.git.pr = forge.PR{State: "CLOSED", HeadSHA: testHead}
 			},
 			check: func(t *testing.T, r *heldRig, _ Result, err error) {
-				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {
+				if !errors.Is(err, ErrPromotionSuperseded) || len(r.metrics.got) != 0 {
 					t.Fatalf("%v outcomes %q", err, r.metrics.got)
 				}
 				recorded(t, r, 0, factoryv1.PromotionOpen)
@@ -467,7 +467,7 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 				r.git.onCreate = func() { r.intents.by[strings.ToLower(heldRepo)][0].State = factoryv1.PromotionChanged }
 			},
 			check: func(t *testing.T, r *heldRig, _ Result, err error) {
-				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {
+				if !errors.Is(err, ErrPromotionSuperseded) || len(r.metrics.got) != 0 {
 					t.Fatalf("%v outcomes %q", err, r.metrics.got)
 				}
 				recorded(t, r, 0, factoryv1.PromotionChanged)
@@ -483,7 +483,7 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 				}
 			},
 			check: func(t *testing.T, r *heldRig, _ Result, err error) {
-				if !errors.Is(err, ErrPromotionOpen) || len(r.metrics.got) != 0 {
+				if !errors.Is(err, ErrPromotionSuperseded) || len(r.metrics.got) != 0 {
 					t.Fatalf("%v outcomes %q", err, r.metrics.got)
 				}
 				recorded(t, r, 0, factoryv1.PromotionChanged)
@@ -505,7 +505,7 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 				recorded(t, r, 0, factoryv1.PromotionOpen)
 			},
 		},
-		"a concurrent open that records its intent first wins, and this one is refused": {
+		"a concurrent open that records its intent first wins, and this one is refused as superseded": {
 			setup: func(_ *testing.T, r *heldRig) {
 				r.intents.beforePut = func(p factoryv1.PromotionIntent) {
 					if p.PullRequest == 0 && len(r.intents.by[strings.ToLower(heldRepo)]) == 0 { // between the read and this write
@@ -516,7 +516,7 @@ func TestOpenRecoversOnRepositoryHeldClass(t *testing.T) {
 				}
 			},
 			check: func(t *testing.T, r *heldRig, _ Result, err error) {
-				if !errors.Is(err, ErrPromotionOpen) || r.git.created != 0 || len(r.metrics.got) != 0 {
+				if !errors.Is(err, ErrPromotionSuperseded) || r.git.created != 0 || len(r.metrics.got) != 0 {
 					t.Fatalf("%v PRs %d outcomes %q", err, r.git.created, r.metrics.got)
 				}
 				if in, _ := r.intent(); in.Head != otherHead || in.State != factoryv1.PromotionOpen || len(r.intents.by[strings.ToLower(heldRepo)]) != 1 {

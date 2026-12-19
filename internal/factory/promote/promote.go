@@ -87,17 +87,20 @@ type Recorder interface {
 
 // A repository-held promotion's refusals (RP5, RP12, RP13), each a distinct reason on
 // POST /v1/policy/promote. ErrNotEligible is the central path's too, carried by a
-// *NotEligibleError. ErrPromotionOpen also refuses a pull request that is not open on the intent's
-// head, and an intent the recognizer or another request moved on while this one opened its PR.
+// *NotEligibleError. ErrPromotionOpen refuses while the class's intent is open on a pull request;
+// ErrPromotionSuperseded refuses a request another request or the recognizer overtook while it
+// opened: an open intent recorded first, the stored intent moved on, or a pull request on the
+// branch that is not open on the intent's head.
 var (
-	ErrNotEligible        = errors.New("promotion is not eligible")
-	ErrNotPromotable      = errors.New("the policy is neither in shadow nor demoted in the repository's file")
-	ErrPolicyMoving       = errors.New("the policy file is not the one the factory last read")
-	ErrNoWriteConnection  = errors.New("the repository has no connection that can write")
-	ErrPromotionOpen      = errors.New("the policy already has an open promotion")
-	ErrPromotionBranch    = errors.New("a promotion branch of that name is left on the repository")
-	ErrNoRepositoryObject = errors.New("no Repository object records the repository's promotions")
-	ErrRequesterTooLong   = errors.New("the requester's principal is longer than a promotion intent keeps")
+	ErrNotEligible         = errors.New("promotion is not eligible")
+	ErrNotPromotable       = errors.New("the policy is neither in shadow nor demoted in the repository's file")
+	ErrPolicyMoving        = errors.New("the policy file is not the one the factory last read")
+	ErrNoWriteConnection   = errors.New("the repository has no connection that can write")
+	ErrPromotionOpen       = errors.New("the policy already has an open promotion")
+	ErrPromotionBranch     = errors.New("a promotion branch of that name is left on the repository")
+	ErrNoRepositoryObject  = errors.New("no Repository object records the repository's promotions")
+	ErrRequesterTooLong    = errors.New("the requester's principal is longer than a promotion intent keeps")
+	ErrPromotionSuperseded = errors.New("another request or the recognizer moved the promotion on while this one opened it")
 )
 
 // maxRequestedBy is PromotionIntent.requestedBy's MaxLength, which counts characters, not bytes.
@@ -395,7 +398,7 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 
 // recordIntent writes in, a fresh open intent, unless the class's stored intent is open: a compare-
 // and-set, so of two opens that race, the first to record wins and the other is refused
-// (ErrPromotionOpen), its branch and commit left behind as any failure before the intent leaves
+// (ErrPromotionSuperseded), its branch and commit left behind as any failure before the intent leaves
 // them (RP12, RP13). An object that vanished since Promotions read it is no_repository_object.
 func (s *Service) recordIntent(ctx context.Context, repository string, in factoryv1.PromotionIntent) error {
 	wrote, err := s.Intents.PutPromotionIf(ctx, repository, in, func(old *factoryv1.PromotionIntent) bool {
@@ -405,7 +408,7 @@ func (s *Service) recordIntent(ctx context.Context, repository string, in factor
 		return err
 	}
 	if !wrote {
-		return ErrPromotionOpen
+		return ErrPromotionSuperseded
 	}
 	return nil
 }
@@ -438,7 +441,7 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 			return Result{}, fmt.Errorf("find the promotion pull request: %w", ferr)
 		case n > 0:
 			if pr, err = git.PullRequest(ctx, n); err == nil && (pr.State != "OPEN" || pr.HeadSHA != in.Head) {
-				return Result{}, ErrPromotionOpen // RP13: a pushed-to or closed branch PR is never adopted
+				return Result{}, ErrPromotionSuperseded // RP13: a pushed-to or closed branch PR is never adopted
 			}
 		}
 	}
@@ -458,7 +461,7 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 		if stored != nil && stored.State == factoryv1.PromotionOpen && stored.Head == in.Head && stored.PullRequest == pr.Number {
 			return resultOf(*stored, pr, p), nil // another request recorded and counted it
 		}
-		return Result{}, ErrPromotionOpen
+		return Result{}, ErrPromotionSuperseded
 	}
 	if s.Metrics != nil {
 		s.Metrics.PolicyPromotion(ctx, rc.Name, in.Class, OutcomeOpened)
