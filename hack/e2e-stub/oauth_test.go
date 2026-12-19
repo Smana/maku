@@ -100,3 +100,105 @@ func TestOAuthWebFlow(t *testing.T) {
 		t.Fatalf("a wrong verifier: %v", bad)
 	}
 }
+
+func TestOAuthWebFlowMultiPersona(t *testing.T) {
+	_, ts := newStubServer(t)
+	c := ts.Client()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	verifier := "a-verifier-of-at-least-forty-three-characters-x"
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	cases := []struct {
+		persona string
+		id      int64
+		login   string
+	}{
+		{persona: "alice", id: 1001, login: "alice"},
+		{persona: "bob", id: 1002, login: "bob"},
+		{persona: "carol", id: 1003, login: "carol"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.persona, func(t *testing.T) {
+			q := url.Values{
+				"client_id":             {"Iv1.e2e"},
+				"redirect_uri":          {"https://rooms.e2e.test/link/github/callback"},
+				"state":                 {"st-" + tc.persona},
+				"code_challenge":        {challenge},
+				"code_challenge_method": {"S256"},
+				"persona":               {tc.persona},
+			}
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/login/oauth/authorize?"+q.Encode(), nil)
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusFound {
+				t.Fatalf("authorize status = %d, want 302", resp.StatusCode)
+			}
+			loc, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			form := url.Values{
+				"client_id":     {"Iv1.e2e"},
+				"client_secret": {"s"},
+				"code":          {loc.Query().Get("code")},
+				"code_verifier": {verifier},
+			}
+			exReq, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/login/oauth/access_token", strings.NewReader(form.Encode()))
+			exReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			exResp, err := c.Do(exReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out map[string]string
+			_ = json.NewDecoder(exResp.Body).Decode(&out)
+			_ = exResp.Body.Close()
+			tok := out["access_token"]
+			if tok == "" {
+				t.Fatalf("exchange: %v", out)
+			}
+
+			uReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/user", nil)
+			uReq.Header.Set("Authorization", "Bearer "+tok)
+			uResp, err := c.Do(uReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := io.ReadAll(uResp.Body)
+			_ = uResp.Body.Close()
+			if uResp.StatusCode != http.StatusOK {
+				t.Fatalf("GET /user status = %d, body = %s", uResp.StatusCode, raw)
+			}
+			got := decodeResponse[struct {
+				ID    int64  `json:"id"`
+				Login string `json:"login"`
+				Type  string `json:"type"`
+			}](t, raw)
+			if got.ID != tc.id || got.Login != tc.login || got.Type != "User" {
+				t.Fatalf("GET /user = %+v, want id=%d login=%s", got, tc.id, tc.login)
+			}
+		})
+	}
+	t.Run("unknown_persona", func(t *testing.T) {
+		q := url.Values{
+			"client_id":             {"Iv1.e2e"},
+			"redirect_uri":          {"https://rooms.e2e.test/link/github/callback"},
+			"state":                 {"st-bad"},
+			"code_challenge":        {challenge},
+			"code_challenge_method": {"S256"},
+			"persona":               {"mallory"},
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/login/oauth/authorize?"+q.Encode(), nil)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("unknown persona authorize status = %d, want 400", resp.StatusCode)
+		}
+	})
+}

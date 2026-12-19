@@ -221,3 +221,104 @@ func TestOIDCGenericIssuer(t *testing.T) {
 		t.Fatalf("client credentials: %v", c)
 	}
 }
+
+func TestOIDCMultiPersonaIDTokens(t *testing.T) {
+	_, ts := newStubServer(t)
+	cases := []struct {
+		persona string
+		sub     string
+		email   string
+		groups  []any
+	}{
+		{persona: "alice", sub: "alice", email: "alice@e2e.test", groups: []any{"agents-admin"}},
+		{persona: "bob", sub: "bob", email: "bob@e2e.test", groups: []any{"agents-member"}},
+		{persona: "carol", sub: "carol", email: "carol@e2e.test", groups: []any{"agents-member"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.persona, func(t *testing.T) {
+			status, raw := request(t, ts, http.MethodGet, "/test/id-token?persona="+tc.persona+"&aud=rooms-web", nil)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", status, raw)
+			}
+			_, c := claimsOf(t, decodeResponse[map[string]string](t, raw)["id_token"])
+			if c["iss"] != stubIssuer || c["sub"] != tc.sub || c["aud"] != "rooms-web" ||
+				c["email"] != tc.email || c["email_verified"] != true || !reflect.DeepEqual(c["groups"], tc.groups) {
+				t.Fatalf("claims = %v", c)
+			}
+		})
+	}
+	t.Run("nested_groups_claim", func(t *testing.T) {
+		status, raw := request(t, ts, http.MethodGet, "/test/id-token?persona=bob&aud=rooms-web&groupsClaim=realm_access.roles", nil)
+		if status != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", status, raw)
+		}
+		_, c := claimsOf(t, decodeResponse[map[string]string](t, raw)["id_token"])
+		if c["sub"] != "bob" || c["groups"] != nil || !reflect.DeepEqual(c["realm_access"], map[string]any{"roles": []any{"agents-member"}}) {
+			t.Fatalf("claims = %v", c)
+		}
+	})
+	t.Run("unknown_persona", func(t *testing.T) {
+		if status, _ := request(t, ts, http.MethodGet, "/test/id-token?persona=mallory&aud=rooms-web", nil); status != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", status)
+		}
+	})
+}
+
+func TestOIDCMultiPersonaAccessTokensAndZITADEL(t *testing.T) {
+	_, ts := newStubServer(t)
+	cases := []struct {
+		persona  string
+		groups   []any
+		githubID string
+	}{
+		{persona: "alice", groups: []any{"agents-admin"}, githubID: "1001"},
+		{persona: "bob", groups: []any{"agents-member"}, githubID: "1002"},
+		{persona: "carol", groups: []any{"agents-member"}, githubID: "1003"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.persona, func(t *testing.T) {
+			status, raw := request(t, ts, http.MethodPost, "/token?persona="+tc.persona, nil)
+			if status != http.StatusOK {
+				t.Fatalf("token status = %d, body = %s", status, raw)
+			}
+			tok := decodeResponse[map[string]any](t, raw)
+			_, c := claimsOf(t, tok["access_token"].(string))
+			if c["sub"] != tc.persona || !reflect.DeepEqual(c["groups"], tc.groups) {
+				t.Fatalf("access token claims = %v", c)
+			}
+
+			status, raw = request(t, ts, http.MethodGet, "/v2/users/"+tc.persona, nil)
+			if status != http.StatusOK {
+				t.Fatalf("user status = %d, body = %s", status, raw)
+			}
+			user := decodeResponse[struct {
+				User struct {
+					ID    string `json:"id"`
+					State string `json:"state"`
+				} `json:"user"`
+			}](t, raw)
+			if user.User.ID != tc.persona || user.User.State != "USER_STATE_ACTIVE" {
+				t.Fatalf("user = %+v", user)
+			}
+
+			status, raw = request(t, ts, http.MethodPost, "/v2/users/"+tc.persona+"/links/_search", []byte("{}"))
+			if status != http.StatusOK {
+				t.Fatalf("links status = %d, body = %s", status, raw)
+			}
+			links := decodeResponse[struct {
+				Result []struct {
+					IDPID    string `json:"idpId"`
+					UserID   string `json:"userId"`
+					UserName string `json:"userName"`
+				} `json:"result"`
+			}](t, raw)
+			if len(links.Result) != 1 || links.Result[0].IDPID != "github" ||
+				links.Result[0].UserID != tc.githubID || links.Result[0].UserName != tc.persona {
+				t.Fatalf("links = %+v", links)
+			}
+		})
+	}
+	if status, _ := request(t, ts, http.MethodPost, "/token?persona=mallory", nil); status != http.StatusBadRequest {
+		t.Fatalf("unknown persona token status = %d, want 400", status)
+	}
+}

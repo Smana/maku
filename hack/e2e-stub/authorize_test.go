@@ -96,3 +96,73 @@ func TestTestIDTokenEmailAndNestedGroups(t *testing.T) {
 		t.Fatalf("%v", c)
 	}
 }
+
+func TestAuthorizationCodeFlowMultiPersona(t *testing.T) {
+	_, ts := newStubServer(t)
+	client := ts.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	cases := []struct {
+		persona string
+		email   string
+		groups  []any
+	}{
+		{persona: "alice", email: "alice@e2e.test", groups: []any{"agents-admin"}},
+		{persona: "bob", email: "bob@e2e.test", groups: []any{"agents-member"}},
+		{persona: "carol", email: "carol@e2e.test", groups: []any{"agents-member"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.persona, func(t *testing.T) {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet,
+				ts.URL+"/oauth/v2/authorize?response_type=code&client_id=rooms-web&redirect_uri=https%3A%2F%2Frooms.e2e.test%2Foauth2%2Fcallback&state=s1&nonce=n1&persona="+tc.persona, nil)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusFound {
+				t.Fatalf("authorize status = %d, want 302", resp.StatusCode)
+			}
+			loc, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			form := url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "redirect_uri": {"https://rooms.e2e.test/oauth2/callback"}}
+			tokenReq, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/token", strings.NewReader(form.Encode()))
+			tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			tokenReq.SetBasicAuth("rooms-web", "secret")
+			tokenResp, err := client.Do(tokenReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tokenResp.Body.Close() }()
+			if tokenResp.StatusCode != http.StatusOK {
+				t.Fatalf("redeem status = %d, want 200", tokenResp.StatusCode)
+			}
+			var tok map[string]any
+			if err := json.NewDecoder(tokenResp.Body).Decode(&tok); err != nil {
+				t.Fatal(err)
+			}
+			_, idClaims := claimsOf(t, tok["id_token"].(string))
+			if idClaims["sub"] != tc.persona || idClaims["email"] != tc.email || !reflect.DeepEqual(idClaims["groups"], tc.groups) {
+				t.Fatalf("id_token claims = %v", idClaims)
+			}
+			_, atClaims := claimsOf(t, tok["access_token"].(string))
+			if atClaims["sub"] != tc.persona || !reflect.DeepEqual(atClaims["groups"], tc.groups) {
+				t.Fatalf("access_token claims = %v", atClaims)
+			}
+		})
+	}
+	t.Run("unknown_persona", func(t *testing.T) {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet,
+			ts.URL+"/oauth/v2/authorize?response_type=code&client_id=rooms-web&redirect_uri=https%3A%2F%2Frooms.e2e.test%2Foauth2%2Fcallback&state=s1&persona=mallory", nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("unknown persona authorize status = %d, want 400", resp.StatusCode)
+		}
+	})
+}

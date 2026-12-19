@@ -43,7 +43,12 @@ func (s *Stub) token(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": raw, "token_type": "Bearer", "expires_in": 3600})
 		return
 	}
-	raw, err := signAccessToken(s.key, time.Now())
+	p, ok := s.personaOrDefault(r.FormValue("persona"))
+	if !ok {
+		http.Error(w, "unknown persona", http.StatusBadRequest)
+		return
+	}
+	raw, err := signAccessTokenFor(s.key, time.Now(), p)
 	if err != nil {
 		http.Error(w, "token signing failed", http.StatusInternalServerError)
 		return
@@ -55,13 +60,13 @@ func (s *Stub) token(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func signAccessToken(key *rsa.PrivateKey, now time.Time) (string, error) {
+func signAccessTokenFor(key *rsa.PrivateKey, now time.Time, p Persona) (string, error) {
 	return signJWT(key, map[string]any{
 		"iss":       stubIssuer,
-		"sub":       "dev",
+		"sub":       p.Sub,
 		"client_id": "roomctl",
 		"aud":       []string{"project", "roomctl"},
-		"groups":    []string{"agents-admin"},
+		"groups":    p.Groups,
 		"iat":       now.Unix(),
 		"nbf":       now.Unix(),
 		"exp":       now.Add(time.Hour).Unix(),

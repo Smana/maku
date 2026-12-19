@@ -13,19 +13,25 @@ import (
 )
 
 // The GitHub OAuth web flow the broker's GitHub account link runs (v4 D8): authorize answers a 302
-// back to the redirect with a one-time code bound to the PKCE challenge, the exchange checks the
-// verifier, GET /user is the stub's one user (dev, id 123), and a revocation is counted. Every token
-// is e2e-user-<code>.
+// back to the redirect with a one-time code bound to the PKCE challenge and optional test persona
+// (default dev, id 123), the exchange checks the verifier, GET /user returns that persona, and a
+// revocation is counted. Every token is e2e-user-<code>.
 type oauthFlow struct {
 	mu      sync.Mutex
-	codes   map[string]string // code -> S256 challenge, until exchanged
-	tokens  map[string]bool   // live user tokens
+	codes   map[string]oauthCode // code -> S256 challenge + persona, until exchanged
+	tokens  map[string]string    // live user tokens -> persona name
+	persona func(string) (Persona, bool)
 	revoked int
 	ZITADEL int // reads of the ZITADEL user and link endpoints, which a linked human must never cause
 }
 
-func newOAuthFlow() *oauthFlow {
-	return &oauthFlow{codes: map[string]string{}, tokens: map[string]bool{}}
+type oauthCode struct {
+	challenge string
+	persona   string
+}
+
+func newOAuthFlow(persona func(string) (Persona, bool)) *oauthFlow {
+	return &oauthFlow{codes: map[string]oauthCode{}, tokens: map[string]string{}, persona: persona}
 }
 
 func (o *oauthFlow) routes(mux *http.ServeMux) {
@@ -47,11 +53,20 @@ func (o *oauthFlow) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad authorize request", http.StatusBadRequest)
 		return
 	}
+	persona := q.Get("persona")
+	if persona == "" {
+		persona = defaultPersonaName
+	} else if o.persona != nil {
+		if _, ok := o.persona(persona); !ok {
+			http.Error(w, "unknown persona", http.StatusBadRequest)
+			return
+		}
+	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	code := base64.RawURLEncoding.EncodeToString(b)
 	o.mu.Lock()
-	o.codes[code] = q.Get("code_challenge")
+	o.codes[code] = oauthCode{challenge: q.Get("code_challenge"), persona: persona}
 	o.mu.Unlock()
 	back := redirect.Query()
 	back.Set("code", code)
@@ -69,27 +84,33 @@ func (o *oauthFlow) exchange(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(verifier))
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	challenge, ok := o.codes[code]
+	grant, ok := o.codes[code]
 	delete(o.codes, code) // one exchange per code, right or wrong
-	if !ok || challenge != base64.RawURLEncoding.EncodeToString(sum[:]) || r.PostForm.Get("client_secret") == "" {
+	if !ok || grant.challenge != base64.RawURLEncoding.EncodeToString(sum[:]) || r.PostForm.Get("client_secret") == "" {
 		writeJSON(w, http.StatusOK, map[string]string{"error": "bad_verification_code"})
 		return
 	}
 	tok := "e2e-user-" + code
-	o.tokens[tok] = true
+	o.tokens[tok] = grant.persona
 	writeJSON(w, http.StatusOK, map[string]string{"access_token": tok, "token_type": "bearer"})
 }
 
 func (o *oauthFlow) user(w http.ResponseWriter, r *http.Request) {
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	o.mu.Lock()
-	live := o.tokens[tok]
+	personaName, live := o.tokens[tok]
 	o.mu.Unlock()
 	if !live {
 		http.Error(w, "bad credentials", http.StatusUnauthorized)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": 123, "login": "dev", "type": "User"})
+	p := Persona{GitHubID: 123, GitHubLogin: defaultPersonaName}
+	if o.persona != nil {
+		if found, ok := o.persona(personaName); ok {
+			p = found
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": p.GitHubID, "login": p.GitHubLogin, "type": "User"})
 }
 
 func (o *oauthFlow) revoke(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +125,7 @@ func (o *oauthFlow) revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.tokens[in.AccessToken] {
+	if _, live := o.tokens[in.AccessToken]; !live {
 		http.Error(w, "unknown token", http.StatusNotFound)
 		return
 	}

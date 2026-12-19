@@ -38,8 +38,10 @@ type Stub struct {
 	// slack is the chat.postMessage calls received as Slack's Web API (plan v4 step 6, Task 16).
 	slack slackPosts
 	// oauth is GitHub's OAuth web flow, for the broker's GitHub account link (v4 D8).
-	oauth *oauthFlow
-	mcp   *mcpStub
+	oauth      *oauthFlow
+	mcp        *mcpStub
+	personasMu sync.RWMutex
+	personas   map[string]Persona
 }
 
 // New builds a stub with one throwaway signing key. It never contacts an external service.
@@ -48,7 +50,8 @@ func New() *Stub {
 	if err != nil {
 		panic("e2e-stub: generate throwaway RSA key: " + err.Error())
 	}
-	s := &Stub{key: key, issues: NewIssueStore(), repo: NewRepoStore(), oauth: newOAuthFlow(), mcp: &mcpStub{}}
+	s := &Stub{key: key, issues: NewIssueStore(), repo: NewRepoStore(), mcp: &mcpStub{}, personas: defaultPersonas()}
+	s.oauth = newOAuthFlow(s.personaByName)
 	mux := http.NewServeMux()
 	s.oauth.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -64,6 +67,7 @@ func New() *Stub {
 	mux.HandleFunc("GET /__traces", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, s.Traces())
 	})
+	mux.HandleFunc("GET /__personas", s.listPersonas)
 	mux.HandleFunc("POST /v1/traces", s.otlpTraces)
 	mux.HandleFunc("GET /oauth/v2/keys", s.jwks)
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
@@ -73,8 +77,8 @@ func New() *Stub {
 	mux.HandleFunc("POST /api/chat.postMessage", s.slackPostMessage)
 	mux.HandleFunc("GET /__slack", s.slackReceived)
 	mux.HandleFunc("GET /__grants", s.clientGrants)
-	mux.HandleFunc("GET /v2/users/dev", s.activeUser)
-	mux.HandleFunc("POST /v2/users/dev/links/_search", s.gitHubLink)
+	mux.HandleFunc("GET /v2/users/{user}", s.activeUser)
+	mux.HandleFunc("POST /v2/users/{user}/links/_search", s.gitHubLink)
 	mux.HandleFunc("GET /app", gitHubApp)
 	mux.HandleFunc("GET /repos/owner/repo/installation", gitHubInstallation)
 	mux.HandleFunc("POST /app/installations/1/access_tokens", gitHubInstallationToken)
@@ -82,8 +86,9 @@ func New() *Stub {
 	mux.HandleFunc("GET /repos/owner/repo", gitHubRepository)
 	mux.HandleFunc("GET /app/installations/1", gitHubInstallationGrants)
 	mux.HandleFunc("GET /repos/owner/repo/rules/branches/{branch}", gitHubBranchRules)
-	mux.HandleFunc("GET /user/123", gitHubUser)
-	mux.HandleFunc("GET /repos/owner/repo/collaborators/dev/permission", gitHubPermission)
+	mux.HandleFunc("GET /user/{id}", s.gitHubUserByID)
+	mux.HandleFunc("GET /users/{login}", s.gitHubUserByLogin)
+	mux.HandleFunc("GET /repos/owner/repo/collaborators/{user}/permission", s.gitHubPermission)
 	mux.HandleFunc("/owner/repo.git/", gitHTTP)
 	s.registerIssueRoutes(mux)
 	s.registerRepoRoutes(mux)
