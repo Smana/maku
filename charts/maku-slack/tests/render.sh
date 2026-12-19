@@ -102,9 +102,9 @@ for want in 'intents: "on"' 'intents: "off"' 'intents: shadow'; do
 done
 # v6 multiplayer channel keys: feedMode (including bare YAML 1.1 off), syncTeamComments, projectCards
 printf '%s\n' 'config:' '  channels:' \
-  '    C0123ALL: {repositories: [owner/repo], maxCostUSD: 2, feedMode: all, syncTeamComments: true, projectCards: true}' \
-  '    C0123QUIET: {repositories: [owner/repo], maxCostUSD: 2, feedMode: quiet, syncTeamComments: false, projectCards: false}' \
-  '    C0123OFF: {repositories: [owner/repo], maxCostUSD: 2, feedMode: off}' >"$tmp/v6-values.yaml"
+  '    C0123ALL: {repositories: [owner/repo-all], maxCostUSD: 2, feedMode: all, syncTeamComments: true, projectCards: true}' \
+  '    C0123QUIET: {repositories: [owner/repo-quiet], maxCostUSD: 2, feedMode: quiet, syncTeamComments: false, projectCards: false}' \
+  '    C0123OFF: {repositories: [owner/repo-all], maxCostUSD: 2, feedMode: off}' >"$tmp/v6-values.yaml"
 out="$(helm template s . -n agent-system "${base[@]:0:8}" -f "$tmp/v6-values.yaml")"
 cfgof >"$tmp/v6.yaml"
 grep -qF -- 'feedMode: "off"' "$tmp/v6.yaml" || { echo "FAIL: v6: bare feedMode: off did not render quoted: $(cat "$tmp/v6.yaml")" >&2; fail=1; }
