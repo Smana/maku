@@ -53,7 +53,7 @@ func (g *GitHub) CommitFile(ctx context.Context, path, branch, message string, c
 	if err != nil {
 		return "", err
 	}
-	sha := resp.Commit.GetSHA()
+	sha := resp.GetSHA()
 	if !commitSHA.MatchString(sha) {
 		return "", errors.New("forge: the commit GitHub answered is not a commit sha")
 	}
