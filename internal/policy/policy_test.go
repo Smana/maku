@@ -274,3 +274,235 @@ func TestGitHubApprovers(t *testing.T) {
 		})
 	}
 }
+
+func TestIsGitHubApprover(t *testing.T) {
+	room := &v1alpha1.Room{Spec: v1alpha1.RoomSpec{Members: []v1alpha1.Member{
+		{Principal: "github:Bob", Role: "watcher", Approver: true},
+		{Principal: "github:watcher-only", Role: "watcher"},
+		{Principal: "human:dana", Role: "watcher", Approver: true},
+	}}}
+	cases := []struct {
+		name  string
+		login string
+		want  bool
+	}{
+		{"exact case match", "Bob", true},
+		{"case-insensitive match", "bob", true},
+		{"upper case match", "BOB", true},
+		{"unflagged github member", "watcher-only", false},
+		{"human principal member is not matched", "dana", false},
+		{"unlisted login", "carol", false},
+		{"empty login", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := IsGitHubApprover(room, c.login); got != c.want {
+				t.Errorf("IsGitHubApprover(%q) = %v, want %v", c.login, got, c.want)
+			}
+		})
+	}
+}
+
+func TestResolveWithGitHub(t *testing.T) {
+	factoryRoom := &v1alpha1.Room{Spec: v1alpha1.RoomSpec{
+		Owner:      "system:factory",
+		Driver:     "system:factory",
+		Repository: "acme/api",
+		Members: []v1alpha1.Member{
+			{Principal: "system:slack-app", Role: "watcher"},
+			{Principal: "github:Bob", Role: "watcher", Approver: true},
+			{Principal: "human:promoted", Role: "owner", Approver: true},
+			{Principal: "human:explicit-watcher", Role: "watcher"},
+		},
+	}}
+	adHocRoom := &v1alpha1.Room{Spec: v1alpha1.RoomSpec{
+		Owner:      "human:alice",
+		Driver:     "human:alice",
+		Repository: "acme/api",
+	}}
+	noRepoRoom := &v1alpha1.Room{Spec: v1alpha1.RoomSpec{
+		Owner:  "system:factory",
+		Driver: "system:factory",
+		Members: []v1alpha1.Member{
+			{Principal: "github:Bob", Role: "watcher", Approver: true},
+		},
+	}}
+
+	humanP := func(id string, groups ...string) authn.Principal {
+		return authn.Principal{Kind: envelope.ActorHuman, ID: id, Groups: groups}
+	}
+	g := Groups{Admin: adminGroup, Member: memberGroup}
+
+	cases := []struct {
+		name         string
+		groups       Groups
+		room         *v1alpha1.Room
+		p            authn.Principal
+		driver       string
+		gh           GitHubStanding
+		wantRole     Role
+		wantApprover bool
+		wantDriver   bool
+	}{
+		{
+			name:     "agents-member with CanRead only on factory room stays Watcher",
+			groups:   g,
+			room:     factoryRoom,
+			p:        humanP("human:carol", memberGroup),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "carol", CanRead: true},
+			wantRole: Watcher,
+		},
+		{
+			name:     "agents-member with CanWrite on factory room becomes Collaborator",
+			groups:   g,
+			room:     factoryRoom,
+			p:        humanP("human:dave", memberGroup),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "dave", CanRead: true, CanWrite: true},
+			wantRole: Collaborator,
+		},
+		{
+			name:         "agents-member with CanWrite and IsMaintainer becomes Collaborator and Approver",
+			groups:       g,
+			room:         factoryRoom,
+			p:            humanP("human:eve", memberGroup),
+			driver:       "system:factory",
+			gh:           GitHubStanding{Login: "eve", CanRead: true, CanWrite: true, IsMaintainer: true},
+			wantRole:     Collaborator,
+			wantApprover: true,
+		},
+		{
+			name:         "agents-member with CanWrite matching github approver case-insensitively becomes Collaborator and Approver",
+			groups:       g,
+			room:         factoryRoom,
+			p:            humanP("human:bob", memberGroup),
+			driver:       "system:factory",
+			gh:           GitHubStanding{Login: "bob", CanRead: true, CanWrite: true},
+			wantRole:     Collaborator,
+			wantApprover: true,
+		},
+		{
+			name:     "github approver without CanWrite does not gain Approver or Collaborator",
+			groups:   g,
+			room:     factoryRoom,
+			p:        humanP("human:bob", memberGroup),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "bob", CanRead: true, CanWrite: false, IsMaintainer: true},
+			wantRole: Watcher,
+		},
+		{
+			name:     "agents-member with CanWrite on ad-hoc human-owned room becomes Collaborator",
+			groups:   g,
+			room:     adHocRoom,
+			p:        humanP("human:bob", memberGroup),
+			driver:   "human:alice",
+			gh:       GitHubStanding{Login: "bob", CanRead: true, CanWrite: true},
+			wantRole: Collaborator,
+		},
+		{
+			name:       "ad-hoc room owner is never downgraded by empty GitHubStanding",
+			groups:     g,
+			room:       adHocRoom,
+			p:          humanP("human:alice", memberGroup),
+			driver:     "human:alice",
+			gh:         GitHubStanding{},
+			wantRole:   Owner,
+			wantDriver: true,
+		},
+		{
+			name:     "room without repository ignores CanWrite and IsMaintainer",
+			groups:   g,
+			room:     noRepoRoom,
+			p:        humanP("human:bob", memberGroup),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "bob", CanRead: true, CanWrite: true, IsMaintainer: true},
+			wantRole: Watcher,
+		},
+		{
+			name:     "sponsored principal ignores GitHubStanding and stays Watcher",
+			groups:   g,
+			room:     factoryRoom,
+			p:        authn.Principal{Kind: envelope.ActorSystem, ID: "system:slack-app", Sponsored: true},
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "bob", CanRead: true, CanWrite: true, IsMaintainer: true},
+			wantRole: Watcher,
+		},
+		{
+			name:       "non-human principal ignores GitHubStanding",
+			groups:     g,
+			room:       factoryRoom,
+			p:          authn.Principal{Kind: envelope.ActorSystem, ID: "system:factory", Groups: []string{adminGroup}},
+			driver:     "system:factory",
+			gh:         GitHubStanding{Login: "bob", CanRead: true, CanWrite: true, IsMaintainer: true},
+			wantRole:   None,
+			wantDriver: true,
+		},
+		{
+			name:         "explicit Room.spec.members owner overrides CanWrite upward",
+			groups:       g,
+			room:         factoryRoom,
+			p:            humanP("human:promoted", memberGroup),
+			driver:       "system:factory",
+			gh:           GitHubStanding{Login: "promoted", CanRead: true, CanWrite: true},
+			wantRole:     Owner,
+			wantApprover: true,
+		},
+		{
+			name:     "explicit Room.spec.members watcher does not downgrade CanWrite Collaborator",
+			groups:   g,
+			room:     factoryRoom,
+			p:        humanP("human:explicit-watcher", memberGroup),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "explicit-watcher", CanRead: true, CanWrite: true},
+			wantRole: Collaborator,
+		},
+		{
+			name:         "agents-admin stays Owner and Approver regardless of GitHubStanding",
+			groups:       g,
+			room:         factoryRoom,
+			p:            humanP("human:boss", adminGroup),
+			driver:       "system:factory",
+			gh:           GitHubStanding{},
+			wantRole:     Owner,
+			wantApprover: true,
+		},
+		{
+			name:     "unadmitted human gets no role from GitHubStanding when Groups is configured",
+			groups:   g,
+			room:     factoryRoom,
+			p:        humanP("human:stranger", "backend"),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "bob", CanRead: true, CanWrite: true, IsMaintainer: true},
+			wantRole: None,
+		},
+		{
+			name:         "zero Groups derives Collaborator and Approver from GitHubStanding for chat routes",
+			groups:       Groups{},
+			room:         factoryRoom,
+			p:            humanP("human:bob"),
+			driver:       "system:factory",
+			gh:           GitHubStanding{Login: "bob", CanRead: true, CanWrite: true},
+			wantRole:     Collaborator,
+			wantApprover: true,
+		},
+		{
+			name:     "zero Groups with CanRead only derives Watcher",
+			groups:   Groups{},
+			room:     factoryRoom,
+			p:        humanP("human:carol"),
+			driver:   "system:factory",
+			gh:       GitHubStanding{Login: "carol", CanRead: true},
+			wantRole: Watcher,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := c.groups.ResolveWithGitHub(c.room, c.p, c.driver, true, c.gh)
+			if s.Role != c.wantRole || s.Approver != c.wantApprover || s.Driver != c.wantDriver || !s.WebUI {
+				t.Errorf("got %+v, want role %v approver %v driver %v", s, c.wantRole, c.wantApprover, c.wantDriver)
+			}
+		})
+	}
+}

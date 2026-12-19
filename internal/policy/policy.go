@@ -82,9 +82,23 @@ func (g Groups) IsAdmin(p authn.Principal) bool {
 	return p.Kind == envelope.ActorHuman && in(p, g.Admin)
 }
 
+// GitHubStanding is a human's verified GitHub identity and repository access for one room.
+type GitHubStanding struct {
+	Login        string
+	CanRead      bool
+	CanWrite     bool
+	IsMaintainer bool
+}
+
 // Resolve derives p's standing in one room from its groups and the Room's spec. driver
 // is the current driver-token holder; webUI is whether p came through the web client.
 func (g Groups) Resolve(room *v1alpha1.Room, p authn.Principal, driver string, webUI bool) Subject {
+	return g.ResolveWithGitHub(room, p, driver, webUI, GitHubStanding{})
+}
+
+// ResolveWithGitHub derives p's standing in one room from its groups, the Room's spec, and its
+// verified GitHub standing on the room's repository. Sponsored and non-human principals ignore gh.
+func (g Groups) ResolveWithGitHub(room *v1alpha1.Room, p authn.Principal, driver string, webUI bool, gh GitHubStanding) Subject {
 	s := Subject{Kind: p.Kind, ID: p.ID, Driver: p.ID == driver, WebUI: webUI, SystemHolder: strings.HasPrefix(driver, "system:")}
 	if p.Sponsored { // R13: a watcher of the rooms it is a member of, as wire.You shows it
 		s.Sponsored = true
@@ -100,6 +114,19 @@ func (g Groups) Resolve(room *v1alpha1.Room, p authn.Principal, driver string, w
 	}
 	if in(p, g.Member) {
 		s.Role = Watcher
+	}
+	// GitHub standing applies to admitted humans (or when Groups is zero, as on chat routes where
+	// the broker holds no OIDC token for the linked human).
+	if (g.Admin == "" && g.Member == "") || g.Admitted(p) {
+		if gh.CanRead {
+			s.Role = max(s.Role, Watcher)
+		}
+		if gh.CanWrite && room.Spec.Repository != "" {
+			s.Role = max(s.Role, Collaborator)
+			if gh.IsMaintainer || IsGitHubApprover(room, gh.Login) {
+				s.Approver = true
+			}
+		}
 	}
 	if room.Spec.Owner == p.ID {
 		s.Role = Owner
@@ -128,4 +155,15 @@ func GitHubApprovers(room *v1alpha1.Room) []string {
 		}
 	}
 	return out
+}
+
+// IsGitHubApprover reports whether login matches any github:<login> approver listed on room,
+// case-insensitively as GitHub compares logins.
+func IsGitHubApprover(room *v1alpha1.Room, login string) bool {
+	if login == "" {
+		return false
+	}
+	return slices.ContainsFunc(GitHubApprovers(room), func(a string) bool {
+		return strings.EqualFold(a, login)
+	})
 }
