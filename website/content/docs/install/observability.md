@@ -13,22 +13,7 @@ guesses at the cluster: with one on, the prometheus-operator CRDs (`monitoring.c
 exist. The VictoriaMetrics operator converts `ServiceMonitor`, `PodMonitor` and `PrometheusRule` to its
 own kinds.
 
-```mermaid
-flowchart LR
-  subgraph maku["release namespace"]
-    BR["room-broker :9090"]
-    FA["agent-factory :9090"]
-    RC["run-controller, egress proxy :9090"]
-    GW["model-gateway proxies :15020"]
-  end
-  RUN["run pods (runs namespace)"]
-  BR & FA & RC & GW -->|"scrape: ServiceMonitor, PodMonitor"| PROM[("Prometheus or VictoriaMetrics")]
-  PROM -->|"PrometheusRule maku"| AM["alerts"]
-  PROM -->|"ConfigMaps maku-dashboard-*"| GRAF["Grafana"]
-  FA & BR & GW -->|"OTLP/gRPC spans"| COL[("trace collector")]
-  RUN -->|"OTLP/HTTP run span"| COL
-  COL --> GRAF
-```
+![Observability. room-broker :9090; agent-factory :9090; run-controller, egress proxy :9090; model-gateway proxies :15020; run pods (runs namespace); Prometheus or VictoriaMetrics; alerts; Grafana; trace collector; room-broker :9090 to Prometheus or VictoriaMetrics: scrape: ServiceMonitor, PodMonitor; agent-factory :9090 to Prometheus or VictoriaMetrics: scrape: ServiceMonitor, PodMonitor; run-controller, egres...](/images/diagrams/docs-install-observability-observability.svg)
 
 | You want | Turn on |
 |---|---|

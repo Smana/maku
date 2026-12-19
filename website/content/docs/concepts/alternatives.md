@@ -30,31 +30,7 @@ What alternatives did we consider for each layer of Maku, and why did the curren
 
 A self-hosted coding-agent factory has five layers. Most "agent platforms" cover one or two of them; Maku needs all five.
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 400}}}%%
-flowchart TB
-  subgraph L5["Factory: issue → runs → PR, budgets, merge gate, stop switch"]
-    direction LR
-    F5["Ours: maku-factory controller<br/>+ maku/merge-gate"] ~~~ T5["Temporal: durable<br/>workflows (watched)"] ~~~ D5["dsh-superagent: LLM router<br/>+ tickets, no sandbox"]
-  end
-  subgraph L4["Collaboration: shared sessions with humans and agents"]
-    direction LR
-    F4["Ours: rooms<br/>(maku-broker + Postgres log)"] ~~~ K4["kagent sessions:<br/>single owner"]
-  end
-  subgraph L3["Gateway: models, tools, per-run identity and budgets"]
-    direction LR
-    F3["agentgateway<br/>(chosen)"] ~~~ O3["otari: LLM gateway<br/>(watched)"] ~~~ M3["agentmesh: agent network<br/>behind a gateway (watched)"]
-  end
-  subgraph L2["Harness: the agent loop"]
-    direction LR
-    O2C["OpenHands<br/>(default)"] ~~~ F2["OpenCode<br/>(opt-in)"] ~~~ A2["ax: Antigravity,<br/>Gemini only"] ~~~ K2["kagent: Claude Code,<br/>Codex, own ADKs"]
-  end
-  subgraph L1["Runtime: isolation, lifecycle, identity"]
-    direction LR
-    F1["maku-run-controller + gVisor<br/>(chosen)"] ~~~ S1["Agent Substrate (google/ax;<br/>kagent uses its fork)"]
-  end
-  L5 --> L4 --> L3 --> L2 --> L1
-```
+![Where each tool fits. Ours: maku-factory controller + maku/merge-gate; Temporal: durable workflows (watched); dsh-superagent: LLM router + tickets, no sandbox; Ours: rooms (maku-broker + Postgres log); kagent sessions: single owner; agentgateway (chosen); otari: LLM gateway (watched); agentmesh: agent network behind a gateway (watched); OpenHands (default); OpenCode (opt-in); ax: Antigravity, Gemini only; kagent: Cl...](/images/diagrams/docs-concepts-alternatives-where-each-tool-fits.svg)
 
 ## Decisions at a glance
 

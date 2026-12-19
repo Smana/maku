@@ -166,26 +166,7 @@ agents App (`github.agentsAppIDFile` and `agentsKeyFile`, which the chart's
 shared `agent-git` and `agent-git-read` writer is removed; a laptop's one PAT
 (`runController.gitSecret`, demo-only) is the only shared token left:
 
-```mermaid
-sequenceDiagram
-  participant F as factory (minter)
-  participant G as GitHub
-  participant K as runs namespace
-  participant C as run-controller
-  participant H as harness
-  F->>K: create the AgentRun (the leader mints at once, a follower leaves it to the leader)
-  F->>G: installation of owner/repo; a token on repo alone, the role's permissions
-  F->>K: apply <run>-git (token, expires-at, owned by the run)
-  C->>K: get <run>-git: the factory's? 5 minutes left?
-  C->>K: create the pod, mounting <run>-git
-  loop every 30 s, under 10 minutes left
-    F->>G: a fresh token
-    F->>K: apply <run>-git (the kubelet updates the volume in place)
-  end
-  H->>G: revoke the token on exit
-  F->>G: revoke at the run's end
-  F->>K: delete <run>-git
-```
+![`demo`. factory (minter); GitHub; runs namespace; run-controller; harness; loop; factory (minter) to runs namespace: create the AgentRun (the leader mints at once, a follower leaves it to the leader); factory (minter) to GitHub: installation of owner/repo; a token on repo alone, the role's permissions; factory (minter) to runs namespace: apply -git (token, expires-at, owned by the run); run-controller...](/images/diagrams/docs-reference-config-demo.svg)
 
 - **Only the leader mints.** The replica that creates a run mints its first token at once when it
   is the leader; on a follower the leader mints at its next 30-second pass. So no two replicas

@@ -21,23 +21,7 @@ request. Pick the path that matches where you work; all four end at the same pul
 Your five minutes are the request and the review. The agents' work in between takes ten to twenty
 minutes, and you do not have to watch.
 
-```mermaid
-sequenceDiagram
-  actor You
-  participant In as Slack, agent, web UI or GitHub
-  participant F as The factory
-  participant GH as GitHub
-  You->>In: describe the fix
-  In-->>You: the issue as it will be filed
-  You->>In: confirm, then start it
-  In->>GH: the issue, labelled factory/ready
-  F->>GH: comment: started, with the room link
-  F->>GH: the implementer opens a pull request
-  F->>GH: the reviewer posts its verdict
-  F->>GH: comment: waits for a maintainer's review
-  You->>GH: approve the pull request
-  F->>GH: merges it, then comments what it spent
-```
+![Your First Task. You; Slack, agent, web UI or GitHub; The factory; GitHub; You to Slack, agent, web UI or GitHub: describe the fix; Slack, agent, web UI or GitHub to You: the issue as it will be filed; You to Slack, agent, web UI or GitHub: confirm, then start it; Slack, agent, web UI or GitHub to GitHub: the issue, labelled factory/ready; The factory to GitHub: comment: started, with the room link; The factory...](/images/diagrams/docs-use-workflow-your-first-task-your-first-task.svg)
 
 ## Pick your path {#paths}
 

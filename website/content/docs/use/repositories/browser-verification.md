@@ -15,18 +15,7 @@ The browser is off unless a Repository opts in. Runs of other repositories get n
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-  subgraph pod["Run pod (gVisor)"]
-    H["harness"] -->|"MCP 127.0.0.1:9223"| G["maku-browser-gate"]
-    G -->|"127.0.0.1:9224"| P["Playwright MCP + Chromium"]
-    P -->|"loopback only"| D["dev server in the harness"]
-    B["room-bridge"] -->|"GET 127.0.0.1:9223/shots"| G
-  end
-  B -->|"POST /v1/bridge/screenshots"| BR["maku-broker"]
-  BR --> UI["room UI gallery"]
-  BR -->|"link"| GH["verdict comment"]
-```
+![How it fits together. harness; maku-browser-gate; Playwright MCP + Chromium; dev server in the harness; room-bridge; maku-broker; room UI gallery; verdict comment; harness to maku-browser-gate: MCP 127.0.0.1:9223; maku-browser-gate to Playwright MCP + Chromium: 127.0.0.1:9224; Playwright MCP + Chromium to dev server in the harness: loopback only; room-bridge to maku-browser-gate: GET 127.0.0.1:9223/shots; room-bridg...](/images/diagrams/docs-use-repositories-browser-verification-how-it-fits-together.svg)
 
 - **`browser` sidecar** (image `ghcr.io/smana/maku-browser`): Chromium headless shell and Playwright MCP, behind `maku-browser-gate`. It is a native sidecar: the kubelet stops it when the harness exits and restarts it after an out-of-memory kill. It mounts its own `/tmp` (512Mi) and cache (128Mi) only, with no workspace, no Secret and no token.
 - **The gate** serves the harness an allow-list of browser tools, refuses any URL that is not `http://127.0.0.1`, `http://localhost` or `http://[::1]`, caps each run's screenshots (10 by default, 25 at most) and each image (512 KiB), and keeps a copy of each screenshot.

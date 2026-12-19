@@ -13,20 +13,7 @@ and a stop when the fleet is unsafe.
 
 ## The daily loop {#daily-loop}
 
-```mermaid
-flowchart LR
-  look["Morning look<br/>/system · dashboards · alerts"] --> fire{"Anything firing?"}
-  fire -->|"no"| tally["Read the gate<br/>shadow tallies, demotions"]
-  fire -->|"alert"| triage["Failures page<br/>triage by rule group"]
-  fire -->|"a task stopped"| why["maku why<br/>act on the reason"]
-  triage --> unsafe{"Fleet unsafe?"}
-  unsafe -->|"yes"| stop["agent-factory-stop"]
-  unsafe -->|"no"| fix["Fix, then watch"]
-  tally --> spend["Spend<br/>ledger, stage costs, routines"]
-  why --> spend
-  fix --> spend
-  spend --> next["Promote, tune caps,<br/>or upgrade"]
-```
+![The daily loop. Morning look /system · dashboards · alerts; Anything firing?; Read the gate shadow tallies, demotions; Failures page triage by rule group; maku why act on the reason; Fleet unsafe?; agent-factory-stop; Fix, then watch; Spend ledger, stage costs, routines; Promote, tune caps, or upgrade; Anything firing? to Read the gate shadow tallies, demotions: no; Anything firing? to Failures page triage by...](/images/diagrams/docs-operate-section-the-daily-loop.svg)
 
 | Each day | Where |
 |---|---|

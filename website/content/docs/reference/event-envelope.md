@@ -12,14 +12,7 @@ type, a payload and an idempotency key; the broker assigns `seq`, `id` and `ts` 
 from the authenticated credential. **A value a client sends for those fields is ignored.** The room
 broker owns the shape and it is frozen: changing it is a breaking contract change.
 
-```mermaid
-flowchart LR
-  bridge["bridge<br/>harness events"] -->|"type, payload, key"| broker
-  tools["room tools,<br/>system API"] -->|"type, payload, key"| broker
-  humans["web UI, maku,<br/>chat routes"] -->|"type, payload, key"| broker
-  broker["broker: actor from the token,<br/>seq, id, ts, origin"] --> redact["redactor:<br/>redactions[]"]
-  redact --> log[("the room's log")]
-```
+![Event Envelope. bridge harness events; broker: actor from the token, seq, id, ts, origin; room tools, system API; web UI, maku, chat routes; "redactor: redactions(; ) redact --> log((; the; room; s log")); bridge harness events to broker: actor from the token, seq, id, ts, origin: type, payload, key; room tools, system API to broker: actor from the token, seq, id, ts, origin: type, payload, key; web UI, maku,...](/images/diagrams/docs-reference-event-envelope-event-envelope.svg)
 
 ## Fields
 

@@ -26,53 +26,7 @@ it into early deletion, or leave a gap.
 
 ## Schema
 
-```mermaid
-erDiagram
-  rooms ||--o{ events : "holds"
-  rooms ||--o{ queue : "queues"
-  rooms {
-    text room_id PK "C2 id, checked by regex"
-    bigint last_seq "the sequencer"
-    bigint bytes "payload bytes so far"
-    text driver
-    bigint driver_epoch
-    text fallback_driver "system holder a lapsed human falls back to"
-    timestamptz driver_seen_at "holder's connection heartbeat"
-    timestamptz driver_acted_at "holder's last action"
-    timestamptz last_event_at
-    text bridge_run "bridge lease holder, a run id"
-    timestamptz bridge_seen_at "unused since the lease stopped stamping it; a later release drops it"
-    boolean sealed
-    timestamptz closed_at
-    interval retention "default 90 days"
-    timestamptz created_at
-  }
-  events {
-    text room_id PK, FK
-    bigint seq PK "greater than 0"
-    text id "ULID"
-    text run_id
-    text actor_kind "agent, human or system"
-    text actor_id
-    text actor_role
-    text type
-    bigint caused_by
-    text origin "harness, broker or client"
-    text origin_client UK "idempotency scope"
-    bigint origin_seq UK "idempotency number"
-    timestamptz ts
-    text_array redactions
-    jsonb payload
-  }
-  queue {
-    text room_id PK, FK
-    bigint ref PK "the queued message's seq"
-    text author
-    text text
-    text state "queued, removed, promoted or consumed"
-    text run_id "the run whose brief consumed it"
-  }
-```
+![Schema. rooms; events; queue; rooms to events: "holds"; rooms to queue: "queues"](/images/diagrams/docs-reference-room-log-schema.svg)
 
 `events` has primary key `(room_id, seq)` and a unique key `(room_id, origin_client, origin_seq)`.
 Later migrations add columns, tables and indexes (see [migrations](#migrations-with-atlas)).
@@ -129,16 +83,7 @@ The exact column list of the `UPDATE` grant and the trigger's error messages are
 
 A queued message's row:
 
-```mermaid
-stateDiagram-v2
-  [*] --> queued: Enqueue, with its message event
-  queued --> removed: its author or the driver, or an edit by its author
-  queued --> promoted: the driver, as steering for the running run
-  queued --> consumed: the next run's brief
-  removed --> [*]
-  promoted --> [*]
-  consumed --> [*]
-```
+![The guarantees. queued; removed; promoted; consumed; 2 to queued: Enqueue, with its message event; queued to removed: its author or the driver, or an edit by its author; queued to promoted: the driver, as steering for the running run; queued to consumed: the next run's brief](/images/diagrams/docs-reference-room-log-the-guarantees.svg)
 
 An edit (`maku queue edit`, the `notes` tool's `edit`, or the room's dock) is one transaction: the new text is enqueued by the same author, `causedBy` the old note, and the old one moves to `removed` with `state_changed{queued_removed, ref, replacedBy}`. Only the author may edit; the driver may remove someone else's note, never rewrite it.
 
@@ -147,33 +92,7 @@ An edit (`maku queue edit`, the `notes` tool's `edit`, or the room's dock) is on
 One transaction per event. The row lock on `rooms` serialises every writer of a room across every
 broker replica, so `seq` is gapless without an application lock.
 
-```mermaid
-sequenceDiagram
-  participant W as Writer (bridge, API, controller)
-  participant S as Store
-  participant PG as Postgres
-  W->>S: Append(draft with idempotency key)
-  S->>S: validate, stub the payload if over 64 KiB
-  S->>PG: BEGIN
-  S->>PG: UPDATE rooms SET last_seq = last_seq + 1, bytes = bytes + n RETURNING last_seq, bytes, sealed
-  alt no such room
-    S->>PG: ROLLBACK
-    S-->>W: ErrNoRoom
-  else sealed
-    S->>PG: ROLLBACK
-    S-->>W: ErrSealed
-  else key already stored
-    S->>PG: SELECT the stored event, ROLLBACK (undoes the increment)
-    S-->>W: stored event, duplicate
-  else new
-    S->>PG: INSERT INTO events (seq = last_seq, id = new ULID, ts = now)
-    opt 100 000 events or 256 MiB reached
-      S->>PG: seal: next seq, state_changed{limit}, sealed = true, closed_at = now()
-    end
-    S->>PG: COMMIT
-    S-->>W: new event
-  end
-```
+![Append. Writer (bridge, API, controller); Store; Postgres; alt; opt; Writer (bridge, API, controller) to Store: Append(draft with idempotency key); Store to Postgres: BEGIN; Store to Postgres: UPDATE rooms SET last_seq = last_seq + 1, bytes = bytes + n RETURNING last_seq, bytes, sealed; Store to Postgres: ROLLBACK; Store to Writer (bridge, API, controller): ErrNoRoom; Store to Postgres: ROLLBACK; Store...](/images/diagrams/docs-reference-room-log-append.svg)
 
 The caller redacts first: every payload passes through the redactor before `Append` (see
 [security]({{< relref "/docs/reference/security-controls.md#redaction" >}})).
@@ -274,13 +193,7 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 
 ## Migrations with Atlas
 
-```mermaid
-flowchart LR
-  files["internal/store/migrations/*.sql<br/>embedded in maku-broker"] --> init["init container<br/>maku-broker migrate<br/>(rooms_owner DSN)"]
-  init -->|"applies in name order,<br/>records each file's SHA-256"| db[("rooms database")]
-  db --> broker["maku-broker serve<br/>(rooms_broker DSN)"]
-  broker -.->|"schema older than the binary"| refuse["refuses to start"]
-```
+![Migrations with Atlas. internal/store/migrations/*.sql embedded in maku-broker; init container maku-broker migrate, (rooms_owner DSN); rooms database; maku-broker serve (rooms_broker DSN); refuses to start; init container maku-broker migrate, (rooms_owner DSN) to rooms database: applies in name order,, records each file's SHA-256; maku-broker serve (rooms_broker DSN) to refuses to start: schema older than the binary](/images/diagrams/docs-reference-room-log-migrations-with-atlas.svg)
 
 | Item | Where |
 |---|---|

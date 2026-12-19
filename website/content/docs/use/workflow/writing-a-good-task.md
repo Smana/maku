@@ -102,15 +102,7 @@ Paste exact errors, and set `## Scope` (`Touches:` / `Leave alone:`) whenever ad
 
 Two intake paths converge on the same broker readiness gate and confirmation form:
 
-```mermaid
-flowchart TD
-  S["Slack, Web UI, or short /maku handoff"] --> T["handoff({text})<br/>broker planner · 0 repo reads"]
-  B["Spec file or multi-file feature (/maku handoff)"] --> L["Local coding agent<br/>reads spec/repo · compiles 1–5 PRs"]
-  L --> D["handoff({issues})<br/>deterministic · $0 broker LLM"]
-  T --> G["Broker readiness gate<br/>schema · floor · 14 KiB · redaction"]
-  D --> G
-  G --> F["Confirm & start<br/>files 1–5 issues in dependsOn order"]
-```
+![Requests in Slack, the web UI, and your coding agent. Slack, Web UI, or short /maku handoff; handoff({text}) broker planner · 0 repo reads; Spec file or multi-file feature (/maku handoff); Local coding agent reads spec/repo · compiles 1–5 PRs; handoff({issues}) deterministic · $0 broker LLM; Broker readiness gate schema · floor · 14 KiB · redaction; Confirm & start files 1–5 issues in dependsOn order](/images/diagrams/docs-use-workflow-writing-a-good-task-requests-in-slack-the-web-ui-and-your-coding-agent.svg)
 
 - **Text path (`handoff({text})`):** used by Slack, the web UI’s **New task** form, and short `/maku handoff` requests. **It does not read the repository** — verify facts before confirming.
 - **Draft path (`handoff({issues})`):** point `/maku handoff` at a local spec/plan (Superpowers, Spec Kit, OpenSpec, Kiro, RFC, or chat design) or multi-file feature; your coding agent compiles **1–5** Default Spec PR slices deterministically at **$0 broker LLM cost** (private-repo safe).

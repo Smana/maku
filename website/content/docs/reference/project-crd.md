@@ -15,14 +15,7 @@ A project groups and reports. It starts, stops, orders and budgets nothing: each
 a task the usual way, when a maintainer labels it. A `Task` or a `Room` carries no project field;
 membership is read from GitHub's sub-issues on every pass.
 
-```mermaid
-flowchart LR
-  gh["GitHub: umbrella issue<br/>+ sub-issue tree"] -->|"leader, every poll.projects"| poller["factory project poller"]
-  tasks["Tasks working<br/>on the members"] -->|"joined"| poller
-  poller -->|"writes"| proj["Project<br/>(spec + status)"]
-  proj -->|"live get/list,<br/>filtered per viewer"| broker["broker"]
-  broker --> views["/projects, maku projects,<br/>--project, MCP rooms_list / inbox"]
-```
+![Project Crd. GitHub: umbrella issue + sub-issue tree; factory project poller; Tasks working on the members; Project (spec + status); broker; /projects, maku projects, --project, MCP rooms_list / inbox; GitHub: umbrella issue + sub-issue tree to factory project poller: leader, every poll.projects; Tasks working on the members to factory project poller: joined; factory project poller to Project (spec + status...](/images/diagrams/docs-reference-project-crd-project-crd.svg)
 
 Its name is an 8-character id (`[a-z2-7]{8}`) derived from the umbrella's repository and issue
 number, so one umbrella always has the same id.

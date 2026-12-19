@@ -68,30 +68,7 @@ pages, in `maku policy` and in the comments names who judged it: a signal, a mai
 "Verified" is never shown alone: `merged_verified` reads "main stayed green", and the monitor's
 `verified` reads "RunLore: resolved".
 
-```mermaid
-flowchart TD
-  PR["Pull request, head reported"] --> BASE{"Fixed base<br/>CI, fence"}
-  BASE -- red --> H["Waits for a maintainer"]
-  BASE -- ok --> HOLDS{"A policy holds?<br/>files, caps, reviewer, holdouts"}
-  HOLDS -- no --> H
-  HOLDS -- yes --> SIG{"Correctness signal?"}
-  SIG -- "shape, oracle<br/>or contract: ok" --> CHK["signal-checked"]
-  SIG -- none --> UNC["unchecked"]
-  CHK --> MODE{"Mode"}
-  UNC --> MODE
-  MODE -- shadow --> REC["Would-merge record"]
-  MODE -- live --> MERGE["Merged by the policy"]
-  REC --> HUM{"Maintainer merges it unchanged?"}
-  HUM -- yes --> AGREED["agreed"]
-  MERGE --> MON{"Monitor window"}
-  MON -- "revert, regression, follow-up" --> WRONG["wrong call"]
-  MON -- nothing --> QUIET["quiet"]
-  AGREED --> EV["Evidence"]
-  QUIET --> EV
-  WRONG --> EV
-  WRONG --> BRK["Breaker: the policy goes back to a maintainer"]
-  EV --> PROMO["Promotion, by a maintainer's merge"]
-```
+![Holds, agreed, signal-checked. Pull request, head reported; Fixed base CI, fence; Waits for a maintainer; A policy holds? files, caps, reviewer, holdouts; Correctness signal?; signal-checked; unchecked; Mode; Would-merge record; Merged by the policy; Maintainer merges it unchanged?; agreed; Monitor window; wrong call; quiet; Evidence; Breaker: the policy goes back to a maintainer; Promotion, by a maintainer's merge; Fixed ba...](/images/diagrams/docs-use-automation-merge-policies-holds-agreed-signal-checked.svg)
 
 The [correctness-signals design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-26-merge-policy-correctness-signals-design.md)
 also describes rules this page does not: an unchecked policy kept in shadow, an audit of live prose,

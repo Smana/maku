@@ -9,13 +9,7 @@ aliases:
 
 Untrusted-input hardening closes the path from untrusted GitHub text to unauthorized writes across five progressive stages. Each stage keeps the sandbox's network and role boundaries intact while shifting reads and writes behind factory-verified checks.
 
-```mermaid
-flowchart LR
-  h1["H1 · Audit<br/>canary in briefs · shadow check<br/>on every GitHub write"] --> h2["H2 · Non-code outputs<br/>output_pr / comment / labels / issue<br/>publisher + tracer"]
-  h2 --> h3["H3 · Push enforced<br/>git push → bundle inspected<br/>protected paths need digest approval"]
-  h3 --> h4["H4 · Reads filtered + drills<br/>forge_read withholds low-trust authors<br/>no api.github.com egress · weekly drills"]
-  h4 --> h5["H5 · Ready + T5 promotion<br/>all 7 readiness checks hold<br/>classifier promoted per output type"]
-```
+![Hardening. H1 · Audit canary in briefs · shadow check, on every GitHub write; H2 · Non-code outputs output_pr / comment / labels / issue, publisher + tracer; H3 · Push enforced git push → bundle inspected, protected paths need digest approval; H4 · Reads filtered + drills forge_read withholds low-trust authors, no api.github.com egress · weekly drills; H5 · Ready + T5 promotion all 7 readiness checks hold...](/images/diagrams/docs-concepts-hardening-hardening.svg)
 
 ## The five threat checks {#threat-checks}
 
@@ -75,16 +69,7 @@ Startup enforces five invariants on `enforceOutputs`:
 - **Publisher and per-run tokens:** any list requires `hardening.publisher.minter: true` and `runTokens.perRun: true` (the removed `publisher.octoSTS` key is refused: [upgrading]({{< relref "/docs/operate/upgrading.md#the-xr-run-kind-and-octo-sts" >}})). Without `runTokens.perRun`, runs would share a direct writer token.
 - **Hash:** `enforceOutputs` enters the configuration hash bound by injection drills.
 
-```mermaid
-flowchart LR
-  A["implementer run"] -->|"output_pr / comment / labels / issue"| B["broker :8090<br/>served per run"]
-  B -->|"output_requested"| L[("room log")]
-  L --> P["applier (factory leader)<br/>T1–T4 enforce"]
-  P -->|"agents App, minted publisher token"| G[("GitHub")]
-  P -->|"issue: factory App, factory/proposed"| G
-  P -->|"output_applied / output_refused"| L
-  G -->|"run end: tracer"| T["untraced_write"]
-```
+![Hardening, non-code outputs enforced. implementer run; broker :8090 served per run; room log; applier (factory leader) T1–T4 enforce; GitHub; untraced_write; implementer run to broker :8090 served per run: output_pr / comment / labels / issue; broker :8090 served per run to room log: output_requested; applier (factory leader) T1–T4 enforce to GitHub: agents App, minted publisher token; applier (factory leader) T1–T4 enforce to GitH...](/images/diagrams/docs-concepts-hardening-hardening-non-code-outputs-enforced.svg)
 
 ### What a run on an enforced repository sees
 
@@ -100,17 +85,7 @@ flowchart LR
 
 Stage H3 adds `push` to `enforceOutputs` (with the repository also listed in the broker's `roomTools.pushRepositories` and a git cache mounted via `hardening.gitCache.sizeLimit` / `MAKU_GIT_CACHE`). Writer runs lose `contents: write`; `git push` becomes a bundle handed to the broker, inspected in a bare mirror, and pushed by the publisher. Pushes touching a protected path wait for a maintainer's digest-bound approval.
 
-```mermaid
-flowchart LR
-  G["agent: git push"] -->|"git shim"| AP["agent-push<br/>git bundle create"]
-  AP -->|"output_push (harness only)"| BR["broker<br/>bundle store"]
-  BR -->|"output_requested"| LOG[("room log")]
-  LOG --> APL["applier<br/>inspect, caps, T1–T4, T5 audit"]
-  APL -->|"protected path"| APR["approval of the digest<br/>room page or Slack"]
-  APR -->|"approval_decided"| LOG
-  APL -->|"git push --force-with-lease<br/>publisher token"| GH[("GitHub")]
-  APL -->|"output_waiting / applied / refused"| LOG
-```
+![Hardening, push enforced. agent: git push; agent-push git bundle create; broker bundle store; room log; applier inspect, caps, T1–T4, T5 audit; approval of the digest room page or Slack; GitHub; agent: git push to agent-push git bundle create: git shim; agent-push git bundle create to broker bundle store: output_push (harness only); broker bundle store to room log: output_requested; applier inspect, caps, T1–T4, T5 audi...](/images/diagrams/docs-concepts-hardening-hardening-push-enforced.svg)
 
 ### What a run sees
 
@@ -132,14 +107,7 @@ Enforcing `push` moves `contents: write` from implementer and tester to the publ
 
 Stage H4 switches a repository to `mode: enforce` once all five output types are enforced, `api.systemIssuer` and `api.systemJWKS` (or `api.systemIssuerMode: tokenreview` on clusters whose issuer is unreachable) with `api.systemPrincipals` map the broker ServiceAccount to `system:broker`, and the broker sets `broker.hardening.forgeRead.audience: agent-factory`. Runs lose `api.github.com` egress (`git` keeps `github.com`) and read their task's issue, pull request and checks exclusively through `forge_read`, where the factory withholds content from authors below `minAuthorTrust` before any model sees it.
 
-```mermaid
-flowchart LR
-  A["agent: forge_read {target}"] --> B["broker"]
-  B -->|"POST /v1/runs/{run}/forge-read<br/>as system:broker"| F["factory<br/>withhold below minAuthorTrust"]
-  F -->|"factory App"| GH[("GitHub")]
-  B -->|"input_read (counts)"| LOG[("room log")]
-  LOG --> T["status.inputTrust<br/>mode enforce"]
-```
+![Hardening, reads filtered. agent: forge_read {target}; broker; factory withhold below minAuthorTrust; GitHub; room log; status.inputTrust mode enforce; broker to factory withhold below minAuthorTrust: POST /v1/runs/{run}/forge-read, as system:broker; factory withhold below minAuthorTrust to GitHub: factory App; broker to room log: input_read (counts)](/images/diagrams/docs-concepts-hardening-hardening-reads-filtered.svg)
 
 ### What a run sees
 

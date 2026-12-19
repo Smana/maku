@@ -20,41 +20,7 @@ release, or a PR pre-release for an integration branch.
 
 For the broker's configuration keys (`ROOMS_CONFIG`), the bridge's environment variables, and the room-to-factory contracts, see [The config file]({{< relref "/docs/reference/config.md#broker-fields" >}}).
 
-```mermaid
-flowchart LR
-  subgraph ap["Smana/maku"]
-    bimg["ghcr.io/smana/maku-broker"]
-    brimg["ghcr.io/smana/maku-bridge"]
-    fimg["ghcr.io/smana/maku-factory"]
-    himg["ghcr.io/smana/maku-harness"]
-    chart["oci://ghcr.io/smana/charts/maku-factory<br/>(ships the Task CRD)"]
-    crd["config/crd/maku.ogenki.io_rooms.yaml"]
-    mig["internal/store/migrations"]
-  end
-  subgraph cc["Smana/crossplane-configuration"]
-    sql["SQLInstance composition<br/>credentials.source: generated"]
-    ar["AgentRun composition<br/>room-bridge sidecar, harness"]
-    pkg["configuration package"]
-  end
-  subgraph cnr["Smana/cloud-native-ref"]
-    app["App claim room-broker<br/>+ retention CronJob"]
-    fac["OCIRepository + HelmRelease<br/>agent-factory"]
-    vend["crd-rooms.yaml (vendored)"]
-    claim["SQLInstance xplane-rooms<br/>atlasSchema.ref"]
-    pin["configuration-packages.yaml"]
-  end
-  bimg -->|digest| app
-  chart -->|digest| fac
-  fimg -->|"digest in the values"| fac
-  brimg -->|"digest in _BRIDGE_IMAGE"| ar
-  himg -->|digest| ar
-  crd -->|copied| vend
-  mig -->|"Atlas reads the tag"| claim
-  sql --> pkg
-  ar --> pkg
-  pkg -->|pinned| pin
-  pin -.->|composes| claim
-```
+![Integration. ghcr.io/smana/maku-broker; ghcr.io/smana/maku-bridge; ghcr.io/smana/maku-factory; ghcr.io/smana/maku-harness; oci://ghcr.io/smana/charts/maku-factory (ships the Task CRD); config/crd/maku.ogenki.io_rooms.yaml; internal/store/migrations; SQLInstance composition credentials.source: generated; AgentRun composition room-bridge sidecar, harness; configuration package; App claim room-broker + retenti...](/images/diagrams/docs-install-integration-integration.svg)
 
 ## What each repository carries
 
@@ -117,25 +83,7 @@ Rules that keep pins honest:
 
 A machine that starts factory work, such as a CI job or the Slack App, is a [sponsored principal]({{< relref "/docs/reference/sponsored-principals.md" >}}). It needs an OIDC machine user with a client-credentials client whose token carries the project audience. With `api.tls` on, an in-cluster client must use `https://` and trust the factory's CA (`agent-factory.<ns>.svc[.<domain>]`).
 
-```mermaid
-sequenceDiagram
-  participant C as sponsored client
-  participant Z as Identity provider
-  participant B as broker /mcp
-  participant F as factory :8082
-  C->>Z: client credentials (project audience)
-  Z-->>C: access token
-  C->>B: initialize, tools/list (five tools)
-  C->>B: tools/call run_create {repo, text, dataClass, max_cost, task}
-  B->>F: POST /v1/tasks, the same token, Idempotency-Key
-  F-->>B: 201 {task, room}
-  B-->>C: MCP task run.<id>, working
-  loop every pollInterval
-    C->>B: tasks/get
-    B-->>C: working, input_required, completed, failed or cancelled
-  end
-  C->>B: tasks/result, or task / room_tail / inbox
-```
+![A sponsored client's sequence. sponsored client; Identity provider; broker /mcp; factory :8082; loop; sponsored client to Identity provider: client credentials (project audience); Identity provider to sponsored client: access token; sponsored client to broker /mcp: initialize, tools/list (five tools); sponsored client to broker /mcp: tools/call run_create {repo, text, dataClass, max_cost, task}; broker /mcp to factory :8082:...](/images/diagrams/docs-install-integration-a-sponsored-client-s-sequence.svg)
 
 1. Obtain a token with the client-credentials grant, `scope` including the project audience scope. Its
    `client_id` must match the principal's `clientIDFile` in both the broker's `human.mcp.sponsored[]` and the factory's `api.sponsored[]` ([broker fields]({{< relref "/docs/reference/config.md#broker-fields" >}})).

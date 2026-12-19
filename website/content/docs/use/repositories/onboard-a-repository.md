@@ -10,28 +10,7 @@ aliases:
 
 Add a GitHub repository to a running Maku install, verify every seam with `maku repo check`, and run your first task on it. If you do not have a cluster install yet, start with [Install on your cluster]({{< relref "/docs/install/_index.md" >}}) or try the local loop in [Quickstart]({{< relref "/docs/get-started/quickstart.md" >}}).
 
-```mermaid
-sequenceDiagram
-  autonumber
-  actor M as Maintainer
-  participant CLI as maku CLI
-  participant GH as GitHub repository
-  participant K8s as Cluster (Factory)
-
-  M->>CLI: maku repo add acme/my-service --out ./onboard ...
-  CLI->>GH: Read default branch, visibility & required checks via gh
-  CLI-->>M: Write repo/, factory/, github/ & README.md
-  M->>GH: Commit .github/agent-factory.yaml to default branch
-  M->>GH: Install factory App & agents App
-  M->>GH: Run github/apply-ruleset.sh (require maku/merge-gate)
-  M->>K8s: Apply factory/repository-my-service.yaml
-  M->>CLI: maku repo check acme/my-service
-  CLI->>GH: Check fence & readiness files on default branch
-  CLI->>K8s: Check Repository conditions & /preflight?repository=acme/my-service
-  CLI-->>M: PASS fence, readiness, repository, apps, merge-gate, private-code
-  M->>GH: Add label factory/ready to an issue
-  K8s->>GH: Triage issue, run agent in room, open pull request
-```
+![Onboard A Repository. Maintainer; maku CLI; GitHub repository; Cluster (Factory); Maintainer to maku CLI: maku repo add acme/my-service --out ./onboard ...; maku CLI to GitHub repository: Read default branch, visibility & required checks via gh; maku CLI to Maintainer: Write repo/, factory/, github/ & README.md; Maintainer to GitHub repository: Commit .github/agent-factory.yaml to default branch; Maintainer to GitHu...](/images/diagrams/docs-use-repositories-onboard-a-repository-onboard-a-repository.svg)
 
 ## Before you start
 

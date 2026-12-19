@@ -7,14 +7,7 @@ diataxis: reference
 
 Reference for repository lessons and run skills (`internal/lessons`, `internal/skills`, `internal/skillrec`, `internal/store/lessons.go`, `internal/store/skills.go`, `internal/store/taskevidence.go`, `internal/store/skillrecs.go`, `internal/bridgeapi/lessons.go`, `internal/bridgeapi/skills.go`, `internal/bridgeapi/evidence.go`, `internal/humanapi/lessons.go`, `internal/humanapi/skills.go`, `internal/humanapi/skillrecs.go`, `internal/factory/codify/`, `internal/factory/api/lessons.go`, `internal/factory/api/skills.go`, `internal/metrics/metrics.go`). For walkthroughs, see [Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}}) and [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}}).
 
-```mermaid
-flowchart LR
-  teach["/factory remember,<br/>maku learning teach,<br/>Learning page"] --> lesson[("lesson L-n<br/>broker Postgres")]
-  lesson -->|"recall at run start:<br/>≤ 8 lessons, ≤ 2 KiB"| brief["implementer and<br/>reviewer briefs"]
-  brief --> pr["PR footer<br/>Agent-Lessons: L-n"]
-  lesson -->|"recalled 10+ times,<br/>21 days, no not-relevant vote"| codify["codify: steering-note PR"]
-  codify -->|"merged"| steer["steering note<br/>(lesson codified)"]
-```
+![Learning. /factory remember, maku learning teach,, Learning page; lesson L-n broker Postgres; implementer and reviewer briefs; PR footer Agent-Lessons: L-n; codify: steering-note PR; steering note (lesson codified); lesson L-n broker Postgres to implementer and reviewer briefs: recall at run start:, ≤ 8 lessons, ≤ 2 KiB; lesson L-n broker Postgres to codify: steering-note PR: recalled 10+ times,, 21 days...](/images/diagrams/docs-reference-learning-learning.svg)
 
 A task started with `maku start --without-lessons` (`spec.learning.withoutRecall: true`) recalls no
 lesson into any of its runs.
@@ -44,20 +37,7 @@ lesson into any of its runs.
 | States | `active`, `proposed`, `stopped`, `suspended`, `dormant`, `codified`, `dismissed` |
 | Actions | `teach`, `accept`, `edit`, `stop`, `resume`, `not_relevant`, `dismiss`, `codify`, `suspend`, `dormant` |
 
-```mermaid
-stateDiagram-v2
-  [*] --> active: taught
-  [*] --> proposed: proposed
-  proposed --> active: accept
-  proposed --> dismissed: dismiss
-  active --> stopped: stop, /factory forget
-  active --> suspended: 3 not-relevant votes
-  active --> dormant: unused 90 days
-  stopped --> active: resume
-  suspended --> active: resume
-  dormant --> active: resume
-  active --> codified: steering PR merged
-```
+![Model, bounds, and states. active; proposed; dismissed; stopped; suspended; dormant; codified; 2 to active: taught; 2 to proposed: proposed; proposed to active: accept; proposed to dismissed: dismiss; active to stopped: stop, /factory forget; active to suspended: 3 not-relevant votes; active to dormant: unused 90 days; stopped to active: resume; suspended to active: resume; dormant to active: resume; active to codified:...](/images/diagrams/docs-reference-learning-model-bounds-and-states.svg)
 
 ## Comment command grammar
 

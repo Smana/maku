@@ -19,17 +19,7 @@ cluster `xplane-rooms-cnpg-cluster`. On a chart install, use your release namesp
 default) and your database's own client.
 {{< /callout >}}
 
-```mermaid
-flowchart LR
-  prom["Prometheus"] -->|":9090/metrics"| broker["maku-broker"]
-  probes["kubelet"] -->|":9090 /startupz /readyz /healthz"| broker
-  bridge["room-bridge<br/>in each run pod"] -->|":8443 TLS + run token"| broker
-  bridge -->|"loopback"| harness["harness"]
-  people["Web UI · maku · MCP"] -->|":8080"| broker
-  broker -->|"append-only roles"| db[("PostgreSQL<br/>room log")]
-  ret["retention CronJob<br/>daily"] -->|"purge expired rooms"| db
-  db -->|"WAL + backups"| bucket[("Object storage<br/>or volume snapshots")]
-```
+![Rooms. Prometheus; maku-broker; kubelet; room-bridge in each run pod; harness; Web UI · maku · MCP; PostgreSQL room log; retention CronJob daily; Object storage or volume snapshots; Prometheus to maku-broker: :9090/metrics; kubelet to maku-broker: :9090 /startupz /readyz /healthz; room-bridge in each run pod to maku-broker: :8443 TLS + run token; room-bridge in each run pod to harness: loopback; Web U...](/images/diagrams/docs-operate-rooms-rooms.svg)
 
 ## Health at a glance
 

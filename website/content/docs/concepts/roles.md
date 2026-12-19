@@ -12,33 +12,7 @@ The factory's [merge gate]({{< relref "/docs/use/automation/merge-policies.md" >
 
 ## The roles {#roles}
 
-```mermaid
-flowchart TB
-  subgraph shape["1 · Shape the task"]
-    direction LR
-    issue["Labelled issue"] --> scoper["Scoper"]
-    scoper -->|"a question"| author(["Author"])
-    scoper -.->|"hard issue"| split["Split proposal"]
-    scoper -->|"bounded task<br/>+ checks"| tester["Tester<br/>failing test contract"]
-  end
-  subgraph build["2 · Build"]
-    direction LR
-    impl["Implementer<br/>search tool · repo checks"] --> judge{"Completion<br/>judge"}
-    judge -->|"not_yet"| impl
-    judge -->|"met"| reviewer["Reviewer<br/>other tier"]
-    judge -->|"impossible"| esc(["Maintainer"])
-    impl -->|"opens"| pr["Pull request"]
-    reviewer -->|"verdict"| pr
-  end
-  subgraph merge["3 · Merge"]
-    direction LR
-    gate{"Merge gate"} -->|"live policy,<br/>every check holds"| merger["Merger App"]
-    gate -->|"hand-off:<br/>one action"| human(["Maintainer"])
-    human -->|"approves<br/>the head"| merger
-  end
-  shape -->|"tester → implementer"| build
-  build -->|"pull request → merge gate"| merge
-```
+![The roles. Labelled issue; Scoper; Author; Split proposal; Tester failing test contract; Implementer search tool · repo checks; Completion judge; Reviewer other tier; Maintainer; Pull request; Merge gate; Merger App; Scoper to Author: a question; Scoper to Split proposal: hard issue; Scoper to Tester failing test contract: bounded task, + checks; Completion judge to Implementer search tool · repo checks:...](/images/diagrams/docs-concepts-roles-the-roles.svg)
 
 {{< hero-video clip="agent-factory-v3" width="720" height="854" alt="Animation: a workflow picks the roles. quick runs the implementer alone; standard adds a reviewer; careful adds a scoper that bounds the task or asks the author one question, the repository search, and a judge call. The merge gate then reads the diff: a live policy merges alone, a shadow one only records, otherwise one approval merges." >}}
 
@@ -99,24 +73,7 @@ replays a workflow over recent ended tasks and estimates its cost before you shi
 
 You see a task's phase in its room (the task's live log), with `maku status <room>`, and in `kubectl get tasks`. The diagram keeps the main path; [The factory]({{< relref "/docs/concepts/factory.md" >}}) documents every transition.
 
-```mermaid
-stateDiagram-v2
-  [*] --> Received: factory/ready, hand-off, New task, Slack, routine, RunLore
-  Received --> Implementing: triaged
-  Implementing --> Escalated: the run cannot finish
-  Escalated --> Implementing: retry, or step up (Run again deeper)
-  Implementing --> Reviewing: PR opened, judge met
-  Reviewing --> Implementing: changes
-  Reviewing --> AwaitingCI: reviewer approves
-  AwaitingCI --> AutoMerging: live policy, every check holds
-  AwaitingCI --> AwaitingHuman: hand-off
-  AwaitingHuman --> Done: maintainer approves the head
-  AutoMerging --> Verifying: merged
-  Verifying --> Done: main green
-  Verifying --> Reverted: main red
-  Done --> [*]
-  Reverted --> [*]
-```
+![A task's life. Received; Implementing; Escalated; Reviewing; AwaitingCI; AutoMerging; AwaitingHuman; Done; Verifying; Reverted; 2 to Received: factory/ready, hand-off, New task, Slack, routine, RunLore; Received to Implementing: triaged; Implementing to Escalated: the run cannot finish; Escalated to Implementing: retry, or step up (Run again deeper); Implementing to Reviewing: PR opened, judge met; Reviewing...](/images/diagrams/docs-concepts-roles-a-task-s-life.svg)
 
 What the diagram leaves out:
 

@@ -14,17 +14,7 @@ operator watches and does, from the first shadow week to a demotion.
 would have done, and a maintainer merges. Only a promotion merged in Git makes a policy `live`, and
 any relaxation of a live policy drops it back to shadow until a reviewed change lifts it.
 
-```mermaid
-stateDiagram-v2
-  direction LR
-  [*] --> shadow: binding added
-  shadow --> live: promotion PR merged
-  live --> demoted: relaxing edit merged
-  demoted --> live: tightening edit merged
-  live --> paused: breaker trips or merge.paused
-  paused --> live: clean merges or resume
-  live --> shadow: binding set back to shadow
-```
+![Merge Policies. shadow; live; demoted; paused; 2 to shadow: binding added; shadow to live: promotion PR merged; live to demoted: relaxing edit merged; demoted to live: tightening edit merged; live to paused: breaker trips or merge.paused; paused to live: clean merges or resume; live to shadow: binding set back to shadow](/images/diagrams/docs-operate-merge-policies-merge-policies.svg)
 
 ## Before a promotion: the shadow tally {#shadow-tally}
 

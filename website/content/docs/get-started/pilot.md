@@ -16,15 +16,7 @@ isolation and audit boundary that matters on private company code: **gVisor per 
 network policies, gateway-enforced USD caps, per-run GitHub App tokens and database-enforced
 immutable room logs.
 
-```mermaid
-flowchart LR
-  gen["maku install --print<br/>database.mode: bundled"] --> helm["helm install<br/>CRDs · Secrets · chart"]
-  helm --> onboard["maku repo add<br/>private repository"]
-  onboard --> verify["maku preflight<br/>maku repo check"]
-  verify --> connect["maku setup<br/>first task"]
-  connect -->|"weeks 1-4, shadow"| tally["Read the gate's<br/>shadow decisions"]
-  tally -->|"pilot succeeds"| graduate["Tier-2: external HA<br/>Postgres, live classes"]
-```
+![Pilot. maku install --print database.mode: bundled; helm install CRDs · Secrets · chart; maku repo add private repository; maku preflight maku repo check; maku setup first task; Read the gate's shadow decisions; Tier-2: external HA Postgres, live classes; maku setup first task to Read the gate's shadow decisions: weeks 1-4, shadow; Read the gate's shadow decisions to Tier-2: external HA Postgres, live...](/images/diagrams/docs-get-started-pilot-pilot.svg)
 
 ## Tier-1 Pilot vs. Tier-2 Hardened
 

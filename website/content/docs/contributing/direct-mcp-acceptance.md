@@ -11,15 +11,7 @@ off a small task, answer one planner question, and follow the task to its result
 take the task and form paths; OpenCode the bounded-wait path. It is run by hand, once per release
 that changes `/mcp`, and its filled results table is committed.
 
-```mermaid
-flowchart LR
-  A["Add the server<br/>URL + client ID"] --> S["Sign in<br/>browser, PKCE"]
-  S --> H["handoff<br/>one planner question"]
-  H --> Q["Answer the question<br/>form, or text"]
-  Q --> ST["start<br/>the developer confirms"]
-  ST --> W["wait<br/>task, or bounded"]
-  W --> R["Result<br/>pull request and verdict"]
-```
+![Direct Mcp Acceptance. Add the server URL + client ID; Sign in browser, PKCE; handoff one planner question; Answer the question form, or text; start the developer confirms; wait task, or bounded; Result pull request and verdict](/images/diagrams/docs-contributing-direct-mcp-acceptance-direct-mcp-acceptance.svg)
 
 ## Before you start
 

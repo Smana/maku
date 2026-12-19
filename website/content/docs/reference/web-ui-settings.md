@@ -286,19 +286,7 @@ The **Search** box filters the loaded rows after a short pause in typing, on the
 The room page leads with what is happening now, then the path that led there, then the full
 record. From the top:
 
-```mermaid
-flowchart TB
-  crumbs["Breadcrumb and title<br/>project › owner/repo › #N"] --> band["Now band<br/>state · what the agent does now · Next · budget · merge mode · Needs you · Stop"]
-  band --> needs["Needs you cards<br/>(only when something waits)"]
-  needs --> body
-  subgraph body[" "]
-    direction LR
-    transcript["Transcript<br/>Narrative or Activity · Follow · N new below"]
-    rail["Rail<br/>Path · Evidence · Run setup · Links"]
-  end
-  body --> raw["Raw events (fold)"]
-  raw --> dock["Dock<br/>composer · Send / Queue / Steer now · connection"]
-```
+![Room page components. Transcript Narrative or Activity · Follow · N new below; Rail Path · Evidence · Run setup · Links; Breadcrumb and title project › owner/repo › #N; Now band state · what the agent does now · Next · budget · merge mode · Needs you · Stop; Needs you cards (only when something waits); Raw events (fold); Dock composer · Send / Queue / Steer now · connection](/images/diagrams/docs-reference-web-ui-settings-room-page-components.svg)
 
 {{< themed-img light="/images/web-ui/room-run-view-light.png" dark="/images/web-ui/room-run-view-dark.png" width="1280" height="800" alt="A room narrowed to one run: the All runs bar above the transcript, the run's own events and screenshots, the rail with the run's node selected" >}}
 

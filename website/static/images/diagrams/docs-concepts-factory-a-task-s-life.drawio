@@ -1,0 +1,96 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="Electron">
+  <diagram id="2rWYNIVlJTN7CP50bjKF" name="pageWithNumber">
+    <mxGraphModel dx="-2306" dy="-281" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <UserObject label="Received&#10;→ Rejected · text too long, daily task cap, exact active outcome duplicate&#10;→ Triaged · tier, template, class, budget" mermaidId="n:Received" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Received&#10;→ Rejected · text too long, daily task cap, exact active outcome duplicate&#10;→ Triaged · tier, template, class, budget" id="3">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="140" width="441.9213973799126" x="502.0786026200873" y="24.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Rejected" mermaidId="n:Rejected" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Rejected" id="4">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fff7e6;strokeColor=#965800;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="96" width="441.9213973799126" x="24.0" y="612.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Triaged&#10;→ Queued · room created" mermaidId="n:Triaged" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Triaged&#10;→ Queued · room created" id="5">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="98" width="441.9213973799126" x="24.0" y="24.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Queued&#10;→ Implementing · tester, implementer or triager run&#10;→ Reviewing · reviewer run&#10;→ AwaitingHuman · human commit, pull request ended&#10;→ Escalated · task budget spent" mermaidId="n:Queued" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Queued&#10;→ Implementing · tester, implementer or triager run&#10;→ Reviewing · reviewer run&#10;→ AwaitingHuman · human commit, pull request ended&#10;→ Escalated · task budget spent" id="6">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="224" width="441.9213973799126" x="502.0786026200873" y="192.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Implementing&#10;→ Queued · tester ended, next verifier, lost sandbox resumed, model provider refused (held)&#10;→ Escalated · contract_invalid, contract_disputed&#10;→ AwaitingCI · solo template done&#10;→ AwaitingHuman · revision a maintainer asked for&#10;→ NoOp · no pull request, nothing to change&#10;→ Escalated · committed_no_pr, pushed_no_pr&#10;→ Done · triager proposal ready&#10;→ Escalated · run failed, stuck, lost, needs_author, split_proposed&#10;→ Rejected · scoper-confirmed active outcome duplicate" mermaidId="n:Implementing" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Implementing&#10;→ Queued · tester ended, next verifier, lost sandbox resumed, model provider refused (held)&#10;→ Escalated · contract_invalid, contract_disputed&#10;→ AwaitingCI · solo template done&#10;→ AwaitingHuman · revision a maintainer asked for&#10;→ NoOp · no pull request, nothing to change&#10;→ Escalated · committed_no_pr, pushed_no_pr&#10;→ Done · triager proposal ready&#10;→ Escalated · run failed, stuck, lost, needs_author, split_proposed&#10;→ Rejected · scoper-confirmed active outcome duplicate" id="7">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="434" width="441.9213973799126" x="24.0" y="150.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Reviewing&#10;→ Queued · next verifier, changes, no verdict&#10;→ AwaitingCI · approved&#10;→ Escalated · rounds spent, no verdict" mermaidId="n:Reviewing" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Reviewing&#10;→ Queued · next verifier, changes, no verdict&#10;→ AwaitingCI · approved&#10;→ Escalated · rounds spent, no verdict" id="8">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="182" width="441.9213973799126" x="502.0786026200873" y="444.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="AwaitingHuman&#10;→ Queued · Request changes&#10;→ AwaitingCI · transient hand-off cleared&#10;→ Done · a maintainer merged&#10;→ Closed · closed, or stale" mermaidId="n:AwaitingHuman" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="AwaitingHuman&#10;→ Queued · Request changes&#10;→ AwaitingCI · transient hand-off cleared&#10;→ Done · a maintainer merged&#10;→ Closed · closed, or stale" id="9">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fff0f6;strokeColor=#c2306f;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="224" width="441.9213973799126" x="502.0786026200873" y="990.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Escalated&#10;→ Split · /factory split&#10;→ Queued · /factory retry&#10;→ Triaged · /factory retry, no room yet&#10;→ Stopped · caps.escalatedHours passed&#10;→ Done · a maintainer merged&#10;→ Closed · pull request closed" mermaidId="n:Escalated" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Escalated&#10;→ Split · /factory split&#10;→ Queued · /factory retry&#10;→ Triaged · /factory retry, no room yet&#10;→ Stopped · caps.escalatedHours passed&#10;→ Done · a maintainer merged&#10;→ Closed · pull request closed" id="10">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fff7e6;strokeColor=#965800;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="308" width="441.9213973799126" x="24.0" y="988.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="AwaitingCI&#10;→ Queued · CI fix run, maintainer review&#10;→ AutoMerging · live class merged by the gate&#10;→ AwaitingHuman · handed to a maintainer&#10;→ Done · a maintainer merged&#10;→ Closed · pull request closed&#10;→ Escalated · CI red after fixes, secret found" mermaidId="n:AwaitingCI" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="AwaitingCI&#10;→ Queued · CI fix run, maintainer review&#10;→ AutoMerging · live class merged by the gate&#10;→ AwaitingHuman · handed to a maintainer&#10;→ Done · a maintainer merged&#10;→ Closed · pull request closed&#10;→ Escalated · CI red after fixes, secret found" id="11">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="308" width="441.9213973799126" x="502.0786026200873" y="654.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="NoOp" mermaidId="n:NoOp" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="NoOp" id="12">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="96" width="441.9213973799126" x="502.0786026200873" y="1536.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Done&#10;→ Reverted · factory/revert in the window" mermaidId="n:Done" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Done&#10;→ Reverted · factory/revert in the window" id="13">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#e9f8f1;strokeColor=#11795a;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="98" width="441.9213973799126" x="502.0786026200873" y="1410.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="AutoMerging&#10;→ Verifying · merged by the merger App&#10;→ AwaitingCI · head moved&#10;→ Done · a maintainer merged&#10;→ Closed · pull request closed" mermaidId="n:AutoMerging" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="AutoMerging&#10;→ Verifying · merged by the merger App&#10;→ AwaitingCI · head moved&#10;→ Done · a maintainer merged&#10;→ Closed · pull request closed" id="14">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="224" width="441.9213973799126" x="24.0" y="736.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Verifying&#10;→ Done · main green for merge.verifyFor, or twice merge.verifyFor elapsed&#10;→ Reverted · main red, factory/revert" mermaidId="n:Verifying" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Verifying&#10;→ Done · main green for merge.verifyFor, or twice merge.verifyFor elapsed&#10;→ Reverted · main red, factory/revert" id="15">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="140" width="441.9213973799126" x="502.0786026200873" y="1242.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Closed" mermaidId="n:Closed" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Closed" id="16">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="96" width="441.9213973799126" x="24.0" y="1534.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Reverted" mermaidId="n:Reverted" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Reverted" id="17">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="96" width="441.9213973799126" x="24.0" y="1658.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Split&#10;→ Done · every part merged (children_merged)&#10;→ Closed · a part dropped or reverted (child_dropped)&#10;→ Escalated · the family's cap is spent (budget-family)" mermaidId="n:Split" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Split&#10;→ Done · every part merged (children_merged)&#10;→ Closed · a part dropped or reverted (child_dropped)&#10;→ Escalated · the family's cap is spent (budget-family)" id="18">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fdfdff;strokeColor=#1d63b0;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="182" width="441.9213973799126" x="24.0" y="1324.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Stopped" mermaidId="n:Stopped" mermaidBaseStyle="rounded=1;absoluteArcSize=1;arcSize=10;html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Stopped" id="19">
+          <mxCell parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;html=1;whiteSpace=wrap;strokeWidth=1.5;fillColor=#fff7e6;strokeColor=#965800;fontColor=#12163a;fontFamily=Inter;fontSize=14;shadow=0;spacing=12;align=left;verticalAlign=top;spacingLeft=48;" vertex="1">
+            <mxGeometry height="96" width="441.9213973799126" x="502.0786026200873" y="1660.0" as="geometry" />
+          </mxCell>
+        </UserObject>
+        </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

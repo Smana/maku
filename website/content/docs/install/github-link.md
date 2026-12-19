@@ -54,22 +54,7 @@ account) and needs an `https` `publicURL`.
 
 ## The flow
 
-```mermaid
-sequenceDiagram
-  participant B as Browser (web session)
-  participant R as Broker
-  participant G as GitHub
-  B->>R: POST /link/github/start (same origin)
-  R->>R: state, nonce; store sha256(state), sha256(nonce), sub
-  R-->>B: 303 to GitHub's authorize, cookie __Host-maku-ghlink=nonce
-  B->>G: authorize (state, S256 challenge)
-  G-->>B: 302 to /link/github/callback?code&state
-  B->>R: GET /link/github/callback (cookie, no session)
-  R->>G: exchange code + PKCE verifier, GET /user, revoke the token
-  R-->>B: "GitHub says you are @login: link?" (nothing linked yet)
-  B->>R: POST /link/github/confirm (same origin, web session, cookie)
-  R->>R: link sub to the GitHub id, append the event
-```
+![The flow. Browser (web session); Broker; GitHub; Browser (web session) to Broker: POST /link/github/start (same origin); Broker to Browser (web session): 303 to GitHub's authorize, cookie __Host-maku-ghlink=nonce; Browser (web session) to GitHub: authorize (state, S256 challenge); GitHub to Browser (web session): 302 to /link/github/callback?code&state; Browser (web session) to Broker: GET /link/github/c...](/images/diagrams/docs-install-github-link-the-flow.svg)
 
 - **Start** needs the web UI's session (the CLI and MCP bearers are refused `not_web`) and the
   broker's own `Origin`. It makes a 32-byte `state` and a 32-byte nonce, stores only their SHA-256

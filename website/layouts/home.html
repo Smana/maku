@@ -58,56 +58,7 @@
         </div>
 
         <figure class="maku-arch-figure" tabindex="0" role="region" aria-label="Architecture trust-boundary diagram">
-          <svg viewBox="0 0 1140 256" role="img" aria-label="Maku trust boundary diagram: an issue, MCP handoff, or Slack mention triggers maku-factory, which mints a scoped per-run token and launches an untrusted agent inside a gVisor pod with default-deny egress. Every model request crosses agentgateway under hard USD caps and data-class routing; every step streams via maku-bridge into maku-broker's immutable PostgreSQL room log where humans watch, steer, and approve; pull requests pass through the GitOps MergePolicy gate with shadow replay and a post-merge revert breaker.">
-            {{- /* Intake */ -}}
-            <rect class="a-box" x="12" y="54" width="166" height="84" rx="12" />
-            <text class="a-title" x="95" y="88" text-anchor="middle">Intake</text>
-            <text class="a-sub" x="95" y="108" text-anchor="middle">MCP · Slack · GitHub</text>
-            <text class="a-sub" x="95" y="125" text-anchor="middle">factory/ready</text>
-            <line class="a-edge" x1="178" y1="96" x2="210" y2="96" />
-            <polygon class="a-arrow" points="214,96 205,91 205,101" />
-
-            {{- /* Factory */ -}}
-            <rect class="a-box" x="216" y="54" width="168" height="84" rx="12" />
-            <text class="a-title" x="300" y="88" text-anchor="middle">maku-factory</text>
-            <text class="a-sub" x="300" y="108" text-anchor="middle">triage · role tokens</text>
-            <text class="a-sub" x="300" y="125" text-anchor="middle">kill switch · budgets</text>
-            <line class="a-edge" x1="384" y1="96" x2="416" y2="96" />
-            <polygon class="a-arrow" points="420,96 411,91 411,101" />
-
-            {{- /* Untrusted gVisor sandbox */ -}}
-            <rect class="a-sandbox" x="422" y="16" width="280" height="150" rx="14" />
-            <text class="a-tag" x="440" y="39">UNTRUSTED · GVISOR SANDBOX</text>
-            <rect class="a-box" x="438" y="53" width="248" height="46" rx="8" />
-            <text class="a-title" x="562" y="73" text-anchor="middle">Agent harness</text>
-            <text class="a-sub" x="562" y="90" text-anchor="middle">default-deny egress · agent/** branch</text>
-            <rect class="a-box" x="438" y="109" width="248" height="44" rx="8" />
-            <text class="a-title" x="562" y="129" text-anchor="middle">maku-bridge sidecar</text>
-            <text class="a-sub" x="562" y="145" text-anchor="middle">redacted event stream · steering</text>
-
-            {{- /* Model gateway below sandbox */ -}}
-            <line class="a-edge" x1="490" y1="166" x2="490" y2="192" />
-            <polygon class="a-arrow" points="490,196 485,187 495,187" />
-            <rect class="a-gw" x="350" y="198" width="276" height="48" rx="10" />
-            <text class="a-title" x="488" y="219" text-anchor="middle">agentgateway</text>
-            <text class="a-sub" x="488" y="236" text-anchor="middle">per-run JWT · data classes · USD caps</text>
-
-            {{- /* Room broker & Postgres below-right */ -}}
-            <line class="a-edge" x1="670" y1="166" x2="670" y2="192" />
-            <polygon class="a-arrow" points="670,196 665,187 675,187" />
-            <rect class="a-box" x="646" y="198" width="320" height="48" rx="10" />
-            <text class="a-title" x="806" y="219" text-anchor="middle">maku-broker · PostgreSQL RLS</text>
-            <text class="a-sub" x="806" y="236" text-anchor="middle">immutable room log · watch · steer · approve</text>
-
-            {{- /* Merge gate */ -}}
-            <line class="a-edge" x1="702" y1="96" x2="744" y2="96" />
-            <polygon class="a-arrow" points="748,96 739,91 739,101" />
-            <rect class="a-gate" x="750" y="42" width="378" height="108" rx="12" />
-            <text class="a-title" x="939" y="73" text-anchor="middle">MergePolicy gate &amp; Merger App</text>
-            <text class="a-sub" x="939" y="95" text-anchor="middle">shadow by default · diff shape · reviewer verdict</text>
-            <text class="a-sub" x="939" y="114" text-anchor="middle">required CI · daily cap · post-merge revert breaker</text>
-            <text class="a-sub" x="939" y="133" text-anchor="middle">human approval for every other PR</text>
-          </svg>
+          <img src="{{ "images/diagrams/landing-trust-boundary.svg" | relURL }}" alt="Maku trust boundary: MCP, Slack, or GitHub intake triggers maku-factory, which launches an untrusted agent and maku-bridge inside a gVisor sandbox. Model requests cross agentgateway with identity, data-class routing, and USD caps. Events stream into maku-broker's PostgreSQL room log. Pull requests pass the MergePolicy gate, required CI, and the post-merge revert breaker." width="1188" height="304" loading="lazy" decoding="async" />
         </figure>
         <p class="maku-arch-scroll-hint" aria-hidden="true">Scroll horizontally to inspect all trust boundaries →</p>
 

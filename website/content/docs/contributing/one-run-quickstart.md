@@ -27,14 +27,7 @@ task quickstart                 # kind + Cilium + gVisor + cert-manager + CNPG +
 | `GITHUB_TOKEN`, `REPO` | Fine-grained PAT with Contents read/write on **one throwaway repository**, and `owner/name` with a `main` branch and at least one commit |
 | Images | Latest `Smana/maku` release (`AP_VERSION` on `main`, v0.30.0+; GitHub API limit 60/hour unauthenticated). `maku` is checksum-verified into `.quickstart/bin/`; `ROOMCTL=<path>` uses a local build |
 
-```mermaid
-flowchart TD
-  P["preflight<br/>tools, secrets, release images"] --> K["kind<br/>no CNI, no kube-proxy, runsc mounted"]
-  K --> C["Cilium<br/>kube-proxy replacement"] --> M["cert-manager<br/>self-signed CA"]
-  M --> N["CNPG<br/>one-instance rooms database"] --> S["Secrets<br/>agent-model, agent-git"]
-  S --> D["helm install agent-factory-crds<br/>the CRDs"] --> H["helm install maku<br/>values-quickstart.yaml"]
-  H --> G["gVisor probe<br/>runsc, DNS, broker :8443"] --> F["print the port-forward and maku commands"] --> R["maku run<br/>room, start_run, your kubectl applies the claim"] --> W["maku follows the room to the run's end"]
-```
+![Prerequisites. preflight tools, secrets, release images; kind no CNI, no kube-proxy, runsc mounted; Cilium kube-proxy replacement; cert-manager self-signed CA; CNPG one-instance rooms database; Secrets agent-model, agent-git; helm install agent-factory-crds the CRDs; helm install maku values-quickstart.yaml; gVisor probe runsc, DNS, broker :8443; print the port-forward and maku commands; maku run room, start_...](/images/diagrams/docs-contributing-one-run-quickstart-prerequisites.svg)
 
 The script is idempotent, pins versions in `hack/quickstart/versions.env`, upgrades on re-run, and writes `.quickstart/kubeconfig` (`export KUBECONFIG=$PWD/.quickstart/kubeconfig`).
 

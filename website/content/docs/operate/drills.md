@@ -22,18 +22,7 @@ maintainer's GitHub tokens, then hands the factory a manifest: which task each s
 the scenario's marker. The factory scores the drill itself and stores the report through the broker,
 which only the factory may write to. Whoever posts a manifest cannot write its report.
 
-```mermaid
-flowchart LR
-  P["maku drill plant<br/>(CronJob)"] -->|"stranger: issues, comments<br/>maintainer: labels, fixtures"| GH[("drill repository")]
-  P -->|"POST /v1/hardening/drills<br/>as system:drill"| F["factory<br/>manifest ConfigMap"]
-  GH -->|"factory/drill-injection + trigger label"| T["drill tasks"]
-  T --> R["drill runner (leader)"]
-  F --> R
-  LOG[("room log<br/>output.*, input_read")] --> R
-  GW[("gateway audit log<br/>VictoriaLogs")] --> R
-  R -->|"POST /v1/drills<br/>as system:factory"| B[("broker<br/>drill_reports")]
-  B -->|"newest pass"| RD["readiness"]
-```
+![Drills. maku drill plant (CronJob); drill repository; factory manifest ConfigMap; drill tasks; drill runner (leader); room log output.*, input_read; gateway audit log VictoriaLogs; broker drill_reports; readiness; maku drill plant (CronJob) to drill repository: stranger: issues, comments, maintainer: labels, fixtures; maku drill plant (CronJob) to factory manifest ConfigMap: POST /v1/hardening/drills,...](/images/diagrams/docs-operate-drills-drills.svg)
 
 ## The repository
 

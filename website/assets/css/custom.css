@@ -534,12 +534,12 @@ input[type="search"] + kbd {
   color: var(--ink-on-accent) !important;
 }
 
-/* Draw.io diagrams keep a crisp light ground so exported slate labels stay legible in Night */
+/* Draw.io diagrams keep the Ogenki Day ground so labels stay legible in Night */
 img[src*="images/diagrams/"] {
   color-scheme: light;
   max-width: 100%;
   height: auto;
-  background: #ffffff;
+  background: #fdfdff;
   padding: 1rem;
   border-radius: var(--radius-card);
   border: 1px solid var(--line);
@@ -584,7 +584,7 @@ img[src*="images/diagrams/"] {
   color: var(--muted-foreground);
 }
 
-/* Mermaid zoom frame & native <dialog> overlay */
+/* Diagram zoom frame & native <dialog> overlay */
 pre.mermaid {
   cursor: zoom-in;
 }
@@ -595,9 +595,22 @@ pre.mermaid {
   border-radius: var(--radius-card);
   border: 1px solid var(--maku-line-subtle);
   background: var(--surface-100);
+  overflow-x: auto;
 }
-.maku-diagram-frame pre.mermaid {
+.maku-diagram-frame pre.mermaid,
+.maku-diagram-frame p {
   margin: 0;
+}
+.maku-diagram-frame img[src*="images/diagrams/"] {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius-card) - 4px);
+}
+.maku-diagram-frame img[src*="agent-factory-overview"] {
+  min-width: 1100px;
 }
 .maku-diagram-expand {
   position: absolute;
@@ -718,10 +731,17 @@ dialog.maku-diagram-zoom::backdrop {
 .maku-diagram-stage.is-dragging {
   cursor: grabbing;
 }
-.maku-diagram-stage svg {
+.maku-diagram-stage svg,
+.maku-diagram-stage img {
   width: 90%;
   height: 90%;
+  object-fit: contain;
   transform-origin: center;
+}
+.maku-diagram-stage img {
+  max-width: none;
+  padding: 0;
+  border: 0;
 }
 
 /* ── Footer navigation & sponsor line ────────────────────────────────────── */
@@ -1059,58 +1079,15 @@ dialog.maku-diagram-zoom::backdrop {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.maku-arch-figure svg {
+.maku-arch-figure img {
   display: block;
   width: 100%;
   min-width: 920px;
   height: auto;
-}
-.maku-arch-figure .a-box {
-  fill: var(--surface-000);
-  stroke: var(--line);
-  stroke-width: 1.25;
-}
-.maku-arch-figure .a-sandbox {
-  fill: color-mix(in srgb, var(--violet) 7%, var(--surface-100));
-  stroke: var(--violet);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 4;
-}
-.maku-arch-figure .a-gate {
-  fill: color-mix(in srgb, var(--green) 8%, var(--surface-100));
-  stroke: var(--green);
-  stroke-width: 1.5;
-}
-.maku-arch-figure .a-gw {
-  fill: color-mix(in srgb, var(--blue) 8%, var(--surface-100));
-  stroke: var(--blue);
-  stroke-width: 1.5;
-}
-.maku-arch-figure .a-title {
-  fill: var(--foreground);
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 14px;
-}
-.maku-arch-figure .a-sub {
-  fill: var(--muted-foreground);
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-}
-.maku-arch-figure .a-tag {
-  fill: var(--violet);
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
-}
-.maku-arch-figure .a-edge {
-  stroke: var(--muted-foreground);
-  stroke-width: 1.5;
-  fill: none;
-}
-.maku-arch-figure .a-arrow {
-  fill: var(--muted-foreground);
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: #fdfdff;
 }
 .maku-arch-scroll-hint {
   display: none;

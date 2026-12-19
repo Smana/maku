@@ -24,18 +24,7 @@ Each key is a Secret with the keys `app_id` and `private_key`. The chart
 ([`charts/maku-factory`](https://github.com/Smana/maku/blob/main/charts/maku-factory/README.md)) mounts it and writes the config keys
 that read it:
 
-```mermaid
-flowchart LR
-  subgraph pod["factory pod"]
-    F[factory]
-  end
-  AS[apps.agents.existingSecret] -- /etc/agent-factory-agents --> F
-  FS[apps.factory.existingSecret] -- /etc/agent-factory-github --> F
-  MS[apps.merger.existingSecret] -. "separate mode only<br/>/etc/agent-factory-merger" .-> F
-  F -- "per-run token<br/>(agents App)" --> R[run pods]
-  R -- "push, open the pull request" --> GH[GitHub]
-  F -- "issues, labels, statuses, merges<br/>(factory App)" --> GH
-```
+![Github Apps. factory; apps.agents.existingSecret; apps.factory.existingSecret; apps.merger.existingSecret; run pods; GitHub; apps.agents.existingSecret to factory: /etc/agent-factory-agents; apps.factory.existingSecret to factory: /etc/agent-factory-github; apps.merger.existingSecret to factory: separate mode only, /etc/agent-factory-merger; factory to run pods: per-run token, (agents App); run pods to GitH...](/images/diagrams/docs-install-github-apps-github-apps.svg)
 
 ## The agents App
 

@@ -18,20 +18,7 @@ do the one-time [set-up]({{< relref "/docs/use/workflow/before-your-first-task.m
 
 ## A task's life {#lifecycle}
 
-```mermaid
-flowchart LR
-  ask["You ask<br/>Slack · coding agent<br/>New task · issue label"] --> issue["Issue labelled<br/>factory/ready"]
-  issue --> triage["Triage<br/>workflow, budget"]
-  triage --> impl["Implementer<br/>branch, checks, PR"]
-  impl --> rev["Reviewer<br/>verdict"]
-  rev -->|"changes"| impl
-  rev --> gate{"Merge gate<br/>CI, policy"}
-  gate -->|"a live policy holds"| merged["Merged"]
-  gate -->|"otherwise"| you["You review<br/>and approve"]
-  you -->|"approve"| merged
-  you -->|"request changes"| impl
-  merged --> watch["Watched<br/>revert if red"]
-```
+![A task's life. You ask Slack · coding agent, New task · issue label; Issue labelled factory/ready; Triage workflow, budget; Implementer branch, checks, PR; Reviewer verdict; Merge gate CI, policy; Merged; You review and approve; Watched revert if red; Reviewer verdict to Implementer branch, checks, PR: changes; Merge gate CI, policy to Merged: a live policy holds; Merge gate CI, policy to You review and appro...](/images/diagrams/docs-use-workflow-section-a-task-s-life.svg)
 
 At any point the task can stop and ask for you: a question, a plan to approve, an approval, a failed
 check. Its room shows every step live.

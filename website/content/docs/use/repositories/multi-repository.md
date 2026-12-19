@@ -22,20 +22,7 @@ A task never spans two repositories: each has its own maintainers, branch rules,
 | **Integration check** | A read-only run that checks the two merged changes work together |
 | **Ceiling** | Each child's allocation, from its workflow's own budget |
 
-```mermaid
-flowchart LR
-  subgraph plan["Plan"]
-    direction TB
-    ask["You describe the change,<br/>naming both repositories"] --> cp["coordination_plan:<br/>a validated plan"]
-    cp --> confirm["Maintainers confirm<br/>the parent and<br/>authorize each child"]
-  end
-  subgraph run["Run"]
-    direction TB
-    a["Child A:<br/>its own PR and gate"] -->|"lands the file<br/>B depends on"| b["Child B:<br/>its own PR and gate"]
-    b --> chk["Integration check,<br/>read-only"]
-  end
-  plan --> run --> done["Parent done"]
-```
+![What a coordination plan holds. You describe the change, naming both repositories; coordination_plan: a validated plan; Maintainers confirm the parent and, authorize each child; Child A: its own PR and gate; Child B: its own PR and gate; Integration check, read-only; Parent done; Child A: its own PR and gate to Child B: its own PR and gate: lands the file, B depends on](/images/diagrams/docs-use-repositories-multi-repository-what-a-coordination-plan-holds.svg)
 
 ## Ask for a plan {#ask}
 

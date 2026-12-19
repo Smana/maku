@@ -75,13 +75,7 @@ For a `Factory` without `mergeDefaults`, `--merge-defaults=false` writes the fou
 
 ## Preflight CLI permissions and checks
 
-```mermaid
-flowchart LR
-  cli["maku preflight"] -->|"creates a Job<br/>from the release's CronJob"| job["preflight Job<br/>in-cluster checks"]
-  job -->|"report in its log"| cli
-  cli -->|"from your machine"| outside["outside checks:<br/>web and Slack hosts"]
-  cli --> table["one table by seam,<br/>exit 0, 1 (fail) or 2"]
-```
+![Preflight CLI permissions and checks. maku preflight; preflight Job in-cluster checks; outside checks: web and Slack hosts; one table by seam, exit 0, 1 (fail) or 2; maku preflight to preflight Job in-cluster checks: creates a Job, from the release's CronJob; preflight Job in-cluster checks to maku preflight: report in its log; maku preflight to outside checks: web and Slack hosts: from your machine](/images/diagrams/docs-reference-support-preflight-cli-permissions-and-checks.svg)
 
 
 It adds the checks that only your machine can make, the `cli` rows of the table below: each hostname

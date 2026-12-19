@@ -14,16 +14,7 @@ from the task's room. Only pull requests a `live` merge policy covers merge them
 policy is decided the same way and never merged, and everything else waits for a maintainer's
 approval of the exact head.
 
-```mermaid
-flowchart LR
-  start["factory/ready · hand-off · New task<br/>Slack · routine · RunLore"] --> task["Task<br/>workflow, tier, $ ceiling"]
-  task --> runs["agent runs<br/>in the task's room"]
-  runs -->|"the implementer run opens it"| pr["pull request<br/>agent/&lt;task&gt;"]
-  pr --> gate{"merge gate"}
-  gate -->|"live policy, every check holds"| merged["merged (auto),<br/>then main watched"]
-  gate -->|"anything else"| human["a maintainer approves the head<br/>(approved) or merges"]
-  task -. "narration, Evidence comment" .-> issue["the issue and PR"]
-```
+![Factory. factory/ready · hand-off · New task Slack · routine · RunLore; Task workflow, tier, $ ceiling; agent runs in the task's room; pull request agent/ ; merge gate; merged (auto), then main watched; a maintainer approves the head (approved) or merges; the issue and PR; agent runs in the task's room to pull request agent/ : the implementer run opens it; merge gate to merged (aut...](/images/diagrams/docs-concepts-factory-factory.svg)
 
 ## Triggers
 
@@ -78,61 +69,7 @@ posted on the pull request rather than the issue is read only in its phase.
 
 A task's phase appears in `kubectl get tasks` and in its room summary. Any open phase moves to `Stopped` on `factory/stop`, the kill switch, or a superseding `factory/ready`.
 
-```mermaid
-stateDiagram-v2
-  [*] --> Received
-  Received --> Rejected: text too long, daily task cap, exact active outcome duplicate
-  Received --> Triaged: tier, template, class, budget
-  Triaged --> Queued: room created
-  Queued --> Implementing: tester, implementer or triager run
-  Queued --> Reviewing: reviewer run
-  Queued --> AwaitingHuman: human commit, pull request ended
-  Implementing --> Queued: tester ended, next verifier, lost sandbox resumed, model provider refused (held)
-  Implementing --> Escalated: contract_invalid, contract_disputed
-  Implementing --> AwaitingCI: solo template done
-  Implementing --> AwaitingHuman: revision a maintainer asked for
-  Implementing --> NoOp: no pull request, nothing to change
-  Implementing --> Escalated: committed_no_pr, pushed_no_pr
-  Implementing --> Done: triager proposal ready
-  Reviewing --> Queued: next verifier, changes, no verdict
-  Reviewing --> AwaitingCI: approved
-  AwaitingCI --> Queued: CI fix run, maintainer review
-  AwaitingCI --> AutoMerging: live class merged by the gate
-  AwaitingCI --> AwaitingHuman: handed to a maintainer
-  AutoMerging --> Verifying: merged by the merger App
-  AutoMerging --> AwaitingCI: head moved
-  AwaitingCI --> Done: a maintainer merged
-  AwaitingCI --> Closed: pull request closed
-  AutoMerging --> Done: a maintainer merged
-  AutoMerging --> Closed: pull request closed
-  Verifying --> Done: main green for merge.verifyFor, or twice merge.verifyFor elapsed
-  Verifying --> Reverted: main red, factory/revert
-  Done --> Reverted: factory/revert in the window
-  AwaitingHuman --> Queued: Request changes
-  AwaitingHuman --> AwaitingCI: transient hand-off cleared
-  AwaitingHuman --> Done: a maintainer merged
-  AwaitingHuman --> Closed: closed, or stale
-  Queued --> Escalated: task budget spent
-  Implementing --> Escalated: run failed, stuck, lost, needs_author, split_proposed
-  Implementing --> Rejected: scoper-confirmed active outcome duplicate
-  Escalated --> Split: /factory split
-  Split --> Done: every part merged (children_merged)
-  Split --> Closed: a part dropped or reverted (child_dropped)
-  Split --> Escalated: the family's cap is spent (budget-family)
-  Reviewing --> Escalated: rounds spent, no verdict
-  AwaitingCI --> Escalated: CI red after fixes, secret found
-  Escalated --> Queued: /factory retry
-  Escalated --> Triaged: /factory retry, no room yet
-  Escalated --> Stopped: caps.escalatedHours passed
-  Escalated --> Done: a maintainer merged
-  Escalated --> Closed: pull request closed
-  Rejected --> [*]
-  NoOp --> [*]
-  Done --> [*]
-  Reverted --> [*]
-  Closed --> [*]
-  Stopped --> [*]
-```
+![A task's life....](/images/diagrams/docs-concepts-factory-a-task-s-life.svg)
 
 `Rejected`, `NoOp`, `Done`, `Reverted`, `Closed` and `Stopped` are terminal; manual PR merges or closes end the task from any watching phase (`Merged` exists in the CRD enum without an active transition because auto-merges enter `Verifying`). Tasks count against `caps.activeTasks` while in `Implementing`, `Reviewing`, `AwaitingCI`, `AutoMerging` or `Verifying`.
 
@@ -148,17 +85,7 @@ Before triage or room creation, the factory hashes `lowercase(repository) + NUL 
 
 On a repository with `workflow.testFirst: true`, every public task whose workflow's `loops` row sets `tests: true` (including the shipped `careful` row) runs a **tester** on `agent/<task>` after the scoper and before the implementer (never on internal tasks or via human/run APIs, which refuse `tester_is_factory_only`). The tester writes failing tests only; the harness verifies they fail on base and pushes a single commit (`test: the test contract`) carrying `Agent-Contract`, `Agent-Run`, `Agent-Contract-File` and `Agent-Contract-Id` trailers.
 
-```mermaid
-flowchart LR
-  scope["scoper (if any)"] --> tester["tester run"]
-  tester -->|"GitHub: one push, the agents App's, one creation"| read{"the commit's trailers<br/>name this run, files and ids"}
-  tester -->|"no push recorded"| none["no contract:<br/>the implementer works without one"]
-  read -->|yes| contract["status.contract"]
-  read -->|no| invalid["Escalated: contract_invalid"]
-  contract --> impl["implementer, every brief carries the contract"]
-  none --> impl
-  impl --> gate["merge gate: rows 2b and 2c"]
-```
+![The tester stage. scoper (if any); tester run; the commit's trailers name this run, files and ids; no contract: the implementer works without one; status.contract; Escalated: contract_invalid; implementer, every brief carries the contract; merge gate: rows 2b and 2c; tester run to the commit's trailers name this run, files and ids: GitHub: one push, the agents App's, one creation; tester run to no contract: the...](/images/diagrams/docs-concepts-factory-the-tester-stage.svg)
 
 The factory trusts GitHub's branch history rather than room notes: it adopts the contract only if the agents App created the branch once from an ancestor on the default branch and every touched file is an addition/edit inside `.github/agent-checks.yaml`'s `tests.paths` outside `tests.runner` (≤ 50 files/IDs and ≤ 512 bytes, else `contract_invalid` or `contract_too_large`). If no push appears (after waiting up to 5 minutes on `contract_ready`), the implementer runs without a contract. When a contract exists, every implementer brief fences its commit, files and test IDs (`CONTRACT-<nonce>`): modifying contract tests hands off as `contract_modified`, and handing off back to `tester` escalates immediately as `contract_disputed`. Required check `merge.contractCheck` proves base-red / head-green at merge.
 
@@ -242,15 +169,7 @@ Budgets bound spend from outside the sandbox. **Dollars bind whenever a run is p
 gateway reports a price for its model, `meter.prices`): the run is admitted and capped in USD only,
 and never falls back to a token cap. A token cap binds only a run whose model has no price.
 
-```mermaid
-flowchart LR
-  start["run starts<br/>told its cap"] --> work["agent works"]
-  work -->|"80 % of the cap"| wrap["wrap-up message:<br/>commit, push, open the PR"]
-  wrap -->|"cap reached"| stop["the harness stops itself,<br/>work saved on agent/&lt;task&gt;"]
-  stop --> retry["retry continues<br/>from the saved branch"]
-  retry -->|"second budget stop"| advise["the factory advises a split"]
-  work -.->|"meter: over the cap"| revoke["revoked budget-run<br/>(backstop)"]
-```
+![Budgets. run starts told its cap; agent works; wrap-up message: commit, push, open the PR; the harness stops itself, work saved on agent/ ; retry continues from the saved branch; the factory advises a split; revoked budget-run (backstop); agent works to wrap-up message: commit, push, open the PR: 80 % of the cap; wrap-up message: commit, push, open the PR to the harness stops itself, work sav...](/images/diagrams/docs-concepts-factory-budgets.svg)
 
 - **Per-run cap (`runUSD`, or `runTokens` when unpriced):** each run is told its binding cap. At 80 % it gets one [wrap-up]({{< relref "/docs/concepts/glossary.md#wrap-up" >}}) message; at the cap the harness stops itself and pushes its work to the task's branch (a [saved stop]({{< relref "/docs/concepts/glossary.md#saved-stop" >}})). The meter's revocation (`budget-run`) stays as the backstop. A retry continues from that branch, and after two budget stops the factory advises splitting the task.
 - **Per-task cap (`taskUSD`, or `taskTokens` when unpriced):** before starting a run, the task must have at least one full run left (one quarter for a reviewer or a revision, capped at what the task has left; the overlap evaluation scoper is recorded without counting against task caps). When insufficient and `budgets.enforceTask` is `true` (default), the task escalates as `budget-task` and `/factory retry` cannot bypass it: the retries route answers a plain retry `task_cap_holds`, and the room offers none (its facts carry `retryHeld`), only an offered **Run again deeper**; lost sandboxes also resume only within the remaining cap.
@@ -358,19 +277,7 @@ is logged and retried while the factory still reads that pull request; it never 
 merge or the revert. The labels need `issues: write` on the merger App, which the factory asks
 for only while a class is `live`.
 
-```mermaid
-flowchart LR
-  merged["merger App merges #n"] -->|"label factory/auto-merged:class"| gh[("GitHub labels")]
-  revert["revert PR of #n"] -->|"label factory/revert-of:#n"| gh
-  merged --> tasks[("Task CRs")]
-  revert --> tasks
-  gh -->|"read once, at the first decision"| breaker{"newest window merges<br/>hold maxReverts reverts?"}
-  tasks -->|"every decision"| breaker
-  breaker -->|yes| recover{"recoverAfter newest merges<br/>clean, mature, newer than the bad one?"}
-  recover -->|no| paused["class_paused"]
-  recover -->|yes| next
-  breaker -->|no| next["the daily cap, then live or shadow"]
-```
+![The merge gate. merger App merges #n; GitHub labels; revert PR of #n; Task CRs; newest window merges hold maxReverts reverts?; recoverAfter newest merges clean, mature, newer than the bad one?; class_paused; the daily cap, then live or shadow; merger App merges #n to GitHub labels: label factory/auto-merged:class; revert PR of #n to GitHub labels: label factory/revert-of:#n; GitHub labels to newest window merg...](/images/diagrams/docs-concepts-factory-the-merge-gate.svg)
 
 **Approve-to-merge.** With `merge.approveToMerge`, row 3 arms on a maintainer's `APPROVED` review of
 the current head, for the agents' pull requests only: the merger merges that head outside the
@@ -458,18 +365,7 @@ such as a hand-written `revoked` annotation.
 
 Most pull requests end on the human path: no live policy covers them, so a maintainer decides.
 
-```mermaid
-flowchart LR
-  pr["agent PR, head A"] --> ev["Evidence comment for A:<br/>verdict, checks, screenshots"]
-  ev --> approve{"maintainer approves A<br/>(GitHub or maku approve)"}
-  approve -->|"reviewer still running"| early["reviewer stopped<br/>approved_early"]
-  approve --> armed["merger armed on A"]
-  early --> armed
-  armed -->|"checks green"| merged["merged · path approved"]
-  armed -->|"new head B"| reuse{"merge.approvalReuse<br/>rules hold?"}
-  reuse -->|yes| armed
-  reuse -->|no| ev
-```
+![The human path: approve, reuse, finish line. agent PR, head A; Evidence comment for A: verdict, checks, screenshots; maintainer approves A (GitHub or maku approve); reviewer stopped approved_early; merger armed on A; merged · path approved; merge.approvalReuse rules hold?; maintainer approves A (GitHub or maku approve) to reviewer stopped approved_early: reviewer still running; merger armed on A to merged · path approved: checks green; me...](/images/diagrams/docs-concepts-factory-the-human-path-approve-reuse-finish-line.svg)
 
 - **Evidence comment.** Each head gets one comment with what the factory knows about it: the reviewer's verdict, the sandbox checks and the screenshots, edited in place as they arrive. The room, `maku why` and Slack show the same evidence.
 - **Approve the exact head.** Under `merge.approveToMerge`, a maintainer's `APPROVED` review of the current head arms the merger App. `maku approve <room>` does it from a terminal with your own `gh` login, after showing the head and its evidence. The factory reads the approval at once; a reviewer still reading that head is stopped (`approved_early`) to save its spend.
@@ -902,22 +798,7 @@ on the script's fixtures), read through the repository's App connection over the
 cached 10 minutes. The page never waits on it: the policy file and the default branch are read on
 the request, the evidence off it.
 
-```mermaid
-sequenceDiagram
-    participant UI as Policies page
-    participant F as factory API
-    participant S as evidence.Service
-    participant R as Refresher (leader)
-    participant GH as GitHub search
-    UI->>F: GET /v1/policy/evidence
-    F->>S: Report
-    S-->>F: policy, classes, editor inputs; evidence as last read, or pending
-    F-->>UI: 200 at once
-    S-)GH: missing or older than 10 min: one read, its own 3 min deadline
-    R-)S: every minute, each owned repository that is due
-    GH--)S: 4 searches at a time; a failure keeps the last good evidence
-    UI->>F: every 5 s while a class is pending
-```
+![Promotion. Policies page; factory API; evidence.Service; Refresher (leader); GitHub search; Policies page to factory API: GET /v1/policy/evidence; factory API to evidence.Service: Report; evidence.Service to factory API: policy, classes, editor inputs; evidence as last read, or pending; factory API to Policies page: 200 at once; evidence.Service to GitHub search: missing or older than 10 min: one read, it...](/images/diagrams/docs-concepts-factory-promotion.svg)
 
 One read runs per repository at a time; a failed one is tried again after a minute, a rate-limited
 one after a backoff doubling from 2 to 30 minutes, and either logs `policy evidence unread` with its

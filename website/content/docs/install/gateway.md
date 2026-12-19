@@ -14,17 +14,7 @@ skill recommender each call it with their own projected ServiceAccount token. Th
 with a key that only the gateway holds. This page covers the seam, the values, the provider presets and
 the identity model. The chart's own [README](https://github.com/Smana/maku/blob/main/charts/maku-gateway/README.md) lists what it renders.
 
-```mermaid
-flowchart LR
-  R["run pod<br/>token aud maku-gateway.public.tier-light"] -->|"/m/tier-light/v1 :8080"| GW
-  B["broker<br/>tokens aud maku-gateway.client.planner, .classifier, .recommender"] -->|"/clients/planner/v1 :8082"| GW
-  subgraph GW["Gateway model-gateway"]
-    L["listener: verify the token (issuer, exp, sub, class)"] --> RT["route: require the alias's audience"]
-    RT --> BE["backend: model forced to the alias, preset fields, key from a Secret or Workload Identity"]
-  end
-  BE --> P["provider (Z.ai, Anthropic, OpenAI, Gemini, Vertex AI, DeepSeek, Kimi, Mistral, custom)"]
-  C["agentgateway controller"] -.->|"xDS, the JWKS"| GW
-```
+![Gateway. listener: verify the token (issuer, exp, sub, class); route: require the alias's audience; backend: model forced to the alias, preset fields, key from a Secret or Workload Identity; run pod token aud maku-gateway.public.tier-light; broker tokens aud maku-gateway.client.planner, .classifier, .recommender; provider (Z.ai, Anthropic, OpenAI, Gemini, Vertex AI, DeepSeek, Kimi, Mistral, custom); age...](/images/diagrams/docs-install-gateway-gateway.svg)
 
 ## Contents
 
