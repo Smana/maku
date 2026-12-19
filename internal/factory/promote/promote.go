@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package promote opens policy-promotion pull requests and rollback drills. It never merges one.
+// Package promote opens policy-promotion pull requests and rollback drills, and recognises the merge of a repository-held promotion. It never merges one.
 package promote
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
@@ -17,6 +21,8 @@ import (
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/meaning"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/statuswriter"
 )
 
 // Git is the repository connection needed for a promotion, status check, or drill.
@@ -38,6 +44,67 @@ type Reverter interface {
 	AddLabels(ctx context.Context, number int, labels ...string) error
 }
 
+// RepoGit is a repository's write connection for a promotion on its own policy file: the writer
+// App, the merger when connected, else the factory App (RP2.4).
+type RepoGit interface {
+	RepositoryInfo(ctx context.Context) (forge.RepositoryInfo, error)
+	DefaultBranchHead(ctx context.Context) (string, error)
+	BranchFile(ctx context.Context, path, ref string) (string, string, bool, error)
+	CreateBranchAt(ctx context.Context, branch, sha string) error
+	CommitFile(ctx context.Context, path, branch, message string, content []byte, blob string) (string, error)
+	CreatePR(ctx context.Context, base, head, title, body string, draft bool) (forge.PR, error)
+	PullRequestForBranchInto(ctx context.Context, branch, base string) (int, error)
+	PullRequest(ctx context.Context, number int) (forge.PR, error)
+}
+
+var _ RepoGit = (*forge.GitHub)(nil)
+
+// PolicyWatch is the fence read a repository-held promotion is decided on (RP5): the snapshot the
+// gate serves, its demotions, and the digest of a proposed class.
+type PolicyWatch interface {
+	Snapshot(repository string) (mergepolicy.Snapshot, bool)
+	Demotions(repository string) map[string]mergepolicy.Demotion
+	DigestOf(repository string, body []byte, class string) (string, error)
+}
+
+// Intents keeps promotion intents on Repository.status (RP11); the bool of Promotions is false
+// when no Repository object names the repository.
+type Intents interface {
+	Promotions(ctx context.Context, repository string) ([]factoryv1.PromotionIntent, bool, error)
+	AllPromotions(ctx context.Context) (map[string][]factoryv1.PromotionIntent, error)
+	PutPromotion(ctx context.Context, repository string, p factoryv1.PromotionIntent) error
+	DropPromotion(ctx context.Context, repository, class string) error
+}
+
+// Recorder counts a repository-held promotion's outcomes.
+type Recorder interface {
+	PolicyPromotion(ctx context.Context, repository, class, outcome string)
+}
+
+// A repository-held promotion's refusals (RP5, RP12, RP13), each a distinct reason on
+// POST /v1/policy/promote. ErrNotEligible is the central path's too.
+var (
+	ErrNotEligible        = errors.New("promotion is not eligible")
+	ErrNotPromotable      = errors.New("the policy is neither in shadow nor demoted in the repository's file")
+	ErrPolicyMoving       = errors.New("the policy file is not the one the factory last read")
+	ErrNoWriteConnection  = errors.New("the repository has no connection that can write")
+	ErrPromotionOpen      = errors.New("the policy already has an open promotion")
+	ErrPromotionBranch    = errors.New("a promotion branch of that name is left on the repository")
+	ErrNoRepositoryObject = errors.New("no Repository object records the repository's promotions")
+)
+
+// The outcomes of a repository-held promotion: the metric's closed label values.
+const (
+	OutcomeOpened        = "opened"
+	OutcomeRecognized    = "recognized"
+	OutcomeChanged       = "changed"
+	OutcomeClassChanged  = "class_changed"
+	OutcomeVetoed        = "vetoed"
+	OutcomeMergedByOther = "merged_by_other"
+	OutcomeClosed        = "closed"
+	OutcomeUnreadable    = "unreadable"
+)
+
 // Drill's refusals, each a distinct reason on POST /v1/policy/drill.
 var (
 	ErrUnknownRepository = errors.New("the repository is not served by this factory")
@@ -58,21 +125,35 @@ type Service struct {
 	Git     func(repository string) (Git, bool)
 	// Merger is the repository's merger connection, which opens and labels a drill's revert.
 	Merger func(repository string) (Reverter, bool)
+	// Watch, Intents and Writer serve a repository-held class (classAuthority: repository): the
+	// fence read it is decided on (RP5), where its intent is kept (RP11), and the repository's
+	// write connection with the login it writes as (RP2.4). Metrics counts opened; Now stamps
+	// the intent.
+	Watch   PolicyWatch
+	Intents Intents
+	Writer  func(repository string) (RepoGit, string, bool)
+	Metrics Recorder
+	Now     func() time.Time
 }
 
-// Result is a promotion PR, or the command to open it when gitops is not configured.
+// Result is a promotion PR, or the command to open it when gitops is not configured. Kind and Head
+// are a repository-held promotion's: raise or lift, and the commit maku recognises.
 type Result struct {
 	Proposal       evidence.Proposal `json:"proposal"`
 	Command        string            `json:"command,omitempty"`
 	PullRequest    int               `json:"pullRequest,omitempty"`
 	PullRequestURL string            `json:"pullRequestURL,omitempty"`
 	Branch         string            `json:"branch,omitempty"`
+	Kind           string            `json:"kind,omitempty"`
+	Head           string            `json:"head,omitempty"`
 }
 
-// Status is the PR and served-mode facts that close a promotion record.
+// Status is the PR and served-mode facts that close a promotion record; Intent is a repository-held
+// promotion's state, when its intent is for this pull request.
 type Status struct {
 	PullRequestState string `json:"pullRequestState"`
 	ServedMode       string `json:"servedMode"`
+	Intent           string `json:"intent,omitempty"`
 }
 
 func (s *Service) currentClass(ctx context.Context, repository, class string) (*config.Config, evidence.ClassReport, evidence.Report, error) {
@@ -100,27 +181,23 @@ func (s *Service) class(ctx context.Context, repository, class string) (*config.
 	return cfg, c, rep, nil
 }
 
-// Open creates the one-line promotion PR, idempotently returning an existing one for its branch.
-func (s *Service) Open(ctx context.Context, repository, class string, minimum int) (Result, error) {
+// openCentral creates the one-line promotion PR on the GitOps repository, idempotently returning an
+// existing one for its branch, or the command to open it when gitops is not configured.
+func (s *Service) openCentral(ctx context.Context, repository, class string, minimum int) (Result, error) {
 	cfg, c, rep, err := s.class(ctx, repository, class)
 	if err != nil {
 		return Result{}, err
 	}
-	if minimum < 0 {
-		return Result{}, errors.New("promotion minimum must not be negative")
+	minimum, err = thresholdOf(minimum, c, rep)
+	if err != nil {
+		return Result{}, err
 	}
-	if minimum == 0 {
-		minimum = c.Evidence.Minimum
-	}
-	if minimum == 0 {
-		minimum = rep.Minimum
-	}
-	if c.Evidence.Clean < minimum || c.Evidence.Bad > 0 || c.Evidence.Drill != evidence.DrillPassed {
-		return Result{}, errors.New("promotion is not eligible")
+	if !eligible(*c.Evidence, minimum) {
+		return Result{}, ErrNotEligible
 	}
 	branch := branchName(repository, class)
 	if len(cfg.GitOps) == 0 {
-		body := bodyFor(cfg, repository, class, c, rep)
+		body := bodyFor(cfg, repository, class, c, rep, *c.Proposal, nil)
 		return Result{Proposal: *c.Proposal, Command: fmt.Sprintf("gh pr create --repo %s --base main --head %s --title %q --body %q",
 			repository, branch, titleFor(repository, class), body)}, nil
 	}
@@ -165,7 +242,7 @@ func (s *Service) Open(ctx context.Context, repository, class string, minimum in
 	if err := git.UpdateFile(ctx, target.Path, branch, message, updated, blob); err != nil {
 		return Result{}, err
 	}
-	pr, err := git.CreatePR(ctx, base, branch, message, bodyFor(cfg, repository, class, c, rep), false)
+	pr, err := git.CreatePR(ctx, base, branch, message, bodyFor(cfg, repository, class, c, rep, *c.Proposal, nil), false)
 	if err != nil {
 		return Result{}, err
 	}
@@ -173,8 +250,250 @@ func (s *Service) Open(ctx context.Context, repository, class string, minimum in
 	return result, nil
 }
 
+// Request is a promotion request as the factory API forwards it.
+type Request struct {
+	Repository, Class string
+	// Minimum is the threshold the broker checked: an approved exception's, or 0 for the class's own.
+	Minimum int
+	// RequestedBy is the maintainer's principal, kept on a repository-held promotion's intent.
+	RequestedBy string
+}
+
+// Open is OpenFor with no requester, as the central path's callers ask it.
+func (s *Service) Open(ctx context.Context, repository, class string, minimum int) (Result, error) {
+	return s.OpenFor(ctx, Request{Repository: repository, Class: class, Minimum: minimum})
+}
+
+// OpenFor opens req's promotion: on the repository itself when its own file holds the classes
+// (classAuthority: repository, RP9), else the central path's GitOps pull request or command.
+func (s *Service) OpenFor(ctx context.Context, req Request) (Result, error) {
+	cfg := s.Cfg.Current()
+	if rc := cfg.RepositoryFor(req.Repository); rc != nil && cfg.RepositoryAuthoritative(rc) {
+		return s.openInRepository(ctx, cfg, rc, req)
+	}
+	return s.openCentral(ctx, req.Repository, req.Class, req.Minimum)
+}
+
+// openInRepository opens a repository-held class's promotion on the repository itself (RP5,
+// RP11-RP13): the branch and commit, then the intent, then the pull request, so every failure
+// leaves the class in shadow (RP12). It never answers a command: a pull request a person opens is
+// never recognised.
+func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *config.Repository, req Request) (Result, error) {
+	_, c, rep, err := s.currentClass(ctx, rc.Name, req.Class)
+	if err != nil {
+		return Result{}, err
+	}
+	if c.Evidence == nil || rep.EvidenceAt == nil {
+		return Result{}, errors.New("promotion evidence is pending")
+	}
+	threshold, err := thresholdOf(req.Minimum, c, rep)
+	if err != nil {
+		return Result{}, err
+	}
+	if !eligible(*c.Evidence, threshold) {
+		return Result{}, ErrNotEligible
+	}
+	if c.Reason == "relaxed" || c.Mode != config.ModeShadow {
+		return Result{}, ErrNotPromotable
+	}
+	kind := factoryv1.PromotionKindRaise
+	if s.Writer == nil {
+		return Result{}, ErrNoWriteConnection
+	}
+	git, login, ok := s.Writer(rc.Name)
+	if !ok {
+		return Result{}, ErrNoWriteConnection
+	}
+	if s.Intents == nil {
+		return Result{}, ErrNoRepositoryObject
+	}
+	intents, found, err := s.Intents.Promotions(ctx, rc.Name)
+	if err != nil {
+		return Result{}, fmt.Errorf("read promotion intents: %w", err)
+	}
+	if !found {
+		return Result{}, ErrNoRepositoryObject
+	}
+	info, err := git.RepositoryInfo(ctx)
+	if err != nil {
+		return Result{}, fmt.Errorf("read the repository: %w", err)
+	}
+	base := info.DefaultBranch
+	if base == "" {
+		return Result{}, errors.New("the repository names no default branch")
+	}
+	if prior, ok := intentFor(intents, req.Class); ok && prior.State == factoryv1.PromotionOpen {
+		return s.resume(ctx, cfg, git, rc, base, c, rep, prior)
+	}
+	if s.Watch == nil {
+		return Result{}, ErrPolicyMoving
+	}
+	sha, err := git.DefaultBranchHead(ctx)
+	if err != nil {
+		return Result{}, fmt.Errorf("read the default branch: %w", err)
+	}
+	raw, blob, exists, err := git.BranchFile(ctx, evidence.PolicyPath, sha)
+	if err != nil {
+		return Result{}, fmt.Errorf("read %s: %w", evidence.PolicyPath, err)
+	}
+	snap, read := s.Watch.Snapshot(rc.Name)
+	sum := sha256.Sum256([]byte(raw))
+	if !exists || !read || snap.Err != nil || snap.Hash != hex.EncodeToString(sum[:]) {
+		return Result{}, ErrPolicyMoving // RP5: decide on the very file the gate serves
+	}
+	out, line, err := evidence.Propose([]byte(raw), req.Class)
+	if errors.Is(err, evidence.ErrNotShadow) || errors.Is(err, evidence.ErrNoClass) {
+		return Result{}, ErrNotPromotable
+	} else if err != nil {
+		return Result{}, fmt.Errorf("propose %s: %w", req.Class, err)
+	}
+	want, err := s.Watch.DigestOf(rc.Name, out, req.Class)
+	if err != nil {
+		return Result{}, fmt.Errorf("resolve the proposed %s: %w", req.Class, err)
+	}
+	branch := repositoryBranch(req.Class, sha)
+	if err := git.CreateBranchAt(ctx, branch, sha); errors.Is(err, forge.ErrBranchExists) {
+		return Result{}, ErrPromotionBranch // RP13: a leftover branch is never reused
+	} else if err != nil {
+		return Result{}, fmt.Errorf("create %s: %w", branch, err)
+	}
+	head, err := git.CommitFile(ctx, evidence.PolicyPath, branch, titleFor(rc.Name, req.Class), out, blob)
+	if err != nil {
+		return Result{}, fmt.Errorf("commit the promotion: %w", err)
+	}
+	in := factoryv1.PromotionIntent{Class: req.Class, Kind: kind, Branch: branch, Head: head, Want: want, OpenedBy: login,
+		RequestedBy: bounded(req.RequestedBy, 64), Threshold: threshold, OpenedAt: metav1.NewTime(s.now()), State: factoryv1.PromotionOpen}
+	if err := s.putIntent(ctx, rc.Name, in, "record the promotion intent"); err != nil {
+		return Result{}, err
+	}
+	return s.openPR(ctx, cfg, git, rc, base, c, rep, in, evidence.Proposal{Path: evidence.PolicyPath, Line: line, File: string(out)}, &heldPR{head: head})
+}
+
+// putIntent writes in; an object that vanished since Promotions read it is the same refusal as one
+// that never existed (no_repository_object), not an unavailable factory.
+func (s *Service) putIntent(ctx context.Context, repository string, in factoryv1.PromotionIntent, what string) error {
+	err := s.Intents.PutPromotion(ctx, repository, in)
+	if errors.Is(err, statuswriter.ErrNoRepositoryObject) {
+		return ErrNoRepositoryObject
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
+// openPR opens in's pull request and records its number on the intent; an earlier call's lost
+// answer is read back (forge.ErrPRExists).
+func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
+	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent, p evidence.Proposal, held *heldPR) (Result, error) {
+	pr, err := git.CreatePR(ctx, base, in.Branch, titleFor(rc.Name, in.Class), bodyFor(cfg, rc.Name, in.Class, c, rep, p, held), false)
+	if errors.Is(err, forge.ErrPRExists) {
+		n, ferr := git.PullRequestForBranchInto(ctx, in.Branch, base)
+		switch {
+		case ferr != nil:
+			return Result{}, fmt.Errorf("find the promotion pull request: %w", ferr)
+		case n > 0:
+			pr, err = git.PullRequest(ctx, n)
+		}
+	}
+	if err != nil {
+		return Result{}, fmt.Errorf("open the promotion pull request: %w", err)
+	}
+	in.PullRequest = pr.Number
+	if err := s.putIntent(ctx, rc.Name, in, "record the promotion pull request"); err != nil {
+		return Result{}, err
+	}
+	if s.Metrics != nil {
+		s.Metrics.PolicyPromotion(ctx, rc.Name, in.Class, OutcomeOpened)
+	}
+	return resultOf(in, pr, p), nil
+}
+
+// resume answers a request while the class's intent is open (RP13): its pull request while its head
+// is the intent's, the pull request a cut-short call never opened, else a refusal.
+func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
+	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent) (Result, error) {
+	p := evidence.Proposal{Path: evidence.PolicyPath}
+	if c.Proposal != nil {
+		p = *c.Proposal
+	}
+	if in.PullRequest == 0 {
+		return s.openPR(ctx, cfg, git, rc, base, c, rep, in, p, &heldPR{head: in.Head})
+	}
+	pr, err := git.PullRequest(ctx, in.PullRequest)
+	if err != nil {
+		return Result{}, fmt.Errorf("read #%d: %w", in.PullRequest, err)
+	}
+	if pr.State == "OPEN" && pr.HeadSHA == in.Head {
+		return resultOf(in, pr, p), nil
+	}
+	return Result{}, ErrPromotionOpen
+}
+
+func resultOf(in factoryv1.PromotionIntent, pr forge.PR, p evidence.Proposal) Result {
+	return Result{Proposal: p, PullRequest: pr.Number, PullRequestURL: pr.URL, Branch: in.Branch, Kind: in.Kind, Head: in.Head}
+}
+
+func intentFor(ps []factoryv1.PromotionIntent, class string) (factoryv1.PromotionIntent, bool) {
+	for _, p := range ps {
+		if p.Class == class {
+			return p, true
+		}
+	}
+	return factoryv1.PromotionIntent{}, false
+}
+
+// thresholdOf is the agreed-decision minimum a request is checked against: the broker's, else the
+// class's, else the repository's.
+func thresholdOf(minimum int, c evidence.ClassReport, rep evidence.Report) (int, error) {
+	if minimum < 0 {
+		return 0, errors.New("promotion minimum must not be negative")
+	}
+	if minimum == 0 {
+		minimum = c.Evidence.Minimum
+	}
+	if minimum == 0 {
+		minimum = rep.Minimum
+	}
+	return minimum, nil
+}
+
+// eligible is RP5's gate: agreed decisions at the threshold, no wrong call, a passed drill.
+func eligible(e evidence.Evidence, threshold int) bool {
+	return e.Clean >= threshold && e.Bad == 0 && e.Drill == evidence.DrillPassed
+}
+
+// repositoryBranch is a repository-held promotion's branch (RP13): one per class and base commit.
+func repositoryBranch(class, base string) string {
+	return "factory/promote-" + class + "-" + short(base)
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func bounded(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+func (s *Service) now() time.Time {
+	if s.Now == nil {
+		return time.Now()
+	}
+	return s.Now()
+}
+
 // Status reads the facts that close a promotion record without trusting a button.
 func (s *Service) Status(ctx context.Context, repository, class string, number int) (Status, error) {
+	if live := s.Cfg.Current(); live.RepositoryFor(repository) != nil && live.RepositoryAuthoritative(live.RepositoryFor(repository)) {
+		return s.statusInRepository(ctx, live.RepositoryFor(repository), class, number)
+	}
 	cfg, c, _, err := s.currentClass(ctx, repository, class)
 	if err != nil {
 		return Status{}, err
@@ -195,6 +514,40 @@ func (s *Service) Status(ctx context.Context, repository, class string, number i
 		return Status{}, err
 	}
 	return Status{PullRequestState: pr.State, ServedMode: c.Mode}, nil
+}
+
+// statusInRepository reads a repository-held promotion's pull request, the mode the watcher serves
+// the class in (live only once no demotion holds it), and its intent's state for this pull request.
+func (s *Service) statusInRepository(ctx context.Context, rc *config.Repository, class string, number int) (Status, error) {
+	if s.Writer == nil {
+		return Status{}, ErrNoWriteConnection
+	}
+	git, _, ok := s.Writer(rc.Name)
+	if !ok {
+		return Status{}, ErrNoWriteConnection
+	}
+	pr, err := git.PullRequest(ctx, number)
+	if err != nil {
+		return Status{}, err
+	}
+	out := Status{PullRequestState: pr.State, ServedMode: config.ModeShadow}
+	if s.Watch != nil {
+		if snap, ok := s.Watch.Snapshot(rc.Name); ok && snap.Err == nil {
+			if r, ok := snap.Classes[class]; ok && r.Class.Live {
+				if _, demoted := s.Watch.Demotions(rc.Name)[class]; !demoted {
+					out.ServedMode = config.ModeLive
+				}
+			}
+		}
+	}
+	if s.Intents != nil {
+		if intents, _, err := s.Intents.Promotions(ctx, rc.Name); err == nil {
+			if in, ok := intentFor(intents, class); ok && in.PullRequest == number {
+				out.Intent = in.State
+			}
+		}
+	}
+	return out, nil
 }
 
 // Drill opens a labelled revert of a merged pull request, leaving its merge to a maintainer. Any
@@ -266,9 +619,15 @@ func titleFor(repository, class string) string {
 	return fmt.Sprintf("Promote %s to live in %s", class, repository)
 }
 
+// heldPR is what a repository-held promotion's body adds (RP12): the commit maku recognises.
+type heldPR struct {
+	head string
+}
+
 // bodyFor is the promotion pull request's body: what the policy will do once live and what checks
-// its meaning (correctness signals CS7), then the evidence with its judge, never "clean".
-func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassReport, rep evidence.Report) string {
+// its meaning (correctness signals CS7), then the evidence with its judge, never "clean". p is the
+// one-line change; held, for a repository-held class, says what merging recognises.
+func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassReport, rep evidence.Report, p evidence.Proposal, held *heldPR) string {
 	e := c.Evidence
 	var body strings.Builder
 	fmt.Fprintf(&body, "%s.\n\n", titleFor(repository, class))
@@ -287,7 +646,10 @@ func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassRepor
 			fmt.Fprintf(&body, "- https://github.com/%s/pull/%d\n", repository, n)
 		}
 	}
-	fmt.Fprintf(&body, "\nOnly `%s` line %d changes, from `mode: shadow` to `mode: live`.\n", c.Proposal.Path, c.Proposal.Line)
+	fmt.Fprintf(&body, "\nOnly `%s` line %d changes, from `mode: shadow` to `mode: live`.\n", p.Path, p.Line)
+	if held != nil {
+		fmt.Fprintf(&body, "Merge this pull request unchanged. Maku recognises the commit `%s`; a push to it, or editing `mode` by hand, runs the policy in shadow.\n", short(held.head))
+	}
 	body.WriteString("The factory opens this pull request and never merges it. A maintainer reviews and merges it.")
 	return body.String()
 }
