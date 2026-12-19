@@ -157,7 +157,9 @@ invalid, so no read resolves the policy. Each recognizer pass then logs `reposit
 promotion merged but undecided` at warn, more than an hour after the merge, with the repository,
 policy, pull request and a `reason` code (`class_unresolved`, `awaits_evidence`, `unreadable`,
 `not_read_yet`, `merged_file_unread`, `no_demoted_file`). While the intent is `open`, a new request
-is refused with `promotion_open`. Clear it in one of two ways:
+is refused. The broker answers `promotion_open` while its record of the request is open. If that
+record is already closed, the broker passes the request on, and the factory answers
+`promotion_superseded`: the intent's pull request is no longer open. Clear it in one of two ways:
 
 1. Fix the cause on the default branch, for example make the file valid again. The next pass decides
    the intent.
