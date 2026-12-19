@@ -461,7 +461,7 @@ func TestStandingMCPNonAdminWriterCanQueueRespectsP18(t *testing.T) {
 	if got := call(t, e, viaRoomctl("carol"), "task_note", map[string]any{"room": roomID, "text": "nope"}); got.code != rejectNotPermitted {
 		t.Fatalf("MCP task_note by reader carol: %+v, want %s", got, rejectNotPermitted)
 	}
-	// P18: even though bob is an approver+writer, a non-web client (CLI/roomctl) cannot decide or steer_now.
+	// P18: even though bob is an approver+writer, a non-web client (CLI/maku) cannot decide or steer_now.
 	c, _, err := connect(t, e, viaRoomctl("bob"))
 	if err != nil {
 		t.Fatal(err)
