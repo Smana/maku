@@ -336,11 +336,16 @@ func TestOpenOnRepositoryHeldClass(t *testing.T) {
 				}
 			},
 		},
-		"refuses promotion_open while the open PR's head moved": {
+		"refuses a resume as superseded while the recorded PR's head moved": {
 			mutate: func(t *testing.T, r *heldRig) {
 				r.intend(t)
 				r.git.pr = forge.PR{State: "OPEN", HeadSHA: otherHead}
-			}, want: ErrPromotionOpen},
+			}, want: ErrPromotionSuperseded},
+		"refuses a resume as superseded once the recorded PR is closed": {
+			mutate: func(t *testing.T, r *heldRig) {
+				r.intend(t)
+				r.git.pr = forge.PR{State: "CLOSED", HeadSHA: testHead}
+			}, want: ErrPromotionSuperseded},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHeldRig(t, heldFile)

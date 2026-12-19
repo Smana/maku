@@ -87,10 +87,11 @@ type Recorder interface {
 
 // A repository-held promotion's refusals (RP5, RP12, RP13), each a distinct reason on
 // POST /v1/policy/promote. ErrNotEligible is the central path's too, carried by a
-// *NotEligibleError. ErrPromotionOpen refuses while the class's intent is open on a pull request;
-// ErrPromotionSuperseded refuses a request another request or the recognizer overtook while it
-// opened: an open intent recorded first, the stored intent moved on, or a pull request on the
-// branch that is not open on the intent's head.
+// *NotEligibleError. ErrPromotionSuperseded refuses a request another request or the recognizer
+// overtook: an open intent recorded first, the stored intent moved on, or a pull request, read back
+// or recorded, that is closed or not on the intent's head. OpenFor answers an open intent's pull
+// request that is open on its head, so it never returns ErrPromotionOpen; the sentinel stays the
+// promotion_open code's, which the broker also answers from its own record.
 var (
 	ErrNotEligible         = errors.New("promotion is not eligible")
 	ErrNotPromotable       = errors.New("the policy is neither in shadow nor demoted in the repository's file")
@@ -469,8 +470,9 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 	return resultOf(in, pr, p), nil
 }
 
-// resume answers a request while the class's intent is open (RP13): its pull request while its head
-// is the intent's, the pull request a cut-short call never opened, else a refusal.
+// resume answers a request while the class's intent is open (RP13): its pull request while it is
+// open on the intent's head, the pull request a cut-short call never opened, else
+// ErrPromotionSuperseded.
 func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent) (Result, error) {
 	p := committedProposal(ctx, git, in.Class, in.Head)
@@ -484,7 +486,7 @@ func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, r
 	if pr.State == "OPEN" && pr.HeadSHA == in.Head {
 		return resultOf(in, pr, p), nil
 	}
-	return Result{}, ErrPromotionOpen
+	return Result{}, ErrPromotionSuperseded // closed or pushed to: the recognizer moves the intent on
 }
 
 // committedProposal is the one-line change as the commit maku wrote reads it: the file at head and
