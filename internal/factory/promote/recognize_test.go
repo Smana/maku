@@ -696,6 +696,53 @@ func TestARecognizedLiftCoversOnlyReadsNearItsDecision(t *testing.T) {
 	}
 }
 
+// A replica that restarts loses its lift-once memory: a fresh Recognizer remembers no lift. A
+// byte-identical restore whose demotion it first reads past liftSettle after the decision still
+// stays demoted, on the time window alone.
+func TestARestartedReplicaKeepsALateRestoreDemoted(t *testing.T) {
+	for name, follower := range map[string]bool{"the leader": false, "a follower that lifted": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newHeldRig(t, heldFile)
+			r.intend(t)
+			r.watch.Observe(t.Context(), heldRepo, []byte(liveFile))
+			if err := r.recognizer(&fakePRForge{pr: mergedPR()}).RecognizeOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			replica, forge := r, &fakePRForge{pr: mergedPR()}
+			if follower {
+				replica, forge = r.follower(t, heldFile, liveFile), &fakePRForge{err: errors.New("a follower reads no pull request")}
+				rec := replica.recognizer(forge)
+				rec.Leader = func() bool { return false }
+				if err := rec.RecognizeOnce(t.Context()); err != nil || len(replica.watch.Demotions(heldRepo)) != 0 {
+					t.Fatalf("the follower did not lift: %v %v", err, replica.watch.Demotions(heldRepo))
+				}
+			}
+			if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized || len(replica.watch.Demotions(heldRepo)) != 0 {
+				t.Fatalf("not lifted before the restart: %+v %v", in, replica.watch.Demotions(heldRepo))
+			}
+			restarted := replica.recognizer(forge) // the restart: no lift remembered
+			restarted.Leader = func() bool { return !follower }
+			if n := restarted.liftedCount(); n != 0 {
+				t.Fatalf("a fresh recognizer remembers %d lifts", n)
+			}
+			clock := heldNow
+			replica.watch.Now = func() time.Time { return clock }
+			restarted.Now = func() time.Time { return clock }
+			for _, rd := range []timedRead{{liftSettle + 30*time.Second, heldFile}, {liftSettle + time.Minute, liveFile}} {
+				clock = heldNow.Add(rd.after)
+				replica.watch.Observe(t.Context(), heldRepo, []byte(rd.file))
+				if err := restarted.RecognizeOnce(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d, ok := replica.watch.Demotions(heldRepo)["docs-links"]
+			if !ok || d.Hash != hashOf(liveFile) || !d.FirstRead.After(heldNow.Add(liftSettle)) {
+				t.Fatalf("the late restore was lifted: %v", replica.watch.Demotions(heldRepo))
+			}
+		})
+	}
+}
+
 // A replica forgets what it lifted once the intent is gone or no longer recognised: the memory
 // stays bounded by the recognised intents on status.
 func TestReapplyForgetsLiftsOfGoneIntents(t *testing.T) {

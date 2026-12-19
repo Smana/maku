@@ -40,9 +40,15 @@ func policyOnlineApp(t *testing.T) (Maku, *strings.Builder, *strings.Builder) {
 			_, _ = w.Write([]byte(`{"valid":true,"repository":"Smana/a","since":"2026-10-25","counts":{"considered":1,"changed":1,"unchanged":0,"unknown":0,"matched":0},"rows":[{"pullRequest":42,"url":"https://github.com/Smana/a/pull/42","policy":"docs","before":{"verdict":"shadow","reason":"shadow_would_arm"},"after":{"verdict":"human","reason":"patch_too_large"},"change":"changed"}]}`))
 		case "/api/policy/promotions":
 			var in struct {
-				Class string `json:"class"`
+				Class       string `json:"class"`
+				ExceptionID string `json:"exceptionId"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in.Class == "howto" && in.ExceptionID != "exc-howto" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":"not_eligible","blockers":["below_minimum"]}`))
+				return
+			}
 			if code, ok := promoteRefusals[in.Class]; ok {
 				w.WriteHeader(http.StatusConflict)
 				_, _ = w.Write([]byte(code))
@@ -178,6 +184,14 @@ func TestPolicyBacktestPromoteAndDrill(t *testing.T) {
 		t.Fatalf("promotion JSON: %s", out.String())
 	}
 	out.Reset()
+	// Under an exception the request names it: the broker counts the exception's minimum only then.
+	if err := m.run(t.Context(), []string{"policy", "promote", "howto", "--repository", "Smana/a"}); err == nil {
+		t.Fatal("promoted under an exception it did not name")
+	}
+	if err := m.run(t.Context(), []string{"policy", "promote", "howto", "--repository", "Smana/a", "--exception", "exc-howto"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
 	if err := m.run(t.Context(), []string{"policy", "drill", "Smana/a#41"}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,13 +233,41 @@ func policyReportJSON(t *testing.T) []byte {
 		{Class: "notes", Mode: "shadow", Source: "repository", Reason: "relaxed", Unproposed: "lift_refused", Meaning: ptr(m["docs"]),
 			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed", Eligible: true}},
 	}}
+	// The exception and broker-record cases of the promote command: each a held shadow policy maku can
+	// propose, its evidence eligible or 10 of 20 agreed with the drill done.
+	short := func() *evidence.Evidence {
+		return &evidence.Evidence{Clean: 10, Minimum: 20, Drill: "passed", Blockers: []string{"below_minimum"}}
+	}
+	full := func() *evidence.Evidence {
+		return &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed", Eligible: true}
+	}
+	for _, c := range []struct {
+		class string
+		e     *evidence.Evidence
+	}{{"howto", short()}, {"guides", short()}, {"tutorial", short()}, {"cookbook", short()},
+		{"recipes", full()}, {"manual", full()}, {"primer", full()}} {
+		rep.Classes = append(rep.Classes, evidence.ClassReport{Class: c.class, Mode: "shadow", Source: "repository", Meaning: ptr(m["docs"]),
+			Proposal: &evidence.Proposal{Path: ".github/agent-factory.yaml", Line: 9}, Evidence: c.e})
+	}
+	soon, past := time.Now().Add(24*time.Hour), time.Now().Add(-time.Hour)
+	exceptions := []map[string]any{
+		{"id": "exc-howto", "class": "howto", "minimum": 10, "state": "approved", "expiresAt": soon},
+		{"id": "exc-guides", "class": "guides", "minimum": 10, "state": "approved", "expiresAt": past},
+		{"id": "exc-tutorial", "class": "tutorial", "minimum": 15, "state": "approved", "expiresAt": soon},
+		{"id": "exc-cookbook", "class": "cookbook", "minimum": 10, "state": "requested", "expiresAt": soon},
+	}
+	promotions := []map[string]any{
+		{"id": "p-recipes", "class": "recipes", "state": "requested"},
+		{"id": "p-manual", "class": "manual", "state": "pr_opened", "pullRequest": 93},
+		{"id": "p-primer", "class": "primer", "state": "abandoned", "pullRequest": 94},
+	}
 	rep.RepositoryStatus = &evidence.RepositoryStatusView{Namespace: "agent-system", Generation: 3, Status: factoryv1.RepositoryStatus{Authority: "repository",
 		Classes: []factoryv1.BindingStatus{{Name: "readme", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"},
 			{Name: "changelog", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "allowedFiles widened"},
 			{Name: "notes", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"}},
 		Promotions: []factoryv1.PromotionIntent{{Class: "alert-rules", Kind: "raise", PullRequest: 91, State: "open"},
 			{Class: "changelog", Kind: "lift", PullRequest: 92, State: "open"}}}}
-	raw, err := json.Marshal(map[string]any{"report": rep})
+	raw, err := json.Marshal(map[string]any{"report": rep, "promotions": promotions, "exceptions": exceptions})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,6 +382,53 @@ func TestPolicyExplainOffersPromoteOnlyWhereTheCardDoes(t *testing.T) {
 			for _, not := range tc.not {
 				if strings.Contains(out.String(), not) {
 					t.Errorf("says %q:\n%s", not, out.String())
+				}
+			}
+		})
+	}
+}
+
+// The promote command follows the card's two other rules: a policy is eligible under an approved,
+// unexpired exception whose minimum its agreed decisions meet (the command then names it), and no
+// command is offered while the broker's own record of a promotion is requested or has its pull
+// request opened.
+func TestPolicyExplainPromoteFollowsExceptionsAndTheBrokersRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name, policy, promote string
+		want, not             []string
+	}{
+		{name: "an approved exception whose minimum is met makes it eligible", policy: "howto",
+			promote: "Promote: maku policy promote howto --repository Smana/a --exception exc-howto",
+			want:    []string{"Eligible to promote under exception exc-howto (10 agreed decisions required)."},
+			not:     []string{"Blocks promotion: "}},
+		{name: "an expired exception does not", policy: "guides", want: []string{"Blocks promotion: "}},
+		{name: "an exception whose minimum is not met does not", policy: "tutorial", want: []string{"Blocks promotion: "}},
+		{name: "an exception not approved does not", policy: "cookbook", want: []string{"Blocks promotion: "}},
+		{name: "a requested broker record offers no second", policy: "recipes"},
+		{name: "a broker record whose pull request is open offers no second", policy: "manual"},
+		{name: "an abandoned broker record leaves the command", policy: "primer",
+			promote: "Promote: maku policy promote primer --repository Smana/a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, out, _ := policyOnlineApp(t)
+			if err := m.run(t.Context(), []string{"policy", "explain", "Smana/a", tc.policy}); err != nil {
+				t.Fatal(err)
+			}
+			got := out.String()
+			if tc.promote == "" && strings.Contains(got, "Promote: ") {
+				t.Errorf("offers a promote command:\n%s", got)
+			}
+			if tc.promote != "" && !strings.Contains(got, tc.promote+"\n") {
+				t.Errorf("missing %q in\n%s", tc.promote, got)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q in\n%s", want, got)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(got, not) {
+					t.Errorf("says %q:\n%s", not, got)
 				}
 			}
 		})
@@ -501,7 +590,10 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 
 // The promote command a terminal prints carries no hidden character from the class or repository.
 func TestPromoteLineIsInert(t *testing.T) {
-	if got, want := promoteLine("docs\u202e\x1b[2J", "Smana/\u200ba"), "Promote: maku policy promote docs[2J --repository Smana/a"; got != want {
+	if got, want := promoteLine("docs\u202e\x1b[2J", "Smana/\u200ba", ""), "Promote: maku policy promote docs[2J --repository Smana/a"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got, want := promoteLine("docs", "Smana/a", "exc\u202e\x1b[2J-1"), "Promote: maku policy promote docs --repository Smana/a --exception exc[2J-1"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
@@ -38,11 +39,33 @@ func (c Client) PolicyTimeline(ctx context.Context, repository string, pr int) (
 // PolicyRepository is a repository's policy report through the broker: each policy's mode,
 // evidence and sentence.
 func (c Client) PolicyRepository(ctx context.Context, repository string) (evidence.Report, error) {
-	var out struct {
-		Report evidence.Report `json:"report"`
-	}
+	page, err := c.PolicyRepositoryPage(ctx, repository)
+	return page.Report, err
+}
+
+// RepositoryPage is what the broker answers for one repository's policies, as the class card reads
+// it: the report, the broker's promotion records and the exceptions asked for its policies.
+type RepositoryPage struct {
+	Report     evidence.Report   `json:"report"`
+	Promotions []PromotionRecord `json:"promotions"`
+	Exceptions []Exception       `json:"exceptions"`
+}
+
+// Exception is an operator's lowered minimum for one policy, as the broker records it.
+type Exception struct {
+	ID        string     `json:"id"`
+	Class     string     `json:"class"`
+	Minimum   int        `json:"minimum"`
+	State     string     `json:"state"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// PolicyRepositoryPage is one repository's policy page through the broker: the report with the
+// promotion records and exceptions the class card reads beside it.
+func (c Client) PolicyRepositoryPage(ctx context.Context, repository string) (RepositoryPage, error) {
+	var out RepositoryPage
 	err := c.policyGet(ctx, "/api/policy/repositories/"+policyRepositoryPath(repository), &out)
-	return out.Report, err
+	return out, err
 }
 
 // PolicyBacktest replays an edited policy file through the broker.
@@ -81,6 +104,7 @@ type PromotionReply struct {
 // PromotionRecord is the broker's record of a promotion request, as the reply carries it.
 type PromotionRecord struct {
 	ID             string `json:"id"`
+	Class          string `json:"class,omitempty"`
 	State          string `json:"state"`
 	PullRequest    int    `json:"pullRequest,omitempty"`
 	PullRequestURL string `json:"pullRequestURL,omitempty"`
@@ -88,10 +112,15 @@ type PromotionRecord struct {
 }
 
 // PolicyPromote requests a policy's promotion through the broker, which answers 201 Created (200
-// for a record it already holds).
-func (c Client) PolicyPromote(ctx context.Context, repository, class string) (PromotionReply, error) {
+// for a record it already holds). A non-empty exceptionID asks it under that approved exception's
+// minimum.
+func (c Client) PolicyPromote(ctx context.Context, repository, class, exceptionID string) (PromotionReply, error) {
 	var out PromotionReply
-	body, err := json.Marshal(map[string]string{"repository": repository, "class": class})
+	body, err := json.Marshal(struct {
+		Repository  string `json:"repository"`
+		Class       string `json:"class"`
+		ExceptionID string `json:"exceptionId,omitempty"`
+	}{repository, class, exceptionID})
 	if err != nil {
 		return out, err
 	}
