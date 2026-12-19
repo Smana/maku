@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
@@ -874,9 +875,40 @@ func slackBoundText(blocks []slackBlock) (string, bool) {
 	return text, n == 1
 }
 
+// slackViewSubmission is what VerifyAction reads of a verified Slack Modal view_submission (D10).
+type slackViewSubmission struct {
+	Type string `json:"type"`
+	Team struct {
+		ID string `json:"id"`
+	} `json:"team"`
+	User struct {
+		ID string `json:"id"`
+	} `json:"user"`
+	TriggerID string `json:"trigger_id"`
+	View      struct {
+		ID              string `json:"id"`
+		CallbackID      string `json:"callback_id"`
+		PrivateMetadata string `json:"private_metadata"`
+		Hash            string `json:"hash"`
+		State           struct {
+			Values map[string]map[string]struct {
+				Value string `json:"value"`
+			} `json:"values"`
+		} `json:"state"`
+	} `json:"view"`
+}
+
+type slackModalMeta struct {
+	Action  string `json:"action"`
+	Room    string `json:"room"`
+	Channel string `json:"channel"`
+	Thread  string `json:"thread"`
+	CardTS  string `json:"cardTS,omitempty"`
+}
+
 // VerifyAction verifies an interactive payload and reads the action solely from its verified bytes:
-// form-encoded payload=<json> as Slack posts it, and nothing else. It must be
-// one block_actions click by a user of the configured workspace.
+// form-encoded payload=<json> as Slack posts it, and nothing else. It must be either one
+// block_actions click or one native modal view_submission by a user of the configured workspace.
 func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof RawProof) (VerifiedAction, error) {
 	sig, signedAt, err := v.verify(cfg, proof)
 	if err != nil {
@@ -889,6 +921,15 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 		return VerifiedAction{}, errChatMalformed
 	}
 	raw := []byte(form.Get("payload"))
+	var head struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return VerifiedAction{}, errChatMalformed
+	}
+	if head.Type == "view_submission" {
+		return verifySlackViewSubmission(cfg, raw, sig, signedAt)
+	}
 	var p slackBlockActions
 	if err := json.Unmarshal(raw, &p); err != nil || p.Type != "block_actions" || len(p.Actions) != 1 ||
 		p.User.ID == "" || p.Actions[0].ActionID == "" {
@@ -910,6 +951,84 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 		SignedAt:  signedAt,
 		BoundText: bound, Bound: ok,
 	}, nil
+}
+
+func verifySlackViewSubmission(cfg ProviderConfig, raw []byte, sig string, signedAt time.Time) (VerifiedAction, error) {
+	var p slackViewSubmission
+	if err := json.Unmarshal(raw, &p); err != nil || p.Type != "view_submission" || p.User.ID == "" {
+		return VerifiedAction{}, errChatMalformed
+	}
+	if p.Team.ID != cfg.WorkspaceID {
+		return VerifiedAction{}, errChatWorkspace
+	}
+	if len(p.View.PrivateMetadata) == 0 || len(p.View.PrivateMetadata) > 512 {
+		return VerifiedAction{}, errChatMalformed
+	}
+	var meta slackModalMeta
+	dec := json.NewDecoder(strings.NewReader(p.View.PrivateMetadata))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&meta); err != nil || dec.More() {
+		return VerifiedAction{}, errChatMalformed
+	}
+	var actionID string
+	oneLine := false
+	switch {
+	case meta.Action == "answer" && p.View.CallbackID == "maku_modal_answer":
+		actionID, oneLine = "confirm:answer", true
+	case meta.Action == "plan_revise" && p.View.CallbackID == "maku_modal_plan_revise":
+		actionID, oneLine = "plan:revise", true
+	case meta.Action == "queue" && p.View.CallbackID == "maku_modal_queue":
+		actionID = "confirm:steer"
+	default:
+		return VerifiedAction{}, errChatAction
+	}
+	if meta.Room == "" || meta.Channel == "" || meta.Thread == "" {
+		return VerifiedAction{}, errChatMalformed
+	}
+	inputVal := p.View.State.Values["maku_modal_input"]["text"].Value
+	bound := normalizeSlackModalText(inputVal, oneLine)
+	valBytes, err := json.Marshal(struct {
+		Room  string `json:"room"`
+		TH    string `json:"th"`
+		By    string `json:"by"`
+		Nonce string `json:"n,omitempty"`
+	}{
+		Room:  meta.Room,
+		TH:    TextHash(bound),
+		By:    p.User.ID,
+		Nonce: cmp.Or(p.View.ID+":"+p.View.Hash, p.TriggerID),
+	})
+	if err != nil {
+		return VerifiedAction{}, errChatMalformed
+	}
+	return VerifiedAction{
+		Provider: cfg.Name, WorkspaceID: p.Team.ID,
+		ChannelID: meta.Channel, ThreadID: meta.Thread,
+		UserID: p.User.ID, ActionID: actionID, Value: valBytes,
+		ReplayKey: chatReplayKey(cfg.Name, p.Team.ID, sig, p.View.ID, p.View.Hash, p.TriggerID),
+		Signed:    true,
+		MessageAt: signedAt,
+		SignedAt:  signedAt,
+		BoundText: bound, Bound: true,
+	}, nil
+}
+
+func normalizeSlackModalText(text string, oneLine bool) string {
+	s := strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case r == '\t':
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, text)
+	if oneLine {
+		return intent.OneLine(s)
+	}
+	return strings.TrimSpace(s)
 }
 
 // slackTSTime is a Slack message ts ("<seconds>.<micros>") as a time; zero when it is not one.

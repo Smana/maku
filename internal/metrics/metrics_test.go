@@ -875,6 +875,41 @@ func TestSlackFeedThreadsCounter(t *testing.T) {
 	}
 }
 
+// D10: native Slack modal submissions are counted by closed action and outcome under maku_.
+func TestSlackModalSubmissionsCounter(t *testing.T) {
+	if got := MakuName("slack_modal_submissions_total"); got != "maku_slack_modal_submissions_total" {
+		t.Fatalf("MakuName = %q, want maku_slack_modal_submissions_total", got)
+	}
+	ctx := t.Context()
+	exp, err := NewExporter(SlackBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ModalSubmission(ctx, "answer", "ok")
+	p.ModalSubmission(ctx, "plan_revise", "refused")
+	p.ModalSubmission(ctx, "queue", "error")
+	p.ModalSubmission(ctx, "secret_action", "bogus_outcome")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_slack_modal_submissions_total{action="answer",outcome="ok"} 1`,
+		`maku_slack_modal_submissions_total{action="plan_revise",outcome="refused"} 1`,
+		`maku_slack_modal_submissions_total{action="queue",outcome="error"} 1`,
+		`maku_slack_modal_submissions_total{action="other",outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret_action") || strings.Contains(body, "bogus_outcome") {
+		t.Fatal("an unbounded value reached a label")
+	}
+}
+
 // Stage 6: a promotion record counts by repository, class and a closed change; ids never reach a label.
 func TestPolicyChangeIsBounded(t *testing.T) {
 	ctx := t.Context()

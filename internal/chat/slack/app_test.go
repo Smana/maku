@@ -61,17 +61,24 @@ type update struct {
 	meta              *Metadata
 }
 
+type openedView struct {
+	triggerID string
+	view      any
+}
+
 type fakeSlack struct {
 	mu                  sync.Mutex
 	posts               []post
 	updates             []post // chat.update calls, oldest first
 	proposalUpdates     []update
 	ephemerals          []ephemeral
+	views               []openedView
 	msgs                map[string]Message
 	failPosts           int // the next n Posts fail
 	failEphemerals      int // the next n PostEphemerals fail
 	failUpdates         int // the next n Updates fail
 	failProposalUpdates int // the next n UpdateProposals fail
+	failOpenViews       int // the next n OpenViews fail
 	threadErr           error
 	msgErr              error
 	names               map[string][2]string // user -> handle, display name
@@ -98,6 +105,23 @@ func (f *fakeSlack) UserName(_ context.Context, user string) (string, string, er
 		return n[0], n[1], nil
 	}
 	return "", "", errors.New("missing_scope")
+}
+
+func (f *fakeSlack) OpenView(_ context.Context, triggerID string, view any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failOpenViews > 0 {
+		f.failOpenViews--
+		return errors.New("expired_trigger_id")
+	}
+	f.views = append(f.views, openedView{triggerID: triggerID, view: view})
+	return nil
+}
+
+func (f *fakeSlack) openedViews() []openedView {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]openedView(nil), f.views...)
 }
 
 // dms is the posts whose channel is the user's id: direct messages from the bot.
@@ -861,6 +885,13 @@ func (m *fakeMetrics) SlackIntent(_ context.Context, tier, intent, outcome strin
 func (m *fakeMetrics) FeedThread(_ context.Context, mode, outcome string) {
 	m.mu.Lock()
 	m.n["feed/"+mode+"/"+outcome]++
+	m.mu.Unlock()
+}
+
+// ModalSubmission is maku_slack_modal_submissions_total{action, outcome}, recorded as "action/outcome".
+func (m *fakeMetrics) ModalSubmission(_ context.Context, action, outcome string) {
+	m.mu.Lock()
+	m.n["modal/"+action+"/"+outcome]++
 	m.mu.Unlock()
 }
 

@@ -66,39 +66,37 @@ func confirms(rig *appRig) []post {
 	return out
 }
 
-// Bug #5, R13: a linked reader reads; a write or a capture is the requester's or the filer's.
-func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
+// D10: any linked teammate in a filed thread may read or draw a Confirm bound to themselves; the
+// broker and factory enforce unified GitHub standing (D2).
+func TestRouter_CoMaintainerActsInThread(t *testing.T) {
 	rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "stop", "steer", "amend", "answer")
 	rig.broker.intentResult = IntentResult{Intent: "stop", Confidence: 0.99}
 
 	rig.threadMention(readerUser, "1729.9001", "status")
 	if p := rig.lastPost(); p.thread != proposalThreadTS || !strings.HasPrefix(p.text, "State: ") {
-		t.Fatalf("a reader's status = %+v", p)
+		t.Fatalf("a teammate's status = %+v", p)
 	}
 	for i, text := range []string{"stop", "steer: x", "use postgres 17"} {
 		rig.threadMention(readerUser, "1729.910"+string(rune('0'+i)), text)
 	}
-	if c := confirms(rig); len(c) != 0 {
-		t.Fatalf("a reader drew %d Confirms", len(c))
+	c := confirms(rig)
+	if len(c) != 3 {
+		t.Fatalf("a teammate drew %d Confirms, want 3 (whispers=%+v)", len(c), rig.slack.whispers())
 	}
 	if n := len(rig.broker.intents); n != 0 {
-		t.Fatalf("a reader spent %d intent_classify calls", n)
+		t.Fatalf("a teammate spent %d intent_classify calls", n)
 	}
-	w := rig.slack.whispers()
-	stopLine := "Only <@U02DEF> or <@U05FIL> can do this from Slack. Maintainers: apply the `factory/stop` label on the issue." + readsStayLine
-	steerLine := "Only <@U02DEF> or <@U05FIL> can do this from Slack. Maintainers: queue a note on the room page." + readsStayLine
-	if len(w) != 2 || w[0].user != readerUser || w[0].thread != proposalThreadTS || w[0].text != stopLine || w[1].text != steerLine {
-		t.Fatalf("whispers = %+v, want the requester-only lines, to the reader alone", w)
-	}
-	if p := rig.lastPost(); !strings.HasPrefix(p.text, "I only understand these here") {
-		t.Fatalf("a reader's free text = %q, want the unknown line", p.text)
+	for i, wantAct := range []string{actStop, actSteer, actAnswer} {
+		if m, ok := c[i].meta.actPayload(); !ok || m.Presser != readerUser || m.Action != wantAct {
+			t.Fatalf("confirm[%d] = %+v, want presser=%s action=%s", i, m, readerUser, wantAct)
+		}
 	}
 
-	// The filer acts as the requester does.
+	// The filer acts as any co-maintainer does.
 	rig.threadMention(filerUser, "1729.9201", "stop")
-	if c := confirms(rig); len(c) != 1 {
-		t.Fatalf("the filer's stop drew %d Confirms", len(c))
-	} else if m, _ := c[0].meta.actPayload(); m.Presser != filerUser || m.Action != actStop {
+	if cs := confirms(rig); len(cs) != 4 {
+		t.Fatalf("the filer's stop drew %d Confirms total, want 4", len(cs))
+	} else if m, _ := cs[3].meta.actPayload(); m.Presser != filerUser || m.Action != actStop {
 		t.Fatalf("the filer's Confirm = %+v", m)
 	}
 }
@@ -413,30 +411,22 @@ func TestRouterLoopConfirmRefusalsAreSaid(t *testing.T) {
 	}
 }
 
-// R13 fails closed: no binding, a binding naming no one, or a thread map that could not be read gives
-// nobody standing — not even the thread's root author — so nothing is captured, confirmed or classified.
-func TestRouterRequesterFailsClosed(t *testing.T) {
-	for name, tc := range map[string]struct {
-		bind func(*appRig)
-		line string
-	}{
-		"no binding":            {func(r *appRig) { r.threads.m = map[string]Thread{} }, "Only the task's requester can do this from Slack. Maintainers: apply the `factory/stop` label on the issue." + readsStayLine},
-		"a binding of no one":   {func(r *appRig) { r.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS}) }, "Only the task's requester can do this from Slack. Maintainers: apply the `factory/stop` label on the issue." + readsStayLine},
-		"an unreadable binding": {func(r *appRig) { r.app.Threads = failingThreads{r.threads} }, actUnavailableLine},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "stop", "answer")
-			rig.broker.intentResult = IntentResult{Intent: "stop", Confidence: 0.99}
-			tc.bind(rig)
-			rig.threadMention("U02DEF", "1729.9001", "use postgres 17") // the thread's root author
-			rig.threadMention("U02DEF", "1729.9002", "stop")
-			if len(confirms(rig)) != 0 || len(rig.broker.intents) != 0 {
-				t.Fatalf("confirms %d, classifications %d", len(confirms(rig)), len(rig.broker.intents))
-			}
-			if w := rig.slack.whispers(); len(w) != 1 || w[0].text != tc.line {
-				t.Fatalf("whispers = %+v, want %q", w, tc.line)
-			}
-		})
+// D10: thread write commands no longer require a Slack Author/Filer binding; universal-feed
+// threads (which have no Slack Author/Filer) allow linked teammates to draw a Confirm bound to
+// themselves, while the broker enforces unified GitHub standing (D2).
+func TestRouterUnboundAuthorAllowsCoMaintainerConfirm(t *testing.T) {
+	rig, _ := routerRig(t, IntentsOff, chat.PauseNeedsAuthor, "stop", "answer")
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS})
+	rig.threadMention(readerUser, "1729.9001", "use postgres 17")
+	rig.threadMention(readerUser, "1729.9002", "stop")
+	c := confirms(rig)
+	if len(c) != 2 {
+		t.Fatalf("confirms = %d, want 2", len(c))
+	}
+	for i, want := range []string{actAnswer, actStop} {
+		if m, ok := c[i].meta.actPayload(); !ok || m.Presser != readerUser || m.Action != want {
+			t.Fatalf("confirm[%d] = %+v, want presser=%s action=%s", i, m, readerUser, want)
+		}
 	}
 }
 
@@ -461,21 +451,22 @@ func TestRouterAnswerAndNextRunPrefixes(t *testing.T) {
 	}
 }
 
-// Final review I2: anyone in the thread may say `accept split` or `decline split`; the Confirm is
-// theirs, and a plan decision stays the requester's.
-func TestRouterSplitPhrasesAreOpenToTheThread(t *testing.T) {
+// D10: both split and plan phrases are open to any linked teammate in the thread; each Confirm is
+// bound to whoever asked, and the broker/factory enforces GitHub standing.
+func TestRouterSplitAndPlanPhrasesAreOpenToTheThread(t *testing.T) {
 	rig, ab := routerRig(t, IntentsOff, "", "split", "plan")
 	ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "split_proposed"
 	rig.threadMention(readerUser, "1729.9001", "decline split")
+	ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "AwaitingHuman", "plan_review"
+	rig.threadMention(readerUser, "1729.9002", "approve plan")
 	c := confirms(rig)
-	if len(c) != 1 {
+	if len(c) != 2 {
 		t.Fatalf("Confirms = %d, whispers %+v", len(c), rig.slack.whispers())
 	}
 	if id, v := confirmOf(t, c[0]); id != chat.ActionSplitDecline || loopValue(t, v).By != readerUser {
-		t.Fatalf("Confirm %s %s", id, v)
+		t.Fatalf("Confirm[0] %s %s", id, v)
 	}
-	rig.threadMention(readerUser, "1729.9002", "approve plan")
-	if w := rig.slack.whispers(); len(w) != 1 || !strings.Contains(w[0].text, "/factory plan") {
-		t.Fatalf("a reader's approve plan: %+v", w)
+	if id, v := confirmOf(t, c[1]); id != chat.ActionPlanApprove || loopValue(t, v).By != readerUser {
+		t.Fatalf("Confirm[1] %s %s", id, v)
 	}
 }

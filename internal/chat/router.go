@@ -15,7 +15,7 @@ import (
 // an intent and a text out. It reads nothing, posts nothing and acts on nothing; the adapter does
 // what the decision names. Tier 0 is the closed phrase table below; Tier-1 classification is retired
 // (D7). No decision ever executes a write: the most a reply earns is RouteConfirm, a Confirm card
-// only the requester can press.
+// bound to whoever drew it; the broker and factory enforce unified GitHub standing (D2, D10).
 
 // The pauses a filed task can wait in, as the factory's reason codes name them.
 const (
@@ -35,10 +35,8 @@ const (
 	// RouteAnswer answers a read (status, needs, changes, pr) from the room, or a stop or retry whose
 	// act is off with the line that says where it is done.
 	RouteAnswer Route = "answer"
-	// RouteConfirm draws Intent's author-only Confirm card, bound to Text for a text act.
+	// RouteConfirm draws Intent's Confirm card bound to the speaker, and to Text for a text act.
 	RouteConfirm Route = "confirm"
-	// RouteRequesterOnly tells the speaker alone that only the requester acts here (R13).
-	RouteRequesterOnly Route = "requester_only"
 	// RouteManyRooms refuses a write or a capture in a thread hosting more than one room, with the
 	// room page instead (R14).
 	RouteManyRooms Route = "many_rooms"
@@ -60,8 +58,6 @@ type Decision struct {
 
 // ThreadFacts is what the adapter knows of the reply's thread.
 type ThreadFacts struct {
-	// Requester is whether the speaker is the thread's requester or filer (R13).
-	Requester bool
 	// Rooms is how many rooms the thread hosts (R14).
 	Rooms int
 	// Pause is the latest room's pause (PausePlanReview and the others), "" when it waits on none.
@@ -146,28 +142,20 @@ func pauseOf(i intent.Intent) string {
 }
 
 // NeedsPause reports whether RouteReply reads f.Pause for p, so the adapter reads the room's task
-// only then: a requester's phase-bound write whose act is on, or a requester's free text where a
-// capture (answer, plan revise) is on.
+// only then: a phase-bound write whose act is on, or free text where a capture (answer, plan
+// revise) is on.
 func NeedsPause(p Phrase, f ThreadFacts) bool {
-	if !f.Requester && !OpenToThread(p.Intent) {
-		return false
-	}
 	if p.Intent == intent.Unknown {
 		return f.on(intent.Answer) || f.on(intent.PlanRevise)
 	}
 	return p.Intent.PhaseBound() && f.on(p.Intent) && f.Rooms <= 1
 }
 
-// OpenToThread reports whether anyone in the thread may draw i's Confirm, not only its requester:
-// the split decisions, a maintainer's card (spec §4.5's exemption from author isolation). The
-// Confirm stays bound to whoever drew it, and the factory decides their standing (a maintainer with
-// write). Every other write is the requester's or the filer's (R13).
-func OpenToThread(i intent.Intent) bool { return i == intent.SplitAccept || i == intent.SplitDecline }
-
-// RouteReply routes a tier 0 reading. A read answers anyone. A write is the requester's (a split
-// decision anyone's, OpenToThread), in a single-room thread, in its pause, behind its Confirm. Free
-// text from the requester is captured while the task waits on it (needs_author: an answer;
-// plan_review: a revise note); anything else is the unknown line.
+// RouteReply routes a tier 0 reading. A read answers anyone. A write answers any linked teammate in
+// a single-room thread, in its pause, behind a Confirm bound to them; the broker and factory
+// enforce unified GitHub standing (D2, D10). Free text from an explicit @maku mention is captured
+// while the task waits on it (needs_author: an answer; plan_review: a revise note); anything else
+// is the unknown line.
 func RouteReply(p Phrase, f ThreadFacts) Decision {
 	switch {
 	case p.Intent == intent.Unknown:
@@ -180,9 +168,6 @@ func RouteReply(p Phrase, f ThreadFacts) Decision {
 
 func freeText(text string, f ThreadFacts) Decision {
 	unknown := Decision{Route: RouteUnknown, Intent: intent.Unknown}
-	if !f.Requester {
-		return unknown
-	}
 	var capture intent.Intent
 	switch {
 	case f.Pause == PauseNeedsAuthor && f.on(intent.Answer):
@@ -209,8 +194,6 @@ func write(i intent.Intent, text string, f ThreadFacts) Decision {
 		return Decision{Route: RouteAnswer, Intent: i}
 	case !f.on(i):
 		return Decision{Route: RouteNotEnabled, Intent: i}
-	case !f.Requester && !OpenToThread(i):
-		return Decision{Route: RouteRequesterOnly, Intent: i}
 	case f.Rooms > 1:
 		return Decision{Route: RouteManyRooms, Intent: i}
 	case i.PhaseBound() && f.Pause != pauseOf(i):

@@ -41,10 +41,14 @@ func TestQuestionLineQuotesBrokerQuestion(t *testing.T) {
 			t.Fatalf("question line leaked %q: text=%q blocks=%s", leak, p.text, p.blocks)
 		}
 	}
-	// With stop enabled in intentActions, the question line still carries the Stop button.
+	// With answer and stop enabled in intentActions, the question line carries Answer (modal) and Stop.
 	blocks := blocksOf(t, p.blocks)
-	if len(blocks) != 2 || blocks[1].Type != "actions" || blocks[1].buttons(t)[0].Text.Text != "Stop" {
-		t.Fatalf("question line blocks = %+v, want section + Stop button", blocks)
+	if len(blocks) != 2 || blocks[1].Type != "actions" {
+		t.Fatalf("question line blocks = %+v, want section + actions", blocks)
+	}
+	btns := blocks[1].buttons(t)
+	if len(btns) != 2 || btns[0].Text.Text != modalAnswerLabel || btns[1].Text.Text != "Stop" {
+		t.Fatalf("question line buttons = %+v, want [Answer, Stop]", btns)
 	}
 }
 

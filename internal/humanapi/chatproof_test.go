@@ -839,3 +839,89 @@ func TestChatProof_DisplayBinding(t *testing.T) {
 		}
 	})
 }
+
+func TestSlackVerifierViewSubmission(t *testing.T) {
+	makeSubmission := func(t *testing.T, team, user, callbackID, metaJSON, text string) []byte {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{
+			"type":       "view_submission",
+			"team":       map[string]any{"id": team},
+			"user":       map[string]any{"id": user},
+			"trigger_id": "trig.1",
+			"view": map[string]any{
+				"id":               "V0123",
+				"callback_id":      callbackID,
+				"private_metadata": metaJSON,
+				"hash":             "1764420000.abcdef",
+				"state": map[string]any{
+					"values": map[string]any{
+						"maku_modal_input": map[string]any{
+							"text": map[string]any{"type": "plain_text_input", "value": text},
+						},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []byte(url.Values{"payload": {string(raw)}}.Encode())
+	}
+
+	for _, tc := range []struct {
+		name       string
+		action     string
+		callbackID string
+		kind       ChatActionKind
+		wantAction string
+		rawText    string
+		wantText   string
+	}{
+		{"answer", "answer", "maku_modal_answer", ChatAnswer, "confirm:answer", "use\n  postgres 17", "use postgres 17"},
+		{"plan_revise", "plan_revise", "maku_modal_plan_revise", ChatPlan, "plan:revise", "add\n migration", "add migration"},
+		{"queue", "queue", "maku_modal_queue", ChatSteer, "confirm:steer", "line one\nline two", "line one\nline two"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newChatRig(t, config.ChatTransportEvents, false)
+			meta := `{"action":"` + tc.action + `","room":"aaaaaaaa","channel":"C03","thread":"1764419000.000100","cardTS":"1764419001.000200"}`
+			body := makeSubmission(t, chatTeam, "U02DEF", tc.callbackID, meta, tc.rawText)
+			req := signedAction(body, chatSecret, tc.wantText)
+			req.Room = "aaaaaaaa"
+			va, err := r.proof.VerifyAction(t.Context(), chatPrincipal, tc.kind, req)
+			if err != nil {
+				t.Fatalf("VerifyAction: %v", err)
+			}
+			if !va.Signed || !va.Bound || va.ActionID != tc.wantAction || va.UserID != "U02DEF" ||
+				va.ChannelID != "C03" || va.ThreadID != "1764419000.000100" || va.BoundText != tc.wantText {
+				t.Fatalf("va = %+v", va)
+			}
+			// Replaying the same submission is fenced.
+			if _, err := r.proof.VerifyAction(t.Context(), chatPrincipal, tc.kind, req); err == nil {
+				t.Fatal("replayed view_submission was accepted")
+			} else if code, _ := proofCode(t, err); code != "replay_detected" {
+				t.Fatalf("replay code = %q, want replay_detected", code)
+			}
+		})
+	}
+
+	t.Run("tampered text or wrong route is refused", func(t *testing.T) {
+		r := newChatRig(t, config.ChatTransportEvents, false)
+		meta := `{"action":"answer","room":"aaaaaaaa","channel":"C03","thread":"1764419000.000100"}`
+		body := makeSubmission(t, chatTeam, "U02DEF", "maku_modal_answer", meta, "use postgres 17")
+		req := signedAction(body, chatSecret, "rm -rf /")
+		req.Room = "aaaaaaaa"
+		if _, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatAnswer, req); err == nil {
+			t.Fatal("tampered text accepted")
+		} else if code, _ := proofCode(t, err); code != "text_hash_mismatch" {
+			t.Fatalf("tampered code = %q, want text_hash_mismatch", code)
+		}
+		r2 := newChatRig(t, config.ChatTransportEvents, false)
+		req2 := signedAction(body, chatSecret, "use postgres 17")
+		req2.Room = "aaaaaaaa"
+		if _, err := r2.proof.VerifyAction(t.Context(), chatPrincipal, ChatSteer, req2); err == nil {
+			t.Fatal("answer modal accepted on steer route")
+		} else if code, _ := proofCode(t, err); code != "action_mismatch" {
+			t.Fatalf("wrong route code = %q, want action_mismatch", code)
+		}
+	})
+}

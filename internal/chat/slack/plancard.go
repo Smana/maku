@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
@@ -87,7 +86,6 @@ const (
 	actSplitDisabledLine = "Deciding a split from Slack is not turned on in this channel. Comment `/factory split` or `/factory retry` on the issue."
 	actSteerDisabledLine = "Queuing a note for the next run from Slack is not turned on in this channel. Use the room page."
 	actAmendDisabledLine = "Amending a task from Slack is not turned on in this channel. Edit the issue on GitHub."
-	actOnlyRequesterLine = "Only %s can do this from Slack. Maintainers: %s."
 )
 
 // loopConfirmText is one loop act's Confirm: its prompt (the requester, then the task), its Confirm
@@ -200,6 +198,7 @@ func pauseCard(e webhook.Event, kind string, th Thread, sum summary.Summary, res
 		buttons = []kitButton{
 			{Type: "button", Text: &kitText{Type: "plain_text", Text: pauseApproveLabel}, ActionID: actionPlanApprove, Value: pauseValue(actPlanApprove, e.Room), Style: chat.StylePrimary},
 			{Type: "button", Text: &kitText{Type: "plain_text", Text: pauseSplitLabel}, ActionID: actionPlanSplit, Value: pauseValue(actPlanSplit, e.Room)},
+			{Type: "button", Text: &kitText{Type: "plain_text", Text: modalPlanReviseLabel}, ActionID: actionModalPlanRevise, Value: modalValue(modalActionPlanRevise, e.Room)},
 		}
 	}
 	text := mention + head
@@ -325,11 +324,10 @@ func (m *pauseMemo) settle(room string) (channel, ts string) {
 	return c.channel, c.ts
 }
 
-// pauseOpen is an opener's press on the pause card msg: the card must still be open and the opener
-// and its value must agree; the act must be on here; and, except for split decisions (which anyone
-// in the thread may open under spec §4.5), the clicker must be the thread's requester or filer
-// (R13). Only then is the Confirm posted for the clicker. Every refusal is told to the clicker
-// alone, and posts nothing in the thread.
+// pauseOpen is an opener's press on the pause card msg: the card must still be open, the opener
+// and its value must agree, and the act must be on here. Any linked teammate in the thread may
+// open a Confirm bound to themselves; the broker and factory enforce unified GitHub standing (D2,
+// D10). Every refusal is told to the clicker alone, and posts nothing in the thread.
 func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread string) string {
 	act, room, ok := parsePauseValue(in.Value)
 	if !ok || pauseOpeners[in.ActionID] != act || (msg.Metadata != nil && msg.Metadata.EventType == actClosedEventType) {
@@ -337,11 +335,6 @@ func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread
 	}
 	if !a.channelActsOn(in.Channel, actGate(act)) {
 		return a.pressAnswer(ctx, in, thread, actDisabledLine(act), "not_enabled")
-	}
-	if !chat.OpenToThread(intent.Intent(act)) { // a split is a maintainer's card: anyone may open it (spec §4.5)
-		if line, ok := a.requesterOnly(ctx, room, act, in.User); !ok {
-			return a.pressAnswer(ctx, in, thread, line, "refused")
-		}
 	}
 	out := a.loopConfirmFrom(ctx, Thread{Channel: in.Channel, TS: thread}, act, room, in.User, "", in.MessageTS)
 	switch out {
@@ -353,57 +346,6 @@ func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread
 		return a.pressAnswer(ctx, in, thread, actPrivateLine, "refused")
 	}
 	return out
-}
-
-// upkeepOpenThread reports whether th is an upkeep room's thread, which has no Slack author or filer:
-// channel members may open its Confirm card (which still binds by: user, and the broker and factory
-// enforce GitHub maintainer+write standing). Non-upkeep channels keep R13's fail-closed rule.
-func (a *App) upkeepOpenThread(th Thread) bool {
-	if th.Author != "" || th.Filer != "" {
-		return false
-	}
-	ch, ok := a.Channels[th.Channel]
-	return ok && ch.Upkeep != nil
-}
-
-// requesterOnly is R13's check on an opener: user must be the requester (Author) or the filer
-// (Filer) of room's thread, or any channel member in an upkeep room's thread. Otherwise it answers
-// the line the clicker alone is told, naming who may and where a maintainer decides instead. A
-// thread that cannot be read refuses (fail closed).
-func (a *App) requesterOnly(ctx context.Context, room, act, user string) (string, bool) {
-	th, found, err := a.Threads.Get(ctx, room)
-	if err != nil {
-		a.log().Warn("thread map get failed", "room", room, "err", err)
-		return actUnavailableLine, false
-	}
-	if found && userRE.MatchString(user) && (user == th.Author || user == th.Filer || a.upkeepOpenThread(th)) {
-		return "", true
-	}
-	var who []string
-	for _, u := range []string{th.Author, th.Filer} {
-		if found && userRE.MatchString(u) && !slices.Contains(who, "<@"+u+">") {
-			who = append(who, "<@"+u+">")
-		}
-	}
-	name := "the task's requester"
-	if len(who) > 0 {
-		name = strings.Join(who, " or ")
-	}
-	return fmt.Sprintf(actOnlyRequesterLine, name, maintainerHint(act)), false
-}
-
-// maintainerHint is where a maintainer takes act on GitHub instead.
-func maintainerHint(act string) string {
-	switch actGate(act) {
-	case gatePlan:
-		return "comment `/factory plan` on the issue"
-	case gateSplit:
-		return "comment `/factory split` or `/factory retry` on the issue"
-	case actRetry:
-		return "comment `/factory retry` on the issue"
-	default:
-		return "apply the `factory/stop` label on the issue"
-	}
 }
 
 // pauseSettled reports whether code leaves no decision for the pause card's openers to open: a

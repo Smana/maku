@@ -49,8 +49,12 @@ func (a *App) SocketEvent(ctx context.Context, payload []byte) {
 }
 
 // SocketInteractive is SocketRunner.OnInteractive: an interactive payload, the interaction JSON the
-// HTTP door receives form-encoded. It passes the same checks (acceptedPress) and the same dispatch.
+// HTTP door receives form-encoded. It handles native modal view_submissions and block_actions clicks
+// through the same checks and dispatch.
 func (a *App) SocketInteractive(ctx context.Context, payload []byte) {
+	if a.handleViewSubmissionSocket(ctx, payload) {
+		return
+	}
 	in, ok := a.acceptedPress([]byte(url.Values{"payload": {string(payload)}}.Encode()))
 	if !ok {
 		a.count(ctx, "interactions", "ignored")
