@@ -275,7 +275,7 @@ Turns RunLore's `knowledge-gap` issues into one untrusted task per run; a budget
 {{< /status-row >}}
 
 {{< status-row title="Policy demotions that survive restarts, and policy alerts" state="live" tag="v0.62.1" >}}
-A merged relaxation drops a live class to shadow (`reason: relaxed`) across restarts, until a tightening edit lifts it; three policy alerts show it.
+A merged relaxation drops a live class to shadow (`reason: relaxed`) until a tightening edit or recognised promotion pull request (repository authority) lifts it; three policy alerts show it.
 {{< status-refs >}}[Alerts]({{< relref "/docs/reference/alerts.md" >}}) · [Merge policies]({{< relref "/docs/operate/merge-policies.md#demotions" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#evening-tests){{< /status-refs >}}
 {{< /status-row >}}
 
