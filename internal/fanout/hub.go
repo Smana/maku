@@ -11,10 +11,13 @@
 package fanout
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"log/slog"
 	"math/big"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +25,16 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/store"
 )
+
+// MaxPresenceViewers caps how many distinct viewers are broadcast in one room's presence list.
+const MaxPresenceViewers = 20
+
+// Viewer identifies a human subscriber for ephemeral in-memory room presence.
+// A zero Viewer (empty Principal) subscribes without appearing in room presence (e.g. bridges).
+type Viewer struct {
+	Principal string
+	Login     string
+}
 
 // pageSize bounds one log read.
 const pageSize = 500
@@ -52,19 +65,24 @@ type Listener interface {
 
 // Sub is one viewer's feed. C carries the room's new events in seq order;
 // Dropped closes when the viewer fell behind by more than the budget or the
-// channel's capacity, and it must resume from its afterSeq (§4).
+// channel's capacity, and it must resume from its afterSeq (§4). Presence carries
+// coalesced updates whenever the room's distinct viewer list changes.
 type Sub struct {
-	C       <-chan envelope.Event
-	Dropped <-chan struct{}
+	C        <-chan envelope.Event
+	Dropped  <-chan struct{}
+	Presence <-chan []Viewer
 
-	room    string
-	c       chan envelope.Event
-	dropped chan struct{}
-	budget  int
+	room     string
+	viewer   Viewer
+	c        chan envelope.Event
+	dropped  chan struct{}
+	presence chan []Viewer
+	budget   int
 
-	mu      sync.Mutex
-	pending int
-	closed  bool
+	mu          sync.Mutex
+	pending     int
+	closed      bool
+	presenceSeq uint64
 }
 
 // Sent tells the hub the connection wrote ev, freeing its share of the budget.
@@ -98,12 +116,78 @@ func (s *Sub) drop() {
 	close(s.dropped)
 }
 
+// offerPresence delivers the latest viewer list without ever blocking: if an older unread update
+// sits in the 1-slot buffer it is replaced with the newer snapshot. seq guards against out-of-order
+// concurrent broadcasts overwriting a newer snapshot with an older one.
+func (s *Sub) offerPresence(seq uint64, viewers []Viewer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || seq < s.presenceSeq {
+		return
+	}
+	s.presenceSeq = seq
+	select {
+	case <-s.presence:
+	default:
+	}
+	select {
+	case s.presence <- viewers:
+	default:
+	}
+}
+
 // room is one subscribed room's state, guarded by Hub.mu.
 type room struct {
-	subs  map[*Sub]struct{}
-	last  int64 // the last seq offered to subs: the resume cursor
-	dirty bool  // the log may hold events after last
-	retry bool  // the last read failed: the next poll retries it, listener up or not
+	subs        map[*Sub]struct{}
+	presence    []Viewer
+	presenceSeq uint64
+	last        int64 // the last seq offered to subs: the resume cursor
+	dirty       bool  // the log may hold events after last
+	retry       bool  // the last read failed: the next poll retries it, listener up or not
+}
+
+// snapshotPresence returns up to MaxPresenceViewers distinct viewers currently subscribed to rm,
+// sorted deterministically (linked logins alphabetically, then unlinked principals). Must be
+// called with Hub.mu held.
+func (rm *room) snapshotPresence() []Viewer {
+	if len(rm.subs) == 0 {
+		return nil
+	}
+	byPrincipal := make(map[string]string, len(rm.subs))
+	for s := range rm.subs {
+		if s.viewer.Principal == "" {
+			continue
+		}
+		prev, seen := byPrincipal[s.viewer.Principal]
+		if !seen || (prev == "" && s.viewer.Login != "") {
+			byPrincipal[s.viewer.Principal] = s.viewer.Login
+		}
+	}
+	if len(byPrincipal) == 0 {
+		return nil
+	}
+	out := make([]Viewer, 0, len(byPrincipal))
+	for principal, login := range byPrincipal {
+		out = append(out, Viewer{Principal: principal, Login: login})
+	}
+	slices.SortFunc(out, func(a, b Viewer) int {
+		aEmpty, bEmpty := a.Login == "", b.Login == ""
+		if aEmpty != bEmpty {
+			if aEmpty {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(
+			cmp.Compare(strings.ToLower(a.Login), strings.ToLower(b.Login)),
+			cmp.Compare(a.Login, b.Login),
+			cmp.Compare(a.Principal, b.Principal),
+		)
+	})
+	if len(out) > MaxPresenceViewers {
+		out = out[:MaxPresenceViewers]
+	}
+	return out
 }
 
 // Hub fans one replica's rooms out to its viewers. Set the exported fields
@@ -140,10 +224,17 @@ func New(r Reader, l Listener, log *slog.Logger) *Hub {
 // Healthy reports whether the listener is in place, so notifications flow.
 func (h *Hub) Healthy() bool { return h.healthy.Load() }
 
-// Subscribe starts buffering the room's events after its current last seq. The
-// caller then reads the log up to its mark and drops buffered events at or below
-// it (§4 Replay, after OpenHands #4681).
+// Subscribe starts buffering the room's events after its current last seq without registering a
+// viewer in room presence (bridges and internal consumers). The caller then reads the log up to
+// its mark and drops buffered events at or below it (§4 Replay, after OpenHands #4681).
 func (h *Hub) Subscribe(ctx context.Context, roomID string) (*Sub, error) {
+	return h.SubscribeWithViewer(ctx, roomID, Viewer{})
+}
+
+// SubscribeWithViewer starts buffering the room's events like Subscribe and, when viewer.Principal
+// is non-empty, adds viewer to the room's ephemeral in-memory presence list, deduplicating tabs of
+// the same principal and broadcasting changes to other room subscribers without blocking.
+func (h *Hub) SubscribeWithViewer(ctx context.Context, roomID string, viewer Viewer) (*Sub, error) {
 	h.mu.Lock()
 	_, known := h.rooms[roomID]
 	h.mu.Unlock()
@@ -155,8 +246,13 @@ func (h *Hub) Subscribe(ctx context.Context, roomID string) (*Sub, error) {
 		}
 		last = st.LastSeq
 	}
-	c, d := make(chan envelope.Event, subChan), make(chan struct{})
-	s := &Sub{C: c, Dropped: d, room: roomID, c: c, dropped: d, budget: h.Budget}
+	c, d, p := make(chan envelope.Event, subChan), make(chan struct{}), make(chan []Viewer, 1)
+	s := &Sub{C: c, Dropped: d, Presence: p, room: roomID, viewer: viewer, c: c, dropped: d, presence: p, budget: h.Budget}
+	var (
+		targets   []*Sub
+		broadcast []Viewer
+		seq       uint64
+	)
 	h.mu.Lock()
 	rm, ok := h.rooms[roomID]
 	if !ok {
@@ -166,20 +262,72 @@ func (h *Hub) Subscribe(ctx context.Context, roomID string) (*Sub, error) {
 		h.rooms[roomID] = rm
 	}
 	rm.subs[s] = struct{}{}
+	if viewer.Principal != "" {
+		after := rm.snapshotPresence()
+		if !slices.Equal(rm.presence, after) {
+			rm.presence = after
+			rm.presenceSeq++
+			seq = rm.presenceSeq
+			broadcast = after
+			targets = make([]*Sub, 0, len(rm.subs)-1)
+			for other := range rm.subs {
+				if other != s {
+					targets = append(targets, other)
+				}
+			}
+		}
+	}
 	h.mu.Unlock()
+	for _, other := range targets {
+		other.offerPresence(seq, broadcast)
+	}
 	h.kick()
 	return s, nil
 }
 
-// Unsubscribe stops s. The room's last viewer leaving forgets the room.
-func (h *Hub) Unsubscribe(s *Sub) {
+// Presence returns the room's current deduplicated viewer list (up to MaxPresenceViewers, sorted).
+func (h *Hub) Presence(roomID string) []Viewer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	rm, ok := h.rooms[roomID]
+	if !ok || len(rm.presence) == 0 {
+		return nil
+	}
+	return slices.Clone(rm.presence)
+}
+
+// Unsubscribe stops s. The room's last viewer leaving forgets the room; otherwise, if removing s
+// changes the room's presence list, remaining subscribers receive the updated list.
+func (h *Hub) Unsubscribe(s *Sub) {
+	var (
+		targets   []*Sub
+		broadcast []Viewer
+		seq       uint64
+	)
+	h.mu.Lock()
 	if rm, ok := h.rooms[s.room]; ok {
-		delete(rm.subs, s)
-		if len(rm.subs) == 0 {
-			delete(h.rooms, s.room)
+		if _, present := rm.subs[s]; present {
+			delete(rm.subs, s)
+			if len(rm.subs) == 0 {
+				delete(h.rooms, s.room)
+			} else if s.viewer.Principal != "" {
+				after := rm.snapshotPresence()
+				if !slices.Equal(rm.presence, after) {
+					rm.presence = after
+					rm.presenceSeq++
+					seq = rm.presenceSeq
+					broadcast = after
+					targets = make([]*Sub, 0, len(rm.subs))
+					for other := range rm.subs {
+						targets = append(targets, other)
+					}
+				}
+			}
 		}
+	}
+	h.mu.Unlock()
+	for _, other := range targets {
+		other.offerPresence(seq, broadcast)
 	}
 }
 

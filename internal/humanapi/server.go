@@ -95,6 +95,8 @@ type Log interface {
 // Hub is the fan-out hub's subscription side; *fanout.Hub implements it.
 type Hub interface {
 	Subscribe(ctx context.Context, roomID string) (*fanout.Sub, error)
+	SubscribeWithViewer(ctx context.Context, roomID string, viewer fanout.Viewer) (*fanout.Sub, error)
+	Presence(roomID string) []fanout.Viewer
 	Unsubscribe(*fanout.Sub)
 }
 

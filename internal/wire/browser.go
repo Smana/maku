@@ -50,6 +50,12 @@ type You struct {
 	WebUI     bool   `json:"webUI"`
 }
 
+// Viewer is one human currently connected to a room's WebSocket on this replica.
+type Viewer struct {
+	Principal string `json:"principal"`
+	Login     string `json:"login,omitempty"`
+}
+
 // QueuedView is one message still queued for the next run.
 type QueuedView struct {
 	Ref    int64  `json:"ref"`
@@ -107,4 +113,5 @@ type ServerFrame struct {
 	Seq        int64           `json:"seq,omitempty"`
 	Rejected   string          `json:"rejected,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"` // e.g. a rendered AgentRun before SP3
+	Presence   []Viewer        `json:"presence,omitempty"`
 }
