@@ -1,6 +1,6 @@
 # Promotion for repository-held merge policies: design
 
-**Date:** 2026-12-19 · **Status:** design, direction chosen by the owner (maku opens the pull request, a maintainer merges it, the factory recognises the merge); the calls below are mine and each can be overturned · **Builds on:** [reusable merge policies](2026-11-12-reusable-merge-policies-design.md) (B5), [trust and usability](2026-11-24-merge-policies-trust-and-usability-design.md) (MT4), [correctness signals](2026-11-26-merge-policy-correctness-signals-design.md) (CS7), [local policy check](2026-11-29-local-policy-check-design.md), [approval moment and policy legibility](2026-12-09-approval-moment-and-policy-legibility-design.md) (D10, D11) · **Scope:** `internal/factory/promote` (`Open` on a repository-held class, a new `Recognizer`), `internal/factory/mergepolicy` (`LiftDemotion` guard), `internal/factory/evidence` (`ProposeLift`, the report's proposal), `api/factory/v1alpha1` (`RepositoryStatus.promotions`), `internal/factory/statuswriter` (keeps them), `internal/factory/fmetrics`, `internal/humanapi` (promotion status), `internal/app/maku_policy_online.go`, `web/src/class-card.ts`, and the merge-policy reader pages. **Not here:** the central path (RP9), new evidence rules, removing repository authority (the 11-24 spec's open v5 question).
+**Date:** 2026-12-19 · **Status:** approved by the owner on 2026-12-19 (maku opens the pull request, a maintainer merges it, the factory recognises the merge); both open points settled, see the end · **Builds on:** [reusable merge policies](2026-11-12-reusable-merge-policies-design.md) (B5), [trust and usability](2026-11-24-merge-policies-trust-and-usability-design.md) (MT4), [correctness signals](2026-11-26-merge-policy-correctness-signals-design.md) (CS7), [local policy check](2026-11-29-local-policy-check-design.md), [approval moment and policy legibility](2026-12-09-approval-moment-and-policy-legibility-design.md) (D10, D11) · **Scope:** `internal/factory/promote` (`Open` on a repository-held class, a new `Recognizer`), `internal/factory/mergepolicy` (`LiftDemotion` guard), `internal/factory/evidence` (`ProposeLift`, the report's proposal), `api/factory/v1alpha1` (`RepositoryStatus.promotions`), `internal/factory/statuswriter` (keeps them), `internal/factory/fmetrics`, `internal/humanapi` (promotion status), `internal/app/maku_policy_online.go`, `web/src/class-card.ts`, and the merge-policy reader pages. **Not here:** the central path (RP9), new evidence rules, removing repository authority (the 11-24 spec's open v5 question).
 
 File and line references are as of `78ef836a`.
 
@@ -76,7 +76,7 @@ sequenceDiagram
 
 | # | Assumption | Why |
 |---|---|---|
-| A1 | A lift counts the class's evidence as `ShadowUnder` does today: decisions recorded under a policy at least as tight as the relaxed one count | It matches the central path, where a relaxed live binding goes live as soon as its GitOps merge lands, with no fresh evidence. A stricter rule is an evidence-design change (open point 1) |
+| A1 | A lift counts the class's evidence as `ShadowUnder` does today: decisions recorded under a policy at least as tight as the relaxed one count | It matches the central path, where a relaxed live binding goes live as soon as its GitOps merge lands, with no fresh evidence. Confirmed by the owner (decision 1) |
 | A2 | No promotion TTL. RP6's merge-time veto check covers a PR left open for a long time | It is one fewer timer, and evidence only grows stale through vetoes |
 | A3 | The recognizer runs every fence period (5 min), is kicked by `OnDemotionChange`, and reads only PRs with an `open` or `merged`-but-unrecognised intent | GitHub reads stay bounded by the open promotions, a handful per repository |
 | A4 | `maku/config` (`reconciler/configcheck.go`) is unchanged on the promotion PR. It lints the file and does not judge structure | Nothing in it would mislead the maintainer |
@@ -186,9 +186,11 @@ Table-driven, with the fake forge and controller-runtime's fake client. Case nam
 2. `Open` on a repository-held class (raise), `bodyFor`, `Status`, metric `opened`. M.
 3. `Recognizer`, the outcomes and their metric, PR comments. M.
 4. `ProposeLift` and the report's lift proposal. S.
-5. The card, `explain`, `promote` and the reader pages; the live check on gcp-0. S.
+5. The card, `explain`, `promote` and the reader pages, the optional `factory/promote-*` ruleset among them; the live check on gcp-0. S.
 
-## Open points
+## Decisions on the open points
 
-1. Should a lift count only agreed decisions recorded under the relaxed form (A1), so that old evidence from a tighter version cannot carry a relaxation live?
-2. Should the docs recommend a ruleset that restricts `factory/promote-*` pushes to the writer App? Recognition does not rely on it (RP2.3). It would only spare maintainers a `changed` PR.
+Settled by the owner on 2026-12-19:
+
+1. **A lift counts evidence as A1 states.** Agreed decisions recorded under a policy at least as tight as the relaxed one count, the same rule as the central path. No evidence-design change.
+2. **The ruleset is recommended, not required.** The merge-policy operate page describes an optional ruleset that lets only the writer App push `factory/promote-*`. Recognition never relies on it (RP2.3), and `Open` does not check for it.
