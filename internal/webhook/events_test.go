@@ -506,6 +506,21 @@ func TestTeamCommentEvent(t *testing.T) {
 		{"via web emits", commentEv(6, "web"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":6}`},
 		{"via cli emits", commentEv(7, "cli"), `{"type":"room.team_comment","room":"aaaaaaaa","repo":"Smana/ai-native-ref","seq":7}`},
 		{"via slack suppressed", commentEv(8, "slack"), ""},
+		{"agent actor team_comment ignored", func() envelope.Event {
+			ev := commentEv(12, "web")
+			ev.Actor = envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:7f3cq2xz"}
+			return ev
+		}(), ""},
+		{"system actor team_comment ignored", func() envelope.Event {
+			ev := commentEv(13, "web")
+			ev.Actor = envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"}
+			return ev
+		}(), ""},
+		{"empty actor team_comment ignored", func() envelope.Event {
+			ev := commentEv(14, "web")
+			ev.Actor = envelope.Actor{}
+			return ev
+		}(), ""},
 		{"chat message ignored", envelope.Event{RoomID: "aaaaaaaa", Seq: 9, Type: envelope.Message,
 			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: secret, Delivery: envelope.DeliveryNone})}, ""},
 		{"task_amended ignored", envelope.Event{RoomID: "aaaaaaaa", Seq: 10, Type: envelope.Message,

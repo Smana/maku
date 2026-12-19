@@ -480,6 +480,20 @@ func TestReadRoomExcludesTeamComments(t *testing.T) {
 	if len(onlyTeam.Events) != 0 || onlyTeam.Last != 4 {
 		t.Fatalf("only team_comment page = %+v, want 0 events and lastSeq 4", onlyTeam)
 	}
+
+	// Malformed message payloads fail closed while advancing lastSeq.
+	badLog := &memLog{
+		drafts: []envelope.Draft{
+			{Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+				Payload: json.RawMessage(`{malformed`)},
+			{Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"},
+				Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "ok", Delivery: envelope.DeliveryNone})},
+		},
+	}
+	res := read(t, badLog, `{"sinceSeq":0}`)
+	if res.Last != 2 || len(res.Events) != 1 || res.Events[0].Seq != 2 {
+		t.Fatalf("malformed payload read = %+v, want only seq 2 with lastSeq 2", res)
+	}
 }
 
 func TestRolesMatchTheSpecTable(t *testing.T) {

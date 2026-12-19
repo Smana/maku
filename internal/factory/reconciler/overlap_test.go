@@ -495,3 +495,38 @@ func TestOverlapExcludesRoutineAndScheduleTasks(t *testing.T) {
 		})
 	}
 }
+
+// D4: taskOverlapEvaluator.readRooms must exclude human team_comment messages (and undecodable
+// message payloads) from OverlapCandidate.Evidence while retaining handoffs and agent chat.
+func TestOverlapReadRoomsExcludesTeamComments(t *testing.T) {
+	const secret = "TEAM_ONLY_OVERLAP_SECRET"
+	existing := overlapTask("aaaaaaa2", "issue", "Smana/cloud-native-ref", "Fix the link.")
+	existing.Status.Phase = v1alpha1.PhaseImplementing
+	existing.Status.RoomRef = existing.Name
+	current := overlapTask("bbbbbbb3", "issue", "Smana/cloud-native-ref", "fix THE link")
+	g := newRig(t, current, existing)
+	g.log.evs = []envelope.Event{
+		{Seq: 1, RunID: "ccccccc4", Type: envelope.Handoff,
+			Payload: envelope.Must(envelope.HandoffPayload{FromRole: "implementer", ToRole: "reviewer", Summary: "prior handoff summary", Commit: strings.Repeat("a", 40)})},
+		{Seq: 2, RunID: "ccccccc4", Type: envelope.Message,
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "prior chat evidence"})},
+		{Seq: 3, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:alice"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindTeamComment, Text: secret, Delivery: envelope.DeliveryNone, Via: "web", Mentions: []string{"bob"}})},
+		{Seq: 4, Type: envelope.Message, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"},
+			Payload: []byte(`{malformed`)},
+	}
+	candidates := []intake.OverlapCandidate{{
+		Match: v1alpha1.OverlapMatch{Task: existing.Name},
+	}}
+	eval := taskOverlapEvaluator{r: g.r}
+	eval.readRooms(t.Context(), candidates, map[string]*v1alpha1.Task{existing.Name: existing}, map[string]string{}, func(string) {}, func(string) {})
+	joined := strings.Join(candidates[0].Evidence, "\n")
+	if strings.Contains(joined, secret) || strings.Contains(joined, "team_comment") || strings.Contains(joined, "malformed") {
+		t.Fatalf("overlap room evidence leaked team_comment or malformed payload: %q", joined)
+	}
+	for _, want := range []string{"prior handoff summary", "prior chat evidence"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("overlap room evidence missing %q: %q", want, joined)
+		}
+	}
+}

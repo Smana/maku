@@ -200,6 +200,9 @@ func (t *Tracker) events(room, repo string, ev envelope.Event) []Event {
 		return []Event{{Type: "room.approval_closed", Room: room, ApprovalID: p.ApprovalID, Decision: p.Decision}}
 	}
 	if ev.Type == envelope.Message {
+		if ev.Actor.Kind != envelope.ActorHuman {
+			return nil
+		}
 		var p struct {
 			Kind envelope.MessageKind `json:"kind"`
 			Via  string               `json:"via"`

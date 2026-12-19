@@ -469,6 +469,7 @@ func TestMessagePayload_KindTeamCommentValidation(t *testing.T) {
 		ok   bool
 	}{
 		{"minimal valid comment", MessagePayload{Kind: KindTeamComment, Text: "looks good", Delivery: DeliveryNone}, true},
+		{"newlines tabs and crlf allowed", MessagePayload{Kind: KindTeamComment, Text: "line1\n\tline2\r\n✓ 日本語", Delivery: DeliveryNone}, true},
 		{"at max human message bound", MessagePayload{Kind: KindTeamComment, Text: strings.Repeat("x", MaxHumanMessage), Delivery: DeliveryNone}, true},
 		{"via web", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "web"}, true},
 		{"via slack", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "slack"}, true},
@@ -502,6 +503,12 @@ func TestMessagePayload_KindTeamCommentValidation(t *testing.T) {
 		{"whitespace text refused", MessagePayload{Kind: KindTeamComment, Text: " \t\n ", Delivery: DeliveryNone}, false},
 		{"oversized text refused", MessagePayload{Kind: KindTeamComment, Text: strings.Repeat("x", MaxHumanMessage+1), Delivery: DeliveryNone}, false},
 		{"invalid utf8 text refused", MessagePayload{Kind: KindTeamComment, Text: "\xff", Delivery: DeliveryNone}, false},
+		{"text with nul refused", MessagePayload{Kind: KindTeamComment, Text: "hi\x00there", Delivery: DeliveryNone}, false},
+		{"text with esc refused", MessagePayload{Kind: KindTeamComment, Text: "hi\x1b[31mred", Delivery: DeliveryNone}, false},
+		{"text with del refused", MessagePayload{Kind: KindTeamComment, Text: "hi\x7fthere", Delivery: DeliveryNone}, false},
+		{"text with c1 control refused", MessagePayload{Kind: KindTeamComment, Text: "hi\u009b31m", Delivery: DeliveryNone}, false},
+		{"text with bidi override refused", MessagePayload{Kind: KindTeamComment, Text: "hi\u202ethere", Delivery: DeliveryNone}, false},
+		{"text with zwsp refused", MessagePayload{Kind: KindTeamComment, Text: "hi\u200bthere", Delivery: DeliveryNone}, false},
 		{"signed proof accepted", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Proof: ProofSigned}, true},
 		{"unsigned proof accepted", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Proof: ProofUnsigned}, true},
 		{"unknown proof refused", MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Proof: "forged"}, false},
@@ -511,6 +518,13 @@ func TestMessagePayload_KindTeamCommentValidation(t *testing.T) {
 				t.Fatalf("ValidateTeamComment() = %v, want ok %v", err, c.ok)
 			}
 		})
+	}
+	// Error strings must stay closed and never echo untrusted via or mention values.
+	if err := (MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Via: "UNTRUSTED_VIA"}).ValidateTeamComment(); err == nil || strings.Contains(err.Error(), "UNTRUSTED_VIA") {
+		t.Fatalf("invalid via error echoed untrusted value or passed: %v", err)
+	}
+	if err := (MessagePayload{Kind: KindTeamComment, Text: "hi", Delivery: DeliveryNone, Mentions: []string{"UNTRUSTED_LOGIN!!"}}).ValidateTeamComment(); err == nil || strings.Contains(err.Error(), "UNTRUSTED_LOGIN") {
+		t.Fatalf("invalid mention error echoed untrusted value or passed: %v", err)
 	}
 }
 
@@ -559,6 +573,10 @@ func TestExtractMentions(t *testing.T) {
 		{"ignores emails", "email a@b.com, foo.bar@baz.io, user+tag@example.com, git@github.com:org/repo, tool@v1.2.3", nil},
 		{"ignores email-like prefixes and double at", "foo_@alice foo-@bob foo.@carol foo/@dave @@eve", nil},
 		{"ignores dotted host scoped team underscore and bot", "see @example.com @types/node @org/team @alice_bob @dependabot[bot]", nil},
+		{"ignores nfd combining mark email and trailing combining mark", "jose\u0301@alice and @bob\u0301", nil},
+		{"ignores invalid utf8 boundaries", "\xff@alice and @bob\xff", nil},
+		{"ignores zero-width and bidi boundaries", "foo\u200b@alice and @bob\u200b and \u202e@carol", nil},
+		{"ignores dotted non-ascii and dotted underscore", "see @alice.日本語 and @bob._foo", nil},
 		{"ignores invalid logins", "bad @ @-alice @alice- @a--b @" + login40, nil},
 		{"accepts 39-char login", "cc @" + login39, []string{login39}},
 		{"ignores inline code spans", "check `@alice` and ``@bob`` and ```@carol``` and `` `@dave` `` then @eve", []string{"eve"}},

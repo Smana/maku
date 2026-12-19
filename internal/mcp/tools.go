@@ -335,7 +335,7 @@ func isAgentReadable(e envelope.Event) bool {
 		var p struct {
 			Kind envelope.MessageKind `json:"kind"`
 		}
-		if json.Unmarshal(e.Payload, &p) == nil && p.Kind == envelope.KindTeamComment {
+		if json.Unmarshal(e.Payload, &p) != nil || p.Kind == envelope.KindTeamComment {
 			return false
 		}
 		return true

@@ -135,19 +135,22 @@ func validMentionLogin(s string) bool {
 }
 
 // ValidateTeamComment refuses a payload that is not a team_comment delivered to no run,
-// with non-empty valid UTF-8 text of at most MaxHumanMessage bytes, an optional known via
-// surface ("web", "slack", "cli"), at most MaxTeamMentions valid GitHub user logins, and
-// an optional plain externalId of at most MaxExternalID bytes.
+// with non-empty valid UTF-8 text of at most MaxHumanMessage bytes (no control or format chars
+// other than tab, newline and carriage return), an optional known via surface ("web", "slack",
+// "cli"), at most MaxTeamMentions valid GitHub user logins, and an optional plain externalId of
+// at most MaxExternalID bytes. Error messages stay closed and never echo untrusted input.
 func (p MessagePayload) ValidateTeamComment() error {
 	switch {
 	case p.Kind != KindTeamComment:
-		return fmt.Errorf("message kind %q is not %s", p.Kind, KindTeamComment)
+		return errors.New("message kind is not team_comment")
 	case p.Delivery != DeliveryNone:
 		return errors.New("a team comment is delivered to no run")
 	case strings.TrimSpace(p.Text) == "" || len(p.Text) > MaxHumanMessage || !utf8.ValidString(p.Text):
 		return fmt.Errorf("a team comment is 1 to %d bytes of UTF-8 text", MaxHumanMessage)
+	case strings.ContainsFunc(p.Text, func(r rune) bool { return Control(r) && r != '\r' }):
+		return errors.New("a team comment contains disallowed control or format characters")
 	case !validCommentVia(p.Via):
-		return fmt.Errorf("a team comment's via %q is web, slack or cli", p.Via)
+		return errors.New("a team comment's via must be web, slack, or cli")
 	case len(p.Mentions) > MaxTeamMentions:
 		return fmt.Errorf("a team comment has at most %d mentions", MaxTeamMentions)
 	case !plainPartText(p.ExternalID, MaxExternalID):
@@ -157,7 +160,7 @@ func (p MessagePayload) ValidateTeamComment() error {
 	}
 	for _, m := range p.Mentions {
 		if !validMentionLogin(m) {
-			return fmt.Errorf("a team comment mention %q is not a GitHub login", m)
+			return errors.New("a team comment mention must be a valid GitHub login")
 		}
 	}
 	return nil
@@ -225,7 +228,7 @@ func isLoginChar(b byte) bool {
 
 func validMentionBefore(prefix string) bool {
 	r, _ := utf8.DecodeLastRuneInString(prefix)
-	if unicode.IsLetter(r) || unicode.IsDigit(r) {
+	if r == utf8.RuneError || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || Control(r) {
 		return false
 	}
 	switch r {
@@ -240,14 +243,18 @@ func validMentionAfter(rest string) bool {
 		return true
 	}
 	r, _ := utf8.DecodeRuneInString(rest)
-	if unicode.IsLetter(r) || unicode.IsDigit(r) {
+	if r == utf8.RuneError || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || (Control(r) && r != '\r') {
 		return false
 	}
 	switch r {
 	case '_', '@', '/', '[':
 		return false
 	case '.':
-		return len(rest) == 1 || !isASCIIAlnum(rest[1])
+		if len(rest) == 1 {
+			return true
+		}
+		next, _ := utf8.DecodeRuneInString(rest[1:])
+		return next != utf8.RuneError && !unicode.IsLetter(next) && !unicode.IsDigit(next) && !unicode.IsMark(next) && next != '_'
 	}
 	return true
 }

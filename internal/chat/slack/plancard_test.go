@@ -750,3 +750,18 @@ func TestLoopStandingRefusalLines(t *testing.T) {
 		}
 	}
 }
+
+// D9: receiving room.team_comment during an active pause must not settle a.pauses, or a redelivered
+// waiting_for_human webhook would post a duplicate pause card.
+func TestTeamCommentDoesNotSettlePauseCard(t *testing.T) {
+	rig, _ := pauseRig(t, "plan_review", "plan", "split")
+	rig.webhook(pauseEvent("plan_review"))
+	if got := len(rig.posts()); got != 1 {
+		t.Fatalf("initial pause posts = %d, want 1", got)
+	}
+	rig.webhook(`{"type":"room.team_comment","room":"` + answerRoom + `","repo":"Smana/ai-native-ref","seq":42}`)
+	rig.webhook(pauseEvent("plan_review"))
+	if got := len(rig.posts()); got != 1 {
+		t.Fatalf("posts after team_comment + redelivered pause = %d, want 1 (pause must stay settled=false)", got)
+	}
+}
