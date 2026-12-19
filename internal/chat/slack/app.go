@@ -90,7 +90,7 @@ type BrokerAPI interface {
 	Home(ctx context.Context, team, user string) (chat.Home, error)
 	// Project reads one Lock-3 filtered project view for the App's sponsored principal
 	// (GET /api/chat/projects/{id}, D11).
-	Project(ctx context.Context, id string) (chat.ChatProject, error)
+	Project(ctx context.Context, id string) (chat.Project, error)
 	// GetComment and PostComment sync KindTeamComment entries bidirectionally between Maku Team
 	// and bound Slack threads (GET /api/chat/comments/{room}/{seq}, POST /api/chat/comments, D9, D17).
 	GetComment(ctx context.Context, room string, seq int64) (chat.Comment, error)

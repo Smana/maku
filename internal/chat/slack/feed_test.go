@@ -19,7 +19,7 @@ type feedTestBroker struct {
 	BrokerAPI
 	task     TaskResult
 	taskErr  error
-	projects map[string]chat.ChatProject
+	projects map[string]chat.Project
 	projErr  error
 }
 
@@ -30,14 +30,14 @@ func (b *feedTestBroker) Task(context.Context, string) (TaskResult, error) {
 	return b.task, nil
 }
 
-func (b *feedTestBroker) Project(_ context.Context, id string) (chat.ChatProject, error) {
+func (b *feedTestBroker) Project(_ context.Context, id string) (chat.Project, error) {
 	if b.projErr != nil {
-		return chat.ChatProject{}, b.projErr
+		return chat.Project{}, b.projErr
 	}
 	if p, ok := b.projects[id]; ok {
 		return p, nil
 	}
-	return chat.ChatProject{}, &chat.RouteError{Status: 404, Code: "not_found"}
+	return chat.Project{}, &chat.RouteError{Status: 404, Code: "not_found"}
 }
 
 func sampleFeedSummary() summary.Summary {
@@ -76,7 +76,7 @@ func TestUniversalFeed_AllModeOpensAndUpdatesRootInPlace(t *testing.T) {
 	fb := &feedTestBroker{
 		BrokerAPI: rig.broker,
 		task:      taskFromSummary(sum, summaryChangeSet()),
-		projects: map[string]chat.ChatProject{
+		projects: map[string]chat.Project{
 			"pppppppp": {
 				View: projectwire.View{
 					Schema:   projectwire.Schema,
@@ -358,7 +358,7 @@ func TestUniversalFeed_SyncOffOmitsMirrorFooterAndPrivateProjectHidden(t *testin
 	rig.app.Broker = &feedTestBroker{
 		BrokerAPI: rig.broker,
 		task:      taskFromSummary(sum, summaryChangeSet()),
-		projects: map[string]chat.ChatProject{
+		projects: map[string]chat.Project{
 			"pppppppp": {
 				View:    projectwire.View{ID: "pppppppp", Title: "Secret Project"},
 				Private: true,

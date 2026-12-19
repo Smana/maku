@@ -181,13 +181,6 @@ func (c Channel) syncTeamComments() bool {
 	return c.feedMode() != FeedModeOff
 }
 
-func (c Channel) projectCards() bool {
-	if c.ProjectCards != nil {
-		return *c.ProjectCards
-	}
-	return c.feedMode() != FeedModeOff
-}
-
 // actsOn reports whether act (one of intentActionNames) is turned on in this channel's
 // intentActions, independent of the channel's intents switch.
 func (c Channel) actsOn(act string) bool { return slices.Contains(c.IntentActions, act) }

@@ -104,8 +104,8 @@ func (b *stubBroker) Task(context.Context, string) (TaskResult, error) {
 
 func (b *stubBroker) Inbox(context.Context, string) ([]summary.Need, error) { return nil, nil }
 
-func (b *stubBroker) Project(context.Context, string) (chat.ChatProject, error) {
-	return chat.ChatProject{}, &chat.RouteError{Status: 404, Code: "not_found"}
+func (b *stubBroker) Project(context.Context, string) (chat.Project, error) {
+	return chat.Project{}, &chat.RouteError{Status: 404, Code: "not_found"}
 }
 
 func (b *stubBroker) GetComment(context.Context, string, int64) (chat.Comment, error) {
