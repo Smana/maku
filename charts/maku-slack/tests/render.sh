@@ -93,8 +93,8 @@ cfgof >"$tmp/dm.yaml"
 yq -o=json -I0 '.' "$tmp/dm.yaml" | jq -e '(has("channels") | not) and .dmFeedChannel == "C0123FEED" and .allowUnsignedDecisions == true and .confirmTTL == "5m"' >/dev/null ||
   { echo "FAIL: DM only: no channels, dmFeedChannel, allowUnsignedDecisions and confirmTTL verbatim" >&2; fail=1; }
 # intents: a YAML 1.1 on/off (a bool once Helm reads it) renders back as the quoted word
-printf '%s\n' 'config:' '  channels:' '    C0123ON: {repositories: [owner/repo], maxCostUSD: 2, intents: on}' \
-  '    C0123OFF: {repositories: [owner/repo], maxCostUSD: 2, intents: off}' '    C0123SH: {repositories: [owner/repo], maxCostUSD: 2, intents: shadow}' >"$tmp/intents-values.yaml"
+printf '%s\n' 'config:' '  channels:' '    C0123ON: {repositories: [owner/repo-on], maxCostUSD: 2, intents: on}' \
+  '    C0123OFF: {repositories: [owner/repo-off], maxCostUSD: 2, intents: off}' '    C0123SH: {repositories: [owner/repo-sh], maxCostUSD: 2, intents: shadow}' >"$tmp/intents-values.yaml"
 out="$(helm template s . -n agent-system "${base[@]:0:8}" -f "$tmp/intents-values.yaml")"
 cfgof >"$tmp/intents.yaml"
 for want in 'intents: "on"' 'intents: "off"' 'intents: shadow'; do
