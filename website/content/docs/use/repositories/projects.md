@@ -87,9 +87,14 @@ From a terminal or your coding agent:
 
 | You want | Terminal | Coding agent |
 |---|---|---|
-| The projects you can see | `maku projects` (`--closed` adds the closed ones) | Ask "which Maku projects can I see?" |
-| A project's rooms | `maku rooms --project acme/platform#412` | `rooms_list` with `project` |
-| What needs you in it | `maku needs --project acme/platform#412` | `inbox` with `project` |
+| The projects you can see | `maku projects` (`--closed` adds the closed ones) | `project` with no arguments (or `{closed: true}`) |
+| One project's consolidated view (progress, authors, PRs, needs, cost) | `maku project acme/platform#412` | `project` with `project: "acme/platform#412"` |
+| Follow live across the project's open rooms | `maku watch --project acme/platform#412` | `wait` with `project: "acme/platform#412"` (watches up to 20 open tasks, including teammates', and wakes on needs, PRs, endings or `@mentions`) |
+| Follow or unfollow the project | `maku follow acme/platform#412` · `maku unfollow acme/platform#412` | — |
+| A project's rooms (or followed rooms) | `maku rooms --project acme/platform#412` · `maku rooms --following` | `rooms_list` with `project` (includes `By @login` and `following`) |
+| What needs you or your team in it | `maku needs --project acme/platform#412` (`--team` adds teammate blockers) | `inbox` with `project` (and `scope: "team"` for teammate blockers) |
+
+`task` also shows who started each task (`By @login`) and the latest three `Team` comments as read-only untrusted context. To post a `Team` comment yourself, use the web UI, Slack or `maku comment <room> "<text>"`: coding agents never post into `Team` or Slack.
 
 ## 5. Close it
 

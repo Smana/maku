@@ -62,13 +62,15 @@ and asks `File and start? [y/N]`. On yes it files the issue with your `gh` and l
 
 | Command | Shows |
 |---|---|
-| `maku needs [--since …] [--repo …] [--project …]` | Everything waiting for you, in one order, each with its one action and where it happens |
-| `maku rooms [--mine] [--needs-me] [--all] [--project …]` | The rooms you can read, with each task's issue, phase and pull request |
+| `maku needs [--since …] [--repo …] [--project …] [--team]` | Everything waiting for you (including unread `@mentions`), in one order, each with its one action and where it happens; `--team` adds open teammate needs you can unblock |
+| `maku rooms [--mine] [--needs-me] [--following] [--all] [--project …]` | The rooms you can read, with each task's issue, author (`By`), phase and pull request; `--following` keeps rooms you follow directly or through a followed project |
 | `maku projects [--closed]` | The [projects]({{< relref "/docs/use/repositories/projects.md" >}}) you can see |
+| `maku project <project>` | One project's consolidated view: progress, members by repository with authors, PRs, needs and cost |
 | `maku status <room>` | Where a room stands, what needs you, the agents' notes |
 | `maku why <room>` | Why the task stopped, in words, then what to do next |
 | `maku changes <room>` | What changed since your last call (the first call: 24 hours) |
-| `maku watch <room>` | Follows the room live |
+| `maku watch <room>` · `watch --project <project>` | Follows one room live, or multiplexes up to 20 open rooms of a project (`[repo#issue @author]` prefixes) for phase changes, PRs, needs and Team comments |
+| `maku follow [--project] <target>` · `unfollow [--project] <target>` | Follows or stops following a room or project |
 | `maku checkout <room>` | The `agent/<room>` branch in a new worktree beside your checkout, asking before files that run code |
 
 `needs` and `changes` remember where you left off, so after time away `maku needs` shows only what
