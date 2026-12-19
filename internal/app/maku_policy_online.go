@@ -395,6 +395,7 @@ var promoteWords = map[string]string{
 	"requester_too_long":      "your principal is longer than the 64 characters a promotion records: promote from an account with a shorter principal",
 	"promotion_unavailable":   "the factory could not be reached, or refused for a reason that is not about the promotion: retry later; if it persists, check the factory's logs and its connection to the broker",
 	"not_promotable":          "only a served shadow policy, or a demoted one on a repository that keeps its own file, is promotable: read the policy with maku policy explain",
+	"evidence_pending":        "the evidence is still being read from GitHub: wait for it, then retry",
 }
 
 // vetoCodeRE is a veto reason the terminal may show as it is: a code, never free text.

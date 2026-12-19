@@ -509,7 +509,7 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 // (RP5, RP12, RP13). Its auth and plumbing refusals are the broker's to answer, never the page's.
 var forwardedPromotion = map[string]bool{"policy_moving": true, "no_write_connection": true, "promotion_superseded": true,
 	"promotion_branch_exists": true, "no_repository_object": true, "requester_too_long": true, "not_eligible": true,
-	"not_promotable": true, "promotion_unavailable": true}
+	"not_promotable": true, "promotion_unavailable": true, "evidence_pending": true}
 
 // promotionRefused answers a promotion the factory opened nothing for: a forwardedPromotion code
 // with the factory's status, a not_eligible with its blockers; anything else is

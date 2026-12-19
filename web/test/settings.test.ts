@@ -108,6 +108,7 @@ describe("evidence", () => {
     ["no_repository_object", /Serve the repository from a Repository/],
     ["requester_too_long", /64 characters.*shorter principal/],
     ["promotion_unavailable", /Retry later.*factory's logs/],
+    ["evidence_pending", /still being read from GitHub.*then retry/],
   ])("says the promotion refusal %s in words, with its next step", (code, words) => {
     expect(explain(code)).toMatch(words);
     expect(explain(code)).not.toContain("Refused:");

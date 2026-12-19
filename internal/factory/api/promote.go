@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -60,8 +61,14 @@ func (s *Server) policyPromote(w http.ResponseWriter, r *http.Request) {
 	out, err := s.Editor.Promote(r.Context(), repo, in.Class, p.ID, in.Minimum)
 	if err != nil {
 		code, reason, blockers := promoteRefusal(err)
+		// The code only, never the error's text, which can echo a policy file's values (DigestOf). A
+		// refusal is routine, at warn; promotion_unavailable is the factory failing, an error.
 		if s.Log != nil {
-			s.Log.ErrorContext(r.Context(), "policy promote: "+reason, "repository", repo, "class", in.Class, "error", err)
+			level := slog.LevelWarn
+			if reason == reasonPromotionUnavailable {
+				level = slog.LevelError
+			}
+			s.Log.Log(r.Context(), level, "policy promote: "+reason, "repository", repo, "class", in.Class, "code", reason)
 		}
 		if blockers != nil {
 			reply(w, code, map[string]any{"error": reason, "blockers": blockers})
@@ -146,9 +153,15 @@ func promoteRefusal(err error) (code int, reason string, blockers []string) {
 		return http.StatusServiceUnavailable, "no_repository_object", nil
 	case errors.Is(err, promote.ErrRequesterTooLong):
 		return http.StatusBadRequest, "requester_too_long", nil
+	case errors.Is(err, promote.ErrEvidencePending):
+		return http.StatusConflict, "evidence_pending", nil
 	}
-	return http.StatusServiceUnavailable, "promotion_unavailable", nil
+	return http.StatusServiceUnavailable, reasonPromotionUnavailable, nil
 }
+
+// reasonPromotionUnavailable is a promotion the factory failed to open for a reason that is not
+// about the promotion.
+const reasonPromotionUnavailable = "promotion_unavailable"
 
 // policyPromotionStatus reads the PR and served-mode facts that close a promotion record.
 func (s *Server) policyPromotionStatus(w http.ResponseWriter, r *http.Request) {

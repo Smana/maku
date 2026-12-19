@@ -101,6 +101,8 @@ var (
 	ErrNoRepositoryObject  = errors.New("no Repository object records the repository's promotions")
 	ErrRequesterTooLong    = errors.New("the requester's principal is longer than a promotion intent keeps")
 	ErrPromotionSuperseded = errors.New("another request or the recognizer moved the promotion on while this one opened it")
+	// ErrEvidencePending is a class whose evidence (or proposal) is not read yet: retry once it is.
+	ErrEvidencePending = errors.New("promotion evidence is pending")
 )
 
 // maxRequestedBy is PromotionIntent.requestedBy's MaxLength, which counts characters, not bytes.
@@ -203,7 +205,7 @@ func (s *Service) class(ctx context.Context, repository, class string) (*config.
 		return nil, evidence.ClassReport{}, evidence.Report{}, err
 	}
 	if c.Proposal == nil || c.Evidence == nil || rep.EvidenceAt == nil {
-		return nil, evidence.ClassReport{}, evidence.Report{}, errors.New("promotion evidence is pending")
+		return nil, evidence.ClassReport{}, evidence.Report{}, ErrEvidencePending
 	}
 	return cfg, c, rep, nil
 }
@@ -314,7 +316,7 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 		return Result{}, err
 	}
 	if c.Evidence == nil || rep.EvidenceAt == nil {
-		return Result{}, errors.New("promotion evidence is pending")
+		return Result{}, ErrEvidencePending
 	}
 	threshold, err := thresholdOf(req.Minimum, c, rep)
 	if err != nil {

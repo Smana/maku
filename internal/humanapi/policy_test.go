@@ -926,6 +926,7 @@ func TestPromotionForwardsOnlyThePromotionRefusals(t *testing.T) {
 		"no_repository_object is forwarded":    {refused(http.StatusServiceUnavailable, "no_repository_object"), http.StatusServiceUnavailable, `{"error":"no_repository_object"}`, ""},
 		"requester_too_long is forwarded":      {refused(http.StatusBadRequest, "requester_too_long"), http.StatusBadRequest, `{"error":"requester_too_long"}`, ""},
 		"not_promotable is forwarded":          {refused(http.StatusConflict, "not_promotable"), http.StatusConflict, `{"error":"not_promotable"}`, ""},
+		"evidence_pending is forwarded":        {refused(http.StatusConflict, "evidence_pending"), http.StatusConflict, `{"error":"evidence_pending"}`, ""},
 		"the factory's promotion_unavailable is forwarded": {refused(http.StatusServiceUnavailable, "promotion_unavailable"),
 			http.StatusServiceUnavailable, unavailable, ""},
 		"not_eligible is forwarded with its blockers": {refused(http.StatusConflict, "not_eligible", "below_minimum", "no_drill"),

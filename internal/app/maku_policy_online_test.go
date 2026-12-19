@@ -392,7 +392,8 @@ var promoteRefusals = map[string]string{
 	"down":       `{"error":"promotion_unavailable"}`,
 	"live":       `{"error":"not_promotable"}`,
 	"blocked":    `{"error":"not_eligible","blockers":["below_minimum","bad_outcome","no_drill"]}`,
-	"other":      `{"error":"evidence_pending"}`,
+	"pending":    `{"error":"evidence_pending"}`,
+	"other":      `{"error":"brand_new_code"}`,
 }
 
 // RP5, RP12, RP13: each promotion refusal reads as the cause and the next step, the reference
@@ -413,7 +414,8 @@ func TestPolicyPromoteRefusalsInWords(t *testing.T) {
 		{"live", []string{"only a served shadow policy", "maku policy explain"}},
 		{"blocked", []string{"not eligible for promotion yet", "Needs more decisions you agree with. Merge unchanged the pull requests it would have merged.",
 			"Wrong calls among its recent merges.", "No rollback drill on this repository yet. Run `maku policy drill owner/name#PR`"}},
-		{"other", []string{"evidence_pending"}},
+		{"pending", []string{"the evidence is still being read from GitHub", "wait for it, then retry"}},
+		{"other", []string{"brand_new_code"}},
 	} {
 		t.Run(tc.class, func(t *testing.T) {
 			m, out, _ := policyOnlineApp(t)

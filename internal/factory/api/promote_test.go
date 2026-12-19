@@ -96,6 +96,10 @@ func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
 			`{"error":"no_repository_object"}`},
 		"an over-long principal is requester_too_long": {promote.ErrRequesterTooLong, http.StatusBadRequest,
 			`{"error":"requester_too_long"}`},
+		"evidence not yet read is evidence_pending": {fmt.Errorf("open: %w", promote.ErrEvidencePending), http.StatusConflict,
+			`{"error":"evidence_pending"}`},
+		"a refusal whose error echoes a file value logs only its code": {fmt.Errorf("digest of mode: live # FILE-VALUE: %w", promote.ErrPolicyMoving),
+			http.StatusConflict, `{"error":"policy_moving"}`},
 		"anything else is promotion_unavailable": {errors.New("GitHub answered 502"), http.StatusServiceUnavailable,
 			`{"error":"promotion_unavailable"}`},
 	} {
@@ -117,6 +121,15 @@ func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
 			}
 			if err := json.Unmarshal(w.Body.Bytes(), &reason); err != nil || !strings.Contains(logs.String(), "policy promote: "+reason.Error) {
 				t.Fatalf("not logged: %s (%v)", logs.String(), err)
+			}
+			// M6: a refusal is routine, at warn; only promotion_unavailable is an error. Neither logs
+			// the error's text, which can echo a policy file's values.
+			level := "level=WARN"
+			if reason.Error == "promotion_unavailable" {
+				level = "level=ERROR"
+			}
+			if !strings.Contains(logs.String(), level) || strings.Contains(logs.String(), tc.err.Error()) {
+				t.Fatalf("want %s and no error text: %s", level, logs.String())
 			}
 		})
 	}
