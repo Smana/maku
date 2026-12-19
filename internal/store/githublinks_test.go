@@ -208,6 +208,39 @@ func TestTouchGitHubLinkIsHourly(t *testing.T) {
 	}
 }
 
+// SubByGitHubID returns the sub holding an active link for a numeric GitHub id, and false when
+// unlinked, relinked away, or unknown.
+func TestGitHubLinkSubByGitHubID(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	if sub, found, err := s.SubByGitHubID(ctx, 4242); err != nil || found || sub != "" {
+		t.Fatalf("before link: sub=%q found=%v err=%v", sub, found, err)
+	}
+	if sub, found, err := s.SubByGitHubID(ctx, 0); err != nil || found || sub != "" {
+		t.Fatalf("zero id: sub=%q found=%v err=%v", sub, found, err)
+	}
+
+	ghState(t, s, "a", "zsub1", now)
+	if err := s.SetGitHubStateUser(ctx, codeHash("a"), 4242, "bob", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfirmGitHubLink(ctx, codeHash("a"), "zsub1", now); err != nil {
+		t.Fatal(err)
+	}
+
+	if sub, found, err := s.SubByGitHubID(ctx, 4242); err != nil || !found || sub != "zsub1" {
+		t.Fatalf("active link: sub=%q found=%v err=%v, want zsub1", sub, found, err)
+	}
+	if gone, err := s.UnlinkGitHub(ctx, "zsub1", "zsub1", false, now); err != nil || !gone {
+		t.Fatalf("unlink: %v %v", gone, err)
+	}
+	if sub, found, err := s.SubByGitHubID(ctx, 4242); err != nil || found || sub != "" {
+		t.Fatalf("after unlink: sub=%q found=%v err=%v", sub, found, err)
+	}
+}
+
 // pgCode is err's SQLSTATE, "" when it is none.
 func pgCode(err error) string {
 	if pg, ok := errors.AsType[*pgconn.PgError](err); ok {

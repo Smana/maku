@@ -104,3 +104,37 @@ func chatGitHubStanding(ctx context.Context, id *ghidentity.Resolver, access *re
 		IsMaintainer: writes && policy.IsGitHubApprover(room, login),
 	}, ""
 }
+
+// resolveGitHubLogin resolves a GitHub login (from an "@login" invite, D16) on repo to a room
+// principal ("human:<sub>"), returning a closed rejection code (not_linked or access_unverified)
+// when the user is unlinked or the lookup fails.
+func (s *Server) resolveGitHubLogin(ctx context.Context, repo, login string) (string, string) {
+	if repo == "" || s.Identity == nil || s.Identity.IDOf == nil || s.GitHubLink == nil || s.GitHubLink.Store == nil {
+		return "", slackNotLinked
+	}
+	rctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+	id, err := s.Identity.UserID(rctx, repo, login)
+	switch {
+	case errors.Is(err, repoaccess.ErrNoRepository):
+		return "", slackNotLinked
+	case err != nil:
+		s.log().WarnContext(ctx, "invite: GitHub user lookup failed", "err", err)
+		return "", reasonAccessUnverified
+	case id <= 0:
+		return "", slackNotLinked
+	}
+	sub, found, err := s.GitHubLink.Store.SubByGitHubID(rctx, id)
+	switch {
+	case err != nil:
+		s.log().WarnContext(ctx, "invite: GitHub link lookup failed", "err", err)
+		return "", reasonAccessUnverified
+	case !found || sub == "":
+		return "", slackNotLinked
+	}
+	principal := "human:" + sub
+	if !memberPrincipal.MatchString(principal) {
+		return "", rejectBadAction
+	}
+	return principal, ""
+}

@@ -509,6 +509,41 @@ func (a *App) UserLogin(ctx context.Context, owner, repo string, id int64) (stri
 // githubLogin is GitHub's login syntax; checked before a login is spliced into an API path.
 var githubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 
+// UserID is the numeric GitHub user id of login, read with owner/repo's installation token.
+// GitHub's 404 (no such GitHub user) answers 0 with a nil error; any other refusal fails closed.
+func (a *App) UserID(ctx context.Context, owner, repo, login string) (int64, error) {
+	if !validRepo(owner, repo) {
+		return 0, ErrNotAPullRequest
+	}
+	if !githubLogin.MatchString(login) {
+		return 0, errors.New("github: not a GitHub login")
+	}
+	api, err := a.api()
+	if err != nil {
+		return 0, err
+	}
+	return retry401(a, owner, repo, func() (int64, error) {
+		tok, _, err := a.installation(ctx, api, owner, repo)
+		if err != nil {
+			return 0, err
+		}
+		var out struct {
+			ID int64 `json:"id"`
+		}
+		err = a.do(ctx, api, http.MethodGet, "users/"+login, "", tok, nil, &out, maxReply)
+		var ae *APIError
+		switch {
+		case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
+			return 0, nil
+		case err != nil:
+			return 0, err
+		case out.ID <= 0:
+			return 0, errors.New("github: the user reply has no id")
+		}
+		return out.ID, nil
+	})
+}
+
 // Repository is one repository as GitHub's repository API states it: Private whether GitHub reports
 // it private, and Visibility GitHub's own word for it — "public", "private", or an enterprise's
 // "internal", which is private to everyone outside it however much a token can see.

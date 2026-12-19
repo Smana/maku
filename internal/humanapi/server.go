@@ -360,6 +360,9 @@ func (s *Server) Routes() http.Handler {
 	if s.Actor != nil && s.Actor.Standing == nil {
 		s.Actor.Standing = s.actorStanding // D2, D16: unified GitHub standing on room acts
 	}
+	if s.Actor != nil && s.Actor.ResolveGitHubLogin == nil {
+		s.Actor.ResolveGitHubLogin = s.resolveGitHubLogin // D16: @github-login invites
+	}
 	if s.Actor != nil && s.Actor.RoomActs == nil && s.RoomActs != nil {
 		s.Actor.RoomActs = s.RoomActs
 	}

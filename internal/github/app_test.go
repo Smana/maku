@@ -179,6 +179,14 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"login":"octocat","id":583231}`))
 	case r.URL.Path == "/user/999" && strings.HasPrefix(auth, "ghs_installation-"):
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+	case r.Method == http.MethodGet && r.URL.Path == "/users/octocat" && strings.HasPrefix(auth, "ghs_installation-"):
+		if f.permCode != 0 {
+			http.Error(w, `{"message":"nope"}`, f.permCode)
+			return
+		}
+		_, _ = w.Write([]byte(`{"login":"octocat","id":583231}`))
+	case r.Method == http.MethodGet && r.URL.Path == "/users/ghost" && strings.HasPrefix(auth, "ghs_installation-"):
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/Smana/cloud-native-ref/collaborators/") &&
 		strings.HasSuffix(r.URL.Path, "/permission") && f.repoOf[auth] == "cloud-native-ref":
 		login := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/repos/Smana/cloud-native-ref/collaborators/"), "/permission")
@@ -903,6 +911,39 @@ func TestUserLoginRefusesUnsafeRepoPaths(t *testing.T) {
 	}
 	if f.requests != 0 {
 		t.Fatalf("%d requests reached GitHub", f.requests)
+	}
+}
+
+func TestUserIDResolvesALoginToItsNumericID(t *testing.T) {
+	a, f, _ := app(t)
+	id, err := a.UserID(t.Context(), "Smana", "cloud-native-ref", "octocat")
+	if err != nil || id != 583231 {
+		t.Fatalf("UserID(octocat) = %d, %v; want 583231, nil", id, err)
+	}
+	if f.repoOf[f.current] != "cloud-native-ref" {
+		t.Fatalf("lookup did not use repository installation token: %v", f.repoOf)
+	}
+	// Unknown GitHub user (404) answers 0, nil rather than an outage error.
+	if id, err := a.UserID(t.Context(), "Smana", "cloud-native-ref", "ghost"); err != nil || id != 0 {
+		t.Fatalf("UserID(ghost) = %d, %v; want 0, nil", id, err)
+	}
+	// A 5xx fails closed as an error.
+	f.locked(func() { f.permCode = http.StatusInternalServerError })
+	if _, err := a.UserID(t.Context(), "Smana", "cloud-native-ref", "octocat"); err == nil {
+		t.Fatal("a 5xx must be an error")
+	}
+	// Unsafe repo paths or logins never reach GitHub.
+	a2, f2, _ := app(t)
+	for _, bad := range []string{"", "..", "a/b", "-x", "octo cat"} {
+		if _, err := a2.UserID(t.Context(), "Smana", "cloud-native-ref", bad); err == nil {
+			t.Fatalf("login %q accepted", bad)
+		}
+	}
+	if _, err := a2.UserID(t.Context(), "Smana", "..", "octocat"); !errors.Is(err, ErrNotAPullRequest) {
+		t.Fatalf("unsafe repo: %v", err)
+	}
+	if f2.requests != 0 {
+		t.Fatalf("%d requests reached GitHub", f2.requests)
 	}
 }
 

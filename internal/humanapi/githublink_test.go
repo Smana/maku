@@ -106,6 +106,20 @@ func (m *memGitHub) GitHubLinkOf(_ context.Context, sub string) (store.GitHubLin
 	return l, ok, nil
 }
 
+func (m *memGitHub) SubByGitHubID(_ context.Context, githubID int64) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if githubID <= 0 {
+		return "", false, nil
+	}
+	for sub, l := range m.links {
+		if l.GitHubID == githubID {
+			return sub, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func (m *memGitHub) UnlinkGitHub(_ context.Context, sub, actor string, admin bool, _ time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

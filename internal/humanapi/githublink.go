@@ -54,6 +54,7 @@ type GitHubLinkStore interface {
 	SetGitHubStateUser(ctx context.Context, stateSHA256 []byte, githubID int64, login string, now time.Time) error
 	ConfirmGitHubLink(ctx context.Context, stateSHA256 []byte, sub string, now time.Time) (string, error)
 	GitHubLinkOf(ctx context.Context, sub string) (store.GitHubLink, bool, error)
+	SubByGitHubID(ctx context.Context, githubID int64) (sub string, found bool, err error)
 	UnlinkGitHub(ctx context.Context, sub, actor string, admin bool, now time.Time) (bool, error)
 	TouchGitHubLink(ctx context.Context, sub string, now time.Time) (bool, error)
 }

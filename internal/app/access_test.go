@@ -68,6 +68,16 @@ func (g *fakeGitHubUsers) UserLogin(_ context.Context, owner, repo string, id in
 	return "octocat", nil
 }
 
+func (g *fakeGitHubUsers) UserID(_ context.Context, owner, repo, login string) (int64, error) {
+	if err := unseenBy(owner, repo); err != nil {
+		return 0, err
+	}
+	if strings.EqualFold(login, "octocat") {
+		return 583231, nil
+	}
+	return 0, nil
+}
+
 func (g *fakeGitHubUsers) Permission(_ context.Context, owner, repo, login string) (string, error) {
 	if err := unseenBy(owner, repo); err != nil {
 		return "", err
@@ -109,6 +119,12 @@ func TestRoomAccess(t *testing.T) {
 	}
 	if ok, err := acc.CanRead(ctx, "Smana/b", login); ok || err != nil {
 		t.Fatalf("read %v, %v", ok, err)
+	}
+	if uid, err := id.UserID(ctx, "Smana/a", "octocat"); err != nil || uid != 583231 {
+		t.Fatalf("UserID(octocat) = %d, %v; want 583231, nil", uid, err)
+	}
+	if _, err := id.UserID(ctx, "Smana/gone", "octocat"); !errors.Is(err, repoaccess.ErrNoRepository) {
+		t.Fatalf("UserID on unseen repo: %v, want ErrNoRepository", err)
 	}
 }
 

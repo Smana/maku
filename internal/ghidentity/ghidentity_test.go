@@ -242,3 +242,32 @@ func TestSingleflightCoalescesConcurrentLoginsAndActive(t *testing.T) {
 		t.Fatalf("activeCalls=%d, expected coalescing", activeCalls.Load())
 	}
 }
+
+func TestResolverUserID(t *testing.T) {
+	r := &ghidentity.Resolver{
+		IDOf: func(_ context.Context, repo, login string) (int64, error) {
+			if repo == "Smana/a" && login == "bob" {
+				return 4242, nil
+			}
+			if login == "boom" {
+				return 0, errors.New("github down")
+			}
+			return 0, nil
+		},
+	}
+	if id, err := r.UserID(t.Context(), "Smana/a", "bob"); err != nil || id != 4242 {
+		t.Fatalf("bob: %d %v", id, err)
+	}
+	if id, err := r.UserID(t.Context(), "Smana/a", "ghost"); err != nil || id != 0 {
+		t.Fatalf("ghost: %d %v", id, err)
+	}
+	if id, err := r.UserID(t.Context(), "Smana/a", ""); err != nil || id != 0 {
+		t.Fatalf("empty: %d %v", id, err)
+	}
+	if _, err := r.UserID(t.Context(), "Smana/a", "boom"); err == nil {
+		t.Fatal("boom: expected error")
+	}
+	if id, err := (&ghidentity.Resolver{}).UserID(t.Context(), "Smana/a", "bob"); err != nil || id != 0 {
+		t.Fatalf("nil IDOf: %d %v", id, err)
+	}
+}

@@ -28,6 +28,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
@@ -747,6 +748,143 @@ func TestInviteAndClose(t *testing.T) {
 	}
 	if f := act(a, room, "human:own", 4, nil, Action{Kind: "close"}); f.Rejected != "" || log.closed != "closed by human:own" {
 		t.Fatalf("%+v %q", f, log.closed)
+	}
+}
+
+// D16: invite accepts @<github-login>, resolves it to human:<sub> via ResolveGitHubLogin, refuses
+// unlinked or failed lookups with closed codes, and keeps raw human:<sub> working.
+func TestInviteByGitHubLogin(t *testing.T) {
+	a, log, room := fixture("human:own")
+	read := rooms(t, a, room, nil)
+	a.ResolveGitHubLogin = func(_ context.Context, repo, login string) (string, string) {
+		if repo != room.Spec.Repository {
+			t.Errorf("repo = %q, want %q", repo, room.Spec.Repository)
+		}
+		switch login {
+		case "bob":
+			return "human:sub-bob", ""
+		case "ghost":
+			return "", slackNotLinked
+		case "boom":
+			return "", reasonAccessUnverified
+		default:
+			return "", slackNotLinked
+		}
+	}
+
+	// Malformed @ logins and bad roles are rejected as bad_action without calling the resolver.
+	for _, bad := range []Action{
+		{Kind: "invite", Principal: "@", MemberRole: "collaborator"},
+		{Kind: "invite", Principal: "@bad/login", MemberRole: "collaborator"},
+		{Kind: "invite", Principal: "@-bad", MemberRole: "collaborator"},
+		{Kind: "invite", Principal: "@bob", MemberRole: "admin"},
+	} {
+		if f := act(a, read, "human:own", 1, nil, bad); f.Rejected != rejectBadAction {
+			t.Fatalf("%+v: got %+v, want %s", bad, f, rejectBadAction)
+		}
+	}
+
+	// Unlinked GitHub user returns not_linked; lookup error returns access_unverified.
+	if f := act(a, read, "human:own", 2, nil, Action{Kind: "invite", Principal: "@ghost", MemberRole: "collaborator"}); f.Rejected != slackNotLinked {
+		t.Fatalf("unlinked @ghost: %+v, want %s", f, slackNotLinked)
+	}
+	if f := act(a, read, "human:own", 3, nil, Action{Kind: "invite", Principal: "@boom", MemberRole: "collaborator"}); f.Rejected != reasonAccessUnverified {
+		t.Fatalf("errored @boom: %+v, want %s", f, reasonAccessUnverified)
+	}
+
+	// Linked GitHub user @bob resolves to human:sub-bob in Room.Spec.Members and participant event.
+	if f := act(a, read, "human:own", 4, nil, Action{Kind: "invite", Principal: "@bob", MemberRole: "collaborator", Approver: true}); f.Rejected != "" {
+		t.Fatalf("invite @bob: %+v", f)
+	}
+	m := members(t, a, room)
+	if len(m) != 3 || m[2] != (v1alpha1.Member{Principal: "human:sub-bob", Role: "collaborator", Approver: true}) {
+		t.Fatalf("members = %+v", m)
+	}
+	var pp envelope.ParticipantPayload
+	if err := json.Unmarshal(log.last().Payload, &pp); err != nil || pp.Principal != "human:sub-bob" || pp.Role != "collaborator" || !pp.Approver {
+		t.Fatalf("participant payload = %+v (err=%v)", pp, err)
+	}
+
+	// Raw human:<sub> keeps working alongside @login.
+	fresh := &v1alpha1.Room{}
+	if err := a.Rooms.Get(t.Context(), client.ObjectKeyFromObject(room), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if f := act(a, fresh, "human:own", 5, nil, Action{Kind: "invite", Principal: "human:raw-sub", MemberRole: "watcher"}); f.Rejected != "" {
+		t.Fatalf("invite human:raw-sub: %+v", f)
+	}
+	if m := members(t, a, room); len(m) != 4 || m[3] != (v1alpha1.Member{Principal: "human:raw-sub", Role: "watcher"}) {
+		t.Fatalf("members after raw invite = %+v", m)
+	}
+}
+
+// D16 end-to-end: Server.Routes wires Actor.ResolveGitHubLogin from Identity.UserID and
+// GitHubLink.Store.SubByGitHubID, resolving @bob on a live WebSocket invite and failing closed.
+func TestServerInviteByGitHubLoginEndToEnd(t *testing.T) {
+	ghStore := &memGitHub{
+		links: map[string]store.GitHubLink{
+			"sub-bob": {Sub: "sub-bob", GitHubID: 4242, Login: "bob"},
+		},
+	}
+	actL := &actLog{st: store.RoomState{ID: roomID, Driver: "human:own", DriverEpoch: 1}}
+	room := repoRoom(roomID, "Smana/a")
+	room.Spec.Owner = "human:own"
+	room.Spec.Driver = "human:own"
+	rc := roomClient(t, room)
+	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Rooms = rc
+		s.Actor = &Actor{Log: actL, Runs: s.Runs, Groups: groups, Redactor: testRedactor{}, Rooms: rc}
+		s.GitHubLink = &GitHubLinker{Store: ghStore, WebOrigin: "https://github.com"}
+		s.Identity.IDOf = func(_ context.Context, repo, login string) (int64, error) {
+			if repo != "Smana/a" {
+				return 0, errors.New("wrong repo")
+			}
+			switch login {
+			case "bob":
+				return 4242, nil
+			case "unlinked":
+				return 9999, nil
+			case "ghost":
+				return 0, nil
+			case "boom":
+				return 0, errors.New("github down")
+			}
+			return 0, nil
+		}
+	})
+
+	c, _, err := connect(t, e, header("own"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, c, hello(nil, 0))
+	for range 12 { // state + sync + 10 events
+		read(t, c)
+	}
+	invite := func(seq int64, principal string) wire.ServerFrame {
+		t.Helper()
+		raw, _ := json.Marshal(Action{Kind: "invite", Principal: principal, MemberRole: "collaborator", Approver: true})
+		send(t, c, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: seq, Action: raw})
+		return ack(t, c)
+	}
+	if f := invite(1, "@ghost"); f.Rejected != slackNotLinked {
+		t.Fatalf("@ghost: %+v, want %s", f, slackNotLinked)
+	}
+	if f := invite(2, "@unlinked"); f.Rejected != slackNotLinked {
+		t.Fatalf("@unlinked: %+v, want %s", f, slackNotLinked)
+	}
+	if f := invite(3, "@boom"); f.Rejected != reasonAccessUnverified {
+		t.Fatalf("@boom: %+v, want %s", f, reasonAccessUnverified)
+	}
+	if f := invite(4, "@bob"); f.Rejected != "" {
+		t.Fatalf("@bob: %+v", f)
+	}
+	got := &v1alpha1.Room{}
+	if err := rc.Get(t.Context(), client.ObjectKeyFromObject(room), got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spec.Members) != 1 || got.Spec.Members[0] != (v1alpha1.Member{Principal: "human:sub-bob", Role: "collaborator", Approver: true}) {
+		t.Fatalf("room members = %+v", got.Spec.Members)
 	}
 }
 

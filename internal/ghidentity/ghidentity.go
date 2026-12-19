@@ -32,6 +32,7 @@ type Resolver struct {
 	Active  func(ctx context.Context, sub string) (bool, error)
 	Links   func(ctx context.Context, sub string) ([]Link, error)
 	LoginOf func(ctx context.Context, repo string, githubID int64) (string, error)
+	IDOf    func(ctx context.Context, repo, login string) (int64, error)
 	IDPID   string
 	TTL     time.Duration
 	Now     func() time.Time
@@ -242,6 +243,19 @@ func (e entry) read() time.Time {
 		return e.stateAt
 	}
 	return e.at
+}
+
+// UserID resolves a GitHub login to its numeric GitHub user id through IDOf. It returns 0 with a
+// nil error when login is empty, IDOf is unset, or GitHub knows no such user.
+func (r *Resolver) UserID(ctx context.Context, repo, login string) (int64, error) {
+	if login == "" || r.IDOf == nil {
+		return 0, nil
+	}
+	id, err := r.IDOf(ctx, repo, login)
+	if err != nil {
+		return 0, fmt.Errorf("ghidentity: cannot resolve GitHub login %q: %w", login, err)
+	}
+	return id, nil
 }
 
 // Forget drops sub's cached answers: its link was just written or removed, so the next read asks
