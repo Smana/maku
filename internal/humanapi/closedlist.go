@@ -87,7 +87,7 @@ func (s *Server) eachClosed(ctx context.Context, p authn.Principal, repo string,
 
 // closedRow is a sealed room's row of the closed view.
 func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.RoomState, room *v1alpha1.Room, row store.RoomState) roomRow {
-	_, you := s.you(room, p, row.Driver)
+	_, you := s.you(ctx, room, p, row.Driver)
 	r := roomRow{ID: room.Name, URL: s.PublicURL + "/r/" + room.Name, Phase: "Closed", Owner: room.Spec.Owner,
 		DataClass: room.Spec.DataClass, LastSeq: row.LastSeq, Repository: room.Spec.Repository, ClosedAt: st.ClosedAt, You: you}
 	r.LastEventAt = st.LastEventAt

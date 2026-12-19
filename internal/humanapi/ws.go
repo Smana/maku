@@ -197,7 +197,7 @@ func (s *Server) ws(w http.ResponseWriter, r *http.Request) {
 	// The Read gate only: serve resolves the snapshot's standing again against
 	// the mark it reads after subscribing, so the two agree. A room the caller
 	// may not read is as missing as one that does not exist (D7).
-	sub, _ := s.you(room, p, st.Driver)
+	sub, _ := s.you(r.Context(), room, p, st.Driver)
 	if !policy.Allowed(sub, policy.Read) {
 		http.Error(w, noSuchRoom, http.StatusNotFound)
 		return
@@ -342,7 +342,7 @@ func (v *viewer) serve() string {
 	if err != nil {
 		return v.failed(errors.Join(errLog, err))
 	}
-	_, you := v.s.you(v.room, v.p, st.Driver)
+	_, you := v.s.you(v.life, v.room, v.p, st.Driver)
 	snap, err := v.snapshot(you, st)
 	if err != nil {
 		return v.failed(errors.Join(errLog, err))
@@ -430,8 +430,7 @@ func (v *viewer) act(f wire.ClientFrame) wire.ServerFrame {
 	case !found:
 		return refuse(wire.ReasonNotPermitted)
 	}
-	sub, _ := v.s.you(room, v.p, "")
-	return v.s.Actor.Handle(ctx, v.p, sub.WebUI, v.session, room, f)
+	return v.s.Actor.Handle(ctx, v.p, v.s.isWebUI(v.p), v.session, room, f)
 }
 
 // failed names why an operation failed: the log or a write deadline while the

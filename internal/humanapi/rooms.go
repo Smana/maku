@@ -49,11 +49,17 @@ func roleName(r policy.Role) string {
 	return "none"
 }
 
-// you resolves p's standing in room. Only the web client is the web UI; an
-// unreadable client id ("") makes nobody one.
-func (s *Server) you(room *v1alpha1.Room, p authn.Principal, driver string) (policy.Subject, wire.You) {
+// isWebUI reports whether p authenticated through the web client. An unreadable client id ("")
+// makes nobody one.
+func (s *Server) isWebUI(p authn.Principal) bool {
 	web := s.WebClient()
-	sub := s.Groups.Resolve(room, p, driver, web != "" && p.ClientID == web)
+	return web != "" && p.ClientID == web
+}
+
+// you resolves p's standing in room, combining OIDC groups, Room CR overrides, and verified
+// GitHub standing. Only the web client is the web UI; an unreadable client id ("") makes nobody one.
+func (s *Server) you(ctx context.Context, room *v1alpha1.Room, p authn.Principal, driver string) (policy.Subject, wire.You) {
+	sub := s.resolveSubject(ctx, room, p, driver, s.isWebUI(p))
 	return sub, wire.You{Principal: p.ID, Role: roleName(sub.Role), Approver: sub.Approver, Driver: sub.Driver, WebUI: sub.WebUI}
 }
 
@@ -674,7 +680,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		if !ok {
 			continue
 		}
-		sub, you := s.you(room, p, room.Status.Driver)
+		sub, you := s.you(ctx, room, p, room.Status.Driver)
 		if !policy.Allowed(sub, policy.Read) {
 			continue
 		}

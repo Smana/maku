@@ -25,6 +25,12 @@ type gitHubUsers interface {
 	Permission(ctx context.Context, owner, repo, login string) (string, error)
 }
 
+// gitHubUserIDs resolves a GitHub login to its numeric user id for @github-login room invites (D16);
+// *github.App has it.
+type gitHubUserIDs interface {
+	UserID(ctx context.Context, owner, repo, login string) (int64, error)
+}
+
 // gitHubVisibilities is what the planner's public-only guard asks the factory App (CD5): one
 // repository's visibility. *github.App has it, and it is a second interface beside gitHubUsers so a
 // consumer names the one method it reads.
@@ -192,6 +198,13 @@ func roomAccess(h config.HumanConfig, gh gitHubUsers, now func() time.Time, link
 		},
 		Links:  ghidentity.StoreLinks(links, githubIDP),
 		Active: ghidentity.StoreActive(links, l.ActiveWindow.Duration, now)}
+	if ids, ok := gh.(gitHubUserIDs); ok {
+		id.IDOf = func(ctx context.Context, repo, login string) (int64, error) {
+			owner, name, _ := strings.Cut(repo, "/")
+			uid, err := ids.UserID(ctx, owner, name, login)
+			return uid, unseen(err)
+		}
+	}
 	perm := func(ctx context.Context, owner, repo, login string) (string, error) {
 		p, err := gh.Permission(ctx, owner, repo, login)
 		return p, unseen(err)

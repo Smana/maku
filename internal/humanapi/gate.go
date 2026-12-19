@@ -80,7 +80,7 @@ func (s *Server) readRoom(ctx context.Context, id string, p authn.Principal) (*v
 	if err != nil {
 		return nil, st, policy.Subject{}, err
 	}
-	sub, _ := s.you(room, p, st.Driver)
+	sub, _ := s.you(ctx, room, p, st.Driver)
 	if !policy.Allowed(sub, policy.Read) {
 		return nil, st, policy.Subject{}, errNoSuchRoom
 	}

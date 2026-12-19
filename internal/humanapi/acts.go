@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/prpattern"
@@ -166,6 +167,16 @@ type Actor struct {
 	// hands it the Server's Identity and Access when this one is unset; nil refuses every
 	// digest-bound decision.
 	Writes func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (bool, error)
+	// Standing resolves p's verified GitHub standing on room's repository so Collaborator and
+	// Approver roles derive uniformly from GitHub (D2, D16). Server.Routes wires it from the
+	// Server's cached Identity and Access when unset; nil resolves with the zero GitHubStanding.
+	// A non-nil error fails the act closed before policy.Allowed (not_permitted on ErrInactive,
+	// access_unverified on lookup errors).
+	Standing func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (policy.GitHubStanding, error)
+	// ResolveGitHubLogin resolves a GitHub login (from an "@<login>" invite, D16) on repo to a
+	// room principal ("human:<sub>"), or returns a closed rejection code (not_linked,
+	// access_unverified). Server.Routes wires it from Identity and GitHubLink when unset.
+	ResolveGitHubLogin func(ctx context.Context, repo, login string) (principal, reject string)
 
 	mu          sync.Mutex
 	limiters    map[string]*rate.Limiter
@@ -225,6 +236,9 @@ const maxDecisionReason = 1 << 10
 
 // memberPrincipal is the Room CRD's pattern for a member.
 var memberPrincipal = regexp.MustCompile(`^human:[A-Za-z0-9@._-]{1,255}$`)
+
+// inviteGitHubLogin is GitHub's login syntax for "@<login>" room invites (D16).
+var inviteGitHubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 
 // limited takes one of principal's actions: 10/s, burst 20 (§4); per replica (P22).
 func (a *Actor) limited(principal string) bool {
@@ -329,7 +343,21 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if !ok {
 		return reject(rejectBadAction)
 	}
-	sub := a.Groups.Resolve(room, p, st.Driver, webUI)
+	var gh policy.GitHubStanding
+	if a.Standing != nil {
+		var standErr error
+		gh, standErr = a.Standing(ctx, room, p)
+		if standErr != nil {
+			if act.Kind == "steer_now" {
+				a.recordSteer(ctx, via, "refused")
+			}
+			if errors.Is(standErr, ghidentity.ErrInactive) {
+				return reject(rejectNotPermitted)
+			}
+			return reject(reasonAccessUnverified)
+		}
+	}
+	sub := a.Groups.ResolveWithGitHub(room, p, st.Driver, webUI, gh)
 	allowed := policy.Allowed(sub, pa)
 	if act.Kind == "steer_now" && !sub.SystemHolder {
 		// D4: when a human holds the token, steer_now queues rather than overriding them;
@@ -962,9 +990,27 @@ func (a *Actor) receives(room *v1alpha1.Room, st store.RoomState, to string) boo
 	return strings.HasPrefix(to, "human:") && sub.Role >= policy.Collaborator
 }
 
-// invite adds or changes a member on the Room CR and records it (§1: owner only).
+// invite adds or changes a member on the Room CR and records it (§1: owner only). Principal may be
+// a raw "human:<sub>" or "@<github-login>" resolved through ResolveGitHubLogin (D16).
 func (a *Actor) invite(ctx context.Context, room *v1alpha1.Room, st store.RoomState, act Action, d envelope.Draft) (envelope.Event, string) {
-	if !memberPrincipal.MatchString(act.Principal) || policy.ParseRole(act.MemberRole) == policy.None {
+	if policy.ParseRole(act.MemberRole) == policy.None {
+		return envelope.Event{}, rejectBadAction
+	}
+	principal := act.Principal
+	if login, ok := strings.CutPrefix(principal, "@"); ok {
+		if !inviteGitHubLogin.MatchString(login) {
+			return envelope.Event{}, rejectBadAction
+		}
+		if a.ResolveGitHubLogin == nil {
+			return envelope.Event{}, slackNotLinked
+		}
+		var why string
+		principal, why = a.ResolveGitHubLogin(ctx, room.Spec.Repository, login)
+		if why != "" {
+			return envelope.Event{}, why
+		}
+	}
+	if !memberPrincipal.MatchString(principal) {
 		return envelope.Event{}, rejectBadAction
 	}
 	if a.Rooms == nil {
@@ -973,18 +1019,18 @@ func (a *Actor) invite(ctx context.Context, room *v1alpha1.Room, st store.RoomSt
 	updated := room.DeepCopy()
 	members := []v1alpha1.Member{}
 	for _, m := range updated.Spec.Members {
-		if m.Principal != act.Principal {
+		if m.Principal != principal {
 			members = append(members, m)
 		}
 	}
 	if len(members) >= 20 { // the CRD's MaxItems
 		return envelope.Event{}, rejectBadAction
 	}
-	members = append(members, v1alpha1.Member{Principal: act.Principal, Role: act.MemberRole, Approver: act.Approver})
+	members = append(members, v1alpha1.Member{Principal: principal, Role: act.MemberRole, Approver: act.Approver})
 	updated.Spec.Members = members
 	// The token stays with a collaborator or better: the holder hands it over before
 	// being demoted (review 4.2 M6).
-	if act.Principal == st.Driver &&
+	if principal == st.Driver &&
 		a.Groups.Resolve(updated, authn.Principal{Kind: envelope.ActorHuman, ID: st.Driver}, "", true).Role < policy.Collaborator {
 		return envelope.Event{}, rejectBadAction
 	}
@@ -999,7 +1045,7 @@ func (a *Actor) invite(ctx context.Context, room *v1alpha1.Room, st store.RoomSt
 		return envelope.Event{}, rejectLogUnavailable
 	}
 	d.Type = envelope.Participant
-	d.Payload = envelope.Must(envelope.ParticipantPayload{Principal: act.Principal, Change: "role_changed",
+	d.Payload = envelope.Must(envelope.ParticipantPayload{Principal: principal, Change: "role_changed",
 		Role: act.MemberRole, Approver: act.Approver})
 	return done3(a.Log.Append(ctx, d))
 }

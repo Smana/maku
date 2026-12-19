@@ -129,7 +129,7 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 		if !ok {
 			continue
 		}
-		sub, _ := s.you(room, p, room.Status.Driver)
+		sub, _ := s.you(ctx, room, p, room.Status.Driver)
 		if !policy.Allowed(sub, policy.Read) {
 			continue
 		}
