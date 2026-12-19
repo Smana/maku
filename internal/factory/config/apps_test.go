@@ -90,3 +90,28 @@ func TestMergerFoldedIntoTheFactoryApp(t *testing.T) {
 		t.Fatalf("separate merger: %v", err)
 	}
 }
+
+// RP3: the merger writes promotion pull requests, which the recognizer accepts by author; the
+// agents App must never be that author, so merge.mergerLogin naming it, in any case, is refused.
+func TestMergerLoginIsNeverTheAgentsApp(t *testing.T) {
+	const want = "merge.mergerLogin must not be agentsLogin"
+	for name, tc := range map[string]struct {
+		merger string
+		refuse bool
+	}{
+		"the agents App's login":                 {merger: "ogenki-agents[bot]", refuse: true},
+		"the agents App's login in another case": {merger: "Ogenki-Agents[BOT]", refuse: true},
+		"a merger App of its own":                {merger: "ogenki-agent-merger[bot]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := strings.Replace(good, "mergerLogin: ogenki-agent-merger[bot]", "mergerLogin: "+tc.merger, 1)
+			_, err := Parse([]byte(body))
+			if tc.refuse != (err != nil && strings.Contains(err.Error(), want)) {
+				t.Fatalf("%v, want refused %v with %q", err, tc.refuse, want)
+			}
+			if !tc.refuse && err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
