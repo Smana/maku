@@ -92,6 +92,7 @@ const makuUsage = `usage: maku <command>
                                   directory is the primary's clone, --workspace names each other repository's clone.
                                   All or nothing; it asks (y/N) once before files that run code
   watch <room> [--tail N]         follow a room
+  comment <room> <text>           post a team discussion comment (never shown to agents; @login mentions teammates)
   post <room> [--queue] <text>    chat, or queue it for the next run's brief
   cancel <task> [--discard]       stop the task now: its runs end and its room reads Stopped — cancelled, even when its
                                   issue was deleted; --discard also closes its pull request, deletes its agent/<task>
@@ -378,7 +379,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "projects", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "projects", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "comment", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -498,6 +499,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 			return fmt.Errorf("watch <room> [--tail N]: %w", errors.Join(err, errors.New("one room")))
 		}
 		return c.Watch(ctx, pos[0], *tail, r.Out)
+	case "comment":
+		return r.comment(ctx, c, args)
 	case "post":
 		return r.post(ctx, c, args)
 	case "queue":
@@ -1102,6 +1105,30 @@ func textFormat(w io.Writer) roomview.Format {
 		return roomview.Text
 	}
 	return roomview.TextColor
+}
+
+// comment appends a human-only team_comment to a room's Team discussion (D4, D15).
+func (r Maku) comment(ctx context.Context, c maku.Client, args []string) error {
+	fs := flag.NewFlagSet("comment", flag.ContinueOnError)
+	pos, err := flags(fs, args)
+	if err != nil || len(pos) < 2 {
+		return fmt.Errorf("comment <room> <text>: %w", errors.Join(err, errors.New("a room and a text")))
+	}
+	text := strings.Join(pos[1:], " ")
+	if strings.TrimSpace(text) == "" {
+		return errors.New("comment <room> <text>: text is required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, actTimeout)
+	defer cancel()
+	f, err := c.Comment(ctx, pos[0], text)
+	if err != nil {
+		return err
+	}
+	if f.Rejected != "" {
+		return fmt.Errorf("rejected: %s", maku.Explain(f.Rejected))
+	}
+	_, err = fmt.Fprintln(r.Out, "seq", f.Seq)
+	return err
 }
 
 // post chats, or queues a message for the next run's brief: never steering.

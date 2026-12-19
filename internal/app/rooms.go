@@ -103,8 +103,10 @@ func humanActor(h config.HumanConfig, roomLog humanapi.ActLog, red humanapi.Reda
 		OnReject: func(ctx context.Context, reason string) {
 			m.Rejected.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
 		},
-		OnSteer:   func(ctx context.Context, via, outcome string) { m.Steer(ctx, via, outcome) },
-		OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}, nil
+		OnSteer:       func(ctx context.Context, via, outcome string) { m.Steer(ctx, via, outcome) },
+		OnTeamComment: func(ctx context.Context, via, outcome string) { m.TeamComment(ctx, via, outcome) },
+		OnMention:     func(ctx context.Context, via, outcome string, count int64) { m.Mention(ctx, via, outcome, count) },
+		OnDecided:     func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}, nil
 }
 
 // runRequester is SP3's factory at factoryURL, trusting caFile's CA (read at each call), or

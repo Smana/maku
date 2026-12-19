@@ -241,6 +241,12 @@ type Set struct {
 	// subscriptions is rooms_subscriptions_total{target,action}: room or project follow, mute or
 	// delete actions. Closed label sets only.
 	subscriptions metric.Int64Counter
+	// teamComments is rooms_team_comments_total{via,outcome}: team discussion writes by surface and
+	// closed outcome. Closed label sets only.
+	teamComments metric.Int64Counter
+	// mentions is rooms_mentions_total{via,outcome}: @mention recordings and reads by surface and
+	// closed outcome. Closed label sets only.
+	mentions metric.Int64Counter
 
 	meter             metric.Meter
 	appended          metric.Int64Counter
@@ -432,6 +438,12 @@ func New(meter metric.Meter) (*Set, error) {
 	s.subscriptions, err = meter.Int64Counter("rooms_subscriptions_total",
 		metric.WithDescription("Room and project subscription changes, by target and action."))
 	check(err)
+	s.teamComments, err = meter.Int64Counter("rooms_team_comments_total",
+		metric.WithDescription("Team comment write attempts, by surface and closed outcome."))
+	check(err)
+	s.mentions, err = meter.Int64Counter("rooms_mentions_total",
+		metric.WithDescription("Team comment @mentions recorded and marked read, by surface and closed outcome."))
+	check(err)
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -605,6 +617,10 @@ var (
 	steerLinkOutcomes   = map[string]bool{"drafted": true, "opened": true, "sent": true, "expired": true}
 	subscriptionTargets = map[string]bool{"room": true, "project": true}
 	subscriptionActions = map[string]bool{"follow": true, "mute": true, "delete": true}
+	teamCommentVias     = map[string]bool{"web": true, "slack": true, "cli": true}
+	teamCommentOutcomes = map[string]bool{"accepted": true, "refused": true, "duplicate": true, "restricted": true}
+	mentionVias         = map[string]bool{"web": true, "slack": true, "cli": true}
+	mentionOutcomes     = map[string]bool{"recorded": true, "read": true}
 	knowledgeToolNames  = map[string]bool{"kb_search": true, "kb_get": true}
 	knowledgeOutcomes   = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
@@ -707,6 +723,25 @@ func (s *Set) Subscription(ctx context.Context, target, action string) {
 	s.subscriptions.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("target", closed(subscriptionTargets, target)),
 		attribute.String("action", closed(subscriptionActions, action))))
+}
+
+// TeamComment counts one team_comment write attempt: via is web, slack or cli, and outcome is
+// accepted, refused, duplicate or restricted. Any other value is counted as other so labels stay closed.
+func (s *Set) TeamComment(ctx context.Context, via, outcome string) {
+	s.teamComments.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("via", closed(teamCommentVias, via)),
+		attribute.String("outcome", closed(teamCommentOutcomes, outcome))))
+}
+
+// Mention counts @mention records or reads: via is web, slack or cli, and outcome is recorded or
+// read. Non-positive count is a no-op; any other label value is counted as other so labels stay closed.
+func (s *Set) Mention(ctx context.Context, via, outcome string, count int64) {
+	if count <= 0 {
+		return
+	}
+	s.mentions.Add(ctx, count, metric.WithAttributes(
+		attribute.String("via", closed(mentionVias, via)),
+		attribute.String("outcome", closed(mentionOutcomes, outcome))))
 }
 
 // CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or

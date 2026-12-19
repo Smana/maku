@@ -376,13 +376,17 @@ func (s *Server) standing(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 // it without a GitHub standing — giving a link, never a decision.
 func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Principal, sub policy.Subject,
 	roomScoped bool, got ...needsRead) (items []summary.Need, read bool) {
-	r := needsRead{facts: s.taskFacts(ctx, room)} // one indexed read, which reads on its first call
+	var r needsRead
 	// Deciding happens in the web UI: judge it as the web UI would, as the summary's needsYou does.
 	web := sub
 	web.WebUI = true
 	if len(got) > 0 {
 		r = got[0]
-	} else {
+	}
+	if r.facts == nil {
+		r.facts = s.taskFacts(ctx, room) // one indexed read, which reads on its first call
+	}
+	if !r.hasLive {
 		r.live, _ = s.liveApprovals(ctx, room, web)
 	}
 	if r.coord == nil {
@@ -410,7 +414,13 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 	if !in.Sealed {
 		in.Coordination, in.CoordinationStanding = s.coordinationNeedsIn(ctx, r.coord, p)
 	}
-	return summary.Ordered(summary.Items(in)), r.facts() != nil
+	items = summary.Items(in)
+	if !in.Sealed && (in.Facts == nil || !summary.IsTerminalPhase(in.Facts.Phase)) && !roomScoped && len(r.mentions) > 0 {
+		if mn, ok := mentionNeed(room, in.URL, r.mentions); ok {
+			items = append(items, mn)
+		}
+	}
+	return summary.Ordered(items), r.facts() != nil
 }
 
 // needsRead is the room data a caller of needsFor already holds: the room list reads a room's facts and its
@@ -419,8 +429,10 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 type needsRead struct {
 	facts    factsFn
 	live     []store.Approval
+	hasLive  bool
 	coord    coordFn
 	standing *summary.GitHubStanding
+	mentions []store.TeamMention
 }
 
 // foldFactsAt is when the room's task facts last landed, from the fold this broker already keeps for it: an
@@ -670,6 +682,10 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		}
 	}
 	standings := map[string]summary.GitHubStanding{}
+	var mentions *mentionLoader
+	if !f.bare && s.Mentions != nil {
+		mentions = &mentionLoader{s: s, p: p}
+	}
 	out := []roomRow{}
 	var ins []summary.StatusIn   // each row's status line input, out's twin
 	failed := map[string]int64{} // the failed rows' fork points: their reason codes are read in one call
@@ -735,7 +751,10 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			st = s.standing(ctx, room, p)
 			standings[repo] = st
 		}
-		items, read := s.needsFor(ctx, room, p, sub, false, needsRead{facts: facts, live: live, coord: coord, standing: &st})
+		items, read := s.needsFor(ctx, room, p, sub, false, needsRead{
+			facts: facts, live: live, hasLive: true, coord: coord, standing: &st,
+			mentions: mentions.forRoom(ctx, room),
+		})
 		if !read && room.Status.Task != nil { // one line for a room whose state could not be read, as PR 3's list says it
 			s.log().Warn("room row: needs without facts", "room", room.Name)
 		}

@@ -335,6 +335,19 @@ func TestActSendsOneActionAndReturnsItsAck(t *testing.T) {
 	}
 }
 
+func TestCommentSendsTeamCommentAct(t *testing.T) {
+	b := newBroker(t)
+	f, err := b.client(fixed).Comment(t.Context(), "3kq7x2ma", "Hey @bob, please review")
+	if err != nil || f.Type != wire.FrameAck || f.Seq != 43 {
+		t.Fatalf("Comment = (%+v, %v), want ack seq 43", f, err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.acts) != 1 || string(b.acts[0]) != `{"kind":"team_comment","text":"Hey @bob, please review"}` {
+		t.Fatalf("acts = %s", b.acts)
+	}
+}
+
 // Watch follows the room across the broker's reconnect closes (docs/reference/api.md):
 // with a fresh token, from the last seq it printed, never printing one twice.
 func TestWatchFollowsAcrossReauth(t *testing.T) {

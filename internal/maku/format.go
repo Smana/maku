@@ -43,10 +43,15 @@ func Line(ev envelope.Event) string {
 	what, text := []string{string(ev.Type)}, ""
 	switch ev.Type {
 	case envelope.Message:
-		if field("kind") == string(envelope.KindReviewVerdict) {
+		switch field("kind") {
+		case string(envelope.KindReviewVerdict):
 			what = []string{"review_verdict", field("verdict")}
-		} else if d := field("delivery"); d != "" && d != string(envelope.DeliveryNone) {
-			what = append(what, d)
+		case string(envelope.KindTeamComment):
+			what = []string{"team_comment"}
+		default:
+			if d := field("delivery"); d != "" && d != string(envelope.DeliveryNone) {
+				what = append(what, d)
+			}
 		}
 		text = field("text")
 	case envelope.ToolCall:

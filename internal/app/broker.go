@@ -434,6 +434,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.Policy = policyWorkflow(cfg, st)
 	humans.Handoffs = st
 	humans.Subscriptions = st
+	humans.Mentions = st
 	humans.IssueStarter = issueStarterApp(apps.full)
 	humans.HandoffStarts = st
 	if cfg.Human.Projects.Enabled && cfg.FactoryURL != "" {

@@ -492,7 +492,14 @@ func (v *viewer) act(f wire.ClientFrame) wire.ServerFrame {
 	case !found:
 		return refuse(wire.ReasonNotPermitted)
 	}
-	return v.s.Actor.Handle(ctx, v.p, v.s.isWebUI(v.p), v.session, room, f)
+	via := ViaCLI
+	switch {
+	case v.s.isWebUI(v.p):
+		via = ViaWeb
+	case v.s.isMCPClient(v.p):
+		via = ViaMCP
+	}
+	return v.s.Actor.HandleVia(ctx, v.p, via, v.session, room, f)
 }
 
 // failed names why an operation failed: the log or a write deadline while the
