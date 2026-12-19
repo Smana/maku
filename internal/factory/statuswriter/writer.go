@@ -136,6 +136,7 @@ func (w *Writer) WriteOnce(ctx context.Context) error {
 		o := &repos.Items[i]
 		errs = append(errs, update(ctx, w.Client, reader, o, func() bool {
 			want := d.Repositories[o.Name]
+			want.Promotions = o.Status.Promotions // RP11: a re-read copy's, written meanwhile by a promotion
 			want.Conditions = keepTimes(o.Status.Conditions, want.Conditions)
 			if apiequality.Semantic.DeepEqual(o.Status, want) {
 				return false

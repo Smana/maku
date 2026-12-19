@@ -247,7 +247,8 @@ func (d *desirer) factory(f *v1alpha1.Factory) v1alpha1.FactoryStatus {
 func (d *desirer) repository(r *v1alpha1.Repository) v1alpha1.RepositoryStatus {
 	o := d.outcome(resources.KindRepository, r.Name)
 	g := observed(o, r.Generation)
-	st := v1alpha1.RepositoryStatus{ObservedGeneration: g}
+	// RP11: the promotion paths own promotions; the status pass carries them over.
+	st := v1alpha1.RepositoryStatus{ObservedGeneration: g, Promotions: r.Status.DeepCopy().Promotions}
 	d.accepted(&st.Conditions, g, o)
 	d.repositoryReady(&st.Conditions, g, o)
 	name := r.Spec.Repository

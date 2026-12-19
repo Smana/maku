@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package statuswriter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/Smana/maku/api/factory/v1alpha1"
+)
+
+// maxPromotions is RepositoryStatus.promotions' MaxItems.
+const maxPromotions = 32
+
+// ErrNoRepositoryObject is a repository no Repository object in the namespace names: there is
+// nowhere to keep its promotion intents.
+var ErrNoRepositoryObject = errors.New("statuswriter: no Repository object names the repository")
+
+// Promotions are repository's promotion intents, and whether a Repository object names it (RP11).
+func (w *Writer) Promotions(ctx context.Context, repository string) ([]v1alpha1.PromotionIntent, bool, error) {
+	o, err := w.repositoryObject(ctx, repository)
+	if errors.Is(err, ErrNoRepositoryObject) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return o.Status.Promotions, true, nil
+}
+
+// AllPromotions are every Repository object's promotion intents by spec.repository, for the
+// recognizer's pass; an object with none is left out.
+func (w *Writer) AllPromotions(ctx context.Context) (map[string][]v1alpha1.PromotionIntent, error) {
+	var l v1alpha1.RepositoryList
+	if err := w.reader().List(ctx, &l, client.InNamespace(w.Namespace)); err != nil {
+		return nil, fmt.Errorf("list repositories: %w", err)
+	}
+	out := map[string][]v1alpha1.PromotionIntent{}
+	for _, o := range l.Items {
+		if len(o.Status.Promotions) > 0 {
+			out[o.Spec.Repository] = o.Status.Promotions
+		}
+	}
+	return out, nil
+}
+
+// PutPromotion writes p as repository's intent for p.Class, replacing the class's last one.
+func (w *Writer) PutPromotion(ctx context.Context, repository string, p v1alpha1.PromotionIntent) error {
+	return w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
+		if i := slices.IndexFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == p.Class }); i >= 0 {
+			ps[i] = p
+			return ps, nil
+		}
+		if len(ps) >= maxPromotions {
+			return nil, fmt.Errorf("statuswriter: %s already holds %d promotion intents", repository, maxPromotions)
+		}
+		return append(ps, p), nil
+	})
+}
+
+// DropPromotion removes repository's intent for class; none is no error.
+func (w *Writer) DropPromotion(ctx context.Context, repository, class string) error {
+	return w.editPromotions(ctx, repository, func(ps []v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error) {
+		return slices.DeleteFunc(ps, func(x v1alpha1.PromotionIntent) bool { return x.Class == class }), nil
+	})
+}
+
+// editPromotions applies edit to the stored promotions through update: re-read on a conflict, so a
+// status pass between the read and the write is never overwritten, nor overwrites this one.
+func (w *Writer) editPromotions(ctx context.Context, repository string, edit func([]v1alpha1.PromotionIntent) ([]v1alpha1.PromotionIntent, error)) error {
+	o, err := w.repositoryObject(ctx, repository)
+	if err != nil {
+		return err
+	}
+	var editErr error
+	err = update(ctx, w.Client, w.reader(), o, func() bool {
+		next, err := edit(slices.Clone(o.Status.Promotions))
+		if err != nil {
+			editErr = err
+			return false
+		}
+		if len(next) == 0 {
+			next = nil
+		}
+		if apiequality.Semantic.DeepEqual(o.Status.Promotions, next) {
+			return false
+		}
+		o.Status.Promotions = next
+		return true
+	})
+	if editErr != nil {
+		return editErr
+	}
+	if err != nil {
+		return fmt.Errorf("write the promotions of %s: %w", repository, err)
+	}
+	return nil
+}
+
+// repositoryObject is the Repository naming repository, read through the uncached reader.
+func (w *Writer) repositoryObject(ctx context.Context, repository string) (*v1alpha1.Repository, error) {
+	var l v1alpha1.RepositoryList
+	if err := w.reader().List(ctx, &l, client.InNamespace(w.Namespace)); err != nil {
+		return nil, fmt.Errorf("list repositories: %w", err)
+	}
+	for i := range l.Items {
+		if strings.EqualFold(l.Items[i].Spec.Repository, repository) {
+			return &l.Items[i], nil
+		}
+	}
+	return nil, ErrNoRepositoryObject
+}
+
+func (w *Writer) reader() client.Reader {
+	if w.Reader == nil {
+		return w.Client
+	}
+	return w.Reader
+}
