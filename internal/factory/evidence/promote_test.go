@@ -107,6 +107,8 @@ func TestProposeLift(t *testing.T) {
 			want: strings.Replace(liveRevert, "name: revert\n    mode: live\n", "name: revert\n    mode: live"+mark+"\n", 1)},
 		"ends a flow binding's line": {file: liveBound, class: "docs-links", line: 4,
 			want: strings.Replace(liveBound, "documentation links 🔗']}\n", "documentation links 🔗']}"+mark+"\n", 1)},
+		"replaces a tab-separated comment": {file: strings.Replace(live, "mode: live   # promoted after the drill", "mode: live\t# promoted", 1), class: "docs-links", line: 6,
+			want: strings.Replace(live, "    mode: live   # promoted after the drill\n", "    mode: live"+mark+"\n", 1)},
 		"refuses a shadow class":                    {file: policyFile, class: "docs-links", err: ErrNotLive},
 		"refuses an unknown class":                  {file: live, class: "nope", err: ErrNoClass},
 		"refuses a cut that would change a binding": {file: unsafe, class: "docs-links", err: ErrLiftUnsafe},
@@ -126,5 +128,13 @@ func TestProposeLift(t *testing.T) {
 				t.Fatalf("an annotated line was proposed again: %v", again)
 			}
 		})
+	}
+}
+
+// A lift with no relaxation hash would leave a dangling annotation: refused.
+func TestProposeLiftRefusesAnEmptyHash(t *testing.T) {
+	live := strings.Replace(policyFile, "mode: shadow   # promoted", "mode: live   # promoted", 1)
+	if _, _, err := ProposeLift([]byte(live), "docs-links", ""); !errors.Is(err, ErrLiftUnsafe) {
+		t.Fatalf("%v", err)
 	}
 }

@@ -152,6 +152,9 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
+	if demotedHash == "" {
+		return nil, 0, ErrLiftUnsafe
+	}
 	if mode, ok := modeOf(f, class); !ok {
 		return nil, 0, ErrNoClass
 	} else if mode != string(mergepolicy.ModeLive) {
@@ -177,7 +180,7 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 		return nil, 0, ErrLiftUnsafe
 	}
 	code := text
-	if i := bytes.Index(text[end:], []byte(" #")); i >= 0 {
+	if i := bytes.IndexAny(text[end:], "#"); i >= 0 && (i == 0 || text[end+i-1] == ' ' || text[end+i-1] == '\t') {
 		code = text[:end+i]
 	}
 	mark := demotedHash

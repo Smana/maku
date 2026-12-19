@@ -662,6 +662,7 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			// mode line; a line it cannot annotate safely is tightened by hand instead.
 			out, line, err := ProposeLift(h.body, c.name, demoted[c.name].Hash)
 			if err != nil {
+				s.log().Debug("evidence: lift refused", "repository", rc.Name, "class", c.name, "cause", liftCause(err))
 				cr.Unproposed = "lift_refused"
 				break
 			}
@@ -1068,4 +1069,19 @@ func mergedSince(ctx context.Context, src Source, query func(merged string) stri
 		return append(lower, upper...), nil
 	}
 	return read(since.UTC().Truncate(24*time.Hour), nil)
+}
+
+// liftCause names ProposeLift's refusal without its text, which could echo the file.
+func liftCause(err error) string {
+	switch {
+	case errors.Is(err, ErrNotLive):
+		return "not_live"
+	case errors.Is(err, ErrNoClass):
+		return "no_class"
+	case errors.Is(err, ErrLiftUnsafe):
+		return "unsafe"
+	case errors.Is(err, ErrInvalidPolicy):
+		return "invalid_policy"
+	}
+	return "other"
 }
