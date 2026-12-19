@@ -199,22 +199,34 @@ func projectMemberLine(m projectwire.Member, c *card) string {
 	return strings.Join(parts, " · ")
 }
 
-func projectMemberAuthor(author string, c *card) string {
+// formatAuthor formats a GitHub login as "@login", inert-escaping hostile or non-human values in
+// Markdown (and pipes when cell is true), or returns "" when empty.
+func formatAuthor(author string, md, cell bool) string {
 	a := strings.TrimPrefix(clean(author), "@")
 	if a == "" {
 		return ""
 	}
-	switch {
-	case c.md():
-		if envelope.ValidLogin(a) && !strings.HasSuffix(a, "[bot]") {
-			return "by @" + a
-		}
-		return "by " + escapeTitle("@"+a, false)
-	case c.slack():
-		return "by @" + slackEscaper.Replace(a)
-	default:
-		return "by @" + a
+	if !md {
+		return "@" + a
 	}
+	if envelope.ValidLogin(a) && !strings.HasSuffix(a, "[bot]") {
+		return "@" + a
+	}
+	return escapeTitle("@"+a, cell)
+}
+
+func projectMemberAuthor(author string, c *card) string {
+	if c.slack() {
+		a := strings.TrimPrefix(clean(author), "@")
+		if a == "" {
+			return ""
+		}
+		return "by @" + slackEscaper.Replace(a)
+	}
+	if a := formatAuthor(author, c.md(), false); a != "" {
+		return "by " + a
+	}
+	return ""
 }
 
 func projectMemberStatus(m projectwire.Member, c *card) string {

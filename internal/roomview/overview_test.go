@@ -118,11 +118,38 @@ func TestOverviewRepoColumnOnlyWhenMixed(t *testing.T) {
 	rows[0].Repository = "Smana/other"
 	md := render(t, rows, Options{Format: Markdown, Now: now, Rooms: rooms})
 	header := strings.Split(strings.TrimSpace(strings.Split(md, "\n")[2]), "|")
-	if !strings.Contains(md, "| Repo |") || len(header)-2 > 7 {
-		t.Errorf("two repositories: want a Repo column in at most 7 columns, got %d:\n%s", len(header)-2, md)
+	if !strings.Contains(md, "| Repo |") || len(header)-2 > 8 {
+		t.Errorf("two repositories: want a Repo column in at most 8 columns, got %d:\n%s", len(header)-2, md)
 	}
 	if out := render(t, rows, Options{Format: Text, Now: now, Rooms: rooms}); !strings.Contains(out, "REPO") {
 		t.Errorf("terminal view lacks the REPO column:\n%s", out)
+	}
+}
+
+func TestOverviewByColumn(t *testing.T) {
+	rows := []Row{
+		{ID: "aaa11111", URL: rooms + "/r/aaa11111", State: summary.StateRunning, Repository: "Smana/a", Issue: 10, Title: "Fix cache", Author: "alice", Task: v1alpha1.PhaseImplementing, LastEventAt: now},
+		{ID: "bbb22222", URL: rooms + "/r/bbb22222", State: summary.StateRunning, Repository: "Smana/a", Issue: 11, Title: "No author", Task: v1alpha1.PhaseImplementing, LastEventAt: now.Add(-time.Minute)},
+		{ID: "ccc33333", URL: rooms + "/r/ccc33333", State: summary.StateRunning, Repository: "Smana/a", Issue: 12, Title: "Hostile author", Author: "[click](https://evil.test) | <b>x</b>", Task: v1alpha1.PhaseImplementing, LastEventAt: now.Add(-2 * time.Minute)},
+	}
+	md := render(t, rows, Options{Format: Markdown, Now: now, Rooms: rooms})
+	if !strings.Contains(md, "| By |") || !strings.Contains(md, "| @alice |") || !strings.Contains(md, "| — |") {
+		t.Fatalf("markdown missing By column values:\n%s", md)
+	}
+	assertInert(t, md, rooms, nil)
+	counts := tableCells(t, md)
+	if len(counts) != 1 || len(counts[0]) != len(rows)+1 {
+		t.Fatalf("table shape broken: %v\n%s", counts, md)
+	}
+	for i, n := range counts[0] {
+		if n != counts[0][0] {
+			t.Errorf("row %d has %d cells, header has %d:\n%s", i, n, counts[0][0], md)
+		}
+	}
+
+	txt := render(t, rows, Options{Format: Text, Now: now, Rooms: rooms})
+	if !strings.Contains(txt, "BY") || !strings.Contains(txt, "@alice") {
+		t.Fatalf("text missing BY column:\n%s", txt)
 	}
 }
 

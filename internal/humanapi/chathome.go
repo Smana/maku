@@ -103,12 +103,13 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
 	}
-	items, _, restricted, _, err := s.needsScan(ctx, person, needsFilter{stubAs: &p})
+	res, err := s.needsScan(ctx, person, needsFilter{stubAs: &p})
 	if err != nil {
 		s.log().WarnContext(ctx, "chat home unreadable", "read", "needs", "err", err)
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
 	}
+	items, restricted := res.items, res.restricted
 	rows, _, err := s.roomRows(ctx, person, &roomFilter{mine: true})
 	if err != nil {
 		s.log().WarnContext(ctx, "chat home unreadable", "read", "rooms", "err", err)

@@ -132,6 +132,202 @@ func TestInboxBlock(t *testing.T) {
 	}
 }
 
+func TestInboxBlockWithTeam(t *testing.T) {
+	if got := InboxBlockWithTeam(nil, nil); got != "**Nothing is waiting on you.**" {
+		t.Fatalf("empty = %q", got)
+	}
+	mine := []InboxItem{
+		{
+			ID:      "3kq7x2ma",
+			Issue:   77,
+			Need:    "@alice mentioned you in Team",
+			URL:     "https://rooms.test/r/3kq7x2ma#team",
+			Elapsed: 5 * time.Minute,
+		},
+	}
+	team := []InboxItem{
+		{
+			ID:      "26zfnuxm",
+			Issue:   412,
+			Author:  "alice",
+			Need:    "approve push to agent/26zfnuxm",
+			Elapsed: 3 * time.Minute,
+		},
+	}
+	got := InboxBlockWithTeam(mine, team)
+	for _, want := range []string{
+		"**Waiting on you**",
+		"#77",
+		"`@alice` mentioned you in Team",
+		"[Team](https://rooms.test/r/3kq7x2ma#team)",
+		"**Team needs you can unblock**",
+		"#412 · by @alice · approve push to agent/26zfnuxm · 3 min",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("InboxBlockWithTeam lacks %q:\n%s", want, got)
+		}
+	}
+	lower := strings.ToLower(got)
+	for _, bad := range []string{"room", "factory"} {
+		if strings.Contains(lower, bad) && !strings.Contains(got, "https://rooms.test") {
+			t.Errorf("InboxBlockWithTeam contains forbidden word %q:\n%s", bad, got)
+		}
+	}
+
+	onlyTeam := InboxBlockWithTeam(nil, team)
+	if !strings.HasPrefix(onlyTeam, "**Nothing is waiting on you.**\n\n**Team needs you can unblock**\n") {
+		t.Fatalf("only team =\n%s", onlyTeam)
+	}
+}
+
+func TestBlockAuthorAndTeamComments(t *testing.T) {
+	t.Run("renders By and compact Team (recent) section", func(t *testing.T) {
+		longBody := strings.Repeat("a", 220)
+		got := Block(BlockIn{
+			State:  BlockRunning,
+			Status: "Implementing",
+			Issue:  412,
+			Title:  "Add retry",
+			Author: "alice",
+			TeamComments: []TeamComment{
+				{Seq: 10, Author: "alice", Via: "web", Text: "Should we bump timeout?"},
+				{Seq: 11, Author: "bob", Via: "slack", Text: "Yes [click](https://evil.test) @channel **bold**"},
+				{Seq: 12, Author: "carol", Via: "cli", Text: longBody},
+			},
+			PageURL: "https://maku.example/r/k3f7q2ab",
+		})
+		for _, want := range []string{
+			"By: @alice",
+			"Team (recent):",
+			"- @alice: Should we bump timeout?",
+			"- @bob (via Slack):",
+			"`@channel`",
+			"- @carol (via CLI): " + strings.Repeat("a", 199) + "…",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("block missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, strings.Repeat("a", 200)) {
+			t.Errorf("comment body was not truncated to 200 runes:\n%s", got)
+		}
+		assertInert(t, got, "https://maku.example", nil)
+		lower := strings.ToLower(got)
+		for _, bad := range []string{"room", "factory"} {
+			if strings.Contains(lower, bad) {
+				t.Errorf("block contains forbidden word %q:\n%s", bad, got)
+			}
+		}
+	})
+
+	t.Run("omits By and Team section when empty", func(t *testing.T) {
+		got := Block(BlockIn{
+			State:   BlockRunning,
+			Status:  "Implementing",
+			Issue:   412,
+			Title:   "Add retry",
+			PageURL: "https://maku.example/r/k3f7q2ab",
+		})
+		if strings.Contains(got, "By:") || strings.Contains(got, "Team (recent):") {
+			t.Fatalf("unexpected By or Team section:\n%s", got)
+		}
+	})
+
+	t.Run("truncates multi-byte UTF-8 CJK and emoji comments cleanly at 200 runes", func(t *testing.T) {
+		mb := strings.Repeat("日本語🎉", 60) // 240 runes
+		got := Block(BlockIn{
+			State:   BlockRunning,
+			Status:  "Implementing",
+			Issue:   412,
+			Title:   "UTF-8 test",
+			PageURL: "https://maku.example/r/k3f7q2ab",
+			TeamComments: []TeamComment{
+				{Seq: 1, Author: "alice", Via: "web", Text: mb},
+			},
+		})
+		if !utf8.ValidString(got) {
+			t.Fatalf("block is not valid UTF-8: %q", got)
+		}
+		wantPrefix := "- @alice: " + string([]rune(mb)[:199]) + "…"
+		if !strings.Contains(got, wantPrefix) {
+			t.Fatalf("missing clean 200-rune multi-byte truncation:\n%s", got)
+		}
+		if strings.Contains(got, string([]rune(mb)[:200])) {
+			t.Fatalf("multi-byte comment exceeded 200 runes:\n%s", got)
+		}
+	})
+}
+
+func TestBlockTeamCommentsBudgetPreservesTrustedLines(t *testing.T) {
+	// 3 punctuation-heavy 200-rune comments whose backslash escaping would exceed maxBlockRunes
+	// if unbudgeted.
+	noisy := strings.Repeat("*_[a](https://evil.test)_* ", 10)
+	pageURL := "https://maku.example/r/k3f7q2ab#01APPROVAL"
+	prURL := "https://github.com/acme/api/pull/431"
+	got := Block(BlockIn{
+		State:    BlockNeedsYou,
+		Status:   "Waiting on you",
+		Issue:    412,
+		Title:    "Add retry to the uploader",
+		Author:   "alice",
+		Elapsed:  9 * time.Minute,
+		MicroUSD: 310_000,
+		Need:     &summary.Need{Kind: "approval", What: "push to agent/k3f7q2ab"},
+		Next:     "decide this approval on the task page.",
+		PageURL:  pageURL,
+		PRURL:    prURL,
+		Waiting:  2,
+		TeamComments: []TeamComment{
+			{Seq: 1, Author: "alice", Via: "web", Text: noisy},
+			{Seq: 2, Author: "bob", Via: "slack", Text: noisy},
+			{Seq: 3, Author: "carol", Via: "cli", Text: noisy},
+		},
+	})
+	if n := utf8.RuneCountInString(got); n > maxBlockRunes {
+		t.Fatalf("block length = %d runes, want <= %d:\n%s", n, maxBlockRunes, got)
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("block is invalid UTF-8")
+	}
+	for _, want := range []string{
+		"Next: decide this approval on the task page.",
+		"[Task page](" + pageURL + ")",
+		"[Pull request](" + prURL + ")",
+		"Also waiting on you: 2 tasks",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("trusted line truncated away (missing %q):\n%s", want, got)
+		}
+	}
+	assertInert(t, got, "https://maku.example", nil)
+
+	// When trusted structural lines leave almost no room, Team (recent) is dropped cleanly rather
+	// than cutting Next: or links.
+	tight := Block(BlockIn{
+		State:   BlockNeedsYou,
+		Status:  "Waiting on you",
+		Issue:   412,
+		Title:   "Tight budget",
+		Lines:   []string{strings.Repeat("word ", 210)},
+		Next:    "decide this approval on the task page.",
+		PageURL: pageURL,
+		TeamComments: []TeamComment{
+			{Seq: 1, Author: "alice", Via: "web", Text: "Should be dropped to preserve Next and links"},
+		},
+	})
+	if n := utf8.RuneCountInString(tight); n > maxBlockRunes {
+		t.Fatalf("tight block length = %d, want <= %d", n, maxBlockRunes)
+	}
+	for _, want := range []string{"Next: decide this approval on the task page.", "[Task page](" + pageURL + ")"} {
+		if !strings.Contains(tight, want) {
+			t.Errorf("tight block missing %q:\n%s", want, tight)
+		}
+	}
+	if strings.Contains(tight, "Team (recent):") {
+		t.Errorf("tight block kept Team header despite exhausted budget:\n%s", tight)
+	}
+}
+
 // A refusal's candidate line names a task the developer can pick: the issue, its title made inert,
 // the repository and the id to pass back.
 func TestCandidateLine(t *testing.T) {

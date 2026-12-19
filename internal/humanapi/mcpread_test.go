@@ -13,6 +13,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/store"
 )
 
 // toolCall is one tools/call's result as the model reads it: text is the first part (the
@@ -82,6 +83,45 @@ func TestMCPRoomsList(t *testing.T) {
 	}
 	if got := call(t, e, viaRoomctl("dev"), "rooms_list", map[string]any{"repo": "not a repo"}); !got.isError || got.code != "invalid_arguments" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMCPRoomsListIncludesAuthorAndFollowing(t *testing.T) {
+	subs := newFakeSubStore()
+	if _, err := subs.UpsertSubscription(t.Context(), store.Subscription{
+		Principal:  "human:dev",
+		TargetKind: store.TargetRoom,
+		TargetID:   roomID,
+		Mode:       store.SubFollow,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := repoRoom(roomID, "Smana/a")
+	r.Status.Phase = "Active"
+	r.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 42, IssueTitle: "Add retries", LabelledBy: "alice"}
+
+	e := setup(t, mcpOn, subsOn(subs), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Rooms = roomClient(t, r)
+	})
+	got := call(t, e, viaRoomctl("dev"), "rooms_list", map[string]any{})
+	if got.isError {
+		t.Fatalf("rooms_list error: %s", got.text)
+	}
+	if !strings.Contains(got.text, "| By |") || !strings.Contains(got.text, "| @alice |") {
+		t.Fatalf("rooms_list markdown missing By column:\n%s", got.text)
+	}
+	var res struct {
+		Rooms []struct {
+			ID        string `json:"id"`
+			Author    string `json:"author"`
+			Following bool   `json:"following"`
+		} `json:"rooms"`
+	}
+	if err := json.Unmarshal(got.structured, &res); err != nil || len(res.Rooms) != 1 {
+		t.Fatalf("decode structured: %v (%s)", err, got.structured)
+	}
+	if res.Rooms[0].Author != "alice" || !res.Rooms[0].Following {
+		t.Fatalf("row = %+v, want author=alice following=true", res.Rooms[0])
 	}
 }
 

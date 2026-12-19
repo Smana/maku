@@ -407,9 +407,15 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 	}
 	ended := room.Status.Phase == "Closed" || room.Status.Phase == "Sealed" ||
 		(room.Status.Task != nil && summary.IsTerminalPhase(room.Status.Task.Phase))
+	var decidable []store.Approval
+	for _, a := range r.live {
+		if summary.Decidable(web, room.Spec.Approvals.FourEyes, a.Prompters) {
+			decidable = append(decidable, a)
+		}
+	}
 	in := summary.NeedsIn{Room: room.Name, URL: s.PublicURL + "/r/" + room.Name, Repository: room.Spec.Repository,
 		Sealed:    ended,
-		FactsRead: true, Facts: r.facts(), FactsAt: s.foldFactsAt(room), Approvals: approvalsOf(r.live), Now: s.now(),
+		FactsRead: true, Facts: r.facts(), FactsAt: s.foldFactsAt(room), Approvals: approvalsOf(decidable), Now: s.now(),
 		GitHub: standing,
 		Caller: summary.Caller{WebUI: web.WebUI, CanDecide: policy.Allowed(web, policy.Decide),
 			CanClose: policy.Allowed(sub, policy.Close), CanRelease: policy.Allowed(sub, policy.StartRun),

@@ -44,73 +44,236 @@ var BlockStates = []BlockState{
 }
 
 const (
-	maxBlockRunes = 1200
-	maxTitleRunes = 80
+	maxBlockRunes       = 1200
+	maxTitleRunes       = 80
+	maxTeamCommentRunes = 200
 )
+
+// TeamComment is one recent human team_comment rendered in a coding-agent block (D14, D15):
+// always untrusted teammate discussion, never instructions.
+type TeamComment struct {
+	Seq    int64     `json:"seq"`
+	At     time.Time `json:"at,omitzero"`
+	Author string    `json:"author"`
+	Via    string    `json:"via,omitempty"`
+	Text   string    `json:"text"`
+}
 
 // BlockIn is everything a coding-agent block may say. Tools fill it; Block alone writes the text.
 type BlockIn struct {
-	State    BlockState
-	Outcome  string        // finished: merged, stopped, failed; unchanged: not_started, not_answered, not_cancelled
-	Status   string        // optional state-line label (e.g. "Planning", "Waiting on your answer", "Merged")
-	Title    string        // untrusted
-	Issue    int           // GitHub issue number; zero when no issue exists yet
-	Repo     string        // shown only when Mixed
-	Mixed    bool          // true when the caller has tasks in more than one repository
-	Elapsed  time.Duration // zero: left out
-	MicroUSD int64         // zero: left out
-	Need     *summary.Need // optional: what waits on the developer
-	Lines    []string      // refusals, unchanged, or inbox list lines (trusted, from the catalogue or pre-escaped)
-	Next     string        // trusted, from the catalogue
-	Command  string        // D7 only: terminal command for clients without forms
-	PageURL  string        // broker-built task page URL
-	PRURL    string        // broker-built pull request URL
-	Waiting  int           // other tasks waiting on the developer; zero omits footer
+	State        BlockState
+	Outcome      string        // finished: merged, stopped, failed; unchanged: not_started, not_answered, not_cancelled
+	Status       string        // optional state-line label (e.g. "Planning", "Waiting on your answer", "Merged")
+	Title        string        // untrusted
+	Issue        int           // GitHub issue number; zero when no issue exists yet
+	Author       string        // optional GitHub login of who started the task ("By: @login")
+	Repo         string        // shown only when Mixed
+	Mixed        bool          // true when the caller has tasks in more than one repository
+	Elapsed      time.Duration // zero: left out
+	MicroUSD     int64         // zero: left out
+	Need         *summary.Need // optional: what waits on the developer
+	Lines        []string      // refusals, unchanged, or inbox list lines (trusted, from the catalogue or pre-escaped)
+	TeamComments []TeamComment // optional: up to 3 recent untrusted Team discussion comments (D14, D15)
+	Next         string        // trusted, from the catalogue
+	Command      string        // D7 only: terminal command for clients without forms
+	PageURL      string        // broker-built task page URL
+	PRURL        string        // broker-built pull request URL
+	Waiting      int           // other tasks waiting on the developer; zero omits footer
 }
 
 // Block writes the developer's block for in, in Markdown.
 func Block(in BlockIn) string {
-	var lines []string
+	var headLines []string
 	bodyStart := 0
 	headline := blockHeadline(in, &bodyStart)
 	if headline != "" {
-		lines = append(lines, "**"+headline+"**")
+		headLines = append(headLines, "**"+headline+"**")
 	}
 	if st := blockStateLine(in); st != "" {
-		lines = append(lines, st)
+		headLines = append(headLines, st)
+	}
+	if by := formatAuthor(in.Author, true, false); by != "" {
+		headLines = append(headLines, "By: "+by)
 	}
 	if in.Need != nil {
 		if phrase := blockNeedPhrase(in.Need); phrase != "" {
-			lines = append(lines, "Needs you: "+phrase)
+			headLines = append(headLines, "Needs you: "+phrase)
 		}
 	}
 	for _, l := range in.Lines[bodyStart:] {
 		if s := strip(l); s != "" {
-			lines = append(lines, s)
+			headLines = append(headLines, s)
 		}
 	}
+
+	var tailLines []string
 	if next := strip(in.Next); next != "" {
-		lines = append(lines, "Next: "+next)
+		tailLines = append(tailLines, "Next: "+next)
 	}
 	if cmd := strip(in.Command); cmd != "" {
-		lines = append(lines, fence(cmd, false))
+		tailLines = append(tailLines, fence(cmd, false))
 	}
 	if links := blockLinks(in); links != "" {
-		lines = append(lines, links)
+		tailLines = append(tailLines, links)
 	}
 	if in.Waiting > 0 {
 		noun := "tasks"
 		if in.Waiting == 1 {
 			noun = "task"
 		}
-		lines = append(lines, fmt.Sprintf("Also waiting on you: %d %s", in.Waiting, noun))
+		tailLines = append(tailLines, fmt.Sprintf("Also waiting on you: %d %s", in.Waiting, noun))
 	}
+
+	// Budget untrusted Team comments strictly against remaining rune capacity after all trusted
+	// structural lines so Watcher comments can never push out Next: or P18 links.
+	hasStructural := len(headLines) > 0 || len(tailLines) > 0
+	structuralRunes := joinedRuneCount(headLines, tailLines)
+	teamBudget := maxBlockRunes - structuralRunes
+	teamSection := formatTeamCommentsBudgeted(in.TeamComments, teamBudget, hasStructural)
+
+	var lines []string
+	lines = append(lines, headLines...)
+	lines = append(lines, teamSection...)
+	lines = append(lines, tailLines...)
 	out := strings.Join(lines, "\n")
 	if utf8.RuneCountInString(out) > maxBlockRunes {
 		r := []rune(out)
 		out = string(r[:maxBlockRunes-1]) + "…"
 	}
 	return out
+}
+
+func joinedRuneCount(groups ...[]string) int {
+	total, count := 0, 0
+	for _, g := range groups {
+		for _, l := range g {
+			total += utf8.RuneCountInString(l)
+			count++
+		}
+	}
+	if count > 1 {
+		total += count - 1
+	}
+	return total
+}
+
+const teamRecentHeader = "Team (recent):"
+
+func formatTeamCommentsBudgeted(comments []TeamComment, budget int, hasStructural bool) []string {
+	if len(comments) == 0 || budget <= 0 {
+		return nil
+	}
+	type prepared struct {
+		prefix   string
+		rawRunes []rune
+		full     string
+	}
+	items := make([]prepared, 0, len(comments))
+	for _, tc := range comments {
+		raw := cutRunes(strip(tc.Text), maxTeamCommentRunes)
+		if raw == "" {
+			continue
+		}
+		who := formatAuthor(tc.Author, true, false)
+		if who == "" {
+			who = "teammate"
+		}
+		switch tc.Via {
+		case "slack":
+			who += " (via Slack)"
+		case "cli":
+			who += " (via CLI)"
+		}
+		prefix := "- " + who + ": "
+		fullBody := escapeWords(raw, false)
+		if fullBody == "" {
+			continue
+		}
+		items = append(items, prepared{
+			prefix:   prefix,
+			rawRunes: []rune(raw),
+			full:     prefix + fullBody,
+		})
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	// Extra newline separating the inserted section from surrounding structural lines.
+	headerCost := utf8.RuneCountInString(teamRecentHeader)
+	if hasStructural {
+		headerCost++
+	}
+	rem := budget - headerCost
+	if rem <= 0 {
+		return nil
+	}
+	// Fast path: every comment fits untouched within the remaining budget.
+	naturalCost := 0
+	for _, it := range items {
+		naturalCost += 1 + utf8.RuneCountInString(it.full)
+	}
+	if naturalCost <= rem {
+		out := make([]string, 0, len(items)+1)
+		out = append(out, teamRecentHeader)
+		for _, it := range items {
+			out = append(out, it.full)
+		}
+		return out
+	}
+	// Tight budget: fit each comment cleanly by truncating raw text before escaping so code spans
+	// and backslash escapes are never split mid-token.
+	fitted := make([]string, 0, len(items))
+	for i, it := range items {
+		left := len(items) - i
+		share := rem/left - 1 // reserve 1 rune for this line's leading newline
+		if share <= 0 {
+			continue
+		}
+		line := fitPreparedTeamLine(it.prefix, it.rawRunes, share)
+		if line == "" {
+			continue
+		}
+		cost := 1 + utf8.RuneCountInString(line)
+		if cost > rem {
+			continue
+		}
+		fitted = append(fitted, line)
+		rem -= cost
+	}
+	if len(fitted) == 0 {
+		return nil
+	}
+	return append([]string{teamRecentHeader}, fitted...)
+}
+
+// fitPreparedTeamLine returns prefix + escaped truncated rawRunes fitting within maxRunes,
+// binary-searching raw rune count before escaping so code spans and escapes always stay well-formed.
+func fitPreparedTeamLine(prefix string, rawRunes []rune, maxRunes int) string {
+	prefixRunes := utf8.RuneCountInString(prefix)
+	bodyLimit := maxRunes - prefixRunes
+	if bodyLimit < 2 {
+		return ""
+	}
+	full := escapeWords(string(rawRunes), false)
+	if utf8.RuneCountInString(full) <= bodyLimit {
+		return prefix + full
+	}
+	lo, hi := 1, len(rawRunes)-1
+	best := ""
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		cand := escapeWords(strings.TrimSuffix(strings.TrimSpace(string(rawRunes[:mid])), "…")+"…", false)
+		if cand != "" && utf8.RuneCountInString(cand) <= bodyLimit {
+			best = cand
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return prefix + best
 }
 
 func blockHeadline(in BlockIn, bodyStart *int) string {
@@ -297,27 +460,57 @@ func cutRunes(s string, maxLen int) string {
 
 // InboxBlock renders the everyday inbox list block (no "room" or "factory" words).
 func InboxBlock(items []InboxItem) string {
-	if len(items) == 0 {
+	return InboxBlockWithTeam(items, nil)
+}
+
+// InboxBlockWithTeam renders InboxBlock followed, when team is non-empty, by a clearly separated
+// "Team needs you can unblock" section.
+func InboxBlockWithTeam(items, team []InboxItem) string {
+	if len(items) == 0 && len(team) == 0 {
 		return "**Nothing is waiting on you.**"
 	}
-	lines := make([]string, 0, len(items)+1)
-	lines = append(lines, "**Waiting on you**")
-	for _, it := range items {
-		var parts []string
-		subj := blockSubject(it.Issue, it.Title, it.Repo, it.Mixed)
-		if subj == "" {
-			subj = escapeTitle(it.ID, false)
+	lines := make([]string, 0, len(items)+len(team)+3)
+	if len(items) == 0 {
+		lines = append(lines, "**Nothing is waiting on you.**")
+	} else {
+		lines = append(lines, "**Waiting on you**")
+		for _, it := range items {
+			lines = append(lines, formatInboxItem(it))
 		}
-		parts = append(parts, subj)
-		if w := escapeTitle(clean(it.Need), false); w != "" {
-			parts = append(parts, w)
+	}
+	if len(team) > 0 {
+		lines = append(lines, "", "**Team needs you can unblock**")
+		for _, it := range team {
+			lines = append(lines, formatInboxItem(it))
 		}
-		if it.Elapsed > 0 {
-			parts = append(parts, formatBlockElapsed(it.Elapsed))
-		}
-		lines = append(lines, "- "+strings.Join(parts, " · "))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func formatInboxItem(it InboxItem) string {
+	var parts []string
+	subj := blockSubject(it.Issue, it.Title, it.Repo, it.Mixed)
+	if subj == "" {
+		subj = escapeTitle(it.ID, false)
+	}
+	parts = append(parts, subj)
+	if a := formatAuthor(it.Author, true, false); a != "" {
+		parts = append(parts, "by "+a)
+	}
+	if w := escapeTitle(clean(it.Need), false); w != "" {
+		parts = append(parts, w)
+	}
+	if it.Elapsed > 0 {
+		parts = append(parts, formatBlockElapsed(it.Elapsed))
+	}
+	if u := strip(it.URL); u != "" {
+		label := "open"
+		if strings.HasSuffix(u, "#team") {
+			label = "Team"
+		}
+		parts = append(parts, fmt.Sprintf("[%s](%s)", label, u))
+	}
+	return "- " + strings.Join(parts, " · ")
 }
 
 // CandidateLine is one task a refusal offers the developer to pick from (task_ambiguous): the
@@ -337,6 +530,8 @@ type InboxItem struct {
 	Title   string
 	Repo    string
 	Mixed   bool
+	Author  string
 	Need    string
+	URL     string
 	Elapsed time.Duration
 }

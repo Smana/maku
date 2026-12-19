@@ -110,6 +110,47 @@ func TestChatHome_UnlinkedUserReadsNothing(t *testing.T) {
 	}
 }
 
+func TestChatHome_RequestedReviewInMineAndPrivateTeammateNoStubLeak(t *testing.T) {
+	const (
+		reviewRoom = "reva1111"
+		privTeam   = "priv2222"
+	)
+	w := world(map[string][]string{"Smana/a": {"dev", "alice"}, "Smana/secret": {"dev", "alice"}})
+	w.set(func() { w.writes = map[string][]string{"Smana/a": {"dev", "alice"}, "Smana/secret": {"dev", "alice"}} })
+	e := setup(t, withSponsored(sponsoredP), func(s *Server, _ *fanout.Hub, v *hubView) {
+		chatHomeProvider(s, false)
+		w.gate(s)
+		s.PublicURL = "https://rooms.test"
+
+		rev := repoRoom(reviewRoom, "Smana/a")
+		rev.Spec.Owner = "system:factory"
+		rev.Status.Task = &v1alpha1.TaskStatus{Phase: "AwaitingHuman", PR: 88, Issue: 87, IssueTitle: "Alice PR for dev review", LabelledBy: "alice", PRReviewers: []string{"dev"}}
+
+		// Private teammate room where dev is NOT directly assigned/invited/mentioned: must not emit a stub under mine.
+		priv := repoRoom(privTeam, "Smana/secret")
+		priv.Spec.Owner = "system:factory"
+		priv.Spec.DataClass = "internal"
+		priv.Status.Task = &v1alpha1.TaskStatus{Phase: "Escalated", Issue: 99, IssueTitle: "Private split", LabelledBy: "alice"}
+
+		s.Rooms = roomClient(t, rev, priv)
+		v.evs = append(v.evs,
+			needsFacts(reviewRoom, 1, envelope.TaskFacts{Phase: "AwaitingHuman", PR: &envelope.PRFact{Number: 88, URL: "https://github.com/Smana/a/pull/88"}}),
+			needsFacts(privTeam, 2, envelope.TaskFacts{Phase: "Escalated", Reason: "split_proposed", Issue: &envelope.IssueFact{Number: 99, URL: "https://github.com/Smana/secret/issues/99"}}),
+		)
+	})
+
+	code, got, raw := chatHomeOf(t, e, "?user=U02")
+	if code != http.StatusOK {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if len(got.Needs) != 1 || got.Needs[0].Room != reviewRoom || got.Needs[0].Kind != summary.NeedReview {
+		t.Fatalf("expected requested PR review in chat home needs: %s", raw)
+	}
+	if got.RestrictedCount != 0 || strings.Contains(raw, privTeam) || strings.Contains(raw, "secret") {
+		t.Fatalf("private teammate room leaked stub into mine chat home: %s", raw)
+	}
+}
+
 func TestChatHome_LinkedUserNeedsAndRooms(t *testing.T) {
 	e := setup(t, withSponsored(sponsoredP), chatHomeOn(t, true))
 	code, got, raw := chatHomeOf(t, e, "?user=U02")
@@ -300,7 +341,9 @@ func chatHomeMany(t *testing.T, n int) option {
 		}
 		room(homeID(40), "Smana/a", "dev", "AwaitingHuman", 140, base.Add(time.Hour)).Status.Phase = "Closed"
 		room(homeID(41), "Smana/a", "dev", "Done", 141, base.Add(time.Hour))
-		room(homeID(42), "Smana/secret", "eve", "AwaitingHuman", 142, base).Spec.DataClass = "internal"
+		r42 := room(homeID(42), "Smana/secret", "eve", "AwaitingHuman", 142, base)
+		r42.Spec.DataClass = "internal"
+		r42.Spec.Members = []v1alpha1.Member{{Principal: "human:dev", Role: "collaborator"}}
 		s.Rooms = roomClient(t, objs...)
 	}
 }
