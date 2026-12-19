@@ -42,6 +42,7 @@ flowchart TD
 ## Contents
 
 - [How an upgrade runs](#upgrade-flow)
+- [Unreleased](#unreleased)
 - [v0.64.1](#v0641)
 - [v0.64.0](#v0640)
 - [v0.63.1](#v0631)
@@ -108,6 +109,43 @@ flowchart TD
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## Unreleased {#unreleased}
+
+Upgrade `agent-factory-crds` first, then the broker, then `maku-factory`, then each developer's
+`maku`. No migration. `Repository` gains `status.promotions[]`, one promotion intent per policy:
+`class`, `kind` (`raise` or `lift`), `pullRequest`, `branch`, `head`, `want`, `openedBy`,
+`requestedBy`, `threshold`, `openedAt`, `state`, `reason`, `demotedHash`, `liftedHash` and
+`decidedAt`. An older CRD drops them, so a promotion is never recognised.
+
+- **Promotion on a repository that keeps its own file.** On a `Repository` that sets
+  `classAuthority: repository`, **Promote to live** (or `maku policy promote`) now opens a one-line
+  pull request on the repository itself, as the writer App: the merger App, or the factory App when
+  no merger is connected. It records the commit in `status.promotions[]`. A maintainer merges it
+  unchanged, and the factory serves the policy live, or lifts the demotion of a live policy a merged
+  edit relaxed. Editing `mode: live` by hand still demotes the policy. The repository must be served
+  from a `Repository` object, or the request is refused `no_repository_object`. Optionally, a branch
+  ruleset that lets only the writer App push `factory/promote-*` keeps others off a promotion
+  pull request; recognition never relies on it
+  ([Merge policies]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
+- **The merger is never the agents App.** The factory refuses a configuration whose
+  `merge.mergerLogin` names the agents App, compared case-insensitively:
+  `<owner/name>: merge.mergerLogin must not be agentsLogin: "<login>" is the agents App, which never
+  writes a promotion (RP3)`. Demo installs (`demo: true`) are exempt. Check each repository's
+  `merge.mergerLogin` before upgrading `maku-factory`.
+- **Promotion requests on the central path.** `maku policy promote` reads the broker's `201 Created`
+  reply, which it reported as a failure before, and `--output json` returns that reply: the
+  promotion record, the proposal and the command. A policy the factory finds not eligible is
+  answered `409 not_eligible` with its blockers, where it was `503 promotion_unavailable`, and a
+  policy whose evidence the factory has not read yet is answered `409 evidence_pending`.
+- **The CLI offers what the Policies card offers.** `maku policy explain owner/name POLICY` counts a
+  policy eligible under an approved, unexpired exception as eligible, and prints the command with
+  `--exception <id>`, which `maku policy promote` now takes. It offers no command while the broker
+  holds a requested or opened promotion of the policy.
+- **New counter.** `maku_factory_policy_promotions_total{repository, class, outcome}` counts each
+  outcome of a promotion pull request on a repository's own file: `opened`, `recognized`,
+  `changed`, `class_changed`, `vetoed`, `merged_by_other`, `closed` and `unreadable`
+  ([Metrics]({{< relref "/docs/reference/metrics.md" >}})).
+
 ## v0.64.1
 
 Fixes from the reference install's live tests. No CRD change and no migration: upgrade the broker
@@ -157,8 +195,6 @@ developer's `maku`.
   [stop rules]({{< relref "/docs/operate/factory.md#hardening-non-code-outputs" >}}).
 
 ## v0.64.0
-
-<span id="unreleased"></span>
 
 Upgrade `agent-factory-crds` first, then the broker, then `maku-factory`, then each developer's
 `maku`. No migration. `Repository`, `Task` and `AgentRun` gain fields an older CRD refuses:
