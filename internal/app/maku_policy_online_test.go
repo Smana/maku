@@ -210,10 +210,14 @@ func policyReportJSON(t *testing.T) []byte {
 			Outcomes: evidence.OutcomeTally{Merges: 34, Conclusive: 34}}},
 		{Class: "readme", Mode: "shadow", Source: "repository", Reason: "relaxed", Unproposed: "relaxed", Meaning: ptr(m["docs"]),
 			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "none", Blockers: []string{"no_drill"}}},
+		{Class: "changelog", Mode: "shadow", Source: "repository", Reason: "relaxed", Meaning: ptr(m["docs"]),
+			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "passed"}},
 	}}
 	rep.RepositoryStatus = &evidence.RepositoryStatusView{Namespace: "agent-system", Generation: 3, Status: factoryv1.RepositoryStatus{Authority: "repository",
-		Classes:    []factoryv1.BindingStatus{{Name: "readme", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"}},
-		Promotions: []factoryv1.PromotionIntent{{Class: "alert-rules", Kind: "raise", PullRequest: 91, State: "open"}}}}
+		Classes: []factoryv1.BindingStatus{{Name: "readme", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"},
+			{Name: "changelog", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "allowedFiles widened"}},
+		Promotions: []factoryv1.PromotionIntent{{Class: "alert-rules", Kind: "raise", PullRequest: 91, State: "open"},
+			{Class: "changelog", Kind: "lift", PullRequest: 92, State: "open"}}}}
 	raw, err := json.Marshal(map[string]any{"report": rep})
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +299,28 @@ func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {
 	}
 }
 
+// RP7, R11: a demoted policy whose promotion pull request is open says it runs in shadow until that
+// merges, as the card does: never to promote again, nor a promote command beside the open one.
+func TestPolicyExplainOfADemotedPolicyWithAnOpenPromotion(t *testing.T) {
+	m, out, _ := policyOnlineApp(t)
+	if err := m.run(t.Context(), []string{"policy", "explain", "Smana/a", "changelog"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Demoted: a merged edit relaxed this live policy (allowedFiles widened). It runs in shadow until maku's promotion pull request is merged unchanged.",
+		"Pull request #92 open: merge it unchanged. https://github.com/Smana/a/pull/92",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in\n%s", want, out.String())
+		}
+	}
+	for _, not := range []string{"Promote to serve it live", "Promote: "} {
+		if strings.Contains(out.String(), not) {
+			t.Errorf("says %q:\n%s", not, out.String())
+		}
+	}
+}
+
 // RP12, R11: a repository-held policy's explain says what promotion opens and the factory's open
 // pull request in words; with that one open it offers no second promotion, and never says to set
 // mode: live by hand.
@@ -334,8 +360,12 @@ func TestIntentWords(t *testing.T) {
 			"#7 merged, but the policy changed on the default branch since: it runs in shadow. Promote again. https://github.com/Smana/a/pull/7"},
 		{"a merge by a non-maintainer does not promote", factoryv1.PromotionIntent{State: "vetoed", Reason: "merged_by_other", PullRequest: 7},
 			"#7 was merged by someone who is not a maintainer here: the policy runs in shadow. https://github.com/Smana/a/pull/7"},
-		{"a veto names its blocker", factoryv1.PromotionIntent{State: "vetoed", Reason: "no_drill", PullRequest: 7},
-			"#7 merged but did not promote: no rollback drill on this repository yet: run maku policy drill owner/name#PR on a merged pull request, then merge the revert it opens. https://github.com/Smana/a/pull/7"},
+		{"a veto names its blocker without a count", factoryv1.PromotionIntent{State: "vetoed", Reason: "bad_outcome", PullRequest: 7},
+			"#7 merged but did not promote. Wrong calls among its recent merges. https://github.com/Smana/a/pull/7"},
+		{"an unknown veto shows its code", factoryv1.PromotionIntent{State: "vetoed", Reason: "evidence_unread", PullRequest: 7},
+			"#7 merged but did not promote (evidence_unread). https://github.com/Smana/a/pull/7"},
+		{"a veto reason that is not a code is dropped", factoryv1.PromotionIntent{State: "vetoed", Reason: "Bad\x1b[2Jcode", PullRequest: 7},
+			"#7 merged but did not promote. https://github.com/Smana/a/pull/7"},
 		{"a recognised merge is live", factoryv1.PromotionIntent{State: "recognized", PullRequest: 7},
 			"Live since #7. https://github.com/Smana/a/pull/7"},
 	} {
@@ -381,7 +411,8 @@ func TestPolicyPromoteRefusalsInWords(t *testing.T) {
 		{"long", []string{"longer than the 64 characters a promotion records", "shorter principal"}},
 		{"down", []string{"the factory could not be reached", "retry later"}},
 		{"live", []string{"only a served shadow policy", "maku policy explain"}},
-		{"blocked", []string{"not eligible for promotion yet", "fewer agreed decisions than its minimum", "a wrong call among its recent merges", "no rollback drill on this repository yet"}},
+		{"blocked", []string{"not eligible for promotion yet", "Needs more decisions you agree with. Merge unchanged the pull requests it would have merged.",
+			"Wrong calls among its recent merges.", "No rollback drill on this repository yet. Run `maku policy drill owner/name#PR`"}},
 		{"other", []string{"evidence_pending"}},
 	} {
 		t.Run(tc.class, func(t *testing.T) {
@@ -416,5 +447,21 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(got), "clean") || strings.Contains(strings.ToLower(got), "healthy") {
 		t.Errorf("an old word:\n%s", got)
+	}
+}
+
+// The promote command a terminal prints carries no hidden character from the class or repository.
+func TestPromoteLineIsInert(t *testing.T) {
+	if got, want := promoteLine("docs\u202e\x1b[2J", "Smana/\u200ba"), "Promote: maku policy promote docs[2J --repository Smana/a"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A repository's hidden characters never reach the terminal in the pull request's link.
+func TestIntentWordsIsInert(t *testing.T) {
+	rep := evidence.Report{Repository: "Smana/\u202ea\x1b", RepositoryStatus: &evidence.RepositoryStatusView{
+		Status: factoryv1.RepositoryStatus{Promotions: []factoryv1.PromotionIntent{{Class: "docs", State: "recognized", PullRequest: 7}}}}}
+	if got, want := intentWords(rep, "docs"), "Live since #7. https://github.com/Smana/a/pull/7"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

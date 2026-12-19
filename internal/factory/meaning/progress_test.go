@@ -26,6 +26,29 @@ func TestProgress(t *testing.T) {
 	}
 }
 
+// RP12: without the evidence a blocker that counts is said with no count, a made-up one being
+// wrong; its next step is Blocker's own, and a code the words do not know is said unknown.
+func TestUncountedBlocker(t *testing.T) {
+	for _, tc := range []struct {
+		code, says string
+		known      bool
+	}{
+		{"below_minimum", "Needs more decisions you agree with.", true},
+		{"bad_outcome", "Wrong calls among its recent merges.", true},
+		{"no_drill", "No rollback drill on this repository yet.", true},
+		{"Unchecked", "Unchecked.", false},
+		{"x_y", "x y.", false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			says, next, known := meaning.UncountedBlocker(tc.code, meaning.InForce)
+			_, wantNext := meaning.Blocker(tc.code, meaning.Counts{Agreed: 1, Minimum: 5}, meaning.InForce)
+			if says != tc.says || next != wantNext || known != tc.known {
+				t.Errorf("got %q %q %v, want %q %q %v", says, next, known, tc.says, wantNext, tc.known)
+			}
+		})
+	}
+}
+
 func TestBlocker(t *testing.T) {
 	c := meaning.Counts{Agreed: 7, Minimum: 20, WrongCalls: 1}
 	for code, want := range map[string]string{
