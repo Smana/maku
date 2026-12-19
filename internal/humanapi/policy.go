@@ -288,7 +288,7 @@ func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 		refuseJSON(w, http.StatusServiceUnavailable, "records_unavailable")
 		return
 	}
-	ps = s.closePromotions(r, p, rep.Repository, ps)
+	ps = s.closePromotions(r, p, rep, ps)
 	if whoErr != nil {
 		who = roles{} // the page still reads; every write asks again
 	}
@@ -301,7 +301,11 @@ func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 	}{rep, ps, es, who, cat})
 }
 
-func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository string, records []store.Promotion) []store.Promotion {
+// closePromotions closes each open record the factory's state settles, read from the factory (the
+// pull request's state, the served mode, the intent) and from rep's Repository status, never from
+// the pull request's text.
+func (s *Server) closePromotions(r *http.Request, p authn.Principal, rep evidence.Report, records []store.Promotion) []store.Promotion {
+	repository := rep.Repository
 	for i, record := range records {
 		if record.PullRequest == 0 || (record.State != store.PromotionRequested && record.State != store.PromotionPROpened) {
 			continue
@@ -321,6 +325,9 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository 
 			// RP8: a repository-held promotion that merged changed, class_changed or vetoed promotes
 			// nothing; read from the factory's intent, never from the pull request's text.
 			state = store.PromotionAbandoned
+		case status.PullRequestState == "MERGED" && status.Intent == "" && intentGone(rep, record.Class, record.PullRequest):
+			// A merge whose intent is gone, or a newer request's, can never be recognised (RP8).
+			state = store.PromotionAbandoned
 		}
 		if state == "" {
 			continue
@@ -332,6 +339,21 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository 
 		}
 	}
 	return records
+}
+
+// intentGone is whether a repository-held class's Repository status, as rep read it, holds no
+// intent for class on pull request number: dropped, or replaced by a newer request's. A central
+// repository (no intent is ever written) or a status rep did not read decides nothing.
+func intentGone(rep evidence.Report, class string, number int) bool {
+	if rep.RepositoryStatus == nil || rep.RepositoryStatus.Status.Authority != config.ClassAuthorityRepository {
+		return false
+	}
+	for _, in := range rep.RepositoryStatus.Status.Promotions {
+		if in.Class == class && in.PullRequest == number {
+			return false
+		}
+	}
+	return true
 }
 
 // failedIntent is whether state, a repository-held promotion's intent as the factory reads it

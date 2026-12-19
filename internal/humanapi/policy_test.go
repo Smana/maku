@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
@@ -38,6 +39,9 @@ type fakePolicyFactory struct {
 	// minimum is the class's own (MR4); 0 is standard's 20.
 	minimum int
 	status  promotepkg.Status
+	// repoStatus is the report's Repository status when set: a repository-held repository's
+	// authority and promotion intents, as the factory's cache holds them.
+	repoStatus *evidence.RepositoryStatusView
 	// promoted and promoteErr are PolicyPromote's answer when set.
 	promoted   promotepkg.Result
 	promoteErr error
@@ -62,7 +66,7 @@ func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository 
 		{Class: "docs-links", Source: "repository", Mode: "shadow", Evidence: ev,
 			Proposal: &evidence.Proposal{Path: evidence.PolicyPath, Line: 6, File: "factory: aws-0\n", EditURL: "https://github.com/Smana/maku/edit/main/.github/agent-factory.yaml"}},
 		{Class: "revert", Source: "repository", Mode: "live", Unproposed: "not_shadow"},
-	}}, nil
+	}, RepositoryStatus: f.repoStatus}, nil
 }
 
 func (f *fakePolicyFactory) PolicyPreview(_ context.Context, token, repository, file string) (policyview.Preview, error) {
@@ -769,6 +773,57 @@ func TestPromotionRecordsCloseFromFactoryState(t *testing.T) {
 				t.Fatalf("state %q, want %q: %+v", got.State, tc.want, got)
 			}
 			delete(m.promotions, id) // the next case reads only its own record
+		})
+	}
+	// A merged record whose intent the factory no longer holds (absent, or a newer request's for
+	// another pull request) can never be recognised: it closes abandoned, decided from the
+	// Repository's status, never from the pull request. Not while the pull request is open, nor
+	// for a central repository or an unread status, where no intent is expected.
+	held := func(intents ...factoryv1.PromotionIntent) *evidence.RepositoryStatusView {
+		return &evidence.RepositoryStatusView{Status: factoryv1.RepositoryStatus{Authority: config.ClassAuthorityRepository, Promotions: intents}}
+	}
+	for i, tc := range []struct {
+		name   string
+		repo   *evidence.RepositoryStatusView
+		status promotepkg.Status
+		want   string
+	}{
+		{"a merge whose intent is gone abandons", held(), promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionAbandoned},
+		{"a merge whose intent a newer request replaced abandons",
+			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen, PullRequest: 999}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionAbandoned},
+		{"another class's intent for the same number does not hold it",
+			held(factoryv1.PromotionIntent{Class: "revert", State: factoryv1.PromotionOpen, PullRequest: 110}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionAbandoned},
+		{"an open pull request whose intent is gone stays open", held(), promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"a merge served live from the record closes merged", held(), promotepkg.Status{PullRequestState: "MERGED", ServedMode: "live"}, store.PromotionMerged},
+		{"a merge whose intent the status still holds stays open",
+			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"a central repository's merge not yet served stays open",
+			&evidence.RepositoryStatusView{Status: factoryv1.RepositoryStatus{Authority: config.ClassAuthorityCentral}},
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"an unread Repository status decides nothing", nil, promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := fmt.Sprintf("ssssssa%d", i)
+			number := 110 + i
+			m.promotions[id] = store.Promotion{ID: id, Repository: policyRepo, Class: "docs-links", State: store.PromotionPROpened, PullRequest: number}
+			f.repoStatus, f.status = tc.repo, tc.status
+			if f.repoStatus != nil {
+				for j := range f.repoStatus.Status.Promotions {
+					if f.repoStatus.Status.Promotions[j].PullRequest == 0 {
+						f.repoStatus.Status.Promotions[j].PullRequest = number // the record's own intent
+					}
+				}
+			}
+			if code, body := getPolicy(t, e, "/api/policy/repositories/Smana/maku", header("anyone")); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			if got := m.promotions[id]; got.State != tc.want {
+				t.Fatalf("state %q, want %q: %+v", got.State, tc.want, got)
+			}
+			delete(m.promotions, id)
 		})
 	}
 }

@@ -865,10 +865,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			// leader reads GitHub and writes the intent; each replica lifts its own demotion), and is
 			// kicked on each demotion change, on a good evidence read a merge waits on, and on a
 			// Repository's promotions changing.
-			recognizer = &promote.Recognizer{Cfg: live, Intents: statusWriter, Watch: policyWatch, Reports: ev, Evidence: ev,
-				Forge: conns.promotionForge, Metrics: m, Log: log, Now: time.Now, Leader: elected(mgr)}
-			ev.OnRead = recognizer.EvidenceRead
-			policyWatch.OnDemotionChange = func() { statusWriter.Kick(); recognizer.Kick() }
+			recognizer = newRecognizer(live, statusWriter, policyWatch, ev, m, conns.promotionForge, elected(mgr), log)
 			if err := watchPromotions(ctx, mgr.GetCache(), kinds, recognizer.Kick); err != nil {
 				return err
 			}
@@ -1481,6 +1478,20 @@ func promotionKicks(kick func()) toolscache.ResourceEventHandlerFuncs {
 			}
 		},
 	}
+}
+
+// newRecognizer builds the promotion recognizer (RP1) and hooks two of its kicks: the watcher's
+// demotion changes, beside the status writer's, and a good evidence read a merge waits on. It is a
+// runnable every replica starts (NeedLeaderElection false); leader reports whether this one leads.
+// It must run before the manager starts: it sets the watcher's and the service's hooks.
+func newRecognizer(live config.Source, intents *statuswriter.Writer, w *mergepolicy.Watch, ev *evidence.Service, m *fmetrics.Set,
+	forge func(string) (promote.PRForge, bool), leader func() bool, log *slog.Logger,
+) *promote.Recognizer {
+	rec := &promote.Recognizer{Cfg: live, Intents: intents, Watch: w, Reports: ev, Evidence: ev, Forge: forge, Metrics: m, Log: log,
+		Now: time.Now, Leader: leader}
+	ev.OnRead = rec.EvidenceRead
+	w.OnDemotionChange = func() { intents.Kick(); rec.Kick() }
+	return rec
 }
 
 // watchPromotions registers promotionKicks on the manager's Repository informer, when kinds (the

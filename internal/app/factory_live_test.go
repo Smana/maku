@@ -23,14 +23,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllertest"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/intake"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
+	"github.com/Smana/maku/internal/factory/statuswriter"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
 
@@ -719,4 +724,30 @@ func TestWatchPromotionsUsesTheCachedRepositoryInformer(t *testing.T) {
 	if kicks != 1 {
 		t.Fatalf("kicks %d, want one for the promotions change", kicks)
 	}
+}
+
+// RP1: the recognizer is a runnable every replica starts (it needs no leader election; it asks
+// Leader itself), and building it hooks its kicks into the watcher and the evidence service.
+func TestNewRecognizerRunsOnEveryReplica(t *testing.T) {
+	w, ev := &mergepolicy.Watch{}, &evidence.Service{}
+	leads := false
+	var r manager.Runnable = newRecognizer(nil, &statuswriter.Writer{}, w, ev, nil, (&repoConns{}).promotionForge, func() bool { return leads }, slog.New(slog.DiscardHandler))
+	le, ok := r.(manager.LeaderElectionRunnable)
+	if !ok || le.NeedLeaderElection() {
+		t.Fatal("the recognizer would start on the leader only: followers must reapply lifts")
+	}
+	rec := r.(*promote.Recognizer)
+	if rec.Leader == nil || rec.Leader() {
+		t.Fatal("Leader does not read the manager's election")
+	}
+	leads = true
+	if !rec.Leader() {
+		t.Fatal("Leader does not follow the election")
+	}
+	if w.OnDemotionChange == nil || ev.OnRead == nil || rec.Evidence == nil || rec.Forge == nil {
+		t.Fatalf("kicks or reads not wired: demotion %v, read %v, evidence %v, forge %v", w.OnDemotionChange != nil, ev.OnRead != nil, rec.Evidence != nil, rec.Forge != nil)
+	}
+	w.OnDemotionChange() // never blocks: both kicks coalesce
+	w.OnDemotionChange()
+	ev.OnRead("o/r")
 }
