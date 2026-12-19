@@ -930,6 +930,8 @@ It refuses a request in words:
 | `no_repository_object` | No `Repository` object records the promotion | Serve the repository from a `Repository` |
 | `requester_too_long` | Your principal is longer than the 64 characters a promotion records | Promote from an account with a shorter principal |
 | `promotion_unavailable` | The factory could not be reached, or refused for a reason that is not about the promotion | Retry later; if it persists, check the factory's logs and its connection to the broker |
+| `not_eligible` | A blocker holds: fewer agreed decisions than the minimum, a wrong call, or no rollback drill; the refusal lists each | The blocker's next step, as `maku policy explain` prints it |
+| `not_promotable` | The policy is neither served `shadow` nor demoted on a repository that keeps its own file | Read the policy with `maku policy explain` |
 
 With `gitops` unset, the response instead carries the one-line proposal and its `gh pr create`
 command; the maintainer opens the PR manually. `maku policy promote POLICY --repository owner/name`

@@ -14,7 +14,6 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/policyview"
-	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/runrequest"
 )
@@ -68,9 +67,30 @@ func (c Client) PolicyBacktestBindings(ctx context.Context, repository string, b
 	return out, c.policyPost(ctx, path, body, &out)
 }
 
-// PolicyPromote opens a policy's promotion pull request through the broker.
-func (c Client) PolicyPromote(ctx context.Context, repository, class string) (promote.Result, error) {
-	var out promote.Result
+// PromotionReply is the broker's answer to a promotion request: its record, the one-line change,
+// the command when the factory opened nothing, and, for a repository-held policy, the kind of
+// promotion (raise or lift) and the commit maku recognises.
+type PromotionReply struct {
+	Promotion PromotionRecord   `json:"promotion"`
+	Proposal  evidence.Proposal `json:"proposal"`
+	Command   string            `json:"command,omitempty"`
+	Kind      string            `json:"kind,omitempty"`
+	Head      string            `json:"head,omitempty"`
+}
+
+// PromotionRecord is the broker's record of a promotion request, as the reply carries it.
+type PromotionRecord struct {
+	ID             string `json:"id"`
+	State          string `json:"state"`
+	PullRequest    int    `json:"pullRequest,omitempty"`
+	PullRequestURL string `json:"pullRequestURL,omitempty"`
+	Branch         string `json:"branch,omitempty"`
+}
+
+// PolicyPromote requests a policy's promotion through the broker, which answers 201 Created (200
+// for a record it already holds).
+func (c Client) PolicyPromote(ctx context.Context, repository, class string) (PromotionReply, error) {
+	var out PromotionReply
 	body, err := json.Marshal(map[string]string{"repository": repository, "class": class})
 	if err != nil {
 		return out, err
@@ -123,7 +143,7 @@ func (c Client) policyDo(ctx context.Context, method, path string, body []byte, 
 		return fmt.Errorf("policy: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return c.refused("policy", resp)
 	}
 	raw, err := httpx.ReadBody(resp.Body, maxFrame)

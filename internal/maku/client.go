@@ -88,6 +88,9 @@ type Refusal struct {
 	Reason string // the broker's reason, when it names one maku explains
 	// Refused is the code a JSON refusal body names ({"error":"not_found"}), when it is a bounded code.
 	Refused string
+	// Blockers are the bounded codes a refusal lists beside its code ({"error":"not_eligible",
+	// "blockers":["no_drill"]}); a value that is not a bounded code is dropped, never shown.
+	Blockers []string
 	// Repository is the repository the request asked about: set, a not_found refusal names it and
 	// how to make it readable, never "no such room". Broker is the broker's URL, which a not_linked
 	// or a repository's not_found sends the developer to (<broker>/link/github).
@@ -108,10 +111,16 @@ func refusal(op string, resp *http.Response) *Refusal {
 			r.Reason = userInactive
 		}
 		var j struct {
-			Error string `json:"error"`
+			Error    string   `json:"error"`
+			Blockers []string `json:"blockers"`
 		}
 		if json.Unmarshal(body, &j) == nil && coordCodeRE.MatchString(j.Error) {
 			r.Refused = j.Error
+			for _, b := range j.Blockers {
+				if coordCodeRE.MatchString(b) {
+					r.Blockers = append(r.Blockers, b)
+				}
+			}
 		}
 	}
 	return r
