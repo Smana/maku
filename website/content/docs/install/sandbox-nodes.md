@@ -10,7 +10,8 @@ aliases:
 Maku runs agents inside **Agent Substrate** sandboxes by default: **gVisor** for `public`
 repositories and **Kata/Cloud Hypervisor microVMs** for `internal` repositories. Each run gets an
 isolated actor behind default-deny DNS and L7 egress (`atenet-egress`) with zero credentials mounted
-inside the sandbox, and `maku-bridge` runs outside the actor over `atenet-router` mTLS.
+inside the sandbox, and `maku-bridge` runs outside the actor over `atenet-router` mTLS (see
+[Sandboxing]({{< relref "/docs/concepts/sandboxing.md" >}}) for the architecture and isolation model).
 
 **`pod` mode** is retained as a fallback for clusters without Agent Substrate: each run pod runs
 under the `RuntimeClass` `maku.sandbox.runtimeClassName` names (default `gvisor`), and the run-pod
