@@ -602,8 +602,10 @@ img[src*="images/diagrams/"] {
 }
 .maku-diagram-frame img[src*="images/diagrams/"] {
   display: block;
-  width: 100%;
-  margin: 0;
+  width: auto;
+  max-width: 100%;
+  max-height: 75vh;
+  margin: 0 auto;
   padding: 0;
   border: 0;
   border-radius: calc(var(--radius-card) - 4px);
