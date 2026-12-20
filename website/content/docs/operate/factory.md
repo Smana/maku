@@ -18,7 +18,7 @@ probes. Three topics have their own page:
 | Caps, the day ledger, per-person enforcement, stage costs | [Budgets and the ledger]({{< relref "/docs/operate/budgets.md" >}}) |
 | Shadow tallies, demotions, refused bindings, approval reuse, `maku/config`, merge caps | [Operating merge policies]({{< relref "/docs/operate/merge-policies.md" >}}) |
 
-![Factory. Intake, labels · handoffs · routines · RunLore,; Triage & scoper,; Sandbox runs, per-run tokens,; Safe-output applier, & pull request,; Merge gate, & post-merge monitor,; Ledger settle, & room close,; Task settled,; Intake, labels · handoffs · routines · RunLore, to Triage & scoper,: maku_factory_tasks; and 5 more](/images/diagrams/docs-operate-factory-factory.svg)
+![Factory. Intake, labels · handoffs · routines · RunLore; Triage & scoper; Sandbox runs, per-run tokens; Safe-output applier, & pull request; Merge gate, & post-merge monitor; Ledger settle, & room close; Task settled; Intake, labels · handoffs · routines · RunLore to Triage & scoper: maku_factory_tasks; Triage & scoper to Sandbox runs, per-run tokens: maku_factory_scoper_runs_total; and 4 more](/images/diagrams/docs-operate-factory-factory.svg)
 
 ## Factory metrics
 

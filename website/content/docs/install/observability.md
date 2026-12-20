@@ -13,7 +13,7 @@ guesses at the cluster: with one on, the prometheus-operator CRDs (`monitoring.c
 exist. The VictoriaMetrics operator converts `ServiceMonitor`, `PodMonitor` and `PrometheusRule` to its
 own kinds.
 
-![Observability. room-broker :9090,; agent-factory :9090,; run-controller, egress proxy :9090,; model-gateway proxies :15020,; run pods (runs namespace),; Prometheus or VictoriaMetrics,; alerts,; Grafana,; trace collector,; room-broker :9090, to Prometheus or VictoriaMetrics,: scrape: ServiceMonitor, PodMonitor; and 9 more](/images/diagrams/docs-install-observability-observability.svg)
+![Observability. room-broker :9090; agent-factory :9090; run-controller, egress proxy :9090; model-gateway proxies :15020; run pods (runs namespace); Prometheus or VictoriaMetrics; alerts; Grafana; trace collector; room-broker :9090 to Prometheus or VictoriaMetrics: scrape: ServiceMonitor, PodMonitor; and 9 more](/images/diagrams/docs-install-observability-observability.svg)
 
 | You want | Turn on |
 |---|---|

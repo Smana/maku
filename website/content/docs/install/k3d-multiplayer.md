@@ -12,7 +12,7 @@ Mode** (`transport: socket`) for chat, and publish only the web front door over 
 (such as Tailscale Serve or LAN HTTPS) so teammates can reach `roomsURL` from their browsers and
 workstations.
 
-![K3D Multiplayer. Teammates, browser · maku CLI · coding agents,; k3d Gateway or Ingress,; rooms-web-proxy, (oauth2-proxy),; room-broker :8080,; ZITADEL, (preset: zitadel),; agent-factory,; GitHub,; maku-slack, (transport: socket),; Slack,; Teammates, browser · maku CLI · coding agents, to k3d Gateway or Ingress,: private HTTPS, (Tailscale Serve / LAN); and 5 more](/images/diagrams/docs-install-k3d-multiplayer-k3d-multiplayer.svg)
+![K3D Multiplayer. Teammates, browser · maku CLI · coding agents; k3d Gateway or Ingress; rooms-web-proxy, (oauth2-proxy); room-broker :8080; ZITADEL, (preset: zitadel); agent-factory; GitHub; maku-slack, (transport: socket); Slack; Teammates, browser · maku CLI · coding agents to k3d Gateway or Ingress: private HTTPS, (Tailscale Serve / LAN); and 5 more](/images/diagrams/docs-install-k3d-multiplayer-k3d-multiplayer.svg)
 
 ## Why ZITADEL instead of Dex
 

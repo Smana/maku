@@ -16,7 +16,7 @@ merges the commit you approved within a minute. No agent merges its own work.
 
 ## How a pull request gets merged {#flow}
 
-![How a pull request gets merged. Agent pushes a head,; Reviewer verdict, on that head,; CI green?,; CI fix run, or rebase run,; A live merge policy, holds on this head?,; Merged by the policy,; Hand-off to a maintainer,; Merged by the merger,; A maintainer merges by hand,; Watched: revert on red,; CI green?, to CI fix run, or rebase run,: red; and 6 more](/images/diagrams/docs-use-workflow-merging-how-a-pull-request-gets-merged.svg)
+![How a pull request gets merged. Agent pushes a head; Reviewer verdict, on that head; CI green?; CI fix run, or rebase run; A live merge policy, holds on this head?; Merged by the policy; Hand-off to a maintainer; Merged by the merger; A maintainer merges by hand; Watched: revert on red; CI green? to CI fix run, or rebase run: red; and 6 more](/images/diagrams/docs-use-workflow-merging-how-a-pull-request-gets-merged.svg)
 
 ## Live and shadow {#live-and-shadow}
 

@@ -18,7 +18,7 @@ its own: an automatic merge still needs a `live` [merge policy]({{< relref "/doc
 
 ## What starts a run {#triggers}
 
-![What starts a run. cron, schedule,; Guardrails, pause, breaker, open PRs,, cooldown, upkeep budget,; on: defaultBranchRed, named checks red,; on: runlore, matching finding,; Run now, or maku routine run,; Run history,; Probe, finds work?,; Task in its mode:, propose, draft or pr,; Guardrails, pause, breaker, open PRs,, cooldown, upkeep budget, to Run history,: skip: reason recorded; and 3 more](/images/diagrams/docs-use-automation-upkeep-routines-what-starts-a-run.svg)
+![What starts a run. cron, schedule; Guardrails, pause, breaker, open PRs, cooldown, upkeep budget; on: defaultBranchRed, named checks red; on: runlore, matching finding; Run now, or maku routine run; Run history; Probe, finds work?; Task in its mode: propose, draft or pr; Guardrails, pause, breaker, open PRs, cooldown, upkeep budget to Run history: skip: reason recorded; and 3 more](/images/diagrams/docs-use-automation-upkeep-routines-what-starts-a-run.svg)
 
 A binding takes a `cron` schedule, up to four `on:` triggers, or both:
 

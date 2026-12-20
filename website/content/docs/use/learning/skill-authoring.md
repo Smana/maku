@@ -89,7 +89,7 @@ draft, copy, or dismiss it.
 
 ### How recommendations work
 
-![How recommendations work. Normal task runs,; Broker PostgreSQL,; 6 deterministic rules (up to 10 cards),; Optional model pass (up to 5 cards, cached 30d),; Recommended cards on Learning → Skills,; Draft it (issue → PR) · Copy prompt · Dismiss,; Normal task runs, to Broker PostgreSQL,: CI failures, changed dirs, lessons, loads & outcomes; and 2 more](/images/diagrams/docs-use-learning-skill-authoring-how-recommendations-work.svg)
+![How recommendations work. Normal task runs; Broker PostgreSQL; 6 deterministic rules (up to 10 cards); Optional model pass (up to 5 cards, cached 30d); Recommended cards on Learning → Skills; Draft it (issue → PR) · Copy prompt · Dismiss; Normal task runs to Broker PostgreSQL: CI failures, changed dirs, lessons, loads & outcomes; and 2 more](/images/diagrams/docs-use-learning-skill-authoring-how-recommendations-work.svg)
 
 1. **Passive evidence collection (automatic, zero model cost):** As normal tasks run, the factory
    reports small redacted facts to the broker's PostgreSQL database — failing CI check names (with

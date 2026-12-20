@@ -14,7 +14,7 @@ an operator turns on, watches and stops.
 firing passes the same gates (kill switch, ownership, pause, breaker, open-PR cap, cooldown,
 upkeep budget, probe) before it becomes a task charged to `system:upkeep`.
 
-![Routines. cron tick,; Gates, kill switch · paused · breaker, open PRs · cooldown · budget,; defaultBranchRed, checks red on N heads,; runlore, finding matches alerts,; maku routine run, or Run now,; maku_factory_routine_skips_total,; Probe, findings?,; Task, charged to system:upkeep,; PR, draft PR, or proposal issue,; Yield breaker, merge rate,; and 5 more](/images/diagrams/docs-operate-routines-routines.svg)
+![Routines. cron tick; Gates, kill switch · paused · breaker, open PRs · cooldown · budget; defaultBranchRed, checks red on N heads; runlore, finding matches alerts; maku routine run, or Run now; maku_factory_routine_skips_total; Probe, findings?; Task, charged to system:upkeep; PR, draft PR, or proposal issue; Yield breaker, merge rate; and 5 more](/images/diagrams/docs-operate-routines-routines.svg)
 
 ## Turn routines on {#turn-on}
 

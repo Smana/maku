@@ -22,7 +22,7 @@ Your gateway or Ingress terminates TLS: the chart never issues a certificate.
 GitHub's account-link callback (`/link/github/callback`) is a browser redirect, not a call from
 GitHub, so it rides the web host, which may stay private.
 
-![What must be public. browser, maku CLI,; your Gateway or Ingress,; coding agent, (direct MCP),; Slack, (transport: events),; your public Gateway or Ingress,; rooms-web-proxy, oauth2-proxy,; room-broker :8080,; factory-slack-app :8080,; factory-slack-app, (transport: socket),; Slack,; browser, maku CLI, to your Gateway or Ingress,: https; and 7 more](/images/diagrams/docs-install-exposure-what-must-be-public.svg)
+![What must be public. browser, maku CLI; your Gateway or Ingress; coding agent, (direct MCP); Slack, (transport: events); your public Gateway or Ingress; rooms-web-proxy, oauth2-proxy; room-broker :8080; factory-slack-app :8080; factory-slack-app, (transport: socket); Slack; browser, maku CLI to your Gateway or Ingress: https; and 7 more](/images/diagrams/docs-install-exposure-what-must-be-public.svg)
 
 Each hop inside the cluster is plain HTTP, inside the default-deny policies.
 

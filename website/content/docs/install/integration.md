@@ -20,7 +20,7 @@ release, or a PR pre-release for an integration branch.
 
 For the broker's configuration keys (`ROOMS_CONFIG`), the bridge's environment variables, and the room-to-factory contracts, see [The config file]({{< relref "/docs/reference/config.md#broker-fields" >}}).
 
-![Integration. ghcr.io/smana/maku-broker,; ghcr.io/smana/maku-bridge,; ghcr.io/smana/maku-factory,; ghcr.io/smana/maku-harness,; oci://ghcr.io/smana/charts/maku-factory, (ships the Task CRD),; config/crd/maku.ogenki.io_rooms.yaml,; internal/store/migrations,; SQLInstance composition, credentials.source: generated,; AgentRun composition, room-bridge sidecar, harness,; and 15 more](/images/diagrams/docs-install-integration-integration.svg)
+![Integration. ghcr.io/smana/maku-broker; ghcr.io/smana/maku-bridge; ghcr.io/smana/maku-factory; ghcr.io/smana/maku-harness; oci://ghcr.io/smana/charts/maku-factory, (ships the Task CRD); config/crd/maku.ogenki.io_rooms.yaml; internal/store/migrations; SQLInstance composition, credentials.source: generated; AgentRun composition, room-bridge sidecar, harness; configuration package; and 14 more](/images/diagrams/docs-install-integration-integration.svg)
 
 ## What each repository carries
 

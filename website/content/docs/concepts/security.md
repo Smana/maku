@@ -17,7 +17,7 @@ RBAC, redaction, webhook, Slack and supply-chain tables live in
 
 ## Threat model
 
-![Threat model. GitHub issues, PRs, ruleset,; OIDC issuer,; oauth2-proxy (:4180),; maku-slack (Socket Mode / Events API,, zero K8s API),; egress-proxy (:3128 CONNECT),; maku-broker (:8080 / :8443),; Postgres room log, (append-only RLS),; agent-factory & minter (:8082),; agentgateway (provider keys),; run pod: harness + bridge,; and 8 more](/images/diagrams/docs-concepts-security-threat-model.svg)
+![Threat model. GitHub issues, PRs, ruleset; OIDC issuer; oauth2-proxy (:4180); maku-slack (Socket Mode / Events API, zero K8s API); egress-proxy (:3128 CONNECT); maku-broker (:8080 / :8443); Postgres room log, (append-only RLS); agent-factory & minter (:8082); agentgateway (provider keys); run pod: harness + bridge; and 8 more](/images/diagrams/docs-concepts-security-threat-model.svg)
 
 The design's threats, the controls against each, and the package or mechanism that holds the control.
 
@@ -125,7 +125,7 @@ Run confinement is controlled by `maku.networkPolicies.mode` ([network policies 
 - **`kubernetes`** pairs default-deny `networking.k8s.io/v1` `NetworkPolicy` rules with a `CONNECT`-only forward `egress-proxy` rooted in the immutable `maku.ogenki.io/egress` pod annotation; before starting any run, the run-controller's preflight proves that the CNI denies unallowed egress. DNS to cluster DNS remains open in `kubernetes` mode, leaving DNS tunnelling as its documented residual.
 - **`none`** applies no network confinement and surfaces `network_policy_none` on the install banner.
 
-![Network. run pod created, egress + install set annotated,; install phase, toolchains, hooks, prefetch,; install set closed, (annotation, one-way),; agent phase:, git, GitHub API, allow-lists, model,; refused install_closed,; install phase, toolchains, hooks, prefetch, to install set closed, (annotation, one-way),: harness: POST /v1/close-install; and 2 more](/images/diagrams/docs-concepts-security-network.svg)
+![Network. run pod created, egress + install set annotated; install phase, toolchains, hooks, prefetch; install set closed, (annotation, one-way); agent phase: git, GitHub API, allow-lists, model; refused install_closed; install phase, toolchains, hooks, prefetch to install set closed, (annotation, one-way): harness: POST /v1/close-install; and 2 more](/images/diagrams/docs-concepts-security-network.svg)
 
 **The install set closes one way.** A run's toolchains, check hooks and dependency prefetch install
 before the agent starts, through the install set: GitHub's release hosts, hook registries and any

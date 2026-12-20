@@ -7,7 +7,7 @@ diataxis: reference
 
 Reference for repository lessons and run skills (`internal/lessons`, `internal/skills`, `internal/skillrec`, `internal/store/lessons.go`, `internal/store/skills.go`, `internal/store/taskevidence.go`, `internal/store/skillrecs.go`, `internal/bridgeapi/lessons.go`, `internal/bridgeapi/skills.go`, `internal/bridgeapi/evidence.go`, `internal/humanapi/lessons.go`, `internal/humanapi/skills.go`, `internal/humanapi/skillrecs.go`, `internal/factory/codify/`, `internal/factory/api/lessons.go`, `internal/factory/api/skills.go`, `internal/metrics/metrics.go`). For walkthroughs, see [Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}}) and [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}}).
 
-![Learning. /factory remember,, maku learning teach,, Learning page,; lesson L-n, broker Postgres,; implementer and, reviewer briefs,; PR footer, Agent-Lessons: L-n,; codify: steering-note PR,; steering note, (lesson codified),; lesson L-n, broker Postgres, to implementer and, reviewer briefs,: recall at run start:, ≤ 8 lessons, ≤ 2 KiB; and 2 more](/images/diagrams/docs-reference-learning-learning.svg)
+![Learning. /factory remember, maku learning teach, Learning page; lesson L-n, broker Postgres; implementer and, reviewer briefs; PR footer, Agent-Lessons: L-n; codify: steering-note PR; steering note, (lesson codified); lesson L-n, broker Postgres to implementer and, reviewer briefs: recall at run start: ≤ 8 lessons, ≤ 2 KiB; and 2 more](/images/diagrams/docs-reference-learning-learning.svg)
 
 A task started with `maku start --without-lessons` (`spec.learning.withoutRecall: true`) recalls no
 lesson into any of its runs.
@@ -37,7 +37,7 @@ lesson into any of its runs.
 | States | `active`, `proposed`, `stopped`, `suspended`, `dormant`, `codified`, `dismissed` |
 | Actions | `teach`, `accept`, `edit`, `stop`, `resume`, `not_relevant`, `dismiss`, `codify`, `suspend`, `dormant` |
 
-![Model, bounds, and states. active,; proposed,; dismissed,; stopped,; suspended,; dormant,; codified,; proposed, to active,: accept; proposed, to dismissed,: dismiss; active, to stopped,: stop, /factory forget; active, to suspended,: 3 not-relevant votes; active, to dormant,: unused 90 days; stopped, to active,: resume; suspended, to active,: resume; dormant, to active,: resume; and 1 more](/images/diagrams/docs-reference-learning-model-bounds-and-states.svg)
+![Model, bounds, and states. active; proposed; dismissed; stopped; suspended; dormant; codified; proposed to active: accept; proposed to dismissed: dismiss; active to stopped: stop, /factory forget; active to suspended: 3 not-relevant votes; active to dormant: unused 90 days; stopped to active: resume; suspended to active: resume; dormant to active: resume; active to codified: steering PR merged](/images/diagrams/docs-reference-learning-model-bounds-and-states.svg)
 
 ## Comment command grammar
 

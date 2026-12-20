@@ -13,7 +13,7 @@ and a stop when the fleet is unsafe.
 
 ## The daily loop {#daily-loop}
 
-![The daily loop. Morning look, /system · dashboards · alerts,; Anything firing?,; Read the gate, shadow tallies, demotions,; Failures page, triage by rule group,; maku why, act on the reason,; Fleet unsafe?,; agent-factory-stop,; Fix, then watch,; Spend, ledger, stage costs, routines,; Promote, tune caps,, or upgrade,; Anything firing?, to Read the gate, shadow tallies, demotions,: no; and 4 more](/images/diagrams/docs-operate-section-the-daily-loop.svg)
+![The daily loop. Morning look, /system · dashboards · alerts; Anything firing?; Read the gate, shadow tallies, demotions; Failures page, triage by rule group; maku why, act on the reason; Fleet unsafe?; agent-factory-stop; Fix, then watch; Spend, ledger, stage costs, routines; Promote, tune caps, or upgrade; Anything firing? to Read the gate, shadow tallies, demotions: no; and 4 more](/images/diagrams/docs-operate-section-the-daily-loop.svg)
 
 | Each day | Where |
 |---|---|
