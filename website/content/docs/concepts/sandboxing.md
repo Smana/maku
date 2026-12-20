@@ -33,7 +33,7 @@ quickstart demos, or on clusters that do not yet provide Agent Substrate and Kub
 ## How the pieces fit together
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph system["agent-system"]
     rc["maku-run-controller"]
     fac["maku-factory<br/>CredentialProvider :8083"]
