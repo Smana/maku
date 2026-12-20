@@ -55,7 +55,7 @@
             <mxGeometry height="91.0" width="114.0" x="438" y="160" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="runs namespace · gVisor" mermaidId="n:runs" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;verticalAlign=top;fillColor=light-dark(#ffffde,#1f2020);strokeColor=light-dark(#aaaa33,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="runs namespace · gVisor" id="12">
+        <UserObject label="runs namespace · Agent Substrate (gVisor / microVM)" mermaidId="n:runs" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;verticalAlign=top;fillColor=light-dark(#ffffde,#1f2020);strokeColor=light-dark(#aaaa33,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="runs namespace · Agent Substrate (gVisor / microVM)" id="12">
           <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1.25;verticalAlign=bottom;fillColor=#eceef8;strokeColor=#b9bfdc;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=16;fontStyle=1;rounded=1;arcSize=14;absoluteArcSize=1;spacingTop=8;align=center;spacingLeft=0;spacingBottom=10;" vertex="1">
             <mxGeometry height="150" width="400" x="740" y="650" as="geometry" />
           </mxCell>

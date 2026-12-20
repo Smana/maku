@@ -11,10 +11,13 @@ Maku is a handful of services around one log. **`maku-factory`** turns a labelle
 hand-off or a routine into a narrated task and merges the result through its gate.
 **`maku-broker`** is the log of record: it authenticates every writer, redacts and sequences events
 into Postgres, and serves people (the web UI and `/mcp`), runs (`:8443`, `:8090`) and the factory.
-**`maku-bridge`** sits beside the agent in every run pod and mirrors it into its room.
-**`maku-run-controller`** turns each `AgentRun` into a gVisor pod, and its **egress proxy** lets a
-run reach only the hosts it was given. **`maku-slack`** is the Slack App, over the provider-neutral
-chat core. **`maku`** is the terminal client and the stdio relay for coding agents.
+**`maku-bridge`** mirrors every run's harness into its room (outside the sandbox over `atenet-router`
+mTLS under Agent Substrate, or as a native sidecar in `pod` mode). **`maku-run-controller`** turns
+each `AgentRun` into an **Agent Substrate** sandbox (gVisor for `public`, Kata/Cloud Hypervisor
+microVM for `internal`; `pod` mode retained as fallback) with default-deny egress so a run reaches
+only the hosts it was given (via Substrate's egress gateway, or the **egress proxy** in `pod` mode).
+**`maku-slack`** is the Slack App, over the provider-neutral chat core. **`maku`** is the terminal
+client and the stdio relay for coding agents.
 
 The run pod holds one of two harness images, **`maku-harness`** (OpenHands) or **`maku-opencode`**
 (OpenCode), and, when a repository opts in, **`maku-browser`** (Playwright MCP behind
@@ -23,7 +26,7 @@ change `.agents/skills/`. Every model call crosses the **model gateway** (agentg
 holds the provider keys. Nothing dials into a sandbox: every connection from the runs namespace is
 one the pod opens.
 
-![Architecture. Browser, web UI; maku CLI; Coding agent, (Claude Code, Codex, OpenCode…); Slack; maku-broker, :8080 UI + /mcp · :8443 · :8090; maku-factory, reconciler · issue, project and routine pollers, meter · applier · API :8082; maku-slack, (internal/chat); Postgres, room logs; runs namespace · gVisor; AgentRun pod, harness · maku-bridge · browser + gate; and 13 more](/images/diagrams/docs-concepts-architecture-architecture.svg)
+![Architecture. Browser, web UI; maku CLI; Coding agent, (Claude Code, Codex, OpenCode…); Slack; maku-broker, :8080 UI + /mcp · :8443 · :8090; maku-factory, reconciler · issue, project and routine pollers, meter · applier · API :8082; maku-slack, (internal/chat); Postgres, room logs; runs namespace · Agent Substrate (gVisor / microVM); and 14 more](/images/diagrams/docs-concepts-architecture-architecture.svg)
 
 For listening ports, container images, release signing, Kubernetes resources and Go package layout, see [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}).
 
@@ -34,11 +37,11 @@ For listening ports, container images, release signing, Kubernetes resources and
 |---|---|---|
 | `maku-factory` | Deployment `agent-factory` in `agent-system`, two replicas, one leading; chart `charts/maku-factory` | Reconciles the `Task` CRD; polls maintainer-labelled issues, umbrella issues (`Project`s) and routines (cron and `on:` events); answers `POST /v1/runs` and `/v1/tasks` on `:8082` (TLS 1.3 with `api.tls`); meters each run; narrates on the issue; applies the runs' requested outputs; runs the merge gate |
 | `maku-broker` | Deployment `room-broker` (an identity that keeps its pre-maku name, see [naming](https://github.com/Smana/maku/blob/main/docs/superpowers/naming.md#technical-names)) in `agent-system`, from an `App` claim; two replicas with a PDB | The log of record, the Room controller, the `:8443`, `:8080`, `:8090` and `:9090` listeners, the retention job (`maku-broker retention`) |
-| `maku-bridge` | Native sidecar `room-bridge` (`restartPolicy: Always`) after `identity-proxy`, in every run pod with `spec.roomRef` | Mirrors the harness into the room; carries steering, interrupts and decisions back over one SSE stream |
-| `maku-harness` | The run container of the `AgentRun` pod | The agent itself; it opens the pull request with `gh pr create` and the provenance footer (`images/maku-harness/pr_footer.py`). In the test-first flow it also runs the tester's red check and signed contract push, and holds an implementer to the contract with the `pre-commit` hook and `test-contract hold` ([README](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md#the-test-first-tester)) |
-| `maku-run-controller` | Deployment `run-controller`, chart `charts/maku`, on clusters without cloud-native-ref's Crossplane runtime | Reconciles `maku.ogenki.io` `AgentRun`s into a run's pod, ServiceAccount, ConfigMaps and CiliumNetworkPolicy |
+| `maku-bridge` | External bridge Deployment over `atenet-router` mTLS in Agent Substrate mode (or native sidecar `room-bridge`, `restartPolicy: Always`, in `pod` mode) | Mirrors the harness into the room; carries steering, interrupts and decisions back over one SSE stream |
+| `maku-harness` | The run container of the `AgentRun` sandbox | The agent itself; it opens the pull request with `gh pr create` and the provenance footer (`images/maku-harness/pr_footer.py`). In the test-first flow it also runs the tester's red check and signed contract push, and holds an implementer to the contract with the `pre-commit` hook and `test-contract hold` ([README](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md#the-test-first-tester)) |
+| `maku-run-controller` | Deployment `run-controller`, chart `charts/maku`, on clusters without cloud-native-ref's Crossplane runtime | Reconciles `maku.ogenki.io` `AgentRun`s into Agent Substrate actors (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`), or fallback pods with ServiceAccount, ConfigMaps and CiliumNetworkPolicy in `pod` mode |
 | `maku-slack` | A Deployment beside the factory ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})), with no Kubernetes access | Socket Mode by default (or Slack's Events API through the broker): a thread or a DM becomes a task, plan and split cards, steering and answers; the broker's webhooks on `:8081` post each room's progress back. It speaks to the broker only, through the provider-neutral chat core (`internal/chat`) |
-| Egress proxy | `maku-run-controller egress-proxy`, a Deployment beside the run controller | A `CONNECT`-only proxy: a run pod reaches only the `host:port` pairs its own annotation names, and a check-enabled run its install set until the harness closes it, one way ([security]({{< relref "/docs/concepts/security.md" >}})) |
+| Egress proxy | `maku-run-controller egress-proxy`, a Deployment beside the run controller (`pod` mode) | A `CONNECT`-only proxy used in `pod` mode: a run pod reaches only the `host:port` pairs its own annotation names, and a check-enabled run its install set until the harness closes it, one way ([security]({{< relref "/docs/concepts/security.md" >}})). In Agent Substrate mode, `atenet-egress` enforces per-actor DNS and L7 egress |
 | `maku-browser` | An opt-in container in the run pod, for repositories with `screenshots` | Playwright MCP behind `maku-browser-gate`: an allow-list of tools, loopback URLs only, capped screenshots the room shows ([browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}})) |
 | Model gateway | agentgateway, chart `charts/maku-gateway` | Holds the provider keys, serves logical aliases (`tier-*`, provider presets), meters every call per run, and fronts the runs' `room_*` tools on `:8090` ([gateway]({{< relref "/docs/install/gateway.md" >}})) |
 | `maku-skillspector` | Ephemeral Kubernetes Job (`skill-scan-<hash>`) created by the factory leader in `skillScan.namespace` | Runs static [SkillSpector]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) scans on pull requests touching `.agents/skills/` with no credentials, no ServiceAccount token and deny-all network policy; returns a bounded JSON report over pod logs |
@@ -55,7 +58,7 @@ For listening ports, container images, release signing, Kubernetes resources and
 
 ## Trust boundaries
 
-![Trust boundaries. runs namespace · gVisor · default-deny; harness, 127.0.0.1:8000; maku-bridge; maku-broker; maku-factory; Postgres; Browser, maku, coding agent; oauth2-proxy; Coding agent, (direct MCP); egress proxy; GitHub; model gateway; maku-bridge to harness, 127.0.0.1:8000: loopback poll; maku-factory to maku-broker: :8443 system API; maku-broker to Postgres: append-only role; and 8 more](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
+![Trust boundaries. runs namespace · Agent Substrate (gVisor / microVM) · default-deny; harness, 127.0.0.1:8000; maku-bridge; maku-broker; maku-factory; Postgres; Browser, maku, coding agent; oauth2-proxy; Coding agent, (direct MCP); egress proxy; GitHub; model gateway; maku-bridge to harness, 127.0.0.1:8000: loopback poll; maku-factory to maku-broker: :8443 system API; and 9 more](/images/diagrams/docs-concepts-architecture-trust-boundaries.svg)
 
 | Boundary | Crossed by | Control |
 |---|---|---|
@@ -200,7 +203,7 @@ events.
 | Broker unreachable at start | The bridge retries `hello` with backoff up to 5 s, forever. The sandbox never stops for it |
 | Broker or database down mid-run | The bridge buffers up to 8 MiB, then stops polling (back-pressure) and resumes from the log's cursor. Past the cap it still answers what the policy decides alone (allow, deny); a step that needs a human waits, unasked, until the buffer drains, rather than being rejected for the outage |
 | Bridge restarted | `hello` returns the last stored cursor; re-sent items are dropped by their idempotency key |
-| Harness cold start (agent-server ~85 s under gVisor) | A failed harness read waits at most 2 poll intervals until the harness first answers, then at most 10 |
+| Harness cold start (agent-server ~85 s under gVisor in `pod` mode) | A failed harness read waits at most 2 poll intervals until the harness first answers, then at most 10 |
 | Conversation ends | Each status change reads the harness log to its end at once, before agent-run stops agent-server |
 | Pod terminating | The bridge reads what the log has left to its end, if the harness is still up, and flushes within 25 s of the 30 s grace period |
 | Room sealed (`410`) | The bridge stops mirroring |

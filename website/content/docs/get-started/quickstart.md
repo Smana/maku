@@ -71,7 +71,7 @@ The demo installs the production chart with `-f values-demo.yaml` (`demoValues: 
 |---|---|
 | One GitHub App shared by the factory, merger and runs; runs can read its token and `maku/merge-gate` is advisory | Separate read-only factory App and merger App, per-role run tokens (reviewers cannot push), and a [required merge-gate ruleset]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}}) |
 | Provider API key reachable from runs; no meter or USD caps | Model gateway holds provider keys outside the sandbox, pins the judge's model via the identity proxy, meters tokens, and enforces per-run, fleet and per-person budgets |
-| Default `runc` runtime ("Not sandboxed") and open run egress | gVisor sandbox and default-deny egress with per-run FQDN allow-lists |
+| Default `runc` runtime ("Not sandboxed") and open run egress | Agent Substrate sandbox (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`; `pod` mode fallback) and default-deny egress with per-run FQDN allow-lists |
 | Room tools on `:8090` via `tokenreview` (`MCP_BARE_SERVER`, `MCP_READ_ONLY_TOOLS`) | Agent gateway authenticating `:8090` and injecting the MCP key |
 | One local user, generated CA (plain in-cluster DB hop), public repositories only | OIDC login with GitHub-backed room access, your CA end-to-end (database included), and private repositories with data-class routing |
 

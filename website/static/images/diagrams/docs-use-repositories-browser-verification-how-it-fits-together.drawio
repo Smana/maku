@@ -5,7 +5,7 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <UserObject label="Run pod (gVisor)" mermaidId="n:pod" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;verticalAlign=top;fillColor=light-dark(#ffffde,#1f2020);strokeColor=light-dark(#aaaa33,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Run pod (gVisor)" id="2">
+        <UserObject label="Run sandbox (Agent Substrate)" mermaidId="n:pod" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;verticalAlign=top;fillColor=light-dark(#ffffde,#1f2020);strokeColor=light-dark(#aaaa33,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Run sandbox (Agent Substrate)" id="2">
           <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1.25;verticalAlign=top;fillColor=#eceef8;strokeColor=#b9bfdc;fontColor=#12163a;fontFamily=Space Grotesk;fontSize=16;fontStyle=1;rounded=1;arcSize=14;absoluteArcSize=1;spacingTop=8;" vertex="1">
             <mxGeometry height="483.0" width="389.0" as="geometry" x="8.0" y="8.0" />
           </mxCell>
