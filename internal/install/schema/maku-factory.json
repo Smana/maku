@@ -114,6 +114,7 @@
           "additionalProperties": false,
           "properties": {
             "secretName": {"type": "string"},
+            "podCertificateSigner": {"type": "string"},
             "issuerRef": {
               "type": "object",
               "additionalProperties": false,

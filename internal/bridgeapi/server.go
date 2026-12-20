@@ -273,7 +273,7 @@ func (s *Server) admit(w http.ResponseWriter, principal string) (release func(),
 	release, ok = s.limit.acquire(principal)
 	if !ok {
 		// Debug: under abuse this line would be as unbounded as the requests it refuses.
-		s.log().Debug("principal over its limits", "principal", principal)
+		s.log().Debug("principal over its limits", "principal", logSafe(principal))
 		w.Header().Set("Retry-After", strconv.Itoa(1))
 		fail(w, http.StatusTooManyRequests, wire.ReasonRateLimited)
 	}
@@ -405,8 +405,10 @@ func (s *Server) warnReview(err error) {
 // for a run that is live and names a room (§1 Admission).
 func (s *Server) bridgeAuth(w http.ResponseWriter, r *http.Request) (authn.Principal, runwatch.Run, bool) {
 	var (
-		p   authn.Principal
-		err error
+		p     authn.Principal
+		runID string
+		ext   bool
+		err   error
 	)
 	if vals := r.Header.Values(RunIDHeader); len(vals) > 0 && s.Bridges != nil {
 		p, err = s.Bridges.Authenticate(r)
@@ -414,7 +416,7 @@ func (s *Server) bridgeAuth(w http.ResponseWriter, r *http.Request) (authn.Princ
 			if errors.Is(err, authn.ErrReviewUnavailable) {
 				s.warnReview(err)
 			} else {
-				s.log().Debug("external bridge credential refused", "path", r.URL.Path, "why", authWhy(err))
+				s.log().Debug("external bridge credential refused", "path", logSafe(r.URL.Path), "why", authWhy(err))
 			}
 			if errors.Is(err, authn.ErrForbidden) {
 				fail(w, http.StatusForbidden, wire.ReasonNotPermitted)
@@ -427,9 +429,8 @@ func (s *Server) bridgeAuth(w http.ResponseWriter, r *http.Request) (authn.Princ
 			fail(w, http.StatusBadRequest, wire.ReasonBadPayload)
 			return p, runwatch.Run{}, false
 		}
-		// Bind principal attribution and per-run rate limiting to the target run.
-		p.RunID = vals[0]
-		p.ID = "agent:" + vals[0]
+		runID = vals[0]
+		ext = true
 	} else {
 		if s.Runs == nil {
 			fail(w, http.StatusUnauthorized, wire.ReasonUnauthenticated)
@@ -440,13 +441,14 @@ func (s *Server) bridgeAuth(w http.ResponseWriter, r *http.Request) (authn.Princ
 			if errors.Is(err, authn.ErrReviewUnavailable) {
 				s.warnReview(err)
 			} else {
-				s.log().Debug("bridge credential refused", "path", r.URL.Path, "why", authWhy(err))
+				s.log().Debug("bridge credential refused", "path", logSafe(r.URL.Path), "why", authWhy(err))
 			}
 			fail(w, http.StatusUnauthorized, wire.ReasonUnauthenticated)
 			return p, runwatch.Run{}, false
 		}
+		runID = p.RunID
 	}
-	run, live, _ := s.Watch.Live(p.RunID)
+	run, live, _ := s.Watch.Live(runID)
 	if !live {
 		fail(w, http.StatusForbidden, wire.ReasonRunNotLive)
 		return p, run, false
@@ -454,6 +456,12 @@ func (s *Server) bridgeAuth(w http.ResponseWriter, r *http.Request) (authn.Princ
 	if !envelope.ValidID(run.Room) {
 		fail(w, http.StatusForbidden, wire.ReasonRunHasNoRoom)
 		return p, run, false
+	}
+	if ext {
+		// Bind principal attribution and per-run rate limiting to the watched run's ID
+		// rather than the raw request header.
+		p.RunID = run.ID
+		p.ID = "agent:" + run.ID
 	}
 	return p, run, true
 }
