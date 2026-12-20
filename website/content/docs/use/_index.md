@@ -9,6 +9,7 @@ Everything for developers and repository maintainers using Maku day to day — f
 {{< cards >}}
   {{< card link="cheat-sheet/" title="Cheat sheet" icon="bookmark" subtitle="Every label, comment, Slack phrase, MCP tool, and maku command on one page." >}}
   {{< card link="workflow/" title="Core workflow" icon="academic-cap" subtitle="Eight-chapter developer handbook: request a task, steer rooms, answer needs, merge, and troubleshoot, plus plans, splits and deeper runs." >}}
+  {{< card link="work-as-a-team/" title="Work as a team" icon="user-group" subtitle="Collaborate in multiplayer rooms: isolated Team discussions, Use as agent note, following, @mentions, team triage, and Slack sync." >}}
   {{< card link="repositories/" title="Repositories" icon="folder" subtitle="Onboard a repository, make it build-ready, enable browser verification, pick OpenCode, coordinate across repos, or group work in a project." >}}
   {{< card link="interfaces/" title="Interfaces" icon="terminal" subtitle="Use Maku from the Web UI and its room page, the maku CLI, your coding agent through MCP, or Slack." >}}
   {{< card link="automation/" title="Policies & upkeep" icon="cog" subtitle="Inspect and promote merge policies, save approval rules, and run bounded upkeep routines." >}}
