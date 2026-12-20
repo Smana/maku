@@ -4,10 +4,16 @@ package v1alpha1
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 )
 
@@ -51,6 +57,7 @@ func TestAgentRunCRDKeepsTheXRDContract(t *testing.T) {
 		"has(self.suspendable) == has(oldSelf.suspendable) && (!has(self.suspendable) || self.suspendable == oldSelf.suspendable)":                                                                            "suspendable is immutable and cannot be added or removed after creation",
 		"has(self.prDraft) == has(oldSelf.prDraft) && (!has(self.prDraft) || self.prDraft == oldSelf.prDraft)":                                                                                                "prDraft is immutable and cannot be added or removed after creation",
 		"has(self.meteredBy) == has(oldSelf.meteredBy) && (!has(self.meteredBy) || self.meteredBy == oldSelf.meteredBy)":                                                                                      "meteredBy is immutable and cannot be added or removed after creation",
+		"has(self.sourceTag) == has(oldSelf.sourceTag) && (!has(self.sourceTag) || self.sourceTag == oldSelf.sourceTag)":                                                                                      "sourceTag is immutable and cannot be added or removed after creation",
 		"self.dataClass != 'internal' || !has(self.__loop__) || !has(self.__loop__.checks) || !self.__loop__.checks":                                                                                          "an internal run runs no repository checks",
 		"self.dataClass == 'public' || !has(self.model) || !(self.model in ['kimi-frontier', 'mistral-standard', 'mistral-light', 'gemini-standard', 'gemini-light', 'deepseek-standard', 'deepseek-light'])": "an internal run never names a provider alias",
 		"has(self.__loop__) == has(oldSelf.__loop__) && (!has(self.__loop__) || (has(self.__loop__.checks) == has(oldSelf.__loop__.checks) && (!has(self.__loop__.checks) || self.__loop__.checks == oldSelf.__loop__.checks) && has(self.__loop__.search) == has(oldSelf.__loop__.search) && (!has(self.__loop__.search) || self.__loop__.search == oldSelf.__loop__.search)))": "loop is immutable and cannot be added or removed after creation",
@@ -59,8 +66,8 @@ func TestAgentRunCRDKeepsTheXRDContract(t *testing.T) {
 			t.Errorf("spec rule %q: message %q, want %q", rule, m, msg)
 		}
 	}
-	if len(spec.XValidations) != 13 {
-		t.Errorf("spec has %d rules, want 13", len(spec.XValidations))
+	if len(spec.XValidations) != 14 {
+		t.Errorf("spec has %d rules, want 14", len(spec.XValidations))
 	}
 	// review #518: a run the factory meters by its gateway identity says so, and only "gateway".
 	if mb := spec.Properties["meteredBy"]; len(mb.Enum) != 1 || string(mb.Enum[0].Raw) != `"gateway"` || slices.Contains(spec.Required, "meteredBy") {
@@ -121,4 +128,122 @@ func TestAgentRunCRDKeepsTheXRDContract(t *testing.T) {
 	if got := enum(v.Schema.OpenAPIV3Schema.Properties["status"].Properties["phase"]); len(got) != 7 {
 		t.Errorf("status.phase enum %v", got)
 	}
+	// Substrate fields: bounded and validated.
+	st := spec.Properties["sourceTag"]
+	if st.MaxLength == nil || *st.MaxLength != 63 || st.Pattern != `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` || slices.Contains(spec.Required, "sourceTag") {
+		t.Errorf("spec.sourceTag = %+v", st)
+	}
+	statusProps := v.Schema.OpenAPIV3Schema.Properties["status"].Properties
+	for name, wantMax := range map[string]int64{"actorUID": 128, "atespace": 63, "snapshotTag": 63} {
+		p := statusProps[name]
+		if p.MaxLength == nil || *p.MaxLength != wantMax {
+			t.Errorf("status.%s maxLength = %v, want %d", name, p.MaxLength, wantMax)
+		}
+	}
+	if got := enum(statusProps["sandboxClass"]); !slices.Equal(got, []string{`"gvisor"`, `"microvm"`}) {
+		t.Errorf("status.sandboxClass enum %v, want gvisor, microvm", got)
+	}
+}
+
+func TestAgentRunSubstrateAdmission(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS unset: run `task test`, which sets it")
+	}
+	env := &envtest.Environment{
+		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd")},
+		ErrorIfCRDPathMissing: true,
+	}
+	restCfg, err := env.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = env.Stop() })
+	scheme := runtime.NewScheme()
+	if err := AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.New(restCfg, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+
+	baseRun := func(name, sourceTag string) *AgentRun {
+		return &AgentRun{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec: AgentRunSpec{
+				Role:       "implementer",
+				Repository: "org/repo",
+				Principal:  "system:factory",
+				DataClass:  "public",
+				Task:       AgentRunTask{Text: "implement feature"},
+				SourceTag:  sourceTag,
+			},
+		}
+	}
+
+	t.Run("valid sourceTag accepted and status writable", func(t *testing.T) {
+		r := baseRun("run-abcdefgh", "tag-abcdefgh")
+		if err := c.Create(ctx, r); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		r.Status.ActorUID = "uid-1234"
+		r.Status.Atespace = "maku-public"
+		r.Status.SandboxClass = "gvisor"
+		r.Status.SnapshotTag = "tag-abcdefgh"
+		if err := c.Status().Update(ctx, r); err != nil {
+			t.Fatalf("status update: %v", err)
+		}
+
+		// Invalid sandboxClass is rejected.
+		r.Status.SandboxClass = "runc"
+		if err := c.Status().Update(ctx, r); err == nil {
+			t.Error("expected error for invalid status.sandboxClass")
+		}
+	})
+
+	t.Run("sourceTag is immutable on update", func(t *testing.T) {
+		r := baseRun("run-abcdefgi", "tag-initial1")
+		if err := c.Create(ctx, r); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		// Mutating sourceTag fails.
+		r.Spec.SourceTag = "tag-changed1"
+		if err := c.Update(ctx, r); err == nil || !strings.Contains(err.Error(), "sourceTag is immutable") {
+			t.Errorf("mutate sourceTag: err = %v, want immutability rejection", err)
+		}
+		// Removing sourceTag fails.
+		r.Spec.SourceTag = ""
+		if err := c.Update(ctx, r); err == nil || !strings.Contains(err.Error(), "sourceTag is immutable") {
+			t.Errorf("remove sourceTag: err = %v, want immutability rejection", err)
+		}
+
+		// Adding sourceTag after creation fails.
+		r2 := baseRun("run-abcdefgj", "")
+		if err := c.Create(ctx, r2); err != nil {
+			t.Fatalf("create without sourceTag: %v", err)
+		}
+		r2.Spec.SourceTag = "tag-added123"
+		if err := c.Update(ctx, r2); err == nil || !strings.Contains(err.Error(), "sourceTag is immutable") {
+			t.Errorf("add sourceTag: err = %v, want immutability rejection", err)
+		}
+	})
+
+	t.Run("invalid sourceTag rejected", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			tag  string
+		}{
+			{"uppercase", "UPPER"},
+			{"path traversal", "../bad"},
+			{"over 63 chars", strings.Repeat("a", 64)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := baseRun("run-abcdefgk", tc.tag)
+				if err := c.Create(ctx, r); err == nil {
+					t.Errorf("expected error for invalid sourceTag %q", tc.tag)
+				}
+			})
+		}
+	})
 }

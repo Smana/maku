@@ -128,6 +128,8 @@ const SAYS: Record<string, string> = {
     "a compromised chat adapter could forge forge.push decisions. Switch to Events API mode or approve pushes in the Room UI.",
   db_backups_off: "Scheduled backups are off for the bundled rooms database: " +
     "enable postgres.backup or take CSI VolumeSnapshots.",
+  substrate_s3_shared_snapshot_role: "Substrate S3/RustFS snapshots use the worker's shared role (atelet) for snapshot uploads: " +
+    "every sandbox snapshot shares one bucket credential until upstream envelope-encryption lands.",
 };
 
 // DEMOS_ONLY are the codes that weaken a run's isolation: the banner then says the install is for

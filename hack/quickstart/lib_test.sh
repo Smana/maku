@@ -27,6 +27,10 @@ eq "$(qs_unsandboxed "")" 0 "unset ALLOW_UNSANDBOXED"
 eq "$(qs_unsandboxed 1)" 1 "ALLOW_UNSANDBOXED=1"
 no qs_unsandboxed true; no qs_unsandboxed 0; no qs_unsandboxed yes
 
+eq "$(qs_substrate "")" 0 "unset SUBSTRATE"
+eq "$(qs_substrate 1)" 1 "SUBSTRATE=1"
+no qs_substrate true; no qs_substrate 0; no qs_substrate yes
+
 # qs_retry_webhook: retries only while an admission webhook is not answering yet.
 _flaky_n=0
 # shellcheck disable=SC2329  # invoked through qs_retry_webhook

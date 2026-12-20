@@ -34,6 +34,7 @@ import (
 	"github.com/Smana/maku/internal/factory/tracing"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/hardening"
+	"github.com/Smana/maku/internal/runwatch"
 )
 
 // runEndGrace is how long a finished run waits for the room's end reason before falling back to
@@ -241,8 +242,57 @@ func (r *Reconciler) implementerSpec(cfg *config.Config, t *v1alpha1.Task, text 
 		s.Routine = t.Spec.Routine.Name
 		s.RoutinePromptSHA = short12(t.Spec.Routine.PromptSHA)
 	}
+	if tag := t.Status.LatestSnapshotTag; tag != nil && tag.Tag != "" {
+		if atespace, ok := r.Kind.AtespaceFor(t.Spec.DataClass); ok && tag.Atespace == atespace {
+			s.SourceTag = tag.Tag
+		}
+	}
 	r.withChecks(cfg, &s, t)
 	return s
+}
+
+// recordSnapshotTag stores a clean implementer run's Substrate VOLUMES Snapshot Tag on the Task
+// for hot PR revision reuse, releasing any older Tag held by the Task so at most one Tag is
+// retained per active Task.
+func (r *Reconciler) recordSnapshotTag(ctx context.Context, t *v1alpha1.Task, run runs.Run) {
+	if run.Role != "implementer" || run.Phase != "Succeeded" || run.SnapshotTag == "" {
+		return
+	}
+	if prev := t.Status.LatestSnapshotTag; prev != nil {
+		if prev.RunID == run.ID && prev.Tag == run.SnapshotTag && prev.Atespace == run.Atespace {
+			return
+		}
+		if prev.RunID != "" && prev.RunID != run.ID {
+			r.releaseSnapshotTag(ctx, t, prev)
+		}
+	}
+	t.Status.LatestSnapshotTag = &v1alpha1.SnapshotTagRef{
+		Tag:       run.SnapshotTag,
+		Atespace:  run.Atespace,
+		RunID:     run.ID,
+		CreatedAt: metav1.NewTime(r.Now()),
+	}
+}
+
+// clearSnapshotTag patches runwatch.ReleaseTagAnnotation on the Task's latest retained implementer
+// run (if any) and clears TaskStatus.LatestSnapshotTag. Called on every transition to a terminal
+// phase.
+func (r *Reconciler) clearSnapshotTag(ctx context.Context, t *v1alpha1.Task) {
+	if t.Status.LatestSnapshotTag == nil {
+		return
+	}
+	r.releaseSnapshotTag(ctx, t, t.Status.LatestSnapshotTag)
+	t.Status.LatestSnapshotTag = nil
+}
+
+func (r *Reconciler) releaseSnapshotTag(ctx context.Context, t *v1alpha1.Task, ref *v1alpha1.SnapshotTagRef) {
+	if ref == nil || ref.RunID == "" || r.Runs == nil {
+		return
+	}
+	if err := r.Runs.Annotate(ctx, ref.RunID, map[string]string{runwatch.ReleaseTagAnnotation: "true"}); err != nil && !apierrors.IsNotFound(err) {
+		r.log().Warn("snapshot tag release annotation failed; TagGC will sweep it",
+			"task.id", t.Name, "run.id", ref.RunID, "tag", ref.Tag, "err", err)
+	}
 }
 
 func short12(sha string) string {
@@ -437,6 +487,11 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	// custom write verifier's, which runs as an implementer with write access already; every other
 	// claim leaves it out (D29).
 	s.SkillsCheckout = t.Spec.SkillRequest != nil && s.Role == "implementer"
+	// Only implementer runs seed from the Task's latest VOLUMES Snapshot Tag; other roles that
+	// derive their base spec from implementerSpec (scoper, tester, reviewer, triager) never do.
+	if s.Role != "implementer" {
+		s.SourceTag = ""
+	}
 	source := r.pinModel(cfg, t, &s)
 	wf := r.workflow(cfg, t)
 	if eff := cfg.EffortFor(wf, cmp.Or(s.Persona, s.Role)); eff != "" {
@@ -1116,6 +1171,7 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 		narrateLater(t, narrate.ProposalReady(t, cfg.RoomsURL, cfg.PublishStarts(t.Spec.Source.Kind, t.Spec.Source.RequestedBy)))
 		return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "proposal_ready")
 	}
+	r.recordSnapshotTag(ctx, t, run)
 	// F3-R7: an implementer that holds a contract and hands off to the tester disputes it. No dispute
 	// round (TF6): a maintainer decides, whatever the run's phase.
 	if t.Status.Contract != nil && current(t).Role == "implementer" {

@@ -50,6 +50,10 @@ rejects 'a malformed maku.broker.human.mcp.start.except entry' 'does not match p
 rejects 'an unknown global.slack key' "additional properties 'bogus' not allowed" "${demo[@]}" --set global.slack.bogus=true
 rejects 'an invalid global.slack.transport' 'value must be one of' "${demo[@]}" --set global.slack.transport=webhooks
 rejects 'an unknown global.projects key' "additional properties 'labels' not allowed" "${demo[@]}" --set global.projects.labels=maku/project
+rejects 'an unknown global.substrate key' "additional properties 'bogus' not allowed" "${demo[@]}" --set global.substrate.bogus=true
+rejects 'an invalid global.substrate.storageBackend' 'value must be one of' "${demo[@]}" --set global.substrate.storageBackend=azure
+rejects 'an unknown global.substrate.atespaces key' "additional properties 'extra' not allowed" "${demo[@]}" --set global.substrate.atespaces.extra=foo
+rejects 'a malformed global.substrate.caConfigMap' 'does not match pattern' "${demo[@]}" --set global.substrate.caConfigMap=Bad_CM
 # the defaults are production (v4 step 8): the skeleton alone renders, with no component on to check
 # (tests/render.sh names the seams); the demo's values without their marker are refused
 helm template af . -n maku "${img[@]}" >/dev/null || { echo "FAIL: the skeleton with no component on does not render" >&2; fail=1; }
@@ -59,6 +63,15 @@ rejects 'the demo values without demoValues' 'postgres.enabled: the bundled Post
 helm template af . -n maku "${demo[@]}" >/dev/null || { echo "FAIL: -f values-demo.yaml does not render" >&2; fail=1; }
 helm template af . -n maku "${demo[@]}" --set tls.days=30 --set postgres.storage=2Gi \
   --set postgres.storageClassName=standard >/dev/null || { echo "FAIL: valid overrides do not render" >&2; fail=1; }
+helm template af . -n maku "${demo[@]}" \
+  --set global.substrate.enabled=true \
+  --set global.substrate.apiEndpoint=dns:///api.ate-system.svc.cluster.local:443 \
+  --set global.substrate.routerURL=https://atenet-router.ate-system.svc.cluster.local:8444 \
+  --set global.substrate.idpIssuer=https://idp.ate-system.svc.cluster.local \
+  --set global.substrate.caConfigMap=substrate-ca \
+  --set global.substrate.storageBackend=s3 \
+  --set global.substrate.atespaces.public=maku-public \
+  --set global.substrate.atespaces.internal=maku-internal >/dev/null || { echo "FAIL: valid global.substrate overrides do not render" >&2; fail=1; }
 
 # the support floor (D26): kubeVersion >=1.30 in the umbrella and both subcharts
 rejects 'Kubernetes 1.29' 'kubeVersion' "${demo[@]}" --kube-version 1.29.0

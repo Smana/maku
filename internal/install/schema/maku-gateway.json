@@ -50,6 +50,43 @@
         }
       }
     },
+    "runIdentity": {
+      "description": "Optional separate identity for run listeners (public, internal). Empty or serviceaccount uses identity; substrate verifies Substrate ate-idp-server ActorJwts while clients keeps identity.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"type": "string", "enum": ["", "serviceaccount", "substrate"]},
+        "issuer": {"type": "string"},
+        "atespaces": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "public": {"$ref": "#/definitions/dnsLabel"},
+            "internal": {"$ref": "#/definitions/dnsLabel"}
+          }
+        },
+        "jwks": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source": {"type": "string", "enum": ["backend", "url", "inline"]},
+            "url": {"type": "string"},
+            "inline": {"type": "string"},
+            "path": {"type": "string", "minLength": 1},
+            "caConfigMap": {"type": "string"},
+            "service": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {"type": "string"},
+                "namespace": {"type": "string"},
+                "port": {"$ref": "#/definitions/port"}
+              }
+            }
+          }
+        }
+      }
+    },
     "runs": {
       "type": "object",
       "additionalProperties": false,

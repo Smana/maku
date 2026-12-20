@@ -28,12 +28,21 @@ func run() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	if len(os.Args) > 1 && os.Args[1] == "gate" {
-		if err := app.RunGate(ctx, log, os.Getenv); err != nil {
-			log.Error("maku-bridge gate: the harness must not start", "err", err)
-			return 1
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "gate":
+			if err := app.RunGate(ctx, log, os.Getenv); err != nil {
+				log.Error("maku-bridge gate: the harness must not start", "err", err)
+				return 1
+			}
+			return 0
+		case "serve":
+			if err := app.RunBridgeExternal(ctx, log, os.Getenv); err != nil {
+				log.Error("maku-bridge serve stopped", "err", err)
+				return 1
+			}
+			return 0
 		}
-		return 0
 	}
 	if err := app.RunBridge(ctx, log, os.Getenv); err != nil {
 		log.Error("maku-bridge stopped", "err", err)

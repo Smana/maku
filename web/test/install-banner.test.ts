@@ -54,6 +54,12 @@ describe("the install banner", () => {
       "a compromised chat adapter could forge forge.push decisions. Switch to Events API mode or approve pushes in the Room UI.");
     expect(b.textContent).not.toContain("Use this install for demos only.");
   });
+  it("warns about Substrate S3 shared snapshot role without marking the install demo-only (substrate_s3_shared_snapshot_role)", () => {
+    const b = renderInstallBanner(["substrate_s3_shared_snapshot_role"])!;
+    expect(b.getAttribute("role")).toBe("alert");
+    expect(b.textContent).toContain("Substrate S3/RustFS snapshots use the worker's shared role");
+    expect(b.textContent).not.toContain("Use this install for demos only.");
+  });
   it("is mounted above the page from GET /api/install", async () => {
     document.body.innerHTML = `<div id="app"></div>`;
     const app = document.getElementById("app")!;

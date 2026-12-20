@@ -61,6 +61,8 @@ func TestNormalize(t *testing.T) {
 		"undecided is every check's": {Result{Check: "secrets", Outcome: Fail, Code: Undecided}, Result{Check: "secrets", Outcome: Fail, Code: Undecided}},
 		"a warn with its warn code": {Result{Check: "runtimeclass", Outcome: Warn, Code: "unsafe_allow_runc"},
 			Result{Check: "runtimeclass", Outcome: Warn, Code: "unsafe_allow_runc"}},
+		"run-path warns on substrate s3 shared snapshot role": {Result{Check: "run-path", Outcome: Warn, Code: "substrate_s3_shared_snapshot_role"},
+			Result{Check: "run-path", Outcome: Warn, Code: "substrate_s3_shared_snapshot_role"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := normalize(c.in); got != c.want {

@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -156,6 +157,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 	}
 	if want.Phase == "Closed" {
+		r.releaseSnapshotTags(ctx, room.Name, runs)
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: resync}, nil
@@ -291,6 +293,9 @@ func (r *Reconciler) deleteRuns(ctx context.Context, room string) (ended, live [
 		if !ok || run.Room != room {
 			continue
 		}
+		if run.SnapshotTag != "" && u.GetAnnotations()[runwatch.ReleaseTagAnnotation] != "true" {
+			r.releaseRunTag(ctx, room, run.ID, run.SnapshotTag)
+		}
 		if u.GetDeletionTimestamp() == nil {
 			if err := r.Client.Delete(ctx, u); client.IgnoreNotFound(err) != nil {
 				return nil, nil, fmt.Errorf("roomctrl: delete run %s of room %s: %w", run.ID, room, err)
@@ -303,6 +308,40 @@ func (r *Reconciler) deleteRuns(ctx context.Context, room string) (ended, live [
 		}
 	}
 	return ended, live, nil
+}
+
+// releaseSnapshotTags patches runwatch.ReleaseTagAnnotation on any AgentRun in room that still
+// holds a non-empty SnapshotTag when the Room seals. Best-effort: NotFound is ignored and other
+// errors are logged as warnings so sealing never blocks (TagGC sweeps any missed tag).
+func (r *Reconciler) releaseSnapshotTags(ctx context.Context, room string, runs []runwatch.Run) {
+	if err := r.Kind.Validate(); err != nil {
+		return
+	}
+	for _, run := range runs {
+		if run.SnapshotTag == "" {
+			continue
+		}
+		r.releaseRunTag(ctx, room, run.ID, run.SnapshotTag)
+	}
+}
+
+func (r *Reconciler) releaseRunTag(ctx context.Context, room, runID, tag string) {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(r.Kind.GVK())
+	u.SetNamespace(r.Kind.Namespace)
+	u.SetName(r.Kind.ClaimName(runID))
+	body, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{
+			"annotations": map[string]string{runwatch.ReleaseTagAnnotation: "true"},
+		},
+	})
+	if err != nil {
+		return
+	}
+	if err := r.Client.Patch(ctx, u, client.RawPatch(types.MergePatchType, body)); err != nil && !apierrors.IsNotFound(err) {
+		r.log().WarnContext(ctx, "roomctrl: release snapshot tag annotation failed",
+			"room", room, "run", runID, "tag", tag, "err", err)
+	}
 }
 
 // recordEnds writes why each run ended before the seal would refuse it (P15):

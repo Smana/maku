@@ -393,7 +393,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, rerr
 		}
 	}
-	if ended && !watchWait && !lessonWait && len(t.Status.Outbox) == 0 && !r.spanDue(&t) && !r.settling(&t) && !r.factsDueCtx(ctx, cfg, &t) && !r.spendFinalDue(cfg, &t) && !r.statusCommentDueCtx(ctx, cfg, &t) && !closeDue {
+	if ended && !watchWait && !lessonWait && len(t.Status.Outbox) == 0 && !r.spanDue(&t) && !r.settling(&t) && !r.factsDueCtx(ctx, cfg, &t) && !r.spendFinalDue(cfg, &t) && !r.statusCommentDueCtx(ctx, cfg, &t) && !closeDue && t.Status.LatestSnapshotTag == nil {
 		left := closeWait
 		// CD23's one timed requeue: the instant a terminal task's dollars are final, never a poll.
 		// Only an instant still ahead is scheduled — past it the pass below owes the fact, and
@@ -433,6 +433,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.PullRequest != nil && t.Status.PullRequest.ReadyAt == nil {
 		r.recordReady(stepCtx, &t, nil)
+	}
+	if v1alpha1.TerminalPhase(t.Status.Phase) && t.Status.LatestSnapshotTag != nil {
+		r.clearSnapshotTag(ctx, &t)
 	}
 	if !equality.Semantic.DeepEqual(*before, t.Status) {
 		r.capOutbox(&t)
@@ -1053,6 +1056,7 @@ func (r *Reconciler) finish(ctx context.Context, cfg *config.Config, t *v1alpha1
 	r.to(t, phase, reason)
 	if v1alpha1.TerminalPhase(phase) {
 		r.countFamily(ctx, t) // an approved parent stopped or expired: its landed parts count (SL14)
+		r.clearSnapshotTag(ctx, t)
 	}
 	narrateLater(t, e)
 	r.outcome(ctx, cfg, t)

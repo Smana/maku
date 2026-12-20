@@ -1180,5 +1180,41 @@ pbad 'maku.broker.chat.providers.slack.workspaceID "T99999999" must equal Slack 
 pbad 'maku.broker.chat.providers.slack.signingSecret.existingSecret is required under transport events' "${pilot_events[@]}" --set global.slack.signingSecret.existingSecret=
 pbad 'maku.broker.chat.providers.slack.signingSecret.existingSecret is refused under transport socket' "${pilot_slack[@]}" --set global.slack.signingSecret.existingSecret=factory-slack-signing
 
+# Agent Substrate umbrella render: global.substrate + maku (runController.runtimeMode=substrate,
+# bridge.external.enabled=true) + maku-factory (credProvider) render consistently, and storageBackend
+# s3/rustfs surfaces substrate_s3_shared_snapshot_role in room-broker-config's install.unsafe while
+# gcs omits it.
+sub_base=("${prod[@]}"
+  --set global.substrate.enabled=true
+  --set global.substrate.apiEndpoint=dns:///api.ate-system.svc.cluster.local:443
+  --set global.substrate.routerURL=https://atenet-router.ate-system.svc.cluster.local:8444
+  --set global.substrate.idpIssuer=https://idp.ate-system.svc.cluster.local
+  --set global.substrate.caConfigMap=substrate-ca
+  --set global.substrate.atespaces.public=maku-public
+  --set global.substrate.atespaces.internal=maku-internal
+  --set maku.runController.runtimeMode=substrate
+  --set maku.runController.substrate.apiEndpoint=dns:///api.ate-system.svc.cluster.local:443
+  --set maku.runController.substrate.routerURL=https://atenet-router.ate-system.svc.cluster.local:8444
+  --set maku.runController.substrate.idpIssuer=https://idp.ate-system.svc.cluster.local
+  --set maku.runController.substrate.caConfigMap=substrate-ca
+  --set maku.bridge.external.enabled=true
+  --set maku.bridge.external.substrate.routerURL=https://atenet-router.ate-system.svc.cluster.local:8444
+  --set maku.bridge.external.substrate.caConfigMap=substrate-ca
+  --set maku-factory.credProvider.enabled=true
+  --set maku-factory.credProvider.tls.secretName=factory-cred-tls
+  --set maku-factory.credProvider.clientCA.configMapName=substrate-ca
+  --set 'maku-factory.credProvider.allowedSPIFFEIDs[0]=spiffe://cluster.local/ns/ate-system/sa/atenet-egress')
+out="$(helm template af . -n maku "${sub_base[@]}" --set global.substrate.storageBackend=gcs --set maku.runController.substrate.storageBackend=gcs)" ||
+  { echo "FAIL: umbrella Substrate (gcs) does not render" >&2; fail=1; out=''; }
+ykind ConfigMap 'select(.metadata.name == "run-controller-config") | .data."config.yaml" | from_yaml | (.runtimeMode == "substrate" and .substrate.apiEndpoint == "dns:///api.ate-system.svc.cluster.local:443" and .substrate.routerURL == "https://atenet-router.ate-system.svc.cluster.local:8444" and .substrate.storageBackend == "gcs" and .substrate.atespaces.public.name == "maku-public" and .substrate.atespaces.internal.name == "maku-internal")' 'umbrella Substrate (gcs): run-controller-config renders substrate settings'
+ykind Deployment 'select(.metadata.name == "maku-bridge") | .spec.replicas == 2' 'umbrella Substrate: external maku-bridge Deployment renders'
+ykind ConfigMap 'select(.metadata.name == "room-broker-config") | .data."config.yaml" | from_yaml | (.bridgePrincipals."system:serviceaccount:maku:maku-bridge" == "system:bridge" and ((.install.unsafe // []) | contains(["substrate_s3_shared_snapshot_role"]) | not))' 'umbrella Substrate (gcs): broker maps maku-bridge and omits substrate_s3_shared_snapshot_role'
+ykind ConfigMap 'select(.metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .credProvider.providerName == "maku-github"' 'umbrella Substrate: factory credProvider renders'
+for sb in s3 rustfs; do
+  out="$(helm template af . -n maku "${sub_base[@]}" --set "global.substrate.storageBackend=$sb" --set "maku.runController.substrate.storageBackend=$sb")" ||
+    { echo "FAIL: umbrella Substrate ($sb) does not render" >&2; fail=1; out=''; }
+  ykind ConfigMap 'select(.metadata.name == "room-broker-config") | .data."config.yaml" | from_yaml | (.install.unsafe | contains(["substrate_s3_shared_snapshot_role"]))' "umbrella Substrate ($sb): emits substrate_s3_shared_snapshot_role in install.unsafe"
+done
+
 [[ $fail == 0 ]] || exit 1
 echo "agent-factory chart render checks passed"

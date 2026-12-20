@@ -382,5 +382,81 @@ cat="$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "model-gateway-m
 out="$(render "${minimal[@]}" "${ds[@]}" "${dsal[@]}" --set networkPolicy.mode=cilium)"
 yeq "select(.kind == \"CiliumNetworkPolicy\") | [.spec.egress[] | .toFQDNs[]?.matchName] | join(\",\")" 'api.deepseek.com,stub.models.svc.cluster.local' 'mode cilium: deepseek dials api.deepseek.com'
 
+# ---- Substrate runIdentity: run listeners verify ate-idp-server JWKS, clients keeps K8s SA
+sub_be=(
+  --set runIdentity.mode=substrate
+  --set runIdentity.issuer=https://idp.ate-system.svc
+  --set runIdentity.jwks.source=backend
+  --set runIdentity.jwks.service.name=idp
+  --set runIdentity.jwks.service.namespace=ate-system
+  --set runIdentity.jwks.service.port=8443
+  --set runIdentity.jwks.caConfigMap=substrate-ca
+  --set runIdentity.atespaces.public=maku-public
+  --set runIdentity.atespaces.internal=maku-internal
+)
+out="$(render "${cnref[@]}" "${sub_be[@]}")"
+yeq "$(pol listener-public) | .spec.traffic.jwtAuthentication.providers[0] | .issuer + \" \" + .jwks.remote.backendRef.kind + \"/\" + .jwks.remote.backendRef.name + \" \" + .jwks.remote.jwksPath" \
+  'https://idp.ate-system.svc AgentgatewayBackend/model-gateway-run-jwks .well-known/jwks.json' \
+  'substrate: listener-public verifies ate-idp-server via model-gateway-run-jwks'
+yeq "$(pol listener-internal) | .spec.traffic.jwtAuthentication.providers[0] | .issuer + \" \" + .jwks.remote.backendRef.kind + \"/\" + .jwks.remote.backendRef.name + \" \" + .jwks.remote.jwksPath" \
+  'https://idp.ate-system.svc AgentgatewayBackend/model-gateway-run-jwks .well-known/jwks.json' \
+  'substrate: listener-internal verifies ate-idp-server via model-gateway-run-jwks'
+yeq "$(pol listener-public) | .spec.traffic.authorization.policy.matchExpressions | join(\" && \")" \
+  'jwt.sub.matches("^actor/maku-public/run-[a-z2-7]{8}$") && jwt.aud.exists(a, a.startsWith("maku-gateway.public."))' \
+  'substrate: listener-public pins actor/maku-public/<prefix>'
+yeq "$(pol listener-internal) | .spec.traffic.authorization.policy.matchExpressions | join(\" && \")" \
+  'jwt.sub.matches("^actor/maku-internal/run-[a-z2-7]{8}$") && jwt.aud.exists(a, a.startsWith("maku-gateway.internal."))' \
+  'substrate: listener-internal pins actor/maku-internal/<prefix>'
+yeq "$(rpol maku-models-public-kimi-frontier) | .spec.traffic.authorization.policy.matchExpressions | join(\",\")" \
+  '"maku-gateway.public.kimi-frontier" in jwt.aud,jwt.sub.matches("^actor/maku-public/run-[a-z2-7]{8}$")' \
+  'substrate: public alias route pins actor/maku-public/<prefix>'
+yeq "$(rpol maku-models-internal-tier-light) | .spec.traffic.authorization.policy.matchExpressions | join(\",\")" \
+  '"maku-gateway.internal.tier-light" in jwt.aud,jwt.sub.matches("^actor/maku-internal/run-[a-z2-7]{8}$")' \
+  'substrate: internal alias route pins actor/maku-internal/<prefix>'
+yeq "$(pol listener-clients) | .spec.traffic.jwtAuthentication.providers[0].issuer + \" \" + .spec.traffic.jwtAuthentication.providers[0].jwks.remote.url" \
+  'https://container.googleapis.com/v1/projects/p/locations/l/clusters/c https://container.googleapis.com/v1/projects/p/locations/l/clusters/c/jwks' \
+  'substrate: listener-clients keeps K8s SA identity.issuer and JWKS'
+yeq "$(pol listener-clients) | .spec.traffic.authorization.policy.matchExpressions | join(\" && \")" \
+  'jwt.sub == "system:serviceaccount:maku:room-broker" && jwt.aud.exists(a, a.startsWith("maku-gateway.client."))' \
+  'substrate: listener-clients keeps broker ServiceAccount sub'
+yeq "[select(.kind == \"AgentgatewayPolicy\") | .spec.traffic.transformation.request.set[]? | select(.name == \"x-ar-agent\") | .value] | unique | join(\",\")" \
+  'jwt.sub' 'substrate: x-ar-agent stays jwt.sub'
+yeq "$(be model-gateway-run-jwks) | .spec.static.host + \":\" + (.spec.static.port | tostring) + \" \" + .spec.policies.tls.caCertificateRefs[0].name" \
+  'idp.ate-system.svc:8443 substrate-ca' \
+  'substrate: model-gateway-run-jwks backend targets service with TLS CA ConfigMap'
+
+# substrate + identity.jwks.source=apiserver coexist (both backends render, namePrefix is QuoteMeta'd)
+out="$(render "${minimal[@]}" --set identity.jwks.source=apiserver --set identity.jwks.allowAnonymousDiscovery=true --set runs.namePrefix=r.n- "${sub_be[@]}")"
+yeq "$(pol listener-public) | .spec.traffic.authorization.policy.matchExpressions[0]" \
+  'jwt.sub.matches("^actor/maku-public/r\\.n-[a-z2-7]{8}$")' 'substrate: namePrefix is QuoteMeta'\''d in CEL'
+yeq "$(pol listener-clients) | .spec.traffic.jwtAuthentication.providers[0].jwks.remote | .backendRef.name + \" \" + .jwksPath" \
+  'model-gateway-jwks openid/v1/jwks' 'substrate + apiserver: clients uses model-gateway-jwks'
+yeq '[select(.kind == "AgentgatewayBackend" and (.metadata.name == "model-gateway-jwks" or .metadata.name == "model-gateway-run-jwks"))] | length' 2 \
+  'substrate + apiserver: both JWKS backends coexist'
+
+# substrate jwks.source url and inline
+out="$(render "${minimal[@]}" --set runIdentity.mode=substrate --set runIdentity.issuer=https://idp.example.test --set runIdentity.jwks.source=url --set runIdentity.jwks.url=https://idp.example.test/.well-known/jwks.json)"
+yeq "$(pol listener-public) | .spec.traffic.jwtAuthentication.providers[0].jwks.remote.url" \
+  'https://idp.example.test/.well-known/jwks.json' 'substrate url: listener-public uses runIdentity.jwks.url'
+yeq '[select(.kind == "AgentgatewayBackend" and .metadata.name == "model-gateway-run-jwks")] | length' 0 'substrate url: no run-jwks backend'
+
+rinline="$(mktemp)"; JWKS="$jwks" yq -n '.runIdentity = {"mode": "substrate", "issuer": "https://idp.example.test", "jwks": {"source": "inline", "inline": strenv(JWKS)}}' >"$rinline"
+out="$(render "${minimal[@]}" -f "$rinline")"; rm -f "$rinline"
+yeq "$(pol listener-public) | .spec.traffic.jwtAuthentication.providers[0].jwks.inline" "$jwks" 'substrate inline: listener-public uses inline JWKS'
+yeq "$(pol listener-clients) | .spec.traffic.jwtAuthentication.providers[0].jwks.remote.url" 'https://issuer.example.test/openid/v1/jwks' 'substrate inline: listener-clients still uses identity JWKS'
+yeq '[select(.kind == "AgentgatewayBackend" and .metadata.name == "model-gateway-run-jwks")] | length' 0 'substrate inline: no run-jwks backend'
+
+# substrate validation refusals
+rejects 'substrate without runIdentity.issuer' 'runIdentity.issuer is required' \
+  "${minimal[@]}" --set runIdentity.mode=substrate --set runIdentity.jwks.service.name=idp
+rejects 'substrate with identical public and internal atespaces' 'runIdentity.atespaces.public and runIdentity.atespaces.internal must be distinct' \
+  "${minimal[@]}" "${sub_be[@]}" --set runIdentity.atespaces.internal=maku-public
+rejects 'substrate backend without service.name' 'runIdentity.jwks.service.name is required' \
+  "${minimal[@]}" --set runIdentity.mode=substrate --set runIdentity.issuer=https://idp.ate-system.svc --set runIdentity.jwks.source=backend
+rejects 'substrate url without jwks.url' 'runIdentity.jwks.url is required' \
+  "${minimal[@]}" --set runIdentity.mode=substrate --set runIdentity.issuer=https://idp.ate-system.svc --set runIdentity.jwks.source=url
+rejects 'substrate inline without jwks.inline' 'runIdentity.jwks.inline is required' \
+  "${minimal[@]}" --set runIdentity.mode=substrate --set runIdentity.issuer=https://idp.ate-system.svc --set runIdentity.jwks.source=inline
+
 [[ $fail == 0 ]] || exit 1
 echo "maku-gateway chart render checks passed"

@@ -1440,3 +1440,139 @@ func TestHelloOnASealedRoomIsGone(t *testing.T) {
 		t.Fatalf("lease %q, %d events: a sealed room handed out its lease", h, len(log.stored()))
 	}
 }
+
+func TestExternalBridgeAuth(t *testing.T) {
+	s, log, w := newServer(t)
+	s.Bridges = tokenAuth{prefix: "bridge:"}
+	h := s.Routes()
+
+	const room2 = "abcdefgh"
+	w.Upsert(t.Context(), agentRun(runA, room, "Running"))
+	w.Upsert(t.Context(), agentRun(runB, room2, "Running"))
+	w.Upsert(t.Context(), agentRun("cccccccc", room, "Succeeded"))
+
+	reqWith := func(method, path, tok string, runIDs []string, body any) *httptest.ResponseRecorder {
+		var rdr io.Reader
+		if body != nil {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rdr = bytes.NewReader(raw)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), method, path, rdr)
+		if tok != "" {
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
+		for _, id := range runIDs {
+			r.Header.Add(RunIDHeader, id)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+
+	t.Run("valid bridge token + X-Maku-Run-ID acquires lease and posts events under runA", func(t *testing.T) {
+		rec := reqWith(http.MethodPost, "/v1/bridge/hello", "bridge:system:bridge", []string{runA}, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("hello: %d %s", rec.Code, rec.Body)
+		}
+		log.mu.Lock()
+		holder := log.leases[room]
+		log.mu.Unlock()
+		if holder != runA {
+			t.Fatalf("lease holder = %q, want %q", holder, runA)
+		}
+		rec = reqWith(http.MethodPost, "/v1/bridge/events", "bridge:system:bridge", []string{runA}, batch(chat(1, "hello from external bridge")))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("events: %d %s", rec.Code, rec.Body)
+		}
+		stored := log.stored()
+		if len(stored) != 1 || stored[0].RunID != runA || stored[0].Actor.ID != "agent:"+runA {
+			t.Fatalf("stored = %+v", stored)
+		}
+	})
+
+	t.Run("missing X-Maku-Run-ID is refused 401", func(t *testing.T) {
+		rec := reqWith(http.MethodPost, "/v1/bridge/hello", "bridge:system:bridge", nil, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d %s, want 401", rec.Code, rec.Body)
+		}
+	})
+
+	for name, hdrs := range map[string][]string{
+		"empty":        {""},
+		"path escape":  {"../bad"},
+		"multi-valued": {runA, runB},
+	} {
+		t.Run("malformed X-Maku-Run-ID ("+name+") is refused 400", func(t *testing.T) {
+			rec := reqWith(http.MethodPost, "/v1/bridge/hello", "bridge:system:bridge", hdrs, nil)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("got %d %s, want 400", rec.Code, rec.Body)
+			}
+		})
+	}
+
+	t.Run("terminal or unknown run is refused 403 run_not_live", func(t *testing.T) {
+		for _, id := range []string{"cccccccc", "dddddddd"} {
+			rec := reqWith(http.MethodPost, "/v1/bridge/hello", "bridge:system:bridge", []string{id}, nil)
+			if rec.Code != http.StatusForbidden || reason(t, rec) != wire.ReasonRunNotLive {
+				t.Fatalf("run %s: got %d %s, want 403 run_not_live", id, rec.Code, rec.Body)
+			}
+		}
+	})
+
+	t.Run("unlisted bridge principal is refused 403", func(t *testing.T) {
+		rec := reqWith(http.MethodPost, "/v1/bridge/hello", "bridge:forbidden", []string{runA}, nil)
+		if rec.Code != http.StatusForbidden || reason(t, rec) != wire.ReasonNotPermitted {
+			t.Fatalf("got %d %s, want 403 not_permitted", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("bridge token cannot call system routes", func(t *testing.T) {
+		rec := reqWith(http.MethodGet, "/v1/rooms/"+room+"/events", "bridge:system:bridge", []string{runA}, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d %s, want 401", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("system token cannot call bridge routes with X-Maku-Run-ID", func(t *testing.T) {
+		rec := reqWith(http.MethodPost, "/v1/bridge/hello", "sys:"+factory, []string{runA}, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d %s, want 401", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("legacy per-run token still works alongside Bridges", func(t *testing.T) {
+		rec := reqWith(http.MethodPost, "/v1/bridge/hello", "run:"+runB, nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("legacy hello: %d %s", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("rate limiting is per-run, not shared across external bridge runs", func(t *testing.T) {
+		ls, _, lw := newServer(t)
+		ls.Bridges = tokenAuth{prefix: "bridge:"}
+		ls.Limits = Limits{Rate: 0.001, Burst: 1, InFlight: 10}
+		lh := ls.Routes()
+		lw.Upsert(t.Context(), agentRun(runA, room, "Running"))
+		lw.Upsert(t.Context(), agentRun(runB, room2, "Running"))
+		doHello := func(id string) int {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/bridge/hello", nil)
+			r.Header.Set("Authorization", "Bearer bridge:system:bridge")
+			r.Header.Set(RunIDHeader, id)
+			rec := httptest.NewRecorder()
+			lh.ServeHTTP(rec, r)
+			return rec.Code
+		}
+		if code := doHello(runA); code != http.StatusOK {
+			t.Fatalf("runA first hello: %d", code)
+		}
+		if code := doHello(runA); code != http.StatusTooManyRequests {
+			t.Fatalf("runA second hello should be 429, got %d", code)
+		}
+		if code := doHello(runB); code != http.StatusOK {
+			t.Fatalf("runB must not be starved by runA's rate limit, got %d", code)
+		}
+	})
+}

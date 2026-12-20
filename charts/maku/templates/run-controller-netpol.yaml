@@ -27,4 +27,21 @@ spec:
   {{- end }}
   egress:
     {{- include "ap.npDNSAndAPIServer" . | nindent 4 }}
+    {{- if eq (.Values.runController.runtimeMode | default "pod") "substrate" }}
+    {{- $sub := .Values.runController.substrate | default dict }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $sub.namespace | default "ate-system" | quote }}
+          podSelector:
+            matchLabels: {{- toYaml ($sub.apiLabels | default (dict "app.kubernetes.io/name" "ate-api-server")) | nindent 14 }}
+      ports: [{port: 443, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $sub.namespace | default "ate-system" | quote }}
+          podSelector:
+            matchLabels: {{- toYaml ($sub.routerLabels | default (dict "app.kubernetes.io/name" "atenet-router")) | nindent 14 }}
+      ports: [{port: 8444, protocol: TCP}]
+    {{- end }}
 {{- end }}

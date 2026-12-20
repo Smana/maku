@@ -72,6 +72,9 @@ type RunRequest struct {
 	EgressProfiles []string `json:"egressProfiles"`
 	// R35: a stopped run's branch, to resume on. Never a task's or a live run's.
 	ResumeBranch string `json:"resumeBranch"`
+	// SourceTag is an optional Substrate VOLUMES Snapshot Tag in the run's Atespace
+	// to seed /workspace from (Room Fork).
+	SourceTag string `json:"sourceTag,omitempty"`
 }
 
 // Server is the run-request API (§4). It serves on every replica (NeedLeaderElection is false),
@@ -234,7 +237,8 @@ var (
 	// C5's names and the provider aliases (v3 F15), which validate refuses an internal run.
 	models = []string{"agent-default", "tier-light", "tier-standard", "tier-frontier", "kimi-frontier", "mistral-standard", "mistral-light", "gemini-standard", "gemini-light", "deepseek-standard", "deepseek-light"}
 
-	prURL = regexp.MustCompile(`^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$`)
+	prURL       = regexp.MustCompile(`^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$`)
+	sourceTagRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 )
 
 // NeedLeaderElection is false: every replica serves intake.
@@ -546,7 +550,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	spec := runs.Spec{RunID: id, Role: in.Role, Repository: in.Repository, BaseRef: in.BaseRef, Branch: branch,
 		TaskText: in.Task.Text, TaskURL: in.Task.URL, Principal: p.ID, ChargedTo: person, DataClass: in.DataClass, Model: in.Model,
 		Harness: in.Harness, RoomRef: in.RoomRef, MaxTokens: in.MaxTokens, MaxMinutes: 120,
-		EgressProfiles: in.EgressProfiles, RequestHash: hash, Suspendable: suspendable}
+		EgressProfiles: in.EgressProfiles, RequestHash: hash, Suspendable: suspendable, SourceTag: in.SourceTag}
 	if err := s.Runs.Create(r.Context(), spec); err != nil {
 		// Without this the reservation would eat the principal's day (and room) forever:
 		// the meter drops entries only of runs that reach a terminal phase, and this one
@@ -647,6 +651,8 @@ func validateWith(in RunRequest, cfg *config.Config) string {
 	// AgentRun XRD refuses the claim too; this names the reason before anything is reserved.
 	case in.DataClass == "internal" && len(in.EgressProfiles) > 0:
 		return "internal_runs_take_no_egress_profiles"
+	case in.SourceTag != "" && !sourceTagRE.MatchString(in.SourceTag):
+		return "bad_source_tag"
 	}
 	runProfiles := 0
 	for _, e := range in.EgressProfiles {

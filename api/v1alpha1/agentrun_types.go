@@ -41,6 +41,7 @@ type AgentRunList struct {
 // +kubebuilder:validation:XValidation:rule="has(self.suspendable) == has(oldSelf.suspendable) && (!has(self.suspendable) || self.suspendable == oldSelf.suspendable)",message="suspendable is immutable and cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="has(self.prDraft) == has(oldSelf.prDraft) && (!has(self.prDraft) || self.prDraft == oldSelf.prDraft)",message="prDraft is immutable and cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="has(self.meteredBy) == has(oldSelf.meteredBy) && (!has(self.meteredBy) || self.meteredBy == oldSelf.meteredBy)",message="meteredBy is immutable and cannot be added or removed after creation"
+// +kubebuilder:validation:XValidation:rule="has(self.sourceTag) == has(oldSelf.sourceTag) && (!has(self.sourceTag) || self.sourceTag == oldSelf.sourceTag)",message="sourceTag is immutable and cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="self.dataClass != 'internal' || !has(self.__loop__) || !has(self.__loop__.checks) || !self.__loop__.checks",message="an internal run runs no repository checks"
 // +kubebuilder:validation:XValidation:rule="has(self.__loop__) == has(oldSelf.__loop__) && (!has(self.__loop__) || (has(self.__loop__.checks) == has(oldSelf.__loop__.checks) && (!has(self.__loop__.checks) || self.__loop__.checks == oldSelf.__loop__.checks) && has(self.__loop__.search) == has(oldSelf.__loop__.search) && (!has(self.__loop__.search) || self.__loop__.search == oldSelf.__loop__.search)))",message="loop is immutable and cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="self.dataClass == 'public' || !has(self.model) || !(self.model in ['kimi-frontier', 'mistral-standard', 'mistral-light', 'gemini-standard', 'gemini-light', 'deepseek-standard', 'deepseek-light'])",message="an internal run never names a provider alias"
@@ -140,6 +141,12 @@ type AgentRunSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="services is immutable"
 	// +optional
 	Services []AgentRunService `json:"services,omitempty"`
+	// SourceTag names a VOLUMES Snapshot Tag in this run's Atespace (same dataClass) to seed
+	// /workspace from (PR revision or Room Fork). Immutable once set.
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +optional
+	SourceTag string `json:"sourceTag,omitempty"`
 }
 
 // AgentRunService is one loopback service sidecar.
@@ -252,6 +259,22 @@ type AgentRunStatus struct {
 	FinishedAt     string `json:"finishedAt,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	PullRequest    string `json:"pullRequest,omitempty"`
+	// ActorUID is the Substrate Actor's metadata.uid for audit and orphan matching.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	ActorUID string `json:"actorUID,omitempty"`
+	// Atespace is the Substrate Atespace hosting the Actor (maku-public or maku-internal).
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Atespace string `json:"atespace,omitempty"`
+	// SandboxClass is the resolved Substrate sandbox isolation class.
+	// +kubebuilder:validation:Enum=gvisor;microvm
+	// +optional
+	SandboxClass string `json:"sandboxClass,omitempty"`
+	// SnapshotTag is the VOLUMES Tag captured before Actor deletion for revision or fork reuse.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	SnapshotTag string `json:"snapshotTag,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	// +optional

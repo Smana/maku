@@ -371,5 +371,30 @@ for bad in "ghcr.io/smana/maku-skillspector:latest" "ghcr.io/smana/maku-skillspe
     echo "FAIL: config.skillScan.image '$bad' must not render: only name@sha256:<64 hex>" >&2; fail=1
   fi
 done
+# Substrate CredentialProvider (:8083): off by default, zero diff on existing manifests.
+out="$base"
+ynone 'select(.kind == "Deployment") | .spec.template.spec.containers[0].ports[] | select(.containerPort == 8083)' "credProvider off: no port 8083"
+ynone 'select(.kind == "Service") | .spec.ports[] | select(.port == 8083)' "credProvider off: no Service port 8083"
+ynone 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .credProvider | select(. != null)' "credProvider off: no config.credProvider"
+ynone 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | select(.name == "cred-tls" or .name == "cred-client-ca")' "credProvider off: no cred volumes"
+ynone 'select(.kind == "NetworkPolicy" and .metadata.name == "agent-factory-credprovider")' "credProvider off: no credprovider NetworkPolicy"
+out="$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref \
+  --set credProvider.enabled=true \
+  --set credProvider.tls.secretName=factory-cred-tls \
+  --set credProvider.tls.issuerRef.name=openbao \
+  --set credProvider.clientCA.configMapName=substrate-ca \
+  --set 'credProvider.allowedSPIFFEIDs[0]=spiffe://cluster.local/ns/ate-system/sa/atenet-egress')"
+ykind Deployment "$ctr.ports[] | select(.name == \"credprovider\") | .containerPort == 8083" "credProvider on: containerPort 8083"
+ykind Service '.spec.ports[] | select(.name == "credprovider") | (.port == 8083 and .targetPort == "credprovider")' "credProvider on: Service port 8083"
+ykind Deployment "$(vol cred-tls).secret | (.secretName == \"factory-cred-tls\" and .defaultMode == \"0440\")" "credProvider on: TLS Secret mounted 0440"
+ykind Deployment "$(mnt cred-tls) | (.mountPath == \"/etc/agent-factory-cred-tls\" and .readOnly == true)" "credProvider on: TLS pair read-only"
+ykind Deployment "$(vol cred-client-ca).configMap.name == \"substrate-ca\"" "credProvider on: client CA ConfigMap"
+ykind Deployment "$(mnt cred-client-ca) | (.mountPath == \"/etc/agent-factory-cred-ca\" and .readOnly == true)" "credProvider on: client CA read-only"
+ykind ConfigMap 'select(.metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .credProvider | (.listen == ":8083" and .tls.certFile == "/etc/agent-factory-cred-tls/tls.crt" and .tls.keyFile == "/etc/agent-factory-cred-tls/tls.key" and .clientCAFile == "/etc/agent-factory-cred-ca/ca.crt" and .allowedSPIFFEIDs[0] == "spiffe://cluster.local/ns/ate-system/sa/atenet-egress" and .providerName == "maku-github" and .actorTrustDomain == "substrate-actor.local")' "credProvider on: config.credProvider rendered"
+ykind Certificate 'select(.metadata.name == "agent-factory-cred-tls") | (.spec.secretName == "factory-cred-tls" and .spec.issuerRef.name == "openbao")' "credProvider on: Certificate rendered when issuerRef.name set"
+ykind NetworkPolicy 'select(.metadata.name == "agent-factory-credprovider") | (.spec.ingress[0].from[0].namespaceSelector.matchLabels."kubernetes.io/metadata.name" == "ate-system" and .spec.ingress[0].from[0].podSelector.matchLabels."app.kubernetes.io/name" == "atenet-egress" and .spec.ingress[0].ports[0].port == 8083)' "credProvider on: NetworkPolicy restricts :8083 to atenet-egress"
+refuse 'credProvider.enabled needs credProvider.tls.secretName' --set credProvider.enabled=true --set credProvider.clientCA.configMapName=substrate-ca --set 'credProvider.allowedSPIFFEIDs[0]=spiffe://cluster.local/ns/ate-system/sa/atenet-egress'
+refuse 'credProvider.enabled needs credProvider.clientCA.configMapName' --set credProvider.enabled=true --set credProvider.tls.secretName=factory-cred-tls --set 'credProvider.allowedSPIFFEIDs[0]=spiffe://cluster.local/ns/ate-system/sa/atenet-egress'
+refuse 'credProvider.enabled needs credProvider.allowedSPIFFEIDs' --set credProvider.enabled=true --set credProvider.tls.secretName=factory-cred-tls --set credProvider.clientCA.configMapName=substrate-ca
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"

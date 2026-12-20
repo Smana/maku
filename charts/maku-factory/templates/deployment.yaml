@@ -58,6 +58,9 @@ spec:
             - {name: ops, containerPort: 9090, protocol: TCP}
             - {name: api, containerPort: 8082, protocol: TCP}
             - {name: intake, containerPort: 8080, protocol: TCP}
+            {{- if .Values.credProvider.enabled }}
+            - {name: credprovider, containerPort: {{ .Values.credProvider.port }}, protocol: TCP}
+            {{- end }}
           startupProbe: {httpGet: {path: /startupz, port: ops}, periodSeconds: 2, failureThreshold: 30}
           livenessProbe: {httpGet: {path: /healthz, port: ops}, periodSeconds: 10}
           readinessProbe: {httpGet: {path: /readyz, port: ops}, periodSeconds: 10}
@@ -85,6 +88,10 @@ spec:
             - {name: sponsored, mountPath: /etc/agent-factory-sponsored, readOnly: true}
             {{- if .Values.api.tls.secretName }}
             - {name: api-tls, mountPath: /etc/agent-factory-api-tls, readOnly: true}
+            {{- end }}
+            {{- if .Values.credProvider.enabled }}
+            - {name: cred-tls, mountPath: /etc/agent-factory-cred-tls, readOnly: true}
+            - {name: cred-client-ca, mountPath: /etc/agent-factory-cred-ca, readOnly: true}
             {{- end }}
             {{- if .Values.hardening.gitCache.sizeLimit }}
             - {name: git-cache, mountPath: /var/cache/maku/git}
@@ -144,6 +151,22 @@ spec:
         - name: api-tls
           # S-1: the run-request API's pair, re-read on renewal; 0440 with fsGroup, as the other secrets.
           secret: {secretName: {{ .Values.api.tls.secretName }}, defaultMode: 0440, items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]}
+        {{- end }}
+        {{- if .Values.credProvider.enabled }}
+        - name: cred-tls
+          {{- if .Values.credProvider.tls.podCertificateSigner }}
+          projected:
+            defaultMode: 0440
+            sources:
+              - podCertificate:
+                  signerName: {{ .Values.credProvider.tls.podCertificateSigner }}
+                  keyType: ECDSAP256
+                  credentialBundlePath: credential-bundle.pem
+          {{- else }}
+          secret: {secretName: {{ .Values.credProvider.tls.secretName }}, defaultMode: 0440, items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]}
+          {{- end }}
+        - name: cred-client-ca
+          configMap: {name: {{ .Values.credProvider.clientCA.configMapName }}, items: [{key: {{ .Values.credProvider.clientCA.key | default "ca.crt" }}, path: {{ .Values.credProvider.clientCA.key | default "ca.crt" }}}]}
         {{- end }}
         {{- if .Values.hardening.gitCache.sizeLimit }}
         - name: git-cache

@@ -30,6 +30,14 @@ import (
 	"github.com/Smana/maku/internal/runwatch"
 )
 
+// The values of Config.RuntimeMode.
+const (
+	// RuntimeModePod runs each AgentRun as a Kubernetes Pod (transitional default).
+	RuntimeModePod = "pod"
+	// RuntimeModeSubstrate runs each AgentRun as an Agent Substrate Actor.
+	RuntimeModeSubstrate = "substrate"
+)
+
 // The values of Config.NetworkPolicy.
 const (
 	NetworkPolicyCilium = "cilium"
@@ -43,7 +51,10 @@ const (
 type Config struct {
 	Namespace        string `json:"namespace"`
 	NamePrefix       string `json:"namePrefix"`
+	RuntimeMode      string `json:"runtimeMode,omitempty"`
 	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+	// Substrate configures Agent Substrate when RuntimeMode == RuntimeModeSubstrate.
+	Substrate SubstrateConfig `json:"substrate,omitzero"`
 	// AllowUnsandboxed places pods without a RuntimeClass; each run then carries condition
 	// Unsandboxed, so the room can say so (3a R5).
 	AllowUnsandboxed bool `json:"allowUnsandboxed,omitempty"`
@@ -326,11 +337,13 @@ func (c Config) model() []error {
 			errs = append(errs, fmt.Errorf("model.gateway.podLabels: %q is not a pod label: the namespace comes from model.gateway.url", k))
 		}
 	}
-	if len(g.PodLabels) == 0 {
-		errs = append(errs, errors.New("model.gateway.podLabels: name the gateway's pods so each run's policy selects only them"))
-	}
-	if g.ServiceAccount.Namespace == "" || g.ServiceAccount.Name == "" {
-		errs = append(errs, errors.New("model.gateway.serviceAccount.namespace and .name are required: the run-controller's own ServiceAccount, for the gateway-token-ttl preflight"))
+	if c.EffectiveRuntimeMode() != RuntimeModeSubstrate {
+		if len(g.PodLabels) == 0 {
+			errs = append(errs, errors.New("model.gateway.podLabels: name the gateway's pods so each run's policy selects only them"))
+		}
+		if g.ServiceAccount.Namespace == "" || g.ServiceAccount.Name == "" {
+			errs = append(errs, errors.New("model.gateway.serviceAccount.namespace and .name are required: the run-controller's own ServiceAccount, for the gateway-token-ttl preflight"))
+		}
 	}
 	if len(g.Aliases.Public) == 0 {
 		errs = append(errs, errors.New("model.gateway.aliases.public is required: the aliases the gateway's public listener serves"))
@@ -592,10 +605,18 @@ func LoadConfig(path string) (Config, error) {
 			}
 		}
 	}
+	if c.EffectiveRuntimeMode() == RuntimeModeSubstrate {
+		c.Substrate.applyDefaults()
+	}
 	if err := c.validate(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	return c, nil
+}
+
+// EffectiveRuntimeMode returns c.RuntimeMode, defaulting empty to RuntimeModePod.
+func (c Config) EffectiveRuntimeMode() string {
+	return cmp.Or(c.RuntimeMode, RuntimeModePod)
 }
 
 func (c Config) validate() error {
@@ -605,36 +626,50 @@ func (c Config) validate() error {
 			errs = append(errs, fmt.Errorf("%s is required", name))
 		}
 	}
-	switch c.NetworkPolicy {
-	case NetworkPolicyCilium, NetworkPolicyNone:
-	case NetworkPolicyKubernetes:
-		errs = append(errs, c.egressProxy()...)
+	switch c.EffectiveRuntimeMode() {
+	case RuntimeModePod:
+		if !reflect.ValueOf(c.Substrate).IsZero() {
+			errs = append(errs, errors.New("substrate is set but runtimeMode is pod: set runtimeMode substrate, or remove substrate"))
+		}
+		switch c.NetworkPolicy {
+		case NetworkPolicyCilium, NetworkPolicyNone:
+		case NetworkPolicyKubernetes:
+			errs = append(errs, c.egressProxy()...)
+		default:
+			errs = append(errs, fmt.Errorf("networkPolicy %q must be %q, %q or %q", c.NetworkPolicy, NetworkPolicyCilium, NetworkPolicyKubernetes, NetworkPolicyNone))
+		}
+		req("broker.namespace", c.Broker.Namespace)
+		req("broker.caSecret", c.Broker.CASecret)
+		req("images.bridge", c.Images.Bridge)
+		u, err := url.Parse(c.Broker.URL)
+		switch {
+		case err != nil || u.Scheme != "https" || u.Hostname() == "":
+			errs = append(errs, fmt.Errorf("broker.url %q must be an https URL", c.Broker.URL))
+		case !brokerHostRE.MatchString(u.Hostname()):
+			errs = append(errs, fmt.Errorf("broker.url host %q must be <service>.<namespace>.svc.<cluster-domain>, e.g. room-broker.agent-platform.svc.cluster.local", u.Hostname()))
+		}
+		if len(c.Broker.Labels) == 0 {
+			errs = append(errs, errors.New("broker.labels: the CNP needs at least one to select the broker"))
+		}
+	case RuntimeModeSubstrate:
+		errs = append(errs, c.validateSubstrate()...)
 	default:
-		errs = append(errs, fmt.Errorf("networkPolicy %q must be %q, %q or %q", c.NetworkPolicy, NetworkPolicyCilium, NetworkPolicyKubernetes, NetworkPolicyNone))
+		errs = append(errs, fmt.Errorf("runtimeMode %q must be %q or %q", c.RuntimeMode, RuntimeModePod, RuntimeModeSubstrate))
 	}
 	req("namespace", c.Namespace)
 	errs = append(errs, c.model()...)
-	req("broker.namespace", c.Broker.Namespace)
-	req("broker.caSecret", c.Broker.CASecret)
 	req("images.harness", c.Images.Harness)
-	req("images.bridge", c.Images.Bridge)
 	if err := runwatch.ValidatePrefix(c.NamePrefix); err != nil {
 		errs = append(errs, err)
 	}
-	u, err := url.Parse(c.Broker.URL)
-	switch {
-	case err != nil || u.Scheme != "https" || u.Hostname() == "":
-		errs = append(errs, fmt.Errorf("broker.url %q must be an https URL", c.Broker.URL))
-	case !brokerHostRE.MatchString(u.Hostname()):
-		errs = append(errs, fmt.Errorf("broker.url host %q must be <service>.<namespace>.svc.<cluster-domain>, e.g. room-broker.agent-platform.svc.cluster.local", u.Hostname()))
+	if c.Broker.URL != "" {
+		errs = append(errs, c.roomToolsURL()...)
+		errs = append(errs, c.Tracing.validate(c.clusterDomain())...)
+		errs = append(errs, c.ClusterTools.validate(c.clusterDomain(), c.Model.Gateway.AudiencePrefix)...)
+	} else if c.EffectiveRuntimeMode() == RuntimeModeSubstrate {
+		errs = append(errs, c.substrateRoomToolsURL()...)
 	}
-	errs = append(errs, c.roomToolsURL()...)
-	errs = append(errs, c.Tracing.validate(c.clusterDomain())...)
-	errs = append(errs, c.ClusterTools.validate(c.clusterDomain(), c.Model.Gateway.AudiencePrefix)...)
 	errs = append(errs, c.Browser.validate()...)
-	if len(c.Broker.Labels) == 0 {
-		errs = append(errs, errors.New("broker.labels: the CNP needs at least one to select the broker"))
-	}
 	if len(c.EgressProfiles["github"].Hosts) == 0 {
 		errs = append(errs, errors.New("egressProfiles.github is required: every run clones from GitHub"))
 	} else if c.EgressProfiles["github"].EffectiveKind() != EgressProfileRun {
@@ -682,17 +717,21 @@ func (c Config) installEgress() []error {
 // Warnings are what a valid config should still change: an install set host listed in the github
 // profile stays open for the whole run.
 func (c Config) Warnings() []string {
+	var out []string
 	var open []string
 	for _, h := range c.InstallEgress.Hosts {
 		if slices.Contains(c.EgressProfiles["github"].Hosts, h) {
 			open = append(open, h)
 		}
 	}
-	if len(open) == 0 {
-		return nil
+	if len(open) > 0 {
+		out = append(out, fmt.Sprintf("egressProfiles.github lists %s: every run reaches them for its whole run, not only while its toolchain installs. Drop them from the github profile (%s)",
+			strings.Join(open, ", "), installSpec))
 	}
-	return []string{fmt.Sprintf("egressProfiles.github lists %s: every run reaches them for its whole run, not only while its toolchain installs. Drop them from the github profile (%s)",
-		strings.Join(open, ", "), installSpec)}
+	if c.EffectiveRuntimeMode() == RuntimeModeSubstrate {
+		out = append(out, c.substrateWarnings()...)
+	}
+	return out
 }
 
 // egressProxy checks kubernetes mode's proxy and DNS: an http URL with a port on a fully qualified
@@ -782,7 +821,7 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 		return fmt.Sprintf("the name must be namePrefix %q followed by 8 characters of [a-z2-7]", c.NamePrefix)
 	case r.Namespace != c.Namespace:
 		return fmt.Sprintf("runs live in namespace %q", c.Namespace)
-	case r.Spec.Suspendable:
+	case r.Spec.Suspendable && c.EffectiveRuntimeMode() != RuntimeModeSubstrate:
 		return "spec.suspendable runs need cloud-native-ref's runtime"
 	case r.Spec.MeteredBy == "gateway" && !c.Gateway():
 		return "spec.meteredBy gateway needs model.mode gateway: in model.mode secret the run makes no ar_agent series, so the factory's meter would price it at $0"
@@ -790,7 +829,7 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 		return "spec.dataClass internal needs the model gateway, which this runtime does not have"
 	case r.Spec.DataClass == "internal" && len(c.Model.Gateway.Aliases.Internal) == 0:
 		return "spec.dataClass internal needs the model gateway's internal listener, which this runtime does not serve: set model.gateway.aliases.internal"
-	case c.RuntimeClassName == "" && !c.AllowUnsandboxed:
+	case c.EffectiveRuntimeMode() != RuntimeModeSubstrate && c.RuntimeClassName == "" && !c.AllowUnsandboxed:
 		return "runtimeClassName is empty and allowUnsandboxed is false: refusing to run unsandboxed"
 	case r.Spec.Harness == "opencode" && c.Images.Opencode == "":
 		return "spec.harness opencode needs images.opencode configured"

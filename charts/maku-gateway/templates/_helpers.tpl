@@ -24,6 +24,22 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- printf "^system:serviceaccount:%s:%s[a-z2-7]{8}$" (regexQuoteMeta .Values.runs.namespace) (regexQuoteMeta .Values.runs.namePrefix) -}}
 {{- end -}}
 
+{{/* A run's token subject for a data class (public or internal), as an RE2 pattern.
+When runIdentity.mode is substrate, pins to actor/<atespace>/<namePrefix>[a-z2-7]{8};
+otherwise delegates to mgw.runSubPattern (ServiceAccount). */}}
+{{- define "mgw.runSubPatternFor" -}}
+{{- $root := .root -}}
+{{- $class := .class -}}
+{{- $ri := $root.Values.runIdentity | default dict -}}
+{{- if eq ($ri.mode | default "") "substrate" -}}
+{{- $defaultAtespace := ternary "maku-public" "maku-internal" (eq $class "public") -}}
+{{- $atespace := dig "atespaces" $class $defaultAtespace $ri -}}
+{{- printf "^actor/%s/%s[a-z2-7]{8}$" (regexQuoteMeta $atespace) (regexQuoteMeta $root.Values.runs.namePrefix) -}}
+{{- else -}}
+{{- include "mgw.runSubPattern" $root -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The broker's token subject (GW8). */}}
 {{- define "mgw.brokerSub" -}}
 {{- printf "system:serviceaccount:%s:%s" (include "mgw.brokerNamespace" .) .Values.broker.serviceAccount -}}
@@ -154,6 +170,31 @@ data:
 {{- end -}}
 {{- if and (eq $jwks.source "apiserver") (not $jwks.allowAnonymousDiscovery) -}}
 {{- fail "identity.jwks.source apiserver needs identity.jwks.allowAnonymousDiscovery: true: agentgateway's controller fetches the apiserver's JWKS anonymously (probe P1), so system:unauthenticated must hold system:service-account-issuer-discovery" -}}
+{{- end -}}
+{{- $ri := $v.runIdentity | default dict -}}
+{{- if eq ($ri.mode | default "") "substrate" -}}
+{{- if not $ri.issuer -}}
+{{- fail "runIdentity.issuer is required with runIdentity.mode substrate: the gateway verifies run tokens against Substrate's ate-idp-server issuer" -}}
+{{- end -}}
+{{- $pubAtespace := dig "atespaces" "public" "maku-public" $ri -}}
+{{- $intAtespace := dig "atespaces" "internal" "maku-internal" $ri -}}
+{{- if or (not $pubAtespace) (not $intAtespace) -}}
+{{- fail "runIdentity.atespaces.public and runIdentity.atespaces.internal must be non-empty with runIdentity.mode substrate" -}}
+{{- end -}}
+{{- if eq $pubAtespace $intAtespace -}}
+{{- fail (printf "runIdentity.atespaces.public and runIdentity.atespaces.internal must be distinct (both are %q)" $pubAtespace) -}}
+{{- end -}}
+{{- $rjwks := $ri.jwks | default dict -}}
+{{- $rsrc := $rjwks.source | default "backend" -}}
+{{- if and (eq $rsrc "url") (not $rjwks.url) -}}
+{{- fail "runIdentity.jwks.url is required with runIdentity.jwks.source url: the run issuer's public JWKS" -}}
+{{- end -}}
+{{- if and (eq $rsrc "inline") (not $rjwks.inline) -}}
+{{- fail "runIdentity.jwks.inline is required with runIdentity.jwks.source inline: the run issuer's public JWKS" -}}
+{{- end -}}
+{{- if and (eq $rsrc "backend") (not (dig "service" "name" "" $rjwks)) -}}
+{{- fail "runIdentity.jwks.service.name is required with runIdentity.jwks.source backend: the in-cluster JWKS service" -}}
+{{- end -}}
 {{- end -}}
 {{- if not $v.image.digest -}}
 {{- fail "image.digest is required: the gateway proxy's image is pinned by digest" -}}

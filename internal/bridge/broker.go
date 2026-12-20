@@ -50,8 +50,19 @@ type Reply struct {
 type Broker struct {
 	base      string
 	tokenFile string
-	hc        *http.Client
-	stream    *http.Client
+	// RunIDHeader, when non-empty, is sent as X-Maku-Run-ID on every :8443 request
+	// (external maku-bridge authenticated with AudienceBridge).
+	RunIDHeader string
+	hc          *http.Client
+	stream      *http.Client
+}
+
+// ForRun returns a shallow copy of b that sends X-Maku-Run-ID: runID while sharing
+// b's underlying HTTP connection pools.
+func (b *Broker) ForRun(runID string) *Broker {
+	cp := *b
+	cp.RunIDHeader = runID
+	return &cp
 }
 
 // NewBroker returns the client of the broker at base, which must be https://.
@@ -87,6 +98,9 @@ func (b *Broker) request(ctx context.Context, method, path string, body []byte) 
 		return nil, fmt.Errorf("broker %s %s: %w", method, path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
+	if b.RunIDHeader != "" {
+		req.Header.Set("X-Maku-Run-ID", b.RunIDHeader)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

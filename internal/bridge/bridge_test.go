@@ -5,11 +5,15 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -957,4 +961,73 @@ func TestFlushClearsPoppedSlotsAndReleasesBackingArray(t *testing.T) {
 			t.Fatalf("after draining remainder: len=%d cap=%d bufBytes=%d, want 0/0/0", len(b.buf), cap(b.buf), b.bufBytes)
 		}
 	})
+}
+
+func TestBrokerRunIDHeaderSentOnAllRoutesWhenSet(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		seen = map[string][]string{}
+	)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path] = append(seen[r.URL.Path], r.Header.Get("X-Maku-Run-ID"))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/bridge/hello":
+			_ = json.NewEncoder(w).Encode(wire.Resume{})
+		case "/v1/bridge/events":
+			w.WriteHeader(http.StatusOK)
+		case "/v1/bridge/stream":
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+		case "/v1/bridge/screenshots":
+			w.WriteHeader(http.StatusCreated)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tokFile := writeToken(t, dir, "bridge-jwt")
+
+	base, err := NewBroker(srv.URL, tokFile, caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Legacy mode (RunIDHeader empty): header is omitted.
+	if _, _, err := base.Hello(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// External mode (ForRun sets RunIDHeader): sent on hello, events, stream, and screenshots.
+	ext := base.ForRun("run12345")
+	if _, _, err := ext.Hello(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ext.Send(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ext.Stream(t.Context(), func(string, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ext.UploadScreenshot(t.Context(), "run12345", Shot{N: 1, Mime: "image/png"}, []byte("png")); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if got := seen["/v1/bridge/hello"]; len(got) != 2 || got[0] != "" || got[1] != "run12345" {
+		t.Fatalf("hello X-Maku-Run-ID = %v, want [\"\", \"run12345\"]", got)
+	}
+	for _, p := range []string{"/v1/bridge/events", "/v1/bridge/stream", "/v1/bridge/screenshots"} {
+		if got := seen[p]; len(got) != 1 || got[0] != "run12345" {
+			t.Fatalf("%s X-Maku-Run-ID = %v, want [\"run12345\"]", p, got)
+		}
+	}
 }

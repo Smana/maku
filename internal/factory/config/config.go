@@ -161,6 +161,9 @@ type Config struct {
 	// RunTokens has the factory write the run-controller's two git Secrets (v4 step 2, PR3): off
 	// unless set, and implied by demo.
 	RunTokens RunTokens `json:"runTokens,omitzero"`
+	// CredProvider serves the Agent Substrate mTLS gRPC CredentialProvider on every replica when
+	// listen is non-empty; empty disables the listener.
+	CredProvider CredProvider `json:"credProvider,omitzero"`
 	// Loops is the loop policy per workflow (loops design L2, L3), keyed by a workflow or default
 	// (WF10, stage B). A workflow with no row reads default's, and a row inherits default's key by
 	// key: each key the row sets is its own (rowOf).
@@ -2025,6 +2028,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	c.Scoper = c.Scoper.WithDefaults()
 	c.Coordination.ApplyDefaults()
 	c.Intake.Overlap.ApplyDefaults()
+	c.CredProvider.ApplyDefaults()
 	if c.Hardening.Mode == "" { // the block is absent: its UnmarshalJSON applied them otherwise
 		c.Hardening.ApplyDefaults()
 	}
@@ -2563,6 +2567,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	c.validateSponsored(bad)
+	c.CredProvider.validate(bad)
 	// §1's RunLore intake (FA-8): every replica serves it, like the API, so its block is as
 	// required as api's once it is there. OD-9: the bar is real and the cap is stated; 0 admits
 	// nothing. R14: absent altogether, the intake is off and serves nothing (RunLore reaches the

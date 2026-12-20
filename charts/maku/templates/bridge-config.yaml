@@ -1,0 +1,46 @@
+{{- if .Values.bridge.external.enabled }}
+{{- $e := .Values.bridge.external -}}
+{{- $sub := $e.substrate -}}
+{{- $routerURL := required "bridge.external.substrate.routerURL is required when bridge.external.enabled is true" $sub.routerURL -}}
+{{- $caCM := required "bridge.external.substrate.caConfigMap is required when bridge.external.enabled is true" $sub.caConfigMap -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: maku-bridge-config
+  labels: {{- include "ap.labelsFor" (dict "root" . "name" "maku-bridge") | nindent 4 }}
+data:
+  # Strictly decoded by maku-bridge serve (internal/app/bridge_external.go).
+  config.yaml: |
+    broker:
+      url: {{ printf "https://room-broker.%s.svc.%s:8443" .Release.Namespace .Values.clusterDomain | quote }}
+      caFile: /etc/room-broker-ca/ca.crt
+      tokenFile: /var/run/secrets/maku-bridge/token
+    substrate:
+      routerURL: {{ $routerURL | quote }}
+      caFile: {{ printf "/etc/substrate-ca/%s" ($sub.caKey | default "ca.crt") | quote }}
+      {{- if $sub.podCertificateSigner }}
+      clientCertFile: /var/run/secrets/substrate-client/credential-bundle.pem
+      {{- else }}
+      clientCertFile: {{ printf "/var/run/secrets/substrate-client/%s" ($sub.clientCertKey | default "tls.crt") | quote }}
+      clientKeyFile: {{ printf "/var/run/secrets/substrate-client/%s" ($sub.clientKeyKey | default "tls.key") | quote }}
+      {{- end }}
+    runs:
+      namespace: {{ .Values.runs.namespace | quote }}
+      namePrefix: {{ .Values.runs.namePrefix | quote }}
+      group: {{ .Values.runs.group | quote }}
+    maxRuns: {{ $e.maxRuns }}
+    {{- with $e.statusInterval }}
+    statusInterval: {{ . | quote }}
+    {{- end }}
+    {{- with $e.flushGrace }}
+    flushGrace: {{ . | quote }}
+    {{- end }}
+    {{- with $e.readOnlyMCPTools }}
+    readOnlyMCPTools:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with $e.bareServer }}
+    bareServer: {{ . | quote }}
+    {{- end }}
+    opsAddr: ":9090"
+{{- end }}

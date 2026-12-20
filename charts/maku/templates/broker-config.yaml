@@ -33,6 +33,25 @@ data:
     systemPrincipals:
       {{- tpl (toYaml .) $ | nindent 6 }}
     {{- end }}
+    {{- if (.Values.bridge | default dict).external.enabled }}
+    {{- if $b.bridgeIssuer }}
+    bridgeIssuer:
+      {{- toYaml $b.bridgeIssuer | nindent 6 }}
+    {{- else if not $b.systemIssuer }}
+    bridgeIssuer:
+      {{- if eq $b.runIssuer.mode "tokenreview" }}
+      mode: tokenreview
+      {{- else }}
+      issuer: {{ required "broker.runIssuer.issuer is required in jwks mode" $b.runIssuer.issuer | quote }}
+      jwksURL: {{ required "broker.runIssuer.jwksURL is required in jwks mode" $b.runIssuer.jwksURL | quote }}
+      {{- end }}
+    {{- end }}
+    bridgePrincipals:
+      {{ printf "system:serviceaccount:%s:maku-bridge" .Release.Namespace | quote }}: "system:bridge"
+      {{- with $b.bridgePrincipals }}
+      {{- tpl (toYaml .) $ | nindent 6 }}
+      {{- end }}
+    {{- end }}
     {{- with $b.factoryURL }}
     factoryURL: {{ . | quote }}
     {{- end }}

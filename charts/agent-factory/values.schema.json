@@ -56,6 +56,27 @@
               }
             }
           }
+        },
+        "substrate": {
+          "description": "Optional Agent Substrate settings shared across subcharts when enabled.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "apiEndpoint": {"type": "string"},
+            "routerURL": {"type": "string"},
+            "idpIssuer": {"type": "string"},
+            "caConfigMap": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?)?$"},
+            "storageBackend": {"type": "string", "enum": ["gcs", "s3", "rustfs"]},
+            "atespaces": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "public": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+                "internal": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}
+              }
+            }
+          }
         }
       }
     },

@@ -150,3 +150,54 @@ func TestManifestReadsBackUnderBothKinds(t *testing.T) {
 		t.Error("a manifest without its runs kind must refuse")
 	}
 }
+
+func TestSourceTagPropagation(t *testing.T) {
+	t.Run("manifest omits sourceTag when empty and includes when set", func(t *testing.T) {
+		plain, err := Manifest{Kind: runwatch.DefaultKind}.Request(t.Context(), Request{Role: "implementer", TaskText: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(plain.Manifest), "sourceTag") {
+			t.Fatalf("unexpected sourceTag in manifest: %s", plain.Manifest)
+		}
+		tagged, err := Manifest{Kind: runwatch.DefaultKind}.Request(t.Context(), Request{
+			Role: "implementer", TaskText: "t", SourceTag: "tag-abc23456",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(tagged.Manifest), `"sourceTag":"tag-abc23456"`) {
+			t.Fatalf("missing sourceTag in manifest: %s", tagged.Manifest)
+		}
+	})
+
+	t.Run("factory forwards sourceTag when set and omits when empty", func(t *testing.T) {
+		var bodies []map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			var body map[string]any
+			_ = json.Unmarshal(raw, &body)
+			bodies = append(bodies, body)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"runId":"7f3cq2xz"}`))
+		}))
+		defer srv.Close()
+		f := Factory{URL: srv.URL, HC: srv.Client()}
+		if _, err := f.Request(t.Context(), Request{
+			Role: "implementer", TaskText: "t", AccessToken: "tok", IdempotencyKey: "k1",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := bodies[0]["sourceTag"]; ok {
+			t.Fatalf("unexpected sourceTag when empty: %v", bodies[0])
+		}
+		if _, err := f.Request(t.Context(), Request{
+			Role: "implementer", TaskText: "t", AccessToken: "tok", IdempotencyKey: "k2", SourceTag: "tag-abc23456",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if bodies[1]["sourceTag"] != "tag-abc23456" {
+			t.Fatalf("sourceTag = %v, want tag-abc23456", bodies[1]["sourceTag"])
+		}
+	})
+}

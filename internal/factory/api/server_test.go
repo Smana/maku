@@ -589,3 +589,48 @@ func TestFeatureFlaggedRoutesFollowLiveConfigReload(t *testing.T) {
 		t.Fatalf("after disabling promotion: %d %s, want 404", w.Code, w.Body)
 	}
 }
+
+func TestCreateRunSourceTag(t *testing.T) {
+	t.Run("valid sourceTag passes through to runs.Spec", func(t *testing.T) {
+		st := &store{}
+		h := server(t, st, false)
+		body := `{"role":"implementer","repository":"Smana/cloud-native-ref","task":{"text":"hi"},"dataClass":"public","sourceTag":"tag-abc23456"}`
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/runs", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer alice")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("code = %d body = %s, want 201", w.Code, w.Body)
+		}
+		if len(st.created) != 1 || st.created[0].SourceTag != "tag-abc23456" {
+			t.Fatalf("created = %+v, want SourceTag=tag-abc23456", st.created)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		tag  string
+	}{
+		{"uppercase", "Tag-abc"},
+		{"leading hyphen", "-tag-abc"},
+		{"trailing hyphen", "tag-abc-"},
+		{"slash", "maku-public/tag-abc"},
+		{"too long", strings.Repeat("a", 64)},
+	} {
+		t.Run("invalid "+tc.name, func(t *testing.T) {
+			st := &store{}
+			h := server(t, st, false)
+			body := `{"role":"implementer","repository":"Smana/cloud-native-ref","task":{"text":"hi"},"dataClass":"public","sourceTag":"` + tc.tag + `"}`
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/runs", bytes.NewBufferString(body))
+			req.Header.Set("Authorization", "Bearer alice")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bad_source_tag") {
+				t.Fatalf("code = %d body = %s, want 400 bad_source_tag", w.Code, w.Body)
+			}
+			if len(st.created) != 0 {
+				t.Fatalf("created %d runs on invalid sourceTag", len(st.created))
+			}
+		})
+	}
+}

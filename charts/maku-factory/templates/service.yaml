@@ -9,3 +9,6 @@ spec:
     - {name: metrics, port: 9090, targetPort: ops, protocol: TCP}
     - {name: {{ if .Values.api.tls.secretName }}https{{ else }}api{{ end }}, port: 8082, targetPort: api, protocol: TCP}
     - {name: intake, port: 8080, targetPort: intake, protocol: TCP}
+    {{- if .Values.credProvider.enabled }}
+    - {name: credprovider, port: {{ .Values.credProvider.port }}, targetPort: credprovider, protocol: TCP}
+    {{- end }}

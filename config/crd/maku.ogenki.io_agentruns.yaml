@@ -313,6 +313,13 @@ spec:
                 x-kubernetes-validations:
                 - message: size is immutable
                   rule: self == oldSelf
+              sourceTag:
+                description: |-
+                  SourceTag names a VOLUMES Snapshot Tag in this run's Atespace (same dataClass) to seed
+                  /workspace from (PR revision or Room Fork). Immutable once set.
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
               suspendable:
                 type: boolean
               task:
@@ -372,6 +379,10 @@ spec:
                 creation
               rule: has(self.meteredBy) == has(oldSelf.meteredBy) && (!has(self.meteredBy)
                 || self.meteredBy == oldSelf.meteredBy)
+            - message: sourceTag is immutable and cannot be added or removed after
+                creation
+              rule: has(self.sourceTag) == has(oldSelf.sourceTag) && (!has(self.sourceTag)
+                || self.sourceTag == oldSelf.sourceTag)
             - message: an internal run runs no repository checks
               rule: self.dataClass != 'internal' || !has(self.__loop__) || !has(self.__loop__.checks)
                 || !self.__loop__.checks
@@ -389,6 +400,16 @@ spec:
             description: AgentRunStatus is what runwatch and the factory read (C3),
               as the composition writes it.
             properties:
+              actorUID:
+                description: ActorUID is the Substrate Actor's metadata.uid for audit
+                  and orphan matching.
+                maxLength: 128
+                type: string
+              atespace:
+                description: Atespace is the Substrate Atespace hosting the Actor
+                  (maku-public or maku-internal).
+                maxLength: 63
+                type: string
               branch:
                 type: string
               conditions:
@@ -469,6 +490,18 @@ spec:
               reason:
                 type: string
               runId:
+                type: string
+              sandboxClass:
+                description: SandboxClass is the resolved Substrate sandbox isolation
+                  class.
+                enum:
+                - gvisor
+                - microvm
+                type: string
+              snapshotTag:
+                description: SnapshotTag is the VOLUMES Tag captured before Actor
+                  deletion for revision or fork reuse.
+                maxLength: 63
                 type: string
               startedAt:
                 type: string

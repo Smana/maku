@@ -13,6 +13,50 @@
         "enabled": {"type": "boolean"}
       }
     },
+    "bridge": {
+      "description": "External leader-elected maku-bridge Deployment for Agent Substrate runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "external": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "replicas": {"type": "integer", "minimum": 1},
+            "image": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "repository": {"type": "string"},
+                "tag": {"type": "string"}
+              }
+            },
+            "resources": {"type": "object"},
+            "maxRuns": {"type": "integer", "minimum": 1},
+            "statusInterval": {"type": "string"},
+            "flushGrace": {"type": "string"},
+            "readOnlyMCPTools": {"type": "array", "items": {"type": "string"}},
+            "bareServer": {"type": "string"},
+            "substrate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "routerURL": {"type": "string"},
+                "caConfigMap": {"type": "string"},
+                "caKey": {"type": "string"},
+                "clientCertSecret": {"type": "string"},
+                "clientCertKey": {"type": "string"},
+                "clientKeyKey": {"type": "string"},
+                "podCertificateSigner": {"type": "string"},
+                "routerNamespace": {"type": "string"},
+                "routerLabels": {"type": "object", "additionalProperties": {"type": "string"}}
+              }
+            }
+          }
+        }
+      }
+    },
     "global": {"description": "Helm global values passed by the umbrella chart.", "type": "object"},
     "demoValues": {"description": "The demo marker (v4 step 8, R4, Q14): admits runController.model.mode secret and runController.gitSecret, a laptop's one PAT.", "type": "boolean"},
     "broker": {
@@ -311,6 +355,53 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "runtimeMode": {"description": "Run execution backend: pod (default) or substrate (Agent Substrate Actors).", "type": "string", "enum": ["pod", "substrate"]},
+        "substrate": {
+          "description": "Agent Substrate configuration used when runController.runtimeMode is substrate.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apiEndpoint": {"type": "string"},
+            "routerURL": {"type": "string"},
+            "idpIssuer": {"type": "string"},
+            "idpJWKSURL": {"type": "string"},
+            "credProviderEndpoint": {"type": "string"},
+            "credentialProviderName": {"type": "string"},
+            "storageBackend": {"type": "string", "enum": ["gcs", "s3", "rustfs"]},
+            "maxConcurrentActors": {"type": "integer", "minimum": 1},
+            "tagTTL": {"type": "string"},
+            "caConfigMap": {"type": "string"},
+            "podCertificateSigner": {"type": "string"},
+            "clientCertSecret": {"type": "string"},
+            "namespace": {"type": "string"},
+            "apiLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+            "routerLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+            "atespaces": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "public": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {"type": "string"},
+                    "workerSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "requireMicroVM": {"type": "boolean"}
+                  }
+                },
+                "internal": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {"type": "string"},
+                    "workerSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "requireMicroVM": {"type": "boolean"}
+                  }
+                }
+              }
+            }
+          }
+        },
         "runtimeClassName": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set sandbox.runtimeClassName (docs/upgrading.md#the-run-paths-old-keys)"]},
         "allowUnsandboxed": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set sandbox.unsafeAllowRunc (docs/upgrading.md#the-run-paths-old-keys)"]},
         "gitSecret": {"description": "Demo-only (demoValues): a laptop's one PAT, which every role mounts. Empty: each run mounts its own token, minted by the factory (D10).", "type": "string"},

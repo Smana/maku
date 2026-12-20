@@ -8,6 +8,7 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Smana/maku/api/v1alpha1"
@@ -122,7 +123,7 @@ func (a *Actor) startRun(ctx context.Context, p authn.Principal, room *v1alpha1.
 	}
 	req := runrequest.Request{Role: act.Role, Repository: room.Spec.Repository, BaseRef: brief.LastCommit(evs),
 		Branch: "agent/" + room.Name, DataClass: room.Spec.DataClass, RoomRef: room.Name, Principal: p.ID,
-		AccessToken: p.AccessToken, EgressProfiles: act.EgressProfiles,
+		AccessToken: p.AccessToken, EgressProfiles: act.EgressProfiles, SourceTag: a.forkSourceTag(room),
 		// The act's own key (review 4.4 I1): a retry after a failed record asks
 		// for the same run, which the factory answers with the same runId.
 		IdempotencyKey: d.RoomID + ":" + d.OriginClient + ":" + strconv.FormatInt(d.OriginSeq, 10)}
@@ -173,4 +174,32 @@ func (a *Actor) forkPoint(ctx context.Context, room *v1alpha1.Room) ([]envelope.
 		return nil, nil
 	}
 	return a.Log.Range(ctx, room.Name, seq, 1)
+}
+
+// forkSourceTag returns the latest SnapshotTag from the source room of a forked Room when its
+// DataClass matches room.Spec.DataClass (never cross-Atespace), or "" otherwise.
+func (a *Actor) forkSourceTag(room *v1alpha1.Room) string {
+	if a.Runs == nil || roomctrl.ForkSeq(room) == 0 {
+		return ""
+	}
+	sourceRoom, _, ok := strings.Cut(room.Annotations[roomctrl.ForkedFrom], "@")
+	if !ok || sourceRoom == "" {
+		return ""
+	}
+	var bestTag string
+	var bestTS time.Time
+	var found bool
+	for _, r := range a.Runs.InRoom(sourceRoom) {
+		if r.SnapshotTag == "" || r.DataClass != room.Spec.DataClass {
+			continue
+		}
+		ts := r.FinishedAt
+		if ts.IsZero() {
+			ts = r.StartedAt
+		}
+		if !found || !ts.Before(bestTS) {
+			bestTag, bestTS, found = r.SnapshotTag, ts, true
+		}
+	}
+	return bestTag
 }

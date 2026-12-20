@@ -1,0 +1,35 @@
+{{- if and .Values.bridge.external.enabled (ne (include "ap.netMode" .) "none") }}
+{{- $sub := .Values.bridge.external.substrate -}}
+# Default deny; maku-bridge talks only to maku-broker:8443, atenet-router:8444, DNS, and the
+# Kubernetes API server (for its Lease and read-only AgentRun watch). Zero egress to ate-api-server
+# or GitHub.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maku-bridge
+  labels: {{- include "ap.labelsFor" (dict "root" . "name" "maku-bridge") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: maku-bridge
+  policyTypes: [Ingress, Egress]
+  {{- with .Values.networkPolicies.kubernetes.metricsFrom }}
+  ingress:
+    - from: {{- toYaml . | nindent 8 }}
+      ports: [{port: 9090, protocol: TCP}]
+  {{- end }}
+  egress:
+    {{- include "ap.npDNSAndAPIServer" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: room-broker
+      ports: [{port: 8443, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $sub.routerNamespace | default "ate-system" | quote }}
+          podSelector:
+            matchLabels: {{- toYaml $sub.routerLabels | nindent 14 }}
+      ports: [{port: 8444, protocol: TCP}]
+{{- end }}

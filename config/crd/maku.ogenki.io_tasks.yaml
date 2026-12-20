@@ -2108,6 +2108,29 @@ spec:
                   §6.3).
                 format: date-time
                 type: string
+              latestSnapshotTag:
+                description: |-
+                  LatestSnapshotTag records the latest implementer VOLUMES Snapshot Tag retained for this
+                  active Task (at most one per Task; released when superseded or when the Task ends).
+                properties:
+                  atespace:
+                    maxLength: 63
+                    type: string
+                  createdAt:
+                    format: date-time
+                    type: string
+                  runID:
+                    maxLength: 32
+                    type: string
+                  tag:
+                    maxLength: 63
+                    type: string
+                required:
+                - atespace
+                - createdAt
+                - runID
+                - tag
+                type: object
               modelHoldUntil:
                 description: The instant the task's next run may start after a model
                   provider refusal.

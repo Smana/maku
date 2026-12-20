@@ -32,6 +32,18 @@ global:
       # Events API only: mounted in maku-broker alone (never in maku-slack). Refused under socket.
       existingSecret: ""
       key: signing-secret
+  # Optional Agent Substrate settings shared across subcharts when enabled. Off by default:
+  # existing pod-mode installs remain unchanged.
+  substrate:
+    enabled: false
+    apiEndpoint: ""
+    routerURL: ""
+    idpIssuer: ""
+    caConfigMap: ""
+    storageBackend: gcs         # gcs | s3 | rustfs (s3/rustfs raise substrate_s3_shared_snapshot_role)
+    atespaces:
+      public: maku-public
+      internal: maku-internal
 
 # The bundled single-replica Postgres (v5 DB1-DB4): off by default (production brings its own HA
 # Postgres 16+, docs/database.md).

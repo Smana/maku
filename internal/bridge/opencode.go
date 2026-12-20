@@ -36,8 +36,12 @@ type OpenCodeHarness struct {
 	sessionFile  string
 	passwordFile string
 	terminalFile string
-	hc           *http.Client
-	maxBody      int64
+	// StatusFunc, when set, supplies the OpenCode session ID, ephemeral password,
+	// and terminal-stuck flag remotely (e.g. from /maku/status over atenet-router)
+	// instead of reading local /workspace files.
+	StatusFunc func(ctx context.Context) (sessionID, password string, terminal bool, err error)
+	hc         *http.Client
+	maxBody    int64
 
 	mu       sync.Mutex
 	password string
@@ -71,6 +75,20 @@ func NewOpenCodeHarnessWithFiles(base, sessionFile, passwordFile, terminalFile s
 	}
 }
 
+// NewOpenCodeHarnessWithStatus constructs an OpenCodeHarness backed by a remote
+// status callback (e.g. /maku/status over atenet-router) and an optional HTTP client.
+func NewOpenCodeHarnessWithStatus(base string, hc *http.Client, statusFn func(ctx context.Context) (sessionID, password string, terminal bool, err error)) *OpenCodeHarness {
+	if hc == nil {
+		hc = httpx.New(harnessTimeout, nil)
+	}
+	return &OpenCodeHarness{
+		base:       strings.TrimRight(base, "/"),
+		StatusFunc: statusFn,
+		hc:         hc,
+		maxBody:    maxResponseBytes,
+	}
+}
+
 func readBoundedFile(path string, limit int64) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // caller-configured pod workspace file path
 	if err != nil {
@@ -80,7 +98,23 @@ func readBoundedFile(path string, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, limit))
 }
 
-func (o *OpenCodeHarness) sessionID() (string, error) {
+func (o *OpenCodeHarness) sessionID(ctx context.Context) (string, error) {
+	if o.StatusFunc != nil {
+		sid, pw, _, err := o.StatusFunc(ctx)
+		if err != nil {
+			return "", &StatusError{Method: http.MethodGet, Path: "/api/session", Code: http.StatusNotFound}
+		}
+		sid = strings.TrimSpace(sid)
+		if !isValidSessionID(sid) {
+			return "", &StatusError{Method: http.MethodGet, Path: "/api/session", Code: http.StatusNotFound}
+		}
+		if pw = strings.TrimSpace(pw); pw != "" {
+			o.mu.Lock()
+			o.password = pw
+			o.mu.Unlock()
+		}
+		return sid, nil
+	}
 	b, err := readBoundedFile(o.sessionFile, maxSessionFileBytes)
 	if err != nil {
 		return "", &StatusError{Method: http.MethodGet, Path: "/api/session", Code: http.StatusNotFound}
@@ -92,18 +126,29 @@ func (o *OpenCodeHarness) sessionID() (string, error) {
 	return sid, nil
 }
 
-func (o *OpenCodeHarness) authHeader(refresh bool) string {
+func (o *OpenCodeHarness) authHeader(ctx context.Context, refresh bool) string {
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	if refresh || o.password == "" {
-		if b, err := readBoundedFile(o.passwordFile, maxSessionFileBytes); err == nil {
-			o.password = strings.TrimSpace(string(b))
+	pw := o.password
+	o.mu.Unlock()
+	if refresh || pw == "" {
+		if o.StatusFunc != nil {
+			if _, remotePW, _, err := o.StatusFunc(ctx); err == nil {
+				pw = strings.TrimSpace(remotePW)
+				o.mu.Lock()
+				o.password = pw
+				o.mu.Unlock()
+			}
+		} else if b, err := readBoundedFile(o.passwordFile, maxSessionFileBytes); err == nil {
+			pw = strings.TrimSpace(string(b))
+			o.mu.Lock()
+			o.password = pw
+			o.mu.Unlock()
 		}
 	}
-	if o.password == "" {
+	if pw == "" {
 		return ""
 	}
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte("opencode:"+o.password))
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte("opencode:"+pw))
 }
 
 func (o *OpenCodeHarness) do(ctx context.Context, method, path string, in, out any) error {
@@ -127,7 +172,7 @@ func (o *OpenCodeHarness) do(ctx context.Context, method, path string, in, out a
 		if bodyBytes != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		if auth := o.authHeader(attempt > 0); auth != "" {
+		if auth := o.authHeader(ctx, attempt > 0); auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
 		resp, err := o.hc.Do(req)
@@ -158,7 +203,11 @@ func (o *OpenCodeHarness) do(ctx context.Context, method, path string, in, out a
 	return &StatusError{Method: method, Path: path, Code: http.StatusUnauthorized}
 }
 
-func (o *OpenCodeHarness) readStuckMarker() bool {
+func (o *OpenCodeHarness) readStuckMarker(ctx context.Context) bool {
+	if o.StatusFunc != nil {
+		_, _, terminal, err := o.StatusFunc(ctx)
+		return err == nil && terminal
+	}
 	if o.terminalFile == "" {
 		return false
 	}
@@ -179,7 +228,7 @@ func (o *OpenCodeHarness) readStuckMarker() bool {
 // Ready succeeds once opencode_driver wrote a valid session ID and the session
 // answers GET /api/session/{id}.
 func (o *OpenCodeHarness) Ready(ctx context.Context) error {
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return err
 	}
@@ -189,10 +238,10 @@ func (o *OpenCodeHarness) Ready(ctx context.Context) error {
 // Conversation returns the normalized status and reasoning effort. A valid stuck
 // terminal marker takes precedence over interrupted/paused/idle/running.
 func (o *OpenCodeHarness) Conversation(ctx context.Context) (Conversation, error) {
-	if o.readStuckMarker() {
+	if o.readStuckMarker(ctx) {
 		return Conversation{Status: "stuck"}, nil
 	}
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -285,7 +334,7 @@ func (o *OpenCodeHarness) Next(ctx context.Context, c Cursor) ([]RawEvent, Curso
 }
 
 func (o *OpenCodeHarness) next(ctx context.Context, c Cursor) ([]RawEvent, Cursor, bool, error) {
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return nil, c, false, err
 	}
@@ -353,7 +402,7 @@ func (o *OpenCodeHarness) skip(ctx context.Context, n int64, take func(RawEvent)
 	if n <= 0 {
 		return Cursor{}, nil
 	}
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return Cursor{}, err
 	}
@@ -391,7 +440,7 @@ func (o *OpenCodeHarness) Send(ctx context.Context, text string) error {
 // Message sends text through POST /api/session/{id}/prompt; when run is false,
 // it queues the message rather than interrupting or implicitly approving.
 func (o *OpenCodeHarness) Message(ctx context.Context, text string, run bool) error {
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return err
 	}
@@ -405,7 +454,7 @@ func (o *OpenCodeHarness) Message(ctx context.Context, text string, run bool) er
 // Respond answers every currently pending permission request on the session
 // with "once" (never "always") or "reject".
 func (o *OpenCodeHarness) Respond(ctx context.Context, accept bool, reason string) error {
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return err
 	}
@@ -442,7 +491,7 @@ func (o *OpenCodeHarness) Respond(ctx context.Context, accept bool, reason strin
 // OpenHands) and otherwise returns nil: OpenCode automatically resumes after
 // a permission reply or queued prompt.
 func (o *OpenCodeHarness) Run(ctx context.Context) error {
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return err
 	}
@@ -461,7 +510,7 @@ func (o *OpenCodeHarness) Run(ctx context.Context) error {
 // Interrupt interrupts the OpenCode session and stops every running shell or
 // subagent job owned by it.
 func (o *OpenCodeHarness) Interrupt(ctx context.Context) error {
-	sid, err := o.sessionID()
+	sid, err := o.sessionID(ctx)
 	if err != nil {
 		return err
 	}

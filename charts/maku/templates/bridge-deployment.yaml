@@ -1,0 +1,100 @@
+{{- if .Values.bridge.external.enabled }}
+{{- $e := .Values.bridge.external -}}
+{{- $sub := $e.substrate -}}
+{{- $imgSpec := dict "repository" $e.image.repository "tag" ($e.image.tag | default .Values.runController.images.bridge.tag) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maku-bridge
+  labels: {{- include "ap.labelsFor" (dict "root" . "name" "maku-bridge") | nindent 4 }}
+spec:
+  replicas: {{ $e.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: maku-bridge
+  template:
+    metadata:
+      labels: {{- include "ap.labelsFor" (dict "root" . "name" "maku-bridge") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/bridge-config.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: maku-bridge
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: maku-bridge
+          image: {{ include "ap.image" (dict "root" . "image" $imgSpec) }}
+          {{- include "ap.pullPolicy" . | nindent 10 }}
+          args: [serve]
+          env:
+            - name: BRIDGE_CONFIG
+              value: /etc/maku-bridge/config.yaml
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          ports:
+            - {name: metrics, containerPort: 9090}
+          livenessProbe:
+            httpGet: {path: /healthz, port: 9090}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 9090}
+          securityContext: {{- include "ap.containerSecurityContext" . | nindent 12 }}
+          resources: {{- toYaml $e.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/maku-bridge, readOnly: true}
+            - {name: broker-ca, mountPath: /etc/room-broker-ca, readOnly: true}
+            - {name: broker-token, mountPath: /var/run/secrets/maku-bridge, readOnly: true}
+            - {name: kube-api-access, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            - {name: substrate-ca, mountPath: /etc/substrate-ca, readOnly: true}
+            - {name: substrate-client, mountPath: /var/run/secrets/substrate-client, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: maku-bridge-config}
+        - name: broker-ca
+          secret:
+            secretName: {{ .Values.broker.tls.caSecretName }}
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: broker-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: room-broker-bridge
+                  expirationSeconds: 600
+        - name: kube-api-access
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: {fieldPath: metadata.namespace}
+        - name: substrate-ca
+          configMap:
+            name: {{ required "bridge.external.substrate.caConfigMap is required when bridge.external.enabled is true" $sub.caConfigMap }}
+        - name: substrate-client
+          {{- if $sub.podCertificateSigner }}
+          projected:
+            sources:
+              - podCertificate:
+                  signerName: {{ $sub.podCertificateSigner | quote }}
+                  keyType: ECDSAP256
+                  credentialBundlePath: credential-bundle.pem
+          {{- else }}
+          secret:
+            secretName: {{ $sub.clientCertSecret | default "maku-bridge-substrate-tls" }}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

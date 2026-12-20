@@ -818,3 +818,53 @@ func TestAnUnchangedStatusIsNotPatched(t *testing.T) {
 		})
 	}
 }
+
+func TestSealedRoomReleasesSnapshotTags(t *testing.T) {
+	makeRun := func(id, tag string) *unstructured.Unstructured {
+		status := map[string]any{"phase": "Succeeded"}
+		if tag != "" {
+			status["snapshotTag"] = tag
+		}
+		u := &unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": "run-" + id, "namespace": "agents"},
+			"spec":     map[string]any{"roomRef": roomID, "role": "implementer", "dataClass": "public"},
+			"status":   status,
+		}}
+		u.SetGroupVersionKind(runwatch.DefaultKind.GVK())
+		return u
+	}
+
+	tagged := makeRun("aaaaaaaa", "tag-aaaaaaaa")
+	plain := makeRun("bbbbbbbb", "")
+	gone := makeRun("cccccccc", "tag-cccccccc") // in watcher, already deleted from API
+
+	w := runwatch.New(runwatch.DefaultKind)
+	w.Upsert(t.Context(), tagged)
+	w.Upsert(t.Context(), plain)
+	w.Upsert(t.Context(), gone)
+
+	c := build(newRoom(), tagged, plain)
+	ms := newStore(nil, store.RoomState{ID: roomID, Sealed: true, LastSeq: 10})
+	r := &Reconciler{Kind: runwatch.DefaultKind, Client: c, Store: ms, Runs: w, Now: clock(deletedAt)}
+	if _, err := r.Reconcile(t.Context(), request()); err != nil {
+		t.Fatalf("Reconcile sealed room: %v", err)
+	}
+
+	gotTagged := &unstructured.Unstructured{}
+	gotTagged.SetGroupVersionKind(runwatch.DefaultKind.GVK())
+	if err := c.Get(t.Context(), client.ObjectKey{Namespace: "agents", Name: "run-aaaaaaaa"}, gotTagged); err != nil {
+		t.Fatal(err)
+	}
+	if gotTagged.GetAnnotations()[runwatch.ReleaseTagAnnotation] != "true" {
+		t.Fatalf("tagged run annotations = %v, want %s=true", gotTagged.GetAnnotations(), runwatch.ReleaseTagAnnotation)
+	}
+
+	gotPlain := &unstructured.Unstructured{}
+	gotPlain.SetGroupVersionKind(runwatch.DefaultKind.GVK())
+	if err := c.Get(t.Context(), client.ObjectKey{Namespace: "agents", Name: "run-bbbbbbbb"}, gotPlain); err != nil {
+		t.Fatal(err)
+	}
+	if gotPlain.GetAnnotations()[runwatch.ReleaseTagAnnotation] != "" {
+		t.Fatalf("plain run should not be annotated: %v", gotPlain.GetAnnotations())
+	}
+}

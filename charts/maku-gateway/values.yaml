@@ -52,6 +52,31 @@ identity:
     inline: ""
     allowAnonymousDiscovery: false
 
+# Optional separate identity for run listeners (public, internal). Empty or mode "serviceaccount"
+# uses `identity` above (Kubernetes ServiceAccount tokens). mode "substrate" verifies Substrate
+# ate-idp-server ActorJwts on public and internal while the clients listener always keeps `identity`
+# (Kubernetes ServiceAccount tokens for the broker).
+#   jwks.source backend   an in-cluster JWKS service (e.g. ate-idp-server) reached via an
+#                         AgentgatewayBackend (<name>-run-jwks) verified with jwks.caConfigMap.
+#   jwks.source url       jwks.url is the issuer's public JWKS URL.
+#   jwks.source inline    jwks.inline is the issuer's public JWKS as JSON.
+runIdentity:
+  mode: ""
+  issuer: ""
+  atespaces:
+    public: maku-public
+    internal: maku-internal
+  jwks:
+    source: backend
+    url: ""
+    inline: ""
+    path: .well-known/jwks.json
+    caConfigMap: ""
+    service:
+      name: ""
+      namespace: ""
+      port: 443
+
 # The runs this gateway serves: a run's token subject is system:serviceaccount:<namespace>:<namePrefix><8 base32>.
 # Must equal the factory's and the broker's `runs`.
 runs:

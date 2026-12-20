@@ -25,6 +25,7 @@ CONVERSATIONS_DIR = "/workspace/conversations"
 # agent-server's start-up hook (F29, see site/sitecustomize.py), beside this file in /opt/agent.
 SITE_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "site")
 PLACEHOLDER_KEY = "injected-by-identity-proxy"
+SUBSTRATE_PLACEHOLDER_KEY = "maku-egress-injected"
 DEFAULT_INPUT_USD_PER_MTOK = "1.40"
 DEFAULT_OUTPUT_USD_PER_MTOK = "4.40"
 FLUSH_WAIT_S = 2
@@ -54,6 +55,8 @@ AGENT_SERVER_TRACE_KEYS = (
 def _api_key(env: dict, var: str = "LLM_API_KEY_FILE") -> str:
     path = env.get(var)
     if not path:
+        if env.get("SUBSTRATE_MODE") == "1":
+            return env.get("LLM_API_KEY") or SUBSTRATE_PLACEHOLDER_KEY
         return PLACEHOLDER_KEY
     with open(path) as f:
         return f.read().strip()
@@ -62,6 +65,8 @@ def _api_key(env: dict, var: str = "LLM_API_KEY_FILE") -> str:
 def _mcp_bearer(env: dict, var: str = "MCP_TOKEN_FILE") -> str | None:
     path = env.get(var)
     if not path:
+        if env.get("SUBSTRATE_MODE") == "1":
+            return "Bearer " + (env.get("MCP_TOKEN") or SUBSTRATE_PLACEHOLDER_KEY)
         return None
     try:
         with open(path) as f:
@@ -157,7 +162,12 @@ def build_request(
     from openhands.tools.preset.default import get_default_agent
 
     effort = env.get("LLM_REASONING_EFFORT", "high")
-    api_key = _api_key(env) if env.get("LLM_API_KEY_FILE") else placeholder_key
+    if env.get("LLM_API_KEY_FILE"):
+        api_key = _api_key(env)
+    elif env.get("SUBSTRATE_MODE") == "1":
+        api_key = env.get("LLM_API_KEY") or SUBSTRATE_PLACEHOLDER_KEY
+    else:
+        api_key = placeholder_key
     internal = env.get("DATA_CLASS") == "internal"
     provider = "anthropic/" if internal else "openai/"
     base_url = env["LLM_BASE_URL"].removesuffix("/v1") if internal else env["LLM_BASE_URL"]
@@ -200,7 +210,7 @@ def build_request(
     if browser:
         agent["mcp_config"] = {**(agent.get("mcp_config") or {}), "browser": browser}
     cluster_url = env.get("CLUSTER_MCP_URL")
-    if cluster_url and env.get("CLUSTER_MCP_TOKEN_FILE"):
+    if cluster_url and (env.get("CLUSTER_MCP_TOKEN_FILE") or env.get("SUBSTRATE_MODE") == "1"):
         cluster = {"url": cluster_url, "transport": "http"}
         headers = {}
         tp = _span_traceparent(span)
@@ -308,11 +318,18 @@ class OpenHandsDriver(HarnessDriver):
     def start(self) -> None:
         merged = {**self.env, **self.trace_env}
         if self.runner is not None:
+            cmd = list(self.runner.SERVER_CMD)
+            if self.env.get("SUBSTRATE_MODE") == "1":
+                cmd = ["0.0.0.0" if c == "127.0.0.1" else c for c in cmd]
             self.server = self.runner.subprocess.Popen(
-                self.runner.SERVER_CMD, cwd="/", env=self.runner.server_env(merged)
+                cmd, cwd="/", env=self.runner.server_env(merged)
             )
             return
-        self.server = subprocess.Popen(SERVER_CMD, cwd="/", env=server_env(merged))
+        cmd = list(SERVER_CMD)
+        if self.env.get("SUBSTRATE_MODE") == "1":
+            # Substrate atenet-router dials the Actor's veth IP (169.254.17.2), not 127.0.0.1.
+            cmd = ["0.0.0.0" if c == "127.0.0.1" else c for c in cmd]
+        self.server = subprocess.Popen(cmd, cwd="/", env=server_env(merged))
 
     def wait_ready(self, deadline_s: int = 120) -> None:
         if self.runner is not None:

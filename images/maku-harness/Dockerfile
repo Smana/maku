@@ -76,7 +76,7 @@ RUN /usr/local/bin/python -m pip install --no-cache-dir --root-user-action=ignor
       -r /tmp/checks-requirements.txt \
  && rm /tmp/checks-requirements.txt
 
-COPY --chmod=0755 agent_run.py harness_types.py harness_driver.py openhands_driver.py loop_guard.py event_tracing.py agent_push.py agent_checks.py test_contract.py git_credential_agent.py loop_policy.py pr_footer.py coordination_integration.py browser_tools.py skills_boot.py /opt/agent/
+COPY --chmod=0755 agent_run.py substrate_bootstrap.py harness_types.py harness_driver.py openhands_driver.py loop_guard.py event_tracing.py agent_push.py agent_checks.py test_contract.py git_credential_agent.py loop_policy.py pr_footer.py coordination_integration.py browser_tools.py skills_boot.py /opt/agent/
 COPY --chmod=0755 site /opt/agent/site
 COPY --chmod=0755 gh /usr/local/bin/gh
 # The git shim (hardening H3, HR23): /usr/local/bin precedes /usr/bin on PATH, so `git push` reaches agent-push
@@ -101,7 +101,7 @@ ENV GIT_TERMINAL_PROMPT=0
 # alert's signature). The bundled copy is the one it falls back to anyway.
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
 USER 10001
-ENTRYPOINT ["tini", "--", "/usr/local/bin/agent-run"]
+ENTRYPOINT ["tini", "--", "/bin/sh", "-c", "if [ \"${SUBSTRATE_MODE:-}\" = \"1\" ]; then exec /agent-server/.venv/bin/python /opt/agent/substrate_bootstrap.py \"$@\"; else exec /usr/local/bin/agent-run \"$@\"; fi", "--"]
 
 # `task harness:test` runs every suite against the SDK in the image.
 FROM harness AS test

@@ -56,6 +56,7 @@ const (
 	BrokerBuildInfo  = "rooms_build_info"
 	FactoryBuildInfo = "agent_factory_build_info"
 	SlackBuildInfo   = "slack_app_build_info"
+	BridgeBuildInfo  = "rooms_bridge_build_info"
 )
 
 // Exporter is a MeterProvider whose metrics Handler serves in the Prometheus
@@ -136,7 +137,7 @@ func (g makuGatherer) Gather() ([]*dto.MetricFamily, error) {
 // NewExporter builds a provider on its own registry: no global state, so two
 // in one process (tests) never collide, served under the maku_ names. buildInfo is BrokerBuildInfo, FactoryBuildInfo or SlackBuildInfo.
 func NewExporter(buildInfo, version string) (*Exporter, error) {
-	if buildInfo != BrokerBuildInfo && buildInfo != FactoryBuildInfo && buildInfo != SlackBuildInfo {
+	if buildInfo != BrokerBuildInfo && buildInfo != FactoryBuildInfo && buildInfo != SlackBuildInfo && buildInfo != BridgeBuildInfo {
 		return nil, fmt.Errorf("metrics: %q is no binary's build-info gauge", buildInfo)
 	}
 	reg := prometheus.NewRegistry()
@@ -255,6 +256,7 @@ type Set struct {
 	redactions        metric.Int64Counter
 	bridgeStalls      metric.Int64Counter
 	bridgeStubs       metric.Int64Counter
+	bridgeActiveRuns  metric.Int64Gauge
 	webhookDeliveries metric.Int64Counter
 	webhookDisabled   metric.Int64Gauge
 	dbTLS             metric.Int64Gauge
@@ -454,6 +456,9 @@ func New(meter metric.Meter) (*Set, error) {
 	check(err)
 	s.bridgeStubs, err = meter.Int64Counter("rooms_bridge_items_stubbed_total",
 		metric.WithDescription("Harness items kept as a stub in their slot, by reason."))
+	check(err)
+	s.bridgeActiveRuns, err = meter.Int64Gauge("rooms_bridge_active_runs",
+		metric.WithDescription("Live runs currently mirrored by the external bridge."))
 	check(err)
 	s.webhookDeliveries, err = meter.Int64Counter("rooms_webhook_deliveries_total",
 		metric.WithDescription("Webhook delivery attempts, by subscriber and outcome."))

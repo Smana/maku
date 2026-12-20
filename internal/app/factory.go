@@ -911,6 +911,13 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if perRun != nil {
 		runnables = append(runnables, perRun)
 	}
+	credSrv, err := factoryCredProvider(cfg, live.Current, mgr.GetCache(), mgr.GetClient(), ledgers, ns, m, log)
+	if err != nil {
+		return err
+	}
+	if credSrv != nil {
+		runnables = append(runnables, credSrv)
+	}
 	// One issue poller per served repository, following the set as publishes change it (D12).
 	pollers := &intake.Pollers{Log: log, New: func(name string) (*intake.IssuePoller, bool) {
 		c, ok := conns.get(name)

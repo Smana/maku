@@ -139,6 +139,24 @@ grep -q 'kind: RuntimeClass' <<<"$un" && bad "unsandboxed render still has a Run
 grep -q 'allowUnsandboxed: true' <<<"$un" || bad "unsandboxed render lacks allowUnsandboxed"
 grep -q 'sandbox.runtimeClassName=' "$qs/up.sh" || bad "up.sh does not clear runtimeClassName for ALLOW_UNSANDBOXED"
 
+# SUBSTRATE=1: opt-in Agent Substrate + RustFS profile renders cleanly alongside the default laptop path
+svals=charts/maku/values-quickstart-substrate.yaml
+yq ea '.' "$qs/manifests/rustfs.yaml" >/dev/null || bad "rustfs.yaml does not parse"
+[[ $(yq ea 'select(.kind=="Deployment" and .metadata.name=="rustfs") | .metadata.name' "$qs/manifests/rustfs.yaml") == rustfs ]] || bad "rustfs.yaml lacks Deployment/rustfs"
+[[ $(yq ea 'select(.kind=="Service" and .metadata.name=="rustfs") | .spec.ports[] | select(.name=="s3") | .port' "$qs/manifests/rustfs.yaml") == 9000 ]] || bad "rustfs.yaml Service/rustfs lacks s3 port 9000"
+grep -qF 'qs_substrate' "$qs/up.sh" || bad "up.sh does not validate SUBSTRATE via qs_substrate"
+grep -qF "$svals" "$qs/up.sh" || bad "up.sh does not reference $svals"
+grep -qF 'hack/quickstart/manifests/rustfs.yaml' "$qs/up.sh" || bad "up.sh does not apply rustfs.yaml"
+sub_out=$(helm template ap charts/maku -n "$ns" -f "$svals" --set createRunsNamespace=false \
+  --set broker.image.tag="$dg" --set runController.image.tag="$dg" \
+  --set runController.images.harness.tag="$dg" --set runController.images.bridge.tag="$dg")
+sub_rc=$(yq ea 'select(.kind=="ConfigMap" and .metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml' - <<<"$sub_out")
+[[ $(yq '.runtimeMode' - <<<"$sub_rc") == substrate ]] || bad "substrate quickstart run-controller runtimeMode is not substrate"
+[[ $(yq '.substrate.storageBackend' - <<<"$sub_rc") == rustfs ]] || bad "substrate quickstart storageBackend is not rustfs"
+[[ $(yq ea '[select(.kind=="Deployment" and .metadata.name=="maku-bridge")] | length' - <<<"$sub_out") == 1 ]] || bad "substrate quickstart does not render external maku-bridge Deployment"
+sub_broker=$(yq ea 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml' - <<<"$sub_out")
+yq -e '.install.unsafe | contains(["substrate_s3_shared_snapshot_role"])' - <<<"$sub_broker" >/dev/null || bad "substrate quickstart broker config lacks substrate_s3_shared_snapshot_role in install.unsafe"
+
 bash hack/quickstart/lib_test.sh || fail=1
 
 [[ $fail == 0 ]] && echo "quickstart check: ok"

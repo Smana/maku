@@ -92,3 +92,87 @@ func TestTheXRGroupIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestSubstrateSubjectMode(t *testing.T) {
+	// Default (serviceaccount) rejects Substrate subjects.
+	sa := Kind{}.WithDefaults()
+	if sa.EffectiveSubjectMode() != SubjectModeServiceAccount {
+		t.Fatalf("default subjectMode = %q", sa.EffectiveSubjectMode())
+	}
+	if sa.RunSubject().MatchString("actor/maku-public/run-abcdefgh") {
+		t.Fatal("serviceaccount mode matched a Substrate subject")
+	}
+
+	sub := Kind{SubjectMode: SubjectModeSubstrate}.WithDefaults()
+	if sub.Atespaces.Public != DefaultPublicAtespace || sub.Atespaces.Internal != DefaultInternalAtespace {
+		t.Fatalf("default atespaces = %+v", sub.Atespaces)
+	}
+	if err := sub.Validate(); err != nil {
+		t.Fatalf("valid substrate kind refused: %v", err)
+	}
+
+	for _, tc := range []struct {
+		class string
+		want  string
+		ok    bool
+	}{
+		{"public", "maku-public", true},
+		{"internal", "maku-internal", true},
+		{"other", "", false},
+	} {
+		got, ok := sub.AtespaceFor(tc.class)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("AtespaceFor(%q) = (%q, %v), want (%q, %v)", tc.class, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	re := sub.RunSubject()
+	if re.NumSubexp() != 1 {
+		t.Fatalf("RunSubject() must have 1 capture group, got %d", re.NumSubexp())
+	}
+	for _, s := range []string{"actor/maku-public/run-abcdefgh", "actor/maku-internal/run-abcdefgh"} {
+		if m := re.FindStringSubmatch(s); len(m) != 2 || m[1] != "abcdefgh" {
+			t.Errorf("%q: match %v, want abcdefgh", s, m)
+		}
+	}
+	for _, reject := range []string{
+		"worker-for-actor/maku-public/run-abcdefgh",
+		"actor/other-space/run-abcdefgh",
+		"system:serviceaccount:agents:run-abcdefgh",
+		"actor/maku-public/run-abcdefgh-extra",
+		"actor/maku-public/run-12345678", // non-base32 (1 and 8)
+	} {
+		if re.MatchString(reject) {
+			t.Errorf("substrate RunSubject() accepted %q", reject)
+		}
+	}
+
+	// Custom Atespaces.
+	custom := Kind{
+		SubjectMode: SubjectModeSubstrate,
+		Atespaces:   Atespaces{Public: "pub-space", Internal: "priv-space"},
+	}.WithDefaults()
+	if err := custom.Validate(); err != nil {
+		t.Fatalf("custom atespaces refused: %v", err)
+	}
+	if m := custom.RunSubject().FindStringSubmatch("actor/priv-space/run-7f3cq2xz"); len(m) != 2 || m[1] != "7f3cq2xz" {
+		t.Fatalf("custom match = %v", m)
+	}
+	if custom.RunSubject().MatchString("actor/maku-public/run-7f3cq2xz") {
+		t.Fatal("default atespace matched custom kind")
+	}
+
+	// Validation refusals.
+	for name, bad := range map[string]Kind{
+		"unknown mode":        {SubjectMode: "oidc"},
+		"bad public label":    {SubjectMode: SubjectModeSubstrate, Atespaces: Atespaces{Public: "Bad_Name", Internal: "maku-internal"}},
+		"bad internal label":  {SubjectMode: SubjectModeSubstrate, Atespaces: Atespaces{Public: "maku-public", Internal: "-bad"}},
+		"identical atespaces": {SubjectMode: SubjectModeSubstrate, Atespaces: Atespaces{Public: "shared", Internal: "shared"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := bad.WithDefaults().Validate(); err == nil {
+				t.Errorf("%+v: want validation error", bad)
+			}
+		})
+	}
+}

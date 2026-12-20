@@ -6,6 +6,8 @@
 #      ROOMCTL (a maku binary to use instead of the release's; required when UP_HELM_ARGS sets the image tags);
 #      ALLOW_UNSANDBOXED=1 (exactly 1: run agents under the default runtime, no gVisor; each run's room
 #      then shows a Not sandboxed banner);
+#      SUBSTRATE=1 (exactly 1: opt-in Agent Substrate + RustFS profile on kind using
+#      charts/maku/values-quickstart-substrate.yaml; override chart with SUBSTRATE_CHART_REF / SUBSTRATE_CHART_VERSION);
 #      UP_HELM_ARGS (extra `helm upgrade --install` args for the chart, word-split; setting any
 #      image tag there turns off the release-image lookup).
 # Prerequisites: Linux; docker (with buildx) kind helm kubectl (within one minor of the kind node) curl git openssl envsubst yq sha256sum sha512sum bzip2 tar.
@@ -22,6 +24,7 @@ for t in docker kind helm kubectl curl git openssl envsubst yq sha256sum sha512s
 for v in MODEL_API_KEY GITHUB_TOKEN REPO; do [ -n "${!v:-}" ] || { echo "set $v" >&2; exit 1; }; done
 [[ "$REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "REPO is owner/name" >&2; exit 1; }
 unsandboxed=$(qs_unsandboxed "${ALLOW_UNSANDBOXED:-}") || exit 1
+substrate=$(qs_substrate "${SUBSTRATE:-}") || exit 1
 LOCAL_PORT="${LOCAL_PORT:-8080}"
 qs_port_ok "$LOCAL_PORT" || exit 1
 qs_skew_ok "$(kubectl version --client -o json | yq -p=json '.clientVersion.minor')" "$(qs_node_minor "$KIND_NODE_IMAGE")" || exit 1
@@ -34,7 +37,11 @@ read -ra extra <<<"${UP_HELM_ARGS:-}"
 
 # --- Preflight: everything that can fail in seconds fails before the cluster exists. ---
 
-chart_args=(-f charts/maku/values-quickstart.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
+if [[ $substrate == 1 ]]; then
+  chart_args=(-f charts/maku/values-quickstart-substrate.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
+else
+  chart_args=(-f charts/maku/values-quickstart.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
+fi
 if [[ $unsandboxed == 1 ]]; then
   # unsafeAllowRunc needs sandbox.runtimeClassName empty: its default is gvisor, and the render refuses both.
   chart_args+=(--set sandbox.unsafeAllowRunc=true --set sandbox.runtimeClassName= --set runController.createRuntimeClass=false)
@@ -115,6 +122,28 @@ kubectl apply --server-side -f "https://raw.githubusercontent.com/cloudnative-pg
 kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
 hack/quickstart/db.sh "$NS"
 
+if [[ $substrate == 1 ]]; then
+  step "RustFS ($SUBSTRATE_NAMESPACE)"
+  kubectl create namespace "$SUBSTRATE_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+  export RUSTFS_ACCESS_KEY="${RUSTFS_ACCESS_KEY:-rustfsadmin}"
+  export RUSTFS_SECRET_KEY="${RUSTFS_SECRET_KEY:-rustfsadmin}"
+  qs_secret "$SUBSTRATE_NAMESPACE" rustfs-credentials Opaque \
+    access_key=RUSTFS_ACCESS_KEY secret_key=RUSTFS_SECRET_KEY | kubectl apply -f -
+  kubectl -n "$SUBSTRATE_NAMESPACE" apply -f hack/quickstart/manifests/rustfs.yaml
+  kubectl -n "$SUBSTRATE_NAMESPACE" rollout status deploy/rustfs --timeout=180s
+
+  step "Agent Substrate ($SUBSTRATE_CHART_VERSION)"
+  substrate_args=(--namespace "$SUBSTRATE_NAMESPACE" --create-namespace --wait --timeout 10m
+    --set storage.backend=s3
+    --set "storage.s3.endpoint=http://rustfs.${SUBSTRATE_NAMESPACE}.svc.cluster.local:9000"
+    --set storage.s3.bucket=substrate-snapshots
+    --set storage.s3.credentialsSecret=rustfs-credentials)
+  if [[ -n ${SUBSTRATE_CHART_VERSION:-} && ! -d $SUBSTRATE_CHART_REF ]]; then
+    substrate_args+=(--version "$SUBSTRATE_CHART_VERSION")
+  fi
+  helm upgrade --install substrate "$SUBSTRATE_CHART_REF" "${substrate_args[@]}"
+fi
+
 step "secrets"
 # up.sh owns the runs namespace (the Secrets must exist before the controller reads them), so the
 # chart installs with createRunsNamespace=false: Helm cannot adopt a namespace it did not create.
@@ -132,7 +161,7 @@ kubectl wait --for=condition=Established crd/rooms.maku.ogenki.io crd/agentruns.
 step "maku"
 helm upgrade --install ap "$CHART" -n "$NS" "${chart_args[@]}" "${extra[@]}" --wait --timeout 10m
 
-if [[ $unsandboxed == 0 ]]; then
+if [[ $substrate == 0 && $unsandboxed == 0 ]]; then
   step "gVisor probe"
   # A run-shaped pod: proves runsc runs, DNS resolves the broker, and the ClusterIP answers from inside the sandbox.
   export RUNS_NS=agents NS PROBE_IMAGE CLUSTER_DOMAIN=cluster.local

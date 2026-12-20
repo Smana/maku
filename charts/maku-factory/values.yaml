@@ -114,3 +114,23 @@ e2e:
 # as maku.preflight.enabled, which needs it.
 preflight:
   enabled: true
+
+# Embedded Agent Substrate mTLS gRPC CredentialProvider (:8083) on every replica.
+# Disabled by default; zero change on pod-mode clusters.
+credProvider:
+  enabled: false
+  port: 8083
+  tls:
+    secretName: ""
+    podCertificateSigner: ""
+    issuerRef: {kind: ClusterIssuer, name: ""}
+  clientCA:
+    configMapName: ""
+    key: ca.crt
+  allowedSPIFFEIDs: []
+  providerName: maku-github
+  actorTrustDomain: substrate-actor.local
+  egressSelector:
+    namespace: ate-system
+    podLabels:
+      app.kubernetes.io/name: atenet-egress

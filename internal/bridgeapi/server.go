@@ -52,6 +52,10 @@ const (
 	brokerActor = "system:room-broker"
 )
 
+// RunIDHeader carries the target run id when the external maku-bridge Deployment calls :8443
+// using an allowlisted AudienceBridge ("room-broker-bridge") token.
+const RunIDHeader = "X-Maku-Run-ID"
+
 // defaultReplayPage is how many deliveries a stream's replay reads at once when
 // Server.ReplayPage is unset.
 const defaultReplayPage = 500
@@ -100,8 +104,11 @@ type Server struct {
 	Log      Log
 	Redactor Redactor
 	Runs     Authenticator
-	Systems  Authenticator
-	Watch    Liveness
+	// Bridges, when set, authenticates the external maku-bridge Deployment on AudienceBridge
+	// ("room-broker-bridge") when RunIDHeader is present on a bridge route.
+	Bridges Authenticator
+	Systems Authenticator
+	Watch   Liveness
 	// RoomPolicy, when set, is the room's approval policy handed out at hello and
 	// read for each approval's deadline (phase 5); unset means attended.
 	RoomPolicy func(ctx context.Context, roomID string) wire.ApprovalPolicy
@@ -394,17 +401,50 @@ func (s *Server) warnReview(err error) {
 	s.log().Warn("token review failed: check the broker's system:auth-delegator binding and the apiserver", "err", err.Error())
 }
 
-// bridgeAuth admits a run token for a run that is live and names a room (§1 Admission).
+// bridgeAuth admits a run token (or an allowlisted external bridge token paired with RunIDHeader)
+// for a run that is live and names a room (§1 Admission).
 func (s *Server) bridgeAuth(w http.ResponseWriter, r *http.Request) (authn.Principal, runwatch.Run, bool) {
-	p, err := s.Runs.Authenticate(r)
-	if err != nil || p.RunID == "" {
-		if errors.Is(err, authn.ErrReviewUnavailable) {
-			s.warnReview(err)
-		} else {
-			s.log().Debug("bridge credential refused", "path", r.URL.Path, "why", authWhy(err))
+	var (
+		p   authn.Principal
+		err error
+	)
+	if vals := r.Header.Values(RunIDHeader); len(vals) > 0 && s.Bridges != nil {
+		p, err = s.Bridges.Authenticate(r)
+		if err != nil {
+			if errors.Is(err, authn.ErrReviewUnavailable) {
+				s.warnReview(err)
+			} else {
+				s.log().Debug("external bridge credential refused", "path", r.URL.Path, "why", authWhy(err))
+			}
+			if errors.Is(err, authn.ErrForbidden) {
+				fail(w, http.StatusForbidden, wire.ReasonNotPermitted)
+			} else {
+				fail(w, http.StatusUnauthorized, wire.ReasonUnauthenticated)
+			}
+			return p, runwatch.Run{}, false
 		}
-		fail(w, http.StatusUnauthorized, wire.ReasonUnauthenticated)
-		return p, runwatch.Run{}, false
+		if len(vals) != 1 || !envelope.ValidID(vals[0]) {
+			fail(w, http.StatusBadRequest, wire.ReasonBadPayload)
+			return p, runwatch.Run{}, false
+		}
+		// Bind principal attribution and per-run rate limiting to the target run.
+		p.RunID = vals[0]
+		p.ID = "agent:" + vals[0]
+	} else {
+		if s.Runs == nil {
+			fail(w, http.StatusUnauthorized, wire.ReasonUnauthenticated)
+			return p, runwatch.Run{}, false
+		}
+		p, err = s.Runs.Authenticate(r)
+		if err != nil || p.RunID == "" {
+			if errors.Is(err, authn.ErrReviewUnavailable) {
+				s.warnReview(err)
+			} else {
+				s.log().Debug("bridge credential refused", "path", r.URL.Path, "why", authWhy(err))
+			}
+			fail(w, http.StatusUnauthorized, wire.ReasonUnauthenticated)
+			return p, runwatch.Run{}, false
+		}
 	}
 	run, live, _ := s.Watch.Live(p.RunID)
 	if !live {

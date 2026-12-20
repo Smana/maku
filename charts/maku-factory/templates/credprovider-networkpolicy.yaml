@@ -1,0 +1,24 @@
+{{- if .Values.credProvider.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-factory-credprovider
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-factory
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.credProvider.egressSelector.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.credProvider.egressSelector.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.credProvider.port }}
+{{- end }}

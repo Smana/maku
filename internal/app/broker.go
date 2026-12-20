@@ -364,6 +364,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	if err != nil {
 		return fmt.Errorf("room-broker: %w", err)
 	}
+	if a.bridges != nil {
+		api.Bridges = a.bridges
+	}
 	api.Queue = logStore // the system queue routes (SP3 R9)
 	// The outputs route (hardening HR2): the factory's answers and shadows, from the factory alone.
 	api.OutputClient = fconfig.PrincipalFactory

@@ -70,6 +70,40 @@ it is this factory's projects.label. The chart's own config.projects.label wins 
 {{- if and $projectsLabel (not (dig "projects" "label" "" $cfg)) -}}
 {{- $_ := set $cfg "projects" (dict "label" $projectsLabel) -}}
 {{- end -}}
+{{- if .Values.credProvider.enabled -}}
+{{- if hasKey $cfg "credProvider" -}}
+{{- fail "config.credProvider and credProvider.enabled: set credProvider.* alone; the chart writes config.credProvider to read the mounted TLS pair and client CA" -}}
+{{- end -}}
+{{- if and (not .Values.credProvider.tls.secretName) (not .Values.credProvider.tls.podCertificateSigner) -}}
+{{- fail "credProvider.enabled needs credProvider.tls.secretName or credProvider.tls.podCertificateSigner: the mTLS server key pair" -}}
+{{- end -}}
+{{- if not .Values.credProvider.clientCA.configMapName -}}
+{{- fail "credProvider.enabled needs credProvider.clientCA.configMapName: the ConfigMap holding the Substrate client CA" -}}
+{{- end -}}
+{{- if empty .Values.credProvider.allowedSPIFFEIDs -}}
+{{- fail "credProvider.enabled needs credProvider.allowedSPIFFEIDs: allowlist atenet-egress SPIFFE IDs" -}}
+{{- end -}}
+{{- $caKey := .Values.credProvider.clientCA.key | default "ca.crt" -}}
+{{- $certFile := "/etc/agent-factory-cred-tls/tls.crt" -}}
+{{- $keyFile := "/etc/agent-factory-cred-tls/tls.key" -}}
+{{- if .Values.credProvider.tls.podCertificateSigner -}}
+{{- $certFile = "/etc/agent-factory-cred-tls/credential-bundle.pem" -}}
+{{- $keyFile = "/etc/agent-factory-cred-tls/credential-bundle.pem" -}}
+{{- end -}}
+{{- $cp := dict
+  "listen" (printf ":%d" (int .Values.credProvider.port))
+  "tls" (dict "certFile" $certFile "keyFile" $keyFile)
+  "clientCAFile" (printf "/etc/agent-factory-cred-ca/%s" $caKey)
+  "allowedSPIFFEIDs" .Values.credProvider.allowedSPIFFEIDs
+-}}
+{{- if .Values.credProvider.providerName -}}
+{{- $_ := set $cp "providerName" .Values.credProvider.providerName -}}
+{{- end -}}
+{{- if .Values.credProvider.actorTrustDomain -}}
+{{- $_ := set $cp "actorTrustDomain" .Values.credProvider.actorTrustDomain -}}
+{{- end -}}
+{{- $_ := set $cfg "credProvider" $cp -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

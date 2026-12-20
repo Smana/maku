@@ -20,6 +20,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 SESSION_ID_RE = re.compile(r"^ses_[A-Za-z0-9_-]+$")
 PLACEHOLDER_KEY = "injected-by-identity-proxy"
+SUBSTRATE_PLACEHOLDER_KEY = "maku-egress-injected"
 
 
 # The run's clone (agent_run.REPO_DIR): OpenCode must start inside it.
@@ -28,6 +29,8 @@ REPO_DIR = "/workspace/repo"
 def _read_api_key(env: dict, var: str = "LLM_API_KEY_FILE") -> str:
     path = env.get(var)
     if not path:
+        if env.get("SUBSTRATE_MODE") == "1":
+            return env.get("LLM_API_KEY") or SUBSTRATE_PLACEHOLDER_KEY
         return PLACEHOLDER_KEY
     with open(path, encoding="utf-8") as f:
         return f.read().strip()
@@ -38,9 +41,13 @@ def _valid_session_id(value: str) -> bool:
 
 
 def cluster_tools(env: dict) -> tuple[str, str] | None:
-    """The cluster server's URL and token file, or None unless both are set."""
+    """The cluster server's URL and token file, or None unless both are set (or Substrate mode)."""
     url, token = (env.get("CLUSTER_MCP_URL") or "").strip(), (env.get("CLUSTER_MCP_TOKEN_FILE") or "").strip()
-    return (url, token) if url and token else None
+    if url and token:
+        return (url, token)
+    if url and env.get("SUBSTRATE_MODE") == "1":
+        return (url, "")
+    return None
 
 
 class OpenCodeDriver(HarnessDriver):
@@ -147,10 +154,28 @@ class OpenCodeDriver(HarnessDriver):
                 cfg = {"update": "disable", "share": "disabled"}
         oc_config.write_config(self.paths["config"], cfg)
 
+    def _report_substrate_status(self, **fields) -> None:
+        if self.env.get("SUBSTRATE_MODE") != "1":
+            return
+        status_file = self.env.get("MAKU_STATUS_FILE")
+        if not status_file:
+            return
+        try:
+            import substrate_bootstrap
+            substrate_bootstrap.update_status_file(status_file, **fields)
+        except Exception:  # noqa: BLE001
+            pass
+
     def start(self) -> None:
         self.paths = oc_config.workspace_paths(self.root)
         self.password = oc_config.ensure_server_password(self.password_file)
+        self._report_substrate_status(opencodePassword=self.password)
         traceparent = self._traceparent()
+        sub_placeholder = (
+            self.env.get("MCP_TOKEN") or SUBSTRATE_PLACEHOLDER_KEY
+            if self.env.get("SUBSTRATE_MODE") == "1"
+            else None
+        )
         if self.mcp_proxy is None and self.env.get("MCP_URL"):
             try:
                 import mcp_proxy as mp
@@ -159,6 +184,7 @@ class OpenCodeDriver(HarnessDriver):
                     token_file=self.env.get("MCP_TOKEN_FILE"),
                     traceparent=traceparent,
                     vision=self.env.get("SCREENSHOTS_VISION") == "1",
+                    placeholder_token=sub_placeholder,
                 )
                 self.mcp_proxy.start()
             except ImportError:
@@ -169,8 +195,9 @@ class OpenCodeDriver(HarnessDriver):
                 import mcp_proxy as mp
                 self.cluster_proxy = mp.MCPCredentialProxy(
                     upstream_url=ct[0],
-                    token_file=ct[1],
+                    token_file=ct[1] or None,
                     traceparent=traceparent,
+                    placeholder_token=sub_placeholder,
                 )
                 self.cluster_proxy.start()
             except ImportError:
@@ -192,7 +219,8 @@ class OpenCodeDriver(HarnessDriver):
                 pass
         self._write_initial_config()
         binary = shutil.which("opencode") or OPENCODE_BIN
-        cmd = [binary, "serve", "--hostname", self.host, "--port", str(self.port)]
+        bind_host = "0.0.0.0" if self.env.get("SUBSTRATE_MODE") == "1" else self.host
+        cmd = [binary, "serve", "--hostname", bind_host, "--port", str(self.port)]
         # OpenCode bounds its tools to the directory it starts in: anything outside is
         # external_directory, denied for every role. agent_run starts the driver before it clones,
         # so the clone's directory is created here (git clones into an empty directory) and the
@@ -263,6 +291,11 @@ class OpenCodeDriver(HarnessDriver):
             try:
                 self._request("GET", "/api/session/" + urllib.parse.quote(existing, safe=""), timeout=10)
                 self._active_cid = existing
+                self._report_substrate_status(
+                    opencodeSessionID=existing,
+                    opencodePassword=self.password,
+                    opencodeTerminal=False,
+                )
                 self._attach_tracer(request.span)
                 return existing
             except (urllib.error.URLError, OSError):
@@ -290,6 +323,11 @@ class OpenCodeDriver(HarnessDriver):
             raise RuntimeError("opencode returned invalid session id: %r" % (sid,))
         oc_config.atomic_write(self.session_file, sid + "\n", mode=0o600)
         self._active_cid = sid
+        self._report_substrate_status(
+            opencodeSessionID=sid,
+            opencodePassword=self.password,
+            opencodeTerminal=False,
+        )
         self._attach_tracer(request.span)
         # A new session always gets the task. request.resumed also means "the branch was already
         # pushed" (every retry and every reviewer): only a reattached session, returned above, has it.
@@ -361,6 +399,7 @@ class OpenCodeDriver(HarnessDriver):
             json.dumps({"reason": "stuck", "pattern": pattern}) + "\n",
             mode=0o600,
         )
+        self._report_substrate_status(opencodeTerminal=True)
         try:
             self.interrupt(conversation_id, timeout=5)
         except Exception as exc:  # noqa: BLE001
@@ -541,6 +580,7 @@ class OpenCodeDriver(HarnessDriver):
 
     def close(self, conversation_id: str) -> None:
         # Session stays persisted on /workspace/.opencode for suspend/resume; flush tracer if attached.
+        self._report_substrate_status(opencodeTerminal=True)
         if self._event_tracer is not None:
             self._event_tracer.flush()
 

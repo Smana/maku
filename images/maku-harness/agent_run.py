@@ -221,12 +221,51 @@ def _read_secret(path: str) -> str:
         return ""
 
 
+SUBSTRATE_PLACEHOLDER_TOKEN = "maku-egress-injected"
+SUBSTRATE_SENTINEL_HOST = "install-check.maku.invalid"
+SUBSTRATE_INSTALL_CLOSE_WAIT_S = 60.0
+SUBSTRATE_SENTINEL_WAIT_S = 20.0
+
+
+def _substrate_mode(env: dict) -> bool:
+    return env.get("SUBSTRATE_MODE") == "1"
+
+
+def _update_substrate_status(env: dict, **fields) -> None:
+    if not _substrate_mode(env):
+        return
+    status_file = env.get("MAKU_STATUS_FILE")
+    if not status_file:
+        return
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        import substrate_bootstrap
+        substrate_bootstrap.update_status_file(status_file, **fields)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def record_substrate_final(env: dict, code: int, end: str | None = None) -> None:
+    """Record terminal phase, exitCode, and endReason in MAKU_STATUS_FILE for external maku-bridge."""
+    _update_substrate_status(
+        env,
+        phase="finished" if code == 0 else "failed",
+        exitCode=code,
+        endReason=end or "",
+    )
+
+
 def mcp_bearer(env) -> str | None:
     """The Authorization value for the run's MCP server, or None. MCP_TOKEN_FILE is the portable runtime's
     room tools token (audience room-tools), which the broker's :8090 verifies itself (roomTools.auth
     tokenreview). The kubelet rotates it, so it is read on every call, never cached like a Secret."""
     path = env.get("MCP_TOKEN_FILE")
     if not path:
+        in_sub = env.get("SUBSTRATE_MODE") == "1" or (
+            "SUBSTRATE_MODE" not in env and os.environ.get("SUBSTRATE_MODE") == "1"
+        )
+        if in_sub:
+            return "Bearer " + (env.get("MCP_TOKEN") or os.environ.get("MCP_TOKEN") or SUBSTRATE_PLACEHOLDER_TOKEN)
         return None
     try:
         with open(path) as f:
@@ -340,6 +379,8 @@ def _api_key(env: dict, var: str = "LLM_API_KEY_FILE") -> str:
     # run's own gateway token; behind the identity-proxy the harness only ever holds the placeholder.
     path = env.get(var)
     if not path:
+        if _substrate_mode(env):
+            return env.get("LLM_API_KEY") or SUBSTRATE_PLACEHOLDER_TOKEN
         return PLACEHOLDER_KEY
     # Read directly, not through _read_secret: an unreadable key must raise, never fall back
     # to the placeholder.
@@ -1013,11 +1054,43 @@ def connect_status(env: dict, target: str):
     return int(line[1]) if len(line) > 1 and line[1].isdigit() else None
 
 
-def close_install(env: dict) -> None:
+def close_install(env: dict, *, resolve=socket.getaddrinfo, sleep=time.sleep, clock=time.monotonic) -> None:
     """Closes the run's install hosts at the egress proxy, for good, and checks it: a CONNECT to
     SELF_CHECK_HOST must then be refused (403, where an open set answers 409). Raises EgressInstallOpen when either fails. Without a
     close endpoint (a network mode with no install window, or a run with no install set) it closes
-    nothing, and a check run says its install hosts stay open."""
+    nothing, and a check run says its install hosts stay open.
+
+    Under SUBSTRATE_MODE=1 with WAIT_INSTALL_CLOSE=1, the controller drives the close: we publish
+    phase=install_done, wait for MAKU_BEGIN_FILE from POST /maku/begin-agent, and verify that
+    install-check.maku.invalid fails closed with NXDOMAIN before proceeding."""
+    if _substrate_mode(env):
+        if env.get("WAIT_INSTALL_CLOSE") != "1":
+            _update_substrate_status(env, phase="running")
+            return
+        _update_substrate_status(env, phase="install_done")
+        begin_file = env.get("MAKU_BEGIN_FILE") or "/tmp/maku-bootstrap/begin"
+        wait_s = float(env.get("INSTALL_CLOSE_WAIT_S") or SUBSTRATE_INSTALL_CLOSE_WAIT_S)
+        begin_deadline = clock() + wait_s
+        while not os.path.exists(begin_file):
+            if clock() >= begin_deadline:
+                raise EgressInstallOpen("timed out waiting for controller begin-agent signal")
+            sleep(0.1)
+        sentinel_s = float(env.get("SUBSTRATE_SENTINEL_WAIT_S") or SUBSTRATE_SENTINEL_WAIT_S)
+        sentinel_deadline = clock() + sentinel_s
+        while True:
+            try:
+                resolve(SUBSTRATE_SENTINEL_HOST, 443)
+            except socket.gaierror:
+                break
+            if clock() >= sentinel_deadline:
+                raise EgressInstallOpen("%s still resolves after install close" % SUBSTRATE_SENTINEL_HOST)
+            sleep(0.2)
+        os.makedirs(CHECKS_DIR, exist_ok=True)
+        with open(os.path.join(CHECKS_DIR, checks_module().CLOSED), "w") as f:
+            f.write("closed\n")
+        _update_substrate_status(env, phase="running")
+        print("agent-run: install hosts closed: sentinel %s fails closed" % SUBSTRATE_SENTINEL_HOST, flush=True)
+        return
     url = env.get("EGRESS_INSTALL_CLOSE_URL", "")
     if not url:
         if env.get("AGENT_CHECKS") == "1":
@@ -2766,7 +2839,7 @@ def final_read(env: dict, steps=None, end: str | None = None) -> str:
         flush.start()
     answer = ""
     url = env.get("BRIDGE_URL")
-    if url:
+    if url and not _substrate_mode(env):
         body, headers = (json.dumps({"endReason": end}).encode(), {"Content-Type": "application/json"}) if end else (b"", {})
         req = urllib.request.Request(url.rstrip("/") + "/final-read", data=body, method="POST", headers=headers)
         with urllib.request.urlopen(req, timeout=FINAL_READ_S) as resp:
@@ -2869,6 +2942,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _on_sigterm)
     started = time.monotonic()
     env = dict(os.environ)
+    _update_substrate_status(env, phase="booting")
     span, provider, trace_env = start_run_span(env)
     trace_id = format(span.get_span_context().trace_id, "032x") if span else ""
     driver = driver_for(env, trace_env=trace_env)
@@ -2933,6 +3007,7 @@ def main() -> int:
                 print("agent-run: contract base not read: %s" % _short(exc, 200), file=sys.stderr, flush=True)
         # The install phase, before the agent: the toolchain, then the install hosts closed for good.
         if decl:
+            _update_substrate_status(env, phase="installing")
             with timer.phase("install"):
                 try:
                     install_toolchain(child_spans(provider, span))
@@ -3036,11 +3111,12 @@ def main() -> int:
             notes.close()
         else:
             _post_timings()
-        if env.get("BRIDGE_URL"):
+        if env.get("BRIDGE_URL") and not _substrate_mode(env):
             read = timed("final-read", FINAL_READ_S, lambda: final_read(env, end=end))
         # Never on SIGTERM: the close can outlast the grace period and the revoke must not wait.
         if span:
             driver.close(cid)
+        record_substrate_final(env, code=code if code is not None else 0, end=end)
         return code
     except SystemExit:
         signalled = True
@@ -3056,7 +3132,7 @@ def main() -> int:
             _post_timings(timeout_s=3)
         if signalled and cid and code is None:
             disrupted(env, cid, steps)
-        elif signalled and code is not None and env.get("BRIDGE_URL") and not read:
+        elif signalled and code is not None and env.get("BRIDGE_URL") and not read and not _substrate_mode(env):
             # Exit 0 latches the run Succeeded at once, and the broker takes the bridge's writes only
             # while the run is live: the bridge's own flush may come too late, so this read is the
             # room's last. Nothing is paused or checkpointed on this path, which leaves it time.
@@ -3071,6 +3147,8 @@ def main() -> int:
             # that raises in-process is logged instead of changing the run's exit code.
             timed("revoke", 15, revoke)
         _ACTIVE_DRIVER = None
+        if _substrate_mode(env) and (signalled or code is None):
+            record_substrate_final(env, code=code if code is not None else 143, end=end or ("disrupted" if signalled else ""))
         if span:
             # Boxed on the signal path: a collector that never answers holds an export for up to two
             # 5 s connects, and the pod's grace has no room left for it after the revoke.

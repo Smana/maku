@@ -351,6 +351,34 @@ clusterDomain: cluster.local
 
 runController:
   enabled: true
+  # Execution backend: "pod" (default, legacy Kubernetes Pods) or "substrate" (Agent Substrate Actors).
+  runtimeMode: pod
+  # Agent Substrate configuration used only when runtimeMode is "substrate".
+  substrate:
+    apiEndpoint: ""
+    routerURL: ""
+    idpIssuer: ""
+    idpJWKSURL: ""
+    credProviderEndpoint: ""
+    credentialProviderName: maku-github
+    storageBackend: gcs
+    maxConcurrentActors: 20
+    tagTTL: 168h
+    caConfigMap: ""
+    podCertificateSigner: ""
+    clientCertSecret: ""
+    namespace: ate-system
+    apiLabels: {app.kubernetes.io/name: ate-api-server}
+    routerLabels: {app.kubernetes.io/name: atenet-router}
+    atespaces:
+      public:
+        name: maku-public
+        workerSelector: {maku.ogenki.io/pool: public-gvisor}
+        requireMicroVM: false
+      internal:
+        name: maku-internal
+        workerSelector: {maku.ogenki.io/pool: internal-microvm}
+        requireMicroVM: true
   image:
     repository: ghcr.io/smana/maku-run-controller
     tag: ""
@@ -555,3 +583,33 @@ e2e:
 # lesson storage, /api/lessons, and recall for the factory; nothing else to provision.
 learning:
   enabled: false
+
+# External 2-replica leader-elected maku-bridge Deployment for Agent Substrate runs.
+# Off by default: pod-mode runs keep their in-pod sidecar bridge with zero behavior change.
+bridge:
+  external:
+    enabled: false
+    replicas: 2
+    image:
+      repository: ghcr.io/smana/maku-bridge
+      # Inherits runController.images.bridge.tag when empty.
+      tag: ""
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    maxRuns: 100
+    statusInterval: "2s"
+    flushGrace: "20s"
+    readOnlyMCPTools: []
+    bareServer: ""
+    substrate:
+      routerURL: ""
+      caConfigMap: ""
+      caKey: "ca.crt"
+      clientCertSecret: ""
+      clientCertKey: "tls.crt"
+      clientKeyKey: "tls.key"
+      podCertificateSigner: ""
+      routerNamespace: "ate-system"
+      routerLabels:
+        app.kubernetes.io/name: atenet-router

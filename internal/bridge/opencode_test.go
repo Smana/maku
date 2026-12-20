@@ -3,6 +3,7 @@
 package bridge
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -380,5 +381,62 @@ func TestHarnessKindSelectsOpenCode(t *testing.T) {
 	}
 	if _, ok := got.(*OpenCodeHarness); !ok {
 		t.Fatalf("got %T, want *OpenCodeHarness", got)
+	}
+}
+
+func TestOpenCodeStatusFuncSuppliesSessionPasswordAndTerminal(t *testing.T) {
+	f := &fakeOpenCodeServer{
+		sessionID: "ses_remote1",
+		password:  "pw-ephemeral-1",
+		outcome:   "succeeded",
+		active:    true,
+		messages: []json.RawMessage{
+			json.RawMessage(`{"id":"m1","type":"assistant","content":[{"type":"text","text":"via remote status"}]}`),
+		},
+	}
+	srv := f.start(t)
+
+	var (
+		mu       sync.Mutex
+		sid      = ""
+		pw       = ""
+		terminal = false
+	)
+	h := NewOpenCodeHarnessWithStatus(srv.URL, srv.Client(), func(_ context.Context) (string, string, bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return sid, pw, terminal, nil
+	})
+
+	ctx := t.Context()
+	// Before sessionID is reported, Ready returns 404.
+	var se *StatusError
+	if err := h.Ready(ctx); !errors.As(err, &se) || se.Code != http.StatusNotFound {
+		t.Fatalf("Ready before sessionID = %v, want 404", err)
+	}
+
+	// Once StatusFunc reports sessionID + password, Ready, Conversation, and Next work with zero disk files.
+	mu.Lock()
+	sid, pw = f.sessionID, f.password
+	mu.Unlock()
+
+	if err := h.Ready(ctx); err != nil {
+		t.Fatalf("Ready: %v", err)
+	}
+	c, err := h.Conversation(ctx)
+	if err != nil || c.Status != statusRunning {
+		t.Fatalf("Conversation = %+v, %v", c, err)
+	}
+	evs, _, err := h.Next(ctx, Cursor{})
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("Next = %d events, %v", len(evs), err)
+	}
+
+	// Terminal flag from StatusFunc reports stuck immediately.
+	mu.Lock()
+	terminal = true
+	mu.Unlock()
+	if c, err := h.Conversation(ctx); err != nil || c.Status != "stuck" {
+		t.Fatalf("Conversation when terminal = %+v, %v", c, err)
 	}
 }

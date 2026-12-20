@@ -5,7 +5,9 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"os"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/humanapi"
 	"github.com/Smana/maku/internal/metrics"
 )
@@ -28,6 +31,8 @@ const (
 	jwksJitter = jwksRefreshEvery / 10
 	// jwksRefreshTimeout bounds one refresh, a wait for one in flight included.
 	jwksRefreshTimeout = 30 * time.Second
+	// jwksClientTimeout bounds an HTTP fetch for a custom-CA JWKS endpoint.
+	jwksClientTimeout = 10 * time.Second
 )
 
 // newVerifier builds one issuer's verifier. An eager one fetches the JWKS now; a
@@ -54,14 +59,43 @@ func jwksVerifier(log *slog.Logger, opts ...authn.Option) newVerifier {
 // them for refreshJWKS.
 type auth struct {
 	runs      *authn.Runs
+	bridges   *authn.Systems // nil while bridgePrincipals is empty
 	systems   *authn.Systems
 	humans    humanapi.Authenticator // *authn.Humans, or *authn.Local in local mode
 	sponsored *authn.Sponsored       // nil while human.mcp.sponsored is empty
 	verifiers []*authn.Verifier
-	// roomTokens and roomPatterns are :8090's own check in roomTools.auth tokenreview: the apiserver
-	// for the room tools audience, and the tokenreview run issuers' subject patterns. Nil in key mode.
+	// roomTokens and roomPatterns are :8090's own check in roomTools.auth tokenreview or jwks:
+	// the verifier for the room tools audience, and the matching run issuers' subject patterns.
+	// Nil in key mode.
 	roomTokens   authn.RunVerifier
 	roomPatterns []*regexp.Regexp
+}
+
+// multiRunVerifier tries each RunVerifier in order, advancing only on authn.ErrWrongIssuer,
+// so :8090 in roomTools.auth jwks can verify tokens across multiple jwks-mode runIssuers.
+type multiRunVerifier []authn.RunVerifier
+
+func (ms multiRunVerifier) Verify(ctx context.Context, raw, audience string) (*authn.Claims, error) {
+	for _, v := range ms {
+		c, err := v.Verify(ctx, raw, audience)
+		if errors.Is(err, authn.ErrWrongIssuer) {
+			continue
+		}
+		return c, err
+	}
+	return nil, fmt.Errorf("%w: no allowlisted issuer", authn.ErrWrongIssuer)
+}
+
+func loadCertPool(path string) (*x509.CertPool, error) {
+	pem, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, fmt.Errorf("read issuer CA file %q: %w", path, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("issuer CA file %q contains no valid PEM certificates", path)
+	}
+	return pool, nil
 }
 
 // authenticators builds the run, system and human verifiers. The machine ones
@@ -75,17 +109,35 @@ type auth struct {
 // included, is refreshed and gauged (Ruling AQ); a TokenReview verifier is not
 // one, and adds no series of its own.
 func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, build newVerifier, reviews tokenReviewClient) (auth, error) {
-	byKey := map[[2]string]*authn.Verifier{}
+	byKey := map[[3]string]*authn.Verifier{}
 	var all []*authn.Verifier
-	verifier := func(issuer, jwksURL string, lazy bool) (*authn.Verifier, error) {
-		if v, ok := byKey[[2]string{issuer, jwksURL}]; ok {
+	verifier := func(issuer, jwksURL, caFile string, lazy bool) (*authn.Verifier, error) {
+		key := [3]string{issuer, jwksURL, caFile}
+		if v, ok := byKey[key]; ok {
 			return v, nil
 		}
-		v, err := build(ctx, issuer, jwksURL, lazy)
+		var (
+			v   *authn.Verifier
+			err error
+		)
+		if caFile != "" {
+			roots, caErr := loadCertPool(caFile)
+			if caErr != nil {
+				return nil, caErr
+			}
+			hc := httpx.New(jwksClientTimeout, roots)
+			if lazy {
+				v, err = authn.NewLazyVerifier(issuer, jwksURL, authn.WithHTTPClient(hc))
+			} else {
+				v, err = authn.NewVerifier(ctx, issuer, jwksURL, authn.WithHTTPClient(hc))
+			}
+		} else {
+			v, err = build(ctx, issuer, jwksURL, lazy)
+		}
 		if err != nil {
 			return nil, err
 		}
-		byKey[[2]string{issuer, jwksURL}] = v
+		byKey[key] = v
 		all = append(all, v)
 		return v, nil
 	}
@@ -114,12 +166,14 @@ func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, buil
 			}
 			return authn.NewTokenReview(tr, time.Now), nil
 		}
-		return verifier(is.Issuer, is.JWKSURL, false)
+		return verifier(is.Issuer, is.JWKSURL, is.CAFile, false)
 	}
 	var issuers []authn.RunIssuer
 	var roomTokens authn.RunVerifier
 	var roomPatterns []*regexp.Regexp
 	roomReview := cfg.RoomToolsAuth() == config.RoomToolsAuthTokenReview
+	roomJWKS := cfg.RoomToolsAuth() == config.RoomToolsAuthJWKS
+	var roomJWKSVerifiers []authn.RunVerifier
 	for _, is := range cfg.RunIssuers {
 		v, err := machine(is)
 		if err != nil {
@@ -135,6 +189,17 @@ func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, buil
 			}
 			roomPatterns = append(roomPatterns, pattern)
 		}
+		if roomJWKS && is.EffectiveMode() == config.IssuerModeJWKS {
+			roomJWKSVerifiers = append(roomJWKSVerifiers, v)
+			roomPatterns = append(roomPatterns, pattern)
+		}
+	}
+	if roomJWKS && len(roomJWKSVerifiers) > 0 {
+		if len(roomJWKSVerifiers) == 1 {
+			roomTokens = roomJWKSVerifiers[0]
+		} else {
+			roomTokens = multiRunVerifier(roomJWKSVerifiers)
+		}
 	}
 	runs, err := authn.NewRuns(issuers...)
 	if err != nil {
@@ -148,11 +213,25 @@ func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, buil
 			return auth{}, err
 		}
 	}
+	var bridges *authn.Systems
+	if len(cfg.BridgePrincipals) > 0 {
+		bridgeIss := cfg.BridgeIssuer
+		if bridgeIss == nil {
+			bridgeIss = cfg.SystemIssuer
+		}
+		if bridgeIss != nil {
+			bv, err := machine(*bridgeIss)
+			if err != nil {
+				return auth{}, err
+			}
+			bridges = authn.NewBridge(bv, cfg.BridgePrincipals)
+		}
+	}
 	h := cfg.Human
 	var hv *authn.Verifier
 	if h.EffectiveMode() != config.HumanModeLocal { // local mode has no IdP: nothing to verify, nothing to refresh
 		var err error
-		if hv, err = verifier(h.Issuer, h.JWKSURL, true); err != nil {
+		if hv, err = verifier(h.Issuer, h.JWKSURL, "", true); err != nil {
 			return auth{}, err
 		}
 	}
@@ -191,7 +270,7 @@ func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, buil
 		sponsored = &authn.Sponsored{V: hv, Clients: clients, Exclude: func() []string { return []string{web(), maku(), mcp()} },
 			Audience: humanAudience(h), ClientClaim: h.MCP.SponsoredClientClaim, Generic: h.EffectivePreset() == config.PresetGeneric}
 	}
-	return auth{runs: runs, systems: authn.NewSystems(sys, cfg.SystemPrincipals), humans: humans, verifiers: all,
+	return auth{runs: runs, bridges: bridges, systems: authn.NewSystems(sys, cfg.SystemPrincipals), humans: humans, verifiers: all,
 		sponsored: sponsored, roomTokens: roomTokens, roomPatterns: roomPatterns}, nil
 }
 

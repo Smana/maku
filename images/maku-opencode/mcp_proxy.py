@@ -7,9 +7,12 @@ sizes, and refuses redirects so credentials never leave the configured upstream.
 """
 import http.server
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
+
+SUBSTRATE_PLACEHOLDER_TOKEN = "maku-egress-injected"
 
 # Tools whose answer is an image (v5 Q16 B3): OpenCode forwards a tool's image to any model
 # (screenshots ledger L4), so a run whose model cannot see images never calls them.
@@ -63,12 +66,14 @@ class MCPCredentialProxy:
         traceparent: str | None = None,
         timeout: float = UPSTREAM_TIMEOUT_S,
         vision: bool = False,
+        placeholder_token: str | None = None,
     ):
         self.vision = vision
         self.upstream_url = upstream_url
         self.token_file = token_file
         self.traceparent = traceparent
         self.timeout = timeout
+        self.placeholder_token = placeholder_token
         self._server: http.server.ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -104,6 +109,8 @@ class MCPCredentialProxy:
                     if v := self.headers.get(k):
                         headers[k] = v
                 tok = _read_token(proxy.token_file)
+                if not tok and (proxy.placeholder_token or os.environ.get("SUBSTRATE_MODE") == "1"):
+                    tok = proxy.placeholder_token or os.environ.get("MCP_TOKEN") or SUBSTRATE_PLACEHOLDER_TOKEN
                 if tok:
                     headers["Authorization"] = "Bearer " + tok
                 if proxy.traceparent:
