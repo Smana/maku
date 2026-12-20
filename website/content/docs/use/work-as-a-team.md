@@ -24,21 +24,21 @@ Every room separates teammate conversation from agent instructions. In the right
 (default: run path, evidence, setup, links) and **Team** (`Team (N)`).
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph Human["Human-only boundary (never reaches agents)"]
     direction TB
-    TeamTab["Web UI: Team rail tab"]
+    TeamTab["Web UI: Team tab"]
     CLI["CLI: maku comment"]
     Slack["Slack thread (plain replies)"]
     TeamStore[("Room log: team_comment")]
     TeamTab <--> TeamStore
     CLI --> TeamStore
-    Slack <-->|"ID-only room.team_comment webhook"| TeamStore
+    Slack <-->|"ID-only webhook"| TeamStore
   end
 
   subgraph Agent["Agent execution boundary"]
-    direction TB
-    Guide["Web UI: Guide agent bar"]
+    direction LR
+    Guide["Guide agent bar"]
     Transcript["Transcript & room_read"]
     Run["Agent run & briefs"]
     Guide --> Transcript --> Run
