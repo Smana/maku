@@ -53,6 +53,7 @@ type Request struct {
 	Role, Repository, BaseRef, Branch, TaskText, TaskURL, DataClass, RoomRef, Principal, AccessToken string
 	IdempotencyKey                                                                                   string
 	EgressProfiles                                                                                   []string
+	SourceTag                                                                                        string `json:"sourceTag,omitempty"`
 }
 
 // Result is the requested run: its id, how it was requested ("manifest" or
@@ -105,6 +106,9 @@ func (m Manifest) Request(_ context.Context, r Request) (Result, error) {
 		"principal": r.Principal, "dataClass": r.DataClass, "roomRef": r.RoomRef, "task": task(r)}
 	if len(r.EgressProfiles) > 0 {
 		spec["egress"] = map[string]any{"profiles": r.EgressProfiles}
+	}
+	if r.SourceTag != "" {
+		spec["sourceTag"] = r.SourceTag
 	}
 	gvk := m.Kind.GVK()
 	b, err := json.Marshal(map[string]any{"apiVersion": gvk.GroupVersion().String(), "kind": gvk.Kind,
@@ -273,8 +277,12 @@ func (f Factory) Request(ctx context.Context, r Request) (Result, error) {
 	if r.IdempotencyKey == "" { // a retry without one would create a second run
 		return Result{}, ErrNoKey
 	}
-	body, err := json.Marshal(map[string]any{"role": r.Role, "repository": r.Repository, "baseRef": r.BaseRef,
-		"task": task(r), "dataClass": r.DataClass, "roomRef": r.RoomRef, "egressProfiles": r.EgressProfiles})
+	payload := map[string]any{"role": r.Role, "repository": r.Repository, "baseRef": r.BaseRef,
+		"task": task(r), "dataClass": r.DataClass, "roomRef": r.RoomRef, "egressProfiles": r.EgressProfiles}
+	if r.SourceTag != "" {
+		payload["sourceTag"] = r.SourceTag
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return Result{}, fmt.Errorf("runrequest: %w", err)
 	}

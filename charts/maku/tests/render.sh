@@ -1245,5 +1245,73 @@ bad 'broker.tracing.networkPolicy is set without broker.tracing.otlpEndpoint' \
   --set-json 'broker.tracing.networkPolicy.to=[{"matchLabels":{"app.kubernetes.io/name":"collector"}}]'
 bad "at '/broker/tracing/otlpEndpoint'" --set broker.tracing.otlpEndpoint=http://collector.obs.svc.corp.local:4318
 
+# bridge.external: off by default (zero maku-bridge objects or bridgePrincipals).
+for r in "$q" "$p"; do
+  out="$r"
+  ynone 'select(.metadata.labels."app.kubernetes.io/name" == "maku-bridge")' 'bridge.external disabled renders no maku-bridge object'
+  ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("bridgePrincipals"))' 'bridge.external disabled renders no bridgePrincipals'
+done
+
+bext="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" \
+  --set bridge.external.enabled=true \
+  --set bridge.external.substrate.routerURL=https://atenet-router.ate-system.svc:8444 \
+  --set bridge.external.substrate.caConfigMap=substrate-ca)"
+out="$bext"
+ykind Deployment 'select(.metadata.name=="maku-bridge") | (.spec.replicas == 2 and .spec.template.spec.automountServiceAccountToken == false and .spec.template.spec.securityContext.runAsNonRoot == true)' 'external bridge: 2 replicas, no default SA token automount, runAsNonRoot'
+ykind Deployment 'select(.metadata.name=="maku-bridge") | .spec.template.spec.containers[0] | ((.args | join(",")) == "serve" and .securityContext.readOnlyRootFilesystem == true and (.securityContext.capabilities.drop | join(",")) == "ALL")' 'external bridge: serve arg and restricted container securityContext'
+ykind Deployment 'select(.metadata.name=="maku-bridge") | .spec.template.spec.volumes[] | select(.name == "broker-token") | .projected.sources[0].serviceAccountToken | (.audience == "room-broker-bridge" and .expirationSeconds == 600)' 'external bridge: projected room-broker-bridge token (600s)'
+ykind Deployment 'select(.metadata.name=="maku-bridge") | .spec.template.spec.volumes[] | select(.name == "substrate-ca") | .configMap.name == "substrate-ca"' 'external bridge: mounts substrate-ca ConfigMap'
+ykind Role 'select(.metadata.name=="maku-bridge") | ((.rules | length) == 1 and .rules[0].apiGroups[0] == "coordination.k8s.io" and (.rules[0].resources | join(",")) == "leases" and (.rules[0].verbs | sort | join(",")) == "create,get,update")' 'external bridge: release-ns Role grants leases only'
+ykind Role 'select(.metadata.name=="maku-bridge-runs" and .metadata.namespace=="agents") | ((.rules | length) == 1 and .rules[0].apiGroups[0] == "maku.ogenki.io" and (.rules[0].resources | join(",")) == "agentruns" and (.rules[0].verbs | sort | join(",")) == "get,list,watch")' 'external bridge: runs-ns Role grants read-only agentruns'
+ynone 'select(.kind=="Role" and (.metadata.name=="maku-bridge" or .metadata.name=="maku-bridge-runs")) | .rules[] | select(.resources[] | . == "secrets" or . == "pods" or . == "tasks")' 'external bridge: zero Secret, Pod, or Task RBAC'
+jkind NetworkPolicy 'select(.metadata.name=="maku-bridge") | ([.spec.egress[].ports[].port] | unique | sort) == [53,6443,8443,8444]' 'external bridge: NetworkPolicy allows only DNS, apiserver, broker:8443, and atenet-router:8444'
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .bridgePrincipals."system:serviceaccount:agent-system:maku-bridge" == "system:bridge"' 'external bridge: broker config maps maku-bridge SA to system:bridge'
+brokercfg "$bext" >"$tmp/broker-bridge-external.yaml"
+go run ./tests/loadconfig broker "$tmp/broker-bridge-external.yaml" || fail=1
+
+# runController.runtimeMode: substrate (Phase 3 PR 9): ConfigMap loads through runctl.LoadConfig,
+# Deployment mounts Substrate CA + client cert, and NetworkPolicy/CNP open ate-api-server:443 and
+# atenet-router:8444. Default pod render remains unchanged (zero substrate block or volumes).
+out="$ctl"
+ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | ((has("runtimeMode") | not) and (has("substrate") | not))' 'default pod mode omits runtimeMode and substrate block'
+ynone 'select(.kind=="Deployment" and .metadata.name=="run-controller") | .spec.template.spec.volumes[] | select(.name == "substrate-ca" or .name == "substrate-client")' 'default pod mode mounts no substrate volumes'
+
+subrc="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" \
+  --set networkPolicies.mode=kubernetes \
+  --set runController.runtimeMode=substrate \
+  --set runController.substrate.apiEndpoint=dns:///api.ate-system.svc.cluster.local:443 \
+  --set runController.substrate.routerURL=https://atenet-router.ate-system.svc.cluster.local:8444 \
+  --set runController.substrate.idpIssuer=https://idp.ate-system.svc.cluster.local \
+  --set runController.substrate.caConfigMap=substrate-ca \
+  --set runController.substrate.storageBackend=gcs \
+  --set runController.substrate.maxConcurrentActors=12)"
+out="$subrc"
+ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | (.runtimeMode == "substrate" and .substrate.apiEndpoint == "dns:///api.ate-system.svc.cluster.local:443" and .substrate.routerURL == "https://atenet-router.ate-system.svc.cluster.local:8444" and .substrate.storageBackend == "gcs" and .substrate.maxConcurrentActors == 12 and .substrate.atespaces.public.name == "maku-public" and .substrate.atespaces.internal.name == "maku-internal" and .substrate.atespaces.internal.requireMicroVM == true)' 'substrate mode renders runtimeMode and substrate config block'
+ykind Deployment 'select(.metadata.name=="run-controller") | .spec.template.spec.volumes[] | select(.name == "substrate-ca") | .configMap.name == "substrate-ca"' 'substrate mode mounts substrate-ca ConfigMap'
+ykind Deployment 'select(.metadata.name=="run-controller") | .spec.template.spec.volumes[] | select(.name == "substrate-client") | .secret.secretName == "run-controller-substrate-tls"' 'substrate mode mounts substrate-client Secret by default'
+jkind NetworkPolicy 'select(.metadata.name=="run-controller") | ([.spec.egress[].ports[].port] | unique | sort) == [53,443,6443,8444]' 'substrate mode NetworkPolicy opens DNS, apiserver, ate-api-server:443, and atenet-router:8444'
+rcconf "$subrc" >"$tmp/run-controller-substrate.yaml"
+go run ./tests/loadconfig run-controller "$tmp/run-controller-substrate.yaml" || fail=1
+
+# Substrate S3/RustFS posture warning: substrate_s3_shared_snapshot_role is appended to install.unsafe
+# only when runController.runtimeMode == "substrate" and storageBackend is "s3" or "rustfs"; never for
+# "gcs" or default "pod" mode.
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | ((.install.unsafe // []) | contains(["substrate_s3_shared_snapshot_role"]) | not)' 'substrate gcs: no substrate_s3_shared_snapshot_role'
+out="$ctl"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | ((.install.unsafe // []) | contains(["substrate_s3_shared_snapshot_role"]) | not)' 'pod mode: no substrate_s3_shared_snapshot_role'
+out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.substrate.storageBackend=s3)"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | ((.install.unsafe // []) | contains(["substrate_s3_shared_snapshot_role"]) | not)' 'pod mode with storageBackend=s3: no substrate_s3_shared_snapshot_role'
+for sb in s3 rustfs; do
+  out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" \
+    --set networkPolicies.mode=kubernetes \
+    --set runController.runtimeMode=substrate \
+    --set runController.substrate.apiEndpoint=dns:///api.ate-system.svc.cluster.local:443 \
+    --set runController.substrate.routerURL=https://atenet-router.ate-system.svc.cluster.local:8444 \
+    --set runController.substrate.idpIssuer=https://idp.ate-system.svc.cluster.local \
+    --set runController.substrate.caConfigMap=substrate-ca \
+    --set "runController.substrate.storageBackend=$sb")"
+  ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.install.unsafe | contains(["substrate_s3_shared_snapshot_role"]))' "substrate $sb: emits substrate_s3_shared_snapshot_role in install.unsafe"
+done
+
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"

@@ -4,6 +4,9 @@ package authn
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -378,4 +381,106 @@ func TestRoleNames(t *testing.T) {
 	if got, err := c.RoleNames("groups"); err != nil || !slices.Equal(got, []string{"agents-member"}) {
 		t.Fatalf("got %v, %v", got, err)
 	}
+}
+
+func TestSubstrateActorJWTAndWorkerRefusal(t *testing.T) {
+	const idp = "https://idp.ate-system.svc"
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := NewVerifierWithKeyfunc(idp, func(*jwt.Token) (any, error) { return &ecKey.PublicKey, nil })
+	now := time.Now()
+	mint := func(sub string, aud ...string) string {
+		t.Helper()
+		return sign(t, jwt.SigningMethodES256, ecKey, "k1", jwt.RegisteredClaims{
+			Issuer:    idp,
+			Subject:   sub,
+			Audience:  jwt.ClaimStrings(aud),
+			IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+			ExpiresAt: jwt.NewNumericDate(now.Add(10 * time.Minute)),
+		})
+	}
+
+	t.Run("valid ES256 ActorJwt for room-tools", func(t *testing.T) {
+		tok := mint("actor/maku-public/run-abcdefgh", AudienceRoomTools)
+		c, err := v.Verify(t.Context(), tok, AudienceRoomTools)
+		if err != nil || c.Subject != "actor/maku-public/run-abcdefgh" {
+			t.Fatalf("got %+v, %v", c, err)
+		}
+	})
+
+	t.Run("multi-audience with room-tools is refused", func(t *testing.T) {
+		tok := mint("actor/maku-public/run-abcdefgh", AudienceRoomTools, "maku.public.tier-mid")
+		if _, err := v.Verify(t.Context(), tok, AudienceRoomTools); !errors.Is(err, ErrWrongAudience) {
+			t.Fatalf("got %v, want ErrWrongAudience", err)
+		}
+	})
+
+	t.Run("worker-for-actor refused in Verify(AudienceRoomTools)", func(t *testing.T) {
+		tok := mint("worker-for-actor/maku-public/run-abcdefgh", AudienceRoomTools)
+		if _, err := v.Verify(t.Context(), tok, AudienceRoomTools); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("got %v, want ErrUnauthenticated", err)
+		}
+	})
+
+	t.Run("worker-for-actor refused in Runs.Authenticate even with overly broad SubPattern", func(t *testing.T) {
+		broad := regexp.MustCompile(`^(?:worker-for-)?actor/maku-public/run-([a-z2-7]{8})$`)
+		runs := mustRuns(t, RunIssuer{Verifier: v, SubPattern: broad})
+		actorTok := mint("actor/maku-public/run-abcdefgh", AudienceRun)
+		p, err := runs.Authenticate(request(t, actorTok))
+		if err != nil || p.RunID != "abcdefgh" || p.ID != "agent:abcdefgh" {
+			t.Fatalf("valid actor refused: %+v %v", p, err)
+		}
+		workerTok := mint("worker-for-actor/maku-public/run-abcdefgh", AudienceRun)
+		_, err = runs.Authenticate(request(t, workerTok))
+		if !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("worker-for-actor accepted: %v", err)
+		}
+		if strings.Contains(err.Error(), "maku-public") || strings.Contains(err.Error(), "abcdefgh") {
+			t.Fatalf("error leaked subject: %v", err)
+		}
+	})
+}
+
+func TestBridgeTokens(t *testing.T) {
+	s := newSigner(t)
+	const bridgeSub = "system:serviceaccount:agent-system:maku-bridge"
+	b := NewBridge(s.verifier(), map[string]string{bridgeSub: "system:bridge"})
+
+	t.Run("valid bridge token", func(t *testing.T) {
+		r := request(t, s.token(t, issuer, bridgeSub, AudienceBridge, time.Minute))
+		p, err := b.Authenticate(r)
+		if err != nil || p.ID != "system:bridge" || p.Kind != "system" || p.Sub != bridgeSub {
+			t.Fatalf("got %+v, %v", p, err)
+		}
+	})
+
+	t.Run("unlisted subject is forbidden", func(t *testing.T) {
+		r := request(t, s.token(t, issuer, "system:serviceaccount:agent-system:other", AudienceBridge, time.Minute))
+		if _, err := b.Authenticate(r); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("got %v, want ErrForbidden", err)
+		}
+	})
+
+	for name, aud := range map[string]string{
+		"run audience":        AudienceRun,
+		"system audience":     AudienceSystem,
+		"room-tools audience": AudienceRoomTools,
+	} {
+		t.Run(name+" is rejected", func(t *testing.T) {
+			r := request(t, s.token(t, issuer, bridgeSub, aud, time.Minute))
+			if _, err := b.Authenticate(r); !errors.Is(err, ErrWrongAudience) {
+				t.Fatalf("got %v, want ErrWrongAudience", err)
+			}
+		})
+	}
+
+	t.Run("nil verifier refuses", func(t *testing.T) {
+		nilBridge := NewBridge(nil, map[string]string{bridgeSub: "system:bridge"})
+		r := request(t, s.token(t, issuer, bridgeSub, AudienceBridge, time.Minute))
+		if _, err := nilBridge.Authenticate(r); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("got %v, want ErrUnauthenticated", err)
+		}
+	})
 }

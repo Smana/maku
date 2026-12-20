@@ -423,6 +423,7 @@ const INSTALL_NOTICE_LABELS: Record<string, string> = {
   db_single_replica: "single-replica database",
   chat_unsigned_deputy: "unsigned chat approvals",
   db_backups_off: "database backups off",
+  substrate_s3_shared_snapshot_role: "Substrate S3 shared snapshot role",
 };
 
 function installNoticeLabel(code: string): string {

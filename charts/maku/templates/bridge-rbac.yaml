@@ -1,0 +1,50 @@
+{{- if .Values.bridge.external.enabled }}
+{{- $l := include "ap.labelsFor" (dict "root" . "name" "maku-bridge") -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: maku-bridge
+  labels: {{- $l | nindent 4 }}
+---
+# Leader election Lease in the release namespace only: zero Secrets, zero Pods, zero Tasks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: maku-bridge
+  labels: {{- $l | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: maku-bridge
+  labels: {{- $l | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: maku-bridge}
+subjects:
+  - {kind: ServiceAccount, name: maku-bridge, namespace: {{ .Release.Namespace }}}
+---
+# Read-only AgentRun watch in the runs namespace only: zero Secret reads, zero writes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: maku-bridge-runs
+  namespace: {{ .Values.runs.namespace }}
+  labels: {{- $l | nindent 4 }}
+rules:
+  - apiGroups: [{{ .Values.runs.group }}]
+    resources: [agentruns]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: maku-bridge-runs
+  namespace: {{ .Values.runs.namespace }}
+  labels: {{- $l | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: maku-bridge-runs}
+subjects:
+  - {kind: ServiceAccount, name: maku-bridge, namespace: {{ .Release.Namespace }}}
+{{- end }}

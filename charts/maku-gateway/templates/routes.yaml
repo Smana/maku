@@ -1,13 +1,13 @@
 {{- if .Values.enabled }}
 {{- $v := .Values }}
 {{- $presets := include "mgw.presets" . | fromYaml }}
-{{- $runSub := printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPattern" .)) }}
 {{- $brokerSub := printf "jwt.sub == \"%s\"" (include "mgw.celString" (include "mgw.brokerSub" .)) }}
 {{- /* Every route: {name, section, prefix, backend, audience, sub, paths}. One HTTPRoute per alias, not
 one rule per alias: targeting a rule (sectionName) needs Gateway API v1.4, a route needs v1.2 (probe
 P6). Each matches the backend's typed paths exactly, so the gateway's key reaches nothing else. */}}
 {{- $routes := list }}
 {{- range $class := list "public" "internal" }}
+{{- $runSub := printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPatternFor" (dict "root" $ "class" $class))) }}
 {{- range $alias, $t := (index $v.aliases $class) | default dict }}
 {{- $paths := list "/v1/chat/completions" }}
 {{- if eq (index $presets (index $v.providers $t.provider).preset).provider "anthropic" }}{{ $paths = append $paths "/v1/messages" }}{{ end }}

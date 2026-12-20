@@ -101,6 +101,56 @@
           }
         }
       }
+    },
+    "credProvider": {
+      "description": "Embedded Agent Substrate mTLS gRPC CredentialProvider (:8083) on every replica.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {"type": "string"},
+            "podCertificateSigner": {"type": "string"},
+            "issuerRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {"type": "string"},
+                "name": {"type": "string"}
+              }
+            }
+          }
+        },
+        "clientCA": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "configMapName": {"type": "string"},
+            "key": {"type": "string"}
+          }
+        },
+        "allowedSPIFFEIDs": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "providerName": {"type": "string"},
+        "actorTrustDomain": {"type": "string"},
+        "egressSelector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {"type": "string"},
+            "podLabels": {
+              "type": "object",
+              "additionalProperties": {"type": "string"}
+            }
+          }
+        }
+      }
     }
   }
 }

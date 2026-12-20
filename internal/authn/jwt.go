@@ -30,9 +30,13 @@ import (
 const (
 	AudienceRun    = "room-broker"  // fixed by SP1 (C2); Kyverno reserves it to namespace agents
 	AudienceSystem = "rooms-system" // ruling P3
-	// AudienceRoomTools is a run's :8090 token in roomTools.auth tokenreview. It is apart from
+	// AudienceRoomTools is a run's :8090 token in roomTools.auth tokenreview or jwks. It is apart from
 	// AudienceRun: the harness, where the model's commands run, holds it, and it must not open :8443.
 	AudienceRoomTools = "room-tools"
+	// AudienceBridge is the external maku-bridge Deployment's :8443 audience. It is separate from
+	// AudienceRun (legacy in-pod bridge) and AudienceSystem (maku-factory), so a bridge token can
+	// never call system queue/approval routes and a factory token cannot post bridge event batches.
+	AudienceBridge = "room-broker-bridge"
 )
 
 var (
@@ -232,6 +236,11 @@ func (v *Verifier) Verify(ctx context.Context, raw, audience string) (*Claims, e
 	// audiences is refused: one presented here must be good for nothing else.
 	if len(c.Audience) != 1 || c.Audience[0] != audience {
 		return nil, fmt.Errorf("%w: want exactly one audience", ErrWrongAudience)
+	}
+	// Substrate worker identities ("worker-for-actor/...") are never valid run or room-tools callers,
+	// even if a misconfigured subject pattern would otherwise match them.
+	if (audience == AudienceRun || audience == AudienceRoomTools) && strings.HasPrefix(c.Subject, "worker-for-actor/") {
+		return nil, fmt.Errorf("%w: worker-for-actor subject is not permitted", ErrUnauthenticated)
 	}
 	return c, nil
 }

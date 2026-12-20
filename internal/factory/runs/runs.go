@@ -216,6 +216,9 @@ type Spec struct {
 	Size, Image string
 	// Services are spec.services: the loopback service sidecars of the repository's runtime.
 	Services []string
+	// SourceTag is spec.sourceTag: an optional Substrate VOLUMES Snapshot Tag in this run's
+	// Atespace to seed /workspace from (PR revision or Room Fork). Written only when non-empty.
+	SourceTag string
 }
 
 // Loop is the claim's spec.loop; JudgeModel "" writes no judgeModel, which the composition reads
@@ -234,6 +237,7 @@ var (
 	// adds the random-trace-id bit (0x02), and refusing it would fail every CREATE.
 	traceparent      = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`)
 	routinePromptSHA = regexp.MustCompile(`^[0-9a-f]{12}(?:[0-9a-f]{52})?$`)
+	sourceTagRE      = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 )
 
 // ValidRoutine reports whether name is a safe routine name for run annotations and AGENT_ROUTINE.
@@ -344,6 +348,9 @@ func (s Spec) Validate() error {
 			errs = append(errs, fmt.Errorf("lesson id %q is not L-<n>", id))
 		}
 	}
+	if s.SourceTag != "" && !sourceTagRE.MatchString(s.SourceTag) {
+		errs = append(errs, fmt.Errorf("sourceTag %q is not a valid DNS-1123 label", s.SourceTag))
+	}
 	return errors.Join(errs...)
 }
 
@@ -394,6 +401,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	}
 	if s.PRDraft {
 		spec["prDraft"] = true
+	}
+	if s.SourceTag != "" {
+		spec["sourceTag"] = s.SourceTag
 	}
 	if l := s.Loop; l != nil || s.Checks || s.Search {
 		loop := map[string]any{}
@@ -542,6 +552,8 @@ type Run struct {
 	PRDraft                   bool
 	Routine, RoutinePromptSHA string
 	Lessons                   []string
+	// Substrate status fields written by maku-run-controller when running on Agent Substrate.
+	SnapshotTag, ActorUID, Atespace, SandboxClass string
 }
 
 // FromUnstructured reads a claim. ok is false for one that is not a run: not named
@@ -563,7 +575,9 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		Cohort:         u.GetAnnotations()[AnnCohort], Profile: u.GetAnnotations()[AnnProfile], Canary: u.GetAnnotations()[AnnCanary],
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
-		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA]}
+		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA],
+		SnapshotTag:      str("status", "snapshotTag"), ActorUID: str("status", "actorUID"),
+		Atespace: str("status", "atespace"), SandboxClass: str("status", "sandboxClass")}
 	if raw := u.GetAnnotations()[AnnLessons]; raw != "" {
 		r.Lessons = strings.Split(raw, ",")
 	}
@@ -654,7 +668,7 @@ func (c Client) Create(ctx context.Context, s Spec) error {
 	// A claim carrying a newer spec field is created under Strict field validation: an old schema
 	// would prune it and run with defaults while the Task records the requested policy; refuse instead.
 	var opts []client.CreateOption
-	if s.Loop != nil || s.Checks || s.Search || s.Effort != "" || s.Harness != "" || s.Screenshots > 0 || s.PRDraft {
+	if s.Loop != nil || s.Checks || s.Search || s.Effort != "" || s.Harness != "" || s.Screenshots > 0 || s.PRDraft || s.SourceTag != "" {
 		opts = append(opts, client.FieldValidation("Strict"))
 	}
 	claim := Build(c.Kind, s)

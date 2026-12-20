@@ -74,7 +74,12 @@ def _locked(fn):
         os.close(lock_fd)
 
 
+SUBSTRATE_PLACEHOLDER_TOKEN = "maku-egress-injected"
+
+
 def token() -> str:
+    if os.environ.get("SUBSTRATE_MODE") == "1":
+        return os.environ.get("GH_TOKEN") or SUBSTRATE_PLACEHOLDER_TOKEN
     path = _token_file()
     if os.environ.get("GIT_TOKEN_REVOCABLE") != "1":
         return _read(path)  # a PAT: never revoked, nothing to serialize with
@@ -84,6 +89,8 @@ def token() -> str:
 
 
 def revoke() -> None:
+    if os.environ.get("SUBSTRATE_MODE") == "1":
+        return  # real GitHub token lives outside the sandbox in atenet-egress
     path = os.environ.get("GIT_TOKEN_FILE")
     if not path or os.environ.get("GIT_TOKEN_REVOCABLE") != "1":
         return  # no token of the run's own: the user's PAT is theirs to revoke

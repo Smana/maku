@@ -1,12 +1,13 @@
 {{- if .Values.enabled }}
 {{- $v := .Values }}
 {{- $gw := dict "group" "gateway.networking.k8s.io" "kind" "Gateway" "name" $v.name }}
-{{- $jwks := $v.identity.jwks }}
+{{- $ri := $v.runIdentity | default dict }}
+{{- $substrateRuns := eq ($ri.mode | default "") "substrate" }}
 {{- /* What each listener admits (GW3, GW8): the subject and the audience prefix. */}}
 {{- $listeners := list
-  (dict "name" "public" "sub" (printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPattern" .))) "timeout" $v.timeouts.runs)
-  (dict "name" "internal" "sub" (printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPattern" .))) "timeout" $v.timeouts.runs)
-  (dict "name" "clients" "sub" (printf "jwt.sub == \"%s\"" (include "mgw.celString" (include "mgw.brokerSub" .))) "timeout" $v.timeouts.clients "class" "client") }}
+  (dict "name" "public" "sub" (printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPatternFor" (dict "root" . "class" "public")))) "timeout" $v.timeouts.runs "useRunIdentity" $substrateRuns)
+  (dict "name" "internal" "sub" (printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPatternFor" (dict "root" . "class" "internal")))) "timeout" $v.timeouts.runs "useRunIdentity" $substrateRuns)
+  (dict "name" "clients" "sub" (printf "jwt.sub == \"%s\"" (include "mgw.celString" (include "mgw.brokerSub" .))) "timeout" $v.timeouts.clients "class" "client" "useRunIdentity" false) }}
 # The identity headers are dropped before routing, so no route or backend sees a forged one, even
 # where a listener's `set` does not run.
 apiVersion: agentgateway.dev/v1alpha1
@@ -27,6 +28,16 @@ spec:
           - x-ai-gateway-client-id
           - agent-session-id
 {{- range $l := $listeners }}
+{{- $lIssuer := $v.identity.issuer }}
+{{- $lJwks := $v.identity.jwks }}
+{{- $lBackend := printf "%s-jwks" $v.name }}
+{{- $lJwksPath := "openid/v1/jwks" }}
+{{- if $l.useRunIdentity }}
+{{- $lIssuer = $ri.issuer }}
+{{- $lJwks = $ri.jwks }}
+{{- $lBackend = printf "%s-run-jwks" $v.name }}
+{{- $lJwksPath = $lJwks.path | default ".well-known/jwks.json" }}
+{{- end }}
 ---
 # Listener {{ $l.name }}: the caller's projected ServiceAccount token, verified offline against this
 # cluster's issuer, must carry `exp` and `sub` (a sub-less token would share one rate-limit bucket),
@@ -46,21 +57,21 @@ spec:
     jwtAuthentication:
       mode: Strict
       providers:
-        - issuer: {{ $v.identity.issuer }}
+        - issuer: {{ $lIssuer }}
           jwks:
-            {{- if eq $jwks.source "inline" }}
+            {{- if eq $lJwks.source "inline" }}
             # source inline: nothing is fetched; re-render when the issuer rotates its keys.
-            inline: {{ $jwks.inline | toJson }}
+            inline: {{ $lJwks.inline | toJson }}
             {{- else }}
             remote:
-              {{- if eq $jwks.source "apiserver" }}
+              {{- if or (eq $lJwks.source "apiserver") (eq $lJwks.source "backend") }}
               backendRef:
                 group: agentgateway.dev
                 kind: AgentgatewayBackend
-                name: {{ $v.name }}-jwks
-              jwksPath: openid/v1/jwks
+                name: {{ $lBackend }}
+              jwksPath: {{ $lJwksPath }}
               {{- else }}
-              url: {{ $jwks.url }}
+              url: {{ $lJwks.url }}
               {{- end }}
             {{- end }}
           validation:

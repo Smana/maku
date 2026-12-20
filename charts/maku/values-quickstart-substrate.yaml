@@ -1,0 +1,51 @@
+# Laptop Agent Substrate install (opt-in SUBSTRATE=1 in hack/quickstart/up.sh): kind + RustFS +
+# upstream Agent Substrate chart. Pair with a port-forward to :8080.
+# The default laptop quickstart (values-quickstart.yaml, pod mode) stays unchanged.
+broker:
+  human:
+    mode: local
+  # No room tools on a laptop: no :8090 listener, and no ROOMS_MCP_KEY to invent.
+  roomTools:
+    enabled: false
+  runIssuer:
+    mode: tokenreview
+  database:
+    brokerSecret: rooms-broker-dsn
+    ownerSecret: rooms-owner-dsn
+  tls:
+    issuerRef: {kind: Issuer, name: quickstart-ca}
+# The quickstart's kind cluster runs Cilium (hack/quickstart/up.sh).
+networkPolicies:
+  mode: cilium
+# A laptop without a model gateway: the provider key sits in the sandbox (model.mode secret), which
+# only a demo may do. The banner shows model_key_in_sandbox, shared_git_token, and
+# substrate_s3_shared_snapshot_role (RustFS).
+demoValues: true
+runController:
+  runtimeMode: substrate
+  substrate:
+    apiEndpoint: dns:///api.ate-system.svc.cluster.local:443
+    routerURL: https://atenet-router.ate-system.svc.cluster.local:8444
+    idpIssuer: https://idp.ate-system.svc.cluster.local
+    storageBackend: rustfs
+    caConfigMap: substrate-ca
+    atespaces:
+      public:
+        name: maku-public
+        workerSelector: {maku.ogenki.io/pool: public-gvisor}
+        requireMicroVM: false
+      internal:
+        name: maku-internal
+        workerSelector: {maku.ogenki.io/pool: public-gvisor}
+        requireMicroVM: false
+  model:
+    mode: secret
+  createRuntimeClass: true
+  gitSecret: agent-git
+bridge:
+  external:
+    enabled: true
+    replicas: 1
+    substrate:
+      routerURL: https://atenet-router.ate-system.svc.cluster.local:8444
+      caConfigMap: substrate-ca

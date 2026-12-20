@@ -81,7 +81,7 @@ var Catalog = []Check{
 		What: "each Secret of the registry the values enable exists, with its documented keys", From: "D14"},
 	{ID: "run-path", Seams: []Seam{SeamNetwork, SeamSandbox}, RunsIn: []Where{InRunController},
 		Fail: []string{"run_path_runtimeclass", "run_path_git_secrets", "run_path_network", "run_path_sandbox", "run_path_gateway"},
-		Warn: []string{"network_policy_none"}, What: "the run-controller's preflight: RuntimeClass, git Secrets, the CNI probe, the gateway",
+		Warn: []string{"network_policy_none", "substrate_s3_shared_snapshot_role"}, What: "the run-controller's preflight: RuntimeClass, git Secrets, the CNI probe, the gateway",
 		From: "D6, D18"},
 	{ID: "database", Seams: []Seam{SeamPostgres}, RunsIn: []Where{InBroker},
 		Fail: []string{"db_unreachable", "db_too_old", "db_role_bypasses_rls", "db_wrong_role", "db_schema_behind", "db_schema_ahead",

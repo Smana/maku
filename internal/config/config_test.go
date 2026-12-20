@@ -1689,3 +1689,147 @@ func TestLoadProjects(t *testing.T) {
 		})
 	}
 }
+
+func TestIssuerCAFileAndRoomToolsAuthJWKS(t *testing.T) {
+	t.Run("caFile on jwks runIssuer is accepted", func(t *testing.T) {
+		y := strings.Replace(valid,
+			"    jwksURL: https://oidc.eks.eu-west-3.amazonaws.com/id/X/keys\n",
+			"    jwksURL: https://oidc.eks.eu-west-3.amazonaws.com/id/X/keys\n    caFile: /etc/substrate/ca.crt\n", 1)
+		c, err := Load(write(t, y))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.RunIssuers[0].CAFile != "/etc/substrate/ca.crt" {
+			t.Fatalf("caFile = %q", c.RunIssuers[0].CAFile)
+		}
+	})
+
+	t.Run("relative caFile is refused", func(t *testing.T) {
+		y := strings.Replace(valid,
+			"    jwksURL: https://oidc.eks.eu-west-3.amazonaws.com/id/X/keys\n",
+			"    jwksURL: https://oidc.eks.eu-west-3.amazonaws.com/id/X/keys\n    caFile: relative/ca.crt\n", 1)
+		if _, err := Load(write(t, y)); err == nil || !strings.Contains(err.Error(), "caFile") {
+			t.Fatalf("got %v, want caFile error", err)
+		}
+	})
+
+	t.Run("caFile on tokenreview issuer is refused", func(t *testing.T) {
+		y := `
+publicURL: http://localhost:8080
+runIssuers:
+  - mode: tokenreview
+    caFile: /etc/substrate/ca.crt
+    subPattern: '^system:serviceaccount:agents:run-([a-z2-7]{8})$'
+human:
+  mode: local
+`
+		if _, err := Load(write(t, y)); err == nil || !strings.Contains(err.Error(), "caFile") {
+			t.Fatalf("got %v, want caFile error", err)
+		}
+	})
+
+	t.Run("roomTools.auth jwks with jwks runIssuer is accepted", func(t *testing.T) {
+		c, err := Load(write(t, valid+"roomTools:\n  auth: jwks\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.RoomToolsAuth() != RoomToolsAuthJWKS {
+			t.Fatalf("RoomToolsAuth() = %q", c.RoomToolsAuth())
+		}
+	})
+
+	t.Run("roomTools.auth jwks with only tokenreview runIssuers is refused", func(t *testing.T) {
+		y := `
+publicURL: http://localhost:8080
+runIssuers:
+  - mode: tokenreview
+    subPattern: '^system:serviceaccount:agents:run-([a-z2-7]{8})$'
+roomTools:
+  auth: jwks
+human:
+  mode: local
+`
+		if _, err := Load(write(t, y)); err == nil || !strings.Contains(err.Error(), "roomTools.auth: jwks") {
+			t.Fatalf("got %v, want roomTools.auth jwks error", err)
+		}
+	})
+
+	t.Run("substrate runs kind matches substrate subPattern", func(t *testing.T) {
+		y := `
+publicURL: http://localhost:8080
+runs:
+  subjectMode: substrate
+runIssuers:
+  - issuer: https://idp.ate-system.svc
+    jwksURL: https://idp.ate-system.svc/.well-known/jwks.json
+    caFile: /etc/substrate/ca.crt
+    subPattern: '^actor/(?:maku-public|maku-internal)/run-([a-z2-7]{8})$'
+roomTools:
+  auth: jwks
+human:
+  mode: local
+`
+		c, err := Load(write(t, y))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Runs.EffectiveSubjectMode() != runwatch.SubjectModeSubstrate {
+			t.Fatalf("subjectMode = %q", c.Runs.EffectiveSubjectMode())
+		}
+	})
+}
+
+func TestBridgeIssuerAndPrincipals(t *testing.T) {
+	noSys := `
+publicURL: http://localhost:8080
+runIssuers:
+  - mode: tokenreview
+    subPattern: '^system:serviceaccount:agents:run-([a-z2-7]{8})$'
+human:
+  mode: local
+`
+	cases := map[string]struct {
+		yaml    string
+		wantErr string
+	}{
+		"bridgePrincipals falling back to systemIssuer": {
+			yaml: valid + "bridgePrincipals:\n  system:serviceaccount:agent-system:maku-bridge: system:bridge\n",
+		},
+		"bridgePrincipals with dedicated bridgeIssuer (jwks + caFile)": {
+			yaml: noSys + "bridgeIssuer:\n  issuer: https://k8s.example\n  jwksURL: https://k8s.example/jwks\n  caFile: /etc/ca.crt\nbridgePrincipals:\n  system:serviceaccount:agent-system:maku-bridge: system:bridge\n",
+		},
+		"bridgePrincipals with dedicated bridgeIssuer (tokenreview)": {
+			yaml: noSys + "bridgeIssuer:\n  mode: tokenreview\nbridgePrincipals:\n  system:serviceaccount:agent-system:maku-bridge: system:bridge\n",
+		},
+		"bridgePrincipals without bridgeIssuer or systemIssuer": {
+			yaml:    noSys + "bridgePrincipals:\n  system:serviceaccount:agent-system:maku-bridge: system:bridge\n",
+			wantErr: "bridgePrincipals: needs bridgeIssuer or systemIssuer",
+		},
+		"bridgePrincipals value without system prefix": {
+			yaml:    valid + "bridgePrincipals:\n  system:serviceaccount:agent-system:maku-bridge: bridge\n",
+			wantErr: "must be system:<component>",
+		},
+		"bridgePrincipals value bare system:": {
+			yaml:    valid + "bridgePrincipals:\n  system:serviceaccount:agent-system:maku-bridge: 'system:'\n",
+			wantErr: "must be system:<component>",
+		},
+		"bridgeIssuer with subPattern refused": {
+			yaml:    noSys + "bridgeIssuer:\n  issuer: https://k8s.example\n  jwksURL: https://k8s.example/jwks\n  subPattern: '^run-([a-z2-7]{8})$'\n",
+			wantErr: "bridgeIssuer: subPattern",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(write(t, tc.yaml))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("got %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}

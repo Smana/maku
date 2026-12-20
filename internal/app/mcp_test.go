@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Smana/maku/internal/authn"
@@ -256,3 +257,80 @@ func TestKnowledgeServedByConfig(t *testing.T) {
 
 // The broker's room log is the store, so :8090 serves skill_list and skill_load.
 var _ mcp.SkillStore = (*meteredLog)(nil)
+
+func TestRoomToolsServerAuthJWKS(t *testing.T) {
+	const idp = "https://idp.ate-system.svc"
+	srv, ecKey, caPath := startES256JWKSServer(t)
+	red, err := redact.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := metrics.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := runwatch.Kind{SubjectMode: runwatch.SubjectModeSubstrate}.WithDefaults()
+	runs := runwatch.New(kind)
+	runs.Upsert(t.Context(), &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "run-abcdefgh", "namespace": "agents"},
+		"spec":     map[string]any{"roomRef": "3kq7x2ma", "role": "implementer"},
+		"status":   map[string]any{"phase": "Running"},
+	}})
+	cfg := config.Config{
+		Runs: kind,
+		RunIssuers: []config.IssuerConfig{{
+			Issuer:     idp,
+			JWKSURL:    srv.URL + "/.well-known/jwks.json",
+			CAFile:     caPath,
+			SubPattern: kind.RunSubject().String(),
+		}},
+		RoomTools: &config.RoomToolsConfig{Auth: config.RoomToolsAuthJWKS},
+		Human:     localHuman(),
+	}
+	log := slog.New(slog.DiscardHandler)
+	a, err := authenticators(t.Context(), cfg, m, jwksVerifier(log), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(k string) string { return map[string]string{"ROOMS_MCP_KEY": "k"}[k] }
+	s := roomToolsServer(cfg, a, getenv, &fakeToolLog{}, red, runs, m, log)
+
+	mint := func(sub, aud string) string {
+		t.Helper()
+		tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.RegisteredClaims{
+			Issuer:    idp,
+			Subject:   sub,
+			Audience:  jwt.ClaimStrings{aud},
+			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(10 * time.Minute)),
+		})
+		tok.Header["kid"] = "k1"
+		signed, err := tok.SignedString(ecKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
+	call := func(hdr map[string]string) int {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, r)
+		return rec.Code
+	}
+
+	if got := call(map[string]string{"Authorization": "Bearer " + mint("actor/maku-public/run-abcdefgh", authn.AudienceRoomTools)}); got != http.StatusOK {
+		t.Fatalf("valid ES256 ActorJwt: got %d, want 200", got)
+	}
+	if got := call(map[string]string{"Authorization": "Bearer " + mint("actor/maku-public/run-abcdefgh", "maku.public.tier-mid")}); got != http.StatusUnauthorized {
+		t.Fatalf("gateway audience ActorJwt: got %d, want 401", got)
+	}
+	if got := call(map[string]string{"Authorization": "Bearer " + mint("worker-for-actor/maku-public/run-abcdefgh", authn.AudienceRoomTools)}); got != http.StatusUnauthorized && got != http.StatusForbidden {
+		t.Fatalf("worker-for-actor ActorJwt: got %d, want 401 or 403", got)
+	}
+	if got := call(map[string]string{mcp.KeyHeader: "k", mcp.IdentityHeader: "actor/maku-public/run-abcdefgh"}); got != http.StatusUnauthorized {
+		t.Fatalf("key header in jwks mode: got %d, want 401", got)
+	}
+}

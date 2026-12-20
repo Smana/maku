@@ -38,6 +38,16 @@ qs_unsandboxed() {
   esac
 }
 
+# qs_substrate VALUE: SUBSTRATE is unset (0) or exactly 1 (1); anything else stops, so a typo
+# never silently drops or enables the opt-in Agent Substrate + RustFS quickstart profile.
+qs_substrate() {
+  case $1 in
+  "") echo 0 ;;
+  1) echo 1 ;;
+  *) echo "SUBSTRATE is exactly 1 or unset, not '$1'" >&2; return 1 ;;
+  esac
+}
+
 # qs_port_ok PORT: the local port the broker is forwarded to, and its publicURL's port.
 qs_port_ok() {
   [[ $1 =~ ^[1-9][0-9]*$ ]] && (($1 >= 1024 && $1 <= 65535)) && return 0

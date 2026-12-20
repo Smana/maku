@@ -92,6 +92,8 @@ settings count, so an install without it (the XR) lists none and renders as befo
 {{- if eq (include "ap.netMode" .) "none" -}}{{- $codes = append $codes "network_policy_none" -}}{{- end -}}
 {{- if (include "ap.gitSecret" . | fromJson).name -}}{{- $codes = append $codes "shared_git_token" -}}{{- end -}}
 {{- if not (include "ap.runModelGateway" . | fromJson) -}}{{- $codes = append $codes "model_key_in_sandbox" -}}{{- end -}}
+{{- $rm := .Values.runController.runtimeMode | default "pod" -}}
+{{- if and (eq $rm "substrate") (has ((.Values.runController.substrate | default dict).storageBackend | default "gcs") (list "s3" "rustfs")) -}}{{- $codes = append $codes "substrate_s3_shared_snapshot_role" -}}{{- end -}}
 {{- end -}}
 {{- if .Values.broker.database.singleReplica -}}{{- $codes = append $codes "db_single_replica" -}}{{- end -}}
 {{- if .Values.broker.database.backupsOff -}}{{- $codes = append $codes "db_backups_off" -}}{{- end -}}

@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/maku"
 	"github.com/Smana/maku/internal/redact"
+	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/wire"
@@ -431,5 +432,84 @@ func TestQuickstartRolesAreRunRoles(t *testing.T) {
 		if !runRoles[r] {
 			t.Errorf("maku run offers %q, which start_run refuses", r)
 		}
+	}
+}
+
+func TestStartRunForkSourceTag(t *testing.T) {
+	makeRun := func(id, room, dataClass, tag, finishedAt string) *unstructured.Unstructured {
+		status := map[string]any{"phase": "Succeeded"}
+		if tag != "" {
+			status["snapshotTag"] = tag
+		}
+		if finishedAt != "" {
+			status["finishedAt"] = finishedAt
+		}
+		return &unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": "run-" + id, "namespace": "agents"},
+			"spec":     map[string]any{"roomRef": room, "role": "implementer", "dataClass": dataClass},
+			"status":   status,
+		}}
+	}
+
+	cases := []struct {
+		name      string
+		forkAnn   string
+		roomClass string
+		runs      []*unstructured.Unstructured
+		wantTag   string
+	}{
+		{
+			name:      "non-forked room sets no sourceTag",
+			roomClass: "public",
+			runs:      []*unstructured.Unstructured{makeRun("aaaaaaaa", "srcroom1", "public", "tag-aaaaaaaa", "2026-12-20T10:00:00Z")},
+			wantTag:   "",
+		},
+		{
+			name:      "forked room inherits latest matching dataClass snapshotTag",
+			forkAnn:   "srcroom1@5",
+			roomClass: "public",
+			runs: []*unstructured.Unstructured{
+				makeRun("aaaaaaaa", "srcroom1", "public", "tag-aaaaaaaa", "2026-12-20T09:00:00Z"),
+				makeRun("bbbbbbbb", "srcroom1", "public", "tag-bbbbbbbb", "2026-12-20T10:00:00Z"),
+				makeRun("cccccccc", "srcroom1", "public", "", "2026-12-20T11:00:00Z"),
+			},
+			wantTag: "tag-bbbbbbbb",
+		},
+		{
+			name:      "forked room never crosses dataClass / Atespace",
+			forkAnn:   "srcroom1@5",
+			roomClass: "public",
+			runs: []*unstructured.Unstructured{
+				makeRun("aaaaaaaa", "srcroom1", "internal", "tag-aaaaaaaa", "2026-12-20T10:00:00Z"),
+			},
+			wantTag: "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, room := idleFixture()
+			room.Spec.DataClass = tc.roomClass
+			if tc.forkAnn != "" {
+				room.Annotations = map[string]string{roomctrl.ForkedFrom: tc.forkAnn}
+			}
+			w := runwatch.New(runwatch.DefaultKind)
+			for _, u := range tc.runs {
+				w.Upsert(t.Context(), u)
+			}
+			a.Runs = w
+			req := &fakeRequester{res: runrequest.Result{RunID: "7f3cq2xz", Via: "factory"}}
+			a.Requester = req
+			if f := startAs(a, room, "human:own", 1, Action{Role: "implementer"}); f.Rejected != "" {
+				t.Fatalf("unexpected reject: %+v", f)
+			}
+			calls := req.calls()
+			if len(calls) != 1 {
+				t.Fatalf("calls = %d, want 1", len(calls))
+			}
+			if calls[0].SourceTag != tc.wantTag {
+				t.Fatalf("SourceTag = %q, want %q", calls[0].SourceTag, tc.wantTag)
+			}
+		})
 	}
 }

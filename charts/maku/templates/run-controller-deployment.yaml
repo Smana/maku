@@ -54,10 +54,32 @@ spec:
           resources: {{- toYaml $c.resources | nindent 12 }}
           volumeMounts:
             - {name: config, mountPath: /etc/run-controller, readOnly: true}
+            {{- if eq ($c.runtimeMode | default "pod") "substrate" }}
+            - {name: substrate-ca, mountPath: /etc/substrate-ca, readOnly: true}
+            - {name: substrate-client, mountPath: /var/run/secrets/substrate-client, readOnly: true}
+            {{- end }}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
           configMap: {name: run-controller-config}
+        {{- if eq ($c.runtimeMode | default "pod") "substrate" }}
+        {{- $sub := $c.substrate | default dict }}
+        - name: substrate-ca
+          configMap:
+            name: {{ required "runController.substrate.caConfigMap is required when runtimeMode is substrate" $sub.caConfigMap }}
+        - name: substrate-client
+          {{- if $sub.podCertificateSigner }}
+          projected:
+            sources:
+              - podCertificate:
+                  signerName: {{ $sub.podCertificateSigner | quote }}
+                  keyType: ECDSAP256
+                  credentialBundlePath: credential-bundle.pem
+          {{- else }}
+          secret:
+            secretName: {{ $sub.clientCertSecret | default "run-controller-substrate-tls" }}
+          {{- end }}
+        {{- end }}
         - name: tmp
           emptyDir: {}
 {{- end }}

@@ -1,0 +1,25 @@
+{{- $ri := .Values.runIdentity | default dict }}
+{{- if and .Values.enabled (eq ($ri.mode | default "") "substrate") (eq (dig "jwks" "source" "backend" $ri) "backend") }}
+{{- $jwks := $ri.jwks }}
+{{- $svc := $jwks.service }}
+{{- $ns := $svc.namespace | default .Release.Namespace }}
+# runIdentity.jwks.source backend: the run listeners' JWKS from an in-cluster service (such as
+# Substrate's ate-idp-server), fetched by the agentgateway controller over TLS.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: {{ .Values.name }}-run-jwks
+  labels: {{- include "mgw.labels" . | nindent 4 }}
+spec:
+  static:
+    host: {{ $svc.name }}.{{ $ns }}.svc
+    port: {{ $svc.port | default 443 }}
+  policies:
+    {{- if $jwks.caConfigMap }}
+    tls:
+      caCertificateRefs:
+        - name: {{ $jwks.caConfigMap }}
+    {{- else }}
+    tls: {}
+    {{- end }}
+{{- end }}

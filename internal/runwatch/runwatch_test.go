@@ -842,3 +842,23 @@ func TestWatcherInRoomIndexMaintainedAcrossUpsertMoveAndRemove(t *testing.T) {
 		t.Fatal("empty byRoom bucket was not deleted")
 	}
 }
+
+func TestFromUnstructuredDecodesSubstrateStatusFields(t *testing.T) {
+	u := claim("run-7f3cq2xz", "3kq7x2ma", "Running", "")
+	status := u.Object["status"].(map[string]any)
+	status["actorUID"] = "actor-uid-999"
+	status["atespace"] = "maku-public"
+	status["sandboxClass"] = "gvisor"
+	status["snapshotTag"] = "tag-7f3cq2xz"
+
+	r, ok := DefaultKind.FromUnstructured(u)
+	if !ok {
+		t.Fatal("expected FromUnstructured ok")
+	}
+	if r.ActorUID != "actor-uid-999" || r.Atespace != "maku-public" || r.SandboxClass != "gvisor" || r.SnapshotTag != "tag-7f3cq2xz" {
+		t.Fatalf("substrate fields = {uid:%q atespace:%q sandbox:%q tag:%q}", r.ActorUID, r.Atespace, r.SandboxClass, r.SnapshotTag)
+	}
+	if ReleaseTagAnnotation != "agents.ogenki.io/release-tag" {
+		t.Fatalf("ReleaseTagAnnotation = %q", ReleaseTagAnnotation)
+	}
+}

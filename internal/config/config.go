@@ -44,6 +44,9 @@ type IssuerConfig struct {
 	// Mode names how the issuer's tokens are verified: "" or "jwks" against JWKSURL; "tokenreview"
 	// asks the apiserver, for a cluster whose issuer is not reachable (kind, adoption 3b).
 	Mode string `json:"mode,omitempty"`
+	// CAFile is an optional PEM root CA bundle for fetching JWKSURL over TLS (for example,
+	// Substrate's ate-idp-server cluster CA). Valid only in mode jwks.
+	CAFile string `json:"caFile,omitempty"`
 }
 
 // How a token issuer is verified. An empty mode is JWKS: the bytes a deployed broker already
@@ -928,6 +931,9 @@ const (
 	RoomToolsAuthKey = "key"
 	// RoomToolsAuthTokenReview verifies the run's own token (audience room-tools) through the apiserver.
 	RoomToolsAuthTokenReview = "tokenreview"
+	// RoomToolsAuthJWKS verifies the run's own bearer token (audience room-tools) offline against
+	// the jwks-mode runIssuers (for example, Substrate's ate-idp-server).
+	RoomToolsAuthJWKS = "jwks"
 )
 
 // RoomToolsAuth is the auth :8090 serves: key unless tokenreview is set.
@@ -1041,6 +1047,10 @@ type Config struct {
 	// answer 401. systemPrincipals without it is refused: no principal could ever be vouched for.
 	SystemIssuer     *IssuerConfig     `json:"systemIssuer,omitempty"`
 	SystemPrincipals map[string]string `json:"systemPrincipals"` // token sub -> system:<component>
+	// BridgeIssuer is optional: verifies external maku-bridge tokens on AudienceBridge
+	// ("room-broker-bridge"). Defaults to SystemIssuer when unset and BridgePrincipals is set.
+	BridgeIssuer     *IssuerConfig     `json:"bridgeIssuer,omitempty"`
+	BridgePrincipals map[string]string `json:"bridgePrincipals,omitempty"` // token sub -> system:<component>
 	Human            HumanConfig       `json:"human"`
 	// RoomTools is the agents' :8090 listener (I8). Absent, it starts; explicit false is the opt-out.
 	RoomTools  *RoomToolsConfig `json:"roomTools,omitempty"`
@@ -1097,12 +1107,13 @@ var otlpEndpointRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[0-9]{1
 
 // The codes of Install.Unsafe: the chart's unsafe settings (v4 D18, plan PR9), a bounded set.
 const (
-	UnsafeAllowRunc         = "unsafe_allow_runc"    // runs have no sandbox RuntimeClass
-	UnsafeNetworkPolicyNone = "network_policy_none"  // nothing confines a run's network
-	UnsafeSharedGitToken    = "shared_git_token"     // every role shares one write token
-	UnsafeModelKeyInSandbox = "model_key_in_sandbox" // model.mode secret: the provider key is in every run (v4 step 8, R4)
-	UnsafeDBSingleReplica   = "db_single_replica"    // bundled single-replica Postgres (v5 DB2): brief downtime on restart or drain
-	UnsafeDBBackupsOff      = "db_backups_off"       // bundled Postgres has no scheduled backup CronJob (v5 DB4)
+	UnsafeAllowRunc                     = "unsafe_allow_runc"                 // runs have no sandbox RuntimeClass
+	UnsafeNetworkPolicyNone             = "network_policy_none"               // nothing confines a run's network
+	UnsafeSharedGitToken                = "shared_git_token"                  // every role shares one write token
+	UnsafeModelKeyInSandbox             = "model_key_in_sandbox"              // model.mode secret: the provider key is in every run (v4 step 8, R4)
+	UnsafeDBSingleReplica               = "db_single_replica"                 // bundled single-replica Postgres (v5 DB2): brief downtime on restart or drain
+	UnsafeDBBackupsOff                  = "db_backups_off"                    // bundled Postgres has no scheduled backup CronJob (v5 DB4)
+	UnsafeSubstrateS3SharedSnapshotRole = "substrate_s3_shared_snapshot_role" // Substrate S3/RustFS snapshots use atelet's shared worker role
 
 	// UnsafePrivateCodeUnacknowledged is the factory's code, never the chart's: a served repository
 	// is private code without spec.privateCode.acknowledged (v4 D3). The broker reads it from the
@@ -1121,7 +1132,7 @@ type Install struct {
 
 func (i Install) validate() []error {
 	var errs []error
-	known := []string{UnsafeAllowRunc, UnsafeNetworkPolicyNone, UnsafeSharedGitToken, UnsafeModelKeyInSandbox, UnsafeDBSingleReplica, UnsafeDBBackupsOff}
+	known := []string{UnsafeAllowRunc, UnsafeNetworkPolicyNone, UnsafeSharedGitToken, UnsafeModelKeyInSandbox, UnsafeDBSingleReplica, UnsafeDBBackupsOff, UnsafeSubstrateS3SharedSnapshotRole}
 	for n, code := range i.Unsafe {
 		switch {
 		case !slices.Contains(known, code):
@@ -1282,6 +1293,12 @@ func (c *Config) ApplyDefaults() {
 	if c.SystemIssuer != nil && c.SystemIssuer.Mode == "" {
 		c.SystemIssuer.Mode = IssuerModeJWKS
 	}
+	if c.BridgeIssuer != nil && *c.BridgeIssuer == (IssuerConfig{}) {
+		c.BridgeIssuer = nil
+	}
+	if c.BridgeIssuer != nil && c.BridgeIssuer.Mode == "" {
+		c.BridgeIssuer.Mode = IssuerModeJWKS
+	}
 	if c.Human.Mode == "" {
 		c.Human.Mode = HumanModeOIDC
 	}
@@ -1388,6 +1405,16 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("systemPrincipals[%s]: %q must be system:<component>", sub, id))
 		}
 	}
+	if c.BridgeIssuer != nil {
+		errs = append(errs, issuer("bridgeIssuer", *c.BridgeIssuer, false)...)
+	} else if len(c.BridgePrincipals) > 0 && c.SystemIssuer == nil {
+		errs = append(errs, errors.New("bridgePrincipals: needs bridgeIssuer or systemIssuer: without one no external bridge caller can be vouched for"))
+	}
+	for sub, id := range c.BridgePrincipals {
+		if !strings.HasPrefix(id, "system:") || id == "system:" {
+			errs = append(errs, fmt.Errorf("bridgePrincipals[%s]: %q must be system:<component>", sub, id))
+		}
+	}
 	errs = append(errs, c.Human.validate(slices.Collect(maps.Values(c.SystemPrincipals)))...)
 	errs = append(errs, c.validateChat()...)
 	// A plan's roles and ceiling come from the factory's catalog at factoryURL (CD17, WF13).
@@ -1444,9 +1471,8 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// roomToolsAuth checks roomTools.auth. tokenreview needs a run issuer in mode tokenreview: :8090 asks
-// the apiserver through it and maps the subject with its subPattern, so a broker whose run issuers are
-// all JWKS has nothing that could vouch for a room tools caller that way.
+// roomToolsAuth checks roomTools.auth. tokenreview needs a run issuer in mode tokenreview; jwks
+// needs a run issuer in mode jwks so :8090 can verify the run's own bearer token offline.
 func (c *Config) roomToolsAuth() []error {
 	switch c.RoomToolsAuth() {
 	case RoomToolsAuthKey:
@@ -1458,8 +1484,15 @@ func (c *Config) roomToolsAuth() []error {
 			}
 		}
 		return []error{errors.New("roomTools.auth: tokenreview needs a run issuer in mode tokenreview")}
+	case RoomToolsAuthJWKS:
+		for _, is := range c.RunIssuers {
+			if is.EffectiveMode() == IssuerModeJWKS {
+				return nil
+			}
+		}
+		return []error{errors.New("roomTools.auth: jwks needs a run issuer in mode jwks")}
 	}
-	return []error{fmt.Errorf("roomTools.auth: %q is not key or tokenreview", c.RoomTools.Auth)}
+	return []error{fmt.Errorf("roomTools.auth: %q is not key, tokenreview or jwks", c.RoomTools.Auth)}
 }
 
 // checkFactoryURL is D6: the broker forwards each human's bearer token to the factory, so its URL
@@ -1485,6 +1518,29 @@ func checkFactoryURL(raw string, insecure bool) []error {
 // would be denied at :8443 and the room would stay silent, with only authn denials as a trace.
 func (c *Config) runIssuerMatchesKind() []error {
 	const id = "aaaaaaaa"
+	if c.Runs.EffectiveSubjectMode() == runwatch.SubjectModeSubstrate {
+		pub, _ := c.Runs.AtespaceFor("public")
+		priv, _ := c.Runs.AtespaceFor("internal")
+		var errs []error
+		for _, space := range []string{pub, priv} {
+			sub := "actor/" + space + "/" + c.Runs.NamePrefix + id
+			matched := false
+			for _, is := range c.RunIssuers {
+				re, err := regexp.Compile(is.SubPattern)
+				if err != nil || re.NumSubexp() != 1 {
+					continue // reported above
+				}
+				if m := re.FindStringSubmatch(sub); m != nil && m[1] == id {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				errs = append(errs, fmt.Errorf("runs / runIssuers: no runIssuers[].subPattern matches %q (atespace %q, namePrefix %q) and captures the run id", sub, space, c.Runs.NamePrefix))
+			}
+		}
+		return errs
+	}
 	sub := "system:serviceaccount:" + c.Runs.Namespace + ":" + c.Runs.NamePrefix + id
 	for _, is := range c.RunIssuers {
 		re, err := regexp.Compile(is.SubPattern)
@@ -1744,6 +1800,9 @@ func issuer(field string, is IssuerConfig, run bool) []error {
 		if is.Issuer != "" || is.JWKSURL != "" {
 			errs = append(errs, fmt.Errorf("%s: mode tokenreview takes no issuer or jwksURL: the apiserver is the issuer", field))
 		}
+		if is.CAFile != "" {
+			errs = append(errs, fmt.Errorf("%s: mode tokenreview takes no caFile", field))
+		}
 		if !run && is.SubPattern != "" {
 			errs = append(errs, fmt.Errorf("%s: mode tokenreview takes no subPattern: only a run issuer maps a subject to a run", field))
 		}
@@ -1755,6 +1814,12 @@ func issuer(field string, is IssuerConfig, run bool) []error {
 		}
 		if u, err := url.Parse(is.JWKSURL); err != nil || u.Scheme != "https" || u.Host == "" {
 			errs = append(errs, fmt.Errorf("%s: jwksURL must be an absolute https:// URL", field))
+		}
+		if is.CAFile != "" && !filepath.IsAbs(is.CAFile) {
+			errs = append(errs, fmt.Errorf("%s: caFile %q must be an absolute path", field, is.CAFile))
+		}
+		if !run && is.SubPattern != "" {
+			errs = append(errs, fmt.Errorf("%s: subPattern is only for run issuers", field))
 		}
 		return errs
 	}

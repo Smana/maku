@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/Smana/maku/internal/envelope"
 )
@@ -50,6 +51,9 @@ func (r *Runs) Authenticate(req *http.Request) (Principal, error) {
 		}
 		if err != nil {
 			return Principal{}, err
+		}
+		if strings.HasPrefix(c.Subject, "worker-for-actor/") {
+			return Principal{}, fmt.Errorf("%w: worker-for-actor subject is not permitted", ErrUnauthenticated)
 		}
 		// m[0] == Subject: a pattern missing its anchors must not accept a
 		// subject that merely contains a run's name.

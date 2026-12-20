@@ -12,6 +12,45 @@ data:
   config.yaml: |
     namespace: {{ .Values.runs.namespace | quote }}
     namePrefix: {{ .Values.runs.namePrefix | quote }}
+    {{- $rm := $c.runtimeMode | default "pod" }}
+    {{- if eq $rm "substrate" }}
+    {{- $sub := $c.substrate | default dict }}
+    runtimeMode: substrate
+    substrate:
+      apiEndpoint: {{ required "runController.substrate.apiEndpoint is required when runtimeMode is substrate" $sub.apiEndpoint | quote }}
+      routerURL: {{ required "runController.substrate.routerURL is required when runtimeMode is substrate" $sub.routerURL | quote }}
+      idpIssuer: {{ required "runController.substrate.idpIssuer is required when runtimeMode is substrate" $sub.idpIssuer | quote }}
+      {{- with $sub.idpJWKSURL }}
+      idpJWKSURL: {{ . | quote }}
+      {{- end }}
+      {{- with $sub.credProviderEndpoint }}
+      credProviderEndpoint: {{ . | quote }}
+      {{- end }}
+      {{- with $sub.credentialProviderName }}
+      credentialProviderName: {{ . | quote }}
+      {{- end }}
+      caFile: /etc/substrate-ca/ca.crt
+      {{- if $sub.podCertificateSigner }}
+      clientCertFile: /var/run/secrets/substrate-client/credential-bundle.pem
+      {{- else }}
+      clientCertFile: /var/run/secrets/substrate-client/tls.crt
+      clientKeyFile: /var/run/secrets/substrate-client/tls.key
+      {{- end }}
+      storageBackend: {{ $sub.storageBackend | default "gcs" | quote }}
+      maxConcurrentActors: {{ $sub.maxConcurrentActors | default 20 }}
+      {{- with $sub.tagTTL }}
+      tagTTL: {{ . | quote }}
+      {{- end }}
+      atespaces:
+        public:
+          name: {{ (($sub.atespaces | default dict).public | default dict).name | default "maku-public" | quote }}
+          workerSelector: {{- toYaml ((($sub.atespaces | default dict).public | default dict).workerSelector | default (dict "maku.ogenki.io/pool" "public-gvisor")) | nindent 12 }}
+          requireMicroVM: {{ (($sub.atespaces | default dict).public | default dict).requireMicroVM | default false }}
+        internal:
+          name: {{ (($sub.atespaces | default dict).internal | default dict).name | default "maku-internal" | quote }}
+          workerSelector: {{- toYaml ((($sub.atespaces | default dict).internal | default dict).workerSelector | default (dict "maku.ogenki.io/pool" "internal-microvm")) | nindent 12 }}
+          requireMicroVM: {{ if hasKey (($sub.atespaces | default dict).internal | default dict) "requireMicroVM" }}{{ $sub.atespaces.internal.requireMicroVM }}{{ else }}true{{ end }}
+    {{- else }}
     {{- $sb := include "ap.sandbox" . | fromJson }}
     {{- with $sb.class }}
     runtimeClassName: {{ . | quote }}
@@ -35,6 +74,7 @@ data:
     dns:
       namespace: {{ $k.dns.namespace | quote }}
       labels: {{- toYaml $k.dns.labels | nindent 8 }}
+    {{- end }}
     {{- end }}
     {{- $gw := include "ap.runModelGateway" . | fromJson }}
     {{- if $gw }}
@@ -97,7 +137,7 @@ data:
       {{- if and $c.images.redis $c.images.redis.tag }}
       redis: {{ include "ap.image" (dict "root" . "image" $c.images.redis) | quote }}
       {{- end }}
-      {{- if eq $mode "kubernetes" }}
+      {{- if and (ne $rm "substrate") (eq (include "ap.netMode" .) "kubernetes") }}
       # The preflight's netprobe pod: this controller's own image.
       probe: {{ include "ap.image" (dict "root" . "image" $c.image) | quote }}
       {{- end }}

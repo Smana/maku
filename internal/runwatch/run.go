@@ -65,6 +65,10 @@ const (
 	// ResumedAtAnnotation is when the broker last resumed the run, the start of its current
 	// pod's running time. The composition ignores it.
 	ResumedAtAnnotation = "agents.ogenki.io/resumed-at"
+	// ReleaseTagAnnotation patched to "true" by maku-factory (on superseded/terminal Task) or
+	// maku-broker (on Room seal) tells maku-run-controller to delete AgentRun.status.snapshotTag
+	// in Substrate without either caller importing ateapi.
+	ReleaseTagAnnotation = "agents.ogenki.io/release-tag"
 
 	defaultMaxMinutes  = 120
 	deadlineToleration = 30 * time.Second
@@ -113,6 +117,8 @@ type Run struct {
 	ReviewChecks string
 	// Screenshots is ScreenshotsAnnotation, 0 when absent or not a number from 1 to MaxScreenshots.
 	Screenshots int
+	// Substrate status fields written by maku-run-controller when running on Agent Substrate.
+	ActorUID, Atespace, SandboxClass, SnapshotTag string
 }
 
 // ServesOutput reports whether the run requests typ through the broker's output tool.
@@ -140,7 +146,9 @@ func (k Kind) FromUnstructured(u *unstructured.Unstructured) (Run, bool) {
 	str := func(path ...string) string { s, _, _ := unstructured.NestedString(u.Object, path...); return s }
 	r := Run{ID: id, Room: str("spec", "roomRef"), Role: str("spec", "role"), Principal: str("spec", "principal"),
 		Phase: str("status", "phase"), DataClass: str("spec", "dataClass"), Repository: str("spec", "repository"),
-		Branch: str("status", "branch"), Revoked: u.GetAnnotations()[RevokedAnnotation], TaskURL: str("spec", "task", "url")}
+		Branch: str("status", "branch"), Revoked: u.GetAnnotations()[RevokedAnnotation], TaskURL: str("spec", "task", "url"),
+		ActorUID: str("status", "actorUID"), Atespace: str("status", "atespace"),
+		SandboxClass: str("status", "sandboxClass"), SnapshotTag: str("status", "snapshotTag")}
 	if r.Phase == "" {
 		r.Phase = "Pending"
 	}

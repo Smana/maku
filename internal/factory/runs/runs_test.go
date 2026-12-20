@@ -871,3 +871,47 @@ func TestSkillsCheckoutIsWrittenAtCreateOnly(t *testing.T) {
 		t.Fatal("skills-checkout was patched after CREATE")
 	}
 }
+
+func TestSubstrateSourceTagAndStatusFields(t *testing.T) {
+	// Empty SourceTag is omitted from spec.
+	plain := Build(runwatch.DefaultKind, spec())
+	if _, found, _ := unstructured.NestedString(plain.Object, "spec", "sourceTag"); found {
+		t.Fatal("empty SourceTag wrote spec.sourceTag")
+	}
+
+	// Non-empty SourceTag is validated and written.
+	s := spec()
+	s.SourceTag = "tag-prev1234"
+	if err := s.Validate(); err != nil {
+		t.Fatalf("valid SourceTag rejected: %v", err)
+	}
+	u := Build(runwatch.DefaultKind, s)
+	if got, found, _ := unstructured.NestedString(u.Object, "spec", "sourceTag"); !found || got != "tag-prev1234" {
+		t.Fatalf("spec.sourceTag = %q (found %v), want tag-prev1234", got, found)
+	}
+
+	// Invalid SourceTag is rejected by Validate.
+	for _, bad := range []string{"UPPER", "../bad", strings.Repeat("a", 64)} {
+		bs := spec()
+		bs.SourceTag = bad
+		if err := bs.Validate(); err == nil {
+			t.Errorf("Validate accepted invalid SourceTag %q", bad)
+		}
+	}
+
+	// Status Substrate fields decode cleanly.
+	u.Object["status"] = map[string]any{
+		"phase":        "Succeeded",
+		"actorUID":     "uid-abc",
+		"atespace":     "maku-internal",
+		"sandboxClass": "microvm",
+		"snapshotTag":  "tag-next5678",
+	}
+	r, ok := FromUnstructured(runwatch.DefaultKind, u)
+	if !ok {
+		t.Fatal("FromUnstructured returned !ok")
+	}
+	if r.ActorUID != "uid-abc" || r.Atespace != "maku-internal" || r.SandboxClass != "microvm" || r.SnapshotTag != "tag-next5678" {
+		t.Fatalf("decoded substrate status = {uid:%q atespace:%q sandbox:%q tag:%q}", r.ActorUID, r.Atespace, r.SandboxClass, r.SnapshotTag)
+	}
+}

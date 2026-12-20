@@ -59,6 +59,7 @@ RUN python3 -m venv /agent-server/.venv \
 # Shared runner modules and git/gh wrappers from images/maku-harness/.
 COPY --chmod=0755 \
     images/maku-harness/agent_run.py \
+    images/maku-harness/substrate_bootstrap.py \
     images/maku-harness/harness_types.py \
     images/maku-harness/harness_driver.py \
     images/maku-harness/openhands_driver.py \
@@ -103,7 +104,7 @@ ENV OPENCODE_DISABLE_MODELS_FETCH=true
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
 ENV GIT_TERMINAL_PROMPT=0
 USER 10001
-ENTRYPOINT ["tini", "--", "/usr/local/bin/agent-run"]
+ENTRYPOINT ["tini", "--", "/bin/sh", "-c", "if [ \"${SUBSTRATE_MODE:-}\" = \"1\" ]; then exec /agent-server/.venv/bin/python /opt/agent/substrate_bootstrap.py \"$@\"; else exec /usr/local/bin/agent-run \"$@\"; fi", "--"]
 
 FROM harness AS test
 COPY --chown=10001:10001 images/maku-opencode/tests /opt/agent/tests

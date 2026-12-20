@@ -871,6 +871,22 @@ type TaskStatus struct {
 	// +kubebuilder:validation:MaxItems=16
 	// +optional
 	Stages []StageRecord `json:"stages,omitempty"`
+	// LatestSnapshotTag records the latest implementer VOLUMES Snapshot Tag retained for this
+	// active Task (at most one per Task; released when superseded or when the Task ends).
+	// +optional
+	LatestSnapshotTag *SnapshotTagRef `json:"latestSnapshotTag,omitempty"`
+}
+
+// SnapshotTagRef names the latest Substrate VOLUMES Snapshot Tag captured from a clean
+// implementer run on this Task for hot PR revision reuse.
+type SnapshotTagRef struct {
+	// +kubebuilder:validation:MaxLength=63
+	Tag string `json:"tag"`
+	// +kubebuilder:validation:MaxLength=63
+	Atespace string `json:"atespace"`
+	// +kubebuilder:validation:MaxLength=32
+	RunID     string      `json:"runID"`
+	CreatedAt metav1.Time `json:"createdAt"`
 }
 
 // StageRecord is one stage's runs, spend, and effect on a Task (WR5).

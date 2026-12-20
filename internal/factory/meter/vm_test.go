@@ -303,3 +303,21 @@ func TestVLBoundsBodyAndDrainsErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestVMParsesSubstrateSubjects(t *testing.T) {
+	sub := runwatch.Kind{SubjectMode: runwatch.SubjectModeSubstrate}.WithDefaults()
+	raw := []byte(`{"status":"success","data":{"resultType":"vector","result":[` +
+		`{"metric":{"ar_agent":"actor/maku-public/run-abcdefgh"},"value":[1727430000,"100"]},` +
+		`{"metric":{"ar_agent":"actor/maku-internal/run-bbbbbbbb"},"value":[1727430000,"250"]},` +
+		`{"metric":{"ar_agent":"worker-for-actor/maku-public/run-cccccccc"},"value":[1727430000,"999"]},` +
+		`{"metric":{"ar_agent":"actor/other-space/run-dddddddd"},"value":[1727430000,"999"]},` +
+		`{"metric":{"ar_agent":"system:serviceaccount:agents:run-eeeeeeee"},"value":[1727430000,"999"]}]}}`)
+	series, err := parseSeries(raw, sub.RunSubject())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := sumUsage(series)
+	if len(got) != 2 || got["abcdefgh"].Tokens != 100 || got["bbbbbbbb"].Tokens != 250 {
+		t.Fatalf("got %+v, want abcdefgh=100 and bbbbbbbb=250 only", got)
+	}
+}

@@ -78,17 +78,22 @@ func roomTools(roomLog mcp.Log, red mcp.Redactor, push []string) []mcp.Tool {
 
 // roomToolsServer is :8090's handler under roomTools.auth. key (the default) is the router's injected
 // ROOMS_MCP_KEY and verified subject over every run issuer's pattern, as every deployment has it.
-// tokenreview never reads the key: the run's own token, reviewed by the apiserver for the room tools
-// audience, names the subject, matched by the tokenreview run issuers' patterns alone.
+// tokenreview and jwks never read the key: the run's own bearer token for the room tools audience
+// names the subject, matched by the matching run issuers' patterns alone.
 func roomToolsServer(cfg config.Config, a auth, getenv func(string) string, roomLog mcp.Log, red mcp.Redactor, runs mcp.Runs,
 	m *metrics.Set, log *slog.Logger,
 ) *mcp.Server {
 	var s *mcp.Server
-	if cfg.RoomToolsAuth() == config.RoomToolsAuthTokenReview {
+	switch cfg.RoomToolsAuth() {
+	case config.RoomToolsAuthTokenReview:
 		log.Info(":8090 verifies each run's own token (roomTools.auth tokenreview): ROOMS_MCP_KEY is not read")
 		s = roomMCP("", a.roomPatterns, roomLog, red, runs, m, log)
 		s.Tokens = a.roomTokens
-	} else {
+	case config.RoomToolsAuthJWKS:
+		log.Info(":8090 verifies each run's own token offline via JWKS (roomTools.auth jwks): ROOMS_MCP_KEY is not read")
+		s = roomMCP("", a.roomPatterns, roomLog, red, runs, m, log)
+		s.Tokens = a.roomTokens
+	default:
 		key := mcpKey(getenv)
 		if key == "" {
 			log.Warn("ROOMS_MCP_KEY is not set: :8090 refuses every room tool call")
