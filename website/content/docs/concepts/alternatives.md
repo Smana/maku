@@ -14,7 +14,7 @@ What alternatives did we consider for each layer of Maku, and why did the curren
 **In short:**
 
 - **No candidate evaluated so far covers more than one or two layers.** The factory, the rooms, and the controls around them stay ours whatever we adopt.
-- **Re-evaluated in December 2026:** `kagent` (`v1.1.0`) is dropped; direct upstream **Agent Substrate** (`v1.1.0+`, CNCF Sandbox) is now an active sandboxing candidate under design to replace the custom runtime layer for enterprise deployments.
+- **Re-evaluated in December 2026:** `kagent` (`v1.1.0`) is dropped; direct upstream **Agent Substrate** (`v1.1.0+`, CNCF Sandbox) is now Maku's default sandboxing runtime (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`; `pod` mode retained as fallback).
 
 ## How candidates are evaluated
 
@@ -36,7 +36,7 @@ A self-hosted coding-agent factory has five layers. Most "agent platforms" cover
 
 | Layer | Chosen | Alternatives considered | Why |
 |---|---|---|---|
-| **Runtime** | `maku-run-controller` + [gVisor](https://gvisor.dev), one pod per run ([ADR-0041]({{< relref "/docs/decisions/0041-agent-sandbox-gvisor-al2023.md" >}}), [ADR-0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}})); **direct [Agent Substrate](#agent-substrate) under design** | Direct Agent Substrate (`v1.1.0`), `kagent` (dropped), `google/ax`, Kata/Firecracker, OpenHands Enterprise, Coder, E2B/Daytona | `maku-run-controller` + gVisor runs on any Kubernetes cluster (including spot nodes) with per-run `ServiceAccount`s, `restricted` Pod Security, and no extra control plane. Following the December 2026 re-evaluation, direct upstream **Agent Substrate** (`v1.1.0+`, CNCF Sandbox) closed most prior blockers — zero-secret egress credential injection, CNI-agnostic DNS + L7 egress, gVisor and Kata/Cloud Hypervisor microVMs, multi-container actors, and warm snapshots — and is now under design as Maku's sandboxing system |
+| **Runtime** | `maku-run-controller` + direct **[Agent Substrate](#agent-substrate)** (`v1.1.0+`, gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`); `pod` mode (`gvisor`) retained as fallback ([ADR-0041]({{< relref "/docs/decisions/0041-agent-sandbox-gvisor-al2023.md" >}}), [ADR-0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}})) | `maku-run-controller` `pod` mode + [gVisor](https://gvisor.dev), `kagent` (dropped), `google/ax`, bare Kata/Firecracker, OpenHands Enterprise, Coder, E2B/Daytona | Direct upstream **Agent Substrate** (`v1.1.0+`, CNCF Sandbox) closed prior blockers — zero-secret egress credential injection, CNI-agnostic DNS + L7 egress, gVisor and Kata/Cloud Hypervisor microVMs, multi-container actors, and warm snapshots — and is now Maku's default sandboxing runtime. `pod` mode (`maku-run-controller` + gVisor) remains available as a fallback on clusters without Substrate |
 | **Harness** | [OpenHands](https://github.com/OpenHands/software-agent-sdk) agent-server by default, [OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) opt-in (`defaults.harness: opencode` or a `harness:opencode` label) | Headless Claude Code, kagent's harnesses, ax's Antigravity agent, [DeepSeek Harness](#dsh-superagent-prototype) | Both are open source, headless, work with any OpenAI-compatible model, and support MCP. OpenCode's image is lighter; Maku adds its loop guard and room, provider, and recovery adapters (paired trial [results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-harness-paired-trial-2026-11-26.md)). `kagent v1.1.0` adds durable-HITL Claude Code and Codex harnesses on Substrate, but neither OpenCode nor OpenHands is native there (both need a BYO gRPC A2A + `TaskStore` adapter); Antigravity is Gemini-only; DeepSeek Harness lacks a stable HTTP API |
 | **Gateway** | [agentgateway](https://agentgateway.dev) (`maku-gateway` chart, [ADR-0053]({{< relref "/docs/decisions/0053-agent-router-on-agentgateway.md" >}})) | Envoy AI Gateway (Agent Router 1.1), [otari](#otari), [agentmesh](#agentmesh) | See [The model gateway]({{< relref "/docs/install/gateway.md" >}}). agentgateway enforces JWT `sub` prefixes and per-alias audiences directly via CEL, ships current MCP authorization, and idles at ~6–8 MiB. otari lacks Kubernetes packaging, token exchange, and per-data-class listeners; agentmesh sits behind a gateway rather than replacing one |
 | **Gateway guardrails** | Gateway guard hooks + open classifiers + structural boundaries outside the sandbox | [Google Model Armor](#google-model-armor), NeMo Guardrails, Guardrails AI, LlamaFirewall, ShieldGemma, llm-guard | Filters add evidence, never the security boundary: the boundaries remain per-run identity, per-role tool rules, egress allow-lists, safe outputs ([ADR-0061]({{< relref "/docs/decisions/0061-agents-write-through-safe-outputs.md" >}})), and the merge gate. Model Armor is an inline cloud SaaS on Google infrastructure only |
@@ -54,7 +54,7 @@ Each layer's reconsideration triggers — when Temporal, NATS JetStream, microVM
 
 Checked in October and November 2026 across `google/ax`, `Agent Substrate`, `kagent`, `OpenCode`, `Temporal`, `OpenAI Symphony`, `otari`, `agentmesh`, `Google Model Armor`, and `dsh-superagent-prototype` (the earlier commit-pinned evaluations live in [the evaluation records](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-alternatives-evaluations.md)), then re-evaluated against live code in **December 2026** for `kagent v1.1.0` and `Agent Substrate v1.1.0` / `main`.
 
-## December 2026 re-evaluation: drop kagent, design on direct Agent Substrate
+## December 2026 re-evaluation: drop kagent, adopt direct Agent Substrate
 
 <span id="reconsidering-substrate-and-kagent-not-now-deliberately-open"></span><span id="reconsidering-substrate-not-now-deliberately-open"></span>
 
@@ -75,7 +75,7 @@ Even as an internal backend behind Maku, `kagent` remains the wrong layer betwee
 
 **Worth borrowing from `kagent v1.1.0`:** using `VOLUMES`-only snapshots (rather than `MEMORY`) for cross-upgrade-safe checkpoints and forks so runtime CVE upgrades never break suspended runs and forks never inherit frozen process state.
 
-### Why direct Agent Substrate is now our active sandboxing candidate
+### Why direct Agent Substrate is now the default sandboxing runtime
 
 Several blockers from the October–November 2026 evaluations closed in `v1.0.0`–`v1.1.0`:
 
@@ -93,7 +93,7 @@ Several blockers from the October–November 2026 evaluations closed in `v1.0.0`
 | **Actor contract & ingress** | `Actor` has no per-actor `env`/ConfigMap mounts, no `ActiveDeadlineSeconds`, and no K8s `ResourceQuota`/`Kueue` visibility; egress identity is per-Actor | `maku-factory` enforces hard timeouts and concurrency, dispatches task/rules into warm actors, and runs `maku-bridge` **outside** the actor over `atenet-router` mTLS (removing the room token from the sandbox) |
 | **MITM CA & large workspaces** | `HttpsRule` credential injection uses a Substrate MITM CA; cross-node `MEMORY` restore scales with workspace + RAM size | Scope MITM strictly to credential-injected endpoints (`github.com`, `api.github.com`, `maku-gateway`, `maku-broker`), keep package registries on `tls_passthrough`, and use OCI `image` seeds, CSI `ExternalVolumes`, or `VOLUMES`-only suspend for large repositories |
 
-`AgentRun` stays the stable contract while we design and validate direct Agent Substrate as Maku's sandboxing system; `maku-factory`, `maku-broker`, `maku-gateway` (`agentgateway`), and our OpenCode/OpenHands harnesses remain ours.
+`AgentRun` stays the stable contract with direct Agent Substrate as Maku's default sandboxing runtime (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`) and `pod` mode retained as fallback; `maku-factory`, `maku-broker`, `maku-gateway` (`agentgateway`), and our OpenCode/OpenHands harnesses remain ours.
 
 ## Sources
 

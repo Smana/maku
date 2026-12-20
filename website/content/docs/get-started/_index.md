@@ -12,7 +12,7 @@ Choose the entry path that matches where you are today.
 
 {{< cards >}}
   {{< card link="quickstart/" title="Laptop quickstart (15 min)" icon="play" subtitle="One command (task demo) runs the full issue-to-PR loop on kind or k3d." >}}
-  {{< card link="pilot/" title="Tier-1 Pilot" icon="shield-check" subtitle="Week 1–4 pilot on private repositories: bundled hardened Postgres (database.mode: bundled), mandatory gVisor, shadow merge gate." >}}
+  {{< card link="pilot/" title="Tier-1 Pilot" icon="shield-check" subtitle="Week 1–4 pilot on private repositories: bundled hardened Postgres (database.mode: bundled), Agent Substrate sandboxes (gVisor/microVM), shadow merge gate." >}}
   {{< card link="team-evaluation/" title="Team evaluation" icon="users" subtitle="Add approved workflows to the demo, compare apply and observe, and trial one model or harness." >}}
 {{< /cards >}}
 

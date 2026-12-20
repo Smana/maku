@@ -1,16 +1,38 @@
 ---
 title: "Sandbox nodes"
 weight: 10
-description: "Every run pod runs under the RuntimeClass maku.sandbox.runtimeClassName names, and the run-pod admission policy refuses any other. The nodes, and the runtime on them, are."
+description: "Maku runs agents on Agent Substrate by default (gVisor for public, Kata/Cloud Hypervisor microVM for internal), with pod mode (RuntimeClass) retained as fallback."
 diataxis: reference
 aliases:
   - /docs/sandbox-nodes/
 ---
 
-Every run pod runs under the RuntimeClass `maku.sandbox.runtimeClassName` names, and the
-run-pod admission policy refuses any other. The nodes, and the runtime on them, are yours.
+Maku runs agents inside **Agent Substrate** sandboxes by default: **gVisor** for `public`
+repositories and **Kata/Cloud Hypervisor microVMs** for `internal` repositories. Each run gets an
+isolated actor behind default-deny DNS and L7 egress (`atenet-egress`) with zero credentials mounted
+inside the sandbox, and `maku-bridge` runs outside the actor over `atenet-router` mTLS.
+
+**`pod` mode** is retained as a fallback for clusters without Agent Substrate: each run pod runs
+under the `RuntimeClass` `maku.sandbox.runtimeClassName` names (default `gvisor`), and the run-pod
+admission policy refuses any other. The nodes, and the runtime on them, are yours.
 `sandbox.unsafeAllowRunc` runs agents on the node's own runtime: the demo and kind only, and the
 render refuses it without the demo's `demoValues`.
+
+## Agent Substrate worker pools (default)
+
+| Data class | Isolation tier | Substrate pool |
+|---|---|---|
+| `public` | gVisor (`runsc`) | `gvisor` `WorkerPool` |
+| `internal` | Kata Containers / Cloud Hypervisor microVM (KVM) | `microvm` `WorkerPool` |
+
+Install upstream Agent Substrate (`v1.1.0+`) with dedicated worker nodes for each pool. On GKE,
+`gvisor` and `microvm` pools run with per-actor GCS snapshot tokens; on EKS, track shared S3
+snapshot scoping (the `run-path` preflight surfaces `substrate_s3_shared_snapshot_role` as a
+notice).
+
+## `pod` mode fallback (`RuntimeClass`)
+
+When using `pod` mode instead of Agent Substrate, provide a sandbox `RuntimeClass` on your nodes:
 
 | Platform | The runtime | `sandbox.runtimeClassName` |
 |---|---|---|

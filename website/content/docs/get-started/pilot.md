@@ -12,9 +12,10 @@ without provisioning an external PostgreSQL cluster or rewiring your platform fi
 
 Tier-1 Pilot relaxes only high availability on the database (one PostgreSQL replica instead of a
 multi-replica cluster) and keeps every merge human-approved (`shadow` mode). It preserves every
-isolation and audit boundary that matters on private company code: **gVisor per run**, default-deny
-network policies, gateway-enforced USD caps, per-run GitHub App tokens and database-enforced
-immutable room logs.
+isolation and audit boundary that matters on private company code: **Agent Substrate per run**
+(gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`; `pod` mode retained as fallback),
+default-deny network policies, gateway-enforced USD caps, per-run GitHub App tokens and
+database-enforced immutable room logs.
 
 ![Pilot. maku install --print, database.mode: bundled; helm install, CRDs · Secrets · chart; maku repo add, private repository; maku preflight, maku repo check; maku setup, first task; Read the gate's, shadow decisions; Tier-2: external HA, Postgres, live classes; maku setup, first task to Read the gate's, shadow decisions: weeks 1-4, shadow; and 1 more](/images/diagrams/docs-get-started-pilot-pilot.svg)
 
@@ -22,7 +23,7 @@ immutable room logs.
 
 | Control | Tier-1 Pilot (Week 1–4) | Tier-2 Hardened Production |
 |---|---|---|
-| **Sandbox isolation** | **gVisor strictly mandatory** on private repositories ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | Dedicated gVisor node pool |
+| **Sandbox isolation** | **Agent Substrate** (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`; `pod` mode with gVisor retained as fallback, [sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | Dedicated Agent Substrate worker pools (gVisor & microVM) |
 | **Database** | Hardened bundled PostgreSQL 16+ StatefulSet (`charts/agent-factory/values-pilot.example.yaml`, 1 replica, `20Gi` PVC, TLS 1.3 `verify-full`, three separated roles, optional S3/GCS backup or CSI `VolumeSnapshot`) | External HA PostgreSQL 16+ (CloudNativePG, Amazon RDS, Google Cloud SQL or Azure Flexible Server) with continuous WAL backups ([the database]({{< relref "/docs/install/database.md" >}})) |
 | **GitHub identity** | Factory App (`apps.merger.mode: factory`) + Agents App | Optional dedicated Merger App ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})) |
 | **Merge posture** | **100% human-approved merges**; every `MergePolicy` class in `shadow` mode | Earned `live` auto-merge on proven classes with daily caps + revert breaker |
@@ -31,8 +32,9 @@ immutable room logs.
 
 ## Prerequisites
 
-- A Kubernetes 1.30+ cluster with a CNI that enforces `NetworkPolicy` and nodes providing the
-  `gvisor` `RuntimeClass` ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})).
+- A Kubernetes 1.30+ cluster with a CNI that enforces `NetworkPolicy` and **Agent Substrate** worker
+  pools (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`), or nodes providing the
+  `gvisor` `RuntimeClass` for `pod` mode fallback ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})).
 - Gateway API CRDs (v1.2+) or an `IngressClass`, plus an OIDC issuer (Okta, Entra ID, Keycloak or
   ZITADEL) for signing humans in ([identity]({{< relref "/docs/install/identity.md" >}})).
 - A GitHub organization or account (GitHub Cloud or GHES 3.14+) and a model provider API key or Workload Identity binding
@@ -134,7 +136,7 @@ to move your room history onto CloudNativePG, RDS, Cloud SQL or Azure Flexible S
 Maku is Apache-2.0 open source and is not a commercial SaaS product. For an engineering team using
 **GitHub + Kubernetes** ready to pilot Maku on real private repositories:
 
-- **What your team owns:** your Kubernetes cluster (with gVisor), your GitHub repositories and your
+- **What your team owns:** your Kubernetes cluster (with Agent Substrate or gVisor sandbox nodes), your GitHub repositories and your
   model API keys and usage bills.
 - **What the maintainer provides:** best-effort open-source support to bootstrap Tier-1 Pilot and
   collaborate directly on friction, hardening and workflow improvements driven by your stack — with

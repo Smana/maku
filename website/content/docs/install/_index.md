@@ -26,7 +26,7 @@ production: every render validates enabled seams and fails naming any missing ke
 | Seam | Required | You bring | The chart's default | Without it |
 |---|---|---|---|---|
 | Kubernetes 1.30 or later, with a CNI that enforces NetworkPolicy | yes | the cluster | `maku.networkPolicies.mode: kubernetes`; `cilium` on Cilium | the run-controller's preflight refuses runs |
-| A sandbox RuntimeClass | yes | gVisor or Kata on the nodes ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | `gvisor` | the preflight refuses runs |
+| Sandbox runtime | yes | Agent Substrate worker pools (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`), or a gVisor/Kata RuntimeClass for `pod` mode fallback ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | Agent Substrate (`pod` mode fallback: `gvisor`) | the preflight refuses runs |
 | Postgres 16 or later | yes | bundled Postgres ([pilot]({{< relref "/docs/get-started/pilot.md" >}})) or external Postgres (`maku db bootstrap` / `cnpg`, [the database]({{< relref "/docs/install/database.md" >}})) | `postgres.enabled: false` (Tier-2 external) | the render fails |
 | An OIDC issuer | yes | the issuer, a web client, a CLI client and a groups claim ([identity]({{< relref "/docs/install/identity.md" >}})) | `preset: generic`, `tokenUse: id` from `maku install --print`; unset, `zitadel` | nobody can sign in |
 | GitHub account link | yes, for members | a GitHub OAuth client Secret and oauth2-proxy callback skip ([GitHub account link]({{< relref "/docs/install/github-link.md" >}})) | off | members see no rooms and cannot start tasks |

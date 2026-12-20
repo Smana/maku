@@ -78,7 +78,7 @@ EXTRA = [
   factory -->|"starts run"| sandbox
   factory -->|"opens"| room["Room · maku-broker<br/>shared log · watch · steer"]
   human -->|"watches · steers"| room
-  subgraph sandbox["Agent run · gVisor sandbox"]
+  subgraph sandbox["Agent Substrate (gVisor / microVM)"]
     agent["Coding agent<br/>OpenCode · OpenHands"]
     bridge["maku-bridge<br/>redacted events · steering"]
     agent --> bridge
@@ -97,7 +97,7 @@ EXTRA = [
         '''flowchart LR
   intake["Intake<br/>MCP · Slack · GitHub<br/>factory/ready"] --> factory["maku-factory<br/>triage · role tokens<br/>kill switch · budgets"]
   factory -->|"scoped per-run token"| sandbox
-  subgraph sandbox["Untrusted · gVisor sandbox"]
+  subgraph sandbox["Untrusted · Agent Substrate (gVisor / microVM)"]
     harness["Agent harness<br/>default-deny egress · agent/** branch"]
     bridge["maku-bridge sidecar<br/>redacted event stream · steering"]
     harness --> bridge
@@ -885,9 +885,9 @@ def polish_landing(path: Path) -> None:
                 "12.5px",
             ),
         },
-        sandbox=("UNTRUSTED · GVISOR SANDBOX", {
+        sandbox=("AGENT SUBSTRATE (GVISOR / MICROVM)", {
             "fillColor": "#f2effc", "strokeColor": "#6a4bd8", "dashed": "1", "dashPattern": "6 4", "fixDash": "1",
-            "fontFamily": "JetBrains Mono", "fontSize": "11.5", "fontStyle": "1", "fontColor": "#6a4bd8",
+            "fontFamily": "JetBrains Mono", "fontSize": "11", "fontStyle": "1", "fontColor": "#6a4bd8",
             "align": "center", "verticalAlign": "top", "spacingTop": "7", "rounded": "1", "arcSize": "14",
         }),
         cards={"n:gateway": ("#e7f0f9", "#1d63b0"), "n:gate": ("#eaf6f1", "#11795a")},
@@ -932,10 +932,10 @@ def polish_overview(path: Path) -> None:
             "n:models": ("Models", "Claude · GLM · Kimi<br>Mistral · Gemini", "12px"),
             "n:obs": ("Observability", "Victoria stack · Grafana", "12px"),
         },
-        sandbox=("Agent run · gVisor sandbox", {
+        sandbox=("Agent Substrate (gVisor / microVM)", {
             "fillColor": "#f2effc", "strokeColor": "#6a4bd8", "dashed": "1", "dashPattern": "6 4", "fixDash": "1",
-            "fontFamily": "Space Grotesk", "fontSize": "13", "fontStyle": "1", "fontColor": "#6a4bd8",
-            "align": "left", "verticalAlign": "top", "spacingTop": "6", "spacingLeft": "12", "rounded": "1", "arcSize": "14",
+            "fontFamily": "Space Grotesk", "fontSize": "11.5", "fontStyle": "1", "fontColor": "#6a4bd8",
+            "align": "left", "verticalAlign": "top", "spacingTop": "7", "spacingLeft": "10", "rounded": "1", "arcSize": "14",
         }),
         cards={"n:gateway": ("#e7f0f9", "#1d63b0")},
         icon_x=8,
