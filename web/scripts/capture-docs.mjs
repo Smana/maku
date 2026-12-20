@@ -39,24 +39,28 @@ const settle = (page, ms = 1500) => page.waitForLoadState("networkidle").then(()
 
 // The room list, read by the page (its fetch carries the header and trusts the install's CA, and a
 // failure never prints the header the way Playwright's request log would).
-async function rooms(page) {
-  return page.evaluate(async () => {
-    const r = await fetch("/api/rooms");
+async function rooms(page, closed = false) {
+  return page.evaluate(async (c) => {
+    const r = await fetch(c ? "/api/rooms?closed=1" : "/api/rooms");
     if (!r.ok) throw new Error(`GET /api/rooms: ${r.status}`);
     return r.json();
-  });
+  }, closed);
 }
 
 // Room picks: a live room, else the newest room; and the newest merged task.
 async function pickRoom(page, kind) {
-  const list = await rooms(page);
-  const byNewest = [...list].sort((a, b) => (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
-  // "live": a running room, else one waiting on someone, else any that has not ended.
-  const want = kind === "live"
-    ? ["running", "waiting"].map((k) => byNewest.find((r) => r.status?.kind === k)).find(Boolean)
-      ?? byNewest.find((r) => r.status?.kind !== "done")
-    : byNewest.find((r) => /merged/i.test(r.status?.text ?? ""));
-  return (want ?? byNewest[0]).id;
+  const byNewest = (list) => [...list].sort((a, b) => (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
+  const open = byNewest(await rooms(page, false));
+  if (kind === "live") {
+    // "live": a running room, else one waiting on someone, else any that has not ended.
+    const want = ["running", "waiting"].map((k) => open.find((r) => r.status?.kind === k)).find(Boolean)
+      ?? open.find((r) => r.status?.kind !== "done");
+    return (want ?? open[0]).id;
+  }
+  const all = byNewest([...open, ...(await rooms(page, true))]);
+  const want = all.find((r) => /merged/i.test(r.status?.text ?? ""))
+    ?? all.find((r) => r.state === "done" && r.pr);
+  return (want ?? all[0]).id;
 }
 
 // Each shot: where to go, the window, whether the whole page or the window, and what to do first.
