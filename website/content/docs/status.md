@@ -223,7 +223,7 @@ Per-phase durations (`maku_factory_run_phase_seconds`, `maku_factory_time_to_rea
 
 <span id="in-progress"></span><span id="v2-roadmap"></span>
 
-Upcoming themes prioritized by field validation, safety, and operator ergonomics.
+Unbuilt capabilities and ecosystem adapters planned next.
 
 {{< status-ledger variant="roadmap" >}}
 
@@ -232,24 +232,14 @@ Extend live Agent Substrate validation (already proven on EKS 1.37 for gVisor an
 {{< status-refs >}}[Sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}}) · [Sandboxing]({{< relref "/docs/concepts/sandboxing.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="External team pilots on private repositories" tag="Adoption" >}}
-Validate Tier-1 Pilot (bundled hardened PostgreSQL, OIDC or Slack Socket Mode, Agent Substrate sandboxes, shadow merge gate) with outside engineering teams, plus recorded standalone installs on GKE and kubeadm.
-{{< status-refs >}}[Tier-1 Pilot]({{< relref "/docs/get-started/pilot.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Repository-authority merge policies & local policy checks" tag="Governance" >}}
-Complete the cutover from shadow to `classAuthority: repository`, prove a live class beyond `docs-links` with a second-family reviewer and revert drill, and ship `maku policy check` + `policy_check` MCP for pre-push local checks.
+{{< status-row title="Local merge-policy checks (CLI & MCP)" tag="Governance" >}}
+Ship `maku policy check` and the `policy_check` MCP tool so developers and coding agents can evaluate repository merge policies locally before pushing.
 {{< status-refs >}}[Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) · [ADR-0058]({{< relref "/docs/decisions/0058-reviewer-on-another-model.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Developer loop: PR continuation, takeover & review inbox" tag="Workflow" >}}
 Automate inline review-comment fixes and conflict resolution, support cloud-to-local takeover (`maku takeover`), add file-hotspot and past-incident reviewer hints, and deliver a two-pane room view with a risk-ranked review inbox.
 {{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Multi-repository coordination execution" tag="Scale" >}}
-Enable `execute` mode for coordinated cross-repository task families once repository merge authority and untrusted-input hardening (H4/H5) are both proven live.
-{{< status-refs >}}[Execution prerequisites]({{< relref "/docs/concepts/multi-repository.md#execution-prerequisites" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Harnesses, learning reach & closing the SRE loop" tag="Ecosystem" >}}
