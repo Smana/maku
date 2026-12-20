@@ -14,7 +14,7 @@ into Postgres, and serves people (the web UI and `/mcp`), runs (`:8443`, `:8090`
 **`maku-bridge`** mirrors every run's harness into its room (outside the sandbox over `atenet-router`
 mTLS under Agent Substrate, or as a native sidecar in `pod` mode). **`maku-run-controller`** turns
 each `AgentRun` into an **Agent Substrate** sandbox (gVisor for `public`, Kata/Cloud Hypervisor
-microVM for `internal`; `pod` mode retained as fallback) with default-deny egress so a run reaches
+microVM for `internal`; `pod` mode retained as fallback; see [Sandboxing]({{< relref "/docs/concepts/sandboxing.md" >}})) with default-deny egress so a run reaches
 only the hosts it was given (via Substrate's egress gateway, or the **egress proxy** in `pod` mode).
 **`maku-slack`** is the Slack App, over the provider-neutral chat core. **`maku`** is the terminal
 client and the stdio relay for coding agents.

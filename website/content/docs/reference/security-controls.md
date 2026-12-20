@@ -16,6 +16,7 @@ Reference tables, admission rules, network modes, protocol invariants and per-st
 - [Database roles](#database-roles)
 - [The model gateway's identity](#the-model-gateways-identity)
 - [Network policies and modes](#network-policies-and-modes)
+- [Agent Substrate security controls](#agent-substrate-security-controls)
 - [The run pod's admission](#the-run-pods-admission)
 - [Internal principals and publishing](#internal-principals-and-publishing)
 - [Webhooks](#webhooks)
@@ -320,9 +321,29 @@ no run admits. The run-pod policy adds two rules in this mode:
 
 The run controller's Role no longer reads that Secret.
 
+## Agent Substrate security controls
+
+Under `runController.runtimeMode: substrate` (default for production clusters; see [Sandboxing]({{< relref "/docs/concepts/sandboxing.md" >}})), runs execute as Agent Substrate Actors instead of plain Kubernetes pods, moving credentials, egress enforcement, and the bridge outside the sandbox boundary.
+
+| Control | How it holds |
+|---|---|
+| Zero secrets inside the sandbox Actor | No GitHub token, model provider key, or room token is mounted in the Actor. `runtimeMode: substrate` refuses both `model.mode: secret` and `allowUnsandboxed` at config validation (`internal/runctl/substrate_config.go`) |
+| `CredentialProvider` on `maku-factory:8083` | Every `maku-factory` replica (`NeedLeaderElection() == false`) serves `substrate.credprovider.v1.CredentialProvider` over mTLS gRPC (`internal/factory/credprovider`). It authenticates `atenet-egress` by its SPIFFE client certificate, binds `actor_spiffe_id` to the requested credential URI, verifies `AgentRun` liveness, `Atespace`/`dataClass` match (`maku-public` / `maku-internal`), task or ledger binding, and `AnnForgeAPI`, then mints and caches scoped per-run GitHub tokens from `minter.Roles` |
+| SPIFFE identity (`PodCertificateRequest`) & OpenFGA | Control-plane and egress-gateway identities use short-lived SPIFFE certificates issued through Kubernetes `1.37+` `PodCertificateRequest` projected volumes (EKS/GKE/K8s). Substrate authorizes every `Atespace` and worker operation through OpenFGA; `maku-run-controller`'s preflight verifies OpenFGA access on each configured `Atespace` and worker listing before admitting runs (`internal/runctl/substrate_preflight.go`) |
+| Short-lived `ActorJwt` for model gateway & room tools | For the model gateway and `maku-broker:8090` (`room_*` tools), `atenet-egress` injects Substrate-minted `ActorJwt` bearer tokens (`ExpirationSeconds: 600`) scoped to the run's exact model alias audiences or `room-tools` |
+| Per-actor `ActorEgressPolicy` (`atenet-egress`) | `maku-run-controller` creates a singleton `default` `ActorEgressPolicy` per Actor (`internal/runctl/substrate_egress.go`). Narrow HTTPS MITM applies strictly to credential-injected endpoints (model gateway, room-tools `:8090`, cluster-tools, `github.com`, and `api.github.com` unless denied by `forge-api: deny`). Package registries and Phase 1 install hosts use `tls_passthrough` on `public` runs only; `maku-broker:8443` is never opened to Actors. Phase 1 install hosts are removed in place via `UpdateActorEgressPolicy` before the agent starts (and omitted altogether when resuming from an immutable `spec.sourceTag` snapshot); policies are deleted on run exit |
+| External `maku-bridge` in `agent-system` | `maku-bridge` runs outside the sandbox as a Deployment in `agent-system` and reaches each Actor's loopback harness control server over `atenet-router` mTLS (`:8444`). The room token never enters the sandbox or the runs namespace |
+| Two isolation tiers (`gvisor` / `microvm`) | `public` runs execute in the `maku-public` Atespace on gVisor (`runsc`) workers; `internal` runs execute in the `maku-internal` Atespace (`requireMicroVM: true`) on hardware-virtualized Kata Containers + Cloud Hypervisor `microvm` (KVM) workers |
+
+Residuals of Agent Substrate mode:
+
+- **S3 snapshot role scoping on EKS:** On GKE, `gvisor` and `microvm` pools use per-actor GCS snapshot tokens. On EKS, snapshot storage uses a shared S3 role; the `run-path` preflight surfaces `substrate_s3_shared_snapshot_role` as a notice until per-actor S3 scoping is enabled.
+- **Factory pod key scope:** As in `pod` mode (T15), `maku-factory` holds the agents App key used by `CredentialProvider` on `:8083` to mint per-run tokens.
+- **Fallback to `pod` mode:** Clusters running `runController.runtimeMode: pod` (local laptops `kind`/`k3d`/`k3s`, quickstart demos, or clusters without Substrate) fall back to the `RuntimeClass`, egress proxy / CNP, in-pod `room-bridge` sidecar, and `maku-<namespace>-run-pods` ValidatingAdmissionPolicy controls below.
+
 ## The run pod's admission
 
-With the run-controller, the `maku` chart holds the runs namespace with in-tree admission,
+With the run-controller in `pod` mode, the `maku` chart holds the runs namespace with in-tree admission,
 and needs no controller:
 
 - **The run-pod policy** (`maku-<namespace>-run-pods`, a ValidatingAdmissionPolicy) admits a pod there only when:
