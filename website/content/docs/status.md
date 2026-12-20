@@ -257,6 +257,10 @@ Enable OpenCode on Gemini/Vertex ([issue #798](https://github.com/Smana/maku/iss
 {{< status-refs >}}[OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Forgejo forge support" tag="Ecosystem" >}}
+Add a Forgejo adapter alongside GitHub for issue intake, pull requests, review/merge gates, and repository standing so teams running self-hosted Git forges can adopt Maku end to end.
+{{< /status-row >}}
+
 {{< status-row title="End-to-end OTel tracing & outcome analytics" tag="Observability" >}}
 Propagate W3C `traceparent` across `maku-bridge` → `maku-broker` → PostgreSQL, and unify merge rate, revert rate, human wait, and cost per merged PR into one analytics view.
 {{< status-refs >}}[Metrics]({{< relref "/docs/reference/metrics.md" >}}){{< /status-refs >}}
