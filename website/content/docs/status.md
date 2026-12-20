@@ -31,7 +31,7 @@ Maku is a standalone, Apache-2.0 software factory for Kubernetes. **Proven live*
 
 {{< status-ledger title="Sandboxing & Runtime" variant="capabilities" >}}
 
-{{< status-row title="Agent Substrate sandboxing runtime (gVisor & microVM)" state="shipped" tag="v0.65.0 · default" >}}
+{{< status-row title="Agent Substrate sandboxing runtime (gVisor & microVM)" state="live" tag="v0.65.0 · default" >}}
 Direct upstream Agent Substrate (`v1.1.0+`) is the default sandbox runtime — gVisor for `public` repositories and Kata/Cloud Hypervisor microVMs for `internal` — with zero-secret egress credential injection, CNI-agnostic DNS and L7 egress, and an external `maku-bridge` over `atenet-router` mTLS. `pod` mode (`gvisor`) stays available as fallback.
 {{< status-refs >}}[Sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}}) · [Alternatives]({{< relref "/docs/concepts/alternatives.md#agent-substrate" >}}){{< /status-refs >}}
 {{< /status-row >}}
@@ -223,33 +223,23 @@ Per-phase durations (`maku_factory_run_phase_seconds`, `maku_factory_time_to_rea
 
 <span id="in-progress"></span><span id="v2-roadmap"></span>
 
-Upcoming themes prioritized by field validation, safety, and operator ergonomics.
+Unbuilt capabilities and ecosystem adapters planned next.
 
 {{< status-ledger variant="roadmap" >}}
 
-{{< status-row title="Agent Substrate field validation & EKS parity" tag="Runtime" >}}
-Prove direct Agent Substrate (gVisor for `public`, Kata/Cloud Hypervisor microVMs for `internal`, external `maku-bridge`, warm snapshots) end to end on GKE, then track upstream per-actor S3 snapshot scoping and envelope encryption for AWS/EKS parity.
-{{< status-refs >}}[Sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}}) · [Alternatives]({{< relref "/docs/concepts/alternatives.md#agent-substrate" >}}){{< /status-refs >}}
+{{< status-row title="Agent Substrate on GKE & per-actor snapshot encryption" tag="Runtime" >}}
+Extend live Agent Substrate validation (already proven on EKS 1.37 for gVisor and `.metal` microVMs) to GKE, and track upstream per-actor S3 snapshot scoping and envelope encryption.
+{{< status-refs >}}[Sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}}) · [Sandboxing]({{< relref "/docs/concepts/sandboxing.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="External team pilots on private repositories" tag="Adoption" >}}
-Validate Tier-1 Pilot (bundled hardened PostgreSQL, OIDC or Slack Socket Mode, Agent Substrate sandboxes, shadow merge gate) with outside engineering teams, plus recorded standalone installs on GKE and kubeadm.
-{{< status-refs >}}[Tier-1 Pilot]({{< relref "/docs/get-started/pilot.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Repository-authority merge policies & local policy checks" tag="Governance" >}}
-Complete the cutover from shadow to `classAuthority: repository`, prove a live class beyond `docs-links` with a second-family reviewer and revert drill, and ship `maku policy check` + `policy_check` MCP for pre-push local checks.
+{{< status-row title="Local merge-policy checks (CLI & MCP)" tag="Governance" >}}
+Ship `maku policy check` and the `policy_check` MCP tool so developers and coding agents can evaluate repository merge policies locally before pushing.
 {{< status-refs >}}[Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) · [ADR-0058]({{< relref "/docs/decisions/0058-reviewer-on-another-model.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Developer loop: PR continuation, takeover & review inbox" tag="Workflow" >}}
 Automate inline review-comment fixes and conflict resolution, support cloud-to-local takeover (`maku takeover`), add file-hotspot and past-incident reviewer hints, and deliver a two-pane room view with a risk-ranked review inbox.
 {{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Multi-repository coordination execution" tag="Scale" >}}
-Enable `execute` mode for coordinated cross-repository task families once repository merge authority and untrusted-input hardening (H4/H5) are both proven live.
-{{< status-refs >}}[Execution prerequisites]({{< relref "/docs/concepts/multi-repository.md#execution-prerequisites" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Harnesses, learning reach & closing the SRE loop" tag="Ecosystem" >}}
@@ -259,6 +249,10 @@ Enable OpenCode on Gemini/Vertex ([issue #798](https://github.com/Smana/maku/iss
 
 {{< status-row title="Forgejo forge support" tag="Ecosystem" >}}
 Add a Forgejo adapter alongside GitHub for issue intake, pull requests, review/merge gates, and repository standing so teams running self-hosted Git forges can adopt Maku end to end.
+{{< /status-row >}}
+
+{{< status-row title="Matrix / Element chat support" tag="Ecosystem" >}}
+Add a Matrix adapter (for Element and other Matrix clients) on top of Maku's provider-agnostic chat core as an open-source, self-hostable alternative to Slack for task intake, approvals, and bidirectional room Team sync.
 {{< /status-row >}}
 
 {{< status-row title="End-to-end OTel tracing & outcome analytics" tag="Observability" >}}
