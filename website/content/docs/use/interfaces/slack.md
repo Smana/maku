@@ -57,7 +57,9 @@ plus a short thread of milestones and pause cards. Channel `feedMode` controls w
 (default when `feedMode` is not `off`), replies from linked teammates mirror silently into the
 room's **Team** panel, and **Team** comments from the Web UI mirror back into the thread. An
 unlinked teammate gets one private ephemeral nudge to run `@maku link`. When private chat access is
-off, non-public tasks post a restricted stub (room link only) and never mirror comments.
+off, non-public tasks post a restricted stub (room link only) and never mirror comments. See
+[Work as a team]({{< relref "/docs/use/work-as-a-team.md#slack-sync" >}}) for the full multiplayer
+workflow and broker sync requirements.
 
 Mention `@maku` inside a filed thread to read the task:
 

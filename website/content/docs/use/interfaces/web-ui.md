@@ -13,6 +13,8 @@ isolated **Team** rail tab, decide approvals and run the factory's day to day. T
 behind your organisation's sign-in. This page tours every top-level page; the room itself —
 including the two-mode **Guide agent** bar, **Team** discussion, `@mentions` and **Use as agent
 note** — has its own guide: [The room page]({{< relref "/docs/use/interfaces/room-page.md" >}}).
+For multiplayer workflows across Web UI, CLI, and Slack, see
+[Work as a team]({{< relref "/docs/use/work-as-a-team.md" >}}).
 
 <span id="the-room-page"></span><span id="approvals"></span>
 
