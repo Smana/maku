@@ -190,3 +190,97 @@ export async function markMentionsRead(id: string, get: typeof fetch = fetch): P
     return 0;
   }
 }
+
+export interface CapabilityAction {
+  kind: "list" | "request" | "approve" | "reject" | "stop";
+  requestID?: string;
+  room?: string;
+  run?: string;
+  bindingID?: string;
+  grantID?: string;
+  version?: number;
+  inputs?: Record<string, string>;
+  expiresAt?: string;
+  proof?: string;
+}
+
+export interface CapabilityActionItem {
+  bindingID: string;
+  operation: string;
+  target: string;
+  environment: string;
+  approval: string;
+  actionLabel: string;
+  summary: string;
+  audience: string;
+  disabledReason?: string;
+  preview?: CapabilityAction;
+}
+
+export interface CapabilityGrantView {
+  grantID: string;
+  bindingID: string;
+  operation: string;
+  target: string;
+  environment: string;
+  state: string;
+  version: number;
+  callsSpent: number;
+  maxCalls: number;
+  requestedBy?: string;
+  audience: string;
+  scopeDigest: string;
+  inputDigest: string;
+  expiresAt: string;
+  canApprove?: boolean;
+  canStop?: boolean;
+  approvePreview?: CapabilityAction;
+  rejectPreview?: CapabilityAction;
+  latestStatus?: string;
+  latestReason?: string;
+}
+
+export interface CapabilityReceipt {
+  id: string;
+  state: string;
+  version: number;
+  created: boolean;
+}
+
+export interface CapabilityView {
+  actions: CapabilityActionItem[];
+  grants: CapabilityGrantView[];
+  receipt?: CapabilityReceipt;
+  message?: string;
+}
+
+// capability submits one same-origin human-web capability action for room id.
+// Returns an empty view on 404 (broker or factory without capabilities configured).
+export async function capability(
+  room: string,
+  action: CapabilityAction,
+  opts: { signal?: AbortSignal; get?: typeof fetch } = {},
+): Promise<CapabilityView> {
+  const r = await api(`/api/rooms/${encodeURIComponent(room)}/capabilities`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(action),
+    signal: opts.signal,
+  }, opts.get ?? fetch);
+  if (r.status === 404) return { actions: [], grants: [] };
+  if (!r.ok) {
+    let code = `HTTP ${r.status}`;
+    try {
+      const body = (await r.json()) as { error?: unknown };
+      if (typeof body.error === "string" && body.error) code = body.error;
+    } catch { /* non-JSON error */ }
+    throw new Error(code);
+  }
+  const body = (await r.json()) as Partial<CapabilityView>;
+  return {
+    actions: Array.isArray(body?.actions) ? body.actions : [],
+    grants: Array.isArray(body?.grants) ? body.grants : [],
+    receipt: body?.receipt,
+    message: typeof body?.message === "string" ? body.message : undefined,
+  };
+}

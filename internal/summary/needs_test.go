@@ -176,16 +176,17 @@ func TestEveryNeedKindHasAType(t *testing.T) {
 		t.Fatalf("NeedTypes() = %v, want %v", closed, wantTypes)
 	}
 	wantMap := map[string]string{
-		summary.NeedQuestion:         summary.TypeQuestion,
-		summary.NeedMention:          summary.TypeQuestion,
-		summary.NeedPlanConfirmation: summary.TypePlan,
-		summary.NeedPlanReview:       summary.TypePlan,
-		summary.NeedMerge:            summary.TypeReview,
-		summary.NeedReview:           summary.TypeReview,
-		summary.NeedHold:             summary.TypeBlocked,
-		summary.NeedFailedCheck:      summary.TypeBlocked,
-		summary.NeedApproval:         summary.TypeBlocked,
-		summary.NeedRecovery:         summary.TypeFailed,
+		summary.NeedQuestion:           summary.TypeQuestion,
+		summary.NeedMention:            summary.TypeQuestion,
+		summary.NeedPlanConfirmation:   summary.TypePlan,
+		summary.NeedPlanReview:         summary.TypePlan,
+		summary.NeedMerge:              summary.TypeReview,
+		summary.NeedReview:             summary.TypeReview,
+		summary.NeedHold:               summary.TypeBlocked,
+		summary.NeedFailedCheck:        summary.TypeBlocked,
+		summary.NeedApproval:           summary.TypeBlocked,
+		summary.NeedCapabilityApproval: summary.TypeBlocked,
+		summary.NeedRecovery:           summary.TypeFailed,
 	}
 	for _, kind := range summary.NeedKinds() {
 		got := summary.NeedType(kind)

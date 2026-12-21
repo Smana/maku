@@ -158,6 +158,10 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	if !f.roomScoped && scope == needsScopeTeam {
 		subs, _ = s.loadSubscriptions(ctx, p)
 	}
+	var capNeeds map[string][]summary.Need
+	if !f.roomScoped {
+		capNeeds = s.pendingCapabilityNeeds(ctx, p)
+	}
 	for i := range rooms.Items {
 		room := &rooms.Items[i]
 		repo := room.Spec.Repository
@@ -213,6 +217,9 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			standing: &st,
 			mentions: roomMentions,
 		})
+		if roomCaps := capNeeds[room.Name]; len(roomCaps) > 0 && room.Status.Phase != "Closed" && room.Status.Phase != "Sealed" {
+			need = summary.Ordered(append(need, roomCaps...))
+		}
 		var roomMine, roomTeam []summary.Need
 		switch {
 		case f.roomScoped || singleRoomDefault:
@@ -224,7 +231,7 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			} else {
 				muted := subs.roomMode[room.Name] == store.SubMute
 				for _, n := range need {
-					if n.Kind == summary.NeedMention || n.Kind == summary.NeedReview {
+					if n.Kind == summary.NeedMention || n.Kind == summary.NeedReview || n.Kind == summary.NeedCapabilityApproval {
 						roomMine = append(roomMine, n)
 						continue
 					}

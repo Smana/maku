@@ -25,6 +25,7 @@ import type { Dashboard } from "./dashboards";
 import { mountRailPane } from "./railpane";
 import { mountTranscriptView } from "./transcript-view";
 import { mountCoordinationPanel } from "./coordination";
+import { mountCapabilities } from "./room-capabilities";
 import { mountRoomLessons } from "./room-lessons";
 import { mountRoomSkills } from "./room-skills";
 import { mountRunSetup } from "./run-setup";
@@ -121,6 +122,14 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
+  const capabilitiesRegion = document.createElement("section");
+  const roomCapabilities = mountCapabilities(capabilitiesRegion, id, {
+    get: o.get,
+    onUpdated: () => {
+      loadSummary();
+      void needsPanelView.refresh(true);
+    },
+  });
   const state = new RoomState();
   let snap: Snapshot | undefined;
   let summary: Summary | undefined;
@@ -163,7 +172,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         },
       },
     },
-    needsPanel, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
+    needsPanel, lead, coordinationRegion, capabilitiesRegion, transcriptHead, skeleton, main, forkPanel,
   );
   const { rail, body: roomBody } = pane;
   const viewToggle = mountTranscriptView(roomBody);
@@ -266,6 +275,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         if (go === coordinationRegion) go.tabIndex = -1;
         go.scrollIntoView?.({ block: "start" });
         go.focus({ preventScroll: true });
+      },
+      focusCapability(grantID) {
+        if (!roomCapabilities.focus(grantID)) {
+          capabilitiesRegion.tabIndex = -1;
+          capabilitiesRegion.scrollIntoView?.({ block: "start" });
+          capabilitiesRegion.focus({ preventScroll: true });
+        }
       },
       openTeam() {
         pane.openTeam();
@@ -375,7 +391,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); shortcuts.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -433,6 +449,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         showRail(sum);
         team.refresh();
         coordination.set(sum.flow?.coordination, sum.coordination);
+        roomCapabilities.setFindings(sum.capabilities);
         runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }
@@ -465,8 +482,18 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         btn.focus({ preventScroll: true });
         landed = true;
       }
+    } else if (id.startsWith("capability-")) {
+      landed = roomCapabilities.focus(id.slice("capability-".length));
     } else if (id) landed = focusApproval(id.replace(/^approval-/, ""));
     if (landed) follow.hold(); // the link put the reader on a card: new rows must not pull them away
+  };
+  const capIdentityKey = () => `${snap?.you.principal ?? ""}|${snap?.you.role ?? ""}|${state.driver ?? ""}|${state.phase ?? ""}`;
+  let lastCapIdentity = "";
+  const refreshCapabilities = (force = false) => {
+    const next = capIdentityKey();
+    if (!force && next === lastCapIdentity) return;
+    lastCapIdentity = next;
+    void roomCapabilities.refresh(next);
   };
   const onHash = () => { landed = false; land(); };
   addEventListener("hashchange", onHash);
@@ -520,6 +547,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       team.refresh();
       stopControl.refresh();
       showSession();
+      refreshCapabilities(true);
       skeleton.hidden = true;
       land();
     },
@@ -560,6 +588,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       team.refresh();
       stopControl.refresh();
       showSession();
+      refreshCapabilities(false);
       skeleton.hidden = true;
       land();
       // A membership change naming you: the page projects none (R10). The reconnect's
@@ -615,6 +644,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       announcer.dispose();
       follow.dispose();
       shortcuts.dispose();
+      roomCapabilities.dispose();
       const back = document.createElement("a");
       back.href = "/";
       back.textContent = "See the rooms you can read";

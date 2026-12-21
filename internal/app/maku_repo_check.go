@@ -46,13 +46,14 @@ var repoCheckFactoryChecks = []string{"apps", "merge-gate", "private-code"}
 // repoCheckFixes is the one fix of each code a line can fail or warn with: the factory's checks'
 // (preflight.Catalog) and the CLI's own (fence, repository).
 var repoCheckFixes = map[string]string{
-	"fence_missing":       "commit repo/.github/agent-factory.yaml (written by maku repo add) to the default branch.",
-	"fence_other_factory": "the repository is fenced to another factory: change the fence only if that factory's owner agrees.",
-	"fence_unreadable":    "run gh auth login with an account that can read the repository, then run again.",
-	"repository_missing":  "commit factory/repository-<name>.yaml (written by maku repo add) where your GitOps applies the factory's objects, in this namespace.",
-	"repository_unread":   "wait for the factory to read the Repository (its Factory must be running in this namespace), then run again.",
-	"repository_refused":  "kubectl describe repository the object: its Accepted message names the field to change.",
-	"bindings_invalid":    "kubectl describe repository the object: its BindingsValid message names the binding to change.",
+	"fence_missing":        "commit repo/.github/agent-factory.yaml (written by maku repo add) to the default branch.",
+	"fence_other_factory":  "the repository is fenced to another factory: change the fence only if that factory's owner agrees.",
+	"fence_unreadable":     "run gh auth login with an account that can read the repository, then run again.",
+	"capabilities_invalid": "list unique versioned binding IDs (<name>-v<N>) under capabilities: in .github/agent-factory.yaml.",
+	"repository_missing":   "commit factory/repository-<name>.yaml (written by maku repo add) where your GitOps applies the factory's objects, in this namespace.",
+	"repository_unread":    "wait for the factory to read the Repository (its Factory must be running in this namespace), then run again.",
+	"repository_refused":   "kubectl describe repository the object: its Accepted message names the field to change.",
+	"bindings_invalid":     "kubectl describe repository the object: its BindingsValid message names the binding to change.",
 
 	preflight.Undecided:       "the check could not decide: run again once the factory has read the repository, or read the factory's log.",
 	"app_not_installed":       "install both Apps on the repository (the links maku repo add printed).",
@@ -113,7 +114,12 @@ func (r Maku) repoCheck(ctx context.Context, args []string) error {
 	if repoObj != nil {
 		name = repoObj.Spec.FactoryRef
 	}
-	lines = append(lines, r.fenceLine(ctx, repo, name), r.readinessLine(ctx, repo), line)
+	fenceRes, fenceRaw := r.fenceLine(ctx, repo, name)
+	lines = append(lines, fenceRes)
+	if capLine, ok := capabilitiesLine(fenceRaw); ok {
+		lines = append(lines, capLine)
+	}
+	lines = append(lines, r.readinessLine(ctx, repo), line)
 	lines = append(lines, factoryLines(ctx, c, *ns, repo)...)
 
 	failed := false
@@ -141,9 +147,11 @@ func (r Maku) repoCheck(ctx context.Context, args []string) error {
 }
 
 // fenceLine reads .github/agent-factory.yaml on repo's default branch, as the factory does.
-func (r Maku) fenceLine(ctx context.Context, repo, factory string) repoLine {
-	fail := func(code, msg string) repoLine {
-		return repoLine{check: "fence", outcome: preflight.Fail, code: code, message: msg}
+// It also returns the decoded file bytes when readable so capabilitiesLine can inspect optional
+// capability opt-ins without a second GitHub call.
+func (r Maku) fenceLine(ctx context.Context, repo, factory string) (repoLine, []byte) {
+	fail := func(code, msg string) (repoLine, []byte) {
+		return repoLine{check: "fence", outcome: preflight.Fail, code: code, message: msg}, nil
 	}
 	g, err := r.readRepo(ctx, repo)
 	if err != nil {
@@ -177,7 +185,32 @@ func (r Maku) fenceLine(ctx context.Context, repo, factory string) repoLine {
 	case got != factory:
 		return fail("fence_other_factory", fmt.Sprintf("names %s, this factory is %s", got, factory))
 	}
-	return repoLine{check: "fence", outcome: preflight.Pass, message: fence.Path + " names " + factory}
+	return repoLine{check: "fence", outcome: preflight.Pass, message: fence.Path + " names " + factory}, raw
+}
+
+// capabilitiesLine checks optional capabilities: entries in .github/agent-factory.yaml. It returns
+// ok=false when the repository declares no capabilities so unconfigured repos keep their output.
+func capabilitiesLine(raw []byte) (repoLine, bool) {
+	if len(raw) == 0 {
+		return repoLine{}, false
+	}
+	ids, err := fence.CapabilityIDs(raw)
+	if err != nil {
+		return repoLine{
+			check:   "capabilities",
+			outcome: preflight.Fail,
+			code:    "capabilities_invalid",
+			message: fence.Path + ": " + err.Error(),
+		}, true
+	}
+	if len(ids) == 0 {
+		return repoLine{}, false
+	}
+	return repoLine{
+		check:   "capabilities",
+		outcome: preflight.Pass,
+		message: fmt.Sprintf("opted in to %d binding(s): %s", len(ids), strings.Join(ids, ", ")),
+	}, true
 }
 
 // readiness are the files that make a repository ready for agent runs (docs/make-a-repository-ready.md),

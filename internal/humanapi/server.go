@@ -319,6 +319,9 @@ type Server struct {
 	// turns the button off. RecPasses is its store; both are needed, with Recommendations.
 	FindMore  *FindMore
 	RecPasses RecPasses
+	// Capabilities forwards same-origin human web capability actions and pending-review queries
+	// to the factory; nil serves 404 on /api/rooms/{id}/capabilities.
+	Capabilities CapabilityClient
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)
@@ -449,6 +452,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftGet)
 	mux.HandleFunc("DELETE /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftSent)
 	mux.HandleFunc("POST /api/rooms/{id}/resume", s.roomResumeRoute)
+	if s.Capabilities != nil {
+		mux.HandleFunc("POST /api/rooms/{id}/capabilities", s.noMCPApproval(s.roomCapabilityRoute))
+	}
 	if s.CoordinationViews != nil { // coordination off registers no route (MR16)
 		mux.HandleFunc("GET /api/coordinations/{task}", s.coordinationRoute)
 		mux.HandleFunc("GET /api/coordinations/{task}/checkout", s.coordinationCheckoutRoute)

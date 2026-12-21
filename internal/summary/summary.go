@@ -70,10 +70,12 @@ type State struct {
 	Notes   []Note              // oldest first, the last maxNotes
 	// Amendments is the humans' task_amended messages, oldest first, the last maxNotes.
 	Amendments []Amendment
-	Sealed     string // "" while open; "Closed" (CloseRoom) or "Sealed" (MaxEvents)
-	LastSeq    int64
-	RoomPhase  string
-	Agents     map[string]bool // agent principals that joined and have not left: the runs present now
+	// Capabilities is the broker-released cloud capability findings in this room, oldest first.
+	Capabilities []CapabilityFinding
+	Sealed       string // "" while open; "Closed" (CloseRoom) or "Sealed" (MaxEvents)
+	LastSeq      int64
+	RoomPhase    string
+	Agents       map[string]bool // agent principals that joined and have not left: the runs present now
 	// LLM is the model and effort of the latest run the log told them of; PrevLLM, the run's before
 	// it. The model is the broker's run_phase{Running, model}, the effort the run's harness_status.
 	LLM, PrevLLM *RunModel
@@ -91,6 +93,7 @@ func (st State) Clone() State {
 	c.Agents = maps.Clone(st.Agents)
 	c.Notes = slices.Clone(st.Notes)
 	c.Amendments = slices.Clone(st.Amendments)
+	c.Capabilities = slices.Clone(st.Capabilities)
 	if st.LLM != nil {
 		m := *st.LLM
 		c.LLM = &m
@@ -159,6 +162,20 @@ type Amendment struct {
 	At   time.Time `json:"at"`
 	By   string    `json:"by"`
 	Text string    `json:"text"`
+}
+
+// CapabilityFinding is one broker-released cloud capability finding folded into summary/v1.
+type CapabilityFinding struct {
+	Seq         int64     `json:"seq"`
+	At          time.Time `json:"at"`
+	GrantID     string    `json:"grantID"`
+	OperationID string    `json:"operationID"`
+	BindingID   string    `json:"bindingID"`
+	Operation   string    `json:"operation"`
+	Target      string    `json:"target"`
+	Environment string    `json:"environment"`
+	Status      string    `json:"status"`
+	Sentence    string    `json:"sentence"`
 }
 
 // QueuedNote is a note still queued for the room's next run: the developer's words, stored redacted.
@@ -299,8 +316,10 @@ type Summary struct {
 	// Runs is the task's run history, oldest first: the factory's facts, so a sealed room keeps it.
 	Runs []envelope.RunFact `json:"runs,omitempty"`
 	// Skills is each run's offered and loaded skills, oldest first (D13): absent when no run pinned or loaded skills.
-	Skills   []RunSkills `json:"skills,omitempty"`
-	NeedsYou []Need      `json:"needsYou"`
+	Skills []RunSkills `json:"skills,omitempty"`
+	// Capabilities is the broker-released cloud capability findings, oldest first: absent when none.
+	Capabilities []CapabilityFinding `json:"capabilities,omitempty"`
+	NeedsYou     []Need              `json:"needsYou"`
 	// Step is the one thing a human does for this room and where (approve here, or merge or close
 	// the PR on GitHub): absent when nothing waits for them.
 	Step    *Step    `json:"step,omitempty"`
@@ -397,6 +416,26 @@ func (st *State) Add(evs []envelope.Event) {
 					st.Amendments = append(st.Amendments, Amendment{Seq: ev.Seq, At: ev.TS, By: ev.Actor.ID, Text: m.Text})
 					if len(st.Amendments) > maxNotes {
 						st.Amendments = st.Amendments[len(st.Amendments)-maxNotes:]
+					}
+				}
+			case envelope.KindCapabilityFinding:
+				// Only broker-originated release events are trusted; agent bridges cannot forge findings.
+				if ev.Origin == envelope.OriginBroker && m.CapabilityFinding != nil {
+					f := m.CapabilityFinding
+					st.Capabilities = append(st.Capabilities, CapabilityFinding{
+						Seq:         ev.Seq,
+						At:          ev.TS,
+						GrantID:     f.GrantID,
+						OperationID: f.OperationID,
+						BindingID:   f.BindingID,
+						Operation:   f.Operation,
+						Target:      f.Target,
+						Environment: f.Environment,
+						Status:      f.Status,
+						Sentence:    m.Text,
+					})
+					if len(st.Capabilities) > maxNotes {
+						st.Capabilities = st.Capabilities[len(st.Capabilities)-maxNotes:]
 					}
 				}
 			}
@@ -604,6 +643,9 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 	s.Status.RunModel, s.Status.LastRunModel = runModels(st)
 	s.Status.Evidence = evidenceView(st)
 	s.Skills = skillsView(st)
+	if len(st.Capabilities) > 0 {
+		s.Capabilities = slices.Clone(st.Capabilities)
+	}
 	s.Flow = flowView(st)
 	s.NeedsYou, s.Actions = []Need{}, []Action{}
 	s.Notes.Untrusted, s.Notes.Items = true, []Note{}

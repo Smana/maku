@@ -16,6 +16,7 @@ import (
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/sponsored"
@@ -624,6 +625,9 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
+			if !retry {
+				s.cancelTaskCapabilities(ctx, taskRoomID(t), capwire.Subject{Issuer: s.capIssuer(), Sub: resolvedLogin, Kind: "human"})
+			}
 			reply(w, http.StatusOK, out)
 			return
 		}

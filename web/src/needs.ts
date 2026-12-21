@@ -86,7 +86,8 @@ export function needType(kind: string): NeedType | "" {
     case "review": return "review";
     case "hold":
     case "failed_check":
-    case "approval": return "blocked";
+    case "approval":
+    case "capability_approval": return "blocked";
     case "recovery": return "failed";
     default: return "";
   }
@@ -103,6 +104,7 @@ export function needTypeRank(t: string): number {
 export interface NeedHands {
   openSession?(to: "driver" | "close"): void;
   focusCoordination?(): void;
+  focusCapability?(grantID: string): void;
   openTeam?(): void;
   retry?(deeper: boolean): void;
   answer?(text: string): void;
@@ -119,6 +121,7 @@ const NEED_TITLE: Record<string, string> = {
   merge: "Merge the pull request",
   review: "Review the pull request",
   failed_check: "A check needs a re-run",
+  capability_approval: "Review capability request",
   hold: "The task is on hold",
 };
 
@@ -229,6 +232,10 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     bar.append(ctx.hands.openTeam
       ? primary(button("Open Team", "need-team", () => ctx.hands.openTeam!()))
       : where("Open the Team tab to read the mention."));
+  } else if (n.kind === "capability_approval") {
+    bar.append(ctx.hands.focusCapability
+      ? primary(button("Review in room", "need-capability", () => ctx.hands.focusCapability!(n.id)))
+      : where("Review this capability request in the room."));
   } else if (a?.kind === "release") {
     // A hold the driver releases: one press here, when the viewer drives; else the Driver group.
     if (/wait for the other run/.test(label)) bar.append(where("Nothing to do here: the task starts when the other run in the room ends."));
