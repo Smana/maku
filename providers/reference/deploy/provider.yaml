@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maku-cap-provider-prod
+  namespace: maku-system
+  labels:
+    app.kubernetes.io/name: maku-cap-provider
+    maku.ogenki.io/environment: production
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: maku-cap-provider
+      maku.ogenki.io/environment: production
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: maku-cap-provider
+        maku.ogenki.io/environment: production
+    spec:
+      serviceAccountName: cap-aws-prod
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: provider
+          image: ghcr.io/smana/maku-cap-provider:v0.0.0
+          env:
+            - name: PROVIDER_CONFIG
+              value: /etc/maku-provider/config.yaml
+          ports:
+            - name: https
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/maku-provider
+              readOnly: true
+            - name: tls
+              mountPath: /etc/maku-provider-tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: maku-cap-provider-prod
+        - name: tls
+          secret:
+            secretName: maku-cap-provider-prod-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cap-aws-prod
+  namespace: maku-system
+spec:
+  selector:
+    app.kubernetes.io/name: maku-cap-provider
+    maku.ogenki.io/environment: production
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
