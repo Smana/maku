@@ -52,7 +52,8 @@ Check four independent rights: request a check, inspect evidence, approve execut
 Room ownership, repository write access, and [saved merge approvals](../../../internal/store/grants.go) confer none of these rights.
 
 **D11. Bind intent to a verified action.** The broker displays the resolved operation, target, inputs, and audience before a person selects **Investigate database health** or **Request plan**.
-Use an authenticated, same-origin web action bound to a single-use request ID and the displayed inputs. The factory [verifies the caller](../../../internal/factory/api/authn.go) independently and resolves the task from trusted records.
+Use an authenticated, same-origin web action. The factory [verifies the caller](../../../internal/factory/api/authn.go) independently and resolves the task from trusted records.
+Sign each confirmation for one actor, action, single-use request ID, scope, input and policy digests, destination, and expiry. Include the exact grant ID and version for decisions on an existing grant. For release, also bind the operation ID and finding digest. An identical replay returns the receipt. Substituting another grant or operation fails even if the inputs match.
 Require current room access, repository access, and the delegated right. Apply the same checks to approvals. Reject automation acting as a human.
 Chat, MCP, and issue text may suggest an action or link to the form. They cannot submit it on someone else's behalf.
 
@@ -65,6 +66,7 @@ For example, a verified RunLore alert can start one production health check. An 
 The platform administrator registers the provider and target first. A typical proposed binding in the factory configuration looks like this:
 
 ```yaml
+capabilityStopGroup: platform-oncall
 capabilities:
   payments-health-v1:
     repository: acme/payments-api
@@ -76,7 +78,7 @@ capabilities:
     evidenceGroup: payments-oncall
     releaseGroup: payments-oncall
     output: health-status-v1
-    audience: repository-readers
+    audience: room-history-v1
     maxDuration: 5m
     maxCalls: 1
     maxConcurrent: 1
@@ -92,6 +94,7 @@ capabilities:
 ```
 
 Resolve each ID only within the exact repository named by its platform binding. This list is independent of [agent role permissions](../../../internal/factory/config/roles.go#L56).
+For human requests, require a factory record of the class that triage accepted for this task and repository. The [submitted class](../../../internal/factory/api/tasks.go#L490) can survive a [triage override](../../../internal/factory/triage/classify.go#L103). A request, prediction, or missing record grants nothing. Verified events use their own registered class mapping.
 The factory checks both declarations, current caller rights, the live task, and the provider's limits. Missing rights deny access. The example grants no automation rights.
 The repository can omit a capability. It cannot supply a role, endpoint, account, query, extra permission, or release rule.
 Show only eligible actions in the room. A direct request still goes through the same checks. Keep detailed denial reasons in the restricted audit trail.
@@ -122,13 +125,14 @@ IAM enforces the narrowest available resource scope. Where an API can list a who
 **D7. Treat plans as code execution.** [HCP Terraform documents](https://developer.hashicorp.com/terraform/cloud-docs/architectural-details/security-model) that plan and apply can both execute arbitrary code with workspace variables and state.
 An isolated executor limits exposure. The code running inside it can still exercise its identity.
 
-![A reviewer approves a pinned revision. A separate Google Cloud executor reads the selected state. The room gets only a plan status.](assets/2026-12-21-external-capabilities/validation.svg)
+![The factory calls the trusted executor. It redeems the grant and launches one isolated job against Google Cloud. Only a typed plan status reaches the release check.](assets/2026-12-21-external-capabilities/validation.svg)
 
 [Edit the validation diagram](assets/2026-12-21-external-capabilities/validation.drawio). Arrows point from caller to callee.
 
 1. Bind approval to the repository, full commit SHA, target, state backend and workspace, normalized inputs, command, runner image, and pinned provider and module versions with integrity checks. Reviewers see those inputs. Production needs an authorized human independent of the requester, author, and people who directed the change.
 2. Recheck the head and approved inputs immediately before dispatch. Run the exact revision in a fresh job with a trusted entry point. A changed input invalidates approval. A candidate branch cannot replace the job definition or opt itself in.
 3. Restrict network access, state access, and IAM to the job. Disable shared caches, interactive shells, unapproved hooks, and arbitrary dependency downloads. Keep state, plan artifacts, and logs private. Destroy the worker after use. An existing CI service can run the job only if it meets the same contract.
+4. One reservation permits one authenticated command attempt. The trusted executor must claim it durably before granting the worker its identity. A restart, replacement pod or pipeline retry cannot reclaim it. Treat an interrupted attempt as unresolved until reconciled.
 
 ### Provider contract
 
@@ -138,7 +142,7 @@ An isolated executor limits exposure. The code running inside it can still exerc
 | --- | --- |
 | Authorize | The factory binds the verified requester or event, approver if required, repository, task, room, run, provider, target, operation, input digest, policy revision, audience, limits, and expiry to a grant. |
 | Execute | The provider checks the live grant and its own restrictions for every dispatch. Use one operation ID per call or job. Reject changed inputs under the same ID. Duplicate delivery returns the existing status. |
-| Observe | Return operation ID, bounded status and reason codes, cloud correlation ID, and an optional typed finding. Keep the evidence reference private. Authenticate callbacks and reject wrong-run, duplicate, or out-of-order transitions. |
+| Observe | Return operation ID, bounded status and reason codes, cloud correlation ID, and optionally the exact bytes of a schema-checked finding. Keep the evidence reference private. Authenticate callbacks and reject wrong-run, duplicate, or out-of-order transitions. |
 | Cancel | Mark the grant unusable, block further dispatch and renewal, cancel active work, and record the observed outcome. Repeated cancellation is safe. |
 
 Require finite time, call count, concurrency, and response-size limits. Missing limits or unsupported isolation, cancellation, or audit controls disable the capability.
@@ -153,20 +157,25 @@ Changing scope, retrying, forking, or starting a child requires a fresh authoriz
 
 [Edit the handoff diagram](assets/2026-12-21-external-capabilities/handoff.drawio). Arrows point from caller to callee.
 
-Watch for stop, expiry, permission loss, policy withdrawal, and the platform kill switch. Revoke affected grants and stop the worker.
-During a partition, refuse new dispatches and stop active work when its bounded lease lapses. A cloud session can outlive cancellation. An in-flight request can finish. Withhold late results and reconcile the outcome.
+**Stop must survive a PostgreSQL outage.** The original human requester or a designated platform stop operator can cancel by grant ID. Operators can also stop unattended grants. The dedicated authenticated route must stay reachable when [broker readiness](../../../internal/app/broker.go#L497) fails. It needs neither a room lookup nor an audit write.
+
+Before exposing a grant, the factory registers it in a shared Kubernetes stop record. Any replica can mark it stopped and request provider cancellation immediately. Acknowledge the stop only after the shared mark persists. Every replica checks the live record before dispatch, renewal and release. A missing or unreadable record blocks all three. Restoring PostgreSQL cannot clear a stop.
+
+Expiry, permission loss, policy withdrawal and the kill switch use the same stop path. If cancellation cannot reach the worker, its lease expires within 30 seconds. A cloud session can outlive cancellation. An in-flight request can finish. Withhold late results and reconcile the outcome and stop record when storage returns.
 
 **D6. Check the destination before releasing data.** The provider encrypts raw evidence in isolated storage with a mandatory deletion deadline. It authorizes and audits each read. Private work uses an approved model route. Its transcript never enters the shared event stream.
 
 For `health-status-v1`, the adapter compares the latest complete minute's maximum RDS `DatabaseConnections` value with the versioned target's threshold. Missing or stale measurements produce no finding. The only field is `status`: `above_threshold` if the maximum exceeds the threshold, `normal` otherwise.
 
-The broker can publish a fixed sentence automatically when the binding permits that schema and audience. Reject extra fields, arbitrary strings, and model-authored output. Hold exceptions for a reviewer authorized to inspect and release. Apply the same schema and destination checks to the reviewer's selection.
+The provider and broker each check the same finding bytes, including whitespace, before parsing. Enforce `maxResultBytes` and compute SHA-256 over those exact UTF-8 JSON bytes. The factory forwards them unchanged. Reject duplicate or extra fields, trailing values, arbitrary strings and model-authored output. Raw evidence stays at the provider.
 
-Treat the shared log as readable by future room readers and the coding agent. Only release facts safe for that full audience and its permitted downstream uses. Otherwise keep them private. Check each separate destination, including Slack, pull requests, and notifications. Exclude raw evidence from briefs, forks, memory, traces, and exports. Revocation cannot recall a published fact.
+`room-history-v1` covers all present and future readers, including [administrators and sponsored users](../../../internal/humanapi/access.go#L45), [agents and watchers](../../../internal/policy/matrix/matrix.go#L87), retained history and [copies inherited by forks](../../../internal/store/fork.go#L33). A repository-only permission cannot authorize this audience. Withhold even a valid finding if any reader or reuse falls outside policy or cannot be verified.
+
+The broker may publish a fixed sentence automatically for an allowed schema and destination. Hold exceptions for someone authorized to inspect and release. Apply the same checks to their selection. Slack, pull requests and notifications each need their own permission. Exclude raw evidence from briefs, forks, memory, traces and exports. Revocation cannot recall a published fact.
 
 ## Failure handling and audit
 
-**D13. Record before dispatch.** A privileged operation is one gateway call or one isolated job. Require provider audit coverage for calls inside jobs.
+**D13. Record before dispatch.** A privileged operation is one gateway call or one isolated command attempt. Before enrolling a validation target, prove that independent audit records cover every permitted cloud and state API call inside the job. Correlate each call to the operation and worker identity. Refuse enrollment or suspend the binding if coverage is missing.
 The provider must redeem the grant online through the factory. The broker checks revocation, consumes budget, reserves the operation ID, and appends the decision in one transaction. Only the winning worker may dispatch. Record the outcome and release decision before sharing any result. A local transaction cannot prove what a remote service executed.
 
 Keep the restricted audit log separate from room history and merge grants. Use append-only events under [the store's access rules](../../../AGENTS.md#security-rules). Record UTC time, decision and reason, grant and operation IDs, bound identities and scope, policy and input digests, provider session or request IDs, result, and release destination. Exclude credentials, payloads, and free-form errors. Correlate with CloudTrail or Cloud Audit Logs where available.
@@ -187,12 +196,18 @@ Trust the identity issuer, platform administrators, the broker and factory check
 | Forge a request in chat, a test, or an issue. Replay a genuine alert. | No dispatch from text. One execution at most per alert. Only a distinct verified event can authorize an automated retry after reconciliation. |
 | Register a shared account as disposable or point staging at a production role. | Neither target passes provider verification. No job starts. |
 | Remove either opt-in, serve malformed policy, or change only a feature branch. | No grant, including with a previously valid ownership cache. Policy tools preserve valid bindings on round trip. |
+| Request a class that triage rejected or replaced, then have an eligible developer request a check. | No grant for the submitted class, even if it matches a configured binding. |
+| Substitute a second grant or operation with identical inputs on another replica. | Both approval and release fail. Only an identical replay returns the original receipt. |
 | Run Alice's check, switch to Bob, then fork and retry. | Only the original target runs. Bob cannot redirect it, inspect evidence, or reuse the grant. |
 | Request another team's resource or reuse a grant from another environment. | The provider refuses before calling AWS or Google Cloud. Neither agent can reach cloud credentials or instance metadata. |
 | Change the reviewed SHA, module, workspace, or input. Let the requester approve. | Each case independently blocks the production plan. A correctly reviewed plan cannot apply. |
+| Replace a worker after command start. Remove audit coverage for one allowed API. | No second command. The first attempt remains unresolved until reconciled. The incomplete target cannot enroll. |
+| Offer a valid repository-only status to a broader room. | No shared event for administrators, sponsored watchers, agents, retained readers or forks. A status approved for the full audience can appear once. |
+| Send duplicate keys or a 257-byte status that fits the 256-byte limit after normalization. | Both boundaries reject the original representation. No shared event. |
 | Insert a unique marker in raw logs, tags, plan output, and model text. | Only authorized evidence readers see it. Search all shared destinations, replay, telemetry, and snapshots for the marker. |
 | Race two workers, revoke during dispatch, and return a late result. | One dispatch at most. No subsequent call or late disclosure. Cancellation and eventual outcome remain distinguishable. |
 | Interrupt storage before and after dispatch. Interrupt export alone. | Zero unaudited starts. Unknown work stays held. Export resumes without losing records. Stops work throughout. |
+| Stop on another replica while PostgreSQL is down. Restore it before lease expiry. | Cancellation starts immediately. No replica renews, dispatches or releases. Recovery records the stop and eventual outcome. |
 
 Run these cases on both reference providers in isolated test environments before enabling production. Verify the principal, target, and correlation IDs in independent provider logs. Rehearse disabling the feature and expiring retained evidence.
 
