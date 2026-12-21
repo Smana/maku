@@ -428,6 +428,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		humans.SkillCatalogue = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		humans.LocalSkills = localSkillReads(cfg)
 	}
+	api.Capabilities, api.CapabilityClient = st, fconfig.PrincipalFactory
 	if cfg.Human.ApprovalMemory { // merge policy stage 5: the grants' human door, and the factory's routes
 		humans.Grants = st
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
