@@ -21,6 +21,7 @@ import (
 
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fence"
+	"github.com/Smana/maku/internal/hardening"
 )
 
 // The file's bounds. The patterns compile to RE2, linear in the paths they match, but compiling
@@ -53,6 +54,8 @@ const (
 type File struct {
 	Factory       string           `json:"factory"`
 	MergePolicies []config.Binding `json:"mergePolicies,omitempty"`
+	Hardening     json.RawMessage  `json:"hardening,omitempty"`
+	Capabilities  []string         `json:"capabilities,omitempty"`
 }
 
 // Declares reports whether the file declares a policy: a file naming only the factory has none.
@@ -89,6 +92,11 @@ func Parse(raw []byte) (*File, error) {
 	if err := exactKeys(tree, reflect.TypeFor[File](), ""); err != nil {
 		return nil, fmt.Errorf("mergepolicy: %w", err)
 	}
+	if _, hasCaps := root["capabilities"]; hasCaps {
+		if _, err := fence.CapabilityIDs(raw); err != nil {
+			return nil, fmt.Errorf("mergepolicy: %w", err)
+		}
+	}
 	if err := reviewKeys(root); err != nil {
 		return nil, fmt.Errorf("mergepolicy: %w", err)
 	}
@@ -103,6 +111,11 @@ func Parse(raw []byte) (*File, error) {
 	}
 	if !fence.ValidName(f.Factory) {
 		return nil, fmt.Errorf("mergepolicy: factory %q is not a factory name", f.Factory)
+	}
+	if len(f.Hardening) > 0 && string(f.Hardening) != "null" {
+		if _, err := hardening.ParseRepositoryBlock(f.Hardening, hardening.None); err != nil {
+			return nil, fmt.Errorf("mergepolicy: hardening: %w", err)
+		}
 	}
 	if len(f.MergePolicies) > MaxClasses {
 		return nil, fmt.Errorf("mergepolicy: at most %d bindings in mergePolicies", MaxClasses)

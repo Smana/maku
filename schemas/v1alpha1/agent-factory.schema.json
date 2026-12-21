@@ -4,6 +4,18 @@
   "additionalProperties": false,
   "description": "Single-owner fence, merge policy bindings, and hardening overrides for a repository (.github/agent-factory.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
   "properties": {
+    "capabilities": {
+      "description": "Versioned external capability binding IDs opted into by this repository (1 to 32 unique DNS labels ending in -v<N>).",
+      "items": {
+        "maxLength": 63,
+        "pattern": "^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?-v[1-9][0-9]*$",
+        "type": "string"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
     "classes": {
       "description": "the classes shape was removed in this release: write mergePolicies with maku policy export; under repository authority, where export has no bindings to write, rewrite each class by hand as a mergePolicies binding of a MergePolicy",
       "not": {}

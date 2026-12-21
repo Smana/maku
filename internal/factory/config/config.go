@@ -151,6 +151,12 @@ type Config struct {
 	Coordination Coordination `json:"coordination,omitzero"`
 	// Hardening is the untrusted-input hardening track (hardening design): off unless set.
 	Hardening Hardening `json:"hardening,omitzero"`
+	// CapabilityTargets registers isolated cloud diagnostic provider targets (v1).
+	CapabilityTargets map[string]CapabilityTarget `json:"capabilityTargets,omitempty"`
+	// Capabilities binds listed repositories to versioned read-only cloud operations (v1).
+	Capabilities map[string]CapabilityBinding `json:"capabilities,omitempty"`
+	// CapabilityServer configures the optional mTLS listener for provider redemption and preview signing.
+	CapabilityServer CapabilityServer `json:"capabilityServer,omitzero"`
 	// SkillScan is the static scan of a skill pull request (plan 4): off unless enabled.
 	SkillScan SkillScan `json:"skillScan,omitzero"`
 	// Skills is the run-skills settings: the trusted sources a skill draft may adapt (plan 4, D48).
@@ -1905,6 +1911,9 @@ func CheckBlocks(raw []byte) error {
 	if err := checkOverlapBlocks(raw); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
+	if err := checkCapabilityBlocks(raw); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1974,6 +1983,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	c.readWorkflows()
+	c.applyCapabilityDefaults()
 	for i := range c.Repositories {
 		r := &c.Repositories[i]
 		if !assembled && (r.Bound != nil || r.Bindings != nil) {
@@ -2246,6 +2256,7 @@ func (c *Config) Validate() error {
 		}
 		c.validateRepository(&rs[i], seenSchedule, bad)
 	}
+	c.validateCapabilities(seenRepo, bad)
 	switch {
 	case c.Factory == "":
 		bad("factory is required: the name repositories' .github/agent-factory.yaml give this factory (v2 D7)")

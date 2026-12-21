@@ -1,0 +1,3 @@
+factory: aws-0
+capabilities:
+  - payments-health

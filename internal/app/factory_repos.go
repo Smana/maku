@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -336,6 +337,16 @@ func (c *repoConns) fenceFile(ctx context.Context, repository string) ([]byte, b
 		return nil, false, fmt.Errorf("no GitHub connection for %s", repository)
 	}
 	return rc.gh.FenceFile(ctx)
+}
+
+// ReviewedCapabilities reads and verifies the repository's reviewed capability opt-in proof on
+// its protected default branch.
+func (c *repoConns) ReviewedCapabilities(ctx context.Context, repository string, maintainers []string) (capwire.Proof, error) {
+	rc, ok := c.get(repository)
+	if !ok {
+		return capwire.Proof{}, fmt.Errorf("no GitHub connection for %s", repository)
+	}
+	return rc.gh.ReviewedCapabilities(ctx, maintainers)
 }
 
 // ping keeps every installation token warm; the first failure is the answer.

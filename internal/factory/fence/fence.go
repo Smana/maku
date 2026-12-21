@@ -52,6 +52,9 @@ func Parse(raw []byte) (string, error) {
 		// ParseRepositoryBlock), which never decides ownership either: a block that does not parse
 		// reads as the strictest policy, never as a repository this factory does not own.
 		Hardening json.RawMessage `json:"hardening"`
+		// Capabilities is the repository's opted-in capability binding IDs (fence.CapabilityIDs),
+		// validated independently so malformed entries never change ownership.
+		Capabilities json.RawMessage `json:"capabilities"`
 	}
 	if err := dec.Decode(&f); err != nil {
 		return "", errors.New("fence: not {factory: <name>}")
