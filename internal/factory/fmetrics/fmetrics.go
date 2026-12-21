@@ -267,6 +267,8 @@ type Set struct {
 	runTokenRevokes        metric.Int64Counter
 	runTokenRefusals       metric.Int64Counter
 	credProviderRequests   metric.Int64Counter
+	capabilityActions      metric.Int64Counter
+	capabilityOperations   metric.Int64Counter
 	steeringReads          metric.Int64Counter
 	skillRequests          metric.Int64Counter
 	projects               metric.Int64Gauge
@@ -683,6 +685,12 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.credProviderRequests, err = meter.Int64Counter("agent_factory_cred_provider_requests_total",
 		metric.WithDescription("Substrate CredentialProvider FetchSecret requests, by format, role and result."))
+	check(err)
+	s.capabilityActions, err = meter.Int64Counter("agent_factory_capability_actions_total",
+		metric.WithDescription("Isolated cloud capability actions, by action and outcome."))
+	check(err)
+	s.capabilityOperations, err = meter.Int64Counter("agent_factory_capability_operations_total",
+		metric.WithDescription("Isolated cloud capability provider operations, by operation and state."))
 	check(err)
 	s.runTokenRefusals, err = meter.Int64Counter("agent_factory_run_token_refusals_total",
 		metric.WithDescription("Runs the minter refused a token, once per run, by reason: unbound_task, unbound_api, repository_mismatch, role_unknown or role_mismatch (v4 D10, plan PR4). The run waits Pending."))

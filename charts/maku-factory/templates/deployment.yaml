@@ -61,6 +61,9 @@ spec:
             {{- if .Values.credProvider.enabled }}
             - {name: credprovider, containerPort: {{ .Values.credProvider.port }}, protocol: TCP}
             {{- end }}
+            {{- if .Values.capabilityServer.enabled }}
+            - {name: capabilities, containerPort: {{ .Values.capabilityServer.port }}, protocol: TCP}
+            {{- end }}
           startupProbe: {httpGet: {path: /startupz, port: ops}, periodSeconds: 2, failureThreshold: 30}
           livenessProbe: {httpGet: {path: /healthz, port: ops}, periodSeconds: 10}
           readinessProbe: {httpGet: {path: /readyz, port: ops}, periodSeconds: 10}
@@ -92,6 +95,20 @@ spec:
             {{- if .Values.credProvider.enabled }}
             - {name: cred-tls, mountPath: /etc/agent-factory-cred-tls, readOnly: true}
             - {name: cred-client-ca, mountPath: /etc/agent-factory-cred-ca, readOnly: true}
+            {{- end }}
+            {{- if .Values.capabilityServer.enabled }}
+            {{- if .Values.capabilityServer.tls.secretName }}
+            - {name: cap-tls, mountPath: /etc/agent-factory-cap-tls, readOnly: true}
+            {{- end }}
+            {{- if .Values.capabilityServer.clientCA.configMapName }}
+            - {name: cap-client-ca, mountPath: /etc/agent-factory-cap-ca, readOnly: true}
+            {{- end }}
+            {{- if .Values.capabilityServer.clientCert.secretName }}
+            - {name: cap-client-cert, mountPath: /etc/agent-factory-cap-client, readOnly: true}
+            {{- end }}
+            {{- if .Values.capabilityServer.previewKey.secretName }}
+            - {name: cap-preview-key, mountPath: /etc/agent-factory-cap-preview, readOnly: true}
+            {{- end }}
             {{- end }}
             {{- if .Values.hardening.gitCache.sizeLimit }}
             - {name: git-cache, mountPath: /var/cache/maku/git}
@@ -167,6 +184,24 @@ spec:
           {{- end }}
         - name: cred-client-ca
           configMap: {name: {{ .Values.credProvider.clientCA.configMapName }}, items: [{key: {{ .Values.credProvider.clientCA.key | default "ca.crt" }}, path: {{ .Values.credProvider.clientCA.key | default "ca.crt" }}}]}
+        {{- end }}
+        {{- if .Values.capabilityServer.enabled }}
+        {{- if .Values.capabilityServer.tls.secretName }}
+        - name: cap-tls
+          secret: {secretName: {{ .Values.capabilityServer.tls.secretName }}, defaultMode: 0440, items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]}
+        {{- end }}
+        {{- if .Values.capabilityServer.clientCA.configMapName }}
+        - name: cap-client-ca
+          configMap: {name: {{ .Values.capabilityServer.clientCA.configMapName }}, items: [{key: {{ .Values.capabilityServer.clientCA.key | default "ca.crt" }}, path: {{ .Values.capabilityServer.clientCA.key | default "ca.crt" }}}]}
+        {{- end }}
+        {{- if .Values.capabilityServer.clientCert.secretName }}
+        - name: cap-client-cert
+          secret: {secretName: {{ .Values.capabilityServer.clientCert.secretName }}, defaultMode: 0440, items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]}
+        {{- end }}
+        {{- if .Values.capabilityServer.previewKey.secretName }}
+        - name: cap-preview-key
+          secret: {secretName: {{ .Values.capabilityServer.previewKey.secretName }}, defaultMode: 0440, items: [{key: {{ .Values.capabilityServer.previewKey.key | default "hmac.key" }}, path: hmac.key}]}
+        {{- end }}
         {{- end }}
         {{- if .Values.hardening.gitCache.sizeLimit }}
         - name: git-cache

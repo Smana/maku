@@ -324,6 +324,7 @@ broker:
   suspend: {}
   policyManagement: {}
   coordination: {}
+  capabilityAuditExport: {}
   # The room-event subscribers (docs/operations/factory.md#webhooks): each entry is the broker's own
   # (name, network, url, events, secretFile, repositories, generation), plus three chart keys:
   # Slack subscribers also receive room.team_comment (bidirectional Team sync) and project.updated

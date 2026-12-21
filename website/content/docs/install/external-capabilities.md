@@ -5,11 +5,11 @@ description: "Let authorized room members run bounded, read-only cloud diagnosti
 diataxis: how-to
 ---
 
-Isolated cloud capabilities let authorized engineers run bounded, read-only cloud diagnostics —
-starting with `database.health` on AWS RDS and Google Cloud SQL — from a Maku room while keeping
-cloud credentials, cloud API egress, and raw telemetry completely outside agent sandboxes. The
-feature is off by default; clusters and repositories without capability configuration open no extra
-listener and see no extra UI.
+Isolated cloud capabilities let authorized engineers run bounded cloud diagnostics and isolated
+validation jobs — `database.health`, `logs.read`, `infra.plan`, and `integration.test` — from a
+Maku room while keeping cloud credentials, cloud API egress, and raw telemetry completely outside
+agent sandboxes. The feature is off by default; clusters and repositories without capability
+configuration open no extra listener and see no extra UI.
 
 ## How the trust boundary works
 
@@ -85,10 +85,21 @@ capabilityServer:
 |---|---|
 | `capabilityTargets.<name>` | Registers a provider endpoint, its expected SPIFFE `peerIdentity`, `environment` (`sandbox`, `staging`, `production`), and `mappingDigest` |
 | `capabilities.<id>.allow` | OIDC groups eligible to request the check from a web room (optional `allowUsers` for specific subjects) |
-| `capabilities.<id>.approval` | `preauthorized` (default, one-click run) or `review` (surfaces in reviewers' **Needs you** inbox; self-approval is refused) |
-| `capabilities.<id>.review` | OIDC groups permitted to approve a `review` binding |
+| `capabilities.<id>.approval` | `preauthorized` (one-click run), `review` (surfaces in reviewers' **Needs you** inbox; self-approval is refused), or `independent_review` (required for production `infra.plan`; reviewer must belong to `independentReview` and not `allow`) |
+| `capabilities.<id>.review` / `independentReview` | OIDC groups permitted to approve `review` or `independent_review` bindings |
 | `capabilities.<id>.outcomes` / `workflows` | Optional filters restricting the check to specific task outcomes or workflows |
+| `capabilityEvents` | Allowlisted system principals (e.g. RunLore) allowed to trigger pre-authorized read-only diagnostics via `POST /v1/capability-events` |
+| `capabilityAuditExport` | Optional HTTPS sink (`endpoint`, `signingSecretFile`, `interval`, `batchSize`) fed from the bounded `capability_audit_outbox` table |
 | `capabilityServer.previewKeyFile` | Mounted HMAC key (>= 16 bytes) shared across factory replicas to sign short-lived browser action previews |
+
+### Supported operations
+
+| Operation | Output schema | Commit SHA pinned | Production |
+|---|---|---|---|
+| `database.health` | `health-status-v1` (`normal`, `above_threshold`, `no_data`) | No | Allowed (`preauthorized` or `review`) |
+| `logs.read` | `log-summary-v1` (`normal`, `errors_detected`, `no_data` + `matchCount`) | No | Requires `review` or `independent_review` |
+| `infra.plan` | `plan-summary-v1` (`no_changes`, `changes_planned`, `error` + counts) | Yes (40-hex head SHA) | Requires `independent_review` |
+| `integration.test` | `test-summary-v1` (`passed`, `failed`, `errored` + counts) | Yes (40-hex head SHA) | Denied |
 
 Operational tuning that does not widen trust — adjusting thresholds on the provider or tightening
 durations and call limits — keeps the same binding ID. Trust-widening changes (repository, target,

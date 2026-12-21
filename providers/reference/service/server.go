@@ -18,9 +18,19 @@ import (
 	"github.com/Smana/maku/providers/reference/diagnostics"
 )
 
-// Executor runs one redeemed capability operation within its lease-bounded context.
+// Executor runs one redeemed database.health operation within its lease-bounded context.
 type Executor interface {
 	RunHealth(ctx context.Context, d capwire.Dispatch) (diagnostics.ExecuteResult, error)
+}
+
+// LogsExecutor runs one redeemed logs.read operation within its lease-bounded context.
+type LogsExecutor interface {
+	RunLogs(ctx context.Context, d capwire.Dispatch) (diagnostics.ExecuteResult, error)
+}
+
+// ValidationExecutor runs one redeemed isolated infra.plan or integration.test job.
+type ValidationExecutor interface {
+	RunValidation(ctx context.Context, d capwire.Dispatch) (diagnostics.ExecuteResult, error)
 }
 
 // Server serves the provider mTLS HTTP contract: POST /v1/operations, GET /v1/operations/{id},
@@ -29,6 +39,8 @@ type Server struct {
 	Config        *config.Config
 	Redeemer      Redeemer
 	Executor      Executor
+	Logs          LogsExecutor
+	Validation    ValidationExecutor
 	Journal       *Journal
 	Evidence      *EvidenceStore
 	Now           func() time.Time
@@ -149,7 +161,30 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 			if s.Journal.IsGrantCancelled(d.GrantID) || ctx.Err() != nil {
 				return capwire.Result{OperationID: d.OperationID, State: capwire.OpCancelled, Reason: "cancelled"}, nil
 			}
-			execRes, err := s.Executor.RunHealth(ctx, d)
+			var execRes diagnostics.ExecuteResult
+			var err error
+			switch d.Scope.Operation {
+			case capwire.OpDatabaseHealth:
+				if s.Executor == nil {
+					err = errors.New("database.health executor not configured")
+				} else {
+					execRes, err = s.Executor.RunHealth(ctx, d)
+				}
+			case capwire.OpLogsRead:
+				if s.Logs == nil {
+					err = errors.New("logs.read executor not configured")
+				} else {
+					execRes, err = s.Logs.RunLogs(ctx, d)
+				}
+			case capwire.OpInfraPlan, capwire.OpIntegrationTest:
+				if s.Validation == nil {
+					err = errors.New("validation executor not configured")
+				} else {
+					execRes, err = s.Validation.RunValidation(ctx, d)
+				}
+			default:
+				err = errors.New("unsupported operation")
+			}
 			if err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 					return capwire.Result{OperationID: d.OperationID, State: capwire.OpCancelled, Reason: "lease_expired"}, nil
@@ -157,7 +192,11 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 				s.log().Warn("capability diagnostic failed", "op", d.OperationID, "target", d.Scope.Target)
 				return capwire.Result{OperationID: d.OperationID, State: capwire.OpFailed, Reason: "provider_error"}, nil
 			}
-			s.Evidence.Put(d.OperationID, execRes.RawEvidence, target.EvidenceTTL())
+			var evidencePayload any = execRes.RawEvidence
+			if len(execRes.RawBlob) > 0 {
+				evidencePayload = execRes.RawBlob
+			}
+			s.Evidence.Put(d.OperationID, evidencePayload, target.EvidenceTTL())
 			return capwire.Result{
 				OperationID:   d.OperationID,
 				State:         capwire.OpCompleted,

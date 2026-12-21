@@ -12,3 +12,6 @@ spec:
     {{- if .Values.credProvider.enabled }}
     - {name: credprovider, port: {{ .Values.credProvider.port }}, targetPort: credprovider, protocol: TCP}
     {{- end }}
+    {{- if .Values.capabilityServer.enabled }}
+    - {name: capabilities, port: {{ .Values.capabilityServer.port }}, targetPort: capabilities, protocol: TCP}
+    {{- end }}

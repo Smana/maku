@@ -1089,6 +1089,8 @@ type Config struct {
 	Learning LessonsConfig `json:"learning,omitzero"`
 	// Tracing is where the broker's spans go: the MCP servers', on POST /mcp and :8090.
 	Tracing TracingConfig `json:"tracing,omitzero"`
+	// CapabilityAuditExport configures optional outbound HTTPS export of capability_audit_outbox batches.
+	CapabilityAuditExport fconfig.CapabilityAuditExport `json:"capabilityAuditExport,omitzero"`
 }
 
 // LessonsConfig configures repository lessons (learning.enabled).
@@ -1467,6 +1469,18 @@ func (c *Config) Validate() error {
 	// no promotion page (policyWorkflow) rather than refusing to start.
 	if c.PolicyManagement.Stage == fconfig.StageManage && c.FactoryURL == "" {
 		errs = append(errs, errors.New("policyManagement.stage manage needs factoryURL: promotion serves the factory's GET /v1/policy/evidence"))
+	}
+	if c.CapabilityAuditExport.Endpoint != "" {
+		u, err := url.Parse(c.CapabilityAuditExport.Endpoint)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			errs = append(errs, fmt.Errorf("capabilityAuditExport.endpoint: %q must be an https:// URL without embedded credentials", c.CapabilityAuditExport.Endpoint))
+		}
+		if c.CapabilityAuditExport.BatchSize < 0 || c.CapabilityAuditExport.BatchSize > 500 {
+			errs = append(errs, fmt.Errorf("capabilityAuditExport.batchSize: %d must be between 0 and 500", c.CapabilityAuditExport.BatchSize))
+		}
+		if c.CapabilityAuditExport.Interval.Duration < 0 {
+			errs = append(errs, fmt.Errorf("capabilityAuditExport.interval: %s must be non-negative", c.CapabilityAuditExport.Interval.Duration))
+		}
 	}
 	return errors.Join(errs...)
 }

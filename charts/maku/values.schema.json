@@ -205,6 +205,7 @@
         "suspend": {"description": "The broker's suspend block, verbatim (EX9).", "type": "object"},
         "policyManagement": {"description": "The factory's merge-policy switches, verbatim (EX9).", "type": "object"},
         "coordination": {"description": "The factory's coordination switch, verbatim (EX9).", "type": "object"},
+        "capabilityAuditExport": {"description": "Optional outbound HTTPS exporter for capability_audit_outbox batches.", "type": "object"},
         "webhooks": {
           "description": "Room-event subscribers (EX9): the broker's entries plus existingSecret, key and networkPolicy.",
           "type": "array",

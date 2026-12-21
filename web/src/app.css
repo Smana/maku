@@ -2484,6 +2484,7 @@ button.secondary:hover { color: var(--foreground); }
 .cap-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; }
 .cap-meta dt { font-weight: 500; }
 .cap-meta dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
-.cap-finding-status.st-normal { color: var(--success-text); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
-.cap-finding-status.st-above_threshold { color: var(--warning-foreground); border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
+.cap-finding-status.st-normal, .cap-finding-status.st-passed, .cap-finding-status.st-no_changes { color: var(--success-text); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
+.cap-finding-status.st-above_threshold, .cap-finding-status.st-errors_detected, .cap-finding-status.st-changes_planned { color: var(--warning-foreground); border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
+.cap-finding-status.st-failed, .cap-finding-status.st-errored, .cap-finding-status.st-error { color: var(--destructive-text); border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }
 .cap-finding-status.st-no_data { color: var(--muted-foreground); }

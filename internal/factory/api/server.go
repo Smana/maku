@@ -339,6 +339,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc(CapabilitiesRoute, s.capabilityAction)
 	mux.HandleFunc(PendingCapabilitiesRoute, s.pendingCapabilities)
+	mux.HandleFunc(CapabilityEventsRoute, s.capabilityEvent)
 	return mux
 }
 

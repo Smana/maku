@@ -19,6 +19,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
@@ -244,9 +245,40 @@ func (r *factoryCapabilityRechecker) Recheck(ctx context.Context, g capwire.Gran
 	return b, nil
 }
 
-// wireFactoryCapabilities attaches the capability coordinator, API backend, and optional mTLS
-// listener when capability bindings or a capabilityServer are configured. Returns nil listener
-// when capabilityServer.listen is unset.
+// capabilityRecoverer runs Coordinator.Recover periodically on the elected leader to expire
+// past-deadline grants and reconcile uncertain provider operations.
+type capabilityRecoverer struct {
+	coord *capability.Coordinator
+	every time.Duration
+	log   *slog.Logger
+}
+
+// NeedLeaderElection returns true so only one replica runs the recovery sweep.
+func (*capabilityRecoverer) NeedLeaderElection() bool { return true }
+
+// Start runs the recovery sweep on a ticker until ctx is cancelled.
+func (r *capabilityRecoverer) Start(ctx context.Context) error {
+	every := r.every
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			if err := r.coord.Recover(ctx); err != nil && r.log != nil {
+				r.log.Warn("capability recovery sweep failed", "err", err)
+			}
+		}
+	}
+}
+
+// wireFactoryCapabilities attaches the capability coordinator, API backend, leader recovery sweep,
+// live-publish re-enrollment, and optional mTLS listener when capability bindings or a
+// capabilityServer are configured.
 func wireFactoryCapabilities(
 	ctx context.Context,
 	cfg *config.Config,
@@ -260,7 +292,7 @@ func wireFactoryCapabilities(
 	groups policy.Groups,
 	apiSrv *api.Server,
 	log *slog.Logger,
-) *factoryCapabilityListener {
+) []manager.Runnable {
 	if cfg == nil || broker == nil || (len(cfg.Capabilities) == 0 && cfg.CapabilityServer.Listen == "") {
 		return nil
 	}
@@ -280,6 +312,11 @@ func wireFactoryCapabilities(
 		Logger:      log,
 	}
 	enrollConfiguredCapabilities(ctx, cfg, broker.EnrollCapability, log)
+	if sub, ok := live.(interface{ Subscribe(func(*config.Config)) }); ok {
+		sub.Subscribe(func(next *config.Config) {
+			enrollConfiguredCapabilities(ctx, next, broker.EnrollCapability, log)
+		})
+	}
 	var previewKey func() ([]byte, error)
 	if cfg.CapabilityServer.PreviewKeyFile != "" {
 		previewKey = api.FilePreviewKey(cfg.CapabilityServer.PreviewKeyFile)
@@ -320,5 +357,10 @@ func wireFactoryCapabilities(
 		PreviewKey:   previewKey,
 		Issuer:       func() string { return live.Current().API.HumanIssuer },
 	}
-	return buildCapabilityListener(cfg, coord, log)
+	var out []manager.Runnable
+	out = append(out, &capabilityRecoverer{coord: coord, every: 30 * time.Second, log: log})
+	if ln := buildCapabilityListener(cfg, coord, log); ln != nil {
+		out = append(out, ln)
+	}
+	return out
 }

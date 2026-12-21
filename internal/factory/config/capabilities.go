@@ -30,21 +30,41 @@ type CapabilityTarget struct {
 // CapabilityBinding lets one listed repository request one bounded operation on a registered target.
 // Built-in operations supply safe defaults for approval, output, audience, and limits.
 type CapabilityBinding struct {
-	Repository     string   `json:"repository"`
-	Target         string   `json:"target"`
-	Operation      string   `json:"operation"`
-	Allow          []string `json:"allow,omitempty"`
-	AllowUsers     []string `json:"allowUsers,omitempty"`
-	Approval       string   `json:"approval,omitempty"`
-	Review         []string `json:"review,omitempty"`
-	Outcomes       []string `json:"outcomes,omitempty"`
-	Workflows      []string `json:"workflows,omitempty"`
-	Output         string   `json:"output,omitempty"`
-	Audience       string   `json:"audience,omitempty"`
-	MaxDuration    Duration `json:"maxDuration,omitzero"`
-	MaxCalls       int      `json:"maxCalls,omitempty"`
-	MaxConcurrent  int      `json:"maxConcurrent,omitempty"`
-	MaxResultBytes int      `json:"maxResultBytes,omitempty"`
+	Repository        string   `json:"repository"`
+	Target            string   `json:"target"`
+	Operation         string   `json:"operation"`
+	Allow             []string `json:"allow,omitempty"`
+	AllowUsers        []string `json:"allowUsers,omitempty"`
+	Approval          string   `json:"approval,omitempty"`
+	Review            []string `json:"review,omitempty"`
+	IndependentReview []string `json:"independentReview,omitempty"`
+	Outcomes          []string `json:"outcomes,omitempty"`
+	Workflows         []string `json:"workflows,omitempty"`
+	Output            string   `json:"output,omitempty"`
+	Audience          string   `json:"audience,omitempty"`
+	MaxDuration       Duration `json:"maxDuration,omitzero"`
+	MaxCalls          int      `json:"maxCalls,omitempty"`
+	MaxConcurrent     int      `json:"maxConcurrent,omitempty"`
+	MaxResultBytes    int      `json:"maxResultBytes,omitempty"`
+}
+
+// CapabilityEventRule maps an allowlisted automated event sender (e.g. RunLore) to a
+// pre-authorized, read-only diagnostic binding.
+type CapabilityEventRule struct {
+	Principal  string   `json:"principal"`
+	BindingID  string   `json:"bindingID"`
+	AlertNames []string `json:"alertNames,omitempty"`
+}
+
+// CapabilityAuditExport configures the optional HTTPS sink for external capability audit export.
+type CapabilityAuditExport struct {
+	Endpoint          string   `json:"endpoint,omitempty"`
+	CAFile            string   `json:"caFile,omitempty"`
+	ClientCertFile    string   `json:"clientCertFile,omitempty"`
+	ClientKeyFile     string   `json:"clientKeyFile,omitempty"`
+	SigningSecretFile string   `json:"signingSecretFile,omitempty"`
+	Interval          Duration `json:"interval,omitzero"`
+	BatchSize         int      `json:"batchSize,omitempty"`
 }
 
 // CapabilityServer configures the optional factory mTLS listener for provider redemption and
@@ -66,7 +86,7 @@ var (
 	}
 	validBindingKeys = map[string]bool{
 		"repository": true, "target": true, "operation": true,
-		"allow": true, "allowUsers": true, "approval": true, "review": true,
+		"allow": true, "allowUsers": true, "approval": true, "review": true, "independentReview": true,
 		"outcomes": true, "workflows": true, "output": true, "audience": true,
 		"maxDuration": true, "maxCalls": true, "maxConcurrent": true, "maxResultBytes": true,
 	}
@@ -203,7 +223,17 @@ func (c *Config) applyCapabilityDefaults() {
 			continue
 		}
 		if b.Approval == "" {
-			b.Approval = capwire.ApprovalPreauthorized
+			t := c.CapabilityTargets[b.Target]
+			switch {
+			case b.Operation == capwire.OpInfraPlan && t.Environment == capwire.EnvProduction:
+				b.Approval = capwire.ApprovalIndependentReview
+			case (b.Operation == capwire.OpInfraPlan || b.Operation == capwire.OpIntegrationTest) && t.Environment == capwire.EnvStaging:
+				b.Approval = capwire.ApprovalReview
+			case b.Operation == capwire.OpLogsRead && t.Environment == capwire.EnvProduction:
+				b.Approval = capwire.ApprovalReview
+			default:
+				b.Approval = capwire.ApprovalPreauthorized
+			}
 		}
 		if b.Output == "" {
 			b.Output = spec.DefaultOutput
@@ -287,8 +317,19 @@ func (c *Config) validateCapabilities(seenRepo map[string]bool, bad func(string,
 		}
 		spec, ok := capwire.LookupOperation(b.Operation)
 		if !ok {
-			bad("capabilities.%s.operation: unsupported v1 operation %q", id, b.Operation)
+			bad("capabilities.%s.operation: unsupported operation %q", id, b.Operation)
 			continue
+		}
+		if t, hasTarget := c.CapabilityTargets[b.Target]; hasTarget {
+			if t.Environment == capwire.EnvProduction && !spec.AllowProduction {
+				bad("capabilities.%s: operation %s is not permitted in production", id, b.Operation)
+			}
+			if t.Environment == capwire.EnvProduction && b.Operation == capwire.OpInfraPlan && b.Approval != capwire.ApprovalIndependentReview {
+				bad("capabilities.%s: production infra.plan requires approval: independent_review", id)
+			}
+			if t.Environment == capwire.EnvProduction && b.Operation == capwire.OpLogsRead && b.Approval == capwire.ApprovalPreauthorized {
+				bad("capabilities.%s: production logs.read requires approval: review or independent_review", id)
+			}
 		}
 		if len(b.Allow) == 0 && len(b.AllowUsers) == 0 {
 			bad("capabilities.%s: allow or allowUsers must name at least one group or user", id)
@@ -314,8 +355,17 @@ func (c *Config) validateCapabilities(seenRepo map[string]bool, bad func(string,
 					bad("capabilities.%s.review: empty group name", id)
 				}
 			}
+		case capwire.ApprovalIndependentReview:
+			if len(b.IndependentReview) == 0 {
+				bad("capabilities.%s.independentReview: required when approval is independent_review", id)
+			}
+			for _, g := range b.IndependentReview {
+				if strings.TrimSpace(g) == "" {
+					bad("capabilities.%s.independentReview: empty group name", id)
+				}
+			}
 		default:
-			bad("capabilities.%s.approval: %q must be preauthorized or review", id, b.Approval)
+			bad("capabilities.%s.approval: %q must be preauthorized, review, or independent_review", id, b.Approval)
 		}
 		for _, o := range b.Outcomes {
 			if !ValidOutcome(o) {
@@ -355,6 +405,33 @@ func (c *Config) validateCapabilities(seenRepo map[string]bool, bad func(string,
 			bad("capabilityServer.clientCAFile is required when capabilityServer.listen is set")
 		}
 	}
+
+	for i, ev := range c.CapabilityEvents {
+		if strings.TrimSpace(ev.Principal) == "" {
+			bad("capabilityEvents[%d].principal: required", i)
+		}
+		b, ok := c.Capabilities[ev.BindingID]
+		if !ok {
+			bad("capabilityEvents[%d].bindingID: unknown binding %q", i, ev.BindingID)
+			continue
+		}
+		if b.Approval != capwire.ApprovalPreauthorized {
+			bad("capabilityEvents[%d].bindingID: %q must use approval: preauthorized", i, ev.BindingID)
+		}
+		if spec, ok := capwire.LookupOperation(b.Operation); !ok || spec.RequiresCommit {
+			bad("capabilityEvents[%d].bindingID: %q must be a read-only diagnostic operation", i, ev.BindingID)
+		}
+	}
+
+	if c.CapabilityAuditExport.Endpoint != "" {
+		u, err := url.Parse(c.CapabilityAuditExport.Endpoint)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			bad("capabilityAuditExport.endpoint: %q must be an https:// URL without embedded credentials", c.CapabilityAuditExport.Endpoint)
+		}
+		if c.CapabilityAuditExport.BatchSize < 0 || c.CapabilityAuditExport.BatchSize > 500 {
+			bad("capabilityAuditExport.batchSize: %d must be between 0 and 500", c.CapabilityAuditExport.BatchSize)
+		}
+	}
 }
 
 // Capability resolves a single configured capability binding by versioned ID.
@@ -388,19 +465,20 @@ func (c *Config) Capability(id string) (capwire.Binding, bool) {
 			MaxConcurrent:     t.MaxConcurrent,
 			EvidenceRetention: t.EvidenceRetention.Duration,
 		},
-		Operation:      b.Operation,
-		Allow:          slices.Clone(b.Allow),
-		AllowUsers:     slices.Clone(b.AllowUsers),
-		Approval:       b.Approval,
-		Review:         slices.Clone(b.Review),
-		Outcomes:       slices.Clone(b.Outcomes),
-		Workflows:      slices.Clone(b.Workflows),
-		Output:         b.Output,
-		Audience:       b.Audience,
-		MaxDuration:    b.MaxDuration.Duration,
-		MaxCalls:       b.MaxCalls,
-		MaxConcurrent:  b.MaxConcurrent,
-		MaxResultBytes: b.MaxResultBytes,
+		Operation:         b.Operation,
+		Allow:             slices.Clone(b.Allow),
+		AllowUsers:        slices.Clone(b.AllowUsers),
+		Approval:          b.Approval,
+		Review:            slices.Clone(b.Review),
+		IndependentReview: slices.Clone(b.IndependentReview),
+		Outcomes:          slices.Clone(b.Outcomes),
+		Workflows:         slices.Clone(b.Workflows),
+		Output:            b.Output,
+		Audience:          b.Audience,
+		MaxDuration:       b.MaxDuration.Duration,
+		MaxCalls:          b.MaxCalls,
+		MaxConcurrent:     b.MaxConcurrent,
+		MaxResultBytes:    b.MaxResultBytes,
 	}, true
 }
 

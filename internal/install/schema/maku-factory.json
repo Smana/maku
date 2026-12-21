@@ -151,6 +151,56 @@
           }
         }
       }
+    },
+    "capabilityServer": {
+      "description": "Optional mTLS capability server (:8444) for isolated cloud capability providers.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {"type": "string"}
+          }
+        },
+        "clientCA": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "configMapName": {"type": "string"},
+            "key": {"type": "string"}
+          }
+        },
+        "clientCert": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {"type": "string"}
+          }
+        },
+        "previewKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {"type": "string"},
+            "key": {"type": "string"}
+          }
+        },
+        "providerSelector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {"type": "string"},
+            "podLabels": {
+              "type": "object",
+              "additionalProperties": {"type": "string"}
+            }
+          }
+        }
+      }
     }
   }
 }

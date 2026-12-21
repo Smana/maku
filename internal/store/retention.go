@@ -160,5 +160,15 @@ func (s *Store) PurgeExpiredCapabilities(ctx context.Context) (int64, error) {
 		  AND (grant_id = '' OR grant_id NOT IN (SELECT grant_id FROM capability_grants))`); err != nil {
 		return 0, err
 	}
+	var outboxExists bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('public.capability_audit_outbox') IS NOT NULL`).Scan(&outboxExists); err != nil {
+		return 0, err
+	}
+	if outboxExists {
+		if _, err := tx.Exec(ctx, `DELETE FROM capability_audit_outbox
+			WHERE delivered_at IS NOT NULL AND delivered_at < now() - interval '14 days'`); err != nil {
+			return 0, err
+		}
+	}
 	return tag.RowsAffected(), tx.Commit(ctx)
 }
