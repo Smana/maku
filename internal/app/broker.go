@@ -195,6 +195,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	purgedCaps, err := st.PurgeExpiredCapabilities(ctx)
+	log.Info("purged expired capabilities", "capabilities", purgedCaps)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	return nil
 }
 
@@ -424,10 +429,13 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.Recommendations = st // the Recommended section and the outcome lines (run skills plan 4)
 	humans.RecPasses = st
 	humans.FindMore = findMore(cfg)
-	if cfg.FactoryURL != "" { // the default branch's skills, read with each human's own token
-		humans.SkillCatalogue = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+	if cfg.FactoryURL != "" { // the default branch's skills and isolated cloud capabilities, read with each human's own token
+		factoryClient := runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+		humans.SkillCatalogue = factoryClient
+		humans.Capabilities = factoryClient
 		humans.LocalSkills = localSkillReads(cfg)
 	}
+	api.Capabilities, api.CapabilityClient = st, fconfig.PrincipalFactory
 	if cfg.Human.ApprovalMemory { // merge policy stage 5: the grants' human door, and the factory's routes
 		humans.Grants = st
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory

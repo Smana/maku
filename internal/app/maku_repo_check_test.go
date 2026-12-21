@@ -153,6 +153,12 @@ func TestRepoCheck(t *testing.T) {
 		"a factory without the filter": {with(healthy, func(w *fakeWorld) {
 			w.checks = append(factoryResults(), preflight.Result{Check: "oidc", Outcome: preflight.Pass})
 		}), 1, "the factory answered checks for every repository"},
+		"capabilities opted in": {with(healthy, func(w *fakeWorld) {
+			w.gh.fence = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\ncapabilities:\n  - prod-rds-health-v1\n") + `"}`}
+		}), 0, "PASS  capabilities   opted in to 1 binding(s): prod-rds-health-v1"},
+		"capabilities invalid": {with(healthy, func(w *fakeWorld) {
+			w.gh.fence = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\ncapabilities:\n  - prod-rds-health-v1\n  - prod-rds-health-v1\n") + `"}`}
+		}), 1, "FAIL  capabilities   .github/agent-factory.yaml:"},
 	}
 	for name, c := range cases {
 		out, code := runRepoCheck(t, c.world, "acme/my-service")

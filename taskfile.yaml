@@ -24,6 +24,7 @@ tasks:
       - task: names
       - task: slackdeps
       - task: scripts
+      - task: providers:test
       - task: ui:test
       - task: ui:check
 
@@ -31,6 +32,11 @@ tasks:
     desc: Every .go file opens with the SPDX license line.
     cmds:
       - hack/spdx.sh
+
+  providers:test:
+    desc: Run race tests for the isolated reference capability provider module.
+    cmds:
+      - go -C providers/reference test -race -count=1 ./...
 
   tidy:
     desc: Fail if go.mod or go.sum would change under go mod tidy.

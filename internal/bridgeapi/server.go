@@ -153,6 +153,9 @@ type Server struct {
 	// system:factory); either unset refuses them.
 	Grants      Grants
 	GrantClient string
+	// Capabilities serves the factory-only external capability ledger routes over :8443.
+	Capabilities     Capabilities
+	CapabilityClient string
 	// OutputClient is the one system principal the outputs route serves (the factory,
 	// system:factory, hardening HR2); unset refuses it.
 	OutputClient string
@@ -225,6 +228,13 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/grants/lookup", s.bounded(maxGrantBody, s.grantLookup))
 	mux.HandleFunc("POST /v1/grants/{id}/use", s.bounded(maxGrantBody, s.grantUse))
 	mux.HandleFunc("POST /v1/grants/{id}/disable", s.bounded(maxGrantBody, s.grantDisable))
+	mux.HandleFunc("POST /v1/capabilities/enroll", s.bounded(maxCapabilityBody, s.capEnroll))
+	mux.HandleFunc("POST /v1/capabilities/propose", s.bounded(maxCapabilityBody, s.capPropose))
+	mux.HandleFunc("POST /v1/capabilities/get", s.bounded(maxCapabilityBody, s.capGet))
+	mux.HandleFunc("POST /v1/capabilities/move", s.bounded(maxCapabilityBody, s.capMove))
+	mux.HandleFunc("POST /v1/capabilities/open", s.bounded(maxCapabilityBody, s.capOpen))
+	mux.HandleFunc("POST /v1/capabilities/by-room", s.bounded(maxCapabilityBody, s.capByRoom))
+	mux.HandleFunc("POST /v1/capabilities/release", s.bounded(maxCapabilityBody, s.capRelease))
 	mux.HandleFunc("POST /v1/events/routine-paused", s.bounded(maxRoutinePausedBody, s.routinePaused))
 	mux.HandleFunc("POST /v1/events/project-updated", s.bounded(maxProjectUpdatedBody, s.projectUpdated))
 	mux.HandleFunc("POST /v1/lessons", s.bounded(maxLessonBody, s.teachLesson))

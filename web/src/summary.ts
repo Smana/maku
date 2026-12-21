@@ -13,6 +13,18 @@ import { ago as durationAgo } from "./duration";
 
 export interface RunModel { run: string; model?: string; effort?: string }
 export interface RunSkills { run: string; role?: string; commit?: string; loaded: string[]; offered: number; stoppedAfterLoad?: string[] }
+export interface CapabilityFinding {
+  seq: number;
+  at: string;
+  grantID: string;
+  operationID: string;
+  bindingID: string;
+  operation: string;
+  target: string;
+  environment: string;
+  status: string;
+  sentence: string;
+}
 
 export interface FlowNode {
   run: string; persona: string; role: string; round: number;
@@ -144,13 +156,14 @@ export interface Summary {
   // A hold (N3): a factory task waits on the viewer's hold on this room; id is its wait reason.
   runs?: { id: string; role: string; provenance?: { servedModels?: string[] } }[]; // the task's run history, oldest first
   skills?: RunSkills[]; // each run's offered and loaded skills, oldest first (D13)
-  // needs/v1's eight kinds, in the order the broker lists them (CD21). The panel's list is the needs
+  capabilities?: CapabilityFinding[]; // broker-released cloud capability findings, oldest first
+  // needs/v1's kinds, in the order the broker lists them (CD21). The panel's list is the needs
   // route's (needs.ts, /api/needs); these entries stand in until that read answers, and stay if it
   // fails, so the parts rendered here are the ones a summary has always carried.
   // question: a task the scoper bounced waits on its issue's author (scoper SC8); id is the issue
   // number, url the issue, author its author's GitHub login. approve: a merge need a maintainer's
   // approval settles (approveToMerge).
-  needsYou: { kind: "plan_confirmation" | "plan_review" | "approval" | "question" | "mention" | "merge" | "review" | "failed_check" | "recovery" | "hold";
+  needsYou: { kind: "plan_confirmation" | "plan_review" | "approval" | "capability_approval" | "question" | "mention" | "merge" | "review" | "failed_check" | "recovery" | "hold";
     type?: string; act?: string;
     id: string; what: string; head?: string; deadline?: string; url: string; author?: string; approve?: boolean;
     deeper?: { workflow: string; ceilingMicroUSD?: number }; retryHeld?: boolean }[];
@@ -189,7 +202,7 @@ export function changesSummary(e: RoomEvent): boolean {
   const kind = e.payload?.kind;
   switch (e.type) {
     case "state_changed": return kind === "task" || kind === "room_phase" || kind === "limit" || kind === "run_phase" || kind === "queued_removed" || kind === "queued_consumed";
-    case "message": return (kind !== "team_comment" && e.actor?.kind === "human") || e.payload?.delivery === "queued" || kind === "progress" || kind === "checks_result" || kind === "review_verdict" || kind === "judge_verdict" || kind === "task_amended" || kind === "skills_pinned" || kind === "skill_loaded";
+    case "message": return (kind !== "team_comment" && e.actor?.kind === "human") || e.payload?.delivery === "queued" || kind === "progress" || kind === "checks_result" || kind === "review_verdict" || kind === "judge_verdict" || kind === "task_amended" || kind === "skills_pinned" || kind === "skill_loaded" || kind === "capability_finding";
     case "handoff": case "participant": case "screenshot": return true;
     case "approval_requested": case "approval_decided": return true;
   }

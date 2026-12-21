@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maku-cap-provider-prod
+  namespace: maku-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: maku-cap-provider
+      maku.ogenki.io/environment: production
+  policyTypes:
+    - Ingress
+  ingress:
+    # Permit inbound mTLS strictly from maku-factory; coding sandboxes have zero ingress.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: maku-factory
+      ports:
+        - protocol: TCP
+          port: 8443

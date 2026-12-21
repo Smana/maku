@@ -1035,6 +1035,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		return c.gh
 	}
 	apiSrv.Tasks = mgr.GetClient()
+	if capLn := wireFactoryCapabilities(ctx, cfg, live, broker, conns, mgr.GetClient(), ns, stopped, access, groups, apiSrv, log); capLn != nil {
+		runnables = append(runnables, capLn)
+	}
 	wired := &wiring{log: log, conns: conns, pollers: pollers, m: m, routineState: routineState, kick: fenced.Kick}
 	// Plan 4: the skill scan, off unless skillScan.enabled; leader-only, through the uncached client
 	// (the Role grants Jobs and the deny policy by name, never a list or watch).

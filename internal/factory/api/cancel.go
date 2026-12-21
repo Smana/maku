@@ -10,6 +10,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/envelope"
 )
 
@@ -119,6 +120,7 @@ func (s *Server) cancelTask(w http.ResponseWriter, r *http.Request) {
 		t.Annotations[factoryv1.AnnotationStop] = value
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
+			s.cancelTaskCapabilities(ctx, taskRoomID(t), capwire.Subject{Issuer: s.capIssuer(), Sub: p.Sub, Kind: "human"})
 			reply(w, http.StatusOK, ActResult{Result: result})
 			return
 		}

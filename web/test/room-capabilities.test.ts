@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from "vitest";
+import type { CapabilityView } from "../src/api";
+import { mountCapabilities } from "../src/room-capabilities";
+import { needCard, needType } from "../src/needs";
+
+function jsonResp(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+describe("room capabilities panel", () => {
+  it("stays hidden when no capabilities are available for the viewer", async () => {
+    const host = document.createElement("section");
+    const get = vi.fn(async () => jsonResp({ actions: [], grants: [] }));
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch });
+    await ctrl.refresh("human:bob|collaborator|human:bob|Open");
+    expect(host.hidden).toBe(true);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a pre-authorized check in one click and deduplicates rapid double clicks", async () => {
+    const host = document.createElement("section");
+    let resolveRun!: (r: Response) => void;
+    const preview = {
+      kind: "request" as const,
+      requestID: "req_1",
+      room: "r1234567",
+      bindingID: "prod-rds-health",
+      expiresAt: "2026-12-21T15:00:00Z",
+      proof: "abc123",
+    };
+    const initial: CapabilityView = {
+      actions: [{
+        bindingID: "prod-rds-health",
+        operation: "database.health",
+        target: "prod-orders-db",
+        environment: "prod",
+        approval: "preauthorized",
+        actionLabel: "Check database health",
+        summary: "Read CPU, connections, memory, and storage on prod-orders-db.",
+        audience: "room-history-v1",
+        preview,
+      }],
+      grants: [],
+    };
+    const after: CapabilityView = {
+      actions: [{
+        ...initial.actions[0],
+        preview: undefined,
+        disabledReason: "Already ran (1/1 calls used).",
+      }],
+      grants: [],
+      message: "Check complete — finding posted to the room.",
+    };
+
+    const calls: string[] = [];
+    const get = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { kind: string };
+      calls.push(body.kind);
+      if (body.kind === "list") return Promise.resolve(jsonResp(initial));
+      return new Promise<Response>((res) => { resolveRun = res; });
+    });
+
+    const onUpdated = vi.fn();
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch, onUpdated });
+    await ctrl.refresh("human:alice|driver|human:alice|Open");
+
+    expect(host.hidden).toBe(false);
+    const btn = host.querySelector<HTMLButtonElement>('button[data-act="cap-run"]')!;
+    expect(btn.textContent).toBe("Check database health");
+    expect(btn.disabled).toBe(false);
+
+    // Double-click triggers only one request POST.
+    btn.click();
+    btn.click();
+    expect(calls).toEqual(["list", "request"]);
+
+    resolveRun(jsonResp(after));
+    await vi.waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+
+    expect(host.querySelector(".cap-notice")?.textContent).toBe("Check complete — finding posted to the room.");
+    expect(host.querySelector(".cap-disabled-reason")?.textContent).toBe("Already ran (1/1 calls used).");
+    expect(host.querySelector<HTMLButtonElement>('button[data-act="cap-run"]')!.disabled).toBe(true);
+  });
+
+  it("drops a late preview response after driver handoff or identity change", async () => {
+    const host = document.createElement("section");
+    let resolveAlice!: (r: Response) => void;
+    let call = 0;
+    const get = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
+      call++;
+      if (call === 1) {
+        return new Promise<Response>((res, rej) => {
+          resolveAlice = res;
+          init?.signal?.addEventListener("abort", () => rej(new DOMException("Aborted", "AbortError")));
+        });
+      }
+      return Promise.resolve(jsonResp({ actions: [], grants: [] }));
+    });
+
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch });
+    const p1 = ctrl.refresh("human:alice|driver|human:alice|Open");
+    // Handoff to Bob before Alice's list resolves.
+    await ctrl.refresh("human:bob|driver|human:bob|Open");
+    // Even if Alice's old response tried to settle, it must never render.
+    resolveAlice(jsonResp({
+      actions: [{
+        bindingID: "prod-rds-health",
+        operation: "database.health",
+        target: "prod-orders-db",
+        environment: "prod",
+        approval: "preauthorized",
+        actionLabel: "Check database health",
+        summary: "Read health",
+        audience: "room-history-v1",
+        preview: { kind: "request", requestID: "req_stale", proof: "stale" },
+      }],
+      grants: [],
+    }));
+    await p1;
+
+    expect(host.hidden).toBe(true);
+    expect(host.querySelectorAll(".cap-action-card").length).toBe(0);
+  });
+
+  it("renders a pending review anchored at #capability-<id> with Approve, Decline, and collapsible details", async () => {
+    const host = document.createElement("section");
+    const reviewView: CapabilityView = {
+      actions: [],
+      grants: [{
+        grantID: "cap_rev_42",
+        bindingID: "prod-rds-reviewed",
+        operation: "database.health",
+        target: "prod-orders-db",
+        environment: "prod",
+        state: "pending",
+        version: 1,
+        callsSpent: 0,
+        maxCalls: 1,
+        requestedBy: "alice",
+        audience: "room-history-v1",
+        scopeDigest: "0123456789abcdef0123456789abcdef",
+        inputDigest: "fedcba9876543210",
+        expiresAt: "2026-12-21T15:00:00Z",
+        canApprove: true,
+        canStop: true,
+        approvePreview: { kind: "approve", grantID: "cap_rev_42", version: 1, requestID: "req_a", proof: "pa" },
+        rejectPreview: { kind: "reject", grantID: "cap_rev_42", version: 1, requestID: "req_r", proof: "pr" },
+      }],
+    };
+    const posted: string[] = [];
+    const get = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { kind: string };
+      posted.push(body.kind);
+      if (body.kind === "approve") return jsonResp({ actions: [], grants: [], message: "Approved — finding posted to the room." });
+      return jsonResp(reviewView);
+    });
+
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch });
+    await ctrl.refresh("human:carol|collaborator|human:alice|Open");
+
+    const card = host.querySelector<HTMLElement>("#capability-cap_rev_42")!;
+    expect(card).not.toBeNull();
+    expect(card.querySelector("details.cap-details")?.textContent).toContain("prod-rds-reviewed");
+    expect(ctrl.focus("cap_rev_42")).toBe(true);
+
+    const approve = card.querySelector<HTMLButtonElement>('button[data-act="cap-approve"]')!;
+    approve.click();
+    await vi.waitFor(() => expect(posted).toEqual(["list", "approve"]));
+  });
+
+  it("maps capability_approval to blocked in Needs you and wires Review in room focus hand", () => {
+    expect(needType("capability_approval")).toBe("blocked");
+    const focusCapability = vi.fn();
+    const card = needCard({
+      kind: "capability_approval",
+      id: "cap_rev_42",
+      what: "Approve check database health on prod-orders-db (prod)",
+      why: "Requested by alice in room r1234567",
+      url: "https://rooms.example/r/r1234567#capability-cap_rev_42",
+    }, { hands: { focusCapability } });
+
+    expect(card.dataset.type).toBe("blocked");
+    const btn = card.querySelector<HTMLButtonElement>('button[data-act="need-capability"]')!;
+    expect(btn.textContent).toBe("Review in room");
+    btn.click();
+    expect(focusCapability).toHaveBeenCalledWith("cap_rev_42");
+  });
+});
