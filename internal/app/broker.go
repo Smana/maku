@@ -501,6 +501,11 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		api.RoutinePaused = em
 		api.ProjectUpdated = em
 	}
+	if cfg.CapabilityAuditExport.Endpoint != "" {
+		if err := mgr.Add(newBrokerAuditExporter(cfg.CapabilityAuditExport, st, log)); err != nil {
+			return fmt.Errorf("room-broker: capability audit exporter: %w", err)
+		}
+	}
 	down := newDrainFlag(ctx)
 	ops := withPreflight(opsHandler(st.Ping, st.SchemaReady, boundedSync(rw.synced), down.Draining, exp.Handler()),
 		preflightOn(getenv), func() http.Handler {
