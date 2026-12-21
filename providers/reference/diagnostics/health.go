@@ -88,6 +88,7 @@ type ExecuteResult struct {
 	Finding       capwire.Finding
 	CorrelationID string
 	RawEvidence   Sample
+	RawBlob       []byte
 }
 
 // RunHealth verifies target isolation and executes the single-call fixed database.health read.

@@ -80,6 +80,16 @@ func Resolve(f Facts, now time.Time) (capwire.Grant, error) {
 	if f.Binding.Audience != capwire.AudienceRoomHistoryV1 {
 		return capwire.Grant{}, ErrDenied
 	}
+	spec, ok := capwire.LookupOperation(f.Binding.Operation)
+	if !ok {
+		return capwire.Grant{}, ErrDenied
+	}
+	if f.Binding.TargetSpec.Environment == capwire.EnvProduction && !spec.AllowProduction {
+		return capwire.Grant{}, ErrDenied
+	}
+	if spec.RequiresCommit && !capwire.ValidCommitSHA(f.Inputs["commit"]) {
+		return capwire.Grant{}, ErrDenied
+	}
 
 	// Verify the requested ID is opted in on the reviewed default branch and no opted-in ID is unknown.
 	if !slices.Contains(f.Proof.IDs, f.Binding.ID) {
@@ -162,10 +172,61 @@ func canRequest(subject capwire.Subject, binding capwire.Binding) bool {
 	return false
 }
 
+// ResolveEvent evaluates an automated event-intake trigger from an allowlisted system principal
+// against a pre-authorized, read-only diagnostic binding (never review or code-executing ops).
+func ResolveEvent(f Facts, now time.Time) (capwire.Grant, error) {
+	if f.KillSwitch {
+		return capwire.Grant{}, ErrUnavailable
+	}
+	if !f.ProofValid || f.Factory == "" || f.Proof.Factory != f.Factory {
+		return capwire.Grant{}, ErrDenied
+	}
+	if f.Subject.Kind != "system" || f.Subject.Issuer == "" || f.Subject.Sub == "" {
+		return capwire.Grant{}, ErrDenied
+	}
+	if !f.TaskLive || !f.RoomOpen {
+		return capwire.Grant{}, ErrDenied
+	}
+	spec, ok := capwire.LookupOperation(f.Binding.Operation)
+	if !ok || spec.RequiresCommit || f.Binding.Approval != capwire.ApprovalPreauthorized {
+		return capwire.Grant{}, ErrDenied
+	}
+	if !slices.Contains(f.Proof.IDs, f.Binding.ID) {
+		return capwire.Grant{}, ErrDenied
+	}
+	if f.Binding.MaxDuration <= 0 || f.Binding.MaxCalls < 1 || f.Binding.MaxConcurrent < 1 || f.Binding.MaxResultBytes < 1 {
+		return capwire.Grant{}, ErrDenied
+	}
+	expiresAt := now.UTC().Add(f.Binding.MaxDuration)
+	inputs := make(map[string]string, len(f.Inputs))
+	for k, v := range f.Inputs {
+		inputs[k] = v
+	}
+	return capwire.Grant{
+		Scope:          f.Scope,
+		Requester:      f.Subject,
+		Inputs:         inputs,
+		ScopeDigest:    capwire.ScopeDigest(f.Binding),
+		InputDigest:    capwire.InputDigest(f.Scope, inputs),
+		Approval:       capwire.ApprovalPreauthorized,
+		Output:         f.Binding.Output,
+		MaxDuration:    f.Binding.MaxDuration,
+		MaxCalls:       f.Binding.MaxCalls,
+		MaxConcurrent:  f.Binding.MaxConcurrent,
+		MaxResultBytes: f.Binding.MaxResultBytes,
+		ExpiresAt:      expiresAt,
+	}, nil
+}
+
 // CanReview reports whether subject belongs to binding's configured review groups.
+// Under independent_review, the reviewer must belong to independentReview and must NOT belong
+// to the binding's allow groups (enforcing independent cross-team/cross-account separation).
 func CanReview(subject capwire.Subject, binding capwire.Binding) bool {
 	if subject.Kind != "human" || subject.Sponsored || subject.Issuer == "" || subject.Sub == "" {
 		return false
+	}
+	if binding.Approval == capwire.ApprovalIndependentReview {
+		return subject.InAnyGroup(binding.IndependentReview) && !subject.InAnyGroup(binding.Allow)
 	}
 	return subject.InAnyGroup(binding.Review)
 }

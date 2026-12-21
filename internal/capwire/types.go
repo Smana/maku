@@ -14,16 +14,23 @@ import (
 	"time"
 )
 
-// Built-in v1 operations, finding schemas, audiences, environments, and approval modes.
+// Built-in operations, finding schemas, audiences, environments, and approval modes.
 const (
-	OpDatabaseHealth = "database.health"
+	OpDatabaseHealth  = "database.health"
+	OpLogsRead        = "logs.read"
+	OpInfraPlan       = "infra.plan"
+	OpIntegrationTest = "integration.test"
 
 	SchemaHealthStatusV1 = "health-status-v1"
+	SchemaLogSummaryV1   = "log-summary-v1"
+	SchemaPlanSummaryV1  = "plan-summary-v1"
+	SchemaTestSummaryV1  = "test-summary-v1"
 
 	AudienceRoomHistoryV1 = "room-history-v1"
 
-	ApprovalPreauthorized = "preauthorized"
-	ApprovalReview        = "review"
+	ApprovalPreauthorized     = "preauthorized"
+	ApprovalReview            = "review"
+	ApprovalIndependentReview = "independent_review"
 
 	EnvSandbox    = "sandbox"
 	EnvStaging    = "staging"
@@ -32,19 +39,26 @@ const (
 	StatusNormal         = "normal"
 	StatusAboveThreshold = "above_threshold"
 	StatusNoData         = "no_data"
+	StatusErrorsDetected = "errors_detected"
+	StatusNoChanges      = "no_changes"
+	StatusChangesPlanned = "changes_planned"
+	StatusError          = "error"
+	StatusPassed         = "passed"
+	StatusFailed         = "failed"
+	StatusErrored        = "errored"
 
 	MaxBindings         = 256
 	MaxRepoCapabilities = 32
 	MaxFileBytes        = 256 << 10
 
 	DefaultMaxDuration    = 5 * time.Minute
-	CeilingMaxDuration    = 15 * time.Minute
+	CeilingMaxDuration    = 20 * time.Minute
 	DefaultMaxCalls       = 1
 	CeilingMaxCalls       = 10
 	DefaultMaxConcurrent  = 1
 	CeilingMaxConcurrent  = 4
 	DefaultMaxResultBytes = 256
-	CeilingMaxResultBytes = 256
+	CeilingMaxResultBytes = 512
 
 	DefaultEvidenceRetention = 24 * time.Hour
 	MaxEvidenceRetention     = 7 * 24 * time.Hour
@@ -57,7 +71,14 @@ var (
 	nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// digestRE matches sha256:<64 lowercase hex>.
 	digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// commitSHARE matches a full 40-character lowercase Git commit SHA.
+	commitSHARE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
+
+// ValidCommitSHA reports whether s is a full 40-character lowercase hex Git commit SHA.
+func ValidCommitSHA(s string) bool {
+	return commitSHARE.MatchString(s)
+}
 
 // ValidID reports whether id is a valid versioned capability binding identifier (e.g. payments-health-v1).
 func ValidID(id string) bool {
@@ -90,6 +111,8 @@ type OperationSpec struct {
 	MaxCallsCeiling      int
 	DefaultMaxConcurrent int
 	MaxConcurrentCeiling int
+	RequiresCommit       bool
+	AllowProduction      bool
 	ActionLabel          string
 	SummaryTemplate      string
 }
@@ -100,13 +123,58 @@ var operations = map[string]OperationSpec{
 		DefaultOutput:        SchemaHealthStatusV1,
 		MaxResultBytes:       DefaultMaxResultBytes,
 		DefaultMaxDuration:   DefaultMaxDuration,
-		MaxDurationCeiling:   CeilingMaxDuration,
+		MaxDurationCeiling:   15 * time.Minute,
 		DefaultMaxCalls:      DefaultMaxCalls,
 		MaxCallsCeiling:      CeilingMaxCalls,
 		DefaultMaxConcurrent: DefaultMaxConcurrent,
 		MaxConcurrentCeiling: CeilingMaxConcurrent,
+		AllowProduction:      true,
 		ActionLabel:          "Investigate database health",
 		SummaryTemplate:      "Check %s database connections — shares normal, above threshold, or no data with this room.",
+	},
+	OpLogsRead: {
+		Name:                 OpLogsRead,
+		DefaultOutput:        SchemaLogSummaryV1,
+		MaxResultBytes:       512,
+		DefaultMaxDuration:   DefaultMaxDuration,
+		MaxDurationCeiling:   15 * time.Minute,
+		DefaultMaxCalls:      DefaultMaxCalls,
+		MaxCallsCeiling:      CeilingMaxCalls,
+		DefaultMaxConcurrent: DefaultMaxConcurrent,
+		MaxConcurrentCeiling: CeilingMaxConcurrent,
+		AllowProduction:      true,
+		ActionLabel:          "Check application logs",
+		SummaryTemplate:      "Check %s application logs — shares normal, errors detected, or no data with this room.",
+	},
+	OpInfraPlan: {
+		Name:                 OpInfraPlan,
+		DefaultOutput:        SchemaPlanSummaryV1,
+		MaxResultBytes:       512,
+		DefaultMaxDuration:   10 * time.Minute,
+		MaxDurationCeiling:   20 * time.Minute,
+		DefaultMaxCalls:      DefaultMaxCalls,
+		MaxCallsCeiling:      5,
+		DefaultMaxConcurrent: DefaultMaxConcurrent,
+		MaxConcurrentCeiling: 2,
+		RequiresCommit:       true,
+		AllowProduction:      true,
+		ActionLabel:          "Run infrastructure plan",
+		SummaryTemplate:      "Run an isolated Terraform/OpenTofu plan for %s — shares add/change/destroy counts with this room.",
+	},
+	OpIntegrationTest: {
+		Name:                 OpIntegrationTest,
+		DefaultOutput:        SchemaTestSummaryV1,
+		MaxResultBytes:       512,
+		DefaultMaxDuration:   10 * time.Minute,
+		MaxDurationCeiling:   20 * time.Minute,
+		DefaultMaxCalls:      DefaultMaxCalls,
+		MaxCallsCeiling:      5,
+		DefaultMaxConcurrent: DefaultMaxConcurrent,
+		MaxConcurrentCeiling: 2,
+		RequiresCommit:       true,
+		AllowProduction:      false,
+		ActionLabel:          "Run integration tests",
+		SummaryTemplate:      "Run isolated integration tests against %s — shares passed/failed/skipped counts with this room.",
 	},
 }
 
@@ -130,23 +198,24 @@ type Target struct {
 
 // Binding is a resolved platform capability binding for one repository.
 type Binding struct {
-	ID             string        `json:"id"`
-	Repository     string        `json:"repository"`
-	Target         string        `json:"target"`
-	TargetSpec     Target        `json:"targetSpec"`
-	Operation      string        `json:"operation"`
-	Allow          []string      `json:"allow,omitempty"`
-	AllowUsers     []string      `json:"allowUsers,omitempty"`
-	Approval       string        `json:"approval"`
-	Review         []string      `json:"review,omitempty"`
-	Outcomes       []string      `json:"outcomes,omitempty"`
-	Workflows      []string      `json:"workflows,omitempty"`
-	Output         string        `json:"output"`
-	Audience       string        `json:"audience"`
-	MaxDuration    time.Duration `json:"maxDuration"`
-	MaxCalls       int           `json:"maxCalls"`
-	MaxConcurrent  int           `json:"maxConcurrent"`
-	MaxResultBytes int           `json:"maxResultBytes"`
+	ID                string        `json:"id"`
+	Repository        string        `json:"repository"`
+	Target            string        `json:"target"`
+	TargetSpec        Target        `json:"targetSpec"`
+	Operation         string        `json:"operation"`
+	Allow             []string      `json:"allow,omitempty"`
+	AllowUsers        []string      `json:"allowUsers,omitempty"`
+	Approval          string        `json:"approval"`
+	Review            []string      `json:"review,omitempty"`
+	IndependentReview []string      `json:"independentReview,omitempty"`
+	Outcomes          []string      `json:"outcomes,omitempty"`
+	Workflows         []string      `json:"workflows,omitempty"`
+	Output            string        `json:"output"`
+	Audience          string        `json:"audience"`
+	MaxDuration       time.Duration `json:"maxDuration"`
+	MaxCalls          int           `json:"maxCalls"`
+	MaxConcurrent     int           `json:"maxConcurrent"`
+	MaxResultBytes    int           `json:"maxResultBytes"`
 }
 
 // Scope pins one capability request to a concrete repository, task, room, run, and target.

@@ -157,6 +157,10 @@ type Config struct {
 	Capabilities map[string]CapabilityBinding `json:"capabilities,omitempty"`
 	// CapabilityServer configures the optional mTLS listener for provider redemption and preview signing.
 	CapabilityServer CapabilityServer `json:"capabilityServer,omitzero"`
+	// CapabilityEvents maps allowlisted automated event senders (e.g. RunLore) to pre-authorized read-only diagnostics.
+	CapabilityEvents []CapabilityEventRule `json:"capabilityEvents,omitempty"`
+	// CapabilityAuditExport configures optional outbound HTTPS export of capability audit records.
+	CapabilityAuditExport CapabilityAuditExport `json:"capabilityAuditExport,omitzero"`
 	// SkillScan is the static scan of a skill pull request (plan 4): off unless enabled.
 	SkillScan SkillScan `json:"skillScan,omitzero"`
 	// Skills is the run-skills settings: the trusted sources a skill draft may adapt (plan 4, D48).

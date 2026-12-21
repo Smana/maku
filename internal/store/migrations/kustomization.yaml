@@ -47,6 +47,7 @@ configMapGenerator:
       - ./20261222130000_team_mentions.sql
       - ./20261222140000_chat_multiplayer.sql
       - ./20261223120000_capabilities.sql
+      - ./20261224120000_capability_audit_outbox.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

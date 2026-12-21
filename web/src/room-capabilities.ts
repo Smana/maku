@@ -20,6 +20,13 @@ const statusLabels: Record<string, string> = {
   normal: "Normal",
   above_threshold: "Above threshold",
   no_data: "No data",
+  errors_detected: "Errors detected",
+  no_changes: "No changes",
+  changes_planned: "Changes planned",
+  error: "Error",
+  passed: "Passed",
+  failed: "Failed",
+  errored: "Errored",
 };
 
 function friendlyError(err: unknown): string {
@@ -75,6 +82,12 @@ export function mountCapabilities(
     );
     if (item.approval === "review") {
       head.append(el("span", { className: "chip", textContent: "Needs review" }));
+    } else if (item.approval === "independent_review") {
+      head.append(el("span", { className: "chip", textContent: "Needs independent review" }));
+    }
+    const commit = item.preview?.inputs?.commit;
+    if (commit && commit.length >= 7) {
+      head.append(el("span", { className: "chip", textContent: `@${commit.slice(0, 7)}` }));
     }
     const summary = el("p", { className: "cap-summary", textContent: item.summary });
     const controls = el("div", { className: "cap-controls" });

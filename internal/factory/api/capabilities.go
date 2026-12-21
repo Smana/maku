@@ -547,6 +547,21 @@ func (s *Server) buildCapabilityView(
 			}
 		}
 
+		var inputs map[string]string
+		if opSpec.RequiresCommit {
+			head := ""
+			if t.Status.PullRequest != nil {
+				head = t.Status.PullRequest.HeadSHA
+			}
+			if !capwire.ValidCommitSHA(head) {
+				if item.DisabledReason == "" {
+					item.DisabledReason = "Waiting for a pull request commit to pin."
+				}
+			} else {
+				inputs = map[string]string{"commit": head}
+			}
+		}
+
 		if item.DisabledReason == "" {
 			reqID, err := newPreviewRequestID()
 			if err != nil {
@@ -554,12 +569,13 @@ func (s *Server) buildCapabilityView(
 			}
 			scope := buildScope(t, roomID, roomUID, b)
 			scopeDigest := capwire.ScopeDigest(b)
-			inputDigest := capwire.InputDigest(scope, nil)
+			inputDigest := capwire.InputDigest(scope, inputs)
 			preview := capwire.Action{
 				Kind:      capwire.ActionRequest,
 				RequestID: reqID,
 				Room:      roomID,
 				BindingID: b.ID,
+				Inputs:    inputs,
 				ExpiresAt: previewExp,
 			}
 			preview.Proof = signCapabilityPreview(key, preview, subject.Issuer, subject.Sub, scope, scopeDigest, inputDigest)

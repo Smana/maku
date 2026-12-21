@@ -134,3 +134,23 @@ credProvider:
     namespace: ate-system
     podLabels:
       app.kubernetes.io/name: atenet-egress
+
+# Optional mTLS capability server (:8444) for isolated cloud capability providers.
+# Disabled by default; zero extra ports or mounts when off.
+capabilityServer:
+  enabled: false
+  port: 8444
+  tls:
+    secretName: ""
+  clientCA:
+    configMapName: ""
+    key: ca.crt
+  clientCert:
+    secretName: ""
+  previewKey:
+    secretName: ""
+    key: hmac.key
+  providerSelector:
+    namespace: maku-providers
+    podLabels:
+      app.kubernetes.io/part-of: maku-capabilities
