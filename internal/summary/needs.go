@@ -14,16 +14,17 @@ import (
 
 // The needs/v1 kinds. Each kind folds into one of the five closed inbox types below via NeedType.
 const (
-	NeedPlanConfirmation = "plan_confirmation" // a scoper's proposed split, for a maintainer to accept
-	NeedPlanReview       = "plan_review"       // a plan-first task's proposed plan waiting on approval (phase F6)
-	NeedApproval         = "approval"          // a requested approval the caller may decide here
-	NeedQuestion         = "question"          // the issue's author answers the scoper (SC8)
-	NeedMention          = "mention"           // a teammate @mentioned the caller in Team (D13)
-	NeedMerge            = "merge"             // a maintainer merges, or approves, the pull request
-	NeedReview           = "review"            // the caller is one of the pull request's requested reviewers
-	NeedFailedCheck      = "failed_check"      // a check the factory waited on never settled
-	NeedRecovery         = "recovery"          // nothing runs on alone: a maintainer decides whether to retry
-	NeedHold             = "hold"              // a person's hold on the room keeps the task Queued (N3)
+	NeedPlanConfirmation   = "plan_confirmation"   // a scoper's proposed split, for a maintainer to accept
+	NeedPlanReview         = "plan_review"         // a plan-first task's proposed plan waiting on approval (phase F6)
+	NeedApproval           = "approval"            // a requested approval the caller may decide here
+	NeedCapabilityApproval = "capability_approval" // a pending cloud capability request awaiting review
+	NeedQuestion           = "question"            // the issue's author answers the scoper (SC8)
+	NeedMention            = "mention"             // a teammate @mentioned the caller in Team (D13)
+	NeedMerge              = "merge"               // a maintainer merges, or approves, the pull request
+	NeedReview             = "review"              // the caller is one of the pull request's requested reviewers
+	NeedFailedCheck        = "failed_check"        // a check the factory waited on never settled
+	NeedRecovery           = "recovery"            // nothing runs on alone: a maintainer decides whether to retry
+	NeedHold               = "hold"                // a person's hold on the room keeps the task Queued (N3)
 )
 
 // The five closed inbox types, in urgency order: question, plan, review, blocked, failed (phase G5).
@@ -40,7 +41,7 @@ var typeOrder = [...]string{TypeQuestion, TypePlan, TypeReview, TypeBlocked, Typ
 
 // kindOrder is the tie-break order within the same inbox type.
 var kindOrder = [...]string{NeedQuestion, NeedMention, NeedPlanConfirmation, NeedPlanReview, NeedMerge, NeedReview,
-	NeedApproval, NeedFailedCheck, NeedHold, NeedRecovery}
+	NeedApproval, NeedCapabilityApproval, NeedFailedCheck, NeedHold, NeedRecovery}
 
 // NeedKinds returns every needs/v1 kind this package derives.
 func NeedKinds() []string { return slices.Clone(kindOrder[:]) }
@@ -57,7 +58,7 @@ func NeedType(kind string) string {
 		return TypePlan
 	case NeedMerge, NeedReview:
 		return TypeReview
-	case NeedHold, NeedFailedCheck, NeedApproval:
+	case NeedHold, NeedFailedCheck, NeedApproval, NeedCapabilityApproval:
 		return TypeBlocked
 	case NeedRecovery:
 		return TypeFailed

@@ -198,6 +198,9 @@ type Server struct {
 	// Codify opens steering-note pull requests for lessons (teach-first learning slice 2); nil
 	// serves no codify route (404).
 	Codify CodifyService
+	// Capabilities serves the isolated cloud capability actions and pending reviews for web humans;
+	// nil serves 404 on capability actions and an empty pending list.
+	Capabilities *CapabilityBackend
 	// forgeReads is forge_read's per-(run, target) answer cache (forgeReadTTL).
 	forgeReads *forgeReadCache
 }
@@ -334,6 +337,8 @@ func (s *Server) Handler() http.Handler {
 	if s.Codify != nil {
 		mux.HandleFunc("POST /v1/lessons/codify", s.codifyLesson)
 	}
+	mux.HandleFunc(CapabilitiesRoute, s.capabilityAction)
+	mux.HandleFunc(PendingCapabilitiesRoute, s.pendingCapabilities)
 	return mux
 }
 

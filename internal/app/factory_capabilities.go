@@ -13,12 +13,22 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/capwire"
+	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/capability"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/tlsreload"
 )
 
@@ -192,4 +202,123 @@ func buildCapabilityListener(cfg *config.Config, coord *capability.Coordinator, 
 		handler:      coord.Handler(),
 		log:          log,
 	}
+}
+
+type factoryCapabilityRechecker struct {
+	cur     func() *config.Config
+	stopped func(context.Context) bool
+	proof   func(ctx context.Context, repo string, maintainers []string) (capwire.Proof, error)
+	reader  client.Reader
+	ns      string
+}
+
+func (r *factoryCapabilityRechecker) Recheck(ctx context.Context, g capwire.Grant) (capwire.Binding, error) {
+	if r.stopped != nil && r.stopped(ctx) {
+		return capwire.Binding{}, capability.ErrUnavailable
+	}
+	cfg := r.cur()
+	if cfg == nil {
+		return capwire.Binding{}, capability.ErrDenied
+	}
+	b, ok := cfg.Capability(g.Scope.BindingID)
+	if !ok {
+		return capwire.Binding{}, capability.ErrDenied
+	}
+	rc := cfg.RepositoryFor(g.Scope.Repository)
+	if rc == nil {
+		return capwire.Binding{}, capability.ErrDenied
+	}
+	proof, err := r.proof(ctx, g.Scope.Repository, rc.Maintainers)
+	if err != nil || proof.Factory != cfg.Factory || !slices.Contains(proof.IDs, b.ID) {
+		return capwire.Binding{}, capability.ErrDenied
+	}
+	if r.reader != nil {
+		var task factoryv1.Task
+		if err := r.reader.Get(ctx, types.NamespacedName{Namespace: r.ns, Name: g.Scope.Task}, &task); err != nil {
+			return capwire.Binding{}, capability.ErrDenied
+		}
+		if factoryv1.TerminalPhase(task.Status.Phase) || (g.Scope.TaskUID != "" && string(task.UID) != g.Scope.TaskUID) {
+			return capwire.Binding{}, capability.ErrDenied
+		}
+	}
+	return b, nil
+}
+
+// wireFactoryCapabilities attaches the capability coordinator, API backend, and optional mTLS
+// listener when capability bindings or a capabilityServer are configured. Returns nil listener
+// when capabilityServer.listen is unset.
+func wireFactoryCapabilities(
+	ctx context.Context,
+	cfg *config.Config,
+	live config.Source,
+	broker *rooms.Client,
+	conns *repoConns,
+	reader client.Reader,
+	ns string,
+	stopped func(context.Context) bool,
+	access api.WriteChecker,
+	groups policy.Groups,
+	apiSrv *api.Server,
+	log *slog.Logger,
+) *factoryCapabilityListener {
+	if cfg == nil || broker == nil || (len(cfg.Capabilities) == 0 && cfg.CapabilityServer.Listen == "") {
+		return nil
+	}
+	pool := newProviderPool(live.Current)
+	rechecker := &factoryCapabilityRechecker{
+		cur:     live.Current,
+		stopped: stopped,
+		proof:   conns.ReviewedCapabilities,
+		reader:  reader,
+		ns:      ns,
+	}
+	coord := &capability.Coordinator{
+		Ledger:      broker,
+		Rechecker:   rechecker,
+		ProviderFor: pool.For,
+		Now:         time.Now,
+		Logger:      log,
+	}
+	enrollConfiguredCapabilities(ctx, cfg, broker.EnrollCapability, log)
+	var previewKey func() ([]byte, error)
+	if cfg.CapabilityServer.PreviewKeyFile != "" {
+		previewKey = api.FilePreviewKey(cfg.CapabilityServer.PreviewKeyFile)
+	}
+	var repoReadable func(ctx context.Context, p authn.Principal, repository string) (bool, error)
+	if ga, ok := access.(api.GitHubAccess); ok && ga.Identity != nil && ga.Perms != nil {
+		if rc, hasRead := ga.Perms.(interface {
+			CanRead(ctx context.Context, repository, login string) (bool, error)
+		}); hasRead {
+			repoReadable = func(ctx context.Context, p authn.Principal, repository string) (bool, error) {
+				if groups.IsAdmin(p) {
+					return true, nil
+				}
+				login, err := ga.Identity.Login(ctx, p.Sub, repository)
+				if err != nil {
+					return false, err
+				}
+				if login == "" {
+					return false, nil
+				}
+				return rc.CanRead(ctx, repository, login)
+			}
+		}
+	}
+	apiSrv.Capabilities = &api.CapabilityBackend{
+		Ledger:        broker,
+		Coordinator:   coord,
+		ReviewedProof: conns.ReviewedCapabilities,
+		RoomOpen: func(ctx context.Context, roomID string) (string, bool, error) {
+			var room v1alpha1.Room
+			if err := reader.Get(ctx, types.NamespacedName{Namespace: ns, Name: roomID}, &room); err != nil {
+				return "", false, err
+			}
+			open := room.Status.Phase != "Closed" && room.Status.Phase != "Sealed"
+			return string(room.UID), open, nil
+		},
+		RepoReadable: repoReadable,
+		PreviewKey:   previewKey,
+		Issuer:       func() string { return live.Current().API.HumanIssuer },
+	}
+	return buildCapabilityListener(cfg, coord, log)
 }

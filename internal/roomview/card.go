@@ -143,6 +143,7 @@ func Card(w io.Writer, s summary.Summary, o Options) error {
 	c.coordination(s)
 	c.needs(s)
 	c.runs(s)
+	c.capabilities(s)
 	c.notes(s)
 	c.amendments(s)
 	c.queued(s)
