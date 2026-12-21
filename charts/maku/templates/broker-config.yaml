@@ -101,6 +101,9 @@ data:
     {{- with $b.coordination }}
     coordination: {{- toYaml . | nindent 6 }}
     {{- end }}
+    {{- with $b.capabilityAuditExport }}
+    capabilityAuditExport: {{- toYaml . | nindent 6 }}
+    {{- end }}
     {{- with (include "ap.webhooks" . | fromJson).config }}
     webhooks: {{- toYaml . | nindent 6 }}
     {{- end }}
