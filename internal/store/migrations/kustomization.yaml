@@ -46,6 +46,7 @@ configMapGenerator:
       - ./20261222120000_room_subscriptions.sql
       - ./20261222130000_team_mentions.sql
       - ./20261222140000_chat_multiplayer.sql
+      - ./20261223120000_capabilities.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

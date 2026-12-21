@@ -119,3 +119,46 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 	}
 	return tag.RowsAffected(), tx.Commit(ctx)
 }
+
+// PurgeExpiredCapabilities deletes expired, resolved capability grants, their settled operations,
+// and old audit rows under rooms_retention's RLS policies. Unresolved operations (reserved/unknown)
+// and capability_versions tombstones are never purged.
+func (s *Store) PurgeExpiredCapabilities(ctx context.Context) (int64, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('public.capability_grants') IS NOT NULL`).Scan(&exists); err != nil {
+		return 0, err
+	}
+	if !exists {
+		return 0, nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM capability_operations
+		WHERE state NOT IN ('reserved', 'unknown')
+		  AND grant_id IN (
+		    SELECT grant_id FROM capability_grants
+		    WHERE state IN ('revoked', 'expired') AND expires_at < now() - interval '30 days'
+		  )`); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM capability_grants
+		WHERE state IN ('revoked', 'expired')
+		  AND expires_at < now() - interval '30 days'
+		  AND NOT EXISTS (
+		    SELECT 1 FROM capability_operations op
+		    WHERE op.grant_id = capability_grants.grant_id
+		      AND op.state IN ('reserved', 'unknown')
+		  )`)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM capability_audit
+		WHERE at < now() - interval '90 days'
+		  AND (grant_id = '' OR grant_id NOT IN (SELECT grant_id FROM capability_grants))`); err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), tx.Commit(ctx)
+}

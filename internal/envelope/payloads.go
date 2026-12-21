@@ -42,6 +42,9 @@ const (
 	// KindTeamComment is a human-only team discussion message: redacted, stored in the room log,
 	// mirrored to Slack when enabled, and strictly excluded from agent room_read and run briefs.
 	KindTeamComment MessageKind = "team_comment"
+	// KindCapabilityFinding is a broker-validated, schema-checked finding released from an isolated
+	// external capability provider: fixed sentence plus closed status metadata, never raw evidence.
+	KindCapabilityFinding MessageKind = "capability_finding"
 )
 
 // MaxAmendText bounds a task_amended message's text, in bytes.
@@ -120,6 +123,22 @@ type MessagePayload struct {
 	// ExternalID is an optional provider deduplication key (e.g. "slack:C0123:173456.000100") on
 	// a team_comment mirrored from chat, at most MaxExternalID bytes of plain text. Additive.
 	ExternalID string `json:"externalId,omitempty"`
+	// CapabilityFinding is a broker-released cloud capability finding (external capabilities v1):
+	// closed enum status and identifiers only, never raw provider data.
+	CapabilityFinding *CapabilityFindingRecord `json:"capabilityFinding,omitempty"`
+}
+
+// CapabilityFindingRecord is the closed, secret-free metadata stored on a capability_finding message.
+type CapabilityFindingRecord struct {
+	GrantID       string `json:"grantId"`
+	OperationID   string `json:"operationId"`
+	BindingID     string `json:"bindingId"`
+	Operation     string `json:"operation"`
+	Target        string `json:"target"`
+	Environment   string `json:"environment"`
+	Schema        string `json:"schema"`
+	Status        string `json:"status"`
+	FindingDigest string `json:"findingDigest"`
 }
 
 func validCommentVia(v string) bool {
