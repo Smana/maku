@@ -38,16 +38,17 @@ type Code string
 
 // The closed finding codes.
 const (
-	CodeYAMLInvalid        Code = "yaml_invalid"
-	CodeFenceInvalid       Code = "fence_invalid"
-	CodeClassesRemoved     Code = "classes_removed"
-	CodeMergePolicyInvalid Code = "merge_policy_invalid"
-	CodeHardeningInvalid   Code = "hardening_invalid"
-	CodeChecksInvalid      Code = "checks_invalid"
-	CodeTestsInvalid       Code = "tests_invalid"
-	CodeSteeringInvalid    Code = "steering_invalid"
-	CodeUpkeepInvalid      Code = "upkeep_invalid"
-	CodePathInvalid        Code = "path_invalid"
+	CodeYAMLInvalid         Code = "yaml_invalid"
+	CodeFenceInvalid        Code = "fence_invalid"
+	CodeClassesRemoved      Code = "classes_removed"
+	CodeMergePolicyInvalid  Code = "merge_policy_invalid"
+	CodeHardeningInvalid    Code = "hardening_invalid"
+	CodeCapabilitiesInvalid Code = "capabilities_invalid"
+	CodeChecksInvalid       Code = "checks_invalid"
+	CodeTestsInvalid        Code = "tests_invalid"
+	CodeSteeringInvalid     Code = "steering_invalid"
+	CodeUpkeepInvalid       Code = "upkeep_invalid"
+	CodePathInvalid         Code = "path_invalid"
 )
 
 // Finding is one validation problem in a repository's factory files.
@@ -66,6 +67,8 @@ const (
 	ChangeOwnershipGained   ChangeKind = "ownership_gained"
 	ChangeOwnershipLost     ChangeKind = "ownership_lost"
 	ChangeOwnershipMoved    ChangeKind = "ownership_moved"
+	ChangeCapabilityAdded   ChangeKind = "capability_added"
+	ChangeCapabilityRemoved ChangeKind = "capability_removed"
 	ChangeSteeringAdded     ChangeKind = "steering_added"
 	ChangeSteeringRemoved   ChangeKind = "steering_removed"
 	ChangeChecksStepAdded   ChangeKind = "checks_step_added"
@@ -180,6 +183,16 @@ func lintFence(path string, raw []byte) []Finding {
 		}
 	}
 
+	if _, hasCaps := root["capabilities"]; hasCaps {
+		if _, err := fence.CapabilityIDs(raw); err != nil {
+			out = append(out, Finding{
+				Path:    path,
+				Code:    CodeCapabilitiesInvalid,
+				Message: err.Error(),
+			})
+		}
+	}
+
 	return out
 }
 
@@ -255,6 +268,7 @@ func Diff(base, head map[string][]byte) []Change {
 }
 
 func diffFence(baseRaw, headRaw []byte) []Change {
+	var out []Change
 	var baseOwner, headOwner string
 	if len(baseRaw) > 0 {
 		baseOwner, _ = fence.Parse(baseRaw)
@@ -264,25 +278,58 @@ func diffFence(baseRaw, headRaw []byte) []Change {
 	}
 	switch {
 	case baseOwner == "" && headOwner != "":
-		return []Change{{
+		out = append(out, Change{
 			Path:    FencePath,
 			Kind:    ChangeOwnershipGained,
 			Message: fmt.Sprintf("ownership gained by factory %q", headOwner),
-		}}
+		})
 	case baseOwner != "" && headOwner == "":
-		return []Change{{
+		out = append(out, Change{
 			Path:    FencePath,
 			Kind:    ChangeOwnershipLost,
 			Message: fmt.Sprintf("ownership lost from factory %q", baseOwner),
-		}}
+		})
 	case baseOwner != "" && headOwner != "" && baseOwner != headOwner:
-		return []Change{{
+		out = append(out, Change{
 			Path:    FencePath,
 			Kind:    ChangeOwnershipMoved,
 			Message: fmt.Sprintf("ownership moved from %q to %q", baseOwner, headOwner),
-		}}
+		})
 	}
-	return nil
+	var baseCaps, headCaps []string
+	if len(baseRaw) > 0 {
+		baseCaps, _ = fence.CapabilityIDs(baseRaw)
+	}
+	if len(headRaw) > 0 {
+		headCaps, _ = fence.CapabilityIDs(headRaw)
+	}
+	baseSet := make(map[string]bool, len(baseCaps))
+	for _, id := range baseCaps {
+		baseSet[id] = true
+	}
+	headSet := make(map[string]bool, len(headCaps))
+	for _, id := range headCaps {
+		headSet[id] = true
+	}
+	for _, id := range headCaps {
+		if !baseSet[id] {
+			out = append(out, Change{
+				Path:    FencePath,
+				Kind:    ChangeCapabilityAdded,
+				Message: fmt.Sprintf("capability %q added", id),
+			})
+		}
+	}
+	for _, id := range baseCaps {
+		if !headSet[id] {
+			out = append(out, Change{
+				Path:    FencePath,
+				Kind:    ChangeCapabilityRemoved,
+				Message: fmt.Sprintf("capability %q removed", id),
+			})
+		}
+	}
+	return out
 }
 
 func diffSteering(base, head map[string][]byte) []Change {
