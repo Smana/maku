@@ -352,14 +352,28 @@ func scanCapabilityGrant(r pgx.Row) (capwire.Record, error) {
 }
 
 func insertCapabilityAuditTx(ctx context.Context, tx pgx.Tx, ev capwire.AuditEvent) error {
-	_, err := tx.Exec(ctx, `INSERT INTO capability_audit (
+	var auditID int64
+	err := tx.QueryRow(ctx, `INSERT INTO capability_audit (
 		grant_id, operation_id, action, actor_issuer, actor_sub, actor_kind,
 		request_id, confirmation_digest, decision, reason,
 		scope_digest, input_digest, correlation_id, outcome_state, finding_digest, destination
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+	RETURNING event_id`,
 		ev.GrantID, ev.OperationID, ev.Action, ev.ActorIssuer, ev.ActorSub, ev.ActorKind,
 		ev.RequestID, ev.ConfirmationDigest, ev.Decision, ev.Reason,
 		ev.ScopeDigest, ev.InputDigest, ev.CorrelationID, ev.OutcomeState, ev.FindingDigest, ev.Destination,
-	)
-	return err
+	).Scan(&auditID)
+	if err != nil {
+		return err
+	}
+	priority := int16(1)
+	switch ev.Action {
+	case "release", "revoke", "complete", "reconcile", "deny", "expire":
+		priority = 2
+	}
+	payload, merr := json.Marshal(ev)
+	if merr != nil {
+		return merr
+	}
+	return EnqueueCapabilityAuditOutboxTx(ctx, tx, auditID, priority, payload)
 }
