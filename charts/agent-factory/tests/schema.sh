@@ -26,6 +26,8 @@ rejects() {
 
 rejects 'an unknown top-level key' "additional properties 'postgress' not allowed" "${demo[@]}" --set postgress.storage=1Gi
 rejects 'profile, removed in v4 step 8' 'removed in v4 step 8: the defaults are production' "${demo[@]}" --set profile=demo
+rejects 'a demo.metrics.enabled that is not a boolean' 'got string, want boolean' "${demo[@]}" --set-string demo.metrics.enabled=yes
+rejects 'an unknown demo.metrics key' "additional properties 'retention' not allowed" "${demo[@]}" --set demo.metrics.retention=2d
 rejects 'tls.days 0' "minimum: got 0, want 1" "${demo[@]}" --set tls.days=0
 rejects 'a storage that is not a quantity' "does not match pattern" "${demo[@]}" --set postgres.storage=lots
 rejects 'a postgres image without a digest' "does not match pattern" "${demo[@]}" --set postgres.image=postgres:17
