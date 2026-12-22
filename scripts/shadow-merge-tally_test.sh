@@ -180,3 +180,25 @@ for policy in docs-links docs; do
     "#40 merged_unchanged merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0" "shared two-policy fixture: $policy"
 done
 echo ok
+
+# gh prints an App's comments as <app> or app/<app>. The default login still finds them, as long as no
+# account of that bare name exists: one that does, or an answer other than 404, stops the tally.
+unset TALLY_FACTORY
+cat > "$tmp/gh-bare" <<EOF4
+#!/usr/bin/env bash
+case "\$*" in
+  "api users/ogenki-agent-factory") echo "\${USER_ANSWER:-gh: Not Found (HTTP 404)}" >&2; exit "\${USER_EXIT:-1}" ;;
+  *"Revert in:title"*) echo '[]' ;;
+  *) cat "$tmp/prs.json" ;;
+esac
+EOF4
+chmod +x "$tmp/gh-bare"
+out=$(GH="$tmp/gh-bare" scripts/shadow-merge-tally.sh --class docs-links | tail -1)
+expect "$out" 'merged_unchanged=4 changed=1 reverted=0 auto_merged=1 drill=0' "the App's comments under the logins gh prints"
+if out=$(USER_EXIT=0 GH="$tmp/gh-bare" scripts/shadow-merge-tally.sh --class docs-links 2>&1); then
+  echo "FAIL: an account named like the App was counted as the App: $out" >&2; exit 1
+fi
+grep -q 'is an account of its own' <<<"$out" || { echo "FAIL: the refusal does not say why: $out" >&2; exit 1; }
+if USER_ANSWER='gh: HTTP 502' GH="$tmp/gh-bare" scripts/shadow-merge-tally.sh --class docs-links >/dev/null 2>&1; then
+  echo "FAIL: an unanswered account check was taken for no account" >&2; exit 1
+fi

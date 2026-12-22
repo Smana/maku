@@ -68,6 +68,27 @@ done
 [ -z "$replay" ] || [[ "$replay" =~ ^(lines|files)=[0-9]+$ ]] || { echo "--replay is lines=N or files=N" >&2; exit 2; }
 gh="${GH:-gh}"
 
+# full_logins: the pull requests on stdin, the factory's comments under its full `<app>[bot]` login.
+# gh prints an App's comments as `<app>` or `app/<app>`, and the exact compare below would then count
+# none of them. The bare name is only the App's while no account holds it, so one that does stops the tally.
+full_logins() {
+  local prs bare=${factory%"[bot]"} err
+  # shellcheck disable=SC2016 # jq's variables
+  local rename='(.[].comments[]?.author | select(.login == $from)).login = $to'
+  prs=$(cat)
+  if [[ $factory != "$bare" ]]; then
+    prs=$(jq --arg from "app/$bare" --arg to "$factory" "$rename" <<<"$prs")
+    if jq -e --arg b "$bare" 'any(.[].comments[]?; .author.login == $b)' <<<"$prs" >/dev/null; then
+      if err=$("$gh" api "users/$bare" 2>&1); then
+        echo "$bare is an account of its own: its comments cannot be told from $factory's" >&2; return 1
+      fi
+      [[ $err == *"HTTP 404"* ]] || { echo "could not check who owns $bare: $err" >&2; return 1; }
+      prs=$(jq --arg from "$bare" --arg to "$factory" "$rename" <<<"$prs")
+    fi
+  fi
+  printf '%s\n' "$prs"
+}
+
 # A revert of any merged PR: GitHub's revert body, or the merger's revert-of label (D1).
 reverts_of() {
   "$gh" pr list -R "$repo" --state all --search 'Revert in:title' --limit "$limit" --json body,labels,state
@@ -93,7 +114,7 @@ if [ -n "$outcomes" ]; then
   # a process substitution, its failure was lost and the tally counted half the merges (S-12).
   merged=$(merged_with factory/merged)
   auto=$(merged_with factory/auto-merged)
-  prs=$(printf '%s\n%s\n' "$merged" "$auto" | jq -s 'add | unique_by(.number)')
+  prs=$(printf '%s\n%s\n' "$merged" "$auto" | jq -s 'add | unique_by(.number)' | full_logins)
   # The follow-up label sits on the later fixing pull request, not on a merge of the class: one
   # quoted search per merge (L11) says which merges were followed up.
   followed="{}"
@@ -136,6 +157,7 @@ fi
 
 prs=$("$gh" pr list -R "$repo" --state merged --author "$author" --limit "$limit" \
   --json number,headRefOid,mergedBy,comments)
+prs=$(full_logins <<<"$prs")
 
 jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg merger "$merger" \
   --arg replay "$replay" --arg strictness "$strictness" --argjson reverts "$(reverts_of)" "$revert_defs"'

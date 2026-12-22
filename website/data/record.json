@@ -1,0 +1,108 @@
+{
+  "months": [
+    {
+      "month": "2026-12",
+      "collected": "2026-12-22",
+      "since": "2026-09-26",
+      "repositories": [
+        {
+          "name": "Smana/ai-native-ref",
+          "merged": 58,
+          "closed": 59,
+          "approved": 14
+        },
+        {
+          "name": "Smana/cloud-native-ref",
+          "merged": 59,
+          "closed": 17,
+          "approved": 19
+        },
+        {
+          "name": "Smana/headlamp-crossplane-trace",
+          "merged": 57,
+          "closed": 0,
+          "approved": 15
+        },
+        {
+          "name": "Smana/maku",
+          "merged": 0,
+          "closed": 0,
+          "approved": 0
+        }
+      ],
+      "policies": [
+        {
+          "repository": "Smana/ai-native-ref",
+          "policy": "docs",
+          "agreed": 9,
+          "changed": 0,
+          "unattended": 1,
+          "drills": 0,
+          "reverted": 0
+        },
+        {
+          "repository": "Smana/ai-native-ref",
+          "policy": "docs-links",
+          "agreed": 4,
+          "changed": 0,
+          "unattended": 0,
+          "drills": 0,
+          "reverted": 0
+        },
+        {
+          "repository": "Smana/cloud-native-ref",
+          "policy": "dead-links",
+          "agreed": 0,
+          "changed": 0,
+          "unattended": 0,
+          "drills": 1,
+          "reverted": 0
+        },
+        {
+          "repository": "Smana/cloud-native-ref",
+          "policy": "deps-minor",
+          "agreed": 8,
+          "changed": 3,
+          "unattended": 0,
+          "drills": 0,
+          "reverted": 0
+        },
+        {
+          "repository": "Smana/cloud-native-ref",
+          "policy": "deps-patch",
+          "agreed": 9,
+          "changed": 2,
+          "unattended": 0,
+          "drills": 0,
+          "reverted": 0
+        },
+        {
+          "repository": "Smana/cloud-native-ref",
+          "policy": "docs-links",
+          "agreed": 0,
+          "changed": 0,
+          "unattended": 0,
+          "drills": 1,
+          "reverted": 0
+        },
+        {
+          "repository": "Smana/headlamp-crossplane-trace",
+          "policy": "docs",
+          "agreed": 4,
+          "changed": 0,
+          "unattended": 0,
+          "drills": 0,
+          "reverted": 0
+        }
+      ],
+      "cost": {
+        "tasks": 327,
+        "unpriced": 216,
+        "at_least": 17,
+        "median_finished_usd": 0.77,
+        "spent_usd": 132.51,
+        "unfinished_share": 0.55
+      }
+    }
+  ]
+}

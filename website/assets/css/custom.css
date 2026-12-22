@@ -2064,3 +2064,57 @@ dialog.maku-diagram-zoom::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Wide tables scroll in their own box, and the first column stays in view. */
+.content .maku-table {
+  overflow-x: auto;
+  margin-top: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.content .maku-table table {
+  display: table;
+  width: 100%;
+  min-width: 62rem;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: visible;
+  font-size: 0.875rem;
+}
+.content .maku-table tr {
+  background: none;
+}
+.content .maku-table th,
+.content .maku-table td {
+  border: 0;
+  border-bottom: 1px solid var(--maku-line-subtle);
+  min-width: 9rem;
+}
+.content .maku-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.content .maku-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 7.5rem;
+  max-width: 9rem;
+  border-right: 1px solid var(--line);
+}
+.content .maku-table tbody th {
+  vertical-align: top;
+}
+.content .maku-table td a {
+  color: var(--foreground);
+  text-decoration-color: var(--line);
+}
+.content .maku-table td a:hover {
+  color: var(--blue);
+}
+.content .maku-table table.maku-record {
+  min-width: 40rem;
+}
+.content .maku-record td {
+  text-align: right;
+}
