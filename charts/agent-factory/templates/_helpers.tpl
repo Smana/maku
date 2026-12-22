@@ -276,6 +276,7 @@ the broker maku runs, so both must name the same ones. */}}
 {{- /* The run-controller is maku's: a release without maku (an install adopting the umbrella factory first) has no runs to route. */ -}}
 {{- if (.Values.maku | default dict).enabled -}}
 {{- include "afumbrella.runsGateway" . -}}
+{{- include "afumbrella.harnesses" . -}}
 {{- end -}}
 {{- end }}
 
@@ -385,6 +386,39 @@ names, or an external gateway named by maku.runController.model.gateway.service 
 {{- if ne (join "," $got) (join "," $want) -}}
 {{- fail (printf "maku.runController.model.gateway.aliases.%s [%s] must be maku-gateway.aliases.%s's keys [%s]: a run is refused unless its listener serves its alias" $class (join ", " $got) $class (join ", " $want)) -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* The harnesses the factory may name and the images the run-controller has (Codex harness design H5):
+a harness named without its image, or an alias whose preset the factory has wrong, is refused here, at
+render, and not at the first run. $keys is internal/harness's list, which copies_test.go holds it to. */}}
+{{- define "afumbrella.harnesses" -}}
+{{- $keys := dict "openhands" "harness" "opencode" "opencode" "codex" "codex" -}}
+{{- $cfg := dig "config" dict (index .Values "maku-factory") -}}
+{{- $images := dig "runController" "images" dict .Values.maku -}}
+{{- $listed := dig "runs" "harnesses" list $cfg -}}
+{{- $named := dict "maku-factory.config.defaults.harness" (list (dig "defaults" "harness" "" $cfg)) "maku-factory.config.evaluation.treatmentHarness" (list (dig "evaluation" "treatmentHarness" "" $cfg)) "maku-factory.config.runs.harnesses" $listed -}}
+{{- range $where, $names := $named -}}
+{{- range $name := $names -}}
+{{- $key := get $keys $name -}}
+{{- if and $key (not (dig $key "tag" "" $images)) -}}
+{{- fail (printf "%s names %s, whose image is not configured: set maku.runController.images.%s.tag" $where $name $key) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $gw := index .Values "maku-gateway" -}}
+{{- $presets := dig "runs" "aliasPresets" dict $cfg -}}
+{{- if and $gw.enabled (or $presets (has "codex" $listed)) -}}
+{{- range $class := list "public" "internal" -}}
+{{- $want := dict -}}
+{{- range $alias, $t := index $gw.aliases $class | default dict -}}
+{{- $_ := set $want $alias (index $gw.providers $t.provider).preset -}}
+{{- end -}}
+{{- $got := index $presets $class | default dict -}}
+{{- if ne (toJson $got) (toJson $want) -}}
+{{- fail (printf "maku-factory.config.runs.aliasPresets.%s %s must be the presets behind maku-gateway.aliases.%s %s: the factory chooses a harness by them" $class (toJson $got) $class (toJson $want)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
