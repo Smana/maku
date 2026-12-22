@@ -1,17 +1,26 @@
 {{- /* Renders one table of data/compare.json: {{< compare "open" >}} or {{< compare "hosted" >}}.
 A cell is {text, doc} for a page of this site, {text, file, line} for a file at the product's pinned
-commit, {text, url} for any other page, or {none: true}. Anything else fails the build, and so does a
-GitHub file link that names no commit (Maku's own files excepted). */ -}}
+commit, {text, url} for any other page, or {none: true}, with an optional tone ("strong", "partial",
+or "gap") for scannable visual cues. Anything else fails the build, and so does a GitHub file link
+that names no commit (Maku's own files excepted). */ -}}
 {{- $name := .Get 0 -}}
 {{- $t := index hugo.Data.compare $name -}}
 {{- if not $t }}{{ errorf "compare: no table %q in data/compare.json (%s)" $name .Position }}{{ end -}}
 {{- $page := .Page -}}
 {{- $oldest := "9999-99-99" -}}
 {{- range $t.products }}{{ with .checked }}{{ if lt . $oldest }}{{ $oldest = . }}{{ end }}{{ end }}{{ end -}}
+{{- $validTones := slice "strong" "partial" "gap" -}}
+{{- $hasTones := false -}}
+{{- range $row := $t.rows -}}
+  {{- range $p := $t.products -}}
+    {{- $c := index $row.cells $p.key -}}
+    {{- if and $c $c.tone }}{{ $hasTones = true }}{{ end -}}
+  {{- end -}}
+{{- end -}}
 <div class="maku-table" role="region" aria-label="{{ .Get 1 }}" tabindex="0">
 <table>
 <thead><tr><th scope="col"><span class="maku-sr-only">Question</span></th>
-{{- range $t.products }}<th scope="col">{{ with .repo }}<a href="{{ . }}">{{ end }}{{ .name }}{{ if .repo }}</a>{{ end }}</th>{{ end -}}
+{{- range $t.products }}<th scope="col"{{ if eq .key "maku" }} class="maku-compare-maku"{{ end }}>{{ with .repo }}<a href="{{ . }}">{{ end }}{{ .name }}{{ if .repo }}</a>{{ end }}</th>{{ end -}}
 </tr></thead>
 <tbody>
 {{- range $row := $t.rows }}
@@ -19,28 +28,47 @@ GitHub file link that names no commit (Maku's own files excepted). */ -}}
 {{- range $p := $t.products -}}
   {{- $c := index $row.cells $p.key -}}
   {{- $href := "" -}}
+  {{- $tone := "" -}}
   {{- if not $c -}}
     {{- errorf "compare: %s has no cell for %q" $p.name $row.label -}}
-  {{- else if $c.none -}}
-  {{- else if not $c.text -}}
-    {{- errorf "compare: %s, %q: a cell needs text, or none" $p.name $row.label -}}
-  {{- else if $c.doc -}}
-    {{- $href = relref $page $c.doc -}}
-  {{- else if and $c.file $c.line $p.commit -}}
-    {{- $href = printf "%s/blob/%s/%s#L%v" $p.repo $p.commit $c.file $c.line -}}
-  {{- else if $c.url -}}
-    {{- $href = $c.url -}}
-    {{- if and (findRE `github\.com/[^/]+/[^/]+/(blob|tree)/` $href) (not (findRE `github\.com/([^/]+/[^/]+/(blob|tree)/[0-9a-f]{40}/|Smana/maku/)` $href)) -}}
-      {{- errorf "compare: %s, %q: pin the GitHub link to a commit: %s" $p.name $row.label $href -}}
-    {{- end -}}
   {{- else -}}
-    {{- errorf "compare: %s, %q: a claim needs its source" $p.name $row.label -}}
+    {{- with $c.tone -}}
+      {{- if not (in $validTones .) -}}
+        {{- errorf "compare: %s, %q: unknown tone %q" $p.name $row.label . -}}
+      {{- end -}}
+      {{- $tone = . -}}
+    {{- end -}}
+    {{- if $c.none -}}
+    {{- else if not $c.text -}}
+      {{- errorf "compare: %s, %q: a cell needs text, or none" $p.name $row.label -}}
+    {{- else if $c.doc -}}
+      {{- $href = relref $page $c.doc -}}
+    {{- else if and $c.file $c.line $p.commit -}}
+      {{- $href = printf "%s/blob/%s/%s#L%v" $p.repo $p.commit $c.file $c.line -}}
+    {{- else if $c.url -}}
+      {{- $href = $c.url -}}
+      {{- if and (findRE `github\.com/[^/]+/[^/]+/(blob|tree)/` $href) (not (findRE `github\.com/([^/]+/[^/]+/(blob|tree)/[0-9a-f]{40}/|Smana/maku/)` $href)) -}}
+        {{- errorf "compare: %s, %q: pin the GitHub link to a commit: %s" $p.name $row.label $href -}}
+      {{- end -}}
+    {{- else -}}
+      {{- errorf "compare: %s, %q: a claim needs its source" $p.name $row.label -}}
+    {{- end -}}
   {{- end -}}
-<td>{{ if $href }}<a href="{{ $href }}">{{ $c.text }}</a>{{ else }}<span class="maku-table-none">Not found in their docs</span>{{ end }}</td>
+  {{- $classes := slice -}}
+  {{- if eq $p.key "maku" }}{{ $classes = $classes | append "maku-compare-maku" }}{{ end -}}
+  {{- with $tone }}{{ $classes = $classes | append (printf "maku-tone-%s" .) }}{{ end -}}
+<td{{ with $classes }} class="{{ delimit . " " }}"{{ end }}>{{- if $tone -}}<span class="maku-tone-wrap"><span class="maku-tone-dot" aria-hidden="true"></span><span>{{ end }}{{ if $href }}<a href="{{ $href }}">{{ $c.text }}</a>{{ else }}<span class="maku-table-none">Not found in their docs</span>{{ end }}{{- if $tone -}}</span></span>{{ end }}</td>
 {{- end -}}
 </tr>
 {{- end }}
 </tbody>
 </table>
 </div>
+{{- if $hasTones }}
+<p class="maku-table-legend" aria-label="Color key">
+  <span class="maku-legend-item maku-tone-strong"><span class="maku-tone-dot" aria-hidden="true"></span>Built-in / enforced by default</span>
+  <span class="maku-legend-item maku-tone-partial"><span class="maku-tone-dot" aria-hidden="true"></span>Optional, coarser, or soft limit</span>
+  <span class="maku-legend-item maku-tone-gap"><span class="maku-tone-dot" aria-hidden="true"></span>Manual or not in their docs</span>
+</p>
+{{- end }}
 <p class="maku-table-note">Read on {{ $oldest | time.Format ":date_long" }}. Each cell links to what it was read from.</p>

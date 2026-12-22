@@ -32,6 +32,7 @@ grep -q 'blob/a0ce671851d1eff684378c517592a795327a2cfd/docs/merge-confirmation.m
 
 refuses "a claim without a source" 'del(.open.rows[0].cells.optio.file)' 'a claim needs its source'
 refuses "a missing cell" 'del(.open.rows[0].cells.kora)' 'has no cell for'
+refuses "an unknown tone" '.open.rows[0].cells.maku.tone = "best"' 'unknown tone'
 refuses "an unpinned GitHub link" \
   '.open.rows[0].cells.hive = {text: "x", url: "https://github.com/hivecommons/hive/blob/v6/README.md"}' 'pin the GitHub link'
 cp "$repo/website/data/compare.json" "$data/compare.json"

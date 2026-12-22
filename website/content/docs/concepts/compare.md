@@ -14,6 +14,13 @@ All five run coding agents on Kubernetes. We read the other four projects' docum
 
 {{< compare "open" "Maku, Optio, Kelos, Kora and Hive compared" >}}
 
+## Choose Maku when
+
+- **You want agents to earn auto-merge one change class at a time.** Maku runs merge policies in shadow mode while you still merge, scores what it would have merged beside what your team did, and lets you promote each change class (file patterns, diff bounds, required checks) once its track record holds — and pauses that class again if reverts repeat.
+- **You want hard isolation and zero secrets inside agent pods.** Public runs start in gVisor and internal runs in microVMs by default, behind default-deny egress. Provider API keys stay in the model gateway, GitHub tokens are minted per run and role, a separate merger App keeps an agent from merging its own pull request, and agent pull requests cannot edit `.github/maku.yaml`.
+- **You want mid-run dollar caps, not after-the-fact alerts.** Budgets enforce dollar limits per run, task, person and day at the gateway, refusing the next call before a runaway loop burns through quota.
+- **You want multi-stage review and a log you can audit.** Tasks move through separate scoper, implementer and reviewer stages in one live room (web, command line or Slack), backed by an append-only PostgreSQL log and [the public record]({{< relref "/docs/concepts/record.md" >}}) of how Maku runs on itself, bad months included.
+
 ## Choose another one if
 
 - **[Optio](https://github.com/jonwiggins/optio)**: you want Claude Code doing the work today, on GitHub, GitLab or CodeCommit, and one auto-merge switch per repository is enough.
@@ -21,8 +28,6 @@ All five run coding agents on Kubernetes. We read the other four projects' docum
 - **[Kora](https://github.com/runkora/kora)**: you want a hard dollar cap with Claude Code or Codex, on GitHub or GitLab, and a person merges everything.
 - **[Hive](https://github.com/hivecommons/hive)**: you maintain open-source projects and want a foundation behind the tool, and autonomy that rises for a whole repository at a time.
 - **GitHub Copilot or Agentic Workflows**: you are happy on GitHub's runners and do not want to operate a cluster.
-
-Choose Maku when the merge is the part you worry about: it records what it would have merged while you still merge, you promote the types of change it gets right, and [the public record]({{< relref "/docs/concepts/record.md" >}}) shows how that is going, bad months included.
 
 ## Hosted products
 
