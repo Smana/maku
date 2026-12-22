@@ -803,3 +803,13 @@ func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
 		t.Errorf("ForgetRepository did not drop config_invalid series:\n%s", body2)
 	}
 }
+
+// A model named as its provider writes it is itself a label value, not other: the price table keys it so.
+func TestAProvidersModelNameIsALabelValue(t *testing.T) {
+	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
+	s.ModelUnpriced(t.Context(), "Qwen/Qwen3-Coder")
+	want := `maku_factory_meter_unpriced_model_runs_total{model="Qwen/Qwen3-Coder"} 1`
+	if body := scrape(); !strings.Contains(body, want+"\n") {
+		t.Errorf("missing %s\n%s", want, body)
+	}
+}

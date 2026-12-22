@@ -120,8 +120,9 @@ func approvalReuseOutcomes() []string {
 // reported yet, so its cardinality is the live runs' times the models that served them.
 var runRE = regexp.MustCompile(`^[a-z2-7]{8}$`)
 
-// modelRE bounds the model label to a backend's pinned model name (glm-5.3, claude-opus-5-5).
-var modelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+// modelRE bounds the model label to a backend's pinned model name, as meter.prices keys it (config's
+// modelRE): glm-5.3, deepseek/deepseek-chat, Qwen/Qwen3-Coder.
+var modelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$`)
 
 // principalRE is a ledger key's shape (spend per identity SI5): a sponsored or system principal, a
 // person's lowercased GitHub login (v1alpha1.Person), or an API caller's subject with no GitHub
