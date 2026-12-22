@@ -109,7 +109,7 @@ maku learning codify L-12
 # https://github.com/owner/name/pull/42
 ```
 
-The factory App opens (and never merges) a pull request on branch `maku/codify-<class>-L-<n>` appending `- <text> (codified from L-<n>)` under `## Verify` in `.github/agent-factory/steering/<class>.md`. When a maintainer merges that pull request, the factory marks the lesson `codified`; closing it unmerged clears the pending PR and leaves the lesson `active`.
+The factory App opens (and never merges) a pull request on branch `maku/codify-<class>-L-<n>` appending `- <text> (codified from L-<n>)` under `## Verify` in `.github/maku/steering/<class>.md`. When a maintainer merges that pull request, the factory marks the lesson `codified`; closing it unmerged clears the pending PR and leaves the lesson `active`.
 
 A lesson can also graduate into a repository skill, which suits a procedure better than a one-line rule and has no 2 KiB limit: see [Codify lessons into a skill]({{< relref "/docs/use/learning/skill-authoring.md#codify-lessons-into-a-skill" >}}).
 

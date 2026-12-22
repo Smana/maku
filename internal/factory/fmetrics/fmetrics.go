@@ -741,7 +741,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 		metric.WithDescription("Runs and tasks of a USD-capped tier held to their token cap instead: an unpriced model, or a meter.query without gen_ai_token_type."))
 	check(err)
 	err = s.registerRepoGauge(meter, &s.owned, "agent_factory_repository_owned",
-		metric.WithDescription("1 while the repository's .github/agent-factory.yaml names this factory (v2 D7), else 0."))
+		metric.WithDescription("1 while the repository's .github/maku.yaml names this factory (v2 D7), else 0."))
 	check(err)
 	s.policyLoadErrors, err = meter.Int64Counter("agent_factory_policy_load_errors_total",
 		metric.WithDescription("Reads of a repository's merge policy that failed: invalid, or over a guardrail."))

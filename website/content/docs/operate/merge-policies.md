@@ -33,7 +33,7 @@ reverted in the last day: read it before promoting that policy, not after.
 
 ## After a relaxation: demotions {#demotions}
 
-On a repository whose policies live in its own `.github/agent-factory.yaml`, a merged change that
+On a repository whose policies live in its own `.github/maku.yaml`, a merged change that
 **relaxes** a live policy (a broader `allowedFiles`, a higher cap, a removed check) does not take
 effect as live. The policy runs in shadow, and the demotion is persisted on the `Repository`, so a
 restart does not quietly lift it.
@@ -187,7 +187,7 @@ origin/main` prints the same per-consumer lines before the merge, and the
 ## Validate factory files on the pull request: `maku/config` {#config-check}
 
 The factory posts a `maku/config` commit status on pull requests that touch its files
-(`.github/agent-factory.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts),
+(`.github/maku.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts),
 running the same checks as `maku repo lint`, plus one findings comment when they fail. Set it per repository:
 
 | `merge.configCheck` | The factory posts `maku/config` | Use it when |

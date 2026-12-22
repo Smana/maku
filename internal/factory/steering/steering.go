@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package steering is a task class's steering note (scoper design SC3, SC4): a short Markdown file
-// a repository's maintainers keep at .github/agent-factory/steering/<class>.md, read on the default
+// a repository's maintainers keep at .github/maku/steering/<class>.md, read on the default
 // branch at triage. The factory refuses an agent pull request that changes one while steering is on
 // (reason steering_path); the repository should also make the directory a policy-bot gate path.
 package steering

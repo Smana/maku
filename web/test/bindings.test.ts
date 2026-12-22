@@ -92,6 +92,6 @@ describe("a bound repository under repository authority", () => {
     await mountSettings(app, "/settings/merge-policies/Smana/ai-native-ref", fakeFetch({ "/api/policy/repositories/Smana/ai-native-ref": cutOver(), "/api/policy/policies": { policies: [] } }));
     expect(app.querySelector(".binding-editor")).toBeNull();
     expect(app.textContent).not.toContain("repository-ai-native-ref.yaml");
-    expect(app.textContent).toContain("The bindings are in .github/agent-factory.yaml, which decides the policies: edit them there");
+    expect(app.textContent).toContain("The bindings are in .github/maku.yaml, which decides the policies: edit them there");
   });
 });

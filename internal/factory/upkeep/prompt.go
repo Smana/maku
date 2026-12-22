@@ -138,7 +138,7 @@ func ValidateSkill(text string) error {
 	return nil
 }
 
-// IsProtectedPath reports whether path lies under .github/agent-factory/upkeep/ or any bound
+// IsProtectedPath reports whether path lies under .github/maku/upkeep/ or any bound
 // Agent Skill directory .agents/skills/<skill>/.
 func IsProtectedPath(path string, boundSkills []string) bool {
 	if path == "" {

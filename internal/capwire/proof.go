@@ -5,7 +5,7 @@ package capwire
 import "time"
 
 // Proof attests that a repository's default branch opted into IDs through a reviewed change to
-// .github/agent-factory.yaml under the expected owning factory.
+// .github/maku.yaml under the expected owning factory.
 type Proof struct {
 	Factory    string    `json:"factory"`
 	Head       string    `json:"head"`

@@ -94,7 +94,7 @@ The room, bridge, gVisor and default-deny egress match production; the rest is s
 ## Without the script
 
 To install the factory demo on an existing Kubernetes 1.30+ cluster without `task demo`, copy
-[`charts/agent-factory/values-mine.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-mine.example.yaml), edit the `CHANGE` lines (model, App, repository, CI checks; restate the full `repositories` list because Helm replaces lists whole), ensure `.github/agent-factory.yaml` on the default branch contains `factory: demo` (see [`examples/demo-repo`](https://github.com/Smana/maku/tree/main/examples/demo-repo), published as `Smana/maku-demo`), and install:
+[`charts/agent-factory/values-mine.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-mine.example.yaml), edit the `CHANGE` lines (model, App, repository, CI checks; restate the full `repositories` list because Helm replaces lists whole), ensure `.github/maku.yaml` on the default branch contains `factory: demo` (see [`examples/demo-repo`](https://github.com/Smana/maku/tree/main/examples/demo-repo), published as `Smana/maku-demo`), and install:
 
 ```bash
 helm install af-crds charts/agent-factory-crds -n maku --create-namespace

@@ -123,7 +123,7 @@ type Config struct {
 	FactoryLogin string `json:"factoryLogin"`
 	AgentsLogin  string `json:"agentsLogin"`
 	// Factory is this factory's name (v2 D7): a repository is acted on only when its default
-	// branch's .github/agent-factory.yaml gives this name. A DNS label, e.g. the cluster's, aws-0.
+	// branch's .github/maku.yaml gives this name. A DNS label, e.g. the cluster's, aws-0.
 	Factory   string              `json:"factory"`
 	RoomsURL  string              `json:"roomsURL"`
 	Broker    Broker              `json:"broker"`
@@ -440,7 +440,7 @@ type Repository struct {
 	Routines     []RoutineBinding `json:"routines,omitempty"`
 	Checks       Checks           `json:"checks,omitzero"`
 	// ClassAuthority is central (the default) or repository: its classes are then its
-	// .github/agent-factory.yaml's, with policyManagement.repositoryAuthority on (stage 4, MP15).
+	// .github/maku.yaml's, with policyManagement.repositoryAuthority on (stage 4, MP15).
 	ClassAuthority string `json:"classAuthority,omitempty"`
 	// PrivateCode is v4 D3's opt-in for a private or internal repository: nil acknowledges nothing.
 	PrivateCode *PrivateCode `json:"privateCode,omitempty"`
@@ -2265,7 +2265,7 @@ func (c *Config) Validate() error {
 	c.validateCapabilities(seenRepo, bad)
 	switch {
 	case c.Factory == "":
-		bad("factory is required: the name repositories' .github/agent-factory.yaml give this factory (v2 D7)")
+		bad("factory is required: the name repositories' .github/maku.yaml give this factory (v2 D7)")
 	case !factoryRE.MatchString(c.Factory):
 		bad("factory %q is not a DNS label", c.Factory)
 	}

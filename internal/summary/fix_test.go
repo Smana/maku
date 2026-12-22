@@ -35,7 +35,7 @@ func TestCause(t *testing.T) {
 func TestFix(t *testing.T) {
 	for cause, want := range map[string]string{
 		"app_permission":   "the factory App is missing a permission on this repository: read the 403's scope in the run's note and grant it",
-		"check_unreadable": "the factory cannot read that check: `.github/agent-factory.yml`'s `merge.checks` must name a check the App may read",
+		"check_unreadable": "the factory cannot read that check: `.github/maku.yaml`'s `merge.checks` must name a check the App may read",
 		"ci_log_egress":    "the CI log's host is outside the factory's egress policy: quote the failing check's annotations instead, or add the host",
 	} {
 		if got := summary.Fix(cause); got != want {

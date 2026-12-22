@@ -49,7 +49,7 @@ policy by what it allows and how many repositories use it. With four rows or mor
    the field and reason it is refused, and gives the `repository-<name>.yaml` to commit. **Backtest
    the last 30 days** lists each pull request whose decision would change, before and after.
 
-Where the repository keeps its policies in `.github/agent-factory.yaml`, the page shows each
+Where the repository keeps its policies in `.github/maku.yaml`, the page shows each
 binding with no editor: change the file by pull request and check it with `maku repo lint --base main`
 or `maku policy diff`. The page reads well at 390 px, tables becoming labelled rows.
 

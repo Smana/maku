@@ -419,7 +419,7 @@ func intentWords(rep evidence.Report, class string) string {
 // promoteWords are the factory's promotion refusals in words, the cause then the next step, as the
 // reference page's refusal table says them (RP5, RP12, RP13).
 var promoteWords = map[string]string{
-	"policy_moving":           "the factory has not read the latest .github/agent-factory.yaml on the default branch: retry after its next read, within five minutes",
+	"policy_moving":           "the factory has not read the latest policy file on the default branch: retry after its next read, within five minutes",
 	"no_write_connection":     "neither the merger App nor the factory App can write to the repository: connect a merger App and set its login (merge.mergerLogin), or connect the factory App",
 	"promotion_open":          "the policy already has an open promotion: merge or close it",
 	"promotion_superseded":    "another request or the factory moved the promotion on while this one opened it, or the branch's pull request is closed or was pushed to: read the policy's promotion with maku policy explain, then promote again once none is open",

@@ -74,7 +74,7 @@ func Fix(cause string) string { return fixes()[cause] }
 func fixes() map[string]string {
 	return map[string]string{
 		CauseAppPermission:   "the factory App is missing a permission on this repository: read the 403's scope in the run's note and grant it",
-		CauseCheckUnreadable: "the factory cannot read that check: `.github/agent-factory.yml`'s `merge.checks` must name a check the App may read",
+		CauseCheckUnreadable: "the factory cannot read that check: `.github/maku.yaml`'s `merge.checks` must name a check the App may read",
 		CauseCILogEgress:     "the CI log's host is outside the factory's egress policy: quote the failing check's annotations instead, or add the host",
 	}
 }

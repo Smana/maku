@@ -143,7 +143,7 @@ rules:
       severity: warning
     annotations:
       summary: "The agent factory does not own {{ $labels.repository }}"
-      description: "Its .github/agent-factory.yaml on the default branch is absent, unparsable, or names another factory (a read failing for 15 minutes counts too): no intake, schedules, API runs or merges there. Check the file, then: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=agent-factory --prefix | grep -i fence"
+      description: "Its .github/maku.yaml on the default branch is absent, unparsable, or names another factory (a read failing for 15 minutes counts too): no intake, schedules, API runs or merges there. Check the file, then: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=agent-factory --prefix | grep -i fence"
       runbook_url: "__DOCS__/operations/failures.md#factory-alerts"
       dashboard: "/d/agent-factory?viewPanel=45"
   # Coordination's counters are born at their first increment, which increase() reads as 0, so each
@@ -327,7 +327,7 @@ rules:
       severity: warning
     annotations:
       summary: "Merge policy for {{ $labels.repository }} diverges from central config"
-      description: "Either .github/agent-factory.yaml differs from the central bindings (maku_factory_policy_central_divergence > 0) or dual evaluation recorded an unexplained disagreement in the last day. Run maku policy diff and check the decision logs."
+      description: "Either .github/maku.yaml differs from the central bindings (maku_factory_policy_central_divergence > 0) or dual evaluation recorded an unexplained disagreement in the last day. Run maku policy diff and check the decision logs."
       runbook_url: "__DOCS__/reference/merge-policies.md#troubleshooting"
       dashboard: "/d/agent-factory?viewPanel=18"
   - alert: MakuFactoryShadowDisagreement

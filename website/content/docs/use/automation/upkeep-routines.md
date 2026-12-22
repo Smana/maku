@@ -98,7 +98,7 @@ spec:
   maxCostUSD: 1
   cooldown: 24h
   protectedPaths:
-    - '^\.github/agent-factory/'
+    - '^\.github/maku/'
   breaker:
     window: 10
     minSamples: 5
@@ -160,7 +160,7 @@ routines:
 | Bind or tune it | **Configure** | Edit the `Repository`; `maku config export --routines` writes UI-saved bindings back as YAML |
 
 **Tailor the instructions** without editing cluster objects: commit
-`.github/agent-factory/upkeep/<routine>.md` on the default branch (`repoPrompt: true`), or point
+`.github/maku/upkeep/<routine>.md` on the default branch (`repoPrompt: true`), or point
 `skill:` at `.agents/skills/<skill>/SKILL.md`. `maku repo lint` checks the prompt before you push it.
 Your Slack App can route proposals, breaker trips and a weekly digest to an upkeep channel
 ([Slack reference]({{< relref "/docs/reference/slack.md#upkeep-channel-and-weekly-scorecard" >}})).

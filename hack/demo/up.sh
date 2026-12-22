@@ -333,8 +333,9 @@ repository() {
   if [[ -z ${DEMO_LOGIN:-} && $HAVE_GH == 1 ]]; then DEMO_LOGIN=$(gh api user --jq .login 2>/dev/null || true); fi
   resolve DEMO_LOGIN "Your GitHub login (who may file work for the factory)"
   demo_login_valid "$DEMO_LOGIN" || die "DEMO_LOGIN must be a GitHub login, not '$DEMO_LOGIN'"
-  if [[ $HAVE_GH == 1 ]] && ! gh api "repos/$DEMO_REPO/contents/.github/agent-factory.yaml" >/dev/null 2>&1; then
-    warn "$DEMO_REPO has no .github/agent-factory.yaml (it is not from the template): the factory will ignore it."
+  if [[ $HAVE_GH == 1 ]] && ! gh api "repos/$DEMO_REPO/contents/.github/maku.yaml" >/dev/null 2>&1 &&
+    ! gh api "repos/$DEMO_REPO/contents/.github/agent-factory.yaml" >/dev/null 2>&1; then # its name until v0.80
+    warn "$DEMO_REPO has no .github/maku.yaml (it is not from the template): the factory will ignore it."
     warn "add that file on the default branch, containing exactly:  factory: demo"
   fi
   local admin=false
@@ -345,7 +346,7 @@ repository() {
     cat <<MSG
     By hand on https://github.com/$DEMO_REPO:
       - create the labels factory/ready, class:docs-links and documentation
-      - add .github/agent-factory.yaml containing exactly  factory: demo  (the factory only works on a
+      - add .github/maku.yaml containing exactly  factory: demo  (the factory only works on a
         repository that names it; the template already has it)
       - open the issues of examples/demo-repo/ISSUES.md if the repository has none
       - add a ruleset on the default branch: require pull requests and the status check "$DEMO_CI_CHECK"

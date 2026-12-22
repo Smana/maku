@@ -79,7 +79,7 @@ func (in RepoInputs) validate() error {
 }
 
 // RepoTree is the files `maku repo add` writes: factory/repository-<name>.yaml (no binding: the
-// catalog is evaluated in shadow without one), repo/.github/agent-factory.yaml (the fence),
+// catalog is evaluated in shadow without one), repo/.github/maku.yaml (the fence),
 // github/ruleset-merge-gate.json and github/apply-ruleset.sh (install's), and a README.md.
 func RepoTree(in RepoInputs) (Tree, error) {
 	if err := in.validate(); err != nil {
@@ -96,7 +96,7 @@ func RepoTree(in RepoInputs) (Tree, error) {
 	}
 	t := Tree{
 		"factory/repository-" + name + ".yaml": repo,
-		"repo/" + repopath.OldFile:             []byte("factory: " + in.Factory + "\n"),
+		"repo/" + repopath.File:                []byte("factory: " + in.Factory + "\n"),
 		"github/ruleset-merge-gate.json":       rs,
 		"github/apply-ruleset.sh":              rulesetScript("", []string{in.Repository}),
 	}
@@ -181,10 +181,10 @@ func repoReadme(in RepoInputs, name string) []byte {
 	fmt.Fprintf(&b, "# Onboarding %s to %s\n\nWritten by `maku repo add`. Nothing here has been applied.\n\n", in.Repository, in.Factory)
 	b.WriteString("| Path | What it is |\n|---|---|\n")
 	fmt.Fprintf(&b, "| `factory/repository-%s.yaml` | the `Repository`: commit it where your GitOps applies the factory's objects |\n", name)
-	fmt.Fprintf(&b, "| `repo/%s` | the fence: commit it to %s's default branch |\n", repopath.OldFile, in.Repository)
+	fmt.Fprintf(&b, "| `repo/%s` | the fence: commit it to %s's default branch |\n", repopath.File, in.Repository)
 	b.WriteString("| `github/ruleset-merge-gate.json`, `github/apply-ruleset.sh` | the merge gate's ruleset and the `gh` command that creates it |\n\n")
 	b.WriteString("In order:\n\n")
-	fmt.Fprintf(&b, "1. Commit `repo/%s` to %s's default branch.\n", repopath.OldFile, in.Repository)
+	fmt.Fprintf(&b, "1. Commit `repo/%s` to %s's default branch.\n", repopath.File, in.Repository)
 	if in.FactoryInstallURL != "" && in.AgentsInstallURL != "" {
 		fmt.Fprintf(&b, "2. Install both Apps on %s:\n   - %s\n   - %s\n", in.Repository, in.FactoryInstallURL, in.AgentsInstallURL)
 	} else {

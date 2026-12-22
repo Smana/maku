@@ -27,7 +27,7 @@ const (
 // a reviewed merged pull request on its protected default branch.
 var ErrCapabilityUnreviewed = errors.New("forge: capability opt-in lacks verified review on the protected default branch")
 
-// ReviewedCapabilities verifies the repository's current .github/agent-factory.yaml opt-in on its
+// ReviewedCapabilities verifies the repository's current .github/maku.yaml opt-in on its
 // protected default branch. It walks bounded file history to find the commit that introduced or
 // last changed the capabilities block so unrelated edits to mergePolicies or hardening do not
 // break opted-in capabilities. When maintainers lists more than one maintainer, a non-author human

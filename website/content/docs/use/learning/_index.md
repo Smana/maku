@@ -9,7 +9,7 @@ Maku gives teams four ways to guide task runs in a repository. Choose the lighte
 | Mechanism | Lives in | Loaded when | Best for |
 |---|---|---|---|
 | **`AGENTS.md`** | Working tree | Always, by every coding tool | Repo-wide build commands, layout, and invariants |
-| **Steering notes** | `.github/agent-factory/steering/<class>.md` | Always, for tasks in one class (≤ 2 KiB) | Short class-specific rules ratified in Git |
+| **Steering notes** | `.github/maku/steering/<class>.md` | Always, for tasks in one class (≤ 2 KiB) | Short class-specific rules ratified in Git |
 | **Repository lessons** | Broker Postgres (taught in Web UI, CLI, or `/factory remember`) | Automatically recalled by class/paths (≤ 8 lessons / 2 KiB) | Fast day-to-day corrections you can teach in seconds and later codify |
 | **Run skills** | `.agents/skills/<name>/SKILL.md` (+ scripts/references) on default branch | **On demand** via `skill_load` when relevant (≤ 32 KiB + 64 files) | Multi-step procedures, checklists, and helper scripts shared across Claude Code, Codex, OpenCode, and Maku |
 

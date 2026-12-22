@@ -38,7 +38,7 @@ task demo          # or ./hack/demo/up.sh if Task is not installed
 | install | Installs `charts/agent-factory-crds` and `charts/agent-factory -f values-demo.yaml` (images pinned by digest), including the model gateway (`agentgateway`, +128 MiB request per component; anonymous apiserver auth on k3d), and waits for rollout |
 | room page | Port-forwards the broker to `http://localhost:8080` in the background and prints the room URL and issue to label |
 
-The repository's default branch must contain `.github/agent-factory.yaml` with `factory: demo` (included in `Smana/maku-demo`), or the factory ignores it.
+The repository's default branch must contain `.github/maku.yaml` with `factory: demo` (included in `Smana/maku-demo`), or the factory ignores it.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -95,7 +95,7 @@ Delete the GitHub repository and App yourself on GitHub. Under `CLUSTER=current`
 | `curl: (22) ... 404` / "could not fetch maku <version>" on the App step | Expected until a release ships `maku demo app`: the script falls back to `go run ./cmd/maku demo app` (needs Go on `PATH`), or pass `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE` and `DEMO_SLUG` |
 | "the repository is private" or GitHub API rate-limit error | Use a public `DEMO_REPO`; authenticate with `gh` or `GITHUB_TOKEN` if rate-limited |
 | "<deployment> did not roll out" | Inspect the printed pod logs; commonly `MAKU_VERSION` is older than the chart |
-| Missing `.github/agent-factory.yaml` or `gh` lacks admin rights | Commit `factory: demo` in `.github/agent-factory.yaml` on the default branch; create labels, issues and the ruleset manually if not admin |
+| Missing `.github/maku.yaml` or `gh` lacks admin rights | Commit `factory: demo` in `.github/maku.yaml` on the default branch; create labels, issues and the ruleset manually if not admin |
 | Factory log shows `a repository is not wired yet` (401/404) | Install the GitHub App on `DEMO_REPO`; the factory connects within a minute |
 | "a previous run left a half-made App" or no terminal for browser flow | Delete the unfinished App and retry in a terminal, or pass `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE` and `DEMO_SLUG` |
 | Context mismatch or missing `DEMO_CONFIRM_CONTEXT` (`CLUSTER=current`) | Re-confirm the active kubeconfig context, or set `DEMO_CONFIRM_CONTEXT=<context>` |

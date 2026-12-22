@@ -382,7 +382,7 @@ func TestSandboxSuspendIsOff(t *testing.T) {
 // the same edit (review I2: a rule deleted must fail a test).
 func TestBadConfigsFail(t *testing.T) {
 	for name, c := range map[string]struct{ from, to, err string }{
-		"no factory name":                {"factory: aws-0\n", "", "factory is required: the name repositories' .github/agent-factory.yaml give this factory (v2 D7)"},
+		"no factory name":                {"factory: aws-0\n", "", "factory is required: the name repositories' .github/maku.yaml give this factory (v2 D7)"},
 		"a factory name not a DNS label": {"factory: aws-0", "factory: AWS_0", `factory "AWS_0" is not a DNS label`},
 		"unknown key":                    {"triggerLabel: factory/ready", "triggerLabel: factory/ready\n    trigerLabel: x", `unknown field "trigerLabel"`},
 		"run tokens > ceiling":           {"runTokens: 4000000", "runTokens: 6000000", "tier frontier: runTokens must be 1..5000000"},

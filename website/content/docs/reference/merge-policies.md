@@ -11,7 +11,7 @@ For an overview of how policies decide, editing safely, and promoting shadow pol
 ## Start here
 
 **A new `Repository` binds nothing.** Leave `spec.mergePolicies` unset on the `Repository`, and put
-only the ownership fence in `.github/agent-factory.yaml` (`factory: <name>`). No `MergePolicy`
+only the ownership fence in `.github/maku.yaml` (`factory: <name>`). No `MergePolicy`
 manifest and no `.policy.yml` rule is needed (`maku/merge-gate` is the gate status by default):
 
 1. Every served `Repository` automatically evaluates [the catalog](#the-catalog) (`docs-links`,
@@ -192,14 +192,14 @@ inherits the guardrail's daily cap.
 
 ## Concepts
 
-![Concepts. mergeGuardrails; policyManagement.stage; Repository.spec.classAuthority; Catalog + platform MergePolicy objects; .github/agent-factory.yaml, factory + optional mergePolicies; Watch, Parse → Validate → resolve each binding; Merge gate, DecideArm / select.go; Decision record, class= considered= policy= dual= grant=; and 3 more](/images/diagrams/docs-reference-merge-policies-concepts.svg)
+![Concepts. mergeGuardrails; policyManagement.stage; Repository.spec.classAuthority; Catalog + platform MergePolicy objects; .github/maku.yaml, factory + optional mergePolicies; Watch, Parse → Validate → resolve each binding; Merge gate, DecideArm / select.go; Decision record, class= considered= policy= dual= grant=; and 3 more](/images/diagrams/docs-reference-merge-policies-concepts.svg)
 
 | Term | Meaning | Code |
 |---|---|---|
 | Policy | A `MergePolicy` object: one bounded merge rule, named by the object. What it may say is in [policies and bindings](#policies-and-bindings) | `config.PolicySpec` |
 | Catalog | The three `MergePolicy` objects (`docs-links`, `deps-patch`, `docs`) shipped by the `agent-factory` chart and evaluated in `shadow` by every served `Repository` unless bound otherwise | `internal/factory/resources/bindings.go` |
-| Binding | One entry of `mergePolicies` (on a `Repository` or in `.github/agent-factory.yaml`): a policy's name, its `mode` (`live`, `shadow`, `disabled`), and this repository's narrowing parameters | `config.Binding` |
-| Repository policy | The `mergePolicies` bindings of `.github/agent-factory.yaml` on the default branch. A file with `factory:` alone is the ownership fence and binds no policy | `internal/factory/mergepolicy/policy.go` |
+| Binding | One entry of `mergePolicies` (on a `Repository` or in `.github/maku.yaml`): a policy's name, its `mode` (`live`, `shadow`, `disabled`), and this repository's narrowing parameters | `config.Binding` |
+| Repository policy | The `mergePolicies` bindings of `.github/maku.yaml` on the default branch. A file with `factory:` alone is the ownership fence and binds no policy | `internal/factory/mergepolicy/policy.go` |
 | Central config | `Factory` and config-file settings: `workflows`, `mergeDefaults`, `mergeGuardrails`, `policyManagement.stage`, and per repository `classAuthority`, maintainers, `merge`, `workflow`, `schedules`, budgets | `internal/factory/config/mergepolicy.go` |
 | Mode | `live` merges, `shadow` records what it would have done, `disabled` turns a catalog or bound policy off. Always the binding's | `config.Binding.Mode` |
 | Author mode | `agents`: the factory's agents App wrote it through a task's runs. `adopt`: another App's pull requests (Renovate), adopted by login and branch prefix | `Class.Author` |
@@ -208,7 +208,7 @@ inherits the guardrail's daily cap.
 | `maxPerDay` | The policy's own daily cap, at most the guardrail's (`merge.maxPerDay` caps the repository whole) | `Class.MaxPerDay` |
 | Monitor | The [post-merge monitor]({{< relref "/docs/concepts/factory.md#the-post-merge-monitor" >}}) settings, declared on the policy | `config.Monitor` |
 | Guardrails | Central bounds: protected paths and mandatory checks every resolved policy gains, caps no policy or binding may exceed | `MergeGuardrails` |
-| Snapshot | One read of `.github/agent-factory.yaml`: its sha256, the resolved classes, the error. Each decision binds to it (`policy=<12 hex>`) | `mergepolicy.Snapshot` |
+| Snapshot | One read of `.github/maku.yaml`: its sha256, the resolved classes, the error. Each decision binds to it (`policy=<12 hex>`) | `mergepolicy.Snapshot` |
 
 ### How a binding resolves
 
@@ -296,7 +296,7 @@ policies:
 | `holdoutChecks` | `MergePolicy.spec`, `Binding` | GitHub Actions check run (`SUCCESS`) on the PR head | Policy condition on the head (its workflow file is a gate path): missing or running waits `holdout_pending`; red, skipped, neutral or non-Actions refuses `holdout_red` |
 | `releaseAgeCheck` | `MergePolicy.spec` (`author.adopt` only) | Commit status posted by an adopted login (for example `renovate/stability-days`) | Policy condition on an adopted PR head: pending waits `release_age_pending`; failure or another author refuses `release_age_red` |
 
-### `.github/agent-factory.yaml`
+### `.github/maku.yaml`
 
 Parsed strictly (`mergepolicy.Parse`): unknown keys, duplicate keys, a key in another case
 (`Mode:`) and a key at the wrong layer are each an error. Then `mergepolicy.Validate` checks it
@@ -309,7 +309,7 @@ against the central config.
 
 A file with a `classes` key is refused whole (`ErrClassesRemoved`). Under central authority,
 `maku policy export` writes the `Repository`'s bindings; under repository authority the `Repository`
-binds nothing, and `.github/agent-factory.yaml` holds the bindings.
+binds nothing, and `.github/maku.yaml` holds the bindings.
 
 Rules a file that sets `mergePolicies` must meet:
 
@@ -531,18 +531,18 @@ about five weeks at one finding a week instead of five months.
 ## Recipes
 
 Start every new binding in `shadow`. On a `Repository` object you bind only exceptions; a
-repository-authoritative `.github/agent-factory.yaml` lists only the policies it wants to override.
+repository-authoritative `.github/maku.yaml` lists only the policies it wants to override.
 Every resolved policy must be bounded by `allowedFiles` or `diffShape` (`Unbounded` otherwise).
 
-### Export a repository's bindings to `.github/agent-factory.yaml`
+### Export a repository's bindings to `.github/maku.yaml`
 
-Before cutting a repository over to `classAuthority: repository`, `.github/agent-factory.yaml` should
+Before cutting a repository over to `classAuthority: repository`, `.github/maku.yaml` should
 match what the factory serves so divergence reads `0`. `export` writes the repository's
 [bindings](#factory-resources) as the file's `mergePolicies`, and `check` verifies equivalence:
 
 ```bash
-maku policy export --config factory.yaml --manifests resources.yaml --repository Smana/cloud-native-ref > .github/agent-factory.yaml
-maku policy check  --config factory.yaml --manifests resources.yaml --repository Smana/cloud-native-ref .github/agent-factory.yaml
+maku policy export --config factory.yaml --manifests resources.yaml --repository Smana/cloud-native-ref > .github/maku.yaml
+maku policy check  --config factory.yaml --manifests resources.yaml --repository Smana/cloud-native-ref .github/maku.yaml
 # equivalent
 ```
 
@@ -721,7 +721,7 @@ factory opened, merged unchanged by a maintainer, lifts it ([promotion on a repo
 
 ### Moving a repository to its own file (`classAuthority: repository`)
 
-1. `policyManagement.stage` at `simulate` or `manage`, the exported `.github/agent-factory.yaml`
+1. `policyManagement.stage` at `simulate` or `manage`, the exported `.github/maku.yaml`
    merged, divergence `0`, and a week without `unexplained` dual evaluations.
 2. One central pull request switching the repository to `classAuthority: repository` and removing its
    central bindings:
@@ -742,14 +742,14 @@ and drops its `mergePolicies`: the file then holds the bindings
 (`classAuthority repository: the repository's file holds the bindings (MP15)`).
 
 3. Reverting that pull request is the rollback. No tool writes a repository file back to central
-   objects, so a binding changed in `.github/agent-factory.yaml` after cutover is carried back by
+   objects, so a binding changed in `.github/maku.yaml` after cutover is carried back by
    hand.
 
 ## Workflows
 
 ### Validate a binding file: `maku policy diff`
 
-To validate a new or changed `.github/agent-factory.yaml`, use `diff`, never `check`. `diff` parses
+To validate a new or changed `.github/maku.yaml`, use `diff`, never `check`. `diff` parses
 both files strictly, resolves each binding against the policies `--manifests` serves and the central
 guardrails, and names each policy's structural change. Pass the same file twice to validate one file
 alone. It requires `policyManagement.stage` at `simulate` or `manage`.
@@ -763,7 +763,7 @@ It prints `CLASS CHANGE WHY` per policy: `unchanged`, `tightening`, or `relaxati
 ### Migration only: `maku policy check`
 
 ```bash
-maku policy check --config factory.yaml --manifests resources.yaml --repository owner/name .github/agent-factory.yaml
+maku policy check --config factory.yaml --manifests resources.yaml --repository owner/name .github/maku.yaml
 ```
 
 `check` means **equivalent to the central policies**, not "valid". It parses and validates as `diff`
@@ -814,7 +814,7 @@ below, and opens a pull request without merging it.
 | Repository | Where its bindings are edited | **Check** answers |
 |---|---|---|
 | Bound, `central` authority | The **Bindings editor**: each binding's mode and parameters, the policy's meaning read-only | The `Repository` manifest, `repository-<name>.yaml`, each binding resolved or refused with its reason: commit it where the platform's GitOps applies it |
-| `repository` authority | `.github/agent-factory.yaml`, by pull request: the page shows each policy's file binding and no editor | Nothing on the page: [`maku policy diff`](#validate-a-binding-file-maku-policy-diff) checks the file. It touches `.github/`, so a human merges it |
+| `repository` authority | `.github/maku.yaml`, by pull request: the page shows each policy's file binding and no editor | Nothing on the page: [`maku policy diff`](#validate-a-binding-file-maku-policy-diff) checks the file. It touches `.github/`, so a human merges it |
 | Not migrated (its classes are the config file's) | Nowhere: the page says "Not migrated yet: `maku config migrate` prints its Repository." | — |
 
 A policy's page shows its definition and its consumers. Its editor checks a changed spec
@@ -848,7 +848,7 @@ Where the bindings live decides what **Promote to live** opens:
 | Bindings | What promotion opens | What takes the policy live |
 |---|---|---|
 | The `Repository` (central authority) | A pull request on the GitOps repository (`Factory.spec.gitops`), or the `gh pr create` command when it is unset | Flux applying the merged manifest |
-| The repository's `.github/agent-factory.yaml` (`classAuthority: repository`) | A pull request on the repository itself, `factory/promote-<policy>-<base sha7>`, as the writer App; never a command | The factory recognising the merge |
+| The repository's `.github/maku.yaml` (`classAuthority: repository`) | A pull request on the repository itself, `factory/promote-<policy>-<base sha7>`, as the writer App; never a command | The factory recognising the merge |
 
 On a repository that keeps its own file, a demoted policy is promotable too: its pull request
 changes only the comment on its `mode: live` line. The factory decides on the file its fence last
@@ -949,7 +949,7 @@ record's fields are in [the factory]({{< relref "/docs/concepts/factory.md#the-m
 
 | Field | Use |
 |---|---|
-| `policy=` | The snapshot decided under (cut over), or compared (dual). Match it against `sha256sum .github/agent-factory.yaml` at the commit |
+| `policy=` | The snapshot decided under (cut over), or compared (dual). Match it against `sha256sum .github/maku.yaml` at the commit |
 | `dual=` | `agree`, `explained`, `unread`, `unexplained`, `no_policy`. With anything but `agree` the factory logs `merge decision under the repository policy` with both decisions |
 | `grant=` | The grant and version that let it arm |
 | `policygen=` | The generation of the bound policy's `MergePolicy` the decision used, [below](#factory-resources). Absent for a class the config file declares |
@@ -1010,7 +1010,7 @@ Other policy vocabularies:
 
 ## Rollback
 
-Every rollback is a pull request: to the repository's `Repository` (or `.github/agent-factory.yaml`)
+Every rollback is a pull request: to the repository's `Repository` (or `.github/maku.yaml`)
 for a policy, or to the central `Factory` / config for a stage.
 
 ### A policy
@@ -1018,7 +1018,7 @@ for a policy, or to the central `Factory` / config for a stage.
 | To | Do | Takes effect |
 |---|---|---|
 | Hold one pull request immediately | Apply the `factory/hold` label on GitHub (MR10), or request changes on it | Next gate pass (at once) |
-| Demote a live policy to shadow | Set its binding's `mode: shadow` (or `mode: disabled` to turn it off) in the `Repository` or `.github/agent-factory.yaml` | Once Flux applies the `Repository`, or on the next fence read within 5 minutes |
+| Demote a live policy to shadow | Set its binding's `mode: shadow` (or `mode: disabled` to turn it off) in the `Repository` or `.github/maku.yaml` | Once Flux applies the `Repository`, or on the next fence read within 5 minutes |
 | Undo a promotion | Revert the promotion's pull request | As above |
 | Stop one saved grant | **Revoke** it on `/policies/approval-memory` | At once, for good |
 | Undo a bad file on a cut-over repository | Revert it on the default branch. Meanwhile an invalid file already pauses auto-merge (`policy_invalid`); human merges continue | On the next read |

@@ -6,7 +6,7 @@
 
 import type { Binding } from "./settings";
 
-// PolicyFile is a repository's .github/agent-factory.yaml: its factory and its bindings (B15),
+// PolicyFile is a repository's .github/maku.yaml: its factory and its bindings (B15),
 // which the page shows read-only.
 export interface PolicyFile { factory: string; mergePolicies?: Binding[] }
 

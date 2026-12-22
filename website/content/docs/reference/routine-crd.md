@@ -51,7 +51,7 @@ spec:
 | `description` | One line shown on `/routines` and `maku routine status`, at most 280 characters | Empty |
 | `workflow` | The workflow each task runs (`quick`, `standard`, `careful` or one you defined) | The repository's default |
 | `dataClass` | `public` or `internal`; a binding may only narrow it to `internal` | `public` |
-| `defaultPrompt` | The task text, required, at most `caps.maxTextBytes` (14 KiB). A repository may replace it with its own file under `.github/agent-factory/upkeep/` while the binding keeps `repoPrompt: true` | Required |
+| `defaultPrompt` | The task text, required, at most `caps.maxTextBytes` (14 KiB). A repository may replace it with its own file under `.github/maku/upkeep/` while the binding keeps `repoPrompt: true` | Required |
 | `probe` | `{kind, requireConsecutive, maxFindings}`: what runs before a task is filed. `kind` is `none`, `actions-findings` (a workflow's findings artifact), `dead-links` (the link-check oracle), `renovate-red` (open Renovate PRs with failing checks) or `issues` (the oldest open issue a given author filed under a title prefix). `requireConsecutive` (1–5) is how many newest runs must report a finding; `maxFindings` (1–16) batches findings into one task, and must be `1` for `issues` | `none`, 1, 1 |
 | `requires[]` | Parameters the binding must fill and the `Routine` leaves unset: `probeWorkflow`, `probeArtifact`, `probeFile`, `probeAuthor`, `oracleClass` | None |
 | `probeWorkflow`, `probeArtifact`, `probeFile` | The `actions-findings` probe's workflow file, artifact name and JSON file in it | Artifact `findings`, file `findings.json` |

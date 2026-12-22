@@ -96,10 +96,10 @@ spec:
 	if bytes.Contains(repo, []byte("mergePolicies")) {
 		t.Fatal("a binding was written")
 	}
-	if got := string(tree["repo/.github/agent-factory.yaml"]); got != "factory: agent-factory\n" {
+	if got := string(tree["repo/.github/maku.yaml"]); got != "factory: agent-factory\n" {
 		t.Fatalf("the fence is %q", got)
 	}
-	if name, err := fence.Parse(tree["repo/"+repopath.OldFile]); err != nil || name != "agent-factory" {
+	if name, err := fence.Parse(tree["repo/"+repopath.File]); err != nil || name != "agent-factory" {
 		t.Fatalf("the factory does not read the fence it is given: %q, %v", name, err)
 	}
 	if !bytes.Contains(tree["github/apply-ruleset.sh"], []byte("'repos/acme/my-service/rulesets'")) {

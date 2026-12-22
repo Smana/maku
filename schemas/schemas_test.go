@@ -26,7 +26,7 @@ func loadSchemas(t *testing.T) map[string]*jsonschema.Schema {
 	t.Helper()
 	c := jsonschema.NewCompiler()
 	names := []string{
-		"agent-factory.schema.json",
+		"maku.schema.json",
 		"agent-checks.schema.json",
 		"routine.schema.json",
 		"repository.schema.json",
@@ -77,14 +77,26 @@ func TestStaticMirrorMatchesSchemas(t *testing.T) {
 			t.Fatalf("static mirror %s drifted from schemas/v1alpha1/%s", dstPath, e.Name())
 		}
 	}
+	// The ownership file's schema keeps answering at its old address: the same bytes but its $id.
+	now, err := os.ReadFile(filepath.Join("v1alpha1", "maku.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, err := os.ReadFile(filepath.Join("..", "website", "static", "schemas", "v1alpha1", "agent-factory.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(string(now), "/maku.schema.json", "/agent-factory.schema.json", 1); string(was) != want {
+		t.Fatal("the schema's old address drifted from maku.schema.json (run `go run ./hack/gen-schemas.go`)")
+	}
 }
 
 func TestCorpusParity(t *testing.T) {
 	compiled := loadSchemas(t)
 
 	parsers := map[string]func([]byte) error{
-		"agent-factory": func(raw []byte) error {
-			if fs := repofiles.Lint(map[string][]byte{repopath.OldFile: raw}, nil); len(fs) > 0 {
+		"maku": func(raw []byte) error {
+			if fs := repofiles.Lint(map[string][]byte{repopath.File: raw}, nil); len(fs) > 0 {
 				return fmt.Errorf("%s: %s", fs[0].Code, fs[0].Message)
 			}
 			return nil
@@ -158,21 +170,27 @@ func TestRepoOwnFilesValidate(t *testing.T) {
 	for _, tc := range []struct {
 		schema string
 		path   string
-		key    string
 	}{
-		{"agent-factory", filepath.Join("..", ".github", "agent-factory.yaml"), repopath.OldFile},
-		{"agent-checks", filepath.Join("..", ".github", "agent-checks.yaml"), repofiles.ChecksPath},
+		{"maku", repopath.File},
+		{"agent-checks", repofiles.ChecksPath},
 	} {
 		t.Run(tc.schema, func(t *testing.T) {
-			raw, err := os.ReadFile(tc.path)
-			if err != nil {
-				t.Fatal(err)
+			// This repository's own ownership file moves once its factory reads the new name.
+			path, raw, found, err := repopath.Read(tc.path, func(p string) ([]byte, bool, error) {
+				raw, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(p)))
+				if errors.Is(err, os.ErrNotExist) {
+					return nil, false, nil
+				}
+				return raw, err == nil, err
+			})
+			if err != nil || !found {
+				t.Fatalf("%s: found %v, %v", tc.path, found, err)
 			}
 			if err := validateSchema(compiled[tc.schema], raw); err != nil {
-				t.Errorf("schema rejected %s: %v", tc.path, err)
+				t.Errorf("schema rejected %s: %v", path, err)
 			}
-			if fs := repofiles.Lint(map[string][]byte{tc.key: raw}, nil); len(fs) > 0 {
-				t.Errorf("repofiles.Lint rejected %s: %+v", tc.path, fs)
+			if fs := repofiles.Lint(map[string][]byte{path: raw}, nil); len(fs) > 0 {
+				t.Errorf("repofiles.Lint rejected %s: %+v", path, fs)
 			}
 		})
 	}

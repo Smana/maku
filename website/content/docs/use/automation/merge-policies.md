@@ -27,7 +27,7 @@ The **Evidence** tab lists every policy's track record and what blocks its promo
 
 ## Change a policy safely {#change-a-policy}
 
-Policies are managed as code — either in your cluster's `Repository` / `MergePolicy` manifests or, once `policyManagement.stage: manage` is active, in `.github/agent-factory.yaml` inside the target repository:
+Policies are managed as code — either in your cluster's `Repository` / `MergePolicy` manifests or, once `policyManagement.stage: manage` is active, in `.github/maku.yaml` inside the target repository:
 
 1. **Edit the binding or policy.** Narrow `allowedFiles`, tighten line/file caps, or disable a catalog policy (`mode: disabled`). Central `mergeGuardrails` always cap what a repository binding can ask for.
 2. **Validate before pushing.** Use the Policies editor's check button or run `maku config validate --config FILE MANIFEST...` or `maku policy validate` locally so typos or guardrail violations fail fast before review. `maku policy explain owner/name POLICY` then shows what a live policy merges and what blocks its promotion.

@@ -28,7 +28,7 @@ human-authored pull request changes it. Source: `internal/factory/config/config.
 
 | Key | Holds | Default |
 |---|---|---|
-| `factory` | This factory's name, a DNS label such as `prod`: a repository is acted on only while its `.github/agent-factory.yaml` gives it | Required |
+| `factory` | This factory's name, a DNS label such as `prod`: a repository is acted on only while its `.github/maku.yaml` gives it | Required |
 | `repositories` | At most 8 entries, one per repository, names unique (case-insensitive); see the entry table below | Required |
 | `control` | `{repository, issue}`: the issue whose `factory/stop` is the global stop, on a listed repository | `issue` 0: none |
 | `intake.overlap` | `{mode, scoperEnforcement}`: [outcome-overlap detection]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}}) for issue, sponsored API and scheduled Tasks. `mode` is `off`, `shadow` or `enforce` (a bare YAML `off` reads as the string); `scoperEnforcement` independently selects scoper-confirmed refusal in `enforce` only. Unknown or duplicated keys are refused | `mode: off`, `scoperEnforcement: false` |
@@ -37,7 +37,7 @@ human-authored pull request changes it. Source: `internal/factory/config/config.
 | `broker` | `url` (https only), `caFile`, `tokenFile` | Required |
 | `github` | `appIDFile`, `privateKeyFile`; `mergerAppIDFile`, `mergerKeyFile` (both or neither; required once a class is live or shadow; equal to `appIDFile`, the merger is folded into the factory App and every `merge.mergerLogin` must be `factoryLogin`); `agentsAppIDFile`, `agentsKeyFile` (both or neither: the agents App, over the `runTokens.appIDFile` and `privateKeyFile` aliases, which may not name another App). Each App's permissions: [GitHub Apps]({{< relref "/docs/install/github-apps.md" >}}) | Required |
 | `poll` | `issues`, `tasks`, `meter` (required, positive durations such as `"60s"`); `unserved` (optional duration for the unserved-label poller; `"0s"` turns it off); `projects` (optional positive duration: how often the leader mirrors umbrella issues; read at start) | `unserved`: `10m`; `projects`: `60s` |
-| `unserved` | `{label, maxRepositories}`: factory-wide trigger label watched on installed-but-unserved repositories and served repositories with no `.github/agent-factory.yaml` fence, and the installation repository cap above which the poller turns itself off with one warning | `label: factory/ready`, `maxRepositories: 50` |
+| `unserved` | `{label, maxRepositories}`: factory-wide trigger label watched on installed-but-unserved repositories and served repositories with no `.github/maku.yaml` fence, and the installation repository cap above which the poller turns itself off with one warning | `label: factory/ready`, `maxRepositories: 50` |
 | `projects` | `{label}`: the GitHub label that makes an issue a project. Each open issue carrying it in a served repository this factory owns is mirrored, with its sub-issue tree, into a [`Project`]({{< relref "/docs/reference/project-crd.md" >}}) object; the trigger label on such an issue is refused with `project_umbrella`. At most 50 characters, no comma, no leading or trailing space, and never a repository's `triggerLabel`. A `Factory` object's `spec.projects` replaces the file's. In the charts: `config.projects.label` on `maku-factory`, or `global.projects.label` on the umbrella, which fills it | Unset: projects are off and nothing is read |
 | `defaults` | `dataClass`, `predictedClass` (`template` and `tier` were removed: a workflow names them) | Required |
 | `triage` | `controlPercent` (0–100); every task takes the static `standard` tier (`classifierURL` was removed) | Required |
@@ -97,13 +97,13 @@ your editor's YAML language server at one and it completes keys and flags a typo
 
 | File | Schema |
 |---|---|
-| `.github/agent-factory.yaml` | [`/schemas/v1alpha1/agent-factory.schema.json`](/schemas/v1alpha1/agent-factory.schema.json) |
+| `.github/maku.yaml` | [`/schemas/v1alpha1/maku.schema.json`](/schemas/v1alpha1/maku.schema.json) |
 | `.github/agent-checks.yaml` | [`/schemas/v1alpha1/agent-checks.schema.json`](/schemas/v1alpha1/agent-checks.schema.json) |
 | A `Repository` manifest | [`/schemas/v1alpha1/repository.schema.json`](/schemas/v1alpha1/repository.schema.json) |
 | A `Routine` manifest | [`/schemas/v1alpha1/routine.schema.json`](/schemas/v1alpha1/routine.schema.json) |
 
 ```yaml
-# yaml-language-server: $schema=https://maku.build/schemas/v1alpha1/agent-factory.schema.json
+# yaml-language-server: $schema=https://maku.build/schemas/v1alpha1/maku.schema.json
 factory: prod
 ```
 
@@ -234,11 +234,12 @@ auto-merge cap and the breaker count that repository's merges only.
 
 ## The ownership fence
 
-A repository is this factory's only while `.github/agent-factory.yaml` on its default branch names
-it, so two clusters never take the same issue:
+A repository is this factory's only while `.github/maku.yaml` on its default branch names
+it, so two clusters never take the same issue. Maku also reads its former name,
+`.github/agent-factory.yaml`, until v0.80 ([the rename]({{< relref "/docs/operate/upgrading.md#the-chart-and-file-rename" >}})).
 
 ```yaml
-# .github/agent-factory.yaml: make it a policy-bot gate path
+# .github/maku.yaml: make it a policy-bot gate path
 factory: aws-0
 ```
 
@@ -387,7 +388,7 @@ the run's own model without it (`JUDGE_MODEL`); the demo's `demo.model.judgeName
 
 ## Steering
 
-A repository's maintainers may keep a note per class at `.github/agent-factory/steering/<class>.md`
+A repository's maintainers may keep a note per class at `.github/maku/steering/<class>.md`
 (`review.md` for unlabelled issues): at most 2048 bytes, an optional `# ` title, at most three `## `
 modules, one of them `## Verify` listing the checks that prove a change of the class, each with the
 CI check that runs it. `## Leave alone` lists paths not to touch. Under `scope: steering`
@@ -399,7 +400,7 @@ absent note is no steering; an invalid one is not used, counted and logged, and 
 read that fails is retried. A repository the factory does not own (or whose fence cache is stale) is
 not read: the task proceeds unsteered and the read counts as `unowned`. While any class has steering on, the
 factory reads the diff of every pull request it would arm and refuses one that changes (or renames
-away) a path under `.github/agent-factory/steering/` as `steering_path`, handed to a human; with
+away) a path under `.github/maku/steering/` as `steering_path`, handed to a human; with
 every class `off` there is no extra read. The repository should also make that directory a
 policy-bot gate path. A first brief that cannot hold the note and a 14 KiB snapshot
 points at the snapshot in the room instead.

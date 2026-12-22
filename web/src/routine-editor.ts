@@ -371,7 +371,7 @@ export async function mountRoutineEditor(
     const definedIn = detail?.definedIn;
     const upkeepDailyUSD = detail?.upkeepDailyUSD ?? catalog?.upkeepDailyUSD ?? 0;
     const repoEgress = detail?.repoEgress ?? cap?.egress ?? [];
-    const promptPath = detail?.promptPath || `.github/agent-factory/upkeep/${routine}.md`;
+    const promptPath = detail?.promptPath || `.github/maku/upkeep/${routine}.md`;
     const initialRepoPromptText = detail?.repoPromptText ?? "";
 
     const editor = el("form", undefined, "routine-editor");

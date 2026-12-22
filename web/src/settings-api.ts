@@ -168,7 +168,7 @@ export function conditionWords(st?: { status: { conditions?: Condition[] } }): {
         if (c.status === "False") return { word: "Refused", tone: "bad" as Tone, message };
         break;
       case "InSync":
-        if (c.status === "True") return { word: "In sync with .github/agent-factory.yaml", tone: "ok" as Tone };
+        if (c.status === "True") return { word: "In sync with the repository's policy file", tone: "ok" as Tone };
         if (c.status === "False") {
           if (c.reason === "FileInvalid") return { word: "Not in sync: file invalid", tone: "bad" as Tone, message };
           const n = differences(c.message);
@@ -194,12 +194,21 @@ export function conditionWords(st?: { status: { conditions?: Condition[] } }): {
 export const servingStatus = (r: Report) => r.repositoryStatus;
 const condition = (r: Report, type: string) => servingStatus(r)?.status.conditions?.find((c) => c.type === type);
 
-// fileLine says what the repository's .github/agent-factory.yaml is to its classes now, and only
+// policyFile is the name the repository's policy file has on its default branch.
+export const policyFile = (r: Report) => r.filePath || ".github/maku.yaml";
+
+// moveLine suggests the move of a file still under its old name, undefined otherwise.
+export function moveLine(r: Report): string | undefined {
+  if (policyFile(r) !== ".github/agent-factory.yaml") return undefined;
+  return `This file is .github/maku.yaml now. The old name is read until v0.80: maku repo migrate ${r.repository} opens the pull request that moves it.`;
+}
+
+// fileLine says what the repository's policy file is to its classes now, and only
 // what the report shows to be true; prominent only when it needs the reader's attention: an
 // invalid file under repository authority, or a not-migrated repository whose file is refused.
 export function fileLine(r: Report): { text: string; prominent: boolean } {
   const state = policyState(r);
-  const F = ".github/agent-factory.yaml";
+  const F = policyFile(r);
   if (state === "not-migrated") {
     if (r.policyError) return { text: `The repository's policy file is ${r.policyError}: the central classes are shown.`, prominent: true };
     return { text: `Classes come from ${F}.`, prominent: false };

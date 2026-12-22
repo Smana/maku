@@ -84,7 +84,7 @@ Every skipped firing is recorded on the routine's state and counted in
 | Reason | Means | Do |
 |---|---|---|
 | `kill_switch` | The factory's stop object is present | Lift the stop when it is safe |
-| `not_owned` | The repository's fence names another factory | Fix `.github/agent-factory.yaml` |
+| `not_owned` | The repository's fence names another factory | Fix `.github/maku.yaml` |
 | `disabled`, `paused_manual` | The binding is `disabled`, or someone paused it | `maku routine resume owner/name <routine>` |
 | `breaker_paused` | The yield breaker paused it (below) | Read its history, fix the prompt, then resume |
 | `open_cap` | It already holds `maxOpenPRs` open pull requests | Merge or close them |
