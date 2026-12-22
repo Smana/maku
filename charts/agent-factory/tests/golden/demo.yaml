@@ -52,6 +52,12 @@ spec:
               app.kubernetes.io/name: room-broker
       ports:
         - {port: 8082, protocol: TCP}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: demo-metrics
+      ports:
+        - {port: 15020, protocol: TCP}
   egress:
     - to:
         - namespaceSelector:
@@ -78,6 +84,25 @@ spec:
               - 100.64.0.0/10
               - 169.254.0.0/16
       ports: [{port: 443, protocol: TCP}]
+
+---
+# Source: agent-factory/templates/demo-metrics.yaml
+# Ingress from the factory alone, where the CNI enforces NetworkPolicy (k3s, kind from v0.24): the store
+# also takes writes and deletes, and a run that reached it could change what the meter reads.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: demo-metrics}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: agent-factory}}}]
+      ports: [{port: 8428, protocol: TCP}]
 
 ---
 # Source: agent-factory/templates/postgres.yaml
@@ -205,6 +230,17 @@ metadata:
     app.kubernetes.io/name: run-controller
     app.kubernetes.io/part-of: maku
     app.kubernetes.io/version: "0.0.0"
+
+---
+# Source: agent-factory/templates/demo-metrics.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
 
 ---
 # Source: agent-factory/templates/db-secrets.yaml
@@ -387,6 +423,8 @@ data:
     demo: true
     factory: demo
     factoryLogin: maku-demo[bot]
+    facts:
+      finalSpend: true
     github:
       appIDFile: /etc/agent-factory-github/app_id
       mergerAppIDFile: /etc/agent-factory-github/app_id
@@ -396,6 +434,13 @@ data:
       standard:
         judge: tier-light
         scope: scoper
+    meter:
+      query: sum by (ar_agent, gen_ai_request_model, gen_ai_token_type, pod) (agentgateway_gen_ai_client_token_usage_sum{ar_agent=~"system:serviceaccount:agents:run-.+"})
+      throttle:
+        promQuery: sum by (ar_agent) (increase(agentgateway_requests_total{status="429",
+          reason="RateLimit", ar_agent=~"system:serviceaccount:agents:run-.+"}[5m])) >
+          0
+      url: http://demo-metrics.maku.svc.cluster.local:8428
     poll:
       issues: 15s
       meter: 30s
@@ -572,6 +617,36 @@ data:
     images:
       harness: "ghcr.io/smana/maku-harness:v0.0.0@sha256:0000"
       bridge: "ghcr.io/smana/maku-bridge:v0.0.0@sha256:0000"
+
+---
+# Source: agent-factory/templates/demo-metrics.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+data:
+  scrape.yaml: |
+    global: {scrape_interval: 5s}
+    scrape_configs:
+      - job_name: model-gateway
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {names: [maku]}
+            selectors: [{role: pod, label: gateway.networking.k8s.io/gateway-name=model-gateway}]
+        relabel_configs:
+          # agentgateway's own names, never relabelled: the meter's query reads them.
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: "$1:15020"
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          # namespace, as a prometheus-operator PodMonitor sets it: the chart's rules select on it
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
 
 ---
 # Source: agent-factory/templates/gateway-catalog.yaml
@@ -1168,6 +1243,20 @@ rules:
     verbs: [create]
 
 ---
+# Source: agent-factory/templates/demo-metrics.yaml
+# Pod discovery in the release namespace only: the gateway's replicas.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}
+
+---
 # Source: agent-factory/charts/agentgateway/templates/serviceaccount.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1297,6 +1386,19 @@ subjects:
   - {kind: ServiceAccount, name: run-controller, namespace: maku}
 
 ---
+# Source: agent-factory/templates/demo-metrics.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: demo-metrics}
+subjects: [{kind: ServiceAccount, name: demo-metrics, namespace: maku}]
+
+---
 # Source: agent-factory/charts/agentgateway/templates/service.yaml
 apiVersion: v1
 kind: Service
@@ -1380,6 +1482,20 @@ spec:
     app.kubernetes.io/name: run-controller
   ports:
     - {name: metrics, port: 9090, targetPort: metrics}
+
+---
+# Source: agent-factory/templates/demo-metrics.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+spec:
+  selector: {app.kubernetes.io/name: demo-metrics}
+  ports: [{name: http, port: 8428, targetPort: http}]
 
 ---
 # Source: agent-factory/templates/postgres.yaml
@@ -1532,7 +1648,7 @@ spec:
         app.kubernetes.io/name: agent-factory
         app.kubernetes.io/version: "0.0.0"
       annotations:
-        checksum/config: b8dbe4079a49c75e1e8299639203e2ea1acce2766a02e84a0586944e771260d4
+        checksum/config: 073a03ab27b6e7b922d08e6088dca80c312241cbcb87dd8bd4cf57a31a527acb
     spec:
       serviceAccountName: agent-factory
       automountServiceAccountToken: true  # a controller: it watches Tasks and AgentRuns
@@ -1795,6 +1911,48 @@ spec:
           configMap: {name: run-controller-config}
         - name: tmp
           emptyDir: {}
+
+---
+# Source: agent-factory/templates/demo-metrics.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-metrics
+  namespace: maku
+  labels:
+    app.kubernetes.io/part-of: agent-factory
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: demo-metrics
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: demo-metrics}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: agent-factory
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: demo-metrics
+    spec:
+      serviceAccountName: demo-metrics
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: victoria-metrics
+          image: docker.io/victoriametrics/victoria-metrics:v1.131.0@sha256:97448e1cc7751c27d068dd8d1a1a2a3e0c1bd50c4a160d444eb0566716b20eb4
+          args: [-promscrape.config=/etc/vm/scrape.yaml, -storageDataPath=/storage, -retentionPeriod=1d, -httpListenAddr=:8428]
+          ports: [{name: http, containerPort: 8428}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: scrape, mountPath: /etc/vm, readOnly: true}
+            - {name: storage, mountPath: /storage}
+      volumes:
+        - {name: scrape, configMap: {name: demo-metrics}}
+        - {name: storage, emptyDir: {sizeLimit: 512Mi}}
 
 ---
 # Source: agent-factory/templates/postgres.yaml

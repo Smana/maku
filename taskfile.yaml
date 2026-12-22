@@ -260,7 +260,7 @@ tasks:
       - GATEWAY=1 bash charts/agent-factory/tests/install.sh k3d
 
   chart:metering:k3d:
-    desc: The gateway demo with a meter on k3d (tests/metering-values.yaml, a test-only VictoriaMetrics); a run's tokens are read under agentgateway's names and priced
+    desc: The gateway demo with a meter on k3d (tests/metering-values.yaml, the demo's own usage store); a run's tokens are read under agentgateway's names and priced
     cmds:
       - GATEWAY=1 METERING=1 bash charts/agent-factory/tests/install.sh k3d
 

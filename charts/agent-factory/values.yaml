@@ -45,6 +45,13 @@ global:
       public: maku-public
       internal: maku-internal
 
+# The laptop demo's usage store (values-demo.yaml turns it on): one VictoriaMetrics pod that keeps the model
+# gateway's counters for a day. Production refuses it: point maku-factory.config.meter at your own metrics
+# backend (docs/observability.md).
+demo:
+  metrics:
+    enabled: false
+
 # The bundled single-replica Postgres (v5 DB1-DB4): off by default (production brings its own HA
 # Postgres 16+, docs/database.md).
 #   - Demo (-f values-demo.yaml): admits postgres.enabled: true with tls.mode: disabled.

@@ -251,6 +251,97 @@ chmod +x "$tmp/fake-free/curl" "$tmp/fake-busy/curl"
 no env PATH="$tmp/fake-free:$PATH" bash -c '. hack/demo/lib.sh; demo_port_in_use 8080'
 ok env PATH="$tmp/fake-busy:$PATH" bash -c '. hack/demo/lib.sh; demo_port_in_use 8080'
 
+# the price and the cap: dollars per million tokens and dollars a run, plain decimals above zero
+for v in 1 0.27 0.006 12.5; do ok demo_price_valid "$v"; done
+for v in 0 0.00 -1 .5 1. 1e3 010 1,5 ''; do no demo_price_valid "$v"; done
+for v in 1 0.02 2.5 0.000001; do ok demo_max_usd_valid "$v"; done
+for v in 0 0.0 -1 0.0000001 1e3 abc ''; do no demo_max_usd_valid "$v"; done
+eq "$(demo_usd 1) $(demo_usd 0.02 3) $(demo_usd 0.006) $(demo_usd 2.5 3)" "1.00 0.06 0.006 7.50" "dollars, two to six decimals"
+eq "$(LC_ALL=fr_FR.UTF-8 demo_usd 0.02 3)" 0.06 "a decimal point whatever the locale"
+for m in glm-5.3 deepseek/deepseek-chat Qwen/Qwen3-Coder llama3:8b; do ok demo_price_model_ok "$m"; done
+for m in "m'1" 'a b' /m ''; do no demo_price_model_ok "$m"; done
+# prices.yaml: YAML to a person, one line a price to awk; each line has a price, a link and a date
+prices=hack/demo/prices.yaml
+eq "$(yq 'length' "$prices")" "$(grep -c '^- {' "$prices")" "prices.yaml: one price a line"
+while IFS=$'\t' read -r h m want src; do
+  got=$(demo_price_lookup "$prices" "$h" "$m")
+  eq "$got" "$want" "prices.yaml: awk and yq read $h $m alike"
+  read -r pi pc po day <<<"$got"
+  ok demo_price_valid "$pi"; ok demo_price_valid "$pc"; ok demo_price_valid "$po"; ok demo_price_model_ok "$m"
+  [[ $day =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ && $src == https://* ]] || { echo "FAIL: prices.yaml: $h $m has no date or no https source" >&2; fail=1; }
+done < <(yq -r '.[] | [.host, .model, ([.input, .cacheRead, .output, .checked] | join(" ")), .source] | @tsv' "$prices")
+cat >"$tmp/prices.yaml" <<'YAML'
+# a comment
+- {host: api.example.com, model: big-1, input: 1.40, cacheRead: 0.26, output: 4.40, checked: 2026-12-01, source: "https://example.com/p"}
+- {host: api.example.com, model: big-1-mini, input: 0.10, cacheRead: 0.01, output: 0.50, checked: 2026-12-02, source: "https://example.com/p"}
+YAML
+pick() { demo_price_pick "$tmp/prices.yaml" "$@"; }
+eq "$(pick api.example.com big-1 '')" "list 1.40 0.26 4.40 2026-12-01" "a listed price"
+eq "$(pick api.example.com big-2 '')" ask "never a similar name's price"
+eq "$(pick api.example.com big '')" ask "nor a prefix's"
+eq "$(pick other.example.com big-1 '')" ask "nor another host's"
+eq "$(pick api.example.com "m'1" '')" none "a name the factory cannot price is not asked about"
+eq "$(MODEL_PRICE_INPUT=2 MODEL_PRICE_OUTPUT=6 pick api.example.com big-1 '')" "env 2 2 6 yours" "the environment wins; a cache read defaults to the input price"
+eq "$(MODEL_PRICE_INPUT=2 MODEL_PRICE_OUTPUT=6 MODEL_PRICE_CACHE_READ=0.2 pick x big-1 '')" "env 2 0.2 6 yours" "a cache-read price"
+no env MODEL_PRICE_INPUT=2 bash -c '. hack/demo/lib.sh; demo_price_pick /dev/null h m ""'
+no env MODEL_PRICE_INPUT=0 MODEL_PRICE_OUTPUT=0 bash -c '. hack/demo/lib.sh; demo_price_pick /dev/null h m ""'
+eq "$(pick api.example.com big-2 'api.example.com big-2 3 3 9 yours')" "saved 3 3 9 yours" "a price typed on an earlier run"
+eq "$(pick api.example.com big-1 'api.example.com big-1 3 3 9 yours')" "saved 3 3 9 yours" "a typed price wins over the list"
+eq "$(pick api.example.com big-1 'api.example.com big-1 1.40 0.26 4.40 2026-12-01')" "saved 1.40 0.26 4.40 2026-12-01" "an accepted price is not asked about again"
+eq "$(pick api.example.com big-1 'api.example.com big-1 1.00 0.26 4.40 2026-11-01')" "list 1.40 0.26 4.40 2026-12-01" "until the list changes"
+eq "$(pick api.example.com big-2 'api.example.com big-1 3 3 9 yours')" ask "a saved price is not another model's"
+eq "$(pick api.example.com big-2 'api.example.com big-2 none')" none "no price, said on an earlier run"
+eq "$(pick api.example.com big-1 'api.example.com big-1 none')" "list 1.40 0.26 4.40 2026-12-01" "until the list has one"
+# the closing message about money
+eq "$(demo_spending big-1 "1.4 0.26 4.4" 2026-12-01 1 '')" "  Spending:    capped at \$1.00 a run and \$3.00 a task
+               (big-1 at \$1.40 in / \$4.40 out per million, checked 2026-12-01)" "the closing message, priced"
+eq "$(demo_spending big-1 "1.4 1.4 4.4" yours 0.02 '')" "  Spending:    capped at \$0.02 a run and \$0.06 a task
+               (big-1 at \$1.40 in / \$4.40 out per million, the price you gave)" "the closing message, your price"
+eq "$(demo_spending big-2 "" "" 1 'no price for big-2')" "  Spending:    no dollar cap: no price for big-2
+               (each run still stops at its token limit)" "the closing message, no price"
+# up.sh's price step and closing message, taken from up.sh itself with their helpers stubbed: no cluster
+upfn() { sed -n "/^$1() {/,/^}/p" hack/demo/up.sh; }
+priced() { # DIR INTERACTIVE STDIN [VAR=VALUE...]: what the step decides, then the answer it kept in DIR
+  local dir=$tmp/price-$1 tty=$2 in=$3; shift 3
+  (
+    unset MODEL_PRICE_INPUT MODEL_PRICE_OUTPUT MODEL_PRICE_CACHE_READ
+    export MODEL_BASE_URL=https://api.example.com/v1 MODEL_NAME=big-1
+    for a in "$@"; do export "${a?}"; done
+    # shellcheck disable=SC2034 # read by the extracted functions
+    DEMO_DIR=$dir PRICES=$tmp/prices.yaml DEMO_MAX_USD=1
+    mkdir -p "$DEMO_DIR"
+    # shellcheck disable=SC2329 # the extracted functions call them
+    {
+      step() { :; }
+      took() { :; }
+      die() { echo "die: $*"; exit 1; }
+      interactive() { [[ $tty == 1 ]]; }
+    }
+    eval "$(upfn save_answer)"; eval "$(upfn price)"
+    price <<<"$in" >/dev/null 2>&1
+    echo "[$DEMO_PRICE] [$PRICE_CHECKED] [$NO_CAP_WHY] [$(demo_env_get DEMO_PRICE_SAVED "$DEMO_DIR/answers.env")]"
+  )
+}
+eq "$(priced a 0 '')" "[1.40 0.26 4.40] [2026-12-01] [] [api.example.com big-1 1.40 0.26 4.40 2026-12-01]" "a listed price, without a terminal"
+eq "$(priced b 0 '' MODEL_NAME=big-2)" "[] [] [no price for big-2] []" "no price and no terminal: tokens only, and asked next time"
+eq "$(priced c 0 '' MODEL_NAME=big-2 MODEL_PRICE_INPUT=2 MODEL_PRICE_OUTPUT=6)" "[2 2 6] [yours] [] [api.example.com big-2 2 2 6 yours]" "a price from the environment is kept"
+eq "$(priced c 0 '' MODEL_NAME=big-2)" "[2 2 6] [yours] [] [api.example.com big-2 2 2 6 yours]" "and used on the next run"
+eq "$(priced d 1 '')" "[1.40 0.26 4.40] [2026-12-01] [] [api.example.com big-1 1.40 0.26 4.40 2026-12-01]" "Enter accepts the listed price"
+eq "$(priced e 1 $'n\n3\n9\n')" "[3 3 9] [yours] [] [api.example.com big-1 3 3 9 yours]" "or type your own"
+eq "$(priced f 1 '' MODEL_NAME=big-2)" "[] [] [no price for big-2] [api.example.com big-2 none]" "Enter alone: tokens only, and not asked again"
+eq "$(priced g 1 $'2\n6\n0.2\n' MODEL_NAME=big-2)" "[2 0.2 6] [yours] [] [api.example.com big-2 2 0.2 6 yours]" "a typed price, with its cached input"
+closing() { # DEMO_SHADOW DEMO_PRICE PRICE_CHECKED NO_CAP_WHY: the last message
+  (
+    # shellcheck disable=SC2034 # read by the extracted function
+    DEMO_SHADOW=$1 DEMO_PRICE=$2 PRICE_CHECKED=$3 NO_CAP_WHY=$4 HAVE_GH=0 PORT=8080 T0=$SECONDS MODEL_NAME=big-1 DEMO_MAX_USD=1 DEMO_REPO=octocat/it
+    eval "$(upfn next_step)"; next_step
+  )
+}
+msg=$(closing true "1.40 0.26 4.40" 2026-12-01 '')
+[[ $msg == *"capped at \$1.00 a run and \$3.00 a task"*"this type of change is in shadow, so you merge."*"issues/new?template=demo.yaml"* ]] || { echo "FAIL: the closing message, in shadow: $msg" >&2; fail=1; }
+msg=$(closing false "" "" "no price for big-1")
+[[ $msg == *"no dollar cap: no price for big-1"*"This type of change is live"* && $msg != *shadow* ]] || { echo "FAIL: the closing message, live: $msg" >&2; fail=1; }
+
 # the values file renders, is 0600, leaks nothing odd, and the chart's config parses (plan B's Parse test)
 openssl genrsa -out "$tmp/app.pem" 2048 2>/dev/null
 export DEMO_ISSUER=https://kubernetes.default.svc.cluster.local
@@ -309,6 +400,30 @@ if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/
 else
   echo "FAIL: the values file does not render with the chart" >&2; fail=1
 fi
+
+# the dollar cap: one price in three places (the meter, the gateway's catalog through the umbrella, the
+# harness's own counter), a cap on every tier, and a config the factory loads
+no env MODEL_NAME=m1 DEMO_PRICE="1 1" bash -c '. hack/demo/lib.sh; demo_render_values /dev/null'
+no env MODEL_NAME=m1 DEMO_PRICE="1 1 2" DEMO_MAX_USD=0 bash -c '. hack/demo/lib.sh; demo_render_values /dev/null'
+no env DEMO_PRICE="1 1 2" bash -c '. hack/demo/lib.sh; demo_render_values /dev/null' # the test's MODEL_NAME, m'1, keys no price
+yq -e '(.maku-factory.config | has("meter") | not) and (.maku-factory.config | has("tiers") | not) and (.maku.runController | has("model") | not)' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: no price, yet a cap in dollars" >&2; fail=1; }
+MODEL_NAME=Qwen/Qwen3-Coder DEMO_PRICE="1.40 0.26 4.40" DEMO_MAX_USD=0.02 demo_render_values "$tmp/usd.yaml"
+eq "$(yq -o=json -I0 '.maku-factory.config.meter.prices' "$tmp/usd.yaml")" '{"Qwen/Qwen3-Coder":{"input":1.40,"cacheRead":0.26,"output":4.40}}' "values: the served model's price"
+eq "$(yq -o=json -I0 '.maku-factory.config.tiers' "$tmp/usd.yaml")" '{"light":{"runUSD":0.02,"taskUSD":0.06},"standard":{"runUSD":0.02,"taskUSD":0.06},"frontier":{"runUSD":0.02,"taskUSD":0.06}}' "values: every tier's cap"
+eq "$(yq -o=json -I0 '.maku.runController.model.gateway.prices' "$tmp/usd.yaml")" '{"agent-default":{"input":"1.40","cacheRead":"0.26","output":"4.40"},"tier-light":{"input":"1.40","cacheRead":"0.26","output":"4.40"}}' "values: the harness's rates, as strings"
+yq -e '.maku.runController.image.tag == "v0.0.0@sha256:0000"' "$tmp/usd.yaml" >/dev/null 2>&1 || { echo "FAIL: values: a price drops the run-controller's image" >&2; fail=1; }
+if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/usd.yaml")"; then
+  yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/usd-config.yaml"
+  yq -e '.tiers.standard.runUSD == 0.02 and .tiers.standard.runTokens == 1500000 and (.meter.url | test("^http://demo-metrics\\.maku\\.svc\\.")) and .meter.prices."Qwen/Qwen3-Coder".output == 4.4' "$tmp/usd-config.yaml" >/dev/null 2>&1 || { echo "FAIL: the rendered factory config lacks the cap, its tokens, the meter or the price" >&2; fail=1; }
+  CHART_DEMO_FACTORY_CONFIG="$tmp/usd-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/usd-parse.log" 2>&1 || { echo "FAIL: the priced config does not parse:" >&2; cat "$tmp/usd-parse.log" >&2; fail=1; }
+  eq "$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "model-gateway-model-catalog") | .data."catalog.json" | from_yaml | .providers.demo.models | keys | join(",")' - <<<"$out")" Qwen/Qwen3-Coder "the gateway's catalog takes the same price"
+  eq "$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "run-controller-config") | .data."config.yaml" | from_yaml | .model.gateway.prices.agent-default.output' - <<<"$out")" 4.40 "the run-controller hands the harness the same price"
+  ok yq ea -e 'select(.kind == "Deployment" and .metadata.name == "demo-metrics")' - <<<"$out" >/dev/null
+else
+  echo "FAIL: the priced values do not render with the chart" >&2; fail=1
+fi
+ok demo_chart_meters charts/agent-factory
+no demo_chart_meters "$tmp"
 
 [[ $fail == 0 ]] || exit 1
 echo "demo lib tests passed"

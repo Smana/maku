@@ -91,7 +91,7 @@
       "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
     },
     "demo": {
-      "description": "The two Secrets the demo needs, rendered by this chart unless an existing Secret is named.",
+      "description": "The two Secrets the demo needs, rendered by this chart unless an existing Secret is named, and its usage store.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -113,6 +113,14 @@
             "existingSecret": {"type": "string"},
             "id": {"description": "The App id. An integer is accepted: --set demo.githubApp.id=123 passes one.", "type": ["string", "integer"]},
             "privateKey": {"type": "string"}
+          }
+        },
+        "metrics": {
+          "description": "The laptop demo's usage store: a single-binary VictoriaMetrics that scrapes the model gateway, for maku-factory.config.meter. Demo only: refused without demoValues.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"}
           }
         }
       }

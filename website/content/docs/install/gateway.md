@@ -390,7 +390,9 @@ the aliases disagree with `maku-gateway`'s.
 reads its key from the Secret `demo-model`, which the umbrella renders in the release namespace
 from `demo.model.apiKey`. Set the provider's `host` and each alias's `model` in the gateway values.
 `demo.model.baseURL`, `name` and `judgeName` are refused there, since nothing would read them. No
-`agent-model` Secret exists in the runs namespace.
+`agent-model` Secret exists in the runs namespace. `demo.metrics.enabled` adds a small VictoriaMetrics that
+scrapes only the gateway and keeps one day, so the factory's meter can price a run and cap it in dollars. It
+renders with `demoValues: true` alone: in production, point the meter at your own metrics backend.
 
 ## Metering the runs
 
@@ -595,8 +597,8 @@ not become telemetry.
   - on a `moonshot` provider, `temperature: 1` and no `top_p`, though the broker sent 0.
 
   It also checks that a planner token gets 403 on the classifier's route, and the reverse.
-- `task chart:metering:k3d` is the gateway demo with a meter (`tests/metering-values.yaml`) and a
-  test-only VictoriaMetrics (`tests/metrics-stub.yaml`) scraping the gateway. It checks three things:
+- `task chart:metering:k3d` is the gateway demo with prices for its meter (`tests/metering-values.yaml`),
+  reading the demo's own usage store (`demo.metrics`). It checks three things:
   - the factory's config loads with `runs.gatewayIdentity`, a PromQL throttle and a `split`;
   - the run's tokens reach VictoriaMetrics under agentgateway's own names, with `ar_agent` set to the run's subject;
   - the meter's parser prices that reply above zero, and the throttle query answers.
@@ -607,8 +609,8 @@ not become telemetry.
   (job `usd`). It is the intake leg with `tests/usd-values.yaml` on top: the e2e stub stands in for
   GitHub, the identity provider and the model provider, so the factory starts and runs a task. The
   runs use `model.mode: gateway` with `runs.gatewayIdentity`, the gateway prices each call from its
-  catalog (`meter.prices`), and the meter reads the gateway's series from the test-only
-  VictoriaMetrics. The first scoper run of an issue must:
+  catalog (`meter.prices`), and the meter reads the gateway's series from the demo's
+  usage store. The first scoper run of an issue must:
   - be metered by the gateway (`spec.meteredBy: gateway`);
   - settle in the factory's ledger (`run_settled_usd{run}`) above zero, within 1 % of the gateway's
     own cost counter for it, read with `max_over_time`, since the run's series is born at its first

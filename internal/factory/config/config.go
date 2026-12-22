@@ -1716,9 +1716,9 @@ func (c *Config) ReviewsOnly(template string) bool {
 	return slices.Equal(c.Templates[template].Roles, []string{"reviewer"})
 }
 
-// modelRE is a model name as meter.prices keys it: a C5 logical name or the model a gateway
-// backend pins (glm-5.3, claude-opus-5-5).
-var modelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+// modelRE is a model name as meter.prices keys it: a C5 logical name or the model a gateway backend
+// pins, written as its provider writes it (glm-5.3, deepseek/deepseek-chat, Qwen/Qwen3-Coder, llama3:8b).
+var modelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$`)
 
 // ByModel is true when the meter's query groups by gen_ai_request_model, the model that served
 // each token: meter.prices is then read by that model, and only a series without the label by

@@ -113,8 +113,8 @@ On a pull request the factory posts the same check as the `maku/config` status (
 
 ## `demo`
 
-`demo: true` labels a factory on a laptop cluster: no OIDC issuer, no metrics backend, one
-GitHub App. The broker keeps TLS: the umbrella chart generates its CA. Absent, every rule is production's. Under `demo: true`, `Validate`
+`demo: true` labels a factory on a laptop cluster: no OIDC issuer, one GitHub App, and a meter only if
+you give it one (`task demo` does: a one-day store in the cluster). The broker keeps TLS: the umbrella chart generates its CA. Absent, every rule is production's. Under `demo: true`, `Validate`
 changes exactly this:
 
 | Rule today | Under `demo: true` |

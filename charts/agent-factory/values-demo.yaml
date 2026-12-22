@@ -39,6 +39,10 @@ demo:
     existingSecret: ""
     id: ""
     privateKey: ""
+  # The usage store: one VictoriaMetrics pod that scrapes the model gateway and nothing else, for one day
+  # (templates/demo-metrics.yaml). maku-factory.config.meter below reads it. It needs maku-gateway.
+  metrics:
+    enabled: true
 
 maku:
   enabled: true
@@ -134,13 +138,23 @@ maku-factory:
       caFile: /etc/agent-factory/openbao-ca/ca.crt
       tokenFile: /var/run/secrets/agents/rooms/token
     # The same portable kind as maku.runs.
-    # The runs carry a gateway identity, so a meter can price them (GW10). The demo has no meter: set
-    # maku-factory.config.meter (url, query, throttle.promQuery and prices) to price runs.
+    # The runs carry a gateway identity, so the meter below can price them (GW10).
     runs:
       group: maku.ogenki.io
       namespace: agents
       namePrefix: run-
       gatewayIdentity: true
+    # The meter reads the model gateway's token counters from the demo's own store (demo.metrics). It has
+    # no prices here, since the model is yours: runs are then held to their token caps. For caps in
+    # dollars, task demo adds meter.prices.<served model>, each tier's runUSD and taskUSD, and the same
+    # rates for the harness's own counter in maku.runController.model.gateway.prices.<alias>.
+    meter:
+      url: http://demo-metrics.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:8428
+      query: 'sum by (ar_agent, gen_ai_request_model, gen_ai_token_type, pod) (agentgateway_gen_ai_client_token_usage_sum{ar_agent=~"system:serviceaccount:agents:run-.+"})'
+      throttle:
+        promQuery: 'sum by (ar_agent) (increase(agentgateway_requests_total{status="429", reason="RateLimit", ar_agent=~"system:serviceaccount:agents:run-.+"}[5m])) > 0'
+    # The room names a finished task's dollars once its last run has settled; off, it says "spend settling".
+    facts: {finalSpend: true}
     # One App: apps.merger.mode factory adds the merger's files, the factory's own.
     github:
       appIDFile: /etc/agent-factory-github/app_id
@@ -205,6 +219,10 @@ agentgateway:
 maku-gateway:
   enabled: true
   replicas: 1
+  # The usage store's pod, in this namespace, scrapes the proxy on 15020: its NetworkPolicy is on here too.
+  metrics:
+    allowFrom:
+      - podSelector: {matchLabels: {app.kubernetes.io/name: demo-metrics}}
   identity:
     issuer: "" # this cluster's ServiceAccount issuer: required
     # kind and k3d's issuer is not reachable from outside: the gateway reads the apiserver's JWKS, which

@@ -25,9 +25,8 @@
 # and no token gets 401; the proxy's NetworkPolicy is enforced by k3s; and a run the leg creates reaches
 # its model through the gateway as its own ServiceAccount.
 # METERING=1 (with GATEWAY=1; task chart:metering:k3d) adds the metering proof (plan v4 step 4, Task 17):
-# tests/metering-values.yaml gives the factory a meter on a test-only VictoriaMetrics (tests/metrics-stub.yaml),
-# a PromQL throttle, runs.gatewayIdentity and a split on standard, and the config loads. The run's tokens
-# reach VictoriaMetrics under agentgateway's own names, labelled with its subject, and the meter's
+# tests/metering-values.yaml prices the demo's own meter and splits standard, and the config loads. The run's
+# tokens reach the demo's usage store under agentgateway's own names, labelled with its subject, and the meter's
 # parser prices that reply above zero (internal/factory/meter TestRecordedAgentgatewayReply).
 # EXTERNAL_DB=1 (k3d only; task chart:install:k3d:external-db) brings its own Postgres (v4 D9): a plain
 # postgres:16 in namespace external-db, outside the chart, bootstrapped with docs/database.md's SQL block
@@ -421,10 +420,6 @@ spec:
 EOF
       kubectl -n e2e rollout status deploy/e2e-stub --timeout=180s >/dev/null
     fi
-    if [[ -n $METERING ]]; then
-      step "the metering stub: a single-binary VictoriaMetrics scraping the gateway's pods"
-      kubectl apply -f charts/agent-factory/tests/metrics-stub.yaml >/dev/null
-    fi
   fi
   if [[ -n $EXTERNAL_DB ]]; then
     step "EXTERNAL_DB: a plain postgres:16 outside the chart, bootstrapped with docs/database.md"
@@ -488,6 +483,20 @@ kubectl -n "$NS" rollout status deploy/run-controller --timeout=180s
 init=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=room-broker -o jsonpath='{.items[0].status.initContainerStatuses[*].state.terminated.reason}')
 [[ "$init" == *Completed* ]] || die "the broker's migrate init container did not complete: '$init'"
 echo "ok: Postgres, broker (migrate init: $init) and run-controller are Ready"
+
+step "the usage store: Ready, and it scrapes the model gateway"
+# Two NetworkPolicies stand in between, on a CNI that enforces them: the store's, which admits the factory,
+# and the gateway's, which admits the store on 15020. The API server's proxy reads the store for the test.
+vmq() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
+kubectl -n "$NS" rollout status deploy/demo-metrics --timeout=180s
+kubectl -n "$NS" rollout status deploy/model-gateway --timeout=180s
+scraped=0
+for _ in $(seq 24); do
+  if vmq 'sum(up{job="model-gateway"})' 2>/dev/null | jq -e '(.data.result[0].value[1] // "0" | tonumber) >= 1' >/dev/null 2>&1; then scraped=1; break; fi
+  sleep 5
+done
+((scraped)) || { vmq 'up' >&2 || true; kubectl -n "$NS" logs deploy/demo-metrics --tail=40 >&2 || true; die "the usage store does not scrape the model gateway"; }
+echo "ok: the usage store is Ready and scrapes the model gateway"
 if [[ -n $EXTERNAL_DB ]]; then
   mig=$(kubectl -n "$NS" logs deploy/room-broker -c migrate)
   [[ $(grep -c 'migration applied' <<<"$mig") -ge 16 ]] || { echo "$mig" >&2; die "migrate did not apply the schema to the external Postgres"; }
@@ -1264,11 +1273,9 @@ EOF
   fi
   if [[ -n $METERING ]]; then
     step "metering: the run's tokens reach the meter's query, under agentgateway's names, and are priced"
-    kubectl -n metrics rollout status deploy/vmsingle --timeout=120s >/dev/null
     # the factory's own meter.query, as the release set it, run where the meter runs it
     query=$(helm -n "$NS" get values af -o json | jq -r '."maku-factory".config.meter.query')
     [[ $query == *agentgateway_gen_ai_client_token_usage_sum* ]] || die "the factory's meter.query is not the documented agentgateway query: $query"
-    vmq() { kubectl get --raw "/api/v1/namespaces/metrics/services/vmsingle:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
     got=0
     for _ in $(seq 40); do
       reply=$(vmq "$query" 2>/dev/null || true)

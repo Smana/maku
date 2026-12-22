@@ -47,3 +47,31 @@ func TestAPriceRowsSourceAndCheckedAt(t *testing.T) {
 		})
 	}
 }
+
+// A provider names its model as it likes: with an organisation, capitals or a tag. The price table keys
+// it as the provider writes it, since that is the name the gateway's series carry.
+func TestAPriceKeyIsTheProvidersModelName(t *testing.T) {
+	byModel := strings.Replace(good, "  query:", "  query: 'sum by (ar_agent, gen_ai_request_model, gen_ai_token_type, pod) (x)' #", 1)
+	if byModel == good {
+		t.Fatal("the edit did not apply")
+	}
+	price := func(model string) string {
+		return strings.Replace(byModel, "  logsURL:", "  prices: {"+model+": {input: 1, cacheRead: 1, output: 1}}\n  logsURL:", 1)
+	}
+	for _, model := range []string{"glm-5.3", "deepseek/deepseek-chat", "Qwen/Qwen3-Coder-480B-A35B-Instruct", "llama3:8b", "publishers/x/models/y@001"} {
+		t.Run(model, func(t *testing.T) {
+			if _, err := Parse([]byte(price("'" + model + "'"))); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	for name, model := range map[string]string{
+		"a space": "GLM 5", "a quote": `m"1`, "a leading slash": "/m", "129 characters": strings.Repeat("a", 129),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(price("'" + model + "'"))); err == nil || !strings.Contains(err.Error(), "is not a model name") {
+				t.Fatalf("err %v, want it to refuse %q", err, model)
+			}
+		})
+	}
+}

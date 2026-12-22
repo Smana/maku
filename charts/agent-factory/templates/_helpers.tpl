@@ -136,6 +136,9 @@ three Secret names are its schema's (minLength 1). */}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- if dig "metrics" "enabled" false (.Values.demo | default dict) -}}
+{{- $errs = append $errs "demo.metrics.enabled: the laptop demo's one-day usage store, admitted by values-demo.yaml alone; point maku-factory.config.meter at your own metrics backend (docs/observability.md)" -}}
+{{- end -}}
 {{- $pin := "^[A-Za-z0-9_.-]+@sha256:[0-9a-f]+$" -}}
 {{- $maku := .Values.maku | default dict -}}
 {{- if $maku.enabled -}}

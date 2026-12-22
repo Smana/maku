@@ -1,0 +1,121 @@
+{{- include "afumbrella.gate" . -}}
+{{- /* The laptop demo's usage store: a single-binary VictoriaMetrics that scrapes the model gateway's
+pods, and nothing else, so the factory's meter can price a run. Without a meter the factory refuses a cap
+in dollars. Demo only: production brings its own metrics backend, and the seam gate refuses this one
+there. One day on an emptyDir: a restart loses the history, never the gateway's own counters. */ -}}
+{{- $m := (.Values.demo | default dict).metrics | default dict -}}
+{{- if and .Values.demoValues $m.enabled (index .Values "maku-gateway").enabled }}
+{{- $ns := .Release.Namespace }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+---
+# Pod discovery in the release namespace only: the gateway's replicas.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: demo-metrics}
+subjects: [{kind: ServiceAccount, name: demo-metrics, namespace: {{ $ns }}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+data:
+  scrape.yaml: |
+    global: {scrape_interval: 5s}
+    scrape_configs:
+      - job_name: model-gateway
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {names: [{{ $ns }}]}
+            selectors: [{role: pod, label: gateway.networking.k8s.io/gateway-name=model-gateway}]
+        relabel_configs:
+          # agentgateway's own names, never relabelled: the meter's query reads them.
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: "$1:15020"
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          # namespace, as a prometheus-operator PodMonitor sets it: the chart's rules select on it
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+    app.kubernetes.io/name: demo-metrics
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: demo-metrics}}
+  template:
+    metadata:
+      labels: {{- include "afumbrella.labels" . | nindent 8 }}
+        app.kubernetes.io/name: demo-metrics
+    spec:
+      serviceAccountName: demo-metrics
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: victoria-metrics
+          image: docker.io/victoriametrics/victoria-metrics:v1.131.0@sha256:97448e1cc7751c27d068dd8d1a1a2a3e0c1bd50c4a160d444eb0566716b20eb4
+          args: [-promscrape.config=/etc/vm/scrape.yaml, -storageDataPath=/storage, -retentionPeriod=1d, -httpListenAddr=:8428]
+          ports: [{name: http, containerPort: 8428}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: scrape, mountPath: /etc/vm, readOnly: true}
+            - {name: storage, mountPath: /storage}
+      volumes:
+        - {name: scrape, configMap: {name: demo-metrics}}
+        - {name: storage, emptyDir: {sizeLimit: 512Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: demo-metrics}
+  ports: [{name: http, port: 8428, targetPort: http}]
+---
+# Ingress from the factory alone, where the CNI enforces NetworkPolicy (k3s, kind from v0.24): the store
+# also takes writes and deletes, and a run that reached it could change what the meter reads.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo-metrics
+  namespace: {{ $ns }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: demo-metrics}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: agent-factory}}}]
+      ports: [{port: 8428, protocol: TCP}]
+{{- end }}

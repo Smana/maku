@@ -113,7 +113,9 @@ helm install af charts/agent-factory -n maku -f charts/agent-factory/values-demo
 Runs call the gateway with `maku.runController.model.mode: gateway`, the maku chart's default.
 `values-demo.yaml` keeps it: the demo runs through `maku-gateway`, the demo key becomes the
 provider's Secret `demo-model` in the release namespace, and no `agent-model` exists. The demo-only
-`secret`, which `maku.demoValues` admits, remains a switch. Gateway mode needs `maku-gateway.enabled` or
+`secret`, which `maku.demoValues` admits, remains a switch. `demo.metrics.enabled` (on in `values-demo.yaml`, refused
+without `demoValues: true`) adds a one-day VictoriaMetrics that scrapes only the gateway: the factory's meter
+reads it, so prices in `maku-factory.config.meter.prices` turn into caps in dollars. Gateway mode needs `maku-gateway.enabled` or
 an external `model.gateway.service`. The run controller's aliases, ports and audience prefix must match
 `maku-gateway`'s, or the render fails. The planner keeps its URL until the broker's
 gateway mode arrives. `task chart:gateway:k3d` proves the gateway on
