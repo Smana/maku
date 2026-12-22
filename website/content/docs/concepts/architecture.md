@@ -19,8 +19,8 @@ only the hosts it was given (via Substrate's egress gateway, or the **egress pro
 **`maku-slack`** is the Slack App, over the provider-neutral chat core. **`maku`** is the terminal
 client and the stdio relay for coding agents.
 
-The run pod holds one of two harness images, **`maku-harness`** (OpenHands) or **`maku-opencode`**
-(OpenCode), and, when a repository opts in, **`maku-browser`** (Playwright MCP behind
+The run pod holds one of three harness images, **`maku-harness`** (OpenHands), **`maku-opencode`**
+(OpenCode) or **`maku-codex`** (Codex), and, when a repository opts in, **`maku-browser`** (Playwright MCP behind
 `maku-browser-gate`). **`maku-skillspector`** runs zero-network scan Jobs for pull requests that
 change `.agents/skills/`. Every model call crosses the **model gateway** (agentgateway), which
 holds the provider keys. Nothing dials into a sandbox: every connection from the runs namespace is

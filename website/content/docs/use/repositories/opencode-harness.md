@@ -9,7 +9,7 @@ aliases:
   - /docs/concepts/opencode-harness/
 ---
 
-Maku runs its agents on one of two harnesses: OpenHands or OpenCode. **OpenHands is the built-in default**; an operator opts a factory, a cohort or a task into OpenCode, and a maintainer can pick one per issue with a label. A factory that sets `defaults.harness: opencode` (the reference install does) runs every task on OpenCode unless something below says otherwise.
+Maku runs its agents on OpenHands, OpenCode or [Codex]({{< relref "/docs/use/repositories/codex-harness.md" >}}). **OpenHands is the built-in default**; an operator opts a factory, a cohort or a task into OpenCode, and a maintainer can pick one per issue with a label. A factory that sets `defaults.harness: opencode` (the reference install does) runs every task on OpenCode unless something below says otherwise.
 
 ## Enable the OpenCode runner image
 

@@ -48,7 +48,7 @@ flowchart TB
   end
 
   subgraph sandbox["Sandbox Actor (gVisor / microVM · zero secrets)"]
-    har["maku-harness / maku-opencode"]
+    har["maku-harness / maku-opencode / maku-codex"]
   end
 
   gw["Model gateway<br/>(agentgateway)"]

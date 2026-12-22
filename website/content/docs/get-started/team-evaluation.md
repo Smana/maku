@@ -105,12 +105,13 @@ maku-factory:
     evaluation:
       mode: apply
       controlPercent: 50              # half the tasks stay on the control
-      treatmentModel: tier-frontier   # a gateway alias; or treatmentHarness: opencode
+      treatmentModel: tier-frontier   # a gateway alias; or treatmentHarness: opencode, or codex
       treatmentRoles: [implementer]   # the default; up to four roles
 ```
 
 `treatmentModel` moves only the listed roles to another gateway alias (a provider alias applies to
-public tasks only); `treatmentHarness` runs the treatment on OpenCode instead of OpenHands. The
+public tasks only); `treatmentHarness` runs the treatment on another harness, OpenCode or
+[Codex]({{< relref "/docs/use/repositories/codex-harness.md" >}}). The
 factory refuses `treatmentModel` beside `treatmentHarness` or a treatment workflow, so a model
 trial answers one question. Compare the two cohorts with `maku_factory_task_outcomes_total` and `maku stages
 --by model`.

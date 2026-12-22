@@ -2,7 +2,7 @@
 title: Architecture decisions
 linkTitle: Decisions
 weight: 70
-description: "Maku's architecture decision records (0041–0064) — what was chosen, what was rejected, and what would reopen each decision."
+description: "Maku's architecture decision records (0041–0065) — what was chosen, what was rejected, and what would reopen each decision."
 ---
 
 These architecture decision records originated in [cloud-native-ref](https://cnref.ogenki.io/docs/decisions/) and [ai-native-ref](https://airef.ogenki.io/docs/decisions/) and moved here keeping their original numbers. Next Maku ADR: **0065**.
@@ -32,3 +32,4 @@ Because ADRs are immutable historical records, the entries below preserve their 
 | [0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}}) | Keep agent-sandbox and OpenHands; defer both kagent and Agent Substrate | Partly superseded: direct Agent Substrate is now the default runtime (gVisor for `public`, microVM for `internal`; `pod` mode fallback); kagent stays dropped | 2026-11-11 |
 | [0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) | Lessons are taught first; evaluation-gated self-evolution is withdrawn | Accepted | 2026-12-01 |
 | [0064]({{< relref "/docs/decisions/0064-skills-for-task-runs.md" >}}) | Run skills are pinned from the default branch, loaded through the broker, and changed only by human pull requests | Accepted | 2026-12-06 |
+| [0065]({{< relref "/docs/decisions/0065-harnesses-that-are-not-open-source.md" >}}) | A harness that is not open source may be added by a user, never shipped by Maku | Accepted | 2026-12-22 |

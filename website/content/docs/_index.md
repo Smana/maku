@@ -13,7 +13,7 @@ Documentation for **Maku** — the open-source software factory for Kubernetes (
   {{< card link="install/" title="Install on Kubernetes" icon="server" subtitle="Install topology, feature switches, Agent Substrate sandbox nodes, PostgreSQL, OIDC identity and the direct MCP connection, GitHub Apps, model gateway, cluster tools, and observability." >}}
   {{< card link="operate/" title="Operate" icon="shield-check" subtitle="The daily loop, the factory and its budgets, routines, merge-policy demotions, rooms, skills, failure triage, drills, and upgrades." >}}
   {{< card link="reference/" title="Reference" icon="book-open" subtitle="HTTP/MCP API, CLI & MCP, Slack, merge policies, CRDs, config, event envelope, room log, learning, metrics, alerts, and security controls." >}}
-  {{< card link="decisions/" title="Architecture decisions" icon="scale" subtitle="Maku product ADRs (0041–0064): choices, rejected alternatives, and reconsideration triggers." >}}
+  {{< card link="decisions/" title="Architecture decisions" icon="scale" subtitle="Maku product ADRs (0041–0065): choices, rejected alternatives, and reconsideration triggers." >}}
   {{< card link="status/" title="Status & roadmap" icon="map" subtitle="What is proven live, what awaits validation, and what comes next." >}}
 {{< /cards >}}
 

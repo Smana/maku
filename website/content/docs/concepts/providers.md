@@ -30,7 +30,7 @@ Example (the [ai-native-ref](https://airef.ogenki.io/) reference deployment): `a
 | `deepseek-standard` | DeepSeek V4 Pro (`deepseek-v4-pro`) | standard | China |
 | `deepseek-light` | DeepSeek V4.1 Flash (`deepseek-flash`) | light | China |
 
-Field note from live runs: Mistral is **not recommended as an implementer** because it can spend a run's full token budget on a small change. The harness is chosen separately: OpenHands by default (`defaults.harness` unset), OpenCode when a maintainer labels the task `harness:opencode` or an operator sets `defaults.harness: opencode` ([OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}})).
+Field note from live runs: Mistral is **not recommended as an implementer** because it can spend a run's full token budget on a small change. The harness is chosen separately: OpenHands by default (`defaults.harness` unset), OpenCode when a maintainer labels the task `harness:opencode` or an operator sets `defaults.harness: opencode` ([OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}})). [Codex]({{< relref "/docs/use/repositories/codex-harness.md" >}}) runs on the aliases of the `openai` preset only.
 
 ## Selecting a second provider per role {#switch-a-workflow-on}
 
