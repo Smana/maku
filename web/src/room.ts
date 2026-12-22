@@ -449,7 +449,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         showRail(sum);
         team.refresh();
         coordination.set(sum.flow?.coordination, sum.coordination);
-        roomCapabilities.setFindings(sum.capabilities);
+        const runActive = sum.status.state === "running" || (sum.status.run != null && !sum.status.run.endedAt);
+        roomCapabilities.setFindings(sum.capabilities, runActive);
         runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }

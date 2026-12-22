@@ -39,7 +39,14 @@ type Config struct {
 	KeyFile       string                  `json:"keyFile"`
 	ClientCAFile  string                  `json:"clientCAFile"`
 	FactoryCAFile string                  `json:"factoryCAFile"`
+	Validation    ValidationConfig        `json:"validation,omitzero"`
 	Targets       map[string]TargetConfig `json:"targets"`
+}
+
+// ValidationConfig enables the v2 isolated Kubernetes Job runner for infra.plan and integration.test.
+type ValidationConfig struct {
+	Namespace   string `json:"namespace,omitempty"`
+	RunnerImage string `json:"runnerImage,omitempty"`
 }
 
 // TargetConfig maps one logical target name to one cloud resource and read-only identity.

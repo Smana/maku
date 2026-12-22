@@ -187,4 +187,46 @@ describe("room capabilities panel", () => {
     btn.click();
     expect(focusCapability).toHaveBeenCalledWith("cap_rev_42");
   });
+
+  it("disables infra.plan while a coding run is active but keeps database.health enabled", async () => {
+    const host = document.createElement("section");
+    const get = vi.fn(async () => jsonResp({
+      actions: [
+        {
+          bindingID: "infra-plan-v1",
+          operation: "infra.plan",
+          target: "infra-staging",
+          environment: "staging",
+          approval: "review",
+          summary: "Run Terraform plan on infra-staging",
+          actionLabel: "Request plan",
+          preview: { kind: "submit", bindingID: "infra-plan-v1", requestID: "req_p", proof: "pp", inputs: { commit: "a".repeat(40) } },
+        },
+        {
+          bindingID: "db-health-v1",
+          operation: "database.health",
+          target: "payments-prod",
+          environment: "production",
+          approval: "preauthorized",
+          summary: "Check payments-prod database connections",
+          actionLabel: "Check database health",
+          preview: { kind: "submit", bindingID: "db-health-v1", requestID: "req_h", proof: "ph" },
+        },
+      ],
+      grants: [],
+    }));
+
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch });
+    await ctrl.refresh("human:alice|driver|human:alice|Open");
+
+    ctrl.setFindings([], true);
+    const planCard = host.querySelector<HTMLElement>('[data-binding="infra-plan-v1"]')!;
+    const healthCard = host.querySelector<HTMLElement>('[data-binding="db-health-v1"]')!;
+    expect(planCard.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+    expect(planCard.textContent).toContain("Wait for active coding run to finish");
+    expect(healthCard.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
+
+    ctrl.setFindings([], false);
+    expect(host.querySelector<HTMLElement>('[data-binding="infra-plan-v1"] button')?.hasAttribute("disabled")).toBe(false);
+  });
 });
