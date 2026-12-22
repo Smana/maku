@@ -47,11 +47,11 @@ var repoCheckFactoryChecks = []string{"apps", "merge-gate", "private-code"}
 // repoCheckFixes is the one fix of each code a line can fail or warn with: the factory's checks'
 // (preflight.Catalog) and the CLI's own (fence, repository).
 var repoCheckFixes = map[string]string{
-	"fence_missing":        "commit repo/.github/agent-factory.yaml (written by maku repo add) to the default branch.",
+	"fence_missing":        "commit repo/.github/maku.yaml (written by maku repo add) to the default branch.",
 	"fence_both_names":     "git rm the one that is not your policy, and merge it: until then the factory reads neither and does not serve the repository.",
 	"fence_other_factory":  "the repository is fenced to another factory: change the fence only if that factory's owner agrees.",
 	"fence_unreadable":     "run gh auth login with an account that can read the repository, then run again.",
-	"capabilities_invalid": "list unique versioned binding IDs (<name>-v<N>) under capabilities: in .github/agent-factory.yaml.",
+	"capabilities_invalid": "list unique versioned binding IDs (<name>-v<N>) under capabilities: in the repository's ownership file.",
 	"repository_missing":   "commit factory/repository-<name>.yaml (written by maku repo add) where your GitOps applies the factory's objects, in this namespace.",
 	"repository_unread":    "wait for the factory to read the Repository (its Factory must be running in this namespace), then run again.",
 	"repository_refused":   "kubectl describe repository the object: its Accepted message names the field to change.",
@@ -175,7 +175,11 @@ func (r Maku) fenceLine(ctx context.Context, repo, factory string) (repoLine, st
 	case got != factory:
 		return fail("fence_other_factory", fmt.Sprintf("names %s, this factory is %s", got, factory))
 	}
-	return repoLine{check: "fence", outcome: preflight.Pass, message: name + " names " + factory}, name, raw
+	msg := name + " names " + factory
+	if name == repopath.OldFile { // a pass: the old name works until v0.80, and a WARN exits 1
+		msg += "; it is " + repopath.File + " now: maku repo migrate " + repo + " moves it"
+	}
+	return repoLine{check: "fence", outcome: preflight.Pass, message: msg}, name, raw
 }
 
 // policyFile reads repo's ownership file at ref with the developer's gh, under the name it has there.

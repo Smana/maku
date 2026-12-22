@@ -88,6 +88,14 @@ func main() {
 		if err := os.WriteFile(filepath.Join(staticDir, e.Name()), raw, 0o644); err != nil { //nolint:gosec // published static schema
 			fail(err)
 		}
+		if e.Name() != "maku.schema.json" {
+			continue
+		}
+		// Its address before the rename, which editors still fetch: until v0.80.
+		old := strings.Replace(string(raw), baseID+"maku.schema.json", baseID+"agent-factory.schema.json", 1)
+		if err := os.WriteFile(filepath.Join(staticDir, "agent-factory.schema.json"), []byte(old), 0o644); err != nil { //nolint:gosec // published static schema
+			fail(err)
+		}
 	}
 }
 

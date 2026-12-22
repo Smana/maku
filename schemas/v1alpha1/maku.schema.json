@@ -1,8 +1,8 @@
 {
-  "$id": "https://maku.build/schemas/v1alpha1/agent-factory.schema.json",
+  "$id": "https://maku.build/schemas/v1alpha1/maku.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Single-owner fence, merge policy bindings, and hardening overrides for a repository (.github/agent-factory.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
+  "description": "Single-owner fence, merge policy bindings, and hardening overrides for a repository (.github/maku.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
   "properties": {
     "capabilities": {
       "description": "Versioned external capability binding IDs opted into by this repository (1 to 32 unique DNS labels ending in -v<N>).",
@@ -137,6 +137,6 @@
   "required": [
     "factory"
   ],
-  "title": "Maku repository fence (.github/agent-factory.yaml)",
+  "title": "Maku repository fence (.github/maku.yaml)",
   "type": "object"
 }

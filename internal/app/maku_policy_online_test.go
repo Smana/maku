@@ -539,7 +539,7 @@ func TestPolicyPromoteRefusalsInWords(t *testing.T) {
 		class string
 		want  []string
 	}{
-		{"moving", []string{"has not read the latest .github/agent-factory.yaml", "retry after its next read, within five minutes"}},
+		{"moving", []string{"has not read the latest policy file", "retry after its next read, within five minutes"}},
 		{"open", []string{"already has an open promotion", "merge or close it"}},
 		{"superseded", []string{"moved the promotion on while this one opened it", "promote again once none is open"}},
 		{"branch", []string{"a branch of that name is left on the repository", "delete it, then promote again"}},

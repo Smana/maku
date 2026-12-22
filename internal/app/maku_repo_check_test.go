@@ -113,7 +113,7 @@ func TestRepoCheck(t *testing.T) {
 		line  string
 	}{
 		"all good":  {healthy, 0, "PASS  merge-gate     1 repositories require maku/merge-gate"},
-		"the fence": {healthy, 0, "PASS  fence          .github/agent-factory.yaml names agent-factory"},
+		"the fence": {healthy, 0, "PASS  fence          .github/agent-factory.yaml names agent-factory; it is .github/maku.yaml now: maku repo migrate acme/my-service moves it\n"},
 		"accepted":  {healthy, 0, "PASS  repository     Accepted"},
 		"no fence":  {with(healthy, func(w *fakeWorld) { w.gh.fence = notFound }), 1, "FAIL  fence          .github/maku.yaml is missing on the default branch"},
 		"both files": {with(healthy, func(w *fakeWorld) { w.gh.newFence = onboarded }), 1,

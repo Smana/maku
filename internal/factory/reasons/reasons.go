@@ -155,7 +155,7 @@ var table = map[string]Words{
 	"not_agent_authored":            {Short: "it is not the agents' pull request", Long: "it is not the agents' pull request", Next: ""},
 	"not_mergeable":                 {Short: "the pull request is not mergeable", Long: "GitHub does not allow merging it as it stands", Next: "open the pull request and read why GitHub will not merge it; a maintainer resolves that, or closes it"},
 	"not_met":                       {Short: "the acceptance checks are unmet", Long: "the completion judge still found the acceptance checks unmet after the last continuation, or a continuation did not finish within its time box", Next: "read the acceptance check in the issue; if it is wrong, fix it, then a maintainer comments `/factory retry`"},
-	"not_owned":                     {Short: "the repository does not name this factory", Long: "this repository's .github/agent-factory.yaml does not name this factory", Next: ""},
+	"not_owned":                     {Short: "the repository does not name this factory", Long: "this repository's policy file (.github/maku.yaml) does not name this factory", Next: ""},
 	"oracle_finding_open":           {Short: "an oracle finding is still open", Long: "a link its task was opened to fix is still a link target in the head, or the file holding it was not changed", Next: ""},
 	"oracle_unrequested":            {Short: "changes an unrequested link target", Long: "it moves a link target the task's findings did not ask to move, or moves one anywhere but the exact snapshot its finding gave", Next: ""},
 	"outcome_conflict":              {Short: "two outcome labels applied at once", Long: "more than one outcome label was applied on the issue, so the task runs as change", Next: ""},
