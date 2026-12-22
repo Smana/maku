@@ -60,6 +60,9 @@ spec:
         {{- if eq $preset.provider "anthropic" }}
         /v1/messages: Messages
         {{- end }}
+        {{- if eq $preset.provider "openai" }}
+        /v1/responses: Responses
+        {{- end }}
       modelAliases:
         {{ $b.alias }}: {{ $b.model | quote }}
       transformations:
