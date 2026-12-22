@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { conditionWords, differences, explain, explainRefusal, fileLine, policyState, Refusal, timeText } from "../src/settings-api";
+import { conditionWords, differences, explain, explainRefusal, fileLine, moveLine, policyState, Refusal, timeText } from "../src/settings-api";
 import type { Condition, Report } from "../src/settings";
 
 const report = (over: Partial<Report> = {}, conds?: Condition[], authority = "central"): Report => ({
@@ -27,7 +27,7 @@ describe("conditionWords", () => {
   const cases: [string, Condition, object][] = [
     ["accepted", { type: "Accepted", status: "True" }, { word: "Accepted", tone: "ok" }],
     ["refused", { type: "Accepted", status: "False", message: "bad" }, { word: "Refused", tone: "bad", message: "bad" }],
-    ["in sync", inSync("True"), { word: "In sync with .github/agent-factory.yaml", tone: "ok" }],
+    ["in sync", inSync("True"), { word: "In sync with the repository's policy file", tone: "ok" }],
     ["diverges", inSync("False", "Diverges", "a; b"), { word: "Not in sync: 2 differences", tone: "warn", message: "a; b" }],
     ["read off", inSync("Unknown", "PolicyReadOff"), { word: "File not read", tone: "unknown" }],
     ["file invalid", inSync("False", "FileInvalid", "the repository's file is not valid"), { word: "Not in sync: file invalid", tone: "bad" }],
@@ -39,9 +39,22 @@ describe("conditionWords", () => {
   it("is empty without a status", () => expect(conditionWords(undefined)).toEqual([]));
 });
 
+describe("the policy file's name", () => {
+  const old = ".github/agent-factory.yaml";
+  it("is the one the factory read", () => {
+    expect(fileLine(report({ filePath: old })).text).toBe(`Classes come from ${old}.`);
+    expect(fileLine(report({ filePath: ".github/maku.yaml" })).text).toBe("Classes come from .github/maku.yaml.");
+  });
+  it("suggests the move from the old name only", () => {
+    expect(moveLine(report({ filePath: old }))).toBe(
+      "This file is .github/maku.yaml now. The old name is read until v0.80: maku repo migrate o/r opens the pull request that moves it.");
+    for (const filePath of [undefined, "", ".github/maku.yaml"]) expect(moveLine(report({ filePath }))).toBeUndefined();
+  });
+});
+
 describe("fileLine", () => {
   it("central in sync", () => {
-    expect(fileLine(report({}, [inSync("True")]))).toEqual({ text: ".github/agent-factory.yaml matches the Repository.", prominent: false });
+    expect(fileLine(report({}, [inSync("True")]))).toEqual({ text: ".github/maku.yaml matches the Repository.", prominent: false });
   });
   it("central diverging names the count", () => {
     const l = fileLine(report({}, [inSync("False", "Diverges", "a; b")]));
@@ -55,21 +68,21 @@ describe("fileLine", () => {
   });
   // Each case is a status statuswriter writes; "matches" only when InSync is True.
   const central: [string, Condition[] | undefined, Partial<Report>, string][] = [
-    ["no status", undefined, { repositoryObject: "r" }, ".github/agent-factory.yaml has not been compared with the Repository yet (the Repository has no status yet)."],
-    ["not read", [inSync("Unknown", "NotRead")], {}, ".github/agent-factory.yaml has not been compared with the Repository yet (the file has not been read yet)."],
-    ["not served", [inSync("Unknown", "NotServed")], {}, ".github/agent-factory.yaml has not been compared with the Repository yet (the Repository is not served yet)."],
-    ["read off", [inSync("Unknown", "PolicyReadOff")], {}, ".github/agent-factory.yaml has not been compared with the Repository yet (the factory does not read repository files)."],
+    ["no status", undefined, { repositoryObject: "r" }, ".github/maku.yaml has not been compared with the Repository yet (the Repository has no status yet)."],
+    ["not read", [inSync("Unknown", "NotRead")], {}, ".github/maku.yaml has not been compared with the Repository yet (the file has not been read yet)."],
+    ["not served", [inSync("Unknown", "NotServed")], {}, ".github/maku.yaml has not been compared with the Repository yet (the Repository is not served yet)."],
+    ["read off", [inSync("Unknown", "PolicyReadOff")], {}, ".github/maku.yaml has not been compared with the Repository yet (the factory does not read repository files)."],
     ["file invalid", [{ type: "RepositoryFileValid", status: "False", reason: "Invalid" }, inSync("False", "FileInvalid", "the repository's file is not valid")], {},
-      ".github/agent-factory.yaml is invalid; the Repository serves the classes."],
-    ["policy error", [inSync("True")], { policyError: "invalid" }, ".github/agent-factory.yaml is invalid; the Repository serves the classes."],
-    ["eight differences", [inSync("False", "Diverges", "a; b; c; d; e; and 3 more")], {}, ".github/agent-factory.yaml differs from the Repository in 8 places; the Repository wins."],
+      ".github/maku.yaml is invalid; the Repository serves the classes."],
+    ["policy error", [inSync("True")], { policyError: "invalid" }, ".github/maku.yaml is invalid; the Repository serves the classes."],
+    ["eight differences", [inSync("False", "Diverges", "a; b; c; d; e; and 3 more")], {}, ".github/maku.yaml differs from the Repository in 8 places; the Repository wins."],
   ];
   for (const [name, conds, over, want] of central) it(`central, ${name}`, () => expect(fileLine(report(over, conds))).toEqual({ text: want, prominent: false }));
   it("not migrated with a refused file says so, prominent", () => {
     expect(fileLine(report({ policyError: "invalid" }))).toEqual({ text: "The repository's policy file is invalid: the central classes are shown.", prominent: true });
   });
   it("not migrated", () => {
-    expect(fileLine(report())).toEqual({ text: "Classes come from .github/agent-factory.yaml.", prominent: false });
+    expect(fileLine(report())).toEqual({ text: "Classes come from .github/maku.yaml.", prominent: false });
   });
 });
 

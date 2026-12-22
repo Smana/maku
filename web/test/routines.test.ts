@@ -48,7 +48,7 @@ function overview(over: Partial<RoutineOverview> = {}): RoutineOverview {
     rollingNoOp: 2,
     mergeRate: 0.6,
     usdPerMerged: 1.5,
-    promptEditURL: "https://github.com/Smana/cloud-native-ref/edit/main/.github/agent-factory/upkeep/dead-links.md",
+    promptEditURL: "https://github.com/Smana/cloud-native-ref/edit/main/.github/maku/upkeep/dead-links.md",
     promptSHA: "abcdef1234567890abcdef1234567890",
     breakerState: "ok",
     canWrite: true,

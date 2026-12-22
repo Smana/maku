@@ -352,7 +352,7 @@ export async function mountRoutineDetail(
       if (hasRepoPrompt) {
         const repoPromptDet = el("details", undefined, "routine-prompt");
         repoPromptDet.append(
-          el("summary", `Repository prompt (${d.promptPath || `.github/agent-factory/upkeep/${d.routine}.md`})`),
+          el("summary", `Repository prompt (${d.promptPath || `.github/maku/upkeep/${d.routine}.md`})`),
           el("pre", d.repoPromptText!, "routine-prompt-text"),
         );
         promptsWrap.append(repoPromptDet);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The settings preview's repositories. Smana/cloud-native-ref is bound to its Repository under
-// central authority, out of sync with its .github/agent-factory.yaml, with every evidence state the
+// central authority, out of sync with its .github/maku.yaml, with every evidence state the
 // page draws: one class eligible, one short of the minimum, one still being read, one open
 // promotion and one approved exception. Smana/maku is bound under repository authority: its file
 // holds the bindings. Smana/legacy has no Repository yet. smallPages are six more bound
@@ -123,7 +123,7 @@ export const makuPage: RepositoryPage = {
       classes: [{ name: "docs-links", mode: "shadow", policyGeneration: 2, accepted: true }, { name: "revert", mode: "live", policyGeneration: 1, accepted: true }] } },
     classes: [
       { class: "docs-links", source: "repository", mode: "shadow", evidence: ev({ clean: 9, immature: 1, pending: 0 }),
-        proposal: { path: ".github/agent-factory.yaml", line: 4, file: makuFile.replace("mode: shadow", "mode: live"), editURL: "https://github.com/Smana/maku/edit/main/.github/agent-factory.yaml" } },
+        proposal: { path: ".github/maku.yaml", line: 4, file: makuFile.replace("mode: shadow", "mode: live"), editURL: "https://github.com/Smana/maku/edit/main/.github/maku.yaml" } },
       { class: "revert", source: "repository", mode: "live", unproposed: "not_shadow", evidence: ev({ clean: 31, eligible: true, blockers: [] }) },
     ],
   },

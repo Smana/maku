@@ -24,7 +24,7 @@ const page = (over: Partial<RepositoryPage> = {}): RepositoryPage => ({
       { name: "revert", mode: "live", policyGeneration: 1, parameters: { name: "revert", mode: "live" }, accepted: true }],
     classes: [
     { class: "docs-links", source: "central", mode: "shadow", evidence: ev(),
-      proposal: { path: ".github/agent-factory.yaml", line: 6, file: "factory: aws-0\n", editURL: "https://github.com/Smana/cloud-native-ref/edit/main/.github/agent-factory.yaml" } },
+      proposal: { path: ".github/maku.yaml", line: 6, file: "factory: aws-0\n", editURL: "https://github.com/Smana/cloud-native-ref/edit/main/.github/maku.yaml" } },
     { class: "revert", source: "central", mode: "live", evidence: ev({ eligible: false, clean: 3, blockers: ["below_minimum"] }), unproposed: "not_shadow" },
   ] },
   promotions: [], exceptions: [], you: { login: "Smana", maintainer: true, operator: false }, ...over,
@@ -118,7 +118,7 @@ describe("evidence", () => {
 describe("the repository page", () => {
   it("offers a maintainer the promotion of an eligible shadow class, and shows the proposal it gets", async () => {
     const calls: string[] = [];
-    const proposal = { path: ".github/agent-factory.yaml", line: 6, file: "factory: aws-0\nclasses: {}\n", editURL: "https://github.com/Smana/cloud-native-ref/edit/main/.github/agent-factory.yaml" };
+    const proposal = { path: ".github/maku.yaml", line: 6, file: "factory: aws-0\nclasses: {}\n", editURL: "https://github.com/Smana/cloud-native-ref/edit/main/.github/maku.yaml" };
     const get = fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page(), "/api/policy/promotions": { promotion: { id: "aaaaaaaa" }, proposal, command: "gh pr create --repo Smana/cloud-native-ref" } }, calls);
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref", get);
@@ -521,7 +521,7 @@ describe("the decision timeline", () => {
         at: "2026-10-01T00:00:00Z", head: "a24bcdef0123", class: "docs-links", verdict: "human", reason: "patch_too_large",
         steps: [{ row: "fixed_base", status: "passed" }, { row: "class", status: "refused", detail: "patch_too_large" }, { row: "grant", status: "recorded", detail: "no grant used" }],
         revisions: [{ row: "repository policy", status: "recorded", detail: "sha256 0123456789ab, dual=agree" }],
-        commentURL: "https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1", policyURL: "https://github.com/Smana/cloud-native-ref/commits/HEAD/.github/agent-factory.yaml" }] } }));
+        commentURL: "https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1", policyURL: "https://github.com/Smana/cloud-native-ref/commits/HEAD/.github/maku.yaml" }] } }));
     const crumb = app.querySelector('nav.breadcrumb[aria-label="Breadcrumb"]');
     expect(crumb?.textContent).toContain("Smana/cloud-native-ref");
     expect(crumb?.textContent).toContain("PR #24");
@@ -717,9 +717,9 @@ describe("a bound repository's header, and a repository not migrated", () => {
     p.report.repositoryStatus!.status.conditions = [{ type: "RepositoryFileValid", status: "False", message: "line 3" }];
     const app = await mountWith(p);
     expect(app.querySelector(".policy-editor")).toBeNull();
-    expect(app.textContent).toContain("The bindings are in .github/agent-factory.yaml, which decides the policies: edit them there, by pull request.");
+    expect(app.textContent).toContain("The bindings are in .github/maku.yaml, which decides the policies: edit them there, by pull request.");
     expect(app.querySelector(".policy-header")?.textContent).toContain("repository");
-    expect(app.querySelector(".policy-authority")?.textContent).toBe("The repository's .github/agent-factory.yaml decides the policies; the Repository defers to it.");
+    expect(app.querySelector(".policy-authority")?.textContent).toBe("The repository's .github/maku.yaml decides the policies; the Repository defers to it.");
     const fl = app.querySelector(".file-line")!;
     expect(fl.getAttribute("data-prominent")).toBe("true");
     expect(fl.textContent).toContain("auto-merge is paused");
@@ -766,7 +766,7 @@ describe("a bound repository's header, and a repository not migrated", () => {
     const p = page();
     p.report.policyError = "invalid";
     const app = await mountWith(p);
-    expect(app.querySelector(".file-line")?.textContent).toBe(".github/agent-factory.yaml is invalid; the Repository serves the classes.");
+    expect(app.querySelector(".file-line")?.textContent).toBe(".github/maku.yaml is invalid; the Repository serves the classes.");
     expect(app.textContent).not.toContain("the central classes are shown");
     const legacy = notMigrated();
     legacy.report.policyError = "invalid";

@@ -109,7 +109,7 @@ describe("a class card", () => {
     for (const [state, eligible] of [["requested", true], ["pr_opened", false]] as const) {
       const p = page();
       p.report.classes[0] = { ...p.report.classes[0], evidence: ev(eligible ? { clean: 20, eligible: true, blockers: [] } : {}),
-        proposal: { path: ".github/agent-factory.yaml", line: 3, file: "", editURL: "" } };
+        proposal: { path: ".github/maku.yaml", line: 3, file: "", editURL: "" } };
       p.promotions = [{ id: "p1", repository: "o/r", class: "docs", threshold: 20, requestedBy: "me", requestedAt: "2026-11-09", state }];
       const names = [...classCard(p.report.classes[0], ctx(p)).querySelectorAll("button")].map((b) => b.textContent);
       expect(names).not.toContain("Promote to live");
@@ -215,7 +215,7 @@ describe("a class card", () => {
       classes: [{ name: "docs", mode: "live", accepted: true, reason: "relaxed", message: "maxModifiedLines raised or removed" }] } };
     p.report.policy = { factory: "aws-0", mergePolicies: [{ name: "docs", mode: "live" }] };
     p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", evidence: ev({ eligible: true, blockers: [] }),
-      meaning: docsMeaning, proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+      meaning: docsMeaning, proposal: { path: ".github/maku.yaml", line: 4, file: "", editURL: "" } };
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".mode-badge")?.textContent).toBe("Shadow");
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
@@ -247,7 +247,7 @@ describe("a class card", () => {
       promotions: [{ class: "docs", kind: "lift", pullRequest: 94, branch: "factory/promote-docs-ba5e000", head: "c".repeat(40), want: "d".repeat(64),
         openedBy: "merger[bot]", openedAt: "2026-12-19T12:00:00Z", state: "open" }] } };
     p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", evidence: ev({ eligible: true, blockers: [] }),
-      meaning: docsMeaning, proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+      meaning: docsMeaning, proposal: { path: ".github/maku.yaml", line: 4, file: "", editURL: "" } };
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
       "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). It runs in shadow until maku's promotion pull request is merged unchanged.");
@@ -327,20 +327,20 @@ describe("a class card", () => {
     p.report.repositoryObject = "r";
     p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: authority ? { authority } : {} };
     p.report.classes[0] = { ...p.report.classes[0], ...(reason ? { reason } : {}), evidence: ev({ eligible: true, blockers: [], clean: 20 }),
-      proposal: { path: ".github/agent-factory.yaml", line: 4, file: "mode: live\n", editURL: "" } };
+      proposal: { path: ".github/maku.yaml", line: 4, file: "mode: live\n", editURL: "" } };
     const get = (async () => new Response(JSON.stringify({ promotion: { id: "p1" }, proposal: p.report.classes[0].proposal }), { status: 201 })) as typeof fetch;
     const cx = { ...ctx(p), get };
     classCard(p.report.classes[0], cx).querySelector<HTMLButtonElement>("button.primary")!.click();
     await vi.waitFor(() => expect(cx.main.querySelector(".proposal")).not.toBeNull());
     expect(cx.main.querySelector(".proposal p")?.textContent).toBe(
-      "The policy runs in shadow until a promotion pull request maku opens on .github/agent-factory.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
+      "The policy runs in shadow until a promotion pull request maku opens on .github/maku.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
     expect(cx.main.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
   });
   it("offers no second promotion while the factory's pull request is open", () => {
     const p = page();
     p.report.repositoryObject = "r";
     p.report.classes[0] = { ...p.report.classes[0], evidence: ev({ eligible: true, blockers: [], clean: 20 }),
-      proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+      proposal: { path: ".github/maku.yaml", line: 4, file: "", editURL: "" } };
     p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository", promotions: [
       { class: "docs", kind: "raise", pullRequest: 93, branch: "b", head: "c".repeat(40), want: "d".repeat(64), openedBy: "m[bot]",
         openedAt: "2026-12-19T12:00:00Z", state: "open" }] } };
@@ -351,7 +351,7 @@ describe("a class card", () => {
     p.report.repositoryObject = "r";
     p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository" } };
     p.report.classes[0] = { ...p.report.classes[0], evidence: ev({ eligible: true, blockers: [], clean: 20 }),
-      proposal: { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" } };
+      proposal: { path: ".github/maku.yaml", line: 4, file: "", editURL: "" } };
     const get = (async () => new Response(JSON.stringify({ error: "not_eligible", blockers: ["no_drill"] }), { status: 409 })) as typeof fetch;
     const cx = { ...ctx(p), get };
     const b = classCard(p.report.classes[0], cx).querySelector<HTMLButtonElement>("button.primary")!;
@@ -427,7 +427,7 @@ describe("a class card", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     try {
       const main = document.createElement("main");
-      showProposal(main, { path: ".github/agent-factory.yaml", line: 6, file: "mode: live\n", editURL: "" });
+      showProposal(main, { path: ".github/maku.yaml", line: 6, file: "mode: live\n", editURL: "" });
       const copy = [...main.querySelectorAll("button")].find((b) => b.textContent === "Copy the file")!;
       copy.click();
       await Promise.resolve();
@@ -462,10 +462,10 @@ describe("a class card", () => {
 
   it("never tells a repository-held class to edit mode by hand, nor that Flux applies it, when no pull request came back", () => {
     const main = document.createElement("main");
-    showProposal(main, { path: ".github/agent-factory.yaml", line: 4, file: "", editURL: "" }, "", true);
+    showProposal(main, { path: ".github/maku.yaml", line: 4, file: "", editURL: "" }, "", true);
     const box = main.querySelector(".proposal")!;
     expect(box.querySelector("p")?.textContent).toBe(
-      "The policy runs in shadow until a promotion pull request maku opens on .github/agent-factory.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
+      "The policy runs in shadow until a promotion pull request maku opens on .github/maku.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
     expect(box.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
     expect(box.querySelector("button")).toBeNull();
     expect(box.querySelector("pre")).toBeNull();

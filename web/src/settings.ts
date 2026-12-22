@@ -8,7 +8,7 @@
 import { SignInRequired } from "./api";
 import { classCard, READING } from "./class-card";
 import type { Sentence } from "./sentence";
-import { cleanCount, conditionWords, blockerActions, explain, fileLine, LADDER_LEGEND, policyState, post, read, servingStatus, timeText, trackRecord } from "./settings-api";
+import { cleanCount, conditionWords, blockerActions, explain, fileLine, moveLine, policyFile, LADDER_LEGEND, policyState, post, read, servingStatus, timeText, trackRecord } from "./settings-api";
 import { policyPage, policiesTable, type PolicyReport } from "./policy-page";
 import { bindingEditor } from "./binding-editor";
 import type { PolicyFile } from "./policy-editor";
@@ -69,7 +69,7 @@ export interface Report {
   evidenceAt?: string; evidenceError?: string;
   // The repository's hardening readiness (H5), present at hardening mode audit or above.
   hardening?: Readiness;
-  file?: string; policy?: PolicyFile; factory: string; defaultBranch: string; harnessProfiles: string[] | null; adoptedProfiles?: string[] | null;
+  file?: string; filePath?: string; policy?: PolicyFile; factory: string; defaultBranch: string; harnessProfiles: string[] | null; adoptedProfiles?: string[] | null;
   guardrails: Record<string, unknown>;
   // Set when the repository is served from its Repository's bindings (B3, B16): the object's name,
   // its manifest and the file name to save it under, its status, and each binding.
@@ -867,6 +867,8 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
     fl.dataset.prominent = String(file.prominent);
     main.append(fl);
   }
+  const move = moveLine(r);
+  if (move) main.append(el("p", move, "file-line"));
 
   if (r.hardening) {
     const h = el("p", hardeningLine(r.hardening), "hardening-readiness");
@@ -936,7 +938,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   main.append(tl);
 
   if (state === "repository") {
-    main.append(el("h2", "Bindings"), el("p", "The bindings are in .github/agent-factory.yaml, which decides the policies: edit them there, by pull request.", "editor-footer"));
+    main.append(el("h2", "Bindings"), el("p", `The bindings are in ${policyFile(r)}, which decides the policies: edit them there, by pull request.`, "editor-footer"));
   } else if (state !== "not-migrated") {
     main.append(el("h2", "Bindings editor"), bindingEditor(r, page.policySpecs ?? {}, page.you.maintainer, get));
   }
@@ -982,7 +984,7 @@ function policyHeader(r: Report): HTMLElement {
       head.append(d);
     } else head.append(el("p", `${c.word}: ${c.message}`, "policy-condition-message"));
   }
-  if (state === "repository") head.append(el("p", `The repository's .github/agent-factory.yaml decides the policies; the Repository defers to it.`, "policy-authority"));
+  if (state === "repository") head.append(el("p", `The repository's ${policyFile(r)} decides the policies; the Repository defers to it.`, "policy-authority"));
   const merge = mergeView(r);
   if (merge) head.append(merge);
   const read = el("p", "Policy read ", "policy-read");
