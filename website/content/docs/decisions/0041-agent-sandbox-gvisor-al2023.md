@@ -9,6 +9,7 @@ lastVerified: 2026-11-11
 **Status**: Accepted; reaffirmed by [ADR-0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}}); partly superseded\
 **Partly superseded** (2026-11-14): the agent-sandbox `Sandbox`. Since R3, Maku's run-controller runs each run as its own pod. gVisor, the dedicated spot pool per cloud and the OpenHands harness stand.\
 **Partly superseded** (2026-12-20): direct **Agent Substrate** (`v1.1.0+`) is now the default sandboxing runtime (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`), with `pod` mode (`gvisor`) retained as fallback; see [Alternatives considered]({{< relref "/docs/concepts/design-choices.md#agent-substrate" >}}). OpenHands remains the default harness.\
+**Amended** (2026-12-22): the rule that a harness must be open source now binds what Maku ships and its defaults, not what a user adds; see [ADR-0065]({{< relref "/docs/decisions/0065-harnesses-that-are-not-open-source.md" >}}).\
 **Date**: 2026-09-26\
 **Deciders**: Smana (Platform Owner)\
 **Related Spec**: [SP1 — Agent runtime & identity](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-09-23-agent-runtime-identity-design.md)

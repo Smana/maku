@@ -81,7 +81,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Run** | One sandboxed `AgentRun` on one role and branch, with a fixed deadline and budget; one run is `Running` per room at a time |
 | **Sandbox** | Isolated Agent Substrate sandbox (gVisor for `public`, Kata/Cloud Hypervisor microVM for `internal`; `pod` mode retained as fallback) behind default-deny network policy and an explicit egress allow-list |
 | **Run role** | A run's role is one of four: `implementer`, `reviewer`, `tester`, `triager`. The scoper is a `triager` run; the judge is a model call inside the implementer's run, not a run |
-| **Harness** | The agent loop inside the run container on `127.0.0.1:8000`: OpenHands agent-server by default, OpenCode when opted in ([OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}})) |
+| **Harness** | The agent loop inside the run container on `127.0.0.1:8000`: OpenHands agent-server by default, [OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) or [Codex]({{< relref "/docs/use/repositories/codex-harness.md" >}}) when opted in |
 | **Bridge** | `maku-bridge` (external bridge in Agent Substrate mode; sidecar `room-bridge` in `pod` mode): pushes harness events to the broker and delivers steering, interrupts and decisions back |
 | **Broker** | `maku-broker` (`room-broker`, see [naming](https://github.com/Smana/maku/blob/main/docs/superpowers/naming.md#technical-names)): authenticates writers, redacts, sequences and stores events, and serves the UI and APIs |
 | **Model gateway** | Proxy outside the sandbox that holds provider keys, pins aliases, enforces budgets and meters calls ([Model gateway]({{< relref "/docs/install/gateway.md" >}})) |

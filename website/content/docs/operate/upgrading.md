@@ -123,6 +123,12 @@ status field only, but an older CRD drops what the factory writes there.
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
   a `CODEOWNERS` that lists `.github/agent-factory.yaml` or `.github/agent-factory/`, add
   `.github/maku.yaml` and `.github/maku/` beside them now: a later release reads those names.
+- **Codex, an opt-in harness.** Nothing changes until you configure it
+  ([Codex harness]({{< relref "/docs/use/repositories/codex-harness.md" >}})). An alias of the gateway's
+  `openai` preset now also serves `/v1/responses`, for runs only.
+- **A harness without its image is refused at install.** `defaults.harness` or
+  `evaluation.treatmentHarness` naming a harness whose `runController.images` tag is empty now fails
+  `helm upgrade` with the value to set. Before, the first run failed.
 - **Promotion under repository authority.** On a repository under `classAuthority: repository`, a
   shadow policy is now promoted, and a demoted one lifted, through a one-line pull request maku opens
   and a maintainer merges unchanged
