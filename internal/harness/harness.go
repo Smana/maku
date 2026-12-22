@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package harness is the one list of the coding agents a run may use: the name a claim, a label and
+// a config carry, the image it runs, the model providers it can call and whether it is open source.
+// Go asks this package; what cannot import it (CRD markers, Python, chart values, workflows,
+// dashboards) keeps a literal copy that copies_test.go compares with it. It links no Kubernetes.
+package harness
+
+import (
+	"slices"
+	"strings"
+)
+
+// The names spec.harness, harness:<name> labels and AGENT_HARNESS carry.
+const (
+	OpenHands = "openhands"
+	OpenCode  = "opencode"
+)
+
+// Harness is one coding agent.
+type Harness struct {
+	Name string
+	// ImageKey is its image's key under the maku chart's runController.images, and the
+	// run-controller config's images.
+	ImageKey string
+	// Image is the last element of its image's repository.
+	Image string
+	// Only are the gateway provider presets it can call; empty means any.
+	Only []string
+	// Never are the presets it cannot call, whatever Only says.
+	Never []string
+	// OpenSource is whether its licence is an open source one. Only an open source harness may have
+	// an image Maku publishes.
+	OpenSource bool
+}
+
+// All returns every harness, the fallback first.
+func All() []Harness {
+	return []Harness{
+		{Name: OpenHands, ImageKey: "harness", Image: "maku-harness", OpenSource: true},
+		// Vertex refuses OpenCode's tool schemas through the gateway: a 400 on exclusiveMinimum
+		// (agentgateway#4242, maku#798).
+		{Name: OpenCode, ImageKey: "opencode", Image: "maku-opencode", Never: []string{"vertex"}, OpenSource: true},
+	}
+}
+
+// Names returns every harness's name, in All's order.
+func Names() []string {
+	all := All()
+	names := make([]string, len(all))
+	for i, h := range all {
+		names[i] = h.Name
+	}
+	return names
+}
+
+// ByName returns the harness called name.
+func ByName(name string) (Harness, bool) {
+	all := All()
+	if i := slices.IndexFunc(all, func(h Harness) bool { return h.Name == name }); i >= 0 {
+		return all[i], true
+	}
+	return Harness{}, false
+}
+
+// Valid reports whether name is a harness.
+func Valid(name string) bool {
+	_, ok := ByName(name)
+	return ok
+}
+
+// OneOf spells the names for an error message: "openhands or opencode".
+func OneOf() string {
+	names := Names()
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " or " + names[last]
+}
+
+// CanCall reports whether h can call a model served by provider, a gateway provider preset. An
+// unknown provider ("") is refused only by a harness that names the ones it can call.
+func (h Harness) CanCall(provider string) bool {
+	if slices.Contains(h.Never, provider) {
+		return false
+	}
+	return len(h.Only) == 0 || slices.Contains(h.Only, provider)
+}
