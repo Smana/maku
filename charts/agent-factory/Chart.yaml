@@ -6,10 +6,11 @@ type: application
 version: 0.0.0
 appVersion: "0.0.0"
 dependencies:
-  - name: maku
+  - name: maku-core
     version: 0.0.0
-    repository: file://../maku
+    repository: file://../maku-core
     condition: maku.enabled
+    alias: maku
   - name: maku-factory
     version: 0.0.0
     repository: file://../maku-factory

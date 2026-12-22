@@ -165,7 +165,7 @@ three Secret names are its schema's (minLength 1). */}}
 {{- $errs = append $errs "maku.broker.human.issuer: the OIDC issuer humans sign in at (docs/identity.md#the-keys)" -}}
 {{- end -}}
 {{- if and (eq (dig "runIssuer" "mode" "jwks" $b) "jwks") (not (dig "runIssuer" "issuer" "" $b)) -}}
-{{- $errs = append $errs "maku.broker.runIssuer.issuer: the cluster's ServiceAccount issuer the runs' tokens are verified against, or runIssuer.mode tokenreview (charts/maku/README.md)" -}}
+{{- $errs = append $errs "maku.broker.runIssuer.issuer: the cluster's ServiceAccount issuer the runs' tokens are verified against, or runIssuer.mode tokenreview (charts/maku-core/README.md)" -}}
 {{- end -}}
 {{- if not (dig "database" "brokerSecret" "" $b) -}}
 {{- $errs = append $errs "maku.broker.database.brokerSecret: the broker's DSN Secret, rooms_broker (docs/database.md)" -}}

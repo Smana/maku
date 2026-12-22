@@ -78,7 +78,7 @@ tasks:
         -o images/maku-harness/requirements.txt
 
   scripts:
-    desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh, hack/values-contract.sh and hack/subissues-probe.sh, against fakes; the harness lock carries every constrained version.
+    desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh, hack/values-contract.sh, hack/chart-alias.sh and hack/subissues-probe.sh, against fakes; the harness lock carries every constrained version.
     cmds:
       - bash scripts/shadow-merge-tally_test.sh
       - bash scripts/public-record_test.sh
@@ -86,6 +86,8 @@ tasks:
       - bash hack/ci-changes_test.sh
       - bash hack/prerelease-publish_test.sh
       - bash hack/values-contract_test.sh
+      - bash hack/chart-alias_test.sh
+      - shellcheck hack/chart-alias.sh hack/chart-alias_test.sh
       - bash hack/subissues-probe_test.sh
       - bash hack/stable_test.sh
       - shellcheck hack/stable.sh hack/stable_test.sh
@@ -173,7 +175,7 @@ tasks:
   install:schemas:
     desc: Copy the charts' values schemas into internal/install/schema, where maku install --print validates its answers (IN7).
     cmds:
-      - for c in agent-factory maku maku-factory maku-gateway maku-slack; do cp "charts/$c/values.schema.json" "internal/install/schema/$c.json"; done
+      - for c in agent-factory maku-core maku-factory maku-gateway maku-slack; do cp "charts/$c/values.schema.json" "internal/install/schema/$c.json"; done
 
   chart:check:
     desc: Lint and render the CRD, factory, gateway and umbrella charts; the umbrella's alerts under promtool.
@@ -181,7 +183,7 @@ tasks:
       - task: chart:deps
       - task: chart:seams
       - task: install:schemas
-      - git diff --exit-code -- charts/agent-factory/templates/_seams.tpl charts/maku/templates/_seams.tpl website/content/docs/install/install-secrets.md internal/install/schema
+      - git diff --exit-code -- charts/agent-factory/templates/_seams.tpl charts/maku-core/templates/_seams.tpl website/content/docs/install/install-secrets.md internal/install/schema
       - helm lint --strict charts/agent-factory-crds
       - bash charts/agent-factory-crds/tests/render.sh
       - helm lint --strict charts/maku-gateway
@@ -190,8 +192,8 @@ tasks:
       - bash charts/maku-slack/tests/render.sh
       - helm lint --strict charts/maku-factory --set image.tag='v0.0.0@sha256:0000'
       - bash charts/maku-factory/tests/render.sh
-      - helm lint --strict charts/maku -f charts/maku/values-quickstart.yaml --set broker.image.tag='v0.0.0@sha256:0000' --set runController.image.tag='v0.0.0@sha256:0000' --set runController.images.harness.tag='v0.0.0@sha256:0000' --set runController.images.bridge.tag='v0.0.0@sha256:0000'
-      - bash charts/maku/tests/render.sh
+      - helm lint --strict charts/maku-core -f charts/maku-core/values-quickstart.yaml --set broker.image.tag='v0.0.0@sha256:0000' --set runController.image.tag='v0.0.0@sha256:0000' --set runController.images.harness.tag='v0.0.0@sha256:0000' --set runController.images.bridge.tag='v0.0.0@sha256:0000'
+      - bash charts/maku-core/tests/render.sh
       - helm dependency build charts/agent-factory
       - helm lint --strict charts/agent-factory --set maku.broker.image.tag='v0.0.0@sha256:0000' --set maku.runController.image.tag='v0.0.0@sha256:0000' --set maku.runController.images.harness.tag='v0.0.0@sha256:0000' --set maku.runController.images.bridge.tag='v0.0.0@sha256:0000' --set maku-factory.image.tag='v0.0.0@sha256:0000' -f charts/agent-factory/values-demo.yaml --set demo.model.apiKey=k --set demo.githubApp.id=1 --set demo.githubApp.privateKey=pem --set maku-gateway.identity.issuer=https://kubernetes.default.svc.cluster.local --set maku-gateway.providers.demo.host=model.example.test --set maku-gateway.aliases.public.agent-default.model=m --set maku-gateway.aliases.public.tier-light.model=m
       - bash charts/agent-factory/tests/render.sh

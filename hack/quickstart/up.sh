@@ -7,7 +7,7 @@
 #      ALLOW_UNSANDBOXED=1 (exactly 1: run agents under the default runtime, no gVisor; each run's room
 #      then shows a Not sandboxed banner);
 #      SUBSTRATE=1 (exactly 1: opt-in Agent Substrate + RustFS profile on kind using
-#      charts/maku/values-quickstart-substrate.yaml; override chart with SUBSTRATE_CHART_REF / SUBSTRATE_CHART_VERSION);
+#      charts/maku-core/values-quickstart-substrate.yaml; override chart with SUBSTRATE_CHART_REF / SUBSTRATE_CHART_VERSION);
 #      UP_HELM_ARGS (extra `helm upgrade --install` args for the chart, word-split; setting any
 #      image tag there turns off the release-image lookup).
 # Prerequisites: Linux; docker (with buildx) kind helm kubectl (within one minor of the kind node) curl git openssl envsubst yq sha256sum sha512sum bzip2 tar.
@@ -30,7 +30,7 @@ qs_port_ok "$LOCAL_PORT" || exit 1
 qs_skew_ok "$(kubectl version --client -o json | yq -p=json '.clientVersion.minor')" "$(qs_node_minor "$KIND_NODE_IMAGE")" || exit 1
 MODEL="${MODEL:-claude-sonnet-5-5}"
 NS=maku
-CHART="${CHART_REF:-charts/maku}"
+CHART="${CHART_REF:-charts/maku-core}"
 # The CRDs' chart (v4 step 8: the maku chart ships none), installed first.
 CRDS_CHART="${CRDS_CHART_REF:-charts/agent-factory-crds}"
 read -ra extra <<<"${UP_HELM_ARGS:-}"
@@ -38,9 +38,9 @@ read -ra extra <<<"${UP_HELM_ARGS:-}"
 # --- Preflight: everything that can fail in seconds fails before the cluster exists. ---
 
 if [[ $substrate == 1 ]]; then
-  chart_args=(-f charts/maku/values-quickstart-substrate.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
+  chart_args=(-f charts/maku-core/values-quickstart-substrate.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
 else
-  chart_args=(-f charts/maku/values-quickstart.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
+  chart_args=(-f charts/maku-core/values-quickstart.yaml --set createRunsNamespace=false --set "broker.publicURL=http://localhost:$LOCAL_PORT")
 fi
 if [[ $unsandboxed == 1 ]]; then
   # unsafeAllowRunc needs sandbox.runtimeClassName empty: its default is gvisor, and the render refuses both.

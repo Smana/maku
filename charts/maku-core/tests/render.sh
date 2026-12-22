@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # No dependency: helm would render any chart left under charts/ (a stale dependency build) as a subchart.
 [[ $(yq '.dependencies // [] | length' Chart.yaml) == 0 ]] || { echo "FAIL: Chart.yaml lists a dependency" >&2; exit 1; }
-[[ ! -e charts ]] || { echo "FAIL: charts/maku/charts/ exists: a stale dependency build helm would render; move it away" >&2; exit 1; }
+[[ ! -e charts ]] || { echo "FAIL: charts/maku-core/charts/ exists: a stale dependency build helm would render; move it away" >&2; exit 1; }
 digest='v0.0.0@sha256:0000'
 # every render needs the controller's three images; the cases below add only what they test
 imgs=(--set broker.image.tag=$digest --set runController.image.tag=$digest
@@ -228,7 +228,7 @@ out="$q"
 ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name=="factory-token")' 'no factory token without forgeRead.audience'
 
 # the AgentRun admission policy (S-2, D4): the broker's updates may touch the suspend annotations only.
-# CEL is proven in charts/maku/tests/admission (envtest); here, its shape and binding.
+# CEL is proven in charts/maku-core/tests/admission (envtest); here, its shape and binding.
 out="$q"
 ykind ValidatingAdmissionPolicy 'select(.metadata.name == "room-broker-maku-agentruns") | (.spec.failurePolicy == "Fail" and (.spec.matchConstraints.resourceRules[0] | (.apiGroups[0] == "maku.ogenki.io" and (.operations | join(",")) == "UPDATE" and (.resources | join(",")) == "agentruns")))' 'the policy holds every AgentRun update, failing closed'
 ykind ValidatingAdmissionPolicy 'select(.metadata.name == "room-broker-maku-agentruns") | .spec.matchConditions[0].expression | test("^request.userInfo.username == .system:serviceaccount:maku:room-broker.$")' "the policy applies to the broker's ServiceAccount only"
@@ -517,7 +517,7 @@ helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set runsQuot
   --set runsQuota.hard.requests\\.cpu=2e3 --set runsQuota.hard.limits\\.cpu=1P --set runsQuota.hard.pods=.5k >/dev/null ||
   { echo 'FAIL: the quota schema refuses valid Kubernetes quantities (Pi, Ei, P, exponents)' >&2; fail=1; }
 
-# runPodPolicy (D17): its CEL is proven in charts/maku/tests/admission (envtest); here, its shape,
+# runPodPolicy (D17): its CEL is proven in charts/maku-core/tests/admission (envtest); here, its shape,
 # its binding, and what the values put in it.
 vap() { yq 'select(.kind == "ValidatingAdmissionPolicy" and .metadata.name == "maku-maku-run-pods")' - <<<"$1"; }
 out="$q"
@@ -538,7 +538,7 @@ ynone 'select(.kind == "ValidatingAdmissionPolicy" and .metadata.name == "maku-a
 bad "at '/runPodPolicy/extraImages/0': 'not' failed" --set 'runPodPolicy.extraImages={busybox:1.37}'
 
 # agentRunPolicies (D17, task 5): opt-in, each only when its value is set, with or without the run
-# controller; their CEL is proven in charts/maku/tests/admission (envtest)
+# controller; their CEL is proven in charts/maku-core/tests/admission (envtest)
 out="$q"
 ynone 'select(.kind == "ValidatingAdmissionPolicy" and (.metadata.name | test("agentrun-(creators|factory-patch-limit)$")))' 'no AgentRun creator or patch-limit policy unless set'
 out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false \

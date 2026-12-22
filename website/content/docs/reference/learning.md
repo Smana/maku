@@ -16,7 +16,7 @@ lesson into any of its runs.
 
 | Where | Key | Default | Effect |
 |---|---|---|---|
-| `charts/maku` (`values.yaml`) | `learning.enabled` | `false` | When `true`, renders `learning: {enabled: true}` into `room-broker-config` |
+| `charts/maku-core` (`values.yaml`) | `learning.enabled` | `false` | When `true`, renders `learning: {enabled: true}` into `room-broker-config` |
 | `maku-broker` config (`internal/config/config.go`) | `learning.enabled` | `false` | Enables `/api/lessons`, `/api/rooms/{id}/lessons`, and `/v1/lessons*`. `GET /learning` is always served; when `false`, `GET` lesson APIs return `{"enabled": false}` and write routes return `404 learning_disabled` |
 
 ## Model, bounds, and states

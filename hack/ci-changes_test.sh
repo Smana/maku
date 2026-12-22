@@ -28,7 +28,7 @@ want() {
 want docs/a.md website/content/docs/a.md README.md LICENSE -- deployable=false harness=false
 # Embedded markdown is code: the skill files ship in the maku binary (ANR pins per-PR images).
 want internal/maku/skill/factory-handoff/SKILL.md -- deployable=true harness=false
-want charts/maku/README.md -- deployable=true
+want charts/maku-core/README.md -- deployable=true
 want internal/x.go -- deployable=true harness=false
 want images/maku-harness/x.py -- deployable=true harness=true
 want images/maku-opencode/x.py -- deployable=true harness=true
@@ -39,7 +39,7 @@ want cmd/maku-browser-gate/main.go -- browser=true
 want internal/app/browsergate.go -- browser=true
 want internal/app/broker.go images/maku-harness/x.py -- browser=false
 # The install jobs (demo-e2e.yaml, v4 step 7 PR F): the charts, the wizard, the preflight, their harness.
-want charts/maku/values.yaml -- install=true
+want charts/maku-core/values.yaml -- install=true
 want internal/install/x.go -- install=true
 want internal/preflight/x.go -- install=true
 want hack/install-e2e/lib.sh -- install=true
@@ -47,7 +47,7 @@ want hack/e2e-stub/github.go -- install=true
 want internal/broker/x.go -- install=false
 want docs/install.md -- install=false
 # The values contract's report (ci.yaml, v4 step 8 CL7): the charts and its own script.
-want charts/maku/values.schema.json -- charts=true
+want charts/maku-core/values.schema.json -- charts=true
 want hack/values-contract.sh -- charts=true
 want internal/install/x.go docs/upgrading.md -- charts=false
 

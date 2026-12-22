@@ -78,7 +78,7 @@ helm template af . -n maku "${demo[@]}" \
 # the support floor (D26): kubeVersion >=1.30 in the umbrella and both subcharts
 rejects 'Kubernetes 1.29' 'kubeVersion' "${demo[@]}" --kube-version 1.29.0
 helm template af . -n maku "${demo[@]}" --kube-version 1.30.0 >/dev/null || { echo "FAIL: Kubernetes 1.30 does not render" >&2; fail=1; }
-for c in maku maku-factory maku-gateway agent-factory-crds; do
+for c in maku-core maku-factory maku-gateway agent-factory-crds; do
   msg="$(helm template x "../$c" --kube-version 1.29.0 2>&1 >/dev/null || true)"
   grep -qF 'kubeVersion' <<<"$msg" || { echo "FAIL: the $c chart does not refuse Kubernetes 1.29 (got: $msg)" >&2; fail=1; }
 done

@@ -489,6 +489,8 @@ step "the usage store: Ready, and it scrapes the model gateway"
 # and the gateway's, which admits the store on 15020. The API server's proxy reads the store for the test.
 vmq() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
 kubectl -n "$NS" rollout status deploy/demo-metrics --timeout=180s
+kubectl -n "$NS" rollout status deploy/af-agentgateway --timeout=180s
+kubectl -n "$NS" wait --for=condition=Programmed gateway/model-gateway --timeout=180s
 kubectl -n "$NS" rollout status deploy/model-gateway --timeout=180s
 scraped=0
 for _ in $(seq 24); do
@@ -613,7 +615,7 @@ fi
 # probe NAMESPACE LABELS: a short-lived pod connects to rooms-db:5432. Returns 0 when nc connected and
 # 1 when nc itself failed (refused or timed out); a kubectl or image-pull failure, where the pod never
 # printed its marker, dies instead of passing as "cannot reach".
-# The pod passes the run-pod policy (charts/maku/templates/run-pod-policy.yaml): restricted, with
+# The pod passes the run-pod policy (charts/maku-core/templates/run-pod-policy.yaml): restricted, with
 # limits (the runs quota needs them too), its image allow-listed through runPodPolicy.extraImages, and
 # created in agents as the run-controller (impersonated): only it creates pods there.
 probe_pod() { # probe_pod NAME LABELS

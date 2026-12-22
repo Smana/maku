@@ -110,7 +110,7 @@ cfgof >"$tmp/v6.yaml"
 grep -qF -- 'feedMode: "off"' "$tmp/v6.yaml" || { echo "FAIL: v6: bare feedMode: off did not render quoted: $(cat "$tmp/v6.yaml")" >&2; fail=1; }
 yq -o=json -I0 '.' "$tmp/v6.yaml" | jq -e '.channels.C0123ALL.feedMode == "all" and .channels.C0123ALL.syncTeamComments == true and .channels.C0123ALL.projectCards == true and .channels.C0123QUIET.feedMode == "quiet" and .channels.C0123QUIET.syncTeamComments == false and .channels.C0123QUIET.projectCards == false and .channels.C0123OFF.feedMode == "off"' >/dev/null ||
   { echo "FAIL: v6 channel flags did not render as expected: $(cat "$tmp/v6.yaml")" >&2; fail=1; }
-(cd ../.. && go run ./charts/maku/tests/loadconfig slack-app "$tmp/zitadel.yaml" "$tmp/events.yaml" "$tmp/generic.yaml" "$tmp/upkeep.yaml" "$tmp/dm.yaml" "$tmp/intents.yaml" "$tmp/v6.yaml") || fail=1
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig slack-app "$tmp/zitadel.yaml" "$tmp/events.yaml" "$tmp/generic.yaml" "$tmp/upkeep.yaml" "$tmp/dm.yaml" "$tmp/intents.yaml" "$tmp/v6.yaml") || fail=1
 
 # global.slack inheritance (umbrella one-toggle): inherits transport, teamID, dmFeedChannel,
 # allowUnsignedDecisions; ignores global.slack.signingSecret (broker-only); local values win.
@@ -132,7 +132,7 @@ cfgof >"$tmp/global-override.yaml"
 yq -o=json -I0 '.' "$tmp/global-override.yaml" | jq -e '.transport == "socket" and .teamID == "T01LOCAL" and .dmFeedChannel == "C01LOCAL" and .allowUnsignedDecisions == false and .appTokenFile == "/etc/factory-slack-app/slack/app-token"' >/dev/null ||
   { echo "FAIL: global.slack: local values did not win: $(cat "$tmp/global-override.yaml")" >&2; fail=1; }
 zerok8s 'global.slack local override'
-(cd ../.. && go run ./charts/maku/tests/loadconfig slack-app "$tmp/global-events.yaml" "$tmp/global-override.yaml") || fail=1
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig slack-app "$tmp/global-events.yaml" "$tmp/global-override.yaml") || fail=1
 # fail closed
 bad 'image.tag is <version>@sha256:<digest>' --set image.tag=v1 "${base[@]:2}"
 bad 'roomsURL is required' "${base[@]}" --set roomsURL=

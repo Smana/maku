@@ -1,6 +1,6 @@
-# maku chart
+# maku-core chart
 
-The room broker, the run controller (`runController`), and the runs namespace with its default-deny
+Named `maku` before; the values and the objects are the same. The room broker, the run controller (`runController`), and the runs namespace with its default-deny
 policy. It has no factory: install [maku-factory](../maku-factory/README.md) on its own. It ships no
 CRD: install [agent-factory-crds](../agent-factory-crds/README.md) first, which carries the `Room` and
 `AgentRun` CRDs (v0.49.0 removed this chart's `crds/`).
@@ -56,7 +56,7 @@ The old `runController.runtimeClassName` and `runController.allowUnsandboxed` ar
 `values-quickstart.yaml` is the laptop profile: local humans, tokenreview, a namespaced `Issuer`.
 
 ```bash
-helm template ap charts/maku -n maku -f charts/maku/values-quickstart.yaml \
+helm template ap charts/maku-core -n maku -f charts/maku-core/values-quickstart.yaml \
   --set broker.image.tag=<version>@sha256:<digest> --set runController.image.tag=<version>@sha256:<digest>
 ```
 

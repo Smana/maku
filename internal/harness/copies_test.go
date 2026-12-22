@@ -162,7 +162,7 @@ func TestChartImageKeys(t *testing.T) {
 			} `json:"images"`
 		} `json:"runController"`
 	}
-	if err := yaml.Unmarshal([]byte(read(t, "charts/maku/values.yaml")), &values); err != nil {
+	if err := yaml.Unmarshal([]byte(read(t, "charts/maku-core/values.yaml")), &values); err != nil {
 		t.Fatal(err)
 	}
 	var keys []string
@@ -171,8 +171,8 @@ func TestChartImageKeys(t *testing.T) {
 			keys = append(keys, k)
 		}
 	}
-	t.Run("charts/maku/values.yaml", func(t *testing.T) { same(t, keys, listed(key, every)) })
-	for _, path := range []string{"charts/maku/templates/run-controller-config.yaml", "charts/maku/templates/run-pod-policy.yaml"} {
+	t.Run("charts/maku-core/values.yaml", func(t *testing.T) { same(t, keys, listed(key, every)) })
+	for _, path := range []string{"charts/maku-core/templates/run-controller-config.yaml", "charts/maku-core/templates/run-pod-policy.yaml"} {
 		t.Run(path, func(t *testing.T) {
 			var got []string
 			for _, m := range regexp.MustCompile(`\$c\.images\.([a-zA-Z]+)`).FindAllStringSubmatch(read(t, path), -1) {

@@ -112,4 +112,4 @@ Limits and options are in the [umbrella chart README](https://github.com/Smana/m
 | `QUICKSTART_REPO` | Throwaway `owner/name` with a `main` branch and at least one commit |
 | `QUICKSTART_GITHUB_TOKEN` | Fine-grained PAT with Contents read on that repository (the stub model never pushes) |
 
-For chart values and caveats, see the [`maku` chart README](https://github.com/Smana/maku/blob/main/charts/maku/README.md).
+For chart values and caveats, see the [`maku` chart README](https://github.com/Smana/maku/blob/main/charts/maku-core/README.md).
