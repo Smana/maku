@@ -87,8 +87,8 @@ func Check(cfg *config.Config, rc *config.Repository, rep evidence.Report, file 
 		return bad(strings.Split(err.Error(), "\n")...)
 	}
 	policy := checked.Classes
-	pv := Preview{Valid: true, Proposal: &evidence.Proposal{Path: evidence.PolicyPath, File: file,
-		EditURL: evidence.EditURL(rc.Name, rep.DefaultBranch)}}
+	pv := Preview{Valid: true, Proposal: &evidence.Proposal{Path: rep.FilePath, File: file,
+		EditURL: evidence.EditURL(rc.Name, rep.DefaultBranch, rep.FilePath)}}
 	if old := current(cfg, rep); old != nil {
 		if cs, err := mergepolicy.Structural(old, next, rc, cfg); err == nil {
 			for _, c := range cs {

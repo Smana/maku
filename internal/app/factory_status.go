@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/killswitch"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/repofiles"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -137,7 +138,7 @@ func seedLastValidFromRepositories(ctx context.Context, r client.Reader, ns stri
 				e.ReadAt = lv.ReadAt.Time
 			}
 			entries = append(entries, e)
-			if lv.Path == repofiles.FencePath {
+			if repopath.IsFile(lv.Path) {
 				fenceBlobSHA = lv.BlobSHA
 			}
 		}

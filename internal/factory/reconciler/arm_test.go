@@ -15,7 +15,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/forge"
-	"github.com/Smana/maku/internal/factory/steering"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 // head is the pull request's head at the decision and oldHead a head it was before: full
@@ -523,7 +523,7 @@ func TestASteeringRefusalKeepsTheCounts(t *testing.T) {
 	cfg.Repositories[0].Classes["docs-links"] = config.Class{Shadow: true}
 	cfg.Loops = map[string]config.Loop{"default": {Scope: config.ScopeSteering}}
 	d := DecideArm(ArmInputs{PR: agentPR(), Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg, ReportedHead: head,
-		DiffRead: true, Stats: []forge.FileStat{{Path: steering.Dir + "docs.md", Additions: 2, Deletions: 1}}})
+		DiffRead: true, Stats: []forge.FileStat{{Path: repopath.OldDir + "steering/docs.md", Additions: 2, Deletions: 1}}})
 	want := decision.Rows{Files: 1, Lines: 3, Counted: true, Evidence: "ok", Reviewer: "none"}
 	if d.Reason != "steering_path" || d.Rows != want {
 		t.Fatalf("%s %+v\nwant steering_path %+v", d.Reason, d.Rows, want)

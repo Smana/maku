@@ -1931,26 +1931,17 @@ func (g *GitHub) fileAt(ctx context.Context, path, ref string) (string, error) {
 	return string(fc.Bytes), nil
 }
 
-// FenceFile is the ownership fence (v2 D7) on the default branch, found false when the repository
-// has none. Any failure other than GitHub's 404 is an error: the caller keeps its last answer.
-func (g *GitHub) FenceFile(ctx context.Context) ([]byte, bool, error) {
-	fc, _, resp, err := g.rest.Repositories.GetContents(ctx, g.owner, g.name, ".github/agent-factory.yaml", nil)
-	if resp != nil && resp.StatusCode == http.StatusNotFound {
-		g.mark(nil)
-		return nil, false, nil
-	}
-	g.mark(err)
+// FenceFile is the ownership fence (v2 D7) on the default branch and the name it has there, found
+// false when the repository has none under either. Both names are read at one commit, so a pull
+// request that moves the file is never seen as neither (which disowns the repository) or both.
+// Any failure other than GitHub's 404 is an error: the caller keeps its last answer.
+func (g *GitHub) FenceFile(ctx context.Context) (string, []byte, bool, error) {
+	head, err := g.DefaultBranchHead(ctx)
 	if err != nil {
-		return nil, false, wrap("read the fence file", err)
+		return "", nil, false, err
 	}
-	if fc == nil {
-		return nil, false, errors.New("forge: the fence file is not a file")
-	}
-	text, err := fc.GetContent()
-	if err != nil {
-		return nil, false, wrap("decode the fence file", err)
-	}
-	return []byte(text), true, nil
+	used, fc, found, err := g.policyAt(ctx, head)
+	return used, fc.Bytes, found, err
 }
 
 // DefaultBranchFile is path on the default branch, its text and git blob sha; found is false on

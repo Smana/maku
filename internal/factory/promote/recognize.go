@@ -457,9 +457,9 @@ func mergedFile(ctx context.Context, f PRForge, pr forge.PR) (string, error) {
 	if pr.MergeCommitSHA == "" {
 		return "", nil
 	}
-	raw, _, found, err := f.BranchFile(ctx, evidence.PolicyPath, pr.MergeCommitSHA)
+	_, raw, _, found, err := policyFile(ctx, f, pr.MergeCommitSHA)
 	if err != nil {
-		return "", fmt.Errorf("read %s at the merge commit %s: %w", evidence.PolicyPath, short(pr.MergeCommitSHA), err)
+		return "", fmt.Errorf("read the policy file at the merge commit %s: %w", short(pr.MergeCommitSHA), err)
 	}
 	if !found {
 		return "", nil

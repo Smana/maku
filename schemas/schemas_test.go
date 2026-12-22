@@ -17,6 +17,7 @@ import (
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/repofiles"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 const schemaBaseURL = "https://maku.build/schemas/v1alpha1/"
@@ -83,7 +84,7 @@ func TestCorpusParity(t *testing.T) {
 
 	parsers := map[string]func([]byte) error{
 		"agent-factory": func(raw []byte) error {
-			if fs := repofiles.Lint(map[string][]byte{repofiles.FencePath: raw}, nil); len(fs) > 0 {
+			if fs := repofiles.Lint(map[string][]byte{repopath.OldFile: raw}, nil); len(fs) > 0 {
 				return fmt.Errorf("%s: %s", fs[0].Code, fs[0].Message)
 			}
 			return nil
@@ -159,7 +160,7 @@ func TestRepoOwnFilesValidate(t *testing.T) {
 		path   string
 		key    string
 	}{
-		{"agent-factory", filepath.Join("..", ".github", "agent-factory.yaml"), repofiles.FencePath},
+		{"agent-factory", filepath.Join("..", ".github", "agent-factory.yaml"), repopath.OldFile},
 		{"agent-checks", filepath.Join("..", ".github", "agent-checks.yaml"), repofiles.ChecksPath},
 	} {
 		t.Run(tc.schema, func(t *testing.T) {

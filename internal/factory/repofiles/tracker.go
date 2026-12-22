@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 // The closed set of file categories reported on agent_factory_repository_config_invalid and
@@ -59,7 +61,9 @@ type Tracker struct {
 	// OnChange is called outside the lock when persisted status state changes (e.g. statusWriter.Kick).
 	OnChange func()
 
-	mu        sync.RWMutex
+	mu sync.RWMutex
+	// Both maps are keyed by a file's current name (repopath.Current), so what was recorded under
+	// the old name still answers after a move; the entries keep the name that was read.
 	lastValid map[string]map[string]LastValid    // lower(repo) -> path -> LastValid
 	invalid   map[string]map[string]InvalidEntry // lower(repo) -> cat+"\x00"+path -> InvalidEntry
 }
@@ -118,11 +122,11 @@ func (t *Tracker) Seed(repository string, entries []LastValid) {
 		if p == "" {
 			continue
 		}
-		if _, exists := t.lastValid[key][p]; exists {
+		if _, exists := t.lastValid[key][repopath.Current(p)]; exists {
 			continue
 		}
 		e.Path = p
-		t.lastValid[key][p] = e
+		t.lastValid[key][repopath.Current(p)] = e
 	}
 }
 
@@ -131,7 +135,7 @@ func (t *Tracker) Seed(repository string, entries []LastValid) {
 func (t *Tracker) RecordValid(ctx context.Context, repository, category, path, blobSHA, commit string) {
 	key := strings.ToLower(repository)
 	p := filepath.ToSlash(path)
-	invKey := category + "\x00" + p
+	invKey := category + "\x00" + repopath.Current(p)
 	now := t.now()
 
 	var (
@@ -146,7 +150,7 @@ func (t *Tracker) RecordValid(ctx context.Context, repository, category, path, b
 		if t.lastValid[key] == nil {
 			t.lastValid[key] = map[string]LastValid{}
 		}
-		prev, hadPrev := t.lastValid[key][p]
+		prev, hadPrev := t.lastValid[key][repopath.Current(p)]
 		next := LastValid{
 			Path:    p,
 			BlobSHA: blobSHA,
@@ -156,8 +160,8 @@ func (t *Tracker) RecordValid(ctx context.Context, repository, category, path, b
 		if next.Commit == "" && hadPrev && prev.BlobSHA == blobSHA {
 			next.Commit = prev.Commit
 		}
-		if !hadPrev || prev.BlobSHA != next.BlobSHA || prev.Commit != next.Commit {
-			t.lastValid[key][p] = next
+		if !hadPrev || prev.Path != next.Path || prev.BlobSHA != next.BlobSHA || prev.Commit != next.Commit {
+			t.lastValid[key][repopath.Current(p)] = next
 			changed = true
 		}
 	}
@@ -183,7 +187,7 @@ func (t *Tracker) RecordValid(ctx context.Context, repository, category, path, b
 func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path string) {
 	key := strings.ToLower(repository)
 	p := filepath.ToSlash(path)
-	invKey := category + "\x00" + p
+	invKey := category + "\x00" + repopath.Current(p)
 
 	var (
 		changed      bool
@@ -199,8 +203,8 @@ func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path s
 	}
 	if category == FileFence {
 		if m := t.lastValid[key]; m != nil {
-			if _, had := m[p]; had {
-				delete(m, p)
+			if _, had := m[repopath.Current(p)]; had {
+				delete(m, repopath.Current(p))
 				changed = true
 			}
 		}
@@ -220,7 +224,7 @@ func (t *Tracker) RecordAbsent(ctx context.Context, repository, category, path s
 func (t *Tracker) RecordInvalid(ctx context.Context, repository, category, path, message string, fallback bool) {
 	key := strings.ToLower(repository)
 	p := filepath.ToSlash(path)
-	invKey := category + "\x00" + p
+	invKey := category + "\x00" + repopath.Current(p)
 	entry := InvalidEntry{
 		Category: category,
 		Path:     p,
@@ -261,7 +265,7 @@ func (t *Tracker) LastValid(repository, path string) (LastValid, bool) {
 	p := filepath.ToSlash(path)
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	lv, ok := t.lastValid[key][p]
+	lv, ok := t.lastValid[key][repopath.Current(p)]
 	return lv, ok
 }
 

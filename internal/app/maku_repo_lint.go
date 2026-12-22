@@ -13,8 +13,7 @@ import (
 	"strings"
 
 	"github.com/Smana/maku/internal/factory/repofiles"
-	"github.com/Smana/maku/internal/factory/steering"
-	"github.com/Smana/maku/internal/factory/upkeep"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/maku"
 )
 
@@ -118,10 +117,8 @@ func collectGitRef(ctx context.Context, dir, ref string) (map[string][]byte, err
 		return nil, fmt.Errorf("not a commit: %w", err)
 	}
 	ls, err := gitOutput(ctx, dir, "ls-tree", "-r", "--name-only", ref, "--",
-		repofiles.FencePath,
-		repofiles.ChecksPath,
-		strings.TrimSuffix(steering.Dir, "/"),
-		strings.TrimSuffix(upkeep.PromptDir, "/"),
+		repopath.File, repopath.OldFile, repofiles.ChecksPath,
+		strings.TrimSuffix(repopath.Dir, "/"), strings.TrimSuffix(repopath.OldDir, "/"),
 	)
 	if err != nil {
 		return nil, err

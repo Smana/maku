@@ -9,6 +9,7 @@ package fence
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,10 +22,9 @@ import (
 	"time"
 
 	"sigs.k8s.io/yaml"
-)
 
-// Path is the fence file, read on each repository's default branch.
-const Path = ".github/agent-factory.yaml"
+	"github.com/Smana/maku/internal/factory/repopath"
+)
 
 // nameRE is a factory name: a DNS label, as cluster names are.
 var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -70,8 +70,9 @@ func Parse(raw []byte) (string, error) {
 type Fence struct {
 	// Name is this factory's name, the one a fence file must give.
 	Name string
-	// Read is the fence file on repository's default branch; found is false when GitHub has none.
-	Read func(ctx context.Context, repository string) (body []byte, found bool, err error)
+	// Read is the fence file on repository's default branch and the name it has there; found is
+	// false when GitHub has none. repopath.ErrBoth is a file under both names, which disowns.
+	Read func(ctx context.Context, repository string) (path string, body []byte, found bool, err error)
 	// Repositories are the served repositories, read at each pass: the config is live (factory
 	// resources D12), so a pass reads a repository a publish added and forgets one it removed.
 	Repositories func() []string
@@ -122,6 +123,7 @@ type entry struct {
 	lastValidOwned bool
 	absent         bool
 	fallback       bool
+	path           string
 	at             time.Time
 }
 
@@ -161,6 +163,13 @@ func (f *Fence) FenceMissing(repository string) bool {
 	return ok && e.absent && f.Now().Sub(e.at) < f.Stale
 }
 
+// File is the name repository's fence file had at its last read, the current one before any.
+func (f *Fence) File(repository string) string {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return cmp.Or(f.state[strings.ToLower(repository)].path, repopath.File)
+}
+
 // Refresh reads every listed repository's fence file once. A read that fails leaves that
 // repository's last answer in place, to age out at Stale; the errors are returned together. A
 // repository no longer listed is forgotten: it is not owned.
@@ -173,8 +182,9 @@ func (f *Fence) Refresh(ctx context.Context) error {
 	}
 	var errs []error
 	for _, repo := range repos {
-		body, found, err := f.Read(ctx, repo)
-		if err != nil {
+		path, body, found, err := f.Read(ctx, repo)
+		both := errors.Is(err, repopath.ErrBoth)
+		if err != nil && !both {
 			errs = append(errs, fmt.Errorf("fence %s: %w", repo, err))
 		} else {
 			key := strings.ToLower(repo)
@@ -195,6 +205,10 @@ func (f *Fence) Refresh(ctx context.Context) error {
 			}
 			prev := f.state[key]
 			switch {
+			case both:
+				// Neither file is read, so nothing says who owns the repository: disowned at once, with
+				// no fallback to the last valid owner, and not absent (its fix is not onboarding).
+				f.state[key] = entry{path: path, at: f.Now()}
 			case !found:
 				// Deliberate removal disowns at once (D6a).
 				f.state[key] = entry{owned: false, lastValidOwned: false, absent: true, at: f.Now()}
@@ -202,14 +216,22 @@ func (f *Fence) Refresh(ctx context.Context) error {
 				// Invalid fence: last valid owner stands indefinitely while reads succeed (D6a, A2).
 				owned = prev.lastValidOwned
 				fallback = owned
-				f.state[key] = entry{owned: owned, lastValidOwned: prev.lastValidOwned, absent: false, fallback: fallback, at: f.Now()}
+				f.state[key] = entry{owned: owned, lastValidOwned: prev.lastValidOwned, absent: false, fallback: fallback, path: path, at: f.Now()}
 			default:
 				owned = owner == f.Name
-				f.state[key] = entry{owned: owned, lastValidOwned: owned, absent: false, at: f.Now()}
+				f.state[key] = entry{owned: owned, lastValidOwned: owned, absent: false, path: path, at: f.Now()}
 			}
 			f.mu.Unlock()
 
 			switch {
+			case both:
+				f.log().Warn("fence file present under both its names", "repository", repo, "err", err)
+				if f.OnDisowned != nil {
+					f.OnDisowned(ctx, repo)
+				}
+				if f.OnInvalid != nil {
+					f.OnInvalid(ctx, repo, nil, err, false)
+				}
 			case !found:
 				if f.OnDisowned != nil {
 					f.OnDisowned(ctx, repo)

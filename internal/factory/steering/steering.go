@@ -13,6 +13,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 // MaxBytes and MaxModules are SC4's bounds: two or three focused modules, never a manual.
@@ -22,18 +24,16 @@ const (
 	verify     = "## Verify"
 )
 
-// Dir is the directory the notes live in.
-const Dir = ".github/agent-factory/steering/"
-
 var className = regexp.MustCompile(`^[a-z0-9-]+$`)
 
-// Path is class's note in the repository it describes, "" for a class that is not a name
+// Path is class's note in the repository it describes, under its current name (read it through
+// repopath.Read), "" for a class that is not a name
 // ([a-z0-9-]+): a "/" or ".." must never reach another file. Callers read "" as no note.
 func Path(class string) string {
 	if !className.MatchString(class) {
 		return ""
 	}
-	return Dir + class + ".md"
+	return repopath.Dir + "steering/" + class + ".md"
 }
 
 // Validate is SC4's format, the same in ai-native-ref's suite: UTF-8, at most 2048 bytes, no

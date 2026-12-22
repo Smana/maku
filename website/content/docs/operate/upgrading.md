@@ -44,6 +44,7 @@ a cluster.
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
 - [On `main`, after v0.64.1](#unreleased)
+- [The chart and file rename](#the-chart-and-file-rename)
 - [v0.64.1](#v0641)
 - [v0.64.0](#v0640)
 - [v0.63.1](#v0631)
@@ -137,6 +138,22 @@ status field only, but an older CRD drops what the factory writes there.
   `503 promotion_unavailable`. A policy no longer eligible answers `409 not_eligible` with its
   `blockers`, where it also answered `503 promotion_unavailable`. A script that retried on `503`
   should read the code: retry `evidence_pending` later, and clear each blocker before promoting again.
+
+## The chart and file rename {#the-chart-and-file-rename}
+
+| Before | Now | The old name |
+|---|---|---|
+| `.github/agent-factory.yaml` | `.github/maku.yaml` | Read until v0.80 |
+| `.github/agent-factory/` (`steering/`, `upkeep/`) | `.github/maku/` | Read until v0.80 |
+
+`.github/agent-checks.yaml`, the `factory/*` labels and the `/factory` comments keep their names.
+
+Upgrade Maku before you move a repository's file: an older Maku does not see the new name and stops
+serving the repository. For the same reason, move it only once you will not roll Maku back.
+
+A file under both names is refused: the repository is not served, and `maku repo check` names the
+two files. Moving the file with `git mv` and no edit changes nothing: the same factory owns the
+repository, a live policy stays live, and an approved capability stays approved.
 
 ## v0.64.1
 

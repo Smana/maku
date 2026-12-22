@@ -17,6 +17,7 @@ import (
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/repofiles"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
 )
 
@@ -438,13 +439,13 @@ func TestRepositoryConfigValidAndLastValid(t *testing.T) {
 	// Served repository with invalid entries: ConfigValid=False naming path and first finding.
 	in.ConfigInvalid = func(string) []repofiles.InvalidEntry {
 		return []repofiles.InvalidEntry{
-			{Category: repofiles.FileFence, Path: repofiles.FencePath, Message: "not YAML"},
+			{Category: repofiles.FileFence, Path: repopath.OldFile, Message: "not YAML"},
 			{Category: repofiles.FileChecks, Path: repofiles.ChecksPath, Message: "unknown key"},
 		}
 	}
 	got = Desired(in, nil, []v1alpha1.Repository{repoObj("r", repo, 2)}, nil, nil, now).Repositories["r"]
 	c := want(t, got.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionFalse, "ConfigInvalid")
-	if !strings.Contains(c.Message, repofiles.FencePath+": not YAML") || !strings.Contains(c.Message, "+1 more") {
+	if !strings.Contains(c.Message, repopath.OldFile+": not YAML") || !strings.Contains(c.Message, "+1 more") {
 		t.Fatalf("ConfigValid message = %q, want path + first finding + count", c.Message)
 	}
 }

@@ -3,6 +3,7 @@
 package promote
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 )
 
@@ -59,6 +61,7 @@ type fakeRepoGit struct {
 	committed  []byte
 	commitBlob string
 	base, body string
+	name       string // the policy file's name on the repository, the old one unless set
 	pr         forge.PR
 	created    int
 	// refs serves the policy file at commits other than head: CommitFile adds the one it writes.
@@ -75,7 +78,7 @@ func (f *fakeRepoGit) RepositoryInfo(context.Context) (forge.RepositoryInfo, err
 }
 func (f *fakeRepoGit) DefaultBranchHead(context.Context) (string, error) { return f.head, nil }
 func (f *fakeRepoGit) BranchFile(_ context.Context, path, ref string) (string, string, bool, error) {
-	if path != evidence.PolicyPath {
+	if path != cmp.Or(f.name, repopath.OldFile) {
 		return "", "", false, nil
 	}
 	if ref == f.head {
@@ -251,10 +254,10 @@ func newHeldRig(t *testing.T, files ...string) *heldRig {
 	r := &heldRig{watch: w, steps: steps, metrics: &fakeOutcomes{},
 		git:     &fakeRepoGit{steps: steps, file: heldFile, blob: "blob1", head: baseSHA},
 		intents: &fakeIntents{steps: steps, by: map[string][]factoryv1.PromotionIntent{}},
-		report: &evidence.Report{Repository: heldRepo, DefaultBranch: "main", Minimum: 20, EvidenceAt: &at, Classes: []evidence.ClassReport{{
+		report: &evidence.Report{Repository: heldRepo, FilePath: repopath.OldFile, DefaultBranch: "main", Minimum: 20, EvidenceAt: &at, Classes: []evidence.ClassReport{{
 			Class: "docs-links", Source: "repository", Mode: config.ModeShadow,
 			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: evidence.DrillPassed},
-			Proposal: &evidence.Proposal{Path: evidence.PolicyPath, Line: 4}}}}}
+			Proposal: &evidence.Proposal{Path: repopath.OldFile, Line: 4}}}}}
 	r.s = &Service{Cfg: cfg, Watch: w, Intents: r.intents, Metrics: r.metrics, Now: func() time.Time { return heldNow },
 		Reports: reportFunc(func(context.Context, string) (evidence.Report, error) { return *r.report, nil }),
 		Writer:  func(string) (RepoGit, string, bool) { return r.git, "ogenki-agent-merger[bot]", true }}

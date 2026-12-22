@@ -14,7 +14,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +30,7 @@ import (
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -381,6 +381,7 @@ func (s *Server) listRoutines(w http.ResponseWriter, r *http.Request) {
 			}
 			tasks := routineTasksFor(taskList.Items, rc.Name, name)
 			ov, _ := buildRoutineOverview(cfg, rc, rr, repoStates[name], tasks, canWrite, now)
+			ov.PromptEditURL = s.promptEditURL(rc.Name, rr.Name)
 			out = append(out, ov)
 		}
 	}
@@ -553,6 +554,7 @@ func (s *Server) getRoutine(w http.ResponseWriter, r *http.Request) {
 	canWrite := s.callerCanWrite(r.Context(), p, rc)
 	tasks := routineTasksFor(taskList.Items, repo, name)
 	ov, sortedTasks := buildRoutineOverview(cfg, rc, rr, st, tasks, canWrite, now)
+	ov.PromptEditURL = s.promptEditURL(rc.Name, rr.Name)
 
 	runs := make([]RoutineTaskRun, 0, min(len(sortedTasks), routineHistoryLimit))
 	for _, t := range sortedTasks {
@@ -603,8 +605,11 @@ func (s *Server) getRoutine(w http.ResponseWriter, r *http.Request) {
 	if s.RoutinePrompts != nil && promptPath != "" {
 		if rawReader := s.RoutinePrompts(repo); rawReader != nil {
 			reader := s.cachedPromptReader(repo, rawReader)
-			if text, blobSHA, found, err := reader.DefaultBranchFile(r.Context(), promptPath); err == nil {
-				promptExists = &found
+			if used, text, blobSHA, found, err := upkeep.ReadPrompt(r.Context(), reader, promptPath); err == nil {
+				promptPath, promptExists = used, &found
+				if found {
+					ov.PromptEditURL = promptURL(repo, used)
+				}
 				if found && utf8.ValidString(text) && len(text) <= upkeep.MaxPromptBytes {
 					repoPromptText = text
 				}
@@ -1517,13 +1522,26 @@ func buildRoutineOverview(cfg *config.Config, rc *config.Repository, rr config.R
 		RollingNoOp:       rollingNoOp,
 		MergeRate:         mergeRate,
 		USDPerMerged:      usdPerMerged,
-		PromptEditURL:     "https://github.com/" + repo + "/edit/main/.github/agent-factory/upkeep/" + url.PathEscape(rr.Name) + ".md",
+		PromptEditURL:     promptURL(repo, upkeep.PromptPath(rr.Name)),
 		PromptSHA:         promptSHA,
 		Skill:             rr.Skill,
 		BreakerState:      cmp.Or(st.BreakerState, "ok"),
 		CanWrite:          canWrite,
 	}
 	return ov, sorted
+}
+
+// promptEditURL is GitHub's edit page of routine's prompt in repo, unread: beside the ownership file.
+func (s *Server) promptEditURL(repo, routine string) string {
+	p := upkeep.PromptPath(routine)
+	if s.PolicyFile != nil && s.PolicyFile(repo) == repopath.OldFile {
+		p = repopath.Old(p)
+	}
+	return promptURL(repo, p)
+}
+
+func promptURL(repo, path string) string {
+	return "https://github.com/" + repo + "/edit/main/" + path
 }
 
 func taskBucketTime(t *factoryv1.Task) time.Time {

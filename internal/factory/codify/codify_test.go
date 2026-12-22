@@ -3,6 +3,7 @@
 package codify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"go/ast"
@@ -18,6 +19,7 @@ import (
 )
 
 type fakeGit struct {
+	notePath    string
 	raw, blob   string
 	found       bool
 	branchFiles map[string]struct {
@@ -50,6 +52,9 @@ var _ promote.Git = (*fakeGit)(nil)
 func (f *fakeGit) BranchFile(_ context.Context, path, ref string) (string, string, bool, error) {
 	if bf, ok := f.branchFiles[ref+":"+path]; ok {
 		return bf.raw, bf.blob, bf.found, nil
+	}
+	if path != cmp.Or(f.notePath, ".github/agent-factory/steering/docs.md") {
+		return "", "", false, nil
 	}
 	return f.raw, f.blob, f.found, nil
 }
@@ -215,7 +220,7 @@ func TestCodifyOpensNewPRAndNotesCreation(t *testing.T) {
 	if git.createdHead != "maku/codify-docs-L-12" || git.createdBase != "main" {
 		t.Fatalf("branch = %q base = %q", git.createdHead, git.createdBase)
 	}
-	if git.updatedPath != ".github/agent-factory/steering/docs.md" || git.updatedBlob != "" {
+	if git.updatedPath != ".github/maku/steering/docs.md" || git.updatedBlob != "" {
 		t.Fatalf("updatedPath = %q blob = %q", git.updatedPath, git.updatedBlob)
 	}
 	if git.prTitle != "steering(docs): codify lesson L-12" || git.prDraft {
@@ -225,7 +230,7 @@ func TestCodifyOpensNewPRAndNotesCreation(t *testing.T) {
 		"L-12",
 		"https://github.com/Smana/maku/pull/5#issuecomment-99",
 		"14",
-		"Creates `.github/agent-factory/steering/docs.md`",
+		"Creates `.github/maku/steering/docs.md`",
 		"never merges it",
 	} {
 		if !strings.Contains(git.prBody, want) {

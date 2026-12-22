@@ -191,6 +191,9 @@ type Server struct {
 	RunLoreRoutines RunLoreRoutines
 	// ConfigKick notifies configsource.Source to resync after a UI routine binding write.
 	ConfigKick func()
+	// PolicyFile is the name a repository's ownership file has (fence.File): a prompt not read is
+	// linked under the directory of the same generation. Nil links the current name.
+	PolicyFile func(repository string) string
 	// RoutinePrompts reads a repository's default branch for best-effort prompt checks on detail views.
 	RoutinePrompts func(repository string) upkeep.DefaultBranchReader
 	// Tasks reads Tasks (typically mgr.GetClient() in production); nil falls back to taskReader().

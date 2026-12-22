@@ -3,6 +3,7 @@
 package evidence
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,11 +19,14 @@ import (
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
 )
 
 type fakeSource struct {
 	file     string
+	filePath string
+	fileErr  error
 	found    bool
 	merged   map[string][]PR // by the filter's first word
 	reverts  []Revert
@@ -74,8 +78,8 @@ func (f *fakeSource) AnyMerged(ctx context.Context, filter string) (bool, error)
 	}
 	return f.followed[filter], nil
 }
-func (f *fakeSource) FenceFile(context.Context) ([]byte, bool, error) {
-	return []byte(f.file), f.found, nil
+func (f *fakeSource) FenceFile(context.Context) (string, []byte, bool, error) {
+	return cmp.Or(f.filePath, repopath.OldFile), []byte(f.file), f.found, f.fileErr
 }
 func (f *fakeSource) DefaultBranch(context.Context) (string, error) { return "main", nil }
 
@@ -955,12 +959,12 @@ type blockingHeadSource struct {
 	branchHit atomic.Int32
 }
 
-func (b *blockingHeadSource) FenceFile(context.Context) ([]byte, bool, error) {
+func (b *blockingHeadSource) FenceFile(context.Context) (string, []byte, bool, error) {
 	if b.fenceHits.Add(1) == 1 {
 		close(b.started)
 	}
 	<-b.release
-	return []byte(b.file), b.found, nil
+	return cmp.Or(b.filePath, repopath.OldFile), []byte(b.file), b.found, b.fileErr
 }
 
 func (b *blockingHeadSource) DefaultBranch(context.Context) (string, error) {

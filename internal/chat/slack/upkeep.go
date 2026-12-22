@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -142,9 +141,9 @@ func (a *App) deliverRoutinePaused(ctx context.Context, e webhook.Event) string 
 		return "ignored"
 	}
 	reason := webhook.Clip("reason", e.Reason)
-	promptURL := "https://github.com/" + e.Repo + "/edit/main/.github/agent-factory/upkeep/" + url.PathEscape(e.Routine) + ".md"
-	text := fmt.Sprintf("[%s] %s — Routine paused (%s). Tune prompt: <%s|.github/agent-factory/upkeep/%s.md>",
-		e.Routine, slackText(e.Repo), reason, promptURL, e.Routine)
+	// The event names no file, and the prompt may be under either of its directory's names.
+	text := fmt.Sprintf("[%s] %s — Routine paused (%s). Tune prompt: <https://github.com/%s/tree/HEAD/.github|%s.md under .github/>",
+		e.Routine, slackText(e.Repo), reason, e.Repo, e.Routine)
 	for _, chID := range channels {
 		if _, err := a.Slack.Post(ctx, chID, "", text, nil); err != nil {
 			a.log().Warn("routine paused slack post failed", "channel", chID, "routine", e.Routine, "err", err)

@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	// PromptDir is the default-branch directory holding repo-owned routine prompts.
-	PromptDir = ".github/agent-factory/upkeep/"
 	// SkillsDir is the default-branch directory holding open-format Agent Skills.
 	SkillsDir = ".agents/skills/"
 	// MaxPromptBytes bounds repo-owned routine prompts (double steering.MaxBytes).
@@ -54,17 +52,18 @@ type LoadedPrompt struct {
 	PromptSHA    string
 	SkillSHA     string
 	Source       string // "repo" or "routine"
-	Path         string // PromptPath(routine) when Source == "repo", else ""
+	Path         string // the prompt's path on the default branch when Source == "repo", else ""
 	PromptText   string
 	SkillText    string
 }
 
-// PromptPath returns routine's repo-owned prompt path, or "" if routine is not a valid name.
+// PromptPath returns routine's repo-owned prompt path under its current name (read it through
+// ReadPrompt), or "" if routine is not a valid name.
 func PromptPath(routine string) string {
 	if !config.ValidRoutineName(routine) {
 		return ""
 	}
-	return PromptDir + routine + ".md"
+	return repopath.Dir + "upkeep/" + routine + ".md"
 }
 
 // SkillPath returns skill's SKILL.md path, or "" if skill is not a valid Agent Skill name.
@@ -160,6 +159,20 @@ func IsProtectedPath(path string, boundSkills []string) bool {
 	return false
 }
 
+// ReadPrompt reads the prompt at path through reader, under the one of its two names the default
+// branch has. Both at once is ErrPromptInvalid: neither is run.
+func ReadPrompt(ctx context.Context, reader DefaultBranchReader, path string) (used, text, sha string, found bool, err error) {
+	type file struct{ text, sha string }
+	used, f, found, err := repopath.Read(path, func(p string) (file, bool, error) {
+		text, sha, found, err := reader.DefaultBranchFile(ctx, p)
+		return file{text, sha}, found, err
+	})
+	if errors.Is(err, repopath.ErrBoth) || errors.Is(err, forge.ErrNotAFile) {
+		err = fmt.Errorf("%w: %w", ErrPromptInvalid, err)
+	}
+	return used, f.text, f.sha, found, err
+}
+
 // LoadPrompt loads rt's prompt (defaulting to rt.DefaultPrompt only when the repo file is absent)
 // and optional bound Agent Skill on the default branch. Invalid prompts, missing skills, and
 // invalid skills fail closed.
@@ -177,10 +190,7 @@ func LoadPrompt(ctx context.Context, reader DefaultBranchReader, _ string, rt co
 		if reader == nil {
 			return LoadedPrompt{}, errors.New("upkeep: default branch reader unavailable")
 		}
-		text, blobSHA, found, err := reader.DefaultBranchFile(ctx, p)
-		if errors.Is(err, forge.ErrNotAFile) {
-			return LoadedPrompt{}, fmt.Errorf("%w: %w", ErrPromptInvalid, err)
-		}
+		used, text, blobSHA, found, err := ReadPrompt(ctx, reader, p)
 		if err != nil {
 			return LoadedPrompt{}, err
 		}
@@ -189,7 +199,7 @@ func LoadPrompt(ctx context.Context, reader DefaultBranchReader, _ string, rt co
 				return LoadedPrompt{}, err
 			}
 			out.Source = "repo"
-			out.Path = p
+			out.Path = used
 			out.PromptText = text
 			out.PromptSHA = cmp.Or(blobSHA, sha256Hex(text))
 		}

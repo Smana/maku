@@ -399,7 +399,7 @@ func TestRoutinesSparklineMetricsAndDetail(t *testing.T) {
 	if detail.PromptSHA != wantPromptSHA {
 		t.Fatalf("promptSHA = %q, want %q", detail.PromptSHA, wantPromptSHA)
 	}
-	if detail.PromptEditURL != "https://github.com/Smana/public-contracts/edit/main/.github/agent-factory/upkeep/dead-links.md" {
+	if detail.PromptEditURL != "https://github.com/Smana/public-contracts/edit/main/.github/maku/upkeep/dead-links.md" {
 		t.Fatalf("promptEditURL = %q", detail.PromptEditURL)
 	}
 	if detail.DefaultPrompt != "Fix dead links." {
@@ -757,8 +757,8 @@ func TestRoutineDetailCachesAndSingleflightsPromptLookup(t *testing.T) {
 	time.Sleep(15 * time.Millisecond)
 	close(pr.release)
 	wg.Wait()
-	if got := pr.calls.Load(); got != 1 {
-		t.Fatalf("DefaultBranchFile calls = %d for %d concurrent requests, want 1", got, n)
+	if got := pr.calls.Load(); got != 2 {
+		t.Fatalf("DefaultBranchFile calls = %d for %d concurrent requests, want 2", got, n)
 	}
 
 	// Within 60s TTL, subsequent read serves from cache without calling DefaultBranchFile.
@@ -766,8 +766,8 @@ func TestRoutineDetailCachesAndSingleflightsPromptLookup(t *testing.T) {
 	if w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", ""); w.Code != http.StatusOK {
 		t.Fatalf("cached detail status=%d", w.Code)
 	}
-	if got := pr.calls.Load(); got != 1 {
-		t.Fatalf("DefaultBranchFile calls within TTL = %d, want 1", got)
+	if got := pr.calls.Load(); got != 2 {
+		t.Fatalf("DefaultBranchFile calls within TTL = %d, want 2", got)
 	}
 
 	// Past 60s TTL, the file is refreshed.
@@ -775,7 +775,7 @@ func TestRoutineDetailCachesAndSingleflightsPromptLookup(t *testing.T) {
 	if w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", ""); w.Code != http.StatusOK {
 		t.Fatalf("expired detail status=%d", w.Code)
 	}
-	if got := pr.calls.Load(); got != 2 {
-		t.Fatalf("DefaultBranchFile calls after TTL = %d, want 2", got)
+	if got := pr.calls.Load(); got != 4 {
+		t.Fatalf("DefaultBranchFile calls after TTL = %d, want 4", got)
 	}
 }

@@ -1641,7 +1641,7 @@ func TestRoutinesClosedLoopDrill(t *testing.T) {
 			return p.Channel == "C03UP" &&
 				strings.Contains(p.Text, "[r-trip]") &&
 				strings.Contains(p.Text, "consecutive_closed") &&
-				strings.Contains(p.Text, "https://github.com/"+drillRepo+"/edit/main/.github/agent-factory/upkeep/r-trip.md")
+				strings.Contains(p.Text, "<https://github.com/"+drillRepo+"/tree/HEAD/.github|r-trip.md under .github/>")
 		})
 	})
 

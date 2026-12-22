@@ -45,7 +45,8 @@ type Decision struct {
 	PolicyGeneration int64 `json:"policyGeneration"`
 	// Signal is the record's signal= (correctness signals CS1), "" on a refusal or an older record.
 	Signal string `json:"signal,omitempty"`
-	// CommentURL is the PR comment that holds the record; PolicyURL the policy file's history.
+	// CommentURL is the PR comment that holds the record; PolicyURL the history of .github/, where
+	// the policy file is under either name: a comment does not say which it had then.
 	CommentURL string `json:"commentURL"`
 	PolicyURL  string `json:"policyURL"`
 }
@@ -112,7 +113,7 @@ func Decisions(repository string, pr int, factory string, comments []Comment) Ti
 		}
 		d := Decision{At: c.At, Head: m[1], Class: m[2], Verdict: m[3], Reason: m[4],
 			CommentURL: fmt.Sprintf("https://github.com/%s/pull/%d#issuecomment-%d", repository, pr, c.ID),
-			PolicyURL:  "https://github.com/" + repository + "/commits/HEAD/.github/agent-factory.yaml"}
+			PolicyURL:  "https://github.com/" + repository + "/commits/HEAD/.github"}
 		if h := event.FindStringSubmatch(c.Body); h != nil {
 			d.Verdict, d.Reason = "human", h[1]
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -278,6 +279,7 @@ func (s *IssueStore) EditComment(id int64, body string) (Comment, bool) {
 }
 
 func (s *Stub) registerIssueRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /repos/owner/repo/commits/HEAD", s.headCommit)
 	mux.HandleFunc("GET /repos/owner/repo/contents/.github/agent-factory.yaml", s.fenceFile)
 	mux.HandleFunc("POST /repos/owner/repo/issues", s.createIssue)
 	mux.HandleFunc("GET /repos/owner/repo/pulls", s.listPullRequests)
@@ -346,6 +348,16 @@ func (s *Stub) fenceFile(w http.ResponseWriter, _ *http.Request) {
 		"type": "file", "name": "agent-factory.yaml", "path": ".github/agent-factory.yaml",
 		"sha": fullCommit, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("factory: " + factory + "\n")),
 	})
+}
+
+// headCommit is the default branch's head, as GitHub answers it for the sha media type: the factory
+// reads the ownership file's two names at this one commit.
+func (s *Stub) headCommit(w http.ResponseWriter, _ *http.Request) {
+	s.repo.mu.RLock()
+	sha := s.repo.branches["refs/heads/main"]
+	s.repo.mu.RUnlock()
+	w.Header().Set("Content-Type", "application/vnd.github.v3.sha")
+	_, _ = io.WriteString(w, sha)
 }
 
 func (s *Stub) createIssue(w http.ResponseWriter, r *http.Request) {

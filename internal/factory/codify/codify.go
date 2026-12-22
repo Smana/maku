@@ -12,6 +12,7 @@ import (
 
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/promote"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/lessons"
 )
@@ -83,7 +84,12 @@ func (s *Service) Open(ctx context.Context, repository, class, lessonID, text st
 	if err != nil {
 		return Result{}, err
 	}
-	raw, blob, found, err := git.BranchFile(ctx, notePath, base)
+	type note struct{ text, blob string }
+	notePath, got, found, err := repopath.Read(notePath, func(p string) (note, bool, error) {
+		text, blob, found, err := git.BranchFile(ctx, p, base)
+		return note{text, blob}, found, err
+	})
+	raw, blob := got.text, got.blob
 	if err != nil {
 		return Result{}, fmt.Errorf("codify: read steering note %s: %w", notePath, err)
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/meaning"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 )
 
@@ -367,9 +368,9 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	if err != nil {
 		return Result{}, fmt.Errorf("read the default branch: %w", err)
 	}
-	raw, blob, exists, err := git.BranchFile(ctx, evidence.PolicyPath, sha)
+	path, raw, blob, exists, err := policyFile(ctx, git, sha)
 	if err != nil {
-		return Result{}, fmt.Errorf("read %s: %w", evidence.PolicyPath, err)
+		return Result{}, fmt.Errorf("read the policy file: %w", err)
 	}
 	snap, read := s.Watch.Snapshot(rc.Name)
 	sum := sha256.Sum256([]byte(raw))
@@ -409,7 +410,7 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 	} else if err != nil {
 		return Result{}, fmt.Errorf("create %s: %w", branch, err)
 	}
-	head, err := git.CommitFile(ctx, evidence.PolicyPath, branch, titleFor(rc.Name, req.Class), out, blob)
+	head, err := git.CommitFile(ctx, path, branch, titleFor(rc.Name, req.Class), out, blob)
 	if err != nil {
 		return Result{}, fmt.Errorf("commit the promotion: %w", err)
 	}
@@ -419,7 +420,7 @@ func (s *Service) openInRepository(ctx context.Context, cfg *config.Config, rc *
 		return Result{}, err
 	}
 	held.head = head
-	return s.openPR(ctx, cfg, git, rc, base, c, rep, in, evidence.Proposal{Path: evidence.PolicyPath, Line: line, File: string(out)}, held)
+	return s.openPR(ctx, cfg, git, rc, base, c, rep, in, evidence.Proposal{Path: path, Line: line, File: string(out)}, held)
 }
 
 // recordIntent writes in, a fresh open intent, unless the class's stored intent is open: a compare-
@@ -500,7 +501,7 @@ func (s *Service) openPR(ctx context.Context, cfg *config.Config, git RepoGit, r
 // ErrPromotionSuperseded.
 func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, rc *config.Repository, base string,
 	c evidence.ClassReport, rep evidence.Report, in factoryv1.PromotionIntent) (Result, error) {
-	p := committedProposal(ctx, git, in.Class, in.Head)
+	p := committedProposal(ctx, git, in.Class, in.Head, rep.FilePath)
 	held, err := s.heldFor(rc.Name, in.Class, in.Kind)
 	if err != nil || held.hash != in.DemotedHash {
 		held = &heldPR{kind: in.Kind} // the demotion moved on: the body names no other relaxation
@@ -519,15 +520,28 @@ func (s *Service) resume(ctx context.Context, cfg *config.Config, git RepoGit, r
 	return Result{}, ErrPromotionSuperseded // closed or pushed to: the recognizer moves the intent on
 }
 
+// policyFile is the repository's policy file at one commit, under the name it has there: a
+// promotion edits that name, and a merge is read under it, whichever side of a move they fall on.
+func policyFile(ctx context.Context, git interface {
+	BranchFile(ctx context.Context, path, ref string) (string, string, bool, error)
+}, ref string) (path, text, blob string, found bool, err error) {
+	type file struct{ text, blob string }
+	path, f, found, err := repopath.Read(repopath.File, func(p string) (file, bool, error) {
+		text, blob, found, err := git.BranchFile(ctx, p, ref)
+		return file{text, blob}, found, err
+	})
+	return path, f.text, f.blob, found, err
+}
+
 // committedProposal is the one-line change as the commit maku wrote reads it: the file at head and
-// the line of class's mode in it, or no line when that file cannot be read, never the report's
-// line, which is the base's.
-func committedProposal(ctx context.Context, git RepoGit, class, head string) evidence.Proposal {
-	p := evidence.Proposal{Path: evidence.PolicyPath}
-	raw, _, ok, err := git.BranchFile(ctx, evidence.PolicyPath, head)
+// the line of class's mode in it, or servedAs, the name the default branch has, and no line when
+// that file cannot be read: never the report's line, which is the base's.
+func committedProposal(ctx context.Context, git RepoGit, class, head, servedAs string) evidence.Proposal {
+	path, raw, _, ok, err := policyFile(ctx, git, head)
 	if err != nil || !ok {
-		return p
+		return evidence.Proposal{Path: servedAs}
 	}
+	p := evidence.Proposal{Path: path}
 	p.File = raw
 	if line, err := evidence.ModeLine([]byte(raw), class); err == nil {
 		p.Line = line

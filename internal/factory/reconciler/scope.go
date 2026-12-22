@@ -14,6 +14,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/repofiles"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -42,13 +43,19 @@ func (r *Reconciler) scopeAtTriage(ctx context.Context, t *v1alpha1.Task) error 
 		record(ctx, func(ctx context.Context) { r.Metrics.SteeringRead(ctx, class, "unowned") })
 		return nil
 	}
-	text, sha, found, err := r.gh(ctx).DefaultBranchFile(ctx, path)
-	if err != nil && !errors.Is(err, forge.ErrNotAFile) {
+	type note struct{ text, sha string }
+	path, got, found, err := repopath.Read(path, func(p string) (note, bool, error) {
+		text, sha, found, err := r.gh(ctx).DefaultBranchFile(ctx, p)
+		return note{text, sha}, found, err
+	})
+	text, sha := got.text, got.sha
+	unusable := errors.Is(err, forge.ErrNotAFile) || errors.Is(err, repopath.ErrBoth)
+	if err != nil && !unusable {
 		return err
 	}
 	read := "used"
 	switch verr := steering.Validate(text); {
-	case errors.Is(err, forge.ErrNotAFile): // never readable: retrying cannot help (SC4)
+	case unusable: // never readable, or under both names: retrying cannot help (SC4)
 		read = "invalid"
 		fellBack := r.trySteeringFallback(ctx, t, path, err.Error())
 		if !fellBack {
@@ -139,14 +146,15 @@ func (r *Reconciler) hydrateRoutinePrompt(ctx context.Context, t *v1alpha1.Task)
 		if p == "" {
 			return RoutinePrompt{}, fmt.Errorf("%w: invalid routine name %q", upkeep.ErrPromptInvalid, rt.Name)
 		}
-		text, sha, found, err := r.gh(ctx).DefaultBranchFile(ctx, p)
+		// The path the task was given at intake may have moved since.
+		p, text, sha, found, err := upkeep.ReadPrompt(ctx, r.gh(ctx), p)
 		switch {
-		case errors.Is(err, forge.ErrNotAFile):
+		case errors.Is(err, upkeep.ErrPromptInvalid):
 			if fbText, fbSHA, ok := r.tryUpkeepFallback(ctx, t.Spec.Repository, p, err.Error()); ok {
 				out.PromptPath, out.PromptSHA, out.PromptText, out.PromptFallback = p, fbSHA, fbText, true
 				break
 			}
-			return RoutinePrompt{}, fmt.Errorf("%w: %w", upkeep.ErrPromptInvalid, err)
+			return RoutinePrompt{}, err
 		case err != nil:
 			return RoutinePrompt{}, err
 		case !found:

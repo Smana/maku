@@ -189,6 +189,11 @@ func TestForgeCodifyServiceAgainstStub(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The ownership file is read as the factory reads it: both names, at the head commit.
+	if name, body, found, err := g.FenceFile(t.Context()); err != nil || !found || name != ".github/agent-factory.yaml" || string(body) != "factory: demo\n" {
+		t.Fatalf("FenceFile = %q %q %v %v", name, body, found, err)
+	}
+
 	svc := &codify.Service{Git: func(repo string) (promote.Git, bool) {
 		if repo == "owner/repo" {
 			return g, true
@@ -235,7 +240,7 @@ func TestForgeCodifyServiceAgainstStub(t *testing.T) {
 		t.Fatalf("PR state after merge = %q, want MERGED", prAfter.State)
 	}
 
-	text, _, found, err := g.BranchFile(t.Context(), ".github/agent-factory/steering/docs.md", "main")
+	text, _, found, err := g.BranchFile(t.Context(), ".github/maku/steering/docs.md", "main")
 	if err != nil || !found {
 		t.Fatalf("BranchFile after merge: found=%v err=%v", found, err)
 	}

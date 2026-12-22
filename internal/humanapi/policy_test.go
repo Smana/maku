@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/policyview"
 	promotepkg "github.com/Smana/maku/internal/factory/promote"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/store"
@@ -64,7 +65,7 @@ func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository 
 	}
 	return evidence.Report{Repository: policyRepo, Minimum: 20, ReadAt: time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC), EvidenceAt: at, Classes: []evidence.ClassReport{
 		{Class: "docs-links", Source: "repository", Mode: "shadow", Evidence: ev,
-			Proposal: &evidence.Proposal{Path: evidence.PolicyPath, Line: 6, File: "factory: aws-0\n", EditURL: "https://github.com/Smana/maku/edit/main/.github/agent-factory.yaml"}},
+			Proposal: &evidence.Proposal{Path: repopath.OldFile, Line: 6, File: "factory: aws-0\n", EditURL: "https://github.com/Smana/maku/edit/main/.github/agent-factory.yaml"}},
 		{Class: "revert", Source: "repository", Mode: "live", Unproposed: "not_shadow"},
 	}, RepositoryStatus: f.repoStatus}, nil
 }
@@ -74,7 +75,7 @@ func (f *fakePolicyFactory) PolicyPreview(_ context.Context, token, repository, 
 	if !strings.EqualFold(repository, policyRepo) {
 		return policyview.Preview{}, runrequest.ErrRefused{Status: http.StatusNotFound, Reason: "not_found"}
 	}
-	return policyview.Preview{Valid: true, Proposal: &evidence.Proposal{Path: evidence.PolicyPath, File: file}}, nil
+	return policyview.Preview{Valid: true, Proposal: &evidence.Proposal{Path: repopath.OldFile, File: file}}, nil
 }
 
 func (f *fakePolicyFactory) PolicyDecisions(_ context.Context, token, repository string, pr int) (policyview.Timeline, error) {
@@ -111,7 +112,7 @@ func (f *fakePolicyFactory) PolicyPromote(_ context.Context, token, _, class str
 	if f.promoted.PullRequest != 0 {
 		return f.promoted, nil
 	}
-	return promotepkg.Result{Proposal: evidence.Proposal{Path: evidence.PolicyPath, Line: 6, File: "factory: aws-0\n"},
+	return promotepkg.Result{Proposal: evidence.Proposal{Path: repopath.OldFile, Line: 6, File: "factory: aws-0\n"},
 		PullRequest: 91, PullRequestURL: "https://github.com/Smana/maku/pull/91", Branch: "factory/promote-Smana-maku-" + class}, nil
 }
 
@@ -895,7 +896,7 @@ func TestPolicyRepositorySummarySkipsAuditRolesAndCatalogue(t *testing.T) {
 func TestPromotionForwardsTheFactorysAnswer(t *testing.T) {
 	f, m := newPolicy(20)
 	f.promoted = promotepkg.Result{PullRequest: 93, PullRequestURL: "https://github.com/Smana/maku/pull/93", Branch: "factory/promote-docs-links-ba5e000",
-		Kind: "raise", Head: "c0ffee0000000000000000000000000000000000", Proposal: evidence.Proposal{Path: evidence.PolicyPath, Line: 4, File: "factory: aws-0\n"}}
+		Kind: "raise", Head: "c0ffee0000000000000000000000000000000000", Proposal: evidence.Proposal{Path: repopath.OldFile, Line: 4, File: "factory: aws-0\n"}}
 	e := setup(t, policyOn(f, m))
 	code, body := promote(t, e, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"})
 	if code != http.StatusCreated || !strings.Contains(body, `"pullRequestURL":"https://github.com/Smana/maku/pull/93"`) ||

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/factory/fence"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 const (
@@ -57,7 +58,10 @@ func (g *GitHub) ReviewedCapabilities(ctx context.Context, maintainers []string)
 		return capwire.Proof{}, fmt.Errorf("%w: invalid default branch head", ErrCapabilityUnreviewed)
 	}
 
-	fc, found, err := g.FileAtCommit(ctx, head, fence.Path)
+	used, fc, found, err := g.policyAt(ctx, head)
+	if errors.Is(err, repopath.ErrBoth) {
+		return capwire.Proof{}, fmt.Errorf("%w: %w", ErrCapabilityUnreviewed, err)
+	}
 	if err != nil {
 		return capwire.Proof{}, err
 	}
@@ -76,7 +80,7 @@ func (g *GitHub) ReviewedCapabilities(ctx context.Context, maintainers []string)
 		return capwire.Proof{Factory: factoryName, Head: head, Blob: fc.BlobSHA}, nil
 	}
 
-	changeSHA, err := g.findCapabilityChangeCommit(ctx, head, ids)
+	changeSHA, err := g.findCapabilityChangeCommit(ctx, head, used, ids)
 	if err != nil {
 		return capwire.Proof{}, err
 	}
@@ -105,56 +109,85 @@ func (g *GitHub) ReviewedCapabilities(ctx context.Context, maintainers []string)
 	}, nil
 }
 
-// findCapabilityChangeCommit locates the most recent commit along fence.Path whose parent did not
-// carry the same capability IDs list. Unrelated commits editing only mergePolicies or hardening
-// are skipped cleanly.
-func (g *GitHub) findCapabilityChangeCommit(ctx context.Context, head string, wantIDs []string) (string, error) {
+// policyAt is the ownership file at one commit, under the name the repository uses there.
+func (g *GitHub) policyAt(ctx context.Context, sha string) (string, FileContent, bool, error) {
+	return repopath.Read(repopath.File, func(p string) (FileContent, bool, error) { return g.FileAtCommit(ctx, sha, p) })
+}
+
+// findCapabilityChangeCommit locates the most recent commit whose parent did not carry the same
+// capability IDs, walking the file's history from head under used, the name it has there. Unrelated
+// commits editing only mergePolicies or hardening are skipped cleanly, and so is the commit that
+// moved the file from its other name: GitHub lists a path's history without following a rename, so
+// the walk goes on along that name from the commit's parent. The commits read are capped over
+// both names together.
+func (g *GitHub) findCapabilityChangeCommit(ctx context.Context, head, used string, wantIDs []string) (string, error) {
+	left := maxCapabilityHistoryCommits
+	for {
+		sha, was, err := g.capabilityChangeAlong(ctx, head, used, wantIDs, &left)
+		if err != nil || was == "" {
+			return sha, err
+		}
+		head, used = sha, was
+	}
+}
+
+// capabilityChangeAlong is findCapabilityChangeCommit along one name. It stops at the commit that
+// moved the file here from its other name with the same capability IDs: was is then that name, and
+// sha the parent commit to go on from.
+func (g *GitHub) capabilityChangeAlong(ctx context.Context, head, name string, wantIDs []string, left *int) (sha, was string, err error) {
 	commits, resp, err := g.rest.Repositories.ListCommits(ctx, g.owner, g.name, &github.CommitsListOptions{
 		SHA:         head,
-		Path:        fence.Path,
+		Path:        name,
 		ListOptions: github.ListOptions{PerPage: maxCapabilityHistoryCommits},
 	})
 	g.mark(err)
 	if err != nil {
-		return "", wrap("list fence history", err)
+		return "", "", wrap("list fence history", err)
 	}
 	if len(commits) == 0 {
-		return "", fmt.Errorf("%w: empty history for %s", ErrCapabilityUnreviewed, fence.Path)
+		return "", "", fmt.Errorf("%w: empty history for %s", ErrCapabilityUnreviewed, name)
 	}
-
 	for _, c := range commits {
+		if *left--; *left < 0 {
+			return "", "", fmt.Errorf("%w: capability change commit older than %d fence edits", ErrCapabilityUnreviewed, maxCapabilityHistoryCommits)
+		}
 		sha := c.GetSHA()
 		if !commitSHA.MatchString(sha) {
-			return "", fmt.Errorf("%w: malformed commit sha in history", ErrCapabilityUnreviewed)
+			return "", "", fmt.Errorf("%w: malformed commit sha in history", ErrCapabilityUnreviewed)
 		}
 		if len(c.Parents) == 0 {
-			return sha, nil
+			return sha, "", nil
 		}
 		parentSHA := c.Parents[0].GetSHA()
 		if !commitSHA.MatchString(parentSHA) {
-			return "", fmt.Errorf("%w: malformed parent sha in history", ErrCapabilityUnreviewed)
+			return "", "", fmt.Errorf("%w: malformed parent sha in history", ErrCapabilityUnreviewed)
 		}
-		pfc, found, err := g.FileAtCommit(ctx, parentSHA, fence.Path)
+		parentName, pfc, found, err := g.policyAt(ctx, parentSHA)
+		if errors.Is(err, repopath.ErrBoth) {
+			return sha, "", nil // refused at the parent, so the parent carried nothing
+		}
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		var parentIDs []string
 		if found {
 			parentIDs, err = fence.CapabilityIDs(pfc.Bytes)
 			if err != nil {
 				// Previous commit had an invalid capability block, so this commit introduced the valid list.
-				return sha, nil
+				return sha, "", nil
 			}
 		}
 		if !fence.EqualCapabilityIDs(parentIDs, wantIDs) {
-			return sha, nil
+			return sha, "", nil
+		}
+		if parentName != name {
+			return parentSHA, parentName, nil
 		}
 	}
-
 	if resp != nil && resp.NextPage != 0 {
-		return "", fmt.Errorf("%w: capability change commit older than %d fence edits", ErrCapabilityUnreviewed, maxCapabilityHistoryCommits)
+		return "", "", fmt.Errorf("%w: capability change commit older than %d fence edits", ErrCapabilityUnreviewed, maxCapabilityHistoryCommits)
 	}
-	return "", fmt.Errorf("%w: could not locate commit introducing capabilities", ErrCapabilityUnreviewed)
+	return "", "", fmt.Errorf("%w: could not locate commit introducing capabilities", ErrCapabilityUnreviewed)
 }
 
 func (g *GitHub) verifyCapabilityPR(ctx context.Context, defaultBranch, changeSHA string, wantIDs, maintainers []string) (*github.PullRequest, time.Time, error) {
@@ -190,12 +223,15 @@ func (g *GitHub) verifyCapabilityPR(ctx context.Context, defaultBranch, changeSH
 	}
 
 	// Ensure the reviewed PR head carried the exact same capability IDs that landed on defaultBranch.
-	headFile, found, err := g.FileAtCommit(ctx, prHead, fence.Path)
+	_, headFile, found, err := g.policyAt(ctx, prHead)
+	if errors.Is(err, repopath.ErrBoth) {
+		return nil, time.Time{}, fmt.Errorf("%w: PR head: %w", ErrCapabilityUnreviewed, err)
+	}
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	if !found {
-		return nil, time.Time{}, fmt.Errorf("%w: %s absent at PR head", ErrCapabilityUnreviewed, fence.Path)
+		return nil, time.Time{}, fmt.Errorf("%w: %s absent at PR head", ErrCapabilityUnreviewed, repopath.File)
 	}
 	headIDs, err := fence.CapabilityIDs(headFile.Bytes)
 	if err != nil || !fence.EqualCapabilityIDs(headIDs, wantIDs) {

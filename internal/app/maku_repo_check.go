@@ -27,6 +27,7 @@ import (
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/fence"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/install"
 	"github.com/Smana/maku/internal/maku"
@@ -47,6 +48,7 @@ var repoCheckFactoryChecks = []string{"apps", "merge-gate", "private-code"}
 // (preflight.Catalog) and the CLI's own (fence, repository).
 var repoCheckFixes = map[string]string{
 	"fence_missing":        "commit repo/.github/agent-factory.yaml (written by maku repo add) to the default branch.",
+	"fence_both_names":     "git rm the one that is not your policy, and merge it: until then the factory reads neither and does not serve the repository.",
 	"fence_other_factory":  "the repository is fenced to another factory: change the fence only if that factory's owner agrees.",
 	"fence_unreadable":     "run gh auth login with an account that can read the repository, then run again.",
 	"capabilities_invalid": "list unique versioned binding IDs (<name>-v<N>) under capabilities: in .github/agent-factory.yaml.",
@@ -114,9 +116,9 @@ func (r Maku) repoCheck(ctx context.Context, args []string) error {
 	if repoObj != nil {
 		name = repoObj.Spec.FactoryRef
 	}
-	fenceRes, fenceRaw := r.fenceLine(ctx, repo, name)
+	fenceRes, fenceName, fenceRaw := r.fenceLine(ctx, repo, name)
 	lines = append(lines, fenceRes)
-	if capLine, ok := capabilitiesLine(fenceRaw); ok {
+	if capLine, ok := capabilitiesLine(fenceName, fenceRaw); ok {
 		lines = append(lines, capLine)
 	}
 	lines = append(lines, r.readinessLine(ctx, repo), line)
@@ -146,51 +148,67 @@ func (r Maku) repoCheck(ctx context.Context, args []string) error {
 	return nil
 }
 
-// fenceLine reads .github/agent-factory.yaml on repo's default branch, as the factory does.
-// It also returns the decoded file bytes when readable so capabilitiesLine can inspect optional
+// fenceLine reads the ownership file on repo's default branch, as the factory does.
+// It also returns the file's name and decoded bytes when readable so capabilitiesLine can inspect optional
 // capability opt-ins without a second GitHub call.
-func (r Maku) fenceLine(ctx context.Context, repo, factory string) (repoLine, []byte) {
-	fail := func(code, msg string) (repoLine, []byte) {
-		return repoLine{check: "fence", outcome: preflight.Fail, code: code, message: msg}, nil
+func (r Maku) fenceLine(ctx context.Context, repo, factory string) (repoLine, string, []byte) {
+	fail := func(code, msg string) (repoLine, string, []byte) {
+		return repoLine{check: "fence", outcome: preflight.Fail, code: code, message: msg}, "", nil
 	}
 	g, err := r.readRepo(ctx, repo)
 	if err != nil {
 		return fail("fence_unreadable", err.Error())
 	}
-	path := "repos/" + repo + "/contents/" + fence.Path + "?ref=" + url.QueryEscape(g.DefaultBranch)
-	code, body, err := r.gh()(ctx, path)
+	name, raw, found, err := r.policyFile(ctx, repo, g.DefaultBranch)
 	switch {
+	case errors.Is(err, repopath.ErrBoth):
+		return fail("fence_both_names", err.Error())
 	case err != nil:
 		return fail("fence_unreadable", err.Error())
-	case code == 404:
-		return fail("fence_missing", fence.Path+" is missing on the default branch ("+g.DefaultBranch+")")
-	case code != 200:
-		return fail("fence_unreadable", fmt.Sprintf("GET %s: HTTP %d: %s", path, code, ghMessage(body)))
-	}
-	var f struct {
-		Encoding string `json:"encoding"`
-		Content  string `json:"content"`
-	}
-	if err := json.Unmarshal(body, &f); err != nil || f.Encoding != "base64" {
-		return fail("fence_unreadable", fence.Path+" is not a file")
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
-	if err != nil {
-		return fail("fence_unreadable", fence.Path+" is not base64")
+	case !found:
+		return fail("fence_missing", name+" is missing on the default branch ("+g.DefaultBranch+")")
 	}
 	got, err := fence.Parse(raw)
 	switch {
 	case err != nil:
-		return fail("fence_invalid", fence.Path+": "+err.Error())
+		return fail("fence_invalid", name+": "+err.Error())
 	case got != factory:
 		return fail("fence_other_factory", fmt.Sprintf("names %s, this factory is %s", got, factory))
 	}
-	return repoLine{check: "fence", outcome: preflight.Pass, message: fence.Path + " names " + factory}, raw
+	return repoLine{check: "fence", outcome: preflight.Pass, message: name + " names " + factory}, name, raw
 }
 
-// capabilitiesLine checks optional capabilities: entries in .github/agent-factory.yaml. It returns
+// policyFile reads repo's ownership file at ref with the developer's gh, under the name it has there.
+func (r Maku) policyFile(ctx context.Context, repo, ref string) (name string, raw []byte, found bool, err error) {
+	return repopath.Read(repopath.File, func(p string) ([]byte, bool, error) {
+		path := "repos/" + repo + "/contents/" + p + "?ref=" + url.QueryEscape(ref)
+		code, body, err := r.gh()(ctx, path)
+		switch {
+		case err != nil:
+			return nil, false, err
+		case code == http.StatusNotFound:
+			return nil, false, nil
+		case code != http.StatusOK:
+			return nil, false, fmt.Errorf("GET %s: HTTP %d: %s", path, code, ghMessage(body))
+		}
+		var f struct {
+			Encoding string `json:"encoding"`
+			Content  string `json:"content"`
+		}
+		if err := json.Unmarshal(body, &f); err != nil || f.Encoding != "base64" {
+			return nil, false, fmt.Errorf("%s is not a file", p)
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
+		if err != nil {
+			return nil, false, fmt.Errorf("%s is not base64", p)
+		}
+		return raw, true, nil
+	})
+}
+
+// capabilitiesLine checks optional capabilities: entries in the ownership file, called name. It returns
 // ok=false when the repository declares no capabilities so unconfigured repos keep their output.
-func capabilitiesLine(raw []byte) (repoLine, bool) {
+func capabilitiesLine(name string, raw []byte) (repoLine, bool) {
 	if len(raw) == 0 {
 		return repoLine{}, false
 	}
@@ -200,7 +218,7 @@ func capabilitiesLine(raw []byte) (repoLine, bool) {
 			check:   "capabilities",
 			outcome: preflight.Fail,
 			code:    "capabilities_invalid",
-			message: fence.Path + ": " + err.Error(),
+			message: name + ": " + err.Error(),
 		}, true
 	}
 	if len(ids) == 0 {

@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 type fakeEvidence struct {
@@ -257,8 +258,8 @@ func (hangingSearch) AnyMerged(ctx context.Context, _ string) (bool, error) {
 	<-ctx.Done()
 	return false, ctx.Err()
 }
-func (hangingSearch) FenceFile(context.Context) ([]byte, bool, error) {
-	return []byte("factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n  - {name: revert, mode: shadow}\n"), true, nil
+func (hangingSearch) FenceFile(context.Context) (string, []byte, bool, error) {
+	return repopath.OldFile, []byte("factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n  - {name: revert, mode: shadow}\n"), true, nil
 }
 func (hangingSearch) DefaultBranch(context.Context) (string, error) { return "main", nil }
 

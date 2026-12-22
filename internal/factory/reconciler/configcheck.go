@@ -18,6 +18,7 @@ import (
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/repofiles"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/redact"
 )
 
@@ -263,11 +264,15 @@ func (c *ConfigChecker) checkPR(ctx context.Context, repo config.Repository, fac
 func touchedFactoryPaths(patches []forge.FilePatch) []string {
 	set := map[string]struct{}{}
 	for _, fp := range patches {
-		if fp.Path != "" && repofiles.IsFactoryPath(fp.Path) {
-			set[fp.Path] = struct{}{}
-		}
-		if fp.Previous != "" && repofiles.IsFactoryPath(fp.Previous) {
-			set[fp.Previous] = struct{}{}
+		for _, p := range []string{fp.Path, fp.Previous} {
+			if p == "" || !repofiles.IsFactoryPath(p) {
+				continue
+			}
+			// Its other name too: a pull request that adds one beside the other touches one alone.
+			set[p], set[repopath.Current(p)] = struct{}{}, struct{}{}
+			if old := repopath.Old(p); old != "" {
+				set[old] = struct{}{}
+			}
 		}
 	}
 	return slices.Sorted(maps.Keys(set))
