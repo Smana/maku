@@ -165,7 +165,7 @@ type Spec struct {
 	MeteredBy string
 	// Effort is spec.effort (CP9), low, medium or high; empty keeps the harness's default.
 	Effort string
-	// Harness is spec.harness (openhands or opencode); written only when non-empty so existing
+	// Harness is spec.harness (openhands, opencode or codex); written only when non-empty so existing
 	// claim fixtures keep their exact shape.
 	Harness string
 	// Loop is spec.loop (loops design L2, L3), written only when set: it is immutable.

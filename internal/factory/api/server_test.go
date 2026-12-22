@@ -204,13 +204,16 @@ func TestRunsInAttendedRoomsAreSuspendable(t *testing.T) {
 		enabled   bool
 		profile   string
 		roomRef   string
+		harness   string
 		suspended bool
 	}{
-		{"flag on, attended room", true, "attended", "3kq7x2ma", true},
-		{"flag on, the default profile is attended", true, "", "3kq7x2ma", true},
-		{"flag on, unattended room", true, "unattended", "3kq7x2ma", false},
-		{"flag on, no room", true, "", "", false},
-		{"flag off", false, "attended", "3kq7x2ma", false},
+		{"flag on, attended room", true, "attended", "3kq7x2ma", "", true},
+		{"flag on, the default profile is attended", true, "", "3kq7x2ma", "", true},
+		{"flag on, unattended room", true, "unattended", "3kq7x2ma", "", false},
+		{"flag on, no room", true, "", "", "", false},
+		{"flag off", false, "attended", "3kq7x2ma", "", false},
+		{"flag on, a harness that keeps its conversation", true, "attended", "3kq7x2ma", "opencode", true},
+		{"flag on, a harness whose conversation dies with its pod", true, "attended", "3kq7x2ma", "codex", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			room := aliceRoom()
@@ -219,10 +222,15 @@ func TestRunsInAttendedRoomsAreSuspendable(t *testing.T) {
 			if tc.roomRef != "" {
 				body["roomRef"] = tc.roomRef
 			}
+			if tc.harness != "" {
+				body["harness"] = tc.harness
+			}
 			st := &store{}
 			c := fake.NewClientBuilder().WithScheme(scheme()).WithObjects(room).Build()
 			srv := mkServer(t, st, c, false, false, "7f3cq2xz", 5_000_000)
 			srv.Cfg.Current().Sandbox.Suspend.Enabled = tc.enabled
+			srv.Cfg.Current().Runs.Harnesses = []string{"openhands", "opencode", "codex"}
+			srv.Cfg.Current().Runs.AliasPresets = map[string]map[string]string{"public": {"agent-default": "openai"}}
 			if w := post(srv.Handler(), "alice", body); w.Code != http.StatusCreated || st.created[0].Suspendable != tc.suspended {
 				t.Fatalf("%d %+v", w.Code, st.created)
 			}

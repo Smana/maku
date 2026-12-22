@@ -30,6 +30,7 @@ import (
 	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/github"
+	"github.com/Smana/maku/internal/harness"
 	summ "github.com/Smana/maku/internal/summary"
 )
 
@@ -1501,16 +1502,18 @@ func HarnessRefused(name, code string) Event {
 	case "profile_conflict":
 		sentence = "More than one harness was requested; using the default harness."
 	case "profile_unknown":
-		sentence = "The requested harness is not supported; using the default harness."
+		sentence = "The requested harness is not supported, or its image is not configured here; using the default harness."
 	}
 	return Event{Key: "harness-refused", Class: ClassChanged, Body: fmt.Sprintf("Agent factory: the pinned harness `%s` was not applied: %s", name, sentence)}
 }
 
-// HarnessForModel says a task that resolved to OpenCode runs on OpenHands because its model is one
-// OpenCode cannot use yet (maku#798). One per task: the task stays on OpenHands from then on.
-func HarnessForModel(model string) Event {
+// HarnessForModel says a task runs on the harness instead, because its model is one the chosen
+// harness cannot call. One per task: the task stays on instead from then on.
+func HarnessForModel(chosen, instead, model string) Event {
+	from, _ := harness.ByName(chosen)
+	to, _ := harness.ByName(instead)
 	return Event{Key: "harness-model", Class: ClassChanged,
-		Body: fmt.Sprintf("Agent factory: OpenCode can't use `%s` yet (#798); this task runs on OpenHands.", model)}
+		Body: fmt.Sprintf("Agent factory: %s can't use `%s` yet (%s); this task runs on %s.", from.Title, model, from.Limit, to.Title)}
 }
 
 // ModelRefused says a model:<alias> label was not applied (Gemini plan A7); the task runs on its

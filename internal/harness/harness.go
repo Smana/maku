@@ -21,6 +21,8 @@ const (
 // Harness is one coding agent.
 type Harness struct {
 	Name string
+	// Title is the name a person reads.
+	Title string
 	// ImageKey is its image's key under the maku chart's runController.images, and the
 	// run-controller config's images.
 	ImageKey string
@@ -30,9 +32,14 @@ type Harness struct {
 	Only []string
 	// Never are the presets it cannot call, whatever Only says.
 	Never []string
+	// Limit is why Only or Never is set, for the task's comment.
+	Limit string
 	// OpenSource is whether its licence is an open source one. Only an open source harness may have
 	// an image Maku publishes.
 	OpenSource bool
+	// Ephemeral is a harness whose conversation lives in its process: a run on it is never suspended,
+	// since its new pod would start the task again.
+	Ephemeral bool
 	// Unreleased is a harness being built: its image and driver exist, and no claim, label or config
 	// may name it yet.
 	Unreleased bool
@@ -41,12 +48,14 @@ type Harness struct {
 // All returns every harness, the fallback first, those being built included.
 func All() []Harness {
 	return []Harness{
-		{Name: OpenHands, ImageKey: "harness", Image: "maku-harness", OpenSource: true},
+		{Name: OpenHands, Title: "OpenHands", ImageKey: "harness", Image: "maku-harness", OpenSource: true},
 		// Vertex refuses OpenCode's tool schemas through the gateway: a 400 on exclusiveMinimum
 		// (agentgateway#4242, maku#798).
-		{Name: OpenCode, ImageKey: "opencode", Image: "maku-opencode", Never: []string{"vertex"}, OpenSource: true},
+		{Name: OpenCode, Title: "OpenCode", ImageKey: "opencode", Image: "maku-opencode", OpenSource: true,
+			Never: []string{"vertex"}, Limit: "#798"},
 		// Codex speaks the Responses API only, which the gateway serves for the openai preset alone.
-		{Name: Codex, ImageKey: "codex", Image: "maku-codex", Only: []string{"openai"}, OpenSource: true, Unreleased: true},
+		{Name: Codex, Title: "Codex", ImageKey: "codex", Image: "maku-codex", OpenSource: true, Ephemeral: true,
+			Only: []string{"openai"}, Limit: "it needs an alias the gateway serves from the openai preset"},
 	}
 }
 
@@ -80,7 +89,7 @@ func Valid(name string) bool {
 	return ok
 }
 
-// OneOf spells the names for an error message: "openhands or opencode".
+// OneOf spells the names for an error message: "openhands, opencode or codex".
 func OneOf() string {
 	names := Names()
 	last := len(names) - 1

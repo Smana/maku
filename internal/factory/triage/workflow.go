@@ -65,8 +65,8 @@ const (
 	HarnessSourceTreatment = "treatment"
 	HarnessSourceDefault   = "default"
 	HarnessSourceRescue    = "rescue"
-	// HarnessSourceModel is OpenHands because the run's model is one OpenCode cannot use
-	// (config.OpenCodeCannot), whatever had chosen OpenCode: the default, the treatment or a label.
+	// HarnessSourceModel is the default harness, or OpenHands, because the run's model is one the
+	// chosen harness cannot call (Config.HarnessCannot), whatever had chosen it.
 	HarnessSourceModel = "model"
 )
 

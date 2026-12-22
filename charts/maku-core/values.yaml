@@ -392,6 +392,9 @@ runController:
     bridge: {repository: ghcr.io/smana/maku-bridge, tag: ""}
     # Optional opt-in OpenCode runner image (same "<version>@sha256:<digest>" rule when tag is set).
     opencode: {repository: ghcr.io/smana/maku-opencode, tag: ""}
+    # Optional opt-in Codex runner image (same rule). A run uses it only when its label, its cohort or
+    # the default names codex, on an alias maku-gateway serves from the openai preset.
+    codex: {repository: ghcr.io/smana/maku-codex, tag: ""}
     # Optional browser sidecar image (v5 Q16, docs/browser-verification.md): set it to let a
     # Repository with spec.screenshots run its implementer and tester with a loopback-only browser.
     browser: {repository: ghcr.io/smana/maku-browser, tag: ""}

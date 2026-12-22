@@ -9,7 +9,7 @@ import (
 )
 
 func TestValid(t *testing.T) {
-	for name, want := range map[string]bool{"openhands": true, "opencode": true, "": false, "OpenHands": false, "codex": false} {
+	for name, want := range map[string]bool{"openhands": true, "opencode": true, "codex": true, "": false, "OpenHands": false} {
 		if got := harness.Valid(name); got != want {
 			t.Errorf("Valid(%q) = %v", name, got)
 		}
@@ -17,7 +17,7 @@ func TestValid(t *testing.T) {
 }
 
 func TestOneOf(t *testing.T) {
-	if got := harness.OneOf(); got != "openhands or opencode" {
+	if got := harness.OneOf(); got != "openhands, opencode or codex" {
 		t.Errorf("OneOf() = %q", got)
 	}
 }

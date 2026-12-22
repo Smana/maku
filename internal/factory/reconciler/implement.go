@@ -500,14 +500,13 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 		s.Effort = cfg.EffortFor(wf, s.Role)
 	}
 	s.Harness = harnessFor(t, s)
-	if s.Harness == config.HarnessOpenCode && config.OpenCodeCannot(s.Model) {
-		// #798 (interim): OpenCode cannot run a Vertex alias, whichever choice made it OpenCode. The
-		// whole task moves to OpenHands, recorded and said once.
-		s.Harness = config.HarnessOpenHands
+	if chosen := s.Harness; cfg.HarnessCannot(chosen, s.DataClass, s.Model) {
+		// Whichever choice made it that harness, the whole task moves, recorded and said once.
+		s.Harness = cfg.HarnessInstead(s.DataClass, s.Model)
 		if p := t.Status.Profile; p != nil {
-			p.Harness, p.HarnessSource = config.HarnessOpenHands, triage.HarnessSourceModel
+			p.Harness, p.HarnessSource = s.Harness, triage.HarnessSourceModel
 		}
-		narrateLater(t, narrate.HarnessForModel(s.Model))
+		narrateLater(t, narrate.HarnessForModel(chosen, s.Harness, s.Model))
 	}
 	stampScreenshots(t, &s)
 	r.attachRequestImages(ctx, t, &s) // v5 Q16 B3: screenshots runs of an issue task only

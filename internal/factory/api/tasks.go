@@ -63,7 +63,7 @@ type TaskRequest struct {
 	Outcome string `json:"outcome,omitempty"`
 	// DependsOn lists earlier issue numbers in the same repository that must merge first (phase H2).
 	DependsOn []int32 `json:"dependsOn,omitempty"`
-	// Harness is an optional maintainer harness pin (openhands or opencode).
+	// Harness is an optional maintainer harness pin (openhands, opencode or codex).
 	Harness string `json:"harness,omitempty"`
 	// WithoutRecall skips direct prior-lesson recall for this task while keeping the repository's
 	// currently promoted factory variant (Q31).

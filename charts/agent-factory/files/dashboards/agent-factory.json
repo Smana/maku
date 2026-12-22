@@ -1046,7 +1046,7 @@
       "id": 32,
       "type": "timeseries",
       "title": "Cost by harness and role (7 d)",
-      "description": "USD per harness and role over the window, from maku_factory_run_cost_usd's harness label (openhands or opencode): which harness spends what, outside the trial's cohorts too.",
+      "description": "USD per harness and role over the window, from maku_factory_run_cost_usd's harness label (openhands, opencode or codex): which harness spends what, outside the trial's cohorts too.",
       "gridPos": {
         "x": 0,
         "y": 106,

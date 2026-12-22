@@ -247,10 +247,11 @@ spec:
                     type: string
                   harness:
                     description: Harness is an optional maintainer harness selection
-                      pinned at intake (openhands or opencode).
+                      pinned at intake (openhands, opencode or codex).
                     enum:
                     - openhands
                     - opencode
+                    - codex
                     type: string
                   login:
                     maxLength: 64
@@ -2543,11 +2544,12 @@ spec:
                     type: boolean
                   harness:
                     description: |-
-                      Harness is the task's frozen harness (openhands or opencode); set at triage and changed only
+                      Harness is the task's frozen harness (openhands, opencode or codex); set at triage and changed only
                       by an explicit maintainer rescue command.
                     enum:
                     - openhands
                     - opencode
+                    - codex
                     type: string
                   harnessSource:
                     description: 'HarnessSource records why Harness was chosen: labeled,
@@ -3080,10 +3082,11 @@ spec:
                           type: string
                         harness:
                           description: Harness is the harness recorded on the run's
-                            AgentRun claim (openhands or opencode).
+                            AgentRun claim (openhands, opencode or codex).
                           enum:
                           - openhands
                           - opencode
+                          - codex
                           type: string
                         harnessImage:
                           description: |-

@@ -550,9 +550,9 @@ type ProfileStatus struct {
 	Source string `json:"source"`
 	// +kubebuilder:validation:Enum=labeled;control;treatment;rescue
 	Cohort string `json:"cohort"`
-	// Harness is the task's frozen harness (openhands or opencode); set at triage and changed only
+	// Harness is the task's frozen harness (openhands, opencode or codex); set at triage and changed only
 	// by an explicit maintainer rescue command.
-	// +kubebuilder:validation:Enum=openhands;opencode
+	// +kubebuilder:validation:Enum=openhands;opencode;codex
 	// +optional
 	Harness string `json:"harness,omitempty"`
 	// Model is the gateway alias frozen at triage for ModelRoles: a maintainer's model:<alias> label
@@ -1266,8 +1266,8 @@ type RunProvenance struct {
 	// +kubebuilder:validation:Enum=tier;reviewerModel;classModels;label;treatment
 	// +optional
 	ModelSource string `json:"modelSource,omitempty"`
-	// Harness is the harness recorded on the run's AgentRun claim (openhands or opencode).
-	// +kubebuilder:validation:Enum=openhands;opencode
+	// Harness is the harness recorded on the run's AgentRun claim (openhands, opencode or codex).
+	// +kubebuilder:validation:Enum=openhands;opencode;codex
 	// +optional
 	Harness string `json:"harness,omitempty"`
 	// Screenshots says the run's claim asked for the browser sidecar (v5 Q16), set at creation.
@@ -1593,8 +1593,8 @@ type TaskIntake struct {
 	// +kubebuilder:validation:MaxLength=16
 	// +optional
 	Outcome string `json:"outcome,omitempty"`
-	// Harness is an optional maintainer harness selection pinned at intake (openhands or opencode).
-	// +kubebuilder:validation:Enum=openhands;opencode
+	// Harness is an optional maintainer harness selection pinned at intake (openhands, opencode or codex).
+	// +kubebuilder:validation:Enum=openhands;opencode;codex
 	// +optional
 	Harness string `json:"harness,omitempty"`
 }

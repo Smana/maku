@@ -186,7 +186,7 @@ func harnessOf(t *v1alpha1.Task) string {
 	return config.HarnessOpenHands
 }
 
-// countRescueOriginalFailure records the failed original OpenCode attempt under its original
+// countRescueOriginalFailure records the failed original attempt under its original
 // cohort and harness before a maintainer's `/factory retry harness=openhands` moves the task to
 // the rescue cohort. Checking OutcomeCountedCohorts makes crash-replays idempotent.
 func (r *Reconciler) countRescueOriginalFailure(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) {

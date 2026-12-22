@@ -135,8 +135,8 @@ func notApplicable(t *v1alpha1.Task, name string) string {
 		}
 	}
 	if name == "retry-openhands" {
-		if p := t.Status.Profile; p == nil || p.Harness != config.HarnessOpenCode {
-			return "the rescue onto OpenHands applies only to a task running on OpenCode"
+		if p := t.Status.Profile; p == nil || p.Harness == "" || p.Harness == config.HarnessOpenHands {
+			return "the rescue onto OpenHands applies only to a task running on another harness"
 		}
 	}
 	return ""

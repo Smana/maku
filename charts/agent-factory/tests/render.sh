@@ -566,6 +566,23 @@ bad 'maku.broker.human.issuer "https://e2e-stub.e2e.svc.cluster.local" and maku-
 bad 'maku.broker.human.groups.member "agents-member" and maku-factory.config.api.groups.member "devs" must be equal' "${idv[@]}" "${fapi[@]}" --set maku-factory.config.api.groups.member=devs
 bad 'maku.broker.human.audience "" and maku-factory.config.api.audience "https://api.rooms" must be equal' "${idv[@]}" "${fapi[@]}" --set maku-factory.config.api.audience=https://api.rooms
 bad 'maku.broker.human.mcp.sponsoredClientClaim "cid" and maku-factory.config.api.sponsoredClientClaim "" must be equal' "${idv[@]}" "${fapi[@]}" --set maku.broker.human.mcp.sponsoredClientClaim=cid
+# A harness is offered only with its image, and Codex only where the factory knows which aliases reach
+# the openai preset (concepts: the factory chooses a harness by its config, not by the gateway's).
+cdx=("${gwd[@]}" --set maku-gateway.providers.openai.preset=openai --set maku-gateway.providers.openai.existingSecret=openai-key
+     --set maku-gateway.aliases.public.tier-light.provider=openai --set maku.runController.images.codex.tag=$digest
+     --set-json 'maku-factory.config.runs.harnesses=["openhands","codex"]')
+presets='{"public":{"agent-default":"custom","tier-light":"openai"}}'
+out="$(helm template af . -n maku "${cdx[@]}" --set-json "maku-factory.config.runs.aliasPresets=$presets")" ||
+  { echo 'FAIL: a configured Codex does not render' >&2; fail=1; out=''; }
+ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | .images.codex == "ghcr.io/smana/maku-codex:'"$digest"'"' 'Codex: its image reaches the run-controller'
+jkind HTTPRoute 'select(.metadata.name=="maku-models-public-tier-light") | [.spec.rules[].matches[].path.value] == ["/m/tier-light/v1/chat/completions", "/m/tier-light/v1/responses"]' 'Codex: the openai alias serves /v1/responses'
+for where in defaults.harness evaluation.treatmentHarness; do
+  bad "maku-factory.config.$where names codex, whose image is not configured: set maku.runController.images.codex.tag" "${gwd[@]}" --set maku-factory.config.$where=codex
+done
+bad 'maku-factory.config.runs.harnesses names codex, whose image is not configured' "${cdx[@]}" --set maku.runController.images.codex.tag=
+bad 'maku-factory.config.runs.aliasPresets.public {} must be the presets behind maku-gateway.aliases.public' "${cdx[@]}"
+bad 'maku-factory.config.runs.aliasPresets.public {"agent-default":"openai","tier-light":"openai"} must be the presets' "${cdx[@]}" \
+  --set-json 'maku-factory.config.runs.aliasPresets={"public":{"agent-default":"openai","tier-light":"openai"}}'
 # v4 D24 (step 7 PR B): the maku preflight collects the factory's checks, which need its route grant.
 # Both are on by default since step 8 (the demo's golden holds them).
 bad 'maku.preflight.enabled needs maku-factory.preflight.enabled' "${args[@]}" --set maku-factory.preflight.enabled=false

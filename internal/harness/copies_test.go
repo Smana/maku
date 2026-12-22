@@ -187,6 +187,24 @@ func TestChartImageKeys(t *testing.T) {
 	}
 }
 
+// The umbrella refuses a harness whose image is not set, so it holds each harness's image key.
+func TestUmbrellaImageKeys(t *testing.T) {
+	m := regexp.MustCompile(`(?s)define "afumbrella.harnesses" -}}\n\{\{- \$keys := dict (.*?) -}}`).FindStringSubmatch(read(t, "charts/agent-factory/templates/_helpers.tpl"))
+	if m == nil {
+		t.Fatal("afumbrella.harnesses has no $keys dict on its first line")
+	}
+	var got, want []string
+	for _, pair := range regexp.MustCompile(`"([^"]+)" "([^"]+)"`).FindAllStringSubmatch(m[1], -1) {
+		got = append(got, pair[1]+"="+pair[2])
+	}
+	for _, h := range harness.All() {
+		if released(h) {
+			want = append(want, h.Name+"="+h.ImageKey)
+		}
+	}
+	same(t, got, want)
+}
+
 func TestPythonDriverSelection(t *testing.T) {
 	body := read(t, "images/maku-harness/agent_run.py")
 	_, body, ok := strings.Cut(body, "def driver_for(")

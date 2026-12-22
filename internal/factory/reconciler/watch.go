@@ -414,7 +414,7 @@ func markHandled(t *v1alpha1.Task, id int64) {
 const retrySkew = time.Minute
 
 // cmdRetry asks for a fresh run of an escalated task (§6.3); cmdRetryDeeper steps it up once (WR4);
-// cmdRetryRescue explicitly rescues an escalated OpenCode task onto OpenHands in the rescue cohort.
+// cmdRetryRescue explicitly rescues an escalated task of another harness onto OpenHands in the rescue cohort.
 const (
 	cmdRetry       = "/factory retry"
 	cmdRetryDeeper = "/factory retry deeper"
@@ -578,10 +578,10 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 	} else if back {
 		return nil
 	}
-	// Explicit maintainer OpenHands rescue on an escalated OpenCode task: record the failed
+	// Explicit maintainer OpenHands rescue on an escalated task of another harness: record the failed
 	// original attempt under its original cohort/harness, then move to the rescue cohort on
 	// OpenHands while preserving workflow, branch, and room.
-	if p := t.Status.Profile; p != nil && p.Harness == config.HarnessOpenCode {
+	if p := t.Status.Profile; p != nil && p.Harness != "" && p.Harness != config.HarnessOpenHands {
 		if rc, okR, err := r.command(ctx, cfg, t, pr, cmdRetryRescue); err != nil {
 			return err
 		} else if okR {
