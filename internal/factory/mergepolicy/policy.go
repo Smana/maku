@@ -49,7 +49,7 @@ const (
 	ModeOff    Mode = "off"
 )
 
-// File is .github/agent-factory.yaml: the factory it names and, in the binding shape (B15), the
+// File is .github/maku.yaml: the factory it names and, in the binding shape (B15), the
 // same list as a Repository's spec.mergePolicies, each naming a MergePolicy the factory serves.
 type File struct {
 	Factory       string           `json:"factory"`

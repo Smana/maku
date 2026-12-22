@@ -29,7 +29,7 @@ If your Apps are private, add `--factory-app-id ID` with the factory App's ID fr
 
 `maku repo add` inspects the repository through `gh` (default branch, visibility, required status checks, and your GitHub login as the initial maintainer) and writes five files under `--out` without touching the cluster or opening a pull request:
 
-- `repo/.github/agent-factory.yaml` — the ownership fence for the repository's default branch.
+- `repo/.github/maku.yaml` — the ownership fence for the repository's default branch.
 - `factory/repository-my-service.yaml` — the `Repository` custom resource for your GitOps repository.
 - `github/ruleset-merge-gate.json` and `github/apply-ruleset.sh` — the default-branch ruleset requiring `maku/merge-gate` and the `gh api` script that creates or updates it.
 - `README.md` — the exact commands and App installation URLs for this repository.
@@ -49,13 +49,13 @@ Select the target repository on each page and grant the requested permissions. T
 
 ## The fence file
 
-Copy `repo/.github/agent-factory.yaml` into the repository and commit it to the default branch:
+Copy `repo/.github/maku.yaml` into the repository and commit it to the default branch:
 
 ```yaml
 factory: agent-factory
 ```
 
-The fence file names the single `Factory` allowed to act on the repository ([The ownership fence]({{< relref "/docs/reference/config.md#the-ownership-fence" >}})). Before taking intake, running schedules, admitting API runs, or merging a pull request, the factory reads `.github/agent-factory.yaml` from the default branch and verifies that `factory` matches its own name. If a second cluster or a stale staging install can see the same repository, the fence keeps it inert. Wait until the commit is on the default branch before running `maku repo check`.
+The fence file names the single `Factory` allowed to act on the repository ([The ownership fence]({{< relref "/docs/reference/config.md#the-ownership-fence" >}})). Maku also reads its former name, `.github/agent-factory.yaml`, until v0.80 ([the rename]({{< relref "/docs/operate/upgrading.md#the-chart-and-file-rename" >}})). Before taking intake, running schedules, admitting API runs, or merging a pull request, the factory reads `.github/maku.yaml` from the default branch and verifies that `factory` matches its own name. If a second cluster or a stale staging install can see the same repository, the fence keeps it inert. Wait until the commit is on the default branch before running `maku repo check`.
 
 ## The Repository object
 
@@ -100,10 +100,10 @@ Once the `Repository` resource has reconciled and the factory has run a fence pa
 maku repo check acme/my-service --namespace maku
 ```
 
-`maku repo check` reads `.github/agent-factory.yaml` and the readiness files ([Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})) on the default branch via `gh`, checks the `Repository`'s `Accepted` and `BindingsValid` conditions in the cluster, and queries the factory pod's `/preflight?repository=acme/my-service` endpoint for the repository's `apps`, `merge-gate`, and `private-code` checks. In `.github/agent-checks.yaml`, individual steps may declare optional `paths` regular expressions so only diff-relevant steps run, and step scripts may exit `77` to report `skip` with their last non-empty output line as the reason:
+`maku repo check` reads `.github/maku.yaml` and the readiness files ([Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})) on the default branch via `gh`, checks the `Repository`'s `Accepted` and `BindingsValid` conditions in the cluster, and queries the factory pod's `/preflight?repository=acme/my-service` endpoint for the repository's `apps`, `merge-gate`, and `private-code` checks. In `.github/agent-checks.yaml`, individual steps may declare optional `paths` regular expressions so only diff-relevant steps run, and step scripts may exit `77` to report `skip` with their last non-empty output line as the reason:
 
 ```text
-PASS  fence          .github/agent-factory.yaml names agent-factory
+PASS  fence          .github/maku.yaml names agent-factory
 PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch
 PASS  repository     Accepted
 PASS  apps           all served repositories have both App installations

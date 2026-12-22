@@ -155,6 +155,10 @@ A file under both names is refused: the repository is not served, and `maku repo
 two files. Moving the file with `git mv` and no edit changes nothing: the same factory owns the
 repository, a live policy stays live, and an approved capability stays approved.
 
+`maku repo migrate owner/name` opens the pull request that moves the file and the directory in one
+commit; you merge it. If `CODEOWNERS` or `.policy.yml` names the old paths, the pull request lists
+those lines: add the new paths to them first, or the moved file is no longer covered.
+
 ## v0.64.1
 
 Fixes from the reference install's live tests. No CRD change and no migration: upgrade the broker

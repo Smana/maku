@@ -44,7 +44,7 @@ Stage H1 is untrusted-input hardening's first live stage. Under `mode: audit`, t
 
 ### The repository's hardening block
 
-A repository may tighten the central floor in `.github/agent-factory.yaml` beside `factory:`:
+A repository may tighten the central floor in `.github/maku.yaml` beside `factory:`:
 
 ```yaml
 factory: production
@@ -56,7 +56,7 @@ hardening:
 
 `protectedPaths` extends the central protected-path floor, and `minAuthorTrust` can only raise the central floor (a lower level, unknown key, or unparseable block falls back to the central floor plus `merged` and logs a warning). The block never decides repository ownership.
 
-**Order matters:** add a `hardening:` block only once the owning cluster's factory reads it. A factory that does not know the key parses `.github/agent-factory.yaml` strictly and treats the repository as not owned.
+**Order matters:** add a `hardening:` block only once the owning cluster's factory reads it. A factory that does not know the key parses `.github/maku.yaml` strictly and treats the repository as not owned.
 
 ## Hardening, non-code outputs enforced
 

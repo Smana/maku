@@ -37,7 +37,7 @@ type UnservedMetrics interface {
 }
 
 // Unserved is the leader-only runnable that answers factory/ready on repositories the factory App
-// is installed on but does not serve, and on served repositories whose .github/agent-factory.yaml
+// is installed on but does not serve, and on served repositories whose .github/maku.yaml
 // fence is absent (#784, D11). It posts one PostOnce comment per issue, creates no Task, removes
 // no label, and turns itself off with one warning when the App sees more than
 // unserved.maxRepositories repositories.

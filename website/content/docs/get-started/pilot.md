@@ -99,7 +99,7 @@ You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.
    ```
 
    Review the generated `Repository` manifest (`spec.privateCode.acknowledged: true`), apply it
-   alongside the `Factory`, add `.github/agent-factory.yaml` to the repository, and run the ruleset
+   alongside the `Factory`, add `.github/maku.yaml` to the repository, and run the ruleset
    script. You apply no `MergePolicy`: the chart ships the catalog, evaluated in `shadow`.
 
 4. **Verify every seam before running work:**
@@ -109,7 +109,7 @@ You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.
    maku repo check <owner>/<repo> --namespace maku
    ```
 
-   `maku repo lint` checks the repository's factory files offline (`.github/agent-factory.yaml`
+   `maku repo lint` checks the repository's factory files offline (`.github/maku.yaml`
    and friends) against the same rules the factory applies, before you push them.
 
 5. **Connect your coding agent** and hand off your first real task:

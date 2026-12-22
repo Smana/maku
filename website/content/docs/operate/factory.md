@@ -325,7 +325,7 @@ Known limit: a class whose `followUpWindow` is over 24 h can lose its verdict at
 For a repository whose bot adds catalog entries (an [adopted class]({{< relref "/docs/concepts/factory.md#adopted-classes" >}}) with
 `diffShape: added-entry`), the repository carries, and each is a policy-bot gate path:
 
-- the fence file `.github/agent-factory.yaml`, naming this factory ([the fence]({{< relref "/docs/reference/config.md#the-ownership-fence" >}}));
+- the fence file `.github/maku.yaml`, naming this factory ([the fence]({{< relref "/docs/reference/config.md#the-ownership-fence" >}}));
 - the policy-bot configuration;
 - the validator's workflow, `.github/workflows/validate-kb.yml`, whose job `validate` is the class's
   holdout check. If a pull request could edit it, it could post `SUCCESS` itself.

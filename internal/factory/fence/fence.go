@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package fence is the single-owner fence of the v2 second-repository design (D7): a repository is
-// acted on only by the factory its default branch names, in `.github/agent-factory.yaml`
+// acted on only by the factory its default branch names, in `.github/maku.yaml`
 // (`factory: <name>`). Absent, unreadable, or naming another factory, the repository is not this
 // factory's: no intake, no schedules, no API runs, no merges. Two clusters reading the same file
 // can never both own it, whatever their pins say.
@@ -153,7 +153,7 @@ func (f *Fence) Owned(repository string) bool {
 	return ok && e.owned && f.Now().Sub(e.at) < f.Stale
 }
 
-// FenceMissing reports whether repository's last fresh fence read found no .github/agent-factory.yaml
+// FenceMissing reports whether repository's last fresh fence read found no .github/maku.yaml
 // file at all (#784, D11). A repository never read, or one whose fence names another factory,
 // returns false.
 func (f *Fence) FenceMissing(repository string) bool {

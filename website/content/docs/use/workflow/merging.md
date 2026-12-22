@@ -86,7 +86,7 @@ policy are checked again on the new head. Anything else reads `approval_stale`. 
 | **The reviewer's comment** | `Agent review: approved` or changes requested, naming the commit it checked, and screenshot links when there are any |
 | **The Evidence comment** | One comment per head, kept in sync: the sandbox check steps, their time and the CI check each stands for, plus screenshot counts linking to the room. Evidence, not a gate |
 | **`maku/merge-gate`** | The gate's decision on this head |
-| **`maku/config`** | Whether the factory's own files still parse: `.github/agent-factory.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts. Posted when the diff touches one (or on every head, so a ruleset can require it); a failure comments the file and line |
+| **`maku/config`** | Whether the factory's own files still parse: `.github/maku.yaml`, `.github/agent-checks.yaml`, steering notes, upkeep prompts. Posted when the diff touches one (or on every head, so a ruleset can require it); a failure comments the file and line |
 | **`maku/skill-scan`** | The [skill security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}), on pull requests that change `.agents/skills/` |
 
 **A stopped run's pull request.** A run that hit its cap, stalled or missed its acceptance check

@@ -14,7 +14,7 @@ import (
 )
 
 // CapabilityIDs parses and strictly validates the top-level capabilities opt-in list from raw
-// .github/agent-factory.yaml bytes. Absent returns an empty slice and nil error.
+// .github/maku.yaml bytes. Absent returns an empty slice and nil error.
 // Duplicate keys, wrong casing, non-string items, duplicates, >32 entries, or files >256 KiB fail.
 func CapabilityIDs(raw []byte) ([]string, error) {
 	if len(raw) > capwire.MaxFileBytes {

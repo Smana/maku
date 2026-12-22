@@ -78,7 +78,7 @@ beside the binding you edit:
 3. **Bounds, parameters & yield breaker:** the open pull request limit, cost per run, cooldown, the
    probe's inputs (workflow file, artifact, findings file, issue or pull request author), and the
    merge policy class. You can only tighten the routine's ceilings.
-4. **Repository prompt:** write `.github/agent-factory/upkeep/<routine>.md` beside the default prompt.
+4. **Repository prompt:** write `.github/maku/upkeep/<routine>.md` beside the default prompt.
    It is checked as you type: 4096 bytes at most, five `## ` sections at most, a `## Verify`
    checklist, no control or invisible characters. **Create on GitHub ↗** or **Edit on GitHub ↗**
    opens it there.

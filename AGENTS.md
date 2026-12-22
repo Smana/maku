@@ -215,7 +215,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Entry | `internal/factory/config` | the factory's config file: strict decode, defaults, validation, its hash |
 | Intake | `internal/factory/intake` | the issue poller: maintainer labels, snapshots, dedup, stop labels |
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | untrusted text defused to a fixpoint; task names and room ids |
-| Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
+| Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/maku.yaml` names |
 | Intake | `internal/factory/finding` | what both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
 | Intake | `internal/factory/skillsource` | the trusted skill sources a drafting run is shown: each pinned to a commit, names and descriptions only, bounded; no public catalogue |
 | Intake | `internal/factory/skillrequest` | a skill request's grammar: the first lines of a maintainer's issue (`skill: generate`, `import`, `remove`); Kubernetes-free |

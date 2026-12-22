@@ -999,7 +999,7 @@ func upkeepPathProtected(rc *config.Repository) bool {
 }
 
 // touchesUpkeepPath is true when a changed file, or the path it was renamed from, touches
-// .github/agent-factory/upkeep/ (when any routine has repoPrompt enabled) or any bound
+// .github/maku/upkeep/ (when any routine has repoPrompt enabled) or any bound
 // .agents/skills/<skill>/ directory.
 func touchesUpkeepPath(rc *config.Repository, stats []forge.FileStat) bool {
 	if !upkeepPathProtected(rc) {

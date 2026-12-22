@@ -44,7 +44,7 @@ Alert rules shipped in the umbrella chart's `PrometheusRule` `maku` ([Alerts]({{
 | `AgentFactoryKillSwitchEngaged` | The stop is engaged (info) | — | [The kill switch]({{< relref "/docs/operate/failures.md#escalated-tasks-and-the-kill-switch" >}}) |
 | `FactoryGitHubUnreachable` | `maku_factory_github_up == 0` | 10 min | GitHub's status and the App key (`agent-factory-github`): [below]({{< relref "/docs/operate/failures.md#factory-failures" >}}) |
 | `AgentFactoryMeterBlind` | The meter has not read usage for 5 min, or never | 1 min | [Budget signals]({{< relref "/docs/operate/failures.md#budget-signals" >}}) |
-| `AgentFactoryRepositoryNotOwned` | `max by (repository) (maku_factory_repository_owned) == 0` | 20 min | The repository's `.github/agent-factory.yaml` on its default branch: absent, unparsable, or naming another factory. A read that fails turns the gauge 0 after 15 min |
+| `AgentFactoryRepositoryNotOwned` | `max by (repository) (maku_factory_repository_owned) == 0` | 20 min | The repository's `.github/maku.yaml` on its default branch: absent, unparsable, or naming another factory. A read that fails turns the gauge 0 after 15 min |
 | `AgentFactoryCoordinationRecoveryRequired` | A family has waited on its recovery over 15 min | — | [Coordination]({{< relref "/docs/operate/factory.md#coordination" >}}): act on the parent's one proposed action |
 | `AgentFactoryCoordinationIntegrationFailed` | An integration run ended `checks_failed` or `infrastructure_failed` | — | [Coordination]({{< relref "/docs/operate/factory.md#coordination" >}}) |
 | `AgentFactoryCoordinationAuthorizationLost` | A child's admission was refused for lost authority | — | [Coordination]({{< relref "/docs/operate/factory.md#coordination" >}}) |
@@ -67,7 +67,7 @@ No series, no alert: on a release without a gauge the expression is empty, so a 
 | Alert | Fires when | For | First step |
 |---|---|---|---|
 | `MakuFactoryPolicyDemoted` | A live class was demoted to shadow by a merged relaxation (`maku_factory_policy_demoted > 0`). The demotion survives restarts until maku's promotion pull request, merged unchanged, or a tightening edit lifts it | 15 min | Read `Repository.status.classes[]` for the `demotedHash` and the reason, then decide: re-promote it on **Policies**, or tighten the file. A merged promotion that was not recognised: read `status.promotions[].state` on the `Repository` |
-| `MakuFactoryPolicyDivergence` | A repository's `.github/agent-factory.yaml` merge policy differs from the central bindings, or dual evaluation recorded an `unexplained` disagreement in the last day | 1 h | `maku policy diff`, then the decision logs |
+| `MakuFactoryPolicyDivergence` | A repository's `.github/maku.yaml` merge policy differs from the central bindings, or dual evaluation recorded an `unexplained` disagreement in the last day | 1 h | `maku policy diff`, then the decision logs |
 | `MakuFactoryShadowDisagreement` (info) | A pull request a shadow class would have merged was changed before merge or reverted in the last day (`maku_factory_policy_shadow_tally` `changed` or `reverted`) | — | Review the class's conditions on **Policies** before promoting it |
 
 ## Run path alerts

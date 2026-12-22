@@ -19,7 +19,7 @@ configuration open no extra listener and see no extra UI.
    factory.
 2. **Dual opt-in.** The platform declares targets and bindings in the factory config (`capabilityTargets`
    and `capabilities`), and each repository opts in explicitly by listing binding IDs under
-   `capabilities:` in its protected default branch's `.github/agent-factory.yaml`.
+   `capabilities:` in its protected default branch's `.github/maku.yaml`.
 3. **Human web sessions only.** Capabilities are triggered only from a same-origin Maku web room.
    CLI tokens, MCP tokens, sponsored principals, and coding agents are refused. Every click sends a
    factory-signed, single-use preview bound to the caller, task, room, and digests.
@@ -108,7 +108,7 @@ enrolls each binding's `ScopeDigest` once.
 
 ## 3. Opt in from the repository
 
-Add the binding IDs to `.github/agent-factory.yaml` on the repository's protected default branch
+Add the binding IDs to `.github/maku.yaml` on the repository's protected default branch
 via a merged pull request:
 
 ```yaml

@@ -122,7 +122,7 @@ One ready repository per stack, under [`examples/agent-ready/`](https://github.c
 Lint the factory's files in your checkout before you push them, offline:
 
 ```bash
-maku repo lint                 # .github/agent-factory.yaml, .github/agent-checks.yaml, steering notes, upkeep prompts
+maku repo lint                 # .github/maku.yaml, .github/agent-checks.yaml, steering notes, upkeep prompts
 maku repo lint --base main     # also says what the change does to the factory's behaviour
 ```
 
@@ -136,7 +136,7 @@ version: 1
 
 | File | Schema |
 |---|---|
-| `.github/agent-factory.yaml` | `https://maku.build/schemas/v1alpha1/agent-factory.schema.json` |
+| `.github/maku.yaml` | `https://maku.build/schemas/v1alpha1/agent-factory.schema.json` |
 | `.github/agent-checks.yaml` | `https://maku.build/schemas/v1alpha1/agent-checks.schema.json` |
 
 A pull request that changes one of these files also gets a `maku/config` status: red, with a
