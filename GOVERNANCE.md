@@ -31,6 +31,6 @@ agent's pull request never merges by itself there.
 
 ## If the maintainer stops
 
-The code is Apache-2.0: anyone may fork it and carry on. If there is no maintainer activity for 90 days, the
-README will say so if the maintainer can still write it, and any regular contributor may ask for the
-repository in an issue. A second maintainer is what makes this section unnecessary.
+The code is Apache-2.0: anyone may fork it and carry on. If the maintainer steps back or goes silent for an
+extended period, the README will say so if the maintainer can still write it, and any regular contributor may
+ask for the repository in an issue. A second maintainer is what makes this section unnecessary.
