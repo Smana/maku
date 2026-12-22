@@ -122,6 +122,9 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 		return human(reasonRequiredStageMissing)
 	}
 	rows.Evidence = "ok"
+	if in.DiffRead && touchesPolicyFile(in.Stats) {
+		return human(reasonGatePath) // no agent pull request changes who owns a repository or its policy
+	}
 	if in.DiffRead && cfg.SteeringOn() && touchesSteering(in.Stats) {
 		return human("steering_path") // no agent pull request changes a note (scoper SC3)
 	}
