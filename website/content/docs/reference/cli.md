@@ -22,11 +22,17 @@ Download the binary for your system from the latest GitHub release, with `maku.s
 | `maku-linux-amd64`, `maku-linux-arm64` | Linux |
 | `maku-darwin-amd64`, `maku-darwin-arm64` | macOS |
 | `maku.sha256` | the checksums of all four |
+| `maku.intoto.jsonl` | the signed build provenance of the release assets |
 
 ```bash
 sha256sum -c --ignore-missing maku.sha256
+gh attestation verify maku-linux-amd64 --repo Smana/maku \
+  --signer-workflow Smana/maku/.github/workflows/release.yaml
 sudo install maku-linux-amd64 /usr/local/bin/maku
 ```
+
+The second command proves that this repository's release workflow built the file. Releases up to v0.65.0
+have the checksums only.
 
 From a checkout: `go build -o maku ./cmd/maku`. The release workflow is `.github/workflows/release.yaml`.
 
