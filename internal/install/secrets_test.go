@@ -37,7 +37,7 @@ func TestDocs(t *testing.T) {
 func TestSeamsTemplate(t *testing.T) {
 	for path, gen := range map[string]func() (string, error){
 		"charts/agent-factory/templates/_seams.tpl": Template,
-		"charts/maku/templates/_seams.tpl":          MakuTemplate,
+		"charts/maku-core/templates/_seams.tpl":     MakuTemplate,
 	} {
 		got, err := os.ReadFile(filepath.Join(root, path))
 		if err != nil {
@@ -278,7 +278,7 @@ func merge(dst, src map[string]any) {
 }
 
 // Names resolves global.slack.signingSecret.existingSecret to brokerChatSlackSigning when
-// global.slack.enabled is true, matching charts/maku and charts/agent-factory.
+// global.slack.enabled is true, matching charts/maku-core and charts/agent-factory.
 func TestNamesResolvesGlobalSlackSigningSecret(t *testing.T) {
 	on := map[string]any{
 		"global": map[string]any{

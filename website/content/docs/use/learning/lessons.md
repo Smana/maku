@@ -14,7 +14,7 @@ See [Learning reference]({{< relref "/docs/reference/learning.md" >}}) for the g
 
 ## Enable repository lessons {#enable-repository-lessons}
 
-Set `learning.enabled: true` in `charts/maku` (or `maku.learning.enabled: true` in the umbrella chart `charts/agent-factory`), then upgrade the release so `maku-broker` (Deployment `room-broker`) loads the updated config:
+Set `learning.enabled: true` in `charts/maku-core` (or `maku.learning.enabled: true` in the umbrella chart `charts/agent-factory`), then upgrade the release so `maku-broker` (Deployment `room-broker`) loads the updated config:
 
 ```yaml
 learning:

@@ -174,32 +174,40 @@ if [[ $tag == latest ]]; then
 fi
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$tag is not a release tag"
 
-# pull CHART: the release's chart, its digest cosign-verified as the release workflow's (docs/security.md's
-# identity), its values.yaml and values.schema.json unpacked to $work/old/CHART. A chart the release did
+# published CHART: the name the release published it under, before the rename (until v0.80).
+published() {
+  case "$1" in
+    maku-core) echo maku ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# pull CHART NAME: the release's chart, published as NAME, its digest cosign-verified as the release
+# workflow's (docs/security.md's identity), its values.yaml and values.schema.json unpacked to $work/old/CHART. A chart the release did
 # not publish leaves an empty directory: every key is then "added".
 pull() {
   local out d
   mkdir -p "$work/old/$1" "$work/tgz"
-  if ! out=$(helm pull "oci://ghcr.io/smana/charts/$1" --version "${tag#v}" -d "$work/tgz" 2>&1); then
-    grep -qiE 'not found|manifest unknown' <<<"$out" || die "helm pull $1 ${tag#v}: $out"
-    echo "values-contract: $tag published no $1 chart" >&2
+  if ! out=$(helm pull "oci://ghcr.io/smana/charts/$2" --version "${tag#v}" -d "$work/tgz" 2>&1); then
+    grep -qiE 'not found|manifest unknown' <<<"$out" || die "helm pull $2 ${tag#v}: $out"
+    echo "values-contract: $tag published no $2 chart" >&2
     return
   fi
   d=$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64})$/\1/p' <<<"$out")
-  [[ -n $d ]] || die "helm pull $1 printed no digest: $out"
-  cosign verify "ghcr.io/smana/charts/$1@$d" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  [[ -n $d ]] || die "helm pull $2 printed no digest: $out"
+  cosign verify "ghcr.io/smana/charts/$2@$d" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity-regexp '^https://github\.com/Smana/maku/\.github/workflows/release\.yaml@refs/tags/v' >/dev/null 2>&1 ||
-    die "ghcr.io/smana/charts/$1@$d is not signed by maku's release workflow"
-  tar -xzf "$work/tgz/$1-${tag#v}.tgz" -C "$work/old/$1" --strip-components=1 --wildcards \
-    "$1/values.yaml" "$1/values.schema.json" 2>/dev/null ||
-    tar -xzf "$work/tgz/$1-${tag#v}.tgz" -C "$work/old/$1" --strip-components=1 "$1/values.yaml"
+    die "ghcr.io/smana/charts/$2@$d is not signed by maku's release workflow"
+  tar -xzf "$work/tgz/$2-${tag#v}.tgz" -C "$work/old/$1" --strip-components=1 --wildcards \
+    "$2/values.yaml" "$2/values.schema.json" 2>/dev/null ||
+    tar -xzf "$work/tgz/$2-${tag#v}.tgz" -C "$work/old/$1" --strip-components=1 "$2/values.yaml"
 }
 
 : >"$work/rows"
 for dir in charts/*/; do
   c=$(basename "$dir")
   [[ -f $dir/values.yaml ]] || continue
-  pull "$c"
+  pull "$c" "$(published "$c")"
   compare "$c" "$work/old/$c" "$dir" >>"$work/rows"
 done
 report "$work/rows" "this checkout against $tag"

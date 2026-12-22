@@ -17,7 +17,7 @@ import (
 func main() {
 	for path, gen := range map[string]func() (string, error){
 		"charts/agent-factory/templates/_seams.tpl": install.Template,
-		"charts/maku/templates/_seams.tpl":          install.MakuTemplate,
+		"charts/maku-core/templates/_seams.tpl":     install.MakuTemplate,
 	} {
 		tpl, err := gen()
 		if err != nil {

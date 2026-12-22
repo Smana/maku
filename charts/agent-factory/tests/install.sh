@@ -613,7 +613,7 @@ fi
 # probe NAMESPACE LABELS: a short-lived pod connects to rooms-db:5432. Returns 0 when nc connected and
 # 1 when nc itself failed (refused or timed out); a kubectl or image-pull failure, where the pod never
 # printed its marker, dies instead of passing as "cannot reach".
-# The pod passes the run-pod policy (charts/maku/templates/run-pod-policy.yaml): restricted, with
+# The pod passes the run-pod policy (charts/maku-core/templates/run-pod-policy.yaml): restricted, with
 # limits (the runs quota needs them too), its image allow-listed through runPodPolicy.extraImages, and
 # created in agents as the run-controller (impersonated): only it creates pods there.
 probe_pod() { # probe_pod NAME LABELS

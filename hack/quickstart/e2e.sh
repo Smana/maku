@@ -62,7 +62,7 @@ done
 [[ -z ${CI:-} ]] || docker builder prune -af >/dev/null
 
 step "up.sh (it keeps the cluster that exists)"
-export MODEL_API_KEY=stub MODEL=stub MODEL_BASE_URL="$STUB_URL" CHART_REF=charts/maku
+export MODEL_API_KEY=stub MODEL=stub MODEL_BASE_URL="$STUB_URL" CHART_REF=charts/maku-core
 # A non-default port exercises the publicURL/port agreement.
 export ROOMCTL="$PWD/.quickstart/e2e/maku" LOCAL_PORT=18080
 export UP_HELM_ARGS="--set e2e.unpinnedImages=true --set broker.image.tag=$TAG --set runController.image.tag=$TAG --set runController.images.harness.tag=$TAG --set runController.images.bridge.tag=$TAG"

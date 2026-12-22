@@ -145,6 +145,11 @@ status field only, but an older CRD drops what the factory writes there.
 |---|---|---|
 | `.github/agent-factory.yaml` | `.github/maku.yaml` | Read until v0.80 |
 | `.github/agent-factory/` (`steering/`, `upkeep/`) | `.github/maku/` | Read until v0.80 |
+| chart `maku` (the broker and the run controller) | `maku-core` | Published until v0.70.0, where `maku` becomes the whole product |
+
+If you install `oci://ghcr.io/smana/charts/maku` by itself, change its address to
+`oci://ghcr.io/smana/charts/maku-core` before you upgrade to v0.70.0. The values, the objects and
+the release name stay the same. If you install `agent-factory`, there is nothing to do.
 
 `.github/agent-checks.yaml`, the `factory/*` labels and the `/factory` comments keep their names.
 

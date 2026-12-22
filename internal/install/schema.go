@@ -24,7 +24,7 @@ var schemaFS embed.FS
 
 // subcharts maps an umbrella values key to the subchart whose own schema validates it, as Helm does.
 var subcharts = map[string]string{
-	"maku":         "maku",
+	"maku":         "maku-core",
 	"maku-factory": "maku-factory",
 	"maku-gateway": "maku-gateway",
 	"slack":        "maku-slack",
@@ -45,7 +45,7 @@ func schemaSet() (schemas, error) {
 	loadOnce.Do(func() {
 		c := jsonschema.NewCompiler()
 		docs := map[string]any{}
-		for _, chart := range []string{"agent-factory", "maku", "maku-factory", "maku-gateway", "maku-slack"} {
+		for _, chart := range []string{"agent-factory", "maku-core", "maku-factory", "maku-gateway", "maku-slack"} {
 			raw, err := schemaFS.ReadFile("schema/" + chart + ".json")
 			if err != nil {
 				loadErr = err

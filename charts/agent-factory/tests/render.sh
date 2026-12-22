@@ -262,7 +262,7 @@ for k in HTTPRoute PrometheusRule ServiceMonitor; do ykind "$k" 'true' "values-p
 ykind ConfigMap 'select(.metadata.name == "room-broker-config") | (.data."config.yaml" | from_yaml | has("install") | not)' 'the production example shows no unsafe setting'
 yq 'select(.metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" >"$tmp/ex-broker.yaml"
 yq 'select(.metadata.name == "run-controller-config") | .data."config.yaml"' - <<<"$out" >"$tmp/ex-rc.yaml"
-(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/ex-broker.yaml" && go run ./charts/maku/tests/loadconfig run-controller-gateway "$tmp/ex-rc.yaml") ||
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig broker "$tmp/ex-broker.yaml" && go run ./charts/maku-core/tests/loadconfig run-controller-gateway "$tmp/ex-rc.yaml") ||
   { echo "FAIL: the production example's broker or run-controller config does not load" >&2; fail=1; }
 cnref=("${img[@]}" --set slack.image.tag=v0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000 -f tests/values-cnref-like.yaml)
 out="$(helm template agent-factory . -n agent-system "${cnref[@]}")" || { echo "FAIL: tests/values-cnref-like.yaml does not render" >&2; fail=1; out=''; }
@@ -284,7 +284,7 @@ pjout="$(helm template agent-factory . -n agent-system "${cnref[@]}" --set globa
   { echo "FAIL: global.projects.label does not turn the broker's Projects view on" >&2; fail=1; }
 for c in room-broker-config:broker run-controller-config:run-controller-gateway factory-slack-app-config:slack-app; do
   yq "select(.metadata.name == \"${c%%:*}\") | .data.\"config.yaml\"" - <<<"$out" >"$tmp/cnref-${c#*:}.yaml"
-  (cd ../.. && go run ./charts/maku/tests/loadconfig "${c#*:}" "$tmp/cnref-${c#*:}.yaml") || { echo "FAIL: the cnref-like ${c%%:*} does not load" >&2; fail=1; }
+  (cd ../.. && go run ./charts/maku-core/tests/loadconfig "${c#*:}" "$tmp/cnref-${c#*:}.yaml") || { echo "FAIL: the cnref-like ${c%%:*} does not load" >&2; fail=1; }
 done
 # Task 21: the k3d production leg's values (identity.sh PROFILE=production) render offline, and the
 # broker's and the factory's configs load, so a live failure is the cluster's, not the values'.
@@ -296,7 +296,7 @@ k3d=(-f tests/identity-values.yaml -f tests/identity-link-values.yaml -f tests/e
 out="$(helm template identity . -n maku "${k3d[@]}")" || { echo "FAIL: the k3d production values do not render" >&2; fail=1; out=''; }
 yq 'select(.metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" >"$tmp/k3d-broker.yaml"
 yq 'select(.metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/k3d-factory.yaml"
-(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/k3d-broker.yaml" &&
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig broker "$tmp/k3d-broker.yaml" &&
   CHART_FACTORY_CONFIG="$tmp/k3d-factory.yaml" go test -count=1 -run TestRenderedChartConfigParses ./internal/factory/config >"$tmp/parse.log" 2>&1) ||
   { echo "FAIL: the k3d production leg's broker or factory config does not load" >&2; cat "$tmp/parse.log" >&2; fail=1; }
 out="$demo_out"
@@ -540,7 +540,7 @@ ykind ConfigMap 'select(.metadata.name=="model-gateway-model-catalog") | .data."
   'maku-gateway.modelCatalog.prices wins over the factory'"'"'s'
 out="$(helm template af . -n maku "${gwd[@]}")"
 yq 'select(.metadata.name=="run-controller-config") | .data."config.yaml"' - <<<"$out" >"$tmp/rc-gateway.yaml"
-(cd ../.. && go run ./charts/maku/tests/loadconfig run-controller-gateway "$tmp/rc-gateway.yaml") || fail=1
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig run-controller-gateway "$tmp/rc-gateway.yaml") || fail=1
 # bad WANT ARGS...: the render fails naming WANT.
 bad() {
   local want="$1" msg; shift
@@ -555,7 +555,7 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 out="$(helm template af . -n maku "${idv[@]}" -f tests/identity-link-values.yaml)" || { echo 'FAIL: the identity link values do not render' >&2; fail=1; out=''; }
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.githubLink.clientIDFile == "/etc/room-broker/github-link/client_id" and .human.githubLink.webURL == "https://e2e-stub.e2e.svc.cluster.local" and .human.access.ttl == "1m" and (.human.access | has("readerFile") | not))' 'the identity link values: the link, and room access without a reader'
 yq ea 'select(.kind == "ConfigMap" and .metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" >"$tmp/identity-link.yaml"
-(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/identity-link.yaml") || fail=1
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig broker "$tmp/identity-link.yaml") || fail=1
 fapi=(--set maku-factory.config.api.humanIssuer=https://e2e-stub.e2e.svc.cluster.local --set maku-factory.config.api.preset=generic
       --set maku-factory.config.api.rolesClaim=groups)
 helm template af . -n maku "${idv[@]}" "${fapi[@]}" >/dev/null || { echo 'FAIL: an agreeing broker and factory must render' >&2; fail=1; }
@@ -1144,7 +1144,7 @@ yq -o=json -I0 '.' "$tmp/pilot-slack-broker.yaml" | jq -e '(.webhooks[0].events 
   { echo "FAIL: Pilot + Socket Mode: broker config lacks room.team_comment, project.updated, or sponsored repositories" >&2; fail=1; }
 yq -e '.transport == "socket" and .teamID == "T01234567" and .dmFeedChannel == "C0123FEED" and .allowUnsignedDecisions == true and .appTokenFile == "/etc/factory-slack-app/slack/app-token" and .channels.C0123ABCD.feedMode == "all" and .channels.C0123ABCD.syncTeamComments == true and .channels.C0123ABCD.projectCards == true' "$tmp/pilot-slack-app.yaml" >/dev/null 2>&1 ||
   { echo "FAIL: Pilot + Socket Mode: slack-app config did not inherit global.slack or v6 channel keys" >&2; fail=1; }
-(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/pilot-slack-broker.yaml" && go run ./charts/maku/tests/loadconfig slack-app "$tmp/pilot-slack-app.yaml") ||
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig broker "$tmp/pilot-slack-broker.yaml" && go run ./charts/maku-core/tests/loadconfig slack-app "$tmp/pilot-slack-app.yaml") ||
   { echo "FAIL: Pilot + Socket Mode: broker or slack-app config does not load strictly" >&2; fail=1; }
 
 # 2. Tier-2 Hardened Events API via global.slack.transport=events:
@@ -1170,7 +1170,7 @@ yq -e '.human.chat.providers.slack | (.transport == "events" and .signingSecretF
   { echo "FAIL: Events API: broker config lacks transport events or signingSecretFile" >&2; fail=1; }
 yq -e '.transport == "events" and (has("appTokenFile") | not)' "$tmp/events-slack-app.yaml" >/dev/null 2>&1 ||
   { echo "FAIL: Events API: slack-app config lacks transport events or still has appTokenFile" >&2; fail=1; }
-(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/events-slack-broker.yaml" && go run ./charts/maku/tests/loadconfig slack-app "$tmp/events-slack-app.yaml") ||
+(cd ../.. && go run ./charts/maku-core/tests/loadconfig broker "$tmp/events-slack-broker.yaml" && go run ./charts/maku-core/tests/loadconfig slack-app "$tmp/events-slack-app.yaml") ||
   { echo "FAIL: Events API: broker or slack-app config does not load strictly" >&2; fail=1; }
 
 # ExternalSecrets for Slack seams under global.slack.enabled

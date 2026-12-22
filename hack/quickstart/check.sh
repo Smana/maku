@@ -12,8 +12,8 @@ bash -n hack/quickstart/*.sh
 shellcheck -x hack/quickstart/*.sh
 
 qs=hack/quickstart
-vals=charts/maku/values.yaml
-qvals=charts/maku/values-quickstart.yaml
+vals=charts/maku-core/values.yaml
+qvals=charts/maku-core/values-quickstart.yaml
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 # ---- sources of truth ----
@@ -43,7 +43,7 @@ crds_line=$(grep -n 'helm upgrade --install ap-crds "$CRDS_CHART"' "$qs/up.sh" |
 maku_line=$(grep -n 'helm upgrade --install ap "$CHART"' "$qs/up.sh" | cut -d: -f1)
 [[ -n $crds_line && -n $maku_line && $crds_line -lt $maku_line ]] || bad "up.sh does not install agent-factory-crds before the maku chart"
 dg='v0.0.0@sha256:0000'
-out=$(helm template ap charts/maku -n "$ns" -f "$qvals" --set createRunsNamespace=false \
+out=$(helm template ap charts/maku-core -n "$ns" -f "$qvals" --set createRunsNamespace=false \
   --set broker.image.tag="$dg" --set runController.image.tag="$dg" \
   --set runController.images.harness.tag="$dg" --set runController.images.bridge.tag="$dg")
 q() { yq ea "[select(.kind == \"$1\")] | $2" - <<<"$out"; }
@@ -132,7 +132,7 @@ qs_skew_ok "$(sed -n 's/^kubectl = "1\.\([0-9]*\)\..*"/\1/p' mise.toml)" "$(qs_n
 grep -qF 'qs_skew_ok' "$qs/up.sh" || bad "up.sh has no kubectl skew preflight"
 
 # ALLOW_UNSANDBOXED=1: the three overrides really yield an unsandboxed config
-un=$(helm template ap charts/maku -n "$ns" -f "$qvals" --set createRunsNamespace=false \
+un=$(helm template ap charts/maku-core -n "$ns" -f "$qvals" --set createRunsNamespace=false \
   --set sandbox.unsafeAllowRunc=true --set sandbox.runtimeClassName= --set runController.createRuntimeClass=false \
   --set broker.image.tag="$dg" --set runController.image.tag="$dg" --set runController.images.harness.tag="$dg" --set runController.images.bridge.tag="$dg")
 grep -q 'kind: RuntimeClass' <<<"$un" && bad "unsandboxed render still has a RuntimeClass"
@@ -140,14 +140,14 @@ grep -q 'allowUnsandboxed: true' <<<"$un" || bad "unsandboxed render lacks allow
 grep -q 'sandbox.runtimeClassName=' "$qs/up.sh" || bad "up.sh does not clear runtimeClassName for ALLOW_UNSANDBOXED"
 
 # SUBSTRATE=1: opt-in Agent Substrate + RustFS profile renders cleanly alongside the default laptop path
-svals=charts/maku/values-quickstart-substrate.yaml
+svals=charts/maku-core/values-quickstart-substrate.yaml
 yq ea '.' "$qs/manifests/rustfs.yaml" >/dev/null || bad "rustfs.yaml does not parse"
 [[ $(yq ea 'select(.kind=="Deployment" and .metadata.name=="rustfs") | .metadata.name' "$qs/manifests/rustfs.yaml") == rustfs ]] || bad "rustfs.yaml lacks Deployment/rustfs"
 [[ $(yq ea 'select(.kind=="Service" and .metadata.name=="rustfs") | .spec.ports[] | select(.name=="s3") | .port' "$qs/manifests/rustfs.yaml") == 9000 ]] || bad "rustfs.yaml Service/rustfs lacks s3 port 9000"
 grep -qF 'qs_substrate' "$qs/up.sh" || bad "up.sh does not validate SUBSTRATE via qs_substrate"
 grep -qF "$svals" "$qs/up.sh" || bad "up.sh does not reference $svals"
 grep -qF 'hack/quickstart/manifests/rustfs.yaml' "$qs/up.sh" || bad "up.sh does not apply rustfs.yaml"
-sub_out=$(helm template ap charts/maku -n "$ns" -f "$svals" --set createRunsNamespace=false \
+sub_out=$(helm template ap charts/maku-core -n "$ns" -f "$svals" --set createRunsNamespace=false \
   --set broker.image.tag="$dg" --set runController.image.tag="$dg" \
   --set runController.images.harness.tag="$dg" --set runController.images.bridge.tag="$dg")
 sub_rc=$(yq ea 'select(.kind=="ConfigMap" and .metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml' - <<<"$sub_out")

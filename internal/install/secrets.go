@@ -104,46 +104,46 @@ func (s Seam) UmbrellaKey() string {
 
 // Seams is every Secret the charts and components read, in docs order.
 var Seams = []Seam{
-	{ID: "databaseBroker", Component: "room-broker", Chart: "maku", Value: "broker.database.brokerSecret",
+	{ID: "databaseBroker", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.database.brokerSecret",
 		Default: "rooms-broker-dsn", Namespace: Release, Keys: uri, ReadAs: Env, Generated: GeneratedPostgres,
 		Doc: "The broker's DSN, as `rooms_broker` (`ROOMS_DATABASE_URL`)"},
-	{ID: "databaseOwner", Component: "room-broker (migrate)", Chart: "maku", Value: "broker.database.ownerSecret",
+	{ID: "databaseOwner", Component: "room-broker (migrate)", Chart: "maku-core", ValuesKey: "maku", Value: "broker.database.ownerSecret",
 		Default: "rooms-owner-dsn", Namespace: Release, Keys: uri, ReadAs: Env, Optional: true, Generated: GeneratedPostgres,
 		Doc: "The migrations' DSN, as `rooms_owner` (`ROOMS_MIGRATION_DATABASE_URL`); without it nothing is migrated"},
-	{ID: "databaseRetention", Component: "room-broker-retention", Chart: "maku", Value: "broker.database.retentionSecret",
+	{ID: "databaseRetention", Component: "room-broker-retention", Chart: "maku-core", ValuesKey: "maku", Value: "broker.database.retentionSecret",
 		Default: "rooms-retention-dsn", Namespace: Release, Keys: uri, ReadAs: Env, Optional: true, Generated: GeneratedPostgres,
 		Doc: "The retention CronJob's DSN, as `rooms_retention`; without it no CronJob renders"},
-	{ID: "databaseCA", Component: "room-broker", Chart: "maku", Value: "broker.database.caSecret", Namespace: Release, Keys: caCrt, ReadAs: File,
+	{ID: "databaseCA", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.database.caSecret", Namespace: Release, Keys: caCrt, ReadAs: File,
 		MountPath: "/etc/room-broker/db-ca", Optional: true, Doc: "The database's CA, for `sslmode=verify-full&sslrootcert=/etc/room-broker/db-ca/ca.crt`"},
 	{ID: "databasePasswords", Component: "rooms-db (demo)", Chart: "agent-factory", Default: "rooms-db-passwords", Namespace: Release,
 		Keys:   []Key{{Name: "postgres", Required: true}, {Name: "rooms_owner", Required: true}, {Name: "rooms_broker", Required: true}, {Name: "rooms_retention", Required: true}},
 		ReadAs: Env, Generated: GeneratedPostgres, Doc: "The bundled Postgres's passwords (`postgres.enabled`, the demo only)"},
-	{ID: "brokerOIDC", Component: "room-broker", Chart: "maku", Value: "broker.oidc.existingSecret", Namespace: Release,
+	{ID: "brokerOIDC", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.oidc.existingSecret", Namespace: Release,
 		Keys: []Key{{Name: "web-client-id", Required: true, From: "broker.oidc.keys.web", Doc: "oauth2-proxy's client id"},
 			{Name: "cli-client-id", From: "broker.oidc.keys.cli", Doc: "maku's client id"},
 			{Name: "mcp-client-id", From: "broker.oidc.keys.mcp", Doc: "the direct MCP connection's client id (human.mcp.direct)"},
 			{Name: "project-id", From: "broker.oidc.keys.project", Doc: "the ZITADEL project id (preset zitadel)"}},
 		ReadAs: File, MountPath: "/etc/room-broker/oidc", Optional: true, Doc: "The OIDC client ids (ids, not secrets): `human.clientIDFile`, `roomctlClientIDFile`, `mcp.direct.clientIDFile`, `projectIDFile`"},
-	{ID: "githubLink", Component: "room-broker", Chart: "maku", Value: "broker.githubLink.existingSecret", Namespace: Release,
+	{ID: "githubLink", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.githubLink.existingSecret", Namespace: Release,
 		Keys: []Key{{Name: "client_id", Required: true, From: "broker.githubLink.keys.clientID"},
 			{Name: "client_secret", Required: true, From: "broker.githubLink.keys.clientSecret"}},
 		ReadAs: File, MountPath: "/etc/room-broker/github-link", Optional: true,
 		Doc: "The GitHub account link's OAuth client (`human.githubLink`): the factory App's, or an OAuth App's. Its state is bound by a per-flow nonce, so no key material is stored"},
-	{ID: "brokerChatSlackSigning", Component: "room-broker", Chart: "maku", Value: "broker.chat.providers.slack.signingSecret.existingSecret", Namespace: Release,
+	{ID: "brokerChatSlackSigning", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.chat.providers.slack.signingSecret.existingSecret", Namespace: Release,
 		Keys: []Key{{Name: "signing-secret", Required: true, From: "broker.chat.providers.slack.signingSecret.key",
 			Doc: "Slack App signing secret for Events API verification"}},
 		ReadAs: File, MountPath: "/etc/room-broker/chat-slack", Optional: true,
 		Doc: "Slack's signing secret, read by the broker alone under `broker.chat.providers.slack.transport: events` (never mounted in `maku-slack`)"},
-	{ID: "brokerTLS", Component: "room-broker", Chart: "maku", Value: "broker.tls.secretName", Default: "room-broker-tls", Namespace: Release,
+	{ID: "brokerTLS", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.tls.secretName", Default: "room-broker-tls", Namespace: Release,
 		Keys: tlsPair, ReadAs: File, MountPath: "/etc/room-broker/tls", Generated: GeneratedUmbrella, Doc: "The broker's :8443 serving pair"},
-	{ID: "brokerCA", Component: "run-controller", Chart: "maku", Value: "broker.tls.caSecretName", Default: "room-broker-ca", Namespace: Release,
+	{ID: "brokerCA", Component: "run-controller", Chart: "maku-core", ValuesKey: "maku", Value: "broker.tls.caSecretName", Default: "room-broker-ca", Namespace: Release,
 		Keys: caCrt, ReadAs: API, Generated: GeneratedUmbrella, Doc: "The CA of the broker's pair, which the run-controller hands each run's bridge"},
-	{ID: "factoryCA", Component: "room-broker", Chart: "maku", Value: "broker.factoryCA.secretName", Namespace: Release, Keys: caCrt, ReadAs: File,
+	{ID: "factoryCA", Component: "room-broker", Chart: "maku-core", ValuesKey: "maku", Value: "broker.factoryCA.secretName", Namespace: Release, Keys: caCrt, ReadAs: File,
 		MountPath: "/etc/room-broker/factory-ca", Optional: true, Doc: "The CA of the factory's API certificate (`factoryCAFile`); empty is the system roots"},
-	{ID: "runModel", Component: "run pods", Chart: "maku", Value: "runController.modelSecret", Default: "agent-model", Namespace: Runs,
+	{ID: "runModel", Component: "run pods", Chart: "maku-core", ValuesKey: "maku", Value: "runController.modelSecret", Default: "agent-model", Namespace: Runs,
 		Keys:   []Key{{Name: "base_url", Required: true}, {Name: "model", Required: true}, {Name: "api_key", Required: true}, {Name: "judge_model"}},
 		ReadAs: Env, Generated: GeneratedDemoModel, Doc: "The runs' model, in `runController.model.mode` secret"},
-	{ID: "runGit", Component: "run pods", Chart: "maku", Value: "runController.gitSecret", Namespace: Runs,
+	{ID: "runGit", Component: "run pods", Chart: "maku-core", ValuesKey: "maku", Value: "runController.gitSecret", Namespace: Runs,
 		Keys: []Key{{Name: "token", Required: true}}, ReadAs: Env, Optional: true,
 		Doc: "A laptop's one PAT, which every role mounts (demo-only: `demoValues`). Unset, each run mounts its own token, which the factory mints"},
 	{ID: "factoryApp", Component: "agent-factory", Chart: "maku-factory", Value: "apps.factory.existingSecret",
@@ -238,9 +238,9 @@ func Table() string {
 // ExternalSecrets.
 func Template() (string, error) { return template("afumbrella.seams", "") }
 
-// MakuTemplate is charts/maku/templates/_seams.tpl: the maku chart's own seams, for its preflight's
+// MakuTemplate is charts/maku-core/templates/_seams.tpl: the maku chart's own seams, for its preflight's
 // Secret checks (v4 D24), whose names the chart resolves from its own values.
-func MakuTemplate() (string, error) { return template("ap.seams", "maku") }
+func MakuTemplate() (string, error) { return template("ap.seams", "maku-core") }
 
 // template is a define named name holding the seams of chart ("" is all), as JSON.
 func template(name, chart string) (string, error) {

@@ -1,5 +1,5 @@
 apiVersion: v2
-name: maku
+name: maku-core
 description: "The agent platform in one chart: the room broker and the run controller."
 type: application
 # Set by `helm package --version` from the tag (release) or the PR pre-release.
