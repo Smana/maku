@@ -1,0 +1,134 @@
+{
+ "items": [
+  {
+   "id": "codex-00000000",
+   "kind": "MessageEvent",
+   "source": "user",
+   "llm_message": {
+    "content": [
+     {
+      "type": "text",
+      "text": "the task"
+     }
+    ]
+   }
+  },
+  {
+   "id": "codex-00000001",
+   "kind": "ActionEvent",
+   "source": "agent",
+   "tool_name": "shell",
+   "tool_call_id": "c1",
+   "action": {
+    "command": "echo hi > made"
+   }
+  },
+  {
+   "id": "codex-00000002",
+   "source": "environment",
+   "tool_name": "shell",
+   "tool_call_id": "c1",
+   "kind": "ObservationEvent",
+   "observation": {
+    "content": [
+     {
+      "type": "text",
+      "text": ""
+     }
+    ],
+    "is_error": false
+   }
+  },
+  {
+   "id": "codex-00000004",
+   "kind": "ActionEvent",
+   "source": "agent",
+   "tool_name": "shell",
+   "tool_call_id": "c2",
+   "action": {
+    "command": "git push --force"
+   }
+  },
+  {
+   "id": "codex-00000005",
+   "source": "environment",
+   "tool_name": "shell",
+   "tool_call_id": "c2",
+   "kind": "UserRejectObservation",
+   "rejection_reason": "not on this branch"
+  },
+  {
+   "id": "codex-00000007",
+   "kind": "ActionEvent",
+   "source": "agent",
+   "tool_name": "patch",
+   "tool_call_id": "c3",
+   "action": {
+    "path": "/workspace/repo/a.txt",
+    "changes": [
+     {
+      "path": "/workspace/repo/a.txt",
+      "kind": "add",
+      "diff": "hello\n"
+     }
+    ]
+   }
+  },
+  {
+   "id": "codex-00000008",
+   "source": "environment",
+   "tool_name": "patch",
+   "tool_call_id": "c3",
+   "kind": "ObservationEvent",
+   "observation": {
+    "content": [
+     {
+      "type": "text",
+      "text": "applied"
+     }
+    ],
+    "is_error": false
+   }
+  },
+  {
+   "id": "codex-00000010",
+   "kind": "ActionEvent",
+   "source": "agent",
+   "tool_name": "platform_echo",
+   "tool_call_id": "c4",
+   "action": {
+    "text": "hi"
+   }
+  },
+  {
+   "id": "codex-00000011",
+   "source": "environment",
+   "tool_name": "platform_echo",
+   "tool_call_id": "c4",
+   "kind": "ObservationEvent",
+   "observation": {
+    "content": [
+     {
+      "type": "text",
+      "text": "echo: hi"
+     }
+    ],
+    "is_error": false
+   }
+  },
+  {
+   "id": "codex-00000013",
+   "kind": "MessageEvent",
+   "source": "agent",
+   "llm_message": {
+    "content": [
+     {
+      "type": "text",
+      "text": "done"
+     }
+    ]
+   }
+  }
+ ],
+ "next_page_id": null
+}

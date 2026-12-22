@@ -102,6 +102,7 @@ func (e *StatusError) Error() string {
 const (
 	HarnessOpenHands = harness.OpenHands
 	HarnessOpenCode  = harness.OpenCode
+	HarnessCodex     = harness.Codex
 )
 
 // HarnessAPI is the loopback client interface the bridge, confirmer and
@@ -124,11 +125,11 @@ type HarnessAPI interface {
 
 var _ HarnessAPI = (*Harness)(nil)
 
-// NewHarnessForKind constructs the loopback adapter for kind ("" or
-// "openhands", or "opencode"). Unknown harness names fail closed.
+// NewHarnessForKind constructs the loopback adapter for kind, "" being OpenHands. Unknown harness
+// names fail closed.
 func NewHarnessForKind(kind, base, conversationID string) (HarnessAPI, error) {
 	switch kind {
-	case "", HarnessOpenHands:
+	case "", HarnessOpenHands, HarnessCodex: // codex_driver.py serves agent-server's routes
 		return NewHarness(base, conversationID), nil
 	case HarnessOpenCode:
 		return NewOpenCodeHarness(base, DefaultOpenCodeSessionFile), nil
