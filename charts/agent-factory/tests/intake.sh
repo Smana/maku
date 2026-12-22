@@ -606,10 +606,12 @@ if [[ $HARNESS == codex ]]; then
     local task run
     for _ in $(seq 90); do
       task=$(kubectl get tasks.maku.ogenki.io -A -o json | jq -r --argjson n "$1" '[.items[] | select(.spec.issue == $n)][0].metadata.name // empty')
-      run=$(kubectl -n agents get agentruns.maku.ogenki.io -l "agents.ogenki.io/task=$task" -o json |
-        jq -r '.items | sort_by(.metadata.creationTimestamp) | .[0].metadata.name // empty')
-      if [[ -n $task && $run =~ ^run-[a-z2-7]{8}$ ]]; then printf '%s\n' "$run"; return 0; fi
-      sleep 2
+      if [[ -n $task ]]; then
+        run=$(kubectl -n agents get agentruns.maku.ogenki.io -l "agents.ogenki.io/task=$task" -o json |
+          jq -r '.items | sort_by(.metadata.creationTimestamp) | .[0].metadata.name // empty')
+        if [[ $run =~ ^run-[a-z2-7]{8}$ ]]; then printf '%s\n' "$run"; return 0; fi
+      fi
+      sleep 1
     done
     die "issue #$1 started no run"
   }
@@ -618,8 +620,17 @@ if [[ $HARNESS == codex ]]; then
   step "H1: a Codex session through the gateway, its egress limited to the gateway, completes"
   issue=$(new_issue 'docs: the Codex session' "$issue_body")
   run=$(run_of_issue "$issue")
-  kubectl -n agents wait --for=condition=Ready "pod/$run" --timeout=180s >/dev/null || true # it may already be over
-  kubectl -n agents logs -f "$run" -c harness --pod-running-timeout=180s >"$work/codex.log" 2>&1 || true
+  # Attach directly instead of waiting for Ready: the probe finishes in ~1s and run-controller
+  # deletes completed pods soon after, before a readiness probe can succeed.
+  for _ in $(seq 90); do
+    if kubectl -n agents logs -f "$run" -c harness --pod-running-timeout=180s >"$work/codex.log" 2>&1 && [[ -s $work/codex.log ]]; then
+      break
+    fi
+    if [[ -n $(run_field "$run" '.status.phase | select(. == "Succeeded" or . == "Failed")') ]] && ! kubectl -n agents get pod "$run" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
   grep -qx 'codex-probe: turn completed' "$work/codex.log" || { cat "$work/codex.log" >&2; die 'the Codex session did not complete'; }
   got=$(curl_stub "$stub_url/__received" | jq -c '[.[] | select(.path == "/v1/responses")] | last')
   jq -e --arg auth "$key_digest" '.model == "stub-responses" and .authorization == $auth' <<<"$got" >/dev/null ||
