@@ -43,13 +43,13 @@ func Rules(r *v1alpha1.AgentRun, runID string) string {
 		}
 		out += rule2 + rule3 +
 			fmt.Sprintf("4. Every commit carries the trailer \"Agent-Run: %s\". The commit hook adds it.\n"+
-				"5. Never modify .github/workflows/, .github/chainguard/ or .github/agent-factory.yaml.\n", runID)
+				"5. Never modify .github/workflows/, .github/chainguard/, .github/maku.yaml or .github/agent-factory.yaml.\n", runID)
 		if rule6 := outputsRule(outputs); rule6 != "" {
 			out += "6. " + rule6 + "\n"
 		}
 	} else {
 		out += "2. Your repository access is read-only. Do not push. Your final message is your report.\n" +
-			"3. Never modify .github/workflows/, .github/chainguard/ or .github/agent-factory.yaml.\n"
+			"3. Never modify .github/workflows/, .github/chainguard/, .github/maku.yaml or .github/agent-factory.yaml.\n"
 		n := 4
 		if rule4 := outputsRule(outputs); rule4 != "" && s.Role == "tester" { // the tester is served the output tools too
 			out += fmt.Sprintf("%d. %s\n", n, rule4)

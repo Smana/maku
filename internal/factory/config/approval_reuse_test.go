@@ -105,6 +105,22 @@ func TestApprovalReuseValidation(t *testing.T) {
         maxPushes: 2`,
 			wantErr: "matches a gate path",
 		},
+		"matches maku.yaml": {
+			approveToMerge: true,
+			block: `      approvalReuse:
+        ciFixPaths: ['^\.github/maku\.yaml$']
+        maxLines: 40
+        maxPushes: 2`,
+			wantErr: "matches a gate path",
+		},
+		"matches a note under .github/maku": {
+			approveToMerge: true,
+			block: `      approvalReuse:
+        ciFixPaths: ['^\.github/maku/']
+        maxLines: 40
+        maxPushes: 2`,
+			wantErr: "matches a gate path",
+		},
 		"matches workflows": {
 			approveToMerge: true,
 			block: `      approvalReuse:

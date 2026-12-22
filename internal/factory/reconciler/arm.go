@@ -20,8 +20,8 @@ import (
 	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/grant"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/skillscan"
-	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/factory/upkeep"
 	"github.com/Smana/maku/internal/skills"
 )
@@ -247,6 +247,9 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	human := func(reason, matched string) ArmDecision {
 		return withIntegrationHold(in.Integration, ArmDecision{Verdict: "human", Reason: reason, Matched: matched, Rows: rows})
 	}
+	if in.DiffRead && touchesPolicyFile(in.Stats) {
+		return human(reasonGatePath, class) // no agent pull request changes who owns a repository or its policy
+	}
 	// No agent pull request changes a run skill (D22), whatever its class's policy: a skill
 	// request's always reads skill_path (R4). A routine-bound skill reads upkeep_path below.
 	if in.DiffRead && touchesSkills(in.Stats) && !touchesUpkeepPath(rc, in.Stats) {
@@ -389,6 +392,9 @@ func judge(in ArmInputs, rc *config.Repository, name string, cl config.Class, ro
 // list there (D11). It applies once, to the final decision, so no variant of an any-branch class
 // can arm over a gate path. The reconciler reads an approved head's diff whenever policy-bot is off.
 func withGatePath(d ArmDecision, in ArmInputs, rc *config.Repository, extra []string) ArmDecision {
+	if d.Verdict == "arm" && in.DiffRead && touchesPolicyFile(in.Stats) { // under policy-bot too
+		return ArmDecision{Verdict: "human", Reason: reasonGatePath, Matched: "gate", Rows: d.Rows}
+	}
 	if d.Verdict == "arm" && d.Reason == "maintainer_approved" && in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return ArmDecision{Verdict: "human", Reason: "upkeep_path", Matched: "gate", Rows: d.Rows}
 	}
@@ -405,7 +411,7 @@ func withGatePath(d ArmDecision, in ArmInputs, rc *config.Repository, extra []st
 	if len(protected) == 0 || filefence.ProtectedFiles(config.Class{ProtectedFiles: protected}, in.Stats) == "" {
 		return d
 	}
-	return ArmDecision{Verdict: "human", Reason: "gate_path", Matched: "gate", Rows: d.Rows}
+	return ArmDecision{Verdict: "human", Reason: reasonGatePath, Matched: "gate", Rows: d.Rows}
 }
 
 // byHandUpFront is D18: a decision that would ask for an approval is first held to the paths no
@@ -900,11 +906,23 @@ func adoptEvidence(in ArmInputs, cl config.Class) string {
 	return ""
 }
 
+// reasonGatePath hands a head to a person because a path in its diff is one no agent merges.
+const reasonGatePath = "gate_path"
+
+// touchesPolicyFile is true when a changed file, or the path it was renamed from, is the ownership
+// file under either of its names: it says which factory owns the repository and what may merge
+// alone. An added file counts: the name a repository does not use yet is a second policy.
+func touchesPolicyFile(stats []forge.FileStat) bool {
+	return slices.ContainsFunc(stats, func(f forge.FileStat) bool {
+		return repopath.IsFile(f.Path) || repopath.IsFile(f.Previous)
+	})
+}
+
 // touchesSteering is true when a changed file, or the path it was renamed from, is under the
-// steering notes' directory.
+// steering notes' directory, under either of its names, or replaces that directory.
 func touchesSteering(stats []forge.FileStat) bool {
 	return slices.ContainsFunc(stats, func(f forge.FileStat) bool {
-		return strings.HasPrefix(f.Path, steering.Dir) || strings.HasPrefix(f.Previous, steering.Dir)
+		return repopath.Under(f.Path, "steering/") || repopath.Under(f.Previous, "steering/")
 	})
 }
 

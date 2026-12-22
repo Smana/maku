@@ -104,6 +104,11 @@ Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker
 `Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`: a
 status field only, but an older CRD drops what the factory writes there.
 
+- **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
+  allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
+  `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
+  a `CODEOWNERS` that lists `.github/agent-factory.yaml` or `.github/agent-factory/`, add
+  `.github/maku.yaml` and `.github/maku/` beside them now: a later release reads those names.
 - **Promotion under repository authority.** On a repository under `classAuthority: repository`, a
   shadow policy is now promoted, and a demoted one lifted, through a one-line pull request maku opens
   and a maintainer merges unchanged

@@ -1688,7 +1688,7 @@ func (r *Reconciler) mergeGreenRevert(ctx context.Context, cfg *config.Config, t
 		return false, nil
 	case err != nil:
 		return false, err
-	case touchesSkills(diff.Files):
+	case touchesSkills(diff.Files), touchesPolicyFile(diff.Files):
 		return false, nil
 	}
 	// D11: the merger's own merge carries maku/merge-gate's success, so the status is accurate

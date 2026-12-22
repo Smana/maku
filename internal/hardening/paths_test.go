@@ -17,7 +17,7 @@ func TestFloor(t *testing.T) {
 	}
 	for _, f := range []string{
 		".github/workflows/ci.yaml", ".github/CODEOWNERS", ".github/chainguard/agent-implementer.sts.yaml",
-		".github/agent-factory.yaml", ".gitlab-ci.yml", "Taskfile.yml", "taskfile.yaml", "taskfile.dist.yml",
+		".github/agent-factory.yaml", ".github/maku.yaml", ".github/maku/steering/docs.md", ".gitlab-ci.yml", "Taskfile.yml", "taskfile.yaml", "taskfile.dist.yml",
 		"taskfile.dist.yaml", "sub/taskfile.dist.yml", "Makefile", "GNUmakefile", "sub/GNUmakefile",
 		"makefile", "sub/makefile", ".pre-commit-config.yaml",
 		"AGENTS.md", "docs/AGENTS.md", "a/b/CLAUDE.md", "GEMINI.md", ".agents/skills/x/SKILL.md",

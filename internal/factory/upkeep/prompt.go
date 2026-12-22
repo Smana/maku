@@ -15,6 +15,7 @@ import (
 
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/skills"
 )
 
@@ -144,7 +145,7 @@ func IsProtectedPath(path string, boundSkills []string) bool {
 	if path == "" {
 		return false
 	}
-	if path == strings.TrimSuffix(PromptDir, "/") || strings.HasPrefix(path, PromptDir) {
+	if repopath.Under(path, "upkeep/") {
 		return true
 	}
 	for _, sk := range boundSkills {
