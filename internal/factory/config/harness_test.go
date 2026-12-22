@@ -63,3 +63,48 @@ func TestTreatmentModelValidation(t *testing.T) {
 		})
 	}
 }
+
+// H5: a harness the config names has its image, a preset names an alias, and OpenHands stays.
+func TestRunsHarnessesValidation(t *testing.T) {
+	const def = "defaults: {dataClass: public, predictedClass: review}"
+	withDefault := func(h string) string {
+		return strings.Replace(good, def, "defaults: {dataClass: public, predictedClass: review, harness: "+h+"}", 1)
+	}
+	for name, c := range map[string]struct{ yaml, want string }{
+		"unset serves the two before it":   {withDefault("opencode"), ""},
+		"unset does not serve codex":       {withDefault("codex"), "defaults.harness codex needs its image: set maku's runController.images.codex and add codex to runs.harnesses"},
+		"named":                            {withDefault("codex") + "\nruns: {harnesses: [openhands, codex]}\n", ""},
+		"the treatment harness not named":  {good + "\nruns: {harnesses: [openhands, opencode]}\nevaluation: {treatmentHarness: codex}\n", "evaluation.treatmentHarness codex needs its image"},
+		"a default the list leaves out":    {withDefault("opencode") + "\nruns: {harnesses: [openhands, codex]}\n", "defaults.harness opencode needs its image"},
+		"the fallback left out":            {good + "\nruns: {harnesses: [codex]}\n", "runs.harnesses must hold openhands"},
+		"an unknown harness":               {good + "\nruns: {harnesses: [openhands, vim]}\n", `runs.harnesses: "vim" is not openhands, opencode or codex`},
+		"presets":                          {good + "\nruns: {aliasPresets: {public: {tier-standard: openai}, internal: {tier-standard: anthropic}}}\n", ""},
+		"a preset of an unknown alias":     {good + "\nruns: {aliasPresets: {public: {gpt: openai}}}\n", `runs.aliasPresets.public: "gpt" is not a gateway alias`},
+		"a preset of an unknown dataclass": {good + "\nruns: {aliasPresets: {secret: {tier-standard: openai}}}\n", `runs.aliasPresets: "secret" is not public or internal`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(c.yaml))
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Fatalf("err %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestHarnessCannot(t *testing.T) {
+	c := &Config{Runs: Runs{AliasPresets: map[string]map[string]string{"public": {"tier-standard": "openai"}, "internal": {"tier-standard": "anthropic"}}}}
+	for _, k := range []struct {
+		harness, class, model string
+		want                  bool
+	}{
+		{HarnessOpenCode, "public", "gemini-standard", true}, {HarnessOpenCode, "public", "gemini-light", true},
+		{HarnessOpenCode, "public", "mistral-standard", false}, {HarnessOpenCode, "public", "agent-default", false},
+		{HarnessCodex, "public", "tier-standard", false}, {HarnessCodex, "internal", "tier-standard", true},
+		{HarnessCodex, "public", "tier-light", true}, {HarnessCodex, "public", "kimi-frontier", true},
+		{HarnessOpenHands, "public", "gemini-standard", false}, {"", "public", "gemini-standard", false},
+	} {
+		if got := c.HarnessCannot(k.harness, k.class, k.model); got != k.want {
+			t.Errorf("HarnessCannot(%q, %q, %q) = %v", k.harness, k.class, k.model, got)
+		}
+	}
+}

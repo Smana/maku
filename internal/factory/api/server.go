@@ -37,6 +37,7 @@ import (
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/factory/upkeep"
 	"github.com/Smana/maku/internal/hardening"
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/tlsreload"
 )
@@ -517,7 +518,8 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		}
 		branch = "agent/" + in.RoomRef // a room's runs share one branch (C3)
 		// v2 suspend: only an attended room has a human whose approval a run may wait on.
-		suspendable = attended && cfg.Sandbox.Suspend.Enabled
+		h, _ := harness.ByName(in.Harness)
+		suspendable = attended && cfg.Sandbox.Suspend.Enabled && !h.Ephemeral
 	}
 	// R37 (owner default): internal data and triagers are the admins'. After the room checks
 	// so a member naming the wrong class for a room they cannot enter learns that first, and
@@ -650,6 +652,10 @@ func validateWith(in RunRequest, cfg *config.Config) string {
 		return "bad_model"
 	case in.Harness != "" && !config.ValidHarness(in.Harness):
 		return "bad_harness"
+	case in.Harness != "" && cfg != nil && !cfg.ServesHarness(in.Harness):
+		return "harness_not_configured"
+	case in.Harness != "" && in.Model != "" && cfg != nil && cfg.HarnessCannot(in.Harness, in.DataClass, in.Model):
+		return "harness_cannot_use_model"
 	case in.DataClass == "internal" && config.PublicOnly(in.Model): // Moonshot processes in China, Mistral in the EU (F4)
 		return "provider_alias_is_public_only"
 	case in.MaxTokens < 0 || in.MaxTokens > config.RunTokenCeiling:

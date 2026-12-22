@@ -734,6 +734,7 @@ type Unserved struct {
 const (
 	HarnessOpenHands = harness.OpenHands
 	HarnessOpenCode  = harness.OpenCode
+	HarnessCodex     = harness.Codex
 )
 
 // ValidHarness reports whether h is a supported harness name.
@@ -1208,6 +1209,13 @@ type Runs struct {
 	// it (GW10). It lifts the refusals of loops.<class>.models and loops.<class>.split there. The
 	// run-controller's model.mode gateway is what makes it true; the umbrella checks they agree.
 	GatewayIdentity bool `json:"gatewayIdentity,omitempty"`
+	// Harnesses are the harnesses whose image the run-controller has (runController.images): a label,
+	// a config key or a request naming another is refused. Unset, the two that came before this key.
+	Harnesses []string `json:"harnesses,omitempty"`
+	// AliasPresets is the gateway provider preset behind each alias, by data class, for a harness that
+	// cannot call every provider. The umbrella checks it against maku-gateway's aliases. An alias it
+	// omits has the preset ProviderOf knows, or none.
+	AliasPresets map[string]map[string]string `json:"aliasPresets,omitempty"`
 }
 
 // MeterThrottle reads the gateway's 429s from meter.url (GW10).
@@ -1782,11 +1790,58 @@ func IsAlias(model string) bool {
 // agent-gateway: moonshot, mistral, vertex); "" for a C5 name or an unknown alias.
 func ProviderOf(model string) string { return providerModels()[model].provider }
 
-// OpenCodeCannot reports whether the OpenCode harness cannot run model (harness.All says why). A
-// task resolved to OpenCode on one runs on OpenHands.
-func OpenCodeCannot(model string) bool {
-	h, _ := harness.ByName(HarnessOpenCode)
-	return !h.CanCall(ProviderOf(model))
+// ServesHarness reports whether a task may run on the harness called name here: its image is
+// configured (runs.harnesses).
+func (c *Config) ServesHarness(name string) bool {
+	if len(c.Runs.Harnesses) == 0 {
+		return name == HarnessOpenHands || name == HarnessOpenCode
+	}
+	return slices.Contains(c.Runs.Harnesses, name)
+}
+
+// HarnessCannot reports whether the harness called name cannot call model for dataClass
+// (harness.All says why); "" is the claim's own default, which this cannot judge.
+func (c *Config) HarnessCannot(name, dataClass, model string) bool {
+	h, ok := harness.ByName(name)
+	return ok && !h.CanCall(cmp.Or(c.Runs.AliasPresets[dataClass][model], ProviderOf(model)))
+}
+
+// HarnessInstead is the harness of a task whose own cannot call model: the default, else OpenHands,
+// which calls every provider.
+func (c *Config) HarnessInstead(dataClass, model string) string {
+	if d := c.DefaultHarness(); !c.HarnessCannot(d, dataClass, model) {
+		return d
+	}
+	return HarnessOpenHands
+}
+
+// validateHarnesses: a harness the config names has its image, and an alias preset names an alias.
+func (c *Config) validateHarnesses(bad func(string, ...any)) {
+	for _, name := range c.Runs.Harnesses {
+		if !ValidHarness(name) {
+			bad("runs.harnesses: %q is not %s", name, harness.OneOf())
+		}
+	}
+	if len(c.Runs.Harnesses) > 0 && !slices.Contains(c.Runs.Harnesses, HarnessOpenHands) {
+		bad("runs.harnesses must hold %s, which runs what another harness cannot", HarnessOpenHands)
+	}
+	for _, f := range []struct{ key, name string }{
+		{"defaults.harness", c.Defaults.Harness}, {"evaluation.treatmentHarness", c.Evaluation.TreatmentHarness},
+	} {
+		if h, ok := harness.ByName(f.name); ok && !c.ServesHarness(f.name) {
+			bad("%s %s needs its image: set maku's runController.images.%s and add %s to runs.harnesses", f.key, f.name, h.ImageKey, f.name)
+		}
+	}
+	for _, class := range slices.Sorted(maps.Keys(c.Runs.AliasPresets)) {
+		if class != "public" && class != "internal" {
+			bad("runs.aliasPresets: %q is not public or internal", class)
+		}
+		for _, alias := range slices.Sorted(maps.Keys(c.Runs.AliasPresets[class])) {
+			if !IsAlias(alias) {
+				bad("runs.aliasPresets.%s: %q is not a gateway alias", class, alias)
+			}
+		}
+	}
 }
 
 // PublicOnly reports whether model is a provider alias, which only a public run may name.
@@ -2443,6 +2498,7 @@ func (c *Config) Validate() error {
 	if c.Defaults.Harness != "" && !ValidHarness(c.Defaults.Harness) {
 		bad("defaults.harness %q is not %s", c.Defaults.Harness, harness.OneOf())
 	}
+	c.validateHarnesses(bad)
 	if c.Triage.ControlPercent < 0 || c.Triage.ControlPercent > 100 {
 		bad("triage.controlPercent must be 0..100")
 	}

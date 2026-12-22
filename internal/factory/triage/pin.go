@@ -105,7 +105,7 @@ func ResolveHarnessPin(cfg *config.Config, repo string, labels []LabelPin, field
 	switch {
 	case !maintainer:
 		pin.Refused = intake.NotMaintainer
-	case !config.ValidHarness(pin.Name):
+	case !cfg.ServesHarness(pin.Name):
 		pin.Refused = intake.ProfileUnknown
 	}
 	return pin
