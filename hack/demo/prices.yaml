@@ -1,0 +1,11 @@
+# What a few models cost, in dollars per million tokens, for the demo's dollar cap (task demo).
+# Keyed by the host of MODEL_BASE_URL and the exact model name: task demo never guesses from a similar one.
+# One price per line, in this shape: hack/demo/lib.sh reads it with awk, since the demo needs no yq.
+# Where a provider has several rates (peak hours), the dearest: a cap may stop a run early, never late.
+# To add one: copy the figures from the provider's own page, link it, and date the day you read it.
+- {host: api.deepseek.com, model: deepseek-flash, input: 0.30, cacheRead: 0.006, output: 1.20, checked: 2026-12-22, source: "https://api-docs.deepseek.com/quick_start/pricing"}
+- {host: api.deepseek.com, model: deepseek-v4-pro, input: 1.32, cacheRead: 0.044, output: 3.96, checked: 2026-12-22, source: "https://api-docs.deepseek.com/quick_start/pricing"}
+- {host: api.openai.com, model: gpt-5.4-mini, input: 0.75, cacheRead: 0.075, output: 4.50, checked: 2026-12-22, source: "https://developers.openai.com/api/docs/pricing"}
+- {host: api.z.ai, model: glm-5.3, input: 1.40, cacheRead: 0.26, output: 4.40, checked: 2026-12-22, source: "https://docs.z.ai/guides/overview/pricing"}
+- {host: api.z.ai, model: glm-5.3-flash, input: 0.15, cacheRead: 0.03, output: 0.50, checked: 2026-12-22, source: "https://docs.z.ai/guides/overview/pricing"}
+- {host: api.z.ai, model: glm-5.4, input: 1.40, cacheRead: 0.26, output: 4.40, checked: 2026-12-22, source: "https://docs.z.ai/guides/overview/pricing"}

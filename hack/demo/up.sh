@@ -8,6 +8,10 @@
 # Environment, then .env, for every variable below; the six asked ones (MODEL_BASE_URL, MODEL_NAME,
 # MODEL_API_KEY, DEMO_REPO, DEMO_LOGIN, DEMO_SLUG) then fall back to the answers of an earlier run, else ask:
 #   MODEL_BASE_URL MODEL_NAME MODEL_API_KEY   an OpenAI-compatible model
+#   DEMO_MAX_USD=1                            what one run may spend, in dollars; a task gets three times that
+#   MODEL_PRICE_INPUT MODEL_PRICE_OUTPUT      the model's price in dollars per million tokens, and MODEL_PRICE_CACHE_READ
+#                                             (default: the input price); else hack/demo/prices.yaml, else asked, else no
+#                                             dollar cap: the runs keep their token limits. Kept for this host and model
 #   DEMO_REPO=owner/name                      your repository (public); created from Smana/maku-demo
 #   GITHUB_APP_ID GITHUB_APP_KEY_FILE         an existing App (with DEMO_SLUG): skips the browser
 #   CLUSTER=k3d|kind|current                  default k3d if installed, else kind
@@ -41,7 +45,8 @@ ROOT="$PWD"
 . hack/demo/lib.sh
 demo_env_load "$ROOT/.env" MODEL_BASE_URL MODEL_NAME MODEL_API_KEY DEMO_REPO DEMO_LOGIN DEMO_SLUG \
   GITHUB_APP_ID GITHUB_APP_KEY_FILE CLUSTER MAKU_VERSION DEMO_LIVE DEMO_NO_GH DEMO_CONFIRM_CONTEXT \
-  K3S_IMAGE KIND_NODE_IMAGE DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA
+  K3S_IMAGE KIND_NODE_IMAGE DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA \
+  DEMO_MAX_USD MODEL_PRICE_INPUT MODEL_PRICE_CACHE_READ MODEL_PRICE_OUTPUT
 
 DEMO_DIR="$ROOT/.demo"
 # The settings an earlier run kept: the environment and .env still win.
@@ -53,7 +58,10 @@ DEMO_VALUES_EXTRA="${DEMO_VALUES_EXTRA:-none}"
 demo_ci_app_id_valid "$DEMO_CI_APP_ID" || { echo "DEMO_CI_APP_ID must be digits only (a GitHub App id), not '$DEMO_CI_APP_ID'" >&2; exit 1; }
 [[ $DEMO_SKILL_SCAN == 0 || $DEMO_SKILL_SCAN == 1 ]] || { echo "DEMO_SKILL_SCAN is 0 or 1, not '$DEMO_SKILL_SCAN'" >&2; exit 1; }
 [[ $DEMO_VALUES_EXTRA == none || -r $DEMO_VALUES_EXTRA ]] || { echo "DEMO_VALUES_EXTRA '$DEMO_VALUES_EXTRA' is not readable (none drops it)" >&2; exit 1; }
-export DEMO_SKILL_SCAN
+DEMO_MAX_USD="${DEMO_MAX_USD:-1}"
+demo_max_usd_valid "$DEMO_MAX_USD" || { echo "DEMO_MAX_USD is what one run may spend, in dollars above 0, such as 1 or 0.02, not '$DEMO_MAX_USD'" >&2; exit 1; }
+export DEMO_SKILL_SCAN DEMO_MAX_USD
+PRICES=hack/demo/prices.yaml
 NS=maku
 NAME=maku-demo
 K3S_IMAGE="${K3S_IMAGE:-rancher/k3s:v1.35.0-k3s1}"
@@ -144,6 +152,54 @@ model() {
   resolve MODEL_NAME "Model name"
   resolve MODEL_API_KEY "Model API key (not echoed)" secret
   demo_state_mark "$DEMO_DIR" model
+  took
+}
+
+# price: what the model costs, for the runs' cap in dollars. Sets DEMO_PRICE ("INPUT CACHE_READ OUTPUT";
+# empty: no dollar cap), PRICE_CHECKED (the day it was read, or "yours") and NO_CAP_WHY. An unknown price
+# never stops the demo: the runs keep their token limits, and the closing message says so.
+price() {
+  step "price"
+  local host='' picked from in cache out a p
+  DEMO_PRICE='' PRICE_CHECKED='' NO_CAP_WHY=''
+  read -r host < <(demo_provider "$MODEL_BASE_URL") || die "MODEL_BASE_URL is not an http(s) URL"
+  picked=$(demo_price_pick "$PRICES" "$host" "$MODEL_NAME" "$(demo_env_get DEMO_PRICE_SAVED "$DEMO_DIR/answers.env")") || exit 1
+  read -r from in cache out PRICE_CHECKED <<<"$picked"
+  if [[ $from == list ]]; then
+    echo "    $MODEL_NAME on $host: \$$in in, \$$cache cached, \$$out out per million tokens ($PRICES, checked $PRICE_CHECKED)"
+    if interactive; then
+      read -rp "    Press Enter to use it, or type n to give your own: " a
+      [[ -z $a ]] || from=ask
+    fi
+  fi
+  if [[ $from == ask ]] && interactive; then
+    echo "    What does $MODEL_NAME cost, in dollars per million tokens? It sets the runs' cap in dollars."
+    read -rp "    Input price (Enter alone: no dollar cap, the token limits only): " in
+    if [[ -z $in ]]; then
+      from=none
+      DEMO_PRICE_SAVED="$host $MODEL_NAME none"
+      save_answer DEMO_PRICE_SAVED
+    else
+      read -rp "    Output price: " out
+      read -rp "    Cached input price (Enter: the input price): " cache
+      cache=${cache:-$in}
+      for p in "$in" "$cache" "$out"; do
+        demo_price_valid "$p" || die "'$p' is not a price in dollars per million tokens, such as 0.27: run task demo again"
+      done
+      from=typed PRICE_CHECKED=yours
+    fi
+  fi
+  case $from in
+  none | ask)
+    PRICE_CHECKED='' NO_CAP_WHY="no price for $MODEL_NAME"
+    echo "    $NO_CAP_WHY: the runs are capped in tokens, not in dollars (MODEL_PRICE_INPUT and MODEL_PRICE_OUTPUT set one)" ;;
+  *)
+    DEMO_PRICE="$in $cache $out"
+    # shellcheck disable=SC2034 # save_answer reads it by name
+    DEMO_PRICE_SAVED="$host $MODEL_NAME $DEMO_PRICE $PRICE_CHECKED"
+    save_answer DEMO_PRICE_SAVED
+    echo "    a run stops at \$$(demo_usd "$DEMO_MAX_USD"), a task at \$$(demo_usd "$DEMO_MAX_USD" 3) (DEMO_MAX_USD)" ;;
+  esac
   took
 }
 
@@ -444,7 +500,6 @@ install_chart() {
   kc wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/agentgatewaybackends.agentgateway.dev --timeout=120s >/dev/null
   DEMO_ISSUER=$(kc get --raw /.well-known/openid-configuration | jq -r .issuer) || die "the cluster's ServiceAccount issuer could not be read"
   export DEMO_SHADOW DEMO_REPO DEMO_LOGIN MODEL_BASE_URL MODEL_NAME DEMO_ISSUER
-  demo_render_values "$DEMO_DIR/values.yaml" "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID"
   local crds_chart="charts/agent-factory-crds" af_chart="charts/agent-factory" demo_vals="charts/agent-factory/values-demo.yaml"
   if [[ ${CHART_SOURCE:-local} == oci ]]; then
     local oci_dir="$DEMO_DIR/charts/$v" cv="${v#v}"
@@ -462,6 +517,13 @@ install_chart() {
   else
     hl dependency build "$af_chart" >/dev/null
   fi
+  # A release from before the usage store refuses a price: its demo has no meter.
+  if [[ -n $DEMO_PRICE ]] && ! demo_chart_meters "$af_chart"; then
+    warn "maku $v has no usage store in its demo: no dollar cap, the runs keep their token limits"
+    DEMO_PRICE='' NO_CAP_WHY="maku $v has no usage store"
+  fi
+  export DEMO_PRICE
+  demo_render_values "$DEMO_DIR/values.yaml" "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID"
   # The CRD chart first. A demo cluster from before it holds the CRDs from the subcharts' crds/:
   # hand them to the af-crds release (docs/upgrading.md), which is a no-op once they are its own.
   local crds
@@ -501,6 +563,8 @@ install_chart() {
   rollout sts/rooms-db
   rollout deploy/room-broker
   rollout deploy/run-controller
+  # The usage store: a release from before it has none, and DEMO_VALUES_EXTRA may turn it off.
+  if kc -n "$NS" get deploy demo-metrics >/dev/null 2>&1; then rollout deploy/demo-metrics; fi
   FACTORY_OK=0
   local i
   for ((i = 0; i < 40; i++)); do
@@ -555,23 +619,29 @@ next_step() {
     [[ -n $issue ]] || warn "could not look up the issue to label: use the issues page"
   fi
   [[ -n $issue ]] || issue="https://github.com/$DEMO_REPO/issues"
+  local gate="The merge gate will say on it whether it would have merged:
+this type of change is in shadow, so you merge.
+To let it merge for real, run:  DEMO_LIVE=1 task demo"
+  [[ $DEMO_SHADOW == true ]] || gate="This type of change is live: the merge gate merges it once every check passes.
+To take that back, run:  DEMO_LIVE=0 task demo"
   cat <<MSG
 
 ==> ready ($((SECONDS - T0))s in all)
 
   Room page:   http://localhost:$PORT
+$(demo_spending "$MODEL_NAME" "$DEMO_PRICE" "$PRICE_CHECKED" "$DEMO_MAX_USD" "$NO_CAP_WHY")
   Label this issue factory/ready:  $issue
 
-You will see the factory pick it up in the room, open a pull request on $DEMO_REPO, and post the status
-maku/merge-gate on it with what it would do ($([[ $DEMO_SHADOW == true ]] && echo "shadow: it merges nothing" || echo "LIVE: it merges")).
-To let it merge for real, run:  DEMO_LIVE=1 task demo
+The agents will open a pull request. $gate
 The room page's port-forward keeps running in the background; task demo:down stops it and deletes the cluster.
+It worked, or it did not? Tell us in two minutes:  https://github.com/Smana/maku/issues/new?template=demo.yaml
 MSG
 }
 
 T0=$SECONDS
 preflight
 model
+price
 github_app
 repository
 cluster

@@ -110,6 +110,88 @@ demo_provider() {
   printf '%s\n%s\n%s\n%s\n' "${hostport%%:*}" "$port" "$path" "$([[ $scheme == https ]] && echo true || echo false)"
 }
 
+# demo_price_valid VALUE: a price in dollars per million tokens: a plain decimal above zero, which is
+# what the factory's meter and the chart's schema take. A model that costs nothing has no price.
+demo_price_valid() { [[ $1 =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ && $1 =~ [1-9] ]]; }
+
+# demo_max_usd_valid VALUE: a run's cap in dollars: a plain decimal of at most six places (a micro-dollar)
+# above zero.
+demo_max_usd_valid() { [[ $1 =~ ^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$ && $1 =~ [1-9] ]]; }
+
+# demo_usd VALUE [TIMES]: VALUE times TIMES (default 1) with two to six decimals: 1.00, 0.02, 0.006.
+# awk under LC_ALL=C, never printf: a French locale's decimal comma would break both the YAML and the sum.
+demo_usd() {
+  LC_ALL=C awk -v v="$1" -v n="${2:-1}" 'BEGIN {
+    s = sprintf("%.6f", v * n)
+    while (s ~ /0$/ && length(s) - index(s, ".") > 2) s = substr(s, 1, length(s) - 1)
+    print s
+  }'
+}
+
+# demo_price_model_ok MODEL: may MODEL key the factory's price table (internal/factory/config modelRE)?
+demo_price_model_ok() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$ ]]; }
+
+# demo_price_lookup FILE HOST MODEL: "INPUT CACHE_READ OUTPUT CHECKED" of the line of prices.yaml whose
+# host and model are exactly these, else nothing.
+demo_price_lookup() {
+  awk -v h="$2" -v m="$3" '
+    /^- \{/ {
+      line = $0; sub(/^- \{/, "", line); sub(/\}[ \t]*$/, "", line)
+      n = split(line, f, /, */); split("", v)
+      for (i = 1; i <= n; i++) { k = f[i]; sub(/:.*/, "", k); x = f[i]; sub(/^[^:]*: */, "", x); gsub(/"/, "", x); v[k] = x }
+      if ((v["host"] "") == (h "") && (v["model"] "") == (m "")) { print v["input"], v["cacheRead"], v["output"], v["checked"]; exit }
+    }' "$1"
+}
+
+# demo_price_pick FILE HOST MODEL SAVED: where MODEL's price comes from, on one line:
+#   env INPUT CACHE_READ OUTPUT yours      MODEL_PRICE_INPUT, MODEL_PRICE_OUTPUT and MODEL_PRICE_CACHE_READ
+#                                          (the input price when unset, which can only stop a run earlier)
+#   saved INPUT CACHE_READ OUTPUT CHECKED  SAVED, an earlier run's answer for this very host and model: a
+#                                          price you typed, or one of FILE you accepted and that has not changed
+#   list INPUT CACHE_READ OUTPUT CHECKED   FILE (prices.yaml), to accept
+#   none                                   an earlier run was told there is no price, or MODEL cannot key one
+#   ask                                    nothing is known
+# SAVED is DEMO_PRICE_SAVED of answers.env: "HOST MODEL INPUT CACHE_READ OUTPUT CHECKED", or "HOST MODEL none".
+demo_price_pick() {
+  local file=$1 host=$2 model=$3 in=${MODEL_PRICE_INPUT:-} out=${MODEL_PRICE_OUTPUT:-} cache p found kept=()
+  cache=${MODEL_PRICE_CACHE_READ:-$in}
+  if [[ -n $in$out$cache ]]; then
+    for p in "$in" "$cache" "$out"; do
+      demo_price_valid "$p" || { echo "MODEL_PRICE_INPUT and MODEL_PRICE_OUTPUT (and MODEL_PRICE_CACHE_READ, optional) are dollars per million tokens, above 0, such as 0.27: got '$in', '$out' and '$cache'. Unset all three for a model that has no price" >&2; return 1; }
+    done
+    demo_price_model_ok "$model" || { echo "the model name '$model' cannot carry a price (letters, digits and . _ : @ / - only): unset MODEL_PRICE_*, and the runs are capped in tokens" >&2; return 1; }
+    echo "env $in $cache $out yours"
+    return 0
+  fi
+  demo_price_model_ok "$model" || { echo none; return 0; }
+  read -r -a kept <<<"${4:-}" || true
+  [[ ${kept[0]:-} == "$host" && ${kept[1]:-} == "$model" ]] || kept=()
+  found=$(demo_price_lookup "$file" "$host" "$model")
+  if [[ ${#kept[@]} == 6 && ( ${kept[5]} == yours || -z $found || "${kept[2]} ${kept[3]} ${kept[4]} ${kept[5]}" == "$found" ) ]]; then
+    echo "saved ${kept[2]} ${kept[3]} ${kept[4]} ${kept[5]}"
+  elif [[ -n $found ]]; then echo "list $found"
+  elif [[ ${kept[2]:-} == none ]]; then echo none
+  else echo ask; fi
+}
+
+# demo_chart_meters CHART_DIR: does this chart ship the demo's usage store? A release from before it has
+# no meter in its demo, and its factory refuses a price or a cap in dollars.
+demo_chart_meters() { [[ -f $1/templates/demo-metrics.yaml ]]; }
+
+# demo_spending MODEL PRICE CHECKED RUN_USD WHY: the closing message's lines about money. PRICE is
+# "INPUT CACHE_READ OUTPUT", empty when runs are capped in tokens; WHY then says why.
+demo_spending() {
+  local model=$1 checked=$3 run=$4 why=$5 price=()
+  read -r -a price <<<"$2" || true
+  if [[ ${#price[@]} != 3 ]]; then
+    printf '  Spending:    no dollar cap: %s\n               (each run still stops at its token limit)\n' "$why"
+    return 0
+  fi
+  if [[ $checked == yours ]]; then checked="the price you gave"; else checked="checked $checked"; fi
+  printf '  Spending:    capped at $%s a run and $%s a task\n' "$(demo_usd "$run")" "$(demo_usd "$run" 3)"
+  printf '               (%s at $%s in / $%s out per million, %s)\n' "$model" "$(demo_usd "${price[0]}")" "$(demo_usd "${price[2]}")" "$checked"
+}
+
 # demo_render_values OUT [CHECK [APP_ID]]: the demo's values file, mode 0600. CHECK (default ci) is the
 # required CI check's name, quoted into the three merge keys; APP_ID (default 15368) is validated here.
 # The rest comes from the environment: DEMO_SLUG, DEMO_REPO,
@@ -119,9 +201,21 @@ demo_provider() {
 # tags DEMO_TAG_BROKER, DEMO_TAG_RUN_CONTROLLER, DEMO_TAG_HARNESS, DEMO_TAG_BRIDGE, DEMO_TAG_FACTORY
 # (`<version>@sha256:<digest>`), and optionally DEMO_TAG_OPENCODE (the same shape). DEMO_SKILL_SCAN=1
 # turns the skill scan on, with DEMO_TAG_SKILLSPECTOR (the same shape) and the NetworkPolicy isolation
-# k3s and kind enforce. Helm replaces a list whole, so the whole repositories[0] entry is here.
+# k3s and kind enforce. DEMO_PRICE ("INPUT CACHE_READ OUTPUT", dollars per million tokens; empty: no dollar
+# cap) and DEMO_MAX_USD (a run's cap, default 1; a task's is three times that) price the served model for the
+# factory's meter and the gateway's catalog, price the runs' two aliases for the harness's own counter, and
+# cap every tier. Helm replaces a list whole, so the whole repositories[0] entry is here.
 demo_render_values() {
   local out=$1 check=${2:-ci} app_id=${3:-15368} q bot shadow=${DEMO_SHADOW:-true} prov=() _line
+  local price=() _p max=${DEMO_MAX_USD:-1} run_usd='' task_usd=''
+  read -r -a price <<<"${DEMO_PRICE:-}" || true
+  if [[ ${#price[@]} != 0 ]]; then
+    [[ ${#price[@]} == 3 ]] || { echo "DEMO_PRICE is INPUT CACHE_READ OUTPUT, not '$DEMO_PRICE'" >&2; return 1; }
+    for _p in "${price[@]}"; do demo_price_valid "$_p" || { echo "DEMO_PRICE holds '$_p', not a price above 0" >&2; return 1; }; done
+    demo_price_model_ok "$MODEL_NAME" || { echo "the model name '$MODEL_NAME' cannot carry a price" >&2; return 1; }
+    demo_max_usd_valid "$max" || { echo "DEMO_MAX_USD is a run's cap in dollars, such as 1 or 0.02, not '$max'" >&2; return 1; }
+    run_usd=$(demo_usd "$max"); task_usd=$(demo_usd "$max" 3)
+  fi
   demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
   demo_skill_scan_on && { [[ ${DEMO_TAG_SKILLSPECTOR:-} == *@sha256:* ]] || { echo "DEMO_SKILL_SCAN=1 needs DEMO_TAG_SKILLSPECTOR (<version>@sha256:<digest>)" >&2; return 1; }; }
   [[ -n $check ]] || { echo "DEMO_CI_CHECK must not be empty" >&2; return 1; }
@@ -154,8 +248,17 @@ demo_render_values() {
       # host (public 443); mode none and cilium need nothing more.
       echo "    factoryApp: {publicEgress: true}"
       echo "    human: {skillRecommendations: {}}"
+      if [[ -n ${DEMO_TAG_BROKER:-} || ${#price[@]} != 0 ]]; then echo "  runController:"; fi
+      if [[ ${#price[@]} != 0 ]]; then
+        # The harness counts its own spend at these, warns at 80 % of the cap and stops at it. Strings.
+        echo "    model:"
+        echo "      gateway:"
+        echo "        prices:"
+        for _p in agent-default tier-light; do
+          echo "          $_p: {input: $($q "${price[0]}"), cacheRead: $($q "${price[1]}"), output: $($q "${price[2]}")}"
+        done
+      fi
       if [[ -n ${DEMO_TAG_BROKER:-} ]]; then
-        echo "  runController:"
         echo "    image: {tag: $($q "$DEMO_TAG_RUN_CONTROLLER")}"
         echo "    images:"
         echo "      harness: {tag: $($q "$DEMO_TAG_HARNESS")}"
@@ -178,6 +281,14 @@ demo_render_values() {
       echo "  config:"
       echo "    factoryLogin: $($q "$bot")"
       echo "    agentsLogin: $($q "$bot")"
+      if [[ ${#price[@]} != 0 ]]; then
+        # Keyed by the model the gateway serves: the meter prices by it, and the gateway's catalog reads it.
+        echo "    meter:"
+        echo "      prices:"
+        echo "        $($q "$MODEL_NAME"): {input: ${price[0]}, cacheRead: ${price[1]}, output: ${price[2]}}"
+        echo "    tiers:"
+        for _p in light standard frontier; do echo "      $_p: {runUSD: $run_usd, taskUSD: $task_usd}"; done
+      fi
       if demo_skill_scan_on; then
         echo "    skillScan: {enabled: true, image: $($q "ghcr.io/smana/maku-skillspector:$DEMO_TAG_SKILLSPECTOR"), isolation: networkpolicy}"
       fi
