@@ -15,6 +15,7 @@ import (
 const (
 	OpenHands = "openhands"
 	OpenCode  = "opencode"
+	Codex     = "codex"
 )
 
 // Harness is one coding agent.
@@ -32,21 +33,31 @@ type Harness struct {
 	// OpenSource is whether its licence is an open source one. Only an open source harness may have
 	// an image Maku publishes.
 	OpenSource bool
+	// Unreleased is a harness being built: its image and driver exist, and no claim, label or config
+	// may name it yet.
+	Unreleased bool
 }
 
-// All returns every harness, the fallback first.
+// All returns every harness, the fallback first, those being built included.
 func All() []Harness {
 	return []Harness{
 		{Name: OpenHands, ImageKey: "harness", Image: "maku-harness", OpenSource: true},
 		// Vertex refuses OpenCode's tool schemas through the gateway: a 400 on exclusiveMinimum
 		// (agentgateway#4242, maku#798).
 		{Name: OpenCode, ImageKey: "opencode", Image: "maku-opencode", Never: []string{"vertex"}, OpenSource: true},
+		// Codex speaks the Responses API only, which the gateway serves for the openai preset alone.
+		{Name: Codex, ImageKey: "codex", Image: "maku-codex", Only: []string{"openai"}, OpenSource: true, Unreleased: true},
 	}
 }
 
-// Names returns every harness's name, in All's order.
+// Released returns the harnesses a run may name, in All's order.
+func Released() []Harness {
+	return slices.DeleteFunc(All(), func(h Harness) bool { return h.Unreleased })
+}
+
+// Names returns every released harness's name, in All's order.
 func Names() []string {
-	all := All()
+	all := Released()
 	names := make([]string, len(all))
 	for i, h := range all {
 		names[i] = h.Name
@@ -54,9 +65,9 @@ func Names() []string {
 	return names
 }
 
-// ByName returns the harness called name.
+// ByName returns the released harness called name.
 func ByName(name string) (Harness, bool) {
-	all := All()
+	all := Released()
 	if i := slices.IndexFunc(all, func(h Harness) bool { return h.Name == name }); i >= 0 {
 		return all[i], true
 	}

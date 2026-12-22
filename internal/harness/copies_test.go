@@ -110,10 +110,12 @@ func listed(field func(harness.Harness) string, keep func(harness.Harness) bool)
 	return out
 }
 
+func name(h harness.Harness) string    { return h.Name }
 func image(h harness.Harness) string   { return h.Image }
 func key(h harness.Harness) string     { return h.ImageKey }
 func every(harness.Harness) bool       { return true }
-func published(h harness.Harness) bool { return h.OpenSource }
+func released(h harness.Harness) bool  { return !h.Unreleased }
+func published(h harness.Harness) bool { return h.OpenSource && !h.Unreleased }
 
 // matches returns each file's first capture of re, kept when it is a harness image.
 func matches(t *testing.T, text, re string, images []string) []string {
@@ -171,7 +173,7 @@ func TestChartImageKeys(t *testing.T) {
 			keys = append(keys, k)
 		}
 	}
-	t.Run("charts/maku-core/values.yaml", func(t *testing.T) { same(t, keys, listed(key, every)) })
+	t.Run("charts/maku-core/values.yaml", func(t *testing.T) { same(t, keys, listed(key, released)) })
 	for _, path := range []string{"charts/maku-core/templates/run-controller-config.yaml", "charts/maku-core/templates/run-pod-policy.yaml"} {
 		t.Run(path, func(t *testing.T) {
 			var got []string
@@ -180,7 +182,7 @@ func TestChartImageKeys(t *testing.T) {
 					got = append(got, m[1])
 				}
 			}
-			same(t, got, listed(key, every))
+			same(t, got, listed(key, released))
 		})
 	}
 }
@@ -196,7 +198,7 @@ func TestPythonDriverSelection(t *testing.T) {
 	for _, m := range regexp.MustCompile(`kind (?:==|in) (?:\("", )?"([a-z-]+)"`).FindAllStringSubmatch(body, -1) {
 		got = append(got, m[1])
 	}
-	same(t, got, harness.Names())
+	same(t, got, listed(name, every))
 }
 
 func TestDashboardNamesEveryHarness(t *testing.T) {

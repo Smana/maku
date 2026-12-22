@@ -32,6 +32,7 @@ want charts/maku-core/README.md -- deployable=true
 want internal/x.go -- deployable=true harness=false
 want images/maku-harness/x.py -- deployable=true harness=true
 want images/maku-opencode/x.py -- deployable=true harness=true
+want images/maku-codex/x.py -- deployable=true harness=true
 # The maku-browser image and the gate it carries (ci.yaml's browser-contract).
 want images/maku-browser/Dockerfile -- deployable=true browser=true harness=false
 want internal/browsergate/proxy.go -- browser=true

@@ -384,6 +384,11 @@ tasks:
     cmds:
       - docker build --target test -f images/maku-opencode/Dockerfile .
 
+  harness:codex:test:
+    desc: The Codex harness image's test stage against the pinned Codex binary (needs docker; kept out of check)
+    cmds:
+      - docker build --target test -f images/maku-codex/Dockerfile .
+
   harness:checks:
     desc: "v3 feature 3, offline proof 4: the harness under runsc runs both repositories' checks behind an allowlist proxy (docker with runsc; TOKEN_FILE=<a GitHub token file>)"
     cmds:

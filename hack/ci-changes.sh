@@ -42,7 +42,7 @@ harness=false browser=false deployable=false install=false charts=false
 while IFS= read -r f; do
   [[ -n $f ]] || continue
   case "$f" in
-    images/maku-harness/* | images/maku-opencode/* | .github/workflows/ci.yaml | hack/ci-changes.sh) harness=true ;;
+    images/maku-harness/* | images/maku-opencode/* | images/maku-codex/* | .github/workflows/ci.yaml | hack/ci-changes.sh) harness=true ;;
   esac
   case "$f" in
     images/maku-browser/* | cmd/maku-browser-gate/* | internal/browsergate/* | internal/app/browsergate.go | .github/workflows/ci.yaml | hack/ci-changes.sh) browser=true ;;

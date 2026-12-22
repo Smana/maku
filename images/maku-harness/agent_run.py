@@ -478,6 +478,12 @@ def driver_for(env: dict, *, trace_env: dict | None = None) -> HarnessDriver:
         except ImportError as exc:
             raise ValueError('AGENT_HARNESS "opencode" is not available in this image') from exc
         return opencode_driver.OpenCodeDriver(env, trace_env=trace_env, runner=sys.modules[__name__])
+    if kind == "codex":
+        try:
+            import codex_driver
+        except ImportError as exc:
+            raise ValueError('AGENT_HARNESS "codex" is not available in this image') from exc
+        return codex_driver.CodexDriver(env, trace_env=trace_env, runner=sys.modules[__name__])
     raise ValueError('unsupported AGENT_HARNESS "%s"' % kind)
 
 
