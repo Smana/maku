@@ -232,7 +232,9 @@ func TestRefreshForgetsADroppedRepository(t *testing.T) {
 	repos := []string{"Smana/a", "Smana/b"}
 	var forgotten []string
 	f := &Fence{Name: "aws-0", Repositories: func() []string { return repos }, Every: time.Minute, Stale: time.Hour, Now: time.Now,
-		Read:     func(context.Context, string) (string, []byte, bool, error) { return repopath.OldFile, []byte("factory: aws-0\n"), true, nil },
+		Read: func(context.Context, string) (string, []byte, bool, error) {
+			return repopath.OldFile, []byte("factory: aws-0\n"), true, nil
+		},
 		OnForget: func(_ context.Context, repo string) { forgotten = append(forgotten, repo) }}
 	_ = f.Refresh(t.Context())
 	repos = []string{"Smana/a"}

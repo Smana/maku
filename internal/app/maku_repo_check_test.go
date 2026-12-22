@@ -55,7 +55,8 @@ func factoryResults(override ...preflight.Result) []preflight.Result {
 var (
 	accepted = repository(cond(factoryv1.ConditionAccepted, metav1.ConditionTrue, "Accepted"),
 		cond(factoryv1.ConditionBindingsValid, metav1.ConditionTrue, "BindingsValid"))
-	healthy = fakeWorld{repositories: []factoryv1.Repository{accepted}, checks: factoryResults()}
+	onboarded = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\n") + `"}`}
+	healthy   = fakeWorld{repositories: []factoryv1.Repository{accepted}, checks: factoryResults()}
 )
 
 func with(w fakeWorld, edit func(*fakeWorld)) fakeWorld { edit(&w); return w }
@@ -111,10 +112,14 @@ func TestRepoCheck(t *testing.T) {
 		code  int
 		line  string
 	}{
-		"all good":        {healthy, 0, "PASS  merge-gate     1 repositories require maku/merge-gate"},
-		"the fence":       {healthy, 0, "PASS  fence          .github/agent-factory.yaml names agent-factory"},
-		"accepted":        {healthy, 0, "PASS  repository     Accepted"},
-		"no fence":        {with(healthy, func(w *fakeWorld) { w.gh.fence = notFound }), 1, "FAIL  fence          .github/agent-factory.yaml is missing on the default branch"},
+		"all good":  {healthy, 0, "PASS  merge-gate     1 repositories require maku/merge-gate"},
+		"the fence": {healthy, 0, "PASS  fence          .github/agent-factory.yaml names agent-factory"},
+		"accepted":  {healthy, 0, "PASS  repository     Accepted"},
+		"no fence":  {with(healthy, func(w *fakeWorld) { w.gh.fence = notFound }), 1, "FAIL  fence          .github/maku.yaml is missing on the default branch"},
+		"both files": {with(healthy, func(w *fakeWorld) { w.gh.newFence = onboarded }), 1,
+			"FAIL  fence          .github/maku.yaml and .github/agent-factory.yaml: the same file under two names, so neither is read: keep one"},
+		"the new name": {with(healthy, func(w *fakeWorld) { w.gh.fence, w.gh.newFence = notFound, onboarded }), 0,
+			"PASS  fence          .github/maku.yaml names agent-factory\n"},
 		"another factory": {fenceNames("other"), 1, "FAIL  fence          names other, this factory is agent-factory"},
 		"a fence the factory cannot read": {with(healthy, func(w *fakeWorld) {
 			w.gh.fence = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\nextra: 1\n") + `"}`}

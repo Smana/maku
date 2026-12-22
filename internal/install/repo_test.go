@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/fence"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
 )
 
@@ -98,7 +99,7 @@ spec:
 	if got := string(tree["repo/.github/agent-factory.yaml"]); got != "factory: agent-factory\n" {
 		t.Fatalf("the fence is %q", got)
 	}
-	if name, err := fence.Parse(tree["repo/"+fence.Path]); err != nil || name != "agent-factory" {
+	if name, err := fence.Parse(tree["repo/"+repopath.OldFile]); err != nil || name != "agent-factory" {
 		t.Fatalf("the factory does not read the fence it is given: %q, %v", name, err)
 	}
 	if !bytes.Contains(tree["github/apply-ruleset.sh"], []byte("'repos/acme/my-service/rulesets'")) {

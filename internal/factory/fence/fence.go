@@ -26,9 +26,6 @@ import (
 	"github.com/Smana/maku/internal/factory/repopath"
 )
 
-// Path is the file's former name, for the readers the next tasks move.
-const Path = repopath.OldFile
-
 // nameRE is a factory name: a DNS label, as cluster names are.
 var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 

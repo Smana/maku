@@ -21,7 +21,7 @@ func TestLintFindingCodes(t *testing.T) {
 	}{
 		"clean full repo": {
 			files: map[string][]byte{
-				repopath.OldFile:                              []byte("factory: prod-0\nmergePolicies:\n  - name: docs\n    mode: shadow\n    allowedFiles: ['^docs/.*$']\nhardening:\n  minAuthorTrust: approved\n  protectedPaths:\n    - path: deploy/**\n      on: blocked\n"),
+				repopath.OldFile:                       []byte("factory: prod-0\nmergePolicies:\n  - name: docs\n    mode: shadow\n    allowedFiles: ['^docs/.*$']\nhardening:\n  minAuthorTrust: approved\n  protectedPaths:\n    - path: deploy/**\n      on: blocked\n"),
 				ChecksPath:                             []byte(validChecks + "tests:\n  paths: [tests/]\n  select: ['tests/*.sh']\n  runner: [tests/run.sh]\n  run: tests/run.sh \"$@\"\n"),
 				".github/agent-factory/steering/go.md": []byte(validSteering),
 				".github/agent-factory/upkeep/docs.md": []byte(validUpkeep),
@@ -110,12 +110,12 @@ func TestDiff(t *testing.T) {
 
 	t.Run("ownership moved, steering changed, checks changed", func(t *testing.T) {
 		base := map[string][]byte{
-			repopath.OldFile:                               []byte("factory: alpha\n"),
+			repopath.OldFile:                        []byte("factory: alpha\n"),
 			ChecksPath:                              baseChecks,
 			".github/agent-factory/steering/old.md": []byte("## Verify\n- x\n"),
 		}
 		head := map[string][]byte{
-			repopath.OldFile:                               []byte("factory: beta\n"),
+			repopath.OldFile:                        []byte("factory: beta\n"),
 			ChecksPath:                              headChecks,
 			".github/agent-factory/steering/new.md": []byte("## Verify\n- x\n"),
 		}

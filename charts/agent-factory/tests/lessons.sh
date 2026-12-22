@@ -561,12 +561,12 @@ jq -e --argjson pr "$codify_pr" '.lesson.codifyPR == $pr and .pullRequest.create
 codify_class=$(jq -r '.lesson.class' "$work/lesson-codify.json")
 [[ -n $codify_class ]] || die "L-1 class is empty"
 curl_stub "$stub_url/repos/owner/repo/pulls/$codify_pr/files" >"$work/codify-files.json"
-jq -e --arg path ".github/agent-factory/steering/$codify_class.md" \
+jq -e --arg path ".github/maku/steering/$codify_class.md" \
   'any(.[]; .filename == $path)' "$work/codify-files.json" >/dev/null || {
   cat "$work/codify-files.json" >&2
-  die "codify PR #$codify_pr did not touch .github/agent-factory/steering/$codify_class.md"
+  die "codify PR #$codify_pr did not touch .github/maku/steering/$codify_class.md"
 }
-echo "ok: codify opened PR #$codify_pr touching .github/agent-factory/steering/$codify_class.md"
+echo "ok: codify opened PR #$codify_pr touching .github/maku/steering/$codify_class.md"
 
 step "Step 8: merge codify PR in stub, restart deploy/agent-factory, and assert L-1 becomes codified"
 curl_stub -X POST "$stub_url/_stub/pulls/$codify_pr/merge" >/dev/null

@@ -28,9 +28,9 @@ var (
 // fakeGH stands in for the developer's gh: a reply per API path, the public repository
 // acme/my-service on main with no required check and both Apps by default. Never the real API.
 type fakeGH struct {
-	repo, rules, protection, fence ghReply
-	checks, mise, agents           ghReply // the readiness files: present unless set
-	calls                          *[]string
+	repo, rules, protection, fence, newFence ghReply
+	checks, mise, agents                     ghReply // the readiness files: present unless set
+	calls                                    *[]string
 }
 
 func (f fakeGH) api(_ context.Context, path string) (int, []byte, error) {
@@ -52,6 +52,8 @@ func (f fakeGH) api(_ context.Context, path string) (int, []byte, error) {
 		return or(f.protection, notProtected)
 	case "repos/acme/my-service/contents/.github/agent-factory.yaml?ref=main":
 		return or(f.fence, ghReply{200, `{"encoding":"base64","content":"ZmFjdG9yeTogYWdlbnQtZmFjdG9yeQo="}`})
+	case "repos/acme/my-service/contents/.github/maku.yaml?ref=main":
+		return or(f.newFence, notFound)
 	case "repos/acme/my-service/contents/.github/agent-checks.yaml?ref=main":
 		return or(f.checks, ghReply{200, `{"type":"file"}`})
 	case "repos/acme/my-service/contents/mise.toml?ref=main":
