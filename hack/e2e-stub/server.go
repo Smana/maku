@@ -93,6 +93,7 @@ func New() *Stub {
 	s.registerIssueRoutes(mux)
 	s.registerRepoRoutes(mux)
 	mux.HandleFunc("POST /v1/chat/completions", s.completion)
+	mux.HandleFunc("POST /v1/responses", s.responses)
 	mux.HandleFunc("POST /mcp", s.mcp.serve)
 	mux.HandleFunc("GET /__mcp", s.mcp.received)
 	s.handler = boundedBodies(mux)

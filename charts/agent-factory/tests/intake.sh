@@ -15,14 +15,24 @@
 # ends, must settle in the factory's ledger (maku_factory_run_settled_usd) at the gateway's own cost
 # counter for that run (max_over_time: the run's series is born at its first priced call), within 1 %,
 # with no unpriced catalog lookup and no unpriced model in the meter. Then the script stops.
+#
+# USD=1 HARNESS=codex (task chart:codex:k3d) is the Codex proof (Codex harness design H1): the same
+# settlement for a session of the pinned Codex binary on /v1/responses, a session that never finishes
+# stopped by the run's dollar cap, and both with the runs' egress limited to the gateway and the broker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 # shellcheck source=hack/quickstart/versions.env
 . hack/quickstart/versions.env
 
 USD="${USD:-}"
+HARNESS="${HARNESS:-openhands}"
 NAME=maku-intake-k3d
 [[ -z $USD ]] || NAME=maku-usd-k3d
+case $HARNESS in
+  openhands) ;;
+  codex) [[ -n $USD ]] || { echo 'FAIL: HARNESS=codex is a USD proof: set USD=1' >&2; exit 2; }; NAME=maku-codex-k3d ;;
+  *) echo "FAIL: HARNESS=$HARNESS is not openhands or codex" >&2; exit 2 ;;
+esac
 NS=maku
 # TAG: the local images' tag; parallel runs on one Docker host set their own.
 TAG="${TAG:-e2e}"
@@ -286,6 +296,7 @@ metadata:
 data:
   maku-intake.override: |
     rewrite name exact github.com e2e-stub.e2e.svc.cluster.local.
+    log
 EOF
 kubectl apply -f "$work/coredns-custom.yaml"
 kubectl -n kube-system rollout restart deploy/coredns
@@ -302,7 +313,12 @@ RUN update-ca-certificates
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 USER 10001
 EOF
-docker build -q -f "$work/harness.Dockerfile" -t "ghcr.io/smana/maku-harness:$TAG" "$work" >/dev/null
+if [[ $HARNESS == codex ]]; then
+  # No claim may name codex before its release, so the probe takes the OpenHands image's place.
+  docker build -q -f images/maku-codex/Dockerfile --target probe -t "ghcr.io/smana/maku-harness:$TAG" . >/dev/null
+else
+  docker build -q -f "$work/harness.Dockerfile" -t "ghcr.io/smana/maku-harness:$TAG" "$work" >/dev/null
+fi
 k3d image import -c "$NAME" "ghcr.io/smana/maku-harness:$TAG"
 
 step "install the chart with images loaded into this cluster"
@@ -320,6 +336,7 @@ values=(-f charts/agent-factory/values-demo.yaml
   --set demo.githubApp.id=1 --set-file demo.githubApp.privateKey="$work/app.pem")
 values+=(-f "$VALUES" --set "maku-gateway.identity.issuer=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)")
 [[ -z $USD ]] || values+=(-f charts/agent-factory/tests/usd-values.yaml)
+[[ $HARNESS != codex ]] || values+=(-f charts/agent-factory/tests/codex-values.yaml)
 # The system roots, not the throwaway CA this script trusts elsewhere (SSL_CERT_FILE).
 (unset SSL_CERT_FILE; curl -fsSL "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml") |
   kubectl apply --server-side -f - >/dev/null
@@ -331,6 +348,14 @@ wait_established crd/agentgatewaybackends.agentgateway.dev crd/agentgatewaypolic
 helm install intake-crds charts/agent-factory-crds -n "$NS" --create-namespace --timeout 2m
 kubectl wait --for=condition=Established crd -l app.kubernetes.io/part-of=agent-factory --timeout=120s
 helm install intake charts/agent-factory -n "$NS" --create-namespace "${values[@]}" --timeout 5m
+if [[ $HARNESS == codex ]]; then
+  # An overridden host drops the preset's TLS (agentgateway 1.8.1, proxy/httpproxy.rs), so plain http.
+  for alias in agent-default tier-light; do
+    kubectl -n "$NS" patch agentgatewaybackend "openai-$alias" --type=json -p '[
+      {"op":"add","path":"/spec/ai/provider/host","value":"e2e-stub.e2e.svc.cluster.local"},
+      {"op":"add","path":"/spec/ai/provider/port","value":8080}]' >/dev/null
+  done
+fi
 
 step "wait for the database, the controllers and the model gateway"
 kubectl -n "$NS" rollout status sts/rooms-db --timeout=180s
@@ -521,6 +546,46 @@ if [[ -z $USD ]]; then
   echo 'ok: the planner and the classifier through the gateway, provider quirks applied'
 fi
 
+# settles_like_the_gateway RUN: the run's USD in the factory's ledger is the gateway's own cost for it,
+# within 1 %, with no unpriced lookup and no unpriced model. Sets gwsel, the run's series.
+vmq() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
+vmval() { vmq "$1" | jq -r '.data.result[0].value[1] // empty'; }
+factory_metrics() {
+  local pod
+  pod=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=agent-factory -o jsonpath='{.items[0].metadata.name}')
+  kubectl get --raw "/api/v1/namespaces/$NS/pods/$pod:9090/proxy/metrics"
+}
+settles_like_the_gateway() {
+  local run=$1 id subject settled='' gw='' unpriced
+  id=${run#run-}
+  jq -e '.spec.meteredBy == "gateway"' <<<"$(kubectl -n agents get agentruns.maku.ogenki.io "$run" -o json)" >/dev/null ||
+    die "$run is not metered by the gateway (spec.meteredBy)"
+  subject="system:serviceaccount:agents:$run"
+  gwsel="job=\"model-gateway\", namespace=\"$NS\", ar_agent=\"$subject\""
+  for _ in $(seq 90); do
+    settled=$(factory_metrics 2>/dev/null | sed -nE "s/^[a-z_]*run_settled_usd\{[^}]*run=\"$id\"[^}]*\} ([0-9.e+-]+)$/\1/p" | head -1)
+    gw=$(vmval "sum(max_over_time(agentgateway_gen_ai_client_cost_usd_total{$gwsel}[1h]))" 2>/dev/null || true)
+    if [[ -n $settled && -n $gw ]] && awk -v s="$settled" 'BEGIN { exit !(s > 0) }'; then break; fi
+    sleep 5
+  done
+  if [[ -z $gw ]] || ! awk -v g="$gw" 'BEGIN { exit !(g > 0) }'; then
+    vmq "count by (__name__, job, namespace) ({__name__=~\"agentgateway_gen_ai.*\", ar_agent=\"$subject\"})" >&2 || true
+    die "the gateway priced nothing for $run (agentgateway_gen_ai_client_cost_usd_total: '$gw')"
+  fi
+  if [[ -z $settled ]] || ! awk -v s="$settled" 'BEGIN { exit !(s > 0) }'; then
+    die "the factory settled no USD for $run (run_settled_usd: '$settled')"
+  fi
+  awk -v s="$settled" -v g="$gw" 'BEGIN { d = s - g; if (d < 0) d = -d; t = 0.01 * g; if (t < 0.0001) t = 0.0001; exit !(d <= t) }' ||
+    die "$run settled $settled USD in the factory's ledger, but the gateway priced it $gw USD (over 1 %)"
+  echo "ok: $run settled $settled USD; the gateway's cost counter reads $gw USD"
+  # Not unpriced: every catalog lookup for the run found its model, and the meter priced every model.
+  unpriced=$(vmval "sum(max_over_time(agentgateway_cost_catalog_lookups_total{$gwsel, status!=\"Exact\"}[1h]))" || true)
+  [[ -z $unpriced || $unpriced == 0 ]] || die "the gateway's catalog missed $unpriced lookups for $run: $(vmq "max_over_time(agentgateway_cost_catalog_lookups_total{$gwsel}[1h])")"
+  ! factory_metrics | grep -E '^[a-z_]*meter_unpriced_model_runs_total\{' | grep -vE ' 0$' ||
+    die "the factory's meter left a model unpriced"
+  echo "ok: no unpriced catalog lookup for $run, and no unpriced model in the meter"
+}
+
 issue_body=$(cat <<'EOF'
 # Document the verification command
 
@@ -531,6 +596,86 @@ The documentation names a verification command that succeeds.
 D1: retain the original decision
 EOF
 )
+
+if [[ $HARNESS == codex ]]; then
+  # The Codex proof (Codex harness design H1). The run is the factory's own scoper; its image is the
+  # probe, which drives the pinned Codex through one turn and hands nothing off.
+  kubectl apply -f charts/agent-factory/tests/codex-egress.yaml
+  kubectl -n "$NS" rollout status deploy/demo-metrics --timeout=120s >/dev/null
+  run_of_issue() { # run_of_issue ISSUE: the first run of the issue's task, once it exists
+    local task run
+    for _ in $(seq 90); do
+      task=$(kubectl get tasks.maku.ogenki.io -A -o json | jq -r --argjson n "$1" '[.items[] | select(.spec.issue == $n)][0].metadata.name // empty')
+      if [[ -n $task ]]; then
+        run=$(kubectl -n agents get agentruns.maku.ogenki.io -l "agents.ogenki.io/task=$task" -o json |
+          jq -r '.items | sort_by(.metadata.creationTimestamp) | .[0].metadata.name // empty')
+        if [[ $run =~ ^run-[a-z2-7]{8}$ ]]; then printf '%s\n' "$run"; return 0; fi
+      fi
+      sleep 1
+    done
+    die "issue #$1 started no run"
+  }
+  run_field() { kubectl -n agents get agentruns.maku.ogenki.io "$1" -o json | jq -r "$2 // empty"; }
+
+  step "H1: a Codex session through the gateway, its egress limited to the gateway, completes"
+  issue=$(new_issue 'docs: the Codex session' "$issue_body")
+  run=$(run_of_issue "$issue")
+  # Attach directly instead of waiting for Ready: the probe finishes in ~1s and run-controller
+  # deletes completed pods soon after, before a readiness probe can succeed.
+  for _ in $(seq 90); do
+    if kubectl -n agents logs -f "$run" -c harness --pod-running-timeout=180s >"$work/codex.log" 2>&1 && [[ -s $work/codex.log ]]; then
+      break
+    fi
+    if [[ -n $(run_field "$run" '.status.phase | select(. == "Succeeded" or . == "Failed")') ]] && ! kubectl -n agents get pod "$run" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+  grep -qx 'codex-probe: turn completed' "$work/codex.log" || { cat "$work/codex.log" >&2; die 'the Codex session did not complete'; }
+  got=$(curl_stub "$stub_url/__received" | jq -c '[.[] | select(.path == "/v1/responses")] | last')
+  jq -e --arg auth "$key_digest" '.model == "stub-responses" and .authorization == $auth' <<<"$got" >/dev/null ||
+    die "the provider did not receive Codex's call through the gateway: $got"
+
+  step "H1: the session settles in the factory's ledger at the gateway's cost for it"
+  settles_like_the_gateway "$run"
+
+  step "H1: a session that never finishes ends at the run's dollar cap"
+  issue=$(new_issue 'docs: the endless Codex session' "$issue_body
+
+e2e-stub: never finish")
+  run=$(run_of_issue "$issue")
+  for _ in $(seq 90); do
+    ip=$(kubectl -n agents get pod "$run" -o jsonpath='{.status.podIP}' 2>/dev/null || true)
+    [[ -n $ip ]] && break
+    sleep 1
+  done
+  [[ -n $ip ]] || die "$run has no pod address"
+  for _ in $(seq 90); do
+    [[ -n $(run_field "$run" '.metadata.annotations["agents.ogenki.io/revoked"]') ]] && break
+    sleep 5
+  done
+  revoked=$(run_field "$run" '.metadata.annotations["agents.ogenki.io/revoked"]')
+  [[ -n $revoked ]] || die "the endless run $run was never revoked"
+  kubectl -n "$NS" logs deploy/agent-factory >"$work/factory.log"
+  grep -E "run revoked.*${run#run-}.*run-usd" "$work/factory.log" || die "$run was revoked ($revoked), but not by its dollar cap"
+  for _ in $(seq 60); do
+    [[ $(kubectl -n agents get pod "$run" -o jsonpath='{.status.phase}' 2>/dev/null || true) == Running ]] || break
+    sleep 2
+  done
+  [[ $(kubectl -n agents get pod "$run" -o jsonpath='{.status.phase}' 2>/dev/null || true) != Running ]] ||
+    die "$run was revoked and its pod still runs"
+  echo "ok: $run ended at its dollar cap ($revoked)"
+
+  step "H1: the hosts the sessions asked for, which their egress refused"
+  # CoreDNS logs each name with the pod that asked (coredns-custom, above).
+  kubectl -n kube-system logs deploy/coredns --tail=-1 >"$work/dns.log"
+  grep -F "[INFO] $ip:" "$work/dns.log" | grep -oE '"(A|AAAA) IN [^ ]+' | awk '{print $3}' | sort -u >"$work/names"
+  [[ -s $work/names ]] || die "CoreDNS logged no name from the run's pod $ip: this step read nothing"
+  grep -v '\.cluster\.local\.$' "$work/names" >"$work/refused" || true
+  [[ ! -s $work/refused ]] || { cat "$work/refused" >&2; die 'Codex asked for these hosts: turn each off in codex_config.py, or list it in the docs and here'; }
+  echo "ok: no host outside the cluster"
+  exit 0
+fi
 
 step "TestStatusCommentGeneration: scoper question has one status and separate events"
 issue=$(new_issue 'docs: answer the scoper question' "$issue_body")
@@ -559,43 +704,9 @@ assert_eq "$(field question.recommended "$work/question-brief.out")" \
 if [[ -n $USD ]]; then
   step "USD: the scoper run settles in the factory's ledger at the gateway's cost for it"
   kubectl -n "$NS" rollout status deploy/demo-metrics --timeout=120s >/dev/null
-  vmq() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
-  vmval() { vmq "$1" | jq -r '.data.result[0].value[1] // empty'; }
-  factory_metrics() {
-    local pod
-    pod=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=agent-factory -o jsonpath='{.items[0].metadata.name}')
-    kubectl get --raw "/api/v1/namespaces/$NS/pods/$pod:9090/proxy/metrics"
-  }
   run=$(kubectl -n agents get agentruns.maku.ogenki.io -o json | jq -r '[.items[] | select(.spec.role == "triager")] | sort_by(.metadata.creationTimestamp) | .[0].metadata.name // empty')
   [[ $run =~ ^run-[a-z2-7]{8}$ ]] || die "no scoper AgentRun in agents: '$run'"
-  id=${run#run-}
-  jq -e '.spec.meteredBy == "gateway"' <<<"$(kubectl -n agents get agentruns.maku.ogenki.io "$run" -o json)" >/dev/null ||
-    die "$run is not metered by the gateway (spec.meteredBy)"
-  subject="system:serviceaccount:agents:$run"
-  gwsel="job=\"model-gateway\", namespace=\"$NS\", ar_agent=\"$subject\""
-  settled='' gw=''
-  for _ in $(seq 90); do
-    settled=$(factory_metrics 2>/dev/null | sed -nE "s/^[a-z_]*run_settled_usd\{[^}]*run=\"$id\"[^}]*\} ([0-9.e+-]+)$/\1/p" | head -1)
-    gw=$(vmval "sum(max_over_time(agentgateway_gen_ai_client_cost_usd_total{$gwsel}[1h]))" 2>/dev/null || true)
-    if [[ -n $settled && -n $gw ]] && awk -v s="$settled" 'BEGIN { exit !(s > 0) }'; then break; fi
-    sleep 5
-  done
-  if [[ -z $gw ]] || ! awk -v g="$gw" 'BEGIN { exit !(g > 0) }'; then
-    vmq "count by (__name__, job, namespace) ({__name__=~\"agentgateway_gen_ai.*\", ar_agent=\"$subject\"})" >&2 || true
-    die "the gateway priced nothing for $run (agentgateway_gen_ai_client_cost_usd_total: '$gw')"
-  fi
-  if [[ -z $settled ]] || ! awk -v s="$settled" 'BEGIN { exit !(s > 0) }'; then
-    die "the factory settled no USD for $run (run_settled_usd: '$settled')"
-  fi
-  awk -v s="$settled" -v g="$gw" 'BEGIN { d = s - g; if (d < 0) d = -d; t = 0.01 * g; if (t < 0.0001) t = 0.0001; exit !(d <= t) }' ||
-    die "$run settled $settled USD in the factory's ledger, but the gateway priced it $gw USD (over 1 %)"
-  echo "ok: $run settled $settled USD; the gateway's cost counter reads $gw USD"
-  # Not unpriced: every catalog lookup for the run found its model, and the meter priced every model.
-  unpriced=$(vmval "sum(max_over_time(agentgateway_cost_catalog_lookups_total{$gwsel, status!=\"Exact\"}[1h]))" || true)
-  [[ -z $unpriced || $unpriced == 0 ]] || die "the gateway's catalog missed $unpriced lookups for $run: $(vmq "max_over_time(agentgateway_cost_catalog_lookups_total{$gwsel}[1h])")"
-  ! factory_metrics | grep -E '^[a-z_]*meter_unpriced_model_runs_total\{' | grep -vE ' 0$' ||
-    die "the factory's meter left a model unpriced"
-  echo "ok: no unpriced catalog lookup for $run, and no unpriced model in the meter"
+  settles_like_the_gateway "$run"
   # The labels the dashboards split by, on the real agentgateway (step 6 PR C's open question).
   series() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/series?match%5B%5D=$(jq -rn --arg q "$1" '$q|@uri')"; }
   costlabels=$(series "agentgateway_gen_ai_client_cost_usd_total{$gwsel}" | jq -c '[.data[] | keys[]] | unique')
