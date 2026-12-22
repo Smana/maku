@@ -27,8 +27,21 @@ otherwise:
 | Runs and adapters | Harness images, the run-controller, the gateway and the Slack App follow; a newer harness against an older broker logs the refusal and carries on | A new task's room shows the run's events |
 | Verify | **System** (`/system`, the gear) shows the broker's and the factory's versions and flags skew; the preflight (`helm test`, or `maku preflight`) checks Secrets, CRDs and exposure | Zero skew, preflight green |
 
+## Stable releases {#stable-releases}
+
+Maku ships several releases a week and names one a month stable. A stable release has run for seven days on
+the author's platform with no later fix, and the upgrade to it from the stable release before was tested on
+a cluster.
+
+| | |
+|---|---|
+| Supported upgrade path | From one stable release to the next |
+| Fixes for an older release | None: a fix is a new release |
+| A security fix | A new release, named stable at once, after the upgrade test and without the seven days |
+
 ## Contents
 
+- [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
 - [On `main`, after v0.64.1](#unreleased)
 - [v0.64.1](#v0641)

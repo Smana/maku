@@ -18,6 +18,12 @@ Argo CD. Optional capabilities (Projects, routines, the browser, OpenCode, Slack
 The factory never takes a webhook: it polls GitHub. Only the web front door, and Slack under
 `transport: events`, need a route ([exposure]({{< relref "/docs/install/exposure.md" >}})).
 
+## Which release {#stable-release}
+
+{{< stable >}}
+
+[What stable means]({{< relref "/docs/operate/upgrading.md#stable-releases" >}}).
+
 ## What you bring
 
 Each seam is something your cluster or organization provides. The chart's defaults are

@@ -84,6 +84,8 @@ tasks:
       - bash hack/prerelease-publish_test.sh
       - bash hack/values-contract_test.sh
       - bash hack/subissues-probe_test.sh
+      - bash hack/stable_test.sh
+      - shellcheck hack/stable.sh hack/stable_test.sh
       - bash hack/lock-check_test.sh
       - bash hack/lock-check.sh
       - shellcheck hack/lock-check.sh hack/lock-check_test.sh
