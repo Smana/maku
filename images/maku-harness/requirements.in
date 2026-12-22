@@ -4,7 +4,6 @@ openhands-agent-server==1.56.0
 # agent_run.py's own root span (observability plan O21); lmnr pulls both in, at the constraints' pins.
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
-# From 1.95.1 litellm deletes an unset `cache_creation_tokens`, and the SDK's usage accounting then
-# raises AttributeError on the first response from a provider without prompt caching (GLM here).
-# OpenHands/software-agent-sdk#5213, open; lift this cap once a release fixes it.
-litellm<1.100.5
+# GHSA-237m-2qxv-ww7c is fixed in 1.101.0. litellm still deletes an unset `cache_creation_tokens`; the
+# SDK's accounting guards against it since 1.50.0 (tests/test_usage_accounting.py).
+litellm>=1.101.0

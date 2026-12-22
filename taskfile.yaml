@@ -67,8 +67,16 @@ tasks:
     cmds:
       - bash hack/slackdeps.sh
 
+  lock:
+    desc: Recompile the harness image's lock from requirements.in and upstream-constraints.txt (network).
+    cmds:
+      - >-
+        "$(mise which uv)" pip compile --quiet --universal --generate-hashes --python-version 3.13
+        images/maku-harness/requirements.in -c images/maku-harness/upstream-constraints.txt
+        -o images/maku-harness/requirements.txt
+
   scripts:
-    desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh, hack/values-contract.sh and hack/subissues-probe.sh, against fakes.
+    desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh, hack/values-contract.sh and hack/subissues-probe.sh, against fakes; the harness lock carries every constrained version.
     cmds:
       - bash scripts/shadow-merge-tally_test.sh
       - bash scripts/stall-steps_test.sh
@@ -76,6 +84,9 @@ tasks:
       - bash hack/prerelease-publish_test.sh
       - bash hack/values-contract_test.sh
       - bash hack/subissues-probe_test.sh
+      - bash hack/lock-check_test.sh
+      - bash hack/lock-check.sh
+      - shellcheck hack/lock-check.sh hack/lock-check_test.sh
       - shellcheck -x hack/subissues-probe.sh hack/subissues-probe_test.sh
       - shellcheck -x hack/install-e2e/*.sh
       - bash hack/install-e2e/lib_test.sh
