@@ -1,0 +1,43 @@
+{{- /* Renders data/record.json, newest month first (scripts/public-record.py writes it).
+A null figure prints as "not measured", never as 0. */ -}}
+{{- $m := index hugo.Data.record.months 0 -}}
+{{- $part := .Get 0 -}}
+{{- if eq $part "headline" -}}
+<p>{{ partial "record-headline.html" .Page }}</p>
+{{- else if eq $part "policies" -}}
+<div class="maku-table" role="region" aria-label="Merge decisions by type of change" tabindex="0">
+<table class="maku-record">
+<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">Merged alone</th><th scope="col">Of those, reverted</th><th scope="col">In shadow: merged as judged</th><th scope="col">In shadow: changed first</th><th scope="col">Drills</th></tr></thead>
+<tbody>
+{{- range $m.policies }}
+<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ .unattended }}</td><td>{{ .reverted }}</td><td>{{ .agreed }}</td><td>{{ .changed }}</td><td>{{ .drills }}</td></tr>
+{{- end }}
+</tbody></table></div>
+{{- else if eq $part "repositories" -}}
+<div class="maku-table" role="region" aria-label="Pull requests by repository" tabindex="0">
+<table class="maku-record">
+<thead><tr><th scope="col">Repository</th><th scope="col">Merged</th><th scope="col">Of those, merged by Maku after a person approved</th><th scope="col">Closed without merging</th></tr></thead>
+<tbody>
+{{- range $m.repositories }}
+<tr><th scope="row"><a href="https://github.com/{{ .name }}/pulls?q=is%3Apr+is%3Amerged+author%3Aapp%2Fogenki-agents">{{ path.Base .name }}</a></th><td>{{ .merged }}</td><td>{{ .approved }}</td><td>{{ .closed }}</td></tr>
+{{- end }}
+</tbody></table></div>
+{{- else if eq $part "cost" -}}
+{{- with $m.cost -}}
+<ul>
+<li>Median cost of a finished task: <strong>{{ with .median_finished_usd }}${{ lang.FormatNumber 2 . }}{{ else }}not measured{{ end }}</strong>.</li>
+<li>Share of the spend that went to tasks that did not finish: <strong>{{ with .unfinished_share }}{{ lang.FormatNumber 0 (mul . 100) }}%{{ else }}not measured{{ end }}</strong>.</li>
+<li>{{ .tasks }} tasks ended. {{ sub .tasks .unpriced }} of them carry a price, and only those are counted here; {{ .at_least }} of the prices are a minimum.</li>
+</ul>
+{{- end -}}
+{{- else if eq $part "months" -}}
+{{- with after 1 hugo.Data.record.months }}
+<ul>
+{{- range . }}{{ $n := 0 }}{{ range .repositories }}{{ $n = add $n .merged }}{{ end }}{{ $a := 0 }}{{ $r := 0 }}{{ range .policies }}{{ $a = add $a .unattended }}{{ $r = add $r .reverted }}{{ end }}
+<li>{{ .month }}: {{ $n }} merged, {{ $a }} without a person, {{ $r }} of those reverted.</li>
+{{- end }}
+</ul>
+{{- else }}<p>This is the first month.</p>{{ end -}}
+{{- else -}}
+{{- errorf "record: unknown part %q (%s)" $part .Position -}}
+{{- end -}}
