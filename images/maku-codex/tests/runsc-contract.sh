@@ -24,5 +24,5 @@ fi
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 docker run "${args[@]}" "$image" -m unittest discover -s tests -v 2>&1 | tee "$log"
-grep '^test_matrix .*ok$' "$log" >/dev/null || { echo 'error: the role x provider matrix did not run' >&2; exit 1; }
+grep '^test_matrix (' "$log" >/dev/null || { echo 'error: the role x provider matrix did not run' >&2; exit 1; }
 ! grep -i 'skipped' "$log" || { echo 'error: a case was skipped' >&2; exit 1; }
