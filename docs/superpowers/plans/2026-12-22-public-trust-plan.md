@@ -114,9 +114,9 @@ dir=images/maku-harness
 # pins FILE: "name version" for each name==version line, the name as PEP 503 normalises it.
 pins() {
   sed -nE 's/^([A-Za-z0-9._-]+)(\[[^]]*\])?==([^ ;\\]+).*/\1 \3/p' "$1" |
-    awk '{ n = tolower($1); gsub(/[-_.]+/, "-", n); print n, $2 }' | sort -u
+    awk '{ n = tolower($1); gsub(/[-_.]+/, "-", n); print n, $2 }' | LC_ALL=C sort -u
 }
-drift=$(join <(pins "$dir/upstream-constraints.txt") <(pins "$dir/requirements.txt") | awk '$2 != $3 { print "  " $1 ": constraints " $2 ", lock " $3 }')
+drift=$(LC_ALL=C join <(pins "$dir/upstream-constraints.txt") <(pins "$dir/requirements.txt") | awk '$2 != $3 { print "  " $1 ": constraints " $2 ", lock " $3 }')
 if [ -n "$drift" ]; then
   echo "FAIL: $dir/requirements.txt is behind upstream-constraints.txt, so the image misses these updates:" >&2
   printf '%s\n' "$drift" >&2
@@ -407,9 +407,11 @@ PR title: `fix(harness): ship the merged security updates and keep the lock in s
 +      attestations: write # stored beside the repository, where `gh attestation verify` looks
      steps:
        - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-@@ -251,12 +253,21 @@ jobs:
+@@ -251,12 +253,23 @@ jobs:
            done
            sha256sum maku-* > maku.sha256
++          cp config/crd/maku.ogenki.io_rooms.yaml crd-rooms.yaml
++          cp config/crd/maku.ogenki.io_agentruns.yaml crd-agentruns.yaml
 +      - name: Provenance
 +        id: provenance
 +        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -417,6 +419,8 @@ PR title: `fix(harness): ship the merged security updates and keep the lock in s
 +          subject-path: |
 +            maku-*
 +            maku.sha256
++            crd-rooms.yaml
++            crd-agentruns.yaml
        - name: Upload
          env:
            GH_TOKEN: ${{ github.token }}
@@ -426,8 +430,8 @@ PR title: `fix(harness): ship the merged security updates and keep the lock in s
            set -euo pipefail
 +          cp "$BUNDLE" maku.intoto.jsonl
            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
-           cp config/crd/maku.ogenki.io_rooms.yaml crd-rooms.yaml
-           cp config/crd/maku.ogenki.io_agentruns.yaml crd-agentruns.yaml
+-          cp config/crd/maku.ogenki.io_rooms.yaml crd-rooms.yaml
+-          cp config/crd/maku.ogenki.io_agentruns.yaml crd-agentruns.yaml
 -          gh release upload "$TAG" maku-* maku.sha256 crd-rooms.yaml crd-agentruns.yaml --clobber
 +          gh release upload "$TAG" maku-* maku.sha256 maku.intoto.jsonl crd-rooms.yaml crd-agentruns.yaml --clobber
 ```
@@ -447,7 +451,7 @@ Expected: `contents`, `id-token` and `attestations` at `write`, and the action a
 @@ -23,10 +23,16 @@ Download the binary for your system from the latest GitHub release, with `maku.s
  | `maku-darwin-amd64`, `maku-darwin-arm64` | macOS |
  | `maku.sha256` | the checksums of all four |
-+| `maku.intoto.jsonl` | the signed build provenance of all five |
++| `maku.intoto.jsonl` | the signed build provenance of the release assets |
  
  ```bash
  sha256sum -c --ignore-missing maku.sha256
@@ -495,7 +499,7 @@ Expected: `maku-linux-amd64: OK`, then `Verification succeeded!`. If the release
 **Interfaces:**
 - Produces: `MAINTAINERS.md` and the issue form `comparison.yaml`, which the Compare page links to; the form `demo.yaml`, which the demo's last message links to.
 
-**The owner reads `GOVERNANCE.md` before it merges.** The spec fixes five pull requests, one review and the maintainers' agreement. The periods (six months away, 90 days of silence, a week open for a governance change) are this plan's proposals.
+**The owner reads `GOVERNANCE.md` before it merges.** The spec fixes five pull requests, one review and the maintainers' agreement. The periods (six months away for co-maintainers, a week open for a governance change; no fixed day count on maintainer handover) are this plan's proposals.
 
 - [ ] **Step 1: Write the four pages**
 
@@ -551,9 +555,9 @@ agent's pull request never merges by itself there.
 
 ## If the maintainer stops
 
-The code is Apache-2.0: anyone may fork it and carry on. If there is no maintainer activity for 90 days, the
-README will say so if the maintainer can still write it, and any regular contributor may ask for the
-repository in an issue. A second maintainer is what makes this section unnecessary.
+The code is Apache-2.0: anyone may fork it and carry on. If the maintainer steps back or goes silent for an
+extended period, the README will say so if the maintainer can still write it, and any regular contributor may
+ask for the repository in an issue. A second maintainer is what makes this section unnecessary.
 ```
 
 `MAINTAINERS.md`:
@@ -599,7 +603,7 @@ The author's own clusters are not adopters. They are the reference platform:
 
 - [ ] **Step 2: Write the forms**
 
-`.github/ISSUE_TEMPLATE/config.yml` (its second link needs Discussions, Task 6):
+`.github/ISSUE_TEMPLATE/config.yml` (enable Discussions in Task 6 Step 1 before merging this PR so the second link does not 404):
 
 ```yaml
 blank_issues_enabled: true

@@ -5255,7 +5255,7 @@ One table: for each harness, tasks, merged pull requests, USD per merged pull re
 
 - [ ] **Step 6: the Compare page**
 
-Only now does the row "Codex as the agent" change, with a link to the result and its date.
+Only now does the "Agents that do the work" row in `website/data/compare.json` change to include Codex, with a link to the result and its date.
 
 ---
 

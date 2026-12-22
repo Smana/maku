@@ -85,7 +85,7 @@ Add them, with their date and who gave them, to the Decision Outcome of `website
 | Answer | Then |
 |---|---|
 | 1 (base image) and 3 are yes, 2 is no | Go on. A no to publishing the binary, or to question 4, changes nothing: this plan needs neither |
-| Any other combination | Stop. Claude Code stays out, and the Compare page says why in one line: "Claude Code as the agent: no. Its vendor's terms do not let us offer it" with the date |
+| Any other combination | Stop. Claude Code stays out, and the "Agents that do the work" row in `website/data/compare.json` notes why in one line ("no Claude Code: its vendor's terms do not let us offer it") with the date |
 | No answer | Stop, and keep the line the Compare page has today |
 
 ---
@@ -2437,7 +2437,7 @@ Count stalls by hand, from the end of each implementer run: no stall series has 
 
 - [ ] **Step 5: the Compare page**
 
-Only now does the row change: "Claude Code as the agent: yes, you bring it", with the date and a link to the page.
+Only now does the "Agents that do the work" row in `website/data/compare.json` change to include Claude Code ("Claude Code (bring your own)"), with the date and a link to the page.
 
 ---
 

@@ -42,7 +42,7 @@ flowchart LR
 | A9 | Where the page lives | New page `/docs/concepts/compare/`. The current Alternatives page becomes "Design choices by layer"; its links keep working |
 | A10 | Coding agents | Codex first, then Claude Code as an opt-in, with the decision record amended. Open source stays the default |
 | A11 | Talks | Devoxx France only. Not Rejekts, not Cloud Native Days France |
-| A12 | What stops | Finish the cloud capabilities in progress, then no new capability area until 31 March |
+| A12 | What stops | Finish the cloud capabilities and ongoing cloud security work in progress, then no new capability area until 31 March |
 | A13 | The one thing a stranger is asked to do | The laptop demo, with a dollar cap. The pilot call moves to the docs |
 | A14 | The rename | Charts and the repository file. Labels and comment commands keep `factory/`. Trademark check before Devoxx |
 | A15 | Defaults accepted with the rest | Fix the public security score, add community files and Discussions, cookie-free analytics, correct repository topics, a monthly stable release |
@@ -51,9 +51,9 @@ flowchart LR
 
 | Continues | Waits until 31 March, or an adopter's request |
 |---|---|
-| External capabilities v1 (`database.health` on AWS and GCP), to its live proof | External capabilities v2 |
-| Bug fixes, security fixes, dependency updates | Matrix, Forgejo, multi-repository execution |
-| The six pieces below | Any new top-level concept, CRD or page in the web UI |
+| External capabilities and ongoing cloud security work in progress, until shipped | Matrix, Forgejo, multi-repository execution |
+| Bug fixes, security fixes, dependency updates | Any new top-level concept, CRD or page in the web UI |
+| The six pieces below | |
 
 A request from an outside user outranks this table.
 
