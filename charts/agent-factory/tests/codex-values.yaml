@@ -1,0 +1,22 @@
+# Test only: intake.sh HARNESS=codex, layered after usd-values.yaml. The runs' aliases move to a
+# provider of the openai preset, the only one the gateway serves /v1/responses for. A preset owns its
+# endpoint, so intake.sh points the rendered backends at the stub after the install.
+maku-factory:
+  config:
+    # A stub call costs 800 x 1000/1e6 + 200 x 100/1e6 + 100 x 2000/1e6 = 1.02 USD: a session's two
+    # calls fit under the run cap, and a session that never finishes passes it on its fifth.
+    tiers:
+      light: {runUSD: 5, taskUSD: 50}
+      standard: {runUSD: 5, taskUSD: 50}
+      frontier: {runUSD: 5, taskUSD: 50}
+    meter:
+      prices:
+        stub-responses: {input: 1000, cacheRead: 100, output: 2000}
+
+maku-gateway:
+  providers:
+    openai: {preset: openai, existingSecret: e2e-provider-key}
+  aliases:
+    public:
+      agent-default: {provider: openai, model: stub-responses}
+      tier-light: {provider: openai, model: stub-responses}

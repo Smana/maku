@@ -20,6 +20,7 @@
 #            The kubernetes, unenforced and pilot-db legs also run the install's preflight (PREFLIGHT=1, v4 D24).
 #   usd:     on the nightly schedule, `task chart:usd:k3d`: the factory-level USD proof, a gateway-mode
 #            run that must settle in the factory's ledger at agentgateway's own cost for it. No secret.
+#            Its codex leg, `task chart:codex:k3d`, proves the same for the pinned Codex binary.
 #   install-upgrade: on the nightly schedule, `task install:upgrade` (v4 step 7, PR G; D23, IN11): the
 #            newest release, installed from its own `maku install --print` and cosign-verified charts on
 #            kind with Calico, upgraded in place to this checkout. It skips, and says so in its summary,
@@ -298,11 +299,16 @@ jobs:
   # The factory-level USD proof (step 4 PR D's follow-up, GW10): on k3d with the e2e stub as GitHub,
   # the identity provider and the model provider, a gateway-mode scoper run is priced by agentgateway's
   # catalog and must settle in the factory's ledger at the gateway's own cost counter for it, with
-  # nothing unpriced (intake.sh USD=1). It needs no secret, so it always runs.
+  # nothing unpriced (intake.sh USD=1). The codex leg proves the same for the pinned Codex binary on
+  # /v1/responses, and that its run ends at its dollar cap. It needs no secret, so it always runs.
   usd:
     if: github.event_name != 'pull_request' && inputs.only != 'install'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        proof: [usd, codex]
     permissions:
       contents: read
     steps:
@@ -314,7 +320,7 @@ jobs:
           install_args: aqua:go-task/task go kubectl helm aqua:k3d-io/k3d@5.9.0
       - run: mise use -g aqua:k3d-io/k3d@5.9.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - run: task chart:usd:k3d
+      - run: task chart:${{ matrix.proof }}:k3d
 
   # The nightly install jobs (v4 step 7, PR G; D23, IN11): an upgrade from the newest release to this
   # checkout, on kind with Calico and gVisor (hack/install-e2e/upgrade.sh). It builds this checkout's
