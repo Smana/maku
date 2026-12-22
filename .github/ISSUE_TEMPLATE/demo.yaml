@@ -1,0 +1,31 @@
+name: I tried the demo
+description: It worked, or it did not. Both help, and it takes two minutes.
+title: "Demo: "
+body:
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far did you get?
+      options: [A pull request was opened, It started but no pull request, It did not start, I stopped before starting]
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: How long did it take, roughly?
+  - type: input
+    id: machine
+    attributes:
+      label: Your system
+      placeholder: Linux or macOS, memory, Docker or something else
+    validations:
+      required: true
+  - type: textarea
+    id: hard
+    attributes:
+      label: What was unclear, slow or wrong?
+      description: Remove keys and tokens before you paste output.
+  - type: textarea
+    id: next
+    attributes:
+      label: Would you run it on a real repository? What stops you?

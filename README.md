@@ -61,7 +61,8 @@ maku setup claude      # or codex, opencode, gemini, cursor, copilot
 | Reviewing the design | [Architecture](https://maku.build/docs/concepts/architecture/) · [Security](https://maku.build/docs/concepts/security/) · [Decisions](https://maku.build/docs/decisions/) |
 
 What is proven live and what comes next: [Status & roadmap](https://maku.build/docs/status/) and the
-[latest release](https://github.com/Smana/maku/releases/latest). CRDs are `v1alpha1`.
+[latest release](https://github.com/Smana/maku/releases/latest). To install, prefer the month's
+[stable release](https://maku.build/docs/install/#stable-release). CRDs are `v1alpha1`.
 
 ## Pilot Maku with your team
 

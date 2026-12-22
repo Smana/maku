@@ -1,0 +1,7 @@
+{{- /* The month's stable release, from data/stable.json (hack/stable.sh writes it). */ -}}
+{{- $s := hugo.Data.stable -}}
+{{- with $s.version -}}
+<p><strong>Stable: <a href="https://github.com/Smana/maku/releases/tag/{{ . }}">{{ . }}</a></strong>, named on {{ time.Format "2 January 2006" $s.date }}. The <a href="{{ $s.upgradeRun }}">upgrade from {{ $s.from }}</a> was tested.</p>
+{{- else -}}
+<p><strong>No stable release has been named yet.</strong> Install the <a href="https://github.com/Smana/maku/releases/latest">latest release</a>.</p>
+{{- end -}}
