@@ -211,6 +211,13 @@ jobs:
           file: images/maku-opencode/Dockerfile
           target: test
           push: false
+      - if: steps.c.outputs.harness == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: images/maku-codex/Dockerfile
+          target: test
+          push: false
 
   # v3 feature 3, offline proof 4: the harness image under gVisor, behind a proxy allowing exactly a
   # check-enabled run's hosts, runs both repositories' declared checks on their main. Not required:
@@ -219,7 +226,7 @@ jobs:
   # repository's verdict, a warning here (tests/checks/verdict.py).
   # Also runs ai-native-ref's checks in the OpenCode image, and verifies its readiness, recovery, and full offline parity matrix
   # under gVisor (runsc) with SKIP_GO=1 (check-test already runs the Go suites).
-  # On a pull request, only when it touches images/maku-harness/ or images/maku-opencode/; main's pushes always run it.
+  # On a pull request, only when it touches images/maku-harness/, maku-opencode/ or maku-codex/; main's pushes always run it.
   harness-checks:
     needs: changes
     if: needs.changes.outputs.harness == 'true'
@@ -269,6 +276,20 @@ jobs:
           SKIP_BUILD: "1"
           SKIP_GO: "1"
         run: images/maku-opencode/tests/runsc-contract.sh
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: images/maku-codex/Dockerfile
+          target: harness
+          load: true
+          push: false
+          tags: maku-codex:runsc-contract
+      - run: images/maku-harness/tests/checks/run.sh maku-codex:runsc-contract Smana/ai-native-ref golang,pypi "$RUNNER_TEMP/token"
+      - name: Codex gVisor (runsc) contract
+        env:
+          MAKU_CODEX_IMAGE: maku-codex:runsc-contract
+          SKIP_BUILD: "1"
+        run: images/maku-codex/tests/runsc-contract.sh
 
   # v5 Q16 (screenshots): the maku-browser sidecar image's contract (images/maku-browser/tests/
   # runsc-contract.sh, B1-B8) as the run-controller runs it: read-only, uid 10001, no capabilities,
