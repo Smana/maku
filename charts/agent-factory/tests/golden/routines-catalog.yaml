@@ -27,6 +27,7 @@ spec:
     requireConsecutive: 2
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   requires:
     - oracleClass
   workflow: quick
@@ -59,6 +60,7 @@ spec:
     maxFindings: 5
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   workflow: standard
 ---
 # Source: agent-factory/templates/routines-catalog.yaml
@@ -88,6 +90,7 @@ spec:
     kind: none
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   workflow: standard
 ---
 # Source: agent-factory/templates/routines-catalog.yaml
@@ -119,6 +122,7 @@ spec:
     requireConsecutive: 2
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   requires:
     - probeWorkflow
   workflow: standard
@@ -152,6 +156,7 @@ spec:
     requireConsecutive: 2
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   requires:
     - probeWorkflow
   workflow: standard
@@ -183,6 +188,7 @@ spec:
     kind: none
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   workflow: standard
 ---
 # Source: agent-factory/templates/routines-catalog.yaml
@@ -215,4 +221,5 @@ spec:
   probeTitlePrefix: 'knowledge-gap: '
   protectedPaths:
     - ^\.github/agent-factory/
+    - ^\.github/maku/
   workflow: standard

@@ -9,7 +9,7 @@ catalog name that is not the catalog's fails the render (afumbrella.catalogOwner
 {{- $cat := .Values.routines.catalog -}}
 {{- if and $mf.enabled $cat.enabled -}}
 {{- $breaker := dict "window" 10 "minSamples" 5 "minMergeRate" 0.25 "maxConsecutiveClosed" 3 "maxConsecutiveFailures" 3 -}}
-{{- $protected := list "^\\.github/agent-factory/" -}}
+{{- $protected := list "^\\.github/agent-factory/" "^\\.github/maku/" -}}
 {{- $specs := dict
   "dead-links" (dict
     "description" "Fix dead links reported by the link-check oracle."
