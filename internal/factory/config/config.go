@@ -30,6 +30,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/repopath"
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/sponsored"
 )
@@ -731,14 +732,12 @@ type Unserved struct {
 
 // Harness names accepted by AgentRun, factory config, intake, and API requests.
 const (
-	HarnessOpenHands = "openhands"
-	HarnessOpenCode  = "opencode"
+	HarnessOpenHands = harness.OpenHands
+	HarnessOpenCode  = harness.OpenCode
 )
 
 // ValidHarness reports whether h is a supported harness name.
-func ValidHarness(h string) bool {
-	return h == HarnessOpenHands || h == HarnessOpenCode
-}
+func ValidHarness(h string) bool { return harness.Valid(h) }
 
 // Defaults apply when triage leaves a value open. A workflow names the template and the tier: the
 // two keys that did were removed (WF9, WF13).
@@ -1783,10 +1782,12 @@ func IsAlias(model string) bool {
 // agent-gateway: moonshot, mistral, vertex); "" for a C5 name or an unknown alias.
 func ProviderOf(model string) string { return providerModels()[model].provider }
 
-// OpenCodeCannot reports whether the OpenCode harness cannot run model: a Vertex alias, whose
-// tool schemas Vertex refuses through the gateway with a 400 on exclusiveMinimum
-// (agentgateway#4242, maku#798). A task resolved to OpenCode on one runs on OpenHands.
-func OpenCodeCannot(model string) bool { return ProviderOf(model) == "vertex" }
+// OpenCodeCannot reports whether the OpenCode harness cannot run model (harness.All says why). A
+// task resolved to OpenCode on one runs on OpenHands.
+func OpenCodeCannot(model string) bool {
+	h, _ := harness.ByName(HarnessOpenCode)
+	return !h.CanCall(ProviderOf(model))
+}
 
 // PublicOnly reports whether model is a provider alias, which only a public run may name.
 func PublicOnly(model string) bool {
@@ -2440,7 +2441,7 @@ func (c *Config) Validate() error {
 		bad("defaults.predictedClass is required")
 	}
 	if c.Defaults.Harness != "" && !ValidHarness(c.Defaults.Harness) {
-		bad("defaults.harness %q is not openhands or opencode", c.Defaults.Harness)
+		bad("defaults.harness %q is not %s", c.Defaults.Harness, harness.OneOf())
 	}
 	if c.Triage.ControlPercent < 0 || c.Triage.ControlPercent > 100 {
 		bad("triage.controlPercent must be 0..100")

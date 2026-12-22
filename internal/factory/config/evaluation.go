@@ -9,6 +9,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/Smana/maku/internal/harness"
 )
 
 // Evaluation is the team evaluation's switch: the control cohort's share of unlabelled
@@ -230,7 +232,7 @@ func (c *Config) validateEvaluation(bad func(string, ...any)) {
 		}
 	}
 	if h := c.Evaluation.TreatmentHarness; h != "" && !ValidHarness(h) {
-		bad("evaluation.treatmentHarness %q is not openhands or opencode", h)
+		bad("evaluation.treatmentHarness %q is not %s", h, harness.OneOf())
 	}
 	e := c.Evaluation
 	if m := e.TreatmentModel; m != "" {
