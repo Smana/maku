@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Smana/maku/security/advisories/new
+    about: Privately, never in a public issue.
+  - name: Ask a question or share an idea
+    url: https://github.com/Smana/maku/discussions
+    about: Anything that is not a defect or a concrete request.

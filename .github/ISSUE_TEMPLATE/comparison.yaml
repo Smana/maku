@@ -1,0 +1,30 @@
+name: The comparison page is wrong
+description: A cell about Maku or another product is wrong or out of date.
+title: "Compare: "
+labels: [documentation]
+body:
+  - type: input
+    id: product
+    attributes:
+      label: Which product?
+    validations:
+      required: true
+  - type: textarea
+    id: cell
+    attributes:
+      label: Which line, and what should it say?
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: A public link that shows it
+      description: The product's own documentation or code. The page only prints what has a source.
+    validations:
+      required: true
+  - type: checkboxes
+    id: affiliation
+    attributes:
+      label: You and the product
+      options:
+        - label: I work on this product

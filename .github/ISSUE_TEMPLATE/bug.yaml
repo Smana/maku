@@ -1,0 +1,36 @@
+name: Something is broken
+description: Maku did something wrong, or did nothing.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Remove tokens, keys and private code before you paste logs.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`maku version`, or the chart's version"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it run?
+      options: [The laptop demo, A cluster I installed, The documentation or the website, Somewhere else]
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `maku doctor`, if you have it
+      render: text
