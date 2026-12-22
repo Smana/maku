@@ -231,6 +231,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # the release and its assets
+      id-token: write # keyless signing of the binaries' provenance
+      attestations: write # stored beside the repository, where `gh attestation verify` looks
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -250,13 +252,24 @@ jobs:
               -o "maku-${os}-${arch}" ./cmd/maku
           done
           sha256sum maku-* > maku.sha256
+          cp config/crd/maku.ogenki.io_rooms.yaml crd-rooms.yaml
+          cp config/crd/maku.ogenki.io_agentruns.yaml crd-agentruns.yaml
+      - name: Provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            maku-*
+            maku.sha256
+            crd-rooms.yaml
+            crd-agentruns.yaml
       - name: Upload
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
         run: |
           set -euo pipefail
+          cp "$BUNDLE" maku.intoto.jsonl
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
-          cp config/crd/maku.ogenki.io_rooms.yaml crd-rooms.yaml
-          cp config/crd/maku.ogenki.io_agentruns.yaml crd-agentruns.yaml
-          gh release upload "$TAG" maku-* maku.sha256 crd-rooms.yaml crd-agentruns.yaml --clobber
+          gh release upload "$TAG" maku-* maku.sha256 maku.intoto.jsonl crd-rooms.yaml crd-agentruns.yaml --clobber
