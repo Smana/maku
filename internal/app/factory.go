@@ -518,13 +518,13 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		}
 	}
 	fenced.OnValid = func(ctx context.Context, repo string, body []byte) {
-		configFiles.RecordValid(ctx, repo, repofiles.FileFence, repofiles.FencePath, repofiles.BlobSHA(body), "")
+		configFiles.RecordValid(ctx, repo, repofiles.FileFence, fenced.File(repo), repofiles.BlobSHA(body), "")
 	}
 	fenced.OnInvalid = func(ctx context.Context, repo string, _ []byte, err error, fallback bool) {
-		configFiles.RecordInvalid(ctx, repo, repofiles.FileFence, repofiles.FencePath, err.Error(), fallback)
+		configFiles.RecordInvalid(ctx, repo, repofiles.FileFence, fenced.File(repo), err.Error(), fallback)
 	}
 	fenced.OnDisowned = func(ctx context.Context, repo string) {
-		configFiles.RecordAbsent(ctx, repo, repofiles.FileFence, repofiles.FencePath)
+		configFiles.RecordAbsent(ctx, repo, repofiles.FileFence, fenced.File(repo))
 	}
 	fenced.OnForget = func(_ context.Context, repo string) {
 		m.ForgetRepository(repo)
@@ -540,9 +540,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		w := &mergepolicy.Watch{Cfg: live, Metrics: m, Log: log, Now: time.Now, Stale: fenceStale, OnDemotionChange: statusWriter.Kick,
 			OnConfigState: func(ctx context.Context, repo string, err error, fallback bool) {
 				if err != nil {
-					configFiles.RecordInvalid(ctx, repo, repofiles.FileMerge, repofiles.FencePath, err.Error(), fallback)
+					configFiles.RecordInvalid(ctx, repo, repofiles.FileMerge, fenced.File(repo), err.Error(), fallback)
 				} else {
-					configFiles.RecordValid(ctx, repo, repofiles.FileMerge, repofiles.FencePath, "", "")
+					configFiles.RecordValid(ctx, repo, repofiles.FileMerge, fenced.File(repo), "", "")
 				}
 			}}
 		seedDemotionsFromRepositories(ctx, mgr.GetAPIReader(), ns, w, log)

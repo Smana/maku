@@ -4,6 +4,7 @@ package promote
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 // prText marks every free-text field of a pull request: it must reach no comment, log or error.
@@ -44,11 +46,12 @@ type fakePRForge struct {
 	comments []string
 	// files serves the policy file at a commit, the merge commit among them.
 	files map[string]string
+	name  string // the policy file's name at those commits, the old one unless set
 }
 
 func (f *fakePRForge) BranchFile(_ context.Context, path, ref string) (string, string, bool, error) {
 	c, ok := f.files[ref]
-	if path != evidence.PolicyPath || !ok {
+	if path != cmp.Or(f.name, repopath.OldFile) || !ok {
 		return "", "", false, nil
 	}
 	return c, "blob-" + short(ref), true, nil

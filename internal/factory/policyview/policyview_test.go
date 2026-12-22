@@ -11,6 +11,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 const base = `factory: aws-0
@@ -34,7 +35,7 @@ func rig(sim bool) (*config.Config, *config.Repository, evidence.Report) {
 		Policies:         map[string]config.ServedPolicy{"docs-links": {Generation: 1}, "revert": {Generation: 1}},
 		Repositories:     []config.Repository{{Name: "Smana/cloud-native-ref"}}}
 	f, _ := mergepolicy.Parse([]byte(base))
-	rep := evidence.Report{Repository: "Smana/cloud-native-ref", File: base, Policy: f, DefaultBranch: "main",
+	rep := evidence.Report{Repository: "Smana/cloud-native-ref", File: base, FilePath: repopath.OldFile, Policy: f, DefaultBranch: "main",
 		Classes: []evidence.ClassReport{{Class: "docs-links", Evidence: &evidence.Evidence{Shadow: evidence.ShadowTally{Refused: 3, RefusedMergedUnchanged: 2}}}}}
 	return cfg, &cfg.Repositories[0], rep
 }

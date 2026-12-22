@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/meaning"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
 )
 
@@ -32,12 +33,9 @@ type Source interface {
 	MergedRecords(ctx context.Context, filter string) ([]PR, error)
 	RevertRecords(ctx context.Context) ([]Revert, error)
 	AnyMerged(ctx context.Context, filter string) (bool, error)
-	FenceFile(ctx context.Context) ([]byte, bool, error)
+	FenceFile(ctx context.Context) (path string, body []byte, found bool, err error)
 	DefaultBranch(ctx context.Context) (string, error)
 }
-
-// PolicyPath is the repository file a promotion edits.
-const PolicyPath = ".github/agent-factory.yaml"
 
 // The read's bounds. Lookback is how far back merges are read: the decision index's 180 days.
 // TTL is how long a repository's evidence is served before GitHub is read again: the page may be
@@ -161,7 +159,9 @@ type Report struct {
 	// The editor's inputs: the policy file as read ("" when absent), its parsed form when it
 	// parses, the factory it must keep naming, the default branch its edit link opens, the central
 	// harness profiles a class may reference, and the guardrails it is validated against.
-	File            string            `json:"file,omitempty"`
+	File string `json:"file,omitempty"`
+	// FilePath is the name File has on the default branch, the current one when there is no file.
+	FilePath        string            `json:"filePath"`
 	Policy          *mergepolicy.File `json:"policy,omitempty"`
 	Factory         string            `json:"factory"`
 	DefaultBranch   string            `json:"defaultBranch"`
@@ -266,8 +266,10 @@ type Service struct {
 
 // head is what the page needs at once: the policy file and the default branch.
 type head struct {
+	path   string // the policy file's name there
 	body   []byte
 	found  bool
+	both   bool // present under both its names: neither is read
 	branch string
 	readAt time.Time
 }
@@ -516,14 +518,16 @@ func (s *Service) refreshHead(ctx context.Context, repo string, src Source, now 
 
 func readHead(ctx context.Context, src Source, now time.Time) (head, error) {
 	var (
-		body   []byte
-		found  bool
+		h      head
 		branch string
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		var err error
-		body, found, err = src.FenceFile(gctx)
+		h.path, h.body, h.found, err = src.FenceFile(gctx)
+		if h.both = errors.Is(err, repopath.ErrBoth); h.both {
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("evidence: %w", err)
 		}
@@ -540,11 +544,16 @@ func readHead(ctx context.Context, src Source, now time.Time) (head, error) {
 	if err := g.Wait(); err != nil {
 		return head{}, err
 	}
-	return head{body: body, found: found, branch: branch, readAt: now}, nil
+	h.branch, h.readAt = branch, now
+	return h, nil
 }
 
-// parse is the head's policy file, nil when absent or invalid ("invalid" is then its error).
+// parse is the head's policy file, nil when absent, invalid ("invalid" is then its error) or under
+// both its names.
 func (h head) parse() (*mergepolicy.File, string) {
+	if h.both {
+		return nil, "present under both " + repopath.File + " and " + repopath.OldFile
+	}
 	if !h.found {
 		return nil, ""
 	}
@@ -672,6 +681,7 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 		r.EvidenceAt = &at
 	}
 	r.File, r.Policy, r.Factory, r.DefaultBranch = string(h.body), file, cfg.Factory, h.branch
+	r.FilePath = cmp.Or(h.path, repopath.File)
 	r.HarnessProfiles = slices.Sorted(maps.Keys(cfg.HarnessProfiles))
 	r.AdoptedProfiles = []string{}
 	for _, n := range r.HarnessProfiles {
@@ -720,7 +730,7 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 				cr.Unproposed = "lift_refused"
 				break
 			}
-			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out)}
+			cr.Proposal = &Proposal{Path: h.path, Line: line, File: string(out)}
 		case c.mode != string(mergepolicy.ModeShadow) || c.written != string(mergepolicy.ModeShadow):
 			cr.Unproposed = "not_shadow"
 		default:
@@ -728,7 +738,7 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
-			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out)}
+			cr.Proposal = &Proposal{Path: h.path, Line: line, File: string(out)}
 		}
 		r.Classes = append(r.Classes, cr)
 	}
@@ -869,9 +879,9 @@ func (s *Service) Policy(ctx context.Context, name string) (PolicyReport, error)
 	return r, nil
 }
 
-// EditURL is GitHub's edit page of repository's policy file on branch.
-func EditURL(repository, branch string) string {
-	return "https://github.com/" + repository + "/edit/" + branch + "/" + PolicyPath
+// EditURL is GitHub's edit page of repository's file at path on branch.
+func EditURL(repository, branch, path string) string {
+	return "https://github.com/" + repository + "/edit/" + branch + "/" + path
 }
 
 const (

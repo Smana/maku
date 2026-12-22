@@ -30,6 +30,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/httpx"
 )
 
@@ -143,9 +144,8 @@ type fakeGitHub struct {
 	// perms records each minted body's scope, in order, so a test can pin it per connection.
 	wantPerms map[string]string
 	perms     []map[string]string
-	// fence is .github/agent-factory.yaml on the default branch: "" is absent, "!" a 500.
-	fence string
-	steer map[string]string // default-branch steering notes by path; "!" fails the read
+	head      string            // the default branch's head commit, "" a 404
+	steer     map[string]string // default-branch steering notes by path; "!" fails the read
 	// atCommit is a file at an exact commit, keyed "<sha>:<path>", in steer's body shapes.
 	atCommit map[string]string
 	// extra is more REST GETs than the snapshot serves, one read's test at a time: the body by
@@ -910,6 +910,16 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 		}
 		_, _ = io.WriteString(w, "["+strings.Join(fs, ",")+"]")
 	}))
+	mux.HandleFunc("GET /repos/Smana/demo/commits/HEAD", g.authed(func(w http.ResponseWriter, _ *http.Request) {
+		g.mu.Lock()
+		head := g.head
+		g.mu.Unlock()
+		if head == "" {
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, head)
+	}))
 	mux.HandleFunc("GET /repos/Smana/demo/commits/{sha}", g.authed(func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("sha") != "c1" {
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
@@ -983,19 +993,6 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			text := map[string]string{"fork": bFork, "main": bTip, "behind": bHead}[ref]
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": "b.md", "path": p, "type": "file",
 				"encoding": "base64", "size": len(text), "content": base64.StdEncoding.EncodeToString([]byte(text))})
-		case p == ".github/agent-factory.yaml" && ref == "":
-			g.mu.Lock()
-			body := g.fence
-			g.mu.Unlock()
-			switch body {
-			case "":
-				http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
-			case "!":
-				http.Error(w, `{"message":"Server Error"}`, http.StatusInternalServerError)
-			default:
-				_ = json.NewEncoder(w).Encode(map[string]any{"name": "agent-factory.yaml", "path": p, "type": "file",
-					"encoding": "base64", "size": len(body), "content": base64.StdEncoding.EncodeToString([]byte(body))})
-			}
 		case strings.HasPrefix(p, ".github/agent-factory/steering/") && ref == "":
 			g.mu.Lock()
 			body, ok := g.steer[p]
@@ -2182,25 +2179,49 @@ func TestUserLoginReadsTheCurrentLogin(t *testing.T) {
 	}
 }
 
-// v2 D7: the fence file on the default branch; absent is an answer, a failure is not.
+// v2 D7, N3: the fence file on the default branch, under the one name it has there; absent is an
+// answer, a failure is not, and both names together are refused. Both are read at one commit.
 func TestFenceFileReadsTheDefaultBranch(t *testing.T) {
-	r := newRig(t)
-	if body, found, err := r.g.FenceFile(t.Context()); found || err != nil || len(body) != 0 {
-		t.Fatalf("absent: %q %v %v", body, found, err)
+	const head, is, was = "0123456789abcdef0123456789abcdef01234567", ".github/maku.yaml", ".github/agent-factory.yaml"
+	for name, c := range map[string]struct {
+		files map[string]string // "!" fails the read
+		path  string
+		found bool
+		err   error // nil, or any error when it is errAny
+	}{
+		"neither":              {path: is},
+		"the old name":         {files: map[string]string{was: "factory: aws-0\n"}, path: was, found: true},
+		"the new name":         {files: map[string]string{is: "factory: aws-0\n"}, path: is, found: true},
+		"both names":           {files: map[string]string{was: "factory: aws-0\n", is: "factory: aws-0\n"}, path: is, err: repopath.ErrBoth},
+		"the new read fails":   {files: map[string]string{was: "factory: aws-0\n", is: "!"}, path: is, err: errAny},
+		"the old read fails":   {files: map[string]string{was: "!", is: "factory: aws-0\n"}, path: was, err: errAny},
+		"a symlink is no file": {files: map[string]string{is: "symlink"}, path: is, err: ErrNotAFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.mu.Lock()
+			r.gh.head = head
+			r.gh.atCommit = map[string]string{}
+			for p, body := range c.files {
+				r.gh.atCommit[head+":"+p] = body
+			}
+			r.gh.mu.Unlock()
+			path, body, found, err := r.g.FenceFile(t.Context())
+			if path != c.path || found != c.found || (err != nil) != (c.err != nil) || (c.err != nil && c.err != errAny && !errors.Is(err, c.err)) { //nolint:errorlint // the table's own marker
+				t.Fatalf("%q %q %v %v", path, body, found, err)
+			}
+			if c.found && string(body) != "factory: aws-0\n" {
+				t.Fatalf("body %q", body)
+			}
+		})
 	}
-	r.gh.mu.Lock()
-	r.gh.fence = "factory: aws-0\n"
-	r.gh.mu.Unlock()
-	if body, found, err := r.g.FenceFile(t.Context()); !found || err != nil || string(body) != "factory: aws-0\n" {
-		t.Fatalf("present: %q %v %v", body, found, err)
-	}
-	r.gh.mu.Lock()
-	r.gh.fence = "!"
-	r.gh.mu.Unlock()
-	if _, _, err := r.g.FenceFile(t.Context()); err == nil {
-		t.Fatal("a failed read is an error")
+	if _, _, _, err := newRig(t).g.FenceFile(t.Context()); err == nil {
+		t.Fatal("no head commit read is an error, never an absent file")
 	}
 }
+
+// errAny marks a table row that wants some error, whichever.
+var errAny = errors.New("any error")
 
 // Scoper design SC3: a steering note on the default branch, with its blob sha; absent is an
 // answer, a failure is not.

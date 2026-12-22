@@ -330,11 +330,12 @@ func (s skillRemover) RemoveSkill(ctx context.Context, repository, name string, 
 	return skillremove.Open(ctx, g, name, issue, evidence)
 }
 
-// fenceFile reads repository's fence file through its factory App (contents: read).
-func (c *repoConns) fenceFile(ctx context.Context, repository string) ([]byte, bool, error) {
+// fenceFile reads repository's fence file, and the name it has, through its factory App
+// (contents: read).
+func (c *repoConns) fenceFile(ctx context.Context, repository string) (string, []byte, bool, error) {
 	rc, ok := c.get(repository)
 	if !ok {
-		return nil, false, fmt.Errorf("no GitHub connection for %s", repository)
+		return "", nil, false, fmt.Errorf("no GitHub connection for %s", repository)
 	}
 	return rc.gh.FenceFile(ctx)
 }

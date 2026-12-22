@@ -3,12 +3,15 @@
 package fence
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 func TestParse(t *testing.T) {
@@ -49,8 +52,9 @@ type file struct {
 }
 
 type files struct {
-	mu sync.Mutex
-	by map[string]file
+	mu    sync.Mutex
+	by    map[string]file
+	paths map[string]string
 }
 
 func (f *files) set(repo string, v file) {
@@ -59,14 +63,14 @@ func (f *files) set(repo string, v file) {
 	f.by[repo] = v
 }
 
-func (f *files) read(_ context.Context, repo string) ([]byte, bool, error) {
+func (f *files) read(_ context.Context, repo string) (string, []byte, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	v, ok := f.by[repo]
 	if !ok {
-		return nil, false, errors.New("no connection")
+		return "", nil, false, errors.New("no connection")
 	}
-	return []byte(v.body), v.found, v.err
+	return cmp.Or(f.paths[repo], repopath.OldFile), []byte(v.body), v.found, v.err
 }
 
 // D7: a repository is this factory's only when its default branch names this factory. Absent,
@@ -193,7 +197,7 @@ func TestKickRefreshesBetweenPeriods(t *testing.T) {
 	fs := &files{by: map[string]file{"o/a": {body: "factory: aws-0\n", found: true}}}
 	var mu sync.Mutex
 	names, passes := []string{"o/none"}, 0
-	read := func(ctx context.Context, repo string) ([]byte, bool, error) {
+	read := func(ctx context.Context, repo string) (string, []byte, bool, error) {
 		mu.Lock()
 		passes++
 		mu.Unlock()
@@ -228,7 +232,7 @@ func TestRefreshForgetsADroppedRepository(t *testing.T) {
 	repos := []string{"Smana/a", "Smana/b"}
 	var forgotten []string
 	f := &Fence{Name: "aws-0", Repositories: func() []string { return repos }, Every: time.Minute, Stale: time.Hour, Now: time.Now,
-		Read:     func(context.Context, string) ([]byte, bool, error) { return []byte("factory: aws-0\n"), true, nil },
+		Read:     func(context.Context, string) (string, []byte, bool, error) { return repopath.OldFile, []byte("factory: aws-0\n"), true, nil },
 		OnForget: func(_ context.Context, repo string) { forgotten = append(forgotten, repo) }}
 	_ = f.Refresh(t.Context())
 	repos = []string{"Smana/a"}

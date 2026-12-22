@@ -14,6 +14,7 @@ import (
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 // The bounded reasons a repository check refuses (MR5, MR6, MR16). Each is checked fresh, at its
@@ -99,8 +100,15 @@ func (g GitHubChecks) Check(ctx context.Context, cfg *config.Config, actor Actor
 	case info.Private:
 		return RepositoryPolicy{}, ErrPrivateRepository
 	}
-	text, sha, found, err := f.DefaultBranchFile(ctx, fence.Path)
+	type file struct{ text, sha string }
+	_, got, found, err := repopath.Read(repopath.File, func(p string) (file, bool, error) {
+		text, sha, found, err := f.DefaultBranchFile(ctx, p)
+		return file{text, sha}, found, err
+	})
+	text, sha := got.text, got.sha
 	switch {
+	case errors.Is(err, repopath.ErrBoth):
+		return RepositoryPolicy{}, fmt.Errorf("%w: %w", ErrRepositoryNotOwned, err)
 	case err != nil:
 		return RepositoryPolicy{}, fmt.Errorf("%w: fence: %w", ErrAccessUnverified, err)
 	case !found:
