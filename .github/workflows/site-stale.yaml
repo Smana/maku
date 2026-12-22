@@ -1,0 +1,31 @@
+# Once a month: an issue when the Compare page or the public record rests on old readings. It never runs on a
+# pull request and changes no page: a person reads the projects again.
+name: site-stale
+on:
+  schedule:
+    - cron: "17 6 3 * *"
+  workflow_dispatch:
+permissions: {}
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # the reminder
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "docs: refresh the Compare page and the public record"
+        run: |
+          set -euo pipefail
+          if out=$(bash hack/site-stale.sh); then echo "$out"; exit 0; fi
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+          if [ -n "$open" ]; then echo "already asked in #$open"; exit 0; fi
+          printf '%s\n\nHow: `website/data/compare.json` (read the project again, then change its `commit` and `checked`), and `scripts/public-record.py` for the record.\n' "$out" |
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --label documentation --body-file -

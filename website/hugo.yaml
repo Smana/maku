@@ -56,25 +56,32 @@ menu:
     - name: Demo
       url: "/demo/"
       weight: 3
+    - name: Compare
+      pageRef: /docs/concepts/compare
+      weight: 4
     - name: Status
       pageRef: /docs/status
-      weight: 4
-    - name: Search
       weight: 5
+    - name: Search
+      weight: 6
       params:
         type: search
     - name: Theme
-      weight: 6
+      weight: 7
       params:
         type: theme-toggle
     - name: GitHub
-      weight: 7
+      weight: 8
       url: "https://github.com/Smana/maku"
       params:
         icon: github
 
 params:
-  description: "The open-source software factory for Kubernetes (Apache-2.0): composed from cloud-native tools with zero vendor lock-in—any LLM, pluggable harnesses, gateway USD budgets, auditable rooms, and GitOps merge gates."
+  description: "The open-source software factory for Kubernetes, where agents earn the right to merge."
+  # Page counts (layouts/_partials/components/analytics/goat-counter.html). Without a code nothing is sent:
+  # analytics:
+  #   goatCounter:
+  #     code: <the code created at goatcounter.com>
   images:
     - images/social/github-social-preview.png
   navbar:
@@ -105,13 +112,13 @@ params:
     default: light
     displayToggle: false
   pilot:
-    title: "Pilot Maku with your engineering team"
-    message: "Maku is Apache-2.0 open source and runs on any Kubernetes cluster with GitHub (Cloud or Enterprise Server). I'm looking for a **partner team** to run a Tier-1 Pilot on real private repositories — you own your cluster and model keys, and I help bootstrap and co-build against your stack."
+    title: "Use Maku in your project"
+    message: "Maku is early, and I am looking for the **first three open-source projects** to run it. You keep your cluster and your model keys; I help you install it and fix what gets in your way. For private code, start with the pilot guide."
     links:
-      - name: "Read the Tier-1 Pilot guide"
+      - name: "Ask in Discussions"
+        url: "https://github.com/Smana/maku/discussions"
+      - name: "Read the pilot guide"
         url: "/docs/get-started/pilot/"
-      - name: "Get in touch"
-        url: "https://blog.ogenki.io/about/"
       - name: "GitHub"
         url: "https://github.com/Smana/maku"
   sponsor:

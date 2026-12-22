@@ -2065,6 +2065,21 @@ dialog.maku-diagram-zoom::backdrop {
   }
 }
 
+/* The record in one sentence, under the hero. */
+.maku-record-line {
+  grid-column: 1 / -1;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+}
+.maku-record-line strong {
+  color: var(--foreground);
+}
+.maku-record-line a {
+  display: inline-block;
+  margin-right: 1rem;
+  color: var(--blue);
+}
+
 /* Wide tables scroll in their own box, and the first column stays in view. */
 .content .maku-table {
   overflow-x: auto;
@@ -2105,6 +2120,9 @@ dialog.maku-diagram-zoom::backdrop {
 .content .maku-table tbody th {
   vertical-align: top;
 }
+.content .maku-table table:not(.maku-record) td:nth-child(2) {
+  background-color: var(--surface-100);
+}
 .content .maku-table td a {
   color: var(--foreground);
   text-decoration-color: var(--line);
@@ -2117,4 +2135,11 @@ dialog.maku-diagram-zoom::backdrop {
 }
 .content .maku-record td {
   text-align: right;
+}
+.content .maku-table-none,
+.content .maku-table-note {
+  color: var(--muted-foreground);
+}
+.content .maku-table-note {
+  font-size: 0.875rem;
 }

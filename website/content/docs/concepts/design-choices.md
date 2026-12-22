@@ -1,5 +1,7 @@
 ---
-title: Alternatives considered
+title: Design choices by layer
+aliases:
+  - /docs/concepts/alternatives/
 weight: 90
 diataxis: explanation
 description: "The alternatives considered for each layer of Maku, why the current choices won, the projects evaluated in detail, and what would make us reconsider."
@@ -8,6 +10,8 @@ description: "The alternatives considered for each layer of Maku, why the curren
 {{< callout type="warning" >}}
 **Living evaluation.** The agent ecosystem moves fast. Each detailed evaluation states when it was checked and what would reopen it, and the page grows as new candidates appear.
 {{< /callout >}}
+
+Comparing Maku with another factory? Start with [Compare]({{< relref "/docs/concepts/compare.md" >}}). This page is for people reviewing the architecture.
 
 What alternatives did we consider for each layer of Maku, and why did the current choices win? A new candidate gets a row in [the table](#decisions-at-a-glance). If it could replace a whole layer, it also gets a detailed evaluation linked under [Projects evaluated in detail](#projects-evaluated-in-detail).
 

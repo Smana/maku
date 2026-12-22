@@ -6,18 +6,18 @@
       <div class="maku-wrap maku-hero-inner">
         <div class="maku-hero-copy">
           <h1 id="hero-title" class="maku-hero-title">
-            The open-source software factory <span class="maku-hero-accent">for Kubernetes.</span>
+            The open-source software factory for Kubernetes, <span class="maku-hero-accent">where agents earn the right to merge.</span>
           </h1>
           <p class="maku-hero-lead">
-            Own the entire issue-to-PR pipeline instead of renting a black-box SaaS. Composed from open-source cloud-native tools, <strong>Maku</strong> lets you bring your own cluster, models, coding harness, and OIDC—with hard USD budgets, auditable rooms, and GitOps merge gates built in.
+            Hand Maku an issue. Agents work in sandboxes on your cluster, on a dollar budget, and open a reviewed pull request. Each type of change starts in shadow: Maku records what it would have merged while you merge. You promote the types it gets right, in Git.
           </p>
           <div class="maku-cta-row">
             <a class="maku-btn maku-btn-primary" href="{{ "docs/get-started/quickstart/" | relURL }}">
-              Try on your laptop (15 min)
+              Try it on your laptop
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h12"/><path d="M11 5l5 5-5 5"/></svg>
             </a>
-            <a class="maku-btn maku-btn-ghost" href="{{ "docs/get-started/pilot/" | relURL }}">
-              Run a Tier-1 Pilot →
+            <a class="maku-btn maku-btn-ghost" href="{{ "demo/" | relURL }}">
+              See a recorded run →
             </a>
           </div>
         </div>
@@ -36,11 +36,16 @@
           </div>
         </div>
         <ul class="maku-fact-strip" aria-label="Key capabilities">
-          <li><span class="maku-live-dot" aria-hidden="true"></span><strong>Apache-2.0</strong><span>zero seat tax</span></li>
-          <li><strong>Any LLM &amp; harness</strong><span>OpenCode, OpenHands</span></li>
+          <li><span class="maku-live-dot" aria-hidden="true"></span><strong>Apache-2.0</strong><span>on your cluster</span></li>
+          <li><strong>Any LLM</strong><span>with OpenCode or OpenHands</span></li>
           <li><strong>Agent Substrate + gateway</strong><span>hard USD caps</span></li>
           <li><strong>GitOps merge gates</strong><span>shadow → live</span></li>
         </ul>
+        <p class="maku-record-line">
+          {{ partial "record-headline.html" . }}
+          <a href="{{ "docs/concepts/record/" | relURL }}">Read the record →</a>
+          <a href="{{ "docs/concepts/compare/" | relURL }}">Compare Maku with other factories →</a>
+        </p>
       </div>
     </section>
 
@@ -80,7 +85,7 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
             <div>
-              <h3>Open cloud-native stack, zero vendor lock-in</h3>
+              <h3>Open cloud-native stack, every layer replaceable</h3>
               <p>Bring your own Kubernetes cluster, OIDC identity provider (Okta, Entra ID, Keycloak, ZITADEL), OpenAI-, Anthropic-, or Gemini / Vertex AI model providers (SaaS or self-hosted), and GitOps controller. Data-class routing keeps private repositories strictly on authorized providers, backed by PostgreSQL 16+ RLS and immutable audit triggers.</p>
               <a href="{{ "docs/concepts/security/" | relURL }}">Threat model &amp; guarantees →</a>
             </div>

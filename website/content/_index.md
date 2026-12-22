@@ -1,4 +1,4 @@
 ---
-title: "Maku — The open-source software factory for Kubernetes"
-description: "Own the entire issue-to-PR pipeline on Kubernetes using open-source cloud-native tools: any model, any harness, zero vendor lock-in, hard USD budgets, auditable rooms, and GitOps merge gates."
+title: "Maku: the open-source software factory for Kubernetes"
+description: "The open-source software factory for Kubernetes, where agents earn the right to merge."
 ---

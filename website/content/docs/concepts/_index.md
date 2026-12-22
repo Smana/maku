@@ -18,6 +18,7 @@ description: "Vocabulary, service architecture, trust boundaries, factory lifecy
   {{< card link="self-improving-sre-loop/" title="Self-improving SRE loop" subtitle="End-to-end story from recorded runs: alert to investigation, fix, verification, and KB upkeep." >}}
   {{< card link="providers/" title="Model providers" subtitle="Data-class separation, per-role provider overrides, and hosted vs self-hosted models." >}}
   {{< card link="routing-and-cost/" title="Model routing & cost" subtitle="Static per-run routing, step-ups, provider aliases, prompt caching economics, metering, and dollar caps." >}}
+  {{< card link="compare/" title="Compare" subtitle="Maku next to Optio, Kelos, Kora, Hive and the hosted products, and when to choose another one." >}}
   {{< card link="record/" title="The public record" subtitle="What agents wrote, what merged without a person, what was reverted and what it cost, month by month." >}}
-  {{< card link="alternatives/" title="Alternatives considered" subtitle="Why each layer's choice won and concrete triggers to reconsider." >}}
+  {{< card link="design-choices/" title="Design choices by layer" subtitle="Why each layer's choice won and concrete triggers to reconsider." >}}
 {{< /cards >}}

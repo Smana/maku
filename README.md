@@ -5,14 +5,16 @@
   <img src="docs/assets/brand/png/maku-lockup-horizontal-light.png" alt="Maku" width="300">
 </picture>
 
-**The open-source software factory for Kubernetes (Apache-2.0).**
+**The open-source software factory for Kubernetes, where agents earn the right to merge.**
 
-Hand Maku an issue, from your coding agent, Slack, the web UI or a GitHub label. It runs agents in
-sandboxed pods on your cluster, opens a reviewed pull request, and merges it only when your policy
-says so. Every control sits outside the sandbox: a run cannot raise its own budget, widen its
-egress, touch another repository's token, or approve its own merge, however it is prompted.
+Hand Maku an issue. Agents work in sandboxes on your cluster, on a dollar budget, and open a
+reviewed pull request. Each type of change starts in shadow: Maku records what it would have merged
+while you merge. You promote the types it gets right, in Git.
 
-**[Documentation → maku.build](https://maku.build/docs/)** · **[Try it on your laptop (15 min)](https://maku.build/docs/get-started/quickstart/)** · **[Drive a recorded room](https://maku.build/demo/)** · **[Run a Tier-1 Pilot](https://maku.build/docs/get-started/pilot/)**
+Every control sits outside the sandbox: a run cannot raise its own budget, widen its egress, touch
+another repository's token, or approve its own merge, however it is prompted.
+
+**[Try it on your laptop](https://maku.build/docs/get-started/quickstart/)** · [See a recorded run](https://maku.build/demo/) · [Compare](https://maku.build/docs/concepts/compare/) · [Public record](https://maku.build/docs/concepts/record/) · [Documentation](https://maku.build/docs/)
 
 <a href="https://maku.build/demo/">
   <img alt="Screencast of a real Maku run ($0.14 of model spend, about two minutes): a one-line handoff from a coding agent, the issue filed, implementer and reviewer working in separate sandboxes, a maintainer's approval on GitHub, the merge, and the cost in Grafana." src="docs/assets/maku-run.webp" width="800">
@@ -54,22 +56,22 @@ maku setup claude      # or codex, opencode, gemini, cursor, copilot
 
 | You are | Start with |
 |---|---|
-| Evaluating | [Quickstart](https://maku.build/docs/get-started/quickstart/) · [Room replay](https://maku.build/demo/) · [Alternatives](https://maku.build/docs/concepts/alternatives/) |
+| Evaluating | [Quickstart](https://maku.build/docs/get-started/quickstart/) · [Room replay](https://maku.build/demo/) · [Compare](https://maku.build/docs/concepts/compare/) |
 | A developer on a team that runs Maku | [Developer quickstart](https://maku.build/docs/get-started/developer-quickstart/) · [Use Maku](https://maku.build/docs/use/) |
 | Installing it | [Tier-1 Pilot](https://maku.build/docs/get-started/pilot/) · [Install on your cluster](https://maku.build/docs/install/) |
 | Running it | [Operate](https://maku.build/docs/operate/) · [Upgrading](https://maku.build/docs/operate/upgrading/) |
-| Reviewing the design | [Architecture](https://maku.build/docs/concepts/architecture/) · [Security](https://maku.build/docs/concepts/security/) · [Decisions](https://maku.build/docs/decisions/) |
+| Reviewing the design | [Architecture](https://maku.build/docs/concepts/architecture/) · [Security](https://maku.build/docs/concepts/security/) · [Design choices](https://maku.build/docs/concepts/design-choices/) · [Decisions](https://maku.build/docs/decisions/) |
 
 What is proven live and what comes next: [Status & roadmap](https://maku.build/docs/status/) and the
 [latest release](https://github.com/Smana/maku/releases/latest). To install, prefer the month's
 [stable release](https://maku.build/docs/install/#stable-release). CRDs are `v1alpha1`.
 
-## Pilot Maku with your team
+## Use Maku in your project
 
-Maku runs on any Kubernetes cluster with GitHub (Cloud or Enterprise Server). I am looking for a
-partner team to run a Tier-1 Pilot on real private repositories: you own the cluster and the model
-keys, I help bootstrap it and build against your stack.
-**[Read the pilot guide](https://maku.build/docs/get-started/pilot/)** · **[Get in touch](https://blog.ogenki.io/about/)**
+Maku is early, and I am looking for the first three open-source projects to run it. A public
+repository is welcome as it is: you keep your cluster and your model keys, and I help you install it
+and fix what gets in your way. Ask in [Discussions](https://github.com/Smana/maku/discussions).
+For private code, start with the [pilot guide](https://maku.build/docs/get-started/pilot/).
 
 ## Contributing
 

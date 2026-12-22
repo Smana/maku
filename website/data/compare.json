@@ -1,0 +1,504 @@
+{
+  "open": {
+    "products": [
+      {
+        "key": "maku",
+        "name": "Maku"
+      },
+      {
+        "key": "optio",
+        "name": "Optio",
+        "repo": "https://github.com/jonwiggins/optio",
+        "commit": "a0ce671851d1eff684378c517592a795327a2cfd",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "kelos",
+        "name": "Kelos",
+        "repo": "https://github.com/kelos-dev/kelos",
+        "commit": "e53c31a6534efdec051e54de31274dd19ca22293",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "kora",
+        "name": "Kora",
+        "repo": "https://github.com/runkora/kora",
+        "commit": "d94a966aae0b5fccbf18ef9d841b6d9293ac39d3",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "hive",
+        "name": "Hive",
+        "repo": "https://github.com/hivecommons/hive",
+        "commit": "246142951c80271dfbd095f281f08a80dc9e95fa",
+        "checked": "2026-12-22"
+      }
+    ],
+    "rows": [
+      {
+        "label": "Who merges",
+        "cells": {
+          "maku": {
+            "text": "You, until you promote that type of change",
+            "doc": "/docs/use/automation/merge-policies.md"
+          },
+          "optio": {
+            "text": "You, or auto-merge once CI passes, switched on per repository or task",
+            "file": "docs/merge-confirmation.md",
+            "line": 8
+          },
+          "kelos": {
+            "text": "A person, through GitHub's branch protection",
+            "file": "docs/integration.md",
+            "line": 124
+          },
+          "kora": {
+            "text": "A person",
+            "file": "README.md",
+            "line": 16
+          },
+          "hive": {
+            "text": "The agents, on green CI, at the highest autonomy level; a person below it",
+            "file": "src/docs/acmm-policy-matrix.md",
+            "line": 75
+          }
+        }
+      },
+      {
+        "label": "After a bad merge",
+        "cells": {
+          "maku": {
+            "text": "Opens the revert, and pauses that type of change after repeated reverts",
+            "doc": "/docs/concepts/factory.md"
+          },
+          "optio": {
+            "none": true
+          },
+          "kelos": {
+            "none": true
+          },
+          "kora": {
+            "none": true
+          },
+          "hive": {
+            "text": "A person stops the agents and reverts, following its guide",
+            "file": "src/docs/running-at-level-6.md",
+            "line": 5
+          }
+        }
+      },
+      {
+        "label": "Spending limit",
+        "cells": {
+          "maku": {
+            "text": "Dollars per run, task, person and day; the gateway refuses the next call",
+            "doc": "/docs/reference/budgets.md"
+          },
+          "optio": {
+            "text": "New work waits once a budget is reached; running work may finish",
+            "file": "docs/usage.md",
+            "line": 92
+          },
+          "kelos": {
+            "text": "A daily dollar budget holds new tasks; it does not stop a running one",
+            "file": "examples/14-task-budget/README.md",
+            "line": 44
+          },
+          "kora": {
+            "text": "Dollars per run, person or team; its gateway refuses the call and the run stops",
+            "file": "docs/guides/set-budgets.md",
+            "line": 28
+          },
+          "hive": {
+            "text": "A seven-day token budget that holds back tasks",
+            "file": "src/docs/security-model.md",
+            "line": 730
+          }
+        }
+      },
+      {
+        "label": "Isolation of a run",
+        "cells": {
+          "maku": {
+            "text": "gVisor for public repositories, a microVM for internal ones, by default",
+            "doc": "/docs/concepts/sandboxing.md"
+          },
+          "optio": {
+            "text": "Pods; a sandbox runtime such as gVisor is an option, off by default",
+            "file": "docs/agent-policy.md",
+            "line": 7
+          },
+          "kelos": {
+            "text": "A pod per task; a sandbox runtime is an option",
+            "file": "docs/reference.md",
+            "line": 39
+          },
+          "kora": {
+            "text": "The agent is confined with Landlock; its commands run in a separate sandbox",
+            "file": "docs/architecture/agent-execution.md",
+            "line": 21
+          },
+          "hive": {
+            "text": "Agents share one container by default; one container per task is an option",
+            "file": "src/docs/security-self-assessment.md",
+            "line": 189
+          }
+        }
+      },
+      {
+        "label": "Record of what happened",
+        "cells": {
+          "maku": {
+            "text": "An append-only log that the broker cannot rewrite",
+            "doc": "/docs/concepts/architecture.md"
+          },
+          "optio": {
+            "text": "An action log, kept for a set number of days",
+            "file": "docs/audit.md",
+            "line": 7
+          },
+          "kelos": {
+            "text": "Task records with their cost, as Kubernetes objects",
+            "file": "examples/14-task-budget/README.md",
+            "line": 40
+          },
+          "kora": {
+            "text": "Ordered events, deleted after 30 days by default",
+            "file": "docs/concepts/events.md",
+            "line": 29
+          },
+          "hive": {
+            "text": "An append-only log whose rows are chained by hash",
+            "file": "src/docs/audit-log.md",
+            "line": 64
+          }
+        }
+      },
+      {
+        "label": "Agents that do the work",
+        "cells": {
+          "maku": {
+            "text": "OpenCode, OpenHands",
+            "doc": "/docs/reference/config.md"
+          },
+          "optio": {
+            "text": "Claude Code, Codex, Copilot, Gemini, Cursor, OpenCode, Pi, OpenClaw",
+            "file": "README.md",
+            "line": 19
+          },
+          "kelos": {
+            "text": "Claude Code, Codex, Gemini, OpenCode, Cursor, Copilot",
+            "file": "README.md",
+            "line": 39
+          },
+          "kora": {
+            "text": "Claude Code, Codex, OpenCode",
+            "file": "README.md",
+            "line": 19
+          },
+          "hive": {
+            "text": "Claude Code, Copilot, Codex, Antigravity, Goose, Bob",
+            "file": "src/docs/security-self-assessment.md",
+            "line": 155
+          }
+        }
+      },
+      {
+        "label": "Where your code lives",
+        "cells": {
+          "maku": {
+            "text": "GitHub",
+            "doc": "/docs/install/github-apps.md"
+          },
+          "optio": {
+            "text": "GitHub, GitLab, AWS CodeCommit",
+            "file": "README.md",
+            "line": 34
+          },
+          "kelos": {
+            "text": "GitHub",
+            "file": "README.md",
+            "line": 93
+          },
+          "kora": {
+            "text": "GitHub, GitLab",
+            "file": "docs/guides/integrations.md",
+            "line": 3
+          },
+          "hive": {
+            "text": "GitHub; its GitLab and Gitea adapters are not production-ready",
+            "file": "src/docs/security-self-assessment.md",
+            "line": 155
+          }
+        }
+      },
+      {
+        "label": "Talk to a run while it works",
+        "cells": {
+          "maku": {
+            "text": "Yes: web, command line or Slack",
+            "doc": "/docs/use/workflow/following-and-steering.md"
+          },
+          "optio": {
+            "text": "Yes, between turns",
+            "file": "docs/tasks.md",
+            "line": 37
+          },
+          "kelos": {
+            "text": "Yes, in a session, from a terminal or the web",
+            "file": "README.md",
+            "line": 92
+          },
+          "kora": {
+            "text": "Yes: send a message or interrupt",
+            "file": "docs/concepts/runs-and-sessions.md",
+            "line": 56
+          },
+          "hive": {
+            "text": "Yes, for runs a contributor hosts",
+            "file": "CONTRIBUTING.md",
+            "line": 84
+          }
+        }
+      },
+      {
+        "label": "What you install",
+        "cells": {
+          "maku": {
+            "text": "Sandbox nodes, a model gateway, an OIDC issuer, PostgreSQL and GitHub Apps",
+            "doc": "/docs/install/_index.md"
+          },
+          "optio": {
+            "text": "A Helm chart, or a script for a local cluster",
+            "file": "README.md",
+            "line": 132
+          },
+          "kelos": {
+            "text": "One command, once cert-manager is there",
+            "file": "README.md",
+            "line": 122
+          },
+          "kora": {
+            "text": "Istio, SPIRE, PostgreSQL and Redis, then its operator",
+            "file": "docs/guides/prepare-your-cluster.md",
+            "line": 3
+          },
+          "hive": {
+            "text": "Kubernetes manifests",
+            "file": "src/docs/kubernetes-deployment.md",
+            "line": 31
+          }
+        }
+      },
+      {
+        "label": "Who maintains it",
+        "cells": {
+          "maku": {
+            "text": "One person",
+            "url": "https://github.com/Smana/maku/blob/main/MAINTAINERS.md"
+          },
+          "optio": {
+            "none": true
+          },
+          "kelos": {
+            "none": true
+          },
+          "kora": {
+            "text": "Four maintainers, one company",
+            "file": "MAINTAINERS.md",
+            "line": 5
+          },
+          "hive": {
+            "text": "A CNCF Sandbox project, with adopters listed",
+            "file": "README.md",
+            "line": 159
+          }
+        }
+      },
+      {
+        "label": "Licence",
+        "cells": {
+          "maku": {
+            "text": "Apache-2.0",
+            "url": "https://github.com/Smana/maku/blob/main/LICENSE"
+          },
+          "optio": {
+            "text": "MIT",
+            "file": "LICENSE",
+            "line": 1
+          },
+          "kelos": {
+            "text": "Apache-2.0",
+            "file": "LICENSE",
+            "line": 1
+          },
+          "kora": {
+            "text": "Apache-2.0",
+            "file": "LICENSE",
+            "line": 1
+          },
+          "hive": {
+            "text": "Apache-2.0",
+            "file": "LICENSE",
+            "line": 1
+          }
+        }
+      }
+    ]
+  },
+  "hosted": {
+    "products": [
+      {
+        "key": "copilot",
+        "name": "GitHub Copilot",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "ghaw",
+        "name": "GitHub Agentic Workflows",
+        "repo": "https://github.com/github/gh-aw",
+        "commit": "a3eaac6c29196f420eb4e52e731e67927c5bae26",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "grok",
+        "name": "Grok Build (Cursor)",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "devin",
+        "name": "Devin",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "factory",
+        "name": "Factory",
+        "checked": "2026-12-22"
+      },
+      {
+        "key": "warp",
+        "name": "Warp Factories",
+        "checked": "2026-12-22"
+      }
+    ],
+    "rows": [
+      {
+        "label": "Where the agent runs",
+        "cells": {
+          "copilot": {
+            "text": "GitHub's cloud, or GitHub Actions, where the runners can be yours",
+            "url": "https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent"
+          },
+          "ghaw": {
+            "text": "GitHub Actions",
+            "file": "docs/src/content/docs/reference/cost-management.md",
+            "line": 231
+          },
+          "grok": {
+            "text": "Their cloud; file edits and commands can move to your machines",
+            "url": "https://cursor.com/docs/cloud-agent/self-hosted"
+          },
+          "devin": {
+            "text": "Their cloud; the workspace can move to yours, the agent itself cannot",
+            "url": "https://docs.devin.ai/enterprise/deployment/overview"
+          },
+          "factory": {
+            "text": "Their cloud, or sandboxes in yours; they host the control plane by default",
+            "url": "https://docs.factory.com/enterprise/network-and-deployment"
+          },
+          "warp": {
+            "text": "Their cloud, or your infrastructure on an Enterprise plan",
+            "url": "https://docs.warp.dev/factories/self-hosting/"
+          }
+        }
+      },
+      {
+        "label": "Who holds the model key",
+        "cells": {
+          "copilot": {
+            "text": "GitHub; an enterprise can add its own keys for chat, the CLI and editors",
+            "url": "https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-your-own-api-keys"
+          },
+          "ghaw": {
+            "text": "You, as a repository secret, or GitHub through Copilot",
+            "file": "docs/src/content/docs/reference/auth.mdx",
+            "line": 23
+          },
+          "grok": {
+            "text": "They do; you can add your own provider keys",
+            "url": "https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys"
+          },
+          "devin": {
+            "none": true
+          },
+          "factory": {
+            "text": "They do, or you: your own keys stay on your machine",
+            "url": "https://docs.factory.com/model-independence/byok"
+          },
+          "warp": {
+            "text": "They do, or you, through a secret they store",
+            "url": "https://docs.warp.dev/factories/harnesses/authentication/"
+          }
+        }
+      },
+      {
+        "label": "Who merges",
+        "cells": {
+          "copilot": {
+            "text": "You. Agent Merge fixes what blocks a pull request; it does not turn on auto-merge",
+            "url": "https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/watch-and-fix-pull-requests"
+          },
+          "ghaw": {
+            "text": "You; an experimental step can merge into branches you declare",
+            "file": "docs/src/content/docs/reference/safe-outputs-pull-requests.md",
+            "line": 398
+          },
+          "grok": {
+            "none": true
+          },
+          "devin": {
+            "none": true
+          },
+          "factory": {
+            "text": "You, from its app",
+            "url": "https://docs.factory.com/factory-app/code-review"
+          },
+          "warp": {
+            "text": "You",
+            "url": "https://docs.warp.dev/factories/"
+          }
+        }
+      },
+      {
+        "label": "How spending is capped",
+        "cells": {
+          "copilot": {
+            "text": "A budget for AI credits that can stop usage",
+            "url": "https://docs.github.com/en/billing/concepts/budgets-and-alerts"
+          },
+          "ghaw": {
+            "text": "A hard limit per run, 1,000 AI credits by default",
+            "file": "docs/src/content/docs/reference/cost-management.md",
+            "line": 231
+          },
+          "grok": {
+            "text": "A monthly limit for the team and for each member",
+            "url": "https://cursor.com/docs/account/teams/pricing"
+          },
+          "devin": {
+            "text": "A monthly limit for each member",
+            "url": "https://docs.devin.ai/admin/billing/user-limits"
+          },
+          "factory": {
+            "text": "A monthly credit cap for each person, on Enterprise",
+            "url": "https://docs.factory.com/enterprise/shared-usage-limits"
+          },
+          "warp": {
+            "text": "A shared balance; runs can be blocked when it is empty",
+            "url": "https://docs.warp.dev/support-and-community/plans-and-billing/factory-billing/"
+          }
+        }
+      }
+    ]
+  }
+}

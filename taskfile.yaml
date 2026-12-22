@@ -49,12 +49,14 @@ tasks:
       - hack/lint.sh
 
   docs:
-    desc: Reader pages carry no per-row status tags, say workflow, and every relative link and anchor resolves.
+    desc: Reader pages carry no per-row status tags, say workflow, make no claim we cannot back, and every relative link and anchor resolves.
     cmds:
       - bash hack/docs_test.sh
       - bash hack/docs.sh
       - bash hack/vocabulary_test.sh
       - bash hack/vocabulary.sh
+      - bash hack/claims_test.sh
+      - bash hack/claims.sh
 
   names:
     desc: No artifact name from before the maku rebrand outside the historical docs (hack/names.sh).
@@ -411,6 +413,7 @@ tasks:
       - bash hack/site-check_test.sh
       - bash hack/site-check.sh
       - bash hack/site-data_test.sh
+      - bash hack/site-stale_test.sh
       - cd website && hugo --gc --minify
 
   ui:test:

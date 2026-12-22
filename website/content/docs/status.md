@@ -33,7 +33,7 @@ Maku is a standalone, Apache-2.0 software factory for Kubernetes. **Proven live*
 
 {{< status-row title="Agent Substrate sandboxing runtime (gVisor & microVM)" state="live" tag="v0.65.0 · default" >}}
 Direct upstream Agent Substrate (`v1.1.0+`) is the default sandbox runtime — gVisor for `public` repositories and Kata/Cloud Hypervisor microVMs for `internal` — with zero-secret egress credential injection, CNI-agnostic DNS and L7 egress, and an external `maku-bridge` over `atenet-router` mTLS. `pod` mode (`gvisor`) stays available as fallback.
-{{< status-refs >}}[Sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}}) · [Alternatives]({{< relref "/docs/concepts/alternatives.md#agent-substrate" >}}){{< /status-refs >}}
+{{< status-refs >}}[Sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}}) · [Alternatives]({{< relref "/docs/concepts/design-choices.md#agent-substrate" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Isolated run pods, per-run tokens, and default-deny egress" state="live" >}}
