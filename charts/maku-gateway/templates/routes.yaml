@@ -10,7 +10,9 @@ P6). Each matches the backend's typed paths exactly, so the gateway's key reache
 {{- $runSub := printf "jwt.sub.matches(\"%s\")" (include "mgw.celString" (include "mgw.runSubPatternFor" (dict "root" $ "class" $class))) }}
 {{- range $alias, $t := (index $v.aliases $class) | default dict }}
 {{- $paths := list "/v1/chat/completions" }}
-{{- if eq (index $presets (index $v.providers $t.provider).preset).provider "anthropic" }}{{ $paths = append $paths "/v1/messages" }}{{ end }}
+{{- $native := (index $presets (index $v.providers $t.provider).preset).provider }}
+{{- if eq $native "anthropic" }}{{ $paths = append $paths "/v1/messages" }}{{ end }}
+{{- if eq $native "openai" }}{{ $paths = append $paths "/v1/responses" }}{{ end }}
 {{- $routes = append $routes (dict "name" (printf "maku-models-%s-%s" $class $alias) "section" $class "prefix" (printf "/m/%s" $alias) "backend" (printf "%s-%s" $t.provider $alias) "audience" (printf "%s.%s.%s" $v.audiencePrefix $class $alias) "sub" $runSub "paths" $paths) }}
 {{- end }}
 {{- end }}

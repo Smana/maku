@@ -297,8 +297,8 @@ that drops `extra_content` gets a 400 on its second tool turn.
   - The audiences are checked in CEL, not in the JWT provider's audience list, which agentgateway caps.
 - **The route** for an alias requires its own audience, and the listener's subject again. A caller that
   rewrites its path to another alias holds no token for it, and gets 403. That pins each run to its
-  claim's model and judge. Each route matches exact paths (`/m/<alias>/v1/chat/completions`, and
-  `/v1/messages` for an `anthropic` provider), so the provider key reaches no other provider endpoint.
+  claim's model and judge. Each route matches exact paths (`/m/<alias>/v1/chat/completions`, with
+  `/v1/messages` for an `anthropic` provider and `/v1/responses` for an `openai` one), so the provider key reaches no other provider endpoint.
 - **The headers.** The gateway strips any incoming `x-ar-agent`, `x-ar-human`, `x-ai-gateway-client-id`
   and `agent-session-id`, sets `x-ar-agent` to the verified sub, and removes the token before the provider.
   Metrics carry `ar_agent` and the access log `x_ar_agent`, both the verified sub, which is what the

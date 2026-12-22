@@ -267,6 +267,21 @@ rejects 'projectId on another preset' 'providers.mistral.projectId: only preset 
 rejects 'a region that is none' 'region' "${minimal[@]}" "${vtx[@]}" --set providers.vertex.region=mars
 rejects 'an endpoint on vertex' 'providers.vertex.host: only preset custom takes an endpoint' "${minimal[@]}" "${vtx[@]}" --set providers.vertex.host=x.test
 rejects 'gemini without existingSecret (D14)' 'providers.gemini.existingSecret is required' "${minimal[@]}" --set providers.gemini.preset=gemini
+# An alias of the openai preset serves the Responses API beside Chat Completions, for runs only; the
+# catalog prices its model under the provider's name, whatever the route.
+out="$(render "${minimal[@]}" --set providers.openai.preset=openai --set providers.openai.existingSecret=openai-key \
+  --set aliases.public.tier-standard.provider=openai --set aliases.public.tier-standard.model=m-responses \
+  --set clients.planner.enabled=true --set clients.planner.provider=openai --set clients.planner.model=m-responses \
+  --set-json 'modelCatalog.prices.m-responses={"input": 3, "output": 15, "cacheRead": 0.3}')"
+yeq "$(route maku-models-public-tier-standard) | [.spec.rules[] | .matches[0].path.value + \">\" + .filters[0].urlRewrite.path.replaceFullPath] | join(\",\")" \
+  '/m/tier-standard/v1/chat/completions>/v1/chat/completions,/m/tier-standard/v1/responses>/v1/responses' 'an openai alias also serves Responses, exactly'
+yeq "$(be openai-tier-standard) | (.spec.policies.ai.routes | to_entries | map(.key + \"=\" + .value) | join(\",\")) + \" \" + .spec.policies.ai.modelAliases.\"tier-standard\"" \
+  '/v1/chat/completions=Completions,/v1/responses=Responses m-responses' 'its backend types the route, on the same model'
+yeq "$(route maku-clients-planner) | [.spec.rules[].matches[0].path.value] | join(\",\")" '/clients/planner/v1/chat/completions' 'a client of the broker speaks Chat Completions only'
+yeq "[select(.kind == \"HTTPRoute\") | .spec.rules[].matches[].path.value | select(test(\"/m/.*/v1/responses\"))] | join(\",\")" '/m/tier-standard/v1/responses' 'no other alias serves Responses'
+cat="$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "model-gateway-model-catalog") | .data."catalog.json"' - <<<"$out")"
+[[ "$(jq -c '.providers.openai.models."m-responses".rates' <<<"$cat")" == '{"cacheRead":"0.30","input":"3.00","output":"15.00"}' ]] \
+  || { echo "FAIL: the openai model has no price under the provider agentgateway names in its cost lookup (got: $cat)" >&2; fail=1; }
 rejects 'a classifier on gemini (Gemini 4 always reasons)' 'clients.classifier: vertex/gemini-4-hydrogen always reasons' \
   "${minimal[@]}" "${vtx[@]}" --set clients.classifier.enabled=true --set clients.classifier.provider=vertex --set clients.classifier.model=gemini-4-hydrogen
 rejects 'the vertex preset owns thinking_config' 'providers.vertex.transformations.thinking_config: the vertex preset sets it (' \
