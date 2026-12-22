@@ -16,7 +16,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
-	"github.com/Smana/maku/internal/factory/upkeep"
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 // ReuseRead holds the forge compares read for deterministic approval reuse: Delta is A..B (with
@@ -131,11 +131,10 @@ func touchesGuardedReusePath(rc *config.Repository, delta []forge.FileStat, extr
 
 func isGateReusePath(p string) bool {
 	switch p {
-	case ".policy.yml", ".github/agent-factory.yaml", ".github/CODEOWNERS":
+	case ".policy.yml", ".github/CODEOWNERS":
 		return true
 	}
-	return strings.HasPrefix(p, ".github/workflows/") ||
-		strings.HasPrefix(p, upkeep.PromptDir)
+	return repopath.IsFile(p) || repopath.Under(p, "upkeep/") || strings.HasPrefix(p, ".github/workflows/")
 }
 
 func pathsSubsetOf(paths, base []string) bool {

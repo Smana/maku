@@ -34,6 +34,16 @@ func TestRulesImplementer(t *testing.T) {
 	}
 }
 
+// Every role is told the ownership file is not its to change, under both its names.
+func TestRulesNameBothPolicyFiles(t *testing.T) {
+	for _, role := range []string{"implementer", "reviewer", "tester"} {
+		got := Rules(run("run-abcdefgh", func(r *v1alpha1.AgentRun) { r.Spec.Role = role }), "abcdefgh")
+		if want := "Never modify .github/workflows/, .github/chainguard/, .github/maku.yaml or .github/agent-factory.yaml.\n"; !strings.Contains(got, want) {
+			t.Errorf("%s: rules lack %q:\n%s", role, want, got)
+		}
+	}
+}
+
 // HR14: a run whose claim names output_pr requests its pull request, and never writes to GitHub
 // with gh; without safe outputs the rules are today's byte for byte.
 func TestRulesSafeOutputs(t *testing.T) {

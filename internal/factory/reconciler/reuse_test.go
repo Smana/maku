@@ -213,6 +213,26 @@ func TestApprovalReuseDecideArmRules(t *testing.T) {
 			wantDetail:  "guarded_path",
 			wantOutcome: "guarded_path",
 		},
+		"guarded steering path, new name": {
+			mutate: func(in *ArmInputs, _ *config.Config) {
+				in.Reuse.Delta = []forge.FileStat{{Path: ".github/maku/steering/review.md", Status: "modified", Additions: 1}}
+				in.Reuse.BasePaths = []string{".github/maku/steering/review.md"}
+			},
+			wantVerdict: "human",
+			wantReason:  "approval_stale",
+			wantDetail:  "guarded_path",
+			wantOutcome: "guarded_path",
+		},
+		"guarded upkeep path, new name": {
+			mutate: func(in *ArmInputs, _ *config.Config) {
+				in.Reuse.Delta = []forge.FileStat{{Path: ".github/maku/upkeep/deps.md", Status: "modified", Additions: 1}}
+				in.Reuse.BasePaths = []string{".github/maku/upkeep/deps.md"}
+			},
+			wantVerdict: "human",
+			wantReason:  "approval_stale",
+			wantDetail:  "guarded_path",
+			wantOutcome: "guarded_path",
+		},
 		"guarded upkeep path": {
 			mutate: func(in *ArmInputs, _ *config.Config) {
 				in.Reuse.Delta = []forge.FileStat{{Path: ".github/agent-factory/upkeep/deps.md", Status: "modified", Additions: 1}}

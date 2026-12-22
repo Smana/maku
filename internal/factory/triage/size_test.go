@@ -178,6 +178,12 @@ func TestSizeRule(t *testing.T) {
 			task:    taskWith("## Files\n- `.github/agent-factory.yaml`\n## Acceptance check\nok\n", nil),
 			wantWhy: SizeReasonProtected,
 		},
+		"the fence file's new name is protected": {
+			cfg:     baseCfg,
+			rc:      baseRepo,
+			task:    taskWith("## Files\n- `.github/maku.yaml`\n## Acceptance check\nok\n", nil),
+			wantWhy: SizeReasonProtected,
+		},
 		"skill path is protected": {
 			cfg:     baseCfg,
 			rc:      baseRepo,

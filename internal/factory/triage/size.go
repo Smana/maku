@@ -11,8 +11,8 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
-	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/issuebody"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/skills"
 )
 
@@ -120,7 +120,7 @@ func touchesProtectedPath(cfg *config.Config, rc *config.Repository, paths []str
 		}
 	}
 	for _, p := range paths {
-		if p == fence.Path {
+		if repopath.IsFile(p) {
 			return true
 		}
 		if p == skillParent || p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") {

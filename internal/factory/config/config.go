@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/sponsored"
 )
@@ -2848,13 +2849,13 @@ type ApprovalReuse struct {
 // approvalReuseGatePaths are canonical gate and guarded paths that ciFixPaths must never match.
 var approvalReuseGatePaths = []string{
 	".policy.yml",
-	".github/agent-factory.yaml",
+	repopath.File, repopath.OldFile,
 	".github/workflows/ci.yml",
 	".github/workflows/ci.yaml",
 	".github/CODEOWNERS",
 	".agents/skills/example/SKILL.md",
-	".github/agent-factory/steering/example.md",
-	".github/agent-factory/upkeep/example.md",
+	repopath.Dir + "steering/example.md", repopath.OldDir + "steering/example.md",
+	repopath.Dir + "upkeep/example.md", repopath.OldDir + "upkeep/example.md",
 }
 
 func validateApprovalReuse(bad func(string, ...any), approveToMerge bool, ar *ApprovalReuse) {
