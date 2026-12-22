@@ -2120,8 +2120,65 @@ dialog.maku-diagram-zoom::backdrop {
 .content .maku-table tbody th {
   vertical-align: top;
 }
-.content .maku-table table:not(.maku-record) td:nth-child(2) {
-  background-color: var(--surface-100);
+.content .maku-table th.maku-compare-maku {
+  box-shadow: inset 0 3px 0 0 var(--violet);
+  background-color: color-mix(in srgb, var(--violet) 7%, var(--surface-100));
+  color: var(--foreground);
+}
+.content .maku-table td.maku-compare-maku {
+  background-color: color-mix(in srgb, var(--violet) 3%, var(--surface-100));
+}
+.content .maku-table td.maku-tone-strong {
+  background-color: color-mix(in srgb, var(--green) 8%, var(--surface-000));
+}
+.content .maku-table td.maku-compare-maku.maku-tone-strong {
+  background-color: color-mix(in srgb, var(--green) 11%, var(--surface-100));
+}
+.content .maku-table td.maku-tone-partial {
+  background-color: color-mix(in srgb, var(--amber) 8%, var(--surface-000));
+}
+.content .maku-table td.maku-compare-maku.maku-tone-partial {
+  background-color: color-mix(in srgb, var(--amber) 10%, var(--surface-100));
+}
+.content .maku-tone-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+.content .maku-tone-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  transform: translateY(-0.06em);
+}
+.content .maku-tone-strong .maku-tone-dot {
+  background-color: var(--green);
+}
+.content .maku-tone-partial .maku-tone-dot {
+  background: linear-gradient(90deg, var(--amber) 50%, transparent 50%);
+  border: 1.5px solid var(--amber);
+}
+.content .maku-tone-gap .maku-tone-dot {
+  border: 1.5px solid var(--muted-foreground);
+  background: transparent;
+}
+.content .maku-table-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.content .maku-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.content .maku-legend-item .maku-tone-dot {
+  transform: none;
 }
 .content .maku-table td a {
   color: var(--foreground);

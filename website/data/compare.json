@@ -39,28 +39,33 @@
         "label": "Who merges",
         "cells": {
           "maku": {
-            "text": "You, until you promote that type of change",
-            "doc": "/docs/use/automation/merge-policies.md"
+            "text": "You, while shadow mode scores pull requests by change class; you promote each class once its track record holds",
+            "doc": "/docs/use/automation/merge-policies.md",
+            "tone": "strong"
           },
           "optio": {
             "text": "You, or auto-merge once CI passes, switched on per repository or task",
             "file": "docs/merge-confirmation.md",
-            "line": 8
+            "line": 8,
+            "tone": "partial"
           },
           "kelos": {
             "text": "A person, through GitHub's branch protection",
             "file": "docs/integration.md",
-            "line": 124
+            "line": 124,
+            "tone": "gap"
           },
           "kora": {
             "text": "A person",
             "file": "README.md",
-            "line": 16
+            "line": 16,
+            "tone": "gap"
           },
           "hive": {
             "text": "The agents, on green CI, at the highest autonomy level; a person below it",
             "file": "src/docs/acmm-policy-matrix.md",
-            "line": 75
+            "line": 75,
+            "tone": "partial"
           }
         }
       },
@@ -68,22 +73,27 @@
         "label": "After a bad merge",
         "cells": {
           "maku": {
-            "text": "Opens the revert, and pauses that type of change after repeated reverts",
-            "doc": "/docs/concepts/factory.md"
+            "text": "Opens a revert pull request, and pauses that change class after repeated reverts",
+            "doc": "/docs/concepts/factory.md",
+            "tone": "strong"
           },
           "optio": {
-            "none": true
+            "none": true,
+            "tone": "gap"
           },
           "kelos": {
-            "none": true
+            "none": true,
+            "tone": "gap"
           },
           "kora": {
-            "none": true
+            "none": true,
+            "tone": "gap"
           },
           "hive": {
             "text": "A person stops the agents and reverts, following its guide",
             "file": "src/docs/running-at-level-6.md",
-            "line": 5
+            "line": 5,
+            "tone": "partial"
           }
         }
       },
@@ -92,27 +102,32 @@
         "cells": {
           "maku": {
             "text": "Dollars per run, task, person and day; the gateway refuses the next call",
-            "doc": "/docs/reference/budgets.md"
+            "doc": "/docs/reference/budgets.md",
+            "tone": "strong"
           },
           "optio": {
             "text": "New work waits once a budget is reached; running work may finish",
             "file": "docs/usage.md",
-            "line": 92
+            "line": 92,
+            "tone": "partial"
           },
           "kelos": {
             "text": "A daily dollar budget holds new tasks; it does not stop a running one",
             "file": "examples/14-task-budget/README.md",
-            "line": 44
+            "line": 44,
+            "tone": "partial"
           },
           "kora": {
             "text": "Dollars per run, person or team; its gateway refuses the call and the run stops",
             "file": "docs/guides/set-budgets.md",
-            "line": 28
+            "line": 28,
+            "tone": "strong"
           },
           "hive": {
             "text": "A seven-day token budget that holds back tasks",
             "file": "src/docs/security-model.md",
-            "line": 730
+            "line": 730,
+            "tone": "partial"
           }
         }
       },
@@ -120,28 +135,33 @@
         "label": "Isolation of a run",
         "cells": {
           "maku": {
-            "text": "gVisor for public repositories, a microVM for internal ones, by default",
-            "doc": "/docs/concepts/sandboxing.md"
+            "text": "gVisor for public repositories, microVM for internal ones, default-deny egress, and no model API keys in pods",
+            "doc": "/docs/concepts/sandboxing.md",
+            "tone": "strong"
           },
           "optio": {
             "text": "Pods; a sandbox runtime such as gVisor is an option, off by default",
             "file": "docs/agent-policy.md",
-            "line": 7
+            "line": 7,
+            "tone": "partial"
           },
           "kelos": {
             "text": "A pod per task; a sandbox runtime is an option",
             "file": "docs/reference.md",
-            "line": 39
+            "line": 39,
+            "tone": "partial"
           },
           "kora": {
             "text": "The agent is confined with Landlock; its commands run in a separate sandbox",
             "file": "docs/architecture/agent-execution.md",
-            "line": 21
+            "line": 21,
+            "tone": "strong"
           },
           "hive": {
             "text": "Agents share one container by default; one container per task is an option",
             "file": "src/docs/security-self-assessment.md",
-            "line": 189
+            "line": 189,
+            "tone": "partial"
           }
         }
       },
@@ -149,28 +169,33 @@
         "label": "Record of what happened",
         "cells": {
           "maku": {
-            "text": "An append-only log that the broker cannot rewrite",
-            "doc": "/docs/concepts/architecture.md"
+            "text": "An append-only PostgreSQL log that the broker cannot rewrite",
+            "doc": "/docs/concepts/architecture.md",
+            "tone": "strong"
           },
           "optio": {
             "text": "An action log, kept for a set number of days",
             "file": "docs/audit.md",
-            "line": 7
+            "line": 7,
+            "tone": "partial"
           },
           "kelos": {
             "text": "Task records with their cost, as Kubernetes objects",
             "file": "examples/14-task-budget/README.md",
-            "line": 40
+            "line": 40,
+            "tone": "partial"
           },
           "kora": {
             "text": "Ordered events, deleted after 30 days by default",
             "file": "docs/concepts/events.md",
-            "line": 29
+            "line": 29,
+            "tone": "partial"
           },
           "hive": {
             "text": "An append-only log whose rows are chained by hash",
             "file": "src/docs/audit-log.md",
-            "line": 64
+            "line": 64,
+            "tone": "strong"
           }
         }
       },
@@ -237,27 +262,32 @@
         "cells": {
           "maku": {
             "text": "Yes: web, command line or Slack",
-            "doc": "/docs/use/workflow/following-and-steering.md"
+            "doc": "/docs/use/workflow/following-and-steering.md",
+            "tone": "strong"
           },
           "optio": {
             "text": "Yes, between turns",
             "file": "docs/tasks.md",
-            "line": 37
+            "line": 37,
+            "tone": "partial"
           },
           "kelos": {
             "text": "Yes, in a session, from a terminal or the web",
             "file": "README.md",
-            "line": 92
+            "line": 92,
+            "tone": "strong"
           },
           "kora": {
             "text": "Yes: send a message or interrupt",
             "file": "docs/concepts/runs-and-sessions.md",
-            "line": 56
+            "line": 56,
+            "tone": "strong"
           },
           "hive": {
             "text": "Yes, for runs a contributor hosts",
             "file": "CONTRIBUTING.md",
-            "line": 84
+            "line": 84,
+            "tone": "partial"
           }
         }
       },
@@ -265,7 +295,7 @@
         "label": "What you install",
         "cells": {
           "maku": {
-            "text": "Sandbox nodes, a model gateway, an OIDC issuer, PostgreSQL and GitHub Apps",
+            "text": "One command for a local demo on k3d or kind; in production, an umbrella Helm chart over sandbox nodes, PostgreSQL, OIDC and GitHub Apps",
             "doc": "/docs/install/_index.md"
           },
           "optio": {
