@@ -1,0 +1,19 @@
+# Advisories the harness lock (requirements.txt) carries on purpose. The OpenSSF Scorecard reads this file.
+# An entry says why the code is not reached, or that this is unknown, and expires within 90 days. An
+# advisory with no such reason stays listed: orjson's three do, because the tracing library calls the
+# function one of them is in and no release fixes it.
+
+[[IgnoredVulns]]
+id = "GHSA-mf5v-w3w3-f6cg"
+effectiveUntil = 2027-03-22
+reason = "traceparent parsing in TraceContextTextMapPropagator.extract. In this image only an MCP server built on fastmcp would call it, and the harness is an MCP client: agent_run.py reads its one TRACEPARENT with its own fixed pattern. lmnr 0.7.60, which openhands-sdk needs, pins opentelemetry-api 1.39.1."
+
+[[IgnoredVulns]]
+id = "GHSA-xcq7-p3pf-p88h"
+effectiveUntil = 2027-03-22
+reason = "tracestate parsing in TraceState.from_header, called by the same extract. Same pin as above."
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-03-22
+reason = "ImageMath division on a crafted TIFF. openhands-sdk, openhands-tools, openhands-agent-server, browser-use and lmnr never import ImageMath. No release fixes it (13.0.0 is the newest)."

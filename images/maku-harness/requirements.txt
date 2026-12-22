@@ -829,9 +829,9 @@ distro==1.9.0 \
     #   groq
     #   openai
     #   posthog
-dnspython==2.9.0 \
-    --hash=sha256:9a4aedb833c3c1b49214d04d44d3032ab7a9135f7c1d29a549b4ff78fd82fda9 \
-    --hash=sha256:b44dc6b18f07a8b1c56676a19fbfdb5209415b046a9cece286baafa87ff3f7f1
+dnspython==2.9.2 \
+    --hash=sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9 \
+    --hash=sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   email-validator
@@ -848,9 +848,9 @@ docstring-parser==0.17.0 \
     #   -c images/maku-harness/upstream-constraints.txt
     #   anthropic
     #   cyclopts
-docutils==0.22.2 \
-    --hash=sha256:9fdb771707c8784c8f2728b67cb2c691305933d68137ef95a75db5f4dfbc213d \
-    --hash=sha256:b0e98d679283fc3bb0ead8a5da7f501baa632654e7056e9c5846842213d674d8
+docutils==0.23.2 \
+    --hash=sha256:6a1fd7a2f948c0f79c004e7667a1e33a7bd201c3eacdcdede797bf5d5ac23d57 \
+    --hash=sha256:fec9e0c783ddf63dd47727924e28382f5ba2ceae089eb68f150781cd8c4a8bee
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   rich-rst
@@ -970,9 +970,9 @@ fastuuid==0.14.0 \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   litellm
-filelock==3.20.3 \
-    --hash=sha256:18c57ee915c7ec61cff0ecf7f0f869936c7c30191bb0cf406f1341778d0834e1 \
-    --hash=sha256:4b0dda527ee31078689fc205ec4f1c1bf7d56cf88b6dc9426c4f230e46c2dce1
+filelock==4.3.0 \
+    --hash=sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1 \
+    --hash=sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   huggingface-hub
@@ -1329,6 +1329,10 @@ h11==0.16.0 \
     #   httpcore
     #   uvicorn
     #   wsproto
+h2==4.4.1 \
+    --hash=sha256:0e25f1462b23c9cb82d9eb02e28bc706dac2a68cb457c6a0d74d63c8a2a5d0e6 \
+    --hash=sha256:4e866ffb1a869ae14dd9b5e6beb5c24a13da0495ad72b65925ded182521c1516
+    # via httpx
 hf-xet==1.1.10 ; platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64' \
     --hash=sha256:0a0005fd08f002180f7a12d4e13b22be277725bc23ed0529f8add5c7a6309c06 \
     --hash=sha256:408aef343800a2102374a883f283ff29068055c111f003ff840733d3b715bb97 \
@@ -1341,6 +1345,10 @@ hf-xet==1.1.10 ; platform_machine == 'aarch64' or platform_machine == 'amd64' or
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   huggingface-hub
+hpack==4.2.0 \
+    --hash=sha256:0895cfa3b5531fc65fe439c05eb65144f123bf7a394fcaa56aa423548d8e45c0 \
+    --hash=sha256:858ac0b02280fa582b5080d68db0899c62a80375e0e5413a74970c5e518b6986
+    # via h2
 httpcore==1.0.9 \
     --hash=sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55 \
     --hash=sha256:6e34463af53fd2ab5d807f399a9b45ea31c3dfa2276f15a2c3f00afff6e176e8
@@ -1385,6 +1393,10 @@ huggingface-hub==0.35.3 \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   tokenizers
+hyperframe==6.2.1 \
+    --hash=sha256:2526f48201aab9a75fc3dd3a8d7aa59c261b0e2d9207b4117c09a3b3cd9bcfb2 \
+    --hash=sha256:658cb6ca4f0e58c48650f696e47f77cb4245c717f0ecb26b07eb6adabdc6f12f
+    # via h2
 idna==3.15 \
     --hash=sha256:048adeaf8c2d788c40fee287673ccaa74c24ffd8dcf09ffa555a2fbb59f10ac8 \
     --hash=sha256:ca962446ea538f7092a95e057da437618e886f4d349216d2b1e294abfdb65fdc
@@ -1532,9 +1544,9 @@ jmespath==1.1.0 \
     #   -c images/maku-harness/upstream-constraints.txt
     #   boto3
     #   botocore
-joserfc==1.7.5 \
-    --hash=sha256:add2c2c84e8373b084d526a8b53daba5d7a513a118cd2dcd9fc9f979d0922159 \
-    --hash=sha256:d5ff536e658e17664f8c1b1ab60dc4aa62aa973fcef1edd33cc44bda45d6f5ea
+joserfc==1.7.6 \
+    --hash=sha256:e2d72e3fa937ed8ddd42ad8c1cc337a43e7ffd02efa572a2aa15e2764a05b506 \
+    --hash=sha256:fb1cf6d2977318bef976c2ed2ef2167cc5f8ade8fc96f034e38f7abd656907c4
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   authlib
@@ -1584,23 +1596,15 @@ libtmux==0.53.0 \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   openhands-tools
-litellm==1.100.4 \
-    --hash=sha256:7228d4d12eb332e5e7b7dbfeb41a4182784ad2acf86f6b7eb806565e04912ada \
-    --hash=sha256:7228d4d12eb332e5e7b7dbfeb41a4182784ad2acf86f6b7eb806565e04912ada \
-    --hash=sha256:737c99748f9a37e74d4927ad9fe311e3f531a5379ea423eb0d1412d3310f1643 \
-    --hash=sha256:737c99748f9a37e74d4927ad9fe311e3f531a5379ea423eb0d1412d3310f1643 \
-    --hash=sha256:83342175eb948f146f405735b03c1cb1e5c332aeef6a98cfb31f59233d10426a \
-    --hash=sha256:83342175eb948f146f405735b03c1cb1e5c332aeef6a98cfb31f59233d10426a \
-    --hash=sha256:aa8e8507678451b18c4369b69506d8948154b2ab4af211454dd062380597c1ce \
-    --hash=sha256:aa8e8507678451b18c4369b69506d8948154b2ab4af211454dd062380597c1ce \
-    --hash=sha256:c031cbc63848be16403725594f6060fe002dc2e65f0866878285d72923ac27ab \
-    --hash=sha256:c031cbc63848be16403725594f6060fe002dc2e65f0866878285d72923ac27ab \
-    --hash=sha256:c86e2e3370674557547022eb9acd8ec842f802bddb2cfa97992332ad56309a53 \
-    --hash=sha256:c86e2e3370674557547022eb9acd8ec842f802bddb2cfa97992332ad56309a53 \
-    --hash=sha256:ded14b15466163c76c9a7da0cd091663b4bebbff9aa56724a5905386a9d12532 \
-    --hash=sha256:ded14b15466163c76c9a7da0cd091663b4bebbff9aa56724a5905386a9d12532 \
-    --hash=sha256:eb12645456c19dd56f1fa5d7e165a2a76effb1501ace5d0a4df18efc0ac5c39a \
-    --hash=sha256:eb12645456c19dd56f1fa5d7e165a2a76effb1501ace5d0a4df18efc0ac5c39a
+litellm==1.103.7 \
+    --hash=sha256:176244e87c85a19c4d02ae645fb4ee7f29b1e97e480a4e126dccdb295849f2a7 \
+    --hash=sha256:1ff7e90c72663f79981e79e02a069643ec3f195516d7eaa81f0339f807430cec \
+    --hash=sha256:42caa25a8e601e3fe327b4447966e5268d09274c19ac05ef24e86163d821e3f5 \
+    --hash=sha256:49ef58786989ae621e5d67fa54d0ab85de44f00f8c9b85fb548d3c3e6127b0b8 \
+    --hash=sha256:4a86631887d5a03a63f911066d4eb4cedbe37da3c746f65d9375b8ec505dcb54 \
+    --hash=sha256:58146feccf874638f547f892daf64a2e17c42c704069e2c55f7baa6427876da6 \
+    --hash=sha256:6d4bd664d45a8dd3acff46f5b8aba5fded1c31968b1047f76e30ce4c81d9274e \
+    --hash=sha256:75cce8d8081f056f70e6df7233babd7691f7a892411fed2af057b2fc19002a2c
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   -r images/maku-harness/requirements.in
@@ -3047,6 +3051,7 @@ pyobjc-core==11.1 ; platform_system == 'darwin' or sys_platform == 'darwin' \
     #   pyobjc-framework-photos
     #   pyobjc-framework-photosui
     #   pyobjc-framework-preferencepanes
+    #   pyobjc-framework-pubsub
     #   pyobjc-framework-pushkit
     #   pyobjc-framework-quartz
     #   pyobjc-framework-quicklookthumbnailing
@@ -3086,7 +3091,7 @@ pyobjc-core==11.1 ; platform_system == 'darwin' or sys_platform == 'darwin' \
     #   pyobjc-framework-virtualization
     #   pyobjc-framework-vision
     #   pyobjc-framework-webkit
-pyobjc-framework-accessibility==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-accessibility==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:332263153d829b946b311ddc8b9a4402b52d40a572b44c69c3242451ced1b008 \
     --hash=sha256:3496c55569a421ef3c98ea66fc0ebaf68c686ede5b26db0fdcb0b0ad4191a20b \
     --hash=sha256:3b90638d583d8dd884aa7fca45e284d4a76e62d695f44f08102c01b19155a613 \
@@ -3099,7 +3104,7 @@ pyobjc-framework-accessibility==11.1 ; platform_release >= '20.0' and platform_s
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-accounts==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-accounts==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:384fec156e13ff75253bb094339013f4013464f6dfd47e2f7de3e2ae7441c030 \
     --hash=sha256:9c3fe342be7b8e73cba735e5a38affbe349cf8bc19091aa4fd788eabf2074b72
     # via
@@ -3119,13 +3124,13 @@ pyobjc-framework-addressbook==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-adservices==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-adservices==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1744f59a75b2375e139c39f3e85658e62cd10cc0f12b158a80421f18734e9ffc \
     --hash=sha256:44c72f8163705c9aa41baca938fdb17dde257639e5797e6a5c3a2b2d8afdade9
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-adsupport==11.1 ; platform_release >= '18.0' and platform_system == 'darwin' \
+pyobjc-framework-adsupport==11.1 ; (platform_release >= '18.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '18' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:78b9667c275785df96219d205bd4309731869c3298d0931e32aed83bede29096 \
     --hash=sha256:c3e009612778948910d3a7135b9d77b9b7c06aab29d40957770834c083acf825
     # via
@@ -3137,7 +3142,7 @@ pyobjc-framework-applescriptkit==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-applescriptobjc==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-applescriptobjc==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:ac22526fd1f0a3b07ac1d77f90046b77f10ec9549182114f2428ee1e96d3de2b \
     --hash=sha256:c8a0ec975b64411a4f16a1280c5ea8dbe949fd361e723edd343102f0f95aba6e
     # via
@@ -3156,13 +3161,13 @@ pyobjc-framework-applicationservices==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-apptrackingtransparency==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-apptrackingtransparency==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:796cc5f83346c10973806cfb535d4200b894a5d2626ff2eeb1972d594d14fed4 \
     --hash=sha256:e25c3eae25d24ee8b523b7ecc4d2b07af37c7733444b80c4964071dea7b0cb19
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-audiovideobridging==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-audiovideobridging==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0699a7052672e9bb5c77054c59aff50183293e5944e4ac416d258f262ff25650 \
     --hash=sha256:12756b3aa35083b8ad5c9139b6a0e2f4792e217096b5bf6b702d499038203991 \
     --hash=sha256:30a12be3784f41e1c6b5ef532c08e73bae7071d9a036b26b1e36b919ee5b6f57 \
@@ -3175,7 +3180,7 @@ pyobjc-framework-audiovideobridging==11.1 ; platform_release >= '12.0' and platf
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-authenticationservices==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-authenticationservices==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:364035d265129192e6906f7a94cbdf714d737b6b9f20e56bfe74d0007c8761b1 \
     --hash=sha256:3987b7fc9493c2ba77b773df99f6631bff1ee9b957d99e34afa6b4e1c9d48bfb \
     --hash=sha256:4454c2f69c04fc31c0ec0924ccb3aa9bfe8a11d5632d83172904b5b4cc34d8b5 \
@@ -3188,7 +3193,7 @@ pyobjc-framework-authenticationservices==11.1 ; platform_release >= '19.0' and p
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-automaticassessmentconfiguration==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-automaticassessmentconfiguration==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:378d233879bb011ed9d0bcf1b0e3c048fb756023d0f6819e997f62acc2c32bc3 \
     --hash=sha256:4b11c33fb6f6092b9e1fb63747f2402f516b7ff0f815be4ece4625f2a2ec954f \
     --hash=sha256:50cc5466bec1f58f79921d49544b525b56897cb985dfcfabf825ee231c27bcfc \
@@ -3214,7 +3219,7 @@ pyobjc-framework-automator==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-avfoundation==11.1 ; platform_release >= '11.0' and platform_system == 'darwin' \
+pyobjc-framework-avfoundation==11.1 ; (platform_release >= '11.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '11' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:09542590d1f3aa96d4d1a37712b98fd9657e250d9ea06ecdf2a8a59c837a2cb6 \
     --hash=sha256:1ab2108b652496b13b9758c295f0f6de53b6d12125cf574ddae84ce28044bce1 \
     --hash=sha256:54e1a65ad908d2dc69ea9d644f02893e397f750194c457479caa9487acf08fbb \
@@ -3231,7 +3236,7 @@ pyobjc-framework-avfoundation==11.1 ; platform_release >= '11.0' and platform_sy
     #   pyobjc-framework-mediaextension
     #   pyobjc-framework-mediaplayer
     #   pyobjc-framework-phase
-pyobjc-framework-avkit==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-avkit==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:023b1cdb78c3aa5873d8abe69697396872b47278208991ec5e5aea4464309b01 \
     --hash=sha256:047cca5eb98002f8178b9dfe0671b6dbad504117972b120e5d6d30038eccbf4e \
     --hash=sha256:3a5f22bc4f4b0b82c8039d37996882bf4a38f509963d1afa3275a45ddd4a0b00 \
@@ -3244,7 +3249,7 @@ pyobjc-framework-avkit==11.1 ; platform_release >= '13.0' and platform_system ==
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-avrouting==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-avrouting==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:120c9d65d4f9047b9921f8dced0b4f26d799156bc08ff7e3974217cd036b1bfc \
     --hash=sha256:230daf3e5135f6ad0ab0acd6cf3a01a4b0d6b07eb82d63d6e8037479b6cac4ea \
     --hash=sha256:45cbabbf69764b2467d78adb8f3b7f209d1a8ee690e19f9a32d05c62a9c3a131 \
@@ -3257,7 +3262,7 @@ pyobjc-framework-avrouting==11.1 ; platform_release >= '22.0' and platform_syste
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-backgroundassets==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-backgroundassets==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:13bf451c59b409b6ce1ac0e717a970a1b03bca7a944a7f19219da0d46ab7c561 \
     --hash=sha256:2484a2f9c87e8cae2fc375a39d68ea7ff02e4fb786e4afe88237c51fd5e78ec9 \
     --hash=sha256:2e14b50539d96d5fca70c49f21b69fdbad81a22549e3630f5e4f20d5c0204fc2 \
@@ -3270,7 +3275,7 @@ pyobjc-framework-backgroundassets==11.1 ; platform_release >= '22.0' and platfor
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-browserenginekit==11.1 ; platform_release >= '23.4' and platform_system == 'darwin' \
+pyobjc-framework-browserenginekit==11.1 ; platform_release >= '23.4' and platform_system == 'darwin' and (sys_platform != 'darwin' or sys_platform == 'darwin') \
     --hash=sha256:15d1668b97346dfa9a8215e3f8a2aa09cab01526825983cd6045df50f553ec6b \
     --hash=sha256:1f4cce594a94d0bc0a020122153f8149c16578fa4761b0e27d868c013f76214c \
     --hash=sha256:29b5f5949170af0235485e79aa465a7af2b2e0913d0c2c9ab1ac033224a90edb \
@@ -3283,19 +3288,19 @@ pyobjc-framework-browserenginekit==11.1 ; platform_release >= '23.4' and platfor
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-businesschat==11.1 ; platform_release >= '18.0' and platform_system == 'darwin' \
+pyobjc-framework-businesschat==11.1 ; (platform_release >= '18.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '18' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:69589d2f0cb4e7892e5ecc6aed79b1abd1ec55c099a7faacae6a326bc921259d \
     --hash=sha256:7fdc1219b988ce3ae896bffd01f547c06cec3b4e4b2d0aa04d251444d7f1c2db
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-calendarstore==11.1 ; platform_release >= '9.0' and platform_system == 'darwin' \
+pyobjc-framework-calendarstore==11.1 ; (platform_release >= '9.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '9' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:858ee00e6a380d9c086c2d7db82c116a6c406234038e0ec8fc2ad02e385dc437 \
     --hash=sha256:bf066e17392c978becf17a61863eb81727bf593a2bfdab261177126072557e24
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-callkit==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-callkit==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1db8b74abd6489d73c8619972730bea87a7d1f55d47649150fc1a30fdc6840fb \
     --hash=sha256:554e09ca3dab44d93a89927d9e300f004d2ef0db020b10425a4622b432e7b684 \
     --hash=sha256:69928680d7fe500f2240be78e51e3581a775e028b538b74fc2e8563932656687 \
@@ -3327,13 +3332,13 @@ pyobjc-framework-cfnetwork==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-cinematic==11.1 ; platform_release >= '23.0' and platform_system == 'darwin' \
+pyobjc-framework-cinematic==11.1 ; (platform_release >= '23.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '23' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:b62c024c1a9c7890481bc2fdfaf0cd3c251a4a08357d57dc1795d98920fcdbd1 \
     --hash=sha256:efde39a6a2379e1738dbc5434b2470cd187cf3114ffb81390b3b1abda470b382
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-classkit==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-classkit==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:018da363d06f3615c07a8623cbdb024a31b1f8b96a933ff2656c0e903063842c \
     --hash=sha256:08000deb43004d16fb39ccd83b3de30e1e3b72639a79d05206d7d5c15f005b3a \
     --hash=sha256:161dcb9b718649e6331a5eab5a76c2b43a9b322b15b37b3f8f9c5faad12ee6d1 \
@@ -3346,7 +3351,7 @@ pyobjc-framework-classkit==11.1 ; platform_release >= '20.0' and platform_system
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-cloudkit==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-cloudkit==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:40d2dc4bf28c5be9b836b01e4d267a15d847d756c2a65530e1fcd79b2825e86d \
     --hash=sha256:c583e40c710cf85ebe34173d1d2995e832a20127edc8899b2f35b13f98498af1
     # via
@@ -3472,6 +3477,7 @@ pyobjc-framework-cocoa==11.1 ; platform_system == 'darwin' or sys_platform == 'd
     #   pyobjc-framework-photos
     #   pyobjc-framework-photosui
     #   pyobjc-framework-preferencepanes
+    #   pyobjc-framework-pubsub
     #   pyobjc-framework-pushkit
     #   pyobjc-framework-quartz
     #   pyobjc-framework-quicklookthumbnailing
@@ -3510,19 +3516,19 @@ pyobjc-framework-cocoa==11.1 ; platform_system == 'darwin' or sys_platform == 'd
     #   pyobjc-framework-vision
     #   pyobjc-framework-webkit
     #   screeninfo
-pyobjc-framework-collaboration==11.1 ; platform_release >= '9.0' and platform_system == 'darwin' \
+pyobjc-framework-collaboration==11.1 ; (platform_release >= '9.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '9' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:3629ea5b56c513fb330d43952afabb2df2a2ac2f9048b8ec6e8ab4486191390a \
     --hash=sha256:4564e3931bfc51773623d4f57f2431b58a39b75cb964ae5c48d27ee4dde2f4ea
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-colorsync==11.1 ; platform_release >= '17.0' and platform_system == 'darwin' \
+pyobjc-framework-colorsync==11.1 ; (platform_release >= '17.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '17' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:7a346f71f34b2ccd1b020a34c219b85bf8b6f6e05283d503185aeb7767a269dd \
     --hash=sha256:d19d6da2c7175a3896a63c9b40a8ab98ade0779a5b40062789681501c33efd5c
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-contacts==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-contacts==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:01a83ac9e03cab16ee7eb8755c87ce1790c8465487a07994da5569d843facc05 \
     --hash=sha256:09b873d2bd739fea63d744430defb04ce4b44af064aaf0b6bf558eea23f82bd7 \
     --hash=sha256:23312bb4bfc5aafecdac84ca402189e312e754e9dc0586d8f282d225c3952c00 \
@@ -3536,7 +3542,7 @@ pyobjc-framework-contacts==11.1 ; platform_release >= '15.0' and platform_system
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-contactsui
-pyobjc-framework-contactsui==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-contactsui==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0d4fd93409c0773d0fe6670ebc1c1c27169ecae4004518c59c4c4cba098d7626 \
     --hash=sha256:1c0f03c71e63daf5dbf760bf0e45620618a6f1ea62f8c17e288463c1fd4d2685 \
     --hash=sha256:5bc29ea2b10a342018e1b96be6b140c10ebe3cfb6417278770feef5e88026a1f \
@@ -3578,7 +3584,7 @@ pyobjc-framework-coreaudiokit==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-corebluetooth==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-corebluetooth==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1deba46e3fcaf5e1c314f4bbafb77d9fe49ec248c493ad00d8aff2df212d6190 \
     --hash=sha256:36bef95a822c68b72f505cf909913affd61a15b56eeaeafea7302d35a82f4f05 \
     --hash=sha256:433b8593eb1ea8b6262b243ec903e1de4434b768ce103ebe15aac249b890cc2a \
@@ -3606,13 +3612,13 @@ pyobjc-framework-coredata==11.1 ; platform_system == 'darwin' \
     #   pyobjc
     #   pyobjc-framework-cloudkit
     #   pyobjc-framework-syncservices
-pyobjc-framework-corehaptics==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-corehaptics==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:8f8c47ccca5052d07f95d2f35e6e399c5ac1f2072ba9d9eaae902edf4e3a7af4 \
     --hash=sha256:e5da3a97ed6aca9b7268c8c5196c0a339773a50baa72d1502d3435dc1a2a80f1
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-corelocation==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-corelocation==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0f8182835429118a55ed65963c80f5b2892d190747b986e8395b1cd99f41a1d0 \
     --hash=sha256:149d69ee758ac62be8c44fb0ae25ca48c53ec457abcd0e054a4992f1fe98c771 \
     --hash=sha256:17ce2530bd5a0dca9059eb11bc647d920490bcdd35b5cac1e160f51f0297bdc8 \
@@ -3627,7 +3633,7 @@ pyobjc-framework-corelocation==11.1 ; platform_release >= '10.0' and platform_sy
     #   pyobjc
     #   pyobjc-framework-cloudkit
     #   pyobjc-framework-mapkit
-pyobjc-framework-coremedia==11.1 ; platform_release >= '11.0' and platform_system == 'darwin' \
+pyobjc-framework-coremedia==11.1 ; (platform_release >= '11.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '11' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:7ecdb64c743ffe9fd3949c7cc9109891b9f399a0852717fcb969d33c4e7ba527 \
     --hash=sha256:82cdc087f61e21b761e677ea618a575d4c0dbe00e98230bf9cea540cff931db3 \
     --hash=sha256:91231957d25b6d191983166cf218189b5a01e267dadde35eb3a4c359dc473ccb \
@@ -3647,7 +3653,7 @@ pyobjc-framework-coremedia==11.1 ; platform_release >= '11.0' and platform_syste
     #   pyobjc-framework-oslog
     #   pyobjc-framework-screencapturekit
     #   pyobjc-framework-videotoolbox
-pyobjc-framework-coremediaio==11.1 ; platform_release >= '11.0' and platform_system == 'darwin' \
+pyobjc-framework-coremediaio==11.1 ; (platform_release >= '11.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '11' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0a7ffded00a7dc6f0bf4a44a6832f0150d45a83886486148b71ccc67c70ef215 \
     --hash=sha256:39ad2518de9943c474e5ca0037e78f92423c3352deeee6c513a489016dac1266 \
     --hash=sha256:4438713ee4611d5310f4f2e71e557b6138bc79c0363e3d45ecb8c09227dfa58e \
@@ -3673,7 +3679,7 @@ pyobjc-framework-coremidi==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-coreml==11.1 ; platform_release >= '17.0' and platform_system == 'darwin' \
+pyobjc-framework-coreml==11.1 ; (platform_release >= '17.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '17' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:10d51f8a5fe8d30c7ec70304a2324df76b48b9fbef30ee0f0c33b99a49ae8853 \
     --hash=sha256:25e6e2185aefc46eb2a796eee6f4bef1cba3206f914b85ac659699468e9dc9a8 \
     --hash=sha256:287a2a059016d02d8c40e0d29e70226142a4969db97ad79cefc70ec9bf0ab29e \
@@ -3687,7 +3693,7 @@ pyobjc-framework-coreml==11.1 ; platform_release >= '17.0' and platform_system =
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-vision
-pyobjc-framework-coremotion==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-coremotion==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:42fb307b86999d078503ff79bdf8df4d1c27d38763db6b1c5c0f4054241f67a3 \
     --hash=sha256:501248a726816e05552d1c1f7e2be2c7305cda792c46905d9aee7079dfad2eea \
     --hash=sha256:5884a568521c0836fac39d46683a4dea3d259a23837920897042ffb922d9ac3e \
@@ -3716,7 +3722,7 @@ pyobjc-framework-coreservices==11.1 ; platform_system == 'darwin' \
     #   pyobjc-framework-dictionaryservices
     #   pyobjc-framework-launchservices
     #   pyobjc-framework-searchkit
-pyobjc-framework-corespotlight==11.1 ; platform_release >= '17.0' and platform_system == 'darwin' \
+pyobjc-framework-corespotlight==11.1 ; (platform_release >= '17.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '17' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:4dd363c8d3ff7619659b63dd31400f135b03e32435b5d151459ecdacea14e0f2 \
     --hash=sha256:546d0d9b101de4ca20449f3807d1f88e5c26de0345a8bfefc70f12f87efb8433 \
     --hash=sha256:7cedd3792fe1fe2a8dc65a8ff1f70baf12415a5dc9dc4d88f987059567d7e694 \
@@ -3743,7 +3749,7 @@ pyobjc-framework-coretext==11.1 ; platform_system == 'darwin' \
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-applicationservices
-pyobjc-framework-corewlan==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-corewlan==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:14c7af9135ba0a920192af4dc50219bbf6185fcbb5de7041f097e1a1c8509587 \
     --hash=sha256:3c66643a97fcf3aa797fda997a3afc28d8d9bba9727dd5c0e68a313899d780f7 \
     --hash=sha256:4a8afea75393cc0a6fe696e136233aa0ed54266f35a47b55a3583f4cb078e6ce \
@@ -3756,7 +3762,7 @@ pyobjc-framework-corewlan==11.1 ; platform_release >= '10.0' and platform_system
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-cryptotokenkit==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-cryptotokenkit==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2b76fb928bc398091141dc52b26e02511065afd0b6de5533fa0e71ab13c51589 \
     --hash=sha256:4d7d3e54d661527c7a075f38387880cd6ec82288ce1b52f5f197b94a6909d107 \
     --hash=sha256:5f82f44d9ab466c715a7c8ad4d5ec47c68aacd78bd67b5466a7b8215a2265328 \
@@ -3769,25 +3775,25 @@ pyobjc-framework-cryptotokenkit==11.1 ; platform_release >= '14.0' and platform_
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-datadetection==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-datadetection==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:5afd3dde7bba3324befb7a3133c9aeaa5088efd72dccc0804267a74799f4a12f \
     --hash=sha256:cbe0080b51e09b2f91eaf2a9babec3dcf2883d7966bc0abd8393ef7abfcfc5db
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-devicecheck==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-devicecheck==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:8b05973eb2673571144d81346336e749a21cec90bd7fcaade76ffd3b147a0741 \
     --hash=sha256:8edb36329cdd5d55e2c2c57c379cb5ba1f500f74a08fe8d2612b1a69b7a26435
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-devicediscoveryextension==11.1 ; platform_release >= '24.0' and platform_system == 'darwin' \
+pyobjc-framework-devicediscoveryextension==11.1 ; (platform_release >= '24.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '24' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:96e5b13c718bd0e6c80fbd4e14b8073cffc88b3ab9bb1bbb4dab7893a62e4f11 \
     --hash=sha256:ae160ea40f25d3ee5e7ce80ac9c1b315f94d0a4c7ccb86920396f71c6bf799a0
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-dictionaryservices==11.1 ; platform_release >= '9.0' and platform_system == 'darwin' \
+pyobjc-framework-dictionaryservices==11.1 ; (platform_release >= '9.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '9' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:39c24452d0ddd037afeb73a1742614c94535f15b1c024a8a6cc7ff081e1d22e7 \
     --hash=sha256:92f4871066653f18e2394ac93b0a2ab50588d60020f6b3bd93e97b67cd511326
     # via
@@ -3825,7 +3831,7 @@ pyobjc-framework-dvdplayback==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-eventkit==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-eventkit==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:5643150f584243681099c5e9435efa833a913e93fe9ca81f62007e287349b561 \
     --hash=sha256:c303207610d9c742f4090799f60103cede466002f3c89cf66011c8bf1987750b
     # via
@@ -3837,13 +3843,13 @@ pyobjc-framework-exceptionhandling==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-executionpolicy==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-executionpolicy==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:3280ad2f4c5eaf45901f310cee0c52db940c0c63e959ad082efb8df41055d986 \
     --hash=sha256:7d4141e572cb916e73bb34bb74f6f976a8aa0a396a0bffd1cf66e5505f7c76c8
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-extensionkit==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-extensionkit==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2767635e57b277e051719fa53c7683396ebdbcf3d40d44c1296758978ca8c92a \
     --hash=sha256:3507f67dd06285c09bbdf5216a1148f5dd3a2f10eee7a9318dd14430bf6e67ee \
     --hash=sha256:5c2e203cb8134be1dd7df73d74c630adbaaf43d78eba04be451ea4f8bf582e22 \
@@ -3856,7 +3862,7 @@ pyobjc-framework-extensionkit==11.1 ; platform_release >= '22.0' and platform_sy
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-externalaccessory==11.1 ; platform_release >= '17.0' and platform_system == 'darwin' \
+pyobjc-framework-externalaccessory==11.1 ; (platform_release >= '17.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '17' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:00caf75b959db5d14118d78c04085e2148255498839cdee735a0b9f6ef86b6a2 \
     --hash=sha256:318772e698c6363e8c3c81229d93b639f5066a02a742ba1ab10cfdef3101d88b \
     --hash=sha256:50887e948b78a1d94646422c243ac2a9e40761675e38b9184487870a31e83371 \
@@ -3869,7 +3875,7 @@ pyobjc-framework-externalaccessory==11.1 ; platform_release >= '17.0' and platfo
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-fileprovider==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-fileprovider==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0e48015bf50b3e56312c640ec6efde73cf3855e29b6d70d173a88957d9d74d27 \
     --hash=sha256:17e0da2e00900a1b25aca1cdbbda2c8097573ce07d6650d572968dff45c06ca7 \
     --hash=sha256:748ca1c75f84afdf5419346a24bf8eec44dca071986f31f00071dc191b3e9ca8 \
@@ -3883,13 +3889,13 @@ pyobjc-framework-fileprovider==11.1 ; platform_release >= '19.0' and platform_sy
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-fileproviderui
-pyobjc-framework-fileproviderui==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-fileproviderui==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:162a23e67f59e1bb247e84dda88d513d7944d815144901a46be6fe051b6c7970 \
     --hash=sha256:f2765f114c2f4356aa41fb45c621fa8f0a4fae0b6d3c6b1a274366f5fe7fe829
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-findersync==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-findersync==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:692364937f418f0e4e4abd395a09a7d4a0cdd55fd4e0184de85ee59642defb6e \
     --hash=sha256:c72b0fd8b746b99cfa498da36c5bb333121b2080ad73fa8cbea05cd47db1fa82
     # via
@@ -3909,7 +3915,7 @@ pyobjc-framework-fsevents==11.1 ; platform_system == 'darwin' \
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-coreservices
-pyobjc-framework-fskit==11.1 ; platform_release >= '24.4' and platform_system == 'darwin' \
+pyobjc-framework-fskit==11.1 ; platform_release >= '24.4' and platform_system == 'darwin' and (sys_platform != 'darwin' or sys_platform == 'darwin') \
     --hash=sha256:1d3793938e6d9b871483d4a6fad8f93d554bcbebd1fe7bed20e3f5d2feaa814b \
     --hash=sha256:1e50b8f949f1386fada73b408463c87eb81ef7fd0b3482bacf0c206a73723013 \
     --hash=sha256:3d6b9725d341fa7c2a0e383fd1dbf2c20c7506bb97d9df40120a2d6de0a99be8 \
@@ -3922,7 +3928,7 @@ pyobjc-framework-fskit==11.1 ; platform_release >= '24.4' and platform_system ==
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-gamecenter==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-gamecenter==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2a2cb6471d4d4b19f124c7e91a32882a0fab6e326bb0415915fd8f3b91cfc311 \
     --hash=sha256:46bf896c26684fad0c93f71cf3b5f44157034f0b7e18977d80405749b3d65deb \
     --hash=sha256:6ff8905a5a7bfd86cb2b95671b452be0836f79db065b8d8b3bb2a1a5750ffd0d \
@@ -3935,7 +3941,7 @@ pyobjc-framework-gamecenter==11.1 ; platform_release >= '12.0' and platform_syst
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-gamecontroller==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-gamecontroller==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:4866b25df05f583af06095e7103ddd2fbb2484b0ac2c78fd2cd825f995e524fa \
     --hash=sha256:4d5346faf90e1ebe5602c0c480afbf528a35a7a1ad05f9b49991fdd2a97f105b \
     --hash=sha256:6dc5a5660668c988ad4d57cfc93877d9718ab617ef9322d6eac211a567708cad \
@@ -3948,7 +3954,7 @@ pyobjc-framework-gamecontroller==11.1 ; platform_release >= '13.0' and platform_
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-gamekit==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-gamekit==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:10331a69282b9554ce7ae618dc9ff68e96451759f6cfc687e188c82ba6b0e2ff \
     --hash=sha256:18ce0e373613a0b9f78969218b884c3191958e353e3462fbfc6d51d758ada41c \
     --hash=sha256:555cb8d868fd2699ad70d4f9e7efccaa5df1995893050d05d478cb8f24dbf876 \
@@ -3961,7 +3967,7 @@ pyobjc-framework-gamekit==11.1 ; platform_release >= '12.0' and platform_system 
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-gameplaykit==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-gameplaykit==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0e4f34db8177b8b4d89fd22a2a882a6c9f6e50cb438ea2fbbf96845481bcd80d \
     --hash=sha256:30e15e4e8df9b1c0ca92bfabf79f6b12a286e544e67762b14dd3023c53e41978 \
     --hash=sha256:4dbea3471b5d4a82b37ddca41bfddd63380c31050de7392e2467fabebcd110b8 \
@@ -3974,7 +3980,7 @@ pyobjc-framework-gameplaykit==11.1 ; platform_release >= '15.0' and platform_sys
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-healthkit==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-healthkit==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:20f59bd9e1ffafe5893b4eff5867fdfd20bd46c3d03bc4009219d82fc6815f76 \
     --hash=sha256:2d1b76b04e9e33ac9441cafa695766938eac04f8c8c69f7efd93a6aceb6eca40 \
     --hash=sha256:34bce3d144c461af7e577fcf6bbb7739d0537bf42f081960122923a7ef2e06c0 \
@@ -3987,7 +3993,7 @@ pyobjc-framework-healthkit==11.1 ; platform_release >= '22.0' and platform_syste
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-imagecapturecore==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-imagecapturecore==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:254ae4502d651526c500533b8e2aee77ae7939f9acfd7d706dba2d464417deba \
     --hash=sha256:5334e55f13cf929e5bcddbd852dd74136201f2fb563cf7d6066579d907a25c81 \
     --hash=sha256:69f91c9f17bf0b8332b5826033bc5292493fe575fdb841cd7f58ab493053de38 \
@@ -4000,7 +4006,7 @@ pyobjc-framework-imagecapturecore==11.1 ; platform_release >= '10.0' and platfor
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-inputmethodkit==11.1 ; platform_release >= '9.0' and platform_system == 'darwin' \
+pyobjc-framework-inputmethodkit==11.1 ; (platform_release >= '9.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '9' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:013919a4d766a7e66045fa5dd5d819bfa0450ccb59baba2b89d7449bce637d6b \
     --hash=sha256:2228bf58369351767294fe1aa400e98ec61e397a74a178788c24c98a1cff97ee \
     --hash=sha256:5095005809a4108f362998b46994f99b5a57f9ba367c01141c1b9eaea311bc5b \
@@ -4019,13 +4025,13 @@ pyobjc-framework-installerplugins==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-instantmessage==11.1 ; platform_release >= '9.0' and platform_system == 'darwin' \
+pyobjc-framework-instantmessage==11.1 ; (platform_release >= '9.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '9' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:a70b716e279135eec5666af031f536c0f32dec57cfeae55cc9ff8457f10d4f3d \
     --hash=sha256:c222aa61eb009704b333f6e63df01a0e690136e7e495907e5396882779bf9525
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-intents==11.1 ; platform_release >= '16.0' and platform_system == 'darwin' \
+pyobjc-framework-intents==11.1 ; (platform_release >= '16.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '16' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:13185f206493f45d6bd2d4903c2136b1c4f8b9aa37628309ace6ff4a906b4695 \
     --hash=sha256:1c915ab478cc0a47894e78adb9bdbad4ec32a8b227bde91f9713dd61015d3ea8 \
     --hash=sha256:315f8572336dee42ab582435e85176a14455928ac451fcb1f7c62786d17e8758 \
@@ -4039,7 +4045,7 @@ pyobjc-framework-intents==11.1 ; platform_release >= '16.0' and platform_system 
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-intentsui
-pyobjc-framework-intentsui==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-intentsui==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0541fdd4dfafc8ce2981784842548a50ba55d7fee121b5d3c4edf15af8c1391d \
     --hash=sha256:154fd92112184e8ef29ce81e685c377422dffcff4f7900ea6e5956a0e2be2268 \
     --hash=sha256:1bd950f808efb7ba7fbbc977300d7932a1dad41fbd3c78c8002870ca602e22d5 \
@@ -4072,19 +4078,19 @@ pyobjc-framework-iobluetoothui==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-iosurface==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-iosurface==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0c36ad56f8ec675dd07616418a2bc29126412b54627655abd21de31bcafe2a79 \
     --hash=sha256:a468b3a31e8cd70a2675a3ddc7176ab13aa521c035f11188b7a3af8fff8b148b
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-ituneslibrary==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-ituneslibrary==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:4e87d41f82acb6d98cf70ac3c932a568ceb3c2035383cbf177f54e63de6b815f \
     --hash=sha256:e2212a9340e4328056ade3c2f9d4305c71f3f6af050204a135f9fa9aa3ba9c5e
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-kernelmanagement==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-kernelmanagement==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:e934d1638cd89e38d6c6c5d4d9901b4295acee2d39cbfe0bd91aae9832961b44 \
     --hash=sha256:ec74690bd3383a7945c4a038cc4e1553ec5c1d2408b60e2b0003a3564bff7c47
     # via
@@ -4102,7 +4108,7 @@ pyobjc-framework-launchservices==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-libdispatch==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-libdispatch==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:11a704e50a0b7dbfb01552b7d686473ffa63b5254100fdb271a1fe368dd08e87 \
     --hash=sha256:2ddca472c2cbc6bb192e05b8b501d528ce49333abe7ef0eef28df3133a8e18b7 \
     --hash=sha256:5d9985b0e050cae72bf2c6a1cc8180ff4fa3a812cd63b2dc59e09c6f7f6263a1 \
@@ -4115,7 +4121,7 @@ pyobjc-framework-libdispatch==11.1 ; platform_release >= '12.0' and platform_sys
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-libxpc==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-libxpc==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1648adb40fa5dabe7b49a09d8887d78c82ec11553efaa522016e98b79017704a \
     --hash=sha256:2df539d11b65e229f8436a3660d0d1dce2cc7ba571054c5b91350b836db22576 \
     --hash=sha256:427ce45f700720198c365a099fb2f4f2fa28dbf85a7c4076371f61dbd16a0b6f \
@@ -4128,13 +4134,13 @@ pyobjc-framework-libxpc==11.1 ; platform_release >= '12.0' and platform_system =
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-linkpresentation==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-linkpresentation==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:018093469d780a45d98f4e159f1ea90771caec456b1599abcc6f3bf3c6873094 \
     --hash=sha256:a785f393b01fdaada6d7d6d8de46b7173babba205b13b44f1dc884b3695c2fc9
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-localauthentication==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-localauthentication==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0e05cd69c6c5aecb26a202a6b06603bd3657a62d936ae42de93b485df667c0e6 \
     --hash=sha256:1b6d52d07abd2240f7bc02b01ea1c630c280ed3fbc3fabe1e43b7444cfd41788 \
     --hash=sha256:3cd48907c794bd414ac68b8ac595d83c7e1453b63fc2cfc2d2035b690d31eaa1 \
@@ -4148,19 +4154,19 @@ pyobjc-framework-localauthentication==11.1 ; platform_release >= '14.0' and plat
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-localauthenticationembeddedui
-pyobjc-framework-localauthenticationembeddedui==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-localauthenticationembeddedui==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:22baf3aae606e5204e194f02bb205f244e27841ea7b4a4431303955475b4fa56 \
     --hash=sha256:3539a947b102b41ea6e40e7c145f27280d2f36a2a9a1211de32fa675d91585eb
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mailkit==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-mailkit==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:8e6026462567baba194468e710e83787f29d9e8c98ea0583f7b401ea9515966e \
     --hash=sha256:bf97dc44cb09b9eb9d591660dc0a41f077699976144b954caa4b9f0479211fd7
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mapkit==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-mapkit==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0304816336b179a9508b6df9b7558c66e058acadf911900437db2d5b50eebecd \
     --hash=sha256:0b6fa1c4fffc3ae91adb965731a0cc943b3b6e82c8f21919a53a68b43a67b534 \
     --hash=sha256:0e4a30f6ff3a99d0adee3a1db29b90bec5f042823fbcd3a983c755e2ae5e25bb \
@@ -4173,13 +4179,13 @@ pyobjc-framework-mapkit==11.1 ; platform_release >= '13.0' and platform_system =
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mediaaccessibility==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-mediaaccessibility==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:52479a998fec3d079d2d4590a945fc78c41fe7ac8c76f1964c9d8156880565a4 \
     --hash=sha256:cd07e7fc375ff1e8d225e0aa2bd9c2c1497a4d3aa5a80bfb13b08800fcd7f034
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mediaextension==11.1 ; platform_release >= '24.0' and platform_system == 'darwin' \
+pyobjc-framework-mediaextension==11.1 ; (platform_release >= '24.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '24' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:06cb19004413a4b08dd75cf1e5dadea7f2df8d15feeeb7adb529d0cf947fa789 \
     --hash=sha256:29edab42d9ecd394ac26f2ae2dfd7e2118452fc60a5623843919c1e9659c9dbc \
     --hash=sha256:40f1440ccc8da6deb80810866f8c807c17567db67b53e1576ea3a3b1330c85f9 \
@@ -4192,19 +4198,19 @@ pyobjc-framework-mediaextension==11.1 ; platform_release >= '24.0' and platform_
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-medialibrary==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-medialibrary==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:102f4326f789734b7b2dfe689abd3840ca75a76fb8058bd3e4f85398ae2ce29d \
     --hash=sha256:779be84bd280f63837ce02028ca46b41b090902aa4205887ffd5777f49377669
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mediaplayer==11.1 ; platform_release >= '16.0' and platform_system == 'darwin' \
+pyobjc-framework-mediaplayer==11.1 ; (platform_release >= '16.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '16' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:b655cf537ea52d73209eb12935a047301c30239b318a366600f0f44335d51c9a \
     --hash=sha256:d07a634b98e1b9eedd82d76f35e616525da096bd341051ea74f0971e0f2f2ddd
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mediatoolbox==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-mediatoolbox==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2867c91645a335ee29b47e9c0e9fd3ea8c9daad0c0719c50b8bf244d76998056 \
     --hash=sha256:975de470af8e52104bd1548eb9b4b0ef98524f35a6263c0bb4182797b9c5975b \
     --hash=sha256:97834addc5179b3165c0d8cd74cc97ad43ed4c89547724216426348aca3b822a \
@@ -4217,7 +4223,7 @@ pyobjc-framework-mediatoolbox==11.1 ; platform_release >= '13.0' and platform_sy
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-metal==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-metal==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:157a0052be459ffb35a3687f77a96ea87b42caf4cdd0b9f7245242b100edb4f0 \
     --hash=sha256:1f3aae0f9a4192a7f4f158dbee126ab5ef63a81bf9165ec63bc50c353c8d0e6f \
     --hash=sha256:432fefd3b27ab58c703b2f07afbc4690af815a9a8b4f8a997c4aefa8652e71d7 \
@@ -4234,7 +4240,7 @@ pyobjc-framework-metal==11.1 ; platform_release >= '15.0' and platform_system ==
     #   pyobjc-framework-metalfx
     #   pyobjc-framework-metalkit
     #   pyobjc-framework-metalperformanceshaders
-pyobjc-framework-metalfx==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-metalfx==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:555c1b895d4ba31be43930f45e219a5d7bb0e531d148a78b6b75b677cc588fd8 \
     --hash=sha256:60e1dcdf133d2504d810c3a9ba5a02781c9d54c2112a9238de8e3ca4e8debf31 \
     --hash=sha256:795c365221fdc9583e7e33f4512782f8b2666f16f8a784d062b6b44007f42bda \
@@ -4247,7 +4253,7 @@ pyobjc-framework-metalfx==11.1 ; platform_release >= '22.0' and platform_system 
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-metalkit==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-metalkit==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:3e0776886fcd79fe7f0c55c718ebcdf073ac3e05d03040ab284ee09902fe1c70 \
     --hash=sha256:4854cf74fccf6ce516b49bf7cf8fc7c22da9a3743914a2f4b00f336206ad47ec \
     --hash=sha256:62e261b7798b276fee1fee065030a5d19d173863e9c697a80d1fc9a22258ec2c \
@@ -4260,7 +4266,7 @@ pyobjc-framework-metalkit==11.1 ; platform_release >= '15.0' and platform_system
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-metalperformanceshaders==11.1 ; platform_release >= '17.0' and platform_system == 'darwin' \
+pyobjc-framework-metalperformanceshaders==11.1 ; (platform_release >= '17.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '17' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:045efaf395f7f08380a2a16cd21d75a7c295edb0311728cf37133b6c1842f1ec \
     --hash=sha256:06b2a4e446fe859e30f7efc7ccfbaefd443225a6ec53d949a113a6a4acc16c4c \
     --hash=sha256:21ca31e4246e491df788f00978744d37db975266065f7ccbf393f027b4c6e248 \
@@ -4274,13 +4280,13 @@ pyobjc-framework-metalperformanceshaders==11.1 ; platform_release >= '17.0' and 
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-metalperformanceshadersgraph
-pyobjc-framework-metalperformanceshadersgraph==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-metalperformanceshadersgraph==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:9b8b014e8301c2ae608a25f73bbf23c8f3f73a6f5fdbafddad509a21b84df681 \
     --hash=sha256:d25225aab4edc6f786b29fe3d9badc4f3e2d0caeab1054cd4f224258c1b6dbe2
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-metrickit==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-metrickit==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:026e9bb1773452027c23dc5de50d45b09e609b317b4b45fcde9566a4fa0f3989 \
     --hash=sha256:14de8dcaa107fe15546df91b1f7d51dc398169c3d1b06e02291fdb8722c6bf41 \
     --hash=sha256:41896afbbaf6ad817b3f1c595f4c728026bf04a0e0adaafc5157b3a4d078cb76 \
@@ -4293,13 +4299,13 @@ pyobjc-framework-metrickit==11.1 ; platform_release >= '21.0' and platform_syste
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-mlcompute==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-mlcompute==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:975150725e919f8d3d33f830898f3cd2fd19a440999faab320609487f4eae19d \
     --hash=sha256:f6c4c3ea6a62e4e3927abf9783c40495aa8bb9a8c89def744b0822da58c2354b
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-modelio==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-modelio==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1b1393ddb315c0e8bed3f6ce4e4b355869a30c81ff79bda3ca3a201c0fd06dad \
     --hash=sha256:214a4078950bc7b86a1ea70504ecf292cccebe6515c70023efdddaaa6423f455 \
     --hash=sha256:327e1f3020001fd15bfbf4d4228581a8f64bd85872fd697b7c306343c11e25a6 \
@@ -4312,7 +4318,7 @@ pyobjc-framework-modelio==11.1 ; platform_release >= '15.0' and platform_system 
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-multipeerconnectivity==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-multipeerconnectivity==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:04307a8c80a9fba73360ef8981c67410c4d395418478976fead05161fe12f7b1 \
     --hash=sha256:092fc396d235a8f3513b2ba4f8ff35fbd325d858eb9babe4df9c07d063ed647e \
     --hash=sha256:296e10d289887cc4141c660f884cced1ec4ce64a19b3e406f13f6ce453a9425f \
@@ -4325,19 +4331,19 @@ pyobjc-framework-multipeerconnectivity==11.1 ; platform_release >= '14.0' and pl
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-naturallanguage==11.1 ; platform_release >= '18.0' and platform_system == 'darwin' \
+pyobjc-framework-naturallanguage==11.1 ; (platform_release >= '18.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '18' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:65a780273d2cdd12a3fa304e9c9ad822cb71facd9281f1b35a71640c53826f7c \
     --hash=sha256:ab1fc711713aa29c32719774fc623bf2d32168aed21883970d4896e901ff4b41
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-netfs==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-netfs==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:9c49f050c8171dc37e54d05dd12a63979c8b6b565c10f05092923a2250446f50 \
     --hash=sha256:f202e8e0c2e73516d3eac7a43b1c66f9911cdbb37ea32750ed197d82162c994a
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-network==11.1 ; platform_release >= '18.0' and platform_system == 'darwin' \
+pyobjc-framework-network==11.1 ; (platform_release >= '18.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '18' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:04582fef567392c2a10dcee9519356b79b17ab73ded050d14592da938d95b01a \
     --hash=sha256:141383b2eb048ff3d70ca94fe045d0d9cba896856f74e18f0639b84ae6b3ff07 \
     --hash=sha256:2e45d8fdc0ad553cc35839cae5eab221fe5f7ce28758d693b8159e619ea06eac \
@@ -4350,7 +4356,7 @@ pyobjc-framework-network==11.1 ; platform_release >= '18.0' and platform_system 
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-networkextension==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-networkextension==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2b74b430ca651293e5aa90a1e7571b200d0acbf42803af87306ac8a1c70b0d4b \
     --hash=sha256:4c9d6c08b8f1cf374351bcecf8bbc91e6a8999b84d52f30964f4f1e6a323943c \
     --hash=sha256:55e5ca70c81a864896b603cfcabf4c065783f64395460d16fe16db2bf0866d60 \
@@ -4363,7 +4369,7 @@ pyobjc-framework-networkextension==11.1 ; platform_release >= '15.0' and platfor
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-notificationcenter==11.1 ; platform_release >= '14.0' and platform_system == 'darwin' \
+pyobjc-framework-notificationcenter==11.1 ; (platform_release >= '14.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '14' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0b938053f2d6b1cea9db79313639d7eb9ddd5b2a5436a346be0887e75101e717 \
     --hash=sha256:15e49491d7f091eaa643f2fd89787becbf767dd6c609aa3d01e53132cb1d9fa1 \
     --hash=sha256:3d44413818e7fa3662f784cdcf0730c86676dd7333b7d24a7da13d4ffcde491b \
@@ -4376,7 +4382,7 @@ pyobjc-framework-notificationcenter==11.1 ; platform_release >= '14.0' and platf
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-opendirectory==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-opendirectory==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:319ac3424ed0350be458b78148914468a8fc13a069d62e7869e3079108e4f118 \
     --hash=sha256:bb4219b0d98dff4a952c50a79b1855ce74e1defd0d241f3013def5b09256fd7b
     # via
@@ -4388,7 +4394,7 @@ pyobjc-framework-osakit==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-oslog==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-oslog==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2563e1e5a83f47cb62545e014c8b407dc7130c0c21a897c21db8593a8d130e09 \
     --hash=sha256:5dab25ef1cde4237cd2957c1f61c2888968e924304f7b9d9699eceeb330e9817 \
     --hash=sha256:7174ca2cdc073e555d5f5aea3baa7410c61a83a3741eaec23e8581340037680e \
@@ -4401,7 +4407,7 @@ pyobjc-framework-oslog==11.1 ; platform_release >= '19.0' and platform_system ==
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-passkit==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-passkit==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:67b7b1ee9454919c073c2cba7bdba444a766a4e1dd15a5e906f4fa0c61525347 \
     --hash=sha256:779eaea4e1931cfda4c8701e1111307b14bf9067b359a319fc992b6848a86932 \
     --hash=sha256:9f195a9c7d0ad46c975d22a0e3362ea6ccdb01e4cb1f81221db1037aee8225ff \
@@ -4414,19 +4420,19 @@ pyobjc-framework-passkit==11.1 ; platform_release >= '20.0' and platform_system 
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-pencilkit==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-pencilkit==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:9c173e0fe70179feadc3558de113a8baad61b584fe70789b263af202bfa4c6be \
     --hash=sha256:b7824907bbcf28812f588dda730e78f662313baf40befd485c6f2fcb49018019
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-phase==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-phase==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:a940d81ac5c393ae3da94144cf40af33932e0a9731244e2cfd5c9c8eb851e3fc \
     --hash=sha256:cfa61f9c6c004161913946501538258aed48c448b886adbf9ed035957d93fa15
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-photos==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-photos==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1cd54a6b60a7ad2f810c02ec2c4d676feec4a25d08c9328ff839034b29c15bf7 \
     --hash=sha256:3a759ebcf46493cd09e5c89c0a09096ad83ae837d9236e437571bb22ca6eab3f \
     --hash=sha256:541d8fafdb2f111f2f298e1aa0542f2d5871ce1dd481c3e9be4ed33916b38c3a \
@@ -4439,7 +4445,7 @@ pyobjc-framework-photos==11.1 ; platform_release >= '15.0' and platform_system =
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-photosui==11.1 ; platform_release >= '15.0' and platform_system == 'darwin' \
+pyobjc-framework-photosui==11.1 ; (platform_release >= '15.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '15' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1c7ffab4860ce3e2b50feeed4f1d84488a9e38546db0bec09484d8d141c650df \
     --hash=sha256:2d92550a2bcd4491a8d4c9b345f4be49abff3e2e8eb3eaf75f2764b38e970488 \
     --hash=sha256:6f0fa9c9e363c0db54957dfe4e26214379f2698caaba1e4ff4c9e3eba5e690d9 \
@@ -4458,7 +4464,13 @@ pyobjc-framework-preferencepanes==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-pushkit==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-pubsub==11.1 ; platform_release >= '9' and platform_release < '18' and platform_system == 'darwin' and sys_platform == 'darwin' \
+    --hash=sha256:47221f63466c523516ab5d2297dd3c644d915a77ca1f1867b0055d735486f1f8 \
+    --hash=sha256:cea6bd9e0af46f9ea1c8d002a92e462576dd5a772a7e0688d40c7903755af11f
+    # via
+    #   -c images/maku-harness/upstream-constraints.txt
+    #   pyobjc
+pyobjc-framework-pushkit==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:21993b7e9127b05575a954faa68e85301c6a4c04e34e38aff9050f67a05c562a \
     --hash=sha256:48c38a7d3bef449c23aa799b70283586e0b7d9203cf17b0666bc61278b663ed2 \
     --hash=sha256:540769a4aadc3c9f08beca8496fe305372501eb28fdbca078db904a07b8e10f4 \
@@ -4504,13 +4516,13 @@ pyobjc-framework-quartz==11.1 ; platform_system == 'darwin' \
     #   pyobjc-framework-spritekit
     #   pyobjc-framework-videotoolbox
     #   pyobjc-framework-vision
-pyobjc-framework-quicklookthumbnailing==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-quicklookthumbnailing==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1614dc108c1d45bbf899ea84b8691288a5b1d25f2d6f0c57dfffa962b7a478c3 \
     --hash=sha256:4d1863c6c83c2a199c1dbe704b4f8b71287168f4090ed218d37dc59277f0d9c9
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-replaykit==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-replaykit==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:22c6d09be9a6e758426d723a6c3658ad6bbb66f97ba9a1909bfcf29a91d99921 \
     --hash=sha256:2bf2180feae500fdd6f14360200fda0b6650a4ec39fe5d84a5dde9e8cdd307b6 \
     --hash=sha256:4632ad736a746b7e1caadabd657200253383204beddb77609c207a788d4edbe5 \
@@ -4523,7 +4535,7 @@ pyobjc-framework-replaykit==11.1 ; platform_release >= '20.0' and platform_syste
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-safariservices==11.1 ; platform_release >= '16.0' and platform_system == 'darwin' \
+pyobjc-framework-safariservices==11.1 ; (platform_release >= '16.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '16' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:39a17df1a8e1c339457f3acbff0dc0eae4681d158f9d783a11995cf484aa9cd0 \
     --hash=sha256:3c04a8ec1cc99f93b83d59abe451b80cb137c8106e54d37aa722064b83f8d60c \
     --hash=sha256:62e70805477b04d1abc6dfa1f22d2ee41af8a5784fa98d3dcbd9fca00b6dd521 \
@@ -4536,7 +4548,7 @@ pyobjc-framework-safariservices==11.1 ; platform_release >= '16.0' and platform_
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-safetykit==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-safetykit==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:24d5ce9dfb80abb634a95ceda3da0f0cdb52c765db0f47de953a4f66b918c957 \
     --hash=sha256:3333e8e53a1e8c8133936684813a2254e5d1b4fe313333a3d0273e31b9158cf7 \
     --hash=sha256:3c286694968b5f0aea1e80c27c0ddbf3714ae0e754007619e4ffbb172b20539c \
@@ -4549,7 +4561,7 @@ pyobjc-framework-safetykit==11.1 ; platform_release >= '22.0' and platform_syste
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-scenekit==11.1 ; platform_release >= '11.0' and platform_system == 'darwin' \
+pyobjc-framework-scenekit==11.1 ; (platform_release >= '11.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '11' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:032bc9f4a2cabb49617a1a23408ccab833abc404e6611c372de8ed345439aac0 \
     --hash=sha256:2be143172b43c2cf4a2b3fad9e15ffb5d29df677d3678160cd125b94a30caaca \
     --hash=sha256:2f347d5ae42af8acddb86a45f965046bb91f8d83d33851390954439961e2a7b7 \
@@ -4562,7 +4574,7 @@ pyobjc-framework-scenekit==11.1 ; platform_release >= '11.0' and platform_system
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-screencapturekit==11.1 ; platform_release >= '21.4' and platform_system == 'darwin' \
+pyobjc-framework-screencapturekit==11.1 ; platform_release >= '21.4' and platform_system == 'darwin' and (sys_platform != 'darwin' or sys_platform == 'darwin') \
     --hash=sha256:1119d6258d6c668564ab39154cfc745fd2bb8b3beeaa4f9b2a8a4c93926678c0 \
     --hash=sha256:11443781a30ed446f2d892c9e6642ca4897eb45f1a1411136ca584997fa739e0 \
     --hash=sha256:11de78f270d405bd14b784b15d4bb04a13b3d25613abd5f9aaaf2b8ef108dc60 \
@@ -4588,13 +4600,13 @@ pyobjc-framework-screensaver==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-screentime==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-screentime==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:50a4e4ab33d6643a52616e990aa1c697d5e3e8f9f9bdab8d631e6d42d8287b4f \
     --hash=sha256:9bb8269456bbb674e1421182efe49f9168ceefd4e7c497047c7bf63e2f510a34
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-scriptingbridge==11.1 ; platform_release >= '9.0' and platform_system == 'darwin' \
+pyobjc-framework-scriptingbridge==11.1 ; (platform_release >= '9.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '9' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1d12f1b9de8d862fa8e215e6b8181455f0624cd5d50f8ab4f0cc014b52c2649d \
     --hash=sha256:226ba12d9cbd504411b702323b0507dd1690e81b4ce657c5f0d8b998c46cf374 \
     --hash=sha256:2cf247dfe9f98aa3c8210395d045a708a4133a5d6164673213eb39afc4f6dd31 \
@@ -4649,25 +4661,25 @@ pyobjc-framework-securityinterface==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-securityui==11.1 ; platform_release >= '24.4' and platform_system == 'darwin' \
+pyobjc-framework-securityui==11.1 ; platform_release >= '24.4' and platform_system == 'darwin' and (sys_platform != 'darwin' or sys_platform == 'darwin') \
     --hash=sha256:3cdb101b03459fcf8e4064b90021d06761003f669181e02f43ff585e6ba2403d \
     --hash=sha256:e80c93e8a56bf89e4c0333047b9f8219752dd6de290681e9e2e2b2e26d69e92d
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-sensitivecontentanalysis==11.1 ; platform_release >= '23.0' and platform_system == 'darwin' \
+pyobjc-framework-sensitivecontentanalysis==11.1 ; (platform_release >= '23.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '23' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:5b310515c7386f7afaf13e4632d7d9590688182bb7b563f8026c304bdf317308 \
     --hash=sha256:dbb78f5917f986a63878bb91263bceba28bd86fc381bad9461cf391646db369f
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-servicemanagement==11.1 ; platform_release >= '10.0' and platform_system == 'darwin' \
+pyobjc-framework-servicemanagement==11.1 ; (platform_release >= '10.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '10' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:104f56557342a05ad68cd0c9daf63b7f4678957fe1f919f03a872f1607a50710 \
     --hash=sha256:90a07164da49338480e0e135b445acc6ae7c08549a2037d1e512d2605fedd80a
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-sharedwithyou==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-sharedwithyou==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2a218b3c89253a5c3a0ca974854872b68f58d46373a3e38ab20a82c9484a1062 \
     --hash=sha256:481362f0bde6def86634fc687abe6f4dee650c09c22b48bfe5af5322f9947cef \
     --hash=sha256:63b1cb673b844ebfeddc032d0539f913bbd6b67ab2a310a1fcff7842dba9c714 \
@@ -4680,7 +4692,7 @@ pyobjc-framework-sharedwithyou==11.1 ; platform_release >= '22.0' and platform_s
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-sharedwithyoucore==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-sharedwithyoucore==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:4e19bfc74f392546ca4b7ea5271d4802617445ad493428370eafd3cddd4d977e \
     --hash=sha256:5a45c562c99017f8e057d4080012b63a9bb660c696334707c54d7b4018ca1017 \
     --hash=sha256:6aee3df8bed97a74e1f79609f9884edcaab2d305db20bdcae39e47b3e513c559 \
@@ -4694,7 +4706,7 @@ pyobjc-framework-sharedwithyoucore==11.1 ; platform_release >= '22.0' and platfo
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-sharedwithyou
-pyobjc-framework-shazamkit==11.1 ; platform_release >= '21.0' and platform_system == 'darwin' \
+pyobjc-framework-shazamkit==11.1 ; (platform_release >= '21.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '21' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:00a65ae3ba449ba19144b6acb093afd9ddeae67b69828928ca536174f0e8dec2 \
     --hash=sha256:2fe6990d0ec1b40d4efd0d0e49c2deb65198f49b963e6215c608c140b3149151 \
     --hash=sha256:5f19e1f307d84c53271af7ed70a3c39f134a46e358672fb8c74ced7205949551 \
@@ -4707,19 +4719,19 @@ pyobjc-framework-shazamkit==11.1 ; platform_release >= '21.0' and platform_syste
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-social==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-social==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:ab5878c47d7a0639704c191cee43eeb259e09688808f0905c42551b9f79e1d57 \
     --hash=sha256:fbc09d7b00dad45b547f9b2329f4dcee3f5a50e2348de1870de0bd7be853a5b7
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-soundanalysis==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-soundanalysis==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:42cd25b7e0f343d8b59367f72b5dae96cf65696bdb8eeead8d7424ed37aa1434 \
     --hash=sha256:6cf983c24fb2ad2aa5e7499ab2d30ff134d887fe91fd2641acf7472e546ab4e5
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-speech==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-speech==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:3c80670dbad921bf1d4954a9de29525acb53ee84e064a95fbbdfddff1db2f14f \
     --hash=sha256:5fcbe46060f0b25963e32fa7488a34fb3f929fa099797a10e30012d3d6ee328a \
     --hash=sha256:7726eff52cfa9cc7178ddcd1285cbc23b5f89ee55b4b850b0d2e90bb4f8e044b \
@@ -4732,7 +4744,7 @@ pyobjc-framework-speech==11.1 ; platform_release >= '19.0' and platform_system =
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-spritekit==11.1 ; platform_release >= '13.0' and platform_system == 'darwin' \
+pyobjc-framework-spritekit==11.1 ; (platform_release >= '13.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '13' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0519dac1eec99fcc94db2027b20ab445ed3a97cb9b2c5f02d737fcf436644d82 \
     --hash=sha256:1c8c94d37c054b6e3c22c237f6458c12649776e5ac921d066ab99dee2e580909 \
     --hash=sha256:2277e74d7be426181ae5ca7dd9d6c776426e8e825ad83b6046a7cb999015f27d \
@@ -4746,7 +4758,7 @@ pyobjc-framework-spritekit==11.1 ; platform_release >= '13.0' and platform_syste
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-gameplaykit
-pyobjc-framework-storekit==11.1 ; platform_release >= '11.0' and platform_system == 'darwin' \
+pyobjc-framework-storekit==11.1 ; (platform_release >= '11.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '11' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2e2607116b0d53d7fda2fc48e37b1deb1d26a60e7b723a6b7c391a3f48b2ac3b \
     --hash=sha256:390074ec81680f94e4a6a9f7b46438c0fcf96555092c363beb40e1b41f83574d \
     --hash=sha256:4944bd1fd01f486623453b68accf4445d3c5686714820c8329a0c4e4672d6fff \
@@ -4759,7 +4771,7 @@ pyobjc-framework-storekit==11.1 ; platform_release >= '11.0' and platform_system
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-symbols==11.1 ; platform_release >= '23.0' and platform_system == 'darwin' \
+pyobjc-framework-symbols==11.1 ; (platform_release >= '23.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '23' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0e09b7813ef2ebdca7567d3179807444dd60f3f393202b35b755d4e1baf99982 \
     --hash=sha256:1de6fc3af15fc8d5fd4869663a3250311844ec33e99ec8a1991a352ab61d641d
     # via
@@ -4791,7 +4803,7 @@ pyobjc-framework-systemconfiguration==11.1 ; platform_system == 'darwin' \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-systemextensions==11.1 ; platform_release >= '19.0' and platform_system == 'darwin' \
+pyobjc-framework-systemextensions==11.1 ; (platform_release >= '19.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '19' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1801413066d1cbf2a0319e228060820c51ea0fb27aec339716d8c82f2e1b3125 \
     --hash=sha256:2ed65857244f18b88107e5d3ea8ea21c9da662490895b430e376423ee7c0b963 \
     --hash=sha256:3a2b1e84e4a118bfe13efb9f2888b065dc937e2a7e60afd4d0a82b51b8301a10 \
@@ -4804,19 +4816,19 @@ pyobjc-framework-systemextensions==11.1 ; platform_release >= '19.0' and platfor
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-threadnetwork==11.1 ; platform_release >= '22.0' and platform_system == 'darwin' \
+pyobjc-framework-threadnetwork==11.1 ; (platform_release >= '22.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '22' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:55021455215a0d3ad4e40152f94154e29062e73655558c5f6e71ab097d90083e \
     --hash=sha256:73a32782f44b61ca0f8a4a9811c36b1ca1cdcf96c8a3ba4de35d8e8e58a86ad5
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-uniformtypeidentifiers==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-uniformtypeidentifiers==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:6e2e8ea89eb8ca03bc2bc8e506fff901e71d916276475c8d81fbf0280059cb4c \
     --hash=sha256:86c499bec8953aeb0c95af39b63f2592832384f09f12523405650b5d5f1ed5e9
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-usernotifications==11.1 ; platform_release >= '18.0' and platform_system == 'darwin' \
+pyobjc-framework-usernotifications==11.1 ; (platform_release >= '18.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '18' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:38fc763afa7854b41ddfca8803f679a7305d278af8a7ad02044adc1265699996 \
     --hash=sha256:62a4bd242b761a6f00a4374a369391346d225d68be07691e042ec7db452084c8 \
     --hash=sha256:7140d337dd9dc3635add2177086429fdd6ef24970935b22fffdc5ec7f02ebf60 \
@@ -4830,19 +4842,19 @@ pyobjc-framework-usernotifications==11.1 ; platform_release >= '18.0' and platfo
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
     #   pyobjc-framework-usernotificationsui
-pyobjc-framework-usernotificationsui==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-usernotificationsui==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:18e0182bddd10381884530d6a28634ebb3280912592f8f2ad5bac2a9308c6a65 \
     --hash=sha256:b84d73d90ab319acf8fad5c59b7a5e2b6023fbb2efd68c58b532e3b3b52f647a
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-videosubscriberaccount==11.1 ; platform_release >= '18.0' and platform_system == 'darwin' \
+pyobjc-framework-videosubscriberaccount==11.1 ; (platform_release >= '18.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '18' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:2dd78586260fcee51044e129197e8bf2e157176e02babeec2f873afa4235d8c6 \
     --hash=sha256:d5a95ae9f2a6f0180a5bbb10e76c064f0fd327aae00a2fe90aa7b65ed4dad7ef
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-videotoolbox==11.1 ; platform_release >= '12.0' and platform_system == 'darwin' \
+pyobjc-framework-videotoolbox==11.1 ; (platform_release >= '12.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '12' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0e54bd6cfcbdda4add24e8e873baab11dfb436633100cc6664f3c068e615a6ff \
     --hash=sha256:31acfb12cea4f0624ecb92e74404f15e2755fbf0a3f4133dc93add44cf4a6a9f \
     --hash=sha256:65a96385e80cb9ad3eab7d1f3156452ff805a925c9ca287ff1491a97cca191ba \
@@ -4855,7 +4867,7 @@ pyobjc-framework-videotoolbox==11.1 ; platform_release >= '12.0' and platform_sy
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-virtualization==11.1 ; platform_release >= '20.0' and platform_system == 'darwin' \
+pyobjc-framework-virtualization==11.1 ; (platform_release >= '20.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '20' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:0d2db7abc0ba7b33611c2596f210e4b4f2d49b68d2df71e82e8f0126f50bb4ba \
     --hash=sha256:12a5ef32d2b7a56b675ea34fcb68bb9dddb7cf2c0a5ac5131f35551767bdacf1 \
     --hash=sha256:27b3149426ab80583d8b40a0c0829d0968621b2c406abeeee1ac7ba3f25f9949 \
@@ -4868,7 +4880,7 @@ pyobjc-framework-virtualization==11.1 ; platform_release >= '20.0' and platform_
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   pyobjc
-pyobjc-framework-vision==11.1 ; platform_release >= '17.0' and platform_system == 'darwin' \
+pyobjc-framework-vision==11.1 ; (platform_release >= '17.0' and platform_system == 'darwin' and sys_platform != 'darwin') or (platform_release >= '17' and platform_system == 'darwin' and sys_platform == 'darwin') \
     --hash=sha256:1e5617e37dd2a7cff5e69e9aab039ea74b39ccdc528f6c828f2b60c1254e61e5 \
     --hash=sha256:25d2d42edc7459b010ec87a0c5428d12fe5d62dfa95cd34fb71f716f2e4d6b95 \
     --hash=sha256:26590512ee7758da3056499062a344b8a351b178be66d4b719327884dde4216b \
@@ -5438,9 +5450,9 @@ sortedcontainers==2.4.0 \
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   fakeredis
-soupsieve==2.9 \
-    --hash=sha256:a2b2c76d67df2382d245409fd71e321a571717e58463efa32ace87dcadac2c12 \
-    --hash=sha256:acee8417325c5653e1377dc31eccad59eb82cbc65942afe6174c53b3aaad63fc
+soupsieve==4.0 \
+    --hash=sha256:5e7494bfce90e06676cfb4c5c2cf22243e98e5cf24646bb1ecdda46d318550a0 \
+    --hash=sha256:ccd6470b256394ac44b08b86fd94b30a17d335a5335c8a3d15565f7b03d3c8cf
     # via
     #   -c images/maku-harness/upstream-constraints.txt
     #   beautifulsoup4
