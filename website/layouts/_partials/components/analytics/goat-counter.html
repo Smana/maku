@@ -1,0 +1,5 @@
+{{- /* Overrides the theme's partial, which loads the script from GoatCounter's host: ours is
+static/js/count.js, with the query string removed. The theme calls this in production builds only. */ -}}
+{{- with site.Params.analytics.goatCounter.code }}
+<script data-goatcounter="https://{{ . }}.goatcounter.com/count" src="{{ "js/count.js" | relURL }}" async></script>
+{{- end }}

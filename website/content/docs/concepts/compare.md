@@ -1,0 +1,44 @@
+---
+title: Maku compared with other factories
+linkTitle: Compare
+weight: 85
+diataxis: explanation
+description: "Maku next to Optio, Kelos, Kora and Hive, and next to hosted products from GitHub, Cursor, Devin, Factory and Warp: who merges, how spending is capped, how runs are isolated, and when to choose another one."
+---
+
+Maku is for teams that want coding agents on their own Kubernetes cluster and want to decide, one type of change at a time, what those agents may merge. If that is not your problem, one of the projects below probably fits better, and this page says which.
+
+## Open-source factories you run yourself
+
+All five run coding agents on Kubernetes. We read the other four projects' documentation and code; **we did not run them**.
+
+{{< compare "open" "Maku, Optio, Kelos, Kora and Hive compared" >}}
+
+## Choose another one if
+
+- **[Optio](https://github.com/jonwiggins/optio)**: you want Claude Code doing the work today, on GitHub, GitLab or CodeCommit, and one auto-merge switch per repository is enough.
+- **[Kelos](https://github.com/kelos-dev/kelos)**: you want agents as plain Kubernetes objects and will build the workflow around them yourself. It is also the quickest of the five to install.
+- **[Kora](https://github.com/runkora/kora)**: you want a hard dollar cap with Claude Code or Codex, on GitHub or GitLab, and a person merges everything.
+- **[Hive](https://github.com/hivecommons/hive)**: you maintain open-source projects and want a foundation behind the tool, and autonomy that rises for a whole repository at a time.
+- **GitHub Copilot or Agentic Workflows**: you are happy on GitHub's runners and do not want to operate a cluster.
+
+Choose Maku when the merge is the part you worry about: it records what it would have merged while you still merge, you promote the types of change it gets right, and [the public record]({{< relref "/docs/concepts/record.md" >}}) shows how that is going, bad months included.
+
+## Hosted products
+
+These run the service for you. Several let the work happen on your machines, but the part that decides stays with the vendor unless you negotiate otherwise.
+
+{{< compare "hosted" "Hosted products compared" >}}
+
+GitHub Agentic Workflows is [open source under MIT](https://github.com/github/gh-aw/blob/a3eaac6c29196f420eb4e52e731e67927c5bae26/LICENSE); it runs on GitHub Actions.
+
+GitHub's **Agent Merge** has a similar name and a different job. It fixes failing checks, conflicts and review comments so that a pull request can be merged. It does not decide which types of change may merge without you.
+
+## How this page is checked
+
+- Every claim links to the project's own documentation or code, at a fixed commit where there is one.
+- "Not found in their docs" means just that. It is not a "no".
+- Each project is read again at least every 45 days.
+- **Wrong or out of date?** [Tell us](https://github.com/Smana/maku/issues/new?template=comparison.yaml). A correction from the project concerned is applied first and discussed after.
+
+For why Maku itself is built from the parts it uses, see [Design choices by layer]({{< relref "/docs/concepts/design-choices.md" >}}).

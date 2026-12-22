@@ -14,6 +14,8 @@
     <ul>
       <li><a href="{{ "docs/use/" | relURL }}">Use Maku</a></li>
       <li><a href="{{ "docs/concepts/architecture/" | relURL }}">Architecture &amp; trust model</a></li>
+      <li><a href="{{ "docs/concepts/compare/" | relURL }}">Compare</a></li>
+      <li><a href="{{ "docs/concepts/record/" | relURL }}">Public record</a></li>
       <li><a href="{{ "docs/decisions/" | relURL }}">Architecture decisions</a></li>
       <li><a href="{{ "docs/status/" | relURL }}">Status &amp; roadmap</a></li>
       <li><a href="{{ "docs/reference/" | relURL }}">Reference</a></li>
@@ -31,6 +33,9 @@
     </ul>
   </div>
 </nav>
+{{- with site.Params.analytics.goatCounter -}}
+  <p class="maku-sponsor-line">This site counts page views and referrers with <a href="https://www.goatcounter.com/" rel="noopener">GoatCounter</a>: no cookies, and nothing about you beyond the page, the site you came from, your browser, screen size and country.</p>
+{{- end -}}
 {{- with site.Params.sponsor -}}
   {{- $html := $page.RenderString (printf "%s\n\n[sponsor]: %s" .message .url) -}}
   <p class="maku-sponsor-line">{{ $html }}</p>
