@@ -85,7 +85,7 @@ func TestEndedExplainsTheReason(t *testing.T) {
 	tk := task()
 	tk.Status.Usage.Tokens = 1_600_000
 	e := Ended(tk, v1alpha1.PhaseEscalated, "budget-run")
-	if !strings.Contains(e.Body, "needs a maintainer: the run spent its token budget.") || !strings.Contains(e.Body, "1.6 M") ||
+	if !strings.Contains(e.Body, "needs a maintainer: the run spent its budget.") || !strings.Contains(e.Body, "1.6 M") ||
 		!strings.Contains(e.Body, "Its work is saved on branch `agent/3buqdlot`: comment `/factory retry` on this issue to continue from it (a maintainer only).") {
 		t.Fatal(e.Body)
 	}

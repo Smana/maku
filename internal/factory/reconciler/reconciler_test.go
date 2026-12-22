@@ -689,7 +689,7 @@ func TestEndings(t *testing.T) {
 	for name, c := range map[string]struct {
 		phase, reason, want, says string
 	}{
-		"budget": {"BudgetExhausted", "budget-run", v1alpha1.PhaseEscalated, "spent its token budget"},
+		"budget": {"BudgetExhausted", "budget-run", v1alpha1.PhaseEscalated, "spent its budget"},
 		"no PR":  {"Succeeded", "agent_finished", v1alpha1.PhaseNoOp, "no pull request"},
 		"lost":   {"Failed", "pod_lost", v1alpha1.PhaseEscalated, "sandbox was lost"},
 	} {
