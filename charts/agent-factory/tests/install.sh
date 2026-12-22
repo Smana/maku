@@ -489,6 +489,8 @@ step "the usage store: Ready, and it scrapes the model gateway"
 # and the gateway's, which admits the store on 15020. The API server's proxy reads the store for the test.
 vmq() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
 kubectl -n "$NS" rollout status deploy/demo-metrics --timeout=180s
+kubectl -n "$NS" rollout status deploy/af-agentgateway --timeout=180s
+kubectl -n "$NS" wait --for=condition=Programmed gateway/model-gateway --timeout=180s
 kubectl -n "$NS" rollout status deploy/model-gateway --timeout=180s
 scraped=0
 for _ in $(seq 24); do
