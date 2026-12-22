@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 func TestTrackerValidInvalidFallbackAndRecovery(t *testing.T) {
@@ -84,15 +86,15 @@ func TestTrackerSeedAbsentAndCap(t *testing.T) {
 	tr := &Tracker{}
 	sha := strings.Repeat("1", 40)
 	tr.Seed("Smana/maku", []LastValid{
-		{Path: FencePath, BlobSHA: sha, ReadAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)},
+		{Path: repopath.OldFile, BlobSHA: sha, ReadAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)},
 	})
-	if lv, ok := tr.LastValid("smana/maku", FencePath); !ok || lv.BlobSHA != sha {
+	if lv, ok := tr.LastValid("smana/maku", repopath.OldFile); !ok || lv.BlobSHA != sha {
 		t.Fatalf("LastValid after Seed = (%+v, %v), want sha %s", lv, ok, sha)
 	}
 
 	// Absent fence clears lastValid so a restart won't re-own a disowned repo.
-	tr.RecordAbsent(t.Context(), "Smana/maku", FileFence, FencePath)
-	if _, ok := tr.LastValid("Smana/maku", FencePath); ok {
+	tr.RecordAbsent(t.Context(), "Smana/maku", FileFence, repopath.OldFile)
+	if _, ok := tr.LastValid("Smana/maku", repopath.OldFile); ok {
 		t.Fatalf("expected fence lastValid cleared on RecordAbsent")
 	}
 

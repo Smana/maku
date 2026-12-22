@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Smana/maku/internal/factory/repopath"
 )
 
 func TestLintFindingCodes(t *testing.T) {
@@ -19,7 +21,7 @@ func TestLintFindingCodes(t *testing.T) {
 	}{
 		"clean full repo": {
 			files: map[string][]byte{
-				FencePath:                              []byte("factory: prod-0\nmergePolicies:\n  - name: docs\n    mode: shadow\n    allowedFiles: ['^docs/.*$']\nhardening:\n  minAuthorTrust: approved\n  protectedPaths:\n    - path: deploy/**\n      on: blocked\n"),
+				repopath.OldFile:                              []byte("factory: prod-0\nmergePolicies:\n  - name: docs\n    mode: shadow\n    allowedFiles: ['^docs/.*$']\nhardening:\n  minAuthorTrust: approved\n  protectedPaths:\n    - path: deploy/**\n      on: blocked\n"),
 				ChecksPath:                             []byte(validChecks + "tests:\n  paths: [tests/]\n  select: ['tests/*.sh']\n  runner: [tests/run.sh]\n  run: tests/run.sh \"$@\"\n"),
 				".github/agent-factory/steering/go.md": []byte(validSteering),
 				".github/agent-factory/upkeep/docs.md": []byte(validUpkeep),
@@ -27,7 +29,7 @@ func TestLintFindingCodes(t *testing.T) {
 			wantCode: "",
 		},
 		"yaml_invalid on fence": {
-			files:    map[string][]byte{FencePath: []byte("factory: [\n")},
+			files:    map[string][]byte{repopath.OldFile: []byte("factory: [\n")},
 			wantCode: CodeYAMLInvalid,
 		},
 		"yaml_invalid on checks": {
@@ -35,19 +37,19 @@ func TestLintFindingCodes(t *testing.T) {
 			wantCode: CodeYAMLInvalid,
 		},
 		"fence_invalid bad name": {
-			files:    map[string][]byte{FencePath: []byte("factory: Not_Valid!\n")},
+			files:    map[string][]byte{repopath.OldFile: []byte("factory: Not_Valid!\n")},
 			wantCode: CodeFenceInvalid,
 		},
 		"classes_removed": {
-			files:    map[string][]byte{FencePath: []byte("factory: prod-0\nclasses:\n  docs:\n    live: true\n")},
+			files:    map[string][]byte{repopath.OldFile: []byte("factory: prod-0\nclasses:\n  docs:\n    live: true\n")},
 			wantCode: CodeClassesRemoved,
 		},
 		"merge_policy_invalid unknown key": {
-			files:    map[string][]byte{FencePath: []byte("factory: prod-0\nmergePolicies:\n  - name: docs\n    mode: shadow\n    bogus: 1\n")},
+			files:    map[string][]byte{repopath.OldFile: []byte("factory: prod-0\nmergePolicies:\n  - name: docs\n    mode: shadow\n    bogus: 1\n")},
 			wantCode: CodeMergePolicyInvalid,
 		},
 		"hardening_invalid bad trust": {
-			files:    map[string][]byte{FencePath: []byte("factory: prod-0\nhardening:\n  minAuthorTrust: blocked\n")},
+			files:    map[string][]byte{repopath.OldFile: []byte("factory: prod-0\nhardening:\n  minAuthorTrust: blocked\n")},
 			wantCode: CodeHardeningInvalid,
 		},
 		"checks_invalid step timeout over file": {
@@ -108,12 +110,12 @@ func TestDiff(t *testing.T) {
 
 	t.Run("ownership moved, steering changed, checks changed", func(t *testing.T) {
 		base := map[string][]byte{
-			FencePath:                               []byte("factory: alpha\n"),
+			repopath.OldFile:                               []byte("factory: alpha\n"),
 			ChecksPath:                              baseChecks,
 			".github/agent-factory/steering/old.md": []byte("## Verify\n- x\n"),
 		}
 		head := map[string][]byte{
-			FencePath:                               []byte("factory: beta\n"),
+			repopath.OldFile:                               []byte("factory: beta\n"),
 			ChecksPath:                              headChecks,
 			".github/agent-factory/steering/new.md": []byte("## Verify\n- x\n"),
 		}
@@ -139,11 +141,11 @@ func TestDiff(t *testing.T) {
 	})
 
 	t.Run("ownership gained and lost", func(t *testing.T) {
-		gained := Diff(nil, map[string][]byte{FencePath: []byte("factory: prod\n")})
+		gained := Diff(nil, map[string][]byte{repopath.OldFile: []byte("factory: prod\n")})
 		if len(gained) != 1 || gained[0].Kind != ChangeOwnershipGained {
 			t.Fatalf("gained = %+v, want ownership_gained", gained)
 		}
-		lost := Diff(map[string][]byte{FencePath: []byte("factory: prod\n")}, nil)
+		lost := Diff(map[string][]byte{repopath.OldFile: []byte("factory: prod\n")}, nil)
 		if len(lost) != 1 || lost[0].Kind != ChangeOwnershipLost {
 			t.Fatalf("lost = %+v, want ownership_lost", lost)
 		}
@@ -162,7 +164,7 @@ func TestCollectDirAndIsFactoryPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustWrite(FencePath, "factory: prod\n")
+	mustWrite(repopath.OldFile, "factory: prod\n")
 	mustWrite(".github/agent-factory/steering/go.md", "## Verify\n- go test\n")
 	mustWrite(".github/agent-factory/upkeep/docs.md", "## Verify\n- task docs\n")
 	mustWrite("README.md", "ignored\n")

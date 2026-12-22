@@ -91,7 +91,7 @@ func TestValidateSkill(t *testing.T) {
 }
 
 func TestPromptAndSkillPaths(t *testing.T) {
-	if got := PromptPath("dead-code"); got != ".github/agent-factory/upkeep/dead-code.md" {
+	if got := PromptPath("dead-code"); got != ".github/maku/upkeep/dead-code.md" {
 		t.Fatalf("PromptPath(dead-code) = %q", got)
 	}
 	for _, bad := range []string{"", "../evil", "a/b", "Bad", "-lead"} {

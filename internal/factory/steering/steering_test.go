@@ -50,7 +50,7 @@ func TestANoteOutsideSC4IsRefused(t *testing.T) {
 
 // The class names a file: anything but lowercase letters, digits and hyphens reads none.
 func TestPathRefusesAClassThatIsNotAName(t *testing.T) {
-	if got, want := Path("docs-links"), ".github/agent-factory/steering/docs-links.md"; got != want {
+	if got, want := Path("docs-links"), ".github/maku/steering/docs-links.md"; got != want {
 		t.Fatalf("Path = %q, want %q", got, want)
 	}
 	for _, class := range []string{"", "..", "../x", "a/b", "Docs", "docs.md", "a b", "docs\n", "d\u00f6cs"} {

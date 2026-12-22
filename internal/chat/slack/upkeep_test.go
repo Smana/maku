@@ -150,7 +150,7 @@ func TestRoutinePausedPostsAlertBeforeRoomRECheck(t *testing.T) {
 	if !strings.Contains(got, "[dead-links]") || !strings.Contains(got, "Smana/ai-native-ref") || !strings.Contains(got, "low_merge_rate") {
 		t.Fatalf("paused alert = %q", got)
 	}
-	if !strings.Contains(got, "https://github.com/Smana/ai-native-ref/edit/main/.github/agent-factory/upkeep/dead-links.md") {
+	if !strings.Contains(got, "https://github.com/Smana/ai-native-ref/tree/HEAD/.github") {
 		t.Fatalf("missing prompt edit link in %q", got)
 	}
 	// Unsubscribed routine is ignored.

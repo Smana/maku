@@ -178,7 +178,7 @@ const skillRequestRules = "This task asks for one repository skill. Write exactl
 	"- Create .agents/skills/<name>/SKILL.md. <name> is lowercase letters, digits and hyphens, at most 64 characters, and not the name of an existing skill.\n" +
 	skillShapeRules +
 	"- Before writing, read what the repository already documents on the topic (README, docs/, AGENTS.md, CLAUDE.md, " +
-	".github/agent-factory/steering/). The skill holds what a run could not find there, and points to the rest by path.\n" +
+	".github/maku/steering/ or .github/agent-factory/steering/). The skill holds what a run could not find there, and points to the rest by path.\n" +
 	"- Turn each lesson below into the skill's procedure; do not drop one silently.\n"
 
 // skillRevisionRules are a skill request's revision and CI-fix briefs' own instructions (final review

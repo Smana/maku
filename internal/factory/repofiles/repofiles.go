@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package repofiles validates the factory configuration files a repository keeps on its default
-// branch: the ownership fence (.github/agent-factory.yaml), sandbox checks
-// (.github/agent-checks.yaml), steering notes (.github/agent-factory/steering/<class>.md), and
-// upkeep routine prompts (.github/agent-factory/upkeep/<name>.md).
+// branch: the ownership fence (.github/maku.yaml), sandbox checks (.github/agent-checks.yaml),
+// steering notes (.github/maku/steering/<class>.md), and upkeep routine prompts
+// (.github/maku/upkeep/<name>.md), and the names three of them had before (repopath).
 //
 // The CLI (`maku repo lint`), the PR status check (`maku/config`), and default-branch fallback all
 // call this package so one authority decides validity.
@@ -25,13 +25,11 @@ import (
 
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/factory/upkeep"
 	"github.com/Smana/maku/internal/hardening"
 )
-
-// FencePath is the repository's ownership fence file.
-const FencePath = fence.Path
 
 // Code is the closed set of finding codes returned by Lint.
 type Code string
@@ -49,6 +47,7 @@ const (
 	CodeSteeringInvalid     Code = "steering_invalid"
 	CodeUpkeepInvalid       Code = "upkeep_invalid"
 	CodePathInvalid         Code = "path_invalid"
+	CodeBothNames           Code = "both_names"
 )
 
 // Finding is one validation problem in a repository's factory files.
@@ -84,14 +83,35 @@ type Change struct {
 	Message string     `json:"message"`
 }
 
+// The directories of notes and prompts, under their current names.
+const (
+	steeringDir = repopath.Dir + "steering/"
+	upkeepDir   = repopath.Dir + "upkeep/"
+)
+
+// current is files under their current names: a move from an old name is then no change at all. A
+// file under both names is dropped, as the factory reads neither.
+func current(files map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for p, raw := range files {
+		if _, both := files[repopath.Old(p)]; both && repopath.Old(p) != p {
+			continue
+		}
+		if _, both := files[repopath.Current(p)]; both && repopath.Current(p) != p {
+			continue
+		}
+		out[repopath.Current(p)] = raw
+	}
+	return out
+}
+
 // IsFactoryPath reports whether path (slash-separated, repository-relative) is a factory-managed
 // repository file.
 func IsFactoryPath(p string) bool {
 	p = filepath.ToSlash(p)
-	return p == FencePath ||
-		p == ChecksPath ||
-		strings.HasPrefix(p, steering.Dir) ||
-		strings.HasPrefix(p, upkeep.PromptDir)
+	return p == ChecksPath || repopath.IsFile(p) ||
+		strings.HasPrefix(repopath.Current(p), steeringDir) ||
+		strings.HasPrefix(repopath.Current(p), upkeepDir)
 }
 
 // Lint validates every factory file in files. base is optional context (reserved for cross-revision
@@ -101,14 +121,17 @@ func Lint(files map[string][]byte, _ map[string][]byte) []Finding {
 	var findings []Finding
 	for _, p := range paths {
 		raw := files[p]
-		switch {
-		case p == FencePath:
+		if _, both := files[repopath.Old(p)]; both && repopath.Old(p) != p {
+			findings = append(findings, Finding{Path: p, Code: CodeBothNames, Message: repopath.Both(p).Error()})
+		}
+		switch cur := repopath.Current(p); {
+		case repopath.IsFile(p):
 			findings = append(findings, lintFence(p, raw)...)
 		case p == ChecksPath:
 			findings = append(findings, lintChecks(p, raw)...)
-		case strings.HasPrefix(p, steering.Dir):
+		case strings.HasPrefix(cur, steeringDir):
 			findings = append(findings, lintSteering(p, raw)...)
-		case strings.HasPrefix(p, upkeep.PromptDir):
+		case strings.HasPrefix(cur, upkeepDir):
 			findings = append(findings, lintUpkeep(p, raw)...)
 		}
 	}
@@ -216,9 +239,9 @@ func lintChecks(path string, raw []byte) []Finding {
 }
 
 func lintSteering(path string, raw []byte) []Finding {
-	rel := strings.TrimPrefix(path, steering.Dir)
+	rel := strings.TrimPrefix(repopath.Current(path), steeringDir)
 	name, ok := strings.CutSuffix(rel, ".md")
-	if !ok || strings.Contains(name, "/") || steering.Path(name) != path {
+	if !ok || strings.Contains(name, "/") || steering.Path(name) != repopath.Current(path) {
 		return []Finding{{
 			Path:    path,
 			Code:    CodePathInvalid,
@@ -237,9 +260,9 @@ func lintSteering(path string, raw []byte) []Finding {
 }
 
 func lintUpkeep(path string, raw []byte) []Finding {
-	rel := strings.TrimPrefix(path, upkeep.PromptDir)
+	rel := strings.TrimPrefix(repopath.Current(path), upkeepDir)
 	name, ok := strings.CutSuffix(rel, ".md")
-	if !ok || strings.Contains(name, "/") || upkeep.PromptPath(name) != path {
+	if !ok || strings.Contains(name, "/") || upkeep.PromptPath(name) != repopath.Current(path) {
 		return []Finding{{
 			Path:    path,
 			Code:    CodePathInvalid,
@@ -258,10 +281,12 @@ func lintUpkeep(path string, raw []byte) []Finding {
 }
 
 // Diff summarizes semantic changes between base and head factory files: ownership transitions,
-// steering notes added or removed, checks steps added or removed, and definedBy changes.
+// steering notes added or removed, checks steps added or removed, and definedBy changes. A file
+// that only moved from its old name to its current one is no change.
 func Diff(base, head map[string][]byte) []Change {
+	base, head = current(base), current(head)
 	var changes []Change
-	changes = append(changes, diffFence(base[FencePath], head[FencePath])...)
+	changes = append(changes, diffFence(base[repopath.File], head[repopath.File])...)
 	changes = append(changes, diffSteering(base, head)...)
 	changes = append(changes, diffChecks(base[ChecksPath], head[ChecksPath])...)
 	return changes
@@ -279,19 +304,19 @@ func diffFence(baseRaw, headRaw []byte) []Change {
 	switch {
 	case baseOwner == "" && headOwner != "":
 		out = append(out, Change{
-			Path:    FencePath,
+			Path:    repopath.File,
 			Kind:    ChangeOwnershipGained,
 			Message: fmt.Sprintf("ownership gained by factory %q", headOwner),
 		})
 	case baseOwner != "" && headOwner == "":
 		out = append(out, Change{
-			Path:    FencePath,
+			Path:    repopath.File,
 			Kind:    ChangeOwnershipLost,
 			Message: fmt.Sprintf("ownership lost from factory %q", baseOwner),
 		})
 	case baseOwner != "" && headOwner != "" && baseOwner != headOwner:
 		out = append(out, Change{
-			Path:    FencePath,
+			Path:    repopath.File,
 			Kind:    ChangeOwnershipMoved,
 			Message: fmt.Sprintf("ownership moved from %q to %q", baseOwner, headOwner),
 		})
@@ -314,7 +339,7 @@ func diffFence(baseRaw, headRaw []byte) []Change {
 	for _, id := range headCaps {
 		if !baseSet[id] {
 			out = append(out, Change{
-				Path:    FencePath,
+				Path:    repopath.File,
 				Kind:    ChangeCapabilityAdded,
 				Message: fmt.Sprintf("capability %q added", id),
 			})
@@ -323,7 +348,7 @@ func diffFence(baseRaw, headRaw []byte) []Change {
 	for _, id := range baseCaps {
 		if !headSet[id] {
 			out = append(out, Change{
-				Path:    FencePath,
+				Path:    repopath.File,
 				Kind:    ChangeCapabilityRemoved,
 				Message: fmt.Sprintf("capability %q removed", id),
 			})
@@ -339,7 +364,7 @@ func diffSteering(base, head map[string][]byte) []Change {
 	for _, c := range slices.Sorted(maps.Keys(headClasses)) {
 		if !baseClasses[c] {
 			out = append(out, Change{
-				Path:    steering.Dir + c + ".md",
+				Path:    steeringDir + c + ".md",
 				Kind:    ChangeSteeringAdded,
 				Message: fmt.Sprintf("steering class %q added", c),
 			})
@@ -348,7 +373,7 @@ func diffSteering(base, head map[string][]byte) []Change {
 	for _, c := range slices.Sorted(maps.Keys(baseClasses)) {
 		if !headClasses[c] {
 			out = append(out, Change{
-				Path:    steering.Dir + c + ".md",
+				Path:    steeringDir + c + ".md",
 				Kind:    ChangeSteeringRemoved,
 				Message: fmt.Sprintf("steering class %q removed", c),
 			})
@@ -360,10 +385,10 @@ func diffSteering(base, head map[string][]byte) []Change {
 func steeringClasses(files map[string][]byte) map[string]bool {
 	out := map[string]bool{}
 	for p := range files {
-		if !strings.HasPrefix(p, steering.Dir) {
+		if !strings.HasPrefix(p, steeringDir) {
 			continue
 		}
-		rel := strings.TrimPrefix(p, steering.Dir)
+		rel := strings.TrimPrefix(p, steeringDir)
 		if name, ok := strings.CutSuffix(rel, ".md"); ok && steering.Path(name) == p {
 			out[name] = true
 		}
@@ -453,7 +478,7 @@ func diffChecks(baseRaw, headRaw []byte) []Change {
 // slash-separated repository-relative paths. Missing files or directories are omitted.
 func CollectDir(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
-	for _, p := range []string{FencePath, ChecksPath} {
+	for _, p := range []string{repopath.File, repopath.OldFile, ChecksPath} {
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p))) //nolint:gosec // repository checkout dir chosen by caller
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -463,7 +488,7 @@ func CollectDir(dir string) (map[string][]byte, error) {
 		}
 		files[p] = raw
 	}
-	for _, sub := range []string{steering.Dir, upkeep.PromptDir} {
+	for _, sub := range []string{steeringDir, upkeepDir, repopath.Old(steeringDir), repopath.Old(upkeepDir)} {
 		entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(sub)))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
