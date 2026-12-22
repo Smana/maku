@@ -79,7 +79,7 @@ func BuildActorTemplate(cfg Config, run *v1alpha1.AgentRun) (string, *ateapiv1.A
 	if !ok {
 		return "", nil, fmt.Errorf("substrate template: unsupported dataClass %q", run.Spec.DataClass)
 	}
-	harness := cfg.harnessOf(run)
+	kind, agentHarness := cfg.harnessOf(run), cfg.agentHarness(run)
 	sizeName := cmp.Or(run.Spec.Size, "small")
 	sz, ok := substrateSizes[sizeName]
 	if !ok {
@@ -89,20 +89,17 @@ func BuildActorTemplate(cfg Config, run *v1alpha1.AgentRun) (string, *ateapiv1.A
 	var harnessImage string
 	switch {
 	case run.Spec.Image != "":
-		if harness == "opencode" {
-			return "", nil, errors.New("substrate template: spec.image is not supported with spec.harness opencode")
+		if agentHarness != "" {
+			return "", nil, fmt.Errorf("substrate template: spec.image is not supported with spec.harness %s", agentHarness)
 		}
 		if !slices.ContainsFunc(cfg.Runtime.AllowedImages, func(p string) bool { return p != "" && strings.HasPrefix(run.Spec.Image, p) }) {
 			return "", nil, fmt.Errorf("substrate template: spec.image %q is under no runtime.allowedImages prefix", run.Spec.Image)
 		}
 		harnessImage = run.Spec.Image
-	case harness == "opencode":
-		if cfg.Images.Opencode == "" {
-			return "", nil, errors.New("substrate template: spec.harness opencode requires images.opencode")
-		}
-		harnessImage = cfg.Images.Opencode
 	default:
-		harnessImage = cfg.Images.Harness
+		if harnessImage = cfg.Images.For(kind); harnessImage == "" {
+			return "", nil, fmt.Errorf("substrate template: spec.harness %s has no image configured", kind)
+		}
 	}
 	if !isDigestPinned(harnessImage) {
 		return "", nil, fmt.Errorf("substrate template: harness image %q must be pinned by @sha256 digest", harnessImage)
@@ -115,8 +112,8 @@ func BuildActorTemplate(cfg Config, run *v1alpha1.AgentRun) (string, *ateapiv1.A
 		{Name: "REQUESTS_CA_BUNDLE", Value: wire.SubstrateTrustBundlePath},
 		{Name: "NODE_EXTRA_CA_CERTS", Value: wire.SubstrateTrustBundlePath},
 	}
-	if harness == "opencode" {
-		harnessEnv = append(harnessEnv, &ateapiv1.EnvVar{Name: "AGENT_HARNESS", Value: "opencode"})
+	if agentHarness != "" {
+		harnessEnv = append(harnessEnv, &ateapiv1.EnvVar{Name: "AGENT_HARNESS", Value: agentHarness})
 	}
 
 	harnessRes := &ateapiv1.Resources{
@@ -261,7 +258,7 @@ func BuildActorTemplate(cfg Config, run *v1alpha1.AgentRun) (string, *ateapiv1.A
 		return "", nil, fmt.Errorf("substrate template: marshal canonical spec: %w", err)
 	}
 	sum := sha256.Sum256(canonical)
-	name := fmt.Sprintf("maku-%s-%s-%s", harness, sizeName, hex.EncodeToString(sum[:])[:12])
+	name := fmt.Sprintf("maku-%s-%s-%s", kind, sizeName, hex.EncodeToString(sum[:])[:12])
 	tpl.Metadata = &ateapiv1.ResourceMetadata{
 		Atespace: atCfg.Name,
 		Name:     name,

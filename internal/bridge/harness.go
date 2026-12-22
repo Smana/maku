@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/httpx"
 )
 
@@ -99,8 +100,8 @@ func (e *StatusError) Error() string {
 
 // Harness names accepted by NewHarnessForKind and AGENT_HARNESS.
 const (
-	HarnessOpenHands = "openhands"
-	HarnessOpenCode  = "opencode"
+	HarnessOpenHands = harness.OpenHands
+	HarnessOpenCode  = harness.OpenCode
 )
 
 // HarnessAPI is the loopback client interface the bridge, confirmer and

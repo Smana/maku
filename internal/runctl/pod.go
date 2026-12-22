@@ -17,6 +17,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/runwatch"
 )
 
@@ -176,7 +177,8 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if s.RoomRef != "" {
 		grace = roomGraceSeconds
 	}
-	isOpenCode := c.harnessOf(r) == "opencode"
+	kind, agentHarness := c.harnessOf(r), c.agentHarness(r)
+	isOpenCode := kind == harness.OpenCode
 	homeDir := "/home/openhands"
 	if isOpenCode {
 		homeDir = "/workspace/.opencode/home"
@@ -192,8 +194,8 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		{Name: "TASK_FILE", Value: "/run/agent/task/task.md"}, {Name: "RULES_FILE", Value: "/run/agent/task/rules.md"},
 		{Name: "HOME", Value: homeDir},
 	}
-	if isOpenCode {
-		env = append(env, corev1.EnvVar{Name: "AGENT_HARNESS", Value: "opencode"})
+	if agentHarness != "" {
+		env = append(env, corev1.EnvVar{Name: "AGENT_HARNESS", Value: agentHarness})
 	}
 	// Gemini plan A5, A6: the aliases the run's listener serves, which OpenCode lists as its models
 	// so a new alias needs no image release, and the run's alias's rates for OpenHands' own counter.
@@ -314,10 +316,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		}
 	}
 	env = append(env, tracingEnv(r, c)...)
-	harnessImage := cmp.Or(r.Spec.Image, c.Images.Harness) // admitted against runtime.allowedImages
+	harnessImage := cmp.Or(r.Spec.Image, c.Images.For(kind)) // admitted against runtime.allowedImages
 	readyCmd, healthCmd := localGet("/ready"), localGet("/health")
 	if isOpenCode {
-		harnessImage = c.Images.Opencode
 		readyCmd, healthCmd = opencodeProbe(), opencodeProbe()
 	}
 	harness := corev1.Container{
@@ -355,8 +356,8 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 			{Name: "ROOM_TOKEN_FILE", Value: "/var/run/secrets/agents/room/token"},
 			{Name: "EGRESS_PROFILES", Value: egressProfiles(r)}, {Name: "FLUSH_GRACE", Value: bridgeFlushGrace},
 		}
-		if isOpenCode {
-			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "AGENT_HARNESS", Value: "opencode"})
+		if agentHarness != "" {
+			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "AGENT_HARNESS", Value: agentHarness})
 		}
 		if searchOn {
 			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "AGENT_SEARCH", Value: "1"})

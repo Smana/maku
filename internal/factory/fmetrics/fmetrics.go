@@ -29,6 +29,7 @@ import (
 	"github.com/Smana/maku/internal/factory/killswitch"
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/webhook"
 )
 
@@ -64,7 +65,7 @@ func budgetFallbacks() []string { return []string{"unpriced", "untyped"} }
 func budgetScopes() []string    { return []string{"run", "task"} }
 func tiers() []string           { return []string{"light", "standard", "frontier"} }
 func cohorts() []string         { return []string{"labeled", "control", "treatment", "rescue", "none"} }
-func harnesses() []string       { return []string{"openhands", "opencode"} }
+func harnesses() []string       { return harness.Names() }
 func intakeSources() []string {
 	return []string{"issue", "runlore", "schedule", "routine", "api", "adopt"}
 }

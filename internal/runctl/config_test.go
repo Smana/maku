@@ -3,6 +3,7 @@
 package runctl
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/harness"
 )
 
 const goodConfig = `
@@ -340,5 +342,27 @@ func TestInstallProfileConfigAndRunCap(t *testing.T) {
 		if _, err := cfgFrom(t, goodConfig+body); err == nil {
 			t.Errorf("%s: want error, got nil", name)
 		}
+	}
+}
+
+// Every harness's image is configured under the key internal/harness gives it, and an explicit
+// harness without its image is refused with that key.
+func TestImagesForEveryHarness(t *testing.T) {
+	for _, name := range harness.Names() {
+		t.Run(name, func(t *testing.T) {
+			h, _ := harness.ByName(name)
+			var i Images
+			if err := json.Unmarshal([]byte(`{"`+h.ImageKey+`": "img"}`), &i); err != nil {
+				t.Fatal(err)
+			}
+			if got := i.For(h.Name); got != "img" {
+				t.Fatalf("Images.For(%q) = %q with images.%s set", h.Name, got, h.ImageKey)
+			}
+			c, r := testConfig(t), run("run-aaaaaaaa")
+			c.Images, r.Spec.Harness = Images{}, h.Name
+			if got, want := c.Invalid(r), "spec.harness "+h.Name+" needs images."+h.ImageKey+" configured"; got != want {
+				t.Fatalf("Invalid = %q, want %q", got, want)
+			}
+		})
 	}
 }

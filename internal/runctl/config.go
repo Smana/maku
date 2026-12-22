@@ -27,6 +27,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/runwatch"
 )
 
@@ -427,6 +428,17 @@ type Images struct {
 	Redis    string `json:"redis,omitempty"`
 }
 
+// For is the image of the harness called name, "" when it is not configured.
+func (i Images) For(name string) string {
+	switch name {
+	case harness.OpenHands:
+		return i.Harness
+	case harness.OpenCode:
+		return i.Opencode
+	}
+	return ""
+}
+
 // InstallEgress is the install set and its window. In networkPolicy kubernetes the egress proxy allows
 // the set until the harness closes it or the window ends; in cilium mode the run's CNP holds it for the
 // whole run, since a CNP cannot narrow itself on the pod's signal.
@@ -809,9 +821,17 @@ func (c Config) harnessOf(r *v1alpha1.AgentRun) string {
 		return r.Spec.Harness
 	}
 	if c.Images.Opencode != "" && r.Spec.Image == "" {
-		return "opencode"
+		return harness.OpenCode
 	}
-	return "openhands"
+	return harness.OpenHands
+}
+
+// agentHarness is r's AGENT_HARNESS: its effective harness, or "" for OpenHands, whose run carries none.
+func (c Config) agentHarness(r *v1alpha1.AgentRun) string {
+	if h := c.harnessOf(r); h != harness.OpenHands {
+		return h
+	}
+	return ""
 }
 
 // Invalid says why the controller refuses r, or "" when it accepts it (3a R6, R7).
@@ -831,8 +851,9 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 		return "spec.dataClass internal needs the model gateway's internal listener, which this runtime does not serve: set model.gateway.aliases.internal"
 	case c.EffectiveRuntimeMode() != RuntimeModeSubstrate && c.RuntimeClassName == "" && !c.AllowUnsandboxed:
 		return "runtimeClassName is empty and allowUnsandboxed is false: refusing to run unsandboxed"
-	case r.Spec.Harness == "opencode" && c.Images.Opencode == "":
-		return "spec.harness opencode needs images.opencode configured"
+	case r.Spec.Harness != "" && c.Images.For(r.Spec.Harness) == "":
+		h, _ := harness.ByName(r.Spec.Harness)
+		return fmt.Sprintf("spec.harness %s needs images.%s configured", r.Spec.Harness, h.ImageKey)
 	case screenshotsOn(r) && r.Spec.Role != "implementer" && r.Spec.Role != "tester":
 		return "spec.screenshots is for an implementer or tester run only (v5 Q16, VS5)"
 	case screenshotsOn(r) && c.Images.Browser == "":
@@ -841,8 +862,8 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 		return "spec.services postgres needs images.postgres configured"
 	case slices.Contains(r.Spec.Services, "redis") && c.Images.Redis == "":
 		return "spec.services redis needs images.redis configured"
-	case r.Spec.Image != "" && r.Spec.Harness == "opencode":
-		return "spec.image replaces the OpenHands harness image: a run with spec.harness opencode takes none"
+	case r.Spec.Image != "" && r.Spec.Harness != "" && r.Spec.Harness != harness.OpenHands:
+		return fmt.Sprintf("spec.image replaces the OpenHands harness image: a run with spec.harness %s takes none", r.Spec.Harness)
 	case r.Spec.Image != "" && !slices.ContainsFunc(c.Runtime.AllowedImages, func(p string) bool { return p != "" && strings.HasPrefix(r.Spec.Image, p) }):
 		return fmt.Sprintf("spec.image %s is under no runtime.allowedImages prefix", r.Spec.Image)
 	}

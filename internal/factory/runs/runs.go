@@ -28,6 +28,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/harness"
 	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/version"
@@ -298,7 +299,7 @@ func (s Spec) Validate() error {
 		errs = append(errs, fmt.Errorf("persona %q is not a valid persona name", s.Persona))
 	}
 	if s.Harness != "" && !config.ValidHarness(s.Harness) {
-		errs = append(errs, fmt.Errorf("harness %q is openhands, opencode or empty", s.Harness))
+		errs = append(errs, fmt.Errorf("harness %q is not %s", s.Harness, harness.OneOf()))
 	}
 	for _, v := range s.Services {
 		if !slices.Contains(config.Services, config.Service(v)) {
