@@ -27,7 +27,7 @@ type Evaluation struct {
 	Treatment string `json:"treatment,omitempty"`
 	// TreatmentHarness selects the harness for the treatment cohort without changing workflow,
 	// template, loop, checks, model, effort, or tier. Empty uses defaults.harness (openhands).
-	// +kubebuilder:validation:Enum=openhands;opencode
+	// +kubebuilder:validation:Enum=openhands;opencode;codex
 	// +optional
 	TreatmentHarness string `json:"treatmentHarness,omitempty"`
 	// TreatmentModel puts the treatment cohort's TreatmentRoles on a gateway alias (Gemini plan A8),

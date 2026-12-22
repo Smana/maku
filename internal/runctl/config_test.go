@@ -366,3 +366,17 @@ func TestImagesForEveryHarness(t *testing.T) {
 		})
 	}
 }
+
+// A run whose conversation lives in its process is refused as suspendable: its new pod would start over.
+func TestAnEphemeralHarnessIsNeverSuspendable(t *testing.T) {
+	c := testConfig(t)
+	c.RuntimeMode = RuntimeModeSubstrate
+	c.Images.Opencode, c.Images.Codex = "oc", "cx"
+	for _, name := range harness.Names() {
+		h, _ := harness.ByName(name)
+		r := run("run-abcdefgh", func(r *v1alpha1.AgentRun) { r.Spec.Suspendable, r.Spec.Harness = true, name })
+		if got := strings.Contains(c.Invalid(r), "cannot be suspended"); got != h.Ephemeral {
+			t.Errorf("%s: refused as suspendable = %v, want %v (%s)", name, got, h.Ephemeral, c.Invalid(r))
+		}
+	}
+}

@@ -87,7 +87,7 @@ type AgentRunSpec struct {
 	// +optional
 	Budget AgentRunBudget `json:"budget,omitzero"`
 	// Harness selects the run's harness; unset uses opencode when images.opencode is configured, else openhands.
-	// +kubebuilder:validation:Enum=openhands;opencode
+	// +kubebuilder:validation:Enum=openhands;opencode;codex
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="harness is immutable"
 	Harness string `json:"harness,omitempty"`

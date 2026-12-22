@@ -418,6 +418,8 @@ type Images struct {
 	Bridge  string `json:"bridge"`
 	// Opencode is the opt-in OpenCode runner image, required when a run sets spec.harness: opencode.
 	Opencode string `json:"opencode,omitempty"`
+	// Codex is the opt-in Codex runner image, required when a run sets spec.harness: codex.
+	Codex string `json:"codex,omitempty"`
 	// Probe runs the preflight's netprobe pod: the run-controller's own image, required in
 	// kubernetes mode.
 	Probe string `json:"probe,omitempty"`
@@ -435,6 +437,8 @@ func (i Images) For(name string) string {
 		return i.Harness
 	case harness.OpenCode:
 		return i.Opencode
+	case harness.Codex:
+		return i.Codex
 	}
 	return ""
 }
@@ -834,6 +838,12 @@ func (c Config) agentHarness(r *v1alpha1.AgentRun) string {
 	return ""
 }
 
+// ephemeral reports whether r's harness keeps its conversation in its process only.
+func (c Config) ephemeral(r *v1alpha1.AgentRun) bool {
+	h, _ := harness.ByName(c.harnessOf(r))
+	return h.Ephemeral
+}
+
 // Invalid says why the controller refuses r, or "" when it accepts it (3a R6, R7).
 func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 	switch {
@@ -843,6 +853,8 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 		return fmt.Sprintf("runs live in namespace %q", c.Namespace)
 	case r.Spec.Suspendable && c.EffectiveRuntimeMode() != RuntimeModeSubstrate:
 		return "spec.suspendable runs need cloud-native-ref's runtime"
+	case r.Spec.Suspendable && c.ephemeral(r):
+		return fmt.Sprintf("spec.suspendable: a run on %s cannot be suspended, its conversation ends with its pod", c.harnessOf(r))
 	case r.Spec.MeteredBy == "gateway" && !c.Gateway():
 		return "spec.meteredBy gateway needs model.mode gateway: in model.mode secret the run makes no ar_agent series, so the factory's meter would price it at $0"
 	case r.Spec.DataClass == "internal" && !c.Gateway():

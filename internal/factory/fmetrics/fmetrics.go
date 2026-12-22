@@ -1286,7 +1286,7 @@ func (s *Set) Intervention(ctx context.Context, kind, cohort, profile, recommend
 // TaskOutcome counts an ended task once it ends, with or without a profile, and adds the USD its
 // attempts cost. profile and recommended come from config (the caller maps a name no longer
 // offered to other), so the labels stay bounded; a task without a profile reads none, and no
-// recommendation is none. harness is bounded to openhands or opencode (default openhands when empty).
+// recommendation is none. harness is bounded to openhands, opencode or codex (default openhands when empty).
 func (s *Set) TaskOutcome(ctx context.Context, class, cohort, profile, source, recommended, harness, outcome string, usd float64) {
 	cohort = oneOf(cohort, cohorts())
 	outcome = oneOf(outcome, taskOutcomes())

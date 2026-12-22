@@ -191,6 +191,7 @@ spec:
                     enum:
                     - openhands
                     - opencode
+                    - codex
                     type: string
                   predictedClass:
                     maxLength: 253
@@ -233,6 +234,7 @@ spec:
                     enum:
                     - openhands
                     - opencode
+                    - codex
                     type: string
                   treatmentModel:
                     description: |-

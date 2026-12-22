@@ -749,7 +749,7 @@ type Defaults struct {
 	PredictedClass string `json:"predictedClass"`
 	// Harness is the default harness for new tasks when no maintainer label or treatment arm overrides it.
 	// Empty defaults to openhands.
-	// +kubebuilder:validation:Enum=openhands;opencode
+	// +kubebuilder:validation:Enum=openhands;opencode;codex
 	// +optional
 	Harness string `json:"harness,omitempty"`
 }
