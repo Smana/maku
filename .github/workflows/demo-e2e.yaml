@@ -9,7 +9,7 @@
 #            its CRDs, the probe's echo as the provider). A fourth leg, gateway (install.sh's GATEWAY=1,
 #            in NetworkPolicy mode kubernetes: its gw-caller probe has its own egress policy, F9), adds its proofs: a run reaches its model through agentgateway with its own token, and agents
 #            holds no provider key;
-#            with METERING=1, its tokens reach a test-only VictoriaMetrics under agentgateway's names and
+#            with METERING=1, its tokens reach the demo's usage store under agentgateway's names and
 #            the meter prices them (plan v4 step 4, Task 17). A fifth, external-db (install.sh's
 #            EXTERNAL_DB=1), brings its own postgres:16 outside the chart, bootstrapped with
 #            docs/database.md's SQL, with postgres.enabled=false (v4 D9). A sixth, pilot-db (install.sh's

@@ -193,6 +193,7 @@ pbad 'maku-factory.demo, maku-factory.config.demo: the factory'"'"'s laptop demo
 # model.mode secret puts the provider key in the sandbox (D7): demo-only, so production refuses it
 pbad '  - maku.runController.model.mode: secret is demo-only (D7), admitted by values-demo.yaml alone' "${prod[@]}" --set maku.runController.model.mode=secret --set maku-factory.config.runs.gatewayIdentity=false
 pbad 'maku.sandbox.unsafeAllowRunc: runs on the node'"'"'s own runtime are for the demo and kind only (D18), admitted by values-demo.yaml alone' "${prod[@]}" --set maku.sandbox.unsafeAllowRunc=true --set maku.sandbox.runtimeClassName=
+pbad 'demo.metrics.enabled: the laptop demo'"'"'s one-day usage store, admitted by values-demo.yaml alone; point maku-factory.config.meter at your own metrics backend (docs/observability.md)' "${prod[@]}" --set demo.metrics.enabled=true
 # values-demo.yaml without its marker is production: every demo-only setting it carries is listed
 msg="$(helm template af . -n maku "${img[@]}" -f values-demo.yaml -f tests/values-demo-secret.yaml "${secrets[@]}" --set demoValues=false 2>&1 >/dev/null || true)"
 for line in 'postgres.enabled: the bundled Postgres is single-replica' 'maku.demoValues: the maku chart'"'"'s demo marker' 'maku.sandbox.unsafeAllowRunc:' 'maku-factory.demo, maku-factory.config.demo:'; do
@@ -353,7 +354,7 @@ fq '.github.mergerAppIDFile == .github.appIDFile and .github.mergerKeyFile == .g
 fq '.github.mergerAppIDFile == "/etc/agent-factory-github/app_id" and .github.mergerKeyFile == "/etc/agent-factory-github/private_key"' 'apps.merger.mode factory: the factory App files, as before (D12)'
 fq '.repositories[0].merge.mergerLogin == .factoryLogin' 'folded, the merger login is the factory login (D12)'
 ynone 'select(.kind == "Deployment" and .metadata.name == "agent-factory") | .spec.template.spec.volumes[] | select(.name == "merger")' 'apps.merger.mode factory: no merger volume (D12)'
-fq '(has("meter") | not) and (.api | has("humanIssuer") | not)' 'no meter, no human API keys'
+fq '((.meter.url // "") == "") and (.api | has("humanIssuer") | not)' 'model.mode secret: no meter, no human API keys'
 # The umbrella passes the overlap rollout through the factory's config, with no parallel value.
 for mode in shadow enforce; do
   out="$(helm template af . -n maku "${args[@]}" --set maku-factory.config.intake.overlap.mode="$mode" \
@@ -475,6 +476,16 @@ ykind ConfigMap 'select(.metadata.name=="agent-factory-config") | .data."config.
 yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/gw-factory-config.yaml"
 (cd ../.. && CHART_DEMO_FACTORY_CONFIG="$tmp/gw-factory-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse-gw.log" 2>&1) ||
   { echo "FAIL: the gateway demo's factory config does not parse:" >&2; cat "$tmp/parse-gw.log" >&2; fail=1; }
+# The demo's usage store (demo.metrics): one VictoriaMetrics that scrapes the gateway's pods alone, which
+# the gateway's own NetworkPolicy admits on 15020 and which admits the factory alone, and a meter that
+# reads it. The demo's runs are priced once values add meter.prices (hack/demo/lib.sh).
+jkind Deployment 'select(.metadata.name == "demo-metrics") | .spec.template.spec | (.containers[0].image | test("^docker.io/victoriametrics/victoria-metrics:v[0-9.]+@sha256:[0-9a-f]{64}$")) and (.containers[0].args | index("-retentionPeriod=1d") != null) and .containers[0].resources.requests.memory == "64Mi" and .volumes[1].emptyDir.sizeLimit == "512Mi"' 'the demo renders its usage store, pinned, one day, on an emptyDir'
+ykind ConfigMap 'select(.metadata.name == "demo-metrics") | .data."scrape.yaml" | from_yaml | ((.scrape_configs | length) == 1 and .scrape_configs[0].job_name == "model-gateway" and (.scrape_configs[0].kubernetes_sd_configs[0].namespaces.names | join(",")) == "maku" and .scrape_configs[0].kubernetes_sd_configs[0].selectors[0].label == "gateway.networking.k8s.io/gateway-name=model-gateway")' 'the usage store scrapes the model gateway and nothing else'
+jkind NetworkPolicy 'select(.metadata.name == "model-gateway") | [.spec.ingress[] | select(.ports[0].port == 15020) | .from[0].podSelector.matchLabels."app.kubernetes.io/name"] == ["demo-metrics"]' 'the gateway admits the usage store on 15020'
+jkind NetworkPolicy 'select(.metadata.name == "demo-metrics") | (.spec.ingress | length == 1) and .spec.ingress[0].from[0].podSelector.matchLabels."app.kubernetes.io/name" == "agent-factory"' 'the usage store admits the factory alone'
+ykind ConfigMap 'select(.metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | (.meter.url == "http://demo-metrics.maku.svc.cluster.local:8428" and (.meter.query | test("gen_ai_request_model")) and (.meter.throttle.promQuery | length) > 0 and (.meter | has("prices") | not) and .facts.finalSpend == true)' 'the demo meters by served model, prices nothing by itself, and claims a final spend'
+none="$(helm template af . -n maku "${gwd[@]}" --set demo.metrics.enabled=false)" || { echo "FAIL: the demo without its usage store does not render" >&2; fail=1; none=''; }
+! yq -e 'select(.kind == "Deployment" and .metadata.name == "demo-metrics")' - <<<"$none" >/dev/null 2>&1 || { echo "FAIL: demo.metrics.enabled=false still renders the usage store" >&2; fail=1; }
 # The cluster-tools leg's generated provider values must satisfy the gateway schema.
 awk '/^  cat >"\$work\/cluster-tools-gateway.yaml" <<EOF$/ {copy=1; next} copy && /^EOF$/ {exit} copy' tests/install.sh >"$tmp/cluster-tools-gateway.yaml"
 yq -e '."maku-gateway".providers.stub.preset == "custom"' "$tmp/cluster-tools-gateway.yaml" >/dev/null 2>&1 ||
@@ -490,15 +501,13 @@ yq -e '.loops.standard.split.maxChildren == 3 and .meter.throttle.promQuery != n
   { echo "FAIL: the metering config lacks its split, throttle or identity" >&2; fail=1; }
 (cd ../.. && CHART_DEMO_FACTORY_CONFIG="$tmp/metering-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse-m.log" 2>&1) ||
   { echo "FAIL: the metering leg's factory config does not parse:" >&2; cat "$tmp/parse-m.log" >&2; fail=1; }
-grep -qE 'name: metrics' <<<"$(yq 'select(.kind == "NetworkPolicy" and .metadata.name == "model-gateway") | .spec.ingress[] | select(.ports[0].port == 15020)' - <<<"$mout")" ||
-  { echo "FAIL: the metering values do not admit the metrics namespace to the gateway's 15020" >&2; fail=1; }
 # The factory-level USD proof's values (intake.sh USD=1): gateway-mode runs on the stub provider, a
 # meter, and a catalog that prices every model the gateway serves, the runs' and the broker clients'.
 uout="$(helm template af . -n maku -f values-demo.yaml "${img[@]}" --set demo.githubApp.id=1 --set demo.githubApp.privateKey=pem1 \
   -f tests/intake-values.yaml --set maku-gateway.identity.issuer=https://kubernetes.default.svc.cluster.local -f tests/usd-values.yaml)" ||
   { echo "FAIL: the USD proof's values do not render" >&2; fail=1; uout=''; }
 yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$uout" >"$tmp/usd-config.yaml"
-yq -e '.runs.gatewayIdentity and .meter.url == "http://vmsingle.metrics.svc.cluster.local:8428" and .meter.prices."stub-default".input == 1000' "$tmp/usd-config.yaml" >/dev/null 2>&1 ||
+yq -e '.runs.gatewayIdentity and .meter.url == "http://demo-metrics.maku.svc.cluster.local:8428" and .meter.prices."stub-default".input == 1000' "$tmp/usd-config.yaml" >/dev/null 2>&1 ||
   { echo "FAIL: the USD proof's factory config lacks its identity, meter or prices" >&2; fail=1; }
 (cd ../.. && CHART_FACTORY_CONFIG="$tmp/usd-config.yaml" go test -count=1 -run TestRenderedChartConfigParses ./internal/factory/config >"$tmp/parse-usd.log" 2>&1) ||
   { echo "FAIL: the USD proof's factory config does not parse:" >&2; cat "$tmp/parse-usd.log" >&2; fail=1; }
@@ -684,7 +693,7 @@ out="$(helm template af . -n maku "${args[@]}" "${mon[@]}" "${cil[@]}" \
 ykind CiliumNetworkPolicy 'select(.metadata.name == "maku-metrics") | ((.spec.endpointSelector.matchExpressions[0].values | join(",")) == "room-broker,run-controller" and .spec.ingress[0].fromEndpoints[0].matchLabels."app.kubernetes.io/name" == "prometheus" and .spec.ingress[0].toPorts[0].ports[0].port == "9090" and (.spec | has("egress") | not))' 'cilium mode: the scrape CNP admits the scraper on :9090 to the broker and the run-controller, and adds no egress'
 # maku-gateway adds its proxies' PodMonitor (the pod's metrics port, 15020); its NetworkPolicy must
 # admit the scraper (metrics.allowFrom), unless its mode is none
-bad 'monitoring.serviceMonitor.enabled with maku-gateway.networkPolicy.mode "kubernetes" needs maku-gateway.metrics.allowFrom: the scraper could not reach :15020' "${gwd[@]}" "${mon[@]}"
+bad 'monitoring.serviceMonitor.enabled with maku-gateway.networkPolicy.mode "kubernetes" needs maku-gateway.metrics.allowFrom: the scraper could not reach :15020' "${gwd[@]}" "${mon[@]}" --set-json 'maku-gateway.metrics.allowFrom=[]'
 out="$(helm template af . -n maku "${gwd[@]}" "${mon[@]}" --set maku-gateway.networkPolicy.mode=none)" || { echo "FAIL: monitoring with maku-gateway mode none does not render" >&2; fail=1; out=''; }
 ykind PodMonitor 'select(.metadata.name == "maku-gateway") | .kind == "PodMonitor"' 'maku-gateway mode none: the PodMonitor needs no allowFrom'
 out="$(helm template af . -n maku "${gwd[@]}" "${mon[@]}" --set-json 'maku-gateway.metrics.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]')" || { echo "FAIL: monitoring with maku-gateway does not render" >&2; fail=1; out=''; }
@@ -745,10 +754,10 @@ out="$(helm template af . -n maku "${idv[@]}" "${rule[@]}" -f values-slack.examp
 ykind PrometheusRule '.spec.groups[] | select(.name == "maku-rooms") | .rules[] | select(.alert == "RoomChatProofRefusalsHigh") | (.expr | test("maku_rooms_chat_proof_total"))' 'maku-rooms carries RoomChatProofRefusalsHigh'
 ykind PrometheusRule '.spec.groups[] | select(.name == "maku-slack") | .rules[] | select(.alert == "SlackSocketDown") | (.expr == "max(maku_slack_socket_state) == 0")' 'maku-slack carries SlackSocketDown'
 # PR B2 (Task 22): maku-gateway.enabled adds maku-gateway, on the gateway's job and the runs' subject.
-# The gateway demo prices nothing and has no meter: no lookup to judge, no ledger to cross-check.
+# The gateway demo has a meter and prices nothing: no lookup to judge, no ledger to cross-check.
 out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}")"
 got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | (.alert // .record)] | join(" ")' - <<<"$out")"
-[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentRunTokenSpendHigh AgentFleetTokenSpendHigh agent_run:cache_read_share:ratio15m AgentCacheReadZero AgentCacheReadShareLow AgentGatewayMCPErrorRatioHigh" ]] || { echo "FAIL: an unpriced gateway without a meter: the maku-gateway group holds '$got'" >&2; fail=1; }
+[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentRunTokenSpendHigh AgentFleetTokenSpendHigh agent_run:cache_read_share:ratio15m AgentCacheReadZero AgentCacheReadShareLow AgentGatewayMCPErrorRatioHigh" ]] || { echo "FAIL: an unpriced gateway: the maku-gateway group holds '$got'" >&2; fail=1; }
 # the metering values price the catalog and give the factory a meter: the whole group
 gwm=("${gwd[@]}" -f tests/metering-values.yaml --set maku-gateway.aliases.public.agent-default.model=echo-default --set maku-gateway.aliases.public.tier-light.model=echo-light)
 out="$(helm template af . -n maku "${gwm[@]}" "${rule[@]}")" || { echo "FAIL: the metering values with the rule do not render" >&2; fail=1; out=''; }

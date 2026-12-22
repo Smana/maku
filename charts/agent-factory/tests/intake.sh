@@ -11,7 +11,7 @@
 # USD=1 (task chart:usd:k3d; the demo-e2e nightly's usd job) is the factory-level USD proof, step 4
 # PR D's follow-up: layered with tests/usd-values.yaml, the runs call the model gateway with their own
 # token, agentgateway prices each call from its catalog, and the factory's meter reads the gateway's
-# token series from a test-only VictoriaMetrics (tests/metrics-stub.yaml). The first scoper run, once it
+# token series from the demo's own usage store (demo.metrics). The first scoper run, once it
 # ends, must settle in the factory's ledger (maku_factory_run_settled_usd) at the gateway's own cost
 # counter for that run (max_over_time: the run's series is born at its first priced call), within 1 %,
 # with no unpriced catalog lookup and no unpriced model in the meter. Then the script stops.
@@ -277,8 +277,6 @@ kubectl -n "$NS" create secret generic e2e-github-link --from-literal=client_id=
 # The stub provider's key, which the gateway reads by name (D14).
 kubectl -n "$NS" create secret generic e2e-provider-key --from-literal=apiKey="$PROVIDER_KEY"
 sed "s#ghcr.io/smana/maku-e2e-stub:e2e#ghcr.io/smana/maku-e2e-stub:$TAG#" "$STUB" | kubectl apply -f -
-# The USD proof's VictoriaMetrics, scraping the gateway's pods: the factory's meter and the assertions read it.
-[[ -z $USD ]] || kubectl apply -f charts/agent-factory/tests/metrics-stub.yaml >/dev/null
 cat >"$work/coredns-custom.yaml" <<'EOF'
 apiVersion: v1
 kind: ConfigMap
@@ -560,8 +558,8 @@ assert_eq "$(field question.recommended "$work/question-brief.out")" \
 
 if [[ -n $USD ]]; then
   step "USD: the scoper run settles in the factory's ledger at the gateway's cost for it"
-  kubectl -n metrics rollout status deploy/vmsingle --timeout=120s >/dev/null
-  vmq() { kubectl get --raw "/api/v1/namespaces/metrics/services/vmsingle:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
+  kubectl -n "$NS" rollout status deploy/demo-metrics --timeout=120s >/dev/null
+  vmq() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
   vmval() { vmq "$1" | jq -r '.data.result[0].value[1] // empty'; }
   factory_metrics() {
     local pod
@@ -599,7 +597,7 @@ if [[ -n $USD ]]; then
     die "the factory's meter left a model unpriced"
   echo "ok: no unpriced catalog lookup for $run, and no unpriced model in the meter"
   # The labels the dashboards split by, on the real agentgateway (step 6 PR C's open question).
-  series() { kubectl get --raw "/api/v1/namespaces/metrics/services/vmsingle:8428/proxy/api/v1/series?match%5B%5D=$(jq -rn --arg q "$1" '$q|@uri')"; }
+  series() { kubectl get --raw "/api/v1/namespaces/$NS/services/demo-metrics:8428/proxy/api/v1/series?match%5B%5D=$(jq -rn --arg q "$1" '$q|@uri')"; }
   costlabels=$(series "agentgateway_gen_ai_client_cost_usd_total{$gwsel}" | jq -c '[.data[] | keys[]] | unique')
   durlabels=$(series "agentgateway_gen_ai_server_request_duration_count{$gwsel}" | jq -c '[.data[] | keys[]] | unique')
   echo "labels: agentgateway_gen_ai_client_cost_usd_total $costlabels"
