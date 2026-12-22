@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Maku OpenCode 2.4.1 runner image (OpenCode harness design §2 H15, §4).
 # Built with repository-root context: docker build -f images/maku-opencode/Dockerfile .
-FROM ghcr.io/anomalyco/opencode:2.6.3@sha256:192916cd275e24d41b9391fdc8e92d5f7f0af8a335ab1ea82420832dda91729a AS harness
+FROM ghcr.io/anomalyco/opencode:2.6.6@sha256:26b99bad81464381a53abfc5abc4e958432b6e28479a7fd8bf916099cd303263 AS harness
 
 # cli/cli release: move GH_VERSION and both sums together with images/maku-harness/Dockerfile.
 ARG GH_VERSION=2.101.0
