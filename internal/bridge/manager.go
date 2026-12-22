@@ -374,7 +374,7 @@ func (m *Manager) watchStatus(ctx context.Context, w *runWorker, actor LiveActor
 
 func defaultActorHarness(actor LiveActor, hc *http.Client, statusFn func(context.Context) (string, string, bool, error)) (HarnessAPI, error) {
 	switch actor.Harness {
-	case "", HarnessOpenHands:
+	case "", HarnessOpenHands, HarnessCodex:
 		h := NewHarness(defaultActorHarnessURL, actor.ConversationID)
 		h.hc = hc
 		return h, nil
