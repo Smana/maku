@@ -19,6 +19,30 @@ type LogCounter interface {
 	CountErrors(ctx context.Context, target config.TargetConfig, start, end time.Time) (count int, hasData bool, correlationID string, rawEvidence []byte, err error)
 }
 
+// MultiCloudLogCounter routes log reads to the AWS or GCP backend matching target.Cloud.
+type MultiCloudLogCounter struct {
+	AWS LogCounter
+	GCP LogCounter
+}
+
+// CountErrors dispatches to the matching cloud backend.
+func (m MultiCloudLogCounter) CountErrors(ctx context.Context, target config.TargetConfig, start, end time.Time) (int, bool, string, []byte, error) {
+	switch target.Cloud {
+	case config.CloudAWS:
+		if m.AWS == nil {
+			return 0, false, "", nil, errors.New("logs: aws log counter is not configured")
+		}
+		return m.AWS.CountErrors(ctx, target, start, end)
+	case config.CloudGCP:
+		if m.GCP == nil {
+			return 0, false, "", nil, errors.New("logs: gcp log counter is not configured")
+		}
+		return m.GCP.CountErrors(ctx, target, start, end)
+	default:
+		return 0, false, "", nil, fmt.Errorf("logs: unsupported cloud %q", target.Cloud)
+	}
+}
+
 // LogsEvaluator executes bounded read-only application log checks (`logs.read`) and emits a
 // validated `log-summary-v1` finding.
 type LogsEvaluator struct {

@@ -11,7 +11,7 @@ import type { CapabilityFinding } from "./summary";
 
 export interface CapabilitiesController {
   refresh(identityKey?: string): Promise<void>;
-  setFindings(findings?: CapabilityFinding[]): void;
+  setFindings(findings?: CapabilityFinding[], runActive?: boolean): void;
   focus(grantID: string): boolean;
   dispose(): void;
 }
@@ -61,6 +61,7 @@ export function mountCapabilities(
 
   let view: CapabilityView = { actions: [], grants: [] };
   let findings: CapabilityFinding[] = [];
+  let runActive = false;
   let lastIdentity: string | undefined;
   let epoch = 0;
   let inflight: AbortController | undefined;
@@ -97,12 +98,16 @@ export function mountCapabilities(
       void submit(item.preview);
     });
     btn.classList.add("primary");
-    if (busy || !item.preview || item.disabledReason) {
+    const activeRunBlock = runActive && (item.operation === "infra.plan" || item.operation === "integration.test")
+      ? "Wait for active coding run to finish"
+      : "";
+    const disabledReason = item.disabledReason || activeRunBlock;
+    if (busy || !item.preview || disabledReason) {
       btn.disabled = true;
     }
     controls.append(btn);
-    if (item.disabledReason) {
-      controls.append(el("span", { className: "cap-disabled-reason", textContent: item.disabledReason }));
+    if (disabledReason) {
+      controls.append(el("span", { className: "cap-disabled-reason", textContent: disabledReason }));
     }
     li.append(head, summary, controls);
     return li;
@@ -266,9 +271,10 @@ export function mountCapabilities(
     }
   };
 
-  const setFindings = (next?: CapabilityFinding[]) => {
+  const setFindings = (next?: CapabilityFinding[], active?: boolean) => {
     if (disposed) return;
     findings = Array.isArray(next) ? next : [];
+    if (active !== undefined) runActive = active;
     render();
   };
 

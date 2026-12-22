@@ -20,11 +20,15 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
 	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/tlsreload"
 	"github.com/Smana/maku/providers/reference/config"
 	"github.com/Smana/maku/providers/reference/diagnostics"
+	"github.com/Smana/maku/providers/reference/executor"
 	"github.com/Smana/maku/providers/reference/service"
 )
 
@@ -127,11 +131,46 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	hc.Transport = cloned
 
+	awsBackend := &diagnostics.AWSLiveBackend{HTTPClient: httpx.New(15*time.Second, nil)}
+	gcpBackend := &diagnostics.GCPLiveBackend{HTTP: httpx.New(15*time.Second, nil)}
+
+	var validationExec service.ValidationExecutor
+	if cfg.Validation.Namespace != "" && cfg.Validation.RunnerImage != "" {
+		rc, err := rest.InClusterConfig()
+		if err != nil {
+			return fmt.Errorf("provider: validation k8s in-cluster config: %w", err)
+		}
+		cs, err := kubernetes.NewForConfig(rc)
+		if err != nil {
+			return fmt.Errorf("provider: validation k8s client: %w", err)
+		}
+		validationExec = &executor.Executor{
+			Config: cfg,
+			Runner: &executor.K8sJobRunner{
+				Client:      cs,
+				Namespace:   cfg.Validation.Namespace,
+				RunnerImage: cfg.Validation.RunnerImage,
+			},
+			Now: time.Now,
+		}
+	}
+
 	srv := &service.Server{
 		Config:   cfg,
 		Redeemer: &FactoryRedeemer{Origin: cfg.FactoryOrigin, Client: hc},
-		Executor: &diagnostics.HealthExecutor{Targets: cfg, Now: time.Now},
-		Logger:   log,
+		Executor: &diagnostics.HealthExecutor{
+			Targets: cfg,
+			AWS:     awsBackend,
+			GCP:     gcpBackend,
+			Now:     time.Now,
+		},
+		Logs: &diagnostics.LogsEvaluator{
+			Config:  cfg,
+			Counter: diagnostics.MultiCloudLogCounter{AWS: awsBackend, GCP: gcpBackend},
+			Now:     time.Now,
+		},
+		Validation: validationExec,
+		Logger:     log,
 	}
 
 	httpSrv := &http.Server{
