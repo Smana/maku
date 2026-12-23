@@ -28,8 +28,9 @@ gwargs=(--set maku.broker.image.tag=$digest --set maku.runController.image.tag=$
   --set monitoring.prometheusRule.kubeStateMetrics=true --set monitoring.prometheusRule.docsURL=https://docs.example.test
   -f values-slack.example.yaml --set expose.mode=none --set slack.networkPolicy.mode=kubernetes --set slack.issuerURL=https://idp.example.test
   --set-json 'slack.networkPolicy.from=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"gateway"}}}]')
-helm template af . -n maku "${gwargs[@]}" |
-  yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec' - >"$tmp/rules-annotated.yaml"
+helm template af . -n maku "${gwargs[@]}" --set monitoring.dashboards.logs.type=victorialogs >"$tmp/render.yaml"
+yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec' "$tmp/render.yaml" >"$tmp/rules-annotated.yaml"
+yq ea 'select(.kind == "VMRule" and .metadata.name == "maku-logs") | .spec' "$tmp/render.yaml" >"$tmp/logs-rules.yaml" # LogsQL: promtool does not parse it
 fail=0
 groups="$(yq '[.groups[].name] | join(" ")' "$tmp/rules-annotated.yaml")"
 [[ $groups == "maku-recording maku-rooms maku-factory maku-run-path maku-slack maku-gateway maku-budgets maku-traces" ]] || { echo "FAIL: the production-shaped groups are '$groups'" >&2; fail=1; }
@@ -48,16 +49,20 @@ grep -E "^(${sel})$" <<<"$routes" | grep -qvE -- '-list$' && { echo "FAIL: the c
 # Each runbook_url names a page of the documentation site and a heading on it: a renamed page or
 # section fails here, not under an alert at night.
 docs=../../website/content/docs
-slugs() { # the headings of a page, as the site ids them: {#id}, else the lowercased text with dashes
-  sed -nE 's/^#{1,6} +(.*)$/\1/p' "$1" |
+slugs() { # the headings of a page, as the site ids them: {#id}, else the lowercased text with dashes; a # line in a code fence is none
+  awk '/^ *(```|~~~)/ { fence = !fence; next } !fence' "$1" | sed -nE 's/^#{1,6} +(.*)$/\1/p' |
     sed -E 's/.*\{#([A-Za-z0-9_-]+)\}[[:space:]]*$/\1/; t; s/[^A-Za-z0-9 _-]//g; s/ /-/g' | tr '[:upper:]' '[:lower:]'
 }
+[[ "$(printf '%s\n' '## A page' '```bash' '# a comment' '```' '## Its end {#end}' | slugs /dev/stdin | paste -sd' ')" == "a-page end" ]] ||
+  { echo "FAIL: slugs reads a comment in a code fence as a heading" >&2; fail=1; }
+urls="$(yq '.groups[].rules[] | .annotations.runbook_url // ""' "$tmp/rules-annotated.yaml" "$tmp/logs-rules.yaml" | grep -vxe '' -e '---' | sort -u)"
+[[ "$(yq '.groups[].rules[] | select(.alert == "AgentCacheMarkerMissing") | .annotations.runbook_url' "$tmp/logs-rules.yaml")" == http* ]] || { echo "FAIL: the VMRule's AgentCacheMarkerMissing has no runbook_url" >&2; fail=1; }
 while IFS= read -r u; do
   path="${u#https://docs.example.test/}" page="${u#https://docs.example.test/}"
   page="${page%%#*}" page="${page%/}"
   file="$docs/$page.md"; [[ -f $file ]] || file="$docs/$page/_index.md"
   [[ $path == */#* && -f $file ]] && slugs "$file" | grep -qxF "${path#*#}" || { echo "FAIL: runbook_url $path is no heading of the site" >&2; fail=1; }
-done < <(yq '.groups[].rules[] | .annotations.runbook_url // ""' "$tmp/rules-annotated.yaml" | grep . | sort -u)
+done <<<"$urls"
 yq 'del(.groups[].rules[].annotations)' "$tmp/rules-annotated.yaml" >"$tmp/rules.yaml"
 for a in $(yq '.groups[].rules[] | .alert // ""' "$tmp/rules.yaml"); do
   grep -qE "alertname: $a\b" tests/monitoring/*.test.yaml || { echo "FAIL: no promtool test evaluates $a" >&2; fail=1; }
