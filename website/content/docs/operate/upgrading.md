@@ -259,6 +259,10 @@ version its promotion took live.
   strictest one. Records already posted do not change.
 - **`ci_wait_expired` names the right check.** The comment lists the missing checks of the policy that
   waited. Before, it could list none.
+- **A shadow policy waits 30 minutes at most** for one of its `holdoutChecks`, counted from the moment
+  the required checks are green. The pull request then goes on without it and gives it no evidence.
+  A holdout that takes longer than that never earns its policy a promotion while it is in shadow. A
+  live policy still waits for `merge.awaitingCIFor`.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

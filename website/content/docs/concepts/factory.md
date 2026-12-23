@@ -222,6 +222,8 @@ entry passes only when every run of that name was posted by GitHub Actions with 
 `SUCCESS`: a skipped or neutral job (an `if:` or `paths:` filter) refuses as `holdout_red`, since
 it checked nothing. A holdout check that is not reported yet, or still running, holds the task as
 `holdout_pending`; one that never reports holds it for `merge.awaitingCIFor` (24h unless set, `0s` for no bound), then hands it off as `ci_wait_expired` (issue #182).
+A `shadow` class holds it for 30 minutes at most, counted from the moment the required checks are
+green: its check then no longer delays the hand-off.
 
 When every check holds on a live class, the merger App merges the decided head; GitHub refuses
 the merge if the head moved, and the new head is decided again. The task then watches

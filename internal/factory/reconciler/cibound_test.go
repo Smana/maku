@@ -71,6 +71,87 @@ func TestAnExpiredWaitNamesThePolicysCheck(t *testing.T) {
 	}
 }
 
+// A shadow policy's check that never reports holds the task 30 minutes after the required checks are
+// green, whatever merge.awaitingCIFor says: the policy is then only considered, and the pull request
+// goes to whatever decides without it. A live policy's check keeps the whole bound, since the merge
+// depends on it.
+func TestAShadowPolicyWaitsHalfAnHour(t *testing.T) {
+	const pending = "holdout_pending"
+	for name, c := range map[string]struct {
+		green         time.Duration // since the required checks completed; 0, GitHub did not say when
+		since         time.Duration // since the task began to wait
+		live          bool
+		besideLive    bool // a looser live policy holds: no shadow check ever delays its merge
+		phase, reason string
+		considered    string
+	}{
+		"inside its half hour":          {green: 29 * time.Minute, since: 29 * time.Minute, phase: v1alpha1.PhaseAwaitingCI, reason: pending},
+		"past it":                       {green: 30 * time.Minute, since: time.Minute, phase: v1alpha1.PhaseAwaitingHuman, reason: reasonNoPolicy, considered: "docs:" + pending},
+		"green long after the wait":     {green: time.Minute, since: 5 * time.Hour, phase: v1alpha1.PhaseAwaitingCI, reason: pending},
+		"the completion time unknown":   {since: 30 * time.Minute, phase: v1alpha1.PhaseAwaitingHuman, reason: reasonNoPolicy, considered: "docs:" + pending},
+		"unknown, inside its half hour": {since: 29 * time.Minute, phase: v1alpha1.PhaseAwaitingCI, reason: pending},
+		"a live policy":                 {green: 5 * time.Hour, since: 5 * time.Hour, live: true, phase: v1alpha1.PhaseAwaitingCI, reason: pending},
+		"beside a live policy":          {green: time.Minute, since: time.Minute, besideLive: true, phase: v1alpha1.PhaseAutoMerging},
+	} {
+		t.Run(name, func(t *testing.T) {
+			docs := twoPolicies()["docs"]
+			docs.HoldoutChecks = []string{"Never reported"}
+			docs.Live, docs.Shadow = c.live, !c.live
+			classes := map[string]config.Class{"docs": docs}
+			if c.besideLive {
+				classes["prose"] = config.Class{Live: true, AllowedFiles: docs.AllowedFiles, MaxModifiedLines: 200}
+			}
+			g := reviewedRig(t, classes, false)
+			g.r.Cfg.Current().Repositories[0].Merge.AwaitingCIFor = &config.Duration{Duration: 24 * time.Hour}
+			g.greenSince(c.green)
+			g.setPhaseSince(t, "3buqdlot", now.Add(-c.since))
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Phase != c.phase || tk.Status.Reason != c.reason {
+				t.Fatalf("%s %s, want %s %s", tk.Status.Phase, tk.Status.Reason, c.phase, c.reason)
+			}
+			if got := g.f.Comments(12); c.considered != "" && (!contains(got, " considered="+c.considered+" ") || contains(got, "shadow_would_arm")) {
+				t.Fatalf("want considered=%s and no would-merge in %q", c.considered, got)
+			}
+		})
+	}
+}
+
+// greenSince makes the pull request's required checks green, completed ago before now; 0 leaves the
+// time out, as GitHub may.
+func (g *rig) greenSince(ago time.Duration) {
+	checks := green("SUCCESS")
+	for i := range checks.Runs {
+		if ago > 0 {
+			checks.Runs[i].CompletedAt = now.Add(-ago)
+		}
+	}
+	g.f.SetChecks(12, checks)
+}
+
+// A task decided on its one shadow policy has no other to go to: past the half hour a maintainer
+// decides, and the hand-off names the check.
+func TestAnExpiredShadowWaitNamesItsCheck(t *testing.T) {
+	for name, authority := range map[string]bool{"central": false, "repository": true} {
+		t.Run(name, func(t *testing.T) {
+			docs := config.Class{Shadow: true, AllowedFiles: []string{`^.+\.md$`}, HoldoutChecks: []string{"Never reported"}}
+			g := reviewedRig(t, map[string]config.Class{"docs": docs}, authority)
+			g.r.Cfg.Current().Repositories[0].Merge.AwaitingCIFor = &config.Duration{Duration: 24 * time.Hour}
+			g.greenSince(30 * time.Minute)
+			g.patch(t, func(tk *v1alpha1.Task) { // findings: decided on its one class
+				tk.Spec.PredictedClass, tk.Spec.Findings = "docs", []v1alpha1.Finding{{File: testFile, URL: "gone.md"}}
+			})
+			g.setPhaseSince(t, "3buqdlot", now.Add(-30*time.Minute))
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != "ci_wait_expired" {
+				t.Fatalf("%s %s, want AwaitingHuman ci_wait_expired", tk.Status.Phase, tk.Status.Reason)
+			}
+			if got := g.f.Comments(12); !contains(got, "waited 30m0s for checks that had not reported as completed: Never reported. ") {
+				t.Fatalf("the hand-off names the policy's check: %q", got)
+			}
+		})
+	}
+}
+
 // The hand-off is once: a later pass finds the task in AwaitingHuman and posts nothing more, and
 // the comment says how long the wait was, on the reconciler's clock.
 func TestTheExpiredWaitIsHandedOffOnce(t *testing.T) {

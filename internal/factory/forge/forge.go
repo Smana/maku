@@ -347,6 +347,9 @@ type Check struct {
 	Summary string
 	// URL is the check run's HTML URL on GitHub, when reported by CommitChecks.
 	URL string
+	// CompletedAt is when the run ended, on GitHub's clock: zero while it runs, when GitHub did not
+	// say, and always on the checks CommitChecks reads.
+	CompletedAt time.Time `json:",omitzero"`
 }
 
 // MaxCheckSummary bounds Check.Summary, in bytes.

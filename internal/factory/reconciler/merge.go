@@ -140,7 +140,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		return err
 	}
 	in := ArmInputs{PR: pr, Checks: checks, Task: t, Cfg: cfg, ArmedToday: today, ClassArmedToday: classToday, Paused: paused,
-		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository)}
+		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository), ShadowWaitOver: r.shadowWaitOver(cfg, t, checks)}
 	byDiff := !selectsOne(r.repo(cfg, t).Classes, t)
 	if byDiff { // MR1: every candidate's breaker and day, so the strictest that holds is capped on its own
 		in.PausedByClass, in.ArmedByClass, err = r.candidateCounts(ctx, cfg, r.repo(cfg, t), policy, t)
@@ -341,7 +341,10 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			waiting = t.Spec.PredictedClass
 		}
 		judged := policy.class(r.repo(cfg, t), waiting)
-		if b > 0 && d.Reason != reasonIntegrationPending && t.Status.PhaseSince != nil && r.Now().Sub(t.Status.PhaseSince.Time) >= b {
+		// MS6: a task decided on its one shadow policy has no other to go to. A release age is a
+		// stability window, not a check that never reported: it keeps its own bound.
+		shadowOver := in.ShadowWaitOver && d.Reason == "holdout_pending" && !judged.Live
+		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonIntegrationPending && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
 			// #182: a check that never reports (a typo in a holdout, a workflow not set up) must not
 			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
 			t.Status.PullRequest.HeadSHA = pr.HeadSHA

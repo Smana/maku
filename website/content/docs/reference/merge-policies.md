@@ -254,7 +254,7 @@ The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.g
 | Strictest | A `diffShape` first; then the lower `maxModifiedLines`; then the lower `maxPatchFiles` (0, no cap, sorts last in both); then the name |
 | No fall-through | When the strictest live policy that holds is paused or at its `maxPerDay`, a human merges: a looser policy never takes over. A policy whose conditions refuse the diff does not hold, paused or not |
 | Shadow | Each shadow policy that holds records its own line (`shadow_would_arm` or `shadow_would_require_approval`) with its own `resolved=`, whether or not a live policy merged, so each earns its own promotion evidence |
-| Pending | A pending holdout waits only when its policy would decide: stricter than every policy of its tier that holds |
+| Pending | A pending holdout waits only when its policy would decide: stricter than every policy of its tier that holds. A live policy waits up to `merge.awaitingCIFor`; a shadow one up to 30 minutes after the required checks are green, then it is listed in `considered=` as `holdout_pending`, the pull request goes on without it and gives it no evidence |
 | No match | `no_policy_matched`; the record's `considered=` names each policy's refusal |
 
 | Rule | Detail |

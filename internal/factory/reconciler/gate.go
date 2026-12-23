@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 
@@ -145,6 +146,42 @@ func holdoutChecks(cl config.Class, in ArmInputs) (string, bool) {
 		return "holdout_pending", true
 	}
 	return "", false
+}
+
+// shadowWaitMax is how long a shadow policy's pending check may hold a task, from the moment the
+// required checks are green (MS6): the policy merges nothing, so its evidence is not worth a longer
+// delay of the hand-off. A live policy's check keeps merge.awaitingCIFor.
+const shadowWaitMax = 30 * time.Minute
+
+// greenAt is when the last of the required checks went green, on GitHub's clock: zero when none is
+// required, or when GitHub did not say for one.
+func greenAt(c forge.Checks, required []string) time.Time {
+	var last time.Time
+	for _, run := range c.Runs {
+		if run.App != forge.ActionsApp || !slices.Contains(required, run.Name) {
+			continue
+		}
+		if run.CompletedAt.IsZero() {
+			return time.Time{}
+		}
+		if run.CompletedAt.After(last) {
+			last = run.CompletedAt
+		}
+	}
+	return last
+}
+
+// shadowWaitOver is whether shadowWaitMax has passed since t's required checks went green, or since t
+// began to wait when that moment is unknown. No policy is judged before they are green.
+func (r *Reconciler) shadowWaitOver(cfg *config.Config, t *v1alpha1.Task, c forge.Checks) bool {
+	since := greenAt(c, requiredFor(r.repo(cfg, t), t))
+	if since.IsZero() {
+		if t.Status.PhaseSince == nil {
+			return false
+		}
+		since = t.Status.PhaseSince.Time
+	}
+	return r.Now().Sub(since) >= shadowWaitMax
 }
 
 // unreported are the checks not reported as completed, which a wait verdict still waits on (a
