@@ -659,9 +659,12 @@ a maintainer and never stale-closes Renovate's pull request, which would fight R
 **The tally.** `scripts/shadow-merge-tally.sh --class deps-patch --author app/renovate` counts, as
 for any class, the pull requests merged at the head a would-arm comment judged
 (`merged_unchanged`) against those merged after a push (`changed`). `--author` is who opened the
-pull requests and defaults to `app/ogenki-agents`. For an adopted class `merged_unchanged` is
-Renovate's own automerge of the judged head, not a maintainer's judgement, so what the tally shows
-is how often the gate agreed with Renovate; the evidence for going live is `--outcomes`.
+pull requests and defaults to `app/ogenki-agents`. For an adopted class, `merged_unchanged`
+includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory does
+not count those toward going live: it counts only what a maintainer merged. For a policy that
+declares `monitor`, `--outcomes` shows what became of the merges it watched, and a bad one blocks
+promotion, whoever merged. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
+not watched.
 
 ### The post-merge monitor
 
@@ -794,7 +797,10 @@ The workflow end to end, with approval memory, is in [merge policies]({{< relref
 With `policyManagement.stage: manage` (the default; merge policy stage 6), the **Policies** pages show each
 class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
 [tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
-on the script's fixtures), read through the repository's App connection over the last 180 days and
+on the script's fixtures) with two differences: a decision is clean only when a maintainer merged the
+pull request themselves, where the script counts every merge at the judged head but the merger App's,
+and it counts only when it was recorded under the class as it is now or a tighter one. It is
+read through the repository's App connection over the last 180 days and
 cached 10 minutes. The page never waits on it: the policy file and the default branch are read on
 the request, the evidence off it.
 
@@ -810,15 +816,15 @@ Each class's evidence:
 
 | Field | Source |
 |---|---|
-| clean | Shadow decisions merged unchanged at the head their would-arm comment judged |
+| clean | Shadow decisions a maintainer merged unchanged at the head their would-arm comment judged |
 | bad | Mature, conclusive merges of the class reverted (not a drill), followed up or regressed |
 | immature, pending | Merges younger than the class's `followUpWindow`; mature ones with no verdict yet |
 | bound, ladder | Clopper-Pearson 95% upper bound on bad; the 29/46/61 widening steps, reported only |
 | reviewers | Per reviewer model, merged unchanged against changed |
-| drill | `passed` when a `factory/drill` revert of one of the class's pull requests merged; `open`; `none` |
+| drill | `passed` when a `factory/drill` revert of any pull request of the repository merged, so one drill covers every class; `open` while one of the class's own is open; `none` |
 
-A class is eligible with at least `mergeGuardrails.minPromotionEvidence` agreed decisions (20, the `clean` count), no
-bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
+A class is eligible with enough agreed decisions (the `clean` count: 20, or 5 for a policy with
+`evidence: low`), no bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
 and records the request in `policy_promotions` with that evidence, its threshold and the requester.
 Where the bindings live decides the rest:
 

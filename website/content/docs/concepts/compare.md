@@ -16,10 +16,10 @@ All five run coding agents on Kubernetes. We read the other four projects' docum
 
 ## Choose Maku when
 
-- **You want agents to earn auto-merge one change class at a time.** Maku runs merge policies in shadow mode while you still merge, scores what it would have merged beside what your team did, and lets you promote each change class (file patterns, diff bounds, required checks) once its track record holds — and pauses that class again if reverts repeat.
+- **You want agents to earn auto-merge one change class at a time.** Maku runs merge policies in shadow mode while you still merge, scores what it would have merged beside what your team did, and lets you promote each change class (file patterns, diff bounds, required checks) once its track record holds — and pauses that class again: after one revert by default, and your team sets the number.
 - **You want hard isolation and zero secrets inside agent pods.** Public runs start in gVisor and internal runs in microVMs by default, behind default-deny egress. Provider API keys stay in the model gateway, GitHub tokens are minted per run and role, a separate merger App keeps an agent from merging its own pull request, and agent pull requests cannot edit `.github/maku.yaml`.
 - **You want mid-run dollar caps, not after-the-fact alerts.** Budgets enforce dollar limits per run, task, person and day at the gateway, refusing the next call before a runaway loop burns through quota.
-- **You want multi-stage review and a log you can audit.** Tasks move through separate scoper, implementer and reviewer stages in one live room (web, command line or Slack), backed by an append-only PostgreSQL log and [the public record]({{< relref "/docs/concepts/record.md" >}}) of how Maku runs on itself, bad months included.
+- **You want multi-stage review and a log you can audit.** Tasks move through separate scoper, implementer and reviewer stages in one live web room, with short updates in Slack, backed by an append-only PostgreSQL log and [the public record]({{< relref "/docs/concepts/record.md" >}}) of how Maku runs on itself, bad months included.
 
 ## Choose another one if
 
@@ -38,6 +38,12 @@ These run the service for you. Several let the work happen on your machines, but
 GitHub Agentic Workflows is [open source under MIT](https://github.com/github/gh-aw/blob/a3eaac6c29196f420eb4e52e731e67927c5bae26/LICENSE); it runs on GitHub Actions.
 
 GitHub's **Agent Merge** has a similar name and a different job. It fixes failing checks, conflicts and review comments so that a pull request can be merged. It does not decide which types of change may merge without you.
+
+## If you only want the merge gate
+
+Two products judge pull requests and write no code. If you already have agents you like and only want to decide which of their changes merge without you, start there: Maku's gate comes with the rest of the factory.
+
+{{< compare "gate" "Merge gates compared" >}}
 
 ## How this page is checked
 

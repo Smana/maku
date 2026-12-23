@@ -26,6 +26,7 @@ UNPRICED = re.compile(r"^Spent: [0-9.]+ ?[kM]? tokens", re.M)
 RECORD = re.compile(r"agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+) decision=shadow:shadow_would_arm")
 REVERT_OF = "factory/revert-of:#"
 AUTO = "factory/auto-merged:"
+APPROVED = "factory/approved-merge"
 
 
 def gh(path):
@@ -46,20 +47,57 @@ def labels(pr):
     return [label["name"] for label in pr["labels"]]
 
 
-def read(repo, since):
+def auto_merged(p):
+    """The policies under which Maku merged p itself."""
+    return [name[len(AUTO):] for name in labels(p) if name.startswith(AUTO)]
+
+
+def decided(p, body):
+    """The judged head by policy, for a merged pull request Maku did not merge alone."""
+    auto = auto_merged(p)
+    return {policy: head for head, policy in RECORD.findall(body) if policy not in auto}
+
+
+def by_person(repo, p):
+    """Whether a person merged p, or approved the very commit that was merged, before it was. A list of pull requests
+    does not say who merged, so each one is read. Stops the run when GitHub names nobody and no person
+    approved that commit: it is then neither a person's merge nor a bot's."""
+    def approved():
+        return any(r["state"] == "APPROVED" and r["user"] and r["user"]["type"] == "User" and r["commit_id"] == p["head"]["sha"]
+                   and r["submitted_at"] <= p["merged_at"]
+                   for r in gh(f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100"))
+
+    if APPROVED in labels(p) or auto_merged(p):  # Maku merged it, so only an approval is a person's
+        return approved()
+    path = f"repos/{repo}/pulls/{p['number']}"
+    by = gh(path)[0].get("merged_by")
+    if by and by["type"] == "User" or approved():
+        return True
+    if not by:
+        raise SystemExit(f"gh api {path}: GitHub does not say who merged it")
+    return False
+
+
+def read(repo, src):
     if gh(f"repos/{repo}")[0]["private"]:
         raise SystemExit(f"{repo} is private: the record reads public repositories only")
+    since = src["since"]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         pulls = pool.submit(gh, f"repos/{repo}/pulls?state=all&sort=created&direction=desc&per_page=100")
         comments = pool.submit(gh, f"repos/{repo}/issues/comments?since={since}T00:00:00Z&per_page=100")
-        return [p for p in pulls.result() if p["created_at"][:10] >= since], comments.result()
-
-
-def summarise(repo, pulls, comments, src):
-    own = [c for c in comments if c["user"] and c["user"]["login"] == src["factory"]]
+        pulls = [p for p in pulls.result() if p["created_at"][:10] >= since]
+        own = [c for c in comments.result() if c["user"] and c["user"]["login"] == src["factory"]]
     by_number = {}
     for c in sorted(own, key=lambda c: (c["created_at"], c["id"])):
         by_number.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c["body"])
+    judged = [p for p in pulls
+              if p["merged_at"] and (auto_merged(p) or decided(p, "\n".join(by_number.get(p["number"], []))))]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        people = dict(zip([p["number"] for p in judged], pool.map(lambda p: by_person(repo, p), judged)))
+    return pulls, by_number, people
+
+
+def summarise(repo, pulls, by_number, people, src):
     prs = {p["number"]: p for p in pulls}
     written = [p for p in pulls if p["user"]["login"] == src["agents"]]
     drills = {n for n, p in prs.items() if "factory/drill" in labels(p)}
@@ -72,24 +110,23 @@ def summarise(repo, pulls, comments, src):
 
     def row(policy):
         return policies.setdefault(policy, {"repository": repo, "policy": policy, "agreed": 0, "changed": 0,
-                                            "unattended": 0, "drills": 0, "reverted": 0})
+                                            "by_bot": 0, "unattended": 0, "drills": 0, "reverted": 0})
     for n, p in prs.items():
         if not p["merged_at"]:
             continue
-        auto = [name[len(AUTO):] for name in labels(p) if name.startswith(AUTO)]
-        for policy in auto:
+        for policy in auto_merged(p):
             r = row(policy)
             if n in drills or reverts.get(n) is True:
                 r["drills"] += 1
-            else:
+            elif not people[n]:  # an approved one is in no column, not even "reverted"
                 r["unattended"] += 1
                 r["reverted"] += n in reverts
-        newest = {}
-        for body in by_number.get(n, []):
-            newest.update({policy: head for head, policy in RECORD.findall(body)})
-        for policy, head in newest.items():
-            if policy not in auto:
-                row(policy)["agreed" if p["head"]["sha"] == head else "changed"] += 1
+        for policy, head in decided(p, "\n".join(by_number.get(n, []))).items():
+            same = p["head"]["sha"] == head
+            if people[n]:
+                row(policy)["agreed" if same else "changed"] += 1
+            elif same and APPROVED not in labels(p) and not auto_merged(p):
+                row(policy)["by_bot"] += 1
     ends = []
     for n, bodies in by_number.items():
         closing = [b for b in bodies if END.search(b)]
@@ -101,7 +138,8 @@ def summarise(repo, pulls, comments, src):
     return {
         "repository": {"name": repo, "merged": sum(bool(p["merged_at"]) for p in written),
                        "closed": sum(p["state"] == "closed" and not p["merged_at"] for p in written),
-                       "approved": sum("factory/approved-merge" in labels(p) and bool(p["merged_at"]) for p in written)},
+                       "approved": sum(bool(p["merged_at"]) and (APPROVED in labels(p) or bool(auto_merged(p)) and people[p["number"]])
+                                       for p in written)},
         "policies": [policies[k] for k in sorted(policies)],
         "ends": ends,
     }
@@ -128,7 +166,7 @@ def main():
         src = json.load(f)
     today = os.environ.get("TODAY") or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        data = list(pool.map(lambda r: read(r, src["since"]), src["repositories"]))
+        data = list(pool.map(lambda r: read(r, src), src["repositories"]))
     parts = [summarise(r, *d, src) for r, d in zip(src["repositories"], data)]
     entry = {"month": today[:7], "collected": today, "since": src["since"],
              "repositories": [p["repository"] for p in parts],

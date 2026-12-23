@@ -7,10 +7,10 @@ A null figure prints as "not measured", never as 0. */ -}}
 {{- else if eq $part "policies" -}}
 <div class="maku-table" role="region" aria-label="Merge decisions by type of change" tabindex="0">
 <table class="maku-record">
-<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">Merged alone</th><th scope="col">Of those, reverted</th><th scope="col">In shadow: merged as judged</th><th scope="col">In shadow: changed first</th><th scope="col">Drills</th></tr></thead>
+<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">Merged alone</th><th scope="col">Of those, reverted</th><th scope="col">In shadow: merged as judged</th><th scope="col">In shadow: changed first</th><th scope="col">In shadow: merged by a bot</th><th scope="col">Drills</th></tr></thead>
 <tbody>
 {{- range $m.policies }}
-<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ .unattended }}</td><td>{{ .reverted }}</td><td>{{ .agreed }}</td><td>{{ .changed }}</td><td>{{ .drills }}</td></tr>
+<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ .unattended }}</td><td>{{ .reverted }}</td><td>{{ .agreed }}</td><td>{{ .changed }}</td><td>{{ .by_bot }}</td><td>{{ .drills }}</td></tr>
 {{- end }}
 </tbody></table></div>
 {{- else if eq $part "repositories" -}}

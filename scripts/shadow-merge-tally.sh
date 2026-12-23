@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shadow-merge-tally.sh: the replayable count behind the live auto-merge gate (v2 D3, G4).
 #
-# A shadow decision is "merged unchanged" when a maintainer merged the pull request at the head
-# its last would-arm comment judged (`event=would-arm-<n> head=<sha>`, D2). Only the factory's
+# A shadow decision is "merged unchanged" when the pull request was merged, by anyone but the merger
+# App, at the head its last would-arm comment judged (`event=would-arm-<n> head=<sha>`, D2). Only the factory's
 # own comments count. Comments from before D2 carry no head and never count.
 #
 #   scripts/shadow-merge-tally.sh --class docs-links [--repo Smana/cloud-native-ref]
@@ -29,8 +29,9 @@
 # --author names who opened the pull requests (default app/ogenki-agents, the factory's agents App).
 # An adopted class's are Renovate's: scripts/shadow-merge-tally.sh --class deps-patch --author app/renovate.
 # Its would-arm comments (WouldArmAdopted) carry the same head= marker, so the count is the same.
-# For an adopted class merged_unchanged is Renovate's own automerge of the judged head, not a
-# maintainer's judgement: the evidence for going live is --outcomes.
+# For an adopted class merged_unchanged includes Renovate's own automerge of the judged head, which is
+# nobody's judgement. The factory counts only what a maintainer merged toward going live. --outcomes
+# reads what became of the merges, which the factory watches only for a policy that declares monitor.
 #
 #   scripts/shadow-merge-tally.sh --class dead-links --outcomes --since 2026-08-01 [--window 168h] [--budget 0.10]
 #

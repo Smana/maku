@@ -17,8 +17,6 @@ import (
 	makucli "github.com/Smana/maku/internal/maku"
 )
 
-const policyInitPrePushHook = "maku policy check --committed"
-
 var (
 	policyInitCatalog = []string{"docs-links", "docs", "deps-patch"}
 	policyInitNameRE  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`)
@@ -31,13 +29,12 @@ func (p *patternList) String() string     { return strings.Join(*p, ",") }
 func (p *patternList) Set(v string) error { *p = append(*p, v); return nil }
 
 type policyInitResult struct {
-	Repository  string               `json:"repository,omitempty"`
-	Factory     string               `json:"factory"`
-	Binding     config.Binding       `json:"binding"`
-	YAML        string               `json:"yaml"`
-	Backtest    *policyview.Backtest `json:"backtest,omitempty"`
-	Summary     string               `json:"summary,omitempty"`
-	PrePushHook string               `json:"prePushHook"`
+	Repository string               `json:"repository,omitempty"`
+	Factory    string               `json:"factory"`
+	Binding    config.Binding       `json:"binding"`
+	YAML       string               `json:"yaml"`
+	Backtest   *policyview.Backtest `json:"backtest,omitempty"`
+	Summary    string               `json:"summary,omitempty"`
 }
 
 // policyInit is `maku policy init`: prints one shadow binding from a catalogue policy or a
@@ -101,13 +98,12 @@ func (r Maku) policyInit(ctx context.Context, args []string) error {
 
 	if *asJSON {
 		return writePolicyJSON(r.Out, policyInitResult{
-			Repository:  repo,
-			Factory:     factoryName,
-			Binding:     binding,
-			YAML:        string(raw),
-			Backtest:    bt,
-			Summary:     summary,
-			PrePushHook: policyInitPrePushHook,
+			Repository: repo,
+			Factory:    factoryName,
+			Binding:    binding,
+			YAML:       string(raw),
+			Backtest:   bt,
+			Summary:    summary,
 		})
 	}
 
@@ -119,8 +115,7 @@ func (r Maku) policyInit(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	_, err = fmt.Fprintf(r.Out, "# Pre-push hook: %s\n", policyInitPrePushHook)
-	return err
+	return nil
 }
 
 func buildInitBinding(from, name string, files []string) (config.Binding, error) {

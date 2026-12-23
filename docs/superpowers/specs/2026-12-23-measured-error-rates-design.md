@@ -70,9 +70,11 @@ Three consequences in the code:
 | | Today | After |
 |---|---|---|
 | Promotion | 5 or 20 agreements, no bad outcome, one drill | The same |
-| A bad outcome | Blocks promotion; repeated, pauses the type | The same |
+| A bad outcome | Blocks promotion; one revert pauses the type by default | The same |
 | The 10% budget | Shown | Shown next to both rates. **It gates nothing** |
 | Unattended merges by Renovate | Counted by nobody as agreement in the gate; counted as agreement on the public page | Outcome only, everywhere |
+
+**Amended 2026-12-23, owner's decision.** Once the evidence and promotion design (#1118, EP3) is built, a bad outcome **restarts the count** of agreements instead of blocking promotion. It can still pause the type. Until then, it blocks as described here. The same design removes `shadow-merge-tally.sh` (EP12) after the plans that extend it are merged, if its replacement gives the same figures.
 
 People grant, outcomes remove. 29 quiet merges with none bad would bring a worst case under 10%, and that alone still promotes nothing.
 
