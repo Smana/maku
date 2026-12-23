@@ -164,9 +164,10 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
   --arg replay "$replay" --arg strictness "$strictness" --argjson reverts "$(reverts_of)" "$revert_defs"'
   # The decision record (AM8) of --class, or null. Unread counts are "-". A comment holds one
   # marker line per policy (MR1): the decision'"'"'s, then each shadow policy that held.
-  # The record of a merge a maintainer approved is their decision, not the gate'"'"'s: it is left out.
-  def records: [capture("agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")
-    | select(.v != "arm" or .r != "maintainer_approved")];
+  # A maintainer_approved record (arm: or human:) says a person decided, not the gate: records leaves
+  # it out. allrecords is every line, for which policy a comment'"'"'s decision is about.
+  def allrecords: [capture("agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")];
+  def records: [allrecords[] | select(.r != "maintainer_approved")];
   def record: [records[] | select(.class == $class)] | first;
   # A would-merge of --class: a would-arm comment naming it, or its shadow line beside another
   # policy'"'"'s decision (MR1).
@@ -204,7 +205,7 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
               | if $d == null or $d.class != $class then null else
                   # A hand-off is never an arm: it takes the reason its event names. A shadow line
                   # beside the decision (MR1) is that policy'"'"'s own would-merge, not the hand-off.
-                  (if ($dc.body | records | first | .class) == $class then
+                  (if ($dc.body | allrecords | first | .class) == $class then
                      [$dc.body | capture("event=human-(?<r>[a-z_]+)-[0-9]+")] | first else null end) as $ho
                   | $d + (if $ho != null then {v: "human", r: $ho.r} else {} end)
                        + {unchanged: ($pr.headRefOid == $d.head and ((($pr.mergedBy.login // "") | login) != $merger))}

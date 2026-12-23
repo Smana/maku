@@ -266,6 +266,29 @@ func TestAnApprovedMergesOwnRecordHidesNoJudgement(t *testing.T) {
 	}
 }
 
+// An adopted class's hand-off to a maintainer who had already approved reads human:maintainer_approved:
+// a person decided there, so it hides no earlier judgement either.
+func TestAHandOffToAnApproverHidesNoJudgement(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}}
+	handOff := factoryComment(2, recordLine("a1", "docs", "human:maintainer_approved"))
+	for name, c := range map[string]struct {
+		first                             string
+		agreed, refused, refusedUnchanged int
+	}{
+		"after a would-merge": {"shadow:shadow_would_arm", 1, 0, 0},
+		"after a refusal":     {"human:patch_too_large", 0, 1, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "Smana"},
+				Comments: []Comment{factoryComment(1, recordLine("a1", "docs", c.first)), handOff}}
+			got := Shadow([]PR{p}, nil, "docs", repo, l)
+			if got.MergedUnchanged != c.agreed || got.Refused != c.refused || got.RefusedMergedUnchanged != c.refusedUnchanged {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
 // The gate would have merged the commit Renovate merged, whichever way it said so: the older
 // would-arm comment with no record, or a live policy's arm:armed record.
 func TestTheGatesEarlierWaysOfSayingReadyCount(t *testing.T) {

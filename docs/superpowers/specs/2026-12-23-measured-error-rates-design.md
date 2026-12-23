@@ -173,7 +173,8 @@ This does not reopen decision 9 of [2026-11-26](2026-11-26-merge-policy-correctn
 | The merge commit's CI is gone (GitHub archives old checks) | No failing check and no passing one: `inconclusive` |
 | The later-fix search fails, or stays truncated on a single hour | No comment; retried the next day. Never read as "no fix" |
 | Two leaders overlap during a handover | The comment is searched for by its marker before it is posted |
-| A person's approval was dismissed or is on an older commit | Not an agreement, not an outcome: a merge on a maintainer's approval is never "without a person" |
+| A person's approval is on an older commit, was given after the merge, or was dismissed, and the merge is labelled `factory/approved-merge` | Not an agreement, not an outcome: a labelled merge is never "without a person" |
+| The same, and the merge is the merger App's without that label | Not an agreement. Nobody decided at the merged commit, so it stays an outcome |
 | `gh` cannot read a pull request's reviews while collecting the record | The script stops. It never writes a partial month |
 
 ## Acceptance

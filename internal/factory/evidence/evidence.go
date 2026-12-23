@@ -182,13 +182,13 @@ type classRecord struct {
 }
 
 // newestRecord is the newest record for class in which the gate judged, wherever it sits in a
-// comment's per-policy lines. The record of a merge a maintainer approved (arm:maintainer_approved)
-// is their decision, not the gate's, so it hides no earlier one.
+// comment's per-policy lines. A maintainer_approved record (arm: or human:) says a person decided,
+// not the gate, so it hides no earlier one.
 func newestRecord(p PR, class, factory string) *classRecord {
 	comments := own(p, factory, record)
 	for i := len(comments) - 1; i >= 0; i-- {
 		for _, m := range record.FindAllStringSubmatch(comments[i].Body, -1) {
-			if m[2] == class && (m[3] != "arm" || m[4] != "maintainer_approved") {
+			if m[2] == class && m[4] != "maintainer_approved" {
 				return &classRecord{comment: comments[i], marker: m[0], match: m}
 			}
 		}

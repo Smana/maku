@@ -66,6 +66,17 @@ expect_line='strictness: refused=2 refused_merged_unchanged=0'
 out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness | tail -1)
 if [ "$out" != "$expect_line" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$expect_line"; exit 1; fi
 
+# A hand-off to a maintainer who had already approved (human:maintainer_approved) hides neither the
+# would-merge nor the refusal before it: the maintainer's merge at that head counts.
+byhand() { printf '{"number":%s,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"Smana"},"comments":[%s,%s]}' "$1" "$(rec 2026-10-01T00:00:00Z "$2")" "$(rec 2026-10-01T01:00:00Z human:maintainer_approved)"; }
+printf '[%s,%s]' "$(byhand 1 shadow:shadow_would_arm)" "$(byhand 2 human:patch_too_large)" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness)
+want='#1 merged_unchanged
+merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0
+reviewer none: merged_unchanged=1 changed=0
+strictness: refused=1 refused_merged_unchanged=1'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
 # --author reads another opener's pull requests: Renovate's, judged by WouldArmAdopted comments.
 cat > "$tmp/gh-adopted" <<EOF3
 #!/usr/bin/env bash
