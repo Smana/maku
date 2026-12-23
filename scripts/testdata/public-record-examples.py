@@ -4,7 +4,9 @@
 internal/factory/evidence/testdata/examples.json: one JSON line [agreed, changed, wrong] per example, wrong null
 when a history is unread. The examples are given to it in GitHub's shapes.
 
-    python3 scripts/testdata/public-record-examples.py EXAMPLES
+    python3 scripts/testdata/public-record-examples.py EXAMPLES [folded]
+
+folded puts a pull request's decisions in one comment kept up to date, not in a comment each.
 """
 import importlib.util
 import json
@@ -45,7 +47,7 @@ def text(of):
     return f"Reverts o/r#{of}" if of else "x"
 
 
-def count(ex):
+def count(ex, folded):
     pulls, comments, reviews, merged, history = [], [], {}, {}, {}
     for p in ex["pulls"]:
         n, names = p["number"], p.get("labels") or []
@@ -53,10 +55,14 @@ def count(ex):
                       "merged_at": p.get("merged"), "head": {"sha": p["head"], "ref": "x"}, "labels": [{"name": name} for name in names]})
         for at in dict.fromkeys(r["at"] for r in p["records"]):
             by = [r for r in p["records"] if r["at"] == at]
+            body = "\n\n".join(f"<!-- agent-factory-decision head={r['head']} class={r.get('policy') or 'docs'} decision={r['decision']} "
+                               f"files=1/0 at={r['at']} proof=passed -->" for r in by)
+            author = by[0].get("by") or "factory[bot]"
+            if folded and comments and comments[-1]["issue_url"].endswith(f"/{n}") and comments[-1]["user"]["login"] == author:
+                comments[-1]["body"] += "\n<!-- agent-factory scope=task event=decided-1 -->\n- next\n" + body
+                continue
             comments.append({"id": len(comments), "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": at,
-                             "user": {"login": by[0].get("by") or "factory[bot]"}, "body": "\n\n".join(
-                                 f"<!-- agent-factory-decision head={r['head']} class={r.get('policy') or 'docs'} decision={r['decision']} "
-                                 f"files=1/0 at={r['at']} proof=passed -->" for r in by)})
+                             "user": {"login": author}, "body": body})
         comments += [{"id": len(comments) + i, "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": p["merged"],
                       "user": {"login": "factory[bot]"}, "body": f"x\n\n<!-- agent-factory scope=x event=follow-up-{later} -->"}
                      for i, later in enumerate(p.get("followUps") or [])]
@@ -93,4 +99,4 @@ def count(ex):
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as f:
         for example in json.load(f):
-            print(json.dumps(count(example)))
+            print(json.dumps(count(example, "folded" in sys.argv[2:])))

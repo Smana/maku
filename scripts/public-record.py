@@ -179,11 +179,11 @@ def newest_records(bodies):
             if reason != "maintainer_approved":
                 newest.setdefault(policy, (head, (kind, reason)))
     for body in reversed(bodies):
-        would = WOULD_ARM.search(body)
+        would = WOULD_ARM.findall(body)
         if would:
             policy = WOULD_CLASS.search(body)
             if policy:
-                newest.setdefault(policy[1], (would[1], WOULD_MERGE[0]))
+                newest.setdefault(policy[1], (would[-1], WOULD_MERGE[0]))
             break
     return newest
 

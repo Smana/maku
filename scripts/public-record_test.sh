@@ -269,15 +269,18 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
 
-# The shared examples: the same pull requests give the same counts in Go. A wrong call nobody can rule out is null.
+# The shared examples: the same pull requests give the same counts in Go, with a comment per decision
+# and with one comment kept up to date. A wrong call nobody can rule out is null.
 examples=internal/factory/evidence/testdata/examples.json
+for mode in separate folded; do
 i=0
 while read -r got; do
   expect "$got" "$(jq -c --argjson i "$i" '.[$i].want | [.agreed // 0, .changed // 0, if .unread then null else .wrong // 0 end]' "$examples")" \
-    "$(jq -r --argjson i "$i" '.[$i].name' "$examples")"
+    "$(jq -r --argjson i "$i" '.[$i].name' "$examples"), $mode"
   i=$((i + 1))
-done < <(python3 scripts/testdata/public-record-examples.py "$examples" 2>/dev/null | jq -c .)
+done < <(python3 scripts/testdata/public-record-examples.py "$examples" "$mode" 2>/dev/null | jq -c .)
 expect "$i" "$(jq length "$examples")" "every shared example is counted"
+done
 
 # The breaker's reader of the same sentence (internal/factory/evidence) runs these cases too.
 python3 -B - <<'PY'

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 )
 
@@ -235,6 +236,9 @@ type classRecord struct {
 	comment Comment
 	marker  string
 	match   []string
+	// handOff is why the decision went to a person, by the event that carried it: on the deciding
+	// policy's record only.
+	handOff string
 }
 
 // newestRecord is the newest record for class in which the gate judged, wherever it sits in a
@@ -243,9 +247,17 @@ type classRecord struct {
 func newestRecord(p PR, class, factory string) *classRecord {
 	comments := own(p, factory, record)
 	for i := len(comments) - 1; i >= 0; i-- {
-		for _, m := range slices.Backward(record.FindAllStringSubmatch(comments[i].Body, -1)) {
-			if m[2] == class && m[4] != "maintainer_approved" {
-				return &classRecord{comment: comments[i], marker: m[0], match: m}
+		for _, e := range slices.Backward(decision.Entries(comments[i].Body)) {
+			for j, r := range slices.Backward(e.Records) {
+				m := record.FindStringSubmatch(r)
+				if m == nil || m[2] != class || m[4] == "maintainer_approved" {
+					continue
+				}
+				out := &classRecord{comment: comments[i], marker: m[0], match: m}
+				if h := handOff.FindStringSubmatch(e.Event); h != nil && j == 0 {
+					out.handOff = h[1]
+				}
+				return out
 			}
 		}
 	}
@@ -677,10 +689,8 @@ func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 	}
 	m := r.match
 	verdict, reason := m[3], m[4]
-	if first := record.FindStringSubmatch(r.comment.Body); first != nil && first[2] == class {
-		if h := handOff.FindStringSubmatch(r.comment.Body); h != nil {
-			verdict, reason = "human", h[1]
-		}
+	if r.handOff != "" {
+		verdict, reason = "human", r.handOff
 	}
 	if verdict != "human" || !slices.Contains(strictRows, reason) {
 		return

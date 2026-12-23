@@ -832,8 +832,16 @@ func marker(class, head, verdict, hash string) string {
 var people = Logins{Factory: "factory[bot]", Merger: "merger[bot]", Maintainers: []string{"Smana"}}
 
 // The examples scripts/public-record_test.sh reads too: the promotion count and the public record
-// say the same words of the same pull requests. toward is the count since the last wrong call.
+// say the same words of the same pull requests, with a comment per decision and with one comment kept
+// up to date. toward is the count since the last wrong call.
 func TestSharedExamples(t *testing.T) {
+	for name, folded := range map[string]bool{"a comment each": false, "one comment": true} {
+		t.Run(name, func(t *testing.T) { sharedExamples(t, folded) })
+	}
+}
+
+func sharedExamples(t *testing.T, folded bool) {
+	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "examples.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -904,9 +912,16 @@ func TestSharedExamples(t *testing.T) {
 				pr.Labels, pr.LabelEvents = labelled(p.Labels, p.Events, p.Merged)
 				for _, r := range p.Records {
 					c := Comment{Author: Actor{Login: who[r.By]}, CreatedAt: r.At, Body: marker(cmp.Or(r.Policy, "docs"), r.Head, r.Decision, hash)}
-					if n := len(pr.Comments); n > 0 && pr.Comments[n-1].CreatedAt.Equal(r.At) { // one comment
-						pr.Comments[n-1].Body += "\n\n" + c.Body
-						continue
+					if n := len(pr.Comments); n > 0 {
+						last := &pr.Comments[n-1]
+						if last.CreatedAt.Equal(r.At) { // one comment
+							last.Body += "\n\n" + c.Body
+							continue
+						}
+						if folded && last.Author == c.Author {
+							last.Body += "\n<!-- agent-factory scope=task event=decided-1 -->\n- next\n" + c.Body
+							continue
+						}
 					}
 					pr.Comments = append(pr.Comments, c)
 				}
@@ -1221,5 +1236,27 @@ func TestOutcomes(t *testing.T) {
 				t.Fatalf("got  %+v\nwant %+v", got, want)
 			}
 		})
+	}
+}
+
+// A comment kept up to date holds several decisions: the last record of a policy counts, and a
+// hand-off's reason is that decision's own, not an earlier one's.
+func TestTheLastDecisionOfACommentCounts(t *testing.T) {
+	event := func(key string) string { return "\n<!-- agent-factory scope=task event=" + key + " -->\n" }
+	handOff := marker("docs", "aaa", "arm:armed", "") + event("human-patch_too_large-1")
+	would := marker("docs", "bbb", "shadow:shadow_would_arm", "") + event("would-arm-1 head=bbb paused=false capped=false")
+	beside := marker("links", "bbb", "human:holdout_red", "") + "\n" + marker("docs", "bbb", "shadow:shadow_would_arm", "") + event("human-holdout_red-1")
+	for name, tc := range map[string]struct {
+		body            string
+		agreed, refused int
+	}{
+		"held last":                       {handOff + would, 1, 0},
+		"refused last":                    {would + handOff, 0, 1},
+		"beside another policy's refusal": {handOff + beside, 1, 0},
+	} {
+		pr := PR{Number: 1, HeadRefOid: "bbb", MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{{Author: Actor{Login: people.Factory}, Body: tc.body}}}
+		if got := Shadow([]PR{pr}, nil, "docs", "o/r", people); got.MergedUnchanged != tc.agreed || got.Refused != tc.refused {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
