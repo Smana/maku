@@ -330,7 +330,8 @@ def summarise(repo, pulls, by_number, people, reviews, src):
         for policy, head in judgements(p, bodies).items():
             same = p["head"]["sha"] == head
             if who in ("person", "approved") or who == "bot-approved" and same:
-                row(policy)["undone" if n in reverted else "agreed" if same else "changed"] += 1
+                asked = head in asked_on(p, reviews.get(n, []), src)
+                row(policy)["undone" if n in reverted or same and asked else "agreed" if same else "changed"] += 1
         # A bot's own merge, which nobody approved, of a commit Maku would have merged.
         if not who and not auto_merged(p) and APPROVED not in labels(p) and n not in drilled and judged_ready(p, bodies):
             for name in labels(p):

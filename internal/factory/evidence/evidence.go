@@ -380,13 +380,16 @@ type Agreement struct {
 type ShadowTally struct {
 	// MergedUnchanged are the agreed decisions; Reverted the ones reverted since. Changed merged at
 	// another commit and Closed did not merge: neither costs the policy anything.
-	MergedUnchanged int        `json:"mergedUnchanged"`
-	Changed         int        `json:"changed"`
-	Closed          int        `json:"closed,omitempty"`
-	Reverted        int        `json:"reverted"`
-	AutoMerged      int        `json:"autoMerged"`
-	Drill           int        `json:"drill"`
-	Reviewers       []Reviewer `json:"reviewers"`
+	MergedUnchanged int `json:"mergedUnchanged"`
+	Changed         int `json:"changed"`
+	Closed          int `json:"closed,omitempty"`
+	Reverted        int `json:"reverted"`
+	// Requested merged unchanged after a maintainer requested changes on that very commit: a wrong call,
+	// so no agreement.
+	Requested  int        `json:"requested,omitempty"`
+	AutoMerged int        `json:"autoMerged"`
+	Drill      int        `json:"drill"`
+	Reviewers  []Reviewer `json:"reviewers"`
 	// Refused and RefusedMergedUnchanged are --strictness: the newest decisions a class row refused
 	// (approval records skipped, as newestRecord does),
 	// and those a human then merged unchanged at that head (the gate's too-strict side).
@@ -612,6 +615,8 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 			t.AutoMerged++
 		case undone:
 			t.Reverted++
+		case p.HeadRefOid == head && slices.ContainsFunc(requested(p, class, l), func(r Request) bool { return r.Commit == head }):
+			t.Requested++
 		case p.HeadRefOid == head:
 			t.MergedUnchanged++
 			r.MergedUnchanged++
@@ -928,7 +933,7 @@ func RepoDrilled(reverts []Revert, repo string) bool {
 // wrong call, every history read, and a passed drill: on one of its pull requests, or, repoDrilled, on
 // any of the repository's (RepoDrilled). now is the clock for the 28-day promotion pace and ETA.
 func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, minimum int, repoDrilled bool, now time.Time) Evidence {
-	agreement, outcome := NewRate(sh.MergedUnchanged, sh.Changed+sh.Reverted), NewRate(out.Unattended.Quiet, out.Unattended.Bad)
+	agreement, outcome := NewRate(sh.MergedUnchanged, sh.Changed+sh.Reverted+sh.Requested), NewRate(out.Unattended.Quiet, out.Unattended.Bad)
 	e := Evidence{Shadow: sh, Outcomes: out,
 		Immature: out.Merges - out.Mature, Pending: out.Inconclusive,
 		Bound: UpperBound(out.Bad, out.Conclusive), Budget: Budget, Minimum: minimum, Drill: DrillNone,

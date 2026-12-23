@@ -75,11 +75,11 @@
     "want": {"changed": 1, "wrong": 1}
   },
   {
-    "name": "a later approval does not take a request for changes back",
+    "name": "changes requested on the judged commit, then the same commit approved: a wrong call and no agreement",
     "pulls": [
       {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T08:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T10:00:00Z", "head": "a1", "decision": "arm:maintainer_approved", "policy": "-"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}]}
     ],
-    "want": {"agreed": 1, "wrong": 1, "toward": 1}
+    "want": {"wrong": 1}
   },
   {
     "name": "changes requested by someone else, or on a commit nobody judged",

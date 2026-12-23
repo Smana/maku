@@ -873,7 +873,7 @@ where `merge.fluxSource` is set, for example.
 | Its merge was reverted later, by Maku or with GitHub's **Revert** button | A **wrong call**, from when the revert merged. A drill is none |
 | The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict, the regression label or the fix's merge |
 | A person or a bot merged it, and the merge broke the main branch or needed a follow-up fix | No wrong call. A maintainer's merge stays agreed: revert it to say the policy was wrong |
-| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it. Dismissing the review erases it, when a maintainer does it |
+| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
 | Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
 
