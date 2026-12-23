@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package narrate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Smana/maku/internal/factory/decision"
+	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/forge/forgetest"
+)
+
+// decided is the narration of a decision on head, with a record for each "<policy> <verdict>:<reason>".
+func decided(key, head string, records ...string) Event {
+	body := key + " on " + head
+	for i, r := range records {
+		policy, dec, _ := strings.Cut(r, " ")
+		verdict, reason, _ := strings.Cut(dec, ":")
+		body += "\n\n" + decision.Marker(head, policy, verdict, reason, decision.Rows{At: time.Date(2026, 12, 23, 14, i, 0, 0, time.UTC)})
+	}
+	return Event{Key: key, Body: body}
+}
+
+func wouldMerge(head string) Event {
+	return decided("would-arm-0 head="+head+" paused=false capped=false", head, "docs shadow:shadow_would_arm")
+}
+
+func post(t *testing.T, f commentPoster, es ...Event) {
+	t.Helper()
+	for _, e := range es {
+		if err := (Narrator{Forge: f, Login: bot}).Post(t.Context(), task(), 12, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Twenty heads judged alike leave one comment: the newest decision in its words, the nineteen
+// before behind the fold, and twenty records, the newest last. A replay changes nothing.
+func TestOneDecisionCommentIsKeptUpToDate(t *testing.T) {
+	f := forgetest.NewFake()
+	for i := range 20 {
+		post(t, f, wouldMerge(fmt.Sprintf("%07x", i)))
+	}
+	post(t, f, wouldMerge(fmt.Sprintf("%07x", 3)), wouldMerge(fmt.Sprintf("%07x", 19)))
+	got := f.Comments(12)
+	if len(got) != 1 {
+		t.Fatalf("%d comments", len(got))
+	}
+	es := decision.Entries(got[0])
+	if len(es) != 20 {
+		t.Fatalf("%d decisions in %s", len(es), got[0])
+	}
+	for i, e := range es {
+		if len(e.Records) != 1 || !strings.Contains(e.Records[0], fmt.Sprintf("head=%07x ", i)) || !strings.Contains(e.Event, fmt.Sprintf("head=%07x ", i)) {
+			t.Fatalf("decision %d: %+v", i, e)
+		}
+	}
+	text, fold, _ := strings.Cut(got[0], "<details><summary>Earlier decisions</summary>")
+	if strings.TrimSpace(text) != "would-arm-0 head=0000013 paused=false capped=false on 0000013" ||
+		!strings.Contains(fold, "- 23 December 14:00 UTC, `0000000`: "+Reason("shadow_would_arm")+"\n") || strings.Contains(fold, "`0000013`:") {
+		t.Fatalf("%s", got[0])
+	}
+}
+
+func chatter(n int) []Event {
+	var es []Event
+	for i := range n {
+		es = append(es, Event{Key: fmt.Sprintf("reviewed-%d", i), Body: "Reviewed."})
+	}
+	return es
+}
+
+// GitHub notifies nobody of an edit, so a decision that starts to need a person, or needs one for
+// another reason, is a comment of its own, the one kept up to date from then on.
+func TestAPersonIsAskedInANewComment(t *testing.T) {
+	const person = "someone"
+	red := func(head string) Event { return decided("human-ci_red-1", head, "- human:ci_red") }
+	merged := decided("armed-1", "ccc", "docs arm:armed")
+	for _, tc := range []struct {
+		name  string
+		posts []Event
+		want  []int // decisions held by each comment
+	}{
+		{"the same need", []Event{wouldMerge("aaa"), wouldMerge("bbb")}, []int{2}},
+		{"another need", []Event{wouldMerge("aaa"), red("bbb"), wouldMerge("ccc"), wouldMerge("ddd")}, []int{1, 1, 2}},
+		{"a hand-off whose record says armed", []Event{merged, decided("human-not_mergeable-1", "ccc", "docs arm:armed")}, []int{1, 1}},
+		{"a wait that ran out in between", []Event{wouldMerge("aaa"), {Key: "ci-wait-expired-bbb", Body: "Waited."}, wouldMerge("ccc")}, []int{1, 0, 1}},
+		{"a comment the next ones may push out of reach", slices.Concat([]Event{wouldMerge("aaa")}, chatter(25), []Event{wouldMerge("bbb")}), append(append([]int{1}, make([]int, 25)...), 1)},
+		{"nobody any more", []Event{red("aaa"), merged}, []int{2}},
+		{"a comment that is no decision", []Event{wouldMerge("aaa"), {Key: "pr-opened", Body: "Opened."}, wouldMerge("bbb")}, []int{2, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := forgetest.NewFake()
+			f.SetComments(12, forge.Comment{ID: 900, Author: person, Body: wouldMerge("fff").Body})
+			post(t, f, tc.posts...)
+			var got []int
+			for _, c := range f.Comments(12)[1:] {
+				got = append(got, len(decision.Entries(c)))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("%v decisions, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A failed edit posts a new comment, once, whatever the failure: the thread is read back first, so an
+// edit that landed and still failed is found. A thread that cannot be read is tried again later.
+func TestAFailedDecisionEdit(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		lands         bool
+		editErr       error
+		readBack      error
+		comments, all int
+		retried       bool
+	}{
+		{name: "refused for good", editErr: &forge.PermanentError{Status: 404, Err: errors.New("gone")}, comments: 2, all: 2},
+		{name: "refused for now", editErr: errors.New("502"), comments: 2, all: 2},
+		{name: "landed, then failed", lands: true, editErr: errors.New("timeout"), comments: 1, all: 2},
+		{name: "GitHub is down", editErr: errors.New("502"), readBack: errors.New("502"), comments: 1, all: 1, retried: true},
+		{name: "landed, not read back", lands: true, readBack: errors.New("502"), comments: 1, all: 2, retried: true},
+		{name: "lost to another write", comments: 1, all: 1, retried: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &flakyForge{Fake: forgetest.NewFake()}
+			post(t, f, wouldMerge("aaa"))
+			f.fails, f.lands, f.editErr, f.readBack = true, tc.lands, tc.editErr, tc.readBack
+			tk := task()
+			err := (Narrator{Forge: f, Login: bot}).Post(t.Context(), tk, 12, wouldMerge("bbb"))
+			var refused *forge.PermanentError // drain drops a narration on one
+			if (err != nil) != tc.retried || errors.As(err, &refused) || (len(tk.Status.Narrated) == 0) != tc.retried {
+				t.Fatalf("%v, narrated %q", err, tk.Status.Narrated)
+			}
+			if got := f.Comments(12); len(got) != tc.comments || len(decision.Entries(strings.Join(got, "\n"))) != tc.all {
+				t.Fatalf("%q", got)
+			}
+			f.fails, f.readBack = false, nil
+			post(t, f, wouldMerge("bbb"))
+			if got := f.Comments(12); len(got) != tc.comments || len(decision.Entries(strings.Join(got, "\n"))) != 2 {
+				t.Fatalf("after a replay: %q", got)
+			}
+		})
+	}
+}
+
+// flakyForge fails an edit, or loses it, and then the read that follows.
+type flakyForge struct {
+	*forgetest.Fake
+	fails, lands, edited bool
+	editErr, readBack    error
+}
+
+func (f *flakyForge) EditComment(ctx context.Context, id int64, body string) error {
+	if !f.fails {
+		return f.Fake.EditComment(ctx, id, body)
+	}
+	f.edited = true
+	if f.lands {
+		if err := f.Fake.EditComment(ctx, id, body); err != nil {
+			return err
+		}
+	}
+	return f.editErr
+}
+
+func (f *flakyForge) RecentComments(ctx context.Context, n int) ([]forge.Comment, error) {
+	if f.edited && f.readBack != nil {
+		return nil, f.readBack
+	}
+	return f.Fake.RecentComments(ctx, n)
+}
+
+// Past the size GitHub takes, the oldest decisions go that evidence does not count: never a merge a
+// policy would have made, nor a policy's newest decision, even under an approval's record.
+func TestALongDecisionCommentDropsWhatEvidenceDoesNotCount(t *testing.T) {
+	f := forgetest.NewFake()
+	person := func(i int, records ...string) Event {
+		head := fmt.Sprintf("%07x", i)
+		return decided("human-patch_too_large-0 head="+head, head, records...)
+	}
+	post(t, f, person(0xddba11, "docs human:patch_too_large", "links shadow:shadow_would_arm"), person(0xddba12, "images human:patch_too_large"),
+		person(0xddba13, "images human:maintainer_approved"))
+	for i := range 300 {
+		post(t, f, person(i, "docs human:patch_too_large"))
+	}
+	got := f.Comments(12)
+	if len(got) != 1 || len(got[0]) > maxDecisionComment {
+		t.Fatalf("%d comments, the first of %d characters", len(got), len(got[0]))
+	}
+	es := decision.Entries(got[0])
+	if len(es) < 100 || len(es[0].Records) != 2 || !strings.Contains(es[1].Records[0], "head=0ddba12 ") || !strings.Contains(es[2].Records[0], "head=0ddba13 ") ||
+		!strings.Contains(es[len(es)-1].Records[0], fmt.Sprintf("head=%07x ", 299)) || strings.Contains(got[0], "head=0000000 ") {
+		t.Fatalf("%d decisions, the oldest %+v", len(es), es[:3])
+	}
+}
+
+// When evidence counts every decision a full comment holds, the next one starts a new comment and
+// none is lost.
+func TestAFullDecisionCommentIsFollowedByANewOne(t *testing.T) {
+	f := forgetest.NewFake()
+	for i := range 250 {
+		post(t, f, wouldMerge(fmt.Sprintf("%07x", i)))
+	}
+	n := 0
+	for _, c := range f.Comments(12) {
+		if len(c) > maxDecisionComment {
+			t.Fatalf("%d characters", len(c))
+		}
+		for _, e := range decision.Entries(c) {
+			if !strings.Contains(e.Records[0], fmt.Sprintf("head=%07x ", n)) {
+				t.Fatalf("decision %d is %s", n, e.Records[0])
+			}
+			n++
+		}
+	}
+	if n != 250 || len(f.Comments(12)) < 2 || len(f.Comments(12)) > 4 {
+		t.Fatalf("%d decisions in %d comments", n, len(f.Comments(12)))
+	}
+}
+
+// Every marker of a comment kept up to date starts its line, and the last line is the current
+// decision's event: the readers take no other.
+func TestEveryMarkerStartsItsLine(t *testing.T) {
+	f := forgetest.NewFake()
+	post(t, f, wouldMerge("aaa"), wouldMerge("bbb"), wouldMerge("ccc"))
+	got := f.Comments(12)[0]
+	for _, l := range strings.Split(got, "\n") {
+		if strings.Contains(l, "<!--") && !strings.HasPrefix(l, "<!--") {
+			t.Errorf("%q", l)
+		}
+	}
+	if !strings.HasSuffix(got, "\n"+Marker(task().Name, wouldMerge("ccc").Key)) {
+		t.Errorf("%s", got)
+	}
+}

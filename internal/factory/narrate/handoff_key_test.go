@@ -3,10 +3,11 @@
 package narrate
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 )
 
@@ -49,28 +50,34 @@ func TestAnAdoptedHandOffIsKeyedByItsHead(t *testing.T) {
 }
 
 // A hand-off posted under the old key is found again on its own head, by the record beside the old
-// marker, and hides no other head's.
+// marker, and hides no other head's: that one is written over it, and both records stay.
 func TestAHandOffPostedUnderTheOldKeyIsNotPostedAgain(t *testing.T) {
 	record := func(head string) string {
-		return "\n\n<!-- agent-factory-decision head=" + head + " class=deps-patch decision=human:proof_red reviewer=- -->"
+		return "<!-- agent-factory-decision head=" + head + " class=deps-patch decision=human:proof_red reviewer=- -->"
 	}
 	tk := handOffTask("adopt", headOne)
-	old := "waits" + record(headOne) + "\n\n" + Marker(tk.Name, "human-proof_red-0")
-	for head, posted := range map[string]bool{headOne: false, headTwo: true} {
-		f := forgetest.NewFake()
-		if err := f.Comment(t.Context(), 12, old); err != nil {
-			t.Fatal(err)
-		}
-		e := WaitingForHuman(tk, "proof_red").AtHead(tk, head)
-		e.Body += record(head)
+	old := "waits\n\n" + record(headOne) + "\n\n" + Marker(tk.Name, "human-proof_red-0")
+	f := forgetest.NewFake()
+	if err := f.Comment(t.Context(), 12, old); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		head string
+		want []string // the records, in order
+	}{{headOne, []string{headOne}}, {headTwo, []string{headOne, headTwo}}, {headOne, []string{headOne, headTwo}}, {headTwo, []string{headOne, headTwo}}} {
+		e := WaitingForHuman(tk, "proof_red").AtHead(tk, tc.head)
+		e.Body += "\n\n" + record(tc.head)
 		if err := (Narrator{Forge: f, Login: "ogenki-agent-factory[bot]"}).PostOnce(t.Context(), 12, tk.Name, e); err != nil {
 			t.Fatal(err)
 		}
-		if got := len(f.Comments(12)) > 1; got != posted {
-			t.Errorf("head %s: posted %v, want %v", head[:4], got, posted)
+		got := f.Comments(12)
+		var heads []string
+		for _, d := range decision.Entries(got[0]) {
+			head, _, _ := recordOf(d.Records[0])
+			heads = append(heads, head)
 		}
-		if posted && !strings.Contains(strings.Join(f.Comments(12)[1:], ""), record(head)) {
-			t.Errorf("no record of the new head: %q", f.Comments(12))
+		if len(got) != 1 || !slices.Equal(heads, tc.want) {
+			t.Errorf("head %s: %d comments, records of %v", tc.head[:4], len(got), heads)
 		}
 	}
 }

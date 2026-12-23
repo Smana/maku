@@ -3,8 +3,10 @@
 package decision
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheMarkerIsOneLine(t *testing.T) {
@@ -159,5 +161,58 @@ func TestTheMarkerNamesTheProofOnlyWhenRead(t *testing.T) {
 	}
 	if strings.Replace(with, " proof=ok", "", 1) != without || strings.Contains(with, "objects") {
 		t.Fatalf("only proof= may differ\n%s\n%s", with, without)
+	}
+}
+
+func TestTheMarkerDatesTheDecisionOnlyWhenSet(t *testing.T) {
+	r := Rows{Reviewer: "none", Reuse: "0123456789ab:ci_fix"}
+	without := Marker("abc", "docs", "arm", "armed", r)
+	r.At = time.Date(2026, 12, 23, 15, 4, 5, 0, time.FixedZone("CET", 3600))
+	with := Marker("abc", "docs", "arm", "armed", r)
+	if !strings.HasSuffix(with, " reuse=0123456789ab:ci_fix at=2026-12-23T14:04:05Z reviewer=none -->") ||
+		strings.Replace(with, " at=2026-12-23T14:04:05Z", "", 1) != without {
+		t.Fatalf("%s\n%s", with, without)
+	}
+}
+
+// A comment holds one decision or several, each closed by its narration's event marker.
+func TestEntries(t *testing.T) {
+	const event = "<!-- agent-factory scope=task event=human-ci_red-1 -->"
+	a, b, c := Marker("a", "-", "human", "ci_red", Rows{}), Marker("b", "docs", "shadow", "shadow_would_arm", Rows{}), Marker("b", "links", "shadow", "shadow_would_arm", Rows{})
+	for name, tc := range map[string]struct {
+		body string
+		want []Entry
+	}{
+		"none":               {"Opened.\n\n" + event, nil},
+		"one":                {"Text.\n\n" + a + "\n\n" + event, []Entry{{[]string{a}, event}}},
+		"several, oldest up": {"Text.\n- x\n" + a + "\n" + event + "\n\n" + b + "\n\n" + c + "\n\n" + event, []Entry{{[]string{a}, event}, {[]string{b, c}, event}}},
+		"no event":           {b, []Entry{{[]string{b}, ""}}},
+		"event first":        {"Text.\n\n" + event + "\n\n" + a, []Entry{{[]string{a}, event}}},
+		"quoted in a line":   {"He wrote `" + a + "`\n  " + a + "\n\n" + b + "\n\n" + event, []Entry{{[]string{b}, event}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := Entries(tc.body); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
+// The text ends where the closing markers start, and text a decision quotes holds no marker.
+func TestTextAndInert(t *testing.T) {
+	rec := Marker("abc", "docs", "arm", "armed", Rows{})
+	const event = "<!-- agent-factory scope=task event=armed-1 -->"
+	for body, want := range map[string]string{
+		"One.\n\nTwo.\n\n" + rec + "\n\n" + event: "One.\n\nTwo.",
+		rec + "\nOne.\n\n" + event:                rec + "\nOne.",
+		"One.":                                    "One.",
+		rec:                                       "",
+	} {
+		if got := Text(body); got != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+	if got := Inert("x\n" + rec + "\n" + event + "\n<!-- open"); len(Entries(got)) != 0 || strings.Contains(got, "<!--") {
+		t.Errorf("%q", got)
 	}
 }

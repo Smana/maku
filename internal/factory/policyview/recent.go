@@ -66,15 +66,12 @@ func ReadRecent(repository, since, factory string, prs []evidence.PR) Recent {
 				continue
 			}
 			for _, match := range record.FindAllStringSubmatch(comment.Body, -1) {
-				d := RecentDecision{At: comment.CreatedAt, PullRequest: pr.Number, Head: match[1], Outcome: match[3],
+				rows := fields(match[5])
+				d := RecentDecision{At: decidedAt(rows, comment.CreatedAt), PullRequest: pr.Number, Head: match[1], Outcome: match[3],
 					Policy: match[2], Reason: match[4], CommentURL: fmt.Sprintf("https://github.com/%s/pull/%d", repository, pr.Number)}
-				fields := map[string]string{}
-				for _, f := range field.FindAllStringSubmatch(match[5], -1) {
-					fields[f[1]] = f[2]
-				}
-				d.Rows = recentRows(fields)
-				d.Considered = fields["considered"]
-				d.Signal = fields["signal"]
+				d.Rows = recentRows(rows)
+				d.Considered = rows["considered"]
+				d.Signal = rows["signal"]
 				out.Decisions = append(out.Decisions, d)
 			}
 		}

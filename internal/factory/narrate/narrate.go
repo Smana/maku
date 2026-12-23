@@ -20,6 +20,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/finding"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/meaning"
@@ -63,12 +64,17 @@ type commentPoster interface {
 	Comment(ctx context.Context, number int, body string) error
 }
 
+// commentEditor is a forge that can bring a comment up to date.
+type commentEditor interface {
+	EditComment(ctx context.Context, id int64, body string) error
+}
+
 // commenter is the full comment recovery contract narration can use.
 type commenter interface {
 	commentPoster
 	AllComments(ctx context.Context, number int) ([]forge.Comment, error)
 	CommentWithID(ctx context.Context, number int, body string) (int64, error)
-	EditComment(ctx context.Context, id int64, body string) error
+	commentEditor
 }
 
 var _ commenter = (*forge.GitHub)(nil)
@@ -90,7 +96,8 @@ func Marker(scope, key string) string {
 // by the factory already carries e's marker. A merge has one monitor verdict: for one, any comment
 // with a verdict on that merge counts, whatever its scope and value, so a live watch and a recovery
 // never both post. An adopted hand-off posted before its key named the head is the old marker
-// beside the record of that head, and counts too.
+// beside the record of that head, and counts too. A merge decision is written over the newest
+// decision comment when decisionComment allows it, else it is a new comment.
 func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Event) error {
 	if n.Login == "" {
 		return errors.New("narrate: the factory's login is required to trust a marker")
@@ -107,16 +114,25 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 	}
 	base, head, byHead := strings.Cut(e.Key, " head=")
 	byHead = byHead && strings.HasPrefix(base, "human-")
-	for _, c := range cs {
-		if !strings.EqualFold(c.Author, n.Login) {
-			continue
-		}
-		if strings.Contains(c.Body, find) || byHead && strings.Contains(c.Body, Marker(scope, base)) &&
-			strings.Contains(c.Body, "<!-- agent-factory-decision head="+head+" ") {
-			return nil
+	posted := func(cs []forge.Comment) bool {
+		return slices.ContainsFunc(cs, func(c forge.Comment) bool {
+			return strings.EqualFold(c.Author, n.Login) && (strings.Contains(c.Body, find) ||
+				byHead && slices.ContainsFunc(decision.Entries(c.Body), func(d decision.Entry) bool {
+					judged, _, _ := recordOf(d.Records[0])
+					return d.Event == Marker(scope, base) && judged == head
+				}))
+		})
+	}
+	if posted(cs) {
+		return nil
+	}
+	body := e.Body + "\n\n" + marker
+	if held := decisionComment(cs, n.Login, body); held != nil {
+		if done, err := n.updateDecision(ctx, number, held, body, posted); done || err != nil {
+			return err
 		}
 	}
-	if err := n.Forge.Comment(ctx, number, e.Body+"\n\n"+marker); err != nil {
+	if err := n.Forge.Comment(ctx, number, body); err != nil {
 		return fmt.Errorf("narrate: %w", err)
 	}
 	return nil

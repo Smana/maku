@@ -608,6 +608,8 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	if details != "" {
 		ev.Body += "\n\n" + details
 	}
+	ev.Body = decision.Inert(ev.Body) // what it quotes is no record
+	d.Rows.At = r.Now()
 	reason := cmp.Or(d.Reason, "armed")
 	if held := (d.Verdict == "arm" && reason == "armed") || reason == "shadow_would_arm"; held && class != "" {
 		d.Rows.Signal = signalOf(classes, class, t)
@@ -621,6 +623,7 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	// line of its own, so a maintainer's unchanged merge counts for it as for the one that decided.
 	for _, sh := range d.Shadows {
 		r.recordVersion(cfg, t, p, sh.Name, &sh.Rows)
+		sh.Rows.At = r.Now()
 		if sh.Reason == "shadow_would_arm" {
 			sh.Rows.Signal = signalOf(classes, sh.Name, t)
 		}

@@ -5,6 +5,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,17 @@ func TestTheAdoptedLifecycle(t *testing.T) {
 		}
 		if tk = g.reconcile(t, adoptTask, 1); tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.PullRequest.HeadSHA != newHead {
 			t.Fatalf("decided again on the new head: %s %s", tk.Status.Phase, tk.Status.PullRequest.HeadSHA)
+		}
+	})
+	t.Run("twenty heads judged alike leave one decision comment", func(t *testing.T) {
+		g := adoptRig(t)
+		g.reconcile(t, adoptTask, 1)
+		for i := range 19 {
+			g.cleanHead(fmt.Sprintf("%040x", i+1))
+			g.reconcile(t, adoptTask, 2)
+		}
+		if got := g.f.Comments(30); len(got) != 1 || strings.Count(got[0], "<!-- agent-factory-decision ") != 20 {
+			t.Fatalf("%d comments: %q", len(got), got)
 		}
 	})
 	t.Run("a merge by Renovate ends it, under watch", func(t *testing.T) {

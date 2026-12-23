@@ -1694,7 +1694,7 @@ func TestADecisionIsRecordedWithItsPolicyGeneration(t *testing.T) {
 	}
 	// No repogen= and no policygen=, and resolved= names the class decided on (B13).
 	resolved := config.ShortHash(config.ResolvedHash(g.r.Cfg.Current().RepositoryFor(tk.Spec.Repository).Classes["docs-links"]))
-	if c := strings.Join(g.f.Comments(12), "\n"); !strings.Contains(c, " resolved="+resolved+" signal=links-only:ok reviewer=") || strings.Contains(c, "repogen=") || strings.Contains(c, "policygen=") {
+	if c := strings.Join(g.f.Comments(12), "\n"); !strings.Contains(c, " resolved="+resolved+" signal=links-only:ok at=2026-09-27T10:00:00Z reviewer=") || strings.Contains(c, "repogen=") || strings.Contains(c, "policygen=") {
 		t.Fatalf("%q", c)
 	}
 }
@@ -1712,7 +1712,7 @@ func TestABoundDecisionRecordsBothGenerations(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	resolved := config.ShortHash(config.ResolvedHash(g.r.Cfg.Current().RepositoryFor(tk.Spec.Repository).Classes["docs-links"]))
-	if c := strings.Join(g.f.Comments(12), "\n"); !strings.Contains(c, " policygen=4 repogen=7 resolved="+resolved+" signal=links-only:ok reviewer=") {
+	if c := strings.Join(g.f.Comments(12), "\n"); !strings.Contains(c, " policygen=4 repogen=7 resolved="+resolved+" signal=links-only:ok at=2026-09-27T10:00:00Z reviewer=") {
 		t.Fatalf("%q", c)
 	}
 }
@@ -1984,5 +1984,19 @@ func TestAConflictWithNoFixRunLeftGoesToAHuman(t *testing.T) {
 	got := g.reconcile(t, "3buqdlot", 1)
 	if got.Status.Phase != v1alpha1.PhaseAwaitingHuman || got.Status.Reason != "not_mergeable" {
 		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+	}
+}
+
+// Only the factory's own lines are records: a marker in what the decision quotes, at the start of a
+// line, is text.
+func TestAQuotedMarkerIsNoRecord(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	tk := g.task(t)
+	quoted := "\n" + decision.Marker("abc", "docs-links", "shadow", "shadow_would_arm", decision.Rows{}) + "\n" + narrate.Marker("t", "human-ci_red-0") + "\n"
+	ev := g.r.withRecord(g.r.Cfg.Current(), narrate.Event{Key: "human-paused-1", Body: "It says:" + quoted}, tk,
+		ArmDecision{Verdict: "human", Reason: "paused", Matched: "docs-links", Detail: "because" + quoted}, "abc")
+	es := decision.Entries(ev.Body)
+	if len(es) != 1 || len(es[0].Records) != 1 || !strings.Contains(es[0].Records[0], " decision=human:paused ") || es[0].Event != "" {
+		t.Fatalf("%+v in %q", es, ev.Body)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/meaning"
 )
 
@@ -109,26 +110,46 @@ func Decisions(repository string, pr int, factory string, comments []Comment) Ti
 	}
 	sort.SliceStable(comments, func(i, j int) bool { return comments[i].At.Before(comments[j].At) })
 	for _, c := range comments {
-		m := record.FindStringSubmatch(c.Body)
-		if m == nil || !mine(c.Author) {
+		if !mine(c.Author) {
 			continue
 		}
-		d := Decision{At: c.At, Head: m[1], Class: m[2], Verdict: m[3], Reason: m[4],
-			CommentURL: fmt.Sprintf("https://github.com/%s/pull/%d#issuecomment-%d", repository, pr, c.ID),
-			PolicyURL:  "https://github.com/" + repository + "/commits/HEAD/.github"}
-		if h := event.FindStringSubmatch(c.Body); h != nil {
-			d.Verdict, d.Reason = "human", h[1]
+		for _, e := range decision.Entries(c.Body) {
+			m := record.FindStringSubmatch(e.Records[0]) // the deciding policy's
+			if m == nil {
+				continue
+			}
+			rows := fields(m[5])
+			d := Decision{At: decidedAt(rows, c.At), Head: m[1], Class: m[2], Verdict: m[3], Reason: m[4],
+				CommentURL: fmt.Sprintf("https://github.com/%s/pull/%d#issuecomment-%d", repository, pr, c.ID),
+				PolicyURL:  "https://github.com/" + repository + "/commits/HEAD/.github"}
+			if h := event.FindStringSubmatch(e.Event); h != nil {
+				d.Verdict, d.Reason = "human", h[1]
+			}
+			d.Steps, d.Revisions = steps(d, rows), revisions(rows)
+			d.PolicyGeneration, _ = strconv.ParseInt(rows["policygen"], 10, 64)
+			d.Signal = rows["signal"]
+			t.Decisions = append(t.Decisions, d)
 		}
-		rows := map[string]string{}
-		for _, f := range field.FindAllStringSubmatch(m[5], -1) {
-			rows[f[1]] = f[2]
-		}
-		d.Steps, d.Revisions = steps(d, rows), revisions(rows)
-		d.PolicyGeneration, _ = strconv.ParseInt(rows["policygen"], 10, 64)
-		d.Signal = rows["signal"]
-		t.Decisions = append(t.Decisions, d)
 	}
 	return t
+}
+
+// fields are a record's key=value pairs.
+func fields(s string) map[string]string {
+	out := map[string]string{}
+	for _, f := range field.FindAllStringSubmatch(s, -1) {
+		out[f[1]] = f[2]
+	}
+	return out
+}
+
+// decidedAt is when the decision was made: its record's at=, or the comment's time for a record
+// from before a comment held several.
+func decidedAt(rows map[string]string, comment time.Time) time.Time {
+	if at, err := time.Parse(time.RFC3339, rows["at"]); err == nil {
+		return at
+	}
+	return comment
 }
 
 // steps walks the stages in order: each before the deciding one passed, that one refused, each

@@ -304,6 +304,18 @@ A shadow decision's comment carries the head it judged and what a live class wou
 merged at that head: the gate's evidence that the class would have merged nothing a human would
 not. Comments from before the head was recorded never count.
 
+**One comment, kept up to date.** The factory writes each new decision over its newest decision comment
+on the pull request: the text is the current decision, and the ones before it are listed under
+**Earlier decisions**, each with its hidden record. GitHub notifies nobody of an edit, so a decision
+that starts to need a person, or needs one for another reason, is a new comment, and that one is then
+kept up to date. A failed edit, or 25 newer comments, also give a new comment. The last record of a
+policy in the thread is the current one.
+
+A comment holds 60,000 characters at most. Past that, the factory drops the oldest decisions that the
+promotion count does not read: refusals that a newer decision of the same policy replaced. They are gone from the
+decision timeline too. It never drops a merge a policy would have made, nor a policy's newest decision:
+when only those are left, the next decision is a new comment.
+
 **The decision record.** Every non-wait decision the gate's rows reach (arm, shadow, human,
 escalate, and an adopted task's `ci_red` or `ci_cancelled`) also appends one hidden line to its
 comment, with the values each row read, so a tally can replay a cap later. That comment is posted on the
@@ -327,6 +339,7 @@ or `ci_cancelled` starts a fix run or a re-run instead, and posts no record:
 | `grant=` | Only on a decision a saved approval grant let arm (`policyManagement.stage: manage`): `<id>:<version>`, the grant and the version it was read at |
 | `policygen=`, `repogen=` | For a [bound class]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}}): the generation of its own `MergePolicy`, and of the `Repository` holding the binding. `Task.status.configGenerations.mergePolicy` records the same policy generation: the class is fixed at triage |
 | `resolved=` | For a declared class: the first 12 hex digits of the resolved class's hash (the definition the gate decided on, mode excluded), which an approval grant binds to. A class that changes suspends its grants; another class's edit does not |
+| `at=` | When the decision was made, in UTC. A record without it is as old as its comment |
 | `reviewer=` | The reviewer run's served models joined with `+`; `none` when the class has no reviewer run |
 
 A value the decision never read prints `-`: a refusal leaves the rows after it unread, and a
