@@ -248,15 +248,29 @@ func TestWritePermissions(t *testing.T) {
 	}
 }
 
-func TestValuesExcludeWrittenPoliciesFromCatalog(t *testing.T) {
+// The shipped catalog is what every repository starts with, so install writes no policy of the same
+// name and excludes none.
+func TestInstallKeepsTheShippedCatalog(t *testing.T) {
 	for _, name := range goldens {
 		v, err := Values(inputs(t, name))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		got := digMap(v, "mergePolicies.catalog")["exclude"]
-		if want := []any{"docs-links"}; !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: mergePolicies.catalog.exclude = %#v, want %#v", name, got, want)
+		if got := digMap(v, "mergePolicies.catalog")["exclude"]; got != nil {
+			t.Errorf("%s: mergePolicies.catalog.exclude = %#v, want none", name, got)
+		}
+		_, manifests, err := FactoryObjects(inputs(t, name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		objs, err := resources.Decode(manifests)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, o := range objs {
+			if o.Kind == resources.KindMergePolicy && slices.Contains([]string{"docs-links", "docs", "deps-patch"}, o.Name) {
+				t.Errorf("%s: install writes its own MergePolicy %s over the shipped one", name, o.Name)
+			}
 		}
 	}
 }

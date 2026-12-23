@@ -144,6 +144,10 @@ status field only, but an older CRD drops what the factory writes there.
   `503 promotion_unavailable`. A policy no longer eligible answers `409 not_eligible` with its
   `blockers`, where it also answered `503 promotion_unavailable`. A script that retried on `503`
   should read the code: retry `evidence_pending` later, and clear each blocker before promoting again.
+- **`maku install --print` keeps the shipped `docs-links` policy.** It used to write its own, without the
+  shipped line cap and with 20 agreed decisions to promote instead of 5. An existing install keeps what
+  it has. To move to the shipped one, in one change: delete the `MergePolicy` `docs-links`, remove
+  `docs-links` from `mergePolicies.catalog.exclude`, and remove `allowedFiles` from its bindings.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

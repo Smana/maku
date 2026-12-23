@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
@@ -262,6 +263,66 @@ func TestRepoTreeAgreesWithInstall(t *testing.T) {
 	}
 }
 
+// shippedCatalog is the chart's MergePolicies, as the API server would hand them over.
+func shippedCatalog(t *testing.T) []resources.Object {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "charts", "agent-factory", "tests", "golden", "catalog.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := resources.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range catalog {
+		catalog[i].Generation, catalog[i].Catalog = 1, true
+	}
+	return catalog
+}
+
+// shippedDocsLinks fails unless rc serves the catalog's docs-links: in shadow, 20 lines, promoted
+// after 5 agreed decisions.
+func shippedDocsLinks(t *testing.T, rc *config.Repository) {
+	t.Helper()
+	cl, ok := rc.Classes["docs-links"]
+	if !ok || !cl.Shadow || cl.MaxModifiedLines != 20 || cl.MinClean("docs-links") != config.MinCleanLow {
+		t.Errorf("%s: docs-links is not the shipped one: %+v", rc.Name, cl)
+	}
+}
+
+// The repositories install itself writes serve the shipped catalog too, as one added later does.
+func TestInstalledRepositoriesServeTheShippedCatalog(t *testing.T) {
+	for _, name := range goldens {
+		file, manifests, err := FactoryObjects(inputs(t, name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		gh := file["github"].(map[string]any)
+		gh["mergerAppIDFile"], gh["mergerKeyFile"] = gh["appIDFile"], gh["privateKeyFile"]
+		raw, _ := yamlDoc("", file)
+		objs, err := resources.Decode(manifests)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for i := range objs {
+			objs[i].Generation = 1
+		}
+		v, err := Values(inputs(t, name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		excluded, _ := digMap(v, "mergePolicies.catalog")["exclude"].([]any)
+		served := slices.DeleteFunc(shippedCatalog(t), func(o resources.Object) bool { return slices.Contains(excluded, any(o.Name)) })
+		res, err := resources.Assemble(raw, slices.Concat(objs, served))
+		if err != nil || len(res.Refused) > 0 {
+			t.Fatalf("%s: %v\nrefused: %+v", name, err, res.Refused)
+		}
+		for _, rc := range res.Config.Repos() {
+			shippedDocsLinks(t, &rc)
+		}
+	}
+}
+
 // The Repository repo add writes is one the factory serves: assembled with install's file, its
 // Factory and the chart's catalog, it is accepted and evaluates the catalog in shadow. By default
 // against install's Factory as written, whose mergeDefaults carries the shared settings (Q15); with
@@ -279,17 +340,7 @@ func TestRepoTreeIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cat, err := os.ReadFile(filepath.Join("..", "..", "charts", "agent-factory", "tests", "golden", "catalog.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	catalog, err := resources.Decode(cat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range catalog {
-		catalog[i].Generation, catalog[i].Catalog = 1, true
-	}
+	catalog := shippedCatalog(t)
 	for _, withDefaults := range []bool{true, false} {
 		var objs []resources.Object
 		for _, o := range all {
@@ -321,8 +372,9 @@ func TestRepoTreeIsAccepted(t *testing.T) {
 			t.Fatalf("mergeDefaults %v: refused: %+v", withDefaults, res.Refused)
 		}
 		rc := res.Config.RepositoryFor("acme/my-service")
-		if rc == nil || !rc.Classes["docs-links"].Shadow {
-			t.Fatalf("mergeDefaults %v: served %+v", withDefaults, rc)
+		if rc == nil {
+			t.Fatalf("mergeDefaults %v: not served", withDefaults)
 		}
+		shippedDocsLinks(t, rc)
 	}
 }
