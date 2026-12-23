@@ -549,7 +549,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			return err
 		}
 		policyWatch = w
-		fenced.OnFile = w.Observe
+		followFile(fenced, w)
 		if cfg.PolicyManagement.Simulates() {
 			snapshots = w.Snapshot
 		}

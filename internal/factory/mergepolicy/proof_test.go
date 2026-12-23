@@ -4,6 +4,8 @@ package mergepolicy
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -144,6 +146,37 @@ func TestACentralReadIsTheProof(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A repository whose file is gone declares nothing: it decides nothing at once, keeps no proof and no
+// demotion, and the status hears of it once. While the platform's own classes decide, they stay the proof.
+func TestAnAbsentFileDeclaresNothing(t *testing.T) {
+	w, r, _ := unprovenRig()
+	w.SeedLive("o/r", liveIn(w, liveDocs), nil)
+	w.Observe(t.Context(), "o/r", []byte(looserDocs))
+	kicks, reads := 0, 0
+	w.OnDemotionChange = func() { kicks++ }
+	w.OnConfigState = func(context.Context, string, error, bool) { reads++ }
+	w.ObserveAbsent(t.Context(), "O/R")
+	w.ObserveAbsent(t.Context(), "o/r")
+	w.ObserveAbsent(t.Context(), "o/other")
+	if s, err := w.Authority("o/r"); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("a file that is gone still decides: %+v %v", s, err)
+	}
+	if s, ok := w.Settled("o/r"); !ok || s.File != nil || len(w.LastLive("o/r")) != 0 || len(w.Demotions("o/r")) != 0 {
+		t.Fatalf("settled %v %+v, last live %v, demotions %v", ok, s, w.LastLive("o/r"), w.Demotions("o/r"))
+	}
+	if kicks != 1 || reads != 0 || !slices.Equal(r.demoted, []string{"docs-links:1", "docs-links:0"}) {
+		t.Fatalf("%d kicks, %d config states, gauge %v", kicks, reads, r.demoted)
+	}
+
+	c := *w.Cfg.(*config.Config)
+	c.Repositories = []config.Repository{{Name: "o/r", ClassAuthority: config.ClassAuthorityCentral, Classes: liveIn(w, liveDocs)}}
+	w.Cfg = &c
+	w.ObserveAbsent(t.Context(), "o/r")
+	if _, ok := w.LastLive("o/r")["docs-links"]; !ok {
+		t.Fatal("the platform's own live class is no proof while the file is gone")
 	}
 }
 

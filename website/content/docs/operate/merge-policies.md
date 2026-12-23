@@ -74,7 +74,7 @@ does not start from zero.
 | Maku's promotion pull request, merged unchanged by a maintainer | Lifted: the factory opened it, recorded its commit, and checks the merge on GitHub |
 | A promotion pull request someone else opened, or maku's with a commit pushed to it | Still demoted: only the commit maku wrote and recorded is recognised |
 | `mode: shadow`, then `mode: live` again by hand, then any tightening | Demoted: once in shadow, no version counts as served live, and only a promotion lifts it |
-| Removing the binding, or the whole `mergePolicies:` section, then adding it back live | Demoted again, for the same reason |
+| Removing the binding, or the whole `mergePolicies:` section, then adding it back live | Demoted again, for the same reason. Deleting the file counts as removing them all |
 | Deleting the `MergePolicy` it binds, then creating it again | Nothing is served live meanwhile. Then live again, if the version is no looser than the one last served live |
 | A factory restart, an invalid file, or a `Repository` object refused for a while | As before: the demotion and the version last served live are read back from `Repository.status` |
 

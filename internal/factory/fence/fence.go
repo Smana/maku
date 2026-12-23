@@ -71,7 +71,8 @@ type Fence struct {
 	// Name is this factory's name, the one a fence file must give.
 	Name string
 	// Read is the fence file on repository's default branch and the name it has there; found is
-	// false when GitHub has none. repopath.ErrBoth is a file under both names, which disowns.
+	// false when GitHub has none, and only then: a read that says nothing is an error.
+	// repopath.ErrBoth is a file under both names, which disowns.
 	Read func(ctx context.Context, repository string) (path string, body []byte, found bool, err error)
 	// Repositories are the served repositories, read at each pass: the config is live (factory
 	// resources D12), so a pass reads a repository a publish added and forgets one it removed.
@@ -85,6 +86,9 @@ type Fence struct {
 	// OnFile hears the fence file of a repository this factory owns, after each successful read
 	// (including when an invalid file fell back to the last valid owner, so mergepolicy pauses live merges).
 	OnFile func(ctx context.Context, repository string, body []byte)
+	// OnAbsent hears a repository GitHub has no fence file for, under either name: after OnDisowned,
+	// and never for a failed read or a file under both names.
+	OnAbsent func(ctx context.Context, repository string)
 	// OnValid hears a valid fence file naming this factory (D6).
 	OnValid func(ctx context.Context, repository string, body []byte)
 	// OnInvalid hears a present fence file that failed Parse (D6a). fallback is true when the last
@@ -235,6 +239,9 @@ func (f *Fence) Refresh(ctx context.Context) error {
 			case !found:
 				if f.OnDisowned != nil {
 					f.OnDisowned(ctx, repo)
+				}
+				if f.OnAbsent != nil {
+					f.OnAbsent(ctx, repo)
 				}
 			case parseErr != nil:
 				if f.OnInvalid != nil {

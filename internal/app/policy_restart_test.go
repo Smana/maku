@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -21,7 +22,9 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/configsource"
 	"github.com/Smana/maku/internal/factory/decision"
+	"github.com/Smana/maku/internal/factory/fence"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/resources"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 	"github.com/Smana/maku/internal/runwatch"
@@ -48,9 +51,11 @@ type policyWorld struct {
 	hashes int
 	live   *config.Live
 	watch  *mergepolicy.Watch
+	fence  *fence.Fence
+	github func() (path string, body []byte, found bool, err error) // the next fence read's answer
 	writer *statuswriter.Writer
 	kicked bool
-	last   string // the last valid file, as Repository.status.config names it
+	last   string // the last valid file, as Repository.status.config names it; "" once it is gone
 }
 
 func newPolicyWorld(t *testing.T) *policyWorld {
@@ -87,7 +92,13 @@ func (w *policyWorld) restart() {
 		w.t.Fatal(err)
 	}
 	w.live.Prepare(func(c *config.Config) { c.SetClassSource(watch.Classes) })
-	watch.SeedValid(w.t.Context(), "o/r", []byte(w.last))
+	w.fence = &fence.Fence{Name: "aws-0", Repositories: func() []string { return []string{"o/r"} }, Stale: time.Hour, Now: time.Now,
+		Read: func(context.Context, string) (string, []byte, bool, error) { return w.github() }}
+	followFile(w.fence, watch)
+	if w.last != "" {
+		w.fence.SeedLastValid("o/r")
+		watch.SeedValid(w.t.Context(), "o/r", []byte(w.last))
+	}
 	inputs := factoryStatusInputs("ns", &configsource.Source{Live: w.live}, w.kube,
 		&repoConns{}, func() *mergepolicy.Watch { return watch }, &decision.Recorder{}, nil, nil, nil, log)
 	w.writer = &statuswriter.Writer{Client: w.kube, Namespace: "ns", Inputs: func(ctx context.Context) statuswriter.Inputs {
@@ -130,11 +141,40 @@ func (w *policyWorld) pass() {
 }
 
 // read is a fence read of the repository's file, and the pass it kicks, if it kicks one.
-func (w *policyWorld) read(file string) {
+func (w *policyWorld) read(file string) { w.readAt(repopath.File, file) }
+
+// readAt is read of the file under the name path.
+func (w *policyWorld) readAt(path, file string) {
 	w.t.Helper()
-	w.watch.Observe(w.t.Context(), "o/r", []byte(file))
-	if file != fileBroken {
+	w.answer(path, []byte(file), true, nil)
+	if file != fileBroken && file != "" {
 		w.last = file
+	}
+}
+
+// deleted is a fence read that finds the file under neither name.
+func (w *policyWorld) deleted() {
+	w.t.Helper()
+	w.answer(repopath.File, nil, false, nil)
+	w.last = ""
+}
+
+// failed are fence reads that say nothing of the file: GitHub fails, gives an empty body, or holds
+// the file under both names.
+func (w *policyWorld) failed() {
+	w.t.Helper()
+	w.answer("", nil, false, errors.New("github: 503"))
+	w.read("")
+	w.answer(repopath.File, nil, false, repopath.Both(repopath.File))
+	w.answer("", nil, false, context.DeadlineExceeded)
+}
+
+// answer is a fence read GitHub answers so, and the pass it kicks, if it kicks one.
+func (w *policyWorld) answer(path string, body []byte, found bool, err error) {
+	w.t.Helper()
+	w.github = func() (string, []byte, bool, error) { return path, body, found, err }
+	if got := w.fence.Refresh(w.t.Context()); (got != nil) != (err != nil && !errors.Is(err, repopath.ErrBoth)) {
+		w.t.Fatalf("fence: %v, GitHub said %v", got, err)
 	}
 	if w.kicked {
 		w.pass()
@@ -267,6 +307,49 @@ func TestAProofAcrossStarts(t *testing.T) {
 			w.restart()
 			w.read(fileLive)
 		}, false},
+		"the file deleted, then added back by hand": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.read(fileLive)
+			w.deleted()
+			w.read(fileLive)
+		}, false},
+		"the file deleted before the first read, then added back": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.deleted()
+			w.read(fileLive)
+		}, false},
+		"the file deleted, then added back during a restart": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.read(fileLive)
+			w.deleted()
+			w.restart()
+			w.read(fileLive)
+		}, false},
+		"the file deleted, then the reads fail across a restart, then added back": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.read(fileLive)
+			w.deleted()
+			w.restart()
+			w.failed()
+			w.pass()
+			w.restart()
+			w.read(fileLive)
+		}, false},
+		"the file deleted while demoted, then restored": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.read(fileLive)
+			w.read(fileLooser)
+			w.deleted()
+			w.read(fileLive)
+		}, false},
+		"the platform sets shadow while the file is gone, then hands over": {func(w *policyWorld) {
+			w.central(fileLive)
+			w.read(fileLive)
+			w.central(fileShadow)
+			w.deleted()
+			w.own()
+			w.read(fileLive)
+		}, false},
 		"shadow, then raised during a restart": {func(w *policyWorld) {
 			w.promoted(fileLive)
 			w.read(fileLive)
@@ -368,6 +451,39 @@ func TestAProofAcrossStarts(t *testing.T) {
 				w.pass()
 				w.restart()
 			}
+			w.read(fileLive)
+		}, true},
+		"reads that fail between two good ones": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.read(fileLive)
+			w.read(fileTighter)
+			w.failed()
+			w.read(fileTighter)
+		}, true},
+		"reads that fail between two good ones, across restarts": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.read(fileLive)
+			w.read(fileTighter)
+			for range 2 {
+				w.failed()
+				w.pass()
+				w.restart()
+			}
+			w.failed()
+			w.read(fileTighter)
+		}, true},
+		"the file moved to its other name": {func(w *policyWorld) {
+			w.promoted(fileLive)
+			w.readAt(repopath.OldFile, fileLive)
+			w.readAt(repopath.OldFile, fileTighter)
+			w.read(fileTighter)
+		}, true},
+		"the platform's live binding, the file gone, then handed over": {func(w *policyWorld) {
+			w.central(fileLive)
+			w.deleted()
+			w.pass()
+			w.own()
+			w.restart()
 			w.read(fileLive)
 		}, true},
 		"a CRD that drops liveClass": {func(w *policyWorld) {
@@ -501,6 +617,7 @@ func TestAStartNeverSeedsFromAFailedList(t *testing.T) {
 	}{
 		"twice, then read":          {2, errors.New("connection refused"), true, 3},
 		"always":                    {99, errors.New("connection refused"), false, seedTries},
+		"no right to list them":     {99, apierrors.NewForbidden(factoryv1.GroupVersion.WithResource("repositories").GroupResource(), "", errors.New("rbac")), false, seedTries},
 		"an API server without it":  {99, &apimeta.NoKindMatchError{}, false, 1},
 		"a start stopped meanwhile": {99, context.Canceled, false, 1},
 	} {
@@ -527,6 +644,9 @@ func TestAStartNeverSeedsFromAFailedList(t *testing.T) {
 				t.Fatalf("%v after %d lists, want %d", err, lists, tc.lists)
 			}
 			if err != nil {
+				if lists == seedTries && !strings.Contains(err.Error(), "list repositories in the API group maku.ogenki.io") {
+					t.Fatalf("the exit does not name the right it needs: %v", err)
+				}
 				return
 			}
 			watch.Observe(t.Context(), "o/r", []byte(fileLive))

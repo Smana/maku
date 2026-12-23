@@ -4,6 +4,7 @@ package fence
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func TestTheFileMovesAndNeverDoubles(t *testing.T) {
 	f := &Fence{Name: "aws-0", Read: fs.read, Repositories: listed(repo), Stale: 15 * time.Minute, Now: func() time.Time { return now },
 		OnFile:     func(_ context.Context, _ string, b []byte) { heard = append(heard, "file "+string(b)) },
 		OnDisowned: func(context.Context, string) { heard = append(heard, "disowned") },
+		OnAbsent:   func(context.Context, string) { heard = append(heard, "absent") },
 		OnInvalid: func(_ context.Context, _ string, _ []byte, err error, fallback bool) {
 			if fallback {
 				t.Error("a fallback owner while both names are present")
@@ -49,4 +51,15 @@ func TestTheFileMovesAndNeverDoubles(t *testing.T) {
 		t.Fatalf("the reason does not name both files: %s", s)
 	}
 	step("one kept", repopath.File, file{body, true, nil}, true, "file "+body)
+
+	// Neither name is one absence; a failed read is none, and says nothing.
+	heard = nil
+	fs.set(repo, file{err: errors.New("github down")})
+	if err := f.Refresh(t.Context()); err == nil || len(heard) != 0 || !f.Owned(repo) {
+		t.Fatalf("a failed read: %v, heard %q, owned %v", err, heard, f.Owned(repo))
+	}
+	fs.set(repo, file{})
+	if err := f.Refresh(t.Context()); err != nil || strings.Join(heard, "|") != "disowned|absent" || !f.FenceMissing(repo) {
+		t.Fatalf("under neither name: %v, heard %q", err, heard)
+	}
 }

@@ -117,10 +117,11 @@ type Snapshot struct {
 // keeps reading the central config, and dual evaluation reads Snapshot beside it.
 //
 // It owns the proofs a repository's own file is served live over (EP7), and drops one for three
-// reasons only: a valid file no longer binds the class live, a promotion recorded before this
-// process started does not cover the version read, or the platform's own classes, which replace
-// every proof while they decide. A file that does not parse, a binding that does not resolve and a
-// repository not served say nothing about a proof, and keep it.
+// reasons only: a valid file no longer binds the class live, as when the file is gone; a promotion
+// recorded before this process started does not cover the version read; or the platform's own
+// classes, which replace every proof while they decide. A read that failed, a file that does not
+// parse, a binding that does not resolve and a repository not served say nothing about a proof, and
+// keep it.
 type Watch struct {
 	Cfg     config.Source
 	Metrics Recorder
@@ -252,22 +253,62 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 	for _, c := range changes {
 		w.Metrics.PolicyChange(ctx, repository, c.Class, c.Kind)
 	}
+	w.announce(ctx, repository, s.Hash, newlyDemoted, lifted, reproved)
+	if !seen || prev.Hash != s.Hash || prev.cfgHash != s.cfgHash {
+		w.log().Info("repository merge policy read", "repository", repository, "hash", s.Hash,
+			"classes", s.HasClasses, "err", s.Err, "divergences", s.Divergences, "refused", refusedNames(s))
+	}
+}
+
+// ObserveAbsent observes that repository has no policy file: one that declares nothing, so what its
+// own policies were proved by goes, and their demotions with it. It is for GitHub's answer that the
+// file is gone, never for a read that failed, which says nothing.
+func (w *Watch) ObserveAbsent(ctx context.Context, repository string) {
+	cfg := w.Cfg.Current()
+	rc := w.listed(cfg, repository)
+	if rc == nil {
+		return
+	}
+	next := map[string]proof{}
+	if !cfg.RepositoryAuthoritative(rc) {
+		next = liveOf(rc.Classes) // as observe: the platform's own classes are the proof while they decide
+	}
+	key := strings.ToLower(repository)
+	w.mu.Lock()
+	if w.live == nil {
+		w.live = map[string]map[string]proof{}
+	}
+	if w.settled == nil {
+		w.settled = map[string]Snapshot{}
+	}
+	prev, seen := w.state[key]
+	delete(w.state, key) // the last file read decides nothing any more
+	reproved := changedProofs(w.live[key], next)
+	lifted := w.reprove(key, next)
+	w.settled[key] = Snapshot{}
+	w.mu.Unlock()
+	w.Metrics.ForgetPolicyDivergence(repository)
+	w.announce(ctx, repository, prev.Hash, nil, lifted, reproved)
+	if seen {
+		w.log().Info("repository merge policy file gone", "repository", repository, "hash", prev.Hash)
+	}
+}
+
+// announce counts and logs the classes a read demoted and lifted, and has the status written when it
+// changed one of them or what a class was last served live in (reproved). hash is the file's.
+func (w *Watch) announce(ctx context.Context, repository, hash string, newlyDemoted, lifted, reproved []string) {
 	for _, class := range newlyDemoted {
 		w.Metrics.PolicyDemoted(ctx, repository, class, true)
 		w.log().Warn("repository merge policy relaxed: the class runs in shadow", "repository", repository,
-			"class", class, "hash", s.Hash, "why", w.Demotions(repository)[class].Why)
+			"class", class, "hash", hash, "why", w.Demotions(repository)[class].Why)
 	}
 	for _, class := range lifted {
 		w.Metrics.PolicyDemoted(ctx, repository, class, false)
-		w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", s.Hash)
+		w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", hash)
 	}
 	w.warnUnkept(repository, reproved)
 	if len(newlyDemoted)+len(lifted)+len(reproved) > 0 && w.OnDemotionChange != nil {
 		w.OnDemotionChange()
-	}
-	if !seen || prev.Hash != s.Hash || prev.cfgHash != s.cfgHash {
-		w.log().Info("repository merge policy read", "repository", repository, "hash", s.Hash,
-			"classes", s.HasClasses, "err", s.Err, "divergences", s.Divergences, "refused", refusedNames(s))
 	}
 }
 
@@ -448,8 +489,8 @@ func (w *Watch) SeedLive(repository string, served map[string]config.Class, prom
 }
 
 // Settled is the last read of this process that settled what repository's policies are proved by:
-// its valid file, or an empty snapshot while the platform's own classes decide. False until there
-// is one: Repository.status then says more than this process knows.
+// its valid file, or an empty snapshot while it has none or the platform's own classes decide.
+// False until there is one: Repository.status then says more than this process knows.
 func (w *Watch) Settled(repository string) (Snapshot, bool) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()

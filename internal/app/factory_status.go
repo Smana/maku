@@ -83,6 +83,11 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 	}
 }
 
+// followFile has w observe each repository's policy file as f reads it, and its absence.
+func followFile(f *fence.Fence, w *mergepolicy.Watch) {
+	f.OnFile, f.OnAbsent = w.Observe, w.ObserveAbsent
+}
+
 // How a start tries again to list the Repository objects: seedTries reads, seedFirst apart, then
 // twice as long each time.
 const (
@@ -153,7 +158,8 @@ func listRepositories(ctx context.Context, r client.Reader, ns string, first tim
 		case apimeta.IsNoMatchError(err) || apierrors.IsNotFound(err):
 			return nil, nil
 		case try == seedTries:
-			return nil, fmt.Errorf("policy watch: the versions served live not read from the Repository objects, after %d tries: %w", try, err)
+			return nil, fmt.Errorf("policy watch: the factory must be able to list repositories in the API group %s, namespace %s, and could not in %d tries: %w",
+				factoryv1.GroupVersion.Group, ns, try, err)
 		}
 		log.Warn("policy watch: repositories not read, trying again", "error", err, "retry", delay)
 		t := time.NewTimer(delay)

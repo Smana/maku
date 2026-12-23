@@ -134,8 +134,8 @@ version its promotion took live.
   factory's config file has no status to keep that in, so its live policies serve in shadow after every
   restart: move it to a `Repository` object. The `revert` binding follows the same rule: set
   `spec.merge.autoRevert` instead. Policies bound on a `Repository` object do not change. A factory that
-  cannot list the `Repository` objects when it starts now tries five times, then exits: it would
-  otherwise forget what was served live.
+  cannot list the `Repository` objects at startup now exits after five tries, so a Role you wrote
+  yourself needs `list` on `repositories` in the API group `maku.ogenki.io`.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or

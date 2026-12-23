@@ -164,6 +164,15 @@ func serveContents(w http.ResponseWriter, p, body string, ok bool) {
 			"encoding": "none", "size": 2 << 20, "content": ""})
 	case body == "dir":
 		_ = json.NewEncoder(w).Encode([]map[string]any{{"name": "x.md", "path": p + "/x.md", "type": "file"}})
+	case strings.HasPrefix(body, "tree:"): // a directory's entries, by path
+		entries := []map[string]any{}
+		for _, e := range strings.Fields(strings.TrimPrefix(body, "tree:")) {
+			entries = append(entries, map[string]any{"name": filepath.Base(e), "path": e, "type": "file"})
+		}
+		_ = json.NewEncoder(w).Encode(entries)
+	case body == "cut": // fewer bytes than the size says
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": "x.yaml", "path": p, "type": "file", "sha": "5e1f0c2a9b8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f",
+			"encoding": "base64", "size": 80, "content": base64.StdEncoding.EncodeToString([]byte("factory: aws-0\n"))})
 	case body == "symlink" || body == "submodule":
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": "x.md", "path": p, "type": body, "sha": "5e1f0c2a9b8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f",
 			"size": 12, "target": "../elsewhere.md"})
@@ -2189,13 +2198,20 @@ func TestFenceFileReadsTheDefaultBranch(t *testing.T) {
 		found bool
 		err   error // nil, or any error when it is errAny
 	}{
-		"neither":              {path: is},
-		"the old name":         {files: map[string]string{was: "factory: aws-0\n"}, path: was, found: true},
-		"the new name":         {files: map[string]string{is: "factory: aws-0\n"}, path: is, found: true},
-		"both names":           {files: map[string]string{was: "factory: aws-0\n", is: "factory: aws-0\n"}, path: is, err: repopath.ErrBoth},
-		"the new read fails":   {files: map[string]string{was: "factory: aws-0\n", is: "!"}, path: is, err: errAny},
-		"the old read fails":   {files: map[string]string{was: "!", is: "factory: aws-0\n"}, path: was, err: errAny},
-		"a symlink is no file": {files: map[string]string{is: "symlink"}, path: is, err: ErrNotAFile},
+		"neither":           {files: map[string]string{"": "tree:.github README.md", ".github": "tree:.github/CODEOWNERS"}, path: is},
+		"no .github at all": {files: map[string]string{"": "tree:README.md"}, path: is},
+		// A 404 also answers an access lost since the head was read, and a commit one of GitHub's
+		// replicas has not received: neither says the file is gone.
+		"404 for the whole commit":        {path: is, err: errAny},
+		"404 for a file the commit holds": {files: map[string]string{"": "tree:.github", ".github": "tree:" + is}, path: is, err: errAny},
+		"the commit's tree not read":      {files: map[string]string{"": "tree:.github", ".github": "!"}, path: is, err: errAny},
+		"a truncated body":                {files: map[string]string{is: "cut"}, path: is, err: errAny},
+		"the old name":                    {files: map[string]string{was: "factory: aws-0\n"}, path: was, found: true},
+		"the new name":                    {files: map[string]string{is: "factory: aws-0\n"}, path: is, found: true},
+		"both names":                      {files: map[string]string{was: "factory: aws-0\n", is: "factory: aws-0\n"}, path: is, err: repopath.ErrBoth},
+		"the new read fails":              {files: map[string]string{was: "factory: aws-0\n", is: "!"}, path: is, err: errAny},
+		"the old read fails":              {files: map[string]string{was: "!", is: "factory: aws-0\n"}, path: was, err: errAny},
+		"a symlink is no file":            {files: map[string]string{is: "symlink"}, path: is, err: ErrNotAFile},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
