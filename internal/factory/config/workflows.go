@@ -624,7 +624,7 @@ func (c *Config) validateWorkflowTuning(bad func(string, ...any), name string, p
 }
 
 // upgradeNotes is where every refusal of a removed setting points (WF13).
-const upgradeNotes = "docs/upgrading.md#workflows-name-what-runs"
+const upgradeNotes = "https://maku.build/docs/operate/upgrading/#workflows-name-what-runs"
 
 // refuseRemoved names each setting of the workflows design that release N warned about and release
 // N+1 refuses (WF9, WF13), with what to write instead, so the file fails on what it means rather

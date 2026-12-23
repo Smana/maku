@@ -996,7 +996,7 @@ func (a *AccessConfig) UnmarshalJSON(b []byte) error {
 	if json.Unmarshal(b, &keys) == nil {
 		if _, ok := keys["readerFile"]; ok {
 			return errors.New("human.access.readerFile was removed in v4 step 8 (D8): the GitHub account link is the only identity source; " +
-				"set human.githubLink and remove readerFile (docs/upgrading.md#the-zitadel-reader)")
+				"set human.githubLink and remove readerFile (https://maku.build/docs/operate/upgrading/#the-zitadel-reader)")
 		}
 	}
 	type plain AccessConfig
@@ -1270,7 +1270,7 @@ func refuseRemoved(raw []byte) error {
 		return nil // the strict decode reports it
 	}
 	if _, ok := top.Human.Intake.Plan["classes"]; ok {
-		return errors.New("human.intake.plan.classes: removed, the factory's catalog names the workflows: set factoryURL and remove the table (docs/upgrading.md#workflows-name-what-runs)")
+		return errors.New("human.intake.plan.classes: removed, the factory's catalog names the workflows: set factoryURL and remove the table (https://maku.build/docs/operate/upgrading/#workflows-name-what-runs)")
 	}
 	return nil
 }

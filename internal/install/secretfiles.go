@@ -59,7 +59,7 @@ func secretFiles(in Inputs) map[string][]byte {
 		out["agents-app.yaml"] = join(ns, secretManifest{name: in.agentsSecret(), comment: "The agents App (" + in.Agents.Slug + "): it mints each run's token (D10, D12).",
 			keys: []kv{{"app_id", strconv.FormatInt(in.Agents.ID, 10)}, {"private_key", in.Agents.PEM.Reveal()}}})
 	}
-	link := secretManifest{name: secretGitHubLink, comment: "The factory App's OAuth client: the GitHub account link (R5, docs/github-link.md).",
+	link := secretManifest{name: secretGitHubLink, comment: "The factory App's OAuth client: the GitHub account link (R5, https://maku.build/docs/install/github-link/).",
 		keys: []kv{{"client_id", in.Factory.ClientID}, {"client_secret", in.Factory.ClientSecret.Reveal()}}}
 	if in.Factory.Created() {
 		out["factory-app.yaml"] = join(ns, secretManifest{name: in.factorySecret(), comment: "The factory App (" + in.Factory.Slug + "), the merger folded in.",
@@ -108,7 +108,7 @@ func secretFiles(in Inputs) map[string][]byte {
 			if a.String("database.caSecret") != "" {
 				query += "&sslrootcert=/etc/room-broker/db-ca/ca.crt"
 			}
-			return secretManifest{name: name, comment: fmt.Sprintf("Role %s (docs/database.md): postgresql://%s:<password>@%s:5432/rooms?%s", role, role, dbHost, query),
+			return secretManifest{name: name, comment: fmt.Sprintf("Role %s (https://maku.build/docs/install/database/): postgresql://%s:<password>@%s:5432/rooms?%s", role, role, dbHost, query),
 				keys: []kv{{defaultStr(a, "database.key", "uri"), ""}}}
 		}
 		db := []secretManifest{
@@ -134,7 +134,7 @@ func secretFiles(in Inputs) map[string][]byte {
 			princKeys = append(princKeys, kv{"project-id", p})
 		}
 		out["templates/slack.yaml"] = join(ns,
-			secretManifest{name: secretSlackApp, comment: "The Slack App's own credentials (docs/use/slack.md#install); never a signing secret.",
+			secretManifest{name: secretSlackApp, comment: "The Slack App's own credentials (https://maku.build/docs/reference/slack/#install); never a signing secret.",
 				keys: appKeys},
 			secretManifest{name: secretSlackPrinc, comment: "The Slack App's machine client at your issuer (client credentials).",
 				keys: princKeys})

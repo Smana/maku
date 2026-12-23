@@ -144,7 +144,7 @@ func secrets(ctx context.Context, c client.Reader, refs []SecretRef) []Result {
 		switch {
 		case apierrors.IsNotFound(err):
 			out = append(out, Result{Outcome: Fail, Code: "secret_missing",
-				Message: fmt.Sprintf("%s: Secret %s/%s is missing (docs/install-secrets.md)", ref.Seam, ref.Namespace, ref.Name)})
+				Message: fmt.Sprintf("%s: Secret %s/%s is missing (https://maku.build/docs/install/install-secrets/)", ref.Seam, ref.Namespace, ref.Name)})
 			continue
 		case err != nil:
 			out = append(out, Result{Outcome: Fail, Code: Undecided,
@@ -154,7 +154,7 @@ func secrets(ctx context.Context, c client.Reader, refs []SecretRef) []Result {
 		for _, k := range ref.Keys {
 			if len(strings.TrimSpace(string(s.Data[k]))) == 0 {
 				out = append(out, Result{Outcome: Fail, Code: "secret_key_missing",
-					Message: fmt.Sprintf("%s: Secret %s/%s has no key %s, or it is empty (docs/install-secrets.md)", ref.Seam, ref.Namespace, ref.Name, k)})
+					Message: fmt.Sprintf("%s: Secret %s/%s has no key %s, or it is empty (https://maku.build/docs/install/install-secrets/)", ref.Seam, ref.Namespace, ref.Name, k)})
 			}
 		}
 	}

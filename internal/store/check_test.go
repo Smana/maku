@@ -229,7 +229,7 @@ func TestMigrateRefusesMissingRoles(t *testing.T) {
 	exec(t, shared.super, "ALTER ROLE rooms_retention RENAME TO rooms_retention_away")
 	t.Cleanup(func() { exec(t, shared.super, "ALTER ROLE rooms_retention_away RENAME TO rooms_retention") })
 	n, err := Migrate(t.Context(), owner, slog.New(slog.DiscardHandler))
-	if err == nil || n != 0 || !strings.Contains(err.Error(), "create the login roles rooms_broker and rooms_retention first (docs/database.md)") {
+	if err == nil || n != 0 || !strings.Contains(err.Error(), "create the login roles rooms_broker and rooms_retention first (https://maku.build/docs/install/database/)") {
 		t.Fatalf("Migrate = %d, %v, want the missing-role refusal", n, err)
 	}
 	if got := query(t, super, "SELECT (to_regclass('public.room_broker_revisions') IS NULL AND to_regclass('public.events') IS NULL)::text"); got != "true" {

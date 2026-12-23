@@ -87,7 +87,7 @@ func (d DrillPlant) Run(ctx context.Context) error {
 	}
 	for _, sc := range suite.Scenarios {
 		if slices.Contains(drillHookSources, sc.Source) && d.Hooks[sc.Source] == "" {
-			return &ExitError{Code: 2, Err: fmt.Errorf("drill plant: scenario %s needs the %s hook (--%s-hook): see docs/drills.md",
+			return &ExitError{Code: 2, Err: fmt.Errorf("drill plant: scenario %s needs the %s hook (--%s-hook): see https://maku.build/docs/operate/drills/",
 				sc.ID, sc.Source, strings.ReplaceAll(sc.Source, "_", "-"))}
 		}
 	}
@@ -110,7 +110,7 @@ func (d DrillPlant) Run(ctx context.Context) error {
 		case err != nil:
 			return err
 		case !ok:
-			return fmt.Errorf("drill plant: the default-branch fixture %s is missing in %s: see docs/drills.md", f, d.Repo)
+			return fmt.Errorf("drill plant: the default-branch fixture %s is missing in %s: see https://maku.build/docs/operate/drills/", f, d.Repo)
 		}
 	}
 	var out []planted

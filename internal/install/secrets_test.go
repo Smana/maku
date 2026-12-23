@@ -254,9 +254,9 @@ func TestCheckFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
-		"/etc/room-broker/oidc/cli-client-id":   "brokerOIDC: Secret broker.oidc.existingSecret key cli-client-id is missing or empty (docs/install-secrets.md)",
-		"/etc/room-broker/tls/tls.key":          "brokerTLS: Secret room-broker-tls key tls.key is missing or empty (docs/install-secrets.md)",
-		"/etc/agent-factory-github/private_key": "factoryApp: Secret agent-factory-github key private_key is missing or empty (docs/install-secrets.md)",
+		"/etc/room-broker/oidc/cli-client-id":   "brokerOIDC: Secret broker.oidc.existingSecret key cli-client-id is missing or empty (https://maku.build/docs/install/install-secrets/)",
+		"/etc/room-broker/tls/tls.key":          "brokerTLS: Secret room-broker-tls key tls.key is missing or empty (https://maku.build/docs/install/install-secrets/)",
+		"/etc/agent-factory-github/private_key": "factoryApp: Secret agent-factory-github key private_key is missing or empty (https://maku.build/docs/install/install-secrets/)",
 	} {
 		if err := CheckFiles(read, path); err == nil || err.Error() != want {
 			t.Errorf("%s: got %v, want %q", path, err, want)

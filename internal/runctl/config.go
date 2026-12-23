@@ -943,7 +943,7 @@ func refuseRemoved(raw []byte) error {
 	var errs []error
 	for _, k := range removedKeys {
 		if _, ok := top[k[0]]; ok {
-			errs = append(errs, fmt.Errorf("%s was removed in v4 step 8: %s (docs/upgrading.md#the-shared-git-token)", k[0], k[1]))
+			errs = append(errs, fmt.Errorf("%s was removed in v4 step 8: %s (https://maku.build/docs/operate/upgrading/#the-shared-git-token)", k[0], k[1]))
 		}
 	}
 	return errors.Join(errs...)

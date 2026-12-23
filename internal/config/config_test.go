@@ -1413,7 +1413,7 @@ func TestPlanClassesRemoved(t *testing.T) {
 	const factory = "factoryURL: https://agent-factory.agent-system.svc.cluster.local:8080\n"
 	if _, err := Load(write(t, base+classes+factory)); err == nil ||
 		!strings.Contains(err.Error(), "human.intake.plan.classes: removed, the factory's catalog names the workflows") ||
-		!strings.Contains(err.Error(), "docs/upgrading.md") {
+		!strings.Contains(err.Error(), "https://maku.build/docs/operate/upgrading/") {
 		t.Fatalf("the class table: %v", err)
 	}
 	if _, err := Load(write(t, base+factory)); err != nil {

@@ -10,7 +10,7 @@ import (
 )
 
 // mergePoliciesUpgradeNotes is where every refusal of a removed merge-policy setting points (MR9, MR13).
-const mergePoliciesUpgradeNotes = "docs/upgrading.md#merge-policies-removals"
+const mergePoliciesUpgradeNotes = "https://maku.build/docs/operate/upgrading/#merge-policies-removals"
 
 // removedPolicySpecFields maps each field removed from MergePolicy.spec in release N+1 to what
 // replaces it (MR9, MR13).

@@ -103,7 +103,7 @@ func (r Maku) install(ctx context.Context, args []string) error {
 			return err
 		}
 		_, _ = fmt.Fprintln(errOut, "maku install: --out - writes values.yaml alone, and no Secret: create "+strings.Join(install.OutDashSecrets(a), ", ")+
-			" yourself (docs/install-secrets.md), or run maku install --print --out DIR, which generates the keys into secrets/")
+			" yourself (https://maku.build/docs/install/install-secrets/), or run maku install --print --out DIR, which generates the keys into secrets/")
 		_, err = r.Out.Write(vals["values.yaml"])
 		return err
 	}

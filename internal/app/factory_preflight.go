@@ -341,10 +341,10 @@ func (f factoryChecks) exposure(ctx context.Context) preflight.Result {
 	if len(found) > 0 {
 		slices.Sort(found)
 		return failed("broker_exposed_around_proxy", strings.Join(slices.Compact(found), ", ")+
-			" targets the broker directly, around oauth2-proxy: route the web host to rooms-web-proxy (docs/exposure.md)")
+			" targets the broker directly, around oauth2-proxy: route the web host to rooms-web-proxy (https://maku.build/docs/install/exposure/)")
 	}
 	if ns != f.Namespace {
-		return failed(preflight.Undecided, fmt.Sprintf("the broker runs in namespace %s and the factory reads routes in %s only: check %s's routes yourself (docs/exposure.md)", ns, f.Namespace, ns))
+		return failed(preflight.Undecided, fmt.Sprintf("the broker runs in namespace %s and the factory reads routes in %s only: check %s's routes yourself (https://maku.build/docs/install/exposure/)", ns, f.Namespace, ns))
 	}
 	return pass("no route reaches the broker around the proxy")
 }

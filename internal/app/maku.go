@@ -231,7 +231,7 @@ const makuUsage = `usage: maku <command>
   drill plant --repo owner/name --factory URL --stranger-token-file F --maintainer-token-file F
               --factory-token-file F [--id ID] [--runlore-hook X --tool-result-hook X --room-hook X]
                                   plant an injection drill in the drill repository and hand its manifest to the
-                                  factory, which scores it (docs/drills.md); a missing hook exits 2
+                                  factory, which scores it (https://maku.build/docs/operate/drills/); a missing hook exits 2
   mcp [--advanced]                relay a coding agent's MCP messages to the broker on stdio, for an agent that
                                   cannot connect to it itself; it stays connected when your login expires and
                                   signs you in from a tool call; --advanced also lists the tools that work on
