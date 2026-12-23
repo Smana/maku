@@ -70,7 +70,7 @@ The first run is on cloud-native-ref, where the right answer is known (7 of the 
 | A private repository | Refused |
 | Fewer than 10 merged Renovate updates | The page says that there are too few to say anything |
 | A value comes from a `ConfigMap` or `Secret` in a cluster | The render uses what the repository holds, and the page counts these updates as "rendered without cluster values" |
-| `${VARIABLE}` left by Flux substitution | Kept as text on both sides, so it cancels out |
+| `${VARIABLE}` left by Flux substitution | The update counts as "cannot be judged" (amended 2026-12-23: a value the script does not know can hide a change) |
 | A chart that no longer exists | Could not be rendered |
 | A chart from a registry that needs a login | Could not be rendered. The script never logs in |
 
@@ -80,6 +80,8 @@ The first run is on cloud-native-ref, where the right answer is known (7 of the 
 2. One run of 50 updates needs no attention while it runs, and a second run on the same repository reuses the charts already downloaded.
 3. No line of the page contains a value from a `Secret`.
 4. `git grep` finds no reference to the script from Maku's own code, chart or website.
+
+**Amendment, 2026-12-23: a fifth group, "cannot be judged".** An update whose inputs the script does not fully know never counts as "versions only". On cloud-native-ref, 14 of the 21 known updates are in the expected group, 4 have left the last 50, and 3 (#2809, #2816, #2823) moved to this new group.
 
 ## Out of scope
 
