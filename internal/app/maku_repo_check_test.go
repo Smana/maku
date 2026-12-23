@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/maku"
 	"github.com/Smana/maku/internal/preflight"
 )
@@ -28,8 +29,9 @@ type fakeWorld struct {
 
 func repository(conds ...metav1.Condition) factoryv1.Repository {
 	return factoryv1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "my-service", Namespace: "maku"},
-		Spec:   factoryv1.RepositorySpec{FactoryRef: "agent-factory", Repository: "acme/my-service"},
-		Status: factoryv1.RepositoryStatus{Conditions: conds}}
+		Spec: factoryv1.RepositorySpec{FactoryRef: "agent-factory", Repository: "acme/my-service"},
+		// Its checks come from the Factory's mergeDefaults: only the resolved merge names them.
+		Status: factoryv1.RepositoryStatus{Conditions: conds, Merge: &config.Merge{RequiredChecks: []string{"ci"}}}}
 }
 
 func cond(typ string, s metav1.ConditionStatus, reason string) metav1.Condition {
@@ -55,6 +57,11 @@ func factoryResults(override ...preflight.Result) []preflight.Result {
 var (
 	accepted = repository(cond(factoryv1.ConditionAccepted, metav1.ConditionTrue, "Accepted"),
 		cond(factoryv1.ConditionBindingsValid, metav1.ConditionTrue, "BindingsValid"))
+	unresolved = func() []factoryv1.Repository {
+		r := accepted
+		r.Status.Merge = nil
+		return []factoryv1.Repository{r}
+	}()
 	onboarded = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\n") + `"}`}
 	healthy   = fakeWorld{repositories: []factoryv1.Repository{accepted}, checks: factoryResults()}
 )
@@ -124,6 +131,22 @@ func TestRepoCheck(t *testing.T) {
 		"a fence the factory cannot read": {with(healthy, func(w *fakeWorld) {
 			w.gh.fence = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\nextra: 1\n") + `"}`}
 		}), 1, "Fix: the file is one line: factory: agent-factory"},
+		"the merge target": {healthy, 0, "PASS  merge-target   main, on GitHub Actions checks"},
+		"a master branch": {with(healthy, func(w *fakeWorld) {
+			w.gh.repo = ghReply{200, `{"default_branch":"master","visibility":"public"}`}
+		}), 1, "FAIL  merge-target   its default branch is master: Maku merges into main only"},
+		"another CI": {with(healthy, func(w *fakeWorld) { w.gh.runs = circleRuns }), 1,
+			"FAIL  merge-target   ci is not posted by GitHub Actions: Maku merges on GitHub Actions checks only"},
+		"CI unread": {with(healthy, func(w *fakeWorld) { w.gh.runs = forbidden }), 1,
+			"WARN  merge-target   cannot read what posted the checks on main: GET repos/acme/my-service/commits/main/check-runs?check_name=ci&per_page=100: HTTP 403"},
+		"a commit status": {with(healthy, func(w *fakeWorld) { w.gh.runs, w.gh.statuses = noRuns, circleStatus }), 1,
+			"FAIL  merge-target   on main's head, `ci` is a commit status: Maku merges on GitHub Actions checks only"},
+		"a check main lacks": {with(healthy, func(w *fakeWorld) { w.gh.runs = noRuns }), 0,
+			"PASS  merge-target   main; not seen on main's head: ci (a check may run on pull requests only)"},
+		"checks not resolved": {with(healthy, func(w *fakeWorld) { w.repositories = unresolved }), 1,
+			"WARN  merge-target   main; its required checks were not read: no Repository status names them yet\n      Fix: apply the Repository"},
+		"checks of no Repository": {with(healthy, func(w *fakeWorld) { w.repositories = nil }), 1,
+			"WARN  merge-target   main; its required checks were not read: no Repository status names them yet\n      Fix: apply the Repository"},
 		"ready":              {healthy, 0, "PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch"},
 		"no checks":          {with(healthy, func(w *fakeWorld) { w.gh.checks = notFound }), 1, "WARN  readiness      missing on the default branch: .github/agent-checks.yaml"},
 		"no checks, its fix": {with(healthy, func(w *fakeWorld) { w.gh.checks = notFound }), 1, "Fix: write .github/agent-checks.yaml: docs/make-a-repository-ready.md"},
