@@ -178,6 +178,10 @@ version its promotion took live.
 - **Alert links open the documentation site.** Each `runbook_url` now starts at
   `https://maku.build/docs` and names a page of the site, such as `operate/failures/#factory-alerts`.
   If you set `monitoring.prometheusRule.docsURL` to a copy of your own, serve the same paths there.
+- **`links-only` reads the page with a Markdown parser.** A target written with HTML entities or with a
+  `..` segment can no longer hide another host or owner, and a sentence in brackets is no longer taken
+  for a link. `.mdx` files no longer qualify: a policy that must cover them needs another shape, or a
+  reviewer. Links in deeply nested lists and targets with parentheses, refused until now, pass.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

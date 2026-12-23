@@ -252,7 +252,8 @@ The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.g
 | The diff | Conditions on the diff hold until it is read: the first pass decides without it, and only a decision that would arm or shadow reads it and decides again |
 | The approval subset | Applies to a policy's own arm or shadow, never to a maintainer's approval, which is already a human's. It is decided after the caps: a capped pull request says `auto_merge_cap`, not `approval_required` |
 | Deny | `protectedFiles` is the second condition checked, after `allowedFiles`: a file both outside the allow list and protected reports `file_not_allowed`. Either way a human merges |
-| Built-in shape | `docs-links` is held to `diffShape: links-only` when it declares none, and may declare no other. `links-only` reads `.md` and `.mdx` files only; any other changed path refuses `class_mismatch` even when `allowedFiles` admits it |
+| Built-in shape | `docs-links` is held to `diffShape: links-only` when it declares none, and may declare no other. `links-only` reads `.md` files only; any other changed path, `.mdx` included, refuses `class_mismatch` even when `allowedFiles` admits it |
+| What `links-only` compares | Both versions of the page, parsed as GitHub parses them. Every byte outside a link, image or definition target must be the same, and so must the rendered page. A target is read with its entities and escapes decoded. Front matter, HTML, code, `<https://…>` links and Hugo's `relref` shortcode are text: changing one refuses `class_mismatch` |
 
 ### description
 

@@ -9,30 +9,6 @@ import (
 
 const testFile = "website/content/docs/a.md"
 
-// A closing fence ends its block: each block is its own range, and only an unclosed one runs
-// to the end of the text (cloud-native-ref#2517).
-func TestFencesOf(t *testing.T) {
-	for name, c := range map[string]struct {
-		s    string
-		want [][2]int
-	}{
-		"two blocks":            {"```\nx\n```\ntext\n```\ny\n```\n", [][2]int{{0, 9}, {15, 24}}},
-		"indented blocks":       {"- a\n  ```\n  x\n  ```\n- b\n\t```\n\t```", [][2]int{{4, 19}, {24, 33}}},
-		"unclosed at EOF":       {"a\n```\nb", [][2]int{{2, 7}}},
-		"closed, then unclosed": {"```\n```\nt\n```\nu", [][2]int{{0, 7}, {10, 15}}},
-		"tilde fence":           {"~~~\nx\n~~~\ntext\n", [][2]int{{0, 9}}},
-		"four-backtick outer":   {"````md\n```\nx\n```\n````\ntext\n", [][2]int{{0, 21}}},
-		"closer with info":      {"```\nx\n```sh\ny\n```\n", [][2]int{{0, 17}}},
-		"inline triple tick":    {"```code```\n[a](x.md)\n", nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := fencesOf(c.s); !slices.Equal(got, c.want) {
-				t.Fatalf("fencesOf = %v, want %v", got, c.want)
-			}
-		})
-	}
-}
-
 // R52's LinksOnly: a docs-links or revert diff may move link targets and nothing else.
 func TestLinksOnly(t *testing.T) {
 	one := func(s string) map[string]string { return map[string]string{testFile: s} }
@@ -101,6 +77,9 @@ func TestLinksOnly(t *testing.T) {
 		})
 	}
 	t.Run("files", func(t *testing.T) {
+		if ok, _ := LinksOnly(map[string]string{"a.mdx": "[x](old.md)"}, map[string]string{"a.mdx": "[x](new.md)"}); ok {
+			t.Fatal("no parser here reads MDX as its renderer does")
+		}
 		if ok, _ := LinksOnly(map[string]string{"a.md": "keep", "b.md": "[x](old.md)"},
 			map[string]string{"a.md": "keep", "b.md": "[x](new.md)"}); ok {
 			t.Fatal("an unchanged listed file is not a link retarget")
@@ -140,4 +119,84 @@ func TestLinksOnly(t *testing.T) {
 			})
 		}
 	})
+}
+
+// A disguised target, and an edit that only looks like a link's: each passed while links were read
+// with a pattern. GitHub decodes entities and escapes before it reads a target, so the gate does.
+func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
+	for name, c := range map[string]struct {
+		base, head string
+		ok         bool
+	}{
+		// Another host, another owner.
+		"an entity in the scheme":        {"[a](docs/x.md)", "[a](&#104;ttps://evil.com/x)", false},
+		"an entity for the colon":        {"[a](docs/x.md)", "[a](https&colon;//evil.com/x)", false},
+		"entities for the slashes":       {"[a](docs/x.md)", "[a](&sol;&sol;evil.com/x)", false},
+		"an entity in a javascript link": {"[a](docs/x.md)", "[a](javascript&colon;alert%281%29)", false},
+		"an entity for a backslash":      {"[a](docs/x.md)", "[a](/&#92;evil.com/x)", false},
+		"an escaped slash":               {"[a](docs/x.md)", `[a](\/\/evil.com/x)`, false},
+		"a zero-padded entity":           {"[a](docs/x.md)", "[a](&#047;&#047;evil.com/x)", false},
+		"an entity Hugo reads as octal":  {"[a](docs/x.md)", "[a](&#057;&#057;evil.com/x)", false},
+		"an entity Hugo decodes twice":   {"[a](docs/x.md)", "[a](&#38;sol;&#38;sol;evil.com/x)", false},
+		"an entity decoded once":         {"[a](https://example.com/x)", "[a](https://example.com&#38;sol;.evil.com/x)", false},
+		"an owner left by ..":            {"[a](https://github.com/org/tool)", "[a](https://github.com/org/../evil/tool)", false},
+		"an owner left by an encoded ..": {"[a](https://github.com/org/tool)", "[a](https://github.com/org/%2e%2e/evil/tool)", false},
+		"an owner behind a double slash": {"[a](https://github.com//x)", "[a](https://github.com//evil/x)", false},
+		"another port":                   {"[a](https://example.com/x)", "[a](https://example.com:8443/x)", false},
+		// Prose, code and metadata.
+		"a sentence after a label":        {"[WARNING]: never run this in production", "[WARNING]: always run this in production", false},
+		"a sentence in parentheses":       {"Delete it [see note](never do this on prod)", "Delete it [see note](always do this on prod)", false},
+		"a script":                        {"<script>\nhandlers[0](safe)\n</script>", "<script>\nhandlers[0](evil)\n</script>", false},
+		"a pre block":                     {"<pre>\nrun[0](safe)\n</pre>", "<pre>\nrun[0](evil)\n</pre>", false},
+		"an HTML link":                    {`<a href="old.md">x</a>`, `<a href="new.md">x</a>`, false},
+		"an HTML comment":                 {"<!--\n[x]: safe\n-->", "<!--\n[x]: evil\n-->", false},
+		"YAML front matter":               {"---\nx: \"[a](safe)\"\n---\n", "---\nx: \"[a](evil)\"\n---\n", false},
+		"YAML front matter ended by dots": {"---\nx: \"[a](safe)\"\n...\n", "---\nx: \"[a](evil)\"\n...\n", false},
+		"TOML front matter":               {"+++\nx = \"[a](safe)\"\n+++\n", "+++\nx = \"[a](evil)\"\n+++\n", false},
+		"front matter after a BOM":        {"\ufeff---\nx: \"[a](safe)\"\n---\n", "\ufeff---\nx: \"[a](evil)\"\n---\n", false},
+		"an autolink":                     {"<https://example.com/old>", "<https://example.com/new>", false},
+		"a Hugo shortcode":                {`[a]({{< relref "old.md" >}})`, `[a]({{< relref "new.md" >}})`, false},
+		// What a rendered page does not show, and what a target can break.
+		"trailing spaces beside a move": {"[a](old.md)\ntext", "[a](new.md)\ntext ", false},
+		"a bullet beside a move":        {"- x\n\n[a](old.md)", "* x\n\n[a](new.md)", false},
+		"a definition nobody uses":      {"[a]: old.md\n\ntext", "[a]: new.md\n\ntext", false},
+		"a repeated definition":         {"[a]: x.md\n[a]: old.md\n\n[a]", "[a]: x.md\n[a]: new.md\n\n[a]", false},
+		"a title":                       {`[a](old.md "One")`, `[a](new.md "Two")`, false},
+		"a pipe that breaks a table":    {"[x](old.md) | b\n---|---\n1 | 2", "[x](a|b.md) | b\n---|---\n1 | 2", false},
+		// Real retargets, two of them refused until now.
+		"a link nested four spaces deep":  {"- a\n  - b\n    - [g](old.md)\n", "- a\n  - b\n    - [g](new.md)\n", true},
+		"parentheses in a target":         {"[g](a_(b).md)", "[g](c_(d).md)", true},
+		"a target gaining angle brackets": {"[g](old.md)", "[g](<new.md>)", true},
+		"an image":                        {"![g](old.png)", "![g](new.png)", true},
+		"a badge's image and link":        {"[![g](old.png)](old.md)", "[![g](new.png)](new.md)", true},
+		"a link in a table":               {"| a |\n|---|\n| [g](old.md) |", "| a |\n|---|\n| [g](new.md) |", true},
+		"a link in a footnote":            {"x[^1]\n\n[^1]: see [g](old.md)", "x[^1]\n\n[^1]: see [g](new.md)", true},
+		"a link after a tab":              {"-\t[g](old.md)", "-\t[g](new.md)", true},
+		"a definition used by its case":   {"[A]: old.md\n\n[text][a]", "[A]: new.md\n\n[text][a]", true},
+		"a retarget under front matter":   {"---\nt: x\n---\n[a](old.md)", "---\nt: x\n---\n[a](new.md)", true},
+		"a retarget with CRLF":            {"---\r\nt: x\r\n---\r\n[a](old.md)\r\n", "---\r\nt: x\r\n---\r\n[a](new.md)\r\n", true},
+		"a relative target with ..":       {"[a](../old.md)", "[a](../../new.md)", true},
+		"an entity in a real target":      {"[a](q?a=1&amp;b=2)", "[a](q?a=1&amp;b=3)", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ok, why := LinksOnly(map[string]string{testFile: c.base}, map[string]string{testFile: c.head})
+			if ok != c.ok {
+				t.Fatalf("links-only = %v (%s), want %v", ok, why, c.ok)
+			}
+		})
+	}
+}
+
+// Targets are what a reader's click opens, in the page's order: the dead-links finding and its oracle
+// compare them with URLs.
+func TestTargetsAreDecodedInOrder(t *testing.T) {
+	page := "---\nx: \"[f](front.md)\"\n---\n[a](one.md) and [d]\n\n[d]: two.md?a=1&amp;b=2\n[u]: unused.md\n\n" +
+		"```\n[c](code.md)\n```\n![i](three\\_x.png) <https://auto.example> [^n]\n\n[^n]: [n](four.md)\n\n[z](five.md)\n"
+	want := []string{"one.md", "two.md?a=1&b=2", "three_x.png", "four.md", "five.md"}
+	if _, got := Targets(page); !slices.Equal(got, want) {
+		t.Fatalf("targets = %q, want %q", got, want)
+	}
+	if text, got := Targets("no link"); text != "no link" || got != nil {
+		t.Fatalf("%q %q", text, got)
+	}
 }

@@ -1,245 +1,181 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package mdlinks reads Markdown link targets the way the merge gate's links-only shape does
-// (R52): a link target is an inline one's or a reference definition's, outside a code fence. The
-// gate, the dead-links probe and the oracle read targets through it alone, so the three agree.
+// (R52): a target is a link's, an image's or a used definition's, as a Markdown parser finds it and
+// as GitHub decodes it. The gate, the dead-links probe and the oracle read targets through it
+// alone, so the three agree.
 package mdlinks
 
 import (
+	"bytes"
+	"cmp"
+	"html"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	render "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
-// reLinkTarget matches one link's target: a reference definition's ([label]: target at a line
-// start, but not a footnote) or an inline one's ([label](target), angle-bracketed or bare).
-// Titles, labels and every other byte stay in the compared text, so a change beside a link is
-// visible. Deliberately not a full markdown parser: a diff that hides a change inside what this
-// reads as a link target is refused by the target rule below.
-var reLinkTarget = regexp.MustCompile(`(?m)^ {0,3}\[[^^()\]\r\n][^()\]\r\n]*\]:[ \t]*(<[^<>\r\n]*>|\S+)|\[[^\]\r\n]*\]\((<[^<>\r\n]*>|[^\s()<]*)`)
+// markdownFile is what this package can read as its renderer does: MDX is not.
+var markdownFile = regexp.MustCompile(`\.md$`)
 
-var markdownFile = regexp.MustCompile(`\.mdx?$`)
+// gfm parses and renders a page as GitHub does. Raw HTML is rendered, so a change in it is seen.
+var gfm = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote), goldmark.WithRendererOptions(render.WithUnsafe()))
 
-// linkPlaceholder blanks a target so the rest of the text compares byte for byte. NUL: not in
-// any file a class like this edits, and counted below if one ever appears.
+// linkPlaceholder stands for a target in the compared text.
 const linkPlaceholder = "\x00"
 
-// Targets is the text with every link target outside a code fence replaced by the placeholder,
-// and those targets in order of appearance. Fenced lines are left unsubstituted on purpose:
-// fenced content is code, and a docs-links diff that moved a link inside a fence moved code,
-// which the byte compare below then sees.
-func Targets(s string) (string, []string) {
-	var out []string
-	m := reLinkTarget.FindAllStringSubmatchIndex(s, -1)
-	if m == nil {
-		return s, nil
+// page is one file as a links-only diff compares it.
+type page struct {
+	// text is the file with each target replaced by the placeholder, front matter included.
+	text    string
+	targets []string // decoded, in the file's order
+	doc     ast.Node // the parsed body, its targets emptied
+	body    []byte
+}
+
+// read parses s. A target whose place in the file is unknown (the parser copied it), or that GitHub and
+// Hugo decode differently, stays in the text: a diff that moves it is refused.
+func read(s string) page {
+	front, rest := cutFrontMatter(s)
+	p := page{body: []byte(rest)}
+	p.doc = gfm.Parser().Parse(text.NewReader(p.body))
+
+	type found struct {
+		at  int
+		raw []byte
 	}
-	code := codeRanges(s)
+	var links []found
+	add := func(dest *[]byte) {
+		if len(*dest) > 0 {
+			links = append(links, found{offsetIn(p.body, *dest), *dest})
+		}
+		*dest = nil
+	}
+	var defs []*ast.LinkReferenceDefinition
+	used := map[string]bool{}
+	link := func(dest *[]byte, ref *ast.ReferenceLink) {
+		if ref == nil {
+			add(dest)
+			return
+		}
+		used[util.ToLinkReference(ref.Value)], *dest = true, nil // the target is the definition's
+	}
+	_ = ast.Walk(p.doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // the walker returns no error
+		if entering {
+			switch n := n.(type) {
+			case *ast.Link:
+				link(&n.Destination, n.Reference)
+			case *ast.Image:
+				link(&n.Destination, n.Reference)
+			case *ast.LinkReferenceDefinition:
+				defs = append(defs, n)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, d := range defs { // the first definition of a label is the one its links use
+		if label := util.ToLinkReference(d.Label); used[label] {
+			used[label] = false
+			add(&d.Destination)
+		}
+	}
+
+	slices.SortStableFunc(links, func(a, b found) int { return cmp.Compare(a.at, b.at) })
 	var b strings.Builder
+	b.WriteString(front)
 	last := 0
-	for _, ix := range m {
-		start, end := ix[4], ix[5] // the inline alternative
-		if ix[2] >= 0 {
-			start, end = ix[2], ix[3] // the reference-definition alternative
+	for _, l := range links {
+		target, agreed := decode(l.raw)
+		p.targets = append(p.targets, target)
+		if l.at < 0 || !agreed {
+			continue
 		}
-		if overlapsRange(code, start, end) {
-			continue // code text still gets written: last never jumps over it
+		start, end := l.at, l.at+len(l.raw)
+		if start > 0 && p.body[start-1] == '<' && end < len(p.body) && p.body[end] == '>' {
+			start, end = start-1, end+1
 		}
-		b.WriteString(s[last:start])
+		b.Write(p.body[last:start])
 		b.WriteString(linkPlaceholder)
-		t := s[start:end]
-		if len(t) >= 2 && strings.HasPrefix(t, "<") {
-			t = t[1 : len(t)-1]
-		}
-		out = append(out, t)
 		last = end
 	}
-	b.WriteString(s[last:])
-	return b.String(), out
+	b.Write(p.body[last:])
+	p.text = b.String()
+	return p
 }
 
-// fenceMarker parses a CommonMark fenced code block delimiter on one line (without trailing \n):
-// optional leading spaces/tabs (preserving list-nested fences), a run of n >= 3 identical '`' or
-// '~' characters, and the remainder of the line (info string, without trailing \r).
-func fenceMarker(line string) (ch byte, n int, rest string, ok bool) {
-	trimmed := strings.TrimLeft(line, " \t")
-	if len(trimmed) < 3 || (trimmed[0] != '`' && trimmed[0] != '~') {
-		return 0, 0, "", false
+// rendered is the page as a reader sees it, whatever its links open.
+func (p page) rendered() string {
+	var b bytes.Buffer
+	if err := gfm.Renderer().Render(&b, p.body, p.doc); err != nil {
+		return "" // a bytes.Buffer never fails, and the text compare has already held
 	}
-	ch = trimmed[0]
-	for n < len(trimmed) && trimmed[n] == ch {
-		n++
-	}
-	if n < 3 {
-		return 0, 0, "", false
-	}
-	return ch, n, strings.TrimRight(trimmed[n:], "\r"), true
+	return b.String()
 }
 
-// fencesOf are the byte ranges of CommonMark fenced code blocks (backtick or tilde, length >= 3,
-// closing fence matching character with length >= opener and no info string), fence lines included.
-// An unbalanced fence runs to the end of the text: its links go uncounted, which fails the byte
-// compare for any change there — the safe direction.
-func fencesOf(s string) [][2]int {
-	var out [][2]int
-	in, start := false, 0
-	var openCh byte
-	openN := 0
-	for off := 0; off < len(s); {
-		end := strings.IndexByte(s[off:], '\n')
-		if end < 0 {
-			end = len(s)
-		} else {
-			end += off
-		}
-		if ch, n, rest, ok := fenceMarker(s[off:end]); ok {
-			if in {
-				if ch == openCh && n >= openN && strings.Trim(rest, " \t") == "" {
-					out, in = append(out, [2]int{start, end}), false
-				}
-			} else if ch == '~' || !strings.ContainsRune(rest, '`') {
-				start, openCh, openN, in = off, ch, n, true
+// offsetIn is where part starts in src, or -1 when part is a copy. A slice of src keeps src's
+// capacity from its own start, and the first byte's address proves it.
+func offsetIn(src, part []byte) int {
+	at := cap(src) - cap(part)
+	if at < 0 || at+len(part) > len(src) || &src[at] != &part[0] {
+		return -1
+	}
+	return at
+}
+
+// cutFrontMatter splits off a YAML or TOML block that opens on the first byte. A block nothing
+// closes is body: GitHub and Hugo read it so.
+func cutFrontMatter(s string) (front, body string) {
+	end, closers := 0, []string(nil)
+	for line := range strings.Lines(s) {
+		l := strings.TrimRight(line, " \t\r\n")
+		if end == 0 {
+			switch strings.TrimPrefix(l, "\ufeff") {
+			case "---":
+				closers = []string{"---", "..."}
+			case "+++":
+				closers = []string{"+++"}
+			default:
+				return "", s
 			}
+		} else if slices.Contains(closers, l) {
+			return s[:end+len(line)], s[end+len(line):]
 		}
-		if end == len(s) {
-			break
-		}
-		off = end + 1
+		end += len(line)
 	}
-	if in {
-		out = append(out, [2]int{start, len(s)})
-	}
-	return out
+	return "", s
 }
 
-// codeRanges returns all byte ranges in s that represent code: fenced code blocks, 4-space/tab
-// indented code lines outside fences, and inline backtick code spans outside both.
-func codeRanges(s string) [][2]int {
-	fences := fencesOf(s)
-	blocked := append(slices.Clone(fences), indentedCodeRanges(s, fences)...)
-	return append(blocked, inlineCodeSpans(s, blocked)...)
+var entity = regexp.MustCompile(`&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);`)
+
+// decode is a target as GitHub opens it: each entity decoded once, then the backslash escapes. agreed
+// is whether goldmark, which renders a Hugo site, opens the same: it decodes in another order, some
+// entities twice, and reads &#047; as octal.
+func decode(raw []byte) (target string, agreed bool) {
+	github := util.UnescapePunctuations(entity.ReplaceAllFunc(raw, func(e []byte) []byte {
+		if e[1] == '#' {
+			return []byte(html.UnescapeString(string(e)))
+		}
+		return util.ResolveEntityNames(e)
+	}))
+	hugo := util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(raw)))
+	return string(github), bytes.Equal(github, hugo)
 }
 
-// indentedCodeRanges returns line ranges outside fences whose leading indentation reaches at least
-// 4 columns (spaces or tab stops of 4).
-func indentedCodeRanges(s string, fences [][2]int) [][2]int {
-	var out [][2]int
-	for off := 0; off < len(s); {
-		end := strings.IndexByte(s[off:], '\n')
-		if end < 0 {
-			end = len(s)
-		} else {
-			end += off
-		}
-		if !overlapsRange(fences, off, end) && indentCols(s[off:end]) >= 4 {
-			out = append(out, [2]int{off, end})
-		}
-		if end == len(s) {
-			break
-		}
-		off = end + 1
-	}
-	return out
-}
-
-// indentCols returns the column width of leading spaces and tabs (tab stop = 4) before the first
-// non-whitespace byte, or 0 for blank lines.
-func indentCols(line string) int {
-	col := 0
-	for i := 0; i < len(line); i++ {
-		switch line[i] {
-		case ' ':
-			col++
-		case '\t':
-			col += 4 - col%4
-		case '\r':
-			return 0
-		default:
-			return col
-		}
-	}
-	return 0
-}
-
-// inlineCodeSpans returns CommonMark inline backtick code spans outside blocked ranges.
-func inlineCodeSpans(s string, blocked [][2]int) [][2]int {
-	var out [][2]int
-	for i := 0; i < len(s); {
-		if r, ok := rangeAt(blocked, i); ok {
-			i = r[1]
-			continue
-		}
-		if s[i] == '\\' && i+1 < len(s) {
-			i += 2
-			continue
-		}
-		if s[i] != '`' {
-			i++
-			continue
-		}
-		n := 0
-		for i+n < len(s) && s[i+n] == '`' {
-			n++
-		}
-		closed := false
-		for j := i + n; j < len(s); {
-			if _, ok := rangeAt(blocked, j); ok {
-				break
-			}
-			if s[j] == '\n' && isBlankAfter(s, j+1) {
-				break
-			}
-			if s[j] != '`' {
-				j++
-				continue
-			}
-			m := 0
-			for j+m < len(s) && s[j+m] == '`' {
-				m++
-			}
-			if m == n {
-				out = append(out, [2]int{i, j + m})
-				i = j + m
-				closed = true
-				break
-			}
-			j += m
-		}
-		if !closed {
-			i += n
-		}
-	}
-	return out
-}
-
-// isBlankAfter reports whether s starting at off begins with a blank line (only spaces/tabs/\r
-// before the next \n or EOF).
-func isBlankAfter(s string, off int) bool {
-	for i := off; i < len(s); i++ {
-		switch s[i] {
-		case ' ', '\t', '\r':
-		case '\n':
-			return true
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func rangeAt(ranges [][2]int, off int) ([2]int, bool) {
-	for _, r := range ranges {
-		if r[0] <= off && off < r[1] {
-			return r, true
-		}
-	}
-	return [2]int{}, false
-}
-
-func overlapsRange(ranges [][2]int, start, end int) bool {
-	return slices.ContainsFunc(ranges, func(r [2]int) bool { return r[0] < end && start < r[1] })
+// Targets is the text with every link target replaced by a placeholder, and those targets, decoded,
+// in order of appearance. Code, raw HTML, front matter, autolinks and a definition no link uses hold
+// none.
+func Targets(s string) (string, []string) {
+	p := read(s)
+	return p.text, p.targets
 }
 
 func hasSpaceOrControl(s string) bool {
@@ -254,8 +190,9 @@ func hasSpaceOrControl(s string) bool {
 // targetKind is a link target's scheme and host, with ("", "") only for a target relative to
 // the current document. A schemeless one with a host is protocol-relative — host-absolute, and
 // its non-empty host keeps it out of the relative clause. Backslashes, leading double slashes,
-// whitespace, control characters, opaque URLs and userinfo are rejected with ("!", "") so no
-// browser URL-normalisation quirk (such as /\evil.com or ///evil.com) can smuggle a host jump.
+// whitespace, control characters, opaque URLs, userinfo and an absolute target's . or .. segment are
+// rejected with ("!", "") so no browser URL-normalisation quirk (such as /\evil.com, ///evil.com or
+// /org/../evil) can smuggle a host or an owner jump.
 func targetKind(t string) (scheme, host string) {
 	if strings.ContainsRune(t, '\\') || strings.HasPrefix(t, "//") || hasSpaceOrControl(t) {
 		return "!", ""
@@ -267,7 +204,7 @@ func targetKind(t string) (scheme, host string) {
 	if u.Scheme == "" && u.Host == "" {
 		return "", "" // a path, a query, a fragment: relative
 	}
-	if u.Host == "" {
+	if u.Host == "" || slices.ContainsFunc(strings.Split(u.Path, "/"), func(s string) bool { return s == "." || s == ".." }) {
 		return "!", ""
 	}
 	return strings.ToLower(u.Scheme), strings.ToLower(u.Host)
@@ -312,7 +249,7 @@ func sameUserPath(from, to string) bool {
 		part, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
 		return part
 	}
-	return segment(u) == segment(v)
+	return segment(u) != "" && segment(u) == segment(v)
 }
 
 func archiveTarget(raw string) (string, bool) {
@@ -326,8 +263,9 @@ func archiveTarget(raw string) (string, bool) {
 
 // LinksOnly is R52's promise of the docs-links and revert classes: between two commits of the
 // tree, every listed file is Markdown, reads differently on the two sides, and changed only its
-// link targets. Every retarget moves relatively, keeps its host and user-owned path boundary, or
-// archives exactly the old URL. The bool decides; the string is the first violation.
+// link targets: every other byte is the same, and so is the rendered page. Every retarget moves
+// relatively, keeps its host and user-owned path boundary, or archives exactly the old URL. The bool
+// decides; the string is the first violation.
 func LinksOnly(base, head map[string]string) (bool, string) {
 	paths := make([]string, 0, len(base)+len(head))
 	for p := range base {
@@ -350,17 +288,14 @@ func LinksOnly(base, head map[string]string) (bool, string) {
 		if b == h {
 			return false, p + ": file reads unchanged"
 		}
-		nb, tb := Targets(b)
-		nh, th := Targets(h)
-		if nb != nh {
+		pb, ph := read(b), read(h)
+		// The rendered pages are compared too: a target can break what holds it, as a pipe does a table.
+		if pb.text != ph.text || len(pb.targets) != len(ph.targets) || pb.rendered() != ph.rendered() {
 			return false, p + ": changed beyond link targets"
 		}
-		if len(tb) != len(th) { // redundant with nb == nh unless the text holds a real NUL
-			return false, p + ": added or removed a link"
-		}
-		for i := range tb {
-			if tb[i] != th[i] && !retargetOK(tb[i], th[i]) {
-				return false, p + ": retargeted " + tb[i] + " to " + th[i]
+		for i, from := range pb.targets {
+			if to := ph.targets[i]; from != to && !retargetOK(from, to) {
+				return false, p + ": retargeted " + from + " to " + to
 			}
 		}
 	}
