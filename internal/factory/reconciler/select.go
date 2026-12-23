@@ -193,7 +193,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	}
 	d.Rows.Considered = strings.Join(considered, ",")
 	for _, h := range shadow {
-		d.Shadows = append(d.Shadows, ShadowHold{Name: h.Name, Rows: h.Rows})
+		d.Shadows = append(d.Shadows, ShadowHold{Name: h.Name, Reason: h.Reason, Rows: h.Rows})
 	}
 	return withIntegrationHold(in.Integration, d)
 }

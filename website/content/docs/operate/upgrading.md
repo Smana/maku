@@ -224,6 +224,9 @@ version its promotion took live.
   request whose files it does not admit: another policy merges it, or the record says
   `no_policy_matched`, and merging that pull request no longer counts for the paused policy's breaker.
   Shadow records written before this release without their diff (`files=-`) were never read against it.
+- **Two shadow policies on one pull request both earn evidence.** Each records its own version
+  (`resolved=`), so a pull request merged unchanged counts for both. Before, it counted only for the
+  strictest one. Records already posted do not change.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

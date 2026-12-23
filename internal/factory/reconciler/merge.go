@@ -304,8 +304,8 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			}
 		}
 		for _, sh := range d.Shadows { // MR1: each shadow policy that held is a decision of its own
-			name := sh.Name
-			record(ctx, func(ctx context.Context) { r.Metrics.MergeDecision(ctx, name, "shadow", "shadow_would_arm") })
+			name, reason := sh.Name, sh.Reason
+			record(ctx, func(ctx context.Context) { r.Metrics.MergeDecision(ctx, name, "shadow", reason) })
 		}
 		r.dual(ctx, cfg, t, in, evaluated, &d)
 		r.log().Info("merge decision", "task.id", t.Name, "head", pr.HeadSHA, "verdict", d.Verdict, "reason", reason, "rows", d.Rows)
@@ -532,31 +532,12 @@ func (r *Reconciler) shadowProgress(ctx context.Context, cfg *config.Config, t *
 // tally that reads it, are unchanged.
 func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha1.Task, d ArmDecision, head string) narrate.Event {
 	class := recordClass(r.repo(cfg, t), t, d)
-	gen, repo, bound := cfg.ClassGenerations(t.Spec.Repository, class)
 	classes := r.repo(cfg, t).Classes
-	if p := r.gatePolicy(cfg, r.repo(cfg, t), t.Spec.Repository); p.on {
-		classes = make(map[string]config.Class, len(p.snap.Classes))
-		for name, resolved := range p.snap.Classes {
-			classes[name] = resolved.Class
-		}
-		// Repository authority: the class that decided is the file's, so are its generations: the
-		// policy its binding resolved against (a last resolved one's included), none for a class
-		// the file defines itself. Never the central config's for the class.
-		res, ok := p.snap.Classes[class]
-		gen, bound = res.PolicyGeneration, ok && p.err == nil && res.PolicyGeneration > 0
-		if !bound {
-			gen = 0
-		}
+	p := r.gatePolicy(cfg, r.repo(cfg, t), t.Spec.Repository)
+	if p.on {
+		classes = snapClasses(p.snap.Classes)
 	}
-	d.Rows.Generation = gen
-	if bound { // PR13: repogen= marks a decision of a bound class
-		d.Rows.RepoGeneration = repo
-	}
-	// B13: the hash grants of this class bind to, the deciding class's, so a rule made from the
-	// record holds: the central class's, or a cut-over repository's snapshot class's.
-	if h, ok := r.decidingHash(cfg, t); ok && class != "" {
-		d.Rows.Resolved = config.ShortHash(h)
-	}
+	r.recordVersion(cfg, t, p, class, &d.Rows)
 	details := narrate.DecisionDetails(d.Rows, classes)
 	if d.Detail != "" {
 		label := "Paused: " + d.Detail
@@ -579,15 +560,18 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	}
 	ev.Body += "\n\n" + decision.Marker(head, class, d.Verdict, reason, d.Rows)
 	if r.Decisions != nil && class != "" {
-		r.Decisions.Record(t.Spec.Repository, class, d.Verdict, reason, r.Now(), gen)
+		r.Decisions.Record(t.Spec.Repository, class, d.Verdict, reason, r.Now(), d.Rows.Generation)
 	}
-	// MR1: each other shadow policy that held records its own would-merge, a line of its own.
+	// MR1, MS5: each other shadow policy that held records its own decision under its own version, a
+	// line of its own, so a maintainer's unchanged merge counts for it as for the one that decided.
 	for _, sh := range d.Shadows {
-		sh.Rows.Signal = signalOf(classes, sh.Name, t)
-		ev.Body += "\n\n" + decision.Marker(head, sh.Name, "shadow", "shadow_would_arm", sh.Rows)
+		r.recordVersion(cfg, t, p, sh.Name, &sh.Rows)
+		if sh.Reason == "shadow_would_arm" {
+			sh.Rows.Signal = signalOf(classes, sh.Name, t)
+		}
+		ev.Body += "\n\n" + decision.Marker(head, sh.Name, "shadow", sh.Reason, sh.Rows)
 		if r.Decisions != nil {
-			g, _, _ := cfg.ClassGenerations(t.Spec.Repository, sh.Name)
-			r.Decisions.Record(t.Spec.Repository, sh.Name, "shadow", "shadow_would_arm", r.Now(), g)
+			r.Decisions.Record(t.Spec.Repository, sh.Name, "shadow", sh.Reason, r.Now(), sh.Rows.Generation)
 		}
 	}
 	return ev

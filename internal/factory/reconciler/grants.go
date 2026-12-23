@@ -12,6 +12,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/grant"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/rooms"
@@ -93,11 +94,10 @@ func snapshotHash(res mergepolicy.Resolved) string {
 	return config.ResolvedHash(v)
 }
 
-// grantHash is the hash the grants of t's decision bind to (B13, Q9): the resolved hash of the
-// class that decides, the repository policy's under its authority, else the central class's.
+// policyHash is the resolved hash of class as the gate judges it, which a record names and a grant
+// binds to (B13, Q9): the repository policy's under its authority, else the central class's.
 // False when no class decides: a policy that gives no authority, or a class not declared.
-func (r *Reconciler) grantHash(cfg *config.Config, t *v1alpha1.Task, p gatePolicy) (string, bool) {
-	class := classOf(t)
+func (r *Reconciler) policyHash(cfg *config.Config, t *v1alpha1.Task, p gatePolicy, class string) (string, bool) {
 	if p.on {
 		res, ok := p.snap.Classes[class]
 		if p.err != nil || !ok {
@@ -143,7 +143,7 @@ func (r *Reconciler) readGrantsUnder(ctx context.Context, cfg *config.Config, t 
 	}
 	rc := r.repo(cfg, t)
 	if selectsOne(rc.Classes, t) {
-		if hash, ok := r.grantHash(cfg, t, p); ok {
+		if hash, ok := r.policyHash(cfg, t, p, classOf(t)); ok {
 			in.Grants = r.grantRead(ctx, cfg, t, t.Spec.PredictedClass, hash)
 		}
 		return
@@ -253,8 +253,33 @@ func (r *Reconciler) disableGrant(ctx context.Context, cfg *config.Config, t *v1
 }
 
 // decidingHash is the hash a grant of t's decision is bound to, read again before the merge: the
-// class that decided it (grantHash), a cut-over repository's authority snapshot's while it gives
+// class that decided it (policyHash), a cut-over repository's authority snapshot's while it gives
 // authority, else the central class's.
 func (r *Reconciler) decidingHash(cfg *config.Config, t *v1alpha1.Task) (string, bool) {
-	return r.grantHash(cfg, t, r.gatePolicy(cfg, r.repo(cfg, t), t.Spec.Repository))
+	return r.policyHash(cfg, t, r.gatePolicy(cfg, r.repo(cfg, t), t.Spec.Repository), classOf(t))
+}
+
+// recordVersion writes into rows which version of class they were judged under (MS5): its resolved
+// hash, and the generations of its MergePolicy and of the Repository that binds it (B12, D5). Under
+// repository authority the class is the file's, so is its generation: that of the policy its binding
+// resolved against (a last resolved one's included), none for a class the file defines itself.
+func (r *Reconciler) recordVersion(cfg *config.Config, t *v1alpha1.Task, p gatePolicy, class string, rows *decision.Rows) {
+	if class == "" {
+		return
+	}
+	gen, repo, bound := cfg.ClassGenerations(t.Spec.Repository, class)
+	if p.on {
+		res, ok := p.snap.Classes[class]
+		gen, bound = res.PolicyGeneration, ok && p.err == nil && res.PolicyGeneration > 0
+		if !bound {
+			gen = 0
+		}
+	}
+	rows.Generation = gen
+	if bound { // PR13: repogen= marks a decision of a bound class
+		rows.RepoGeneration = repo
+	}
+	if h, ok := r.policyHash(cfg, t, p, class); ok {
+		rows.Resolved = config.ShortHash(h)
+	}
 }

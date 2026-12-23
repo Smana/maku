@@ -144,10 +144,12 @@ type ArmDecision struct {
 	Shadows []ShadowHold
 }
 
-// ShadowHold is one shadow policy that held on the pull request, and what it read.
+// ShadowHold is one shadow policy that held on the pull request: its own reason, shadow_would_arm or
+// shadow_would_require_approval, and what it read.
 type ShadowHold struct {
-	Name string
-	Rows decision.Rows
+	Name   string
+	Reason string
+	Rows   decision.Rows
 }
 
 // CIState over the required checks: FAILURE if any Actions-backed run of a required check failed
