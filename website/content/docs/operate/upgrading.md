@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [On `main`, after v0.66.0-rc.2](#unreleased)
 - [v0.66.0-rc.2](#v0660-rc2)
   - [Before you upgrade](#before-you-upgrade)
 - [v0.66.0-rc.1](#v0660-rc1)
@@ -114,6 +115,13 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## On `main`, after v0.66.0-rc.2 {#unreleased}
+
+Not in a tagged release yet. No database migration and no chart value changes.
+
+- **`scripts/shadow-merge-tally.sh` is gone.** Run `maku policy explain owner/name <policy>` instead: with `--output json` it prints [every count]({{< relref "/docs/concepts/factory.md#calibration" >}}).
+  A merge that a bot such as Renovate made itself, with no approval, no longer counts as a person agreeing with the policy.
+
 ## v0.66.0-rc.2 {#v0660-rc2}
 
 No database migration and no chart value changes.
@@ -173,7 +181,6 @@ In this order:
 - **Each reviewer role has its own rounds.** A change request from a custom role such as `security-reviewer` used to spend the
   built-in reviewer's `maxRounds` too, so the reviewer's first request could end the task as `review_rounds_exhausted`. A
   workflow with several reviewers can now run more reviews; the task's budget still bounds them all.
-- **`scripts/shadow-merge-tally.sh` is gone.** Run `maku policy explain owner/name <policy>` instead: with `--output json` it prints [every count]({{< relref "/docs/concepts/factory.md#calibration" >}}).
 - **Settings that did nothing are now refused.** Check your `Factory` and `Repository` objects before the upgrade, with the
   new release's `maku config validate`. The message says what to use instead.
   - A refused `Factory` stops everything: at its start, the factory waits and serves no repository. It writes no `Accepted`
