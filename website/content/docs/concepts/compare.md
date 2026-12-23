@@ -16,10 +16,10 @@ All five run coding agents on Kubernetes. We read the other four projects' docum
 
 ## Choose Maku when
 
-- **You want agents to earn auto-merge one change class at a time.** Maku runs merge policies in shadow mode while you still merge, scores what it would have merged beside what your team did, and lets you promote each change class (file patterns, diff bounds, required checks) once its track record holds — and pauses that class again after a revert, or after as many as you set.
+- **You want agents to earn auto-merge one change class at a time.** Maku runs merge policies in shadow mode while you still merge, scores what it would have merged beside what your team did, and lets you promote each change class (file patterns, diff bounds, required checks) once its track record holds — and pauses that class again: after one revert by default, and your team sets the number.
 - **You want hard isolation and zero secrets inside agent pods.** Public runs start in gVisor and internal runs in microVMs by default, behind default-deny egress. Provider API keys stay in the model gateway, GitHub tokens are minted per run and role, a separate merger App keeps an agent from merging its own pull request, and agent pull requests cannot edit `.github/maku.yaml`.
 - **You want mid-run dollar caps, not after-the-fact alerts.** Budgets enforce dollar limits per run, task, person and day at the gateway, refusing the next call before a runaway loop burns through quota.
-- **You want multi-stage review and a log you can audit.** Tasks move through separate scoper, implementer and reviewer stages in one live room (web, command line or Slack), backed by an append-only PostgreSQL log and [the public record]({{< relref "/docs/concepts/record.md" >}}) of how Maku runs on itself, bad months included.
+- **You want multi-stage review and a log you can audit.** Tasks move through separate scoper, implementer and reviewer stages in one live web room, with short updates in Slack, backed by an append-only PostgreSQL log and [the public record]({{< relref "/docs/concepts/record.md" >}}) of how Maku runs on itself, bad months included.
 
 ## Choose another one if
 

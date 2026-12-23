@@ -34,7 +34,7 @@ The factory writes the price on the issue when a task ends. Early tasks were clo
 
 13 of those were counted as "merged as judged": 8 of the 9 `deps-patch` and 5 of the 8 `deps-minor`. They now have their own column. The other 4 were counted as "changed first". Nobody decided them, and Renovate merged a commit that Maku had not judged. They are in no column.
 
-So of the 39, the table now shows 21 merged as judged, 1 changed first and 13 merged by a bot. 4 are left out. The script now reads who merged each pull request. Promotions were not affected: the factory reads who merged on its own.
+So of the 39, the table showed on that day 21 merged as judged, 1 changed first and 13 merged by a bot. 4 were left out. The script now reads who merged each pull request. Promotions were not affected: the factory reads who merged on its own.
 
 **December 2026.** Under a recent version of GitHub's command line, the script that maintainers read before a promotion counted none of Maku's decisions: the factory's name comes back in a form it did not expect. It now counts them. The table above is collected separately and was not affected.
 

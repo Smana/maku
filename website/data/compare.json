@@ -73,7 +73,7 @@
         "label": "After a bad merge",
         "cells": {
           "maku": {
-            "text": "Opens a revert pull request; a revert pauses that change class, or as many as you set",
+            "text": "Opens a revert pull request; one revert pauses that change class by default, and your team sets the number",
             "doc": "/docs/concepts/factory.md",
             "tone": "strong"
           },
@@ -557,10 +557,10 @@
         "cells": {
           "maku": {
             "text": "Rules on the diff and your own CI checks, then a reviewer agent for prose",
-            "doc": "/docs/use/automation/merge-policies.md"
+            "doc": "/docs/reference/merge-policies.md"
           },
           "dash0": {
-            "text": "AI evaluators that score each criterion from 0 to 100, after fixed limits on paths and size",
+            "text": "AI evaluators that score each criterion from 0 to 100; protected paths you set, or 3,000 or more files, go to a person unscored",
             "url": "https://www.dash0.com/docs/dash0/ai-sdlc/automerge"
           },
           "claude": {
@@ -573,7 +573,7 @@
         "label": "What makes autonomy rise or fall",
         "cells": {
           "maku": {
-            "text": "A maintainer promotes a type of change on its record; a revert pauses it, or as many as you set",
+            "text": "A maintainer promotes a type of change on its record; one revert pauses it by default, and your team sets the number",
             "doc": "/docs/concepts/factory.md"
           },
           "dash0": {
