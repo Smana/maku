@@ -22,7 +22,6 @@ import subprocess
 import sys
 
 # The factory writes each marker on a line of its own: one inside a line is text the comment quotes.
-MARK = re.compile(r"<!-- agent-factory .*?event=([a-z_-]+?)(?:-\d+)? ")
 END = re.compile(r"^<!-- agent-factory scope=[^ ]* event=end-([a-z_]+)", re.M)
 SPENT = re.compile(r"^Spent: (at least )?\$([0-9]+(?:\.[0-9]+)?) \(", re.M)
 UNPRICED = re.compile(r"^Spent: [0-9.]+ ?[kM]? tokens", re.M)

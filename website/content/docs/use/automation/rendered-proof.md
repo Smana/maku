@@ -45,7 +45,7 @@ renders no release at all:
 - **These stop the release that has them**, for example: `valuesFrom`, `chartRef`, `postRenderers`,
   a `${` substitution, or a chart from an OCI registry.
 
-The job still succeeds and its log says why:
+The job succeeds; its log says why:
 
 ```text
 no release is rendered: apps/kustomization.yaml: images
@@ -71,7 +71,7 @@ full list.
 5. **Let the merger read Actions.** The [App that merges]({{< relref "/docs/install/github-apps.md" >}}) needs
    `actions: read`, but its token asks for `actions` only when a repository sets `merge.checkReruns`
    to 1 or more, and then for `write`. On a private repository, set `checkReruns` and grant
-   `actions: write`. If GitHub refuses the read, the update waits without end.
+   `actions: write`. A read GitHub keeps refusing ends as `proof_unreadable`.
 6. **Create a policy with the proof**, and bind it. The shipped `deps-patch` has no proof, a binding
    cannot add one, and a chart upgrade can overwrite your edit. So use a new name and disable the
    shipped one:
@@ -108,7 +108,9 @@ full list.
    Updates already adopted under `deps-patch` are not picked up by the new name: merge them by hand.
 
    Set `proofCheck` and `proofWorkflow` on **every** binding of the policy. One without them is
-   refused with `MissingParameter`, and its repository records no decision under it.
+   refused with `MissingParameter`, and its repository records no decision under it. Where
+   `merge.fluxSource` is unset, a live policy **keeps its version without the proof until a
+   restart**, so change the policy and these fields together.
 7. **Stay in `shadow` and read the decisions** before you
    [promote]({{< relref "/docs/use/automation/merge-policies.md#promote-a-policy" >}}). `proof=ok` in
    the decision comment means the proof held.
@@ -134,8 +136,7 @@ Under this name, agreed decisions from before the proof can still count towards 
 `allow: versions` accepts only these changes:
 
 - **An `image` field:** any other tag or digest in the same registry and repository, older and major
-  versions included. The policy's diff shape bounds only the version written in your repository, not
-  the images a chart picks. An image pinned by digest must stay pinned.
+  versions included. An image pinned by digest must stay pinned.
 - **A version label:** `app.kubernetes.io/version` or `helm.sh/chart`, on an object or its pod
   template; `chart` or `version`, on the object only.
 - **A chart version**, when the chart was rendered on both sides.

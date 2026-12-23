@@ -273,7 +273,12 @@ version its promotion took live.
   The shipped `deps-patch` has none, so it needs a new name or
   [an exclusion from the catalog]({{< relref "/docs/use/automation/rendered-proof.md#keep-the-name" >}}). Do not remove
   `merge.fluxSource` to get past the refusal: the policy would merge updates whose effect nobody saw.
-  Add `proof` only once the new CRDs are applied: older ones do not know the field.
+  Add `proof` only once the new CRDs are applied: older ones do not know the field. A class the
+  config file declares is not refused: it runs in shadow, with a warning, as does a `live`
+  `semver-minor` one without a `proof`.
+- **An adopted pull request gets a hand-off comment for each new commit that is held.** A hand-off
+  made before the upgrade, without a decision record, may be repeated once. The ones already missed are
+  not repaired.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

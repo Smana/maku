@@ -848,6 +848,10 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 | `bad_outcome` | No mature, conclusive merge of the policy was reverted (other than a drill), followed up or regressed |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
 
+A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
+`semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
+where `merge.fluxSource` is set, for example.
+
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
 migration. A decision counts while the policy is no looser than the version it was made under
@@ -1026,7 +1030,7 @@ Other policy vocabularies:
 |---|---|
 | `maku_factory_policy_load_errors_total{reason}` | `invalid`, counted at every read; `unreadable`, `stale`, counted per gate pass of a cut-over repository. A binding over a guardrail is refused alone (`GuardrailMismatch`), never the file |
 | `policy diff` | `unchanged`, `tightening`, `relaxation` |
-| Promotion blockers | `below_minimum`, `bad_outcome`, `no_drill` |
+| Promotion blockers | `below_minimum`, `bad_outcome`, `no_drill`, `live_refused` |
 | Settings API refusals | `not_a_maintainer`, `not_an_operator`, `no_such_class`, `not_promotable`, `evidence_pending`, `not_eligible`, `exception_unusable`, `minimum_not_below`, `justification_length`, `bad_state`, `records_unavailable` |
 | Grant API refusals | `bad_predicate`, `repository_permission`, `grant_state` (status or version moved: reload), `grants_unavailable` |
 
