@@ -1,5 +1,7 @@
 # Claude Code harness implementation plan
 
+> **Status: Closed — not pursued (2026-12-23).** Smana decided not to pursue proprietary commercial terms clearance with Anthropic for Claude Code as a run harness. Logged in `website/content/docs/decisions/0065-harnesses-that-are-not-open-source.md`. Claude models stay supported via OpenCode and OpenHands over Anthropic's API, and Claude Code stays supported as an external MCP client.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A user who brings their own Claude Code can run tasks on it, with the same room, approvals, role limits and dollar cap as the other harnesses, and Maku distributes none of it.
