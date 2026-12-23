@@ -812,7 +812,7 @@
           "type": "integer"
         },
         "classes": {
-          "description": "Classes is one entry per binding (B10), of the Repository or of the repository's own file.",
+          "description": "Classes is one entry per binding (B10), of the Repository or of the repository's own file, and\na disabled one per policy promoted once and bound no more. The entries of a repository's own\nfile are also what the next start serves it live over: they stay while the factory has not\nread the file, or does not serve the repository.",
           "items": {
             "additionalProperties": false,
             "description": "BindingStatus is one binding: its written mode, the mode actually served, the policy generation,\nand whether its current generation resolves.",

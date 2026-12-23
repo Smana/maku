@@ -1306,7 +1306,7 @@ error, the first time it refuses a generation, and one `binding refused` line pe
 
 A `Repository` reports its `authority` (`central` or `repository`), its resolved `merge` and
 `mergeDefaulted`, and one entry per binding in `classes[]`, whichever side holds it: the written `mode`, the `servedMode`
-actually in force, `liveClass` (the version last served live), the `policyGeneration` it serves, `accepted` with `reason` and `message`, and the
+actually in force, `liveClass` (the version last served live, left out past 16 KiB), the `policyGeneration` it serves, `accepted` with `reason` and `message`, and the
 last decision as `verdict:reason` with its time. A `MergePolicy` reports its `consumers[]` (each binding `Repository`,
 its mode, the generation it serves, whether it resolved and why not), `consumerCount`, `currentCount`
 (consumers serving its current generation) and `liveCount`. The last decision is kept in memory and

@@ -115,8 +115,10 @@ a cluster.
 
 Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker, then
 `maku-factory`, then each developer's `maku`. No migration and no chart value changes.
-`Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`: a
-status field only, but an older CRD drops what the factory writes there.
+`Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`, and so is
+`Repository.status.classes[].liveClass`: status fields only, but an older CRD drops what the factory
+writes there. Without `liveClass`, a restart serves a repository's own policy live only in the very
+version its promotion took live.
 
 - **A plan-first task writes no code before a plan is approved.** A scoper that ran out of budget, reached its tool-call
   limit or left no plan used to start the implementer anyway. The task now stops as `plan_missing`, and `/factory retry`
@@ -131,7 +133,9 @@ status field only, but an older CRD drops what the factory writes there.
   ([demotions]({{< relref "/docs/operate/merge-policies.md#demotions" >}})). A repository declared in the
   factory's config file has no status to keep that in, so its live policies serve in shadow after every
   restart: move it to a `Repository` object. The `revert` binding follows the same rule: set
-  `spec.merge.autoRevert` instead. Policies bound on a `Repository` object do not change.
+  `spec.merge.autoRevert` instead. Policies bound on a `Repository` object do not change. A factory that
+  cannot list the `Repository` objects when it starts now tries five times, then exits: it would
+  otherwise forget what was served live.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or

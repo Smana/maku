@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -55,6 +56,7 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 			in.Snapshot = w.Snapshot
 			in.Demoted = w.Demotions
 			in.LastLive = w.LastLive
+			in.Settled = w.Settled
 		}
 		if routineState != nil {
 			states, err := routineState.List(ctx)
@@ -81,23 +83,33 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 	}
 }
 
+// How a start tries again to list the Repository objects: seedTries reads, seedFirst apart, then
+// twice as long each time.
+const (
+	seedTries = 5
+	seedFirst = time.Second
+)
+
 // seedPolicyWatch restores, at startup, what each Repository.status says of the policies served
 // live: the demotions, so a restart lifts none, and the version last served live, the only one the
-// first read is served live over. A class with no row at all is proved by the promotion recorded
-// for it: a status written before liveClass existed has none.
-func seedPolicyWatch(ctx context.Context, r client.Reader, ns string, w *mergepolicy.Watch, log *slog.Logger) {
+// first read is served live over. The recorded promotion proves a class where the status keeps no
+// version: with no row, as before rows existed, or with one that says live and nothing more, as a
+// CRD older than liveClass or a class too long for it leaves. Any other row says what became of the
+// class since its promotion.
+//
+// Repositories that cannot be listed fail the start, after seedTries: a watch seeded from nothing
+// would serve every live policy of a repository's own file in shadow, and the next status pass
+// would write that over the proofs. An API server without the kind keeps none.
+func seedPolicyWatch(ctx context.Context, r client.Reader, ns string, w *mergepolicy.Watch, first time.Duration, log *slog.Logger) error {
 	if r == nil || w == nil {
-		return
+		return nil
 	}
-	var repos factoryv1.RepositoryList
-	if err := r.List(ctx, &repos, client.InNamespace(ns)); err != nil {
-		if !apimeta.IsNoMatchError(err) && !apierrors.IsNotFound(err) && log != nil {
-			log.Warn("policy watch: repositories not read, live policies of repository files serve in shadow", "error", err)
-		}
-		return
+	repos, err := listRepositories(ctx, r, ns, first, log)
+	if err != nil {
+		return err
 	}
-	for i := range repos.Items {
-		repo := &repos.Items[i]
+	for i := range repos {
+		repo := &repos[i]
 		demoted, promoted := map[string]string{}, map[string]string{}
 		served := map[string]config.Class{}
 		for _, p := range repo.Status.Promotions {
@@ -106,7 +118,9 @@ func seedPolicyWatch(ctx context.Context, r client.Reader, ns string, w *mergepo
 			}
 		}
 		for _, c := range repo.Status.Classes {
-			delete(promoted, c.Name) // the row says what is served now, whatever was promoted once
+			if c.Mode != config.ModeLive || c.DemotedHash != "" || c.LiveClass != "" {
+				delete(promoted, c.Name)
+			}
 			if c.DemotedHash != "" {
 				demoted[c.Name] = c.DemotedHash
 			}
@@ -122,6 +136,34 @@ func seedPolicyWatch(ctx context.Context, r client.Reader, ns string, w *mergepo
 		}
 		w.SeedDemotions(ctx, repo.Spec.Repository, demoted)
 		w.SeedLive(repo.Spec.Repository, served, promoted)
+	}
+	return nil
+}
+
+// listRepositories are ns's Repository objects, none on an API server without the kind. It tries
+// seedTries times, first apart and then twice as long each time.
+func listRepositories(ctx context.Context, r client.Reader, ns string, first time.Duration, log *slog.Logger) ([]factoryv1.Repository, error) {
+	delay := first
+	for try := 1; ; try++ {
+		var l factoryv1.RepositoryList
+		err := r.List(ctx, &l, client.InNamespace(ns))
+		switch {
+		case err == nil:
+			return l.Items, nil
+		case apimeta.IsNoMatchError(err) || apierrors.IsNotFound(err):
+			return nil, nil
+		case try == seedTries:
+			return nil, fmt.Errorf("policy watch: the versions served live not read from the Repository objects, after %d tries: %w", try, err)
+		}
+		log.Warn("policy watch: repositories not read, trying again", "error", err, "retry", delay)
+		t := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, fmt.Errorf("policy watch: repositories not read: %w", context.Cause(ctx))
+		case <-t.C:
+		}
+		delay *= 2
 	}
 }
 

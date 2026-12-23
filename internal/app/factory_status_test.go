@@ -102,14 +102,20 @@ func TestAStartReadsWhatWasServedLive(t *testing.T) {
 		"served live, tighter":              {row(factoryv1.BindingStatus{ServedMode: "live", LiveClass: mergepolicy.ClassJSON(tighter)}), nil, false},
 		"a version that does not parse":     {row(factoryv1.BindingStatus{ServedMode: "live", LiveClass: "{"}), nil, false},
 		"a promotion, no row yet":           {nil, recognized, true},
-		"a promotion, since back to shadow": {row(factoryv1.BindingStatus{ServedMode: "shadow"}), recognized, false},
+		"a promotion, since back to shadow": {row(factoryv1.BindingStatus{Mode: "shadow", ServedMode: "shadow"}), recognized, false},
+		"a promotion, since bound no more":  {row(factoryv1.BindingStatus{Mode: "disabled", ServedMode: "disabled"}), recognized, false},
+		"a promotion, since demoted":        {row(factoryv1.BindingStatus{Mode: "live", ServedMode: "shadow", DemotedHash: "abc"}), recognized, false},
+		"a promotion, since tightened":      {row(factoryv1.BindingStatus{Mode: "live", ServedMode: "live", LiveClass: mergepolicy.ClassJSON(tighter)}), recognized, false},
+		"a promotion, live, no version":     {row(factoryv1.BindingStatus{Mode: "live", ServedMode: "live"}), recognized, true},
 		"a promotion still open":            {nil, []factoryv1.PromotionIntent{{Class: "docs-links", State: factoryv1.PromotionOpen, Want: want}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := &factoryv1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "ns"}, Spec: factoryv1.RepositorySpec{Repository: "O/r"},
 				Status: factoryv1.RepositoryStatus{Classes: tc.classes, Promotions: tc.promotions}}
 			w := &mergepolicy.Watch{Cfg: c, Metrics: quietRecorder{}}
-			seedPolicyWatch(t.Context(), fake.NewClientBuilder().WithScheme(sch).WithObjects(repo).Build(), "ns", w, slog.New(slog.DiscardHandler))
+			if err := seedPolicyWatch(t.Context(), fake.NewClientBuilder().WithScheme(sch).WithObjects(repo).Build(), "ns", w, time.Millisecond, slog.New(slog.DiscardHandler)); err != nil {
+				t.Fatal(err)
+			}
 			w.Observe(t.Context(), "o/r", []byte(file))
 			if s, err := w.Authority("o/r"); err != nil || s.Classes["docs-links"].Class.Live != tc.live {
 				t.Fatalf("%v %+v, want live %v", err, s.Classes["docs-links"], tc.live)

@@ -17,6 +17,9 @@
 //     then Unknown with reason PolicyReadOff.
 //   - A class's last decision is best-effort and in memory: empty after a restart or a leader
 //     change until the next decision.
+//   - A Repository's classes[] is also what the next start serves a repository's own file live over
+//     (EP7): a pass projects what the policy watch settled, and never erases what it has not. Until
+//     the watch settled the repository, and while the factory does not serve it, the stored rows stay.
 //   - No counts and no spend.
 package statuswriter
 
@@ -81,6 +84,10 @@ type Inputs struct {
 	// LastLive is the repository's classes as last served live (mergepolicy.Watch.LastLive), a
 	// demoted one's included; nil when policyManagement.read is off.
 	LastLive func(repository string) map[string]config.Class
+	// Settled is the last read that settled what the repository's policies are proved by
+	// (mergepolicy.Watch.Settled), false before this process made one; nil when
+	// policyManagement.read is off.
+	Settled func(repository string) (mergepolicy.Snapshot, bool)
 	// Decisions is the latest decision per class of the repository.
 	Decisions func(repository string) map[string]decision.Last
 	Stopped   bool
@@ -285,6 +292,7 @@ func (d *desirer) repository(r *v1alpha1.Repository) v1alpha1.RepositoryStatus {
 		d.privateCode(&st.Conditions, g, &rc)
 		d.configStatus(&st, g, rc.Name)
 	} else {
+		st.Classes = keptRows(r.Status.Classes, nil)
 		d.fileConditions(&st.Conditions, g, "", false)
 		d.set(&st.Conditions, g, v1alpha1.ConditionPrivateCode, metav1.ConditionUnknown, "NotServed", "")
 		d.set(&st.Conditions, g, v1alpha1.ConditionConfigValid, metav1.ConditionUnknown, "NotServed", "")
@@ -343,20 +351,37 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			b.LastDecisionAt = &at
 		}
 	}
+	central := st.Authority == config.ClassAuthorityCentral
 	var demoted map[string]mergepolicy.Demotion
-	if d.in.Demoted != nil {
+	if d.in.Demoted != nil && !central {
 		demoted = d.in.Demoted(rc.Name)
 	}
 	var lastLive map[string]config.Class
-	if d.in.LastLive != nil {
+	switch {
+	case d.in.LastLive == nil:
+	case central: // the platform's own classes are the proof a move to the file starts from
+		lastLive = rc.Classes
+	default:
 		lastLive = d.in.LastLive(rc.Name)
 	}
-	keepLive := func(b *v1alpha1.BindingStatus) {
-		if cl, ok := lastLive[b.Name]; ok {
+	seenClass := map[string]bool{}
+	add := func(b v1alpha1.BindingStatus) {
+		if dem, ok := demoted[b.Name]; ok {
+			b.DemotedHash = dem.Hash
+			if b.Accepted {
+				b.Reason = "relaxed"
+				if len(dem.Why) > 0 {
+					b.Message = truncate(strings.Join(dem.Why, "; "), maxBindingMessage)
+				}
+			}
+		}
+		if cl := lastLive[b.Name]; cl.Live {
 			b.LiveClass = mergepolicy.ClassJSON(cl)
 		}
+		stamp(&b)
+		st.Classes = append(st.Classes, b)
+		seenClass[b.Name] = true
 	}
-	seenClass := map[string]bool{}
 	var refused []string
 	if o != nil {
 		for _, b := range o.Bindings {
@@ -364,57 +389,37 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			if b.Served {
 				bs.PolicyGeneration = b.PolicyGeneration
 			}
-			if dem, ok := demoted[b.Name]; ok {
-				bs.ServedMode = config.ModeShadow
-				bs.Reason = "relaxed"
-				bs.DemotedHash = dem.Hash
-				if len(dem.Why) > 0 {
-					bs.Message = truncate(strings.Join(dem.Why, "; "), maxBindingMessage)
-				}
-			}
 			if !b.Accepted {
 				refused = append(refused, fmt.Sprintf("%s (%s)", b.Name, b.Reason))
 			}
-			stamp(&bs)
-			keepLive(&bs)
-			st.Classes = append(st.Classes, bs)
-			seenClass[b.Name] = true
+			add(bs)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(demoted)) {
-		if seenClass[name] {
-			continue
-		}
-		dem := demoted[name]
-		bs := v1alpha1.BindingStatus{
-			Name:        name,
-			Mode:        config.ModeLive,
-			ServedMode:  config.ModeShadow,
-			Accepted:    true,
-			Reason:      "relaxed",
-			Message:     truncate(strings.Join(dem.Why, "; "), maxBindingMessage),
-			DemotedHash: dem.Hash,
-		}
-		stamp(&bs)
-		keepLive(&bs)
-		st.Classes = append(st.Classes, bs)
-		seenClass[name] = true
+	var file mergepolicy.Snapshot
+	var settled bool
+	if d.in.Settled != nil {
+		file, settled = d.in.Settled(rc.Name)
 	}
-	if st.Authority == config.ClassAuthorityRepository { // the file's own policies have no binding on the object
-		names := slices.Collect(maps.Keys(rc.Classes))
-		names = append(names, slices.Collect(maps.Keys(lastLive))...) // kept before the file's first read too
-		slices.Sort(names)
-		for _, name := range slices.Compact(names) {
-			if seenClass[name] || len(st.Classes) >= maxClasses {
-				continue
+	held := rc.ClassAuthority == config.ClassAuthorityRepository // the file's own policies have no binding on the object
+	switch {
+	case held && !settled:
+		for _, b := range keptRows(r.Status.Classes, rc.Classes) {
+			stamp(&b)
+			st.Classes = append(st.Classes, b)
+		}
+	case !central:
+		for _, b := range fileRows(file, lastLive, rc.Classes) {
+			add(b)
+		}
+	}
+	st.ClassCount = len(st.Classes)
+	if settled || !held {
+		// A policy promoted once and bound no more: without a row, the next start would read the
+		// promotion as a proof, and the binding added back by hand would go live over it.
+		for _, p := range st.Promotions {
+			if p.State == v1alpha1.PromotionRecognized && !seenClass[p.Class] && len(st.Classes) < maxClasses {
+				st.Classes = append(st.Classes, v1alpha1.BindingStatus{Name: p.Class, Mode: config.ModeDisabled, ServedMode: config.ModeDisabled, Accepted: true})
 			}
-			bs := v1alpha1.BindingStatus{Name: name, Mode: modeOf(rc.Classes[name]), ServedMode: modeOf(rc.Classes[name]), Accepted: true}
-			if _, ok := lastLive[name]; ok {
-				bs.Mode = config.ModeLive // served otherwise only while the file is unread or gives no authority
-			}
-			stamp(&bs)
-			keepLive(&bs)
-			st.Classes = append(st.Classes, bs)
 		}
 	}
 	var refusedRoutines []string
@@ -490,8 +495,40 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			st.LiveCount++
 		}
 	}
-	st.ClassCount = len(st.Classes)
 	d.fileConditions(&st.Conditions, g, rc.Name, true)
+}
+
+// keptRows are the stored rows for a pass that cannot say better: each serves what classes serve now.
+// A last decision is this process's, so none is kept.
+func keptRows(stored []v1alpha1.BindingStatus, classes map[string]config.Class) []v1alpha1.BindingStatus {
+	out := slices.Clone(stored)
+	for i := range out {
+		out[i].ServedMode, out[i].LastDecision, out[i].LastDecisionAt = modeOf(classes[out[i].Name]), "", nil
+	}
+	return out
+}
+
+// fileRows is one row per binding of a repository's own file, and one per class last served live
+// that no file read since binds: the platform handed it over and the file does not parse yet.
+func fileRows(file mergepolicy.Snapshot, lastLive, classes map[string]config.Class) []v1alpha1.BindingStatus {
+	modes := map[string]string{}
+	for name := range lastLive {
+		modes[name] = config.ModeLive
+	}
+	if file.File != nil {
+		for _, b := range file.File.MergePolicies {
+			modes[b.Name] = b.Mode
+		}
+	}
+	var out []v1alpha1.BindingStatus
+	for _, name := range slices.Sorted(maps.Keys(modes)) {
+		b := v1alpha1.BindingStatus{Name: name, Mode: modes[name], ServedMode: modeOf(classes[name]), Accepted: true}
+		if ref, ok := file.Refused[name]; ok {
+			b.Accepted, b.Reason, b.Message = false, ref.Reason, truncate(ref.Message, maxBindingMessage)
+		}
+		out = append(out, b)
+	}
+	return out[:min(len(out), maxClasses)]
 }
 
 // privateCode is a served repository's PrivateCode (v4 D3, step 7 R1): True when its code is public
