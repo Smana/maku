@@ -99,27 +99,42 @@ func (bumpSource) Diff(context.Context, string, string) (forge.Diff, error) {
 		Files: []forge.FileStat{{Path: "docs/a.md", Status: "modified", Additions: 1, Deletions: 1}}}, nil
 }
 
-// The record holds what the render showed under the policy of its day. A replay under another proof,
-// or of a record with none, cannot say what that proof would have shown.
-func TestABacktestNeverPassesAnUnreplayableProof(t *testing.T) {
+// The record holds what the render showed under the proof of its day, so a replay is unknown only
+// where the outcome turns on the proof and the proposed one is not that one.
+func TestABacktestIsUnknownOnlyWhereTheProofDecides(t *testing.T) {
 	const factory = "ogenki-agent-factory[bot]"
 	proof := func(check, allow string) *config.Proof {
 		return &config.Proof{Kind: "rendered", Check: check, Workflow: ".github/workflows/rendered.yaml", Allow: allow}
 	}
-	inForce := proof("rendered", config.ProofAllowVersions)
+	strict, loose := proof("rendered", config.ProofAllowNone), proof("rendered", config.ProofAllowVersions)
+	type edit func(*config.PolicySpec)
+	noFiles := func(s *config.PolicySpec) { s.AllowedFiles = []string{`^other/.+$`} }
+	noLines := func(s *config.PolicySpec) { s.MaxModifiedLines = 1 }
+	approval := func(s *config.PolicySpec) {
+		s.RequiresApproval = []config.ApprovalLeaf{{ChangedFiles: []string{"^docs/"}}}
+	}
 	for name, tc := range map[string]struct {
-		record   string
-		inForce  *config.Proof
-		proposed *config.Proof
-		unknown  bool
+		record            string // its proof=, "" for none
+		inForce, proposed *config.Proof
+		edit              edit
+		want              string // the outcome replayed: "unchanged", "unknown", or the reason it changes to
 	}{
-		"an unedited proof that held":    {record: "ok", inForce: inForce, proposed: proof("rendered", config.ProofAllowVersions)},
-		"an unedited proof that refused": {record: "proof_fields", inForce: inForce, proposed: inForce},
-		"a tightened proof":              {record: "ok", inForce: inForce, proposed: proof("rendered", config.ProofAllowNone), unknown: true},
-		"another check":                  {record: "ok", inForce: inForce, proposed: proof("other", config.ProofAllowVersions), unknown: true},
-		"a new proof":                    {record: "ok", proposed: inForce, unknown: true},
-		"no record, a proof proposed":    {inForce: inForce, proposed: inForce, unknown: true},
-		"no record, no proof":            {},
+		"unedited, held":                  {record: "ok", inForce: loose, proposed: proof("rendered", config.ProofAllowVersions), want: "unchanged"},
+		"unedited, refused":               {record: "proof_fields", inForce: loose, proposed: loose, want: "unchanged"},
+		"tightened, held":                 {record: "ok", inForce: loose, proposed: strict, want: "unknown"},
+		"tightened, refused":              {record: "proof_fields", inForce: loose, proposed: strict, want: "unknown"},
+		"loosened, held":                  {record: "ok", inForce: strict, proposed: loose, want: "unknown"},
+		"loosened, refused":               {record: "proof_fields", inForce: strict, proposed: loose, want: "unknown"},
+		"another check, held":             {record: "ok", inForce: loose, proposed: proof("other", config.ProofAllowVersions), want: "unknown"},
+		"added, no record":                {proposed: loose, want: "unknown"},
+		"unedited, no record":             {inForce: loose, proposed: loose, want: "unknown"},
+		"none, no record":                 {want: "unchanged"},
+		"removed, held":                   {record: "ok", inForce: loose, want: "unchanged"},
+		"removed, refused":                {record: "proof_fields", inForce: loose, want: "shadow_would_arm"},
+		"edited, a file refused":          {record: "ok", inForce: loose, proposed: strict, edit: noFiles, want: "file_not_allowed"},
+		"edited, too large":               {record: "proof_fields", inForce: strict, proposed: loose, edit: noLines, want: "patch_too_large"},
+		"added, no record, a file":        {proposed: loose, edit: noFiles, want: "file_not_allowed"},
+		"edited, an approval is after it": {record: "ok", inForce: loose, proposed: strict, edit: approval, want: "unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := boundRig(t)
@@ -135,22 +150,27 @@ func TestABacktestNeverPassesAnUnreplayableProof(t *testing.T) {
 			cl.Proof = tc.inForce
 			rc.Classes["docs"] = cl
 			spec.Proof = tc.proposed
-			record := "shadow_would_arm"
-			verdict := "shadow"
+			if tc.edit != nil {
+				tc.edit(&spec)
+			}
+			verdict, reason := "shadow", "shadow_would_arm"
 			if strings.HasPrefix(tc.record, "proof_") {
-				verdict, record = "human", tc.record
+				verdict, reason = "human", tc.record
 			}
 			recent := ReadRecent(rc.Name, "2026-10-01", factory, []evidence.PR{{Number: 1, HeadRefOid: "a1", MergeCommitOid: "f1",
-				Comments: []evidence.Comment{{Author: evidence.Actor{Login: factory}, Body: proofRecord(verdict, record, tc.record)}}}})
+				Comments: []evidence.Comment{{Author: evidence.Actor{Login: factory}, Body: proofRecord(verdict, reason, tc.record)}}}})
 			got := Replay(t.Context(), cfg, rc, evidence.Report{}, BacktestRequest{Kind: "policy", Policy: "docs", Spec: &spec}, recent, bumpSource{})
 			if !got.Valid {
 				t.Fatal(got.Errors)
 			}
-			if (got.Counts.Unknown == 1) != tc.unknown {
-				t.Fatalf("%+v %+v", got.Counts, got.Rows)
+			outcome := "unchanged"
+			if len(got.Rows) == 1 {
+				if outcome = got.Rows[0].After.Reason; got.Rows[0].Change == "unknown" {
+					outcome = "unknown"
+				}
 			}
-			if !tc.unknown && got.Counts.Unchanged != 1 {
-				t.Fatalf("%+v %+v", got.Counts, got.Rows)
+			if outcome != tc.want {
+				t.Fatalf("got %q, want %q: %+v", outcome, tc.want, got.Rows)
 			}
 		})
 	}

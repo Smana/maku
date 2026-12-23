@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/reconciler"
+	"github.com/Smana/maku/internal/factory/renderproof"
 )
 
 // BacktestRequest is one edited policy file, binding set, or reusable policy to replay.
@@ -107,16 +108,20 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 		if err == nil && cl != nil && cl.Oracle != nil {
 			err = errors.New("oracle findings were not recorded")
 		}
-		if err == nil && cl != nil && !replaysProof(d.Rows.Proof, rc.Classes[d.Policy].Proof, cl.Proof) {
-			err = errors.New("the render was not recorded for this proof")
-		}
 		if err != nil {
 			row.After = reconciler.Outcome{Verdict: "unknown", Reason: "diff_unrecorded"}
 			out.Counts.Unknown++
 			out.Rows = append(out.Rows, row)
 			continue
 		}
-		dec := reconciler.DecideRecordedPolicy(toDecisionRows(d.Rows), input.diff, input.checks, d.Policy, cl)
+		rows := toDecisionRows(d.Rows)
+		dec := reconciler.DecideRecordedPolicy(rows, input.diff, input.checks, d.Policy, cl)
+		if !replaysProof(rows.Proof, rc.Classes[d.Policy].Proof, cl) && proofDecides(rows, input, d.Policy, cl) {
+			row.After = reconciler.Outcome{Verdict: "unknown", Reason: "diff_unrecorded"}
+			out.Counts.Unknown++
+			out.Rows = append(out.Rows, row)
+			continue
+		}
 		row.After = reconciler.Outcome{Verdict: dec.Verdict, Reason: dec.Reason}
 		if dec.Matched == d.Policy && (dec.Verdict == "arm" || dec.Verdict == "shadow") {
 			out.Counts.Matched++
@@ -132,16 +137,24 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 	return out
 }
 
-// replaysProof reports whether the record's proof= says what the proposed proof would find. An ok
-// is a reading under the proof in force, and no proof= is no reading at all.
-func replaysProof(recorded string, inForce, proposed *config.Proof) bool {
-	switch recorded {
-	case "ok":
-		return reflect.DeepEqual(inForce, proposed)
-	case "", "-":
-		return proposed == nil
+// replaysProof reports whether the record's proof= stands for cl's proof: it is a reading of the
+// proof in force, so of no other. A class without a proof reads none.
+func replaysProof(recorded string, inForce *config.Proof, cl *config.Class) bool {
+	if cl == nil || cl.Proof == nil {
+		return true
 	}
-	return true
+	return recorded != "" && reflect.DeepEqual(inForce, cl.Proof)
+}
+
+// proofDecides reports whether the outcome turns on what the proof finds: a proof that holds and one
+// that refuses do not give the same. A rule that refuses before the proof gives the same.
+func proofDecides(rows decision.Rows, input replayInput, policy string, cl *config.Class) bool {
+	outcome := func(proof string) reconciler.Outcome {
+		rows.Proof = proof
+		d := reconciler.DecideRecordedPolicy(rows, input.diff, input.checks, policy, cl)
+		return reconciler.Outcome{Verdict: d.Verdict, Reason: d.Reason}
+	}
+	return outcome("ok") != outcome(renderproof.ReasonFields)
 }
 
 // reachedJudge reports whether d got past front checks and evidence to the policy's own rows.
