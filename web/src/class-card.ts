@@ -180,17 +180,19 @@ export function progressWords(c: ClassReport): string {
   if (!e) return "";
   const wrong = plural(e.bad, "wrong call", "wrong calls");
   if (c.mode === "live") {
-    const merges = e.outcomes?.merges ?? 0;
-    const quiet = Math.max(0, (e.outcomes?.conclusive ?? 0) - (e.outcomes?.bad ?? 0));
+    // Maku's own merges and the quiet ones among them. A factory that predates the count does not
+    // say which those are: all that merged, a maintainer's included.
+    const o = e.outcomes, alone = o?.alone;
+    const merged = alone === undefined ? `${o?.merges ?? 0} merged` : `${alone} merged alone`;
+    const quiet = alone === undefined ? Math.max(0, (o?.conclusive ?? 0) - (o?.bad ?? 0)) : o?.unattended?.quiet ?? 0;
     const m = c.meaning;
     if (m?.prose && m.signal === "none") { // CS4: audited, so the checked and the unchecked are told apart
-      // A factory that predates the count sends none: all it merged.
-      const alone = e.outcomes?.alone ?? merges, audited = e.shadow.audited ? ` ${e.shadow.audited} audited and agreed.` : "";
-      return `Live. ${alone} merged alone, unchecked.${audited} ${quiet} quiet. ${wrong}.`;
+      const audited = e.shadow.audited ? ` ${e.shadow.audited} audited and agreed.` : "";
+      return `Live. ${merged}, unchecked.${audited} ${quiet} quiet. ${wrong}.`;
     }
     const by = !m ? "" : m.signal && m.signal !== "none" ? `, all signal-checked by ${m.signal}`
       : ", unchecked: nothing checks their meaning";
-    return `Live. ${merges} merged alone${by}. ${quiet} quiet. ${wrong}.`;
+    return `Live. ${merged}${by}. ${quiet} quiet. ${wrong}.`;
   }
   // Past the minimum the count says what was needed: "9 of 5" reads as a fraction (#629).
   const agreed = e.clean > e.minimum ? `${e.clean} agreed (${e.minimum} needed)` : `${e.clean} of ${e.minimum} agreed`;

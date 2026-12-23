@@ -168,7 +168,7 @@ describe("a class card", () => {
     expect(c.querySelector(":scope > .evidence-ladder")).toBeNull();
     expect(c.querySelector("details.policy-certainty .evidence-ladder")).not.toBeNull();
     expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Promote to live")).toBe(false);
-    expect(c.textContent).toContain("Live. 0 merged alone. 0 quiet. 0 wrong calls.");
+    expect(c.textContent).toContain("Live. 0 merged. 0 quiet. 0 wrong calls.");
     expect(c.querySelector(".evidence-detail")).not.toBeNull();
     expect(c.textContent).not.toContain("Not promotable");
     expect(c.querySelector(".class-actions")?.textContent).toBe("");
@@ -430,16 +430,20 @@ describe("a class card", () => {
       evidence: ev({ clean: 5, minimum: 5, eligible: true, blockers: [], outcomes: { merges: 34, conclusive: 34, bad: 0 } }),
       meaning: { signal: "links-only", prose: false, lead: "", checkedBy: "", text: "x" } };
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
-      .toBe("Live. 34 merged alone, all signal-checked by links-only. 34 quiet. 0 wrong calls.");
+      .toBe("Live. 34 merged, all signal-checked by links-only. 34 quiet. 0 wrong calls.");
+    // Twenty merges a maintainer made in shadow are not Maku's.
+    p.report.classes[0].evidence = ev({ clean: 5, minimum: 5, outcomes: { merges: 21, conclusive: 21, bad: 0, alone: 1, unattended: { quiet: 1 } } });
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
+      .toBe("Live. 1 merged alone, all signal-checked by links-only. 1 quiet. 0 wrong calls.");
     p.report.classes[0].meaning = { signal: "none", prose: true, lead: "", checkedBy: "", text: "x" };
     p.report.classes[0].evidence = ev({ shadow: { mergedUnchanged: 4, changed: 0, reverted: 0, audited: 4, autoMerged: 0, drill: 0, reviewers: [] },
-      outcomes: { merges: 20, conclusive: 19, bad: 1, alone: 16 }, bad: 1 });
+      outcomes: { merges: 20, conclusive: 19, bad: 1, alone: 16, unattended: { quiet: 15 } }, bad: 1 });
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
-      .toBe("Live. 16 merged alone, unchecked. 4 audited and agreed. 18 quiet. 1 wrong call.");
+      .toBe("Live. 16 merged alone, unchecked. 4 audited and agreed. 15 quiet. 1 wrong call.");
     // A factory that predates the two counts: what it merged, not "0 merged alone".
     p.report.classes[0].evidence = ev({ outcomes: { merges: 20, conclusive: 19, bad: 1 }, bad: 1 });
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
-      .toBe("Live. 20 merged alone, unchecked. 18 quiet. 1 wrong call.");
+      .toBe("Live. 20 merged, unchecked. 18 quiet. 1 wrong call.");
   });
 
   // A wrong call restarts the count: the card names it, links it, and shows the whole record beside.

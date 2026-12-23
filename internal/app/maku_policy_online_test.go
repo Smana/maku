@@ -642,7 +642,7 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"CHECKED BY", "WRONG CALLS", "nothing (prose)", "7 of 20 agreed · no agreed merge in 28 days", "8 of 20 agreed · about 8 weeks at the last 28 days' pace", "links-only", "34 merged alone, 34 quiet"} {
+	for _, want := range []string{"CHECKED BY", "WRONG CALLS", "nothing (prose)", "7 of 20 agreed · no agreed merge in 28 days", "8 of 20 agreed · about 8 weeks at the last 28 days' pace", "links-only", "34 merged, 34 quiet"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
@@ -652,6 +652,26 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(got), "clean") || strings.Contains(strings.ToLower(got), "healthy") {
 		t.Errorf("an old word:\n%s", got)
+	}
+}
+
+// Twenty merges a maintainer made in shadow are not Maku's: the live line counts its own alone.
+func TestTheLiveLineCountsOnlyWhatMakuDidAlone(t *testing.T) {
+	links := fixtureMeanings()["docs-links"]
+	alone := 1
+	rows := func(o evidence.OutcomeTally) (string, string) {
+		e := &evidence.Evidence{Outcomes: o}
+		return policyRows(evidence.Report{Classes: []evidence.ClassReport{{Class: "docs-links", Mode: "live", Meaning: &links, Evidence: e}}})[0].Progress,
+			meaning.Progress("live", links, countsOf(e))
+	}
+	row, line := rows(evidence.OutcomeTally{Merges: 21, Alone: &alone, Conclusive: 21, Unattended: evidence.Unattended{Quiet: 1}})
+	if row != "1 merged alone, 1 quiet" || line != "Live. 1 merged alone, all signal-checked by `links-only`. 1 quiet. 0 wrong calls." {
+		t.Errorf("%q, %q", row, line)
+	}
+	// A factory that predates the count does not say which it merged alone.
+	row, line = rows(evidence.OutcomeTally{Merges: 21, Conclusive: 21})
+	if row != "21 merged, 21 quiet" || line != "Live. 21 merged, all signal-checked by `links-only`. 21 quiet. 0 wrong calls." {
+		t.Errorf("%q, %q", row, line)
 	}
 }
 

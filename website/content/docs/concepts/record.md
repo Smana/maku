@@ -20,7 +20,7 @@ The table answers four different questions. They are never added up.
 |---|---|
 | People agreed with Maku | When a person decided, did they merge exactly what Maku would have merged? A person agrees by merging that exact commit, or by approving it before Maku or Renovate merges it. Merging any later commit counts against, even when the update was only rebased, and so does reverting it afterwards. Where Maku [asked a maintainer]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) about a live policy's pull request, the answer counts too. Merged unchanged, it agrees. Closed, or merged with another change, it counts against, and is a wrong call. A rebase with the same change can still agree, once Maku has asked again at that commit. |
 | Merged without a person, and stayed quiet | When nobody decided, because Maku merged alone or Renovate merged its own update that Maku had judged ready, did the merge stay quiet: no failed check, no revert and no later fix? |
-| Wrong calls | On how many pull requests was Maku found wrong? The commit it would have merged was merged, by anyone, and then reverted. Or a maintainer asked for changes on it. Or Maku merged it alone, and it broke the main branch or needed a later fix. Or a maintainer reported the merge with `factory/wrong`. |
+| Wrong calls | On how many pull requests was Maku found wrong? The commit it would have merged was merged, by anyone, and then reverted. Or a maintainer asked for changes on it, or closed or changed an audited one. Or Maku merged it alone, and it broke the main branch or needed a later fix. Or a maintainer reported the merge with `factory/wrong`. |
 | Known-bad changes refused | Does Maku's gate refuse changes we know are bad? [The set](https://github.com/Smana/maku/tree/main/internal/factory/reconciler/testdata/knownbad) is public, and runs on every change to Maku |
 
 {{< record "policies" >}}
@@ -59,7 +59,7 @@ The factory writes the price on the issue when a task ends. Early tasks were clo
 
 ## What went wrong
 
-**23 December 2026: wrong calls are now counted**, for past pull requests too. There is none yet. A merge that a person decided is a wrong call only when it is reverted, or when a maintainer asked for changes. So [a documentation link](https://github.com/Smana/ai-native-ref/pull/252) that a maintainer merged stays an agreement, though Maku's monitor marked it as a regression and a second pull request changed the same line later. Only a maintainer or Maku's merger App can add or remove a wrong call: when somebody else edits a revert after its merge, the text it was merged with counts.
+**23 December 2026: wrong calls are now counted**, for past pull requests too. There is none yet. A merge that a person decided is a wrong call only when it is reverted, when a maintainer asked for changes, or when a maintainer reported it. So [a documentation link](https://github.com/Smana/ai-native-ref/pull/252) that a maintainer merged stays an agreement, though Maku's monitor marked it as a regression and a second pull request changed the same line later. Only a maintainer or Maku's merger App can add or remove a wrong call: when somebody else edits a revert after its merge, the text it was merged with counts.
 
 **23 December 2026: this page overstated agreement.** It counted 39 decisions as a person's: 34 changes "merged as judged" and 5 "changed first". Renovate had merged 17 of them itself.
 

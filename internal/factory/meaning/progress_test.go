@@ -18,12 +18,14 @@ func TestProgress(t *testing.T) {
 			"7 of 20 agreed: you merged or approved 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done."},
 		{meaning.Progress("shadow", prose, meaning.Counts{Agreed: 2, Minimum: 5, RestartedBy: 412, Merged: 14, Changed: 1, Closed: 2, WrongCalls: 1, Drill: "passed"}),
 			"2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done."},
-		{meaning.Progress("live", links, meaning.Counts{Merges: 34, Quiet: 34}),
+		{meaning.Progress("live", links, meaning.Counts{Merges: 34, AloneKnown: true, Alone: 34, Quiet: 34}),
 			"Live. 34 merged alone, all signal-checked by `links-only`. 34 quiet. 0 wrong calls."},
-		{meaning.Progress("live", prose, meaning.Counts{Merges: 16, Alone: 16, Audited: 4, Quiet: 19, WrongCalls: 1}),
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 16, AloneKnown: true, Alone: 16, Audited: 4, Quiet: 19, WrongCalls: 1}),
 			"Live. 16 merged alone, unchecked. 4 audited and agreed. 19 quiet. 1 wrong call."},
-		{meaning.Progress("live", prose, meaning.Counts{Merges: 3, Alone: 3, Quiet: 3}),
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 3, AloneKnown: true, Alone: 3, Quiet: 3}),
 			"Live. 3 merged alone, unchecked. 3 quiet. 0 wrong calls."},
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 3, Alone: 3, Quiet: 3}),
+			"Live. 3 merged, unchecked. 3 quiet. 0 wrong calls."},
 	} {
 		if c.got != c.want {
 			t.Errorf("\n got %s\nwant %s", c.got, c.want)

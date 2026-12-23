@@ -73,7 +73,7 @@ pages, in `maku policy` and in the comments names who judged it: a signal, a mai
 | **agreed** | A maintainer merged a shadow or audited decision unchanged, at the judged head, or approved that exact commit before Maku or a bot merged it | The maintainer read every line | `clean`, `mergedUnchanged` |
 | **quiet** | The monitor's window ended with no revert, no regression, no follow-up | Right | `verdict=healthy` |
 | **regression** | A monitor signal turned bad inside the window | Every bad merge | `verdict=regression` |
-| **wrong call** | A merge reverted or [reported by a maintainer](https://maku.build/docs/reference/merge-policies/#wrong-call), a judged head they requested changes on, or a merge made alone that regressed or needed a fix. The agreed count restarts | A drill, a pull request closed in shadow | `wrong`, `bad` |
+| **wrong call** | A merge reverted or [reported by a maintainer](https://maku.build/docs/reference/merge-policies/#wrong-call), a judged head they requested changes on, a failed audit, or a merge made alone that regressed or needed a fix. The count restarts | A drill, a pull request closed in shadow | `wrong`, `bad` |
 
 "Verified" is never shown alone: `merged_verified` reads "main stayed green", and the monitor's
 `verified` reads "RunLore: resolved".

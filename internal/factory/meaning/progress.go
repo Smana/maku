@@ -19,8 +19,11 @@ type Counts struct {
 	// Alone are the merges nobody decided, Audited the ones a maintainer was asked about and agreed
 	// with: both of a live policy that nothing checks (CS4).
 	Alone, Audited int
-	Drill          string
-	Unread         []int // pull requests that may hide a wrong call
+	// AloneKnown: the factory says which Merges were Maku's alone. An older one does not, and then
+	// Merges may include a maintainer's.
+	AloneKnown bool
+	Drill      string
+	Unread     []int // pull requests that may hide a wrong call
 }
 
 // WrongKind is how a decision was found wrong (evidence.WrongCall's Kind), in words.
@@ -69,7 +72,7 @@ func Progress(mode string, s Sentence, c Counts) string {
 		if s.Signal == None && s.Prose { // CS4: audited, so the checked and the unchecked are told apart
 			return fmt.Sprintf("Live. %s. %d quiet. %s.", Audit(c), c.Quiet, wrong)
 		}
-		line := "Live. " + plural(c.Merges, "merged alone", "merged alone")
+		line := "Live. " + c.live()
 		switch {
 		case s.Signal != None && s.Signal != "":
 			line += ", all signal-checked by `" + string(s.Signal) + "`"
@@ -89,10 +92,19 @@ func Progress(mode string, s Sentence, c Counts) string {
 	return fmt.Sprintf("%s: you merged or approved %d %s", c.since(), c.Agreed, tail)
 }
 
+// live is what a live line counts: the merges Maku made alone, or, when the factory does not say
+// which those are, all that merged.
+func (c Counts) live() string {
+	if c.AloneKnown {
+		return fmt.Sprintf("%d merged alone", c.Alone)
+	}
+	return fmt.Sprintf("%d merged", c.Merges)
+}
+
 // Audit is what an audited policy merged unchecked, and what a maintainer was asked about and agreed
 // with (CS4): two sets, the second merged by the maintainer.
 func Audit(c Counts) string {
-	s := fmt.Sprintf("%d merged alone, unchecked", c.Alone)
+	s := c.live() + ", unchecked"
 	if c.Audited > 0 {
 		s += fmt.Sprintf(". %d audited and agreed", c.Audited)
 	}

@@ -884,7 +884,7 @@ where `merge.fluxSource` is set, for example.
 | A maintainer [reported it](#wrong-call) with `factory/wrong`, or answered [the audit](#the-audit) by changing or closing it | A **wrong call**: a report from when `factory/wrong` was put on, an audit's answer from when the pull request ended |
 | A maintainer requested changes on it, [an audited one](#the-audit) aside | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
-| Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
+| Maku merged it alone, under another policy | Nothing, unless that merge was reverted or reported wrong |
 
 An approval given before the gate's first decision counts too: Maku judges each shadow policy in the
 same pass as the merge, for the record only. The merge waits for none of them, so a policy whose own
@@ -1012,7 +1012,8 @@ one it asked about: merging it counts as a wrong call.
 Taking the label `factory/audit:<policy>` off answers nothing. Editing one of Maku's comments changes no
 answer: Maku reads what it wrote itself. If GitHub no longer has what it wrote, a merge is no answer.
 Deleting Maku's question answers nothing either: if the pull request is then merged, the policy
-[blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`.
+[blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`. A question Maku
+asked again changes this only when it is about the very change that merged.
 
 The [correctness-signals design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-26-merge-policy-correctness-signals-design.md)
 also describes sensitive kinds, and late fixes offered as candidates. The gate enforces neither yet.
@@ -1039,7 +1040,8 @@ judged the merge.
 | How do I take it back? | As a maintainer, remove the label |
 | What if somebody else removes it? | Maku normally puts it back within the hour. A removal that stands for two hours ends the call, whoever made it |
 
-The label also works on an audited pull request that was closed. On one that is still open, Maku removes the
+The label also works on an audited pull request that was closed. The command takes one only while it still
+carries the `factory/audit:` label of a policy the repository has: otherwise, label it on GitHub. On one that is still open, Maku removes the
 label and says to wait for the merge.
 
 ### Approval memory

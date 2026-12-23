@@ -49,7 +49,7 @@ export interface Evidence {
   // The pull requests that may hide a wrong call, since who changed them is unread.
   unread?: number[];
   // The live merges: all of them, those whose monitor window closed (conclusive), and the wrong calls.
-  outcomes?: { merges: number; mature?: number; conclusive: number; bad: number; alone?: number };
+  outcomes?: { merges: number; mature?: number; conclusive: number; bad: number; alone?: number; unattended?: { quiet: number } };
 }
 export interface Proposal { path: string; line: number; file: string; editURL: string }
 // evidence is absent while the factory reads it: never read yet, or the class was added since.

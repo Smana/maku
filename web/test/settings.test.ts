@@ -133,7 +133,7 @@ describe("the repository page", () => {
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref", get);
     expect(app.textContent).toContain("20 agreed (20 needed)");
     expect(app.textContent).toContain("glm-5.3 20/21");
-    expect(app.textContent).toContain("Live. 0 merged alone. 0 quiet. 0 wrong calls.");
+    expect(app.textContent).toContain("Live. 0 merged. 0 quiet. 0 wrong calls.");
     expect(app.textContent).not.toContain("not shadow");
     const buttons = [...app.querySelectorAll("button")].filter((b) => b.textContent === "Promote to live");
     expect(buttons).toHaveLength(1);

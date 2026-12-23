@@ -273,10 +273,10 @@ func countsOf(e *evidence.Evidence) meaning.Counts {
 	c := meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
 		Merged: e.Shadow.MergedUnchanged + e.Shadow.Reverted + e.Shadow.Reported, Closed: e.Shadow.Closed,
 		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill,
-		Alone: e.Outcomes.Merges, Audited: e.Shadow.Audited,
-		Unread: e.Unread, Refusal: oneLine(e.Refusal)}
-	if n := e.Outcomes.Alone; n != nil { // a factory that predates it: all it merged
-		c.Alone = *n
+		Audited: e.Shadow.Audited,
+		Unread:  e.Unread, Refusal: oneLine(e.Refusal)}
+	if n := e.Outcomes.Alone; n != nil { // quiet is then of those alone, not of a maintainer's merges
+		c.Alone, c.AloneKnown, c.Quiet = *n, true, e.Outcomes.Unattended.Quiet
 	}
 	if e.Wrong != nil {
 		c.RestartedBy = e.Wrong.PullRequest
@@ -313,7 +313,11 @@ func policyRows(rep evidence.Report) []policyRow {
 			row.WrongCalls = e.Bad
 			switch c.Mode {
 			case "live":
-				row.Progress = fmt.Sprintf("%d merged alone, %d quiet", k.Merges, k.Quiet)
+				merged := fmt.Sprintf("%d merged", k.Merges)
+				if k.AloneKnown {
+					merged = fmt.Sprintf("%d merged alone", k.Alone)
+				}
+				row.Progress = fmt.Sprintf("%s, %d quiet", merged, k.Quiet)
 				if m := c.Meaning; m != nil && m.Prose && m.Signal == meaning.None {
 					row.Progress = fmt.Sprintf("%s. %d quiet", meaning.Audit(k), k.Quiet)
 				}

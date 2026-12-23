@@ -259,3 +259,19 @@ func TestWrongIsAListedMaintainers(t *testing.T) {
 		})
 	}
 }
+
+// A GitHub read that fails does not say the caller is no maintainer, and writes nothing.
+func TestAWrongCallOverAnUnreadWriteCheckIsUnverified(t *testing.T) {
+	s := policiesServer(true)
+	s.Cfg.Current().Repositories[0].Maintainers = []string{"Smana"}
+	s.Logins = coordLogins{"291": "Smana"}
+	s.Writers = func(context.Context, string, string) (bool, error) { return true, errors.New("github is down") }
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/wrong",
+		strings.NewReader(`{"repository":"`+coordPrimary+`","pullRequest":41,"reason":"x"}`))
+	req.Header.Set("Authorization", "Bearer human")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "access_unverified") || s.Editor.(*fakeEditor).wrongs != 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}

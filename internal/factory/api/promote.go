@@ -150,7 +150,16 @@ func (s *Server) policyWrong(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The merger puts the label, so the call counts whoever asked: only who may label it may ask.
-	if rc := s.Cfg.Current().RepositoryFor(repo); rc == nil || !s.callerCanWrite(r.Context(), p, rc) {
+	rc := s.Cfg.Current().RepositoryFor(repo)
+	if rc == nil {
+		refuse(w, http.StatusForbidden, "not_a_maintainer")
+		return
+	}
+	switch can, err := s.callerWrites(r.Context(), p, rc); {
+	case err != nil:
+		refuse(w, http.StatusServiceUnavailable, "access_unverified")
+		return
+	case !can:
 		refuse(w, http.StatusForbidden, "not_a_maintainer")
 		return
 	}
