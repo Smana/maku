@@ -2372,6 +2372,21 @@ func TestMergedSinceSearchesMergedPullRequestsSince(t *testing.T) {
 	}
 }
 
+// A closed window searches both ends, in UTC.
+func TestMergedBetweenSearchesTheWindow(t *testing.T) {
+	r := newRig(t)
+	from := time.Date(2026, 10, 16, 12, 0, 0, 0, time.FixedZone("CEST", 7200))
+	if _, err := r.g.MergedBetween(t.Context(), from, from.Add(168*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	b := r.gh.graphqlBodies()
+	var in struct{ Variables map[string]any }
+	want := "repo:Smana/demo is:pr is:merged merged:2026-10-16T10:00:00Z..2026-10-23T10:00:00Z"
+	if err := json.Unmarshal([]byte(b[len(b)-1]), &in); err != nil || in.Variables["q"] != want {
+		t.Fatalf("the search sent: %v %s", err, b[len(b)-1])
+	}
+}
+
 // A hundred results may be the first hundred of more: the caller narrows since, it is never
 // handed a window that looks whole.
 func TestMergedSinceAtTheWindowIsTruncated(t *testing.T) {

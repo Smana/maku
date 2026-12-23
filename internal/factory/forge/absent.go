@@ -96,6 +96,11 @@ func (Absent) PullsWithLabel(context.Context, string) ([]LabelledPull, error) {
 // MergedSince implements the Merger's MergedSince and fails closed.
 func (Absent) MergedSince(context.Context, time.Time) ([]MergedPull, error) { return nil, ErrNoMerger }
 
+// MergedBetween implements the Merger's MergedBetween and fails closed.
+func (Absent) MergedBetween(context.Context, time.Time, time.Time) ([]MergedPull, error) {
+	return nil, ErrNoMerger
+}
+
 // PullFiles implements the Merger's PullFiles and fails closed.
 func (Absent) PullFiles(context.Context, int) ([]FilePatch, error) { return nil, ErrNoMerger }
 

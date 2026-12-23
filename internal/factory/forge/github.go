@@ -962,6 +962,16 @@ const mergedWindow = 100
 // returns ErrMergedTruncated: the caller narrows since and reads again. The search is eventually
 // consistent, so a pull request merged moments ago may be missing: callers overlap their windows.
 func (g *GitHub) MergedSince(ctx context.Context, since time.Time) ([]MergedPull, error) {
+	return g.merged(ctx, ">="+since.UTC().Format(time.RFC3339))
+}
+
+// MergedBetween is MergedSince up to and including to: a past window, read long after it closed.
+func (g *GitHub) MergedBetween(ctx context.Context, from, to time.Time) ([]MergedPull, error) {
+	return g.merged(ctx, from.UTC().Format(time.RFC3339)+".."+to.UTC().Format(time.RFC3339))
+}
+
+// merged is one page of the pull requests the search's merged: qualifier matches.
+func (g *GitHub) merged(ctx context.Context, when string) ([]MergedPull, error) {
 	var q struct {
 		Search struct {
 			Nodes []struct {
@@ -990,7 +1000,7 @@ func (g *GitHub) MergedSince(ctx context.Context, since time.Time) ([]MergedPull
 			}
 		} `graphql:"search(type: ISSUE, first: 100, query: $q)"`
 	}
-	search := fmt.Sprintf("repo:%s/%s is:pr is:merged merged:>=%s", g.owner, g.name, since.UTC().Format(time.RFC3339))
+	search := fmt.Sprintf("repo:%s/%s is:pr is:merged merged:%s", g.owner, g.name, when)
 	err := g.v4.Query(ctx, &q, map[string]any{"q": githubv4.String(search)})
 	g.mark(err)
 	if err != nil {

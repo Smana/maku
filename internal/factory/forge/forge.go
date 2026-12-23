@@ -661,6 +661,7 @@ type Merger interface {
 	// blames at the follow-up's own merge commit, with FilePatch.BlamePath, so a file the original
 	// pull request created is blamed where it exists. ErrNoBlame means nothing could be blamed.
 	MergedSince(ctx context.Context, since time.Time) ([]MergedPull, error)
+	MergedBetween(ctx context.Context, from, to time.Time) ([]MergedPull, error)
 	PullFiles(ctx context.Context, number int) ([]FilePatch, error)
 	BlameAtParent(ctx context.Context, mergeSHA, path string) ([]BlameRange, error)
 }
