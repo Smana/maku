@@ -938,9 +938,10 @@ type PlanGateStatus struct {
 	// +kubebuilder:validation:Enum=proposed;approved;revised;split;escalated
 	// +optional
 	State string `json:"state,omitempty"`
-	// Revisions counts how many times the plan was revised via /factory plan revise (at most 1).
+	// Revisions counts the answers that sent a plan back (/factory plan revise). It never goes down: a decision
+	// names the plan it answers by it. Bounded as status.runs is.
 	// +kubebuilder:validation:Minimum=0
-	// +kubebuilder:validation:Maximum=4
+	// +kubebuilder:validation:Maximum=256
 	// +optional
 	Revisions int32 `json:"revisions,omitempty"`
 	// Parked is true once the plan waited past workflow.planGateHours without an answer.

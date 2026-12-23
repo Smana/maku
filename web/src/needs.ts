@@ -189,6 +189,7 @@ export function planFold(p: ProposedPlan): HTMLDetailsElement {
     for (const it of items) l.append(el("li", { textContent: it }));
     d.append(el("p", { className: "need-plan-head", textContent: heading }), l);
   };
+  list("It assumes", p.assumptions);
   list("Steps", p.steps, true);
   list("Expected files to touch", p.touches);
   list("Acceptance checks", p.acceptance?.map((a) => `${a.check} — ${a.proves}`));

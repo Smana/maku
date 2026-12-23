@@ -394,3 +394,164 @@ func TestATaskQueuedWithoutAPlanAtTheUpgradeStops(t *testing.T) {
 		t.Fatalf("a task already coding was stopped: %s/%s", tk.Status.Phase, tk.Status.Reason)
 	}
 }
+
+// planQuestion is a scope that asks, with the assumption it would make.
+func planQuestion() envelope.Scope {
+	return envelope.Scope{State: envelope.ScopeQuestion, Task: "Move the storage layer behind an interface.",
+		Question: "Which backend stays the default?", Assumptions: []string{"Postgres stays the default."},
+		Touches: []string{"internal/store/store.go"}, Plan: []string{"Extract the interface"},
+		Acceptance: []envelope.Acceptance{{Check: "go test ./...", Proves: "all tests pass"}}}
+}
+
+// endRun ends run n with phase and reason, then reconciles once.
+func endRun(t *testing.T, g *rig, n int, phase, reason string) *v1alpha1.Task {
+	t.Helper()
+	g.runs.set(rid(n), phase)
+	g.log.end(rid(n), phase, reason)
+	return g.reconcile(t, "3buqdlot", 1)
+}
+
+// planStops are the ends that leave a plan-first task escalated with no approved plan.
+var planStops = map[string]struct {
+	reason string
+	stop   func(*testing.T, *rig) *v1alpha1.Task
+}{
+	"no plan":        {ReasonPlanMissing, func(t *testing.T, g *rig) *v1alpha1.Task { return endRun(t, g, 0, "BudgetExhausted", "budget-run") }},
+	"a failed run":   {ReasonScoperFailed, func(t *testing.T, g *rig) *v1alpha1.Task { return endRun(t, g, 0, "Failed", "agent_error") }},
+	"a stop by hand": {"manual", func(t *testing.T, g *rig) *v1alpha1.Task { return endRun(t, g, 0, "Revoked", "manual") }},
+	"a question": {ReasonNeedsAuthor, func(t *testing.T, g *rig) *v1alpha1.Task {
+		scopeHandoff(g, 0, planQuestion())
+		return endRun(t, g, 0, "Succeeded", "agent_finished")
+	}},
+	"two rejections": {ReasonPlanRevisionLimit, func(t *testing.T, g *rig) *v1alpha1.Task {
+		tk := endScoperReady(g, t, g.reconcile(t, "3buqdlot", 0), rid(0), nil)
+		appendComment(g, 7, forge.Comment{ID: 11, Author: "alice", Body: "/factory plan revise Keep the cache", At: now.Add(time.Minute)})
+		tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 2), rid(1), nil)
+		appendComment(g, 7, forge.Comment{ID: 12, Author: "alice", Body: "/factory plan revise Not that file either", At: now.Add(2 * time.Minute)})
+		return g.reconcile(t, tk.Name, 1)
+	}},
+}
+
+// Whatever stopped a plan-first task, a retry goes back to planning: the implementer never starts without an
+// approved plan. A question's retry shows the plan with its assumptions.
+func TestARetryOfAPlanFirstTaskPlansAgain(t *testing.T) {
+	for name, s := range planStops {
+		for _, cmd := range []string{cmdRetry, cmdRetryDeeper, cmdRetryRescue} {
+			t.Run(name+", "+cmd, func(t *testing.T) {
+				g, _ := planGateRig(t, "alice")
+				g.reconcile(t, "3buqdlot", 3)
+				tk := s.stop(t, g)
+				if tk.Status.Phase != v1alpha1.PhaseEscalated || tk.Status.Reason != s.reason {
+					t.Fatalf("got %s/%s, want Escalated/%s", tk.Status.Phase, tk.Status.Reason, s.reason)
+				}
+				if cmd == cmdRetryRescue {
+					tk.Status.Profile.Harness = config.HarnessOpenCode
+					if err := g.c.Status().Update(t.Context(), tk); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before := len(tk.Status.Runs)
+				appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmd, At: now.Add(3 * time.Minute)})
+				tk = g.reconcile(t, "3buqdlot", 2)
+				if implementers(g) != 0 {
+					t.Fatalf("code started with no approved plan: %+v", tk.Status.Runs)
+				}
+				if s.reason == ReasonNeedsAuthor && cmd == cmdRetry {
+					if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != ReasonPlanReview || len(tk.Status.Runs) != before {
+						t.Fatalf("got %s/%s after %d runs, want the plan under review", tk.Status.Phase, tk.Status.Reason, len(tk.Status.Runs))
+					}
+					return
+				}
+				if len(tk.Status.Runs) != before+1 || current(tk).Role != "triager" || tk.Status.Phase != v1alpha1.PhaseImplementing {
+					t.Fatalf("%s/%s, runs %+v: want a new scoper run", tk.Status.Phase, tk.Status.Reason, tk.Status.Runs)
+				}
+			})
+		}
+	}
+}
+
+// A question, then a retry: the plan is shown with the assumption it rests on, and approving it runs on it.
+// planGate auto approves a ready plan only, and a task with no issue has nobody to ask.
+func TestAQuestionedPlanIsShownWithItsAssumptions(t *testing.T) {
+	for name, edit := range map[string]func(*rig){
+		"manual": func(*rig) {},
+		"auto":   func(g *rig) { g.r.Cfg.Current().Repositories[0].Workflow.PlanGate = "auto" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, _ := planGateRig(t, "alice")
+			edit(g)
+			g.reconcile(t, "3buqdlot", 3)
+			scopeHandoff(g, 0, planQuestion())
+			endRun(t, g, 0, "Succeeded", "agent_finished")
+			if asked := strings.Join(eventCommentBodies(g.f, 7), "\n"); !strings.Contains(asked, "`/factory retry`, and its plan waits for approval") {
+				t.Errorf("the question does not say a retry shows a plan:\n%s", asked)
+			}
+			appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdRetry, At: now.Add(time.Minute)})
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Reason != ReasonPlanReview || tk.Status.Scope == nil || tk.Status.Scope.State != "assumed" ||
+				tk.Status.Retries != 1 || !slices.Contains(g.f.Removed(7), LabelNeedsAuthor) {
+				t.Fatalf("%s/%s scope %+v, retries %d, removed %v", tk.Status.Phase, tk.Status.Reason, tk.Status.Scope, tk.Status.Retries, g.f.Removed(7))
+			}
+			said := eventCommentBodies(g.f, 7)
+			for _, want := range []string{"Move the storage layer", "Which backend stays the default?", "Postgres stays the default.", "/factory plan approve"} {
+				if !strings.Contains(said[len(said)-1], want) {
+					t.Errorf("the plan lacks %q:\n%s", want, said[len(said)-1])
+				}
+			}
+			appendComment(g, 7, forge.Comment{ID: 78, Author: "alice", Body: cmdPlanApprove, At: now.Add(2 * time.Minute)})
+			g.reconcile(t, "3buqdlot", 2)
+			if s := g.runs.specs[rid(1)]; s.Role != "implementer" || !strings.Contains(s.TaskText, "first assumption") {
+				t.Fatalf("the approved plan did not run on its assumption: %+v", s)
+			}
+		})
+	}
+}
+
+// A schedule's task has no author to ask: its question becomes a plan with assumptions, still under review.
+func TestAQuestionWithNoIssueWaitsForItsPlan(t *testing.T) {
+	g, _ := planGateRig(t, "")
+	tk := g.reconcile(t, "3buqdlot", 3)
+	tk.Spec.Issue = 0
+	st := tk.Status
+	if err := g.c.Update(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	tk.Status = st
+	scopeHandoff(g, 0, planQuestion())
+	tk = endRun(t, g, 0, "Succeeded", "agent_finished")
+	if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != ReasonPlanReview || implementers(g) != 0 {
+		t.Fatalf("got %s/%s with %d implementer runs", tk.Status.Phase, tk.Status.Reason, implementers(g))
+	}
+}
+
+// After two rejections a retry plans once more, with the last note, and allows one more revision. The
+// revision count never goes back: the API and the CLI name the plan a decision answers by it.
+func TestARetryAfterTwoRejectionsGivesOnePlanAndOneRevision(t *testing.T) {
+	g, _ := planGateRig(t, "alice")
+	g.reconcile(t, "3buqdlot", 3)
+	tk := planStops["two rejections"].stop(t, g)
+	last := eventCommentBodies(g.f, 7)
+	if !strings.Contains(last[len(last)-1], "`/factory retry`") {
+		t.Fatalf("the limit does not say how to plan again:\n%s", last[len(last)-1])
+	}
+	round := tk.Status.Plan.Revisions
+	appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdRetry, At: now.Add(3 * time.Minute)})
+	tk = g.reconcile(t, "3buqdlot", 2)
+	if !strings.Contains(g.runs.specs[rid(2)].TaskText, "Not that file either") {
+		t.Fatalf("the new plan's brief lacks the last note:\n%s", g.runs.specs[rid(2)].TaskText)
+	}
+	tk = endScoperReady(g, t, tk, rid(2), nil)
+	if tk.Status.Reason != ReasonPlanReview || tk.Status.Plan.Revisions < round || round != 2 {
+		t.Fatalf("%s, revisions %d after %d", tk.Status.Reason, tk.Status.Plan.Revisions, round)
+	}
+	appendComment(g, 7, forge.Comment{ID: 78, Author: "alice", Body: "/factory plan revise Smaller", At: now.Add(4 * time.Minute)})
+	tk = g.reconcile(t, "3buqdlot", 2)
+	if len(tk.Status.Runs) != 4 || current(tk).Role != "triager" {
+		t.Fatalf("the retry allowed no revision: %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+	endScoperReady(g, t, tk, rid(3), nil)
+	appendComment(g, 7, forge.Comment{ID: 79, Author: "alice", Body: "/factory plan revise Again", At: now.Add(5 * time.Minute)})
+	if tk = g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != ReasonPlanRevisionLimit || implementers(g) != 0 {
+		t.Fatalf("got %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+}

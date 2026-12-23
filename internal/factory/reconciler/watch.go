@@ -595,10 +595,7 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 			p.Counted = false
 			markHandled(t, rc.ID)
 			r.leaveSplit(ctx, t, SplitDeclined)
-			if t.Status.Reason == ReasonNeedsAuthor && t.Status.Scope != nil {
-				r.leaveBounce(ctx, t, "retry")
-				t.Status.Scope.State = "assumed"
-			}
+			r.unbounce(ctx, t)
 			after := t.Status.Reason
 			t.Status.Retries++
 			t.Status.RetriedBy = v1alpha1.Person(rc.Author)
@@ -631,14 +628,12 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 	if err := r.resolveRetried(ctx, cfg, t); err != nil {
 		return err
 	}
+	if shown, err := r.showAssumedPlan(ctx, cfg, t, c); shown || err != nil {
+		return err
+	}
 	markHandled(t, c.ID)
 	r.leaveSplit(ctx, t, SplitDeclined) // SL4 (b): the task runs whole on its scope
-	if t.Status.Reason == ReasonNeedsAuthor {
-		r.leaveBounce(ctx, t, "retry")
-		if t.Status.Scope != nil {
-			t.Status.Scope.State = "assumed" // SC8 (b): no second scoper run
-		}
-	}
+	r.unbounce(ctx, t)
 	after := t.Status.Reason
 	t.Status.Retries++
 	t.Status.RetriedBy = v1alpha1.Person(c.Author) // D2: the retrier pays for the runs the retry causes

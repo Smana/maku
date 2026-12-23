@@ -89,8 +89,8 @@ export interface CoordinationEdge { from: string; to: string; kind: "artifact" |
 export interface CoordinationFlow { planVersion: number; planHash: string; nodes: CoordinationNode[]; edges: CoordinationEdge[]; restrictedChildren: number }
 
 // ProposedPlan is summary/v1's status.proposedPlan: the bounded task, the files it expects to touch,
-// its steps and its acceptance checks.
-export interface ProposedPlan { task: string; touches?: string[]; steps?: string[]; acceptance?: { check: string; proves: string }[] }
+// its steps, its acceptance checks and what it assumes.
+export interface ProposedPlan { task: string; touches?: string[]; steps?: string[]; acceptance?: { check: string; proves: string }[]; assumptions?: string[] }
 
 export interface EvidenceCheckStep { name: string; result: string; seconds: number; ci: string; reason?: string }
 export interface EvidenceChecks { round: number; seconds: number; skipped?: string; steps?: EvidenceCheckStep[] }

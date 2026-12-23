@@ -160,6 +160,9 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 // task's one step, skips the automatic "ask" guards (pinned, ask mode, unshown plan), and still
 // enforces the target ceiling and remaining budget (WR4).
 func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, by string, handledID int64) error {
+	if planOwed(t) { // no scope ever settled its workflow: the one it was given steps
+		resolveUnscoped(t)
+	}
 	p := t.Status.Profile
 	if p == nil || !p.Resolved || alreadyStepped(p) {
 		if handledID != 0 {
@@ -216,12 +219,7 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 		markHandled(t, handledID)
 	}
 	r.leaveSplit(ctx, t, SplitDeclined)
-	if t.Status.Reason == ReasonNeedsAuthor {
-		r.leaveBounce(ctx, t, "retry")
-		if t.Status.Scope != nil {
-			t.Status.Scope.State = "assumed"
-		}
-	}
+	r.unbounce(ctx, t)
 	t.Status.Retries++
 	t.Status.RetriedBy = v1alpha1.Person(by)
 	r.intervention(ctx, cfg, t, "retry")

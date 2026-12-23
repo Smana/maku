@@ -224,6 +224,9 @@ func planSummary(p *summary.ProposedPlan) string {
 	}
 	var b strings.Builder
 	b.WriteString("Plan: " + answerText(p.Task))
+	for _, s := range p.Assumptions {
+		b.WriteString("\nAssumes: " + answerText(s))
+	}
 	for i, s := range p.Steps {
 		if i == maxPauseSteps {
 			fmt.Fprintf(&b, "\n…and %d more steps in the room.", len(p.Steps)-maxPauseSteps)

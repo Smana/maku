@@ -364,9 +364,13 @@ func NeedsAuthor(t *v1alpha1.Task, question, assumption string, maintainers []st
 	} else {
 		fmt.Fprintf(&b, " The scoper's question stays in [the room](%s/r/%s): the task's data class is not public.", strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	}
+	planned := ""
+	if t.Spec.Outcome == config.OutcomePlanFirst {
+		planned = ", and its plan waits for approval"
+	}
 	b.WriteString("\n\n**To answer**, edit this issue's title or body: the factory reads the issue as it was labelled, " +
 		"never its comments. Then a maintainer re-applies `factory/ready`. **To proceed on the assumption**, a maintainer " +
-		"comments `/factory retry`. Without either, the task stops when its escalation expires.")
+		"comments `/factory retry`" + planned + ". Without either, the task stops when its escalation expires.")
 	if len(maintainers) > 0 {
 		b.WriteString("\n\n@" + strings.Join(maintainers, " @") + ": this task waits on its author.")
 	}
@@ -416,6 +420,15 @@ func PlanProposed(t *v1alpha1.Task, sc *envelope.Scope, sp *envelope.Split, room
 	} else if sc != nil {
 		b.WriteString("\n\n**Bounded task:**\n\n")
 		b.WriteString(summary(sc.Task, maxBody/3))
+		if sc.Question != "" {
+			b.WriteString("\n\n**The scoper asked, and nobody answered:**\n\n" + summary(sc.Question, 500))
+		}
+		if len(sc.Assumptions) > 0 {
+			b.WriteString("\n\n**It assumes:**\n")
+			for _, a := range sc.Assumptions {
+				fmt.Fprintf(&b, "- %s\n", prose(strings.Join(strings.Fields(a), " "), 300))
+			}
+		}
 		if len(sc.Touches) > 0 {
 			b.WriteString("\n\n**Expected files to touch:**\n")
 			for _, p := range sc.Touches {
@@ -488,7 +501,9 @@ func PlanParked(t *v1alpha1.Task, hours int, maintainers []string, roomsURL stri
 func PlanRevisionLimit(t *v1alpha1.Task, actor string, maintainers []string, roomsURL string) Event {
 	room := fmt.Sprintf("%s/r/%s", strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Agent factory task `%s`: @%s asked to revise the plan a second time. Each task allows one plan revision, so a maintainer decides next (room: [the room](%s)).",
+	fmt.Fprintf(&b, "Agent factory task `%s`: @%s asked to revise the plan a second time, so a maintainer decides next (room: [the room](%s)). "+
+		"**To plan again** with that note, a maintainer comments `/factory retry`: it gives one more plan, and one more revision. "+
+		"Without it, the task stops when its escalation expires.",
 		t.Name, actor, room)
 	if len(maintainers) > 0 {
 		b.WriteString("\n\n@" + strings.Join(maintainers, " @") + ": this plan waits on a maintainer.")

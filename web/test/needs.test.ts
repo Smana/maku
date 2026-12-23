@@ -993,6 +993,11 @@ describe("the plan-review card shows the proposed plan (gcp-0, 2026-11-25)", () 
     expect([...fold.querySelectorAll("li")].map((x) => x.textContent)).toEqual(["Replace each link", "docs/a.md", "task docs — every link resolves"]);
     expect(li.querySelector(".need-what")!.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+  it("says what the plan assumes, before its steps", () => {
+    const li = needCard(item, { hands: {}, plan: { ...plan, assumptions: ["Runbook 08 replaces 07."] } });
+    expect(li.querySelector(".need-plan-head")?.textContent).toBe("It assumes");
+    expect(li.querySelector("details.need-plan li")?.textContent).toBe("Runbook 08 replaces 07.");
+  });
   it("takes the plan from the room's summary", () => {
     const { root, needs } = mount();
     const s = sum([{ kind: "plan_review", id: "55", what: item.what, url: item.url! }]);

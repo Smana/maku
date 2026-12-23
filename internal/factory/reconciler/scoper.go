@@ -104,11 +104,15 @@ func (r *Reconciler) scoped(ctx context.Context, cfg *config.Config, t *v1alpha1
 		if r.repo(cfg, t).PlanGateMode() == "auto" {
 			return r.autoApprovePlanGate(ctx, cfg, t, sc, split, seq)
 		}
-		return r.enterPlanGate(ctx, cfg, t, sc, split, seq)
+		r.countScoper(ctx, t, "ready")
+		return r.enterPlanGate(ctx, cfg, t, sc, split, seq, "ready")
 	case sc.State == envelope.ScopeReady && split != nil:
 		return r.splitHandoff(ctx, cfg, t, sc, split, seq)
 	case sc.State == envelope.ScopeReady:
 		return r.scopeEnd(ctx, cfg, t, sc, "ready", seq)
+	case t.Spec.Issue == 0 && planOwed(t): // nobody to ask, and a plan to approve: it shows its assumptions
+		r.countScoper(ctx, t, "assumed")
+		return r.enterPlanGate(ctx, cfg, t, assumed(*sc), nil, seq, "assumed")
 	case t.Spec.Issue == 0: // a schedule has no author to ask
 		return r.scopeEnd(ctx, cfg, t, assumed(*sc), "assumed", seq)
 	}
@@ -156,8 +160,7 @@ func (r *Reconciler) scoperFailed(ctx context.Context, cfg *config.Config, t *v1
 		return r.scopeNotChecked(ctx, cfg, t, "the scoper reached its tool-call limit before handing off", "failed", envelope.EndBudgetCalls)
 	}
 	r.log().Warn("the scoper failed; the task escalates instead of running unscoped", "task.id", t.Name, "reason", reason)
-	class := t.Spec.PredictedClass
-	record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, "failed") })
+	r.countScoper(ctx, t, "failed")
 	return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, ReasonScoperFailed)
 }
 
@@ -195,6 +198,12 @@ func (r *Reconciler) unstatedSplit(ctx context.Context, t *v1alpha1.Task) {
 	}
 }
 
+// countScoper counts one ended scoper run by its outcome.
+func (r *Reconciler) countScoper(ctx context.Context, t *v1alpha1.Task, outcome string) {
+	class := t.Spec.PredictedClass
+	record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, outcome) })
+}
+
 // scopeEnd records the scoper's outcome, resolves the profile on sc (nil: no scope) and queues the
 // implementer's first run.
 func (r *Reconciler) scopeEnd(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, sc *envelope.Scope, state string, seq int64) error {
@@ -219,8 +228,7 @@ func (r *Reconciler) scopeEndAs(ctx context.Context, cfg *config.Config, t *v1al
 	if t.Spec.Split != nil && t.Status.Split == nil {
 		r.noteStage(t, "split", "not_proposed")
 	}
-	class := t.Spec.PredictedClass
-	record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, outcome) })
+	r.countScoper(ctx, t, outcome)
 	t.Status.NextTrigger = "initial" // the scoper's run was no attempt at the work
 	r.to(t, v1alpha1.PhaseQueued, "")
 	return nil
@@ -231,8 +239,8 @@ func (r *Reconciler) scopeEndAs(ctx context.Context, cfg *config.Config, t *v1al
 func (r *Reconciler) bounce(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, sc *envelope.Scope, seq int64) error {
 	t.Status.Scope = &v1alpha1.ScopeStatus{State: "question", Seq: seq}
 	r.noteStage(t, "plan", planEffect(nil, nil, true, true))
-	class, n, name := t.Spec.PredictedClass, t.Spec.Issue, t.Name
-	record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, "question") })
+	n, name := t.Spec.Issue, t.Name
+	r.countScoper(ctx, t, "question")
 	record(ctx, func(ctx context.Context) {
 		if err := r.gh(ctx).AddLabels(ctx, n, LabelNeedsAuthor); err != nil {
 			r.log().Warn("label not added", "task.id", name, "label", LabelNeedsAuthor, "err", err)
@@ -277,6 +285,22 @@ func (r *Reconciler) taskScope(ctx context.Context, t *v1alpha1.Task) (*Scoped, 
 		return nil, nil
 	}
 	return &Scoped{Scope: *p.Scope, Seq: st.Seq, Assumed: st.State == "assumed"}, nil
+}
+
+// unbounce is a bounced task run on without its author's answer (SC8 (b)): on the scoper's first assumption,
+// with no second scoper run. One that still owes a plan is planned again.
+func (r *Reconciler) unbounce(ctx context.Context, t *v1alpha1.Task) {
+	if t.Status.Reason != ReasonNeedsAuthor {
+		return
+	}
+	r.leaveBounce(ctx, t, "retry")
+	switch {
+	case t.Status.Scope == nil: // bounced at intake, before any scoper
+	case planOwed(t):
+		t.Status.Scope = nil
+	default:
+		t.Status.Scope.State = "assumed"
+	}
 }
 
 // leaveBounce is a needs_author task leaving Escalated (SC8, SC12): the label goes, and exit, when

@@ -52,6 +52,10 @@ Label the issue `plan-first` (or tick **Plan first** in the New task form or the
 No plan, no code. When the scoper runs out of budget, reaches its tool-call limit or ends without a plan, the task stops
 (`plan_missing`) and says why. A maintainer's `/factory retry` plans again.
 
+When the scoper has a question instead (`needs_author`), `/factory retry` shows the plan with its assumptions for approval. A
+second revision goes to a maintainer (`plan_revision_limit`): `/factory retry` then gives one more plan, with the last note,
+and one more revision.
+
 ## Splits {#splits}
 
 On a workflow your platform lets split (usually `careful`), the scoper of a wide issue may propose 2

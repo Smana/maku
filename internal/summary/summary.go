@@ -245,13 +245,15 @@ type Action struct {
 	CLI  string `json:"cli,omitempty"` // steer has none: maku never steers (P18)
 }
 
-// ProposedPlan is a ready scope as the room shows it in plan review: the bounded task, the files it
-// expects to touch, its steps and its acceptance checks.
+// ProposedPlan is the scope as the room shows it in plan review: the bounded task, the files it
+// expects to touch, its steps, its acceptance checks and what it assumes.
 type ProposedPlan struct {
 	Task       string                `json:"task"`
 	Touches    []string              `json:"touches,omitempty"`
 	Steps      []string              `json:"steps,omitempty"`
 	Acceptance []envelope.Acceptance `json:"acceptance,omitempty"`
+	// Assumptions are what the scoper took for granted, the answer to its own question among them.
+	Assumptions []string `json:"assumptions,omitempty"`
 }
 
 // Summary is the summary/v1 object.
@@ -665,9 +667,10 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 	if st.Facts != nil && st.Facts.Phase == "Escalated" && st.Facts.Reason == "needs_author" && st.Scope != nil && st.Scope.State == envelope.ScopeQuestion {
 		s.Status.Question = st.Scope.Question
 	}
-	if st.Facts != nil && st.Facts.Phase == "AwaitingHuman" && st.Facts.Reason == "plan_review" && st.Scope != nil && st.Scope.State == envelope.ScopeReady {
+	if st.Facts != nil && st.Facts.Phase == "AwaitingHuman" && st.Facts.Reason == "plan_review" && st.Scope != nil {
 		s.Status.ProposedPlan = &ProposedPlan{Task: st.Scope.Task, Touches: slices.Clone(st.Scope.Touches),
-			Steps: slices.Clone(st.Scope.Plan), Acceptance: slices.Clone(st.Scope.Acceptance)}
+			Steps: slices.Clone(st.Scope.Plan), Acceptance: slices.Clone(st.Scope.Acceptance),
+			Assumptions: slices.Clone(st.Scope.Assumptions)}
 	}
 	// Deciding happens in the web UI: judge "could decide" as the web UI would, so a CLI caller
 	// still learns an approval is needed, with a link and no command (D4).
