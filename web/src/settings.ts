@@ -32,7 +32,7 @@ export interface GenerationCount { generation?: number; before?: boolean; merged
 // Rate is one measured error rate: worst is its upper bound, absent under five decisions.
 export interface Rate { right: number; wrong: number; worst?: number }
 export interface Evidence {
-  shadow: { mergedUnchanged: number; changed: number; reverted: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[] };
+  shadow: { mergedUnchanged: number; changed: number; reverted: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[]; unknownVersion?: number };
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];

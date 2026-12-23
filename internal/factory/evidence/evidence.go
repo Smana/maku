@@ -230,6 +230,9 @@ type ShadowTally struct {
 	// and those a human then merged unchanged at that head (the gate's too-strict side).
 	Refused                int `json:"refused"`
 	RefusedMergedUnchanged int `json:"refusedMergedUnchanged"`
+	// UnknownVersion is the would-merge decisions left out because the version of the policy they
+	// were made under is no longer known.
+	UnknownVersion int `json:"unknownVersion,omitempty"`
 	// ByGeneration splits MergedUnchanged and Changed by the policy generation each decision was
 	// made under (Q6): a bound class's records, newest generation first, then the ones made
 	// before the binding (no repogen=, PR13). The card shows it; Evaluate counts them all.
@@ -287,19 +290,22 @@ type policyVersion struct {
 	check   bool
 }
 
-func (v policyVersion) allows(r *classRecord) bool {
+// allows is whether r was made under the current policy or one no looser; unknown, that the
+// version it was made under is not known.
+func (v policyVersion) allows(r *classRecord) (ok, unknown bool) {
 	if !v.check {
-		return true
+		return true, false
 	}
 	h := r.resolvedHash()
-	if h == "" {
-		return false
+	if h != "" && h == config.ShortHash(config.ResolvedHash(v.current)) {
+		return true, false
 	}
-	if h == config.ShortHash(config.ResolvedHash(v.current)) {
-		return true
+	old, known := v.known[h]
+	if !known {
+		return false, true
 	}
-	old, ok := v.known[h]
-	return ok && mergepolicy.ClassChange(old, v.current).Kind != mergepolicy.KindRelaxation
+	old.Live, old.Shadow = v.current.Live, v.current.Shadow // the hash leaves the mode out, so does this
+	return mergepolicy.ClassChange(old, v.current).Kind != mergepolicy.KindRelaxation, false
 }
 
 func maintainerMerge(p PR, l Logins) bool {
@@ -368,7 +374,11 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		var last Comment
 		var head, model, marker string
 		if rec != nil {
-			if rec.match[3] != "shadow" || rec.match[4] != "shadow_would_arm" || !version.allows(rec) {
+			if rec.match[3] != "shadow" || rec.match[4] != "shadow_would_arm" {
+				continue
+			}
+			if ok, unknown := version.allows(rec); !ok {
+				t.UnknownVersion += b2i(unknown)
 				continue
 			}
 			last, head, model, marker = rec.comment, rec.match[1], rec.match[9], rec.marker

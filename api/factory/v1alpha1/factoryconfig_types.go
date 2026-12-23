@@ -339,9 +339,26 @@ type BindingStatus struct {
 	// +kubebuilder:validation:MaxLength=16384
 	// +optional
 	LiveClass string `json:"liveClass,omitempty"`
+	// Versions are the last versions of the policy as resolved here, oldest first, the current one
+	// last: the promotion evidence made under one counts after a restart.
+	// +kubebuilder:validation:MaxItems=10
+	// +listType=atomic
+	// +optional
+	Versions []PolicyVersion `json:"versions,omitempty"`
 	// +kubebuilder:validation:MaxLength=63
 	LastDecision   string       `json:"lastDecision,omitempty"`
 	LastDecisionAt *metav1.Time `json:"lastDecisionAt,omitempty"`
+}
+
+// PolicyVersion is one resolved version of a policy, whatever its mode.
+type PolicyVersion struct {
+	// Hash is the short hash a decision made under the version carries (resolved=).
+	// +kubebuilder:validation:MaxLength=12
+	Hash string `json:"hash"`
+	// Class is the version as resolved, as JSON.
+	// +kubebuilder:validation:MaxLength=16384
+	Class     string      `json:"class"`
+	FirstSeen metav1.Time `json:"firstSeen"`
 }
 
 // The kinds and states of a PromotionIntent (RP1, RP8).

@@ -861,6 +861,34 @@ spec:
                       - shadow
                       - disabled
                       type: string
+                    versions:
+                      description: |-
+                        Versions are the last versions of the policy as resolved here, oldest first, the current one
+                        last: the promotion evidence made under one counts after a restart.
+                      items:
+                        description: PolicyVersion is one resolved version of a policy,
+                          whatever its mode.
+                        properties:
+                          class:
+                            description: Class is the version as resolved, as JSON.
+                            maxLength: 16384
+                            type: string
+                          firstSeen:
+                            format: date-time
+                            type: string
+                          hash:
+                            description: Hash is the short hash a decision made under
+                              the version carries (resolved=).
+                            maxLength: 12
+                            type: string
+                        required:
+                        - class
+                        - firstSeen
+                        - hash
+                        type: object
+                      maxItems: 10
+                      type: array
+                      x-kubernetes-list-type: atomic
                   required:
                   - name
                   type: object

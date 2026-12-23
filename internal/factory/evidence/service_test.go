@@ -1165,3 +1165,49 @@ func TestOnReadHearsGoodReadsOnly(t *testing.T) {
 		t.Fatalf("heard %v, want one good read of %s", heard, repo)
 	}
 }
+
+// The versions a Repository's status keeps count the decisions made under them after a restart: an
+// edited description hides none, a loosened policy starts again, an unknown version is said.
+func TestEvidenceSurvivesARestartUnderAKnownVersion(t *testing.T) {
+	old := config.Class{Shadow: true, MaxModifiedLines: 40}
+	hash := config.ShortHash(config.ResolvedHash(old))
+	var prs []PR
+	for i := range 20 {
+		p := decisionPR(i+1, "Smana", "ogenki-agent-factory[bot]", hash, "shadow_would_arm", "")
+		p.MergedAt = time.Now().Add(-24 * time.Hour)
+		prs = append(prs, p)
+	}
+	kept := []factoryv1.PolicyVersion{{Hash: hash, Class: mergepolicy.ClassJSON(config.Class{MaxModifiedLines: 40})}}
+	described, tighter, looser, live := old, old, old, old
+	described.Description, tighter.MaxModifiedLines, looser.MaxModifiedLines = "a better sentence", 10, 41
+	live.Live, live.Shadow, live.Description = true, false, "live now"
+	for name, tc := range map[string]struct {
+		now             config.Class
+		versions        []factoryv1.PolicyVersion
+		agreed, unknown int
+	}{
+		"its description edited":     {described, kept, 20, 0},
+		"tightened":                  {tighter, kept, 20, 0},
+		"loosened":                   {looser, kept, 0, 0},
+		"promoted, then edited":      {live, kept, 20, 0},
+		"a version nobody kept":      {described, nil, 0, 20},
+		"a version that is not read": {described, []factoryv1.PolicyVersion{{Hash: hash, Class: "{"}}, 0, 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := serviceCfg()
+			cfg.Repositories[0].Classes = map[string]config.Class{"docs": tc.now}
+			s := service(&fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{"author:app/ogenki-agents": prs}}, time.Now)
+			s.Cfg = cfg
+			s.RepositoryStatus = func(_ context.Context, name string) (RepositoryStatusView, bool) {
+				return RepositoryStatusView{Status: factoryv1.RepositoryStatus{Classes: []factoryv1.BindingStatus{{Name: "docs", Versions: tc.versions}}}}, name == "cloud-native-ref"
+			}
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+				t.Fatal(err)
+			}
+			_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+			if e := m["docs"]; e.Clean != tc.agreed || e.Shadow.UnknownVersion != tc.unknown {
+				t.Fatalf("%d agreed, %d under an unknown version", e.Clean, e.Shadow.UnknownVersion)
+			}
+		})
+	}
+}

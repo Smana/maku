@@ -278,8 +278,8 @@ type head struct {
 type entry struct {
 	head    head
 	classes map[string]Evidence
-	// resolved remembers each policy generation observed by this process, by its short hash. It lets
-	// a later read compare old evidence structurally; unknown generations never count.
+	// resolved remembers each policy version observed by this process, by its short hash, beside the
+	// ones the Repository's status keeps (versions): a repository with no object has only these.
 	resolved map[string]map[string]config.Class
 	at       time.Time // the last good read of classes
 	// evaluated is the SHA-256 of the policy file classes were read against.
@@ -637,9 +637,12 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)
 	cs := s.classes(cfg, rc, file)
 	known := make(map[string]map[string]config.Class, len(cs))
+	kept := s.versions(ctx, cfg, rc)
 	s.mu.Lock()
 	for _, c := range cs {
-		known[c.name] = maps.Clone(s.entry(rc.Name).resolved[c.name])
+		known[c.name] = map[string]config.Class{}
+		maps.Copy(known[c.name], kept[c.name])
+		maps.Copy(known[c.name], s.entry(rc.Name).resolved[c.name])
 	}
 	s.mu.Unlock()
 	out := make([]Evidence, len(cs))
@@ -747,17 +750,46 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 	return r, nil
 }
 
+// objectName is the name of rc's Repository object.
+func objectName(cfg *config.Config, rc *config.Repository) string {
+	if name := cfg.Generations.Repos[strings.ToLower(rc.Name)].RepositoryName; name != "" {
+		return name
+	}
+	names := make([]string, len(cfg.Repositories))
+	for i, x := range cfg.Repositories {
+		names[i] = x.Name
+	}
+	return resources.ObjectName(rc.Name, names)
+}
+
+// versions are the policy versions rc's Repository status keeps, by policy and short hash. One that
+// does not parse is left out: its decisions do not count.
+func (s *Service) versions(ctx context.Context, cfg *config.Config, rc *config.Repository) map[string]map[string]config.Class {
+	if s.RepositoryStatus == nil {
+		return nil
+	}
+	st, ok := s.RepositoryStatus(ctx, objectName(cfg, rc))
+	if !ok {
+		return nil
+	}
+	out := map[string]map[string]config.Class{}
+	for _, b := range st.Status.Classes {
+		out[b.Name] = map[string]config.Class{}
+		for _, v := range b.Versions {
+			cl, err := mergepolicy.ParseClass(v.Class)
+			if err != nil {
+				s.log().WarnContext(ctx, "policy version unread", "repository", rc.Name, "class", b.Name, "resolved", v.Hash, "error", err)
+				continue
+			}
+			out[b.Name][v.Hash] = cl
+		}
+	}
+	return out
+}
+
 // bound fills a bound repository's report (B16): its Repository manifest, its status and bindings.
 func (s *Service) bound(ctx context.Context, cfg *config.Config, rc *config.Repository, r *Report) error {
-	g := cfg.Generations.Repos[strings.ToLower(rc.Name)]
-	name := g.RepositoryName
-	if name == "" {
-		names := make([]string, len(cfg.Repositories))
-		for i, x := range cfg.Repositories {
-			names[i] = x.Name
-		}
-		name = resources.ObjectName(rc.Name, names)
-	}
+	g, name := cfg.Generations.Repos[strings.ToLower(rc.Name)], objectName(cfg, rc)
 	m, err := resources.RepositoryManifest(name, s.Namespace, repositorySpec(cfg, rc))
 	if err != nil {
 		return fmt.Errorf("evidence: repository manifest: %w", err)

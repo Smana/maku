@@ -60,8 +60,10 @@ const (
 	maxDivergences     = 5
 	maxLastDecisionLen = 63
 	maxBindingMessage  = 1024
-	maxConsumers       = 64 // MergePolicyStatus.consumers MaxItems (B10)
-	maxClasses         = 32 // RepositoryStatus.classes MaxItems
+	maxConsumers       = 64    // MergePolicyStatus.consumers MaxItems (B10)
+	maxClasses         = 32    // RepositoryStatus.classes MaxItems
+	maxVersions        = 10    // BindingStatus.versions MaxItems
+	maxVersionBytes    = 16384 // and their classes together: a status is one object in etcd
 )
 
 // Inputs are what the factory knows besides the objects themselves.
@@ -422,6 +424,14 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			}
 		}
 	}
+	stored := map[string][]v1alpha1.PolicyVersion{}
+	for _, b := range r.Status.Classes {
+		stored[b.Name] = b.Versions
+	}
+	for i := range st.Classes {
+		b := &st.Classes[i]
+		b.Versions = versionsWith(stored[b.Name], rc.Classes, b.Name, d.now)
+	}
 	var refusedRoutines []string
 	if o != nil {
 		repoLower := strings.ToLower(rc.Name)
@@ -747,6 +757,40 @@ func fileNotes(snap mergepolicy.Snapshot) string {
 		shown = append(shown, fmt.Sprintf("and %d more", more))
 	}
 	return strings.Join(shown, "; ")
+}
+
+// versionsWith is stored with the version classes serve name in now last, first seen at now unless it
+// is stored already, the oldest dropped past maxVersions or maxVersionBytes. A class that serves
+// nothing, or is too long to keep, leaves them as they are.
+func versionsWith(stored []v1alpha1.PolicyVersion, classes map[string]config.Class, name string, now metav1.Time) []v1alpha1.PolicyVersion {
+	cl, ok := classes[name]
+	if !ok {
+		return stored
+	}
+	h := config.ShortHash(config.ResolvedHash(cl))
+	if n := len(stored); n > 0 && stored[n-1].Hash == h {
+		return stored
+	}
+	cl.Live, cl.Shadow = false, false // as the hash reads it
+	v := v1alpha1.PolicyVersion{Hash: h, Class: mergepolicy.ClassJSON(cl), FirstSeen: metav1.NewTime(now.Truncate(time.Second))}
+	if v.Class == "" {
+		return stored
+	}
+	out := make([]v1alpha1.PolicyVersion, 0, len(stored)+1)
+	size := len(v.Class)
+	for _, s := range stored {
+		if s.Hash == h {
+			v = s // an edit undone: the version seen first then
+			continue
+		}
+		size += len(s.Class)
+		out = append(out, s)
+	}
+	for len(out) > 0 && (len(out) >= maxVersions || size > maxVersionBytes) {
+		size -= len(out[0].Class)
+		out = out[1:]
+	}
+	return append(out, v)
 }
 
 // modeOf is the mode a resolved class is served in: disabled when nothing serves.
