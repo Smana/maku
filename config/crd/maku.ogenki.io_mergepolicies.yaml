@@ -224,6 +224,37 @@ spec:
                     maxLength: 1024
                     type: string
                 type: object
+              proof:
+                description: |-
+                  Proof is the check that renders the repository's manifests before and after the change and
+                  reports what moved. Only beside diffShape semver-patch or semver-minor.
+                properties:
+                  allow:
+                    description: |-
+                      Allow is what the two renders may differ by: nothing, or versions only (image tags of the
+                      same repository, version labels, the version of a chart that was rendered on both sides).
+                    enum:
+                    - none
+                    - versions
+                    type: string
+                  check:
+                    description: |-
+                      Check is the job's name, as GitHub shows it on the pull request; a binding's proofCheck sets
+                      it when the policy does not.
+                    maxLength: 1024
+                    type: string
+                  kind:
+                    enum:
+                    - rendered
+                    type: string
+                  workflow:
+                    description: |-
+                      Workflow is the file the check must come from, under .github/workflows/; a binding's
+                      proofWorkflow sets it when the policy does not.
+                    maxLength: 512
+                    pattern: ^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$
+                    type: string
+                type: object
               protectedFiles:
                 description: 'ProtectedFiles: no changed path matches one of these.'
                 items:

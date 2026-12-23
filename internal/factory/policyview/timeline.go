@@ -61,10 +61,11 @@ type Timeline struct {
 	Meanings map[string]meaning.Sentence `json:"meanings,omitempty"`
 }
 
+// A marker counts only at the start of its line, as in evidence.
 var (
-	record = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) (.*?) -->`)
+	record = regexp.MustCompile(`(?m)^<!-- agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) (.*?) -->`)
 	field  = regexp.MustCompile(`([a-z]+)=([^ ]+)`)
-	event  = regexp.MustCompile(`event=human-([a-z_]+)-[0-9]+`)
+	event  = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=human-([a-z_]+)-[0-9]+`)
 )
 
 // The gate's stages, in order (the spec's resolution order), and the reasons each refuses with.
@@ -78,7 +79,8 @@ var (
 		"author_mode": {"not_agent_authored", "fork_pull_request", "adoption_unread", "not_adopted_author", "branch_not_allowed",
 			"label_not_adopted", "adopt_ref_invalid"},
 		"class": {"class_mismatch", "class_unarmed", "no_policy_matched", "reviewer_verdict_missing", "file_not_allowed", "file_added_or_deleted", "patch_too_large", "holdout_red",
-			"holdout_pending", "oracle_finding_open", "oracle_unrequested", "release_age_pending", "release_age_red", "label_missing"},
+			"holdout_pending", "oracle_finding_open", "oracle_unrequested", "release_age_pending", "release_age_red", "label_missing",
+			"proof_pending", "proof_red", "proof_unreadable", "proof_unseen", "proof_fields"},
 		"deny":              {"file_protected"},
 		"requires_approval": {"approval_required", "shadow_would_require_approval"},
 		"breaker_and_caps":  {"class_paused", "auto_merge_cap", "ledger_truncated"},
@@ -166,6 +168,9 @@ func steps(d Decision, rows map[string]string) []Step {
 			for _, r := range []struct{ key, label string }{{"files", "files"}, {"lines", "modified lines"}, {"shape", "diff shape"},
 				{"holdout", "holdout checks"}, {"oracle", "oracle"}, {"age", "release age"}, {"evidence", "evidence"}} {
 				out = append(out, Step{Row: "condition: " + r.label, Status: "recorded", Detail: dash(rows[r.key])})
+			}
+			if p := rows["proof"]; p != "" { // recorded only for a policy that declares one
+				out = append(out, Step{Row: "condition: rendered proof", Status: "recorded", Detail: p})
 			}
 		}
 	}

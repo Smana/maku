@@ -36,6 +36,8 @@ export interface Evidence {
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];
+  // Why the factory would refuse the binding live (live_refused).
+  refusal?: string;
   pace?: number; etaWeeks?: number;
   // The two measured rates, never added up: what maintainers decided, and what became of the merges
   // nobody decided. Absent from a factory that predates them.
@@ -52,6 +54,7 @@ export interface Condition { type: string; status: "True" | "False" | "Unknown" 
 // A binding's parameters, as Repository.spec.mergePolicies holds them (B4).
 export interface Binding {
   name: string; mode: string; allowedFiles?: string[]; companionFiles?: string[]; requiredLabel?: string; oracleWorkflow?: string;
+  proofCheck?: string; proofWorkflow?: string;
   holdoutChecks?: string[]; protectedFiles?: string[]; requiresApproval?: { changedFiles: string[] }[];
   maxPatchFiles?: number; maxModifiedLines?: number; maxPerDay?: number;
 }

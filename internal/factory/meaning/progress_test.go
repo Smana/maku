@@ -66,3 +66,15 @@ func TestBlocker(t *testing.T) {
 		t.Errorf("%q %q", says, next)
 	}
 }
+
+// A binding the factory would refuse live says config's own reason, which names what to change.
+func TestABlockerSaysWhyTheBindingIsRefusedLive(t *testing.T) {
+	const why = "class deps-patch: add proof to MergePolicy deps-patch, or set mode: shadow"
+	if says, _ := meaning.Blocker("live_refused", meaning.Counts{Refusal: why}, meaning.InForce); says != "The factory would refuse it live: "+why+"." {
+		t.Errorf("%q", says)
+	}
+	says, next, known := meaning.UncountedBlocker("live_refused", meaning.InForce)
+	if !known || says != "The factory would refuse it live." || next != "Read why with `maku policy explain`." {
+		t.Errorf("%v %q %q", known, says, next)
+	}
+}

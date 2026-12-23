@@ -22,6 +22,7 @@ func TestEveryPolicyFieldIsCompared(t *testing.T) {
 		DiffShape: "links-only", HoldoutChecks: []string{"links"}, MaxPerDay: 3, Evidence: "standard", Oracle: &config.Oracle{MaxFindings: 1},
 		Monitor: &config.Monitor{OracleRuns: 2}, Author: &config.Author{Adopt: &config.Adopt{Logins: []string{"r[bot]"}, Branches: []string{"r/"}}},
 		ReleaseAgeCheck: "age", CompanionFiles: []string{`^index\.md$`}, RequiredLabel: "ready", Requires: []string{"tests"},
+		Proof: &config.Proof{Kind: config.ProofRendered, Check: "proof", Workflow: ".github/workflows/proof.yaml", Allow: config.ProofAllowNone},
 	}
 	loosen := map[string]func(*config.Class){
 		"Live":             func(c *config.Class) { c.Live, c.Shadow = true, false },
@@ -44,6 +45,7 @@ func TestEveryPolicyFieldIsCompared(t *testing.T) {
 		"CompanionFiles":   func(c *config.Class) { c.CompanionFiles = append(c.CompanionFiles, `^log\.md$`) },
 		"RequiredLabel":    func(c *config.Class) { c.RequiredLabel = "" },
 		"Requires":         func(c *config.Class) { c.Requires = nil },
+		"Proof":            func(c *config.Class) { c.Proof = nil },
 	}
 	for f := range reflect.TypeFor[config.Class]().Fields() {
 		t.Run(f.Name, func(t *testing.T) {

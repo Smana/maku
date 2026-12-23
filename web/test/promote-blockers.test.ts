@@ -17,4 +17,9 @@ describe("why Promote is disabled (correctness signals W6)", () => {
     expect(blockerLine("candidates_open", e, { wrongLabel: true }).says).toContain("Answer them first.");
     expect(blockerLine("x_y", e)).toEqual({ code: "x_y", says: "x y.", unknown: true });
   });
+  it("says why the factory would refuse the binding live, in the factory's words", () => {
+    const why = "class x: add proof to MergePolicy x, or set mode: shadow";
+    expect(blockerLine("live_refused", { ...e, refusal: why })).toEqual({ code: "live_refused", says: `The factory would refuse it live: ${why}.` });
+    expect(blockerLine("live_refused", undefined)).toEqual({ code: "live_refused", says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." });
+  });
 });

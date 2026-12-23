@@ -176,6 +176,11 @@ An approval counts only once the head has stopped moving. GitHub must have recor
 | `patch_too_large` | It changes more files or lines than its class allows |
 | `holdout_red` | A holdout check its class requires failed, was cancelled, neutral or skipped, or was not posted by GitHub Actions; also when the pull request has more than 100 checks, since some are unread |
 | `holdout_pending` | A holdout check its class requires has not passed yet |
+| `proof_pending` | The check that renders the manifests has not passed yet |
+| `proof_red` | The check that renders the manifests failed, came from another workflow, event or branch than it must, or the pull request changes that workflow |
+| `proof_unreadable` | The report of the rendered manifests is missing, expired, truncated or about another commit |
+| `proof_unseen` | A source's version moved and the render does not show what is behind it, or shows nothing of the update |
+| `proof_fields` | The rendered manifests change more than the policy's `proof.allow` lets them. The comment names up to five objects, permissions first |
 | `oracle_finding_open` | A finding of the task is still a link target in the head, was not one on the base, or the task has no findings |
 | `oracle_unrequested` | The head moves a link target no finding asked to move, or moves one anywhere but the exact snapshot its finding gave |
 | `no_approving_verdict` | The template has a reviewer and its verdict is not approve |

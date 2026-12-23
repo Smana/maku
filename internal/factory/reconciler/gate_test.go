@@ -157,6 +157,7 @@ func TestEveryConditionOnTheDiffMakesTheClassReadIt(t *testing.T) {
 		"maxPatchFiles":    {MaxPatchFiles: 1},
 		"maxModifiedLines": {MaxModifiedLines: 1},
 		"oracle":           {Oracle: &config.Oracle{}},
+		"proof":            {DiffShape: "semver-patch", Proof: &config.Proof{}}, // never without a semver shape
 	}
 	for _, key := range onDiff {
 		cl, ok := declare[key]

@@ -514,7 +514,7 @@ func TestMakuConfigValidateRefusedBindings(t *testing.T) {
 			}
 			for _, b := range objs[i].Spec["mergePolicies"].([]any) {
 				if m := b.(map[string]any); m["name"] == "deps-minor" {
-					m["mode"] = "live" // semver-minor is shadow only (M2)
+					m["mode"] = "live" // a live semver-minor needs a proof
 				}
 			}
 		}
@@ -525,7 +525,7 @@ func TestMakuConfigValidateRefusedBindings(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "1 binding refused") {
 		t.Fatalf("got %v\n%s", err, out.String())
 	}
-	if want := "binding: Repository/cloud-native-ref deps-minor: Invalid: class deps-minor: semver-minor is shadow only (M2)\n"; !strings.Contains(out.String(), want) {
+	if want := "binding: Repository/cloud-native-ref deps-minor: Invalid: class deps-minor: a live semver-minor policy needs a rendered proof: add proof, or set mode: shadow\n"; !strings.Contains(out.String(), want) {
 		t.Fatalf("missing %q in:\n%s", want, out.String())
 	}
 	if strings.Contains(out.String(), "ok: ") {

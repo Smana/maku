@@ -59,7 +59,15 @@ func TestBuild(t *testing.T) {
 				"**Undo:** `factory/revert` within 7 days."},
 		{"deps-minor shadow", meaning.Input{Name: "deps-minor", Mode: "shadow", Class: config.Class{Author: adopt, DiffShape: "semver-minor", ModifyOnly: true}},
 			"**Would merge without you when** `renovate[bot]` moves only a minor or patch version. " +
-				"**Meaning checked by** the `semver-minor` shape: only a minor or patch version moves. **Not checked:** the release itself, and what the new version renders. This policy is shadow only."},
+				"**Meaning checked by** the `semver-minor` shape: only a minor or patch version moves. **Not checked:** the release itself, and what the new version renders. A policy without a rendered proof stays in shadow."},
+		{"deps-minor live", meaning.Input{Name: "deps-minor", Mode: "live", Class: config.Class{Author: adopt, DiffShape: "semver-minor", ModifyOnly: true,
+			Proof: &config.Proof{Kind: "rendered", Check: "p", Workflow: ".github/workflows/p.yaml", Allow: "versions"}}},
+			"**Merges without you when** `renovate[bot]` moves only a minor or patch version. " +
+				"**Meaning checked by** the rendered manifests: only versions move in them. **Not checked:** how the new version behaves."},
+		{"deps-patch identical renders", meaning.Input{Name: "deps-patch", Mode: "live", Class: config.Class{Author: adopt, DiffShape: "semver-patch", ModifyOnly: true,
+			Proof: &config.Proof{Kind: "rendered", Check: "p", Workflow: ".github/workflows/p.yaml", Allow: "none"}}},
+			"**Merges without you when** `renovate[bot]` moves only a patch version. " +
+				"**Meaning checked by** the rendered manifests: they are identical before and after. **Not checked:** how the new version behaves."},
 		{"dead-links", meaning.Input{Name: "dead-links", Mode: "shadow", Class: config.Class{DiffShape: "links-only", ModifyOnly: true,
 			Oracle: &config.Oracle{Probe: "dead-links", MaxFindings: 8}, HoldoutChecks: []string{"links"}}},
 			"**Would merge without you when** an agent fixes only the links a detector reported in Markdown and `links` passes. " +

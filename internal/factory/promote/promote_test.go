@@ -268,3 +268,19 @@ func TestOpenRefusesBelowTheThreshold(t *testing.T) {
 		}
 	}
 }
+
+// A binding the factory would refuse live opens no promotion, whatever its counts.
+func TestOpenRefusesABindingRefusedLive(t *testing.T) {
+	s, git := promotionRig("shadow")
+	read := s.Reports
+	s.Reports = reportFunc(func(ctx context.Context, repository string) (evidence.Report, error) {
+		rep, err := read.Report(ctx, repository)
+		rep.Classes[0].Evidence.Refusal = "class docs: a live semver-patch policy needs a rendered proof"
+		return rep, err
+	})
+	_, err := s.Open(t.Context(), "Smana/ai-native-ref", "docs", 0)
+	var ne *NotEligibleError
+	if !errors.As(err, &ne) || !slices.Equal(ne.Blockers, []string{evidence.BlockLiveRefused}) || !strings.Contains(err.Error(), "needs a rendered proof") || len(git.branches) != 0 {
+		t.Fatalf("%v %v %v", err, ne, git.branches)
+	}
+}

@@ -191,6 +191,8 @@ describe("a class card", () => {
     expect(say({ clean: 4, bad: 1, blockers: ["below_minimum", "bad_outcome", "no_drill", "odd_one"] })).toBe("Blocks promotion:");
     const exceptions = [{ id: "e1", repository: "o/r", class: "docs", minimum: 12, justification: "x", requestedBy: "me", requestedAt: "", state: "approved", expiresAt: "2999-01-01T00:00:00Z" }] as RepositoryPage["exceptions"];
     expect(say({ clean: 14 }, { exceptions })).toBe("Eligible to promote under exception e1 (12 agreed decisions required).");
+    // A binding refused live is promoted under no exception.
+    expect(say({ clean: 14, refusal: "why", blockers: ["live_refused"] }, { exceptions })).toBe("Blocks promotion:");
   });
   it("writes the track record in words, each part with its hover explanation", () => {
     const p = page();

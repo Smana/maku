@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+# A rendered proof for Maku's dependency policies. Copy three files: this one to
+# .github/workflows/rendered-proof.yaml, render.py and rendered_proof.py to .github/scripts/. Then
+# set DIRS and, if your layout differs, render with your own tool.
+#
+# It renders the manifests of the merge base and of the pull request's head, and uploads what
+# differs as the artifact maku-proof, which Maku reads. It holds no secret and reaches no cluster.
+# If you render with your own tool, let a render that fails fail the job: half a render proves nothing.
+#
+# Manifests are compared as written: Kustomize and Flux are not run, so what they patch, substitute or
+# rename is not applied.
+#
+# A repository whose Kustomize or Flux files under DIRS use anything outside the harmless list in
+# render.py (`images`, `postBuild`, `namePrefix` or a patch without a target kind, for example) gets no
+# passing proof for its chart updates; any other renderer can feed rendered_proof.py instead.
+#
+# Listed as unseen, so that Maku's gate refuses it:
+#  - a change of the spec of a HelmRelease that was not rendered on both sides. Rendered are only
+#    those with a chart from a HelmRepository under DIRS that has one http(s) URL, and no chartRef,
+#    valuesFrom, postRenderers, valuesFile(s), SOPS encryption or "${" substitution, when nothing
+#    under DIRS falls outside the harmless list (render.py has the exact rules, and the job's log says
+#    why one was not rendered);
+#  - the same change when the chart, or a chart in it, reads the cluster: `lookup`, `.Release.Revision`,
+#    a cloud provider's version suffix such as -eks, or an API that API_VERSIONS does not list, but for
+#    the few that render.py knows. Many common charts do;
+#  - a change of the ref of a GitRepository or an OCIRepository;
+#  - a changed file outside DIRS.
+#
+# The job fails, and nothing is proven, when on either side:
+#  - a .yaml, .yml or Kustomization file under DIRS, or a chart's output, cannot be read as YAML: not
+#    UTF-8, a syntax error or a custom tag;
+#  - one of these, or a .json file, has a key twice in one mapping. That includes a patch in such a
+#    file, but not one written inside a Kustomization, which is not read;
+#  - an object's metadata is not a mapping, its apiVersion, kind, namespace or name is not text, or
+#    they read as those of a file (file/File/-/...);
+#  - two files would land on one path, such as a link `a` beside a file `a.symlink`;
+#  - helm fails, for example because it cannot fetch the chart;
+#  - there is no Kubernetes object under DIRS, or an entry of DIRS leaves the repository.
+#
+# Not seen, and not refused:
+#  - objects a chart creates only at install: it is rendered as an upgrade;
+#  - what depends on the Kubernetes version, when the cluster's is not helm's own;
+#  - an API in API_VERSIONS that the cluster does not have, or an OpenShift API that it has: on
+#    OpenShift, empty ABSENT in render.py;
+#  - the values that `upgrade.preserveValues` keeps;
+#  - a chart that hides from a search of its text what it reads from the cluster, for example a
+#    `lookup` that a template puts together from pieces;
+#  - what a version range picks after the job ran;
+#  - a chart that creates something only in a given namespace, when Kustomize or Flux sets that
+#    namespace;
+#  - a patch that turns an object of another kind into a release, a HelmRepository or a Flux
+#    Kustomization;
+#  - what is outside DIRS, or in a file not named *.yaml, *.yml, *.json or Kustomization: a
+#    Kustomization that changes a release, such as a Flux one under clusters/ (add that directory to
+#    DIRS), and a HelmRepository of the same name in the namespace that Kustomize or Flux sets;
+#  - a change made to a release in the cluster, by the Flux Operator or an admission webhook.
+
+name: Rendered manifest proof
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Rendered manifest proof # the policy's proof.check, or the binding's proofCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Cache nothing between runs: no actions/cache, and `cache: false` for an action that caches by
+    # default, such as mise-action. A commit of a pull request could store a forged chart or tool, and
+    # the proof of its next commit would use it.
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Render both sides and compare them
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DIRS: apps infrastructure # the directories your policy's allowedFiles admits
+          API_VERSIONS: "" # APIs your cluster has, as charts ask for them, e.g. monitoring.coreos.com/v1
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.3
+          export PYTHONDONTWRITEBYTECODE=1
+          read -ra dirs <<< "$DIRS"
+          base=$(git merge-base "origin/$BASE_REF" "$HEAD_SHA")
+          git worktree add --quiet --detach "$RUNNER_TEMP/base" "$base"
+          git diff --name-only --no-renames -z "$base" "$HEAD_SHA" > "$RUNNER_TEMP/changed"
+          render() { python3 .github/scripts/render.py "$1" "$2" "$RUNNER_TEMP/charts" "${dirs[@]}"; }
+          render "$PWD" "$RUNNER_TEMP/rendered-head"
+          render "$RUNNER_TEMP/base" "$RUNNER_TEMP/rendered-base"
+          python3 .github/scripts/rendered_proof.py "$RUNNER_TEMP/rendered-base" "$RUNNER_TEMP/rendered-head" \
+            --base "$base" --head "$HEAD_SHA" --changed "$RUNNER_TEMP/changed" --out proof.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maku-proof
+          path: proof.json
+          if-no-files-found: error
+          retention-days: 90

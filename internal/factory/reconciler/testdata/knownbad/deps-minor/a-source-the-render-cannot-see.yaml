@@ -1,0 +1,12 @@
+policy: deps-minor
+why: A Git source moves, and nothing shows what is behind it.
+want: refused
+reason: "the render cannot see behind `GitRepository demo`"
+files:
+  - path: apps/demo/source.yaml
+    base: "tag: v1.4.1\n"
+    head: "tag: v1.5.0\n"
+proof:
+  changes:
+    - {object: source.toolkit.fluxcd.io/v1/GitRepository/flux-system/demo, op: changed, field: spec.ref.tag}
+  unseen: [source.toolkit.fluxcd.io/v1/GitRepository/flux-system/demo]

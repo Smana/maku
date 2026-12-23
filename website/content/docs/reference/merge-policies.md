@@ -292,9 +292,9 @@ Repository-file authority and the legacy rollout stages are documented in [upgra
 | Shape and checks | `diffShape`, `modifyOnly`, `protectedFiles`, `holdoutChecks`, `releaseAgeCheck`, `monitor` | the same lists, added to the policy's; the three caps, lowered |
 | Expert | `oracle`, `companionFiles`, `requiredLabel`, `author.adopt`, `requiresApproval` | `oracleWorkflow`, the fill-once fields |
 
-### The seven check names
+### The eight check names {#the-seven-check-names}
 
-Maku reads seven check-name fields across repository merge settings, central guardrails and merge
+Maku reads eight check-name fields across repository merge settings, central guardrails and merge
 policies:
 
 | Field | Where set | Reported by | When read and what happens |
@@ -305,6 +305,7 @@ policies:
 | `contractCheck` | `Repository.spec.merge`, `Factory.spec.mergeDefaults` | Test-contract job (must not appear in `requiredChecks`; required when `workflow.testFirst` is set) | Fixed base on tasks that carry a test contract (reports only on other tasks): pending waits, red triggers a fix run |
 | `mandatoryChecks` | `Factory.spec.mergeGuardrails` | GitHub Actions check run (`SUCCESS`) | Appended centrally to every bound policy's `holdoutChecks` during resolution |
 | `holdoutChecks` | `MergePolicy.spec`, `Binding` | GitHub Actions check run (`SUCCESS`) on the PR head | Policy condition on the head (its workflow file is a gate path): missing or running waits `holdout_pending`; red, skipped, neutral or non-Actions refuses `holdout_red` |
+| `proof.check` | `MergePolicy.spec`, or `proofCheck` on the `Binding` | GitHub Actions check run (`SUCCESS`) of the workflow file the proof names, with its `maku-proof` artifact | Policy condition on an adopted PR head: missing or running waits `proof_pending`; red, or a run from another workflow, event or branch, refuses `proof_red`; the report refuses `proof_fields`, `proof_unseen` or `proof_unreadable` |
 | `releaseAgeCheck` | `MergePolicy.spec` (`author.adopt` only) | Commit status posted by an adopted login (for example `renovate/stability-days`) | Policy condition on an adopted PR head: pending waits `release_age_pending`; failure or another author refuses `release_age_red` |
 
 ### `.github/maku.yaml`
@@ -382,6 +383,7 @@ rules](#policies-and-bindings) allow. An empty value is refused rather than read
 | `evidence` | Agreed decisions before promotion: `low` 5, `standard` 20 | `standard`; policy only, `low` needs `diffShape` or `oracle` | Admission: `evidence: low needs diffShape or oracle` | `standard` |
 | `description` | Plain sentence for settings and `kubectl get`, ≤ 280 characters | Empty; policy only, never read by the gate | None | `Fixes broken links in docs` |
 | `diffShape` | Mechanical diff shape: `links-only`, `semver-patch`, `semver-minor`, `added-entry` | Unset; policy only (`docs-links` is `links-only` built in) | `class_mismatch`; `Unsupported value` at admission | `links-only` |
+| `proof` | Rendered manifests before and after: `{kind: rendered, check, workflow, allow: none \| versions}`; a binding may supply `proofCheck` and `proofWorkflow` ([how]({{< relref "/docs/use/automation/rendered-proof.md" >}})) | No proof; policy and binding, needs `semver-patch` or `semver-minor` | `proof_red`, `proof_unreadable`, `proof_unseen`, `proof_fields`; waits `proof_pending` | `{kind: rendered, allow: versions}` |
 | `modifyOnly` | Forbid add/delete/rename/copy/mode change | `false`; policy only | `file_added_or_deleted` | `true` |
 | `protectedFiles` | Unanchored regular expressions for paths that always refuse | Central guardrails add `^\.github/`, `^\.policy\.yml$`, `^CODEOWNERS$`; policy and binding add more | `file_protected` | `['^docs/superpowers/']` |
 | `holdoutChecks` | GitHub Actions check names that must return `SUCCESS` | `mergeGuardrails.mandatoryChecks` plus policy/binding additions | `holdout_red`; waits `holdout_pending` | `['Check the documentation links 🔗']` |
@@ -628,9 +630,10 @@ mergePolicies:
 ```
 
 Minor updates get a policy of their own, `deps-minor`: the same author, `diffShape: semver-minor`,
-`modifyOnly`, the same caps and release age, no daily cap of its own. It is **shadow only**: a
-binding in `mode: live` is refused (`semver-minor is shadow only`), so it collects evidence and never
-merges.
+`modifyOnly`, the same caps and release age, no daily cap of its own. A binding in `mode: live` is
+refused until the policy has a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}):
+without one it collects evidence and never merges. `deps-patch` needs one to go `live` too, where the
+`Repository` sets `merge.fluxSource`.
 
 <!-- check: repository -->
 ```yaml
@@ -845,6 +848,10 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 | `bad_outcome` | No mature, conclusive merge of the policy was reverted (other than a drill), followed up or regressed |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
 
+A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
+`semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
+where `merge.fluxSource` is set, for example.
+
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
 migration. A decision counts while the policy is no looser than the version it was made under
@@ -996,6 +1003,11 @@ The gate's policy-related reasons. Every other reason is in [the factory]({{< re
 | `class_mismatch` | the diff is not the class the triage predicted | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `holdout_red` | a holdout check its policy requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read | run the failed check again, then a maintainer merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `holdout_pending` | a holdout check has not passed yet | nothing to do: the task goes on when the holdout checks report |
+| `proof_fields` | the rendered manifests change more than the policy allows | a maintainer reviews the change and merges it by hand |
+| `proof_unseen` | the version of a source moved and the rendered manifests do not show what is behind it | a maintainer reviews the change and merges it by hand |
+| `proof_red` | the check that renders the manifests did not succeed or did not come from the policy's workflow, a pull_request event and the pull request's branch, or the pull request changes that workflow | a maintainer reads the workflow run and merges it by hand, or a new commit is judged (3 times at most); re-running the job on this commit is not enough |
+| `proof_unreadable` | the report of the rendered manifests is missing, expired, truncated or about another commit | a maintainer reads the workflow run and merges it by hand, or a new commit is judged (3 times at most); re-running the job on this commit is not enough |
+| `proof_pending` | the check that renders the manifests has not passed yet | nothing to do: the task goes on when the check reports |
 | `release_age_red` | the release age check failed, or was not posted by the adopted login | a maintainer merges it by hand once the release is old enough, or the bot's next push brings it back to the gate |
 | `release_age_pending` | the release age check has not passed yet | nothing to do: the task goes on when the release age check passes |
 | `label_missing` | it does not carry the label its policy requires | a maintainer reviews it and merges it by hand |
@@ -1018,7 +1030,7 @@ Other policy vocabularies:
 |---|---|
 | `maku_factory_policy_load_errors_total{reason}` | `invalid`, counted at every read; `unreadable`, `stale`, counted per gate pass of a cut-over repository. A binding over a guardrail is refused alone (`GuardrailMismatch`), never the file |
 | `policy diff` | `unchanged`, `tightening`, `relaxation` |
-| Promotion blockers | `below_minimum`, `bad_outcome`, `no_drill` |
+| Promotion blockers | `below_minimum`, `bad_outcome`, `no_drill`, `live_refused` |
 | Settings API refusals | `not_a_maintainer`, `not_an_operator`, `no_such_class`, `not_promotable`, `evidence_pending`, `not_eligible`, `exception_unusable`, `minimum_not_below`, `justification_length`, `bad_state`, `records_unavailable` |
 | Grant API refusals | `bad_predicate`, `repository_permission`, `grant_state` (status or version moved: reload), `grants_unavailable` |
 
@@ -1188,7 +1200,7 @@ Every field has one combination rule:
 | Meaning | `description`, `author.adopt`, `diffShape`, `modifyOnly`, `oracle.probe`, `oracle.maxFindings`, `releaseAgeCheck`, `monitor`, `evidence` | yes | refused | the policy's |
 | Mode | `mode`: `live`, `shadow`, `disabled` | refused | required | the binding's |
 | Narrowing | `allowedFiles` | optional | optional | the one that is set; on both, a path must match the policy's list and the binding's (`narrowedFiles` on the resolved class) |
-| Fill once | `companionFiles`, `requiredLabel`, `oracleWorkflow` | optional | optional | set in one place; both is `ParameterTwice` |
+| Fill once | `companionFiles`, `requiredLabel`, `oracleWorkflow`, `proofCheck`, `proofWorkflow` | optional | optional | set in one place; both is `ParameterTwice` |
 | Additive | `holdoutChecks`, `protectedFiles`, `requiresApproval` | optional | optional | the union |
 | Caps | `maxPatchFiles`, `maxModifiedLines`, `maxPerDay` | optional | optional, at most the policy's | the lower; above the policy is `OverPolicy` |
 | Repository fact | the Flux source a monitor watches | — | — | `Repository.spec.merge.fluxSource` |
@@ -1245,8 +1257,8 @@ after a restart no refused binding serves a last resolved policy. A repository's
 | Reason | On | Means | Fix |
 |---|---|---|---|
 | `MissingRef` | a binding | No served policy has its name, or the policy was refused with none served before | Apply or fix the policy |
-| `MissingParameter` | a binding | `oracle` without `oracleWorkflow`, or `monitor.flux` without `merge.fluxSource` | Set it |
-| `ParameterTwice` | a binding | A fill-once parameter (`companionFiles`, `requiredLabel`, `oracleWorkflow`) set on the policy and the binding | Remove one |
+| `MissingParameter` | a binding | `oracle` without `oracleWorkflow`, `monitor.flux` without `merge.fluxSource`, a `proof` without its check or workflow, or a `live` `semver-patch` binding without a `proof` where `merge.fluxSource` is set | Set it; without a proof, bind it `shadow` |
+| `ParameterTwice` | a binding | A fill-once parameter (`companionFiles`, `requiredLabel`, `oracleWorkflow`, `proofCheck`, `proofWorkflow`) set on the policy and the binding | Remove one |
 | `OverPolicy` | a binding | A cap above the policy's | Lower it |
 | `GuardrailMismatch` | a binding | A cap above `mergeGuardrails` | Lower it |
 | `Unbounded` | a binding | Bound `live` or `shadow`, the policy resolved with it has neither `allowedFiles` nor a `diffShape` (`docs-links` has its shape built in) | Set `allowedFiles` on the policy or the binding, or a `diffShape` |

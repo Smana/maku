@@ -13,7 +13,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-01T10:00:00Z",
-        "body": "Agent factory monitor of #100: **regression**. <!-- agent-factory scope=x event=monitor-100 verdict=regression -->"
+        "body": "Agent factory monitor of #100: **regression**.\n\n<!-- agent-factory scope=x event=monitor-100 verdict=regression -->"
       }
     ]
   },
@@ -31,7 +31,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-02T10:00:00Z",
-        "body": "Agent factory monitor of #101: **healthy**. <!-- agent-factory scope=x event=monitor-101 verdict=healthy -->"
+        "body": "Agent factory monitor of #101: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-101 verdict=healthy -->"
       }
     ]
   },
@@ -49,7 +49,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-03T10:00:00Z",
-        "body": "Agent factory monitor of #102: **healthy**. <!-- agent-factory scope=x event=monitor-102 verdict=healthy -->"
+        "body": "Agent factory monitor of #102: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-102 verdict=healthy -->"
       }
     ]
   },
@@ -67,7 +67,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-04T10:00:00Z",
-        "body": "Agent factory monitor of #103: **healthy**. <!-- agent-factory scope=x event=monitor-103 verdict=healthy -->"
+        "body": "Agent factory monitor of #103: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-103 verdict=healthy -->"
       }
     ]
   },
@@ -85,7 +85,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-05T10:00:00Z",
-        "body": "Agent factory monitor of #104: **healthy**. <!-- agent-factory scope=x event=monitor-104 verdict=healthy -->"
+        "body": "Agent factory monitor of #104: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-104 verdict=healthy -->"
       }
     ]
   },
@@ -103,7 +103,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-06T10:00:00Z",
-        "body": "Agent factory monitor of #105: **healthy**. <!-- agent-factory scope=x event=monitor-105 verdict=healthy -->"
+        "body": "Agent factory monitor of #105: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-105 verdict=healthy -->"
       }
     ]
   },
@@ -121,7 +121,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-07T10:00:00Z",
-        "body": "Agent factory monitor of #106: **healthy**. <!-- agent-factory scope=x event=monitor-106 verdict=healthy -->"
+        "body": "Agent factory monitor of #106: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-106 verdict=healthy -->"
       }
     ]
   },
@@ -139,7 +139,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-08T10:00:00Z",
-        "body": "Agent factory monitor of #107: **healthy**. <!-- agent-factory scope=x event=monitor-107 verdict=healthy -->"
+        "body": "Agent factory monitor of #107: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-107 verdict=healthy -->"
       }
     ]
   },
@@ -157,7 +157,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-09T10:00:00Z",
-        "body": "Agent factory monitor of #108: **healthy**. <!-- agent-factory scope=x event=monitor-108 verdict=healthy -->"
+        "body": "Agent factory monitor of #108: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-108 verdict=healthy -->"
       }
     ]
   },
@@ -175,7 +175,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-10T10:00:00Z",
-        "body": "Agent factory monitor of #109: **healthy**. <!-- agent-factory scope=x event=monitor-109 verdict=healthy -->"
+        "body": "Agent factory monitor of #109: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-109 verdict=healthy -->"
       }
     ]
   },
@@ -193,7 +193,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-11T10:00:00Z",
-        "body": "Agent factory monitor of #110: **healthy**. <!-- agent-factory scope=x event=monitor-110 verdict=healthy -->"
+        "body": "Agent factory monitor of #110: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-110 verdict=healthy -->"
       }
     ]
   },
@@ -211,7 +211,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-12T10:00:00Z",
-        "body": "Agent factory monitor of #111: **healthy**. <!-- agent-factory scope=x event=monitor-111 verdict=healthy -->"
+        "body": "Agent factory monitor of #111: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-111 verdict=healthy -->"
       }
     ]
   },
@@ -229,7 +229,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-13T10:00:00Z",
-        "body": "Agent factory monitor of #112: **healthy**. <!-- agent-factory scope=x event=monitor-112 verdict=healthy -->"
+        "body": "Agent factory monitor of #112: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-112 verdict=healthy -->"
       }
     ]
   },
@@ -247,7 +247,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-14T10:00:00Z",
-        "body": "Agent factory monitor of #113: **healthy**. <!-- agent-factory scope=x event=monitor-113 verdict=healthy -->"
+        "body": "Agent factory monitor of #113: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-113 verdict=healthy -->"
       }
     ]
   },
@@ -265,7 +265,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-15T10:00:00Z",
-        "body": "Agent factory monitor of #114: **healthy**. <!-- agent-factory scope=x event=monitor-114 verdict=healthy -->"
+        "body": "Agent factory monitor of #114: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-114 verdict=healthy -->"
       }
     ]
   },
@@ -283,7 +283,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-16T10:00:00Z",
-        "body": "Agent factory monitor of #115: **healthy**. <!-- agent-factory scope=x event=monitor-115 verdict=healthy -->"
+        "body": "Agent factory monitor of #115: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-115 verdict=healthy -->"
       }
     ]
   },
@@ -301,7 +301,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-17T10:00:00Z",
-        "body": "Agent factory monitor of #116: **healthy**. <!-- agent-factory scope=x event=monitor-116 verdict=healthy -->"
+        "body": "Agent factory monitor of #116: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-116 verdict=healthy -->"
       }
     ]
   },
@@ -319,7 +319,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-18T10:00:00Z",
-        "body": "Agent factory monitor of #117: **healthy**. <!-- agent-factory scope=x event=monitor-117 verdict=healthy -->"
+        "body": "Agent factory monitor of #117: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-117 verdict=healthy -->"
       }
     ]
   },
@@ -337,7 +337,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-19T10:00:00Z",
-        "body": "Agent factory monitor of #118: **healthy**. <!-- agent-factory scope=x event=monitor-118 verdict=healthy -->"
+        "body": "Agent factory monitor of #118: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-118 verdict=healthy -->"
       }
     ]
   },
@@ -355,7 +355,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-20T10:00:00Z",
-        "body": "Agent factory monitor of #119: **healthy**. <!-- agent-factory scope=x event=monitor-119 verdict=healthy -->"
+        "body": "Agent factory monitor of #119: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-119 verdict=healthy -->"
       }
     ]
   },
@@ -373,7 +373,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-21T10:00:00Z",
-        "body": "Agent factory monitor of #120: **healthy**. <!-- agent-factory scope=x event=monitor-120 verdict=healthy -->"
+        "body": "Agent factory monitor of #120: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-120 verdict=healthy -->"
       }
     ]
   },
@@ -391,7 +391,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-22T10:00:00Z",
-        "body": "Agent factory monitor of #121: **healthy**. <!-- agent-factory scope=x event=monitor-121 verdict=healthy -->"
+        "body": "Agent factory monitor of #121: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-121 verdict=healthy -->"
       }
     ]
   },
@@ -409,7 +409,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-23T10:00:00Z",
-        "body": "Agent factory monitor of #122: **healthy**. <!-- agent-factory scope=x event=monitor-122 verdict=healthy -->"
+        "body": "Agent factory monitor of #122: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-122 verdict=healthy -->"
       }
     ]
   },
@@ -427,7 +427,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-24T10:00:00Z",
-        "body": "Agent factory monitor of #123: **healthy**. <!-- agent-factory scope=x event=monitor-123 verdict=healthy -->"
+        "body": "Agent factory monitor of #123: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-123 verdict=healthy -->"
       }
     ]
   },
@@ -445,7 +445,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-25T10:00:00Z",
-        "body": "Agent factory monitor of #124: **healthy**. <!-- agent-factory scope=x event=monitor-124 verdict=healthy -->"
+        "body": "Agent factory monitor of #124: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-124 verdict=healthy -->"
       }
     ]
   },
@@ -463,7 +463,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-26T10:00:00Z",
-        "body": "Agent factory monitor of #125: **healthy**. <!-- agent-factory scope=x event=monitor-125 verdict=healthy -->"
+        "body": "Agent factory monitor of #125: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-125 verdict=healthy -->"
       }
     ]
   },
@@ -481,7 +481,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-27T10:00:00Z",
-        "body": "Agent factory monitor of #126: **healthy**. <!-- agent-factory scope=x event=monitor-126 verdict=healthy -->"
+        "body": "Agent factory monitor of #126: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-126 verdict=healthy -->"
       }
     ]
   },
@@ -499,7 +499,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-28T10:00:00Z",
-        "body": "Agent factory monitor of #127: **healthy**. <!-- agent-factory scope=x event=monitor-127 verdict=healthy -->"
+        "body": "Agent factory monitor of #127: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-127 verdict=healthy -->"
       }
     ]
   },
@@ -517,7 +517,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-01T10:00:00Z",
-        "body": "Agent factory monitor of #128: **healthy**. <!-- agent-factory scope=x event=monitor-128 verdict=healthy -->"
+        "body": "Agent factory monitor of #128: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-128 verdict=healthy -->"
       }
     ]
   },
@@ -535,7 +535,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-10-10T10:00:00Z",
-        "body": "Agent factory monitor of #200: **inconclusive**. <!-- agent-factory scope=x event=monitor-200 verdict=inconclusive -->"
+        "body": "Agent factory monitor of #200: **inconclusive**.\n\n<!-- agent-factory scope=x event=monitor-200 verdict=inconclusive -->"
       }
     ]
   },

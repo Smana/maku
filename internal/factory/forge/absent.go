@@ -50,6 +50,11 @@ func (Absent) RunArtifact(context.Context, int64, string, string) ([]byte, error
 	return nil, ErrNoMerger
 }
 
+// JobRun implements the Merger's JobRun and fails closed.
+func (Absent) JobRun(context.Context, int64) (WorkflowRun, error) {
+	return WorkflowRun{}, ErrNoMerger
+}
+
 // FileAt implements the Merger's FileAt and fails closed.
 func (Absent) FileAt(context.Context, string, string) (string, error) { return "", ErrNoMerger }
 

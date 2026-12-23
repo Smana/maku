@@ -481,3 +481,39 @@ func TestFakeMergedBetweenTruncatesAWindowOverItsPage(t *testing.T) {
 		t.Fatalf("one in the window: %v %v", ps, err)
 	}
 }
+
+// The fake answers only for the names a real artifact carries, and can stand in for an outage.
+func TestProofReads(t *testing.T) {
+	f := NewFake()
+	f.SetRuns(nil, map[int64][]byte{7: []byte("{}")})
+	f.SetJobRuns(map[int64]forge.WorkflowRun{9: {ID: 7}})
+	for _, n := range [][2]string{{"findings", "findings.json"}, {forge.ProofArtifact, "proof.json"}} {
+		if _, err := f.RunArtifact(t.Context(), 7, n[0], n[1]); err != nil {
+			t.Errorf("%v: %v", n, err)
+		}
+	}
+	for _, n := range [][2]string{{forge.ProofArtifact, "findings.json"}, {"proof", "proof.json"}} {
+		if _, err := f.RunArtifact(t.Context(), 7, n[0], n[1]); !errors.Is(err, forge.ErrArtifact) {
+			t.Errorf("%v: %v", n, err)
+		}
+	}
+	if _, err := f.JobRun(t.Context(), 10); !errors.Is(err, forge.ErrArtifact) {
+		t.Errorf("an unknown job: %v", err)
+	}
+	f.SetForkJobs(11)
+	if _, err := f.JobRun(t.Context(), 11); !errors.Is(err, forge.ErrForkRun) {
+		t.Errorf("a fork's job: %v", err)
+	}
+	outage := errors.New("502")
+	f.FailProofReads(outage)
+	if _, err := f.JobRun(t.Context(), 9); !errors.Is(err, outage) || errors.Is(err, forge.ErrArtifact) {
+		t.Errorf("JobRun: %v", err)
+	}
+	if _, err := f.RunArtifact(t.Context(), 7, forge.ProofArtifact, "proof.json"); !errors.Is(err, outage) || errors.Is(err, forge.ErrArtifact) {
+		t.Errorf("RunArtifact: %v", err)
+	}
+	f.FailProofReads(nil)
+	if _, err := f.JobRun(t.Context(), 9); err != nil {
+		t.Errorf("cleared: %v", err)
+	}
+}

@@ -73,6 +73,9 @@ type ArmInputs struct {
 	// ShadowWaitOver is whether a shadow policy's pending check has held the task long enough (MS6):
 	// the policy is then only considered, and the decision goes on without it.
 	ShadowWaitOver bool `json:",omitempty"`
+	// Proof is the rendered proof of the class the task is decided on, read with the diff. A class
+	// that declares one and finds another's, or none, refuses.
+	Proof ProofRead `json:",omitzero"`
 	// Integration is a coordination dependent's integration hold (v4 MR9), applied to every
 	// decision DecideArm returns.
 	Integration IntegrationGate

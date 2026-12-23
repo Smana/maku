@@ -1,0 +1,11 @@
+policy: deps-minor
+why: An update whose rendered manifests move versions only.
+want: arms
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.1\n"
+    head: "version: 1.5.0\n"
+proof:
+  changes:
+    - {object: apps/v1/Deployment/demo/demo, op: changed, field: "spec.template.spec.containers[].image", from: "ghcr.io/acme/demo:1.4.1", to: "ghcr.io/acme/demo:1.5.0"}
+    - {object: rbac.authorization.k8s.io/v1/ClusterRole/-/demo, op: changed, field: "metadata.labels[helm.sh/chart]", from: demo-1.4.1, to: demo-1.5.0}

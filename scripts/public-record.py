@@ -21,17 +21,17 @@ import statistics
 import subprocess
 import sys
 
-MARK = re.compile(r"<!-- agent-factory .*?event=([a-z_-]+?)(?:-\d+)? ")
-END = re.compile(r"event=end-([a-z_]+)")
+# The factory writes each marker on a line of its own: one inside a line is text the comment quotes.
+END = re.compile(r"^<!-- agent-factory scope=[^ ]* event=end-([a-z_]+)", re.M)
 SPENT = re.compile(r"^Spent: (at least )?\$([0-9]+(?:\.[0-9]+)?) \(", re.M)
 UNPRICED = re.compile(r"^Spent: [0-9.]+ ?[kM]? tokens", re.M)
-RECORD = re.compile(r"agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+) decision=([a-z_]+):([a-z_]+)")
+RECORD = re.compile(r"^<!-- agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+) decision=([a-z_]+):([a-z_]+)", re.M)
 # The comment that judged a pull request before the decision records.
-WOULD_ARM = re.compile(r"event=would-arm-[0-9]+ head=([0-9a-f]+)")
+WOULD_ARM = re.compile(r"^<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=([0-9a-f]+)", re.M)
 WOULD_CLASS = re.compile(r"would auto-merge: `([a-z0-9-]+)`")
-VERDICT = re.compile(r"event=monitor-[0-9]+ verdict=([a-z]+)")
 # As revertLine in internal/factory/evidence: scripts/testdata/reverts/bodies.json holds the cases of both.
 REVERT_LINE = re.compile(r"^ *Reverts ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)", re.M)
+VERDICT = re.compile(r"^<!-- agent-factory scope=[^ ]* event=monitor-[0-9]+ verdict=([a-z]+)", re.M)
 REVERT_OF = "factory/revert-of:#"
 FOLLOW_UP_OF = "factory/follow-up-of:#"
 REGRESSION = "factory/monitor:regression"

@@ -13,6 +13,7 @@ export const FIELD_HELP: Record<string, string> = {
   maxPerDay: "After this many, the next one waits until tomorrow (`auto_merge_cap`).",
   modifyOnly: "A file added, deleted or renamed sends the pull request to a maintainer (`file_added_or_deleted`).",
   diffShape: "Every changed line must have this shape, or the policy does not apply (`class_mismatch`). A shape is what lets Maku check the meaning.",
+  proof: "The repository renders its manifests before and after the change. The workflow must run on `pull_request`, from the file named, on the pull request's own branch. The pull request must leave that file alone. Every run of the check on the commit must pass. Runs from a fork do not count. Breaking one of these rules is `proof_red`. A missing, expired or unreadable report is `proof_unreadable`. A report that shows more than allowed waits for a maintainer (`proof_fields`). So does one that cannot see everything (`proof_unseen`). This form cannot remove `proof`. To use another diff shape, remove it in the YAML.",
   holdoutChecks: "Each must report success from GitHub Actions on this exact commit. Skipped counts as failed (`holdout_red`). A check says something still works, not that the change is right.",
   requiresApproval: "A matching file asks a maintainer even when the policy is live (`approval_required`).",
   requires: "Tasks touching these files run these stages. A plan and tests together are what let Maku check the meaning of a configuration change.",
@@ -62,6 +63,11 @@ export function readOnlyWords(key: string, value: unknown): string {
       if (o.followUpWindow) parts.push(`reads follow-up fixes for ${durationWords(o.followUpWindow)}`);
       return parts.length ? `After a merge, ${natural(parts)}.` : "";
     }
+    case "proof": {
+      const differ = o.allow === "none" ? "The two renders must be identical"
+        : o.allow === "versions" ? "Only versions may differ between the two renders: image tags and digests of the same repository, chart versions and version labels. On a pod template, a label named just `version` or `chart` does not count" : "";
+      return differ && `${differ}. Reported by ${o.check ? `\`${String(o.check)}\`` : "the binding's check"}, from ${o.workflow ? `\`${String(o.workflow)}\`` : "the binding's workflow file"}`;
+    }
     case "oracle":
       return `Detector \`${String(o.probe ?? "")}\`, at most ${Number(o.maxFindings ?? 0)} findings a task, reported by ${o.workflow ? `\`${String(o.workflow)}\`` : "the binding's workflow"}`;
     case "author": {
@@ -75,4 +81,4 @@ export function readOnlyWords(key: string, value: unknown): string {
 }
 
 // READ_ONLY are the fields the form does not edit, shown read-only with their words.
-export const READ_ONLY = ["requires", "evidence", "monitor", "oracle", "author"];
+export const READ_ONLY = ["requires", "evidence", "monitor", "oracle", "author", "proof"];

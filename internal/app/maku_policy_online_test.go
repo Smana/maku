@@ -544,6 +544,7 @@ var promoteRefusals = map[string]string{
 	"down":       `{"error":"promotion_unavailable"}`,
 	"live":       `{"error":"not_promotable"}`,
 	"blocked":    `{"error":"not_eligible","blockers":["below_minimum","bad_outcome","no_drill"]}`,
+	"refused":    `{"error":"not_eligible","blockers":["live_refused"],"refusal":"class x: it needs a\u001b[31m rendered proof"}`,
 	"pending":    `{"error":"evidence_pending"}`,
 	"other":      `{"error":"brand_new_code"}`,
 }
@@ -566,6 +567,7 @@ func TestPolicyPromoteRefusalsInWords(t *testing.T) {
 		{"live", []string{"only a served shadow policy", "maku policy explain"}},
 		{"blocked", []string{"not eligible for promotion yet", "Needs more decisions you agree with. Merge unchanged the pull requests it would have merged.",
 			"Wrong calls among its recent merges.", "No rollback drill on this repository yet. Run `maku policy drill owner/name#PR`"}},
+		{"refused", []string{"not eligible for promotion yet. The factory would refuse it live: class x: it needs a[31m rendered proof."}},
 		{"pending", []string{"the evidence is still being read from GitHub", "wait for it, then retry"}},
 		{"other", []string{"brand_new_code"}},
 	} {
@@ -620,5 +622,19 @@ func TestIntentWordsIsInert(t *testing.T) {
 		Status: factoryv1.RepositoryStatus{Promotions: []factoryv1.PromotionIntent{{Class: "docs", State: "recognized", PullRequest: 7}}}}}
 	if got, want := intentWords(rep, "docs"), "Live since #7. https://github.com/Smana/a/pull/7"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A binding refused live blocks under an exception too, and explain's counts carry the reason.
+func TestARefusedBindingIsEligibleUnderNoException(t *testing.T) {
+	later := time.Now().Add(time.Hour)
+	es := []makucli.Exception{{Class: "docs", State: "approved", Minimum: 5, ExpiresAt: &later}}
+	e := &evidence.Evidence{Clean: 9, Drill: evidence.DrillPassed}
+	if _, ok := usableException(es, "docs", e, time.Now()); !ok {
+		t.Fatal("setup: the exception is usable")
+	}
+	e.Refusal = "why"
+	if _, ok := usableException(es, "docs", e, time.Now()); ok || countsOf(e).Refusal != "why" {
+		t.Fatalf("eligible %v, counts %+v", ok, countsOf(e))
 	}
 }

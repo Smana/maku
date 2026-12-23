@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mdlinks"
+	"github.com/Smana/maku/internal/factory/renderproof"
 	"github.com/Smana/maku/internal/factory/semverdiff"
 )
 
@@ -46,6 +47,14 @@ type knownBad struct {
 	Link   string         `json:"link,omitempty"`
 	Reason string         `json:"reason,omitempty"`
 	Files  []knownBadFile `json:"files"`
+	// Proof is what the rendered manifests show of the change. A case with one is judged with the
+	// proof a live policy needs in a repository Flux delivers (allow: versions), its check green.
+	Proof *knownBadProof `json:"proof,omitempty"`
+}
+
+type knownBadProof struct {
+	Changes []renderproof.Change `json:"changes"`
+	Unseen  []string             `json:"unseen,omitempty"`
 }
 
 // knownBadFile is one changed file; a nil side is an added or a removed file.
@@ -90,6 +99,10 @@ func knownBadPolicies(t *testing.T) map[string]config.PolicySpec {
 // live's: "shadow" is what it would merge. The string is the decision's statedReason.
 func decideKnownBad(t *testing.T, policy string, spec config.PolicySpec, c knownBad) (ArmDecision, string) {
 	t.Helper()
+	if c.Proof != nil {
+		spec.Proof = &config.Proof{Kind: config.ProofRendered, Check: "proof",
+			Workflow: ".github/workflows/rendered-proof.yaml", Allow: config.ProofAllowVersions}
+	}
 	cl, refusal := config.Resolve(policy, spec, config.Binding{Name: policy, Mode: "shadow"}, config.PolicyContext{}, config.Merge{})
 	if refusal != nil {
 		t.Fatalf("%s does not resolve: %+v", policy, refusal)
@@ -102,6 +115,11 @@ func decideKnownBad(t *testing.T, policy string, spec config.PolicySpec, c known
 		in.PR.Author, in.PR.HeadRef = bot, "renovate/app"
 		in.Adoption = Adoption{Read: true, CommitAuthors: []string{bot}, Pushed: pushFactory}
 		in.Checks.Statuses = append(in.Checks.Statuses, forge.Status{Context: cl.ReleaseAgeCheck, State: "SUCCESS", Creator: bot})
+	}
+	if c.Proof != nil {
+		in.Checks.Runs = append(in.Checks.Runs, forge.Check{Name: "proof", State: "SUCCESS", Conclusion: "SUCCESS", App: forge.ActionsApp})
+		in.Proof = ProofRead{Check: "proof", Path: spec.Proof.Workflow, Event: "pull_request", Branch: in.PR.HeadRef,
+			Report: &renderproof.Report{Changes: c.Proof.Changes, Unseen: c.Proof.Unseen}}
 	}
 	in.Files.Base, in.Files.Head, in.Stats = map[string]string{}, map[string]string{}, nil
 	for _, f := range c.Files {
@@ -135,11 +153,15 @@ func decideKnownBad(t *testing.T, policy string, spec config.PolicySpec, c known
 	return d, statedReason(cl, in, d)
 }
 
-// statedReason is the reason the policy gave. Every diff shape refuses as class_mismatch, so the
-// shape's own violation is appended, from the check the gate calls: without it a case could be
-// refused by another of the shape's rules and still pass.
+// statedReason is the reason the policy gave. Every diff shape refuses as class_mismatch, and every
+// report with a refused field as proof_fields, so the shape's or the proof's own words are appended,
+// from the check the gate calls: without them a case could be refused for another one's cause and
+// still pass.
 func statedReason(cl config.Class, in ArmInputs, d ArmDecision) string {
 	reason := refused(d)
+	if strings.HasPrefix(reason, "proof_") {
+		return reason + ": " + proofDetail(cl, in)
+	}
 	if reason != "class_mismatch" {
 		return reason
 	}

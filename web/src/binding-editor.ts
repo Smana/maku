@@ -100,7 +100,7 @@ function bindingForm(b: Binding, meaning: Record<string, unknown> | undefined, c
   fs.id = bindingAnchor(b.name);
   fs.append(el("legend", b.name), modeLadder(b, change));
   if (b.name !== "review") {
-    const fields = BINDING_FIELDS.filter((f) => bindingFieldValid(f.key, meaning));
+    const fields = BINDING_FIELDS.filter((f) => bindingFieldValid(f.key, meaning, b));
     fs.append(...fields.filter((f) => f.group === "essential").map((f) => parameterField(b, f, change)));
     for (const [group, title] of [["shape", "Shape and checks"], ["expert", "Expert"]] as [BindingGroup, string][]) {
       const folded = fields.filter((f) => f.group === group);

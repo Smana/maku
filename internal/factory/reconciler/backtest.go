@@ -26,6 +26,7 @@ func DecideRecordedPolicy(rows decision.Rows, diff forge.Diff, checks forge.Chec
 		Task:   &v1alpha1.Task{Spec: v1alpha1.TaskSpec{PredictedClass: class}},
 	}
 	in.setDiff(parsed(diff))
+	in.Proof.Recorded = rows.Proof // the artifact expires: the record's own reading stands for it
 	if rows.Paused {
 		in.PausedByClass = map[string]bool{class: true}
 	}

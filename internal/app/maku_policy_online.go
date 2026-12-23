@@ -243,7 +243,8 @@ func countsOf(e *evidence.Evidence) meaning.Counts {
 		return meaning.Counts{}
 	}
 	return meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
-		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill}
+		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill,
+		Refusal: oneLine(e.Refusal)}
 }
 
 func checkedByWord(m *meaning.Sentence) string {
@@ -342,7 +343,7 @@ func promoteLine(class, repository, exception string) string {
 // usableException is the approved, unexpired exception of class whose minimum e meets, as the class
 // card reads it: under it an ineligible policy may be promoted.
 func usableException(es []makucli.Exception, class string, e *evidence.Evidence, now time.Time) (makucli.Exception, bool) {
-	if e == nil || e.Bad > 0 || e.Drill != evidence.DrillPassed {
+	if e == nil || e.Bad > 0 || e.Drill != evidence.DrillPassed || e.Refusal != "" {
 		return makucli.Exception{}, false
 	}
 	for _, x := range es {
@@ -452,6 +453,9 @@ func promoteRefusal(err error) error {
 		words := make([]string, 0, len(ref.Blockers))
 		for _, b := range ref.Blockers { // bounded codes: the client drops anything else
 			says, next, _ := meaning.UncountedBlocker(b, meaning.InForce)
+			if b == evidence.BlockLiveRefused && ref.Refusal != "" {
+				says, next = meaning.Blocker(b, meaning.Counts{Refusal: oneLine(ref.Refusal)}, meaning.InForce)
+			}
 			words = append(words, strings.TrimSpace(says+" "+next))
 		}
 		if len(words) == 0 {

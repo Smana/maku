@@ -759,6 +759,13 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			}
 			cr.Proposal = &Proposal{Path: h.path, Line: line, File: string(out)}
 		}
+		// A binding is resolved again as live before anyone is asked to merge that mode.
+		if cr.Proposal != nil && cr.Evidence != nil && c.served {
+			if why := mergepolicy.LiveRefusal(cfg, rc, c.name, c.resolved); why != "" {
+				cr.Evidence.Refusal, cr.Evidence.Eligible = why, false
+				cr.Evidence.Blockers = append(slices.Clip(cr.Evidence.Blockers), BlockLiveRefused)
+			}
+		}
 		r.Classes = append(r.Classes, cr)
 	}
 	return r, nil

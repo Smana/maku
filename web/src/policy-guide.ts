@@ -23,8 +23,8 @@ export const KINDS: Kind[] = [
   { kind: "Dependency patch updates", signal: "Meaning checked by the `semver-patch` shape.", preset: "deps-patch",
     says: "Checks the bump, not the release.",
     template: { author: renovate, diffShape: "semver-patch", modifyOnly: true, maxPatchFiles: 3, maxModifiedLines: 10, releaseAgeCheck: "renovate/stability-days", evidence: "low" } },
-  { kind: "Dependency minor updates", signal: "Meaning checked by the `semver-minor` shape, in shadow only.", preset: "deps-minor",
-    says: "Stays in shadow until a rendered-manifest proof exists.", template: { author: renovate, diffShape: "semver-minor", modifyOnly: true } },
+  { kind: "Dependency minor updates", signal: "Meaning checked by the `semver-minor` shape; a rendered proof is needed to go live.", preset: "deps-minor",
+    says: "To go live, add `proof` to its YAML: a check in the repository's CI that shows only versions change in the rendered manifests.", template: { author: renovate, diffShape: "semver-minor", modifyOnly: true } },
   { kind: "Prose", signal: "Meaning checked by nothing: this is prose.", preset: "docs",
     says: "Can go live after 20 agreed decisions.", template: { allowedFiles: ["^.+\\.mdx?$"], maxPatchFiles: 5, maxModifiedLines: 100, maxPerDay: 2 } },
   { kind: "Entries a bot adds", signal: "Meaning checked by nothing: `added-entry` bounds the structure, the entry is prose.", preset: "kb-entries",
@@ -73,7 +73,7 @@ export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec:
   };
   const step2 = (k: Kind) => {
     const spec = specFor(k, catalog);
-    box.replaceChildren(el("h3", "What can check its meaning?"), sentenceNode(k.signal, "guide-signal"), el("p", k.says, "guide-says"));
+    box.replaceChildren(el("h3", "What can check its meaning?"), sentenceNode(k.signal, "guide-signal"), sentenceNode(k.says, "guide-says"));
     const back = el("button", "Back");
     back.type = "button";
     back.onclick = step1;
@@ -105,7 +105,7 @@ export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec:
     const open = el("button", "Open in the editor", "primary");
     open.type = "button";
     open.onclick = () => use(spec);
-    box.replaceChildren(el("h3", "Where, and how much?"), form, el("p", `${k.kind}: ${k.says} Check the change in the editor to see the factory's sentence.`, "guide-says"), open);
+    box.replaceChildren(el("h3", "Where, and how much?"), form, sentenceNode(`${k.kind}: ${k.says} Check the change in the editor to see the factory's sentence.`, "guide-says"), open);
   };
   if (start === 2 && kind) step2(kind);
   else step1();

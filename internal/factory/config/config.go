@@ -2152,6 +2152,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 			c.Repositories[i].Merge.MaxPerDay = perDay
 		}
 	}
+	c.holdUnprovenClasses() // before Validate, which refuses a live minor class with no proof
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}

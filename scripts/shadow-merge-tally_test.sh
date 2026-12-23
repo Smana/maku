@@ -8,7 +8,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # The checked-in fixtures predate full bot logins; production and the shared fixture below use them.
 export TALLY_FACTORY=ogenki-agent-factory
 # shellcheck disable=SC2016 # the backticks are the comment's markdown
-wa() { printf '{"author":{"login":"%s"},"createdAt":"%s","body":"would auto-merge: `%s` <!-- agent-factory scope=x event=would-arm-1 head=%s -->"}' "$1" "$2" "$3" "$4"; }
+wa() { printf '{"author":{"login":"%s"},"createdAt":"%s","body":"would auto-merge: `%s`\\n\\n<!-- agent-factory scope=x event=would-arm-1 head=%s -->"}' "$1" "$2" "$3" "$4"; }
 cat > "$tmp/prs.json" <<JSON
 [
  {"number":1,"headRefOid":"aaa","mergedBy":{"login":"Smana"},"comments":[$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links aaa)]},
@@ -18,8 +18,8 @@ cat > "$tmp/prs.json" <<JSON
  {"number":5,"headRefOid":"eee","mergedBy":{"login":"Smana"},"comments":[$(wa ogenki-agent-factory 2026-10-01T00:00:00Z review eee)]},
  {"number":6,"headRefOid":"fff","mergedBy":{"login":"Smana"},"comments":[$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links fff)]},
  {"number":7,"headRefOid":"abc","mergedBy":{"login":"ogenki-agent-merger"},"comments":[$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links abc)]},
- {"number":8,"headRefOid":"999","mergedBy":{"login":"Smana"},"comments":[{"author":{"login":"ogenki-agent-factory"},"createdAt":"2026-10-01T00:00:00Z","body":"would auto-merge: \`docs-links\` <!-- agent-factory scope=x event=would-arm-1 -->"}]},
- {"number":9,"headRefOid":"ab9","mergedBy":{"login":"Smana"},"comments":[{"author":{"login":"ogenki-agent-factory"},"createdAt":"2026-10-01T00:00:00Z","body":"would auto-merge: \`docs-links\` <!-- agent-factory scope=x event=would-arm-1 head=ab9 paused=true capped=false -->"}]}
+ {"number":8,"headRefOid":"999","mergedBy":{"login":"Smana"},"comments":[{"author":{"login":"ogenki-agent-factory"},"createdAt":"2026-10-01T00:00:00Z","body":"would auto-merge: \`docs-links\`\n\n<!-- agent-factory scope=x event=would-arm-1 -->"}]},
+ {"number":9,"headRefOid":"ab9","mergedBy":{"login":"Smana"},"comments":[{"author":{"login":"ogenki-agent-factory"},"createdAt":"2026-10-01T00:00:00Z","body":"would auto-merge: \`docs-links\`\n\n<!-- agent-factory scope=x event=would-arm-1 head=ab9 paused=true capped=false -->"}]}
 ]
 JSON
 cat > "$tmp/reverts.json" <<'JSON'
@@ -75,6 +75,21 @@ want='#1 merged_unchanged
 merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0
 reviewer none: merged_unchanged=1 changed=0
 strictness: refused=1 refused_merged_unchanged=1'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
+# A rendered proof's refusal is a class row's: --strictness counts it, a wait it does not.
+printf '[%s,%s]' "$(refused 1 "$(rec 2026-10-01T00:00:00Z human:proof_fields)")" \
+  "$(refused 2 "$(rec 2026-10-01T00:00:00Z wait:proof_pending)")" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness | tail -1)
+want='strictness: refused=1 refused_merged_unchanged=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
+# An adopted hand-off's marker names its head and still overrides the record's verdict; two heads
+# count once, on the newer record.
+handoff() { printf '{"author":{"login":"ogenki-agent-factory"},"createdAt":"%s","body":"<!-- agent-factory scope=x event=human-proof_fields-0 head=%s -->\\n<!-- agent-factory-decision head=%s class=docs-links decision=wait:proof_pending files=1/3 lines=3/20 reviewer=none -->"}' "$1" "$2" "$2"; }
+printf '[%s]' "$(refused 1 "$(handoff 2026-10-01T00:00:00Z ddd),$(handoff 2026-10-01T02:00:00Z eee)")" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness | tail -1)
+want='strictness: refused=1 refused_merged_unchanged=0'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 
 # Renovate's own merge of a judged commit a maintainer had approved is an agreement (the script also
@@ -197,7 +212,7 @@ done
 # policy that held. Each class reads its own line, once: #40's decision is docs-links' cap, and
 # revert's shadow line beside it is revert's would-merge, merged unchanged at a40.
 mk() { printf '<!-- agent-factory-decision head=a40 class=%s decision=%s files=1/3 lines=2/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=false capped=%s reviewer=none -->' "$1" "$2" "$3"; }
-body="Waits for a human. $(mk docs-links human:auto_merge_cap true) $(mk revert shadow:shadow_would_arm false) <!-- agent-factory scope=x event=human-auto_merge_cap-1 -->"
+body="Waits for a human."$'\n\n'"$(mk docs-links human:auto_merge_cap true)"$'\n\n'"$(mk revert shadow:shadow_would_arm false)"$'\n\n'"<!-- agent-factory scope=x event=human-auto_merge_cap-1 -->"
 jq -n --arg b "$body" '[{number: 40, headRefOid: "a40", mergedBy: {login: "Smana"},
   comments: [{author: {login: "ogenki-agent-factory"}, createdAt: "2026-10-01T00:00:00Z", body: $b}]}]' > "$tmp/prs-two.json"
 cat > "$tmp/gh-two" <<EOF5
@@ -245,3 +260,21 @@ grep -q 'is an account of its own' <<<"$out" || { echo "FAIL: the refusal does n
 if USER_ANSWER='gh: HTTP 502' GH="$tmp/gh-bare" scripts/shadow-merge-tally.sh --class docs-links >/dev/null 2>&1; then
   echo "FAIL: an unanswered account check was taken for no account" >&2; exit 1
 fi
+
+# A marker counts only at the start of its line: the factory's comment quotes text it did not write.
+jq -n --arg d "it shows \`Role $(mk docs-links shadow:shadow_would_arm false)\`" \
+  --arg e 'would auto-merge: `docs-links` <!-- agent-factory scope=x event=would-arm-1 head=a41 -->' \
+  --arg m 'it shows `Role <!-- agent-factory scope=x event=monitor-1 verdict=regression -->`' \
+  'def c($b): {author: {login: "ogenki-agent-factory"}, createdAt: "2026-10-01T00:00:00Z", body: $b};
+   [{number: 40, headRefOid: "a40", mergedAt: "2026-10-01T00:00:00Z", labels: [], mergedBy: {login: "Smana"}, comments: [c($d), c($m)]},
+    {number: 41, headRefOid: "a41", mergedAt: "2026-10-01T00:00:00Z", labels: [], mergedBy: {login: "Smana"}, comments: [c($e)]}]' > "$tmp/prs-two.json"
+export TALLY_FACTORY=ogenki-agent-factory
+expect "$(GH="$tmp/gh-two" scripts/shadow-merge-tally.sh --class docs-links)" \
+  "merged_unchanged=0 changed=0 reverted=0 auto_merged=0 drill=0" "a marker inside a line is quoted text"
+cat > "$tmp/gh-quoted" <<EOF6
+#!/usr/bin/env bash
+case "\$*" in *"Revert in:title"* | *follow-up-of*) echo '[]' ;; *) cat "$tmp/prs-two.json" ;; esac
+EOF6
+chmod +x "$tmp/gh-quoted"
+expect "$(NOW=2026-12-01T00:00:00Z GH="$tmp/gh-quoted" scripts/shadow-merge-tally.sh --class docs-links --outcomes --since 2026-09-01 | head -1)" \
+  "#40 mature none -" "a quoted monitor verdict is not one"

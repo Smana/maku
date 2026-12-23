@@ -329,6 +329,32 @@ func TestAuthorityReadsANewConfigBeforeTheNextRead(t *testing.T) {
 	}
 }
 
+// A proof is a condition: adding one, or allowing less, tightens; everything else about it relaxes.
+func TestClassChangeReadsTheProof(t *testing.T) {
+	proof := func(check, workflow, allow string) config.Class {
+		return config.Class{Shadow: true, DiffShape: "semver-patch",
+			Proof: &config.Proof{Kind: config.ProofRendered, Check: check, Workflow: workflow, Allow: allow}}
+	}
+	none, versions := proof("p", "w", config.ProofAllowNone), proof("p", "w", config.ProofAllowVersions)
+	for name, c := range map[string]struct {
+		old, next config.Class
+		kind      string
+	}{
+		"added":            {config.Class{Shadow: true, DiffShape: "semver-patch"}, versions, KindTightening},
+		"allows less":      {versions, none, KindTightening},
+		"allows more":      {none, versions, KindRelaxation},
+		"removed":          {versions, config.Class{Shadow: true, DiffShape: "semver-patch"}, KindRelaxation},
+		"another check":    {versions, proof("q", "w", config.ProofAllowVersions), KindRelaxation},
+		"another workflow": {versions, proof("p", "x", config.ProofAllowVersions), KindRelaxation},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ClassChange(c.old, c.next); got.Kind != c.kind {
+				t.Fatalf("%+v, want %s", got, c.kind)
+			}
+		})
+	}
+}
+
 // MR3: dropping or widening a binding's narrowing is a relaxation; adding one is a tightening.
 func TestClassChangeReadsTheNarrowing(t *testing.T) {
 	base := config.Class{Shadow: true, AllowedFiles: []string{`^.+\.md$`}}

@@ -15,7 +15,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 // Without the evidence (e undefined), a blocker that counts is said with no count: a made-up one
 // would be wrong.
-export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad"> | undefined, rules: BlockerRules = {}): BlockerLine {
+export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad" | "refusal"> | undefined, rules: BlockerRules = {}): BlockerLine {
   switch (code) {
     case "below_minimum":
       return { code, says: e ? `Needs ${plural(Math.max(1, e.minimum - e.clean), "more decision", "more decisions")} you agree with.` : "Needs more decisions you agree with.",
@@ -27,6 +27,9 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
     case "drill_not_passed":
       return { code, says: "No rollback drill on this repository yet.",
         next: "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens." };
+    case "live_refused":
+      return e?.refusal ? { code, says: `The factory would refuse it live: ${e.refusal}.` }
+        : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };
     case "Unchecked":
       if (rules.uncheckedStaysShadow) return { code, says: "Nothing checks what these changes mean, so this policy cannot merge alone.",
         next: "Add a signal: require a plan and tests, or a shape." };

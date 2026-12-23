@@ -123,9 +123,16 @@ const maxRequestedBy = 64
 // evidence.Block* name, at most one each.
 type NotEligibleError struct {
 	Blockers []string
+	// Refusal is why the factory would refuse the binding live (evidence.BlockLiveRefused).
+	Refusal string
 }
 
-func (e *NotEligibleError) Error() string { return ErrNotEligible.Error() }
+func (e *NotEligibleError) Error() string {
+	if e.Refusal != "" {
+		return ErrNotEligible.Error() + ": " + e.Refusal
+	}
+	return ErrNotEligible.Error()
+}
 
 // Unwrap is ErrNotEligible, so callers keep matching the sentinel.
 func (e *NotEligibleError) Unwrap() error { return ErrNotEligible }
@@ -601,8 +608,9 @@ func thresholdOf(minimum int, c evidence.ClassReport, rep evidence.Report) (int,
 	return minimum, nil
 }
 
-// notEligible is RP5's gate: agreed decisions at the threshold, no wrong call, a passed drill; nil
-// when every one holds, else a *NotEligibleError naming each that does not, as the broker does.
+// notEligible is RP5's gate: agreed decisions at the threshold, no wrong call, a passed drill and
+// a binding the factory would serve live; nil when every one holds, else a *NotEligibleError naming
+// each that does not, as the broker does.
 func notEligible(e evidence.Evidence, threshold int) error {
 	var blockers []string
 	if e.Clean < threshold {
@@ -614,10 +622,13 @@ func notEligible(e evidence.Evidence, threshold int) error {
 	if e.Drill != evidence.DrillPassed {
 		blockers = append(blockers, evidence.BlockNoDrill)
 	}
+	if e.Refusal != "" {
+		blockers = append(blockers, evidence.BlockLiveRefused)
+	}
 	if len(blockers) == 0 {
 		return nil
 	}
-	return &NotEligibleError{Blockers: blockers}
+	return &NotEligibleError{Blockers: blockers, Refusal: e.Refusal}
 }
 
 // repositoryBranch is a repository-held promotion's branch (RP13): one per class and base commit.

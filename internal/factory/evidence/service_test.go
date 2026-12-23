@@ -99,7 +99,7 @@ func cleanPRs(n int) []PR {
 		head := fmt.Sprintf("%040x", i)
 		out = append(out, PR{Number: 100 + i, HeadRefOid: head, MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{{
 			Author: Actor{Login: "ogenki-agent-factory[bot]"},
-			Body: "would auto-merge: `docs-links` <!-- agent-factory scope=x event=would-arm-1 head=" + head + " -->\n\n" +
+			Body: "would auto-merge: `docs-links`\n\n<!-- agent-factory scope=x event=would-arm-1 head=" + head + " -->\n\n" +
 				"<!-- agent-factory-decision head=" + head + " class=docs-links decision=shadow:shadow_would_arm files=1/3 lines=2/20 paused=false capped=false resolved=" + resolved + " reviewer=glm-5.3 -->"}}})
 	}
 	return out
@@ -1285,5 +1285,55 @@ func TestVersionsLogsWhatItSkipsOncePerPolicy(t *testing.T) {
 	out := logs.String()
 	if strings.Count(out, "\n") != 2 || strings.Count(out, "class=docs") != 1 || strings.Count(out, "class=deps") != 1 || strings.Contains(out, "private") {
 		t.Fatalf("want one line for docs, one for deps, no content:\n%s", out)
+	}
+}
+
+// A shadow binding the factory would refuse once live is not eligible: its report names the
+// refusal, so the card, the CLI and the promotion say it before a pull request is merged.
+func TestABindingRefusedLiveBlocksItsPromotion(t *testing.T) {
+	for name, c := range map[string]struct {
+		flux    string
+		proof   *config.Proof
+		refused bool
+		file    bool // the binding is the repository's own file's, not its object's
+	}{
+		"Flux, no proof":                        {flux: "flux-system/flux-system", refused: true},
+		"Flux, no proof, the repository's file": {flux: "flux-system/flux-system", refused: true, file: true},
+		"Flux, a proof":                         {flux: "flux-system/flux-system", proof: &config.Proof{Kind: config.ProofRendered, Check: "p", Workflow: ".github/workflows/p.yaml", Allow: config.ProofAllowVersions}},
+		"no Flux":                               {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := boundCfg()
+			rc := &cfg.Repositories[0]
+			rc.Merge.FluxSource = c.flux
+			rc.Bound = append(rc.Bound, "deps-patch")
+			rc.Bindings = append(rc.Bindings, config.Binding{Name: "deps-patch", Mode: "shadow"})
+			rc.Classes["deps-patch"] = config.Class{Shadow: true, Author: &config.Author{Adopt: &config.Adopt{Logins: []string{"renovate[bot]"}, Branches: []string{"^renovate/"}}},
+				DiffShape: "semver-patch", ModifyOnly: true, AllowedFiles: []string{`^apps/.+\.yaml$`}, MaxPatchFiles: 3, Proof: c.proof}
+			var h head
+			if c.file {
+				cfg.PolicyManagement.Stage = config.StageManage
+				rc.ClassAuthority, rc.Bound, rc.Bindings = config.ClassAuthorityRepository, nil, nil
+				h = head{found: true, body: []byte("factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n  - {name: deps-patch, mode: shadow}\n")}
+			}
+			s := &Service{Cfg: cfg, Namespace: "factory", Now: time.Now}
+			read := Evidence{Clean: 20, Minimum: 20, Drill: DrillPassed, Eligible: true}
+			r, err := s.build(t.Context(), cfg.Current(), &cfg.Current().Repositories[0], h, map[string]Evidence{"deps-patch": read, "docs-links": read}, time.Now(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cr := range r.Classes {
+				if cr.Evidence == nil {
+					continue
+				}
+				e := *cr.Evidence
+				if refused := c.refused && cr.Class == "deps-patch"; refused != slices.Contains(e.Blockers, BlockLiveRefused) || refused == e.Eligible || refused != strings.Contains(e.Refusal, "needs a rendered proof") {
+					t.Fatalf("%s: %+v", cr.Class, e)
+				}
+				if cr.Proposal == nil {
+					t.Fatalf("%s: setup: no proposal (%s)", cr.Class, cr.Unproposed)
+				}
+			}
+		})
 	}
 }

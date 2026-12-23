@@ -62,10 +62,16 @@ var checkedBy = map[Signal]string{
 	Contract:    "the test contract: red before the change, green after",
 }
 
+// proven is CheckedBy for a policy with a rendered proof, by what the proof allows.
+var proven = map[string]string{
+	config.ProofAllowNone:     "the rendered manifests: they are identical before and after",
+	config.ProofAllowVersions: "the rendered manifests: only versions move in them",
+}
+
 var notChecked = map[Signal]string{
 	LinksOnly:   "what the new page says",
 	SemverPatch: "the release itself; Maku waits for its release age",
-	SemverMinor: "the release itself, and what the new version renders. This policy is shadow only",
+	SemverMinor: "the release itself, and what the new version renders. A policy without a rendered proof stays in shadow",
 	Oracle:      "the detector's own errors",
 	Contract:    "behaviour the plan did not name",
 	None:        "what a change means",
@@ -113,6 +119,8 @@ func Build(in Input) Sentence {
 	switch {
 	case s == Oracle:
 		out.CheckedBy = fmt.Sprintf(checkedBy[Oracle], cl.Oracle.Probe)
+	case cl.Proof != nil:
+		out.CheckedBy = proven[cl.Proof.Allow]
 	case s != None:
 		out.CheckedBy = checkedBy[s]
 	case out.Prose:
@@ -122,6 +130,9 @@ func Build(in Input) Sentence {
 	}
 	if s != None || !out.Prose {
 		out.NotChecked = notChecked[s]
+	}
+	if cl.Proof != nil {
+		out.NotChecked = "how the new version behaves"
 	}
 	if s == None && out.Prose && in.Rules.AuditEvery > 0 {
 		out.OnceLive = "Maku asks you about every " + ordinal(in.Rules.AuditEvery) + " one."

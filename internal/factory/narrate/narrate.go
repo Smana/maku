@@ -89,7 +89,8 @@ func Marker(scope, key string) string {
 // PostOnce posts e on issue or PR number unless one of its recent comments (the forge's last 50)
 // by the factory already carries e's marker. A merge has one monitor verdict: for one, any comment
 // with a verdict on that merge counts, whatever its scope and value, so a live watch and a recovery
-// never both post.
+// never both post. An adopted hand-off posted before its key named the head is the old marker
+// beside the record of that head, and counts too.
 func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Event) error {
 	if n.Login == "" {
 		return errors.New("narrate: the factory's login is required to trust a marker")
@@ -104,8 +105,14 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 	if merge, _, ok := strings.Cut(e.Key, " verdict="); ok && strings.HasPrefix(merge, "monitor-") && !strings.Contains(merge, " ") {
 		find = "event=" + merge + " verdict="
 	}
+	base, head, byHead := strings.Cut(e.Key, " head=")
+	byHead = byHead && strings.HasPrefix(base, "human-")
 	for _, c := range cs {
-		if strings.EqualFold(c.Author, n.Login) && strings.Contains(c.Body, find) {
+		if !strings.EqualFold(c.Author, n.Login) {
+			continue
+		}
+		if strings.Contains(c.Body, find) || byHead && strings.Contains(c.Body, Marker(scope, base)) &&
+			strings.Contains(c.Body, "<!-- agent-factory-decision head="+head+" ") {
 			return nil
 		}
 	}
@@ -793,8 +800,26 @@ func WaitingForHuman(t *v1alpha1.Task, reason string, policyBot ...bool) Event {
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, Reason(reason, policyBot...))
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
 		body += "\n\nTo merge: " + howAMaintainerMerges(t, reason, pr.Number) + ". Without maintainer activity, it stays parked and closes after 14 days."
+		if reason == "proof_red" || reason == "proof_unreadable" { // the two a new head brings back
+			body += " Maku decides again on a new commit, such as a Renovate rebase (3 times at most); re-running the job on this commit is not enough."
+		}
 	}
-	return Event{Key: "human-" + reason + "-" + fmt.Sprint(len(t.Status.Runs)), Class: ClassNeedsYou, Body: body}
+	e := Event{Key: "human-" + reason + "-" + fmt.Sprint(len(t.Status.Runs)), Class: ClassNeedsYou, Body: body}
+	if pr := t.Status.PullRequest; pr != nil {
+		e = e.AtHead(t, pr.HeadSHA)
+	}
+	return e
+}
+
+// AtHead names head in the key of an adopted task's hand-off, and leaves every other event alone.
+// Such a task has no run to tell its hand-offs apart and returns to the gate on a new head, so
+// without it the next hand-off and its decision record would read as already posted.
+func (e Event) AtHead(t *v1alpha1.Task, head string) Event {
+	if t.Spec.Source.Kind == "adopt" && head != "" && strings.HasPrefix(e.Key, "human-") {
+		base, _, _ := strings.Cut(e.Key, " head=")
+		e.Key = base + " head=" + head
+	}
+	return e
 }
 
 // howAMaintainerMerges is how a by-hand hand-off's pull request is merged, in the room's own words.

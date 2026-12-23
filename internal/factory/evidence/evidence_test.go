@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -68,7 +69,7 @@ func TestShadowCountsOnlyTheFactorysHeadPinnedComments(t *testing.T) {
 	wa := func(author, at, class, head string) Comment {
 		ts, _ := time.Parse(time.RFC3339, at)
 		return Comment{Author: Actor{Login: author}, CreatedAt: ts,
-			Body: "would auto-merge: `" + class + "` <!-- agent-factory scope=x event=would-arm-1 head=" + head + " -->"}
+			Body: "would auto-merge: `" + class + "`\n\n<!-- agent-factory scope=x event=would-arm-1 head=" + head + " -->"}
 	}
 	pr := func(n int, head, by string, cs ...Comment) PR {
 		return PR{Number: n, HeadRefOid: head, MergedBy: &Actor{Login: by}, Comments: cs}
@@ -313,7 +314,7 @@ func TestTheGatesEarlierWaysOfSayingReadyCount(t *testing.T) {
 	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Bots: []string{"renovate[bot]"}}
 	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
 	older := func(head string) string {
-		return "Agent factory: would auto-merge: `deps-patch`, checks green. <!-- agent-factory scope=x event=would-arm-0 head=" + head + " -->"
+		return "Agent factory: would auto-merge: `deps-patch`, checks green.\n\n<!-- agent-factory scope=x event=would-arm-0 head=" + head + " -->"
 	}
 	for name, c := range map[string]struct {
 		body  string
@@ -479,7 +480,7 @@ func TestShadowByGeneration(t *testing.T) {
 		head := fmt.Sprintf("a%03x", n)
 		prs = append(prs, PR{Number: n, HeadRefOid: head, MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{{
 			Author: Actor{Login: "ogenki-agent-factory"}, CreatedAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
-			Body: "would auto-merge: `dead-links` <!-- agent-factory scope=x event=would-arm-1 head=" + head + " -->\n\n" +
+			Body: "would auto-merge: `dead-links`\n\n<!-- agent-factory scope=x event=would-arm-1 head=" + head + " -->\n\n" +
 				"<!-- agent-factory-decision head=" + head + " class=dead-links decision=shadow:shadow_would_arm files=1/3 lines=2/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=false capped=false" +
 				gens + " reviewer=glm-5.3 -->"}}})
 	}
@@ -760,5 +761,59 @@ func TestARevertIsNamedByItsOwnLine(t *testing.T) {
 				t.Fatalf("reverts %v, want %v", got, tc.Reverts)
 			}
 		})
+	}
+}
+
+// A marker counts only at the start of its line: the factory's comment quotes text it did not
+// write, such as the names a rendered proof reports.
+func TestAMarkerInsideALineIsQuotedText(t *testing.T) {
+	const rest = " class=docs decision=shadow:shadow_would_arm files=1/3 lines=1/9 reviewer=x -->"
+	at := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	for name, body := range map[string]string{
+		"a record's text": "it shows `Role agent-factory-decision head=a1" + rest + "`",
+		"a whole record":  "it shows `Role <!-- agent-factory-decision head=a1" + rest + "`",
+		"a would-arm":     "would auto-merge: `docs` <!-- agent-factory scope=x event=would-arm-1 head=a1 -->",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := PR{Number: 1, HeadRefOid: "a1", MergedAt: at, MergedBy: &Actor{Login: "Smana"},
+				Comments: []Comment{{Author: Actor{Login: logins.Factory}, CreatedAt: at, Body: body}}}
+			if got := Shadow([]PR{p}, nil, "docs", repo, logins); len(got.Judged) != 0 || got.MergedUnchanged != 0 {
+				t.Fatalf("counted: %+v", got)
+			}
+			if newestRecord(p, "docs", logins.Factory) != nil || len(own(p, logins.Factory, readyRecord)) != 0 {
+				t.Fatal("read as a record")
+			}
+		})
+	}
+	for _, re := range []*regexp.Regexp{monitor, handOff} {
+		for _, key := range []string{"monitor-1 verdict=healthy", "human-ci_red-1"} {
+			if re.MatchString("it shows `<!-- agent-factory scope=x event=" + key + " -->`") {
+				t.Fatalf("%s matches quoted text", re)
+			}
+		}
+	}
+}
+
+// A proof's refusal is the class's own, so --strictness counts it. One still waiting is none.
+func TestStrictnessCountsAProofRefusal(t *testing.T) {
+	for reason, want := range map[string]int{"proof_red": 1, "proof_unreadable": 1, "proof_unseen": 1, "proof_fields": 1, "proof_pending": 0} {
+		body := "<!-- agent-factory-decision head=a1 class=docs decision=human:" + reason +
+			" files=1/3 lines=1/9 proof=" + reason + " reviewer=x -->"
+		tally := &ShadowTally{}
+		tally.strictness(PR{Number: 1, HeadRefOid: "a1", Comments: []Comment{{Author: Actor{Login: logins.Factory}, Body: body}}}, "docs", logins)
+		if tally.Refused != want {
+			t.Errorf("%s: refused %d, want %d", reason, tally.Refused, want)
+		}
+	}
+}
+
+// An adopted hand-off's marker names its head, and still gives --strictness its reason.
+func TestStrictnessReadsAHandOffKeyedByItsHead(t *testing.T) {
+	body := "<!-- agent-factory scope=x event=human-proof_red-0 head=a1 -->\n\n<!-- agent-factory-decision head=a1 class=docs " +
+		"decision=wait:proof_pending files=1/3 lines=1/9 reviewer=x -->"
+	tally := &ShadowTally{}
+	tally.strictness(PR{Number: 1, HeadRefOid: "a1", Comments: []Comment{{Author: Actor{Login: logins.Factory}, Body: body}}}, "docs", logins)
+	if tally.Refused != 1 {
+		t.Fatalf("refused %d", tally.Refused)
 	}
 }

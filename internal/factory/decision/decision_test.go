@@ -146,3 +146,18 @@ func TestTheMarkerNamesApprovalReuseOnlyWhenSet(t *testing.T) {
 		t.Fatalf("only reuse= may differ:\n%s\n%s", got, without)
 	}
 }
+
+// The proof's row sits between signal= and reviewer=, and a record without one is unchanged. Its
+// words are for the comment only.
+func TestTheMarkerNamesTheProofOnlyWhenRead(t *testing.T) {
+	r := Rows{Signal: "semver-patch:ok", ProofDetail: "rendered manifests: 3 objects changed"}
+	without := Marker("h", "deps-patch", "arm", "", r)
+	r.Proof = "ok"
+	with := Marker("h", "deps-patch", "arm", "", r)
+	if !strings.Contains(with, " signal=semver-patch:ok proof=ok reviewer=") {
+		t.Fatalf("proof= not between signal= and reviewer=: %s", with)
+	}
+	if strings.Replace(with, " proof=ok", "", 1) != without || strings.Contains(with, "objects") {
+		t.Fatalf("only proof= may differ\n%s\n%s", with, without)
+	}
+}

@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -72,6 +73,13 @@ type Binding struct {
 	// OracleWorkflow is the workflow on main whose runs report the policy's oracle findings.
 	// +kubebuilder:validation:MaxLength=1024
 	OracleWorkflow string `json:"oracleWorkflow,omitempty"`
+	// ProofCheck and ProofWorkflow are fill-once too: the job and the workflow file of the policy's
+	// rendered proof, which are the repository's. What the proof allows is the policy's alone.
+	// +kubebuilder:validation:MaxLength=1024
+	ProofCheck string `json:"proofCheck,omitempty"`
+	// +kubebuilder:validation:Pattern=`^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$`
+	// +kubebuilder:validation:MaxLength=512
+	ProofWorkflow string `json:"proofWorkflow,omitempty"`
 	// HoldoutChecks, ProtectedFiles and RequiresApproval are added to the policy's.
 	// +kubebuilder:validation:MaxItems=64
 	// +kubebuilder:validation:items:MaxLength=1024
@@ -144,6 +152,12 @@ func ValidatePolicy(name string, p PolicySpec, ctx PolicyContext) []string {
 	if p.Oracle != nil {
 		b.OracleWorkflow = "placeholder.yaml"
 	}
+	if p.Proof != nil && p.Proof.Check == "" {
+		b.ProofCheck = "placeholder"
+	}
+	if p.Proof != nil && p.Proof.Workflow == "" {
+		b.ProofWorkflow = ".github/workflows/placeholder.yaml"
+	}
 	if len(p.HoldoutChecks) == 0 {
 		b.HoldoutChecks = []string{"placeholder"}
 	}
@@ -208,6 +222,16 @@ func resolve(name string, p PolicySpec, b Binding, ctx PolicyContext, m Merge) (
 		{"allowedFiles", len(p.AllowedFiles) > 0, len(b.AllowedFiles) > 0 && len(p.AllowedFiles) == 0, func() { cl.AllowedFiles = slices.Clone(b.AllowedFiles) }},
 		{"companionFiles", len(p.CompanionFiles) > 0, len(b.CompanionFiles) > 0, func() { cl.CompanionFiles = slices.Clone(b.CompanionFiles) }},
 		{"requiredLabel", p.RequiredLabel != "", b.RequiredLabel != "", func() { cl.RequiredLabel = b.RequiredLabel }},
+		{"proofCheck", p.Proof != nil && p.Proof.Check != "", b.ProofCheck != "", func() {
+			if cl.Proof != nil {
+				cl.Proof.Check = b.ProofCheck
+			}
+		}},
+		{"proofWorkflow", p.Proof != nil && p.Proof.Workflow != "", b.ProofWorkflow != "", func() {
+			if cl.Proof != nil {
+				cl.Proof.Workflow = b.ProofWorkflow
+			}
+		}},
 		{"oracleWorkflow", false, b.OracleWorkflow != "", func() {
 			if cl.Oracle != nil {
 				cl.Oracle.Workflow = b.OracleWorkflow
@@ -223,6 +247,13 @@ func resolve(name string, p PolicySpec, b Binding, ctx PolicyContext, m Merge) (
 	}
 	if b.OracleWorkflow != "" && p.Oracle == nil {
 		return refuse(ReasonInvalid, "class %s: oracleWorkflow needs an oracle on MergePolicy %s", name, name)
+	}
+
+	if (b.ProofCheck != "" || b.ProofWorkflow != "") && p.Proof == nil {
+		return refuse(ReasonInvalid, "class %s: proofCheck and proofWorkflow need a proof on MergePolicy %s", name, name)
+	}
+	if cl.Proof != nil && (cl.Proof.Check == "" || cl.Proof.Workflow == "") {
+		return refuse(ReasonMissingParameter, "class %s: a proof needs its check and its workflow: set them on MergePolicy %s, or proofCheck and proofWorkflow on the binding", name, name)
 	}
 
 	// Additive: the policy's, then the binding's new entries, as written.
@@ -287,6 +318,12 @@ func finish(name string, cl Class, ctx PolicyContext, m Merge) (Class, string, [
 		mo.Flux.Source = m.FluxSource
 	}
 
+	// A minor one needs its proof everywhere (validateClass).
+	if fluxUnproven(cl, m) {
+		return refuse(ReasonMissingParameter,
+			"class %s: Flux delivers this repository (merge.fluxSource), so a live semver-patch policy needs a rendered proof: add proof to MergePolicy %s, or set mode: shadow", name, name)
+	}
+
 	if over := ApplyGuardrails(&cl, ctx.Guardrails); over != "" {
 		return refuse(ReasonGuardrailMismatch, "class %s: %s", name, over)
 	}
@@ -337,6 +374,35 @@ func union(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+// fluxUnproven is a live patch class with no proof on a repository Flux delivers: a merge deploys
+// what the bump renders to, which its diff does not show.
+func fluxUnproven(cl Class, m Merge) bool {
+	return cl.Live && cl.DiffShape == "semver-patch" && cl.Proof == nil && m.FluxSource != ""
+}
+
+// holdUnprovenClasses serves in shadow, with a warning, each class the config file declares that
+// the proof rules would refuse live. A class it declares never passes finish, and a factory that
+// cannot start would stop every other repository too.
+func (c *Config) holdUnprovenClasses() {
+	for _, r := range c.Repositories {
+		for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
+			cl := r.Classes[name]
+			var why string
+			switch {
+			case fluxUnproven(cl, r.Merge):
+				why = "Flux delivers this repository (merge.fluxSource), so a live semver-patch class needs a rendered proof"
+			case cl.Live && cl.DiffShape == "semver-minor" && cl.Proof == nil:
+				why = "a live semver-minor class needs a rendered proof"
+			default:
+				continue
+			}
+			cl.Live, cl.Shadow = false, true
+			r.Classes[name] = cl
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: class %s runs in shadow: %s: add proof to the class", r.Name, name, why))
+		}
+	}
 }
 
 // ApplyGuardrails caps one class under the guardrails (merge policies MP6, B14): their protected

@@ -264,6 +264,21 @@ serves it in shadow after every restart.
   the required checks are green. The pull request then goes on without it and gives it no evidence.
   A holdout that takes longer than that never earns its policy a promotion while it is in shadow. A
   live policy still waits for `merge.awaitingCIFor`.
+- **A live `semver-patch` policy needs a rendered proof where Flux delivers the repository.** After the
+  upgrade, a `live` `semver-patch` binding without a `proof` is refused with `MissingParameter` in a
+  repository that sets `merge.fluxSource`. Its updates no longer merge alone, and no decision is
+  recorded under that policy. **Before you upgrade, set that binding to `mode: shadow`** to keep the
+  record. After it, move to a policy with a
+  [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md#set-up" >}}) and promote that one.
+  The shipped `deps-patch` has none, so it needs a new name or
+  [an exclusion from the catalog]({{< relref "/docs/use/automation/rendered-proof.md#keep-the-name" >}}). Do not remove
+  `merge.fluxSource` to get past the refusal: the policy would merge updates whose effect nobody saw.
+  Add `proof` only once the new CRDs are applied: older ones do not know the field. A class the
+  config file declares is not refused: it runs in shadow, with a warning, as does a `live`
+  `semver-minor` one without a `proof`.
+- **An adopted pull request gets a hand-off comment for each new commit that is held.** A hand-off
+  made before the upgrade, without a decision record, may be repeated once. The ones already missed are
+  not repaired.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

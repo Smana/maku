@@ -50,6 +50,11 @@ type Rows struct {
 	// "<signal>:ok" or "none". It is "" on a refusal, and then it does not print, so a refusal's
 	// record is unchanged.
 	Signal string
+	// Proof is the rendered proof's row: "ok" or its refusal reason, and "" for a class that
+	// declares none or a refusal before it, when it does not print, so every other record is
+	// unchanged. ProofDetail is the same reading in words, for the comment: it is no field of the
+	// hidden record.
+	Proof, ProofDetail string
 	// Reuse is "<approved head, 12 hex>:same_files" or ":ci_fix" when a bound maintainer approval
 	// carried to a descendant head; "" otherwise, and then it does not print.
 	Reuse string
@@ -59,7 +64,7 @@ type Rows struct {
 // own beside the comment's event marker (ruling R-m11), and class= lets the tally filter by
 // class (R-I9). An unread field prints "-" (R-m7): an empty string, and the counts of a diff not
 // read, so a replay never reads a count of 0 that nobody took. Every field is one token.
-// The dual and grant fields, considered= (MR1) and signal= sit before reviewer, which the tally reads last.
+// The dual and grant fields, considered= (MR1), signal= and proof= sit before reviewer, which the tally reads last.
 func Marker(head, class, verdict, reason string, r Rows) string {
 	dual := ""
 	switch {
@@ -85,6 +90,9 @@ func Marker(head, class, verdict, reason string, r Rows) string {
 	}
 	if r.Signal != "" {
 		dual += " signal=" + r.Signal
+	}
+	if r.Proof != "" {
+		dual += " proof=" + r.Proof
 	}
 	if r.Reuse != "" {
 		dual += " reuse=" + r.Reuse
