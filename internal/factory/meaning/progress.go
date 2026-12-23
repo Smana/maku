@@ -11,6 +11,7 @@ import (
 // minimum, the shadow decisions a maintainer changed, the wrong calls (`bad`), the live merges and
 // the quiet ones among them, and the repository's rollback drill.
 type Counts struct {
+	Refusal                              string // why the binding would be refused live
 	Agreed, Minimum, Changed, WrongCalls int
 	Merges, Quiet                        int
 	Drill                                string
@@ -92,6 +93,11 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 			return "Nothing checks what these changes mean, so this policy cannot merge alone.",
 				"Add a signal: require a plan and tests, or a shape.", true
 		}
+	case "live_refused":
+		if c != nil && c.Refusal != "" { // config's own words, which name what to change
+			return "The factory would refuse it live: " + c.Refusal + ".", "", true
+		}
+		return "The factory would refuse it live.", "Read why with `maku policy explain`.", true
 	case "candidates_open":
 		if r.WrongLabel {
 			return "Later fixes may have corrected a merge of this policy. Answer them first.", "Answer each candidate.", true

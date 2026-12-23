@@ -36,6 +36,8 @@ export interface Evidence {
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];
+  // Why the factory would refuse the binding live (live_refused).
+  refusal?: string;
   pace?: number; etaWeeks?: number;
   // The two measured rates, never added up: what maintainers decided, and what became of the merges
   // nobody decided. Absent from a factory that predates them.

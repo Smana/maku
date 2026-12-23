@@ -683,6 +683,8 @@ const (
 	BlockBelowMinimum = "below_minimum"
 	BlockBadOutcome   = "bad_outcome"
 	BlockNoDrill      = "no_drill"
+	// BlockLiveRefused is a binding the factory would refuse once its mode is live; Refusal says why.
+	BlockLiveRefused = "live_refused"
 )
 
 // Step is one rung of the widening ladder (MP7): Merges mature, conclusive merges with at most
@@ -715,6 +717,8 @@ type Evidence struct {
 	Minimum  int      `json:"minimum"`
 	Eligible bool     `json:"eligible"`
 	Blockers []string `json:"blockers,omitempty"`
+	// Refusal is why the factory would refuse the binding live, in config's words (BlockLiveRefused).
+	Refusal string `json:"refusal,omitempty"`
 	// Pace is the agreed merges in the last 28 days (PaceWindow). ETAWeeks is
 	// ceil((Minimum - Clean) / (Pace / 4)), absent (0) when Pace is zero or Minimum is met.
 	Pace     int `json:"pace"`

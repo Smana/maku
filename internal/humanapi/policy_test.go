@@ -33,10 +33,11 @@ const policyRepo = "Smana/maku"
 
 // fakePolicyFactory is the factory's evidence: docs-links at clean, eligible as given; revert live.
 type fakePolicyFactory struct {
-	clean  int
-	bad    int
-	drill  string
-	tokens []string
+	refusal string
+	clean   int
+	bad     int
+	drill   string
+	tokens  []string
 	// minimum is the class's own (MR4); 0 is standard's 20.
 	minimum int
 	status  promotepkg.Status
@@ -58,7 +59,7 @@ func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository 
 	var at *time.Time
 	if f.drill != "" {
 		minimum := cmp.Or(f.minimum, 20)
-		ev = &evidence.Evidence{Clean: f.clean, Bad: f.bad, Drill: f.drill, Minimum: minimum}
+		ev = &evidence.Evidence{Clean: f.clean, Bad: f.bad, Drill: f.drill, Minimum: minimum, Refusal: f.refusal}
 		ev.Eligible = f.clean >= minimum && f.bad == 0 && f.drill == evidence.DrillPassed
 		read := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
 		at = &read
@@ -397,6 +398,7 @@ func TestPromotionRequest(t *testing.T) {
 		"nineteen":            {"maint", 19, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
 		"a bad outcome":       {"maint", 30, 1, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
 		"no drill":            {"maint", 30, 0, evidence.DrillOpen, req, http.StatusConflict, "not_eligible"},
+		"refused once live":   {"maint", 30, 0, evidence.DrillPassed, req, http.StatusConflict, "needs a rendered proof"},
 		"evidence being read": {"maint", 30, 0, "", req, http.StatusConflict, "evidence_pending"},
 		"a live class":        {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": policyRepo, "class": "revert"}, http.StatusConflict, "not_promotable"},
 		"no such class":       {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": policyRepo, "class": "nope"}, http.StatusNotFound, "no_such_class"},
@@ -407,12 +409,15 @@ func TestPromotionRequest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, m := newPolicy(tc.clean)
 			f.bad, f.drill = tc.bad, tc.drill
+			if name == "refused once live" {
+				f.refusal = "class docs-links: it needs a rendered proof"
+			}
 			if strings.HasPrefix(name, "low evidence") {
 				f.minimum = 5
 			}
 			e := setup(t, policyOn(f, m))
 			code, body := promote(t, e, tc.user, tc.body)
-			if code != tc.code || (tc.reason != "" && !strings.Contains(body, `"`+tc.reason+`"`)) {
+			if code != tc.code || (tc.reason != "" && !strings.Contains(body, tc.reason)) {
 				t.Fatalf("%d %s", code, body)
 			}
 			if (code == http.StatusCreated) != (len(m.promotions) == 1) {

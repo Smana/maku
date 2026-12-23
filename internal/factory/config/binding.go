@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -317,10 +318,8 @@ func finish(name string, cl Class, ctx PolicyContext, m Merge) (Class, string, [
 		mo.Flux.Source = m.FluxSource
 	}
 
-	// A repository Flux delivers deploys what a version bump renders to, which the bump's diff does
-	// not show: a live patch policy needs the proof there. A minor one needs it everywhere
-	// (validateClass).
-	if cl.Live && cl.DiffShape == "semver-patch" && cl.Proof == nil && m.FluxSource != "" {
+	// A minor one needs its proof everywhere (validateClass).
+	if fluxUnproven(cl, m) {
 		return refuse(ReasonMissingParameter,
 			"class %s: Flux delivers this repository (merge.fluxSource), so a live semver-patch policy needs a rendered proof: add proof to MergePolicy %s, or set mode: shadow", name, name)
 	}
@@ -375,6 +374,35 @@ func union(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+// fluxUnproven is a live patch class with no proof on a repository Flux delivers: a merge deploys
+// what the bump renders to, which its diff does not show.
+func fluxUnproven(cl Class, m Merge) bool {
+	return cl.Live && cl.DiffShape == "semver-patch" && cl.Proof == nil && m.FluxSource != ""
+}
+
+// holdUnprovenClasses serves in shadow, with a warning, each class the config file declares that
+// the proof rules would refuse live. A class it declares never passes finish, and a factory that
+// cannot start would stop every other repository too.
+func (c *Config) holdUnprovenClasses() {
+	for _, r := range c.Repositories {
+		for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
+			cl := r.Classes[name]
+			var why string
+			switch {
+			case fluxUnproven(cl, r.Merge):
+				why = "Flux delivers this repository (merge.fluxSource), so a live semver-patch class needs a rendered proof"
+			case cl.Live && cl.DiffShape == "semver-minor" && cl.Proof == nil:
+				why = "a live semver-minor class needs a rendered proof"
+			default:
+				continue
+			}
+			cl.Live, cl.Shadow = false, true
+			r.Classes[name] = cl
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: class %s runs in shadow: %s: add proof to the class", r.Name, name, why))
+		}
+	}
 }
 
 // ApplyGuardrails caps one class under the guardrails (merge policies MP6, B14): their protected

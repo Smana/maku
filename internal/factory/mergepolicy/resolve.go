@@ -133,6 +133,16 @@ func resolvedOf(cl config.Class) Resolved {
 	return r
 }
 
+// LiveRefusal is why the factory would refuse cl, the class of rc's binding name, once the
+// binding's mode is live, and "" when it would not: a promotion asks before it proposes the change.
+func LiveRefusal(c *config.Config, rc *config.Repository, name string, cl config.Class) string {
+	cl.Live, cl.Shadow = true, false
+	if _, refusal := config.Recheck(name, cl, policyContext(c, rc), rc.Merge); refusal != nil {
+		return refusal.Message
+	}
+	return ""
+}
+
 // policyContext is what resolving a binding reads from the factory (B14). A file is held to the
 // guardrails its repository's central classes are: with their defaults (MR7) when they come from
 // Repository bindings, as written when the config file declares them, so the two compare alike.

@@ -464,7 +464,7 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 		threshold = e.Minimum
 	}
 	ev := *c.Evidence
-	if ev.Clean < threshold || ev.Bad > 0 || ev.Drill != evidence.DrillPassed {
+	if ev.Clean < threshold || ev.Bad > 0 || ev.Drill != evidence.DrillPassed || ev.Refusal != "" {
 		promotionRefusal(w, ev, threshold)
 		return
 	}
@@ -561,8 +561,12 @@ func promotionRefusal(w http.ResponseWriter, ev evidence.Evidence, threshold int
 	if ev.Drill != evidence.DrillPassed {
 		blockers = append(blockers, "no_drill")
 	}
-	refuseJSONBody(w, http.StatusConflict, map[string]any{"error": "not_eligible", "blockers": blockers,
-		"counts": map[string]any{"clean": ev.Clean, "minimum": threshold, "bad": ev.Bad, "drill": ev.Drill}})
+	body := map[string]any{"error": "not_eligible", "blockers": blockers,
+		"counts": map[string]any{"clean": ev.Clean, "minimum": threshold, "bad": ev.Bad, "drill": ev.Drill}}
+	if ev.Refusal != "" {
+		body["blockers"], body["refusal"] = append(blockers, evidence.BlockLiveRefused), ev.Refusal
+	}
+	refuseJSONBody(w, http.StatusConflict, body)
 }
 
 // movePromotion is POST /api/policy/promotions/{id} {state, pullRequest?}: a maintainer names the

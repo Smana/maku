@@ -175,7 +175,6 @@ func TestBadAdoptionFails(t *testing.T) {
 		"no logins":                 {base + "x: {author: {adopt: {logins: [], branches: ['^r/']}}, diffShape: semver-patch, modifyOnly: true}", "class x: author.adopt needs logins and branches"},
 		"an unanchored branch":      {base + "x: {author: {adopt: {logins: ['a[bot]'], branches: ['renovate/']}}, diffShape: semver-patch, modifyOnly: true}", `class x: author.adopt.branches "renovate/" must be ^ and a literal prefix`},
 		"semver without modifyOnly": {base + "x: {author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: semver-patch}", "class x: a semver shape needs modifyOnly: true"},
-		"a minor class live":        {base + "x: {live: true, author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: semver-minor, modifyOnly: true}", "class x: a live semver-minor policy needs a rendered proof"},
 		"a proof of another kind":   {base + "x: {author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: semver-patch, modifyOnly: true, proof: {kind: test, check: p, workflow: .github/workflows/p.yaml, allow: none}}", `class x: proof.kind "test" is not rendered`},
 		"a proof with no check":     {base + "x: {author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: semver-patch, modifyOnly: true, proof: {kind: rendered, workflow: .github/workflows/p.yaml, allow: none}}", "class x: proof.check names no check"},
 		"a proof from elsewhere":    {base + "x: {author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: semver-patch, modifyOnly: true, proof: {kind: rendered, check: p, workflow: ci/p.yaml, allow: none}}", `class x: proof.workflow "ci/p.yaml" is not a file under .github/workflows/`},
@@ -190,6 +189,50 @@ func TestBadAdoptionFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Parse([]byte(withClasses(t, c.classes))); err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Fatalf("got %v, want %q", err, c.err)
+			}
+		})
+	}
+}
+
+// A class the config file declares skips finish, so the two proof rules serve it here: a live
+// version update that needs a rendered proof and has none runs in shadow, with a warning, and the
+// factory still starts.
+func TestALiveInlineClassWithoutItsProofIsServedInShadow(t *testing.T) {
+	const proof = ", proof: {kind: rendered, check: p, workflow: .github/workflows/p.yaml, allow: versions}"
+	for name, c := range map[string]struct {
+		shape, flux, extra string
+		live               bool
+		warning            string
+	}{
+		"patch, Flux, no proof": {shape: "semver-patch", flux: "flux-system/flux-system", warning: "Flux delivers this repository (merge.fluxSource), so a live semver-patch class needs a rendered proof"},
+		"patch, Flux, a proof":  {shape: "semver-patch", flux: "flux-system/flux-system", extra: proof, live: true},
+		"patch, no Flux":        {shape: "semver-patch", live: true},
+		"minor, no proof":       {shape: "semver-minor", warning: "a live semver-minor class needs a rendered proof"},
+		"minor, a proof":        {shape: "semver-minor", extra: proof, live: true},
+		"minor, Flux, no proof": {shape: "semver-minor", flux: "flux-system/flux-system", warning: "a live semver-minor class needs a rendered proof"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := withClasses(t, "docs-links: {}\n  revert: {}\n  x: {live: true, author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: "+
+				c.shape+", modifyOnly: true"+c.extra+"}")
+			if c.flux != "" {
+				raw = strings.Replace(raw, "      maxPerDay: 10\n", "      maxPerDay: 10\n      fluxSource: "+c.flux+"\n", 1)
+			}
+			cfg, err := Parse([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cl := cfg.RepositoryFor("Smana/cloud-native-ref").Classes["x"]
+			if cl.Live != c.live || cl.Shadow == c.live {
+				t.Fatalf("live %v shadow %v, want live %v", cl.Live, cl.Shadow, c.live)
+			}
+			var got []string
+			for _, w := range cfg.Warnings {
+				if strings.Contains(w, "rendered proof") {
+					got = append(got, w)
+				}
+			}
+			if c.warning == "" && len(got) != 0 || c.warning != "" && (len(got) != 1 || !strings.Contains(got[0], c.warning) || !strings.Contains(got[0], "Smana/cloud-native-ref") || !strings.Contains(got[0], "class x")) {
+				t.Fatalf("warnings %q, want %q", got, c.warning)
 			}
 		})
 	}

@@ -94,6 +94,9 @@ type Refusal struct {
 	// Blockers are the bounded codes a refusal lists beside its code ({"error":"not_eligible",
 	// "blockers":["no_drill"]}); a value that is not a bounded code is dropped, never shown.
 	Blockers []string
+	// Refusal is why the factory would refuse the binding live, as the broker said it: print it
+	// only with its control runes dropped.
+	Refusal string
 	// Repository is the repository the request asked about: set, a not_found refusal names it and
 	// how to make it readable, never "no such room". Broker is the broker's URL, which a not_linked
 	// or a repository's not_found sends the developer to (<broker>/link/github).
@@ -109,16 +112,17 @@ const userInactive = "user_inactive"
 func refusal(op string, resp *http.Response) *Refusal {
 	r := &Refusal{Op: op, Code: resp.StatusCode}
 	if resp.Body != nil {
-		body, _ := httpx.ReadBody(resp.Body, 1<<10)
+		body, _ := httpx.ReadBody(resp.Body, 4<<10)
 		if strings.TrimSpace(string(body)) == userInactive {
 			r.Reason = userInactive
 		}
 		var j struct {
 			Error    string   `json:"error"`
 			Blockers []string `json:"blockers"`
+			Refusal  string   `json:"refusal"`
 		}
 		if json.Unmarshal(body, &j) == nil && coordCodeRE.MatchString(j.Error) {
-			r.Refused = j.Error
+			r.Refused, r.Refusal = j.Error, j.Refusal
 			for _, b := range j.Blockers {
 				if coordCodeRE.MatchString(b) {
 					r.Blockers = append(r.Blockers, b)

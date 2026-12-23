@@ -67,7 +67,7 @@ func TestTheWordsSayAgreedAndQuiet(t *testing.T) {
 	for _, v := range []string{"healthy", "regression", "inconclusive"} {
 		texts = append(texts, narrate.MonitorVerdict(tk, 1, v, []string{"main CI: green"}, false, true).Body)
 	}
-	for _, code := range []string{"below_minimum", "bad_outcome", "no_drill", "Unchecked", "candidates_open"} {
+	for _, code := range []string{"below_minimum", "bad_outcome", "no_drill", "Unchecked", "candidates_open", "live_refused"} {
 		says, next := meaning.Blocker(code, meaning.Counts{Agreed: 1, Minimum: 5, WrongCalls: 1}, meaning.Rules{UncheckedStaysShadow: true, WrongLabel: true})
 		texts = append(texts, says, next)
 	}
