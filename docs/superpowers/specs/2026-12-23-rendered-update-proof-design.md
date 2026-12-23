@@ -106,11 +106,16 @@ Everything else refuses: any other field, any object added or removed, any sourc
 
 **Unseen** means the version of a source moved and the render does not show what is behind it: a `GitRepository`, or an `OCIRepository` or `HelmRepository` that no rendered `HelmRelease` uses. Guessing "nothing changed" there would be the exact mistake this proof exists to prevent.
 
-**Amendment, 2026-12-23: the proof lists what it cannot see.** Whatever the example cannot fully compare is listed, as a change or in `unseen`, so that the gate refuses it. Nothing is skipped without a word.
+**Amendment, 2026-12-23: the proof lists what it cannot see.** What the example cannot compare or render is listed, as a change or in `unseen`, so that the gate refuses it.
 
 - A file that is not YAML by its name, a YAML document without `kind` and a symbolic link (by its target) are compared whole, and listed as `file/File/-/<path>`: the path only, never the content.
 - A changed file the render does not hold, such as one outside the rendered directories, is unseen.
-- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen.
+- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen. That includes one whose deployed values are not the ones in its file: its spec or its repository's URL holds `${`, a Kustomize or Flux patch under the rendered directories can reach it, or a namesake that is not understood may be the same release.
+
+**Not seen, and not refused:**
+
+- Objects a chart creates only for an API missing from the `API_VERSIONS` setting, or for another Kubernetes version than helm's own, or from what its `lookup` finds in the cluster.
+- Patches and substitutions declared outside the rendered directories.
 
 **Sensitive kinds** ([CS5](2026-11-26-merge-policy-correctness-signals-design.md), approved, not built) says that any change to a `ClusterRole` refuses. Under `versions`, a changed version label on a `ClusterRole` passes and any other change to it refuses. When CS5 is built, its rule on rendered output applies to what `versions` does not allow, or it would refuse almost every chart update for a label.
 
