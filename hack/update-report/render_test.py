@@ -26,6 +26,24 @@ def repo(url, kind="HelmRepository", **spec):
     return {"kind": kind, "metadata": {"name": "repo", "namespace": "flux-system"}, "spec": {"url": url, **spec}}
 
 
+BOT, PERSON = {"__typename": "Bot", "login": "renovate"}, {"__typename": "User", "login": "ann"}
+
+
+def page(*nodes, more=False):
+    return {"pageInfo": {"hasNextPage": more}, "nodes": list(nodes)}
+
+
+def commit(author="renovate[bot]", committer=None, email="noreply@github.com"):
+    who = lambda login: {"email": email, "user": {"login": login} if login else None}
+    return {"commit": {"authors": page(who(author)), "committer": who(committer)}}
+
+
+def pull(**over):
+    """A pull request the bot opened and merged alone, as the query reads it."""
+    return {"number": 1, "title": "t", "changedFiles": 2, "author": BOT, "mergedBy": BOT, "autoMergeRequest": None,
+            "reviews": page(), "commits": page(commit()), "timelineItems": page(), **over}
+
+
 class Test(unittest.TestCase):
     def test_where_a_chart_comes_from(self):
         https, oci = {"HelmRepository": [repo("https://x")]}, {"HelmRepository": [repo("oci://x/y/")]}
@@ -100,19 +118,19 @@ class Test(unittest.TestCase):
         cases = (
             (plain, [], [], None),
             (release(valuesFrom=[{"kind": "Secret"}]), [], [], "ConfigMap or a Secret"),
-            (release(postRenderers=[{}]), [], [], "post renderers"),
-            (release(chart={"spec": {"valuesFiles": ["a.yaml"]}}), [], [], "values file"),
-            (release(values={"a": "${b}"}), [], [], "variable"),
-            (plain, [("o.yaml", overlay)], [], "another document"),
-            (plain, [kustomization(patches=aimed(kind="HelmRelease", name="r"))], [], "patch"),
-            (plain, [kustomization(patches=aimed(kind="Helm.*"))], [], "patch"),
-            (plain, [flux_layer(patches=aimed(kind="HelmRepository"))], [], "patch"),
-            (plain, [kustomization(patches=[{"patch": "kind: HelmRelease\nmetadata: {name: r}\n"}])], [], "patch"),
-            (plain, [kustomization(patches=[{"path": "missing.yaml"}])], [], "patch"),
+            (release(postRenderers=[{}]), [], [], "edits the chart's output"),
+            (release(chart={"spec": {"valuesFiles": ["a.yaml"]}}), [], [], "another settings file"),
+            (release(values={"a": "${b}"}), [], [], "${variable}"),
+            (plain, [("o.yaml", overlay)], [], "partial definition"),
+            (plain, [kustomization(patches=aimed(kind="HelmRelease", name="r"))], [], "edits what this update changes"),
+            (plain, [kustomization(patches=aimed(kind="Helm.*"))], [], "edits what this update changes"),
+            (plain, [flux_layer(patches=aimed(kind="HelmRepository"))], [], "edits what this update changes"),
+            (plain, [kustomization(patches=[{"patch": "kind: HelmRelease\nmetadata: {name: r}\n"}])], [], "edits what this update changes"),
+            (plain, [kustomization(patches=[{"path": "missing.yaml"}])], [], "edits what this update changes"),
             (plain, [kustomization(patches=aimed(kind="HelmRelease", name="other"))], [], None),
             (plain, [kustomization(patches=aimed(kind="Deployment"))], [], None),
             (plain, [kustomization(patches=[{"patch": "kind: Deployment\nmetadata: {name: r}\n"}])], [], None),
-            (plain, [kustomization(images=[{"name": "n"}])], [], "rewrites"),
+            (plain, [kustomization(images=[{"name": "n"}])], [], "renames or rewrites"),
             (plain, [], ["kind: HelmRelease\nname: r\nname: r\n"], "cannot be read"),
         )
         for doc, others, unreadable, why in cases:
@@ -161,7 +179,7 @@ class Test(unittest.TestCase):
                 git("commit", "-qm", tag)
                 commits.append(git("rev-parse", "HEAD"))
             names = render.differing(clone, *commits)
-            node = {"number": 1, "title": "t", "changedFiles": 2, "author": {"login": "renovate"}, "mergedBy": {"login": "renovate"}}
+            node = pull()
             entry = render.update(clone, tmp, Fake(), node, names, render.manifests(clone, *commits, names), *commits)
             self.assertEqual((entry.get("notRendered"), entry.get("doubts"), entry["alone"]), (None, [], True))
             proof = render.json.loads((tmp / "updates/1/proof.json").read_text())
@@ -169,6 +187,86 @@ class Test(unittest.TestCase):
             self.assertEqual(proof["unseen"], ["file/File/-/tool.sh"])
             short = render.update(clone, tmp, Fake(), {**node, "changedFiles": 3}, names, ["source.yaml"], *commits)
             self.assertIn("does not hold all", short["notRendered"])
+
+            # Rebased as two commits: the parent is the pull request's own first commit.
+            parent = lambda *numbers: {"mergeCommit": {"oid": commits[1], "parents": {"nodes": [
+                {"oid": commits[0], "associatedPullRequests": page(*({"number": n} for n in numbers))}]}}}
+            with contextlib.redirect_stderr(io.StringIO()):
+                entries, elsewhere = render.collect([pull(**parent(1))], clone, tmp, Fake(), 50)
+            self.assertIn("rebased", entries[0]["notRendered"])
+            self.assertEqual(elsewhere, 0)
+            with contextlib.redirect_stderr(io.StringIO()):
+                entries, _ = render.collect([pull(**parent(9))], clone, tmp, Fake(), 50)
+            self.assertNotIn("notRendered", entries[0])
+
+            for name in ("rendered.txt", "_helm/0.yaml"):
+                taken = render.update(clone, tmp, Fake(), pull(changedFiles=1), [name], [], *commits)
+                self.assertIn("this script uses", taken["notRendered"])
+
+    def test_merged_alone_is_claimed_only_when_no_person_shows(self):
+        self.assertTrue(render.alone(pull()))
+        self.assertTrue(render.alone(pull(reviews=page({"state": "APPROVED", "author": BOT}, {"state": "COMMENTED", "author": PERSON}),
+                                          autoMergeRequest={"enabledBy": BOT}, timelineItems=page({"actor": BOT}),
+                                          commits=page(commit(committer="renovate[bot]", email="x@y")))))
+        for why, over in {
+            "a person merged": {"mergedBy": PERSON},
+            "a person opened": {"author": PERSON, "mergedBy": PERSON},
+            "a person approved": {"reviews": page({"state": "APPROVED", "author": PERSON})},
+            "an approval since dismissed": {"reviews": page({"state": "DISMISSED", "author": PERSON})},
+            "a reviewer who is gone": {"reviews": page({"state": "APPROVED", "author": None})},
+            "a person's commit": {"commits": page(commit(), commit(author="ann", committer="ann"))},
+            "a commit of nobody GitHub knows": {"commits": page(commit(author=None))},
+            "a person rewrote a commit": {"commits": page(commit(committer="ann", email="ann@x"))},
+            "a person switched auto-merge on": {"timelineItems": page({"actor": PERSON})},
+            "a person's auto-merge request": {"autoMergeRequest": {"enabledBy": PERSON}},
+            "more reviews than a page": {"reviews": page(more=True)},
+            "more commits than a page": {"commits": page(commit(), more=True)},
+            "more events than a page": {"timelineItems": page(more=True)},
+        }.items():
+            with self.subTest(why):
+                self.assertFalse(render.alone(pull(**over)))
+
+    def refused(self, *args):
+        with mock.patch.object(sys, "argv", ["render.py", "o/r", *args]), mock.patch.object(render, "run") as run, \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            try:
+                code = render.main()
+            except SystemExit as err:
+                code = err.code
+        self.assertNotEqual(code, 0)
+        run.assert_not_called()
+        return said.getvalue()
+
+    def test_an_author_that_is_not_a_bot_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn("app/", self.refused("--work", tmp + "/w", "--author", "ann"))
+
+    def test_a_work_directory_in_this_repository_is_refused(self):
+        inside = pathlib.Path(__file__).resolve().parent / "w"
+        self.assertIn("outside", self.refused("--work", str(inside)))
+        self.assertFalse(inside.exists())
+
+    def test_crds_of_a_chart_are_rendered_only_when_an_upgrade_applies_them(self):
+        for spec, included in (({}, False), ({"upgrade": {"crds": "Skip"}}, False), ({"upgrade": {"crds": "CreateReplace"}}, True),
+                               ({"upgrade": {"crds": "Create"}}, True)):
+            with self.subTest(spec), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(render, "run", return_value="") as run, \
+                    mock.patch.object(render.Helm, "pull", return_value="c.tgz"), \
+                    mock.patch.object(render, "chart_of", return_value=()):
+                render.Helm(pathlib.Path(tmp)).template(release(**spec), {})
+                self.assertEqual("--include-crds" in run.call_args.args, included)
+
+    def test_a_plain_manifest_an_overlay_edits_is_not_fully_known(self):
+        plain = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "d"}}
+        layer = {"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization"}
+        for over, why in (({"images": [{"name": "n"}]}, "renames or rewrites"),
+                          ({"patches": [{"target": {"kind": "Deployment"}, "patch": "[]"}]}, "edits what this update changes"),
+                          ({"patches": [{"target": {"kind": "Service"}, "patch": "[]"}]}, None)):
+            objects = [("k/kustomization.yaml", {**layer, **over})]
+            got = render.doubts(pathlib.Path("/nowhere"), [], objects, [], render.flux_objects(objects), [plain])
+            with self.subTest(over):
+                self.assertEqual(bool(got), why is not None, got)
+                self.assertIn(why or "", " ".join(got))
 
 
 if __name__ == "__main__":

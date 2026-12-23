@@ -28,7 +28,7 @@ type updates struct {
 type update struct {
 	Number int    `json:"number"`
 	Title  string `json:"title"`
-	// Alone is an update its own author merged.
+	// Alone is an update its own author, a bot, merged with no person's part in it.
 	Alone         bool   `json:"alone"`
 	Head          string `json:"head"`
 	ClusterValues bool   `json:"clusterValues"`
@@ -50,7 +50,20 @@ const (
 )
 
 var labels = [lines]string{"Changed only versions", "Changed permissions", "Changed something else",
-	"Cannot be seen", "**Could not be rendered**"}
+	"Cannot be judged", "**Could not be rendered**"}
+
+// howToRead defines the page's words. Its last lines are the run's own counts.
+const howToRead = "\n## How to read this\n\n" +
+	"- Plain manifests are compared as written. Charts are rendered with `helm template`, before and after the merge, with no access to a cluster: " +
+	"what a chart adds only for some of the cluster's APIs is not compared. A chart's `crds/` folder is compared only when the release's `upgrade.crds` applies it.\n" +
+	"- A release may be suspended, or used by no cluster: a change here does not show that anything was deployed.\n" +
+	"- **Changed only versions**: every difference is in image fields, version labels and the chart's version. " +
+	"Any move of those counts, a new digest, a downgrade or a major jump too. " +
+	"A version held in an environment variable, an annotation or a custom resource counts as \"something else\".\n" +
+	"- **Changed permissions** means `Role`, `ClusterRole`, `RoleBinding` and `ClusterRoleBinding` only. Such a change is listed here even when the rest of the update cannot be judged.\n" +
+	"- **Cannot be judged**, in two cases. What moved is something this page does not open: most often the source is only a Git tag, or the file is not a Kubernetes manifest. " +
+	"Or some settings that apply are not in the render: they are kept in the cluster, or the repository adds them in a way this page does not apply.\n" +
+	"- **Merged by Renovate alone** means that the pull request shows Renovate merging it, with no approval by a person, no commit by anybody else and no auto-merge switched on by a person.\n"
 
 // tooFew is the number of updates under which a page says nothing about them.
 const tooFew = 10
@@ -82,7 +95,7 @@ func classify(u update, raw []byte) (int, string) {
 	case len(roles) > 0: // seen to change, whatever else was not seen
 		return permissions, some(roles)
 	case v.Reason == renderproof.ReasonUnseen:
-		return unseen, v.Detail()
+		return unseen, notCompared(v.Refused)
 	case v.Reason != "":
 		return other, some(kinds)
 	case len(u.Doubts) > 0:
@@ -93,6 +106,17 @@ func classify(u update, raw []byte) (int, string) {
 		return unseen, "only versions moved in what was rendered, but " + strings.Join(why, "; ")
 	}
 	return versions, ""
+}
+
+// notCompared says which of the things an update moved the comparison did not open.
+func notCompared(list []string) string {
+	switch {
+	case len(list) == 0:
+		return "nothing in the comparison shows what it did"
+	case !slices.ContainsFunc(list, func(s string) bool { return !strings.HasPrefix(s, "`GitRepository ") }):
+		return "the source is only a Git tag, and its content is not compared (" + some(list) + ")"
+	}
+	return "not compared: " + some(list)
 }
 
 // some is the first five of list, and how many more.
@@ -135,16 +159,18 @@ func page(w io.Writer, in updates, read func(number int) []byte) error {
 	}
 	total := len(in.Updates)
 	var b strings.Builder
-	fmt.Fprintf(&b, "# What the last %d updates of %s deployed\n\n", total, in.Repository)
+	fmt.Fprintf(&b, "# What the last %d updates of %s changed, once rendered\n\n", total, in.Repository)
 	switch {
 	case total < tooFew:
 		fmt.Fprintf(&b, "Only %d merged Renovate updates touched a manifest: too few to say anything.\n", total)
 	case count[notRendered]*3 > total:
 		fmt.Fprintf(&b, "**%d of these %d updates could not be rendered**, so this page draws no conclusion from the others.\n", count[notRendered], total)
 	default:
-		fmt.Fprintf(&b, "Of your last %d updates, %d changed only versions once rendered, %d changed permissions, and Renovate merged %d of those alone.\n",
-			total, count[versions], count[permissions], alone[permissions])
+		fmt.Fprintf(&b, "Of your last %d updates that touched a Kubernetes manifest, %d changed only versions once rendered, %d changed permissions, and %d cannot be judged. "+
+			"Renovate merged %d of the %d permission changes alone.\n",
+			total, count[versions], count[permissions], count[unseen], alone[permissions], count[permissions])
 	}
+	b.WriteString("\nUpdates merged by branch automerge have no pull request, so they are missing here.\n")
 	b.WriteString("\n| Once rendered | Updates | Merged by Renovate alone |\n|---|---|---|\n")
 	for i := range lines {
 		fmt.Fprintf(&b, "| %s | %d | %d |\n", labels[i], count[i], alone[i])
@@ -154,10 +180,7 @@ func page(w io.Writer, in updates, read func(number int) []byte) error {
 			fmt.Fprintf(&b, "\n## %s\n\n%s\n", strings.Trim(labels[i], "*"), strings.Join(said[i], "\n"))
 		}
 	}
-	b.WriteString("\n## How to read this\n\n" +
-		"Each update's manifests, and the charts it moved, were rendered with `helm template` before and after its merge, then compared. " +
-		"\"Only versions\" is an image's tag, a version label, or the version of a chart rendered on both sides. " +
-		"The render knows nothing of the cluster, so what a chart adds only for some of its APIs is not compared.\n\n")
+	b.WriteString(howToRead)
 	fmt.Fprintf(&b, "- %d updates were rendered without cluster values: a `HelmRelease` reads some from a `ConfigMap` or a `Secret`.\n", cluster)
 	fmt.Fprintf(&b, "- %d of the updates under \"%s\" come from a chart that generates new values at each render, a certificate for example, so they always differ.\n", generated, labels[other])
 	fmt.Fprintf(&b, "- %d of the updates under \"%s\" or \"%s\" were rendered without all their inputs, so the cluster may get something else.\n", doubted, labels[permissions], labels[other])

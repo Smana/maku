@@ -53,13 +53,21 @@ func TestThePageCountsWhatTheGateWouldSay(t *testing.T) {
 	in.Updates = append(in.Updates, update{Number: 10, NotRendered: "its registry needs a login"})
 	got := render(t, in, proofs)
 	for _, want := range []string{
-		"Of your last 10 updates, 5 changed only versions once rendered, 2 changed permissions, and Renovate merged 1 of those alone.",
+		"# What the last 10 updates of o/r changed, once rendered\n",
+		"Of your last 10 updates that touched a Kubernetes manifest, 5 changed only versions once rendered, 2 changed permissions, and 1 cannot be judged. Renovate merged 1 of the 2 permission changes alone.",
+		"Updates merged by branch automerge have no pull request, so they are missing here.",
 		"| Changed only versions | 5 | 2 |", "| Changed permissions | 2 | 1 |", "| Changed something else | 1 | 1 |",
-		"| Cannot be seen | 1 | 0 |", "| **Could not be rendered** | 1 | 0 |",
+		"| Cannot be judged | 1 | 0 |", "| **Could not be rendered** | 1 | 0 |",
 		"- [#6](https://github.com/o/r/pull/6) `bump x@all`: `ClusterRole op` (`rules[].verbs[]`), merged by Renovate alone",
-		"`CustomResourceDefinition`, from a chart that generates new values at each render, merged by Renovate alone", "the render cannot see behind `GitRepository git`", "its registry needs a login",
+		"`CustomResourceDefinition`, from a chart that generates new values at each render, merged by Renovate alone", "the source is only a Git tag, and its content is not compared (`GitRepository git`)", "its registry needs a login",
 		"- 1 updates were rendered without cluster values", "- 1 of the updates under \"Changed something else\" come from a chart",
 		"- 3 other updates of the same period touched no manifest",
+		"Plain manifests are compared as written", "`helm template`", "may be suspended, or used by no cluster",
+		"some of the cluster's APIs", "`upgrade.crds`",
+		"image fields, version labels and the chart's version", "a new digest, a downgrade or a major jump",
+		"an environment variable, an annotation or a custom resource",
+		"`Role`, `ClusterRole`, `RoleBinding` and `ClusterRoleBinding` only",
+		"**Cannot be judged**", "only a Git tag", "not in the render",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page lacks %q:\n%s", want, got)
@@ -89,7 +97,7 @@ func TestThePageClaimsNothingItCannot(t *testing.T) {
 		t.Errorf("8 updates:\n%s", got)
 	}
 	many.Updates = append(many.Updates, many.Updates[1:]...) // 1 of 15, none on permissions
-	if got = render(t, many, proofs); !strings.Contains(got, "0 changed permissions, and Renovate merged 0 of those alone.") {
+	if got = render(t, many, proofs); !strings.Contains(got, "0 changed permissions, and 0 cannot be judged. Renovate merged 0 of the 0 permission changes alone.") {
 		t.Errorf("zero is printed as zero:\n%s", got)
 	}
 	if line, _ := classify(update{Head: strings.Repeat("c", 40)}, proofOf(t, nil, image)); line != notRendered {
@@ -113,7 +121,8 @@ func TestAnUpdateWithUnknownInputsIsNotCountedAsVersions(t *testing.T) {
 		{"every reason is said in full", []string{strings.Repeat("a", 80), strings.Repeat("b", 80)}, proofOf(t, nil, image), unseen, strings.Repeat("b", 80)},
 		{"permissions, a patch reaches the release", doubts, proofOf(t, nil, verb), permissions, "`ClusterRole op`"},
 		{"permissions beside a source nobody sees behind", nil, proofOf(t, []string{"file/File/-/x.sh"}, verb), permissions, "`ClusterRole op`"},
-		{"something else beside an uncompared file", nil, proofOf(t, []string{"file/File/-/x.sh"}, crd), unseen, "x.sh"},
+		{"something else beside an uncompared file", nil, proofOf(t, []string{"file/File/-/x.sh"}, crd), unseen, "not compared: `File x.sh`"},
+		{"nothing in the comparison", nil, proofOf(t, nil), unseen, "nothing in the comparison shows what it did"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			line, what := classify(update{Head: head, Doubts: c.doubts}, c.proof)

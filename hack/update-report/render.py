@@ -33,8 +33,16 @@ NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")  # what helm cannot take fo
 EXACT = re.compile(r"v?\d+\.\d+\.\d+[-+.0-9A-Za-z]*")
 QUERY = """query($q: String!, $after: String) { search(query: $q, type: ISSUE, first: 50, after: $after) {
   pageInfo { hasNextPage endCursor }
-  nodes { ... on PullRequest { number title changedFiles author { login } mergedBy { login }
-    mergeCommit { oid parents(first: 1) { nodes { oid } } } } } } }"""
+  nodes { ... on PullRequest { number title changedFiles author { __typename login } mergedBy { __typename login }
+    autoMergeRequest { enabledBy { __typename } }
+    reviews(first: 100) { pageInfo { hasNextPage } nodes { state author { __typename } } }
+    commits(first: 100) { pageInfo { hasNextPage } nodes { commit {
+      authors(first: 10) { pageInfo { hasNextPage } nodes { user { login } } } committer { email user { login } } } } }
+    timelineItems(first: 100, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT]) {
+      pageInfo { hasNextPage } nodes { ... on AutoMergeEnabledEvent { actor { __typename } }
+      ... on AutoSquashEnabledEvent { actor { __typename } } ... on AutoRebaseEnabledEvent { actor { __typename } } } }
+    mergeCommit { oid parents(first: 1) { nodes { oid
+      associatedPullRequests(first: 20) { pageInfo { hasNextPage } nodes { number } } } } } } } } }"""
 
 
 class NotRendered(Exception):
@@ -56,6 +64,40 @@ def merged(repository, author):
         if not page["pageInfo"]["hasNextPage"]:
             return
         after = page["pageInfo"]["endCursor"]
+
+
+def bot(actor):
+    """Whether GitHub says actor is a bot. Somebody it no longer knows is taken for a person."""
+    return bool(actor) and actor.get("__typename") == "Bot"
+
+
+def alone(node):
+    """Whether the pull request's record shows that its author, a bot, merged it and that no person
+    had a part. A list longer than the page read shows nothing."""
+    author, merger = node["author"], node["mergedBy"]
+    if not bot(author) or not bot(merger) or merger["login"] != author["login"]:
+        return False
+    lists = [node[k] for k in ("reviews", "commits", "timelineItems")]
+    lists += [c["commit"]["authors"] for c in node["commits"]["nodes"]]
+    if any(found["pageInfo"]["hasNextPage"] for found in lists):
+        return False
+    # A dismissed review may have been an approval.
+    if any(r["state"] in ("APPROVED", "DISMISSED") and not bot(r["author"]) for r in node["reviews"]["nodes"]):
+        return False
+    enabled = [e["actor"] for e in node["timelineItems"]["nodes"]]
+    if request := node["autoMergeRequest"]:
+        enabled.append(request["enabledBy"])
+    if not all(map(bot, enabled)):
+        return False
+    names = (author["login"], author["login"] + "[bot]")
+    own = lambda who: mapping(who.get("user")).get("login") in names
+    for found in node["commits"]["nodes"]:
+        commit = found["commit"]
+        authors, committer = commit["authors"]["nodes"], mapping(commit["committer"])
+        # GitHub itself commits what is written through its API.
+        if not authors or not all(map(own, authors)) or not (own(committer) or committer.get("email") == "noreply@github.com"):
+            return False
+    return True
 
 
 def documents(path):
@@ -198,10 +240,13 @@ class Helm:
         if not all(isinstance(v, str) and NAME.fullmatch(v) for v in (full, namespace)):
             raise NotRendered("its release has no plain name")
         chart = self.pull(*chart_of(release, flux))
+        # Flux leaves a chart's crds/ folder as it is on an upgrade, unless the release says otherwise.
+        crds = mapping(spec.get("upgrade")).get("crds") in ("Create", "CreateReplace")
+        flags = ["--include-crds"] if crds else []
         values = yaml.safe_dump(spec.get("values") or {}, sort_keys=True)
-        key = (full, namespace, chart, values)
+        key = (full, namespace, chart, values, crds)
         if again or key not in self.done:
-            self.done[key] = self.call("template", full, chart, "--namespace", namespace, "--include-crds",
+            self.done[key] = self.call("template", full, chart, "--namespace", namespace, *flags,
                                        "--is-upgrade", "--values", "-", stdin=values)
         return self.done[key]
 
@@ -253,9 +298,10 @@ def reaches(tree, folder, entry, kind, name):
         not isinstance(d, dict) or not d.get("kind") or d["kind"] == kind and meta(d)[1] == name for d in docs)
 
 
-def doubts(tree, releases, objects, unreadable, flux):
-    """Why the cluster may get something else than the render of releases and their sources."""
-    out, targets = set(), set()
+def doubts(tree, releases, objects, unreadable, flux, plain=()):
+    """Why the cluster may get something else than the render of releases and their sources, and
+    than the plain manifests an update changes."""
+    out, targets = set(), {(d["kind"], meta(d)[1]) for d in plain}
     for release in releases:
         spec, name = mapping(release.get("spec")), meta(release)[1]
         chart = mapping(mapping(spec.get("chart")).get("spec"))
@@ -264,19 +310,19 @@ def doubts(tree, releases, objects, unreadable, flux):
         if spec.get("valuesFrom"):
             out.add("a release reads values from a ConfigMap or a Secret")
         if spec.get("postRenderers"):
-            out.add("a release has post renderers")
+            out.add("a release edits the chart's output in a way this script does not apply")
         if chart.get("valuesFile") or chart.get("valuesFiles"):
-            out.add("a release takes a values file of its chart")
+            out.add("a release picks another settings file of its chart")
         source_specs = [d.get("spec") for d in flux.get(ref.get("kind"), []) if meta(d)[1] == ref.get("name")]
         if "${" in rendered_proof.text([spec, source_specs]):
-            out.add("Flux substitutes a ${variable} in a release or its source")
+            out.add("Flux fills in a ${variable} that this script does not know")
         if any(meta(d)[1] == name and not ({"chart", "chartRef"} & set(mapping(d.get("spec"))))
                for d in flux["HelmRelease"]):
-            out.add("another document of the repository changes a release of that name")
+            out.add("the repository has a second, partial definition of a release, which is not applied here")
     if not targets:
         return out
     if any(str(name) in text for _, name in targets for text in unreadable):
-        out.add("a file that may name a release or its source cannot be read")
+        out.add("a file that may concern this update cannot be read")
     for path, doc in objects:
         kustomize = (pathlib.PurePosixPath(path).name in KUSTOMIZATIONS
                      or str(doc.get("apiVersion", "")).startswith("kustomize.config.k8s.io"))
@@ -284,11 +330,11 @@ def doubts(tree, releases, objects, unreadable, flux):
             continue
         layer = doc if kustomize else mapping(doc.get("spec"))
         if any(layer.get(k) for k in ("replacements", "transformers", "images", "namePrefix", "nameSuffix")):
-            out.add("a kustomization rewrites objects in a way this script does not follow")
+            out.add("a kustomization of the repository renames or rewrites objects, which is not applied here")
         folder = pathlib.PurePosixPath(path).parent if kustomize else str(layer.get("path") or ".")
         entries = [e for k in ("patches", "patchesStrategicMerge", "patchesJson6902") for e in layer.get(k) or []]
         if any(reaches(tree, folder, e, kind, name) for e in entries for kind, name in targets):
-            out.add("a patch of the repository reaches a release or its source")
+            out.add("another file of the repository edits what this update changes, and that edit is not applied")
     return out
 
 
@@ -341,8 +387,9 @@ def render(tree, paths, helm, out):
     unchanged = [r for r in releases if r not in changed]
     (out / "_helm" / "releases.yaml").write_text(yaml.safe_dump_all(unchanged, sort_keys=False), encoding="utf-8")
     (out / "rendered.txt").write_text("".join(f"{ns or '-'}/{name}\n" for ns, name in map(meta, releases)), encoding="utf-8")
+    plain = [d for d in changed if d["kind"] != "HelmRelease"]
     return {"clusterValues": any(mapping(r.get("spec")).get("valuesFrom") for r in releases),
-            "doubts": doubts(tree, releases, objects, unreadable, flux),
+            "doubts": doubts(tree, releases, objects, unreadable, flux, plain),
             "generated": any([helm.generates(r, flux, out.parent / f"{out.name}-twice-{n}") for n, r in enumerate(releases)])}
 
 
@@ -372,9 +419,10 @@ def update(clone, work, helm, node, names, paths, base, head):
     """Render and compare one update; its proof.json, or the reason there is none."""
     folder = work / "updates" / str(node["number"])
     shutil.rmtree(folder, ignore_errors=True)
-    entry = {"number": node["number"], "title": node["title"],
-             "alone": bool(node["mergedBy"]) and node["mergedBy"]["login"] == node["author"]["login"]}
+    entry = {"number": node["number"], "title": node["title"], "alone": alone(node)}
     try:
+        if any(n == "rendered.txt" or n.startswith("_helm/") for n in names):
+            raise NotRendered("it changes a file whose path this script uses itself")
         # A pull request rebased as several commits has only its last one here.
         if len(names) != node["changedFiles"]:
             raise NotRendered("its merge commit does not hold all of it")
@@ -386,7 +434,7 @@ def update(clone, work, helm, node, names, paths, base, head):
             for name, value in facts.items():
                 found[name] = found.get(name, False) or value
         if blanked(folder / "base", folder / "head"):
-            doubted.add("a value the comparison blanks differs")
+            doubted.add("a value that changes by itself, such as a certificate, differs and is not compared")
         report = rendered_proof.proof(folder / "base", folder / "head", base, head, names)
         (folder / "proof.json").write_text(json.dumps(report), encoding="utf-8")
         entry.update(found, head=head, doubts=sorted(doubted))
@@ -399,6 +447,41 @@ def update(clone, work, helm, node, names, paths, base, head):
     return entry
 
 
+def collect(nodes, clone, work, helm, limit):
+    """The last updates that touch a manifest, at most limit, and how many of the same period do not."""
+    entries, elsewhere = [], 0
+    for node in nodes:
+        commit = node.get("mergeCommit")
+        if not commit or not commit["parents"]["nodes"]:
+            continue
+        parent, head = commit["parents"]["nodes"][0], commit["oid"]
+        base, before = parent["oid"], parent["associatedPullRequests"]
+        # A rebase merge leaves the pull request's own commits below the last one: where it began
+        # is not known, so neither is what it touched.
+        if before["pageInfo"]["hasNextPage"] or any(p["number"] == node["number"] for p in before["nodes"]):
+            entry = {"number": node["number"], "title": node["title"], "alone": alone(node),
+                     "notRendered": "it was rebased as several commits, so what it changed is not known"}
+        else:
+            names = differing(clone, base, head)
+            paths = manifests(clone, base, head, names)
+            if not paths:
+                elsewhere += 1
+                continue
+            entry = update(clone, work, helm, node, names, paths, base, head)
+        entries.append(entry)
+        print(f"{len(entries)}/{limit} #{node['number']}: {entry.get('notRendered', 'rendered')}", file=sys.stderr)
+        if len(entries) == limit:
+            break
+    return entries, elsewhere
+
+
+def ours(path):
+    """Whether path is in a checkout of the repository this script is part of."""
+    return any((p / ".git").exists() and (p / "go.mod").is_file()
+               and "module github.com/Smana/maku\n" in (p / "go.mod").read_text(encoding="utf-8", errors="replace")
+               for p in (path, *path.parents))
+
+
 def main():
     parser = argparse.ArgumentParser(description="Render a public repository's last merged Renovate updates.")
     parser.add_argument("repository", metavar="OWNER/NAME")
@@ -408,31 +491,21 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", args.repository):
         parser.error("the repository is OWNER/NAME")
+    if not args.author.startswith("app/"):
+        parser.error("--author is a bot, as app/NAME: for a person, what merged alone cannot be told")
+    work = args.work.resolve()
+    if ours(work):
+        parser.error("--work is a directory outside this repository")
     if json.loads(run("gh", "repo", "view", args.repository, "--json", "visibility"))["visibility"] != "PUBLIC":
         print("refused: the repository is not public", file=sys.stderr)
         return 1
-    work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     clone, helm = work / "clone", Helm(work)
     if clone.is_dir():
         run("git", "fetch", "--quiet", "origin", cwd=clone)
     else:
         run("git", "clone", "--quiet", "--no-checkout", f"https://github.com/{args.repository}", str(clone))
-    entries, elsewhere = [], 0
-    for node in merged(args.repository, args.author):
-        commit = node.get("mergeCommit")
-        if not commit or not commit["parents"]["nodes"]:
-            continue
-        base, head = commit["parents"]["nodes"][0]["oid"], commit["oid"]
-        names = differing(clone, base, head)
-        paths = manifests(clone, base, head, names)
-        if not paths:
-            elsewhere += 1
-            continue
-        entries.append(update(clone, work, helm, node, names, paths, base, head))
-        print(f"{len(entries)}/{args.updates} #{node['number']}: {entries[-1].get('notRendered', 'rendered')}", file=sys.stderr)
-        if len(entries) == args.updates:
-            break
+    entries, elsewhere = collect(merged(args.repository, args.author), clone, work, helm, args.updates)
     (work / "updates.json").write_text(json.dumps(
         {"repository": args.repository, "elsewhere": elsewhere, "updates": entries}, indent=1), encoding="utf-8")
     print(f"next: go run ./hack/update-report {work} > {work}/report.md", file=sys.stderr)
