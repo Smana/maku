@@ -95,9 +95,15 @@ export function progress(path: string[], runs: RunLike[]): { done: string[]; res
   return { done, rest };
 }
 
-// pathWords is the Will run row, as roomview.PathLine words it: `scoper ✓ · implementer → reviewer`.
-export function pathWords(p: { done: string[]; rest: string[] }): string {
-  const parts = p.done.map((s) => `${s} \u2713`);
+const RESULT_STAGE: Record<string, string> = { scoper: "plan", tester: "tests", reviewer: "review" };
+
+// pathWords is the Will run row, as roomview.PathLine words it: `scoper ✓ · implementer → reviewer`, or
+// `scoper (failed)` for a stage that ran and did not pass.
+export function pathWords(p: { done: string[]; rest: string[] }, results: Record<string, string> = {}): string {
+  const parts = p.done.map((s) => {
+    const result = results[RESULT_STAGE[s] ?? ""];
+    return result && result !== "passed" ? `${s} (${result})` : `${s} \u2713`;
+  });
   if (p.rest.length > 0) parts.push(p.rest.join(" \u2192 "));
   return parts.join(" \u00b7 ");
 }
@@ -156,7 +162,7 @@ export function workflowCard(
     })));
   }
 
-  const line = pathWords(progress(pathOf(profile, flow), flow?.nodes ?? []));
+  const line = pathWords(progress(pathOf(profile, flow), flow?.nodes ?? []), profile.stageResults);
   if (line) head.append(cardRow("Will run", line));
 
   const cost = costWords(profile, profile.ceilingMicroUSD || fallbackCeilingMicroUSD || 0);

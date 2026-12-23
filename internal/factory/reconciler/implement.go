@@ -1135,10 +1135,13 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 		}
 		record(ctx, func(ctx context.Context) { r.Metrics.LoopRun(ctx, t.Spec.PredictedClass, end) })
 		if t.Spec.Loop.JudgeModel != "" && r.Rooms != nil {
-			if v, jerr := r.lastJudgeVerdict(ctx, t); jerr == nil && v != "" {
+			if v, jerr := r.lastJudgeVerdict(ctx, t); jerr != nil {
+				r.log().Warn("the judge's verdict was not read, so no result is recorded", "task.id", t.Name, "err", jerr)
+			} else {
 				if eff := judgeEffect(v, false); eff != "" {
 					r.noteStage(t, "judge", eff)
 				}
+				r.noteJudgeResult(ctx, t, v)
 			}
 		}
 	}

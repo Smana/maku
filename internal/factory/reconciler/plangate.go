@@ -74,6 +74,7 @@ func (r *Reconciler) planMissing(ctx context.Context, cfg *config.Config, t *v1a
 	r.log().Warn("a plan-first task has no approved plan: it stops before any code", "task.id", t.Name, "outcome", outcome)
 	t.Status.Scope = nil
 	r.noteStage(t, "plan", "no_plan")
+	r.notePlanFailed(t)
 	if outcome != "" {
 		r.countScoper(ctx, t, outcome)
 	}
@@ -148,6 +149,7 @@ func (r *Reconciler) planSkip(ctx context.Context, cfg *config.Config, t *v1alph
 		t.Status.Scope = &v1alpha1.ScopeStatus{State: "missing"} // no scoper is due, and a rejected plan is no scope
 	}
 	r.noteStage(t, "plan", "skipped")
+	r.noteResult(t, "plan", ResultSkipped, "", "")
 	t.Status.Retries++
 	t.Status.RetriedBy = by
 	t.Status.NextTrigger = "initial"
@@ -171,6 +173,7 @@ func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v
 	}
 	t.Status.Scope = &v1alpha1.ScopeStatus{State: state, Seq: seq}
 	r.noteStage(t, "plan", planEffect(nil, scopeForEffect(sc), false, sc != nil))
+	r.noteResult(t, "plan", "", "", "") // a person decides
 	var validSplit *envelope.Split
 	if sp != nil && t.Spec.Split != nil && len(sp.Children) <= int(t.Spec.Split.MaxChildren) && sp.Validate() == nil {
 		validSplit = sp
@@ -248,6 +251,7 @@ func (r *Reconciler) awaitingPlanReview(ctx context.Context, cfg *config.Config,
 func (r *Reconciler) applyPlanApprove(ctx context.Context, _ *config.Config, t *v1alpha1.Task, ans planAnswer) error {
 	markHandled(t, ans.id)
 	r.leavePlanGate(ctx, t, PlanApproved)
+	r.noteResult(t, "plan", ResultPassed, "", "")
 	t.Status.Plan.RevisionNote = ""
 	if t.Spec.Outcome != config.OutcomeChange {
 		status := t.Status
@@ -305,6 +309,7 @@ func (r *Reconciler) applyPlanSplit(ctx context.Context, cfg *config.Config, t *
 		return nil
 	}
 	r.leavePlanGate(ctx, t, PlanSplit)
+	r.noteResult(t, "plan", ResultPassed, "", "")
 	t.Status.Split.State = SplitApproved
 	t.Status.Split.ApprovedBy = person
 	r.noteStage(t, "split", "proposed_accepted")

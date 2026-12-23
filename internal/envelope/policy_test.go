@@ -87,6 +87,9 @@ func TestProfileFactValidate(t *testing.T) {
 		{"the recommendation is bounded", func(p *ProfileFact) { p.Recommended = strings.Repeat("r", 64) }, false},
 		{"the reason is bounded", func(p *ProfileFact) { p.Reason = strings.Repeat("r", 33) }, false},
 		{"the explanation is bounded", func(p *ProfileFact) { p.Why = strings.Repeat("é", 201) }, false},
+		{"a stage's result", func(p *ProfileFact) { p.StageResults = map[string]string{"plan": "passed", "judge": "skipped"} }, true},
+		{"a result is an enum", func(p *ProfileFact) { p.StageResults = map[string]string{"plan": "ready"} }, false},
+		{"a result's stage is an enum", func(p *ProfileFact) { p.StageResults = map[string]string{"implement": "passed"} }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := validProfileFact()

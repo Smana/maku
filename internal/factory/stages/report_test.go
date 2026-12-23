@@ -46,9 +46,12 @@ func ended(class, outcome string, st ...v1alpha1.StageRecord) v1alpha1.Task {
 func TestTheReportFoldsStagesByClass(t *testing.T) {
 	tasks := []v1alpha1.Task{
 		ended("docs", "accepted", stage("implement", 400_000, ""), stage("review", 90_000, "approve_agreed")),
-		ended("docs", "failed", stage("implement", 2_550_000, "")),
+		ended("docs", "failed", stage("implement", 2_550_000, ""), v1alpha1.StageRecord{Stage: "plan", Result: "passed"}), // a part's
 	}
 	rep := Fold("owner/repo", tasks, 500)
+	if got := rep.Classes[0].Stage("plan"); got.Tasks != 0 {
+		t.Fatalf("a plan no run of the task made: %+v", got)
+	}
 	if rep.Repository != "owner/repo" || rep.Tasks != 2 || rep.Merged != 1 || len(rep.Classes) != 1 {
 		t.Fatalf("rep = %+v", rep)
 	}

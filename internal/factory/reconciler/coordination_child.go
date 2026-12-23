@@ -81,6 +81,7 @@ func (r *Reconciler) receivedCoordinationChild(ctx context.Context, cfg *config.
 	cp := t.Spec.CoordinationParent
 	c, _ := coordination.PlanChild(p.Status.Coordination, cp.ChildID)
 	t.Status.Classification = &v1alpha1.Classification{Tier: c.Tier, Classifier: "coordination", Fallback: "static"}
+	r.noteResult(t, "plan", ResultPassed, "", "") // the confirmed plan's
 	// The generation's own share of the lifetime allocation: its Task's cap (MR8).
 	t.Status.Coordination = &v1alpha1.CoordinationStatus{PlanVersion: cp.PlanVersion, ChildID: cp.ChildID, AllocationMicroUSD: t.Spec.Budget.TaskMicroUSD}
 	recordConfig(cfg, t)

@@ -127,15 +127,22 @@ func (r *Reconciler) testerEnded(ctx context.Context, cfg *config.Config, t *v1a
 		if eff := testsEffect(end, false, false); eff != "" {
 			r.noteStage(t, "tests", eff)
 		}
+		r.noteResult(t, "tests", ResultFailed, current(t).ID, "")
 		record(ctx, func(ctx context.Context) { r.Metrics.ContractEnd(ctx, t.Spec.PredictedClass, end) })
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, end)
 	case c != nil:
 		t.Status.Contract = c
+		r.noteResult(t, "tests", ResultPassed, c.RunID, c.Commit)
 		end = "ready"
 		narrateLater(t, narrate.ContractReady(t, c))
 	default:
 		if eff := testsEffect(end, false, false); eff != "" {
 			r.noteStage(t, "tests", eff)
+		}
+		if end == "not_testable" {
+			r.noteResult(t, "tests", ResultSkipped, current(t).ID, "")
+		} else {
+			r.noteResult(t, "tests", ResultFailed, current(t).ID, "")
 		}
 		narrateLater(t, narrate.NoContract(t, end))
 	}

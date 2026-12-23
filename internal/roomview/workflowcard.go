@@ -23,9 +23,12 @@ type WorkflowCard struct {
 	Workflow, Reason  string   // Reason is built by Reason(), never model text
 	Path              []string // what is still to run: implementer, reviewer, CI, merge gate
 	Done              []string // stages that already ran and succeeded, shown first with a ✓
-	CeilingUSD        float64
-	StepUpUSD         float64 // 0: no step-up line
-	StepUpTo          string  // the workflow a step-up runs, when known
+	// Results is how a stage last ended, by stage (envelope.ResultStages): a stage in Done that did not pass
+	// shows the word in place of the ✓.
+	Results    map[string]string
+	CeilingUSD float64
+	StepUpUSD  float64 // 0: no step-up line
+	StepUpTo   string  // the workflow a step-up runs, when known
 	// ConfirmedUSD is the cost a person confirmed (the task's cap), WorkflowCeilingUSD the
 	// workflow's own ceiling: when the cap lowers the ceiling, the Cost row says so.
 	ConfirmedUSD       float64
@@ -147,7 +150,7 @@ func CardOf(f *envelope.TaskFacts, title string) WorkflowCard {
 	done, path := Progress(path, f.Runs)
 	reason := Reason(p.Source, p.By, rec, trigger, nil)
 	if cls := clean(p.RequiredBy); cls != "" && len(p.RequiredStages) > 0 {
-		reason += "; the class " + cls + " requires " + requiredStageWords(p.RequiredStages)
+		reason += "; the class " + cls + " requires " + requiredStageWords(p.RequiredStages, p.StageResults)
 	}
 	ceiling := p.CeilingMicroUSD
 	if ceiling == 0 && f.Spend != nil {
@@ -166,6 +169,7 @@ func CardOf(f *envelope.TaskFacts, title string) WorkflowCard {
 		Reason:      reason,
 		Path:        path,
 		Done:        done,
+		Results:     p.StageResults,
 		CeilingUSD:  float64(ceiling) / 1e6,
 		StepUpUSD:   float64(p.StepUpCeilingMicroUSD) / 1e6,
 		StepUpTo:    p.StepUpTo,
@@ -223,12 +227,19 @@ func Progress(path []string, runs []envelope.RunFact) (done, rest []string) {
 	return done, rest
 }
 
-// PathLine is the Will run row: the done stages each with a ✓, then what is still to run, each
-// step through text (the surface's escaping). Empty when there is neither.
+// resultStage is the stage a step of the path is recorded under.
+var resultStage = map[string]string{"scoper": "plan", "tester": "tests", "reviewer": "review"}
+
+// PathLine is the Will run row: the done stages each with a ✓, or its result when it did not pass, then
+// what is still to run, each step through text (the surface's escaping). Empty when there is neither.
 func PathLine(c WorkflowCard, text func(string) string) string {
 	var parts []string
 	for _, st := range c.Done {
-		parts = append(parts, text(st)+" ✓")
+		mark := " ✓"
+		if res := c.Results[resultStage[st]]; res != "" && res != "passed" {
+			mark = " (" + text(res) + ")"
+		}
+		parts = append(parts, text(st)+mark)
 	}
 	if len(c.Path) > 0 {
 		next := make([]string, len(c.Path))
@@ -240,19 +251,19 @@ func PathLine(c WorkflowCard, text func(string) string) string {
 	return strings.Join(parts, " · ")
 }
 
-func requiredStageWords(stages []string) string {
+// requiredStageWords lists the required stages, each with its result once it has one.
+func requiredStageWords(stages []string, results map[string]string) string {
+	words := map[string]string{"plan": "a plan", "tests": "tests", "judge": "a judge", "review": "a review"}
 	var parts []string
 	for _, st := range stages {
-		switch st {
-		case "plan":
-			parts = append(parts, "a plan")
-		case "tests":
-			parts = append(parts, "tests")
-		case "judge":
-			parts = append(parts, "a judge")
-		case "review":
-			parts = append(parts, "a review")
+		word, ok := words[st]
+		if !ok {
+			continue
 		}
+		if res := clean(results[st]); res != "" {
+			word += " (" + res + ")"
+		}
+		parts = append(parts, word)
 	}
 	switch len(parts) {
 	case 0:

@@ -117,10 +117,11 @@ func TestTheCardNamesTheRequiringClass(t *testing.T) {
 			Cohort:          "treatment",
 			CeilingMicroUSD: 5_100_000,
 			RequiredBy:      "infrastructure",
-			RequiredStages:  []string{"plan"},
+			RequiredStages:  []string{"plan", "judge"},
+			StageResults:    map[string]string{"plan": "passed"},
 		},
 	}, "Update ingress")
-	if !strings.Contains(card.Reason, "; the class infrastructure requires a plan") {
+	if !strings.Contains(card.Reason, "; the class infrastructure requires a plan (passed) and a judge") {
 		t.Fatalf("Reason = %q", card.Reason)
 	}
 	if len(card.Path) == 0 || card.Path[0] != "scoper" {
