@@ -232,6 +232,7 @@ def settle(repo, pulls, src):
     for p in pulls:
         h = history[p["number"]]
         events, cut = h["timelineItems"]["nodes"], h["timelineItems"]["pageInfo"]["hasPreviousPage"]
+        p["labels_now"] = labels(p)
         p["labels"] = [{"name": n} for n in settle_labels(labels(p), events, cut, trust, src["factory"].lower(), now)]
         p["unread"], p["dismissed"] = cut, []
         p["events"] = [e for e in events if e["__typename"] != "ReviewDismissedEvent"]
@@ -264,19 +265,21 @@ def auto_merged(p):
 
 
 def asked_audit(p, src):
-    """The policy whose question p carries and when it was asked, or (None, None) (evidence.AskedAudit)."""
-    trust, policy, at = trusted(src), None, None
+    """The policy whose question p carries, when it was asked, and whether Maku asked (evidence.AskedAudit)."""
+    trust, policy, at, by_merger = trusted(src), None, None, False
+    last = {e["label"]["name"]: login(e["actor"]) for e in p["events"] if e["__typename"] == "LabeledEvent"}
     for e in p["events"]:
         name = e["label"]["name"]
         if e["__typename"] != "LabeledEvent" or not name.startswith(AUDIT):
             continue
         by = login(e["actor"])
         merger = by == src["merger"].lower()
-        if by in trust and (merger or not policy):
-            policy, at = name[len(AUDIT):], e["createdAt"]
+        hand = not policy and name in p["labels_now"] and last[name] in trust
+        if by in trust and (merger or hand):
+            policy, at, by_merger = name[len(AUDIT):], e["createdAt"], merger
             if merger:
                 break
-    return policy, at
+    return policy, at, by_merger
 
 
 def audit_records(policy, comments, asked):
@@ -360,7 +363,7 @@ def audit_of(repo, p, comments, src):
     """p's audit, once it ended: None, or its policy, records, answer, and whether a wrong call was taken back."""
     if not (p["merged_at"] or p["state"] == "closed"):
         return None
-    policy, asked = asked_audit(p, src)
+    policy, asked, by_merger = asked_audit(p, src)
     if not policy:
         return None
     records = audit_records(policy, comments, asked)
@@ -371,7 +374,7 @@ def audit_of(repo, p, comments, src):
     once = any(e["__typename"] == "LabeledEvent" and login(e["actor"]) in trusted(src) and ended and when(e["createdAt"]) >= when(ended)
                for e in events)
     return {"policy": policy, "records": records, "changed": result == "changed" and (stands or not once),
-            "agreed": result == "agreed"}
+            "agreed": result == "agreed", "by_merger": by_merger}
 
 
 def newest_records(bodies):
@@ -413,7 +416,7 @@ def wrong_calls(p, bodies, reviews, reverted, bad, src, audit):
     or the merge it made alone went wrong in any way."""
     asked = asked_on(p, reviews, src)
     wrong = {policy for body in bodies for head, policy, kind, reason in RECORD.findall(body)
-             if (kind, reason) in (*WOULD_MERGE, AUDIT_SAMPLE) and head in asked}
+             if (kind, reason) in WOULD_MERGE and head in asked}
     if p["merged_at"] and (bad or WRONG in labels(p)):
         wrong.update(auto_merged(p))
     if p["merged_at"] and (reverted or WRONG in labels(p)):
@@ -547,16 +550,15 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
             r, head = row(audit["policy"]), audit["records"][0][0] if audit["records"] else None
             r.setdefault("audited", 0)  # an audited policy's row says how many of its merges a maintainer checked
             undone = p["merged_at"] and (n in reverted or WRONG in labels(p))
-            if not head:
+            if p["unread_comment"] or not head:
                 pass
             elif audit["changed"]:
                 r["changed"] += 1
             elif undone:
                 r["undone"] += 1
             elif p["merged_at"] and audit["agreed"]:
-                asked = p["head"]["sha"] in asked_on(p, reviews.get(n, []), src)
-                r["undone" if asked else "agreed"] += 1
-                r["audited"] += not asked
+                r["agreed"] += 1
+                r["audited"] += 1
         if not p["merged_at"]:
             continue
         for policy in auto_merged(p):
@@ -568,7 +570,7 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
                 r["reverted"] += n in reverted
                 r[outcome(n, p)] += 1
         for policy, head in judgements(p, bodies).items():
-            if audit and policy == audit["policy"]:
+            if p["unread_comment"] or audit and policy == audit["policy"]:
                 continue
             same = p["head"]["sha"] == head
             if who in ("person", "approved") or who == "bot-approved" and same:
@@ -590,6 +592,10 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
         for policy in auto_merged(prs[n]) + [policy for body in by_number.get(n, []) for _, policy, kind, reason in RECORD.findall(body)
                                              if (kind, reason) in (*WOULD_MERGE, AUDIT_SAMPLE)]:
             row(policy)["wrong"] = None
+    # A question of Maku's that is gone may hide its answer. A close that is a wrong call counts without it.
+    for a in audits.values():
+        if a["by_merger"] and not a["records"] and not a["changed"]:
+            row(a["policy"])["wrong"] = None
     # Nor does a follow-up say it is one, when the removal of its label is unread (evidence.hidden).
     for n, p in prs.items():
         for later in {int(later) for body in by_number.get(n, []) for later in FOLLOW_UP.findall(body)} & unread:

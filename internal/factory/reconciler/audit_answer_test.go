@@ -14,6 +14,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 )
@@ -679,5 +680,40 @@ func TestAMergeLabelRefusedForGoodHoldsNoTask(t *testing.T) {
 				t.Errorf("%s, refused=%v: %s %s %v", check, refused, tk.Status.Phase, tk.Status.Reason, g.f.Added(12))
 			}
 		}
+	}
+}
+
+// cutRecord reads a record as the forge does past its comment pages: the newest kept, and CommentsCut.
+type cutRecord struct{ TaskForge }
+
+func (f cutRecord) Record(ctx context.Context, n int) (evidence.PR, error) {
+	p, err := f.TaskForge.Record(ctx, n)
+	p.Comments, p.CommentsCut = p.Comments[max(0, len(p.Comments)-50):], len(p.Comments) > 50
+	return p, err
+}
+
+// Anyone can write more comments than a record keeps: the question is still found, read as Maku wrote it.
+func TestAnAuditsRecordIsFoundBehindManyComments(t *testing.T) {
+	for name, edited := range map[string]bool{"as posted": false, "edited by someone else": true} {
+		t.Run(name, func(t *testing.T) {
+			g := answerRig(t, "MERGED", "changed")
+			g.f.SetPullFiles(50, otherChange)
+			q := recordAt("asked", askedChange, 30*time.Minute)
+			q.ID = 1
+			cs := []forge.Comment{q}
+			for i := range 60 {
+				cs = append(cs, forge.Comment{ID: int64(i + 2), Author: "mallory", At: now.Add(-20 * time.Minute), Body: "noise"})
+			}
+			g.f.SetComments(50, cs...)
+			if edited {
+				if err := g.f.EditCommentAs("mallory", 1, "nothing"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g.r.Forge = cutRecord{g.r.Forge}
+			if got := answerOf(t, g); got != wrong {
+				t.Fatalf("%s, want %s", got, wrong)
+			}
+		})
 	}
 }

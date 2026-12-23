@@ -435,7 +435,11 @@ describe("a class card", () => {
     p.report.classes[0].evidence = ev({ shadow: { mergedUnchanged: 4, changed: 0, reverted: 0, audited: 4, autoMerged: 0, drill: 0, reviewers: [] },
       outcomes: { merges: 20, conclusive: 19, bad: 1, alone: 16 }, bad: 1 });
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
-      .toBe("Live. Of 20 merged alone: 4 audited and agreed, 16 unchecked. 18 quiet. 1 wrong call.");
+      .toBe("Live. 16 merged alone, unchecked. 4 audited and agreed. 18 quiet. 1 wrong call.");
+    // A factory that predates the two counts: what it merged, not "0 merged alone".
+    p.report.classes[0].evidence = ev({ outcomes: { merges: 20, conclusive: 19, bad: 1 }, bad: 1 });
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
+      .toBe("Live. 20 merged alone, unchecked. 18 quiet. 1 wrong call.");
   });
 
   // A wrong call restarts the count: the card names it, links it, and shows the whole record beside.

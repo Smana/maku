@@ -646,7 +646,8 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	if err := SettleReverts(ctx, rc, reverts, src.BodyVersions, s.CanWrite); err != nil {
 		return head{}, nil, fmt.Errorf("evidence: who changed a revert: %w", err)
 	}
-	src = settled{Source: src, rc: rc, canWrite: s.CanWrite, factory: cfg.FactoryLogin, now: s.Now()}
+	// Every policy that lists a pull request settles it again: its change is read once.
+	src = settled{Source: &changesOnce{Source: src}, rc: rc, canWrite: s.CanWrite, factory: cfg.FactoryLogin, now: s.Now()}
 	drilled := RepoDrilled(reverts, rc.Name)
 	l := Logins{Factory: cfg.FactoryLogin, Merger: rc.Merge.MergerLogin, Maintainers: append([]string{}, rc.Maintainers...)}
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)
@@ -1185,6 +1186,19 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 		}
 		judged = append(append(judged, prs...), unmerged[a]...)
 	}
+	if config.Unchecked(c.name, c.resolved) && c.resolved.Prose() {
+		// CS4: an audit whose record somebody deleted is found by its label alone.
+		label := fmt.Sprintf(`label:"factory/audit:%s" `, c.name)
+		merged, err := recordsSince(ctx, src.MergedRecords, func(at string) string { return label + "merged:" + at }, since, now)
+		if err != nil {
+			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+		closed, err := recordsSince(ctx, src.UnmergedRecords, func(at string) string { return label + "updated:" + at }, since, now)
+		if err != nil {
+			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+		judged = append(append(judged, merged...), closed...)
+	}
 	var merges []PR
 	for _, label := range []string{labelMerged, labelAutoMerged} {
 		prs, err := recordsSince(ctx, src.MergedRecords, func(merged string) string { return fmt.Sprintf(`label:"%s%s" merged:%s`, label, c.name, merged) }, since, now)
@@ -1318,4 +1332,15 @@ func liftCause(err error) string {
 		return "invalid_policy"
 	}
 	return "other"
+}
+
+// changesOnce is a Source that reads each pull request's change once: one read of the evidence.
+type changesOnce struct {
+	Source
+	read sync.Map // by number: func() (string, error)
+}
+
+func (s *changesOnce) Change(ctx context.Context, n int) (string, error) {
+	f, _ := s.read.LoadOrStore(n, sync.OnceValues(func() (string, error) { return s.Source.Change(ctx, n) }))
+	return f.(func() (string, error))()
 }

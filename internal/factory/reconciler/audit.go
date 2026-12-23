@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -524,8 +525,34 @@ func (r *Reconciler) auditRecords(ctx context.Context, cfg *config.Config, class
 	if err != nil {
 		return nil, err
 	}
+	if p.CommentsCut { // anyone can write enough comments to push the question out of a record's pages
+		if p.Comments, err = r.comments(ctx, cfg, n); err != nil {
+			return nil, err
+		}
+	}
 	if p, err = evidence.SettleComments(ctx, p, cfg.FactoryLogin, r.gh(ctx).CommentVersions); err != nil {
 		return nil, err
 	}
 	return evidence.AuditRecords(p, class, cfg.FactoryLogin, asked), nil
+}
+
+// comments are all of pull request n's, as a record holds them, oldest first.
+func (r *Reconciler) comments(ctx context.Context, cfg *config.Config, n int) ([]evidence.Comment, error) {
+	cs, err := r.gh(ctx).AllComments(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	// GitHub dates comments to the second: the ID orders two of one second.
+	slices.SortStableFunc(cs, func(a, b forge.Comment) int { return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.ID, b.ID)) })
+	out := make([]evidence.Comment, 0, len(cs))
+	for _, c := range cs {
+		e := evidence.Comment{Node: c.NodeID, Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body}
+		if c.Edited && forge.SameLogin(c.Author, cfg.FactoryLogin) {
+			if e.Editor, e.EditedAt, err = r.gh(ctx).CommentEditor(ctx, c.NodeID); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }

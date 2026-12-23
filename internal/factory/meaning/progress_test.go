@@ -20,7 +20,9 @@ func TestProgress(t *testing.T) {
 		{meaning.Progress("live", links, meaning.Counts{Merges: 34, Quiet: 34}),
 			"Live. 34 merged alone, all signal-checked by `links-only`. 34 quiet. 0 wrong calls."},
 		{meaning.Progress("live", prose, meaning.Counts{Merges: 16, Alone: 16, Audited: 4, Quiet: 19, WrongCalls: 1}),
-			"Live. Of 20 merged alone: 4 audited and agreed, 16 unchecked. 19 quiet. 1 wrong call."},
+			"Live. 16 merged alone, unchecked. 4 audited and agreed. 19 quiet. 1 wrong call."},
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 3, Alone: 3, Quiet: 3}),
+			"Live. 3 merged alone, unchecked. 3 quiet. 0 wrong calls."},
 	} {
 		if c.got != c.want {
 			t.Errorf("\n got %s\nwant %s", c.got, c.want)

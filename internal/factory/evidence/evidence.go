@@ -382,17 +382,26 @@ func (p PR) auditOf(class string) *Audit {
 // changed: the maintainer's answer disagreed, and they did not take that back.
 func (a *Audit) changed() bool { return a != nil && a.Result == AuditChanged && !a.TakenBack }
 
-// judged are the commits of p class would have merged, in any of its records, an audit's question among them.
+// judged are the commits of p class would have merged, in any of its records.
 func judged(p PR, class string, l Logins) map[string]bool {
 	out := map[string]bool{}
 	for _, c := range own(p, l.Factory, record) {
 		for _, m := range record.FindAllStringSubmatch(c.Body, -1) {
-			if m[2] == class && ((&classRecord{match: m}).wouldMerge() || m[3] == "human" && m[4] == auditReason) {
+			if m[2] == class && (&classRecord{match: m}).wouldMerge() {
 				out[m[1]] = true
 			}
 		}
 	}
 	return out
+}
+
+// asksAbout is whether a record on p asks a maintainer about class's merge (CS4).
+func asksAbout(p PR, class string, l Logins) bool {
+	return slices.ContainsFunc(own(p, l.Factory, record), func(c Comment) bool {
+		return slices.ContainsFunc(record.FindAllStringSubmatch(c.Body, -1), func(m []string) bool {
+			return m[2] == class && m[3] == "human" && m[4] == auditReason
+		})
+	})
 }
 
 // requested are the maintainers' requests for changes on a commit of p class would have merged.
@@ -599,7 +608,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		}
 		seen[p.Number] = true
 		t.Wrong = append(t.Wrong, wrongCalls(p, class, l, rev, nil)...)
-		if p.CommentsCut || p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0) {
+		if p.CommentsCut || p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0 || asksAbout(p, class, l)) {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		if p.CommentsCut { // its newest decision may be the one missing: no agreement
@@ -718,6 +727,11 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev map[int]time.Time, drilled map[int]bool,
 	models map[string]*Reviewer, gens map[GenerationCount]*GenerationCount) {
 	if len(a.Records) == 0 {
+		// Somebody deleted Maku's question, or it cannot be read: it may hide the answer. A close that is
+		// a wrong call counts without it.
+		if a.ByMerger && !a.changed() {
+			t.Unread = append(t.Unread, p.Number)
+		}
 		return
 	}
 	first := a.Records[0]
@@ -751,9 +765,7 @@ func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev
 		t.Reverted++
 	case p.labelled(LabelWrong):
 		t.Reported++
-	case slices.ContainsFunc(requested(p, a.Class, l), func(q Request) bool { return q.Commit == p.HeadRefOid }):
-		t.Requested++
-	default:
+	default: // a request for changes is no answer: what is merged or closed in the end is (CS4)
 		t.MergedUnchanged++
 		t.Audited++
 		r.MergedUnchanged++
@@ -804,15 +816,15 @@ func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 type OutcomeTally struct {
 	Merges int `json:"merges"`
 	// Alone are the Merges nobody decided, of any age.
-	Alone        int `json:"alone,omitempty"`
-	Mature       int `json:"mature"`
-	Conclusive   int `json:"conclusive"`
-	Inconclusive int `json:"inconclusive"`
-	Bad          int `json:"bad"`
-	Reverted     int `json:"reverted"`
-	FollowUp     int `json:"followUp"`
-	Regression   int `json:"regression"`
-	Drill        int `json:"drill"`
+	Alone        *int `json:"alone,omitempty"`
+	Mature       int  `json:"mature"`
+	Conclusive   int  `json:"conclusive"`
+	Inconclusive int  `json:"inconclusive"`
+	Bad          int  `json:"bad"`
+	Reverted     int  `json:"reverted"`
+	FollowUp     int  `json:"followUp"`
+	Regression   int  `json:"regression"`
+	Drill        int  `json:"drill"`
 	// Unattended is the share of these merges that nobody decided, drills apart.
 	Unattended Unattended `json:"unattended"`
 	// Numbers and Drilled are the merges' numbers, for the drill check.
@@ -856,7 +868,7 @@ type SilentMerge struct {
 func Outcomes(merges []PR, reverts []Revert, followed map[int]time.Time, class, repo string, l Logins, now time.Time, window time.Duration) OutcomeTally {
 	rev, drilled := Reverted(reverts, repo), drills(reverts, repo)
 	cutoff := now.Add(-window)
-	var t OutcomeTally
+	t := OutcomeTally{Alone: new(int)}
 	seen := map[int]bool{}
 	for _, p := range merges {
 		if seen[p.Number] {
@@ -878,7 +890,7 @@ func Outcomes(merges []PR, reverts []Revert, followed map[int]time.Time, class, 
 			t.Drilled = append(t.Drilled, p.Number)
 		}
 		alone := unattended(p, l) && !drilled[p.Number]
-		t.Alone += b2i(unattended(p, l))
+		*t.Alone += b2i(unattended(p, l))
 		if p.MergedAt.After(cutoff) {
 			t.Unattended.Waiting += b2i(alone)
 			continue // immature: neither counts nor blocks

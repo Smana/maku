@@ -148,29 +148,52 @@ func CalledWrong(evs []LabelEvent, ended time.Time, trusted func(string) (bool, 
 }
 
 // AskedAudit is the policy whose question p carries and when it was asked, "" when p was never asked
-// about: the first such label the merger put, else a maintainer's. Events cut short may show none: the
-// count then reads p as unread.
-func AskedAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite) (class string, at time.Time, err error) {
+// about: the first such label the merger put, whether it is still on or not, else one a maintainer put by
+// hand that is still on. byMerger: it is Maku's own question, so a record of it was posted. p's labels are
+// GitHub's, not Settle's. Events cut short may show none: the count then reads p as unread.
+func AskedAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite) (class string, at time.Time, byMerger bool, err error) {
+	last := map[string]string{} // who added each label last
+	for _, e := range p.LabelEvents {
+		if !e.Removed {
+			last[e.Label] = e.Actor
+		}
+	}
 	for _, e := range p.LabelEvents {
 		name, ok := strings.CutPrefix(e.Label, auditLabelPrefix)
 		if !ok || e.Removed {
 			continue
 		}
 		merger := by(e.Actor, rc.Merge.MergerLogin)
-		if !merger && class != "" {
+		if !merger && (class != "" || !p.labelled(e.Label)) {
 			continue
 		}
-		if ok, err := Trusted(ctx, rc, e.Actor, canWrite); err != nil {
-			return "", time.Time{}, err
-		} else if !ok {
+		// A maintainer's counts when its last adder is one too, as the breaker reads it.
+		actors := []string{e.Actor}
+		if !merger {
+			actors = append(actors, last[e.Label])
+		}
+		ok, err := allTrusted(ctx, rc, actors, canWrite)
+		if err != nil {
+			return "", time.Time{}, false, err
+		}
+		if !ok {
 			continue
 		}
-		class, at = name, e.At
+		class, at, byMerger = name, e.At, merger
 		if merger {
 			break
 		}
 	}
-	return class, at, nil
+	return class, at, byMerger, nil
+}
+
+func allTrusted(ctx context.Context, rc *config.Repository, logins []string, canWrite CanWrite) (bool, error) {
+	for _, l := range logins {
+		if ok, err := Trusted(ctx, rc, l, canWrite); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // Audit is what became of the question p was asked (PR.Audit).
@@ -181,7 +204,9 @@ type Audit struct {
 	At time.Time
 	// Records are what was asked, the first one the judged commit.
 	Records []AuditRecord
-	// TakenBack: a maintainer called it wrong once it had ended, and then took that back.
+	// ByMerger: Maku asked, so a record was posted, and its absence may hide the answer.
+	ByMerger bool
+	// TakenBack: the merger or a maintainer called it wrong once it had ended, and the call no longer stands.
 	TakenBack bool
 }
 
@@ -199,13 +224,13 @@ func SettleAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanW
 	if !p.merged() && p.State != stateClosed {
 		return p, nil
 	}
-	class, asked, err := AskedAudit(ctx, rc, p, canWrite)
+	class, asked, byMerger, err := AskedAudit(ctx, rc, p, canWrite)
 	if err != nil || class == "" {
 		return p, err
 	}
 	end := AuditEnd{Merged: p.merged(), Head: p.HeadRefOid, Records: AuditRecords(p, class, factory, asked),
 		Change: func() (string, error) { return src.Change(ctx, p.Number) }}
-	a := Audit{Class: class, At: p.MergedAt, Records: end.Records}
+	a := Audit{Class: class, At: p.MergedAt, Records: end.Records, ByMerger: byMerger}
 	if end.Merged {
 		if p.MergedBy != nil {
 			end.By = p.MergedBy.Login

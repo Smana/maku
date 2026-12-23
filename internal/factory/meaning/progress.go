@@ -67,7 +67,7 @@ func Progress(mode string, s Sentence, c Counts) string {
 	wrong := plural(c.WrongCalls, "wrong call", "wrong calls")
 	if mode == "live" {
 		if s.Signal == None && s.Prose { // CS4: audited, so the checked and the unchecked are told apart
-			return fmt.Sprintf("Live. Of %s. %d quiet. %s.", Audit(c), c.Quiet, wrong)
+			return fmt.Sprintf("Live. %s. %d quiet. %s.", Audit(c), c.Quiet, wrong)
 		}
 		line := "Live. " + plural(c.Merges, "merged alone", "merged alone")
 		switch {
@@ -89,9 +89,14 @@ func Progress(mode string, s Sentence, c Counts) string {
 	return fmt.Sprintf("%s: you merged or approved %d %s", c.since(), c.Agreed, tail)
 }
 
-// Audit is how much of an audited policy's merging a maintainer checked (CS4).
+// Audit is what an audited policy merged unchecked, and what a maintainer was asked about and agreed
+// with (CS4): two sets, the second merged by the maintainer.
 func Audit(c Counts) string {
-	return fmt.Sprintf("%d merged alone: %d audited and agreed, %d unchecked", c.Audited+c.Alone, c.Audited, c.Alone)
+	s := fmt.Sprintf("%d merged alone, unchecked", c.Alone)
+	if c.Audited > 0 {
+		s += fmt.Sprintf(". %d audited and agreed", c.Audited)
+	}
+	return s
 }
 
 // since is the count toward the minimum, and what restarted it.

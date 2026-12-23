@@ -882,7 +882,7 @@ where `merge.fluxSource` is set, for example.
 | The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict, the regression label or the fix's merge |
 | A person or a bot merged it, and the merge broke the main branch or needed a follow-up fix | No wrong call. A maintainer's merge stays agreed: revert it to say the policy was wrong |
 | A maintainer [reported it](#wrong-call) with `factory/wrong`, or answered [the audit](#the-audit) by changing or closing it | A **wrong call**: a report from when `factory/wrong` was put on, an audit's answer from when the pull request ended |
-| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
+| A maintainer requested changes on it, [an audited one](#the-audit) aside | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
 | Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
 
@@ -987,9 +987,10 @@ agreement.
 | A maintainer merges it unchanged | An agreed decision |
 | Its change differs when a maintainer merges it, whoever changed it and however little | A **wrong call** |
 | A maintainer closes it, for any reason: a duplicate too | A **wrong call**. If it was not one, [take the report back](#wrong-call) |
-| A maintainer requests changes on the commit Maku asked about | A **wrong call** toward promotion, even if it is merged later |
 | A bot or somebody else closes or merges it, or `maku cancel --discard` closes it | No answer: Maku asks again, on a later pull request |
 | It stays open | No answer yet. There is no deadline, and Maku never closes it for its age |
+
+A request for changes is not an answer: what is merged or closed in the end is.
 
 With the default rate, Maku merges four, asks about the fifth, and merges four more while it waits. Then
 every pull request the policy would merge waits as `audit_pending`. So at most eight merge between two
@@ -1010,6 +1011,7 @@ one it asked about: merging it counts as a wrong call.
 
 Taking the label `factory/audit:<policy>` off answers nothing. Editing one of Maku's comments changes no
 answer: Maku reads what it wrote itself. If GitHub no longer has what it wrote, a merge is no answer.
+Deleting Maku's question answers nothing either: the policy then [blocks promotion](#promotion-shadow-to-live) as `history_unread`.
 
 The [correctness-signals design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-26-merge-policy-correctness-signals-design.md)
 also describes sensitive kinds, and late fixes offered as candidates. The gate enforces neither yet.

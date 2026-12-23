@@ -124,7 +124,7 @@ func TestOutcomesAgreeWithTheTally(t *testing.T) {
 	} {
 		t.Run(fx, func(t *testing.T) {
 			got := outcomes(t, fx)
-			got.Numbers, got.Drilled = nil, nil
+			got.Numbers, got.Drilled, got.Alone = nil, nil, nil
 			got.Unattended, got.Silent, got.Wrong = Unattended{}, nil, nil // not the script's: TestTheOutcomeRateCountsOnlyWhatNobodyDecided
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("got  %+v\nwant %+v", got, want)
@@ -1263,7 +1263,7 @@ func TestOutcomes(t *testing.T) {
 			if !slices.Equal(got.Wrong, tc.wrong) {
 				t.Fatalf("wrong calls %+v, want %+v", got.Wrong, tc.wrong)
 			}
-			got.Numbers, got.Drilled, got.Wrong, got.Silent = nil, nil, nil, nil
+			got.Numbers, got.Drilled, got.Wrong, got.Silent, got.Alone = nil, nil, nil, nil, nil
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("got  %+v\nwant %+v", got, want)
 			}

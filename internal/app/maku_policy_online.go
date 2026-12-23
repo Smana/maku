@@ -273,8 +273,11 @@ func countsOf(e *evidence.Evidence) meaning.Counts {
 	c := meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
 		Merged: e.Shadow.MergedUnchanged + e.Shadow.Reverted + e.Shadow.Reported, Closed: e.Shadow.Closed,
 		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill,
-		Alone: e.Outcomes.Alone, Audited: e.Shadow.Audited,
+		Alone: e.Outcomes.Merges, Audited: e.Shadow.Audited,
 		Unread: e.Unread, Refusal: oneLine(e.Refusal)}
+	if n := e.Outcomes.Alone; n != nil { // a factory that predates it: all it merged
+		c.Alone = *n
+	}
 	if e.Wrong != nil {
 		c.RestartedBy = e.Wrong.PullRequest
 	}
@@ -312,7 +315,7 @@ func policyRows(rep evidence.Report) []policyRow {
 			case "live":
 				row.Progress = fmt.Sprintf("%d merged alone, %d quiet", k.Merges, k.Quiet)
 				if m := c.Meaning; m != nil && m.Prose && m.Signal == meaning.None {
-					row.Progress = meaning.Audit(k)
+					row.Progress = fmt.Sprintf("%s. %d quiet", meaning.Audit(k), k.Quiet)
 				}
 			case "shadow":
 				row.Progress = shadowProgress(e)

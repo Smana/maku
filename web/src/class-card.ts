@@ -184,8 +184,9 @@ export function progressWords(c: ClassReport): string {
     const quiet = Math.max(0, (e.outcomes?.conclusive ?? 0) - (e.outcomes?.bad ?? 0));
     const m = c.meaning;
     if (m?.prose && m.signal === "none") { // CS4: audited, so the checked and the unchecked are told apart
-      const audited = e.shadow.audited ?? 0, alone = e.outcomes?.alone ?? 0;
-      return `Live. Of ${audited + alone} merged alone: ${audited} audited and agreed, ${alone} unchecked. ${quiet} quiet. ${wrong}.`;
+      // A factory that predates the count sends none: all it merged.
+      const alone = e.outcomes?.alone ?? merges, audited = e.shadow.audited ? ` ${e.shadow.audited} audited and agreed.` : "";
+      return `Live. ${alone} merged alone, unchecked.${audited} ${quiet} quiet. ${wrong}.`;
     }
     const by = !m ? "" : m.signal && m.signal !== "none" ? `, all signal-checked by ${m.signal}`
       : ", unchecked: nothing checks their meaning";
