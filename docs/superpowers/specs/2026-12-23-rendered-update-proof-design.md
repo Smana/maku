@@ -106,6 +106,12 @@ Everything else refuses: any other field, any object added or removed, any sourc
 
 **Unseen** means the version of a source moved and the render does not show what is behind it: a `GitRepository`, or an `OCIRepository` or `HelmRepository` that no rendered `HelmRelease` uses. Guessing "nothing changed" there would be the exact mistake this proof exists to prevent.
 
+**Amendment, 2026-12-23: the proof lists what it cannot see.** Whatever the example cannot fully compare is listed, as a change or in `unseen`, so that the gate refuses it. Nothing is skipped without a word.
+
+- A file that is not YAML by its name, a YAML document without `kind` and a symbolic link (by its target) are compared whole, and listed as `file/File/-/<path>`: the path only, never the content.
+- A changed file the render does not hold, such as one outside the rendered directories, is unseen.
+- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen.
+
 **Sensitive kinds** ([CS5](2026-11-26-merge-policy-correctness-signals-design.md), approved, not built) says that any change to a `ClusterRole` refuses. Under `versions`, a changed version label on a `ClusterRole` passes and any other change to it refuses. When CS5 is built, its rule on rendered output applies to what `versions` does not allow, or it would refuse almost every chart update for a label.
 
 ## D4: who needs a proof
@@ -144,6 +150,8 @@ The list of changed objects is what a later "blame" step would need, to tie a Fl
 
 Rendering stays the repository's own, because layouts differ. The example renders plain Helm releases; cloud-native-ref already renders both sides for its "Rendered manifest diff 📝" comment, and reuses that.
 
+**Amendment, 2026-12-23.** The example is now three files: `render.py` does the rendering, and `rendered_proof.py` compares.
+
 One difference matters: that comment job is **best effort** and passes when a render fails. A proof job must **fail** when either render fails.
 
 ## Failure cases
@@ -151,6 +159,9 @@ One difference matters: that comment job is **best effort** and passes when a re
 | Case | Behaviour |
 |---|---|
 | A chart generates random values at each render (certificates, checksums, dates) | A chart whose inputs did not change is rendered **once**, for both sides, so its random values cannot differ. Found while prototyping: without this, every update of cloud-native-ref would refuse, because of certificates in charts the update does not touch. An update **of** such a chart always waits for a person |
+| A `caBundle`, a `checksum/` annotation or a render timestamp (amended 2026-12-23) | Blanked only where it is generated: the bundle of a webhook configuration, an `APIService` or a CRD's conversion webhook; the annotation under `metadata.annotations`; the timestamp in `metadata.name`. The same text anywhere else is a change |
+| Something the example cannot compare (amended 2026-12-23) | Listed, as above, and the job stays green |
+| A `.yaml` file that is not YAML, or malformed metadata | The job is red: `proof_red` |
 | The chart cannot be fetched | The job is red: `proof_red` |
 | The pull request is updated after the proof ran | The proof names another commit: `proof_unreadable` until the new run reports |
 | The job is re-run | The newest unexpired artifact of the run counts, as for the detector |
