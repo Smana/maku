@@ -884,7 +884,8 @@ maintainer, since no policy could have merged it.
 
 **A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
 it count, and no exception is needed to recover. A merge the policy made alone while it was live follows
-the same rule, at once: `followUpWindow` delays only the outcome figures. 
+the same rule, at once: `followUpWindow` delays only the outcome figures. Reverting a merge older than 180
+days restarts nothing: Maku no longer reads that merge.
 
 **Only a maintainer or the merger App adds, removes or excuses a wrong call.** The maintainer must be
 listed for the repository and still have write access to it. A `factory/` label anyone

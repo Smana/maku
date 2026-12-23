@@ -179,7 +179,8 @@ serves it in shadow after every restart.
   agreed decisions since its last wrong call, and a passed drill. A revert, or a
   maintainer's request for changes on the commit the policy would have merged, restarts the count at once.
   So does a regression or a follow-up fix, for a merge the policy made alone. Every approved merge now records what each shadow policy would have done, so approving early earns
-  evidence too. The `bad_outcome` blocker is gone: `below_minimum` names the wrong call. Counts move on the first read after the upgrade
+  evidence too. The `bad_outcome` blocker is gone: `below_minimum` names the wrong call. Counts move on the first read after the upgrade:
+  a policy that `bad_outcome` blocked may become eligible at once, and a person must still promote it
   ([what counts]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}})).
 - **Only a maintainer or the merger App adds, removes or excuses a wrong call**, for the promotion count and
   the breaker. Anyone else's `factory/` label, dismissed review or late edit of a revert changes nothing. When GitHub
