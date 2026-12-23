@@ -336,12 +336,17 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 				b = max(b, releaseAgeWaitMax)
 			}
 		}
+		waiting := d.Matched // the policy whose check is pending; a required check names none
+		if waiting == "" && !byDiff {
+			waiting = t.Spec.PredictedClass
+		}
+		judged := policy.class(r.repo(cfg, t), waiting)
 		if b > 0 && d.Reason != reasonIntegrationPending && t.Status.PhaseSince != nil && r.Now().Sub(t.Status.PhaseSince.Time) >= b {
 			// #182: a check that never reports (a typo in a holdout, a workflow not set up) must not
-			// hold the task silently. Nothing merged: the hand-off says what is missing.
+			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
 			t.Status.PullRequest.HeadSHA = pr.HeadSHA
 			waited := r.Now().Sub(t.Status.PhaseSince.Time) // before to: it restarts PhaseSince
-			ev := narrate.ChecksNeverReported(t, waited, unreported(in, gateOf(r.repo(cfg, t), t.Spec.PredictedClass)))
+			ev := narrate.ChecksNeverReported(t, waited, unreported(in, judged))
 			r.to(t, v1alpha1.PhaseAwaitingHuman, "ci_wait_expired")
 			narrateOn(t, pr.Number, ev)
 			return nil

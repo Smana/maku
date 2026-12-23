@@ -257,6 +257,8 @@ version its promotion took live.
 - **Two shadow policies on one pull request both earn evidence.** Each records its own version
   (`resolved=`), so a pull request merged unchanged counts for both. Before, it counted only for the
   strictest one. Records already posted do not change.
+- **`ci_wait_expired` names the right check.** The comment lists the missing checks of the policy that
+  waited. Before, it could list none.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

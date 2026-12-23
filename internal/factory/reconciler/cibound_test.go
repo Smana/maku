@@ -51,6 +51,26 @@ func TestAPendingRequiredCheckIsBounded(t *testing.T) {
 	}
 }
 
+// The hand-off names the checks of the policy that waited, whatever the task's label predicted and
+// wherever the policy is written.
+func TestAnExpiredWaitNamesThePolicysCheck(t *testing.T) {
+	for name, authority := range map[string]bool{"central": false, "repository": true} {
+		t.Run(name, func(t *testing.T) {
+			docs := config.Class{Live: true, AllowedFiles: []string{`^.+\.md$`}, HoldoutChecks: []string{"Never reported"}}
+			g := reviewedRig(t, map[string]config.Class{"docs": docs}, authority)
+			g.r.Cfg.Current().Repositories[0].Merge.AwaitingCIFor = &config.Duration{Duration: 24 * time.Hour}
+			g.setPhaseSince(t, "3buqdlot", now.Add(-24*time.Hour))
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != "ci_wait_expired" {
+				t.Fatalf("%s %s, want AwaitingHuman ci_wait_expired", tk.Status.Phase, tk.Status.Reason)
+			}
+			if got := g.f.Comments(12); !contains(got, "checks that had not reported as completed: Never reported. ") {
+				t.Fatalf("the hand-off names the policy's check: %q", got)
+			}
+		})
+	}
+}
+
 // The hand-off is once: a later pass finds the task in AwaitingHuman and posts nothing more, and
 // the comment says how long the wait was, on the reconciler's clock.
 func TestTheExpiredWaitIsHandedOffOnce(t *testing.T) {
