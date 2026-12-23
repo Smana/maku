@@ -57,6 +57,9 @@ def count(ex):
                              "user": {"login": by[0].get("by") or "factory[bot]"}, "body": "\n\n".join(
                                  f"<!-- agent-factory-decision head={r['head']} class={r.get('policy') or 'docs'} decision={r['decision']} "
                                  f"files=1/0 at={r['at']} proof=passed -->" for r in by)})
+        comments += [{"id": len(comments) + i, "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": p["merged"],
+                      "user": {"login": "factory[bot]"}, "body": f"x\n\n<!-- agent-factory scope=x event=follow-up-{later} -->"}
+                     for i, later in enumerate(p.get("followUps") or [])]
         reviews[n] = [{"user": rest(r["by"]), "state": state, "commit_id": r["head"], "submitted_at": r["at"]}
                       for key, state in (("requests", "CHANGES_REQUESTED"), ("approvals", "APPROVED")) for r in p.get(key) or [] if not r.get("dismissed")]
         merged[n] = {"merged_by": rest(p["by"]) if p.get("by") else None}

@@ -44,6 +44,8 @@ WOULD_CLASS = re.compile(r"would auto-merge: `([a-z0-9-]+)`")
 # As revertLine in internal/factory/evidence: scripts/testdata/reverts/bodies.json holds the cases of both.
 REVERT_LINE = re.compile(r"^ *Reverts ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)", re.M)
 VERDICT = re.compile(r"^<!-- agent-factory scope=[^ ]* event=monitor-[0-9]+ verdict=([a-z]+)", re.M)
+# The factory's comment on a merge that names a later fix of it (evidence.NarratedFollowUps).
+FOLLOW_UP = re.compile(r"^<!-- agent-factory scope=[^ ]* event=follow-up-([0-9]+) -->", re.M)
 REVERT_OF = "factory/revert-of:#"
 FOLLOW_UP_OF = "factory/follow-up-of:#"
 REGRESSION = "factory/monitor:regression"
@@ -353,6 +355,12 @@ def summarise(repo, pulls, by_number, people, reviews, src):
         for policy in auto_merged(prs[n]) + [policy for body in by_number.get(n, []) for _, policy, kind, reason in RECORD.findall(body)
                                              if (kind, reason) in WOULD_MERGE]:
             row(policy)["wrong"] = None
+    # Nor does a follow-up say it is one, when the removal of its label is unread (evidence.hidden).
+    for n, p in prs.items():
+        for later in {int(later) for body in by_number.get(n, []) for later in FOLLOW_UP.findall(body)} & unread:
+            if p["merged_at"] and prs[later]["merged_at"] and f"{FOLLOW_UP_OF}{n}" not in labels(prs[later]):
+                for policy in auto_merged(p):
+                    row(policy)["wrong"] = None
     hides_all = any(prs[n]["merged_at"] and (prs[n]["may_revert"] or any(name.startswith(REVERT_OF) for name in labels(prs[n]))) for n in unread)
     for r in policies.values():
         if hides_all:

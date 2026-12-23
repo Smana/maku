@@ -1191,25 +1191,22 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
 		}
 	}
-	var hidden []int // whose unread label changes may hide a wrong call of a merge the policy made alone
+	var hiding []int
 	for _, p := range merges {
-		alone := p.labelled(labelAutoMerged + c.name)
-		if alone && p.EventsCut {
-			hidden = append(hidden, p.Number)
-		}
-		for _, later := range NarratedFollowUps(p, l.Factory) {
-			f, ok := cache.known(later)
-			if !ok {
-				var err error
-				if f, err = src.Record(ctx, later); err != nil {
-					return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
-				}
+		ns, err := hidden(p, c.name, l.Factory, func(n int) (PR, error) {
+			if f, ok := cache.known(n); ok {
+				return f, nil
+			}
+			f, err := src.Record(ctx, n)
+			if err == nil {
 				cache.add(f)
 			}
-			if alone && f.merged() && f.EventsCut && !f.labelled(fmt.Sprintf("%s%d", labelFollowUpOf, p.Number)) {
-				hidden = append(hidden, later)
-			}
+			return f, err
+		})
+		if err != nil {
+			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
 		}
+		hiding = append(hiding, ns...)
 	}
 	for n := range seen {
 		if at, _ := cache.get(n); !at.IsZero() {
@@ -1220,12 +1217,33 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 		l.Bots = c.resolved.Author.Adopt.Logins
 	}
 	sh := ShadowUnder(judged, reverts, c.name, repo, c.resolved, known, l)
-	sh.Unread = append(sh.Unread, hidden...)
+	sh.Unread = append(sh.Unread, hiding...)
 	out := Outcomes(merges, reverts, followed, c.name, repo, l, now, c.window)
 	if !c.served { // its adopted logins are unknown, so a bot's unjudged merge could be handed over
 		out.Silent = nil
 	}
 	return Evaluate(sh, out, reverts, repo, c.minimum, drilled, now), nil
+}
+
+// hidden are the pull requests whose unread label changes may hide a wrong call of class's merge p: p
+// itself, and the follow-ups the factory's comments name, each read by followUp. Only a merge the policy
+// made alone has one to hide. summarise in scripts/public-record.py says the same.
+func hidden(p PR, class, factory string, followUp func(number int) (PR, error)) ([]int, error) {
+	alone := p.labelled(labelAutoMerged + class)
+	var out []int
+	if alone && p.EventsCut {
+		out = append(out, p.Number)
+	}
+	for _, later := range NarratedFollowUps(p, factory) {
+		f, err := followUp(later)
+		if err != nil {
+			return nil, err
+		}
+		if alone && f.merged() && f.EventsCut && !f.labelled(fmt.Sprintf("%s%d", labelFollowUpOf, p.Number)) {
+			out = append(out, later)
+		}
+	}
+	return out, nil
 }
 
 // recordsSince is every record search holds dated on or after the day since, by the filter

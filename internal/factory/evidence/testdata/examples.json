@@ -391,6 +391,30 @@
     "want": {"agreed": 1, "toward": 1, "unread": 1}
   },
   {
+    "name": "a follow-up whose label was removed under more label events than are read",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "labels": ["factory/auto-merged:docs"], "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "followUps": [2]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [], "cut": true}
+    ],
+    "want": {"unread": 1}
+  },
+  {
+    "name": "a follow-up whose label is still there under more label events than are read",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "labels": ["factory/auto-merged:docs"], "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "followUps": [2]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [], "labels": ["factory/follow-up-of:#1"], "cut": true}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "the unread follow-up of a merge a person made",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "followUps": [2]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [], "cut": true}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
     "name": "changes requested on a commit GitHub no longer names",
     "pulls": [
       {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:30:00Z", "head": null, "by": "maintainer"}]}

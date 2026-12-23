@@ -853,6 +853,7 @@ func TestSharedExamples(t *testing.T) {
 			Labels                       []string
 			Records, Requests, Approvals []event
 			Events                       []event
+			FollowUps                    []int // the pull requests the factory's comments call one of it
 			Cut                          bool
 		}
 		Reverts []struct {
@@ -909,6 +910,10 @@ func TestSharedExamples(t *testing.T) {
 					}
 					pr.Comments = append(pr.Comments, c)
 				}
+				for _, later := range p.FollowUps {
+					pr.Comments = append(pr.Comments, Comment{Author: Actor{Login: people.Factory}, CreatedAt: p.Merged,
+						Body: fmt.Sprintf("x\n\n<!-- agent-factory scope=x event=follow-up-%d -->", later)})
+				}
 				for _, r := range p.Approvals {
 					pr.Approvals = append(pr.Approvals, Approval{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At})
 				}
@@ -957,6 +962,15 @@ func TestSharedExamples(t *testing.T) {
 				}
 			}
 			sh := ShadowUnder(prs, rs, "docs", repo, cl, nil, people)
+			for _, p := range merges {
+				ns, err := hidden(p, "docs", people.Factory, func(n int) (PR, error) {
+					return prs[slices.IndexFunc(prs, func(q PR) bool { return q.Number == n })], nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				sh.Unread = append(sh.Unread, ns...)
+			}
 			e := Evaluate(sh, Outcomes(merges, rs, followed, "docs", repo, people, at(30, 0), 168*time.Hour), rs, repo, 5, true, time.Time{})
 			got := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d unread %d", sh.MergedUnchanged, sh.Changed, sh.Closed, e.Bad, e.Clean, len(e.Unread))
 			want := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d unread %d", ex.Want.Agreed, ex.Want.Changed, ex.Want.Closed, ex.Want.Wrong, ex.Want.Toward, ex.Want.Unread)
