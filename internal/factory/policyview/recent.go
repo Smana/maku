@@ -50,9 +50,12 @@ type RecentDecision struct {
 
 // Recent is a repository's recorded decisions, newest first.
 type Recent struct {
-	Repository   string           `json:"repository"`
-	Since        string           `json:"since"`
-	Decisions    []RecentDecision `json:"decisions"`
+	Repository string           `json:"repository"`
+	Since      string           `json:"since"`
+	Decisions  []RecentDecision `json:"decisions"`
+	// Unread are the pull requests with a comment that cannot be read (evidence.PR's CommentsCut): a
+	// decision of theirs may be missing.
+	Unread       []int `json:"unread,omitempty"`
 	pullRequests []evidence.PR
 }
 
@@ -61,20 +64,20 @@ type Recent struct {
 func ReadRecent(repository, since, factory string, prs []evidence.PR) Recent {
 	out := Recent{Repository: repository, Since: since, Decisions: []RecentDecision{}, pullRequests: prs}
 	for _, pr := range prs {
+		if pr.CommentsCut {
+			out.Unread = append(out.Unread, pr.Number)
+		}
 		for _, comment := range pr.Comments {
 			if !sameFactory(comment.Author.Login, factory) {
 				continue
 			}
 			for _, match := range record.FindAllStringSubmatch(comment.Body, -1) {
-				d := RecentDecision{At: comment.CreatedAt, PullRequest: pr.Number, Head: match[1], Outcome: match[3],
+				rows := fields(match[5])
+				d := RecentDecision{At: decidedAt(rows, comment.CreatedAt), PullRequest: pr.Number, Head: match[1], Outcome: match[3],
 					Policy: match[2], Reason: match[4], CommentURL: fmt.Sprintf("https://github.com/%s/pull/%d", repository, pr.Number)}
-				fields := map[string]string{}
-				for _, f := range field.FindAllStringSubmatch(match[5], -1) {
-					fields[f[1]] = f[2]
-				}
-				d.Rows = recentRows(fields)
-				d.Considered = fields["considered"]
-				d.Signal = fields["signal"]
+				d.Rows = recentRows(rows)
+				d.Considered = rows["considered"]
+				d.Signal = rows["signal"]
 				out.Decisions = append(out.Decisions, d)
 			}
 		}

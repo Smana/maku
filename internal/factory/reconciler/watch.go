@@ -730,10 +730,10 @@ func (r *Reconciler) thread(ctx context.Context, t *v1alpha1.Task, pr forge.PR) 
 }
 
 // postedAt is when the factory posted the comment carrying key's marker, if thread still has it.
-func (r *Reconciler) postedAt(cfg *config.Config, t *v1alpha1.Task, thread []forge.Comment, key string) (time.Time, bool) {
+func (r *Reconciler) postedAt(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, thread []forge.Comment, key string) (time.Time, bool) {
 	marker := narrate.Marker(t.Name, key)
 	for _, c := range thread {
-		if forge.SameLogin(c.Author, cfg.FactoryLogin) && strings.Contains(c.Body, marker) {
+		if r.narrator(ctx, cfg).Wrote(ctx, c, func(body string) bool { return strings.Contains(body, marker) }) {
 			return c.At, true
 		}
 	}
@@ -776,7 +776,7 @@ func (r *Reconciler) remind(ctx context.Context, cfg *config.Config, t *v1alpha1
 		}
 	} else {
 		reminder := narrate.Reminder(t, r.repo(cfg, t).Maintainers, since, approved)
-		posted, ok := r.postedAt(cfg, t, thread, reminder.Key)
+		posted, ok := r.postedAt(ctx, cfg, t, thread, reminder.Key)
 		if approved || waited < StaleAfter || !ok || r.Now().Sub(posted) < reminderNotice {
 			narrateLater(t, reminder)
 			return nil

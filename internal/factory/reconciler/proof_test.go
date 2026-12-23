@@ -351,7 +351,7 @@ func TestNoProofNoRecord(t *testing.T) {
 			var got string
 			for line := range strings.Lines(strings.Join(g.f.Comments(30), "\n")) {
 				if strings.HasPrefix(line, "<!-- agent-factory-decision ") {
-					got += strings.TrimSpace(line)
+					got += strings.Replace(strings.TrimSpace(line), " at=2026-09-27T10:00:00Z", "", 1) // when, on every record
 				}
 			}
 			if want := head + c.record + " -->"; got != want {

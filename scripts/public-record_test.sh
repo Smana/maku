@@ -25,7 +25,7 @@ pr() {
 # comment ID ISSUE AUTHOR BODY
 comment() {
   jq -n --argjson id "$1" --arg i "https://api.github.com/repos/o/r/issues/$2" --arg u "$3" --arg b "$4" \
-    '{id: $id, issue_url: $i, user: {login: $u}, created_at: "2026-10-06T00:00:00Z", body: $b}'
+    '{id: $id, node_id: "IC_\($id)", issue_url: $i, user: {login: $u}, created_at: "2026-10-06T00:00:00Z", body: $b}'
 }
 decision() { printf '<!-- agent-factory-decision head=%s class=%s decision=%s -->' "$@"; }
 shadow() { decision "$1" "$2" shadow:shadow_would_arm; }
@@ -133,6 +133,8 @@ review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"login": "
 early=2026-10-05T23:59:00Z
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
+# nobody edited a comment
+[[ "\$*" == *"node(id:"* ]] && { jq -n '{data: ([range(50) | {key: "c\(.)", value: {lastEditedAt: null, editor: null}}] | from_entries)}'; exit; }
 [ "\$2" = graphql ] && { cat "$tmp/history.json"; exit; }
 case "\$3" in
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
@@ -269,15 +271,18 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
 
-# The shared examples: the same pull requests give the same counts in Go. A wrong call nobody can rule out is null.
+# The shared examples: the same pull requests give the same counts in Go, with a comment per decision
+# and with one comment kept up to date. A wrong call nobody can rule out is null.
 examples=internal/factory/evidence/testdata/examples.json
+for mode in separate folded; do
 i=0
 while read -r got; do
   expect "$got" "$(jq -c --argjson i "$i" '.[$i].want | [.agreed // 0, .changed // 0, if .unread then null else .wrong // 0 end]' "$examples")" \
-    "$(jq -r --argjson i "$i" '.[$i].name' "$examples")"
+    "$(jq -r --argjson i "$i" '.[$i].name' "$examples"), $mode"
   i=$((i + 1))
-done < <(python3 scripts/testdata/public-record-examples.py "$examples" 2>/dev/null | jq -c .)
+done < <(python3 scripts/testdata/public-record-examples.py "$examples" "$mode" 2>/dev/null | jq -c .)
 expect "$i" "$(jq length "$examples")" "every shared example is counted"
+done
 
 # The breaker's reader of the same sentence (internal/factory/evidence) runs these cases too.
 python3 -B - <<'PY'

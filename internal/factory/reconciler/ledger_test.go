@@ -333,7 +333,7 @@ func TestTheShadowRecordCarriesItsHead(t *testing.T) {
 // recordHas is whether comment c carries a record whose fields before reviewer= end with tail; a
 // declared class's resolved= (B13) and a held decision's signal= (CS1) may sit between them.
 func recordHas(c, tail string) bool {
-	return regexp.MustCompile(regexp.QuoteMeta(tail) + `( resolved=[0-9a-f]{12})?( signal=[a-z:-]+)? reviewer=`).MatchString(c)
+	return regexp.MustCompile(regexp.QuoteMeta(tail) + `( resolved=[0-9a-f]{12})?( signal=[a-z:-]+)? at=\S+ reviewer=`).MatchString(c)
 }
 
 // AM8: the comment a decision posts carries its record on a line of its own (R-m11), the would-arm,
@@ -409,14 +409,14 @@ func TestTheDecisionCommentCarriesItsRecord(t *testing.T) {
 				}
 			}
 			c := strings.Join(append(g.f.Comments(12), g.f.Comments(7)...), "\n")
-			// W11: but for signal=, the record is byte-identical to the one before correctness signals.
-			if bare := regexp.MustCompile(` signal=\S+`).ReplaceAllString(c, ""); !strings.Contains(bare, want) {
+			// W11: but for signal= and at=, the record is byte-identical to the one before correctness signals.
+			if bare := regexp.MustCompile(` (signal|at)=\S+`).ReplaceAllString(c, ""); !strings.Contains(bare, want) {
 				t.Fatalf("%q\nwant %q", c, want)
 			}
 			if tc.signal == "" && strings.Contains(c, " signal=") {
 				t.Fatalf("a refusal records a signal: %q", c)
 			}
-			if tc.signal != "" && !strings.Contains(c, " signal="+tc.signal+" reviewer=") {
+			if tc.signal != "" && !strings.Contains(c, " signal="+tc.signal+" at=2026-09-27T10:00:00Z reviewer=") {
 				t.Fatalf("want signal=%s before reviewer=: %q", tc.signal, c)
 			}
 			// The same record, as the log line every non-wait decision writes.

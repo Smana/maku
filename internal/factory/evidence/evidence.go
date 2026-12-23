@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 )
 
@@ -40,6 +41,13 @@ type Comment struct {
 	Author    Actor     `json:"author"`
 	CreatedAt time.Time `json:"createdAt"`
 	Body      string    `json:"body"`
+	// Node is its GraphQL id, which its versions are read by.
+	Node string `json:"-"`
+	// EditedAt and Editor are the last edit: zero when nobody edited it, "" for an account that is gone.
+	EditedAt time.Time `json:"-"`
+	Editor   string    `json:"-"`
+	// Unread is SettleComments': what the factory wrote here cannot be read, so Body is empty.
+	Unread bool `json:"-"`
 }
 
 // PR is a pull request in `gh pr list --json number,headRefOid,mergedBy,mergedAt,labels,comments`
@@ -64,7 +72,8 @@ type PR struct {
 	// requests for changes, are unread.
 	LabelEvents []LabelEvent `json:"-"`
 	EventsCut   bool         `json:"-"`
-	// CommentsCut: more comments than are read, so a decision or a follow-up may be missing.
+	// CommentsCut: more comments than are read, or one of the factory's is Unread, so a decision or a
+	// follow-up may be missing.
 	CommentsCut bool `json:"-"`
 }
 
@@ -213,17 +222,21 @@ func drills(reverts []Revert, repo string) map[int]bool {
 	return out
 }
 
-// own are the factory's comments of p matching re, oldest first; the newest is the last. A full
-// configured bot login is compared exactly. The bare login accepted by legacy replay fixtures keeps
-// the old normalized comparison; production configuration always supplies the full bot login.
+// by is whether author is the factory. A full configured bot login is compared exactly. The bare login
+// accepted by legacy replay fixtures keeps the old normalized comparison; production configuration
+// always supplies the full bot login.
+func by(author, factory string) bool {
+	if strings.HasSuffix(factory, "[bot]") {
+		return strings.EqualFold(author, factory)
+	}
+	return login(author) == login(factory)
+}
+
+// own are the factory's comments of p matching re, oldest first; the newest is the last.
 func own(p PR, factory string, re *regexp.Regexp) []Comment {
 	var out []Comment
 	for _, c := range p.Comments {
-		same := strings.EqualFold(c.Author.Login, factory)
-		if !strings.HasSuffix(factory, "[bot]") {
-			same = login(c.Author.Login) == login(factory)
-		}
-		if same && re.MatchString(c.Body) {
+		if by(c.Author.Login, factory) && re.MatchString(c.Body) {
 			out = append(out, c)
 		}
 	}
@@ -235,6 +248,9 @@ type classRecord struct {
 	comment Comment
 	marker  string
 	match   []string
+	// handOff is why the decision went to a person, by the event that carried it: on the deciding
+	// policy's record only.
+	handOff string
 }
 
 // newestRecord is the newest record for class in which the gate judged, wherever it sits in a
@@ -243,9 +259,17 @@ type classRecord struct {
 func newestRecord(p PR, class, factory string) *classRecord {
 	comments := own(p, factory, record)
 	for i := len(comments) - 1; i >= 0; i-- {
-		for _, m := range slices.Backward(record.FindAllStringSubmatch(comments[i].Body, -1)) {
-			if m[2] == class && m[4] != "maintainer_approved" {
-				return &classRecord{comment: comments[i], marker: m[0], match: m}
+		for _, e := range slices.Backward(decision.Entries(comments[i].Body)) {
+			for j, r := range slices.Backward(e.Records) {
+				m := record.FindStringSubmatch(r)
+				if m == nil || m[2] != class || m[4] == "maintainer_approved" {
+					continue
+				}
+				out := &classRecord{comment: comments[i], marker: m[0], match: m}
+				if h := handOff.FindStringSubmatch(e.Event); h != nil && j == 0 {
+					out.handOff = h[1]
+				}
+				return out
 			}
 		}
 	}
@@ -550,6 +574,9 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		if p.CommentsCut || p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0) {
 			t.Unread = append(t.Unread, p.Number)
 		}
+		if p.CommentsCut { // its newest decision may be the one missing: no agreement
+			continue
+		}
 		if !p.merged() {
 			if rec := newestRecord(p, class, l.Factory); p.State == stateClosed && rec.wouldMerge() {
 				ok, _ := version.allows(rec)
@@ -677,10 +704,8 @@ func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 	}
 	m := r.match
 	verdict, reason := m[3], m[4]
-	if first := record.FindStringSubmatch(r.comment.Body); first != nil && first[2] == class {
-		if h := handOff.FindStringSubmatch(r.comment.Body); h != nil {
-			verdict, reason = "human", h[1]
-		}
+	if r.handOff != "" {
+		verdict, reason = "human", r.handOff
 	}
 	if verdict != "human" || !slices.Contains(strictRows, reason) {
 		return

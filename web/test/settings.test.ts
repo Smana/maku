@@ -557,6 +557,15 @@ describe("the decision timeline", () => {
       "/api/policy/repositories/Smana/cloud-native-ref/decisions/9": { repository: "Smana/cloud-native-ref", pullRequest: 9, decisions: [] } }));
     expect(app.textContent).toContain("recorded no decision");
   });
+  it("links a comment it cannot read, and does not say there was no decision", async () => {
+    const app = document.createElement("div");
+    const url = "https://github.com/Smana/cloud-native-ref/pull/9#issuecomment-1";
+    await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref/decisions/9", fakeFetch({
+      "/api/policy/repositories/Smana/cloud-native-ref/decisions/9": { repository: "Smana/cloud-native-ref", pullRequest: 9, decisions: [], unread: [url] } }));
+    expect(app.textContent).toContain("A decision may be missing here");
+    expect(app.textContent).not.toContain("recorded no decision");
+    expect(app.querySelector(`a[href="${url}"]`)).not.toBeNull();
+  });
 });
 
 // The live bug (v0.40.1): the factory read the evidence on the page's request, and the page showed

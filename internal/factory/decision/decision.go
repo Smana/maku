@@ -8,6 +8,7 @@ package decision
 import (
 	"fmt"
 	"strconv"
+	"time"
 )
 
 // Rows are the declared rows' readings. A string row is "ok", "n/a" (the class declares none),
@@ -58,6 +59,8 @@ type Rows struct {
 	// Reuse is "<approved head, 12 hex>:same_files" or ":ci_fix" when a bound maintainer approval
 	// carried to a descendant head; "" otherwise, and then it does not print.
 	Reuse string
+	// At is when the decision was made: a comment kept up to date holds several. Zero prints nothing.
+	At time.Time
 }
 
 // Marker is the hidden one-line record appended to the decision's comment. It is a line of its
@@ -96,6 +99,9 @@ func Marker(head, class, verdict, reason string, r Rows) string {
 	}
 	if r.Reuse != "" {
 		dual += " reuse=" + r.Reuse
+	}
+	if !r.At.IsZero() {
+		dual += " at=" + r.At.UTC().Format(time.RFC3339)
 	}
 	return fmt.Sprintf("<!-- agent-factory-decision head=%s class=%s decision=%s:%s files=%s/%d lines=%s/%d shape=%s holdout=%s oracle=%s age=%s evidence=%s paused=%s capped=%s%s reviewer=%s -->",
 		dash(head), dash(class), dash(verdict), dash(reason), count(r.Files, r.Counted), r.MaxFiles, count(r.Lines, r.Counted), r.MaxLines,

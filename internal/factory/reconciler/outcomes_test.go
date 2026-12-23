@@ -170,6 +170,48 @@ func TestUnreadCommentsHideNoFollowUpFromTheBreaker(t *testing.T) {
 	}
 }
 
+// The breaker reads the factory's word of a follow-up as the factory last wrote it: nobody takes one back
+// or adds one by an edit. One that cannot be read counts against the policy.
+func TestTheBreakerReadsAFollowUpAsTheFactoryWroteIt(t *testing.T) {
+	const follow, factory = "<!-- agent-factory scope=x event=follow-up-41 -->", "ogenki-agent-factory[bot]"
+	for name, tc := range map[string]struct {
+		posted string
+		edits  [][2]string // login, text
+		lose   bool
+		paused bool
+	}{
+		"never edited":                           {posted: follow, paused: true},
+		"edited by the factory":                  {posted: "x", edits: [][2]string{{factory, follow}}, paused: true},
+		"taken out by an outsider":               {posted: follow, edits: [][2]string{{"mallory", "x"}}, paused: true},
+		"written by an outsider":                 {posted: "x", edits: [][2]string{{"mallory", follow}}},
+		"by an outsider, then by the factory":    {posted: follow, edits: [][2]string{{"mallory", follow}, {factory, "x"}}},
+		"by an outsider, its history unreadable": {posted: "x", edits: [][2]string{{"mallory", "y"}}, lose: true, paused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := declaredRig(t)
+			g.r.Cfg.Current().FactoryLogin = factory
+			followUpBreaker(g)
+			g.f.SetPR(forge.PR{Number: 40, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{MergedLabel("dead-links")}})
+			g.f.SetPR(forge.PR{Number: 41, State: "MERGED", MergedAt: now.Add(-24 * time.Hour)})
+			// An outsider took the label off, so only the comment names the follow-up.
+			g.f.SetEvents(41, forge.LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: FollowUpOfLabel(40), At: now.Add(-23 * time.Hour)},
+				forge.LabelEvent{Actor: "mallory", Label: FollowUpOfLabel(40), At: now.Add(-22 * time.Hour), Removed: true})
+			g.f.SetComments(40, forge.Comment{ID: 900, NodeID: "IC_900", Author: factory, Body: tc.posted, At: now.Add(-24 * time.Hour)})
+			for _, e := range tc.edits {
+				if err := g.f.EditCommentAs(e[0], 900, e[1]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.lose {
+				g.f.LoseCommentVersions("IC_900")
+			}
+			if tk := g.reconcile(t, "3buqdlot", 1); (tk.Status.Reason == "class_paused") != tc.paused {
+				t.Fatalf("%s %s, want paused %v", tk.Status.Phase, tk.Status.Reason, tc.paused)
+			}
+		})
+	}
+}
+
 func followUpBreaker(g *rig) {
 	g.r.Cfg.Current().Repositories[0].Merge.Breaker = config.Breaker{Window: 10, MaxReverts: 1, MaxFollowUps: 1}
 }

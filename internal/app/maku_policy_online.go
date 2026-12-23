@@ -179,6 +179,9 @@ func printRecent(out interface{ Write([]byte) (int, error) }, recent policyview.
 	for _, d := range recent.Decisions {
 		_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\n", d.PullRequest, d.Outcome+":"+d.Reason, d.Policy, recentMeasurement(d.Rows), d.At.Format("2006-01-02 15:04 UTC"))
 	}
+	for _, n := range recent.Unread {
+		_, _ = fmt.Fprintf(w, "#%d\tunread\t-\tsome of its comments cannot be read\t-\n", n)
+	}
 	return w.Flush()
 }
 
@@ -192,6 +195,9 @@ func recentMeasurement(rows policyview.DecisionRows) string {
 func printTimeline(out interface{ Write([]byte) (int, error) }, timeline policyview.Timeline) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "WHEN\tHEAD\tPOLICY\tDECISION\tDETAIL")
+	for _, url := range timeline.Unread {
+		_, _ = fmt.Fprintf(w, "-\t-\t-\tunread\tsomebody edited this comment, and what the factory wrote cannot be read: %s\n", url)
+	}
 	for _, d := range timeline.Decisions {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s:%s\t%s\n", d.At.Format("2006-01-02 15:04 UTC"), d.Head, d.Class, d.Verdict, d.Reason, d.CommentURL)
 		for _, line := range explainLines(d, timeline.Meanings) {

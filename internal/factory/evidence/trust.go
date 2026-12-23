@@ -151,14 +151,21 @@ func SettleReverts(ctx context.Context, rc *config.Repository, reverts []Revert,
 // trustedText is the newest text of r that was merged, or written since by someone Trusted; false when
 // vs no longer holds it.
 func trustedText(ctx context.Context, rc *config.Repository, r *Revert, vs []BodyVersion, canWrite CanWrite) (string, bool, error) {
+	return newestText(vs, func(v BodyVersion) (bool, error) {
+		if !v.At.After(r.MergedAt) {
+			return true, nil
+		}
+		return Trusted(ctx, rc, v.Editor, canWrite)
+	})
+}
+
+// newestText is the newest of vs that counts; false when none does, or GitHub no longer has its text.
+func newestText(vs []BodyVersion, counts func(BodyVersion) (bool, error)) (string, bool, error) {
 	slices.SortStableFunc(vs, func(a, b BodyVersion) int { return b.At.Compare(a.At) }) // newest first
 	for _, v := range vs {
-		ok := !v.At.After(r.MergedAt)
-		if !ok {
-			var err error
-			if ok, err = Trusted(ctx, rc, v.Editor, canWrite); err != nil {
-				return "", false, err
-			}
+		ok, err := counts(v)
+		if err != nil {
+			return "", false, err
 		}
 		if ok && v.Gone {
 			return "", false, nil
@@ -170,12 +177,40 @@ func trustedText(ctx context.Context, rc *config.Repository, r *Revert, vs []Bod
 	return "", false, nil
 }
 
+// SettleComments is p with each comment of the factory as the factory last wrote it: anyone with write
+// access, an agent's run included, can edit one, and a record written there is nobody's decision. versions
+// is read only for one whose last editor is somebody else, a maintainer included. When it no longer holds
+// what the factory wrote, the comment is Unread, with no text, and p.CommentsCut is set. The only error is
+// ctx's.
+func SettleComments(ctx context.Context, p PR, factory string, versions func(ctx context.Context, node string) ([]BodyVersion, error)) (PR, error) {
+	p.Comments = slices.Clone(p.Comments)
+	for i := range p.Comments {
+		c := &p.Comments[i]
+		if factory == "" || c.EditedAt.IsZero() || !by(c.Author.Login, factory) || by(c.Editor, factory) {
+			continue
+		}
+		vs, err := versions(ctx, c.Node)
+		if ctx.Err() != nil {
+			return PR{}, ctx.Err()
+		}
+		text, found := "", false
+		if err == nil {
+			text, found, _ = newestText(vs, func(v BodyVersion) (bool, error) { return by(v.Editor, factory), nil })
+		}
+		c.Body, c.Unread = text, !found
+		p.CommentsCut = p.CommentsCut || c.Unread
+	}
+	return p, nil
+}
+
 // settled is a Source whose pull requests read as maintainers and the merger left them: their labels,
-// and their requests for changes, which only such a dismissal withdraws.
+// and their requests for changes, which only such a dismissal withdraws. The factory's comments read as it
+// left them.
 type settled struct {
 	Source
 	rc       *config.Repository
 	canWrite CanWrite
+	factory  string
 }
 
 func (s settled) MergedRecords(ctx context.Context, filter string) ([]PR, error) {
@@ -199,19 +234,27 @@ func (s settled) Record(ctx context.Context, number int) (PR, error) {
 	if err != nil {
 		return PR{}, err
 	}
-	return Settle(ctx, s.rc, p, s.canWrite)
+	return s.one(ctx, p)
 }
 
 func (s settled) settle(ctx context.Context, prs []PR) ([]PR, error) {
 	out := make([]PR, 0, len(prs))
 	for _, p := range prs {
-		p, err := Settle(ctx, s.rc, p, s.canWrite)
+		p, err := s.one(ctx, p)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+func (s settled) one(ctx context.Context, p PR) (PR, error) {
+	p, err := SettleComments(ctx, p, s.factory, s.CommentVersions)
+	if err != nil {
+		return PR{}, err
+	}
+	return Settle(ctx, s.rc, p, s.canWrite)
 }
 
 // Settle is p as maintainers and the merger left it: its factory labels, and its requests for changes

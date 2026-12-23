@@ -5,6 +5,7 @@
 package forgetest
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1" //nolint:gosec // git's blob id is SHA-1: the fake computes it as GitHub does
 	"crypto/sha256"
@@ -124,9 +125,11 @@ type Fake struct {
 	repoInfoErr      error
 	perms            map[string]string // Permission's answer by lower-case login; absent is "none"
 	permErr          error
-	edits            map[string][]forge.ContentEdit // ContentEdits' answer by node id; absent is never edited
-	editsCut         map[string]bool                // ContentEdits on the node reports its page cap
-	deleted          map[int]bool                   // issues DeleteIssue removed: IssueGone, and writes refused 404
+	edits            map[string][]forge.ContentEdit    // ContentEdits' answer by node id; absent is never edited
+	versions         map[string][]evidence.BodyVersion // a comment's texts by node id, newest first
+	versionsGone     map[string]bool
+	editsCut         map[string]bool // ContentEdits on the node reports its page cap
+	deleted          map[int]bool    // issues DeleteIssue removed: IssueGone, and writes refused 404
 }
 
 // SetEdits sets the recorded edits of node's body, newest first, as ContentEdits returns them.
@@ -403,24 +406,68 @@ func (f *Fake) CommentWithID(_ context.Context, n int, body string) (int64, erro
 		return 0, &forge.PermanentError{Status: 404, Err: fmt.Errorf("issue %d was deleted", n)}
 	}
 	f.nextID++
-	f.comments[n] = append(f.comments[n], forge.Comment{ID: f.nextID, Author: f.author(), Body: body, At: now})
+	c := forge.Comment{ID: f.nextID, NodeID: fmt.Sprintf("IC_%d", f.nextID), Author: f.author(), Body: body, At: now}
+	f.comments[n] = append(f.comments[n], c)
 	return f.nextID, nil
 }
 
 // EditComment implements the forge's EditComment, changing only the matching comment's body.
 func (f *Fake) EditComment(_ context.Context, id int64, body string) error {
+	return f.EditCommentAs(f.author(), id, body)
+}
+
+// EditCommentAs is an edit by login: anyone with write access can edit any comment.
+func (f *Fake) EditCommentAs(login string, id int64, body string) error {
+	now := f.now()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, cs := range f.comments {
 		for i := range cs {
 			if cs[i].ID == id {
-				cs[i].Body = body
-				cs[i].Edited = true
+				node := cmp.Or(cs[i].NodeID, fmt.Sprintf("IC_%d", id))
+				if f.versions == nil {
+					f.versions = map[string][]evidence.BodyVersion{}
+				}
+				if len(f.versions[node]) == 0 { // GitHub keeps the first text from the first edit on
+					f.versions[node] = []evidence.BodyVersion{{At: cs[i].At, Editor: cs[i].Author, Text: cs[i].Body}}
+				}
+				f.versions[node] = append([]evidence.BodyVersion{{At: now, Editor: login, Text: body}}, f.versions[node]...)
+				cs[i].NodeID, cs[i].Body, cs[i].Edited = node, body, true
 				return nil
 			}
 		}
 	}
 	return fmt.Errorf("comment %d not found", id)
+}
+
+// CommentVersions implements the forge's CommentVersions: newest first. A comment nobody edited has none.
+func (f *Fake) CommentVersions(_ context.Context, node string) ([]evidence.BodyVersion, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.versionsGone[node] {
+		return nil, errors.New("forge: fake: the comment's history is unread")
+	}
+	return slices.Clone(f.versions[node]), nil
+}
+
+// LoseCommentVersions makes CommentVersions fail on node.
+func (f *Fake) LoseCommentVersions(node string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.versionsGone == nil {
+		f.versionsGone = map[string]bool{}
+	}
+	f.versionsGone[node] = true
+}
+
+// CommentEditor implements the forge's CommentEditor.
+func (f *Fake) CommentEditor(_ context.Context, node string) (string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if vs := f.versions[node]; len(vs) > 0 {
+		return vs[0].Editor, vs[0].At, nil
+	}
+	return "", time.Time{}, nil
 }
 
 // RecentComments implements the forge's RecentComments: the newest 50, newest first.
@@ -1505,7 +1552,11 @@ func (f *Fake) Record(_ context.Context, n int) (evidence.PR, error) {
 		out.Labels = append(out.Labels, evidence.Label{Name: l})
 	}
 	for _, c := range f.comments[n] {
-		out.Comments = append(out.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body})
+		e := evidence.Comment{Node: c.NodeID, Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body}
+		if vs := f.versions[c.NodeID]; len(vs) > 0 {
+			e.EditedAt, e.Editor = vs[0].At, vs[0].Editor
+		}
+		out.Comments = append(out.Comments, e)
 	}
 	return out, nil
 }

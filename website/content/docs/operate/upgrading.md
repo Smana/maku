@@ -221,6 +221,15 @@ In this order:
 - **The judge's cost has its own line.** It was part of `implement`. The new harness images report the tokens the judge
   used, and the factory prices them, so a task's `judge` stage now carries a cost and its total does not change. Upgrade
   the broker, the factory and the harness images together. With any of them older, the cost stays in `implement`.
+- **A pull request keeps one merge decision comment.** The factory edits its newest one instead of
+  posting one per commit. It posts a new one when a person becomes needed, is needed for another reason, or is needed again after another run.
+  The older decisions stay in it, folded. A script of yours that reads `agent-factory-decision` records
+  must read every record at the start of a line, and take a policy's last one. Each now carries `at=`, when
+  it was decided: do not date a record by the comment's last edit. Comments written before the upgrade stay valid evidence.
+  **A downgrade misreads these comments**: an older factory takes the first decision of a comment, now the oldest one, so
+  after a downgrade do not promote a policy on its evidence.
+- **A comment of the factory counts as the factory last wrote it.** A decision or an outcome that anybody else
+  edited into one no longer counts, and one edited out of it does.
 - **`maku install --print` keeps the shipped `docs-links` policy.** It used to write its own, without the
   shipped line cap and with 20 agreed decisions to promote instead of 5. An existing install keeps what
   it has. To move to the shipped one: delete the `MergePolicy` `docs-links` first, then remove

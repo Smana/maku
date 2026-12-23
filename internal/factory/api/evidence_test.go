@@ -254,6 +254,9 @@ func (hangingSearch) Record(context.Context, int) (evidence.PR, error) { return 
 func (hangingSearch) BodyVersions(context.Context, int) ([]evidence.BodyVersion, error) {
 	return nil, nil
 }
+func (hangingSearch) CommentVersions(context.Context, string) ([]evidence.BodyVersion, error) {
+	return nil, nil
+}
 func (hangingSearch) RevertRecords(ctx context.Context) ([]evidence.Revert, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()

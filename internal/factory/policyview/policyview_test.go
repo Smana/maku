@@ -105,11 +105,32 @@ func comment(id int64, author, at, body string) Comment {
 	return Comment{ID: id, Author: author, At: ts, Body: body}
 }
 
+// A comment kept up to date holds several decisions: each is a row, at its own time and with its own
+// event's reason, whatever the comment's.
+func TestDecisionsTimelineOfACommentKeptUpToDate(t *testing.T) {
+	rec := func(head, dec, at string) string {
+		return "<!-- agent-factory-decision head=" + head + " class=docs decision=" + dec + " files=1/3 lines=2/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=- capped=- at=" + at + " reviewer=none -->"
+	}
+	body := "Merged.\n\n<details><summary>Earlier decisions</summary>\n\n- one\n" + rec("a24", "arm:armed", "2026-10-01T08:00:00Z") + "\n" +
+		"<!-- agent-factory scope=task event=human-not_mergeable-1 -->\n\n</details>\n\n" + rec("a25", "arm:armed", "2026-10-02T09:00:00Z") + "\n\n" +
+		rec("a25", "shadow:shadow_would_arm", "2026-10-02T09:00:00Z") + "\n\n<!-- agent-factory scope=task event=armed-1 -->"
+	tl := Decisions("o/r", 24, "bot", []Comment{comment(1, "bot", "2026-10-01T08:00:01Z", body)})
+	if len(tl.Decisions) != 2 {
+		t.Fatalf("%+v", tl.Decisions)
+	}
+	first, last := tl.Decisions[0], tl.Decisions[1]
+	if first.Head != "a24" || first.Verdict != "human" || first.Reason != "not_mergeable" || first.At.Day() != 1 ||
+		last.Head != "a25" || last.Verdict != "arm" || last.Reason != "armed" || last.At.Day() != 2 {
+		t.Fatalf("%+v\n%+v", first, last)
+	}
+}
+
 // A decision's timeline: each stage before the deciding one passed, that one refused, the rest
 // not reached; an arm passes them all; someone else's record is not the factory's.
 func TestDecisionsTimeline(t *testing.T) {
-	refused := "x\n\n<!-- agent-factory scope=task event=human-patch_too_large-2 head=a24 -->\n\n<!-- agent-factory-decision head=a24 class=docs-links " +
-		"decision=human:patch_too_large files=1/3 lines=30/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=- capped=- reviewer=glm-5.3 -->"
+	refused := "x\n\n<!-- agent-factory-decision head=a24 class=docs-links " +
+		"decision=human:patch_too_large files=1/3 lines=30/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=- capped=- reviewer=glm-5.3 -->\n\n" +
+		"<!-- agent-factory scope=task event=human-patch_too_large-2 head=a24 -->"
 	shadow := "<!-- agent-factory-decision head=a25 class=docs-links decision=shadow:shadow_would_arm files=1/3 lines=2/20 shape=ok " +
 		"holdout=ok oracle=n/a age=n/a evidence=ok paused=false capped=false policy=0123456789ab dual=agree reviewer=glm-5.3 -->"
 	tl := Decisions("Smana/cloud-native-ref", 24, "ogenki-agent-factory[bot]", []Comment{

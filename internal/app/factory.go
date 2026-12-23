@@ -887,13 +887,17 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			if !ok || c.gh == nil {
 				return nil, false
 			}
-			return commentReader(c.gh), true
+			return commentReader(c.gh, live.Current().FactoryLogin), true
 		}, RecentReader: func(ctx context.Context, repo, filter string) ([]evidence.PR, error) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {
 				return nil, evidence.ErrUnknownRepository
 			}
-			return evidenceSource{c.gh}.MergedRecords(ctx, filter)
+			prs, err := c.gh.MergedRecords(ctx, filter)
+			for i := 0; i < len(prs) && err == nil; i++ {
+				prs[i], err = evidence.SettleComments(ctx, prs[i], live.Current().FactoryLogin, c.gh.CommentVersions)
+			}
+			return prs, err
 		}, BacktestReader: func(repo string) (policyview.BacktestSource, bool) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {
@@ -1652,15 +1656,38 @@ func (e evidenceSource) DefaultBranch(ctx context.Context) (string, error) {
 	return info.DefaultBranch, err
 }
 
-// commentReader is a pull request's 50 newest comments as the decision timeline reads them.
-func commentReader(gh *forge.GitHub) policyview.CommentReader {
-	return func(ctx context.Context, pr int) ([]policyview.Comment, error) {
-		cs, err := gh.RecentComments(ctx, pr)
-		out := make([]policyview.Comment, 0, len(cs))
-		for _, c := range cs {
-			out = append(out, policyview.Comment{ID: c.ID, Author: c.Author, Body: c.Body, At: c.At})
+type timelineForge interface {
+	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
+	Record(ctx context.Context, number int) (evidence.PR, error)
+	CommentVersions(ctx context.Context, node string) ([]evidence.BodyVersion, error)
+}
+
+// commentReader is a pull request's 50 newest comments as the decision timeline reads them, the factory's
+// as it last wrote them. The texts and their editors come from Record: REST names no editor, and its times
+// miss an edit in the second of the post.
+func commentReader(gh timelineForge, factory string) policyview.CommentReader {
+	return func(ctx context.Context, number int) ([]policyview.Comment, error) {
+		cs, err := gh.RecentComments(ctx, number)
+		if err != nil {
+			return nil, err
 		}
-		return out, err
+		ids := map[string]int64{}
+		for _, c := range cs {
+			ids[c.NodeID] = c.ID
+		}
+		pr, err := gh.Record(ctx, number)
+		if err != nil {
+			return nil, err
+		}
+		pr.Comments = slices.DeleteFunc(pr.Comments, func(c evidence.Comment) bool { return ids[c.Node] == 0 })
+		if pr, err = evidence.SettleComments(ctx, pr, factory, gh.CommentVersions); err != nil {
+			return nil, err
+		}
+		out := make([]policyview.Comment, 0, len(pr.Comments))
+		for _, c := range pr.Comments {
+			out = append(out, policyview.Comment{ID: ids[c.Node], Author: c.Author.Login, Body: c.Body, At: c.CreatedAt, Unread: c.Unread})
+		}
+		return out, nil
 	}
 }
 

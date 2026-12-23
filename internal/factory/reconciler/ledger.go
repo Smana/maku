@@ -297,6 +297,9 @@ func (r *Reconciler) unlabelled(ctx context.Context, rc *config.Repository, m *M
 		if p, err = r.gh(ctx).Record(ctx, n); err != nil {
 			return p, false, err
 		}
+		if p, err = evidence.SettleComments(ctx, p, r.Cfg.Current().FactoryLogin, r.gh(ctx).CommentVersions); err != nil {
+			return p, false, err
+		}
 		held, decided, _, err := evidence.TrustedLabel(ctx, rc, p.LabelEvents, label, r.CanWrite)
 		if err != nil || decided || !p.EventsCut {
 			return p, held, err

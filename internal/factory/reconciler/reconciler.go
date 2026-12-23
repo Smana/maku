@@ -110,6 +110,10 @@ type TaskForge interface {
 	Record(ctx context.Context, number int) (evidence.PR, error)
 	// BodyVersions are a pull request's texts, one per edit: what a revert said when it merged.
 	BodyVersions(ctx context.Context, number int) ([]evidence.BodyVersion, error)
+	// CommentEditor and CommentVersions are who edited a comment last, and its texts: the factory's own count
+	// as it last wrote them.
+	CommentEditor(ctx context.Context, node string) (login string, at time.Time, err error)
+	CommentVersions(ctx context.Context, node string) ([]evidence.BodyVersion, error)
 	CreateIssue(ctx context.Context, title, body string, labels []string) (forge.Issue, error)
 	RenderMarkdown(ctx context.Context, text string) (string, error)
 	IssuesLabelled(ctx context.Context, label string) ([]forge.Issue, error)
