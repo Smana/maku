@@ -180,12 +180,17 @@ version its promotion took live.
   If you set `monitoring.prometheusRule.docsURL` to a copy of your own, serve the same paths there.
 - **`links-only` reads the page with a Markdown parser.** A target written with HTML entities or with a
   `..` segment can no longer hide another host or owner, and a sentence in brackets is no longer taken
-  for a link. `.mdx` files no longer qualify: a policy that must cover them needs another shape, or a
-  reviewer. Links in deeply nested lists and targets with parentheses, refused until now, pass.
+  for a link. A target that GitHub and Hugo can read differently may not move
+  ([which ones]({{< relref "/docs/reference/merge-policies.md#selection-from-the-diff" >}})). `.mdx` files no longer
+  qualify: a policy that must cover them needs another shape, or a reviewer. Links in deeply nested lists
+  and targets with parentheses, refused until now, pass.
+- **A relative link may not leave the repository.** Under a `links-only` policy, a relative target whose
+  `../` climb above the repository's root now refuses `class_mismatch`: on GitHub it opens another page of
+  github.com, such as `../../issues` from the README, or another owner's repository. A maintainer merges it.
 - **An external link needs a reviewer to move.** Under a `links-only` policy, a link moved to another page
   of the same external host now merges only when a reviewer approved it, so not in the `quick` workflow
-  ([which moves]({{< relref "/docs/reference/merge-policies.md#link-moves" >}})). Relative links, and a
-  `web.archive.org` copy of the old page, still merge on the check alone.
+  ([which moves]({{< relref "/docs/reference/merge-policies.md#link-moves" >}})). Relative links inside the
+  repository, and a `web.archive.org` copy of the old page, still merge on the check alone.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

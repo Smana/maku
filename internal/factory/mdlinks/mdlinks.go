@@ -42,29 +42,32 @@ type page struct {
 	body    []byte
 }
 
+// found is one target in the page's body.
+type found struct {
+	open int // where its link starts, -1 for a definition's
+	at   int // where the target does, -1 when unknown
+	raw  []byte
+}
+
 // read parses s. A target whose place in the file is unknown (the parser copied it), or that GitHub and
-// Hugo decode differently, stays in the text: a diff that moves it is refused.
+// Hugo may read differently, stays in the text: a diff that moves it is refused.
 func read(s string) page {
 	front, rest := cutFrontMatter(s)
 	p := page{body: []byte(rest)}
 	p.doc = gfm.Parser().Parse(text.NewReader(p.body))
 
-	type found struct {
-		at  int
-		raw []byte
-	}
 	var links []found
-	add := func(dest *[]byte) {
+	add := func(open int, dest *[]byte) {
 		if len(*dest) > 0 {
-			links = append(links, found{offsetIn(p.body, *dest), *dest})
+			links = append(links, found{open, offsetIn(p.body, *dest), *dest})
 		}
 		*dest = nil
 	}
 	var defs []*ast.LinkReferenceDefinition
 	used := map[string]bool{}
-	link := func(dest *[]byte, ref *ast.ReferenceLink) {
+	link := func(n ast.Node, dest *[]byte, ref *ast.ReferenceLink) {
 		if ref == nil {
-			add(dest)
+			add(n.Pos(), dest)
 			return
 		}
 		used[util.ToLinkReference(ref.Value)], *dest = true, nil // the target is the definition's
@@ -73,9 +76,9 @@ func read(s string) page {
 		if entering {
 			switch n := n.(type) {
 			case *ast.Link:
-				link(&n.Destination, n.Reference)
+				link(n, &n.Destination, n.Reference)
 			case *ast.Image:
-				link(&n.Destination, n.Reference)
+				link(n, &n.Destination, n.Reference)
 			case *ast.LinkReferenceDefinition:
 				defs = append(defs, n)
 			}
@@ -85,10 +88,11 @@ func read(s string) page {
 	for _, d := range defs { // the first definition of a label is the one its links use
 		if label := util.ToLinkReference(d.Label); used[label] {
 			used[label] = false
-			add(&d.Destination)
+			add(-1, &d.Destination)
 		}
 	}
 
+	inURL := bareURLs(p, links)
 	slices.SortStableFunc(links, func(a, b found) int { return cmp.Compare(a.at, b.at) })
 	var b strings.Builder
 	b.WriteString(front)
@@ -96,12 +100,16 @@ func read(s string) page {
 	for _, l := range links {
 		target, agreed := decode(l.raw)
 		p.targets = append(p.targets, target)
-		if l.at < 0 || !agreed {
+		if l.at < 0 || !agreed || l.open >= 0 && inURL[l.open] {
 			continue
 		}
 		start, end := l.at, l.at+len(l.raw)
 		if start > 0 && p.body[start-1] == '<' && end < len(p.body) && p.body[end] == '>' {
 			start, end = start-1, end+1
+		}
+		// At the start of its own line, <source> or ---| opens a block for GitHub and is a target for Hugo.
+		if before := bytes.TrimRight(p.body[:start], " \t"); !bytes.HasSuffix(before, []byte("(")) && !bytes.HasSuffix(before, []byte(":")) {
+			continue
 		}
 		b.Write(p.body[last:start])
 		b.WriteString(linkPlaceholder)
@@ -110,6 +118,39 @@ func read(s string) page {
 	b.Write(p.body[last:])
 	p.text = b.String()
 	return p
+}
+
+// bareURL is a URL GitHub links by itself in the text, up to a space or a <: it takes a link's brackets
+// right after the URL for a part of it, so https://a.example[b](@c.example) opens c.example.
+var bareURL = regexp.MustCompile(`(?i)(?:(?:https?|ftp)://|www\.)[^ \t\r\n<]*`)
+
+// bareURLs is which bytes of the page a bare URL takes. One in a target, a tag or a code span is not bare.
+func bareURLs(p page, links []found) []bool {
+	prose := bytes.Clone(p.body)
+	hide := func(from, to int) { copy(prose[from:to], bytes.Repeat([]byte("x"), to-from)) }
+	for _, l := range links {
+		if l.at >= 0 {
+			hide(l.at, l.at+len(l.raw))
+		}
+	}
+	_ = ast.Walk(p.doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // the walker returns no error
+		if tag, ok := n.(*ast.RawHTML); ok && entering {
+			for i := range tag.Segments.Len() {
+				hide(tag.Segments.At(i).Start, tag.Segments.At(i).Stop)
+			}
+		}
+		if code, ok := n.(*ast.Text); ok && entering && n.Parent().Kind() == ast.KindCodeSpan {
+			hide(code.Segment.Start, code.Segment.Stop)
+		}
+		return ast.WalkContinue, nil
+	})
+	taken := make([]bool, len(prose))
+	for _, url := range bareURL.FindAllIndex(prose, -1) {
+		for i := url[0]; i < url[1]; i++ {
+			taken[i] = true
+		}
+	}
+	return taken
 }
 
 // rendered is the page as a reader sees it, whatever its links open.
@@ -131,34 +172,44 @@ func offsetIn(src, part []byte) int {
 	return at
 }
 
-// cutFrontMatter splits off a YAML or TOML block that opens on the first byte. A block nothing
-// closes is body: GitHub and Hugo read it so.
+// cutFrontMatter splits off what Hugo reads as front matter: after blank lines, a YAML or TOML block from
+// a line that starts with its delimiter to the next that does, or to the "..." GitHub also ends YAML at.
+// A block nothing closes is body: GitHub and Hugo read it so. A page that opens in JSON or Org, which Hugo
+// reads too, is front matter to its end, and so is one with a lone CR, a line's end to GitHub and not to
+// goldmark: both rare, and no target in them may move.
 func cutFrontMatter(s string) (front, body string) {
-	end, closers := 0, []string(nil)
-	for line := range strings.Lines(s) {
-		l := strings.TrimRight(line, " \t\r\n")
-		if end == 0 {
-			switch strings.TrimPrefix(l, "\ufeff") {
-			case "---":
-				closers = []string{"---", "..."}
-			case "+++":
-				closers = []string{"+++"}
-			default:
-				return "", s
-			}
-		} else if slices.Contains(closers, l) {
-			return s[:end+len(line)], s[end+len(line):]
-		}
-		end += len(line)
+	block := strings.TrimLeft(strings.TrimPrefix(s, "\ufeff"), " \t\r\n\v\f")
+	switch {
+	case strings.HasPrefix(block, "{"), strings.HasPrefix(block, "#+"), strings.Contains(strings.ReplaceAll(s, "\r\n", ""), "\r"):
+		return s, ""
+	case !strings.HasPrefix(block, "---") && !strings.HasPrefix(block, "+++"):
+		return "", s
 	}
-	return "", s
+	start, end, dots := len(s)-len(block), len(s)-len(block), 0
+	for line := range strings.Lines(block) {
+		opener := end == start
+		end += len(line)
+		switch {
+		case opener:
+		case strings.HasPrefix(line, block[:3]):
+			return s[:end], s[end:]
+		case dots == 0 && block[0] == '-' && strings.TrimRight(line, " \t\r\n") == "...":
+			dots = end
+		}
+	}
+	return s[:dots], s[dots:]
 }
 
-var entity = regexp.MustCompile(`&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);`)
+// entity takes a number of any length: GitHub decodes eight digits, goldmark seven.
+var entity = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);`)
+
+// maxParens is how many parentheses GitHub's parser opens in a target before it takes the link for text.
+const maxParens = 32
 
 // decode is a target as GitHub opens it: each entity decoded once, then the backslash escapes. agreed
 // is whether goldmark, which renders a Hugo site, opens the same: it decodes in another order, some
-// entities twice, and reads &#047; as octal.
+// entities twice, and reads &#047; as octal. They also disagree on what is a target at all: GitHub shows
+// one with a < or too many parentheses as text and links the URL in it, and Hugo runs a {{ first.
 func decode(raw []byte) (target string, agreed bool) {
 	github := util.UnescapePunctuations(entity.ReplaceAllFunc(raw, func(e []byte) []byte {
 		if e[1] == '#' {
@@ -167,7 +218,9 @@ func decode(raw []byte) (target string, agreed bool) {
 		return util.ResolveEntityNames(e)
 	}))
 	hugo := util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(raw)))
-	return string(github), bytes.Equal(github, hugo)
+	agreed = bytes.Equal(github, hugo) && !bytes.ContainsRune(raw, '<') && bytes.Count(raw, []byte("(")) <= maxParens &&
+		!bytes.Contains(raw, []byte("{{")) && !bytes.Contains(github, []byte("{{"))
+	return string(github), agreed
 }
 
 // Targets is the text with every link target replaced by a placeholder, and those targets, decoded,
@@ -190,9 +243,9 @@ func hasSpaceOrControl(s string) bool {
 // targetKind is a link target's scheme and host, with ("", "") only for a target relative to
 // the current document. A schemeless one with a host is protocol-relative — host-absolute, and
 // its non-empty host keeps it out of the relative clause. Backslashes, leading double slashes,
-// whitespace, control characters, opaque URLs, userinfo and an absolute target's . or .. segment are
-// rejected with ("!", "") so no browser URL-normalisation quirk (such as /\evil.com, ///evil.com or
-// /org/../evil) can smuggle a host or an owner jump.
+// whitespace, control characters, opaque URLs, userinfo, a host that is not ASCII and an absolute target's
+// . or .. segment are rejected with ("!", "") so no browser URL-normalisation quirk (such as /\evil.com,
+// ///evil.com or /org/../evil) can smuggle a host or an owner jump.
 func targetKind(t string) (scheme, host string) {
 	if strings.ContainsRune(t, '\\') || strings.HasPrefix(t, "//") || hasSpaceOrControl(t) {
 		return "!", ""
@@ -204,10 +257,49 @@ func targetKind(t string) (scheme, host string) {
 	if u.Scheme == "" && u.Host == "" {
 		return "", "" // a path, a query, a fragment: relative
 	}
-	if u.Host == "" || slices.ContainsFunc(strings.Split(u.Path, "/"), func(s string) bool { return s == "." || s == ".." }) {
+	if u.Host == "" || strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) ||
+		slices.ContainsFunc(strings.Split(u.Path, "/"), func(s string) bool { return s == "." || s == ".." }) {
 		return "!", ""
 	}
 	return strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+}
+
+var percentEscape = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
+
+// inRepository is whether a relative target opens something in the repository from file's page: its path,
+// walked name by name, never climbs above the root, where GitHub serves other repositories. A name that a
+// browser and a server can split or decode differently (%2f, %5c, %252e, a control character) is refused.
+// So is a // anywhere: it can start a host, and wherever GitHub takes the link for text it links a URL in
+// the target by itself.
+func inRepository(file, target string) bool {
+	if strings.Contains(target, "//") {
+		return false
+	}
+	path := target // not url.URL's, which can lose a %2f
+	if end := strings.IndexAny(target, "?#"); end >= 0 {
+		path = target[:end]
+	}
+	depth := strings.Count(file, "/")
+	if strings.HasPrefix(path, "/") {
+		depth = 0
+	}
+	for _, escaped := range strings.Split(path, "/") {
+		name, err := url.PathUnescape(escaped)
+		if err != nil || strings.ContainsAny(name, `/\`) || percentEscape.MatchString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+			return false
+		}
+		switch name {
+		case "", ".":
+		case "..":
+			depth--
+		default:
+			depth++
+		}
+		if depth < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // move is what R52's rule says of one changed target.
@@ -219,20 +311,24 @@ const (
 	external        // allowed, but only a reviewer can judge the new page
 )
 
-// retarget is R52's rule for a changed pair: relative to relative — hosts empty on both sides,
-// so a protocol-relative //host is never "relative" — or an archive of exactly the old target, both
-// mechanical; https staying on its host without crossing a user-owned path boundary is external.
-// Never another scheme.
-func retarget(from, to string) move {
+// archiveCopy is a Wayback copy: its time, then the page it holds. Anything but digits in the time's place
+// would be a page of its own, or a list of copies.
+var archiveCopy = regexp.MustCompile(`^https://web\.archive\.org/web/[0-9]{4,14}/(.+)$`)
+
+// retarget is R52's rule for a changed pair in file: relative to relative — hosts empty on both sides,
+// so a protocol-relative //host is never "relative" — inside the repository, or an archive of exactly the
+// old target, both mechanical; https staying on its host without crossing a user-owned path boundary is
+// external. Never another scheme.
+func retarget(file, from, to string) move {
 	fs, fh := targetKind(from)
 	ts, th := targetKind(to)
 	switch {
-	case fs == "" && fh == "" && ts == "" && th == "":
+	case fs == "" && fh == "" && ts == "" && th == "" && inRepository(file, to):
 		return mechanical
 	case fs != "https" || ts != "https" || fh == "":
 		return refused
 	case th == "web.archive.org":
-		if archived, ok := archiveTarget(to); ok && archived == from {
+		if copied := archiveCopy.FindStringSubmatch(to); copied != nil && copied[1] == from {
 			return mechanical
 		}
 	case fh == th && sameUserPath(from, to):
@@ -247,7 +343,7 @@ var userOwnedHosts = map[string]bool{
 
 func sameUserPath(from, to string) bool {
 	u, err := url.Parse(from)
-	if err != nil || !userOwnedHosts[strings.ToLower(u.Hostname())] {
+	if err != nil || !userOwnedHosts[strings.TrimRight(strings.ToLower(u.Hostname()), ".")] {
 		return true
 	}
 	v, err := url.Parse(to)
@@ -261,20 +357,11 @@ func sameUserPath(from, to string) bool {
 	return segment(u) != "" && segment(u) == segment(v)
 }
 
-func archiveTarget(raw string) (string, bool) {
-	const prefix = "https://web.archive.org/web/"
-	if !strings.HasPrefix(raw, prefix) {
-		return "", false
-	}
-	_, target, ok := strings.Cut(raw[len(prefix):], "/")
-	return target, ok && target != ""
-}
-
 // LinksOnly is R52's promise of the docs-links and revert classes: between two commits of the
 // tree, every listed file is Markdown, reads differently on the two sides, and changed only its
 // link targets: every other byte is the same, and so is the rendered page. Every retarget moves
-// relatively, keeps its host and user-owned path boundary, or archives exactly the old URL. The bool
-// decides; the string is the first violation.
+// relatively inside the repository, keeps its host and user-owned path boundary, or archives exactly the
+// old URL. The bool decides; the string is the first violation.
 func LinksOnly(base, head map[string]string) (bool, string) {
 	paths := make([]string, 0, len(base)+len(head))
 	for p := range base {
@@ -303,7 +390,7 @@ func LinksOnly(base, head map[string]string) (bool, string) {
 			return false, p + ": changed beyond link targets"
 		}
 		for i, from := range pb.targets {
-			if to := ph.targets[i]; from != to && retarget(from, to) == refused {
+			if to := ph.targets[i]; from != to && retarget(p, from, to) == refused {
 				return false, p + ": retargeted " + from + " to " + to
 			}
 		}
@@ -318,7 +405,7 @@ func External(base, head map[string]string) bool {
 		_, from := Targets(base[p])
 		_, to := Targets(head[p])
 		for i := range min(len(from), len(to)) {
-			if from[i] != to[i] && retarget(from[i], to[i]) != mechanical {
+			if from[i] != to[i] && retarget(p, from[i], to[i]) != mechanical {
 				return true
 			}
 		}

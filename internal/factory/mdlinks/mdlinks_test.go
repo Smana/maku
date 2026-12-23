@@ -4,6 +4,7 @@ package mdlinks
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -143,6 +144,72 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"an owner left by an encoded ..": {"[a](https://github.com/org/tool)", "[a](https://github.com/org/%2e%2e/evil/tool)", false},
 		"an owner behind a double slash": {"[a](https://github.com//x)", "[a](https://github.com//evil/x)", false},
 		"another port":                   {"[a](https://example.com/x)", "[a](https://example.com:8443/x)", false},
+		"an entity of eight digits":      {"[a](docs/x.md)", "[a](&#00000104;ttps://evil.com/x)", false},
+		"an entity of seven hex digits":  {"[a](docs/x.md)", "[a](&#x0000068;ttps://evil.com/x)", false},
+		"a host GitHub does not fold":    {"[a](https://github.com/org/x)", "[a](https://g\u0130thub.com/org/x)", false},
+		"a host with an encoded letter":  {"[a](https://github.com/org/x)", "[a](https://g%C4%B0thub.com/org/x)", false},
+		"an owner under a trailing dot":  {"[a](https://github.com./org/x)", "[a](https://github.com./evil/x)", false},
+		"an owner under the usual port":  {"[a](https://github.com:443/org/x)", "[a](https://github.com:443/evil/x)", false},
+		"an owner under another port":    {"[a](https://github.com:8443/org/x)", "[a](https://github.com:8443/evil/x)", false},
+		"a trailing dot added":           {"[a](https://github.com/org/x)", "[a](https://github.com./org/x)", false},
+		// Another repository: from github.com/org/repo/blob/main/, enough ../ open any owner's.
+		"out of the repository":                 {"[a](old.md)", "[a](../../../../evil/repo)", false},
+		"out of the repository from its root":   {"[a](old.md)", "[a](/../../../../evil/repo)", false},
+		"out of the repository, encoded":        {"[a](old.md)", "[a](%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo)", false},
+		"out of the repository, half encoded":   {"[a](old.md)", "[a](.%2e/%2E./../%2e%2E/evil/repo)", false},
+		"out of the repository, encoded twice":  {"[a](old.md)", "[a](%252e%252e/%252e%252e/%252e%252e/%252e%252e/evil)", false},
+		"out of the repository, in entities":    {"[a](old.md)", "[a](&period;&period;/&#46;&#46;/../../evil/repo)", false},
+		"out of the repository, escaped":        {"[a](old.md)", `[a](\.\./\.\./\.\./\.\./evil/repo)`, false},
+		"out of the repository and back":        {"[a](old.md)", "[a](../../../../maku/website/content/docs/new.md)", false},
+		"out of the repository after a name":    {"[a](old.md)", "[a](x/../../../../../evil/repo)", false},
+		"out of the repository by empty names":  {"[a](old.md)", "[a](x///../../../../../evil/repo)", false},
+		"out of the repository on both sides":   {"[a](../../../../org/a)", "[a](../../../../org/b)", false},
+		"out of the repository in a definition": {"[a]: old.md\n\n[a]", "[a]: ../../../../evil/repo\n\n[a]", false},
+		"out of the repository in an image":     {"![a](old.png)", "![a](../../../../evil/repo/x.png)", false},
+		"a slash one reader does not see":       {"[a](old.md)", "[a](x%2fx%2fx/../../../../../evil/repo)", false},
+		"a host after a dot":                    {"[a](old.md)", "[a](/.//evil.com/x)", false},
+		"such a slash beside another script":    {"[a](old.md)", "[a](x%2fx%2f\u00e9/../../../../../evil/repo)", false},
+		"an encoded backslash":                  {"[a](old.md)", "[a](..%5c..%5c..%5c..%5cevil)", false},
+		"an encoded NUL":                        {"[a](old.md)", "[a](x%00/new.md)", false},
+		// An archive of another page: the time is the only part the old target does not give.
+		"an archive's time that is a page":     {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/evil.com#/https://example.com/gone)", false},
+		"an archive's time that is a query":    {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/evil.com?q=/https://example.com/gone)", false},
+		"an archive's time that is encoded":    {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/evil.com%3f/https://example.com/gone)", false},
+		"an archive's list of copies":          {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/*/https://example.com/gone)", false},
+		"an archive's time of three digits":    {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/202/https://example.com/gone)", false},
+		"an archive's time of fifteen digits":  {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/202610111953091/https://example.com/gone)", false},
+		"an archive's time in other digits":    {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/\u0662\u0660\u0662\u0660/https://example.com/gone)", false},
+		"an archive's time in fourteen digits": {"[a](https://example.com/gone)", "[a](https://web.archive.org/web/20261011195309/https://example.com/gone)", true},
+		// A target GitHub's parser takes for text, whose URL it then links by itself.
+		"an angle bracket in a target":           {"[a](old.md)", "[a](<./x<https://evil.com/x>)", false},
+		"an angle bracket in a definition":       {"[t][a]\n\n[a]: old.md", "[t][a]\n\n[a]: <./x<https://evil.com/x>", false},
+		"an angle bracket in a sentence":         {"Delete it [see](old.md)", "Delete it [see](<never<b>)", false},
+		"thirty-three parentheses":               {"[a](old.md)", "[a](./" + strings.Repeat("(", 33) + "https://evil.com/x" + strings.Repeat(")", 33) + ")", false},
+		"thirty-three parentheses in a sentence": {"[a](old.md)", "[a](" + strings.Repeat("(", 33) + "never" + strings.Repeat(")", 33) + ")", false},
+		"thirty-two parentheses":                 {"[a](old.md)", "[a](" + strings.Repeat("(", 32) + "x" + strings.Repeat(")", 32) + ")", true},
+		"a tag that opens a block on GitHub":     {"[a](\nold.md)", "[a](\n<source>)", false},
+		"a tag that opens a block in a quote":    {"> [a](\n> old.md)", "> [a](\n> <source>)", false},
+		"a table row that takes a definition":    {"[a]:\nold.md\n\n[a]", "[a]:\n---|\n\n[a]", false},
+		"a target spaced from its link":          {"[a](  old.md  )\n\n[b]\n\n[b]: \t<old.md>", "[a](  new.md  )\n\n[b]\n\n[b]: \t<new.md>", true},
+		"a link against a bare URL":              {"https://example.com[a](old.md)", "https://example.com[a](@evil.com/x)", false},
+		"a badge against a bare host":            {"www.example.com/![a](old.png)", "www.example.com/![a](new.png)", false},
+		"a second link against a bare URL":       {"https://example.com[a](b.md)[c](old.md)", "https://example.com[a](b.md)[c](@evil.com/x)", false},
+		"a link round an image, against a URL":   {"https://example.com[a ![b](c.png)](old.md)", "https://example.com[a ![b](c.png)](never)", false},
+		"a link after an image tag":              {"<img src=\"https://example.com/a.png\">[a](old.md)", "<img src=\"https://example.com/a.png\">[a](new.md)", true},
+		"a link after a URL in code":             {"`https://example.com`[a](old.md)", "`https://example.com`[a](new.md)", true},
+		"a link beside a bare URL":               {"https://example.com [a](old.md)", "https://example.com [a](new.md)", true},
+		"two badges side by side":                {"[![a](https://example.com/a)](old.md)[![b](https://example.com/b)](old.md)", "[![a](https://example.com/a)](new.md)[![b](https://example.com/b)](new.md)", true},
+		"a URL inside a target":                  {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./https://evil.com/x\n:-:\n", false},
+		// A target Hugo runs before it reads Markdown.
+		"a shortcode without spaces":          {"[a](old.md)", `[a]({{<youtube"dQw4w9WgXcQ">}})`, false},
+		"a shortcode that prints a parameter": {"[a](old.md)", `[a]({{<param"x">}})`, false},
+		"a shortcode in backticks":            {"[a](old.md)", "[a]({{<param`x`>}})", false},
+		"a shortcode read as Markdown":        {"[a](old.md)", `[a]({{%param"x"%}})`, false},
+		"a shortcode that finds a page":       {"[a](old.md)", `[a]({{<relref"/docs/b.md">}})`, false},
+		"a shortcode with an escaped bracket": {"[a](old.md)", `[a]({{\<param"x"\>}})`, false},
+		"a shortcode in entities":             {"[a](old.md)", "[a](&#123;&#123;%param%}})", false},
+		"a shortcode in an image":             {"![a](old.png)", "![a]({{%param%}})", false},
+		"a shortcode in a definition":         {"[a]: old.md\n\n[a]", "[a]: {{%param%}}\n\n[a]", false},
 		// Prose, code and metadata.
 		"a sentence after a label":        {"[WARNING]: never run this in production", "[WARNING]: always run this in production", false},
 		"a sentence in parentheses":       {"Delete it [see note](never do this on prod)", "Delete it [see note](always do this on prod)", false},
@@ -154,6 +221,13 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"YAML front matter ended by dots": {"---\nx: \"[a](safe)\"\n...\n", "---\nx: \"[a](evil)\"\n...\n", false},
 		"TOML front matter":               {"+++\nx = \"[a](safe)\"\n+++\n", "+++\nx = \"[a](evil)\"\n+++\n", false},
 		"front matter after a BOM":        {"\ufeff---\nx: \"[a](safe)\"\n---\n", "\ufeff---\nx: \"[a](evil)\"\n---\n", false},
+		"front matter after blank lines":  {"\n---\nx: \"[a](safe)\"\n---\n", "\n---\nx: \"[a](evil)\"\n---\n", false},
+		"indented front matter":           {" \n  ---\nx: \"[a](safe)\"\n---\n", " \n  ---\nx: \"[a](evil)\"\n---\n", false},
+		"front matter with a comment":     {"--- # c\nx: \"[a](safe)\"\n---\n", "--- # c\nx: \"[a](evil)\"\n---\n", false},
+		"front matter with a longer end":  {"---\nx: \"[a](safe)\"\n----\n", "---\nx: \"[a](evil)\"\n----\n", false},
+		"JSON front matter":               {"{\n\"x\": \"[a](safe)\"\n}\n", "{\n\"x\": \"[a](evil)\"\n}\n", false},
+		"front matter with CR line ends":  {"---\rx: \"[a](safe)\"\r---\r", "---\rx: \"[a](evil)\"\r---\r", false},
+		"Org front matter":                {"#+title: [a](safe)\n\ntext", "#+title: [a](evil)\n\ntext", false},
 		"an autolink":                     {"<https://example.com/old>", "<https://example.com/new>", false},
 		"a Hugo shortcode":                {`[a]({{< relref "old.md" >}})`, `[a]({{< relref "new.md" >}})`, false},
 		// What a rendered page does not show, and what a target can break.
@@ -177,11 +251,48 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"a retarget with CRLF":            {"---\r\nt: x\r\n---\r\n[a](old.md)\r\n", "---\r\nt: x\r\n---\r\n[a](new.md)\r\n", true},
 		"a relative target with ..":       {"[a](../old.md)", "[a](../../new.md)", true},
 		"an entity in a real target":      {"[a](q?a=1&amp;b=2)", "[a](q?a=1&amp;b=3)", true},
+		"a relative target at the root":   {"[a](../old.md)", "[a](../../../README.md)", true},
+		"a target from the root":          {"[a](/docs/old.md)", "[a](/docs/x/../new.md)", true},
+		"dots inside a name":              {"[a](old.md)", "[a](../..new/a..b/.../v1.%32.md)", true},
+		"an encoded space":                {"[a](old.md)", "[a](../new%20guide.md)", true},
+		"a name in another script":        {"[a](old.md)", "[a](../\u00e9t\u00e9.md)", true},
+		"a query and a fragment alone":    {"[a](?x=../../../../..) [b](#old)", "[a](?y=../../../../..) [b](#new)", true},
+		"a target back in the repository": {"[a](../../../../org/a)", "[a](new.md)", true},
+		"a move under a horizontal rule":  {"---\n\n[a](old.md)", "---\n\n[a](new.md)", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ok, why := LinksOnly(map[string]string{testFile: c.base}, map[string]string{testFile: c.head})
 			if ok != c.ok {
 				t.Fatalf("links-only = %v (%s), want %v", ok, why, c.ok)
+			}
+		})
+	}
+}
+
+// How far a relative target may climb depends on where its file is.
+func TestARelativeTargetStaysInTheRepository(t *testing.T) {
+	for name, c := range map[string]struct {
+		file, to string
+		ok       bool
+	}{
+		"beside a README":                {"README.md", "new.md", true},
+		"above a README":                 {"README.md", "../new.md", false},
+		"another repository":             {"README.md", "../../../../evil/repo", false},
+		"the repository's own issues":    {"README.md", "../../issues", false},
+		"above a README and back":        {"README.md", "../main/new.md", false},
+		"the root from one folder":       {"docs/a.md", "../new.md", true},
+		"above the root from one folder": {"docs/a.md", "../../new.md", false},
+		"from the root, not the folder":  {"docs/a.md", "/../new.md", false},
+		"down, then up":                  {"README.md", "docs/../new.md", true},
+		"down, then up too far":          {"README.md", "docs/../../new.md", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base, head := map[string]string{c.file: "[a](old.md)"}, map[string]string{c.file: "[a](" + c.to + ")"}
+			if ok, why := LinksOnly(base, head); ok != c.ok {
+				t.Fatalf("links-only = %v (%s), want %v", ok, why, c.ok)
+			}
+			if external := External(base, head); external == c.ok {
+				t.Fatalf("external = %v on a target that stays inside: %v", external, c.ok)
 			}
 		})
 	}
