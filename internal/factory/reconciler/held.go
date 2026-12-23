@@ -293,7 +293,7 @@ func (r *Reconciler) heldInPhase(t *v1alpha1.Task) []int64 {
 
 // settleHeld ends the held commands this pass decided: applied (handled by their phase's
 // handler), or expired because the task left their phase without them, ended, or waited past
-// heldTTL. Plan commands end at the plan's review comment (dropPlanHeld). Each is answered and
+// heldTTL. Plan commands and a skip end at the plan's review comment (dropPlanHeld). Each is answered and
 // handled, so no scan holds it again.
 func (r *Reconciler) settleHeld(t *v1alpha1.Task, wasInPhase []int64) {
 	if len(t.Status.Held) == 0 {
@@ -324,10 +324,10 @@ func (r *Reconciler) settleHeld(t *v1alpha1.Task, wasInPhase []int64) {
 	}
 }
 
-// dropPlanHeld ends the held plan commands once a plan's review comment names them.
+// dropPlanHeld ends the held plan commands, and a held skip, once a plan's review comment names them.
 func dropPlanHeld(t *v1alpha1.Task) {
 	t.Status.Held = slices.DeleteFunc(t.Status.Held, func(h v1alpha1.HeldCommand) bool {
-		if heldFamily(h.Command) == "plan" {
+		if f := heldFamily(h.Command); f == "plan" || f == "skip-plan" {
 			markHandled(t, h.ID)
 			return true
 		}

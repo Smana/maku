@@ -8,8 +8,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	roomv1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -632,5 +636,177 @@ func TestAPlanSplitWithNoSplitStaysInReview(t *testing.T) {
 	appendComment(g, 7, forge.Comment{ID: 102, Author: "alice", Body: cmdPlanApprove, At: now.Add(2 * time.Minute)})
 	if g.reconcile(t, tk.Name, 2); implementers(g) != 1 {
 		t.Fatal("the plan could not be approved afterwards")
+	}
+}
+
+// A deeper retry of a plan-first task that has no room, or never ran, goes back to Triaged as a plain retry
+// does: its room and its dependencies are checked before the scoper starts.
+func TestADeeperRetryBeforeAnyRunIsTriagedAgain(t *testing.T) {
+	deeper := forge.Comment{ID: 77, Author: "Smana", Body: cmdRetryDeeper, At: now.Add(time.Minute)}
+
+	t.Run("a foreign room", func(t *testing.T) {
+		g, _ := planGateRig(t, "alice")
+		foreign := &roomv1.Room{ObjectMeta: metav1.ObjectMeta{Name: "3buqdlot", Namespace: "agent-system"},
+			Spec: roomv1.RoomSpec{Owner: "human:someone", Driver: "human:someone", DataClass: "public", Repository: "Smana/cloud-native-ref"}}
+		if err := g.c.Create(t.Context(), foreign); err != nil {
+			t.Fatal(err)
+		}
+		if tk := g.reconcile(t, "3buqdlot", 2); tk.Status.Reason != "foreign_room" {
+			t.Fatalf("%s/%s", tk.Status.Phase, tk.Status.Reason)
+		}
+		if err := g.c.Delete(t.Context(), foreign); err != nil {
+			t.Fatal(err)
+		}
+		appendComment(g, 7, deeper)
+		if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseTriaged {
+			t.Fatalf("%s with room %q, want Triaged", tk.Status.Phase, tk.Status.RoomRef)
+		}
+		tk := g.reconcile(t, "3buqdlot", 2)
+		if tk.Status.Phase != v1alpha1.PhaseImplementing || tk.Status.RoomRef != "3buqdlot" || current(tk).Role != "triager" {
+			t.Fatalf("%s, room %q, runs %+v: want the scoper", tk.Status.Phase, tk.Status.RoomRef, tk.Status.Runs)
+		}
+	})
+
+	t.Run("a question at intake, its dependency open", func(t *testing.T) {
+		tk := issueTask("3buqdlot", 7, "# Refactor storage\n\nIt looks stale.")
+		tk.Spec.Outcome, tk.Spec.DependsOn = config.OutcomePlanFirst, []int32{12}
+		g := shippedRig(t, tk)
+		g.r.Cfg.Current().Outcomes = []string{config.OutcomeChange, config.OutcomePlanFirst}
+		g.f.SetIssue(forge.Issue{Number: 7, State: "OPEN"})
+		g.f.SetIssue(forge.Issue{Number: 12, State: "OPEN"})
+		if tk = g.reconcile(t, "3buqdlot", 2); tk.Status.Reason != ReasonNeedsAuthor || len(tk.Status.Runs) != 0 {
+			t.Fatalf("%s/%s", tk.Status.Phase, tk.Status.Reason)
+		}
+		appendComment(g, 7, deeper)
+		tk = g.reconcile(t, "3buqdlot", 3)
+		if tk.Status.Phase != v1alpha1.PhaseTriaged || tk.Status.Reason != ReasonWaitingDependency || len(g.runs.specs) != 0 {
+			t.Fatalf("%s/%s with %d runs, want the dependency awaited", tk.Status.Phase, tk.Status.Reason, len(g.runs.specs))
+		}
+	})
+}
+
+// The release before this rule left the rejected plan in status.scope at plan_revision_limit. One retry plans
+// again all the same, and a skip starts the code without that plan.
+func TestARejectedPlanAnOlderReleaseKeptIsDropped(t *testing.T) {
+	for _, cmd := range []string{cmdRetry, cmdRetryDeeper, cmdRetryRescue, cmdPlanSkip} {
+		t.Run(cmd, func(t *testing.T) {
+			g, tk := planGateRig(t, "alice")
+			tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 3), rid(0), nil)
+			setStatus(t, g, tk.Name, func(tk *v1alpha1.Task) {
+				tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, ReasonPlanRevisionLimit
+				tk.Status.Plan = &v1alpha1.PlanGateStatus{State: PlanEscalated, Revisions: 1}
+				if cmd == cmdRetryRescue {
+					tk.Status.Profile.Harness = config.HarnessOpenCode
+				}
+			})
+			appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmd, At: now.Add(time.Minute)})
+			tk = g.reconcile(t, tk.Name, 2)
+			if len(tk.Status.Runs) != 2 {
+				t.Fatalf("%s/%s after %+v: want one more run", tk.Status.Phase, tk.Status.Reason, tk.Status.Runs)
+			}
+			if cmd != cmdPlanSkip {
+				if current(tk).Role != "triager" {
+					t.Fatalf("got a %s run, want the scoper", current(tk).Role)
+				}
+				return
+			}
+			if s := g.runs.specs[rid(1)]; s.Role != "implementer" || strings.Contains(s.TaskText, "without changing public signatures") {
+				t.Fatalf("the %s codes the plan its author rejected:\n%s", s.Role, s.TaskText)
+			}
+		})
+	}
+}
+
+// A held skip answers the wait it was posted in: a plan that reaches review ends it, and that plan's review
+// comment names it, so rejecting the plan twice starts no code.
+func TestAHeldPlanSkipEndsWhenAPlanReachesReview(t *testing.T) {
+	g, _ := planGateRig(t, "alice")
+	g.reconcile(t, "3buqdlot", 3)
+	g.r.Now = func() time.Time { return now.Add(time.Minute) } // past the last scan for early commands
+	appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdPlanSkip, At: now.Add(30 * time.Second)})
+	if tk := g.reconcile(t, "3buqdlot", 1); len(tk.Status.Held) != 1 {
+		t.Fatalf("held %+v", tk.Status.Held)
+	}
+	tk := planStops["two rejections"].stop(t, g)
+	if len(tk.Status.Held) != 0 || !slices.Contains(tk.Status.Handled, 77) {
+		t.Errorf("the skip outlived the plan: held %+v, handled %v", tk.Status.Held, tk.Status.Handled)
+	}
+	if !commentWith(eventCommentBodies(g.f, 7), "**Posted before this plan existed, not applied:** `/factory plan skip` by @Smana") {
+		t.Errorf("the plan's comment does not name the skip: %q", eventCommentBodies(g.f, 7))
+	}
+	if tk = g.reconcile(t, "3buqdlot", 2); implementers(g) != 0 || tk.Status.Reason != ReasonPlanRevisionLimit {
+		t.Errorf("%s/%s with %d implementer runs", tk.Status.Phase, tk.Status.Reason, implementers(g))
+	}
+}
+
+// A deeper retry the caps refuse changes nothing: the next scoper still chooses the workflow.
+func TestARefusedDeeperRetryLeavesTheWorkflowToTheScoper(t *testing.T) {
+	g, _ := planGateRig(t, "alice")
+	c := g.r.Cfg.Current()
+	c.Evaluation.Mode = config.EvaluationApply
+	fr := c.Tiers["frontier"]
+	fr.TaskUSD = 13.60
+	c.Tiers["frontier"] = fr
+	g.reconcile(t, "3buqdlot", 3)
+	tk := planStops["no plan"].stop(t, g)
+	st := tk.Status
+	tk.Spec.MaxMicroUSD = 2_000_000 // capped at $2.00: a step to careful does not fit
+	if err := g.c.Update(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	tk.Status = st
+	appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdRetryDeeper, At: now.Add(time.Minute)})
+	if tk = g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseEscalated || !slices.Contains(tk.Status.Handled, 77) {
+		t.Fatalf("not refused: %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+	if tk.Status.Profile.Resolved {
+		t.Errorf("the refused retry settled the workflow: %+v", tk.Status.Profile)
+	}
+	appendComment(g, 7, forge.Comment{ID: 78, Author: "Smana", Body: cmdRetry, At: now.Add(2 * time.Minute)})
+	g.reconcile(t, "3buqdlot", 2)
+	sc := readyScope()
+	sc.Profile, sc.ProfileWhy = "careful", "it moves a public interface"
+	scopeHandoff(g, 1, sc)
+	tk = endRun(t, g, 1, "Succeeded", "agent_finished")
+	if p := tk.Status.Profile; tk.Status.Reason != ReasonPlanReview || p.Name != "careful" || p.Source != "scoper" {
+		t.Fatalf("%s/%s, profile %+v: want the scoper's choice", tk.Status.Phase, tk.Status.Reason, p)
+	}
+}
+
+// The Task CRD allows a revision note of 1024 characters: a longer comment is cut, on a character, or the API
+// server refuses the status on every pass.
+func TestALongRevisionNoteFitsTheCRD(t *testing.T) {
+	g, tk := planGateRig(t, "alice")
+	tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 3), rid(0), nil)
+	appendComment(g, 7, forge.Comment{ID: 101, Author: "alice", Body: "/factory plan revise " + strings.Repeat("é", 1500), At: now.Add(time.Minute)})
+	tk = g.reconcile(t, tk.Name, 1)
+	note := tk.Status.Plan.RevisionNote
+	if n := utf8.RuneCountInString(note); n != 1024 || !utf8.ValidString(note) || !strings.HasPrefix(note, "éé") {
+		t.Fatalf("a note of %d characters, valid %v", n, utf8.ValidString(note))
+	}
+}
+
+// An approved split settles the plan: its parent owes none, so a skip there is answered as never applicable,
+// while its parts run and once it is escalated.
+func TestAPlanSkipOnAnApprovedSplitIsAnswered(t *testing.T) {
+	for _, phase := range []string{v1alpha1.PhaseSplit, v1alpha1.PhaseEscalated} {
+		t.Run(phase, func(t *testing.T) {
+			g, tk := planGateRig(t, "alice")
+			tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 3), rid(0), nil)
+			tk.Status.Phase, tk.Status.Reason, tk.Status.Plan.State = phase, "", PlanSplit
+			if phase == v1alpha1.PhaseEscalated {
+				tk.Status.Reason = ReasonBudgetFamily
+			}
+			tk.Status.Split = &v1alpha1.SplitStatus{State: SplitApproved, Seq: 1, Of: 2, ApprovedBy: "github:smana"}
+			g.r.Now = func() time.Time { return now.Add(time.Minute) } // past the last scan for early commands
+			appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdPlanSkip, At: now.Add(30 * time.Second)})
+			g.r.holdCommands(t.Context(), g.r.Cfg.Current(), tk)
+			if len(tk.Status.Held) != 0 || !slices.Contains(tk.Status.Handled, 77) ||
+				!slices.ContainsFunc(tk.Status.Outbox, func(n v1alpha1.Narration) bool {
+					return strings.Contains(n.Body, "`/factory plan skip` was not acted on: this task does not wait for a plan")
+				}) {
+				t.Fatalf("held %+v, handled %v: want the skip answered", tk.Status.Held, tk.Status.Handled)
+			}
+		})
 	}
 }

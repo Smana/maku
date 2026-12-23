@@ -38,6 +38,9 @@ const (
 	// maxPlanRevisions is how often one plan may be sent back before a maintainer decides. Their retry plans
 	// again and allows as many more.
 	maxPlanRevisions = 1
+
+	// maxRevisionNote is the CRD's cap on status.plan.revisionNote, in characters.
+	maxRevisionNote = 1024
 )
 
 // PlanDecisionAnnotation is the JSON shape stored on AnnotationPlanDecision by POST /v1/tasks/{task}/plans.
@@ -48,11 +51,12 @@ type PlanDecisionAnnotation struct {
 	Round    int32  `json:"round"`
 }
 
+// planGateApplies: t is plan-first and its plan is not settled: approved, whole or as a split, or skipped.
 func planGateApplies(t *v1alpha1.Task) bool {
 	if t.Spec.Outcome != config.OutcomePlanFirst {
 		return false
 	}
-	return t.Status.Plan == nil || (t.Status.Plan.State != PlanApproved && t.Status.Plan.State != PlanSkipped)
+	return t.Status.Plan == nil || !slices.Contains([]string{PlanApproved, PlanSplit, PlanSkipped}, t.Status.Plan.State)
 }
 
 // planOwed: t promised a plan before any code and has none approved. A part of a split carries its approved
@@ -140,8 +144,8 @@ func (r *Reconciler) planSkip(ctx context.Context, cfg *config.Config, t *v1alph
 	}
 	t.Status.Plan.State, t.Status.Plan.SkippedBy, t.Status.Plan.RevisionNote = PlanSkipped, by, ""
 	r.unbounce(ctx, t)
-	if t.Status.Scope == nil {
-		t.Status.Scope = &v1alpha1.ScopeStatus{State: "missing"} // no scoper is due
+	if t.Status.Reason != ReasonNeedsAuthor || t.Status.Scope == nil {
+		t.Status.Scope = &v1alpha1.ScopeStatus{State: "missing"} // no scoper is due, and a rejected plan is no scope
 	}
 	r.noteStage(t, "plan", "skipped")
 	t.Status.Retries++
@@ -193,7 +197,7 @@ func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v
 	if n > 0 {
 		narrateLater(t, narrate.PlanProposed(t, sc, validSplit, cfg.RoomsURL))
 	}
-	dropPlanHeld(t) // named in that comment, never applied to this plan
+	dropPlanHeld(t) // named in that comment, never applied to this plan or after it
 	return nil
 }
 
@@ -265,7 +269,7 @@ func (r *Reconciler) applyPlanRevise(ctx context.Context, cfg *config.Config, t 
 	// a retry plans again from, after the limit too.
 	last := t.Status.Plan.Revisions%(maxPlanRevisions+1) == maxPlanRevisions
 	t.Status.Plan.Revisions++
-	t.Status.Plan.RevisionNote = ans.note
+	t.Status.Plan.RevisionNote = truncateRunes(ans.note, maxRevisionNote)
 	t.Status.Scope = nil
 	t.Status.Split = nil
 	if last {

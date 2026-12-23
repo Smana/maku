@@ -160,11 +160,9 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 // task's one step, skips the automatic "ask" guards (pinned, ask mode, unshown plan), and still
 // enforces the target ceiling and remaining budget (WR4).
 func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, by string, handledID int64) error {
-	if planOwed(t) { // no scope ever settled its workflow: the one it was given steps
-		resolveUnscoped(t)
-	}
 	p := t.Status.Profile
-	if p == nil || !p.Resolved || alreadyStepped(p) {
+	// One that owes a plan has no scope to settle its workflow: the one it was given steps.
+	if p == nil || (!p.Resolved && !planOwed(t)) || alreadyStepped(p) {
 		if handledID != 0 {
 			markHandled(t, handledID)
 		}
@@ -223,19 +221,20 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 	t.Status.Retries++
 	t.Status.RetriedBy = v1alpha1.Person(by)
 	r.intervention(ctx, cfg, t, "retry")
+	p.Resolved = true // only now: a refused step leaves the choice to the next scoper
 	r.stepped(t, d)
 	return nil
 }
 
 // stepped is the status half of a step whose spec is written: the profile, a fresh review loop, a
-// fresh CI-repair allowance (R33) and the queued run.
+// fresh CI-repair allowance (R33) and the queued run, by way of Triaged for a task that never ran.
 func (r *Reconciler) stepped(t *v1alpha1.Task, d profileDecision) {
 	p := t.Status.Profile
 	from := p.Name
 	d.restore(p)
 	t.Status.ReviewRounds, t.Status.FixRunsBeforeStep = 0, t.Status.FixRuns
 	t.Status.NextTrigger = TriggerEscalation
-	r.to(t, v1alpha1.PhaseQueued, "")
+	r.to(t, retryPhase(t), "")
 	trigger := d.Reason
 	ceiling := t.Spec.Budget.TaskMicroUSD
 	if d.StepUp != nil {

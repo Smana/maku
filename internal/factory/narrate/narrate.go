@@ -464,7 +464,10 @@ func PlanProposed(t *v1alpha1.Task, sc *envelope.Scope, sp *envelope.Split, room
 	// Plan commands held before this plan existed answer no plan: named, never applied to this one.
 	var early []string
 	for _, h := range t.Status.Held {
-		if strings.HasPrefix(h.Command, "plan-") {
+		switch {
+		case h.Command == "skip-plan":
+			early = append(early, fmt.Sprintf("`/factory plan skip` by @%s", h.Author))
+		case strings.HasPrefix(h.Command, "plan-"):
 			early = append(early, fmt.Sprintf("`/factory %s` by @%s", strings.Replace(h.Command, "-", " ", 1), h.Author))
 		}
 	}
