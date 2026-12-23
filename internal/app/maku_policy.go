@@ -64,9 +64,6 @@ func (r Maku) policy(ctx context.Context, args []string) error {
 	if verb == "export" || verb == "check" {
 		_, _ = fmt.Fprintf(r.Err, "maku config migrate %s\n", verb)
 	}
-	if verb == "validate" {
-		verb = "check"
-	}
 	switch verb {
 	case "export":
 		f, err := mergepolicy.Export(rc, cfg)
@@ -79,16 +76,22 @@ func (r Maku) policy(ctx context.Context, args []string) error {
 		}
 		_, err = r.Out.Write(raw)
 		return err
-	case "check":
+	case "check", "validate":
 		if len(pos) != 1 {
-			return errors.New("policy check takes one policy file")
+			return fmt.Errorf("policy %s takes one policy file", verb)
 		}
 		f, rep, err := readPolicy(pos[0], cfg, rc)
 		if err != nil {
 			return err
 		}
+		// check is a migration's question, does the file change nothing; validate only asks whether the
+		// factory would serve it.
+		var d []string
+		if verb == "check" {
+			d = mergepolicy.Compare(rc, f, cfg)
+		}
 		if *output == "json" {
-			if d := mergepolicy.Compare(rc, f, cfg); len(d) > 0 {
+			if len(d) > 0 {
 				return fmt.Errorf("policy: not equivalent to the central config:\n%s", strings.Join(d, "\n"))
 			}
 			return writePolicyJSON(r.Out, map[string]any{"repository": rc.Name, "valid": len(rep.BindingErrors) == 0, "classes": rep.Classes, "bindingErrors": rep.BindingErrors})
@@ -96,8 +99,15 @@ func (r Maku) policy(ctx context.Context, args []string) error {
 		if err := r.printReport(f, rep); err != nil {
 			return err
 		}
-		if d := mergepolicy.Compare(rc, f, cfg); len(d) > 0 {
+		if len(d) > 0 {
 			return fmt.Errorf("policy: not equivalent to the central config:\n%s", strings.Join(d, "\n"))
+		}
+		if verb == "validate" {
+			if n := len(rep.BindingErrors); n > 0 {
+				return fmt.Errorf("policy: %d binding(s) refused, listed above", n)
+			}
+			_, err = fmt.Fprintln(r.Out, "valid")
+			return err
 		}
 		_, err = fmt.Fprintln(r.Out, "equivalent")
 		return err

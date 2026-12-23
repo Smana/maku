@@ -74,6 +74,54 @@ func TestPolicyExportThenCheck(t *testing.T) {
 }
 
 // A repository served from the per-repository shape is migrated before its file binds policies.
+// validate answers whether the file is one the factory serves; only check also asks that it changes
+// nothing, which is for a migration. An edit is why a person validates.
+func TestPolicyValidateAcceptsAnEdit(t *testing.T) {
+	args := boundManifests(t)
+	var out, errOut bytes.Buffer
+	m := Maku{Dir: t.TempDir(), Out: &out, Err: &errOut}
+	run := func(verb string, body []byte, extra ...string) (string, error) {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), "maku.yaml")
+		if err := os.WriteFile(file, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		err := m.run(t.Context(), append(append(append([]string{"policy", verb}, extra...), args...), file))
+		return out.String(), err
+	}
+	if err := m.run(t.Context(), append([]string{"policy", "export"}, args...)); err != nil {
+		t.Fatal(err)
+	}
+	var f map[string]any
+	if err := yaml.Unmarshal(out.Bytes(), &f); err != nil {
+		t.Fatal(err)
+	}
+	first := f["mergePolicies"].([]any)[0].(map[string]any)
+	first["maxPerDay"] = 1
+	edited, _ := yaml.Marshal(f)
+	if got, err := run("validate", edited); err != nil || !strings.HasSuffix(got, "valid\n") {
+		t.Errorf("validate refuses an edit: %v\n%s", err, got)
+	}
+	if _, err := run("validate", edited, "--output", "json"); err != nil {
+		t.Errorf("validate --output json refuses an edit: %v", err)
+	}
+	if _, err := run("check", edited); err == nil || !strings.Contains(err.Error(), "not equivalent") {
+		t.Errorf("check accepts an edit: %v", err)
+	}
+	first["maxPerDya"] = 1
+	typo, _ := yaml.Marshal(f)
+	if _, err := run("validate", typo); err == nil {
+		t.Error("validate accepts a typo")
+	}
+	delete(first, "maxPerDya")
+	first["name"] = "no-such-policy"
+	unbound, _ := yaml.Marshal(f)
+	if got, err := run("validate", unbound); err == nil {
+		t.Errorf("validate accepts a binding that names no policy:\n%s", got)
+	}
+}
+
 func TestPolicyExportRefusesALegacyServedRepository(t *testing.T) {
 	var out bytes.Buffer
 	err := Maku{Dir: t.TempDir(), Out: &out, Err: &out}.run(t.Context(), []string{"policy", "export", "--config", policyConfig, "--repository", policyRepo(t)})
