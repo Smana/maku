@@ -598,6 +598,7 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 		d.Rows.Signal = signalOf(classes, class, t)
 	}
 	ev.Body += "\n\n" + decision.Marker(head, class, d.Verdict, reason, d.Rows)
+	ev = ev.AtHead(t, head) // a hand-off's key names the commit its record judged
 	if r.Decisions != nil && class != "" {
 		r.Decisions.Record(t.Spec.Repository, class, d.Verdict, reason, r.Now(), d.Rows.Generation)
 	}

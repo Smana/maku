@@ -84,6 +84,14 @@ out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --s
 want='strictness: refused=1 refused_merged_unchanged=0'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 
+# An adopted hand-off's marker names its head and still overrides the record's verdict; two heads
+# count once, on the newer record.
+handoff() { printf '{"author":{"login":"ogenki-agent-factory"},"createdAt":"%s","body":"<!-- agent-factory scope=x event=human-proof_fields-0 head=%s -->\\n<!-- agent-factory-decision head=%s class=docs-links decision=wait:proof_pending files=1/3 lines=3/20 reviewer=none -->"}' "$1" "$2" "$2"; }
+printf '[%s]' "$(refused 1 "$(handoff 2026-10-01T00:00:00Z ddd),$(handoff 2026-10-01T02:00:00Z eee)")" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness | tail -1)
+want='strictness: refused=1 refused_merged_unchanged=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
 # Renovate's own merge of a judged commit a maintainer had approved is an agreement (the script also
 # counts its unapproved ones, which the factory does not: see the --author paragraph).
 printf '[{"number":1,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"renovate[bot]"},"reviews":[{"state":"APPROVED","authorAssociation":"OWNER","submittedAt":"2026-10-01T23:00:00Z","commit":{"oid":"eee"}}],"comments":[%s]}]' \

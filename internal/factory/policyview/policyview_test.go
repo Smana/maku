@@ -108,7 +108,7 @@ func comment(id int64, author, at, body string) Comment {
 // A decision's timeline: each stage before the deciding one passed, that one refused, the rest
 // not reached; an arm passes them all; someone else's record is not the factory's.
 func TestDecisionsTimeline(t *testing.T) {
-	refused := "x\n\n<!-- agent-factory scope=task event=human-patch_too_large-2 -->\n\n<!-- agent-factory-decision head=a24 class=docs-links " +
+	refused := "x\n\n<!-- agent-factory scope=task event=human-patch_too_large-2 head=a24 -->\n\n<!-- agent-factory-decision head=a24 class=docs-links " +
 		"decision=human:patch_too_large files=1/3 lines=30/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=- capped=- reviewer=glm-5.3 -->"
 	shadow := "<!-- agent-factory-decision head=a25 class=docs-links decision=shadow:shadow_would_arm files=1/3 lines=2/20 shape=ok " +
 		"holdout=ok oracle=n/a age=n/a evidence=ok paused=false capped=false policy=0123456789ab dual=agree reviewer=glm-5.3 -->"

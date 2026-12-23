@@ -806,3 +806,14 @@ func TestStrictnessCountsAProofRefusal(t *testing.T) {
 		}
 	}
 }
+
+// An adopted hand-off's marker names its head, and still gives --strictness its reason.
+func TestStrictnessReadsAHandOffKeyedByItsHead(t *testing.T) {
+	body := "<!-- agent-factory scope=x event=human-proof_red-0 head=a1 -->\n\n<!-- agent-factory-decision head=a1 class=docs " +
+		"decision=wait:proof_pending files=1/3 lines=1/9 reviewer=x -->"
+	tally := &ShadowTally{}
+	tally.strictness(PR{Number: 1, HeadRefOid: "a1", Comments: []Comment{{Author: Actor{Login: logins.Factory}, Body: body}}}, "docs", logins)
+	if tally.Refused != 1 {
+		t.Fatalf("refused %d", tally.Refused)
+	}
+}
