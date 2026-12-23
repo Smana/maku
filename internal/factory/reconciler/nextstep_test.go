@@ -182,7 +182,7 @@ func TestTheNextStepOfARefusalClearsIt(t *testing.T) {
 		}
 		return g
 	}
-	const byHand, switched = "by hand", "where `approveToMerge` is on"
+	const byHand, switched, noApproval = "by hand", "where `approveToMerge` is on", "an approval does not merge it"
 
 	type step = func(*testing.T, *rig)
 	for name, tc := range map[string]struct {
@@ -195,7 +195,7 @@ func TestTheNextStepOfARefusalClearsIt(t *testing.T) {
 		says, never string
 		room        string // the room's own step holds this
 	}{
-		"a protected file, approved": {rig: protected, reason: "gate_path", steps: []step{approve12}, approval: true, says: byHand, never: "approv", room: "with the ruleset bypass"},
+		"a protected file, approved": {rig: protected, reason: "gate_path", steps: []step{approve12}, approval: true, says: "by hand; " + noApproval, room: noApproval},
 
 		"no policy-bot status, approved": {rig: noPolicyBot, reason: "policy_absent", steps: []step{approve12}, approval: true, says: byHand, never: "approv", room: "get policy-bot to pass this head"},
 		"no policy-bot status, then it passes": {rig: noPolicyBot, reason: "policy_absent",
@@ -304,7 +304,7 @@ func TestTheNextStepOfARefusalClearsIt(t *testing.T) {
 			if tc.approval && facts.MergeByApproval != tc.merges {
 				t.Errorf("the room asks for an approval: %t, and one merges: %t", facts.MergeByApproval, tc.merges)
 			}
-			if tc.approval && !tc.merges && (strings.Contains(room, "the merger App merges") || (strings.Contains(room, "approv") && !strings.Contains(room, switched))) {
+			if tc.approval && !tc.merges && (strings.Contains(room, "the merger App merges") || (strings.Contains(room, "approv") && !strings.Contains(room, switched) && !strings.Contains(room, noApproval))) {
 				t.Errorf("the room's step is an approval, which merges nothing: %q", room)
 			}
 			if !strings.Contains(room, tc.room) {

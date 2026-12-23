@@ -380,6 +380,8 @@ func nextStep(f *envelope.TaskFacts) string {
 		if !byApproval { // with policy-bot, an approval merges it
 			return reasonwords.For(reason).Next
 		}
+	case "gate_path": // the comment's own words: the ruleset bypass, and no approval
+		return reasonwords.For(reason).Next
 	case "contract_unread", "contract_push_unrecorded":
 		return "nothing to do: the task goes on when GitHub answers"
 	case "contract_modified":
