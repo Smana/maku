@@ -155,6 +155,14 @@ var (
 	noRuns       = ghReply{200, `{"check_runs":[]}`}
 )
 
+// checkFlags is one --check for each of names, separated by commas.
+func checkFlags(names string) (args []string) {
+	for _, n := range strings.Split(names, ",") {
+		args = append(args, "--check", n)
+	}
+	return args
+}
+
 // Maku merges into main only, on checks GitHub Actions posted: repo add refuses by name what main's
 // head proves, before it writes a file. A check nothing on main's head shows is not refused: it may
 // run on pull requests only.
@@ -177,9 +185,14 @@ func TestRepoAddRefusesWhatMakuCannotMerge(t *testing.T) {
 		"both post the same name":      {gh: fakeGH{runs: bothRuns, statuses: circleStatus}},
 		"a check main's head lacks":    {gh: fakeGH{runs: noRuns}},
 		"main's checks are unreadable": {gh: fakeGH{runs: forbidden}},
+		"a refusal, then an unread check": {check: "test (a&b),ci", gh: fakeGH{runs: forbidden},
+			want: "test (a&b) is not posted by GitHub Actions: Maku merges on GitHub Actions checks only (not read: GET repos/acme/my-service/commits/main/check-runs?check_name=ci&per_page=100: HTTP 403"},
+		"an unread check, then a refusal": {check: "ci,test (a&b)", gh: fakeGH{runs: forbidden}, want: "test (a&b) is not posted by GitHub Actions"},
+		"a refusal, then unread statuses": {check: "test (a&b),ci", gh: fakeGH{runs: noRuns, statuses: forbidden},
+			want: "Maku merges on GitHub Actions checks only (not read: GET repos/acme/my-service/commits/main/status?per_page=100&page=1: HTTP 403"},
 	} {
 		dir := t.TempDir()
-		err := runRepoAdd(t, c.gh, "acme/my-service", "--out", dir, "--check", cmp.Or(c.check, "ci"))
+		err := runRepoAdd(t, c.gh, append([]string{"acme/my-service", "--out", dir}, checkFlags(cmp.Or(c.check, "ci"))...)...)
 		if c.want == "" {
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
