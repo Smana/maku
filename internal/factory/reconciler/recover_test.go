@@ -324,12 +324,131 @@ func TestARecoveredVerdictIsCountedApart(t *testing.T) {
 	g.f.SetPullFiles(20, overlapping)
 	g.f.SetBlame(p.MergeCommitSHA, testFile, mBlame...)
 	got := g.recover(t, merges)
-	if !contains(got, "a later pull request changed the same lines") || contains(got, "follow-up fixes") {
+	if !contains(got, "A later pull request changed the same lines") || contains(got, "follow-up fixes") {
 		t.Fatalf("%q", got)
 	}
 	if !g.metrics.has("recovered dead-links healthy Smana/cloud-native-ref") || g.metrics.has("monitor dead-links healthy") ||
 		g.metrics.has("pr dead-links follow_up") {
 		t.Fatalf("%v", g.metrics.recorded)
+	}
+}
+
+// A merge counted a wrong call is never headed "quiet", whether this read found the later pull
+// request or only the evidence knows its label (one merged after the window).
+func TestARecoveredVerdictSaysWhenTheMergeWasChangedAgain(t *testing.T) {
+	const rest = " Maku counts this merge as a wrong call against the policy. Nobody judged whether the later change was a fix. Nothing is reverted."
+	found := "A later pull request changed the same lines, or is labelled a follow-up of this one: #20."
+	for name, c := range map[string]struct {
+		main              string
+		later, followed   bool
+		unread            bool
+		headline, has     string
+		verdict, followUp string
+	}{
+		"found, green":       {main: "SUCCESS", later: true, headline: "changed again later", has: found + rest, verdict: "healthy", followUp: "follow_ups=1"},
+		"found, unread":      {main: "SUCCESS", later: true, unread: true, headline: "changed again later", has: found + rest, verdict: "inconclusive", followUp: "follow_ups=1"},
+		"labelled elsewhere": {main: "SUCCESS", followed: true, headline: "changed again later", has: "A later pull request is labelled a follow-up of this one." + rest, verdict: "healthy"},
+		"found, red":         {main: "FAILURE", later: true, headline: "regression", has: "It counts toward the breaker", verdict: "regression", followUp: "follow_ups=1"},
+		"nothing later":      {main: "SUCCESS", headline: "quiet", verdict: "healthy", followUp: "follow_ups=0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, merges := recoverRig(t)
+			runs := green("SUCCESS").Runs
+			runs[0].State, runs[0].Conclusion = c.main, c.main
+			g.f.SetCommitChecks(mSHA, runs...)
+			var pulls []forge.MergedPull
+			if c.later {
+				p := later(20, "Smana", "fix")
+				p.MergedAt = now.Add(-8 * 24 * time.Hour)
+				pulls = append(pulls, p)
+				g.f.SetPullFiles(20, overlapping)
+				g.f.SetBlame(p.MergeCommitSHA, testFile, mBlame...)
+			}
+			if c.unread {
+				p := later(21, "Smana", "fix")
+				p.MergedAt = now.Add(-8 * 24 * time.Hour)
+				pulls = append(pulls, p)
+				g.f.FailPullFiles(21, errors.New("502"))
+			}
+			g.f.SetMerged(pulls...)
+			merges[0].Followed = c.followed
+			got := g.recover(t, merges)
+			if len(got) != 1 {
+				t.Fatalf("%q", got)
+			}
+			body := got[0]
+			for _, want := range []string{"**" + c.headline + "**", c.has, c.followUp, "event=monitor-12 verdict=" + c.verdict + " recovered"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("want %q in %q", want, body)
+				}
+			}
+			if strings.Contains(body, "not part of this verdict") != (c.headline == "regression") || (c.followed && strings.Contains(body, "follow_ups=0")) {
+				t.Errorf("%q", body)
+			}
+		})
+	}
+}
+
+// halfLabelled writes the follow-up's label and refuses the merge's own.
+type halfLabelled struct{ forge.Merger }
+
+func (h halfLabelled) AddLabels(ctx context.Context, n int, labels ...string) error {
+	if n == 12 {
+		return errors.New("502")
+	}
+	return h.Merger.AddLabels(ctx, n, labels...)
+}
+
+func TestAHalfWrittenLabellingStillReachesTheBreaker(t *testing.T) {
+	g, merges := recoverRig(t)
+	rc := g.ledgered(t)
+	g.paused(t, rc)
+	g.f.SetCommitChecks(mSHA, forge.Check{Name: green("SUCCESS").Runs[0].Name, State: "FAILURE", Conclusion: "FAILURE"})
+	p := later(20, "Smana", "fix")
+	p.MergedAt = now.Add(-8 * 24 * time.Hour)
+	g.f.SetMerged(p)
+	g.f.SetPullFiles(20, overlapping)
+	g.f.SetBlame(p.MergeCommitSHA, testFile, mBlame...)
+	g.r.Merger = halfLabelled{g.r.Merger}
+	if err := g.r.Recover(t.Context(), "Smana/cloud-native-ref", "dead-links", merges); err == nil {
+		t.Fatal("a failed label write was swallowed")
+	}
+	if g.r.ledger.byRepo[rc.Name] != nil {
+		t.Fatal("the breaker still holds the ledger read before the follow-up's label")
+	}
+}
+
+// writes notes whether a label or a comment was written under a deadline of Recover's own.
+type writes struct {
+	forge.Merger
+	TaskForge
+	limited *[]string
+}
+
+func (w writes) AddLabels(ctx context.Context, n int, labels ...string) error {
+	if _, ok := ctx.Deadline(); ok && n == 12 {
+		*w.limited = append(*w.limited, "label")
+	}
+	return w.Merger.AddLabels(ctx, n, labels...)
+}
+
+func (w writes) Comment(ctx context.Context, n int, body string) error {
+	if _, ok := ctx.Deadline(); ok {
+		*w.limited = append(*w.limited, "comment")
+	}
+	return w.TaskForge.Comment(ctx, n, body)
+}
+
+// The limit is on the reads: a slow one must not leave a labelled merge without its comment.
+func TestTheTimeLimitDoesNotCoverTheWrites(t *testing.T) {
+	g, merges := recoverRig(t)
+	g.f.SetCommitChecks(mSHA, forge.Check{Name: green("SUCCESS").Runs[0].Name, State: "FAILURE", Conclusion: "FAILURE"})
+	var limited []string
+	w := writes{g.r.Merger, g.r.Forge, &limited}
+	g.r.Merger, g.r.Forge = w, w
+	g.recover(t, merges)
+	if len(limited) != 0 {
+		t.Fatalf("written under the reads' deadline: %v", limited)
 	}
 }
 
@@ -437,8 +556,8 @@ func TestAFailedLabelWritePostsNothing(t *testing.T) {
 	}
 }
 
-// A follow-up once labelled takes the merge off the list of those to recover, so its verdict is
-// posted at once, whatever else was unread.
+// A follow-up found makes the merge a wrong call whatever else was unread, so its verdict is posted
+// at once.
 func TestAFoundFollowUpIsPostedDespiteAnUnreadOne(t *testing.T) {
 	g, merges := recoverRig(t)
 	found, unread := later(20, "Smana", "x", FollowUpOfLabel(12)), later(21, "Smana", "fix")

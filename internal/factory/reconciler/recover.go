@@ -33,8 +33,9 @@ const maxUnread = 3
 // watchLate is how long past its window a Task's watch that has not posted still keeps its merge.
 const watchLate = 72 * time.Hour
 
-// recoverTimeout bounds one Recover: it runs on the evidence refresher's tick, which a slow GitHub
-// must not hold.
+// recoverTimeout bounds one Recover's reads: it runs on the evidence refresher's tick, which a slow
+// GitHub must not hold. The writes keep the caller's context: labels without their comment are worse
+// than a late tick.
 const recoverTimeout = 3 * time.Minute
 
 // forgetAfter is how long what was tried for a merge is kept once it is no longer handed over.
@@ -79,11 +80,17 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	if !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(fmetrics.WithRepository(ctx, rc.Name), recoverTimeout)
-	defer cancel()
+	t := &v1alpha1.Task{}
+	t.Name = fmt.Sprintf("recover-%d", s.Number)
+	t.Spec.Repository, t.Spec.PredictedClass = repository, class
 	// What followUpsIn defers to a status write is the live watch's follow_up outcome: dropped.
-	ctx = context.WithValue(ctx, effectsKey{}, &effects{})
-	if task, err := r.watchThatCanPost(ctx, cfg, rc, s.Number, window); err != nil || task != "" {
+	ctx, err := r.bind(context.WithValue(fmetrics.WithRepository(ctx, rc.Name), effectsKey{}, &effects{}), t)
+	if err != nil {
+		return err
+	}
+	reads, cancel := context.WithTimeout(ctx, recoverTimeout)
+	defer cancel()
+	if task, err := r.watchThatCanPost(reads, cfg, rc, s.Number, window); err != nil || task != "" {
 		if task != "" && r.mon.firstDeferral(repository, s.Number) {
 			r.log().Info("monitor verdict recovery left to its task", "repository", repository, "pr", s.Number, "task.id", task)
 		}
@@ -91,19 +98,12 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	}
 	// The pull requests read for an old merge go with the pass, as the cache's own rule says.
 	defer func() { r.mon.prune(r.Now().Add(-r.longestWindow(cfg) - searchLag)) }()
-	t := &v1alpha1.Task{}
-	t.Name = fmt.Sprintf("recover-%d", s.Number)
-	t.Spec.Repository, t.Spec.PredictedClass = repository, class
-	ctx, err := r.bind(ctx, t)
-	if err != nil {
-		return err
-	}
 	at := metav1.Time{Time: s.MergedAt}
 	t.Status.PullRequest = &v1alpha1.PullRequestRef{Number: s.Number, MergeCommitSHA: s.MergeCommitOid, MergedAt: &at}
 	m := &v1alpha1.MonitorStatus{Since: at}
 	t.Status.Monitor = m
 
-	runs, err := r.merger(ctx).CommitChecks(ctx, s.MergeCommitOid)
+	runs, err := r.merger(reads).CommitChecks(reads, s.MergeCommitOid)
 	if err != nil {
 		return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
 	}
@@ -121,12 +121,12 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	default:
 		m.Main = "inconclusive"
 	}
-	later, err := r.mergedBetween(ctx, s.MergedAt, s.MergedAt.Add(window))
+	later, err := r.mergedBetween(reads, s.MergedAt, s.MergedAt.Add(window))
 	if err != nil {
 		return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
 	}
-	r.followUpsIn(ctx, cfg, t, cl, later, true)
-	// A follow-up found is labelled by now, which takes the merge off the list: post at once.
+	r.followUpsIn(reads, cfg, t, cl, later, true)
+	// A follow-up found makes the merge a wrong call whatever else was unread: post at once.
 	if m.FollowUpsUnread && m.Main != "regression" && !s.Regressed && len(m.FollowUps) == 0 && r.mon.unreadAgain(repository, s.Number) < maxUnread {
 		return nil // read again tomorrow: one failed read must not cost the merge its verdict
 	}
@@ -139,22 +139,22 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	}
 	// The labels before the comment, and none swallowed: once the comment exists nothing reads the
 	// merge again, and a follow-up without its label would leave it counted quiet.
-	for _, n := range m.FollowUps {
-		if err := r.merger(ctx).AddLabels(ctx, n, FollowUpOfLabel(s.Number)); err != nil {
-			return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
-		}
-	}
-	if m.Verdict == "regression" {
-		if err := r.merger(ctx).AddLabels(ctx, s.Number, RegressionLabel); err != nil {
-			return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
-		}
-	}
+	err = r.labelBad(ctx, s.Number, m)
+	// Even half written, the ledger lacks what is now on GitHub.
 	if len(m.FollowUps) > 0 || m.Verdict == "regression" {
 		r.ledger.drop(rc.Name)
 	}
+	if err != nil {
+		return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
+	}
 	why := monitorWhy(m, "", cfg.RoomsURL)
+	// What was seen, not a judgement of this merge: nobody read either change. A verdict other than
+	// regression says it under the signals instead (RecoveredVerdict).
+	why = slices.DeleteFunc(why, func(w string) bool {
+		return (m.Verdict != "regression" && strings.HasPrefix(w, "follow-up fixes:")) ||
+			(s.Followed && len(m.FollowUps) == 0 && w == "follow_ups=0") // its label says otherwise
+	})
 	if i := slices.IndexFunc(why, func(w string) bool { return strings.HasPrefix(w, "follow-up fixes:") }); i >= 0 {
-		// What was seen, not a judgement of this merge: nobody read either change.
 		why[i] = fmt.Sprintf("a later pull request changed the same lines, or is labelled a follow-up: %v, not part of this verdict", m.FollowUps)
 	}
 	if s.Regressed {
@@ -177,13 +177,26 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 			unseen = append(unseen, x.name)
 		}
 	}
-	e := narrate.RecoveredVerdict(t, s.Number, m.Verdict, why, unseen, counted)
+	e := narrate.RecoveredVerdict(t, s.Number, m.Verdict, why, unseen, counted, m.FollowUps, s.Followed)
 	if err := r.narrator(ctx, cfg).PostOnce(ctx, s.Number, t.Name, e); err != nil {
 		return err
 	}
 	r.Metrics.RecoveredVerdict(ctx, class, m.Verdict)
 	r.log().Info("monitor verdict recovered", "repository", repository, "pr", s.Number, "class", class, "verdict", m.Verdict)
 	return nil
+}
+
+// labelBad writes the labels of what the recovery found: each follow-up's, then the regression's.
+func (r *Reconciler) labelBad(ctx context.Context, n int, m *v1alpha1.MonitorStatus) error {
+	for _, later := range m.FollowUps {
+		if err := r.merger(ctx).AddLabels(ctx, later, FollowUpOfLabel(n)); err != nil {
+			return err
+		}
+	}
+	if m.Verdict != "regression" {
+		return nil
+	}
+	return r.merger(ctx).AddLabels(ctx, n, RegressionLabel)
 }
 
 // watchThatCanPost is the Task that will still post pull request n's verdict, "" when none will: its

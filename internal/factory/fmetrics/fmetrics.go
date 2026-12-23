@@ -476,8 +476,7 @@ func RepositoryFrom(ctx context.Context) string {
 }
 
 func (s *Set) repoOf(ctx context.Context) attribute.KeyValue {
-	name, _ := ctx.Value(repositoryKey{}).(string)
-	return attribute.String("repository", s.repository(name))
+	return attribute.String("repository", s.repository(RepositoryFrom(ctx)))
 }
 
 // New makes the instruments on meter (nil: a no-op meter) and, when tasks is set, the leader-only

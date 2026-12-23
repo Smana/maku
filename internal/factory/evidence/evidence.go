@@ -525,6 +525,8 @@ type SilentMerge struct {
 	MergedAt       time.Time
 	// Regressed: it carries the regression label already, so its verdict can be no other.
 	Regressed bool
+	// Followed: a later pull request is labelled its follow-up, so it is counted a wrong call.
+	Followed bool
 }
 
 // Outcomes counts the class's merges (labelled factory/merged:<class> or factory/auto-merged:<class>,
@@ -561,7 +563,7 @@ func Outcomes(merges []PR, reverts []Revert, followed map[int]bool, repo string,
 		t.Mature++
 		if verdict == "none" && !isRev && !drilled[p.Number] && (!botMerged(p, l) || judgedReady(p, l)) {
 			t.Silent = append(t.Silent, SilentMerge{Number: p.Number, MergeCommitOid: p.MergeCommitOid, MergedAt: p.MergedAt,
-				Regressed: p.labelled(labelRegression)})
+				Regressed: p.labelled(labelRegression), Followed: isFollow})
 		}
 		if verdict != verdictHealthy && verdict != verdictRegressed && !bad {
 			t.Inconclusive++

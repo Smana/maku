@@ -761,7 +761,8 @@ cluster or down for the window loses it, and a class with no `monitor` never had
 (`followUpWindow`, 7 days for a class with no monitor), the leader reads what GitHub still shows for each labelled merge of the
 last 180 days (reverted merges, drills and Renovate's merges that the gate never judged are skipped): main's `merge.verifyChecks` on the merge commit, and the later fixes. It reads one merge per repository every 10
 minutes, and posts the same comment, marked `verdict=<v> recovered`. The comment names each declared signal that GitHub cannot
-show (Flux, the detector, RunLore), and counts a check GitHub marked `stale` as never concluded. A `Task` whose verdict comment
+show (Flux, the detector, RunLore). A merge that a later pull request followed up, and that did not regress, reads **changed again later**,
+not quiet: it counts as a wrong call, and nobody judged whether the later change was a fix. The recovery counts a check GitHub marked `stale` as never concluded. A `Task` whose verdict comment
 is still queued, or whose watch is at most three days past its window, keeps its merge. A merge gets one verdict comment,
 watched or recovered, and a recovery adds none on the control issue. A failed read, label write or comment is tried again the
 next day; follow-ups still unreadable on the third day, with none found, make it `inconclusive`. A recovered regression or

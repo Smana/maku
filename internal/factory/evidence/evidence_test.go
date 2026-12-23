@@ -201,7 +201,7 @@ func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
 		silent = append(silent, s.Number)
 	}
 	// 3 is labelled a regression and 10 has a follow-up: bad already, and still owed their comment.
-	if !slices.Equal(silent, []int{3, 6, 10}) || got.Silent[0].MergeCommitOid != "c3" || !got.Silent[0].Regressed || got.Silent[1].Regressed {
+	if !slices.Equal(silent, []int{3, 6, 10}) || got.Silent[0].MergeCommitOid != "c3" || !got.Silent[0].Regressed || got.Silent[1].Regressed || got.Silent[1].Followed || !got.Silent[2].Followed {
 		t.Fatalf("silent %+v: want 3, 6 and 10, whoever merged, never an inconclusive or immature one", got.Silent)
 	}
 }

@@ -1041,22 +1041,26 @@ func MonitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, contr
 	case demotes:
 		tail = "The policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted."
 	}
-	return monitorVerdict(t, n, verdict, why, control, tail)
-}
-
-// monitorVerdict is the verdict's comment; tail says what a regression does to the breaker.
-func monitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, control bool, tail string) Event {
-	key := fmt.Sprintf("monitor-%d verdict=%s", n, verdict)
-	if control {
-		key = fmt.Sprintf("monitor-%d control verdict=%s", n, verdict)
-	}
 	// The wire value healthy reads quiet: the window ended with nothing loud, which is not "right".
 	word := verdict
 	if verdict == "healthy" {
 		word = "quiet"
 	}
+	if verdict != "regression" {
+		tail = ""
+	}
+	return monitorVerdict(t, n, verdict, word, why, control, tail)
+}
+
+// monitorVerdict is the verdict's comment: headed word, keyed by verdict, with tail under the
+// signals when there is one.
+func monitorVerdict(t *v1alpha1.Task, n int, verdict, word string, why []string, control bool, tail string) Event {
+	key := fmt.Sprintf("monitor-%d verdict=%s", n, verdict)
+	if control {
+		key = fmt.Sprintf("monitor-%d control verdict=%s", n, verdict)
+	}
 	body := fmt.Sprintf("Agent factory monitor of #%d (%s): **%s**. %s", n, mergedUnder(t), word, strings.Join(why, " · "))
-	if verdict == "regression" {
+	if tail != "" {
 		body += "\n\n" + tail
 	}
 	return Event{Key: key, Class: ClassChanged, Body: body}
@@ -1064,18 +1068,37 @@ func monitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, contr
 
 // RecoveredVerdict is MonitorVerdict for a merge whose watch never finished: read from GitHub after
 // its window, with what GitHub cannot show named. Its key is a verdict's, so the evidence reads it.
-// window is the breaker's, 0 when it counts no regression (breaker.maxFollowUps is 0).
-func RecoveredVerdict(t *v1alpha1.Task, n int, verdict string, why, unseen []string, window int) Event {
+// window is the breaker's, 0 when it counts no regression (breaker.maxFollowUps is 0). later are the
+// pull requests found to follow up n, followed that its label is on one not found: either heads a
+// verdict other than regression "changed again later", since the merge then counts as a wrong call.
+func RecoveredVerdict(t *v1alpha1.Task, n int, verdict string, why, unseen []string, window int, later []int, followed bool) Event {
 	note := "recovered from GitHub after the window"
 	if len(unseen) > 0 {
 		note += "; not seen: " + strings.Join(unseen, ", ")
 	}
-	// The merge is old: whether it still demotes depends on what was merged since.
-	tail := "breaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
-	if window > 0 {
-		tail = fmt.Sprintf("It counts toward the breaker while this merge is among the policy's last %d; nothing is reverted.", window)
+	word, tail := verdict, ""
+	switch {
+	case verdict == "regression":
+		// The merge is old: whether it still demotes depends on what was merged since.
+		tail = "breaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
+		if window > 0 {
+			tail = fmt.Sprintf("It counts toward the breaker while this merge is among the policy's last %d; nothing is reverted.", window)
+		}
+	case len(later) > 0 || followed:
+		word = "changed again later"
+		seen := "A later pull request is labelled a follow-up of this one."
+		if len(later) > 0 {
+			refs := make([]string, len(later))
+			for i, p := range later {
+				refs[i] = fmt.Sprintf("#%d", p)
+			}
+			seen = "A later pull request changed the same lines, or is labelled a follow-up of this one: " + strings.Join(refs, ", ") + "."
+		}
+		tail = seen + " Maku counts this merge as a wrong call against the policy. Nobody judged whether the later change was a fix. Nothing is reverted."
+	case verdict == "healthy":
+		word = "quiet"
 	}
-	e := monitorVerdict(t, n, verdict, append(slices.Clone(why), note), false, tail)
+	e := monitorVerdict(t, n, verdict, word, append(slices.Clone(why), note), false, tail)
 	e.Key += " recovered"
 	return e
 }
