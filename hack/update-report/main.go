@@ -23,6 +23,8 @@ type updates struct {
 	// Elsewhere is how many updates of the same period touched no manifest, and are not counted.
 	Elsewhere int      `json:"elsewhere"`
 	Updates   []update `json:"updates"`
+	// KubeVersion is the Kubernetes version the charts were rendered for, "" when helm did not say.
+	KubeVersion string `json:"kubeVersion"`
 }
 
 type update struct {
@@ -182,6 +184,11 @@ func page(w io.Writer, in updates, read func(number int) []byte) error {
 		}
 	}
 	b.WriteString(howToRead)
+	version := ""
+	if in.KubeVersion != "" {
+		version = " (" + renderproof.Inert(in.KubeVersion) + ")"
+	}
+	fmt.Fprintf(&b, "- Charts are rendered for Helm's default Kubernetes version%s, not the cluster's, so a part that a chart includes only for some versions can differ.\n", version)
 	fmt.Fprintf(&b, "- %d updates were rendered without some of their settings, which a `HelmRelease` reads from a `ConfigMap` or a `Secret` in the cluster.\n", cluster)
 	fmt.Fprintf(&b, "- %d of the updates under \"%s\" come from a chart that generates new values at each render, a certificate for example, so they always differ.\n", generated, labels[other])
 	fmt.Fprintf(&b, "- %d of the updates under \"%s\" or \"%s\" were rendered without all their inputs, so the cluster may get something else.\n", doubted, labels[permissions], labels[other])

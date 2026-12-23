@@ -77,6 +77,16 @@ class Test(unittest.TestCase):
                     helm.call("template")
                 self.assertNotIn("hunter2", str(caught.exception))
 
+    def test_the_kubernetes_version_helm_renders_for_is_read_from_helm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            helm = render.Helm(pathlib.Path(tmp))
+            out = "---\n# Source: probe/templates/v.yaml\nkubeVersion: v1.34.0\n"
+            with mock.patch.object(render, "run", return_value=out):
+                self.assertEqual(helm.kube_version(), "v1.34.0")
+            for said in ({"return_value": "nothing"}, {"side_effect": subprocess.CalledProcessError(1, "helm", stderr="x")}):
+                with self.subTest(said), mock.patch.object(render, "run", **said):
+                    self.assertEqual(helm.kube_version(), "")
+
     def test_a_private_repository_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(render, "run", return_value='{"visibility": "PRIVATE"}') as run, \
                 mock.patch.object(sys, "argv", ["render.py", "o/r", "--work", tmp + "/w"]), contextlib.redirect_stderr(io.StringIO()):

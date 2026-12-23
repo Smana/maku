@@ -242,6 +242,18 @@ class Helm:
                 raise NotRendered("its chart or that version no longer exists") from err
             raise NotRendered("helm template failed") from err
 
+    def kube_version(self):
+        """The Kubernetes version helm renders for when told none, "" when it does not say."""
+        probe = self.charts.parent / "probe"
+        (probe / "templates").mkdir(parents=True, exist_ok=True)
+        (probe / "Chart.yaml").write_text("apiVersion: v2\nname: probe\nversion: 0.1.0\n", encoding="utf-8")
+        (probe / "templates/v.yaml").write_text("kubeVersion: {{ .Capabilities.KubeVersion.Version }}\n", encoding="utf-8")
+        try:
+            said = re.search(r"^kubeVersion: (v\d+\.\d+\.\d+)$", self.call("template", "probe", str(probe)), re.M)
+        except NotRendered:
+            return ""
+        return said[1] if said else ""
+
     def pull(self, url, name, version):
         if not EXACT.fullmatch(version):
             raise NotRendered("its chart's version is not exact")
@@ -613,7 +625,7 @@ def main():
         run("git", "clone", "--quiet", "--no-checkout", f"https://github.com/{args.repository}", str(clone))
     entries, elsewhere = collect(merged(args.repository, args.author), clone, work, helm, args.updates)
     (work / "updates.json").write_text(json.dumps(
-        {"repository": args.repository, "elsewhere": elsewhere, "updates": entries}, indent=1), encoding="utf-8")
+        {"repository": args.repository, "elsewhere": elsewhere, "kubeVersion": helm.kube_version(), "updates": entries}, indent=1), encoding="utf-8")
     print(f"next: go run ./hack/update-report {work} > {work}/report.md", file=sys.stderr)
     return 0
 

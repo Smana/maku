@@ -40,7 +40,7 @@ func render(t *testing.T, in updates, proofs map[int][]byte) string {
 }
 
 func TestThePageCountsWhatTheGateWouldSay(t *testing.T) {
-	in := updates{Repository: "o/r", Elsewhere: 3}
+	in := updates{Repository: "o/r", Elsewhere: 3, KubeVersion: "v1.34.0"}
 	proofs := map[int][]byte{}
 	for i, p := range [][]byte{
 		proofOf(t, nil, image, label), proofOf(t, nil, image), proofOf(t, nil, image), proofOf(t, nil, image), proofOf(t, nil, image),
@@ -62,6 +62,7 @@ func TestThePageCountsWhatTheGateWouldSay(t *testing.T) {
 		"`CustomResourceDefinition`, from a chart that generates new values at each render, merged by Renovate alone", "it moves a Git reference, and this page does not open what that points to (`GitRepository git`)", "its registry needs a login",
 		"- 1 updates were rendered without some of their settings, which a `HelmRelease` reads from a `ConfigMap` or a `Secret` in the cluster.", "- 1 of the updates under \"Changed something else\" come from a chart",
 		"- 3 other updates of the same period touched no manifest",
+		"- Charts are rendered for Helm's default Kubernetes version (v1.34.0), not the cluster's, so a part that a chart includes only for some versions can differ.",
 		"Plain manifests are compared as written", "`helm template`", "may be suspended, or used by no cluster",
 		"A chart's `crds/` folder is compared as Flux applies it on upgrade: new definitions by default, changes to existing ones only with `upgrade.crds: CreateReplace`.",
 		"anything a chart creates only when the cluster offers a certain API is not compared",
@@ -90,6 +91,9 @@ func TestThePageClaimsNothingItCannot(t *testing.T) {
 		many.Updates = append(many.Updates, u)
 	}
 	got := render(t, many, proofs)
+	if !strings.Contains(got, "Helm's default Kubernetes version, not the cluster's") {
+		t.Errorf("a version nobody read is not named:\n%s", got)
+	}
 	if !strings.Contains(got, "**5 of these 12 updates could not be rendered**") || strings.Contains(got, "Of your last") {
 		t.Errorf("5 of 12 unrendered:\n%s", got)
 	}
