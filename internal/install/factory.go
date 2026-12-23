@@ -32,11 +32,11 @@ func factoryConfig(in Inputs) map[string]any {
 			"name":         r,
 			"maintainers":  anys(a.List("maintainers")),
 			"triggerLabel": "factory/ready",
-			// Every class starts in shadow: the factory judges and posts its gate, and merges nothing on
-			// its own until a maintainer promotes a class (docs/merge-policies.md).
+			// The shipped catalog (docs-links, docs, deps-patch) serves in shadow without a binding, so
+			// none is written: the factory judges and posts its gate, and merges nothing on its own until
+			// a maintainer promotes a policy.
 			"classes": map[string]any{
-				"docs-links": map[string]any{"shadow": true, "allowedFiles": []any{`^.+\.(md|mdx|adoc|rst)$`}},
-				"revert":     map[string]any{"shadow": true, "allowedFiles": []any{`^.+$`}},
+				"revert": map[string]any{"shadow": true, "allowedFiles": []any{`^.+$`}},
 			},
 			// The settings every repository shares are the Factory's mergeDefaults (Q15).
 			"merge": map[string]any{
@@ -124,11 +124,14 @@ const (
 )
 
 // mergeDefaults is the Factory's spec.mergeDefaults: the merger is the factory App (the merger folded
-// in), and gateStatus and policyBot are left to the factory's defaults (true and false).
+// in), a maintainer's approval of the exact head merges it (a repository opts out with
+// merge.approveToMerge: false), and gateStatus and policyBot are left to the factory's defaults (true
+// and false).
 func mergeDefaults(factoryLogin string) map[string]any {
 	return map[string]any{
 		"mergerLogin": factoryLogin, "verifyFor": defaultVerifyFor, "revertWindow": defaultRevertWindow,
-		"breaker": map[string]any{"window": defaultBreakerWindow, "maxReverts": defaultBreakerMaxReverts},
+		"breaker":        map[string]any{"window": defaultBreakerWindow, "maxReverts": defaultBreakerMaxReverts},
+		"approveToMerge": true,
 	}
 }
 

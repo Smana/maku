@@ -59,7 +59,7 @@ The fence file names the single `Factory` allowed to act on the repository ([The
 
 ## The Repository object
 
-Commit `factory/repository-my-service.yaml` to the GitOps path that reconciles your factory namespace (or apply it with `kubectl apply -f` while testing). Because `maku install --print` writes shared merge settings (`mergerLogin`, `verifyFor`, `revertWindow`, `breaker`) once on the `Factory`'s `spec.mergeDefaults` ([Write the install]({{< relref "/docs/install/_index.md#write-the-install-maku-install---print" >}})), the generated `Repository` stays twelve lines:
+Commit `factory/repository-my-service.yaml` to the GitOps path that reconciles your factory namespace (or apply it with `kubectl apply -f` while testing). Because `maku install --print` writes shared merge settings (`mergerLogin`, `verifyFor`, `revertWindow`, `breaker`, `approveToMerge`) once on the `Factory`'s `spec.mergeDefaults` ([Write the install]({{< relref "/docs/install/_index.md#write-the-install-maku-install---print" >}})), the generated `Repository` stays twelve lines:
 
 ```yaml
 apiVersion: maku.ogenki.io/v1alpha1
@@ -76,7 +76,7 @@ spec:
     leakScanCheck: ci
 ```
 
-If your `Factory` does not set `spec.mergeDefaults`, pass `--merge-defaults=false` to `maku repo add` so those four keys are written directly into `spec.merge` ([Factory resources]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}})). Without explicit policy bindings, every catalog policy is evaluated in `shadow` mode on every agent pull request: the gate posts its decision record on the pull request without auto-merging.
+If your `Factory` does not set `spec.mergeDefaults`, pass `--merge-defaults=false` to `maku repo add` so those five keys are written directly into `spec.merge` ([Factory resources]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}})). Without explicit policy bindings, every catalog policy is evaluated in `shadow` mode on every agent pull request: the gate posts its decision record on the pull request without auto-merging.
 
 If the repository is private or internal, `maku repo add` requires `--acknowledge-private-code` and writes `spec.privateCode.acknowledged: true` into the `Repository`. That field records the repository owner's agreement that repository contents are sent to the configured model providers ([Private code]({{< relref "/docs/install/_index.md#private-code" >}})). Without it, the factory refuses new tasks on private repositories.
 

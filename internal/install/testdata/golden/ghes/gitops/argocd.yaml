@@ -264,10 +264,6 @@ spec:
           runs:
             namePrefix: run-
             namespace: agents
-        mergePolicies:
-          catalog:
-            exclude:
-            - docs-links
         monitoring:
           dashboards:
             enabled: false

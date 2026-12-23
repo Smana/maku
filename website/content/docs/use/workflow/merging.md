@@ -12,7 +12,9 @@ By the end of this chapter you will know why a pull request is waiting for you, 
 it, and how to make sure the commit that merges is the one you read.
 
 **The short version:** approve the pull request once the implementer has stopped, and the merger
-merges the commit you approved within a minute. No agent merges its own work.
+merges the commit you approved within a minute. No agent merges its own work. This needs
+`merge.approveToMerge: true`, which a new install has; without it, approve and merge on GitHub
+yourself.
 
 ## How a pull request gets merged {#flow}
 

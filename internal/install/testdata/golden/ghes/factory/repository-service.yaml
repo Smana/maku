@@ -20,10 +20,6 @@ spec:
     - ci
   mergePolicies:
   - allowedFiles:
-    - ^.+\.(md|mdx|adoc|rst)$
-    mode: shadow
-    name: docs-links
-  - allowedFiles:
     - ^.+$
     mode: shadow
     name: revert
