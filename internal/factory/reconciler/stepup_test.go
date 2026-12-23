@@ -21,6 +21,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/triage"
 )
@@ -1122,5 +1123,38 @@ func TestTheScopersPickKeepsTheStagesAPolicyRequired(t *testing.T) {
 	}
 	if tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "" || tk.Spec.Template != "pair" {
 		t.Fatalf("template %s, loop %+v", tk.Spec.Template, tk.Spec.Loop)
+	}
+}
+
+// A stage the workflow already ran is required all the same when the policy is matched late, from the plan or
+// from the diff: a step to a workflow without it brings it back.
+func TestAStepKeepsALateRequirementTheWorkflowAlreadyMet(t *testing.T) {
+	for name, late := range map[string]func(*rig, *v1alpha1.Task) error{
+		"the plan": func(g *rig, tk *v1alpha1.Task) error {
+			return g.r.applyLatePlanRequires(t.Context(), g.r.Cfg.Current(), tk, []string{"infrastructure/app.yaml"})
+		},
+		"the diff": func(g *rig, tk *v1alpha1.Task) error {
+			tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12, HeadSHA: head1}
+			g.f.SetFileStats(forge.FileStat{Path: "infrastructure/app.yaml", Additions: 2})
+			return g.r.applyLateDiffRequires(t.Context(), g.r.Cfg.Current(), tk)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cf := ladderCfg()
+			cf.Repositories[0].Classes["infra"] = config.Class{Live: true, AllowedFiles: []string{`^infrastructure/.*$`}, Requires: []string{"judge", "review"}}
+			g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) { tk.Status.Profile.Name = config.WorkflowCareful })
+			if !slices.Contains(cf.Templates[tk.Spec.Template].Roles, "reviewer") || tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "" {
+				t.Fatalf("setup: template %s, loop %+v", tk.Spec.Template, tk.Spec.Loop)
+			}
+			if err := late(g, tk); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.r.applyProfile(t.Context(), cf, tk, profileDecision{Name: config.WorkflowQuick, Source: "escalation"}); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(cf.Templates[tk.Spec.Template].Roles, "reviewer") || tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "" {
+				t.Fatalf("template %s, loop %+v, requires %+v: a required stage is gone", tk.Spec.Template, tk.Spec.Loop, tk.Status.Profile.Requires)
+			}
+		})
 	}
 }

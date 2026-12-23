@@ -182,8 +182,8 @@ func Fold(repository string, tasks []v1alpha1.Task, last int) Report {
 			ma.merged++
 		}
 		for _, st := range t.Status.Stages {
-			if st.Runs == 0 && st.Effect == "" {
-				continue // a result no run of this task produced: an approved split's plan, on a part
+			if st.ResultOnly() {
+				continue
 			}
 			stages := modelAt(modelOf(t, roleOfStage(st.Stage))).stages
 			sa, ok := stages[st.Stage]
@@ -198,7 +198,7 @@ func Fold(repository string, tasks []v1alpha1.Task, last int) Report {
 			}
 		}
 		for _, st := range t.Status.Stages {
-			if st.Runs == 0 && st.Effect == "" {
+			if st.ResultOnly() {
 				continue
 			}
 			sa, ok := ca.stages[st.Stage]

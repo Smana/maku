@@ -112,6 +112,17 @@ func ensureRequires(p *v1alpha1.ProfileStatus) *v1alpha1.ClassRequiresStatus {
 	return p.Requires
 }
 
+// noteRequired records every stage class requires, one the workflow already runs included: a step to a workflow
+// without it adds it back.
+func noteRequired(p *v1alpha1.ProfileStatus, class string, stages []string) {
+	if req := ensureRequires(p); req != nil {
+		if req.By == "" {
+			req.By = class
+		}
+		req.Stages = appendUnique(req.Stages, stages...)
+	}
+}
+
 // requireInSpec adds stage to t's spec, for the two stages the spec carries: review and judge. False when the
 // workflow has it already, and for any other stage.
 func requireInSpec(cfg *config.Config, t *v1alpha1.Task, stage string) bool {
@@ -147,12 +158,7 @@ func (r *Reconciler) applyClassRequires(ctx context.Context, cfg *config.Config,
 	if len(reqs) == 0 {
 		return nil, nil
 	}
-	if req := ensureRequires(profile); req != nil {
-		if req.By == "" {
-			req.By = class
-		}
-		req.Stages = appendUnique(req.Stages, reqs...)
-	}
+	noteRequired(profile, class, reqs)
 	var added []string
 	for _, req := range reqs {
 		switch req {
@@ -259,6 +265,7 @@ func (r *Reconciler) applyLatePlanRequires(ctx context.Context, cfg *config.Conf
 	var notes []roomNote
 	for _, class := range classes {
 		reqs := cfg.RequiredStagesFor(rc, class)
+		noteRequired(t.Status.Profile, class, reqs)
 		var added []string
 		for _, req := range reqs {
 			switch req {
@@ -301,12 +308,6 @@ func (r *Reconciler) applyLatePlanRequires(ctx context.Context, cfg *config.Conf
 			}
 		}
 		if len(added) > 0 {
-			if cr := ensureRequires(t.Status.Profile); cr != nil {
-				if cr.By == "" {
-					cr.By = class
-				}
-				cr.Stages = appendUnique(cr.Stages, added...)
-			}
 			notes = append(notes, roomNote{
 				key: "late-requires-plan-" + class,
 				msg: fmt.Sprintf("Maku: class `%s` requires %s for paths in the plan; running %s.",
@@ -407,6 +408,7 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 	}
 	for _, class := range classes {
 		reqs := cfg.RequiredStagesFor(rc, class)
+		noteRequired(t.Status.Profile, class, reqs)
 		var added []string
 		for _, req := range reqs {
 			switch req {
@@ -431,12 +433,6 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 			}
 		}
 		if len(added) > 0 {
-			if cr := ensureRequires(t.Status.Profile); cr != nil {
-				if cr.By == "" {
-					cr.By = class
-				}
-				cr.Stages = appendUnique(cr.Stages, added...)
-			}
 			notes = append(notes, roomNote{
 				key: "late-requires-diff-" + class,
 				msg: fmt.Sprintf("Maku: class `%s` requires %s for files changed in the diff; running %s.",

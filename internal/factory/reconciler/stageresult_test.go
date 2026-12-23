@@ -3,6 +3,8 @@
 package reconciler
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/factory/runs"
 )
 
 // wantResult fails unless stage's record says result, by run, about commit.
@@ -124,14 +127,14 @@ func TestAJudgesResult(t *testing.T) {
 			g.finish(rid(0), "Succeeded", "agent_finished")
 			wantResult(t, g.reconcile(t, "3buqdlot", 2), "judge", tc.result, rid(0), tc.commit)
 
-			// A later run that says nothing leaves the record on the commit it was about.
+			// A later run that says nothing replaces it: no judge read what that run left.
 			g.log.verdict(rid(1), "changes", head1, "Add a test.")
 			g.finish(rid(1), "Succeeded", "agent_finished")
 			g.reconcile(t, "3buqdlot", 2)
 			g.f.SetPR(pr12At(head2))
 			g.log.handoff(rid(2), head2)
 			g.finish(rid(2), "Succeeded", "agent_finished")
-			wantResult(t, g.reconcile(t, "3buqdlot", 1), "judge", tc.result, rid(0), tc.commit)
+			wantResult(t, g.reconcile(t, "3buqdlot", 1), "judge", ResultSkipped, rid(2), "")
 		})
 	}
 }
@@ -300,4 +303,299 @@ func TestAJudgeRequiredByTheDiffGoesToAMaintainer(t *testing.T) {
 	if ev := g.r.withRecord(c, narrate.WaitingForHuman(tk, d.Reason), tk, d, head1); !strings.Contains(ev.Body, "Required stages: `judge` did not run") {
 		t.Fatalf("the hand-off:\n%s", ev.Body)
 	}
+}
+
+// judgedRig is a task whose live policy requires the judge and the reviewer, its implementer's run rid(0) started
+// and its pull request open on head1.
+func judgedRig(t *testing.T) *rig {
+	t.Helper()
+	g := newRig(t, issueTask("3buqdlot", 7, "x"))
+	g.r.Triage = staticWith("pair")
+	c := g.r.Cfg.Current()
+	c.AgentsLogin = agentsApp
+	c.Loops = map[string]config.Loop{"default": {Judge: config.DefaultJudge}}
+	c.Repositories[0].Classes["infra"] = config.Class{Live: true, AllowedFiles: []string{`^infrastructure/.*$`}, Requires: []string{"judge", "review"}}
+	g.reconcile(t, "3buqdlot", 3)
+	g.f.SetBranch("agent/3buqdlot", 12)
+	g.f.SetPR(pr12At(head1))
+	g.f.SetFileStats(forge.FileStat{Path: "infrastructure/app.yaml", Additions: 2})
+	g.f.SetCommits(12, agentCommit(head1))
+	g.f.SetActivity("agent/3buqdlot", appCreated(head1))
+	return g
+}
+
+func (g *rig) judge(run, verdict string) {
+	g.log.evs = append(g.log.evs, judgeEvent(int64(len(g.log.evs)+1), run, verdict, "because"))
+}
+
+// revised is judgedRig past a run judged met on head1 and a reviewer that asked for changes: rid(2) is running.
+func revised(t *testing.T) *rig {
+	t.Helper()
+	g := judgedRig(t)
+	g.log.handoff(rid(0), head1)
+	g.judge(rid(0), "met")
+	g.finish(rid(0), "Succeeded", "agent_finished")
+	wantResult(t, g.reconcile(t, "3buqdlot", 2), "judge", ResultPassed, rid(0), head1)
+	g.log.verdict(rid(1), "changes", head1, "Add a test.")
+	g.finish(rid(1), "Succeeded", "agent_finished")
+	if tk := g.reconcile(t, "3buqdlot", 2); current(tk).ID != rid(2) || current(tk).Role != "implementer" {
+		t.Fatalf("setup: %+v", tk.Status.Runs)
+	}
+	return g
+}
+
+// approved has reviewer rid(n) approve head, and returns the gate's decision on it.
+func (g *rig) approved(t *testing.T, n int, head string) (*v1alpha1.Task, ArmDecision) {
+	t.Helper()
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if current(tk).ID != rid(n) || current(tk).Role != "reviewer" {
+		t.Fatalf("setup: no reviewer %d: %s %q %+v", n, tk.Status.Phase, tk.Status.Reason, tk.Status.Runs)
+	}
+	g.log.verdict(rid(n), "approve", head, "ok")
+	g.finish(rid(n), "Succeeded", "agent_finished")
+	tk = g.reconcile(t, "3buqdlot", 1)
+	return tk, g.decide(t, tk, head)
+}
+
+func (g *rig) decide(t *testing.T, tk *v1alpha1.Task, head string) ArmDecision {
+	t.Helper()
+	in := infraGate(g.r.Cfg.Current(), tk)
+	in.PR.HeadSHA = head
+	var err error
+	if in.ReportedHead, err = g.r.reportedHead(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	return DecideArm(in)
+}
+
+func wantMaintainer(t *testing.T, tk *v1alpha1.Task, d ArmDecision, says string) {
+	t.Helper()
+	if d.Verdict == "arm" || !strings.Contains(d.Rows.Considered, "infra:"+reasonRequiredStageMissing) {
+		t.Fatalf("%s %q (considered %s) with the judge's record %+v, want a maintainer", d.Verdict, d.Reason, d.Rows.Considered, stageRecord(tk, "judge"))
+	}
+	if got := strings.Join(missingStages(tk, []string{"judge", "review"}, head1), ", "); !strings.Contains(got, says) {
+		t.Fatalf("the gate says %q, want %q", got, says)
+	}
+}
+
+func wantArmed(t *testing.T, tk *v1alpha1.Task, d ArmDecision) {
+	t.Helper()
+	if d.Verdict != "arm" {
+		t.Fatalf("%s %q (considered %s), stages %+v: want it armed", d.Verdict, d.Reason, d.Rows.Considered, tk.Status.Stages)
+	}
+}
+
+// unreadLog fails the next fails reads that hit selects; cut answers them with a log that never ends instead.
+type unreadLog struct {
+	*fakeLog
+	hit   func(after int64, keep func(envelope.Event) bool) bool
+	fails *int
+	cut   bool
+}
+
+func (l unreadLog) EventsSince(ctx context.Context, room string, after int64, keep func(envelope.Event) bool) ([]envelope.Event, int64, error) {
+	if keep == nil || *l.fails == 0 || !l.hit(after, keep) {
+		return l.fakeLog.EventsSince(ctx, room, after, keep)
+	}
+	if l.cut {
+		return nil, after + 1, nil
+	}
+	*l.fails--
+	return nil, after, errors.New("connection reset")
+}
+
+// unread makes the next n reads of run's judge verdict fail, or of the reported head.
+func (g *rig) unread(run string, head bool, n int) unreadLog {
+	return unreadLog{fakeLog: g.log, fails: &n, hit: func(after int64, keep func(envelope.Event) bool) bool {
+		verdict := keep(judgeEvent(1, run, "met", ""))
+		handoff := keep(envelope.Event{RunID: run, Type: envelope.Handoff, Origin: envelope.OriginClient,
+			Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:" + run}})
+		if head {
+			return after == 0 && handoff && !verdict
+		}
+		return verdict && !handoff && !keep(envelope.Event{RunID: run, Type: envelope.Message, Origin: envelope.OriginBroker})
+	}}
+}
+
+// A run that dies before it hands off takes its verdict with it: the run that resumes it is judged on its own.
+func TestALostRunsVerdictIsNotTheResumedRuns(t *testing.T) {
+	for name, met := range map[string]bool{"the resumed run has no verdict": false, "the resumed run is judged met": true} {
+		t.Run(name, func(t *testing.T) {
+			g := judgedRig(t)
+			g.judge(rid(0), "met")
+			g.lose(rid(0), runs.ReasonPodLost)
+			if tk := g.reconcile(t, "3buqdlot", 2); current(tk).ID != rid(1) || current(tk).Trigger != "resume" {
+				t.Fatalf("setup: %+v", tk.Status.Runs)
+			}
+			g.f.SetPR(pr12At(head2))
+			g.log.handoff(rid(1), head2)
+			if met {
+				g.judge(rid(1), "met")
+			}
+			g.finish(rid(1), "Succeeded", "agent_finished")
+			g.reconcile(t, "3buqdlot", 1)
+			tk, d := g.approved(t, 2, head2)
+			if met {
+				wantArmed(t, tk, d)
+				return
+			}
+			wantMaintainer(t, tk, d, "`judge` was skipped")
+		})
+	}
+}
+
+// Every end of a later run replaces the pass of the run before it, on the same commit too.
+func TestALaterRunsEndReplacesAnOldPass(t *testing.T) {
+	for name, tc := range map[string]struct{ word, phase, reason, says string }{
+		"not_met, no verdict":     {"", "Failed", envelope.EndNotMet, "`judge` failed"},
+		"finished, no verdict":    {"", "Succeeded", "agent_finished", "`judge` was skipped"},
+		"stalled, no verdict":     {"", "Failed", envelope.EndStalled, "`judge` was skipped"},
+		"not_met after a met":     {"met", "Failed", envelope.EndNotMet, "`judge` failed"},
+		"finished, a not_yet":     {"not_yet", "Succeeded", "agent_finished", "`judge` failed"},
+		"finished, an impossible": {"impossible", "Succeeded", "agent_finished", "`judge` failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := revised(t)
+			if tc.word != "" {
+				g.judge(rid(2), tc.word)
+			}
+			g.finish(rid(2), tc.phase, tc.reason)
+			g.reconcile(t, "3buqdlot", 1)
+			tk, d := g.approved(t, 3, head1)
+			wantMaintainer(t, tk, d, tc.says)
+		})
+	}
+}
+
+// judge_impossible escalates, and records that the judge failed.
+func TestAnImpossibleTaskFailedItsJudge(t *testing.T) {
+	g := revised(t)
+	g.finish(rid(2), "Failed", envelope.EndJudgeImpossible)
+	wantResult(t, g.reconcile(t, "3buqdlot", 1), "judge", ResultFailed, rid(2), head1)
+}
+
+// A verdict that cannot be read is waited for, then forgotten: it is neither a pass nor the pass before it.
+func TestAnUnreadVerdictNeverLeavesAnOldPass(t *testing.T) {
+	pass := func(g *rig) error {
+		_, err := g.r.Reconcile(t.Context(), reqFor("3buqdlot"))
+		return err
+	}
+	t.Run("one failed read, then a not_yet", func(t *testing.T) {
+		g := revised(t)
+		g.judge(rid(2), "not_yet")
+		g.finish(rid(2), "Succeeded", "agent_finished")
+		g.r.Rooms = g.unread(rid(2), false, 1)
+		_ = pass(g)
+		if tk := g.get(t); tk.Status.Phase == v1alpha1.PhaseImplementing { // the pass retries
+			g.reconcile(t, "3buqdlot", 1)
+		}
+		tk, d := g.approved(t, 3, head1)
+		wantMaintainer(t, tk, d, "`judge` failed")
+	})
+	t.Run("a log too long to read", func(t *testing.T) {
+		g := revised(t)
+		g.judge(rid(2), "not_yet")
+		g.finish(rid(2), "Succeeded", "agent_finished")
+		l := g.unread(rid(2), false, 1)
+		l.cut = true
+		g.r.Rooms = l
+		g.reconcile(t, "3buqdlot", 1) // it only grows: nothing to wait for
+		tk, d := g.approved(t, 3, head1)
+		wantMaintainer(t, tk, d, "`judge` has no recorded result")
+	})
+	t.Run("a room that stays unreadable", func(t *testing.T) {
+		g := revised(t)
+		g.judge(rid(2), "met")
+		g.finish(rid(2), "Succeeded", "agent_finished")
+		g.r.Rooms = g.unread(rid(2), false, 1000)
+		err := pass(g)
+		g.r.Now = func() time.Time { return now.Add(roomLogPatience - time.Second) }
+		if tk := g.get(t); err == nil || pass(g) == nil || tk.Status.Phase != v1alpha1.PhaseImplementing || tk.Status.Reason != "waiting_room_log" {
+			t.Fatalf("%v: %s %q, want it waited for", err, tk.Status.Phase, tk.Status.Reason)
+		}
+		if n := strings.Count(strings.Join(g.metrics.recorded, "\n"), "loop_run "); n != 1 { // rid(0)'s
+			t.Fatalf("%d loop runs counted while the verdict is waited for, want 1", n)
+		}
+		g.r.Now = func() time.Time { return now.Add(roomLogPatience) }
+		g.reconcile(t, "3buqdlot", 1)
+		tk, d := g.approved(t, 3, head1)
+		wantMaintainer(t, tk, d, "`judge` has no recorded result")
+	})
+}
+
+// One failed room read costs a pass nothing: the verdict's, or the commit's.
+func TestOneFailedReadKeepsAPass(t *testing.T) {
+	for name, head := range map[string]bool{"the verdict": false, "the commit": true} {
+		t.Run(name, func(t *testing.T) {
+			g := judgedRig(t)
+			g.log.handoff(rid(0), head1)
+			g.judge(rid(0), "met")
+			g.finish(rid(0), "Succeeded", "agent_finished")
+			g.r.Rooms = g.unread(rid(0), head, 1)
+			_, _ = g.r.Reconcile(t.Context(), reqFor("3buqdlot"))
+			if tk := g.get(t); tk.Status.Phase == v1alpha1.PhaseImplementing {
+				g.reconcile(t, "3buqdlot", 1)
+			}
+			tk, d := g.approved(t, 1, head1)
+			wantArmed(t, tk, d)
+		})
+	}
+}
+
+// The honest path: judged met, reviewed, armed, also when the factory restarts before it wrote the record.
+func TestAJudgedAndReviewedHeadArms(t *testing.T) {
+	for name, restart := range map[string]bool{"in one go": false, "after a restart": true} {
+		t.Run(name, func(t *testing.T) {
+			g := judgedRig(t)
+			g.log.handoff(rid(0), head1)
+			g.judge(rid(0), "met")
+			g.finish(rid(0), "Succeeded", "agent_finished")
+			before := g.get(t).Status
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if restart { // the pass's write was lost, and another process reads the task
+				tk.Status = before
+				if err := g.c.Status().Update(t.Context(), tk); err != nil {
+					t.Fatal(err)
+				}
+				g.r = &Reconciler{Client: g.r.Client, Ledger: g.r.Ledger, Namespace: g.r.Namespace, Cfg: g.r.Cfg, Forge: g.r.Forge, Merger: g.r.Merger,
+					Runs: g.r.Runs, Rooms: g.r.Rooms, Triage: g.r.Triage, Metrics: g.r.Metrics, RoutineMetrics: g.r.RoutineMetrics,
+					Now: g.r.Now, Nonce: g.r.Nonce, Log: g.r.Log, Owned: g.r.Owned, CanWrite: g.r.CanWrite}
+				g.reconcile(t, "3buqdlot", 1)
+			}
+			tk, d := g.approved(t, 1, head1)
+			wantArmed(t, tk, d)
+		})
+	}
+}
+
+// A run that never gives a result (its claim vanished) leaves none behind, for the judge and the reviewer alike.
+func TestARunThatVanishesLeavesNoResult(t *testing.T) {
+	t.Run("judge", func(t *testing.T) {
+		g := revised(t)
+		_ = g.runs.Delete(t.Context(), rid(2))
+		tk := g.reconcile(t, "3buqdlot", 1)
+		if got := stageRecord(tk, "judge"); tk.Status.Phase != v1alpha1.PhaseEscalated || got.Result != "" || got.Commit != "" {
+			t.Fatalf("%s: the judge's record is %+v, want no result", tk.Status.Phase, got)
+		}
+	})
+	t.Run("review", func(t *testing.T) {
+		g := judgedRig(t)
+		g.log.handoff(rid(0), head1)
+		g.judge(rid(0), "met")
+		g.finish(rid(0), "Succeeded", "agent_finished")
+		g.reconcile(t, "3buqdlot", 1)
+		tk, d := g.approved(t, 1, head1)
+		wantArmed(t, tk, d)
+		// A custom reviewer's changes send the task round again on the same head.
+		g.r.requestVerifier(tk, "reviewer")
+		if err := g.c.Status().Update(t.Context(), tk); err != nil {
+			t.Fatal(err)
+		}
+		if tk = g.reconcile(t, "3buqdlot", 1); current(tk).ID != rid(2) || current(tk).Role != "reviewer" {
+			t.Fatalf("setup: %+v", tk.Status.Runs)
+		}
+		_ = g.runs.Delete(t.Context(), rid(2))
+		tk = g.reconcile(t, "3buqdlot", 1)
+		wantMaintainer(t, tk, g.decide(t, tk, head1), "`review` has no recorded result")
+	})
 }

@@ -168,7 +168,9 @@ The gate counts a required stage only when the stage recorded that it passed
 | `review` | The built-in reviewer approved the commit to merge |
 
 Anything else is `required_stage_missing`, and the hand-off names each stage and what is recorded: a
-judge that failed, a judge that passed on an earlier commit, or no result at all.
+judge that failed, a judge that passed on an earlier commit, or no result at all. The last run of the judge
+and of the reviewer decides: one that ends without a verdict replaces an earlier pass, and so does a verdict
+that the factory could not read from the room for 30 minutes.
 
 Two-human sign-off on a pull request is enforced by a GitHub branch ruleset requiring two approvals,
 without the merger App on that ruleset's bypass list: `merge.approveToMerge` merges via an ordinary

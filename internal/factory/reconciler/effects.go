@@ -316,9 +316,6 @@ func (r *Reconciler) finalizeStages(ctx context.Context, _ *config.Config, t *v1
 	}
 }
 
-// resultOnly: the record holds a result and no run of the task ran the stage, as an approved split's plan on a part.
-func resultOnly(st v1alpha1.StageRecord) bool { return st.Runs == 0 && st.Effect == "" }
-
 // countStages records each uncounted stage's cost and effect into fmetrics once at task end (WR5).
 func (r *Reconciler) countStages(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, outcome string) {
 	if outcome == "" {
@@ -328,7 +325,7 @@ func (r *Reconciler) countStages(ctx context.Context, cfg *config.Config, t *v1a
 	class, repo := classOf(t), t.Spec.Repository
 	for i := range t.Status.Stages {
 		st := &t.Status.Stages[i]
-		if st.Counted || resultOnly(*st) {
+		if st.Counted || st.ResultOnly() {
 			continue
 		}
 		st.Counted = true

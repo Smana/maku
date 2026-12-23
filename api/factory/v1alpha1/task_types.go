@@ -928,6 +928,9 @@ type StageRecord struct {
 	Counted bool `json:"counted,omitempty"`
 }
 
+// ResultOnly reports that the record holds a result and no run of the task ran the stage, as an approved split's plan on a part.
+func (s StageRecord) ResultOnly() bool { return s.Runs == 0 && s.Effect == "" }
+
 // StatusComment is the durable identity, last successful body and activity of a task's issue status comment.
 type StatusComment struct {
 	// +optional
