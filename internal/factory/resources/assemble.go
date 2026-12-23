@@ -518,7 +518,8 @@ func boundEntry(entry map[string]any, r Object, m map[string]any, ctx config.Pol
 		entry["bound"] = bound
 	}
 	if ctxErr == nil {
-		kept, validShape := resolveRoutines(r, routineConfigContext(m, ctx), classes, boundNames, opts, rs)
+		defaults, _ := m["mergeDefaults"].(map[string]any)
+		kept, validShape := resolveRoutines(r, routineConfigContext(m, ctx), mergeOf(r, defaults), classes, boundNames, opts, rs)
 		if !validShape {
 			entry["routines"] = r.Spec["routines"]
 		} else if len(kept) > 0 {

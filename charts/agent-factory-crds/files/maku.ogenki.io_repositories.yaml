@@ -680,8 +680,8 @@ spec:
                 properties:
                   addStages:
                     description: |-
-                      AddStages enables optional stages marked allowed on the repository's default workflow (WR12).
-                      Removing, reordering, or naming a stage not marked allowed is refused at admission.
+                      AddStages would enable optional stages marked allowed on the repository's default workflow (WR12). Not
+                      supported yet: any entry is refused at load.
                     items:
                       maxLength: 63
                       type: string
@@ -719,12 +719,12 @@ spec:
                     type: integer
                   small:
                     description: |-
-                      Small configures the size-aware small lane (D4, D5, D6): mode (off, shadow, live; default shadow),
-                      maxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).
+                      Small configures the size-aware small lane (D4, D5, D6): mode (off or shadow; default shadow),
+                      maxFiles (1..10; default 3) and maxLines (1..500; default 50).
                     properties:
                       budget:
-                        description: 'Budget narrows quick''s tier for small-lane
-                          tasks: light (default) or standard.'
+                        description: 'Budget would narrow quick''s tier for small-lane
+                          tasks. Not supported yet: any value is refused at load.'
                         enum:
                         - light
                         - standard
@@ -743,8 +743,9 @@ spec:
                         minimum: 1
                         type: integer
                       mode:
-                        description: Mode controls whether the size rule is off, shadow
-                          (default) or live.
+                        description: 'Mode controls whether the size rule is off or
+                          shadow (default). live is not supported yet: it is refused
+                          at load.'
                         enum:
                         - "off"
                         - shadow

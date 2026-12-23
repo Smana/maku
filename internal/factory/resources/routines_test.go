@@ -652,3 +652,62 @@ probe: {kind: none}
 		}
 	})
 }
+
+// A routine whose workflow always runs the tester needs merge.contractCheck, its own or mergeDefaults': without one,
+// every task of it would end contract_check_unset.
+func TestARoutineThatAlwaysTestsNeedsAContractCheck(t *testing.T) {
+	var base map[string]any
+	if err := yaml.Unmarshal(file(t), &base); err != nil {
+		t.Fatal(err)
+	}
+	workflows, _ := base["workflows"].(map[string]any)
+	if workflows == nil {
+		workflows = map[string]any{}
+		base["workflows"] = workflows
+	}
+	workflows["tdd"] = map[string]any{"budget": "standard", "stages": []any{
+		map[string]any{"role": "tester"}, map[string]any{"role": "implementer"}, map[string]any{"role": "reviewer", "maxRounds": 2}}}
+	raw, err := yaml.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "routine tidy: workflow tdd always runs the tester: set merge.contractCheck"
+	assembled := func(t *testing.T, workflow, mode, check string, opts Options) (Result, *RoutineOutcome) {
+		t.Helper()
+		rt := routineObj(t, "tidy", 1, false, "workflow: "+workflow+"\ndefaultPrompt: Tidy.\nprobe: {kind: none}\n")
+		o := boundRepo(t, "ai-native-ref", "Smana/ai-native-ref", 2, anrBindings)
+		merge := o.Spec["merge"].(map[string]any)
+		delete(merge, "contractCheck")
+		if check != "" {
+			merge["contractCheck"] = check
+		}
+		o.Spec["routines"] = []any{map[string]any{"name": "tidy", "mode": mode, "cron": "0 4 * * 1"}}
+		r, err := Assemble(raw, append(specPolicies(t), rt, o), opts)
+		if err != nil || refused(r, KindRepository, "ai-native-ref") != "" {
+			t.Fatalf("the Repository is not served: %v %+v", err, r.Refused)
+		}
+		return r, routineOutcome(r, "ai-native-ref", "tidy")
+	}
+	for name, tc := range map[string]struct {
+		workflow, mode, check string
+		ok                    bool
+	}{
+		"no check":                      {"tdd", "pr", "", false},
+		"a check":                       {"tdd", "pr", "contract", true},
+		"a workflow without a tester":   {"standard", "pr", "", true},
+		"propose, which writes nothing": {"tdd", "propose", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ro := assembled(t, tc.workflow, tc.mode, tc.check, Options{})
+			if ro == nil || ro.Accepted != tc.ok || ro.Served != tc.ok || (!tc.ok && !strings.Contains(ro.Message, want)) {
+				t.Fatalf("outcome %+v", ro)
+			}
+		})
+	}
+	t.Run("the last resolved routine is not put back", func(t *testing.T) {
+		first, _ := assembled(t, "tdd", "pr", "contract", Options{})
+		if _, ro := assembled(t, "tdd", "pr", "", Options{LastResolvedRoutines: first.ResolvedRoutines}); ro.Accepted || ro.Served {
+			t.Fatalf("outcome %+v", ro)
+		}
+	})
+}

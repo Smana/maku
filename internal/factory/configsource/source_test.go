@@ -517,3 +517,66 @@ func TestSyncMergesUIBindingsWhenUIWriteEnabled(t *testing.T) {
 		t.Fatalf("uiWrite true did not merge ConfigMap bindings: %+v", rc)
 	}
 }
+
+// A Factory edit that adds a tester takes away a Repository nobody touched: the log and the Repository's condition
+// name the repository and the workflow, and the others stay served.
+func TestAFactoryEditSaysWhichRepositoryItDrops(t *testing.T) {
+	ctx := t.Context()
+	manifests, _, err := resources.Migrate(file(t), ns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, err := resources.Decode(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &v1alpha1.Factory{}
+	for _, o := range objs {
+		if o.Kind == resources.KindFactory {
+			f.Name, f.Namespace, f.Generation = o.Name, ns, 1
+			if err := specInto(o.Spec, &f.Spec); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	workflow := func(stages ...config.StageDef) {
+		f.Spec.Workflows = map[string]config.HarnessProfile{"ours": {Budget: "standard", Stages: append(stages, config.StageDef{Role: "implementer"})}}
+	}
+	workflow()
+	served := servedObjs(t, "other", "Smana/Other", 1, 1)
+	served[0].(*v1alpha1.Repository).Spec.Workflow = config.RepositoryWorkflow{Default: "ours"}
+	s, c := source(t, append(served, f)...)
+	var logs strings.Builder
+	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	if err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s.Live.Current().RepositoryFor("Smana/Other") == nil {
+		t.Fatal("setup: Smana/Other is not served")
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(f), f); err != nil {
+		t.Fatal(err)
+	}
+	f.Generation = 2
+	workflow(config.StageDef{Role: "tester"})
+	if err := c.Update(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	o := outcome(t, s, resources.KindRepository, "other")
+	if o.Accepted || o.Reason != v1alpha1.ReasonInvalid {
+		t.Fatalf("outcome %+v", o)
+	}
+	if s.Live.Current().RepositoryFor("Smana/cloud-native-ref") == nil || !outcome(t, s, resources.KindFactory, "aws-0").Accepted {
+		t.Fatalf("the edit took more than the repository away: %+v", outs(s))
+	}
+	for where, said := range map[string]string{"condition": o.Message, "log": logs.String()} {
+		for _, w := range []string{"Smana/Other", "workflow ours always runs the tester", "merge.contractCheck"} {
+			if !strings.Contains(said, w) {
+				t.Errorf("the %s lacks %q:\n%s", where, w, said)
+			}
+		}
+	}
+}

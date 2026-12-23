@@ -26,7 +26,8 @@ const MaxStageReviewRounds = 5
 // JudgeEvidence is the list-form spelling for the default completion judge (WR11).
 const JudgeEvidence = "evidence"
 
-// GateWhenPlanFirst and GateWhenAlways are the valid gate.when values on a scoper stage.
+// GateWhenPlanFirst is the gate.when a scoper stage takes. GateWhenAlways is refused: the CRD keeps it, so an
+// object already stored still reads.
 const (
 	GateWhenPlanFirst = "plan-first"
 	GateWhenAlways    = "always"
@@ -48,12 +49,6 @@ var stageRank = map[string]int{
 // is linear with exactly one implementer, scoper and tester before it, reviewer and declared custom
 // read roles after it, and at most one loop option and one gate per stage.
 func (c *Config) compile(name string, p HarnessProfile) (Stages, Template, error) {
-	return c.compileFor(name, p, nil)
-}
-
-// compileFor validates p.Stages in full and resolves active Stages and Template with repository
-// opt-in addStages applied to stages marked allowed (WR11, WR12).
-func (c *Config) compileFor(name string, p HarnessProfile, addStages []string) (Stages, Template, error) {
 	var errs []error
 	bad := func(f string, a ...any) {
 		errs = append(errs, fmt.Errorf("workflows.%s: "+f, append([]any{name}, a...)...))
@@ -123,44 +118,38 @@ func (c *Config) compileFor(name string, p HarnessProfile, addStages []string) (
 			lastRank = rank
 		}
 
-		active := !s.Allowed || slices.Contains(addStages, s.Role)
+		if s.Allowed {
+			bad("stages[%d] (%s): allowed is not supported yet: define a workflow with the stage and choose it with workflow.default", i, s.Role)
+		}
 
 		switch {
 		case s.Role == "scoper":
 			if s.When != "" || s.Checks || s.Search || s.Stall || s.Judge != "" || s.MaxRounds != 0 {
-				bad("stages[%d] (scoper): accepts split, gate and allowed only", i)
+				bad("stages[%d] (scoper): accepts split and gate only", i)
 			}
-			var sp *SplitPolicy
+			st.Plan = true
 			if s.Split != nil {
 				if s.Split.MaxParts < 2 || s.Split.MaxParts > 5 {
 					bad("stages[%d] (scoper): split.maxParts must be 2..5, got %d", i, s.Split.MaxParts)
 				} else {
-					sp = &SplitPolicy{
+					st.Split = &SplitPolicy{
 						MaxChildren: s.Split.MaxParts,
 						ChildTier:   DefaultChildTier,
 						AnyTier:     true,
 					}
 					if c != nil {
-						sp.FamilyUSD = 4 * c.Tiers[DefaultChildTier].TaskUSD
+						st.Split.FamilyUSD = 4 * c.Tiers[DefaultChildTier].TaskUSD
 					}
 				}
 			}
-			var gate string
 			if s.Gate != nil {
 				switch s.Gate.When {
-				case GateWhenPlanFirst, GateWhenAlways:
-					gate = s.Gate.When
+				case GateWhenPlanFirst:
+					st.Gate = s.Gate.When
+				case GateWhenAlways:
+					bad("stages[%d] (scoper): gate.when always is not supported yet: use the plan-first label, or gate: {when: plan-first}", i)
 				default:
-					bad("stages[%d] (scoper): gate.when %q is %s or %s", i, s.Gate.When, GateWhenPlanFirst, GateWhenAlways)
-				}
-			}
-			if active {
-				st.Plan = true
-				if sp != nil {
-					st.Split = sp
-				}
-				if gate != "" {
-					st.Gate = gate
+					bad("stages[%d] (scoper): gate.when %q is not %s", i, s.Gate.When, GateWhenPlanFirst)
 				}
 			}
 
@@ -169,17 +158,12 @@ func (c *Config) compileFor(name string, p HarnessProfile, addStages []string) (
 				bad("stages[%d] (tester): when %q is %s or empty", i, s.When, TestWhenRepositoryTestFirst)
 			}
 			if s.Checks || s.Search || s.Stall || s.Judge != "" || s.MaxRounds != 0 || s.Split != nil || s.Gate != nil {
-				bad("stages[%d] (tester): accepts when and allowed only", i)
+				bad("stages[%d] (tester): accepts when only", i)
 			}
-			if active {
-				st.Tests = true
-			}
+			st.Tests = true
 
 		case s.Role == "implementer":
 			implementers++
-			if s.Allowed {
-				bad("stages[%d] (implementer): implementer cannot be marked allowed", i)
-			}
 			if s.When != "" || s.Split != nil || s.Gate != nil {
 				bad("stages[%d] (implementer): does not accept when, split or gate", i)
 			}
@@ -203,27 +187,23 @@ func (c *Config) compileFor(name string, p HarnessProfile, addStages []string) (
 
 		case s.Role == "reviewer":
 			if s.When != "" || s.Checks || s.Search || s.Stall || s.Judge != "" || s.Split != nil || s.Gate != nil {
-				bad("stages[%d] (reviewer): accepts maxRounds and allowed only", i)
+				bad("stages[%d] (reviewer): accepts maxRounds only", i)
 			}
 			if s.MaxRounds < 0 || s.MaxRounds > MaxStageReviewRounds {
 				bad("stages[%d] (reviewer): maxRounds must be 0..%d, got %d", i, MaxStageReviewRounds, s.MaxRounds)
 			}
-			if active {
-				st.Review = true
-				tmpl.Roles = []string{"implementer", "reviewer"}
-				tmpl.MaxReviewRounds = s.MaxRounds
-			}
+			st.Review = true
+			tmpl.Roles = []string{"implementer", "reviewer"}
+			tmpl.MaxReviewRounds = s.MaxRounds
 
 		case isCustomRead:
 			if s.When != "" || s.Checks || s.Search || s.Stall || s.Judge != "" || s.Split != nil || s.Gate != nil {
-				bad("stages[%d] (%s): accepts maxRounds and allowed only", i, s.Role)
+				bad("stages[%d] (%s): accepts maxRounds only", i, s.Role)
 			}
 			if s.MaxRounds < 0 || s.MaxRounds > MaxStageReviewRounds {
 				bad("stages[%d] (%s): maxRounds must be 0..%d, got %d", i, s.Role, MaxStageReviewRounds, s.MaxRounds)
 			}
-			if active {
-				st.ExtraRoles = append(st.ExtraRoles, s.Role)
-			}
+			st.ExtraRoles = append(st.ExtraRoles, s.Role)
 		}
 	}
 
@@ -271,21 +251,6 @@ func stageByRole(p HarnessProfile, role string) (StageDef, bool) {
 	return StageDef{}, false
 }
 
-// activeStageByRole returns the StageDef with role if it is active (not marked allowed, or named
-// in addStages).
-func activeStageByRole(p HarnessProfile, role string, addStages []string) (StageDef, bool) {
-	for _, s := range p.Stages {
-		if s.Role != role {
-			continue
-		}
-		if s.Allowed && !slices.Contains(addStages, s.Role) {
-			return StageDef{}, false
-		}
-		return s, true
-	}
-	return StageDef{}, false
-}
-
 // IsCustomReadRole reports whether name is a declared custom role with the read capability.
 func (c *Config) IsCustomReadRole(name string) bool {
 	if c == nil || name == "" {
@@ -295,10 +260,9 @@ func (c *Config) IsCustomReadRole(name string) bool {
 	return ok && def.Capability == CapabilityRead
 }
 
-// CompiledStages returns the active stages of workflow on repository r in linear run order,
-// resolving both list-form definitions and legacy workflows. Stages marked allowed are included
-// only when r names them in workflow.addStages (WR12).
-func (c *Config) CompiledStages(r *Repository, workflow string) []StageDef {
+// CompiledStages returns the stages of workflow in linear run order, resolving both list-form definitions and legacy
+// workflows.
+func (c *Config) CompiledStages(workflow string) []StageDef {
 	if c == nil {
 		return nil
 	}
@@ -306,28 +270,17 @@ func (c *Config) CompiledStages(r *Repository, workflow string) []StageDef {
 	if !ok {
 		return nil
 	}
-	return c.CompiledStagesForProfile(r, workflow, p)
+	return c.CompiledStagesForProfile(workflow, p)
 }
 
-// CompiledStagesForProfile returns the active stages of profile p (named workflow) on repository r
-// in linear run order. Used by both the reconciler and workflow dry-run (WR11, WR12).
-func (c *Config) CompiledStagesForProfile(r *Repository, workflow string, p HarnessProfile) []StageDef {
+// CompiledStagesForProfile returns the stages of profile p (named workflow) in linear run order. Used by both the
+// reconciler and workflow dry-run (WR11).
+func (c *Config) CompiledStagesForProfile(workflow string, p HarnessProfile) []StageDef {
 	if c == nil || p.Template == TemplateNone {
 		return nil
 	}
-	var addStages []string
-	if r != nil {
-		addStages = r.Workflow.AddStages
-	}
 	if len(p.Stages) > 0 {
-		out := make([]StageDef, 0, len(p.Stages))
-		for _, s := range p.Stages {
-			if s.Allowed && !slices.Contains(addStages, s.Role) {
-				continue
-			}
-			out = append(out, s)
-		}
-		return out
+		return slices.Clone(p.Stages)
 	}
 	tmplName := c.TemplateForProfile(workflow, p)
 	if c.Investigates(tmplName) {
@@ -359,10 +312,10 @@ func (c *Config) CompiledStagesForProfile(r *Repository, workflow string, p Harn
 	return out
 }
 
-// StageMaxRoundsFor returns the review round cap for role in workflow on repository r, falling back
+// StageMaxRoundsFor returns the review round cap for role in workflow, falling back
 // to fallbackTemplate's MaxReviewRounds for built-in reviewer when the workflow does not name it.
-func (c *Config) StageMaxRoundsFor(r *Repository, workflow, role, fallbackTemplate string) int32 {
-	for _, s := range c.CompiledStages(r, workflow) {
+func (c *Config) StageMaxRoundsFor(workflow, role, fallbackTemplate string) int32 {
+	for _, s := range c.CompiledStages(workflow) {
 		if s.Role == role {
 			return s.MaxRounds
 		}
@@ -442,6 +395,10 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		Runs:            c.Runs,
 		HarnessProfiles: maps.Clone(c.HarnessProfiles),
 		Roles:           maps.Clone(c.Roles),
+		Repositories:    c.Repositories,
+	}
+	if tmp.HarnessProfiles == nil {
+		tmp.HarnessProfiles = map[string]HarnessProfile{}
 	}
 	if tmp.Roles == nil {
 		tmp.Roles = map[string]RoleDef{}
@@ -502,6 +459,16 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		if err != nil {
 			return HarnessProfile{}, Stages{}, err
 		}
+		tmp.HarnessProfiles[name] = p
+		if problem := tmp.ignoredRow(name); problem != "" {
+			return HarnessProfile{}, Stages{}, errors.New(problem)
+		}
+		for i := range tmp.Repositories {
+			// The repository is not named: the caller may not read it.
+			if slices.Contains(tmp.testerNeedsCheck(&tmp.Repositories[i]), name) {
+				return HarnessProfile{}, Stages{}, fmt.Errorf("%s (a repository's default workflow or schedule is %s)", noContractCheck(name), name)
+			}
+		}
 		return p, st, nil
 	}
 	if p.Template == "" {
@@ -515,9 +482,6 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 	}
 	if p.Tier != "" && !slices.Contains(tiers(), p.Tier) {
 		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: tier %q is not one of %v", name, p.Tier, tiers())
-	}
-	if tmp.HarnessProfiles == nil {
-		tmp.HarnessProfiles = map[string]HarnessProfile{}
 	}
 	tmp.HarnessProfiles[name] = p
 	return p, tmp.StagesFor(nil, name, ""), nil
@@ -574,16 +538,4 @@ func (c *Config) compiledSplit(p HarnessProfile) *SplitPolicy {
 		FamilyUSD:   4 * c.Tiers[DefaultChildTier].TaskUSD,
 	}
 	return &sp
-}
-
-// MaxReviewRoundsFor returns the review round cap for workflow, reading the compiled reviewer
-// stage when workflow uses the list form, else fallbackTemplate's MaxReviewRounds.
-func (c *Config) MaxReviewRoundsFor(workflow, fallbackTemplate string) int32 {
-	if p, ok := c.Workflow(workflow); ok && len(p.Stages) > 0 {
-		if rev, has := stageByRole(p, "reviewer"); has {
-			return rev.MaxRounds
-		}
-		return 0
-	}
-	return c.Templates[fallbackTemplate].MaxReviewRounds
 }

@@ -72,7 +72,8 @@ Parts open one at a time, each after the previous one is `Done`. The whole famil
 merging the last part completes the parent, and closing a part unmerged ends it. The parts show as
 lanes on the room's rail, a table in the issue's status comment, a Slack line and `maku status`.
 
-**Two parts at once.** Where the factory sets `split.parallel: 2` on the workflow, two parts run
+**Two parts at once.** Where the factory sets `split.parallel: 2` on the workflow's
+[`loops` row]({{< relref "/docs/reference/config.md#split" >}}), two parts run
 together when their declared files do not overlap, each names at least one check, and neither
 depends on the other. A part that touches a file outside its declared files ends
 `outside_declared_files`, and the family goes back to one part at a time.

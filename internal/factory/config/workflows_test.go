@@ -3,6 +3,7 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -355,73 +356,23 @@ func TestARepositoryMayNotRemoveAStage(t *testing.T) {
 			t.Fatalf("%s: got %v, want WR12 stage removal refusal", y, err)
 		}
 	}
-
-	// Adding a stage not marked allowed is refused, naming the workflow's own allowed stages.
-	withRoles := `roles:
-  security-reviewer:
-    capability: read
-    brief: roles/security-reviewer.md
-  perf-reviewer:
-    capability: read
-    brief: roles/perf-reviewer.md
-workflows:
-  guarded:
-    budget: standard
-    stages:
-      - {role: implementer, stall: true}
-      - {role: reviewer, maxRounds: 2}
-      - {role: security-reviewer, allowed: true}
-      - {role: perf-reviewer, allowed: true}
-`
-	// Valid opt-in to allowed stages in declared order succeeds.
-	c := mustParse(t, repoWith("workflow: {default: guarded, addStages: [security-reviewer, perf-reviewer]}")+withRoles)
-	compiled := c.CompiledStages(&c.Repos()[0], "guarded")
-	var roles []string
-	for _, s := range compiled {
-		roles = append(roles, s.Role)
-	}
-	if !slices.Equal(roles, []string{"implementer", "reviewer", "security-reviewer", "perf-reviewer"}) {
-		t.Fatalf("compiled stages with addStages = %v", roles)
-	}
-	// Without addStages, allowed stages stay inactive.
-	baseCompiled := c.CompiledStages(nil, "guarded")
-	var baseRoles []string
-	for _, s := range baseCompiled {
-		baseRoles = append(baseRoles, s.Role)
-	}
-	if !slices.Equal(baseRoles, []string{"implementer", "reviewer"}) {
-		t.Fatalf("compiled stages without addStages = %v", baseRoles)
-	}
-
-	// Reordering allowed stages is refused with the workflow's stage order in the message.
-	if _, err := Parse([]byte(repoWith("workflow: {default: guarded, addStages: [perf-reviewer, security-reviewer]}") + withRoles)); err == nil ||
-		!strings.Contains(err.Error(), "out of order") || !strings.Contains(err.Error(), "security-reviewer -> perf-reviewer") {
-		t.Fatalf("reordering addStages: got %v, want out of order with workflow stages", err)
-	}
-
-	// Naming a stage not marked allowed (e.g. reviewer, which is already required, or an unknown role) is refused.
-	if _, err := Parse([]byte(repoWith("workflow: {default: guarded, addStages: [reviewer]}") + withRoles)); err == nil ||
-		!strings.Contains(err.Error(), "not marked allowed") || !strings.Contains(err.Error(), "security-reviewer") {
-		t.Fatalf("adding non-allowed stage: got %v, want not marked allowed naming allowed stages", err)
-	}
 }
 
 func TestRepositoryWorkflowSmall(t *testing.T) {
 	// Defaults when unset.
 	var nilRepo *Repository
 	if nilRepo.SmallMode() != SmallModeShadow || nilRepo.SmallMaxFiles() != DefaultSmallMaxFiles ||
-		nilRepo.SmallMaxLines() != DefaultSmallMaxLines || nilRepo.SmallBudget() != DefaultSmallBudget {
-		t.Fatalf("unexpected defaults on nil repo: mode=%q files=%d lines=%d budget=%q",
-			nilRepo.SmallMode(), nilRepo.SmallMaxFiles(), nilRepo.SmallMaxLines(), nilRepo.SmallBudget())
+		nilRepo.SmallMaxLines() != DefaultSmallMaxLines {
+		t.Fatalf("unexpected defaults on nil repo: mode=%q files=%d lines=%d",
+			nilRepo.SmallMode(), nilRepo.SmallMaxFiles(), nilRepo.SmallMaxLines())
 	}
 
 	// Valid modes including YAML 1.1 unquoted off.
-	for _, mode := range []string{"off", "shadow", "live"} {
-		c := mustParse(t, repoWith("workflow: {small: {mode: "+mode+", maxFiles: 5, maxLines: 100, budget: standard}}"))
+	for _, mode := range []string{"off", "shadow"} {
+		c := mustParse(t, repoWith("workflow: {small: {mode: "+mode+", maxFiles: 5, maxLines: 100}}"))
 		r := c.Repos()[0]
-		if r.SmallMode() != mode || r.SmallMaxFiles() != 5 || r.SmallMaxLines() != 100 || r.SmallBudget() != "standard" {
-			t.Fatalf("mode %q: got mode=%q files=%d lines=%d budget=%q",
-				mode, r.SmallMode(), r.SmallMaxFiles(), r.SmallMaxLines(), r.SmallBudget())
+		if r.SmallMode() != mode || r.SmallMaxFiles() != 5 || r.SmallMaxLines() != 100 {
+			t.Fatalf("mode %q: got mode=%q files=%d lines=%d", mode, r.SmallMode(), r.SmallMaxFiles(), r.SmallMaxLines())
 		}
 	}
 
@@ -431,7 +382,6 @@ func TestRepositoryWorkflowSmall(t *testing.T) {
 		"files too big": {"workflow: {small: {maxFiles: 11}}", "workflow.small.maxFiles 11 must be 1..10"},
 		"lines too low": {"workflow: {small: {maxLines: -1}}", "workflow.small.maxLines -1 must be 1..500"},
 		"lines too big": {"workflow: {small: {maxLines: 501}}", "workflow.small.maxLines 501 must be 1..500"},
-		"bad budget":    {"workflow: {small: {budget: frontier}}", `workflow.small.budget "frontier"`},
 		"unknown field": {"workflow: {small: {nope: 1}}", `unknown field "nope"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -456,5 +406,85 @@ func TestATasksTierUnderAWorkflow(t *testing.T) {
 		if got := c.TaskTier(r, tc.workflow, tc.current); got != tc.want {
 			t.Errorf("cap %q, %s from %q: %q, want %q", tc.cap, tc.workflow, tc.current, got, tc.want)
 		}
+	}
+}
+
+// A setting that would do nothing is refused at load, with what to use instead.
+func TestASettingThatDoesNothingIsRefused(t *testing.T) {
+	stages := func(list string) string {
+		return "\nworkflows:\n  w: {budget: standard, stages: [" + list + "]}\n"
+	}
+	const plain = "{role: implementer}, {role: reviewer, maxRounds: 2}"
+	onW := repoWith("workflow: {default: w}")
+	for name, tc := range map[string]struct{ raw, want string }{
+		"gate always": {onW + stages("{role: scoper, gate: {when: always}}, "+plain),
+			"gate.when always is not supported yet: use the plan-first label, or gate: {when: plan-first}"},
+		"small live": {repoWith("workflow: {small: {mode: live}}"),
+			"workflow.small.mode live is not supported yet: use shadow or off"},
+		"an allowed stage": {onW + stages("{role: scoper, allowed: true}, "+plain),
+			"stages[0] (scoper): allowed is not supported yet: define a workflow with the stage and choose it with workflow.default"},
+		"addStages": {repoWith("workflow: {default: w, addStages: [reviewer]}") + stages(plain),
+			"workflow.addStages is not supported yet: define a workflow with the stages and choose it with workflow.default"},
+		"a tester with no contract check": {onW + stages("{role: tester}, "+plain),
+			"workflow w always runs the tester: set merge.contractCheck, or every task would end contract_check_unset"},
+		"a schedule's tester with no contract check": {repoWith("schedules: [{name: weekly, cron: \"0 6 * * 1\", class: docs, workflow: w, text: Tidy.}]") +
+			stages("{role: tester}, "+plain), "workflow w always runs the tester: set merge.contractCheck"},
+		"a loops row beside stages": {onW + stages(plain) + "loops:\n  w: {judge: tier-light, tests: true, stallSteps: 10}\n",
+			"loops.w: workflow w is written as stages, so the row's stallSteps, judge, tests are ignored: remove them"},
+		"small budget": {repoWith("workflow: {small: {budget: standard}}"),
+			"workflow.small.budget is not supported yet: remove it, or cap every task of the repository with workflow.budget"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(tc.raw)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v\nwant %s", err, tc.want)
+			}
+		})
+	}
+}
+
+// What works beside a refused setting still loads.
+func TestASettingThatWorksIsNotRefused(t *testing.T) {
+	const tdd = "\nworkflows:\n  tdd: {budget: standard, stages: [{role: tester%s}, {role: implementer}, {role: reviewer, maxRounds: 2}]}\n"
+	for name, raw := range map[string]string{
+		// The shipped loops.default is the base of every other workflow's row, not this workflow's own.
+		"a workflow named default, with no loops row": repoWith("workflow: {default: default}") +
+			"\nworkflows:\n  default: {budget: standard, stages: [{role: implementer}, {role: reviewer, maxRounds: 2}]}\n",
+		"a tester in a workflow no task of the repository starts on": clean + fmt.Sprintf(tdd, ""),
+		"a tester where the repository asks for it":                  repoWith("workflow: {default: tdd}") + fmt.Sprintf(tdd, ", when: repository.testFirst"),
+		"a row of models beside stages": clean + gatewayIdentity +
+			"\nworkflows:\n  w: {budget: standard, stages: [{role: implementer}]}\nloops:\n  w: {models: {implementer: {standard: gemini-standard}}}\n",
+		"a row another workflow names": clean + "\nworkflows:\n  w: {budget: standard, stages: [{role: implementer}]}\n  old: {template: pair, loop: w}\nloops:\n  w: {stallSteps: 10}\n",
+	} {
+		t.Run(name, func(t *testing.T) { mustParse(t, raw) })
+	}
+}
+
+// maku workflow dry-run accepts no definition the factory would refuse at load.
+func TestACandidateIsRefusedWhatTheLoaderRefuses(t *testing.T) {
+	const stages = "\nworkflows:\n  w: {budget: standard, stages: [{role: implementer}]}\n  old: {template: pair}\nloops:\n  old: {stallSteps: 10}\n"
+	c := mustParse(t, repoWith("workflow: {default: w}")+stages)
+	const tester = "{budget: standard, stages: [{role: tester}, {role: implementer}]}"
+	for name, tc := range map[string]struct{ workflow, def, want string }{
+		"stages beside a loops row":                       {"old", "{budget: standard, stages: [{role: implementer}]}", "loops.old: workflow old is written as stages, so the row's stallSteps are ignored"},
+		"a tester on a repository with no contract check": {"w", tester, "workflow w always runs the tester: set merge.contractCheck"},
+		"a tester no repository's tasks start on":         {"new", tester, ""},
+		"a tester where the repository asks for it":       {"w", "{budget: standard, stages: [{role: tester, when: repository.testFirst}, {role: implementer}]}", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := c.CompileCandidate(tc.workflow, []byte(tc.def))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v\nwant %s", err, tc.want)
+			}
+			// The caller may not read that repository: the refusal never names it.
+			if strings.Contains(err.Error(), c.Repositories[0].Name) {
+				t.Fatalf("the refusal names a repository: %v", err)
+			}
+		})
 	}
 }

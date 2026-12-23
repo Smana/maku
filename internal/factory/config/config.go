@@ -2140,7 +2140,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	// A platform's own careful row that sets no tests key keeps the tester in the release that
 	// adds the key, with a warning (WF13); the next minor reads tests by key only.
 	var carefulTestsWarn string
-	if row, ok := c.Loops[WorkflowCareful]; ok && !row.testsSet && !row.Tests {
+	if row, ok := c.Loops[WorkflowCareful]; ok && !row.testsSet && !row.Tests && len(c.HarnessProfiles[WorkflowCareful].Stages) == 0 {
 		row.Tests = true
 		c.Loops[WorkflowCareful] = row
 		carefulTestsWarn = "loops.careful: set tests: true to keep the tester; read by key from the next minor"
@@ -3267,6 +3267,9 @@ func (c *Config) validateLoops(bad func(string, ...any)) {
 		row := c.Loops[name]
 		if _, ok := c.HarnessProfiles[name]; name != "default" && !ok {
 			bad("loops.%s: a row is named default or a workflow: rename it after a workflow and set that workflow's loop (%s)", name, upgradeNotes)
+		}
+		if problem := c.ignoredRow(name); problem != "" {
+			bad("%s", problem)
 		}
 		if s := row.StallSteps; s != nil && (*s < 1 || *s > MaxStallSteps) {
 			bad("loops.%s.stallSteps must be 1..%d", name, MaxStallSteps)
