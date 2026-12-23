@@ -280,5 +280,11 @@ jobs:
         run: |
           set -euo pipefail
           cp "$BUNDLE" maku.intoto.jsonl
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$TAG" == *-* ]]; then
+              gh release create "$TAG" --verify-tag --generate-notes --prerelease --latest=false
+            else
+              gh release create "$TAG" --verify-tag --generate-notes
+            fi
+          fi
           gh release upload "$TAG" maku-* maku.sha256 maku.intoto.jsonl crd-rooms.yaml crd-agentruns.yaml --clobber
