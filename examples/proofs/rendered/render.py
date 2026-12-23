@@ -26,22 +26,25 @@ YAML, and a document with items, but for a v1 List, whose items are read one by 
 One release is left out unless all of this holds:
   - it is a helm.toolkit.fluxcd.io/v2 HelmRelease whose spec.chart.spec names a chart, a version and
     a HelmRepository;
-  - it has no chartRef, valuesFrom, postRenderers, chart.spec.valuesFile or chart.spec.valuesFiles;
+  - it has no chartRef, valuesFrom, postRenderers, upgrade.preserveValues, chart.spec.valuesFile or
+    chart.spec.valuesFiles;
   - a HelmRepository of that name is under the DIRs in the namespace the release looks in, or one of
     the two names no namespace; and all of that name, in any namespace, have one http(s) URL;
   - neither it nor one of these is encrypted with SOPS, or holds "${", a Flux substitution, in its
     spec or its URL;
   - its names are plain names, and its values a mapping;
   - its chart, subcharts included, does not read the cluster, which this render cannot show. No template
-    action, in any file of the chart or in the values, holds `lookup`, `.Release.Revision`, a cloud
-    provider's version suffix such as -eks, or .Release or .Capabilities as a whole in a function that
-    reads any field; and each `APIVersions.Has` names, in quotes, an API of API_VERSIONS, SERVED or ABSENT;
+    action, in any file of the chart or in the values, holds `lookup`, `.Release.Revision`, helm's own
+    version, a test of the Kubernetes version other than a comparison (its text, or a cloud provider's
+    suffix such as -eks), or .Release or .Capabilities as a whole in a function that reads any field; and
+    each API it asks for is named, in quotes, and is one of API_VERSIONS, SERVED or ABSENT;
   - no release of its name is left out while one of that name gives no namespace.
 
 Why a release was left out is on stderr: the file and the key or the field, never a value of a manifest.
 
 API_VERSIONS, in the environment, lists the APIs the cluster has, each spelled as the charts ask for it:
-<group>/<version>, or <group>/<version>/<Kind>.
+<group>/<version>, or <group>/<version>/<Kind>. KUBE_VERSION is the cluster's Kubernetes version, with its
+suffix; without it helm takes its own default, and stdout says so.
 helm renders an upgrade, as Flux does for a release that already runs.
 Exit 1: a DIR is not a path inside TREE; a .yaml, .yml or Kustomization file cannot be read as YAML;
 one of those or a .json file has a key twice in one mapping; two files would land on one; OUT is
@@ -93,7 +96,7 @@ ABSENT = {
 # A template action, with quoted text that may hold "}}", or a comment.
 ACTION = re.compile(r"""\{\{(?:-\s)?\s*(?P<comment>/\*.*?\*/)\s*-?\}\}
     |\{\{(?:"(?:\\.|[^"\\])*"|`[^`]*`|'(?:\\.|[^'\\])*'|[^}"`']|\}(?!\}))*\}\}""", re.S | re.X)
-HAS_API = re.compile(r"""\bAPIVersions\.Has\s+(?:"([^"\\]*)"|`([^`]*)`)""")
+HAS_API = re.compile(r"""\bAPIVersions\.Has\s+(?:"([^"\\]*)"|`([^`]*)`)|\bhas\s+"([^"\\]*)"\s+[$\w.]*\.APIVersions\b(?!\.)""")
 ANY_FIELD = r"\b(?:to\w*(?:Json|Yaml|Toml|String)|print\w*|range|index|get|dig|pluck|pick|omit|values)"
 WHOLE = (r"""ANY\s+(?:"[^"]*"\s+|\$\w+(?:\s*,\s*\$\w+)?\s*:?=\s*)*\(?[$\w.]*\.(?:Release|Capabilities)\b(?!\.)"""
          r"""|\.(?:Release|Capabilities)\s*\)?\s*\|\s*ANY""")
@@ -101,7 +104,11 @@ VALUES = "values"  # where cluster_reads finds a release's own values: it names 
 READS = {
     "lookup": re.compile(r"\blookup\b"),
     ".Release.Revision": re.compile(r"\bRevision\b"),
-    "the provider of the cluster": re.compile(r"[-+]\(?(?:eks|gke|aks|k3s|rke)"),
+    "the text of the Kubernetes version": re.compile(  # a provider's name in it, then any test but a comparison
+        r"""(?:[-+]\(?|\b(?:contains|regex\w+|has(?:Pre|Suf)fix)\s+["`][^"`]*)(?:eks|gke|aks|k3s|rke)"""
+        r"|\A(?!.*\bsemverCompare\b).*\bGitVersion\b|\A(?=.*\bKubeVersion\b).*"
+        r"(?:\b(?:contains|regex\w+|has(?:Pre|Suf)fix|split\w*|trim\w*)\b|\.(?:Prerelease|Metadata)\b)", re.S),
+    "the version of helm": re.compile(r"\bHelmVersion\b"),
     ".Release or .Capabilities as a whole": re.compile(WHOLE.replace("ANY", ANY_FIELD)),
 }
 
@@ -207,7 +214,7 @@ def changes_releases(out, path, doc):
     return None
 
 
-def understood(doc, repositories, apis):
+def understood(doc, repositories, apis, kube):
     """What helm needs to render the release doc; LeftOut when it is not fully understood."""
     meta, spec = mapping(doc.get("metadata")), mapping(doc.get("spec"))
     chart = mapping(mapping(spec.get("chart")).get("spec"))
@@ -223,6 +230,7 @@ def understood(doc, repositories, apis):
         ("metadata.name", named(name)),
         ("metadata.namespace", namespace is None or named(namespace)),
         ("spec.values", isinstance(values, dict)),
+        ("spec.upgrade.preserveValues", not mapping(spec.get("upgrade")).get("preserveValues")),
         ("spec.chart.spec.chart", argument(chart.get("chart"))),
         ("spec.chart.spec.version", argument(chart.get("version"))),
         ("spec.chart.spec.sourceRef.kind", source.get("kind") == "HelmRepository"),
@@ -243,7 +251,7 @@ def understood(doc, repositories, apis):
             or any(other != url for other in urls)):
         raise LeftOut("spec.chart.spec.sourceRef: the HelmRepositories of that name do not have one plain http(s) URL")
     return [release, target or namespace or "default", chart["chart"], chart["version"], url,
-            yaml.safe_dump(values, sort_keys=True), apis]
+            yaml.safe_dump(values, sort_keys=True), apis, kube]
 
 
 def pull(inputs, cache):
@@ -282,9 +290,9 @@ def cluster_reads(files, apis):
         # Both readings of where an action ends: outside templates, a quote may be an apostrophe.
         for action in {match[0] for match in ACTION.finditer(body)} | set(re.findall(r"\{\{.*?\}\}", body, re.S)):
             reads.update(what for what, pattern in READS.items() if pattern.search(action))
-            for quoted, raw in HAS_API.findall(action):
-                if (quoted or raw) not in SERVED | ABSENT | set(apis):
-                    reads.add("an API that is not written out" if path == VALUES else f"the API {quoted or raw}")
+            for api in map("".join, HAS_API.findall(action)):
+                if api not in SERVED | ABSENT | set(apis):
+                    reads.add("an API that is not written out" if path == VALUES else f"the API {api}")
             if re.search(r"\bAPIVersions\b", HAS_API.sub("", action)):
                 reads.add("an API that is not written out")
     return sorted(reads)
@@ -292,12 +300,13 @@ def cluster_reads(files, apis):
 
 def template(inputs, cache):
     """The cached output of helm for these inputs."""
-    release, namespace, _, _, _, values, apis = inputs
+    release, namespace, _, _, _, values, apis, kube = inputs
     once = cache / (hashlib.sha256(json.dumps(inputs).encode()).hexdigest() + ".yaml")
     if not once.is_file():
         values_file = cache / "values.yaml"
         values_file.write_text(values, encoding="utf-8")
         flags = [word for api in apis for word in ("--api-versions", api)]
+        flags += ["--kube-version", kube] if kube else []
         run = subprocess.run(["helm", "template", release, str(pull(inputs, cache)), "--namespace", namespace,
                               "--include-crds", "--is-upgrade", "--values", str(values_file), *flags],
                              capture_output=True, check=False)
@@ -337,7 +346,7 @@ def doubtful(releases):
             & {str(name) for _, _, namespace, name, _ in releases if not namespace})
 
 
-def inputs_of(found, out, cache, apis):
+def inputs_of(found, out, cache, apis, kube):
     """(path, position, key, inputs) for every release document; inputs is None for one that is
     left out, and stderr says why."""
     release_documents = [(path, position, doc) for path, position, doc in found if mapping(doc).get("kind") == "HelmRelease"]
@@ -350,7 +359,7 @@ def inputs_of(found, out, cache, apis):
     for path, position, doc in release_documents:
         meta = mapping(doc.get("metadata"))
         try:
-            inputs = understood(doc, repositories, apis)
+            inputs = understood(doc, repositories, apis, kube)
         except LeftOut as why:
             say(f"not rendered: {path.relative_to(out)} (document {position}): {why}")
             inputs = None
@@ -377,14 +386,14 @@ def inputs_of(found, out, cache, apis):
     return result
 
 
-def render(tree, out, cache, directories, apis=()):
+def render(tree, out, cache, directories, apis=(), kube=""):
     out.mkdir(parents=True)
     cache.mkdir(parents=True, exist_ok=True)
     copied = {}
     for directory in directories:
         copy(tree, out, directory, copied)
     seen = {}
-    for path, position, key, inputs in inputs_of(list(documents(out)), out, cache, list(apis)):
+    for path, position, key, inputs in inputs_of(list(documents(out)), out, cache, list(apis), kube):
         seen[key] = seen.get(key, True) and inputs is not None
         if inputs is None:
             continue
@@ -402,9 +411,12 @@ def main(argv):
     if len(argv) < 4:
         print(__doc__, file=sys.stderr)
         return 2
+    kube = os.environ.get("KUBE_VERSION", "")
+    print(rendered_proof.shown(f"Kubernetes {kube}, from KUBE_VERSION" if kube else
+                               "KUBE_VERSION is not set: helm renders for its own default Kubernetes version"))
     try:
         render(pathlib.Path(argv[0]), pathlib.Path(argv[1]), pathlib.Path(argv[2]), argv[3:],
-               os.environ.get("API_VERSIONS", "").split())
+               os.environ.get("API_VERSIONS", "").split(), kube)
     except Failed as err:
         print(rendered_proof.shown(f"nothing is proven: {err}"), file=sys.stderr)
         return 1
