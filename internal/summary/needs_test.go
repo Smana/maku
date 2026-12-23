@@ -498,7 +498,7 @@ func TestTheMergeNeedClearsTheHoldFirst(t *testing.T) {
 		"closes_parent":        "first remove the parent issue's closing word from the pull request, or the merge closes the parent; then " + merge,
 		"held":                 "first a maintainer removes the `factory/hold` label, and the gate decides again; if it still waits after that, " + merge,
 		"labels_truncated":     "first check that the pull request does not carry the `factory/hold` label; then " + merge,
-		"contract_check_unset": "first check that the task's contract tests pass on this head; then " + merge,
+		"contract_check_unset": "first check that the task's contract tests pass on this head and that the pull request does not change them; then " + merge,
 		"ci_cancelled":         "first re-run the cancelled check and see it pass; then " + merge,
 		"policy_absent":        merge, "policy_invalid": merge, "merge_gate_off": merge, "ledger_truncated": merge, "file_protected": merge,
 	} {

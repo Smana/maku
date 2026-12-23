@@ -85,7 +85,7 @@ func MergeHowAfter(reason, repo string, n int, byApproval bool, head ...string) 
 	case "labels_truncated":
 		first = "first check that the pull request does not carry the `factory/hold` label; then "
 	case "contract_check_unset":
-		first = "first check that the task's contract tests pass on this head; then "
+		first = "first check that the task's contract tests pass on this head and that the pull request does not change them; then "
 	case "ci_cancelled":
 		first = "first re-run the cancelled check and see it pass; then "
 	}
