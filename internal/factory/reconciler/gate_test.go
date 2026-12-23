@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,6 +65,9 @@ func TestEachDeclaredConditionRefusesAlone(t *testing.T) {
 		}, "human", "patch_too_large"},
 		"21 lines":            {func(in *ArmInputs) { in.Stats[0].Additions = 20 }, "human", "patch_too_large"},
 		"beyond link targets": {func(in *ArmInputs) { in.Files = changed("text.", "text, reworded.") }, "human", "class_mismatch"},
+		"a page built to stall the reader": {func(in *ArmInputs) {
+			in.Files = changed(strings.Repeat(">", 100_000)+"\n\n[x](old.md)", strings.Repeat(">", 100_000)+"\n\n[x](new.md)")
+		}, "human", "class_mismatch"},
 		"the holdout red":     {func(in *ArmInputs) { in.Checks.Runs[2].State = "FAILURE" }, "human", "holdout_red"},
 		"the holdout skipped": {func(in *ArmInputs) { in.Checks.Runs[2].Conclusion = "SKIPPED" }, "human", "holdout_red"},
 		"the holdout neutral": {func(in *ArmInputs) { in.Checks.Runs[2].Conclusion = "NEUTRAL" }, "human", "holdout_red"},
@@ -91,6 +95,20 @@ func TestEachDeclaredConditionRefusesAlone(t *testing.T) {
 				t.Fatalf("got %+v, want %s/%s/%s", d, c.verdict, c.reason, matched)
 			}
 		})
+	}
+}
+
+// A page can take seconds to parse, and a decision asks about it once a policy and once a grant.
+func TestADecisionParsesItsDiffOnce(t *testing.T) {
+	in := gateInputs()
+	d := forge.Diff{Base: in.Files.Base, Head: in.Files.Head, Files: in.Stats}
+	in.setDiff(d)
+	if dec := DecideArm(in); dec.Verdict != "arm" {
+		t.Fatalf("got %+v, want arm", dec)
+	}
+	d.Head[testFile] = "[x](https://example.com/)" // a second read would see it
+	if m := in.linkMoves(); m.Violation != "" || !slices.Equal(m.Head[testFile], []string{"new.md"}) {
+		t.Fatalf("the diff was parsed again: %+v", m)
 	}
 }
 

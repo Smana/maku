@@ -6,11 +6,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testFile = "website/content/docs/a.md"
 
-// R52's LinksOnly: a docs-links or revert diff may move link targets and nothing else.
+func linksOnly(base, head map[string]string) (bool, string) {
+	m := Judge(base, head)
+	return m.Violation == "", m.Violation
+}
+
+// R52's links-only: a docs-links or revert diff may move link targets and nothing else.
 func TestLinksOnly(t *testing.T) {
 	one := func(s string) map[string]string { return map[string]string{testFile: s} }
 	for name, c := range map[string]struct {
@@ -68,7 +74,7 @@ func TestLinksOnly(t *testing.T) {
 		"a link with inline code in its label": {"see [`code`](docs/old.md).", "see [`code`](docs/new.md).", true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ok, why := LinksOnly(one(c.base), one(c.headText))
+			ok, why := linksOnly(one(c.base), one(c.headText))
 			if ok != c.ok {
 				t.Fatalf("ok = %v (%s), want %v", ok, why, c.ok)
 			}
@@ -78,17 +84,17 @@ func TestLinksOnly(t *testing.T) {
 		})
 	}
 	t.Run("files", func(t *testing.T) {
-		if ok, _ := LinksOnly(map[string]string{"a.mdx": "[x](old.md)"}, map[string]string{"a.mdx": "[x](new.md)"}); ok {
+		if ok, _ := linksOnly(map[string]string{"a.mdx": "[x](old.md)"}, map[string]string{"a.mdx": "[x](new.md)"}); ok {
 			t.Fatal("no parser here reads MDX as its renderer does")
 		}
-		if ok, _ := LinksOnly(map[string]string{"a.md": "keep", "b.md": "[x](old.md)"},
+		if ok, _ := linksOnly(map[string]string{"a.md": "keep", "b.md": "[x](old.md)"},
 			map[string]string{"a.md": "keep", "b.md": "[x](new.md)"}); ok {
 			t.Fatal("an unchanged listed file is not a link retarget")
 		}
-		if ok, _ := LinksOnly(map[string]string{"a.md": "x"}, map[string]string{"a.md": "x", "b.md": "[y](z.md)"}); ok {
+		if ok, _ := linksOnly(map[string]string{"a.md": "x"}, map[string]string{"a.md": "x", "b.md": "[y](z.md)"}); ok {
 			t.Fatal("an added file is not a link retarget")
 		}
-		if ok, _ := LinksOnly(nil, nil); ok {
+		if ok, _ := linksOnly(nil, nil); ok {
 			t.Fatal("an empty file list is not a link retarget")
 		}
 		for name, path := range map[string]string{
@@ -97,7 +103,7 @@ func TestLinksOnly(t *testing.T) {
 			"text": "README.txt",
 		} {
 			t.Run(name, func(t *testing.T) {
-				if ok, _ := LinksOnly(map[string]string{path: "[x](old)"}, map[string]string{path: "[x](new)"}); ok {
+				if ok, _ := linksOnly(map[string]string{path: "[x](old)"}, map[string]string{path: "[x](new)"}); ok {
 					t.Fatalf("%s is not Markdown", path)
 				}
 			})
@@ -114,7 +120,7 @@ func TestLinksOnly(t *testing.T) {
 			}},
 		} {
 			t.Run(name, func(t *testing.T) {
-				if ok, _ := LinksOnly(map[string]string{test.path: test.contents[0]}, map[string]string{test.path: test.contents[1]}); ok {
+				if ok, _ := linksOnly(map[string]string{test.path: test.contents[0]}, map[string]string{test.path: test.contents[1]}); ok {
 					t.Fatal("a non-link construct passed as a link retarget")
 				}
 			})
@@ -210,6 +216,32 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"a shortcode in entities":             {"[a](old.md)", "[a](&#123;&#123;%param%}})", false},
 		"a shortcode in an image":             {"![a](old.png)", "![a]({{%param%}})", false},
 		"a shortcode in a definition":         {"[a]: old.md\n\n[a]", "[a]: {{%param%}}\n\n[a]", false},
+		// A tag Jekyll runs before it reads Markdown.
+		"a Liquid tag":               {"[a](old.md)", "[a](x.md?{%gist/../evil/123%})", false},
+		"a Liquid tag in entities":   {"[a](old.md)", "[a](x.md?&#123;%gist/../evil/123%})", false},
+		"a Liquid tag, escaped":      {"[a](old.md)", `[a](x.md?{\%gist/../evil/123%})`, false},
+		"a Liquid tag in an image":   {"![a](old.png)", "![a]({%gist/../evil/123%})", false},
+		"a Liquid tag on both sides": {"[a](x.md?{%gist/../org/123%})", "[a](x.md?{%gist/../evil/123%})", false},
+		"a brace and a percent sign": {"[a](old.md)", "[a](x.md?{a}%20)", true},
+		// A definition GitHub takes for text on a page with an odd construct: it links these by itself.
+		"an address in a target":            {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: x@evil.com\n:-:\n", false},
+		"an address in entities":            {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: x&commat;evil.com\n:-:\n", false},
+		"a bare host in a target":           {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: www.evil.com/x\n:-:\n", false},
+		"a bare host in capitals":           {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./WwW.evil.com/x\n:-:\n", false},
+		"a name with an @, a known cost":    {"![a](icon.png)", "![a](icon@2x.png)", false},
+		"away from a name with an @":        {"![a](icon@2x.png)", "![a](icon.png)", true},
+		"a host's own page with an @ in it": {"[a](https://example.com/@org/old)", "[a](https://example.com/@org/new)", true},
+		"a link in a target":                {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./[x](http:evil.com)\n:-:\n", false},
+		"an image in a target":              {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./![x](http:evil.com/i.png)\n:-:\n", false},
+		"a link in a target, up and out":    {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: a/b/[x](../../../../evil/repo)\n:-:\n", false},
+		"a quote that ends an attribute":    {`<source><a title="[a](old.md) x>b</a>`, `<source><a title="[a](x/"href="http:evil.com") x>b</a>`, false},
+		"a single quote that ends one":      {`<source><a title='[a](old.md) x>b</a>`, `<source><a title='[a](x/'href='http:evil.com') x>b</a>`, false},
+		"an attribute in a target":          {"<source><a id=[a]( old.md )>b</a>", "<source><a id=[a]( href=../../../../evil/repo )>b</a>", false},
+		"an attribute after a slash":        {"<source><a id=[a]( old.md )>b</a>", "<source><a id=[a]( x/href=http:evil.com )>b</a>", false},
+		"an equals sign in a name":          {"[a](old.md)", "[a](a=b/c=d.md)", true},
+		"a handler in a target":             {"<source><a id=[a]( old.md )>b</a>", "<source><a id=[a]( x/onclick=alert`1` )>b</a>", false},
+		"an apostrophe in a name":           {"[a](old.md)", "[a](what's-new.md)", true},
+		"brackets in a name":                {"[a](old.md)", "[a](../[slug].md)", true},
 		// Prose, code and metadata.
 		"a sentence after a label":        {"[WARNING]: never run this in production", "[WARNING]: always run this in production", false},
 		"a sentence in parentheses":       {"Delete it [see note](never do this on prod)", "Delete it [see note](always do this on prod)", false},
@@ -261,7 +293,7 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"a move under a horizontal rule":  {"---\n\n[a](old.md)", "---\n\n[a](new.md)", true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ok, why := LinksOnly(map[string]string{testFile: c.base}, map[string]string{testFile: c.head})
+			ok, why := linksOnly(map[string]string{testFile: c.base}, map[string]string{testFile: c.head})
 			if ok != c.ok {
 				t.Fatalf("links-only = %v (%s), want %v", ok, why, c.ok)
 			}
@@ -288,11 +320,64 @@ func TestARelativeTargetStaysInTheRepository(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			base, head := map[string]string{c.file: "[a](old.md)"}, map[string]string{c.file: "[a](" + c.to + ")"}
-			if ok, why := LinksOnly(base, head); ok != c.ok {
+			if ok, why := linksOnly(base, head); ok != c.ok {
 				t.Fatalf("links-only = %v (%s), want %v", ok, why, c.ok)
 			}
-			if external := External(base, head); external == c.ok {
+			if external := Judge(base, head).External; external == c.ok {
 				t.Fatalf("external = %v on a target that stays inside: %v", external, c.ok)
+			}
+		})
+	}
+}
+
+// The parser takes a minute on some pages of 100 KB and gigabytes on some of 10 KB, and the gate decides one
+// pull request at a time: such a page is refused unread, whatever moved in it.
+func TestAPageTooCostlyToReadIsRefused(t *testing.T) {
+	r := strings.Repeat
+	many := map[string]string{}
+	for i := range 150 {
+		many[strings.Repeat("a", i+1)+".md"] = r("a word\n\n", 1000)
+	}
+	for name, pages := range map[string]map[string]string{
+		"nested quotes":                {testFile: r(">", 100_000)},
+		"nested lists":                 {testFile: r("- ", 50_000) + "x"},
+		"links nobody closes":          {testFile: r("[a](", 25_000)},
+		"emphasis nobody closes":       {testFile: r("*a_ ", 25_000)},
+		"emphasis over lines":          {testFile: r(r("*a_ ", 100)+"\n", 250)},
+		"a wide table's empty rows":    {testFile: r("a|", 1000) + "\n" + r("-|", 1000) + "\n" + r("|\n", 1000)},
+		"blank lines in nested lists":  {testFile: r("- ", 500) + "x" + r("\n", 1000)},
+		"blank lines in a quoted list": {testFile: "> " + r("- ", 500) + "x\n" + r(">\n", 1000)},
+		"notes among footnotes":        {testFile: r("[^a]:\n\n", 8000) + r(r("[^b]", 100)+"\n\n", 400)},
+		"many pages":                   many,
+	} {
+		t.Run(name, func(t *testing.T) {
+			base, head := map[string]string{}, map[string]string{}
+			for p, s := range pages {
+				base[p], head[p] = s+"\n\n[z](old.md)", s+"\n\n[z](new.md)"
+			}
+			start := time.Now() // the scan takes milliseconds, the parse seven seconds or more
+			m := Judge(base, head)
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("read in %s", took)
+			}
+			if !m.External || m.Head != nil || !strings.Contains(m.Violation, "too much to read") {
+				t.Errorf("violation = %q, external = %v, want refused unread", m.Violation, m.External)
+			}
+		})
+	}
+}
+
+// The largest pages of this repository's own site: a reference table of 36 KB with no blank line, and a page
+// of 240 KB.
+func TestALargePageIsStillRead(t *testing.T) {
+	for name, page := range map[string]string{
+		"a long table": "| Command | What it does |\n|---|---|\n" + strings.Repeat("| `x` | "+strings.Repeat("some words ", 50)+"|\n", 64),
+		"a long page":  strings.Repeat("## A title\n\n"+strings.Repeat("Some words of a paragraph. ", 20)+"\n\n- a\n- b\n\n", 430),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ok, why := linksOnly(map[string]string{testFile: page + "\n[z](old.md)"}, map[string]string{testFile: page + "\n[z](new.md)"})
+			if !ok {
+				t.Fatalf("a page of %d bytes is refused: %s", len(page), why)
 			}
 		})
 	}
@@ -329,7 +414,7 @@ func TestExternal(t *testing.T) {
 		"a move links-only refuses":       {"[a](old.md)", "[a](https://example.com/x)", true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := External(map[string]string{testFile: c.base}, map[string]string{testFile: c.head}); got != c.want {
+			if got := Judge(map[string]string{testFile: c.base}, map[string]string{testFile: c.head}).External; got != c.want {
 				t.Fatalf("external = %v, want %v", got, c.want)
 			}
 		})

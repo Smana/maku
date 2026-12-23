@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
@@ -46,6 +47,9 @@ type ArmInputs struct {
 	HeadPushedAt time.Time
 	Verifiers    []v1alpha1.RunRecord
 	Files        struct{ Base, Head map[string]string }
+	// links is what the diff does to its pages' links, kept for the whole decision (setDiff). nil, as in
+	// a fixture, reads Files each time it is asked.
+	links func() mdlinks.Moves
 	// NotOwned: the repository's fence file does not name this factory (v2 D7). It never merges
 	// there, whatever else holds.
 	NotOwned bool
@@ -821,7 +825,21 @@ func checksJudge(in ArmInputs, cl config.Class) bool {
 // movesExternalLink is whether a links-only policy's diff, once read, moves a link to another page of
 // its external host. An oracle already holds each move to the snapshot its finding gave.
 func movesExternalLink(in ArmInputs, cl config.Class) bool {
-	return in.DiffRead && cl.DiffShape == "links-only" && cl.Oracle == nil && mdlinks.External(in.Files.Base, in.Files.Head)
+	return in.DiffRead && cl.DiffShape == "links-only" && cl.Oracle == nil && in.linkMoves().External
+}
+
+// setDiff gives the decision the pull request's diff. Its pages are parsed once at most, however many
+// policies and grants ask what their links do: one read can take seconds.
+func (in *ArmInputs) setDiff(d forge.Diff) {
+	in.Files.Base, in.Files.Head, in.Stats, in.DiffRead = d.Base, d.Head, d.Files, true
+	in.links = sync.OnceValue(func() mdlinks.Moves { return mdlinks.Judge(d.Base, d.Head) })
+}
+
+func (in ArmInputs) linkMoves() mdlinks.Moves {
+	if in.links == nil {
+		return mdlinks.Judge(in.Files.Base, in.Files.Head)
+	}
+	return in.links()
 }
 
 // reasonVerdictMissing: no reviewer read the change, and its policy's checks do not judge it (MR12).

@@ -22,12 +22,10 @@ func DecideRecordedPolicy(rows decision.Rows, diff forge.Diff, checks forge.Chec
 	resolved := withShape(*cl, class)
 	rc := &config.Repository{Merge: config.Merge{MaxPerDay: 1}}
 	in := ArmInputs{
-		Checks:   checks,
-		DiffRead: true,
-		Stats:    diff.Files,
-		Task:     &v1alpha1.Task{Spec: v1alpha1.TaskSpec{PredictedClass: class}},
+		Checks: checks,
+		Task:   &v1alpha1.Task{Spec: v1alpha1.TaskSpec{PredictedClass: class}},
 	}
-	in.Files.Base, in.Files.Head = diff.Base, diff.Head
+	in.setDiff(diff)
 	if rows.Paused {
 		in.PausedByClass = map[string]bool{class: true}
 	}

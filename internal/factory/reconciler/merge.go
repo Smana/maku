@@ -216,7 +216,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		case ferr != nil:
 			return ferr
 		default:
-			in.Files.Base, in.Files.Head, in.Stats, in.DiffRead = diff.Base, diff.Head, diff.Files, true
+			in.setDiff(diff)
 			if r.grantsOn(cfg) && needsGrantsUnder(in, cfg, policy) {
 				// Stages 4 and 5, and B13 under central authority: the grants of the deciding
 				// class(es) are read here, immediately before the decision, under their resolved hashes.

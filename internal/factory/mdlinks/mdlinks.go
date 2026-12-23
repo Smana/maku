@@ -206,10 +206,14 @@ var entity = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-
 // maxParens is how many parentheses GitHub's parser opens in a target before it takes the link for text.
 const maxParens = 32
 
+// templateTag opens a tag that a site's builder runs wherever it stands: Hugo's {{, Jekyll's {{ and {%.
+var templateTag = regexp.MustCompile(`\{[{%]`)
+
 // decode is a target as GitHub opens it: each entity decoded once, then the backslash escapes. agreed
 // is whether goldmark, which renders a Hugo site, opens the same: it decodes in another order, some
 // entities twice, and reads &#047; as octal. They also disagree on what is a target at all: GitHub shows
-// one with a < or too many parentheses as text and links the URL in it, and Hugo runs a {{ first.
+// one with a < or too many parentheses as text and links the URL in it, and Hugo runs a {{ first, as Jekyll
+// does a {% on GitHub Pages.
 func decode(raw []byte) (target string, agreed bool) {
 	github := util.UnescapePunctuations(entity.ReplaceAllFunc(raw, func(e []byte) []byte {
 		if e[1] == '#' {
@@ -219,13 +223,13 @@ func decode(raw []byte) (target string, agreed bool) {
 	}))
 	hugo := util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(raw)))
 	agreed = bytes.Equal(github, hugo) && !bytes.ContainsRune(raw, '<') && bytes.Count(raw, []byte("(")) <= maxParens &&
-		!bytes.Contains(raw, []byte("{{")) && !bytes.Contains(github, []byte("{{"))
+		!templateTag.Match(raw) && !templateTag.Match(github)
 	return string(github), agreed
 }
 
 // Targets is the text with every link target replaced by a placeholder, and those targets, decoded,
 // in order of appearance. Code, raw HTML, front matter, autolinks and a definition no link uses hold
-// none.
+// none. It reads a page of any cost: a pull request's go through Judge.
 func Targets(s string) (string, []string) {
 	p := read(s)
 	return p.text, p.targets
@@ -266,13 +270,18 @@ func targetKind(t string) (scheme, host string) {
 
 var percentEscape = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
 
+// linksItself is what makes a link where a target is read as text: a URL, a host or an address, which GitHub
+// links by itself, a link or an image, and, in a tag nothing closes, an attribute.
+var linksItself = regexp.MustCompile(`(?i)//|www\.|@|\]\(|(?:^|/)(?:href|src|on[a-z]+)=|["'].*=`)
+
 // inRepository is whether a relative target opens something in the repository from file's page: its path,
 // walked name by name, never climbs above the root, where GitHub serves other repositories. A name that a
 // browser and a server can split or decode differently (%2f, %5c, %252e, a control character) is refused.
-// So is a // anywhere: it can start a host, and wherever GitHub takes the link for text it links a URL in
-// the target by itself.
+// So is one that would make another link where GitHub takes this one for text (linksItself), which it does on
+// a page with an odd construct: a <source> before the link, a table's delimiter row under a definition. A
+// known limit: what may still move there changes literal text, or opens the target judged here.
 func inRepository(file, target string) bool {
-	if strings.Contains(target, "//") {
+	if linksItself.MatchString(target) {
 		return false
 	}
 	path := target // not url.URL's, which can lose a %2f
@@ -357,12 +366,66 @@ func sameUserPath(from, to string) bool {
 	return segment(u) != "" && segment(u) == segment(v)
 }
 
-// LinksOnly is R52's promise of the docs-links and revert classes: between two commits of the
+// maxWork bounds what one diff may cost to read, both sides of all its pages together, before any is parsed:
+// the parser takes a minute on some pages of 100 KB and gigabytes on some of 10 KB, and the gate decides one
+// pull request at a time. A unit is under a nanosecond, and a byte and a cell are priced for the memory they
+// take: the worst diff takes some 2 s and 300 MB. The largest pages of maku's own site take nine tenths of it.
+const (
+	maxWork    = 4_000_000_000
+	byteWork   = 4_000
+	spreadWork = 10_000
+)
+
+// blankLines ends a run of lines the parser may read as one paragraph.
+var blankLines = regexp.MustCompile(`\n[ \t\r\n]*\n`)
+
+// work is the most s costs to parse and render. A run of lines costs the square of its bytes: from each *
+// or [ of a paragraph, or > of a line, the parser may look through the rest again. So do the page's footnote
+// marks: each looks through the footnotes. Beside its bytes, the page costs its spread, what a few of them
+// make many times over: a cell for each column in every row of a table, and a step in each open list for
+// every blank line.
+func work(s string) int {
+	notes := 2 * strings.Count(s, "[^")
+	square, spread := notes*notes, 0
+	for rest := s; rest != ""; {
+		run := rest
+		if end := blankLines.FindStringIndex(rest); end != nil {
+			run = rest[:end[1]]
+		}
+		rest = rest[len(run):]
+		var lines, columns, widest, blanks int
+		for line := range strings.Lines(run) {
+			lines++
+			columns = max(columns, strings.Count(line, "|"))
+			widest = max(widest, len(line))
+			if strings.Trim(line, "> \t\r\n\v\f") == "" { // blank in a list, or in a list in a quote
+				blanks++
+			}
+		}
+		square += len(run) * len(run)
+		spread += lines*columns + max(0, blanks-1)*widest // one blank line is paid by the bytes before it
+	}
+	return square + byteWork*len(s) + spreadWork*spread
+}
+
+// Moves is what a diff does to its pages' links, from one read of each page.
+type Moves struct {
+	// Violation is the first thing in the diff that is not a link move R52 allows, "" for a links-only diff.
+	Violation string
+	// External is whether a target moves to another page of an external host, which only a reviewer can
+	// judge. It is true of a diff that is not links-only.
+	External bool
+	// Base and Head are each page's targets, in order. A diff that is not links-only has none.
+	Base, Head map[string][]string
+}
+
+// Judge is R52's promise of the docs-links and revert classes: between two commits of the
 // tree, every listed file is Markdown, reads differently on the two sides, and changed only its
 // link targets: every other byte is the same, and so is the rendered page. Every retarget moves
 // relatively inside the repository, keeps its host and user-owned path boundary, or archives exactly the
-// old URL. The bool decides; the string is the first violation.
-func LinksOnly(base, head map[string]string) (bool, string) {
+// old URL. A diff that costs too much to read is refused unread (maxWork).
+func Judge(base, head map[string]string) Moves {
+	refuse := func(violation string) Moves { return Moves{Violation: violation, External: true} }
 	paths := make([]string, 0, len(base)+len(head))
 	for p := range base {
 		paths = append(paths, p)
@@ -373,42 +436,41 @@ func LinksOnly(base, head map[string]string) (bool, string) {
 		}
 	}
 	if len(paths) == 0 {
-		return false, "no changed files"
+		return refuse("no changed files")
 	}
 	slices.Sort(paths)
+	cost := 0
 	for _, p := range paths {
 		if !markdownFile.MatchString(p) {
-			return false, p + ": not a Markdown file"
+			return refuse(p + ": not a Markdown file")
 		}
-		b, h := base[p], head[p]
-		if b == h {
-			return false, p + ": file reads unchanged"
+		if base[p] == head[p] {
+			return refuse(p + ": file reads unchanged")
 		}
-		pb, ph := read(b), read(h)
+		if cost += work(base[p]) + work(head[p]); cost > maxWork {
+			return refuse(p + ": too much to read: the changed pages are too large, or hold too long a block with no blank line")
+		}
+	}
+	m := Moves{Base: map[string][]string{}, Head: map[string][]string{}}
+	for _, p := range paths {
+		pb, ph := read(base[p]), read(head[p])
 		// The rendered pages are compared too: a target can break what holds it, as a pipe does a table.
 		if pb.text != ph.text || len(pb.targets) != len(ph.targets) || pb.rendered() != ph.rendered() {
-			return false, p + ": changed beyond link targets"
+			return refuse(p + ": changed beyond link targets")
 		}
 		for i, from := range pb.targets {
-			if to := ph.targets[i]; from != to && retarget(p, from, to) == refused {
-				return false, p + ": retargeted " + from + " to " + to
+			to := ph.targets[i]
+			if from == to {
+				continue
+			}
+			switch retarget(p, from, to) {
+			case refused:
+				return refuse(p + ": retargeted " + from + " to " + to)
+			case external:
+				m.External = true
 			}
 		}
+		m.Base[p], m.Head[p] = pb.targets, ph.targets
 	}
-	return true, ""
-}
-
-// External is whether a links-only diff moves a target to another page of an external host, which only
-// a reviewer can judge. A diff LinksOnly refuses may read either way.
-func External(base, head map[string]string) bool {
-	for p := range head {
-		_, from := Targets(base[p])
-		_, to := Targets(head[p])
-		for i := range min(len(from), len(to)) {
-			if from[i] != to[i] && retarget(p, from[i], to[i]) != mechanical {
-				return true
-			}
-		}
-	}
-	return false
+	return m
 }

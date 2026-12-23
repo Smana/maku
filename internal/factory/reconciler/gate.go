@@ -15,7 +15,6 @@ import (
 	"github.com/Smana/maku/internal/factory/entrydiff"
 	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
-	"github.com/Smana/maku/internal/factory/mdlinks"
 	"github.com/Smana/maku/internal/factory/semverdiff"
 )
 
@@ -76,7 +75,7 @@ func maxModifiedLines(cl config.Class, in ArmInputs) (string, bool) {
 func diffShape(cl config.Class, in ArmInputs) (string, bool) {
 	switch cl.DiffShape {
 	case "links-only":
-		if ok, _ := mdlinks.LinksOnly(in.Files.Base, in.Files.Head); !ok {
+		if in.linkMoves().Violation != "" {
 			return "class_mismatch", false
 		}
 	case "semver-patch":
@@ -193,22 +192,21 @@ func unreported(in ArmInputs, cl config.Class) []string {
 // finding gave: no same-host move, no other snapshot. A finding with no snapshot has no move.
 // diffShape links-only (Validate) has already held the rest of the text and the targets' count.
 // Only the head's files are walked here: a deleted file is refused by that shape's count check
-// (loop 2 of mdlinks.LinksOnly walks the base's paths too), so that check is not redundant.
+// (mdlinks.Judge walks the base's paths too), so that check is not redundant. A diff Judge refuses
+// gives no targets, so every finding reads open.
 func oracle(_ config.Class, in ArmInputs) (string, bool) {
 	fs := in.Task.Spec.Findings
 	if len(fs) == 0 {
 		return "oracle_finding_open", false // a task of an oracle class is its findings: none is no proof
 	}
+	moves := in.linkMoves()
 	for _, f := range fs {
-		h, ok := in.Files.Head[f.File]
-		_, tb := mdlinks.Targets(in.Files.Base[f.File])
-		if _, ts := mdlinks.Targets(h); !ok || !slices.Contains(tb, f.URL) || slices.Contains(ts, f.URL) {
+		if !slices.Contains(moves.Base[f.File], f.URL) || slices.Contains(moves.Head[f.File], f.URL) {
 			return "oracle_finding_open", false
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(in.Files.Head)) {
-		_, tb := mdlinks.Targets(in.Files.Base[p])
-		_, th := mdlinks.Targets(in.Files.Head[p])
+		tb, th := moves.Base[p], moves.Head[p]
 		if len(tb) != len(th) {
 			return "oracle_unrequested", false
 		}
