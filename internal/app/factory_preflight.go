@@ -175,7 +175,7 @@ func (f factoryChecks) mergeGate(context.Context) preflight.Result {
 		case "":
 			return failed(preflight.Undecided, repo+": the merge gate's ruleset is not read yet: retry after the factory's first fence pass")
 		case "not":
-			return failed("merge_gate_not_required", repo+": the default branch does not require maku/merge-gate from the App that posts it (docs/factory.md#branch-protection-for-the-merge-gate)")
+			return failed("merge_gate_not_required", repo+": the default branch does not require maku/merge-gate from the App that posts it (https://maku.build/docs/concepts/factory/#branch-protection-for-the-merge-gate)")
 		case "unread":
 			unread = append(unread, repo)
 		}

@@ -741,7 +741,7 @@ ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(to_yaml | test("__[A-Z_]+__|agent-system|xplane-|\\$\\{")) | .alert' 'a rule keeps a placeholder, agent-system, xplane- or ${'
 ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomStalled") | .annotations.summary == "Room {{ $labels.room }} has a running run and no event for 30 minutes"' '{{ $labels.room }} survives the render'
 ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomBrokerDown") | .expr == "absent(up{job=\"room-broker\", namespace=\"maku\"} == 1)"' 'RoomBrokerDown reads the release namespace'
-ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomBrokerDown") | (.annotations.runbook_url | test("^https://github.com/Smana/maku/blob/v[^/]+/docs/operations/failures.md#room-alerts$"))' 'runbook_url defaults to the release docs'
+ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomBrokerDown") | (.annotations.runbook_url | test("^https://maku.build/docs/operate/failures/#room-alerts$"))' 'runbook_url defaults to the release docs'
 all="$(alerts)"
 for a in RoomAuthnHumanIssuerNeverFetched EgressProxyDown MakuEgressInstallClosedRefusal AgentSandboxPodPending RoomKnowledgeFailing AgentFactoryBindingRefused AgentFactoryPolicyPausedLong; do
   grep -qw "$a" <<<"$all" && { echo "FAIL: the demo renders $a (no issuer, mode none, no kube-state-metrics, no knowledge endpoint)" >&2; fail=1; }
@@ -759,7 +759,7 @@ ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "EgressProxyDown
 ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "MakuEgressInstallClosedRefusal") | (.expr | test("reason=\"install_closed\""))' 'mode kubernetes: MakuEgressInstallClosedRefusal'
 ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "AgentSandboxPodPending") | (.expr | test("namespace=\"agents\""))' 'kubeStateMetrics: AgentSandboxPodPending on the runs namespace'
 ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "AgentFactoryBindingRefused") | (.expr | test("type=\"BindingsValid\"}\\) == 0$"))' 'kubeStateMetrics: AgentFactoryBindingRefused on the condition gauge'
-ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomBrokerDown") | .annotations.runbook_url == "https://docs.example.test/maku/operations/failures.md#room-alerts"' 'docsURL replaces the docs base'
+ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomBrokerDown") | .annotations.runbook_url == "https://docs.example.test/maku/operate/failures/#room-alerts"' 'docsURL replaces the docs base'
 # a knowledge endpoint brings RoomKnowledgeFailing (EX11)
 out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" --set maku.broker.roomTools.knowledge.url=http://runlore.runlore.svc.cluster.local:8080/mcp)"
 ykind PrometheusRule '.spec.groups[] | select(.name == "maku-rooms") | .rules[] | select(.alert == "RoomKnowledgeFailing") | (.expr | test("maku_rooms_knowledge_calls_total"))' 'roomTools.knowledge.url: RoomKnowledgeFailing'

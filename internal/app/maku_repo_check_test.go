@@ -149,7 +149,7 @@ func TestRepoCheck(t *testing.T) {
 			"WARN  merge-target   main; its required checks were not read: no Repository status names them yet\n      Fix: apply the Repository"},
 		"ready":              {healthy, 0, "PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch"},
 		"no checks":          {with(healthy, func(w *fakeWorld) { w.gh.checks = notFound }), 1, "WARN  readiness      missing on the default branch: .github/agent-checks.yaml"},
-		"no checks, its fix": {with(healthy, func(w *fakeWorld) { w.gh.checks = notFound }), 1, "Fix: write .github/agent-checks.yaml: docs/make-a-repository-ready.md"},
+		"no checks, its fix": {with(healthy, func(w *fakeWorld) { w.gh.checks = notFound }), 1, "Fix: write .github/agent-checks.yaml: https://maku.build/docs/use/repositories/make-a-repository-ready/"},
 		"nothing ready": {with(healthy, func(w *fakeWorld) { w.gh.checks, w.gh.mise, w.gh.agents = notFound, notFound, notFound }), 1,
 			"WARN  readiness      missing on the default branch: .github/agent-checks.yaml, mise.toml, AGENTS.md"},
 		"only AGENTS.md missing": {with(healthy, func(w *fakeWorld) { w.gh.agents = notFound }), 1, "Fix: add AGENTS.md"},

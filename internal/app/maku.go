@@ -212,7 +212,7 @@ const makuUsage = `usage: maku <command>
   policy explain owner/name#PR     explain one pull request's decisions: holds or not, and what
                                   checked the meaning
   policy explain owner/name POLICY what the policy merges, what checks it, its progress and blockers
-                                  (the words: maku.build/docs/use/automation/merge-policies)
+                                  (the words: https://maku.build/docs/use/automation/merge-policies/#holds-agreed-signal-checked)
   policy backtest FILE --repository owner/name [--since 30d]
                                   re-decide past pull requests under an edited policy file
   policy drill owner/name#PR       open a rollback drill: a revert of a merged pull request, which a

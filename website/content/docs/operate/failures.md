@@ -41,7 +41,7 @@ evaluated by promtool in `charts/agent-factory/tests/monitoring.sh`, and carries
 | `monitoring.prometheusRule.labels` | `{}` | Added to the rule, for a Prometheus whose `ruleSelector` wants them |
 | `monitoring.prometheusRule.disabled` | `[]` | Alert names left out, for an install that keeps its own variant. A name no group holds fails the render |
 | `monitoring.prometheusRule.kubeStateMetrics` | `false` | Renders the rules on kube-state-metrics: `AgentSandboxPodPending`, the [Repository conditions]({{< relref "/docs/install/observability.md#repository-conditions" >}}) |
-| `monitoring.prometheusRule.docsURL` | the release's `docs/` on GitHub | The base of each `runbook_url` |
+| `monitoring.prometheusRule.docsURL` | `https://maku.build/docs` | The base of each `runbook_url` |
 | `monitoring.alsoCover` | `[]` | Covers `rooms`, `run-path`, `gateway` or `slack` installed by another release |
 | `monitoring.rateLimit.domain`, `.podPrefix` | empty | Renders the rate-limit and token-budget rules |
 | `monitoring.traces.collectorJob` | empty | Renders `AgentTraceCollectorDropping` |

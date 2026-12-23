@@ -4,7 +4,7 @@ only when its datasource is configured; promtool does not parse it. */ -}}
 {{- $m := .Values.monitoring -}}
 {{- if and $m.prometheusRule.enabled (eq (dig "logs" "type" "" $m.dashboards) "victorialogs") (not (has "AgentCacheMarkerMissing" ($m.prometheusRule.disabled | default list))) }}
 {{- $runsNS := dig "runs" "namespace" "agents" .Values.maku -}}
-{{- $docs := $m.prometheusRule.docsURL | default (printf "https://github.com/Smana/maku/blob/v%s/docs" .Chart.AppVersion) | trimSuffix "/" -}}
+{{- $docs := $m.prometheusRule.docsURL | default "https://maku.build/docs" | trimSuffix "/" -}}
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMRule
 metadata:
@@ -30,6 +30,6 @@ spec:
           annotations:
             summary: "A run's harness logged 'prompt cache NOT applied': runs pay the full input price on every step"
             description: "A harness SDK upgrade moved the method the harness patches (images/maku-harness/site/sitecustomize.py). Roll the harness image back, then fix the patch."
-            runbook_url: {{ printf "%s/operations/failures.md#gateway-alerts" $docs | quote }}
+            runbook_url: {{ printf "%s/operate/failures/#gateway-alerts" $docs | quote }}
             dashboard: "/d/agent-gateway?viewPanel=12"
 {{- end }}

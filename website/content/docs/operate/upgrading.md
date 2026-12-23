@@ -175,6 +175,9 @@ version its promotion took live.
   from `factory/factory.yaml` to keep merging by hand. While your own `docs-links` policy exists, keep
   `docs-links` in `mergePolicies.catalog.exclude`, and its binding in each `Repository`: without the first,
   Helm refuses the upgrade and Argo CD overwrites your policy; without the second, nothing evaluates it.
+- **Alert links open the documentation site.** Each `runbook_url` now starts at
+  `https://maku.build/docs` and names a page of the site, such as `operate/failures/#factory-alerts`.
+  If you set `monitoring.prometheusRule.docsURL` to a copy of your own, serve the same paths there.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

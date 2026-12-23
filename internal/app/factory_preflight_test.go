@@ -88,7 +88,8 @@ func TestFactoryPreflightMergeGate(t *testing.T) {
 		t.Fatalf("no read yet: %+v", r)
 	}
 	g.record(func(context.Context, string, bool) {})(t.Context(), "o/r", false)
-	if r := byCheck(f.source()(t.Context()))["merge-gate"]; r.Code != "merge_gate_not_required" || !strings.Contains(r.Message, "o/r") {
+	if r := byCheck(f.source()(t.Context()))["merge-gate"]; r.Code != "merge_gate_not_required" || !strings.Contains(r.Message, "o/r") ||
+		!strings.Contains(r.Message, "https://maku.build/docs/concepts/factory/#branch-protection-for-the-merge-gate") {
 		t.Fatalf("%+v", r)
 	}
 	g.unread(func(context.Context, string) {})(t.Context(), "o/r")

@@ -7,7 +7,7 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 {{- if $r.enabled }}
 {{- $maku := .Values.maku -}}
 {{- $issuer := dig "broker" "human" "issuer" "" $maku -}}
-{{- $docs := $r.docsURL | default (printf "https://github.com/Smana/maku/blob/v%s/docs" .Chart.AppVersion) | trimSuffix "/" -}}
+{{- $docs := $r.docsURL | default "https://maku.build/docs" | trimSuffix "/" -}}
 {{- $runsNS := dig "runs" "namespace" "agents" $maku -}}
 {{- $m := .Values.monitoring -}}
 {{- $cover := $m.alsoCover | default list -}}
@@ -82,7 +82,7 @@ label_replace, and a PromQL string needs each backslash doubled. */ -}}
 {{- end -}}
 {{- $known = append $known "AgentCacheMarkerMissing" -}}
 {{- range $r.disabled -}}
-{{- if not (has . $known) }}{{ fail (printf "monitoring.prometheusRule.disabled names %s, which no group holds (docs/operations/failures.md#alerts lists them)" .) }}{{ end -}}
+{{- if not (has . $known) }}{{ fail (printf "monitoring.prometheusRule.disabled names %s, which no group holds (docs/operate/failures/#alerts lists them)" .) }}{{ end -}}
 {{- end -}}
 {{- if $groups }}
 apiVersion: monitoring.coreos.com/v1
