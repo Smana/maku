@@ -73,7 +73,7 @@
         "label": "After a bad merge",
         "cells": {
           "maku": {
-            "text": "Opens a revert pull request, and pauses that change class after repeated reverts",
+            "text": "Opens a revert pull request; a revert pauses that change class, or as many as you set",
             "doc": "/docs/concepts/factory.md",
             "tone": "strong"
           },
@@ -430,7 +430,7 @@
           },
           "devin": {
             "text": "Their cloud; the workspace can move to yours, the agent itself cannot",
-            "url": "https://docs.devin.ai/enterprise/deployment/overview"
+            "url": "https://docs.devin.ai/cloud/outposts/overview"
           },
           "factory": {
             "text": "Their cloud, or sandboxes in yours; they host the control plane by default",
@@ -598,7 +598,7 @@
             "url": "https://www.dash0.com/docs/dash0/ai-sdlc/automerge"
           },
           "claude": {
-            "text": "On github.com, with a Claude Team or Enterprise plan",
+            "text": "On github.com, in public beta for Claude Team and Enterprise plans",
             "url": "https://code.claude.com/docs/en/approvals"
           }
         }
