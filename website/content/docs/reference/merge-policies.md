@@ -1037,8 +1037,8 @@ shadow until a later edit tightens it again; a restart keeps the demotion.
 ## Troubleshooting
 
 **`maku policy check` says `not equivalent` for a file I just wrote.** `check` means "equivalent to
-central", not "valid": a new policy is `only in the repository`. Validate it with `maku policy diff`
-(the same file twice is fine).
+central", not "valid": a new policy is `only in the repository`. Validate it with
+`maku policy validate`.
 
 **`the classes shape was removed in this release`.** The file uses the removed `classes:` map: write
 `mergePolicies` bindings instead, with `maku policy export` once the factory serves the repository

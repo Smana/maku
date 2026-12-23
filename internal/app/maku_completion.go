@@ -45,6 +45,7 @@ var completionExtras = map[string][]compFlag{
 		{name: "--json"},
 	},
 	"policy validate": {{name: "--output", takes: true, values: []string{"json"}}},
+	"policy check":    {{name: "--output", takes: true, values: []string{"json"}}},
 }
 
 // usageDescCol is the column makuUsage's descriptions start at; a less indented line continues a synopsis.

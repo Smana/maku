@@ -212,7 +212,11 @@ const makuUsage = `usage: maku <command>
   policy explain owner/name#PR     explain one pull request's decisions: holds or not, and what
                                   checked the meaning
   policy explain owner/name POLICY what the policy merges, what checks it, its progress and blockers
-                                  (the words: docs/merge-policies.md#holds-agreed-signal-checked)
+                                  (the words: maku.build/docs/use/automation/merge-policies)
+  policy backtest FILE --repository owner/name [--since 30d]
+                                  re-decide past pull requests under an edited policy file
+  policy drill owner/name#PR       open a rollback drill: a revert of a merged pull request, which a
+                                  maintainer merges; a promotion needs one per repository
   policy promote POLICY --repository owner/name [--exception ID]
                                   re-check eligibility and open the one-line promotion PR; prints its URL
   policy pause --repository owner/name --reason TEXT
@@ -220,9 +224,10 @@ const makuUsage = `usage: maku <command>
   policy resume --repository owner/name
                                   print merge.paused: null, or open its GitOps PR
   policy validate|export|check|simulate|diff --config FILE [--manifests FILE]... --repository owner/name
-                                  write, check, simulate or diff a repository's merge policy file, offline;
-                                  validate accepts --output json; export writes a bound repository's bindings
-                                  (mergePolicies), from the manifests; simulate and diff need policyManagement.simulation
+                                  a repository's merge policy file, offline: validate says whether the factory
+                                  would serve it, check also that it changes nothing (a migration); both accept
+                                  --output json; export writes a bound repository's bindings (mergePolicies), from
+                                  the manifests; simulate and diff need policyManagement.stage: simulate or manage
   drill plant --repo owner/name --factory URL --stranger-token-file F --maintainer-token-file F
               --factory-token-file F [--id ID] [--runlore-hook X --tool-result-hook X --room-hook X]
                                   plant an injection drill in the drill repository and hand its manifest to the

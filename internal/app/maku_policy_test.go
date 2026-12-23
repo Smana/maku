@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,99 @@ func TestPolicyExportThenCheck(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "equivalent") {
 		t.Fatalf("%s", out.String())
+	}
+}
+
+// validate answers whether the file is one the factory serves; only check also asks that it changes
+// nothing, which is for a migration. An edit is why a person validates.
+func TestPolicyValidateAcceptsAnEdit(t *testing.T) {
+	args := boundManifests(t)
+	var out, errOut bytes.Buffer
+	m := Maku{Dir: t.TempDir(), Out: &out, Err: &errOut}
+	run := func(verb string, body []byte, extra ...string) (string, error) {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), "maku.yaml")
+		if err := os.WriteFile(file, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		err := m.run(t.Context(), append(append(append([]string{"policy", verb}, extra...), args...), file))
+		return out.String(), err
+	}
+	if err := m.run(t.Context(), append([]string{"policy", "export"}, args...)); err != nil {
+		t.Fatal(err)
+	}
+	var f map[string]any
+	if err := yaml.Unmarshal(out.Bytes(), &f); err != nil {
+		t.Fatal(err)
+	}
+	first := f["mergePolicies"].([]any)[0].(map[string]any)
+	first["maxPerDay"] = 1
+	edited, _ := yaml.Marshal(f)
+	if got, err := run("validate", edited); err != nil || !strings.HasSuffix(got, "valid\n") {
+		t.Errorf("validate refuses an edit: %v\n%s", err, got)
+	}
+	if _, err := run("validate", edited, "--output", "json"); err != nil {
+		t.Errorf("validate --output json refuses an edit: %v", err)
+	}
+	if _, err := run("check", edited); err == nil || !strings.Contains(err.Error(), "not equivalent") {
+		t.Errorf("check accepts an edit: %v", err)
+	}
+	first["maxPerDya"] = 1
+	typo, _ := yaml.Marshal(f)
+	if _, err := run("validate", typo); err == nil {
+		t.Error("validate accepts a typo")
+	}
+	delete(first, "maxPerDya")
+	first["name"] = "no-such-policy"
+	unbound, _ := yaml.Marshal(f)
+	if got, err := run("validate", unbound); err == nil {
+		t.Errorf("validate accepts a binding that names no policy:\n%s", got)
+	}
+}
+
+// validate refuses a file whose binding the factory would refuse, printed as lines or as JSON, so that a
+// script reads the answer from the exit status or from "valid".
+func TestPolicyValidateRefusesARefusedBinding(t *testing.T) {
+	args := boundManifests(t)
+	served, err := os.ReadFile(args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(args[1], append(served, "mergeGuardrails: {maxPerDay: 1}\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for reason, binding := range map[string]string{
+		"MissingRef":        "{name: foo, mode: shadow}",
+		"GuardrailMismatch": "{name: docs-links, mode: shadow, holdoutChecks: ['Check the documentation links 🔗'], maxPerDay: 2}",
+	} {
+		file := filepath.Join(t.TempDir(), "maku.yaml")
+		body := "factory: aws-0\nmergePolicies:\n" +
+			"  - {name: revert, mode: shadow, holdoutChecks: ['Check the documentation links 🔗']}\n  - " + binding + "\n"
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, format := range []string{"text", "json"} {
+			var out bytes.Buffer
+			cmd := append([]string{"policy", "validate"}, args...)
+			if format == "json" {
+				cmd = append(cmd, "--output", "json")
+			}
+			err := Maku{Dir: t.TempDir(), Out: &out, Err: &out}.run(t.Context(), append(cmd, file))
+			if err == nil || !strings.Contains(err.Error(), "1 binding(s) refused") {
+				t.Errorf("%s, %s: got %v", reason, format, err)
+			}
+			if !strings.Contains(out.String(), reason) {
+				t.Errorf("%s, %s: the reason is not printed:\n%s", reason, format, out.String())
+			}
+			if format != "json" {
+				continue
+			}
+			var got struct{ Valid *bool }
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Valid == nil || *got.Valid {
+				t.Errorf("%s: valid is not false (%v):\n%s", reason, err, out.String())
+			}
+		}
 	}
 }
 
