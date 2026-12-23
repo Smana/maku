@@ -53,7 +53,7 @@ These are weak numbers. They are published as they are ([decision 6](#decisions)
 
 | | Agreement | Outcome |
 |---|---|---|
-| Counted when | A maintainer merged the pull request, or the merger App merged it after a maintainer **approved that exact commit** | The merger App merged it with no approval, or the pull request's own author bot (Renovate) merged the very commit the gate would have merged |
+| Counted when | A maintainer merged the pull request; or a maintainer **approved that exact commit** before the merge, and either the merger App merged it under the `factory/approved-merge` label, or the pull request's own author bot (Renovate) merged the commit the gate judged | The merger App or the pull request's own author bot (Renovate) merged it with no maintainer's approval of that commit; the bot's merge counts only at the commit the gate would have merged |
 | Right | Merged unchanged at the judged commit | Mature, and quiet |
 | Wrong | Changed before the merge, or reverted after it | Reverted, failed main CI, or fixed by a later pull request |
 | Left out | A drill's revert: the merge it reverts keeps its agreement | Drills; immature merges; merges whose verdict is inconclusive |
@@ -80,7 +80,7 @@ People grant, outcomes remove. 29 quiet merges with none bad would bring a worst
 
 ## D3: recover a missing verdict from GitHub
 
-The 29 missing verdicts have three causes:
+The 29 missing verdicts have two causes:
 
 | Merges | Cause |
 |---|---|
@@ -175,12 +175,13 @@ This does not reopen decision 9 of [2026-11-26](2026-11-26-merge-policy-correctn
 | Two leaders overlap during a handover | The comment is searched for by its marker before it is posted |
 | A person's approval is on an older commit, was given after the merge, or was dismissed, and the merge is labelled `factory/approved-merge` | Not an agreement, not an outcome: a labelled merge is never "without a person" |
 | The same, and the merge is the merger App's without that label | Not an agreement. Nobody decided at the merged commit, so it stays an outcome |
+| A maintainer approved the merged commit before the merger App merged it, without the `factory/approved-merge` label | In neither rate |
 | `gh` cannot read a pull request's reviews while collecting the record | The script stops. It never writes a partial month |
 
 ## Acceptance
 
 1. On the recorded data of 2026-12-23, `docs` on ai-native-ref reads 9 agreements, and `deps-patch` on cloud-native-ref 1 agreed and 1 not.
-2. A Renovate merge changes no agreement count, in the gate or on the page.
+2. A Renovate merge no maintainer approved changes no agreement count, in the gate or on the page.
 3. After one day of a running factory, no merge of a bound type older than its window plus a day lacks a verdict comment, except Renovate's merges of a commit the gate never judged, neither in a decision record nor in an older would-arm comment.
 4. No promotion becomes possible that was refused before, except through approvals of the exact commit that were not counted.
 5. The Public record page shows no percentage for fewer than 5 decisions.
