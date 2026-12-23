@@ -62,7 +62,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			r.diffs.drop(headKey)
 		}
 	}()
-	r.settleEnded(ctx, cfg, t, pr)
+	if err := r.settleEnded(ctx, cfg, t, pr); err != nil {
+		return err
+	}
 	switch pr.State {
 	case "MERGED": // a maintainer merged it through the bypass…
 		if !forge.SameLogin(pr.MergedBy, r.repo(cfg, t).Merge.MergerLogin) {
@@ -827,7 +829,7 @@ func (r *Reconciler) reenter(ctx context.Context, cfg *config.Config, t *v1alpha
 		return true, nil
 	}
 	if why == "held" { // MR10: only a maintainer's removal lets the next pass decide, on the held head
-		if slices.Contains(pr.Labels, LabelHold) || pr.LabelsTruncated || t.Status.GateReentries >= maxGateReentries ||
+		if config.HasLabel(pr.Labels, LabelHold) || pr.LabelsTruncated || t.Status.GateReentries >= maxGateReentries ||
 			pr.HeadSHA == "" || pr.HeadSHA != t.Status.PullRequest.HeadSHA {
 			return false, nil
 		}
@@ -1443,7 +1445,7 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		why = "head_moved"
 	case current.LabelsTruncated:
 		why = "labels_truncated"
-	case slices.Contains(current.Labels, LabelHold):
+	case config.HasLabel(current.Labels, LabelHold):
 		why = "held"
 	case current.BaseRef != "main":
 		why = "base_not_main"
@@ -1664,7 +1666,7 @@ func (r *Reconciler) keepMergeLabel(ctx context.Context, cfg *config.Config, t *
 	}
 	l := AutoMergedLabel(classOf(t))
 	pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
-	if err == nil && !slices.Contains(pr.Labels, l) {
+	if err == nil && !config.HasLabel(pr.Labels, l) {
 		err = r.merger(ctx).AddLabels(ctx, ref.Number, l)
 	}
 	since := cmp.Or(ref.MergedAt, t.Status.PhaseSince) // as verifying's

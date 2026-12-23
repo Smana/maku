@@ -161,7 +161,7 @@ func wrongCounts(rc *config.Repository, labels []string) bool {
 	return rc.Merge.Breaker.MaxFollowUps > 0 || cl.Live && config.Unchecked(name, cl)
 }
 
-// policyLabels are the labels that name one of the repository's own policies, put by the merger or a
+// policyLabels are the labels, as rc spells them, that name one of the repository's own policies, put by the merger or a
 // maintainer, as the ledger reads them. The label an audit was asked under is read from its events, whoever
 // took it off or put it back since (CS4): Maku asked, and that stays so.
 func (p *IssuePoller) policyLabels(ctx context.Context, rc *config.Repository, n int, labels []string) ([]string, error) {
@@ -176,11 +176,13 @@ func (p *IssuePoller) policyLabels(ctx context.Context, rc *config.Repository, n
 		return nil, fmt.Errorf("read what the merger labelled: %w", err)
 	}
 	for _, e := range put {
-		if _, audit, ours := policy(e.Label); audit && ours && !slices.Contains(out, e.Label) {
-			out = append(out, e.Label)
+		l := rc.FactoryLabel(e.Label)
+		if _, audit, ours := policy(l); audit && ours && !slices.Contains(out, l) {
+			out = append(out, l)
 		}
 	}
 	for _, l := range labels {
+		l = rc.FactoryLabel(l)
 		name, audit, ours := policy(l)
 		if !ours || slices.Contains(out, l) {
 			continue

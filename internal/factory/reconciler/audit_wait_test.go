@@ -4,6 +4,7 @@ package reconciler
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -601,5 +602,19 @@ func TestThatItWasAskedIsReadOnce(t *testing.T) {
 	g.reconcile(t, "3buqdlot", 6)
 	if reads != 1 || g.f.Closed(12) {
 		t.Fatalf("%d reads, closed %v", reads, g.f.Closed(12))
+	}
+}
+
+// After a revision the gate asks at the task's new head: what was seen at the one before says nothing of it.
+func TestARevisedAuditTakesAnApprovalAtOnce(t *testing.T) {
+	g := waiting(t, reasonAuditSample)
+	cfg := g.r.Cfg.Current()
+	cfg.Repositories[0].Merge.ApproveToMerge = true
+	tk := g.reconcile(t, "3buqdlot", 1) // sees "abc"
+	tk.Status.Runs = append(tk.Status.Runs, v1alpha1.RunRecord{})
+	tk.Status.PullRequest.HeadSHA = "rev1"
+	tk.Status.Outbox = append(tk.Status.Outbox, v1alpha1.Narration{Key: fmt.Sprintf("human-%s-%d head=rev1", reasonAuditSample, len(tk.Status.Runs))})
+	if g.r.auditMoved(cfg, tk) || !g.r.factsFor(cfg, tk).MergeByApproval {
+		t.Fatal("says no approval merges the head it asks about")
 	}
 }

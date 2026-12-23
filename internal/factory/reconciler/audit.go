@@ -118,7 +118,7 @@ func (r *Reconciler) audited(ctx context.Context, cfg *config.Config, rc *config
 			return d, fmt.Errorf("read the change to ask about on #%d: %w", in.PR.Number, err)
 		}
 	}
-	if l := AuditLabel(d.Matched); why == reasonAuditSample && !slices.Contains(in.PR.Labels, l) {
+	if l := AuditLabel(d.Matched); why == reasonAuditSample && !config.HasLabel(in.PR.Labels, l) {
 		if err := r.merger(ctx).AddLabels(ctx, in.PR.Number, l); err != nil {
 			return d, fmt.Errorf("label the audit of #%d: %w", in.PR.Number, err)
 		}
@@ -138,12 +138,12 @@ func (r *Reconciler) askedUnder(ctx context.Context, rc *config.Repository, pr f
 		return "", err
 	}
 	for _, e := range evs {
-		if name, ok := strings.CutPrefix(e.Label, auditPrefix); ok {
+		if name, ok := strings.CutPrefix(rc.FactoryLabel(e.Label), auditPrefix); ok {
 			return name, nil
 		}
 	}
 	for _, l := range pr.Labels {
-		name, ok := strings.CutPrefix(l, auditPrefix)
+		name, ok := strings.CutPrefix(rc.FactoryLabel(l), auditPrefix)
 		if !ok {
 			continue
 		}
@@ -174,9 +174,10 @@ type auditKey struct {
 	n                  int
 }
 
-// askedAt is when the merger or a maintainer first put label, an audit's, on pull request n; false
-// when nobody trusted is known to have, and for a maintainer's whose last adder is not one (askedUnder). The events come oldest first, so a history cut short still
-// shows it.
+// askedAt is when label, an audit's, asked about pull request n, false when it did not: when the merger
+// first put it, whoever touched it before or since, else when a maintainer first did, while its last adder
+// is one too (askedUnder, evidence.AskedAudit). Only the merger's is kept: whose the last hand is changes.
+// The events come oldest first, so a history cut short still shows it.
 func (r *Reconciler) askedAt(ctx context.Context, rc *config.Repository, n int, label string) (time.Time, bool, error) {
 	key := auditKey{repo: rc.Name, label: label, n: n}
 	if at, ok := r.audits.Load(key); ok {
@@ -187,18 +188,20 @@ func (r *Reconciler) askedAt(ctx context.Context, rc *config.Repository, n int, 
 		return time.Time{}, false, err
 	}
 	for _, e := range evs {
-		ok, err := evidence.Trusted(ctx, rc, e.Actor, r.CanWrite)
-		if err != nil {
-			return time.Time{}, false, err
-		}
-		if ok && !forge.SameLogin(e.Actor, rc.Merge.MergerLogin) {
-			if ok, err = evidence.Trusted(ctx, rc, evs[len(evs)-1].Actor, r.CanWrite); err != nil || !ok {
-				return time.Time{}, false, err
-			}
-		}
-		if ok {
+		if forge.SameLogin(e.Actor, rc.Merge.MergerLogin) {
 			r.audits.Store(key, e.At)
 			return e.At, true, nil
+		}
+	}
+	if len(evs) == 0 {
+		return time.Time{}, false, nil
+	}
+	if ok, err := evidence.Trusted(ctx, rc, evs[len(evs)-1].Actor, r.CanWrite); err != nil || !ok {
+		return time.Time{}, false, err
+	}
+	for _, e := range evs { // the last at the latest
+		if ok, err := evidence.Trusted(ctx, rc, e.Actor, r.CanWrite); err != nil || ok {
+			return e.At, ok, err
 		}
 	}
 	return time.Time{}, false, nil
@@ -241,7 +244,17 @@ func (r *Reconciler) auditState(ctx context.Context, cfg *config.Config, rc *con
 	}
 	alone := map[int]bool{}
 	for _, p := range merged {
-		if p.MergedAt.After(answered) {
+		if len(alone) >= 2*(cfg.MergeGuardrails.Audit()-1) {
+			break // auditReason asks for no more
+		}
+		if p.Number == n || !p.MergedAt.After(answered) {
+			continue
+		}
+		ok, err := r.mergedAloneBy(ctx, rc, class, p)
+		if err != nil {
+			return auditState{}, fmt.Errorf("read whose merge #%d is: %w", p.Number, err)
+		}
+		if ok {
 			alone[p.Number] = true
 		}
 	}
@@ -259,6 +272,27 @@ func (r *Reconciler) auditState(ctx context.Context, cfg *config.Config, rc *con
 	delete(alone, n)
 	st.Alone = len(alone)
 	return st, nil
+}
+
+// mergedKey is the key, in Reconciler.audits, of when a merge the policy is known to have made had last changed.
+type mergedKey auditKey
+
+// mergedAloneBy is whether p's factory/auto-merged counts as class's merge, as in the breaker's ledger
+// (trustedLabels): the merger's or a maintainer's, or a history that cannot say. A yes is kept until the
+// pull request changes; a change of the last minute may not show whole yet.
+func (r *Reconciler) mergedAloneBy(ctx context.Context, rc *config.Repository, class string, p forge.LabelledPull) (bool, error) {
+	key := mergedKey{repo: rc.Name, label: AutoMergedLabel(class), n: p.Number}
+	if at, ok := r.audits.Load(key); ok && p.UpdatedAt.Equal(at.(time.Time)) {
+		return true, nil
+	}
+	trusted, err := r.trustedLabels(ctx, rc, []forge.LabelledPull{p}, key.label)
+	if err != nil || len(trusted) == 0 {
+		return false, err
+	}
+	if !p.UpdatedAt.IsZero() && r.Now().Sub(p.UpdatedAt) > wrongKept {
+		r.audits.Store(key, p.UpdatedAt)
+	}
+	return true, nil
 }
 
 // auditRead is an auditState and when it was read.
@@ -301,15 +335,18 @@ type seenKey struct {
 	n    int
 }
 
+// seenHead is the head last seen, and the task's own at the time.
+type seenHead struct{ task, head string }
+
 // auditMoved is whether t's audited pull request is at a head the gate has not decided: the gate refuses
 // it, which no run reported, so no approval merges it. The head is the one askAgain last saw; before its
-// first look after a restart, the one Maku asked again at.
+// first look at the task's own head, after a revision or a restart, the one Maku last asked at.
 func (r *Reconciler) auditMoved(cfg *config.Config, t *v1alpha1.Task) bool {
 	if t.Status.Reason != reasonAuditSample || t.Status.PullRequest == nil {
 		return false
 	}
-	if head, ok := r.audits.Load(seenKey{repo: r.repo(cfg, t).Name, n: t.Status.PullRequest.Number}); ok {
-		return head.(string) != t.Status.PullRequest.HeadSHA
+	if seen, ok := r.audits.Load(seenKey{repo: r.repo(cfg, t).Name, n: t.Status.PullRequest.Number}); ok && seen.(seenHead).task == t.Status.PullRequest.HeadSHA {
+		return seen.(seenHead).head != t.Status.PullRequest.HeadSHA
 	}
 	keys := slices.Clone(t.Status.Narrated)
 	for _, o := range t.Status.Outbox {
@@ -338,7 +375,7 @@ func (r *Reconciler) askAgain(ctx context.Context, cfg *config.Config, t *v1alph
 	if t.Status.Reason != reasonAuditSample || ref == nil || pr.State != "OPEN" || pr.HeadSHA == "" {
 		return nil
 	}
-	r.audits.Store(seenKey{repo: r.repo(cfg, t).Name, n: pr.Number}, pr.HeadSHA)
+	r.audits.Store(seenKey{repo: r.repo(cfg, t).Name, n: pr.Number}, seenHead{task: ref.HeadSHA, head: pr.HeadSHA})
 	if pr.HeadSHA == ref.HeadSHA {
 		return nil
 	}
@@ -473,7 +510,7 @@ func (r *Reconciler) answer(ctx context.Context, cfg *config.Config, rc *config.
 		return at, false, err
 	}
 	wrong = res == evidence.AuditChanged
-	if res == evidence.AuditUnanswered || wrong && slices.Contains(pr.Labels, WrongLabel) {
+	if res == evidence.AuditUnanswered || wrong && config.HasLabel(pr.Labels, WrongLabel) {
 		// With the label: a stranger's, and adding it again would leave no event of the merger's. The
 		// poller takes it off.
 		return at, false, errNoAnswer
@@ -507,20 +544,34 @@ func (r *Reconciler) changeAt(ctx context.Context, pr forge.PR) (string, error) 
 	return change, err
 }
 
-// settleEnded settles the audit of t's own ended pull request at once, its label on or off. A failure
-// waits for the policy's next decision, which settles every audit it lists.
-func (r *Reconciler) settleEnded(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) {
+// settleFor is how long after its end a pull request's audit is tried again by its own task.
+const settleFor = time.Hour
+
+// settleEnded settles the audit of t's own ended pull request at once, its label on or off. The error of
+// a known question is returned, so the next pass tries again: another decision of the policy may be far
+// off. Past settleFor it is logged, as every other failure is: a refusal for good must not hold the task,
+// and the policy's next decision settles every audit it lists.
+func (r *Reconciler) settleEnded(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) error {
 	if pr.State == "OPEN" {
-		return
+		return nil
 	}
 	rc := r.repo(cfg, t)
 	class, err := r.askedUnder(ctx, rc, pr, "")
 	if err == nil && class != "" {
 		_, err = r.settleAudit(ctx, cfg, rc, class, forge.LabelledPull{Number: pr.Number, State: pr.State})
 	}
-	if err != nil {
-		r.log().Warn("audit not settled: the policy's next decision does", "task.id", t.Name, "pr", pr.Number, "err", err)
+	if err == nil {
+		return nil
 	}
+	ended := pr.ClosedAt
+	if pr.State == "MERGED" {
+		ended = pr.MergedAt
+	}
+	if class != "" && r.Now().Sub(ended) < settleFor {
+		return fmt.Errorf("settle the audit of #%d: %w", pr.Number, err)
+	}
+	r.log().Warn("audit not settled: the policy's next decision does", "task.id", t.Name, "pr", pr.Number, "err", err)
+	return nil
 }
 
 // calledWrong is whether the merger or a maintainer already called the ended pr wrong (evidence.CalledWrong).

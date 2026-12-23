@@ -195,8 +195,12 @@ In this order:
   [correctness signal]({{< relref "/docs/use/automation/merge-policies.md#what-checks-the-meaning" >}}), it stops merging
   alone after the upgrade: `mode: live` stays in your file, and changes nothing. Its status says `Unchecked`. To let it merge again, require a plan and tests, set a
   `diffShape` that is a signal, or keep every path to `.md`, `.mdx`, `.rst` or `.adoc`. `.txt` is not prose.
+  The stages count only on pull requests that Maku's agents open. A policy that adopts a bot's pull requests runs neither
+  of them, so with `requires: [plan, tests]` alone it is served in shadow too.
 - **A live prose policy stays live, and is audited.** Maku asks a maintainer about [one merge in
   five]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}). If nobody answers, the policy merges until the next question is due, then waits.
+  Merges made before the upgrade count. At the default rate, a policy with eight or more of them asks about its first pull request, and the
+  others wait at once, as `audit_pending`, until you answer.
   `mergeGuardrails.auditEvery` sets the rate, from 2 to 10. No value turns it off.
 - **A live policy's name has at most 30 characters.** GitHub refuses the longer label that counts its merges. After the
   upgrade, a binding with a longer live name is refused alone, as `Invalid`. A live policy with a longer name in the

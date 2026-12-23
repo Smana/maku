@@ -1009,7 +1009,9 @@ again, then merge by hand: that is an agreement. An approval may not merge that 
 asks again is no answer. When Maku's own rebase had to resolve a conflict, the change is no longer the
 one it asked about: merging it counts as a wrong call.
 
-Taking the label `factory/audit:<policy>` off answers nothing. Editing one of Maku's comments changes no
+Taking the label `factory/audit:<policy>` off answers nothing. A maintainer can also put that label on a pull
+request by hand, to keep it for a person. Taking it off then does not send the pull request back to Maku: merge or
+close it yourself. Editing one of Maku's comments changes no
 answer: Maku reads what it wrote itself. If GitHub no longer has what it wrote, a merge is no answer.
 Deleting Maku's question answers nothing either: if the pull request is then merged, the policy
 [blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`. A question Maku

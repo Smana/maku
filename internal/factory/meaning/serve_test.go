@@ -3,6 +3,7 @@
 package meaning_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -27,6 +28,9 @@ func TestServe(t *testing.T) {
 		"a diff shape":         {"links", with(live(), func(c *config.Class) { c.DiffShape = "links-only" }), false},
 		"a built-in shape":     {"docs-links", live(), false},
 		"a plan and tests":     {"feature", with(live(`\.go$`), func(c *config.Class) { c.Requires = []string{"plan", "tests"} }), false},
+		"a plan and tests no adopted pull request runs": {"feature", with(live(`\.go$`), func(c *config.Class) {
+			c.Requires, c.Author = []string{"plan", "tests"}, &config.Author{Adopt: &config.Adopt{Logins: []string{"x[bot]"}}}
+		}), true},
 		// A rendered proof strengthens a semver shape, which stays the signal: the meaning is checked.
 		"a semver patch with a rendered proof": {"deps", with(live(`\.ya?ml$`), func(c *config.Class) {
 			c.DiffShape, c.Proof = "semver-patch", &config.Proof{Kind: config.ProofRendered}
@@ -44,6 +48,15 @@ func TestServe(t *testing.T) {
 			}
 			if (held != nil) != tc.held || got.Live != (tc.cl.Live && !tc.held) || got.Shadow != (tc.cl.Shadow || tc.held) {
 				t.Fatalf("%+v %+v", got, held)
+			}
+			if s := meaning.Of(tc.policy, tc.cl); (s == meaning.None) != (meaning.Unchecked(tc.policy, tc.cl) || tc.policy == "revert") {
+				t.Fatalf("the signal says %s", s)
+			}
+			if held != nil && strings.Contains(held.Message, "plan and tests") == tc.cl.Adopted() {
+				t.Fatalf("a way out it has not, or none: %s", held.Message)
+			}
+			if s := meaning.Build(meaning.Input{Name: tc.policy, Class: tc.cl, Mode: config.ModeLive}); held != nil && strings.Contains(s.Text, "plan and tests") == tc.cl.Adopted() {
+				t.Fatalf("a way out it has not, or none: %s", s.Text)
 			}
 			if held != nil && held.Reason != config.ReasonUnchecked {
 				t.Fatalf("%+v", held)

@@ -55,7 +55,7 @@ func Trusted(ctx context.Context, rc *config.Repository, by string, canWrite Can
 // false when evs, oldest first, has no such event: then only others touched it.
 func TrustedLabel(ctx context.Context, rc *config.Repository, evs []LabelEvent, label string, canWrite CanWrite) (held, decided bool, at time.Time, err error) {
 	for _, e := range slices.Backward(evs) {
-		if e.Label != label {
+		if !strings.EqualFold(e.Label, label) {
 			continue
 		}
 		ok, err := Trusted(ctx, rc, e.Actor, canWrite)
@@ -72,7 +72,7 @@ func TrustedLabel(ctx context.Context, rc *config.Repository, evs []LabelEvent, 
 // factoryLabels are the labels the evidence reads: every one starts so.
 const factoryLabels = "factory/"
 
-// settleLabels are now with each factory label as its Trusted events leave it, whoever touched it
+// settleLabels are now with each factory label, as rc spells it, as its Trusted events leave it, whoever touched it
 // since. cut: older events are unread, so a label they may have decided keeps what counts against a
 // policy and loses what excuses it.
 func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs []LabelEvent, cut bool, canWrite CanWrite) ([]Label, error) {
@@ -82,18 +82,18 @@ func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs [
 		if strings.EqualFold(l.Name, LabelWrong) {
 			continue // settleWrong's
 		}
-		if strings.HasPrefix(l.Name, factoryLabels) {
-			names = append(names, l.Name)
+		if name := rc.FactoryLabel(l.Name); strings.HasPrefix(name, factoryLabels) {
+			names = append(names, name)
 		} else {
 			out = append(out, l)
 		}
 	}
+	on := len(names) // names[:on] are on it now
 	for _, e := range evs {
-		if strings.HasPrefix(e.Label, factoryLabels) && !strings.EqualFold(e.Label, LabelWrong) {
-			names = append(names, e.Label)
+		if name := rc.FactoryLabel(e.Label); strings.HasPrefix(name, factoryLabels) && name != LabelWrong {
+			names = append(names, name)
 		}
 	}
-	on := len(now) - len(out) // names[:on] are on it now
 	seen := map[string]bool{}
 	for i, name := range names {
 		if seen[name] {

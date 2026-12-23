@@ -5,6 +5,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -554,5 +555,37 @@ func TestARepositorysOwnPolicyIsAudited(t *testing.T) {
 				t.Fatalf("%s %s armed=%v", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
 			}
 		})
+	}
+}
+
+// An adopted pull request runs no plan and no tests stage: a policy that requires them of one has nothing
+// to check the meaning, and merges nothing alone.
+func TestAnAdoptedPolicyIsNotCheckedByStagesItNeverRuns(t *testing.T) {
+	for name, req := range map[string][]string{"no requires": nil, "requires a plan and tests": {"plan", "tests"}} {
+		for _, served := range []bool{true, false} { // the gate has its own look, whatever was served
+			t.Run(fmt.Sprintf("%s, served %v", name, served), func(t *testing.T) {
+				g := kbRig(t)
+				cl := kbClass()
+				cl.Shadow, cl.Live, cl.Requires = false, true, req
+				cl.AllowedFiles, cl.CompanionFiles = []string{`^entries/[^/]+\.yaml$`}, nil
+				if served {
+					var held *config.BindingRefusal
+					if cl, held = config.Serve("deps-patch", cl); held == nil || cl.Live {
+						t.Fatalf("served live: %+v", held)
+					}
+				}
+				g.r.Cfg.Current().Repositories[0].Classes = map[string]config.Class{"deps-patch": cl}
+				g.f.SetFiles(map[string]string{"entries/a.yaml": ""}, map[string]string{"entries/a.yaml": strings.Repeat("a: b\n", 3)})
+				g.f.SetFileStats(forge.FileStat{Path: "entries/a.yaml", Status: "added", Additions: 3})
+				tk := g.reconcile(t, adoptTask, 1)
+				want := reasonUnchecked
+				if served {
+					want = "shadow_would_arm"
+				}
+				if tk.Status.Reason != want || len(g.f.Armed()) != 0 {
+					t.Fatalf("%s %s armed=%v, want %s", tk.Status.Phase, tk.Status.Reason, g.f.Armed(), want)
+				}
+			})
+		}
 	}
 }

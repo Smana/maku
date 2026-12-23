@@ -156,22 +156,23 @@ func AskedAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanWr
 	last := map[string]string{} // who added each label last
 	for _, e := range p.LabelEvents {
 		if !e.Removed {
-			last[e.Label] = e.Actor
+			last[rc.FactoryLabel(e.Label)] = e.Actor
 		}
 	}
 	for _, e := range p.LabelEvents {
-		name, ok := strings.CutPrefix(e.Label, auditLabelPrefix)
+		label := rc.FactoryLabel(e.Label)
+		name, ok := strings.CutPrefix(label, auditLabelPrefix)
 		if !ok || e.Removed {
 			continue
 		}
 		merger := by(e.Actor, rc.Merge.MergerLogin)
-		if !merger && (class != "" || !p.labelled(e.Label)) {
+		if !merger && (class != "" || !slices.ContainsFunc(p.Labels, func(l Label) bool { return strings.EqualFold(l.Name, label) })) {
 			continue
 		}
 		// A maintainer's counts when its last adder is one too, as the breaker reads it.
 		actors := []string{e.Actor}
 		if !merger {
-			actors = append(actors, last[e.Label])
+			actors = append(actors, last[label])
 		}
 		ok, err := allTrusted(ctx, rc, actors, canWrite)
 		if err != nil {

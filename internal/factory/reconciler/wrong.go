@@ -137,7 +137,7 @@ func (r *Reconciler) markWrong(ctx context.Context, cfg *config.Config, rc *conf
 	var added []Merge // apart, so the window is read on the merges alone
 	for _, p := range read.pulls {
 		i := slices.IndexFunc(merges, func(m Merge) bool { return m.Number == p.Number })
-		if i < 0 && !audited && !p.LabelsTruncated && !slices.Contains(p.Labels, label) {
+		if i < 0 && !audited && !p.LabelsTruncated && !config.HasLabel(p.Labels, label) {
 			continue
 		}
 		// Past the window a call counts only while its report is fresh, and the report touched the

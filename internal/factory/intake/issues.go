@@ -256,7 +256,7 @@ func (p *IssuePoller) Poll(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		on := slices.Contains(iss.Labels, LabelStop)
+		on := config.HasLabel(iss.Labels, LabelStop)
 		engaged = on
 		// A failed publish must not hold back the stop labels and reverts of this pass.
 		if err := killswitch.PublishIssue(ctx, p.Client, p.Namespace, on); err != nil {
@@ -824,7 +824,7 @@ func (p *IssuePoller) drill(ctx context.Context, cfg *config.Config, n int) (boo
 	if err != nil {
 		return false, err
 	}
-	return slices.Contains(pr.Labels, LabelDrill), nil
+	return config.HasLabel(pr.Labels, LabelDrill), nil
 }
 
 func (p *IssuePoller) recordProposalAccepted(ctx context.Context, cfg *config.Config, iss forge.Issue) {

@@ -8,7 +8,6 @@ package meaning
 
 import (
 	"cmp"
-	"slices"
 
 	"github.com/Smana/maku/internal/factory/config"
 )
@@ -45,7 +44,7 @@ func Of(name string, cl config.Class) Signal {
 	case "semver-minor":
 		return SemverMinor
 	}
-	if slices.Contains(cl.Requires, "plan") && slices.Contains(cl.Requires, "tests") {
+	if cl.Contracted() {
 		return Contract
 	}
 	return None

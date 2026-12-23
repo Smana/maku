@@ -454,7 +454,7 @@ func newestFirst(ms []Merge) {
 // failure is logged, not returned: the label is the record, and the merge or revert it records
 // must not wait on it. Each caller re-tries on its next pass where it reads the pull request again.
 func (r *Reconciler) label(ctx context.Context, pr forge.PR, l string) {
-	if slices.Contains(pr.Labels, l) {
+	if config.HasLabel(pr.Labels, l) {
 		return
 	}
 	if err := r.merger(ctx).AddLabels(ctx, pr.Number, l); err != nil {

@@ -129,7 +129,7 @@ func runes(in *syntax.Inst) int {
 }
 
 // Unchecked reports whether nothing judges what class name's changes mean: no oracle, no shape that
-// gives every line one meaning, no plan with tests. The factory's own reverts are never asked
+// gives every line one meaning, no plan with tests (Contracted). The factory's own reverts are never asked
 // about: a revert restores content that was already on the branch.
 func Unchecked(name string, cl Class) bool {
 	if name == "revert" || cl.Oracle != nil {
@@ -139,7 +139,13 @@ func Unchecked(name string, cl Class) bool {
 	case "links-only", "semver-patch", "semver-minor":
 		return false
 	}
-	return !slices.Contains(cl.Requires, "plan") || !slices.Contains(cl.Requires, "tests")
+	return !cl.Contracted()
+}
+
+// Contracted is whether a plan and tests written before the change say what it must do. An adopted pull
+// request comes with its change already made: it runs neither, whatever its class requires.
+func (c Class) Contracted() bool {
+	return !c.Adopted() && slices.Contains(c.Requires, "plan") && slices.Contains(c.Requires, "tests")
 }
 
 // Serve is the class a resolved class is served as (CS2). A live class that nothing checks for
@@ -150,6 +156,10 @@ func Serve(name string, cl Class) (Class, *BindingRefusal) {
 		return cl, nil
 	}
 	cl.Live, cl.Shadow = false, true
+	way := "require a plan and tests, or a diffShape"
+	if cl.Adopted() {
+		way = "require a diffShape that checks them"
+	}
 	return cl, &BindingRefusal{Reason: ReasonUnchecked, Message: "class " + name +
-		": nothing checks what these changes mean, so it is served in shadow; require a plan and tests, or a diffShape, or keep every path to .md, .mdx, .adoc or .rst"}
+		": nothing checks what these changes mean, so it is served in shadow; " + way + ", or keep every path to .md, .mdx, .adoc or .rst"}
 }

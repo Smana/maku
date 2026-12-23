@@ -10,16 +10,18 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/sanitize"
 )
 
 // PolicyOf is the policy a pull request's labels name, "" for none, and whether Maku audited it.
-// A label is anybody's text: a caller passes only those it trusts.
+// A label is anybody's text: a caller passes only those it trusts, and as its repository spells them
+// (config.Repository.FactoryLabel) when it looks the policy up.
 func PolicyOf(labels []string) (policy string, audited bool) {
 	for _, prefix := range []string{"factory/audit:", "factory/auto-merged:", "factory/merged:"} {
 		for _, l := range labels {
-			if name, ok := strings.CutPrefix(l, prefix); ok {
+			if name, ok := strings.CutPrefix((*config.Repository)(nil).FactoryLabel(l), prefix); ok {
 				return name, prefix == "factory/audit:"
 			}
 		}

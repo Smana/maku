@@ -15,6 +15,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
+	"github.com/Smana/maku/internal/factory/killswitch"
 	"github.com/Smana/maku/internal/factory/narrate"
 )
 
@@ -448,5 +449,41 @@ func TestAnUnlistedCallWithNoRemovalIsDroppedAtTheLimit(t *testing.T) {
 	}
 	if reads != 4 || strings.Count(log.String(), "unlisted with no removal") != 1 {
 		t.Fatalf("%d reads, log %q", reads, log.String())
+	}
+}
+
+// A maintainer's wrong call on an audit stands however GitHub spells the audit's label.
+func TestAnAuditsLabelIsReadWhateverItsCase(t *testing.T) {
+	for _, l := range []string{"factory/audit:docs", "factory/audit:Docs", "Factory/audit:docs"} {
+		t.Run(l, func(t *testing.T) {
+			f := forgetest.NewFake()
+			f.SetPR(forge.PR{Number: 12, State: "CLOSED", Labels: []string{l, LabelWrong}})
+			f.SetEvents(12, forge.LabelEvent{Actor: wrongMerger, Label: l, At: t0.AddDate(0, 0, -1)}, forge.LabelEvent{Actor: wrongMerger, Label: LabelWrong, At: t0})
+			f.SetIssue(forge.Issue{Number: wrongControl, Title: "Control"})
+			f.SetLabeled(LabelWrong, forge.Item{Number: 12, PullRequest: true})
+			p, _ := poller(t, f)
+			docsPolicy(p, 0)
+			if err := p.Poll(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			said := strings.Join(f.Comments(12), "\n")
+			if slices.Contains(f.Removed(12), LabelWrong) || !strings.Contains(said, "Wrong call on `docs`") || !strings.Contains(said, "counts toward its pause") {
+				t.Fatalf("removed %v, said %q", f.Removed(12), said)
+			}
+		})
+	}
+}
+
+// The stop label holds however GitHub spells it.
+func TestTheStopLabelIsReadWhateverItsCase(t *testing.T) {
+	f := forgetest.NewFake()
+	f.SetIssue(forge.Issue{Number: wrongControl, Title: "Control", Labels: []string{"Factory/Stop"}})
+	p, _ := poller(t, f)
+	docsPolicy(p, 0)
+	if err := p.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := killswitch.Engaged(t.Context(), p.Client, "agent-system"); err != nil || !on {
+		t.Fatalf("not stopped: %v", err)
 	}
 }

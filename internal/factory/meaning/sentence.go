@@ -97,6 +97,8 @@ const (
 	wayOutNow   = "To have its meaning checked,"
 	wayOutLater = "To let it merge alone,"
 	wayOutHow   = "require a plan and tests."
+	// An adopted pull request runs neither.
+	wayOutAdopted = "require a diff shape that checks it."
 )
 
 // Build is the sentence of CS7 for one policy, or one repository's binding of it.
@@ -109,11 +111,15 @@ func Build(in Input) Sentence {
 		return out
 	}
 	files := Files(patternsOf(cl))
+	how := wayOutHow
+	if cl.Adopted() {
+		how = wayOutAdopted
+	}
 	if s == None && !out.Prose && in.Rules.UncheckedStaysShadow {
 		out.Lead, out.CheckedBy = "Never merges without you:", "nothing"
 		out.When = "nothing checks what a change to " + files + " means. Maku records when it would have merged."
-		out.WayOut = wayOutLater + " " + wayOutHow
-		out.Text = "**" + out.Lead + "** " + out.When + " **" + wayOutLater + "** " + wayOutHow
+		out.WayOut = wayOutLater + " " + how
+		out.Text = "**" + out.Lead + "** " + out.When + " **" + wayOutLater + "** " + how
 		return out
 	}
 	verb := "Would merge"
@@ -147,7 +153,7 @@ func Build(in Input) Sentence {
 		out.OnceLive = "Maku asks you about every " + ordinal(in.Rules.AuditEvery) + " one."
 	}
 	if s == None && !out.Prose {
-		out.WayOut = wayOutNow + " " + wayOutHow
+		out.WayOut = wayOutNow + " " + how
 	}
 	if in.VerifyFor > 0 {
 		out.After = after(in, cl)

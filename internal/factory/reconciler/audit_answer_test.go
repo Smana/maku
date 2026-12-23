@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 )
 
@@ -722,12 +724,15 @@ func TestAnAuditsRecordIsFoundBehindManyComments(t *testing.T) {
 func TestAHandPutLabelAsksByItsLastAdder(t *testing.T) {
 	for name, c := range map[string]struct {
 		adders []string
-		asked  bool
+		asked  int // the adder whose question it is, -1 for none
 	}{
-		"a maintainer":                  {[]string{"Smana"}, true},
-		"then a stranger":               {[]string{"Smana", "mallory"}, false},
-		"a stranger, then a maintainer": {[]string{"mallory", "Smana"}, true},
-		"the merger, then a stranger":   {[]string{merger, "mallory"}, true},
+		"a maintainer":                  {[]string{"Smana"}, 0},
+		"then a stranger":               {[]string{"Smana", "mallory"}, -1},
+		"a stranger, then a maintainer": {[]string{"mallory", "Smana"}, 1},
+		"the merger, then a stranger":   {[]string{merger, "mallory"}, 0},
+		// Maku's own question is the one it recorded, whatever a maintainer had put before.
+		"a maintainer, then the merger":             {[]string{"Smana", merger}, 1},
+		"a maintainer, the merger, then a stranger": {[]string{"Smana", merger, "mallory"}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := auditRig(t)
@@ -737,8 +742,150 @@ func TestAHandPutLabelAsksByItsLastAdder(t *testing.T) {
 			}
 			g.f.SetEvents(50, evs...)
 			rc := &g.r.Cfg.Current().Repositories[0]
-			if _, ok, err := g.r.askedAt(t.Context(), rc, 50, AuditLabel("docs")); err != nil || ok != c.asked {
-				t.Fatalf("%v %v", ok, err)
+			at, ok, err := g.r.askedAt(t.Context(), rc, 50, AuditLabel("docs"))
+			if err != nil || ok != (c.asked >= 0) || ok && !at.Equal(evs[c.asked].At) {
+				t.Fatalf("%v %v %v", at, ok, err)
+			}
+			// Nothing read before outlives a stranger who puts a hand-put label back.
+			g.f.SetEvents(50, append(evs, forge.LabelEvent{Actor: "mallory", Label: AuditLabel("docs"), At: now})...)
+			if _, ok, err := g.r.askedAt(t.Context(), rc, 50, AuditLabel("docs")); err != nil || ok != slices.Contains(c.adders, merger) {
+				t.Fatalf("once a stranger put it back: %v %v", ok, err)
+			}
+		})
+	}
+}
+
+// Maku's question stays one behind a label a maintainer had put by hand: a stranger who puts it back hides
+// no wrong call from the breaker.
+func TestAWrongCallBehindAHandPutLabelCounts(t *testing.T) {
+	g := auditRig(t)
+	l := AuditLabel("docs")
+	g.f.SetPR(forge.PR{Number: 50, State: "CLOSED", ClosedAt: now.Add(-time.Hour), Labels: []string{l, WrongLabel}})
+	ago := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
+	g.f.SetEvents(50, forge.LabelEvent{Actor: "Smana", Label: l, At: ago(9)}, forge.LabelEvent{Actor: "Smana", Label: l, At: ago(8), Removed: true},
+		forge.LabelEvent{Actor: merger, Label: l, At: ago(7)}, forge.LabelEvent{Actor: "mallory", Label: l, At: ago(6), Removed: true},
+		forge.LabelEvent{Actor: "mallory", Label: l, At: ago(5)}, forge.LabelEvent{Actor: "Smana", Label: WrongLabel, At: now.Add(-30 * time.Minute)})
+	cfg := g.r.Cfg.Current()
+	ms, err := g.r.markWrong(t.Context(), cfg, &cfg.Repositories[0], "docs", true, nil)
+	if err != nil || len(ms) != 1 || !ms[0].Wrong {
+		t.Fatalf("%+v %v", ms, err)
+	}
+}
+
+// GitHub compares label names without case and keeps the spelling a label was created with: a question
+// asked under any spelling is asked, and its answer is read.
+func TestAnAuditsLabelIsReadWhateverItsCase(t *testing.T) {
+	for _, l := range []string{"factory/audit:docs", "factory/audit:Docs", "Factory/audit:docs"} {
+		for _, by := range []string{merger, "Smana"} {
+			t.Run(l+" by "+by, func(t *testing.T) {
+				g := auditRig(t)
+				setPR(g, 12, func(pr *forge.PR) { pr.Labels = []string{l} })
+				g.f.SetEvents(12, forge.LabelEvent{Actor: by, Label: l, At: now.Add(-time.Minute)})
+				tk := g.reconcile(t, "3buqdlot", 1)
+				if tk.Status.Reason != reasonAuditSample || classOf(tk) != "docs" || len(g.f.Added(12)) != 0 {
+					t.Fatalf("%s %s under %q, added %v", tk.Status.Phase, tk.Status.Reason, classOf(tk), g.f.Added(12))
+				}
+				if said := strings.Join(g.f.Comments(12), "\n"); !strings.Contains(said, " class=docs decision=human:audit_sample ") {
+					t.Fatalf("the record is not the policy's: %s", said)
+				}
+			})
+		}
+		t.Run("answered, "+l, func(t *testing.T) {
+			g := answerRig(t, "CLOSED", "asked")
+			setPR(g, 50, func(pr *forge.PR) { pr.Labels = []string{l} })
+			g.f.SetEvents(50, forge.LabelEvent{Actor: merger, Label: l, At: now.Add(-30 * time.Minute)})
+			if got := answerOf(t, g); got != wrong {
+				t.Fatalf("%s, want a wrong call", got)
+			}
+		})
+	}
+}
+
+// So is a hold: read as another label, it would let the merge go.
+func TestAHoldIsReadWhateverItsCase(t *testing.T) {
+	g := auditRig(t)
+	setPR(g, 12, func(pr *forge.PR) { pr.Labels = []string{"Factory/Hold"} })
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "held" || len(g.f.Armed()) != 0 {
+		t.Fatalf("%s %s armed=%v", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
+	}
+}
+
+// A stranger's factory/auto-merged is no merge of the policy, here as in the breaker's ledger; a history
+// that cannot say counts. A merge that counts is read once, not at every decision.
+func TestTheAuditCountsTrustedMergeLabelsOnly(t *testing.T) {
+	for name, c := range map[string]struct {
+		by   string
+		cut  bool
+		want int
+	}{"the merger's": {by: merger, want: 4}, "a stranger's": {by: "mallory", want: 3}, "a history cut short": {by: "mallory", cut: true, want: 4}} {
+		t.Run(name, func(t *testing.T) {
+			g := auditRig(t)
+			mergedAlone(g, 4)
+			g.f.SetEvents(101, forge.LabelEvent{Actor: c.by, Label: AutoMergedLabel("docs"), At: now.Add(-time.Hour)})
+			g.f.SetUpdatedAt(101, now.Add(-time.Hour))
+			if c.cut {
+				g.f.SetEventsTruncated(101)
+			}
+			n := &historyReads{Fake: g.f}
+			g.r.Forge = n
+			for range 3 {
+				if st := aloneAfter(t, g); st.Alone != c.want {
+					t.Fatalf("%d merges alone, want %d", st.Alone, c.want)
+				}
+			}
+			if c.want == 4 && n.of[101] != 1 { // a stranger's is read again: trust can change
+				t.Fatalf("#101's label read %d times", n.of[101])
+			}
+		})
+	}
+}
+
+// historyReads counts the label histories read, by pull request.
+type historyReads struct {
+	*forgetest.Fake
+	of map[int]int
+}
+
+func (h *historyReads) LabelHistory(ctx context.Context, n int, label string) ([]forge.LabelEvent, error) {
+	if h.of == nil {
+		h.of = map[int]int{}
+	}
+	h.of[n]++
+	return h.Fake.LabelHistory(ctx, n, label)
+}
+
+// An answer that could not be recorded is tried again while its task lives, but holds no task, and no slot,
+// for good.
+func TestAnAnswerNotRecordedIsTriedAgain(t *testing.T) {
+	for name, phase := range map[string]string{"at the gate": v1alpha1.PhaseAwaitingCI, "with a human": v1alpha1.PhaseAwaitingHuman} {
+		t.Run(name, func(t *testing.T) {
+			rig := func(t *testing.T) *rig {
+				g := auditRig(t)
+				mergedAlone(g, 4)
+				if tk := g.reconcile(t, "3buqdlot", 2); tk.Status.Reason != reasonAuditSample {
+					t.Fatalf("setup: %s %s", tk.Status.Phase, tk.Status.Reason)
+				}
+				setTask(t, g, func(tk *v1alpha1.Task) { tk.Status.Phase = phase })
+				setPR(g, 12, func(pr *forge.PR) { pr.State, pr.ClosedAt = "CLOSED", now })
+				g.f.SetClosedBy(12, "Smana")
+				g.r.Merger = refusing{g.f}
+				return g
+			}
+			g := rig(t)
+			if _, err := g.r.Reconcile(t.Context(), reqFor("3buqdlot")); err == nil {
+				t.Fatal("the answer is lost")
+			}
+			if tk := g.reconcile(t, "3buqdlot", 0); tk.Status.Phase != phase {
+				t.Fatalf("ended %s %s without its answer", tk.Status.Phase, tk.Status.Reason)
+			}
+			g.r.Merger = g.f
+			if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseClosed || !slices.Contains(g.f.Added(12), WrongLabel) {
+				t.Fatalf("%s %s %v", tk.Status.Phase, tk.Status.Reason, g.f.Added(12))
+			}
+			g = rig(t)
+			g.r.Now = func() time.Time { return now.Add(time.Hour) }
+			if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseClosed {
+				t.Fatalf("held for good: %s %s", tk.Status.Phase, tk.Status.Reason)
 			}
 		})
 	}
