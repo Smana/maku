@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "maku-gateway values",
-  "description": "Strict: every object refuses a key it does not name (docs/gateway.md).",
+  "description": "Strict: every object refuses a key it does not name (https://maku.build/docs/install/gateway/).",
   "type": "object",
   "additionalProperties": false,
   "properties": {

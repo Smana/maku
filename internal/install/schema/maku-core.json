@@ -6,7 +6,7 @@
   "additionalProperties": true,
   "properties": {
     "learning": {
-      "description": "Repository lessons on the broker (docs/use/learning.md).",
+      "description": "Repository lessons on the broker (https://maku.build/docs/use/learning/).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -403,12 +403,12 @@
             }
           }
         },
-        "runtimeClassName": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set sandbox.runtimeClassName (docs/upgrading.md#the-run-paths-old-keys)"]},
-        "allowUnsandboxed": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set sandbox.unsafeAllowRunc (docs/upgrading.md#the-run-paths-old-keys)"]},
+        "runtimeClassName": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set sandbox.runtimeClassName (https://maku.build/docs/operate/upgrading/#the-run-paths-old-keys)"]},
+        "allowUnsandboxed": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set sandbox.unsafeAllowRunc (https://maku.build/docs/operate/upgrading/#the-run-paths-old-keys)"]},
         "gitSecret": {"description": "Demo-only (demoValues): a laptop's one PAT, which every role mounts. Empty: each run mounts its own token, minted by the factory (D10).", "type": "string"},
-        "gitTokens": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: each run mounts its own token; a laptop's PAT is runController.gitSecret with demoValues (docs/upgrading.md#the-shared-git-token)"]},
-        "gitReadSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: each run mounts its own token, minted for its role (docs/upgrading.md#the-shared-git-token)"]},
-        "unsafeSharedGitToken": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: a laptop's PAT is runController.gitSecret with demoValues (docs/upgrading.md#the-shared-git-token)"]},
+        "gitTokens": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: each run mounts its own token; a laptop's PAT is runController.gitSecret with demoValues (https://maku.build/docs/operate/upgrading/#the-shared-git-token)"]},
+        "gitReadSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: each run mounts its own token, minted for its role (https://maku.build/docs/operate/upgrading/#the-shared-git-token)"]},
+        "unsafeSharedGitToken": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: a laptop's PAT is runController.gitSecret with demoValues (https://maku.build/docs/operate/upgrading/#the-shared-git-token)"]},
         "tracing": {
           "description": "Run traces (v4 D21): the OTLP/HTTP endpoint each run's harness exports its span to, and the collector's pods its policy opens the endpoint's port to.",
           "type": "object",
@@ -516,7 +516,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "enabled": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set networkPolicies.mode (docs/upgrading.md#the-run-paths-old-keys)"]},
+        "enabled": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set networkPolicies.mode (https://maku.build/docs/operate/upgrading/#the-run-paths-old-keys)"]},
         "mode": {"type": "string", "enum": ["cilium", "kubernetes", "none"]},
         "runsNamespaceDefaultDeny": {"description": "false: the platform owns the runs namespace's default-deny; the chart renders none.", "type": "boolean"},
         "kubernetes": {
