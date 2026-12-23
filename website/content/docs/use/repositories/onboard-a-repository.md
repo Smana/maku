@@ -16,8 +16,6 @@ Add a GitHub repository to a running Maku install, verify every seam with `maku 
 
 You need a running Maku install ([Install on your cluster]({{< relref "/docs/install/_index.md" >}})), `kubectl` pointed at the factory's cluster, and the GitHub CLI (`gh`) signed in with an account that can read the repository and administer its branch rulesets. The repository's default branch must already require at least one CI status check in a branch ruleset or classic branch protection: the merge gate refuses to auto-merge on a branch with no required check, and `maku repo add` reads those required checks from GitHub so you do not copy them by hand.
 
-Run `maku repo add` with the repository's `owner/name`, an output directory, and the slugs of your install's two GitHub Apps:
-
 Maku merges a repository's pull requests only when both of these hold, and `maku repo add` refuses one
 that lacks either:
 
@@ -25,6 +23,8 @@ that lacks either:
 |---|---|
 | A default branch named `main` | The merge gate merges into `main` only |
 | Required checks posted by GitHub Actions | A check from another CI (CircleCI, Jenkins) or a commit status never counts, so a pull request would wait for it, then go to a person |
+
+Run `maku repo add` with the repository's `owner/name`, an output directory, and the slugs of your install's two GitHub Apps:
 
 ```bash
 maku repo add acme/my-service \

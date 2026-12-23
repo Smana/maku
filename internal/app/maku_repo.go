@@ -244,7 +244,7 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s: no required check: the factory merges on one: require a check on %s, or pass --check NAME", in.Repository, g.DefaultBranch)
 	}
 	// An unreadable head refuses nothing: repo check says it again, with the factory installed.
-	if why, err := r.checksRefusal(ctx, in.Repository, in.RequiredChecks); err == nil && why != "" {
+	if why, _, err := r.checksRefusal(ctx, in.Repository, in.RequiredChecks); err == nil && why != "" {
 		return fmt.Errorf("repo add: %s: %s", in.Repository, why)
 	}
 	if in.LeakScanCheck == "" {

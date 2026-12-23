@@ -68,6 +68,7 @@ var repoCheckFixes = map[string]string{
 	"branch_not_main":         "rename the default branch to main (GitHub redirects the old name), or merge this repository's pull requests by hand.",
 	"checks_not_actions":      "require a check that a GitHub Actions workflow posts, or merge this repository's pull requests by hand.",
 	"merge_target_unread":     "run gh auth login with an account that can read the repository's checks, then run again.",
+	"merge_checks_unread":     "apply the Repository, wait until it is Accepted, then run again.",
 	"readiness_unread":        "run gh auth login with an account that can read the repository, then run again.",
 
 	"private_code_unacknowledged": "set spec.privateCode.acknowledged: true on the Repository once its owner agrees its code goes to the model provider (maku repo add --acknowledge-private-code).",
