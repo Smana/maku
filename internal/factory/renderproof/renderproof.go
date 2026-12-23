@@ -53,8 +53,16 @@ type Change struct {
 	To     string `json:"to,omitempty"`
 }
 
-// Report is proof.json. Unseen are the sources whose version moved and whose content the render
-// does not show; a chart whose version moves in Changes and is not there was rendered on both sides.
+// Report is proof.json. All six keys are there, once, in this case and not null.
+//
+// In an object's kind, namespace and name, "%2F" stands for "/", "%25" for "%" and "%5C" for "\",
+// so that a name has at most four slashes. file/File/-/<path> is a file compared whole rather than
+// as objects (not YAML, a document with no kind, a symbolic link), its path escaped the same way.
+//
+// Unseen is what the render does not show: a source whose version moved, a HelmRelease that changes
+// and was not rendered on both sides, and, as file/File/-/<path>, a changed file that neither render
+// holds. Past 200 entries the last one reads "and N more" and names no object. A chart whose version
+// moves in Changes and is not in Unseen was rendered on both sides.
 type Report struct {
 	Version   int      `json:"version"`
 	Head      string   `json:"head"`
@@ -66,20 +74,30 @@ type Report struct {
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// Parse reads a report made for head. Anything it does not know, or that is out of bounds,
-// truncated or about another commit, is an error: an unread proof is no proof.
+// Why a report is not read. Each message is fixed: the report's own text reaches no error.
+var (
+	errJSON    = errors.New("renderproof: not valid JSON")
+	errObject  = errors.New("renderproof: not an object")
+	errTwice   = errors.New("renderproof: a key is there twice")
+	errUnknown = errors.New("renderproof: unknown field")
+	errNull    = errors.New("renderproof: a value is null")
+	errType    = errors.New("renderproof: a value is of the wrong type")
+	errMissing = errors.New("renderproof: a key is missing")
+)
+
+// Parse reads a report made for head. Anything it does not know, that is missing or repeated, or
+// that is out of bounds, truncated or about another commit, is an error: an unread proof is no
+// proof. No error holds text of the report, so a caller may log it.
 func Parse(raw []byte, head string) (Report, error) {
-	var r Report
 	if len(raw) > MaxBytes {
 		return Report{}, fmt.Errorf("renderproof: %d bytes, at most %d", len(raw), MaxBytes)
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&r); err != nil {
-		return Report{}, fmt.Errorf("renderproof: decode: %w", err)
+	if !utf8.Valid(raw) {
+		return Report{}, errors.New("renderproof: not valid UTF-8")
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return Report{}, errors.New("renderproof: more than one JSON value")
+	r, err := decode(raw)
+	if err != nil {
+		return Report{}, err
 	}
 	switch {
 	case r.Version != 1:
@@ -88,16 +106,19 @@ func Parse(raw []byte, head string) (Report, error) {
 		return Report{}, errors.New("renderproof: head and base are 40 hex digits")
 	case r.Head != head:
 		return Report{}, errors.New("renderproof: the report is about another commit")
+	case r.Base == r.Head:
+		return Report{}, errors.New("renderproof: base and head are the same commit")
 	case r.Truncated:
 		return Report{}, errors.New("renderproof: the report is truncated")
 	case len(r.Changes) > MaxChanges || len(r.Unseen) > maxUnseen:
 		return Report{}, errors.New("renderproof: too many entries")
 	}
 	for i, c := range r.Changes {
+		slashes := strings.Count(c.Object, "/")
 		switch {
 		case !text(c.Object) || !text(c.Field) || !text(c.From) || !text(c.To):
-			return Report{}, fmt.Errorf("renderproof: changes[%d] is over %d bytes or not UTF-8", i, maxText)
-		case strings.Count(c.Object, "/") < 3:
+			return Report{}, fmt.Errorf("renderproof: changes[%d] is over %d bytes", i, maxText)
+		case slashes < 3 || slashes > 4:
 			return Report{}, fmt.Errorf("renderproof: changes[%d] names no object", i)
 		case c.Op == OpChanged && c.Field == "", c.Op != OpChanged && c.Op != OpAdded && c.Op != OpRemoved:
 			return Report{}, fmt.Errorf("renderproof: changes[%d] is no change", i)
@@ -111,7 +132,102 @@ func Parse(raw []byte, head string) (Report, error) {
 	return r, nil
 }
 
-func text(s string) bool { return len(s) <= maxText && utf8.ValidString(s) }
+// decode reads the one JSON object of a report token by token: encoding/json alone keeps the last
+// of a repeated key, matches a key in any case and leaves an absent one at its zero.
+func decode(raw []byte) (Report, error) {
+	var r Report
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	into := map[string]any{
+		"version": &r.Version, "head": &r.Head, "base": &r.Base,
+		"truncated": &r.Truncated, "changes": &r.Changes, "unseen": &r.Unseen,
+	}
+	keys, err := object(dec, func(key string, v json.RawMessage) (err error) {
+		dst, ok := into[key]
+		switch {
+		case !ok:
+			return errUnknown
+		case string(v) == "null":
+			return errNull
+		case key == "changes":
+			r.Changes, err = changes(v)
+			return err
+		case json.Unmarshal(v, dst) != nil:
+			return errType
+		}
+		return nil
+	})
+	if err != nil {
+		return Report{}, err
+	}
+	if keys != len(into) {
+		return Report{}, errMissing
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Report{}, errors.New("renderproof: more than one JSON value")
+	}
+	return r, nil
+}
+
+// changes reads the list of changes, each as strictly as the report; a key a change does not need
+// may be absent.
+func changes(raw json.RawMessage) ([]Change, error) {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil, errType
+	}
+	out := make([]Change, len(list))
+	for i, entry := range list {
+		c := &out[i]
+		into := map[string]*string{"object": &c.Object, "op": &c.Op, "field": &c.Field, "from": &c.From, "to": &c.To}
+		_, err := object(json.NewDecoder(bytes.NewReader(entry)), func(key string, v json.RawMessage) error {
+			dst, ok := into[key]
+			switch {
+			case !ok:
+				return errUnknown
+			case v[0] != '"' || json.Unmarshal(v, dst) != nil:
+				return errType
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// object reads one JSON object from dec, hands each member to member and returns how many there
+// are. A key that is there twice is an error.
+func object(dec *json.Decoder, member func(key string, v json.RawMessage) error) (int, error) {
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return 0, errObject
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		key, ok := t.(string)
+		if err != nil || !ok {
+			return 0, errJSON
+		}
+		if seen[key] {
+			return 0, errTwice
+		}
+		seen[key] = true
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return 0, errJSON
+		}
+		if err := member(key, v); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return 0, errJSON
+	}
+	return len(seen), nil
+}
+
+func text(s string) bool { return len(s) <= maxText }
 
 // Verdict is Judge's answer: Reason is "" when the report holds. Objects is how many objects the
 // report touches, Refused the ones that refuse, each once, as Inert text; Allow is what they were
@@ -123,8 +239,8 @@ type Verdict struct {
 	Refused []string
 }
 
-// Judge holds r to allow (config.ProofAllowNone or ProofAllowVersions). An unknown allow lets
-// nothing through. An unseen source refuses before any field does: what is behind it is unknown.
+// Judge holds r to allow (config.ProofAllowNone or ProofAllowVersions). Any other word refuses,
+// whatever r holds. An unseen source refuses before any field does: what is behind it is unknown.
 // Under versions, a report with no change refuses too: the pull request moved a version, so the
 // render did not cover the file that holds it.
 func Judge(r Report, allow string) Verdict {
@@ -147,6 +263,10 @@ func Judge(r Report, allow string) Verdict {
 		fields[c.Object] = append(fields[c.Object], what)
 	}
 	v.Objects = len(objects)
+	if !known(allow) {
+		v.Reason = ReasonFields
+		return v
+	}
 	if len(r.Unseen) > 0 || allow == config.ProofAllowVersions && len(r.Changes) == 0 {
 		v.Reason = ReasonUnseen
 		for _, s := range r.Unseen {
@@ -169,6 +289,10 @@ func Judge(r Report, allow string) Verdict {
 	return v
 }
 
+func known(allow string) bool {
+	return allow == config.ProofAllowNone || allow == config.ProofAllowVersions
+}
+
 // Permission reports whether an object grants permissions: a role or a binding of one.
 func Permission(object string) bool {
 	return slices.Contains([]string{"Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"}, Kind(object))
@@ -182,43 +306,68 @@ func rank(object string) int {
 	return 1
 }
 
-// versionLabels are the labels whose value names a version.
-var versionLabels = []string{"app.kubernetes.io/version", "helm.sh/chart", "chart", "version"}
+// The labels whose value names a version. A pod template's bare chart and version are not among its
+// own: a Service or a mesh subset may select pods by them.
+var (
+	versionLabels    = []string{"app.kubernetes.io/version", "helm.sh/chart", "chart", "version"}
+	podVersionLabels = versionLabels[:2]
+)
 
 // labelRE is a label under metadata.labels of the object or of a pod template, as the report
 // writes it: the key in brackets, since a key holds dots. A selector's labels never match.
-var labelRE = regexp.MustCompile(`^(?:|spec\.template\.|spec\.jobTemplate\.|spec\.jobTemplate\.spec\.template\.)metadata\.labels\[([^\]]+)\]$`)
+var labelRE = regexp.MustCompile(`^(|spec\.template\.|spec\.jobTemplate\.|spec\.jobTemplate\.spec\.template\.)metadata\.labels\[([^\]]+)\]$`)
 
-// versionOnly reports whether c moves a version and nothing else.
+// versionOnly reports whether c moves a version and nothing else. Which way it moves, and how far,
+// is not asked: the diff shape says that.
 func versionOnly(c Change) bool {
-	if c.Op != OpChanged || c.From == "" || c.To == "" {
+	if c.Op != OpChanged || c.From == "" || c.To == "" || c.From == c.To {
 		return false
 	}
 	if m := labelRE.FindStringSubmatch(c.Field); m != nil {
-		return slices.Contains(versionLabels, m[1])
+		if m[1] != "" {
+			return slices.Contains(podVersionLabels, m[2])
+		}
+		return slices.Contains(versionLabels, m[2])
 	}
 	kind := Kind(c.Object)
 	switch {
-	case kind == "HelmRelease" && c.Field == "spec.chart.spec.version",
-		kind == "OCIRepository" && (c.Field == "spec.ref.tag" || c.Field == "spec.ref.digest"):
+	case kind == "HelmRelease" && strings.HasPrefix(c.Object, "helm.toolkit.fluxcd.io/") && c.Field == "spec.chart.spec.version",
+		kind == "OCIRepository" && strings.HasPrefix(c.Object, "source.toolkit.fluxcd.io/") &&
+			(c.Field == "spec.ref.tag" || c.Field == "spec.ref.digest"):
 		return true // rendered on both sides, or Unseen would have refused
 	case c.Field == "image" || strings.HasSuffix(c.Field, ".image"):
-		from, okF := repository(c.From)
-		to, okT := repository(c.To)
-		return okF && okT && from == to
+		from, okF := parseImage(c.From)
+		to, okT := parseImage(c.To)
+		return okF && okT && from.repository == to.repository && (to.digest || !from.digest)
 	}
 	return false
 }
 
-// repository is an image reference without its tag and digest; ok is false for a reference with
-// neither, which names no version.
-func repository(ref string) (string, bool) {
-	name, _, digest := strings.Cut(ref, "@")
-	tag := false
-	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
-		name, tag = name[:i], true
+var (
+	tagRE    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	digestRE = regexp.MustCompile(`^[a-z0-9]+(?:[+._-][a-z0-9]+)*:[0-9a-fA-F]+$`)
+)
+
+type image struct {
+	repository string
+	digest     bool
+}
+
+// parseImage reads an image reference; ok is false for one with neither tag nor digest, which names
+// no version, and for one whose tag or digest is malformed.
+func parseImage(ref string) (image, bool) {
+	name, digest, pinned := strings.Cut(ref, "@")
+	if pinned && !digestRE.MatchString(digest) {
+		return image{}, false
 	}
-	return name, name != "" && (tag || digest)
+	tagged := false
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		if !tagRE.MatchString(name[i+1:]) {
+			return image{}, false
+		}
+		name, tagged = name[:i], true
+	}
+	return image{repository: name, digest: pinned}, name != "" && (tagged || pinned)
 }
 
 // objectParts splits <apiVersion>/<Kind>/<namespace>/<name>; an apiVersion holds at most one "/".
@@ -233,16 +382,20 @@ func objectParts(s string) (kind, name string) {
 // Kind is an object's kind, "" for a name it does not know.
 func Kind(object string) string { k, _ := objectParts(object); return k }
 
+// short is an object as a person reads it, its escapes undone; Inert comes after.
 func short(object string) string {
 	k, n := objectParts(object)
-	return strings.TrimSpace(k + " " + n)
+	return strings.TrimSpace(unescape.Replace(k + " " + n))
 }
+
+// unescape reads left to right, once: "%252F" is "%2F".
+var unescape = strings.NewReplacer("%2F", "/", "%25", "%", "%5C", `\`)
 
 // maxInert bounds one name on a surface.
 const maxInert = 120
 
 // Inert is s as a surface may print it inside backticks: no backtick, control, format or line
-// character, at most 120 runes.
+// character, at most 120 runes, and "(unprintable)" rather than nothing.
 func Inert(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '`' || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
@@ -250,6 +403,9 @@ func Inert(s string) string {
 		}
 		return r
 	}, s)
+	if s == "" {
+		return "(unprintable)"
+	}
 	if r := []rune(s); len(r) > maxInert {
 		return string(r[:maxInert-1]) + "…"
 	}
@@ -262,6 +418,8 @@ const maxNamed = 5
 // Detail is v in one readable clause, for a decision's details: what held, or what refused.
 func (v Verdict) Detail() string {
 	switch {
+	case v.Reason != "" && !known(v.Allow):
+		return "the policy's proof allows a word Maku does not know"
 	case v.Reason == ReasonUnseen && len(v.Refused) == 0:
 		return "the rendered manifests show nothing of this update"
 	case v.Reason == ReasonUnseen:

@@ -18,6 +18,13 @@ const (
 
 func raw(t *testing.T, r Report) []byte {
 	t.Helper()
+	// Every key is there and none is null: a nil list is written empty.
+	if r.Changes == nil {
+		r.Changes = []Change{}
+	}
+	if r.Unseen == nil {
+		r.Unseen = []string{}
+	}
 	b, err := json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)
@@ -25,8 +32,21 @@ func raw(t *testing.T, r Report) []byte {
 	return b
 }
 
+// doc is a report written by hand: a good head, then the changes and unseen members.
+func doc(changes, unseen string) []byte {
+	members := []string{`"version":1`, `"head":"` + head + `"`, `"base":"` + base + `"`, `"truncated":false`}
+	for _, m := range []string{changes, unseen} {
+		if m != "" {
+			members = append(members, m)
+		}
+	}
+	return []byte("{" + strings.Join(members, ",") + "}")
+}
+
+const okChange = `{"object":"v1/A/b/c","op":"changed","field":"x.image","from":"a:1","to":"a:2"}`
+
 func TestParseRefusesWhatItCannotTrust(t *testing.T) {
-	ok := Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "v1/ConfigMap/a/b", Op: OpAdded}}}
+	ok := Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "v1/ConfigMap/a/b", Op: OpAdded}}, Unseen: []string{}}
 	if _, err := Parse(raw(t, ok), head); err != nil {
 		t.Fatalf("a good report: %v", err)
 	}
@@ -39,22 +59,59 @@ func TestParseRefusesWhatItCannotTrust(t *testing.T) {
 		raw  []byte
 		want string
 	}{
-		"another version":     {raw(t, Report{Version: 2, Head: head, Base: base}), "version 2"},
-		"another commit":      {raw(t, Report{Version: 1, Head: base, Base: base}), "another commit"},
-		"no commit":           {raw(t, Report{Version: 1, Head: "x", Base: base}), "40 hex"},
-		"a truncated report":  {raw(t, Report{Version: 1, Head: head, Base: base, Truncated: true}), "truncated"},
-		"too many changes":    {raw(t, many), "too many"},
-		"an unknown field":    {[]byte(`{"version":1,"allowed":true}`), "unknown field"},
-		"two values":          {append(raw(t, ok), []byte(` {}`)...), "more than one"},
-		"too large":           {[]byte(strings.Repeat(" ", MaxBytes+1)), "at most"},
-		"an unknown op":       {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "v1/A/b/c", Op: "moved"}}}), "no change"},
-		"a change of nothing": {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "v1/A/b/c", Op: OpChanged}}}), "no change"},
-		"no object":           {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "x", Op: OpAdded}}}), "names no object"},
-		"a long name":         {raw(t, Report{Version: 1, Head: head, Base: base, Unseen: []string{strings.Repeat("x", maxText+1)}}), "out of bounds"},
+		"another version":                {raw(t, Report{Version: 2, Head: head, Base: base}), "version 2"},
+		"another commit":                 {raw(t, Report{Version: 1, Head: base, Base: base}), "another commit"},
+		"no commit":                      {raw(t, Report{Version: 1, Head: "x", Base: base}), "40 hex"},
+		"a truncated report":             {raw(t, Report{Version: 1, Head: head, Base: base, Truncated: true}), "truncated"},
+		"too many changes":               {raw(t, many), "too many"},
+		"an unknown field":               {[]byte(`{"version":1,"allowed":true}`), "unknown field"},
+		"two values":                     {append(raw(t, ok), []byte(` {}`)...), "more than one"},
+		"too large":                      {[]byte(strings.Repeat(" ", MaxBytes+1)), "at most"},
+		"an unknown op":                  {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "v1/A/b/c", Op: "moved"}}}), "no change"},
+		"a change of nothing":            {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "v1/A/b/c", Op: OpChanged}}}), "no change"},
+		"no object":                      {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "x", Op: OpAdded}}}), "names no object"},
+		"a long name":                    {raw(t, Report{Version: 1, Head: head, Base: base, Unseen: []string{strings.Repeat("x", maxText+1)}}), "out of bounds"},
+		"no unseen key":                  {doc(`"changes":[`+okChange+`]`, ""), "missing"},
+		"null unseen":                    {doc(`"changes":[`+okChange+`]`, `"unseen":null`), "null"},
+		"no changes key":                 {doc("", `"unseen":[]`), "missing"},
+		"changes twice":                  {doc(`"changes":[],"changes":[`+okChange+`]`, `"unseen":[]`), "twice"},
+		"unseen twice":                   {doc(`"changes":[]`, `"unseen":["v1/A/b/c"],"unseen":[]`), "twice"},
+		"truncated twice":                {doc(`"truncated":true,"changes":[]`, `"unseen":[]`), "twice"},
+		"a key in the wrong case":        {doc(`"Changes":[]`, `"unseen":[]`), "unknown field"},
+		"a change inheriting from/to":    {doc(`"changes":[`+okChange+`],"changes":[{"object":"v1/A/b/c","op":"changed","field":"x.image"}]`, `"unseen":[]`), "twice"},
+		"a key twice in a change":        {doc(`"changes":[{"object":"v1/A/b/c","op":"added","op":"removed"}]`, `"unseen":[]`), "twice"},
+		"an unknown key in a change":     {doc(`"changes":[{"object":"v1/A/b/c","op":"added","ok":"y"}]`, `"unseen":[]`), "unknown field"},
+		"a change's key in another case": {doc(`"changes":[{"Object":"v1/A/b/c","op":"added"}]`, `"unseen":[]`), "unknown field"},
+		"a null in a change":             {doc(`"changes":[{"object":"v1/A/b/c","op":"added","field":null}]`, `"unseen":[]`), "wrong type"},
+		"a null change":                  {doc(`"changes":[null]`, `"unseen":[]`), "not an object"},
+		"a value of the wrong type":      {doc(`"changes":{}`, `"unseen":[]`), "wrong type"},
+		"base equal to head":             {raw(t, Report{Version: 1, Head: head, Base: head}), "same commit"},
+		"invalid UTF-8":                  {doc(`"changes":[]`, "\"unseen\":[\"a\xff\"]"), "UTF-8"},
+		"five slashes":                   {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "a/v1/K/n/x/y", Op: OpAdded}}}), "names no object"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Parse(c.raw, head); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// A later task logs Parse's error: it never holds the report's own text.
+func TestParseErrorsQuoteNothing(t *testing.T) {
+	long := "@everyone" + strings.Repeat("A", 100_000)
+	for name, in := range map[string][]byte{
+		"a key":         []byte(`{"` + long + `":1}`),
+		"a key twice":   []byte(`{"` + long + `":1,"` + long + `":2}`),
+		"a change's":    doc(`"changes":[{"`+long+`":"x"}]`, `"unseen":[]`),
+		"a value":       []byte(`{"version":"` + long + `"}`),
+		"a huge number": []byte(`{"version":` + strings.Repeat("9", 100_000) + `}`),
+		"not JSON":      []byte(`{"version":@everyone}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(in, head)
+			if err == nil || len(err.Error()) > 100 || strings.Contains(err.Error(), "@") || strings.Contains(err.Error(), "999") {
+				t.Fatalf("err = %.200v", err)
 			}
 		})
 	}
@@ -79,6 +136,29 @@ func TestJudge(t *testing.T) {
 		"nothing may change":                 {allow: "none", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:2"}}, want: ReasonFields},
 		"an image tag":                       {allow: "versions", changes: []Change{{deploy, OpChanged, img, "ghcr.io/a/b:1.30.1", "ghcr.io/a/b:1.30.2"}}},
 		"an image digest":                    {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1@sha256:0", "a/b:2@sha256:1"}}},
+		"a tag that gains a digest":          {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:2@sha256:1"}}},
+		"an image that loses its digest":     {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1@sha256:0", "a/b:2"}}, want: ReasonFields},
+		"an empty tag":                       {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:"}}, want: ReasonFields},
+		"an empty tag before":                {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:", "a/b:2"}}, want: ReasonFields},
+		"an empty digest":                    {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b@sha256:0", "a/b@"}}, want: ReasonFields},
+		"a digest with no algorithm":         {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:2@abc"}}, want: ReasonFields},
+		"a digest that is not hex":           {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b@sha256:0", "a/b@sha256:z"}}, want: ReasonFields},
+		"a tag that is no tag":               {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:<no value>"}}, want: ReasonFields},
+		"a tag over 128 characters":          {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:" + strings.Repeat("1", 129)}}, want: ReasonFields},
+		"an image that did not move":         {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:1", "a/b:1"}}, want: ReasonFields},
+		"an older, major version":            {allow: "versions", changes: []Change{{deploy, OpChanged, img, "a/b:2.0.0", "a/b:1.0.0"}}},
+		"a version label that did not move":  {allow: "versions", changes: []Change{{role, OpChanged, "metadata.labels[version]", "1", "1"}}, want: ReasonFields},
+		"an object's own version label":      {allow: "versions", changes: []Change{{deploy, OpChanged, "metadata.labels[version]", "1", "2"}}},
+		"an object's own chart label":        {allow: "versions", changes: []Change{{deploy, OpChanged, "metadata.labels[chart]", "a-1", "a-2"}}},
+		"a pod's version label":              {allow: "versions", changes: []Change{{deploy, OpChanged, "spec.template.metadata.labels[version]", "stable", "canary"}}, want: ReasonFields},
+		"a job's chart label":                {allow: "versions", changes: []Change{{deploy, OpChanged, "spec.jobTemplate.metadata.labels[chart]", "a-1", "a-2"}}, want: ReasonFields},
+		"a cron pod's version label":         {allow: "versions", changes: []Change{{deploy, OpChanged, "spec.jobTemplate.spec.template.metadata.labels[version]", "1", "2"}}, want: ReasonFields},
+		"a pod's app version label":          {allow: "versions", changes: []Change{{deploy, OpChanged, "spec.template.metadata.labels[app.kubernetes.io/version]", "1", "2"}}},
+		"another group's HelmRelease":        {allow: "versions", changes: []Change{{"evil.io/v1/HelmRelease/a/b", OpChanged, "spec.chart.spec.version", "1", "2"}}, want: ReasonFields},
+		"another group's OCIRepository":      {allow: "versions", changes: []Change{{"evil.io/v1/OCIRepository/a/b", OpChanged, "spec.ref.tag", "1", "2"}}, want: ReasonFields},
+		"an unknown word, nothing changed":   {allow: "all", want: ReasonFields},
+		"no word, nothing changed":           {want: ReasonFields},
+		"a word in another case":             {allow: "Versions", want: ReasonFields},
 		"a registry with a port":             {allow: "versions", changes: []Change{{deploy, OpChanged, img, "r.io:5000/b:1", "r.io:5000/b:2"}}},
 		"an image moved to another registry": {allow: "versions", changes: []Change{{deploy, OpChanged, img, "ghcr.io/a/b:1", "evil.io/a/b:2"}}, want: ReasonFields},
 		"an image that loses its tag":        {allow: "versions", changes: []Change{{deploy, OpChanged, img, "r.io:5000/b:1", "r.io:5000/b"}}, want: ReasonFields},
@@ -133,6 +213,31 @@ func TestDetailNamesObjectsAndStaysInert(t *testing.T) {
 	}
 	held := Report{Changes: []Change{{"apps/v1/Deployment/a/b", OpChanged, "spec.template.spec.containers[].image", "a:1", "a:2"}}}
 	if got, want := Judge(held, config.ProofAllowVersions).Detail(), "rendered manifests: 1 object changed, versions only"; got != want {
+		t.Errorf("Detail = %q, want %q", got, want)
+	}
+}
+
+func TestDetailReadsFileNamesAsPeopleDo(t *testing.T) {
+	unseen := Report{Unseen: []string{"file/File/-/docs%2Fa%255C%5Cb.md"}}
+	if got, want := Judge(unseen, config.ProofAllowVersions).Detail(), "the render cannot see behind `File docs/a%5C\\b.md`"; got != want {
+		t.Errorf("Detail = %q, want %q", got, want)
+	}
+	changed := Report{Changes: []Change{{Object: "file/File/-/docs%2F0.md", Op: OpChanged, Field: "content"}}}
+	if got, want := Judge(changed, config.ProofAllowNone).Detail(), "the rendered manifests are not identical: `File docs/0.md` (`content`)"; got != want {
+		t.Errorf("Detail = %q, want %q", got, want)
+	}
+}
+
+func TestInertIsNeverEmpty(t *testing.T) {
+	for _, s := range []string{"", "`", "\u200b\n"} {
+		if got := Inert(s); got != "(unprintable)" {
+			t.Errorf("Inert(%q) = %q", s, got)
+		}
+	}
+}
+
+func TestDetailOfAnUnknownWord(t *testing.T) {
+	if got, want := Judge(Report{}, "all").Detail(), "the policy's proof allows a word Maku does not know"; got != want {
 		t.Errorf("Detail = %q, want %q", got, want)
 	}
 }
