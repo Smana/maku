@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -46,6 +47,8 @@ type Fake struct {
 	added           map[int][]string
 	removed         map[int][]string
 	cut             map[int]bool
+	nativeReverts   []evidence.Revert
+	revertsErr      error
 	closed          map[int]bool
 	agentPulls      []forge.AgentPull
 	checks          map[int]forge.Checks
@@ -1414,6 +1417,34 @@ func (f *Fake) PullsWithLabel(_ context.Context, label string) ([]forge.Labelled
 		}
 	}
 	slices.Reverse(out)
+	return out, nil
+}
+
+// SetReverts sets the repository's pull requests titled Revert: MergedReverts returns the merged.
+func (f *Fake) SetReverts(rs ...evidence.Revert) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nativeReverts = rs
+}
+
+// SetRevertsError makes MergedReverts fail with err.
+func (f *Fake) SetRevertsError(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revertsErr = err
+}
+
+// MergedReverts implements the forge's MergedReverts.
+func (f *Fake) MergedReverts(context.Context) ([]evidence.Revert, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.revertsErr != nil {
+		return nil, f.revertsErr
+	}
+	out := slices.DeleteFunc(slices.Clone(f.nativeReverts), func(r evidence.Revert) bool { return r.State != "MERGED" })
+	for i := range out {
+		out[i].Labels = slices.Clone(out[i].Labels)
+	}
 	return out, nil
 }
 

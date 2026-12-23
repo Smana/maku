@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -19,9 +20,11 @@ import (
 
 type fakeGit struct {
 	raw, blob     string
+	onBranch      string // the manifest a promotion branch left behind holds; none exists when empty
+	branches      []string
 	updated       []byte
 	updateBlob    string
-	open          int
+	open          []forge.PRSummary
 	pr            forge.PR
 	createBase    string
 	createHead    string
@@ -33,11 +36,24 @@ type fakeGit struct {
 	fileCallCount int
 }
 
-func (f *fakeGit) BranchFile(_ context.Context, _, _ string) (string, string, bool, error) {
+// baseCommit is the GitOps branch's head in every case.
+const baseCommit = "0123456789abcdef0123456789abcdef01234567"
+
+func (f *fakeGit) ResolveRef(context.Context, string) (string, error) { return baseCommit, nil }
+func (f *fakeGit) BranchFile(_ context.Context, _, ref string) (string, string, bool, error) {
 	f.fileCallCount++
+	if ref != baseCommit {
+		return f.onBranch, "blob-branch", true, nil
+	}
 	return f.raw, f.blob, true, nil
 }
-func (f *fakeGit) CreateBranch(_ context.Context, _, _ string) error { return nil }
+func (f *fakeGit) CreateBranchAt(_ context.Context, branch, sha string) error {
+	if f.onBranch != "" {
+		return forge.ErrBranchExists
+	}
+	f.branches = append(f.branches, branch+"@"+sha)
+	return nil
+}
 func (f *fakeGit) UpdateFile(_ context.Context, _, _, _ string, content []byte, blob string) error {
 	f.updated, f.updateBlob = content, blob
 	return nil
@@ -46,7 +62,9 @@ func (f *fakeGit) CreatePR(_ context.Context, base, head, title, body string, dr
 	f.createBase, f.createHead, f.createTitle, f.createBody, f.draft = base, head, title, body, draft
 	return forge.PR{Number: 91, URL: "https://github.com/Smana/ai-native-ref/pull/91"}, nil
 }
-func (f *fakeGit) PullRequestForBranch(_ context.Context, _ string) (int, error) { return f.open, nil }
+func (f *fakeGit) CreateBranch(context.Context, string, string) error          { return nil }
+func (f *fakeGit) PullRequestForBranch(context.Context, string) (int, error)   { return 0, nil }
+func (f *fakeGit) OpenPullRequests(context.Context) ([]forge.PRSummary, error) { return f.open, nil }
 func (f *fakeGit) PullRequest(_ context.Context, _ int) (forge.PR, error) {
 	if f.pr.URL == "" {
 		f.pr.URL = "https://github.com/Smana/ai-native-ref/pull/91"
@@ -85,7 +103,7 @@ func promotionRig(mode string) (*Service, *fakeGit) {
 		Repositories: []config.Repository{{Name: "Smana/ai-native-ref", Merge: config.Merge{MergerLogin: "ogenki-agent-merger[bot]"},
 			Classes: map[string]config.Class{"docs": {Shadow: true, AllowedFiles: []string{`^.+\.md$`}, MaxPatchFiles: 5}}}}}
 	git := &fakeGit{raw: manifest, blob: "blob1"}
-	return &Service{Cfg: config.NewLive(cfg), Git: func(string) (Git, bool) { return git, true },
+	return &Service{Cfg: config.NewLive(cfg), Git: func(string) (PolicyGit, bool) { return git, true },
 		Merger: func(string) (Reverter, bool) { return git, true }, Reports: reportFunc(func(context.Context, string) (evidence.Report, error) {
 			return evidence.Report{Repository: "Smana/ai-native-ref", EvidenceAt: &at, Classes: []evidence.ClassReport{{
 				Class: "docs", Mode: mode, Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: evidence.DrillPassed,
@@ -101,7 +119,8 @@ func TestOpenPromotesOneLineWithItsEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.PullRequest != 91 || got.Branch != "factory/promote-Smana-ai-native-ref-docs" || git.updateBlob != "blob1" {
+	if got.PullRequest != 91 || got.Branch != "factory/promote-Smana-ai-native-ref-docs-0123456" ||
+		!slices.Equal(git.branches, []string{got.Branch + "@" + baseCommit}) || git.updateBlob != "blob1" {
 		t.Fatalf("%+v %+v", got, git)
 	}
 	if strings.Contains(string(git.updated), "repository: Smana/ai-native-ref\n  mergePolicies:\n    - name: docs\n      mode: shadow") ||
@@ -126,21 +145,58 @@ func TestOpenPromotesOneLineWithItsEvidence(t *testing.T) {
 	}
 }
 
-func TestOpenReturnsAnExistingPromotionWithoutUpdating(t *testing.T) {
-	s, git := promotionRig("shadow")
-	git.open = 91
-	got, err := s.Open(t.Context(), "Smana/ai-native-ref", "docs", 0)
-	if err != nil || got.PullRequest != 91 || git.updated != nil || git.createTitle != "" {
-		t.Fatalf("%+v %+v %v", got, git, err)
+// Only an open pull request is answered again: one a maintainer closed is over, and the next request
+// opens another, on the branch it left behind when the base has not moved since.
+func TestOpenReusesAnOpenPromotionOnly(t *testing.T) {
+	live := strings.Replace(manifest, "mode: shadow", "mode: live", 1)
+	const branch = "factory/promote-Smana-ai-native-ref-docs"
+	for _, tc := range []struct {
+		name     string
+		open     forge.PRSummary
+		onBranch string
+		opens    bool
+		blob     string // the blob the write replaced; none is written when empty
+	}{
+		{name: "open on this base", open: forge.PRSummary{Number: 91, HeadRef: branch + "-0123456", BaseRef: "main"}},
+		{name: "open on an older base", open: forge.PRSummary{Number: 91, HeadRef: branch + "-fedcba9", BaseRef: "main"}},
+		{name: "opened before branches carried the base", open: forge.PRSummary{Number: 91, HeadRef: branch, BaseRef: "main"}},
+		{name: "another policy's is open", open: forge.PRSummary{Number: 7, HeadRef: branch + "-links-0123456", BaseRef: "main"}, opens: true, blob: "blob1"},
+		{name: "open into another branch", open: forge.PRSummary{Number: 7, HeadRef: branch + "-0123456", BaseRef: "release"}, opens: true, blob: "blob1"},
+		{name: "a fork's is open", open: forge.PRSummary{Number: 7, HeadRef: branch + "-0123456", BaseRef: "main", CrossRepository: true}, opens: true, blob: "blob1"},
+		{name: "closed, the branch kept", onBranch: live, opens: true},
+		{name: "closed, the branch kept without the change", onBranch: manifest, opens: true, blob: "blob-branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, git := promotionRig("shadow")
+			git.open, git.onBranch = []forge.PRSummary{tc.open}, tc.onBranch
+			got, err := s.Open(t.Context(), "Smana/ai-native-ref", "docs", 0)
+			if err != nil || got.PullRequest != 91 || (git.createTitle != "") != tc.opens || git.updateBlob != tc.blob {
+				t.Fatalf("%+v %v: opened %q, wrote over %q", got, err, git.createTitle, git.updateBlob)
+			}
+			if tc.opens && git.createHead != branch+"-0123456" {
+				t.Fatalf("opened from %q", git.createHead)
+			}
+		})
 	}
 }
 
-func TestOpenWithoutGitOpsPrintsTheCommand(t *testing.T) {
+// The command is pasted in a shell, and the body holds backticks and a person's words.
+func TestOpenWithoutGitOpsPrintsAShellSafeCommand(t *testing.T) {
 	s, _ := promotionRig("shadow")
 	s.Cfg = config.NewLive(&config.Config{})
 	got, err := s.Open(t.Context(), "Smana/ai-native-ref", "docs", 0)
-	if err != nil || !strings.Contains(got.Command, "gh pr create") || !strings.Contains(got.Command, "20 agreed decisions") {
-		t.Fatalf("%+v %v", got, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// gh is a function that prints its arguments: nothing leaves this machine.
+	out, err := exec.CommandContext(t.Context(), "bash", "-c", "gh() { printf '%s\\n' \"$@\"; }; "+got.Command).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, want := range []string{"pr\ncreate\n", "\nfactory/promote-Smana-ai-native-ref-docs\n", "`mode: shadow`", "20 agreed decisions"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("pasted in bash, the command loses %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -180,7 +236,7 @@ func TestDrillOfAMaintainersMergeRevertsThroughTheMerger(t *testing.T) {
 	s, _ := promotionRig("shadow")
 	app := &factoryApp{fakeGit{pr: forge.PR{Number: 505, NodeID: "PR_505", State: "MERGED", Title: "docs: link", MergedBy: "Smana"}}}
 	merger := &fakeGit{}
-	s.Git = func(string) (Git, bool) { return app, true }
+	s.Git = func(string) (PolicyGit, bool) { return app, true }
 	s.Merger = func(string) (Reverter, bool) { return merger, true }
 	got, err := s.Drill(t.Context(), "Smana/ai-native-ref", 505)
 	if err != nil || got.Number != 92 || merger.revertOf.Number != 505 || merger.revertOf.NodeID != "PR_505" ||

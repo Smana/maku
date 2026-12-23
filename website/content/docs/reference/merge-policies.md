@@ -847,7 +847,9 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
-migration. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
+migration. A decision counts while the policy is no looser than the version it was made under
+(`resolved=`); `Repository.status.classes[].versions` keeps up to 10, the newest, and the page says how many
+decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
 its own file. The factory re-reads the GitOps file and changes only its `mode: shadow` line to
 `mode: live`; the pull request body carries the agreed, wrong-call and drill counts and the
 supporting pull requests. `Factory.spec.gitops` names the repository, path and base branch. A
@@ -859,7 +861,7 @@ Where the bindings live decides what **Promote to live** opens:
 
 | Bindings | What promotion opens | What takes the policy live |
 |---|---|---|
-| The `Repository` (central authority) | A pull request on the GitOps repository (`Factory.spec.gitops`), or the `gh pr create` command when it is unset | Flux applying the merged manifest |
+| The `Repository` (central authority) | A pull request on the GitOps repository (`Factory.spec.gitops`), `factory/promote-<owner>-<repository>-<policy>-<base sha7>`: the policy's open one when there is one, a new one after a closed one. The `gh pr create` command when `gitops` is unset | Flux applying the merged manifest |
 | The repository's `.github/maku.yaml` (`classAuthority: repository`) | A pull request on the repository itself, `factory/promote-<policy>-<base sha7>`, as the writer App; never a command | The factory recognising the merge |
 
 On a repository that keeps its own file, a demoted policy is promotable too: its pull request

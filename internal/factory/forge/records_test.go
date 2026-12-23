@@ -95,10 +95,37 @@ func TestRevertRecordsAndAnyMerged(t *testing.T) {
 			`"labels":{"nodes":[{"name":"factory/drill"}],"pageInfo":{"hasNextPage":false}}}]}}}`
 	}
 	rs, err := r.g.RevertRecords(t.Context())
-	if err != nil || len(rs) != 1 || rs[0].State != "MERGED" || rs[0].Body != "Reverts Smana/demo#21" || rs[0].Labels[0].Name != "factory/drill" {
+	if err != nil || len(rs) != 1 || rs[0].Number != 30 || rs[0].State != "MERGED" || rs[0].Body != "Reverts Smana/demo#21" || rs[0].Labels[0].Name != "factory/drill" {
 		t.Fatalf("%+v %v", rs, err)
 	}
 	if ok, err := r.g.AnyMerged(t.Context(), `label:"factory/follow-up-of:#21"`); err != nil || !ok {
 		t.Fatalf("%v %v", ok, err)
+	}
+}
+
+// The breaker reads merged reverts only, whoever opened them, a maintainer or the merger alike: open
+// and closed ones, which anyone can add, never fill its bound. Each says who edited its body last.
+func TestMergedReverts(t *testing.T) {
+	r := newRig(t)
+	var query string
+	r.gh.records = func(q string, _ any) string {
+		query = q
+		return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[` +
+			`{"number":30,"state":"MERGED","body":"Reverts Smana/demo#21","mergedAt":"2026-10-02T00:00:00Z","lastEditedAt":"2026-10-03T00:00:00Z","editor":{"__typename":"Bot","login":"ogenki-agent-merger"}},` +
+			`{"number":31,"state":"MERGED","body":"Reverts Smana/demo#22","mergedAt":"2026-10-02T00:00:00Z","lastEditedAt":null,"editor":null}]}}}`
+	}
+	rs, err := r.g.MergedReverts(t.Context())
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("%+v %v", rs, err)
+	}
+	if want := "repo:Smana/demo is:pr is:merged Revert in:title"; query != want {
+		t.Fatalf("query %q, want %q", query, want)
+	}
+	at := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
+	if rs[0].Number != 30 || !rs[0].MergedAt.Equal(at) || !rs[0].EditedAt.Equal(at.Add(24*time.Hour)) || rs[0].Editor != "ogenki-agent-merger[bot]" {
+		t.Fatalf("edited: %+v", rs[0])
+	}
+	if !rs[1].EditedAt.IsZero() || rs[1].Editor != "" {
+		t.Fatalf("never edited: %+v", rs[1])
 	}
 }

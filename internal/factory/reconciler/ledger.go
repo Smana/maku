@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
-
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -100,7 +100,13 @@ type Merge struct {
 type repoLedger struct {
 	ext     bool
 	classes map[string][]Merge // presence of key means that class was loaded
+	native  map[int]bool       // the merges GitHub's own reverts took back
+	readAt  time.Time          // native's
 }
+
+// nativeRevertsEvery is how long the breaker keeps its read of GitHub's own reverts: nothing on a
+// Task tells it of one, as of the factory's.
+const nativeRevertsEvery = 5 * time.Minute
 
 // mergeLedger is GitHub's labelled merges per class, read once per class per process: everything
 // the factory merges or reverts after the read is on its Tasks, which the breaker unites with it. A
@@ -277,6 +283,57 @@ func (r *Reconciler) githubLedger(ctx context.Context, rc *config.Repository) (m
 	return out, nil
 }
 
+// nativeReverts are the pull requests a merged revert took back, whoever opened it: GitHub's Revert
+// button puts no factory label on it, so it is found as the evidence finds it, by its body. A drill
+// is excluded on the word of a maintainer or the merger only, as the factory's own is. A body edited
+// after the merge counts on the same word only: its author can still write there, and nobody reviewed it.
+func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (map[int]bool, error) {
+	r.ledger.mu.Lock()
+	if rl := r.ledger.byRepo[rc.Name]; rl != nil && !rl.readAt.IsZero() && r.Now().Sub(rl.readAt) < nativeRevertsEvery {
+		defer r.ledger.mu.Unlock()
+		return rl.native, nil
+	}
+	r.ledger.mu.Unlock()
+	rs, err := r.gh(ctx).MergedReverts(ctx)
+	if errors.Is(err, forge.ErrRecordsTruncated) || errors.Is(err, forge.ErrLabelsTruncated) {
+		return nil, fmt.Errorf("%w: %w", errLedgerTruncated, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the reverts: %w", err)
+	}
+	for i := range rs {
+		if rs[i].EditedAt.After(rs[i].MergedAt) {
+			ok, err := r.trusted(ctx, rc, rs[i].Editor)
+			if err != nil {
+				return nil, fmt.Errorf("read the reverts: %w", err)
+			}
+			if !ok {
+				rs[i].Body = ""
+			}
+		}
+		drill := slices.ContainsFunc(rs[i].Labels, func(l evidence.Label) bool { return l.Name == DrillLabel })
+		if drill {
+			if drill, err = r.drill(ctx, rc, forge.LabelledPull{Number: rs[i].Number, Labels: []string{DrillLabel}}); err != nil {
+				return nil, fmt.Errorf("read the reverts: %w", err)
+			}
+		}
+		rs[i].Labels = nil // a factory/revert-of label is the labelled read's to verify
+		if drill {
+			rs[i].Labels = []evidence.Label{{Name: DrillLabel}}
+		}
+	}
+	native := map[int]bool{}
+	for n := range evidence.Reverted(rs, rc.Name) {
+		native[n] = true
+	}
+	r.ledger.mu.Lock()
+	defer r.ledger.mu.Unlock()
+	if rl := r.ledger.byRepo[rc.Name]; rl != nil { // githubLedger, which the breaker reads first, made it
+		rl.native, rl.readAt = native, r.Now()
+	}
+	return native, nil
+}
+
 // uniteMerges is the Tasks' merges and GitHub's, one per pull request: a revert either side
 // knows of counts, and GitHub's merge time wins. A merge without a number is kept as is.
 func uniteMerges(tasks, github []Merge) []Merge {
@@ -317,20 +374,22 @@ func (r *Reconciler) label(ctx context.Context, pr forge.PR, l string) {
 }
 
 // trustedLabel reports whether the newest event adding label was by the merger or a maintainer.
-// Missing or truncated history, and a maintainer whose write access cannot be verified, fail closed.
+// Missing history, and a maintainer whose write access cannot be verified, fail closed. A history
+// past the page cap is forge.ErrEventsTruncated: who added the label last is unread.
 func (r *Reconciler) trustedLabel(ctx context.Context, rc *config.Repository, p forge.LabelledPull, label string) (bool, error) {
 	if !slices.Contains(p.Labels, label) {
 		return false, nil
 	}
 	evs, err := r.gh(ctx).LabelEvents(ctx, p.Number, label)
-	if errors.Is(err, forge.ErrEventsTruncated) {
-		return false, nil
-	}
 	if err != nil || len(evs) == 0 {
 		return false, err
 	}
-	by := evs[len(evs)-1].Actor
-	if forge.SameLogin(by, rc.Merge.MergerLogin) {
+	return r.trusted(ctx, rc, evs[len(evs)-1].Actor)
+}
+
+// trusted is whether by is the merger or a maintainer who can write to rc.
+func (r *Reconciler) trusted(ctx context.Context, rc *config.Repository, by string) (bool, error) {
+	if by != "" && forge.SameLogin(by, rc.Merge.MergerLogin) {
 		return true, nil
 	}
 	if !rc.IsMaintainer(by) {
@@ -346,21 +405,29 @@ func (r *Reconciler) trustedLabel(ctx context.Context, rc *config.Repository, p 
 	return true, nil
 }
 
+// trustedLabels are the pulls whose label is trusted, and those whose history cannot say: dropped,
+// one would hide a merge or its revert, and the ledger must never under-count.
 func (r *Reconciler) trustedLabels(ctx context.Context, rc *config.Repository, pulls []forge.LabelledPull, label string) ([]forge.LabelledPull, error) {
 	out := make([]forge.LabelledPull, 0, len(pulls))
 	for _, p := range pulls {
 		ok, err := r.trustedLabel(ctx, rc, p, label)
-		if err != nil {
+		truncated := errors.Is(err, forge.ErrEventsTruncated)
+		if err != nil && !truncated {
 			return nil, err
 		}
-		if ok {
+		if ok || truncated {
 			out = append(out, p)
 		}
 	}
 	return out, nil
 }
 
-// drill reports whether a revert PR is a maintainer-authorized drill (AM6).
+// drill reports whether a revert PR is a maintainer-authorized drill (AM6). One whose history cannot
+// say is a revert.
 func (r *Reconciler) drill(ctx context.Context, rc *config.Repository, p forge.LabelledPull) (bool, error) {
-	return r.trustedLabel(ctx, rc, p, DrillLabel)
+	ok, err := r.trustedLabel(ctx, rc, p, DrillLabel)
+	if errors.Is(err, forge.ErrEventsTruncated) {
+		return false, nil
+	}
+	return ok, err
 }

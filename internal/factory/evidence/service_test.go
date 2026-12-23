@@ -3,12 +3,15 @@
 package evidence
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -247,6 +250,41 @@ func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 		if other.Class != "docs-links" && other.Reason != "" {
 			t.Fatalf("only the demoted class carries a reason: %+v", other)
 		}
+	}
+}
+
+// A policy file maku cannot edit costs its policies their proposal, never the repository its report.
+func TestAFileWithAnotherLineBreakIsStillReported(t *testing.T) {
+	s := cutOver(&fakeSource{file: "# one\u2028# two\n" + boundFile, found: true}, time.Now)
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, c := range r.Classes {
+		if c.Proposal != nil {
+			t.Errorf("%s is proposed: %+v", c.Class, c.Proposal)
+		}
+		got[c.Class] = c.Unproposed
+	}
+	want := map[string]string{"docs-links": "unsupported_line_break", "revert": "unsupported_line_break", "docs": "not_shadow"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("reported %v, want %v", got, want)
+	}
+}
+
+// The same for a manifest that quotes such a character, from a check's name here.
+func TestAManifestWithAnotherLineBreakIsStillReported(t *testing.T) {
+	cfg := boundCfg()
+	cfg.Repositories[0].Bindings[0].HoldoutChecks = []string{"lint\u2028docs"}
+	s := service(&fakeSource{file: "factory: aws-0\n", found: true}, time.Now)
+	s.Cfg, s.Namespace = cfg, "factory"
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Classes) != 3 || r.Classes[0].Proposal != nil || r.Classes[0].Unproposed != "unsupported_line_break" {
+		t.Fatalf("%+v", r.Classes)
 	}
 }
 
@@ -1163,5 +1201,89 @@ func TestOnReadHearsGoodReadsOnly(t *testing.T) {
 	defer mu.Unlock()
 	if len(heard) != 1 || heard[0] != repo {
 		t.Fatalf("heard %v, want one good read of %s", heard, repo)
+	}
+}
+
+// The versions a Repository's status keeps count the decisions made under them after a restart: an
+// edited description hides none, a loosened policy starts again, an unknown version is said. An
+// entry whose class is not the one its hash names is no version: it could earn credit for a policy
+// looser than the one the decisions were made under.
+func TestEvidenceSurvivesARestartUnderAKnownVersion(t *testing.T) {
+	old := config.Class{Shadow: true, MaxModifiedLines: 40}
+	hash := config.ShortHash(config.ResolvedHash(old))
+	kept := []factoryv1.PolicyVersion{{Hash: hash, Class: mergepolicy.ClassJSON(config.Class{MaxModifiedLines: 40})}}
+	described, tighter, looser, live := old, old, old, old
+	described.Description, tighter.MaxModifiedLines, looser.MaxModifiedLines = "a better sentence", 10, 41
+	live.Live, live.Shadow, live.Description = true, false, "live now"
+	entry := func(hash, class string) []factoryv1.PolicyVersion {
+		return []factoryv1.PolicyVersion{{Hash: hash, Class: class}}
+	}
+	// A version of an earlier release, with a limit this one no longer reads.
+	const removed = `{"maxModifiedLines":40,"removedLimit":true}`
+	sum := sha256.Sum256([]byte("[" + removed + "]"))
+	removedHash := config.ShortHash(hex.EncodeToString(sum[:]))
+	for name, tc := range map[string]struct {
+		now             config.Class
+		made            string // the hash the decisions carry
+		versions        []factoryv1.PolicyVersion
+		agreed, unknown int
+	}{
+		"its description edited":       {described, hash, kept, 20, 0},
+		"tightened":                    {tighter, hash, kept, 20, 0},
+		"loosened":                     {looser, hash, kept, 0, 0},
+		"promoted, then edited":        {live, hash, kept, 20, 0},
+		"a version nobody kept":        {described, hash, nil, 0, 20},
+		"a version that is not read":   {described, hash, entry(hash, "{"), 0, 20},
+		"another class under its hash": {looser, hash, entry(hash, `{"maxModifiedLines":500}`), 0, 20},
+		"no limits under its hash":     {looser, hash, entry(hash, "{}"), 0, 20},
+		"null under its hash":          {looser, hash, entry(hash, "null"), 0, 20},
+		"no hash":                      {looser, "", entry("", "{}"), 0, 20},
+		"a limit since removed":        {described, removedHash, entry(removedHash, removed), 0, 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var prs []PR
+			for i := range 20 {
+				p := decisionPR(i+1, "Smana", "ogenki-agent-factory[bot]", tc.made, "shadow_would_arm", "")
+				p.MergedAt = time.Now().Add(-24 * time.Hour)
+				prs = append(prs, p)
+			}
+			cfg := serviceCfg()
+			cfg.Repositories[0].Classes = map[string]config.Class{"docs": tc.now}
+			s := service(&fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{"author:app/ogenki-agents": prs}}, time.Now)
+			s.Cfg = cfg
+			s.RepositoryStatus = func(_ context.Context, name string) (RepositoryStatusView, bool) {
+				return RepositoryStatusView{Status: factoryv1.RepositoryStatus{Classes: []factoryv1.BindingStatus{{Name: "docs", Versions: tc.versions}}}}, name == "cloud-native-ref"
+			}
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+				t.Fatal(err)
+			}
+			_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+			if e := m["docs"]; e.Clean != tc.agreed || e.Shadow.UnknownVersion != tc.unknown {
+				t.Fatalf("%d agreed, %d under an unknown version", e.Clean, e.Shadow.UnknownVersion)
+			}
+		})
+	}
+}
+
+// The entries a policy's status row cannot prove are said once per policy, without their content.
+func TestVersionsLogsWhatItSkipsOncePerPolicy(t *testing.T) {
+	good := mergepolicy.ClassJSON(config.Class{MaxModifiedLines: 40})
+	hash := config.ShortHash(config.ResolvedHash(config.Class{MaxModifiedLines: 40}))
+	bad := []factoryv1.PolicyVersion{{Hash: hash, Class: good}, {Hash: "abc", Class: `{"description":"private"}`}, {Hash: "def", Class: `{"maxModifiedLines":"private"}`}, {Class: "{}"}}
+	var logs bytes.Buffer
+	s := service(&fakeSource{}, time.Now)
+	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	s.RepositoryStatus = func(context.Context, string) (RepositoryStatusView, bool) {
+		return RepositoryStatusView{Status: factoryv1.RepositoryStatus{Classes: []factoryv1.BindingStatus{
+			{Name: "docs", Versions: bad}, {Name: "deps", Versions: bad[1:]}, {Name: "links", Versions: bad[:1]}}}}, true
+	}
+	cfg := serviceCfg()
+	got := s.versions(t.Context(), cfg, &cfg.Repositories[0])
+	if len(got["docs"]) != 1 || got["docs"][hash].MaxModifiedLines != 40 || len(got["deps"]) != 0 || len(got["links"]) != 1 {
+		t.Fatalf("kept %+v", got)
+	}
+	out := logs.String()
+	if strings.Count(out, "\n") != 2 || strings.Count(out, "class=docs") != 1 || strings.Count(out, "class=deps") != 1 || strings.Contains(out, "private") {
+		t.Fatalf("want one line for docs, one for deps, no content:\n%s", out)
 	}
 }

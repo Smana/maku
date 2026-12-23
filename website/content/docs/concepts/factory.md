@@ -234,7 +234,10 @@ reverts goes back to human review, whatever the config. Maintainers' merges of t
 the window, so clean ones lift it: a merge counts for the policy that decided the pull request (after an
 approval, the one that would have), and for none when no policy did. Each revert is announced on the control issue. The gauge
 `maku_factory_class_paused{repository,class}` reads 1 while the class is paused, refreshed at each
-decision and at each monitor pass of one of the class's merges.
+decision and at each monitor pass of one of the class's merges. A revert made with GitHub's
+**Revert** button counts too, once it is merged and while a line of its body still starts with
+`Reverts <owner>/<repository>#<n>`: the breaker looks for those every five minutes. If anyone but a
+maintainer or the merger App edits that body after the merge, the revert no longer counts.
 
 **Recovery.** With `merge.breaker.recoverAfter` set (0, the default, keeps the window rule
 alone), "the class resumes if the `recoverAfter` newest merges are all newer than the newest bad
@@ -245,7 +248,7 @@ trips the class again at once. `recoverAfter` must be below `window`: at `window
 merge leaves the window first. A monitored class whose `followUpWindow` is shorter than
 `revertWindow` counts a merge mature while a maintainer's `factory/revert` of it is still possible.
 Such a revert trips the class again once the breaker sees it: at once for a merge whose Task exists,
-after a restart for one known only from GitHub's labels, which are read once per process.
+within five minutes of the revert's own merge for one without.
 
 **Drills.** Two paths open a drill revert. For any merged pull request, whoever merged it, run
 `maku policy drill owner/name#PR`: the merger App opens a revert labelled `factory/drill` for a
@@ -256,7 +259,7 @@ answers them on one with a comment naming `maku policy drill`. The merger copies
 records `status.pullRequest.drill`: "the ledger does not count that revert". The ledger reads a
 revert pull request's `factory/drill` only when the label is still on it and its newest label event
 is the merger App's or a maintainer's; anyone else's label, or a truncated event list, counts the
-revert. "A `main_red` revert is never a drill": the factory never marks one, whatever labels the
+revert. A revert or merge label whose own event list is truncated counts as well. "A `main_red` revert is never a drill": the factory never marks one, whatever labels the
 reverted pull request carries. A drill is narrated as one: the reverted pull request is told the
 breaker does not count it, and the control issue gets a drill notice instead of the demotion one.
 `maku_factory_pr_outcomes_total{outcome="reverted"}` still counts it: the pull request was reverted.

@@ -312,7 +312,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       act.append(off);
       const b = el("button", "Ask an operator for an exception");
       b.type = "button";
-      b.onclick = () => exceptionForm(act, r.repository, c.class, r.minimum, ctx);
+      b.onclick = () => exceptionForm(act, r.repository, c.class, e.minimum, ctx);
       act.append(b);
     } else notPromotable();
   }

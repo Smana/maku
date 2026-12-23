@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -24,11 +26,30 @@ var (
 	ErrLiftUnsafe    = errors.New("the annotation would change more than the mode line's comment, or nothing")
 )
 
+// ErrLineBreak is a file with a character that ends a line for YAML and not for git: an edit made on
+// the line YAML counts would land on another policy.
+var ErrLineBreak = errors.New("the policy file holds a line break other than a line feed")
+
+var otherBreak = regexp.MustCompile(`\r(?:[^\n]|$)|[\x{85}\x{2028}\x{2029}]`)
+
+// lineBreaks refuses such a file, naming the first character and its line.
+func lineBreaks(file []byte) error {
+	at := otherBreak.FindIndex(file)
+	if at == nil {
+		return nil
+	}
+	c, _ := utf8.DecodeRune(file[at[0]:])
+	return fmt.Errorf("%w: %U on line %d", ErrLineBreak, c, 1+bytes.Count(file[:at[0]], []byte("\n")))
+}
+
 // Propose is file with class's mode changed from shadow to live and nothing else: the one-line
 // change a maintainer submits as their own pull request (MP1, MP14). The mode is the binding's
 // (B5). line is the 1-based line it changes. The result is parsed again, so
 // a proposal is always a valid file whose class is live.
 func Propose(file []byte, class string) (out []byte, line int, err error) {
+	if err := lineBreaks(file); err != nil {
+		return nil, 0, err
+	}
 	f, err := mergepolicy.Parse(file)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
@@ -83,6 +104,9 @@ func modeNode(file []byte, class string) (*yaml.Node, error) {
 // ProposeInManifest is a Repository manifest with class's binding mode changed from shadow to live
 // and nothing else (B5, central authority): the one-line change of repository-<name>.yaml.
 func ProposeInManifest(manifest []byte, class string) (out []byte, line int, err error) {
+	if err := lineBreaks(manifest); err != nil {
+		return nil, 0, err
+	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(manifest, &doc); err != nil || len(doc.Content) != 1 {
 		return nil, 0, ErrInvalidPolicy
@@ -116,7 +140,7 @@ func toLive(raw []byte, mode *yaml.Node) ([]byte, error) {
 	}
 	lines := bytes.SplitAfter(raw, []byte("\n"))
 	l := lines[mode.Line-1]
-	col := mode.Column - 1
+	col := offset(l, mode)
 	token := []byte("shadow")
 	if mode.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		col++ // the scalar's column is its opening quote's
@@ -126,6 +150,16 @@ func toLive(raw []byte, mode *yaml.Node) ([]byte, error) {
 	}
 	lines[mode.Line-1] = slices.Concat(l[:col], []byte("live"), l[col+len(token):])
 	return bytes.Join(lines, nil), nil
+}
+
+// offset is where n starts in its line l, in bytes: YAML counts a column in characters.
+func offset(l []byte, n *yaml.Node) int {
+	at := 0
+	for range n.Column - 1 {
+		_, size := utf8.DecodeRune(l[at:])
+		at += size
+	}
+	return at
 }
 
 // modeOf is class's binding mode in f, and whether f binds it.
@@ -173,6 +207,9 @@ const liftMark = "  # maku: live over relaxation "
 // one-line change. The result must parse to the very bindings file does, and differ from it, or it
 // is refused with ErrLiftUnsafe. line is the 1-based line it changes.
 func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, err error) {
+	if err := lineBreaks(file); err != nil {
+		return nil, 0, err
+	}
 	f, err := mergepolicy.Parse(file)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
@@ -196,11 +233,11 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 	l := lines[mode.Line-1]
 	text := bytes.TrimRight(l, "\r\n")
 	eol := l[len(text):]
-	end := mode.Column - 1 + len("live")
+	end := offset(l, mode) + len("live")
 	if mode.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		end += 2 // the scalar's column is its opening quote's
 	}
-	if end > len(text) {
+	if end > len(text) || !bytes.HasSuffix(bytes.TrimRight(text[:end], `"'`), []byte("live")) {
 		return nil, 0, ErrLiftUnsafe
 	}
 	code := text

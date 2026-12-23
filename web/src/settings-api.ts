@@ -107,6 +107,7 @@ export function trackRecordParts(e: Evidence): { text: string; title: string }[]
     { text: cleanCount(e), title: "Agreed decisions: shadow decisions merged unchanged, by a maintainer or after one approved that exact commit, toward the minimum needed to promote." },
     { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges of this policy that were reverted, followed up or regressed. One blocks promotion until a maintainer explains it." },
   ];
+  if (e.shadow.unknownVersion) parts.push({ text: `${e.shadow.unknownVersion} under an unknown version`, title: "Decisions that do not count: maku keeps up to 10 versions of a policy, and these were made under another." });
   if (e.immature > 0) parts.push({ text: `${e.immature} awaiting outcome`, title: "Merged, but still inside the monitor window: they neither count nor block yet." });
   if (e.pending > 0) parts.push({ text: `${e.pending} awaiting a verdict`, title: "Past the monitor window, with no verdict recorded yet." });
   if (e.agreement && e.outcome) {

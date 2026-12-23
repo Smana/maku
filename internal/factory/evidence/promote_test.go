@@ -86,6 +86,21 @@ func TestProposeEditsABindingsMode(t *testing.T) {
 	}
 }
 
+// YAML counts a column in characters, a file is edited in bytes: accents and emoji before the mode
+// move neither edit. One policy written so once failed its whole repository's report.
+func TestProposeAfterNonASCII(t *testing.T) {
+	const shadow = "factory: aws-0\nmergePolicies:\n  - {name: docs-links, holdoutChecks: ['Vérifier les liens 🔗'], mode: shadow}\n"
+	live := strings.Replace(shadow, "mode: shadow", "mode: live", 1)
+	got, line, err := Propose([]byte(shadow), "docs-links")
+	if err != nil || string(got) != live || line != 3 {
+		t.Fatalf("raise: line %d %v:\n%s", line, err, got)
+	}
+	got, _, err = ProposeLift([]byte(live), "docs-links", "0123456789abcdef")
+	if want := strings.TrimSuffix(live, "\n") + "  # maku: live over relaxation 0123456789ab\n"; err != nil || string(got) != want {
+		t.Fatalf("lift: %v:\n%s", err, got)
+	}
+}
+
 // RP7: a lift changes only the trailing comment of the class's mode: live line, to the maku
 // annotation; anything that would change more is refused.
 func TestProposeLift(t *testing.T) {
@@ -164,5 +179,38 @@ func TestModeLine(t *testing.T) {
 				t.Fatalf("line %d err %v, want %d %v", line, err, tc.line, tc.err)
 			}
 		})
+	}
+}
+
+// YAML ends a line at U+2028, U+2029, U+0085 and a lone carriage return too, an edit only at a line feed: a file that holds
+// one is refused, since its lines are not the ones YAML counts and the edit would land on another
+// policy.
+func TestProposeRefusesAnotherLineBreak(t *testing.T) {
+	for br, name := range map[string]string{"\u2028": "U+2028", "\u2029": "U+2029", "\u0085": "U+0085", "\r": "U+000D"} {
+		for where, file := range map[string]string{
+			"above two adjacent policies": "factory: aws-0\n# one" + br + "# two\nmergePolicies:\n  - {name: docs-a, mode: shadow}\n  - {name: docs-b, mode: shadow}\n",
+			"past the last line":          "factory: aws-0\n# one" + br + "# two" + br + "# three\nmergePolicies:\n  - {name: docs-a, mode: shadow}\n",
+			"below the policy":            "factory: aws-0\nmergePolicies: [{name: docs-a, mode: shadow}] # one" + br + "# two\n",
+		} {
+			refused := func(what string, out []byte, err error) {
+				t.Helper()
+				if !errors.Is(err, ErrLineBreak) || !strings.Contains(err.Error(), name+" on line 2") || out != nil {
+					t.Errorf("%s %s: %s: %v\n%s", name, where, what, err, out)
+				}
+			}
+			out, _, err := Propose([]byte(file), "docs-a")
+			refused("raise", out, err)
+			out, _, err = ProposeLift([]byte(strings.ReplaceAll(file, "mode: shadow", "mode: live")), "docs-a", "0123456789abcdef")
+			refused("lift", out, err)
+		}
+	}
+}
+
+// A file with Windows line endings is an ordinary one.
+func TestProposeKeepsWindowsLineEndings(t *testing.T) {
+	file := strings.ReplaceAll(policyFile, "\n", "\r\n")
+	got, line, err := Propose([]byte(file), "docs-links")
+	if want := strings.Replace(file, "mode: shadow   #", "mode: live   #", 1); err != nil || string(got) != want || line != 6 {
+		t.Fatalf("line %d %v: %q", line, err, got)
 	}
 }

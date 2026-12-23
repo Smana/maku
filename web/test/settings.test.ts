@@ -89,6 +89,7 @@ describe("settings and policy routes", () => {
 describe("evidence", () => {
   it("writes MP7's numbers as a track record in words, and blockers as actions", () => {
     expect(trackRecord(ev()).textContent).toBe("20 agreed (20 needed) · 0 wrong calls · 2 awaiting outcome · 1 awaiting a verdict · worst-case wrong-call rate ≤ 14 % · rollback drill done");
+    expect(trackRecord(ev({ shadow: { ...ev().shadow, unknownVersion: 3 } })).textContent).toContain("0 wrong calls · 3 under an unknown version · ");
     expect(blockerActions(ev({ clean: 19, bad: 2, blockers: ["below_minimum", "bad_outcome", "no_drill"] })))
       .toEqual(["needs 1 more decision you agree with", "2 wrong calls to explain", "run a rollback drill (factory/drill)"]);
     expect(blockerActions(ev({ blockers: [] }))).toEqual([]);

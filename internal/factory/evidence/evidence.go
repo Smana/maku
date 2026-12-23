@@ -64,9 +64,15 @@ type Approval struct {
 // Revert is a pull request titled "Revert", any state: GitHub's revert body or the merger's
 // factory/revert-of:#<n> label names what it reverts.
 type Revert struct {
-	Body   string  `json:"body"`
-	Labels []Label `json:"labels"`
-	State  string  `json:"state"`
+	Number   int       `json:"number"`
+	Body     string    `json:"body"`
+	Labels   []Label   `json:"labels"`
+	State    string    `json:"state"`
+	MergedAt time.Time `json:"mergedAt"`
+	// EditedAt and Editor are the last edit of Body: zero when nobody edited it, "" for an account
+	// that is gone.
+	EditedAt time.Time `json:"lastEditedAt"`
+	Editor   string    `json:"editor"`
 }
 
 // Logins are the factory App's full comment author, the merger App's merge actor, and the
@@ -110,25 +116,16 @@ var (
 	record      = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) files=([0-9]+|-)/([0-9]+) lines=([0-9]+|-)/([0-9]+) .*reviewer=([^ ]+) -->`)
 )
 
+// revertLine is the line GitHub's Revert button writes in the body. scripts/public-record.py reads the
+// same one: scripts/testdata/reverts/bodies.json holds the cases of both.
+var revertLine = regexp.MustCompile(`(?m)^ *Reverts ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)`)
+
 // targets are the pull requests r reverts.
 func (r Revert) targets(repo string) []int {
 	var out []int
-	prefix := "Reverts " + repo + "#"
-	for rest := r.Body; ; {
-		i := strings.Index(rest, prefix)
-		if i < 0 {
-			break
-		}
-		rest = rest[i+len(prefix):]
-		end := 0
-		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-			end++
-		}
-		if end > 0 {
-			if n, err := strconv.Atoi(rest[:end]); err == nil {
-				out = append(out, n)
-			}
-			rest = rest[end:]
+	for _, m := range revertLine.FindAllStringSubmatch(r.Body, -1) {
+		if n, err := strconv.Atoi(m[2]); err == nil && strings.EqualFold(m[1], repo) {
+			out = append(out, n)
 		}
 	}
 	for _, l := range r.Labels {
@@ -141,6 +138,13 @@ func (r Revert) targets(repo string) []int {
 
 func (r Revert) drill() bool {
 	return slices.ContainsFunc(r.Labels, func(l Label) bool { return l.Name == labelDrill })
+}
+
+// Reverted are the pull requests of repo a merged revert took back, drills aside: the breaker reads
+// GitHub's own reverts by the evidence's rule.
+func Reverted(reverts []Revert, repo string) map[int]bool {
+	merged := slices.DeleteFunc(slices.Clone(reverts), func(r Revert) bool { return r.State != "MERGED" })
+	return reverted(merged, repo, false)
 }
 
 // reverted are the pull requests an open or merged revert reverts, drills apart (AM6).
@@ -230,6 +234,9 @@ type ShadowTally struct {
 	// and those a human then merged unchanged at that head (the gate's too-strict side).
 	Refused                int `json:"refused"`
 	RefusedMergedUnchanged int `json:"refusedMergedUnchanged"`
+	// UnknownVersion is the would-merge decisions left out because the version of the policy they
+	// were made under is no longer known.
+	UnknownVersion int `json:"unknownVersion,omitempty"`
 	// ByGeneration splits MergedUnchanged and Changed by the policy generation each decision was
 	// made under (Q6): a bound class's records, newest generation first, then the ones made
 	// before the binding (no repogen=, PR13). The card shows it; Evaluate counts them all.
@@ -275,8 +282,8 @@ func Shadow(prs []PR, reverts []Revert, class, repo string, l Logins) ShadowTall
 	return shadow(prs, reverts, class, repo, l, policyVersion{})
 }
 
-// ShadowUnder counts only evidence earned under current or a tighter policy. known maps previously
-// observed resolved hashes to their classes; an unknown hash fails closed.
+// ShadowUnder counts only evidence earned under current or a version at least as loose. known maps
+// previously observed resolved hashes to their classes; an unknown hash fails closed.
 func ShadowUnder(prs []PR, reverts []Revert, class, repo string, current config.Class, known map[string]config.Class, l Logins) ShadowTally {
 	return shadow(prs, reverts, class, repo, l, policyVersion{current: current, known: known, check: true})
 }
@@ -287,19 +294,22 @@ type policyVersion struct {
 	check   bool
 }
 
-func (v policyVersion) allows(r *classRecord) bool {
+// allows is whether r was made under the current policy or a version at least as loose; unknown,
+// that the version it was made under is not known.
+func (v policyVersion) allows(r *classRecord) (ok, unknown bool) {
 	if !v.check {
-		return true
+		return true, false
 	}
 	h := r.resolvedHash()
-	if h == "" {
-		return false
+	if h != "" && h == config.ShortHash(config.ResolvedHash(v.current)) {
+		return true, false
 	}
-	if h == config.ShortHash(config.ResolvedHash(v.current)) {
-		return true
+	old, known := v.known[h]
+	if !known {
+		return false, true
 	}
-	old, ok := v.known[h]
-	return ok && mergepolicy.ClassChange(old, v.current).Kind != mergepolicy.KindRelaxation
+	old.Live, old.Shadow = v.current.Live, v.current.Shadow // the hash leaves the mode out, so does this
+	return mergepolicy.ClassChange(old, v.current).Kind != mergepolicy.KindRelaxation, false
 }
 
 func maintainerMerge(p PR, l Logins) bool {
@@ -364,11 +374,25 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 	gens := map[GenerationCount]*GenerationCount{}
 	for _, p := range prs {
 		t.strictness(p, class, l)
+		by := ""
+		if p.MergedBy != nil {
+			by = login(p.MergedBy.Login)
+		}
+		auto := by == login(l.Merger) && !approvedMerge(p, l)
+		theirs := by == login(l.Merger) || l.Maintainers == nil || maintainerMerge(p, l)
+		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
+		if !theirs && (!botMerged(p, l) || !maintainerApproved(p, l)) {
+			continue
+		}
 		rec := newestRecord(p, class, l.Factory)
 		var last Comment
 		var head, model, marker string
 		if rec != nil {
-			if rec.match[3] != "shadow" || rec.match[4] != "shadow_would_arm" || !version.allows(rec) {
+			if rec.match[3] != "shadow" || rec.match[4] != "shadow_would_arm" {
+				continue
+			}
+			if ok, unknown := version.allows(rec); !ok {
+				t.UnknownVersion += b2i(unknown)
 				continue
 			}
 			last, head, model, marker = rec.comment, rec.match[1], rec.match[9], rec.marker
@@ -390,14 +414,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 				model = m[9]
 			}
 		}
-		by := ""
-		if p.MergedBy != nil {
-			by = login(p.MergedBy.Login)
-		}
-		auto := by == login(l.Merger) && !approvedMerge(p, l)
-		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
-		approvedBot := botMerged(p, l) && maintainerApproved(p, l) && p.HeadRefOid == head
-		if by != login(l.Merger) && l.Maintainers != nil && !maintainerMerge(p, l) && !approvedBot {
+		if !theirs && p.HeadRefOid != head {
 			continue
 		}
 		t.Judged = append(t.Judged, p.Number)

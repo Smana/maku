@@ -36,7 +36,10 @@ type recordNode struct {
 		Body        string
 		MergedAt    *githubv4.DateTime
 		MergedBy    *actor
-		Labels      struct {
+		// The last edit of the body: a change of title is no edit.
+		LastEditedAt *githubv4.DateTime
+		Editor       *actor
+		Labels       struct {
 			Nodes    []struct{ Name string }
 			PageInfo struct{ HasNextPage bool }
 		} `graphql:"labels(first: 50)"`
@@ -143,13 +146,31 @@ func (g *GitHub) MergedRecords(ctx context.Context, filter string) ([]evidence.P
 
 // RevertRecords are the pull requests titled Revert, any state: the script's reverts_of.
 func (g *GitHub) RevertRecords(ctx context.Context) ([]evidence.Revert, error) {
-	nodes, err := g.search(ctx, fmt.Sprintf("repo:%s/%s is:pr Revert in:title", g.owner, g.name))
+	return g.reverts(ctx, "is:pr")
+}
+
+// MergedReverts are the merged pull requests titled Revert, which the breaker counts. RevertRecords'
+// bound covers open and closed ones too, and anyone can add those.
+func (g *GitHub) MergedReverts(ctx context.Context) ([]evidence.Revert, error) {
+	return g.reverts(ctx, "is:pr is:merged")
+}
+
+func (g *GitHub) reverts(ctx context.Context, state string) ([]evidence.Revert, error) {
+	nodes, err := g.search(ctx, fmt.Sprintf("repo:%s/%s %s Revert in:title", g.owner, g.name, state))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]evidence.Revert, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, evidence.Revert{Body: n.PullRequest.Body, State: n.PullRequest.State, Labels: labels(n)})
+		p := n.PullRequest
+		r := evidence.Revert{Number: p.Number, Body: p.Body, State: p.State, Labels: labels(n), Editor: p.Editor.login()}
+		if p.MergedAt != nil {
+			r.MergedAt = p.MergedAt.Time
+		}
+		if p.LastEditedAt != nil {
+			r.EditedAt = p.LastEditedAt.Time
+		}
+		out = append(out, r)
 	}
 	return out, nil
 }

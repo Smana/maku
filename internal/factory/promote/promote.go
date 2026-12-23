@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +36,15 @@ type Git interface {
 	CreatePR(ctx context.Context, base, head, title, body string, draft bool) (forge.PR, error)
 	PullRequestForBranch(ctx context.Context, branch string) (int, error)
 	PullRequest(ctx context.Context, number int) (forge.PR, error)
+}
+
+// PolicyGit is the GitOps repository's connection: a central promotion is cut at one commit and
+// looks for the policy's open pull request, never a closed one.
+type PolicyGit interface {
+	Git
+	ResolveRef(ctx context.Context, ref string) (string, error)
+	CreateBranchAt(ctx context.Context, branch, sha string) error
+	OpenPullRequests(ctx context.Context) ([]forge.PRSummary, error)
 }
 
 // Reverter is the merger's side of a drill: it opens the revert and labels it. A revert creates a
@@ -149,7 +159,7 @@ type Reports interface {
 type Service struct {
 	Cfg     config.Source
 	Reports Reports
-	Git     func(repository string) (Git, bool)
+	Git     func(repository string) (PolicyGit, bool)
 	// Merger is the repository's merger connection, which opens and labels a drill's revert.
 	Merger func(repository string) (Reverter, bool)
 	// Watch, Intents and Writer serve a repository-held class (classAuthority: repository): the
@@ -211,8 +221,9 @@ func (s *Service) class(ctx context.Context, repository, class string) (*config.
 	return cfg, c, rep, nil
 }
 
-// openCentral creates the one-line promotion PR on the GitOps repository, idempotently returning an
-// existing one for its branch, or the command to open it when gitops is not configured.
+// openCentral creates the one-line promotion PR on the GitOps repository, or returns the policy's
+// open one, or the command to open it when gitops is not configured. A closed one is over: the next
+// request opens another.
 func (s *Service) openCentral(ctx context.Context, repository, class string, minimum int) (Result, error) {
 	cfg, c, rep, err := s.class(ctx, repository, class)
 	if err != nil {
@@ -225,11 +236,10 @@ func (s *Service) openCentral(ctx context.Context, repository, class string, min
 	if err := notEligible(*c.Evidence, minimum); err != nil {
 		return Result{}, err
 	}
-	branch := branchName(repository, class)
 	if len(cfg.GitOps) == 0 {
-		body := bodyFor(cfg, repository, class, c, rep, *c.Proposal, nil)
-		return Result{Proposal: *c.Proposal, Command: fmt.Sprintf("gh pr create --repo %s --base main --head %s --title %q --body %q",
-			repository, branch, titleFor(repository, class), body)}, nil
+		return Result{Proposal: *c.Proposal, Command: fmt.Sprintf("gh pr create --repo %s --base main --head %s --title %s --body %s",
+			shellQuote(repository), shellQuote(branchName(repository, class)), shellQuote(titleFor(repository, class)),
+			shellQuote(bodyFor(cfg, repository, class, c, rep, *c.Proposal, nil)))}, nil
 	}
 	var target factoryv1.GitOps
 	if err := json.Unmarshal(cfg.GitOps, &target); err != nil {
@@ -246,7 +256,11 @@ func (s *Service) openCentral(ctx context.Context, repository, class string, min
 	if base == "" {
 		base = "main"
 	}
-	raw, blob, found, err := git.BranchFile(ctx, target.Path, base)
+	sha, err := git.ResolveRef(ctx, base)
+	if err != nil {
+		return Result{}, fmt.Errorf("read the GitOps branch: %w", err)
+	}
+	raw, blob, found, err := git.BranchFile(ctx, target.Path, sha)
 	if err != nil {
 		return Result{}, fmt.Errorf("read GitOps manifest: %w", err)
 	}
@@ -257,20 +271,30 @@ func (s *Service) openCentral(ctx context.Context, repository, class string, min
 	if err != nil {
 		return Result{}, err
 	}
+	branch := branchName(repository, class) + "-" + short(sha)
 	result := Result{Proposal: evidence.Proposal{Path: target.Path, File: string(updated), Line: line}, Branch: branch}
-	if n, err := git.PullRequestForBranch(ctx, branch); err != nil {
+	open, err := git.OpenPullRequests(ctx)
+	if err != nil {
 		return Result{}, err
-	} else if n > 0 {
-		pr, err := git.PullRequest(ctx, n)
-		result.PullRequest, result.PullRequestURL = n, pr.URL
-		return result, err
 	}
-	if err := git.CreateBranch(ctx, branch, base); err != nil && !errors.Is(err, forge.ErrBranchExists) {
+	for _, p := range open {
+		if p.BaseRef == base && !p.CrossRepository && promotes(p.HeadRef, repository, class) {
+			result.PullRequest, result.PullRequestURL, result.Branch = p.Number, p.URL, p.HeadRef
+			return result, nil
+		}
+	}
+	err = git.CreateBranchAt(ctx, branch, sha)
+	if errors.Is(err, forge.ErrBranchExists) { // a closed promotion's, or a call cut short: its pull request shows a person all it holds
+		raw, blob, _, err = git.BranchFile(ctx, target.Path, branch)
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	message := titleFor(repository, class)
-	if err := git.UpdateFile(ctx, target.Path, branch, message, updated, blob); err != nil {
-		return Result{}, err
+	if raw != string(updated) {
+		if err := git.UpdateFile(ctx, target.Path, branch, message, updated, blob); err != nil {
+			return Result{}, err
+		}
 	}
 	pr, err := git.CreatePR(ctx, base, branch, message, bodyFor(cfg, repository, class, c, rep, *c.Proposal, nil), false)
 	if err != nil {
@@ -738,9 +762,22 @@ func proposalFor(raw, repository, class string) ([]byte, int, error) {
 	return evidence.Propose(data, class)
 }
 
+// branchName is a central promotion's branch without its base commit's sha7, which openCentral adds.
 func branchName(repository, class string) string {
 	return "factory/promote-" + strings.ReplaceAll(repository, "/", "-") + "-" + class
 }
+
+var sha7 = regexp.MustCompile(`^-[0-9a-f]{7}$`)
+
+// promotes reports whether branch is a central promotion of class, from any base commit, or from
+// before branches carried one.
+func promotes(branch, repository, class string) bool {
+	rest, ok := strings.CutPrefix(branch, branchName(repository, class))
+	return ok && (rest == "" || sha7.MatchString(rest))
+}
+
+// shellQuote is s as one word of a shell command.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func titleFor(repository, class string) string {
 	return fmt.Sprintf("Promote %s to live in %s", class, repository)

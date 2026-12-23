@@ -1734,9 +1734,14 @@ func (r *Reconciler) mergeGreenRevert(ctx context.Context, cfg *config.Config, t
 // hash. Maintainers' merges of a demoted class refill the window, so clean ones lift it. The
 // merges are the Tasks' united with GitHub's labelled ones (v2 D1), so a rebuild that lost every
 // Task still reads a demoted class as demoted. Only auto-merges carry a label: maintainers' merges
-// before a rebuild are not on GitHub's side, which can only keep a class demoted longer.
+// before a rebuild are not on GitHub's side, which can only keep a class demoted longer. A revert
+// made with GitHub's Revert button counts as the factory's own does.
 func (r *Reconciler) paused(ctx context.Context, cfg *config.Config, rc *config.Repository, class string) (bool, error) {
 	gh, err := r.githubLedger(ctx, rc)
+	if err != nil {
+		return false, err
+	}
+	native, err := r.nativeReverts(ctx, rc)
 	if err != nil {
 		return false, err
 	}
@@ -1762,6 +1767,7 @@ func (r *Reconciler) paused(ctx context.Context, cfg *config.Config, rc *config.
 	merges, ripe := uniteMerges(tasks, gh[class]), maturity(rc, class)
 	for i := range merges { // on the united view, so GitHub's merge time decides (AM7)
 		merges[i].Mature = r.Now().Sub(merges[i].At) > ripe
+		merges[i].Reverted = merges[i].Reverted || native[merges[i].Number]
 	}
 	demoted, _ := Demoted(merges, rc.Merge.Breaker)
 	// AM9: at once, not after the write: a gauge holds the latest verdict, so a retried pass that

@@ -20,6 +20,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -89,6 +90,89 @@ func TestADrillRevertDoesNotTripTheBreaker(t *testing.T) {
 				t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
 			}
 		})
+	}
+}
+
+// GitHub's Revert button puts no factory label on its pull request: merged, it counts for the
+// breaker as the factory's own does, found by its body, a maintainer's drill aside.
+func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
+	const body = "Reverts Smana/cloud-native-ref#9"
+	merged := now.Add(-47 * time.Hour)
+	edited := func(by string, at time.Time) evidence.Revert {
+		return evidence.Revert{Body: body, State: "MERGED", MergedAt: merged, EditedAt: at, Editor: by}
+	}
+	drill := []evidence.Label{{Name: DrillLabel}}
+	for _, tc := range []struct {
+		name      string
+		revert    evidence.Revert
+		drilledBy string // who added factory/drill to it
+		truncated bool
+		paused    bool
+	}{
+		{name: "merged", revert: evidence.Revert{Body: body, State: "MERGED"}, paused: true},
+		{name: "the repository in another case", revert: evidence.Revert{Body: "Reverts smana/Cloud-Native-Ref#9", State: "MERGED"}, paused: true},
+		{name: "a sentence that says it never does", revert: evidence.Revert{Body: "this never " + body, State: "MERGED"}},
+		{name: "edited by its author before the merge", revert: edited("mallory", merged.Add(-time.Minute)), paused: true},
+		{name: "edited by its author after the merge", revert: edited("mallory", merged.Add(time.Minute))},
+		{name: "edited after the merge by a deleted account", revert: edited("", merged.Add(time.Minute))},
+		{name: "edited after the merge by a maintainer", revert: edited("Smana", merged.Add(time.Minute)), paused: true},
+		{name: "edited after the merge by the merger", revert: edited("ogenki-agent-merger[bot]", merged.Add(time.Minute)), paused: true},
+		{name: "still open", revert: evidence.Revert{Body: body, State: "OPEN"}},
+		{name: "closed unmerged", revert: evidence.Revert{Body: body, State: "CLOSED"}},
+		{name: "of another pull request", revert: evidence.Revert{Body: "Reverts Smana/cloud-native-ref#91", State: "MERGED"}},
+		{name: "of another repository's", revert: evidence.Revert{Body: "Reverts Smana/other#9", State: "MERGED"}},
+		{name: "a revert-of label anyone added", revert: evidence.Revert{State: "MERGED", Labels: []evidence.Label{{Name: RevertOfLabel(9)}}}},
+		{name: "a maintainer's drill", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana"},
+		{name: "a drill label anyone added", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "mallory", paused: true},
+		{name: "a drill label whose history is too long", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana", truncated: true, paused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			g.f.SetChecks(12, green("SUCCESS"))
+			g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
+			tc.revert.Number = 30
+			g.f.SetReverts(tc.revert)
+			g.f.SetEvents(30, forge.LabelEvent{Actor: tc.drilledBy, Label: DrillLabel, At: now.Add(-47 * time.Hour)})
+			if tc.truncated {
+				g.f.SetEventsTruncated(30)
+			}
+			got := g.reconcile(t, "3buqdlot", 1)
+			if paused := got.Status.Reason == "class_paused"; paused != tc.paused || (!paused && got.Status.Phase != v1alpha1.PhaseAutoMerging) {
+				t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+			}
+		})
+	}
+}
+
+// The labelled ledger is read once per process; a revert made since is on no Task, so the breaker
+// reads GitHub's own again.
+func TestGitHubsOwnRevertIsSeenWhileTheFactoryRuns(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
+	cfg := g.r.Cfg.Current()
+	for _, step := range []struct {
+		at     time.Duration
+		paused bool
+	}{{0, false}, {4 * time.Minute, false}, {5 * time.Minute, true}} {
+		g.r.Now = func() time.Time { return now.Add(step.at) }
+		got, err := g.r.paused(t.Context(), cfg, &cfg.Repositories[0], "docs-links")
+		if err != nil || got != step.paused {
+			t.Fatalf("after %s: paused %v %v", step.at, got, err)
+		}
+		g.f.SetReverts(evidence.Revert{Number: 30, Body: "Reverts Smana/cloud-native-ref#9", State: "MERGED"})
+	}
+}
+
+// Nobody can say who added a label last once its history is past the page cap: the revert it marks
+// counts, since a revert dropped is a breaker that does not trip.
+func TestATruncatedLabelHistoryHidesNoRevert(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	g.f.SetChecks(12, green("SUCCESS"))
+	g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
+	g.f.SetPR(forge.PR{Number: 30, State: "MERGED", MergedAt: now.Add(-47 * time.Hour), Labels: []string{RevertOfLabel(9)}})
+	g.f.SetEventsTruncated(30)
+	if got := g.reconcile(t, "3buqdlot", 1); got.Status.Reason != "class_paused" {
+		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
 	}
 }
 
@@ -540,5 +624,27 @@ func TestLedgerLabelsNeedATrustedLabeller(t *testing.T) {
 				t.Fatalf("trusted = %v, %v; want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// Reverts the breaker cannot read in full hand the task to a person, instead of trying again forever.
+func TestRevertsPastTheirBoundHandTheTaskOff(t *testing.T) {
+	for _, err := range []error{forge.ErrRecordsTruncated, forge.ErrLabelsTruncated} {
+		g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+		g.f.SetChecks(12, green("SUCCESS"))
+		g.f.SetRevertsError(err)
+		if got := g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAwaitingHuman || got.Status.Reason != "ledger_truncated" {
+			t.Errorf("%v: %s %s", err, got.Status.Phase, got.Status.Reason)
+		}
+	}
+}
+
+// A deleted account has no login, and neither has a merger that is not configured: they are not one.
+func TestADeletedAccountIsNotAnUnsetMerger(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	rc := g.r.Cfg.Current().Repositories[0]
+	rc.Merge.MergerLogin = ""
+	if ok, err := g.r.trusted(t.Context(), &rc, ""); ok || err != nil {
+		t.Fatalf("trusted %v %v", ok, err)
 	}
 }

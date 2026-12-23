@@ -79,7 +79,8 @@ type ClassReport struct {
 	// Evidence is nil while it is being read: the class was never read, or was added since.
 	Evidence *Evidence `json:"evidence,omitempty"`
 	Proposal *Proposal `json:"proposal,omitempty"`
-	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy, relaxed.
+	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy, relaxed,
+	// lift_refused, unsupported_line_break.
 	Unproposed string `json:"unproposed,omitempty"`
 	// Meaning is the sentence of the class as this repository serves it: what it merges, what
 	// checks its meaning (correctness signals CS7). Nil for a class the factory's config does not
@@ -278,8 +279,8 @@ type head struct {
 type entry struct {
 	head    head
 	classes map[string]Evidence
-	// resolved remembers each policy generation observed by this process, by its short hash. It lets
-	// a later read compare old evidence structurally; unknown generations never count.
+	// resolved remembers each policy version observed by this process, by its short hash, beside the
+	// ones the Repository's status keeps (versions): a repository with no object has only these.
 	resolved map[string]map[string]config.Class
 	at       time.Time // the last good read of classes
 	// evaluated is the SHA-256 of the policy file classes were read against.
@@ -637,9 +638,12 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)
 	cs := s.classes(cfg, rc, file)
 	known := make(map[string]map[string]config.Class, len(cs))
+	kept := s.versions(ctx, cfg, rc)
 	s.mu.Lock()
 	for _, c := range cs {
-		known[c.name] = maps.Clone(s.entry(rc.Name).resolved[c.name])
+		known[c.name] = map[string]config.Class{}
+		maps.Copy(known[c.name], kept[c.name])
+		maps.Copy(known[c.name], s.entry(rc.Name).resolved[c.name])
 	}
 	s.mu.Unlock()
 	out := make([]Evidence, len(cs))
@@ -703,6 +707,11 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 	if s.Demoted != nil && cfg.RepositoryAuthoritative(rc) {
 		demoted = s.Demoted(rc.Name)
 	}
+	// A file maku cannot edit costs a policy its proposal, never the repository its report.
+	lineBreak := func(cr *ClassReport, err error) {
+		s.log().WarnContext(ctx, "policy not proposed", "repository", rc.Name, "class", cr.Class, "error", err)
+		cr.Unproposed = "unsupported_line_break"
+	}
 	for _, c := range s.classes(cfg, rc, file) {
 		cr := ClassReport{Class: c.name, Source: c.source, Mode: c.mode, Meaning: meaning.OfRepository(rc, c.name)}
 		if e, ok := classes[c.name]; ok {
@@ -717,6 +726,10 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			// B5, central authority: the binding's mode, in the Repository manifest a GitOps pull
 			// request changes.
 			out, line, err := ProposeInManifest([]byte(r.RepositoryManifest), c.name)
+			if errors.Is(err, ErrLineBreak) {
+				lineBreak(&cr, err)
+				break
+			}
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
@@ -737,6 +750,10 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			cr.Unproposed = "not_shadow"
 		default:
 			out, line, err := Propose(h.body, c.name)
+			if errors.Is(err, ErrLineBreak) {
+				lineBreak(&cr, err)
+				break
+			}
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
@@ -747,17 +764,52 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 	return r, nil
 }
 
+// objectName is the name of rc's Repository object.
+func objectName(cfg *config.Config, rc *config.Repository) string {
+	if name := cfg.Generations.Repos[strings.ToLower(rc.Name)].RepositoryName; name != "" {
+		return name
+	}
+	names := make([]string, len(cfg.Repositories))
+	for i, x := range cfg.Repositories {
+		names[i] = x.Name
+	}
+	return resources.ObjectName(rc.Name, names)
+}
+
+// versions are the policy versions rc's Repository status keeps, by policy and short hash. One whose
+// class does not parse, or is not the class its hash names, is left out and its decisions do not
+// count: read as it stands, it could be looser than the version they were made under. So a release
+// that changes the hash of an unchanged class hides the evidence made before it: that fails closed.
+func (s *Service) versions(ctx context.Context, cfg *config.Config, rc *config.Repository) map[string]map[string]config.Class {
+	if s.RepositoryStatus == nil {
+		return nil
+	}
+	st, ok := s.RepositoryStatus(ctx, objectName(cfg, rc))
+	if !ok {
+		return nil
+	}
+	out := map[string]map[string]config.Class{}
+	for _, b := range st.Status.Classes {
+		out[b.Name] = map[string]config.Class{}
+		skipped := 0
+		for _, v := range b.Versions {
+			cl, err := mergepolicy.ParseClass(v.Class)
+			if err != nil || v.Hash != config.ShortHash(config.ResolvedHash(cl)) {
+				skipped++
+				continue
+			}
+			out[b.Name][v.Hash] = cl
+		}
+		if skipped > 0 {
+			s.log().WarnContext(ctx, "policy versions skipped: the class does not match its hash", "repository", rc.Name, "class", b.Name, "skipped", skipped)
+		}
+	}
+	return out
+}
+
 // bound fills a bound repository's report (B16): its Repository manifest, its status and bindings.
 func (s *Service) bound(ctx context.Context, cfg *config.Config, rc *config.Repository, r *Report) error {
-	g := cfg.Generations.Repos[strings.ToLower(rc.Name)]
-	name := g.RepositoryName
-	if name == "" {
-		names := make([]string, len(cfg.Repositories))
-		for i, x := range cfg.Repositories {
-			names[i] = x.Name
-		}
-		name = resources.ObjectName(rc.Name, names)
-	}
+	g, name := cfg.Generations.Repos[strings.ToLower(rc.Name)], objectName(cfg, rc)
 	m, err := resources.RepositoryManifest(name, s.Namespace, repositorySpec(cfg, rc))
 	if err != nil {
 		return fmt.Errorf("evidence: repository manifest: %w", err)

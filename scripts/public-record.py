@@ -30,6 +30,8 @@ RECORD = re.compile(r"agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+)
 WOULD_ARM = re.compile(r"event=would-arm-[0-9]+ head=([0-9a-f]+)")
 WOULD_CLASS = re.compile(r"would auto-merge: `([a-z0-9-]+)`")
 VERDICT = re.compile(r"event=monitor-[0-9]+ verdict=([a-z]+)")
+# As revertLine in internal/factory/evidence: scripts/testdata/reverts/bodies.json holds the cases of both.
+REVERT_LINE = re.compile(r"^ *Reverts ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)", re.M)
 REVERT_OF = "factory/revert-of:#"
 FOLLOW_UP_OF = "factory/follow-up-of:#"
 REGRESSION = "factory/monitor:regression"
@@ -150,6 +152,11 @@ def read(repo, src):
     return pulls, by_number, people
 
 
+def reverts(body, repo):
+    """The pull requests a body reverts, on the line GitHub's Revert button writes."""
+    return [int(n) for name, n in REVERT_LINE.findall(body or "") if name.lower() == repo.lower()]
+
+
 def summarise(repo, pulls, by_number, people, src):
     prs = {p["number"]: p for p in pulls}
     written = [p for p in pulls if p["user"]["login"] == src["agents"]]
@@ -160,7 +167,7 @@ def summarise(repo, pulls, by_number, people, src):
             continue
         targets = [int(name[len(REVERT_OF):]) for name in labels(p) if name.startswith(REVERT_OF)]
         if "revert" in p.get("title", "").lower():
-            targets += map(int, re.findall(rf"Reverts {re.escape(repo)}#([0-9]+)", p.get("body") or ""))
+            targets += reverts(p.get("body"), repo)
         (drilled if p["number"] in drills else reverted).update(targets)
     followed = {int(name[len(FOLLOW_UP_OF):]) for p in pulls if p["merged_at"]
                 for name in labels(p) if name.startswith(FOLLOW_UP_OF)}

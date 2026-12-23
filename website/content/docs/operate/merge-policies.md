@@ -64,9 +64,11 @@ relaxed version is not enough while it stays looser than the one served live.
 `maku policy promote <policy> --repository owner/name`) opens a one-line pull request on the
 repository. It changes only the comment on the policy's `mode: live` line, to
 `# maku: live over relaxation <hash>`. Once a maintainer merges it unchanged, the factory recognises
-the merge and lifts the demotion within one fence read. The usual evidence gate applies. For a lift,
-decisions recorded under a policy at least as tight as the relaxed one count, so a demoted class
-does not start from zero.
+the merge and lifts the demotion within one fence read. The usual evidence gate applies: only
+decisions made under a version at least as loose as the relaxed one count. The factory forgets a
+policy's earlier versions when the policy leaves the repository's status (its file deleted, its binding
+removed), so after the next restart the decisions made under them no longer count, even if you add
+the policy back.
 
 | Change | Result |
 |---|---|

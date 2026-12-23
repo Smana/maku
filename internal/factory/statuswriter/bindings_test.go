@@ -4,7 +4,7 @@ package statuswriter
 
 import (
 	"fmt"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -269,7 +269,8 @@ func TestDesiredKeepsTheRowsItCannotReplace(t *testing.T) {
 	stored.Status.Classes = []v1alpha1.BindingStatus{
 		{Name: "docs", Mode: "live", ServedMode: "live", Accepted: true, LiveClass: `{"live":true}`, LastDecision: "arm:ok", LastDecisionAt: &at},
 		{Name: "links", Mode: "live", ServedMode: "shadow", Accepted: true, Reason: "relaxed", Message: "why", DemotedHash: "abc", LiveClass: `{"live":true}`},
-		{Name: "small", Mode: "shadow", ServedMode: "shadow", Accepted: true},
+		{Name: "small", Mode: "shadow", ServedMode: "shadow", Accepted: true,
+			Versions: []v1alpha1.PolicyVersion{{Hash: "abc", Class: `{"maxModifiedLines":10}`, FirstSeen: now}}},
 	}
 	stored.Status.Promotions = []v1alpha1.PromotionIntent{{Class: "gone", State: v1alpha1.PromotionRecognized}}
 	own := config.Repository{Name: repo, ClassAuthority: config.ClassAuthorityRepository, Classes: map[string]config.Class{"docs": {Shadow: true}}}
@@ -303,8 +304,9 @@ func TestDesiredKeepsTheRowsItCannotReplace(t *testing.T) {
 				want.ServedMode, want.LastDecision, want.LastDecisionAt = config.ModeDisabled, "", nil
 				if b.Name == "docs" {
 					want.ServedMode = tc.docs
+					b.Versions = nil // the version served now is TestVersionsWith's
 				}
-				if b != want {
+				if !reflect.DeepEqual(b, want) {
 					t.Errorf("got %+v, want %+v", b, want)
 				}
 			}
@@ -341,7 +343,10 @@ func TestDesiredRowsOfASettledFile(t *testing.T) {
 		{Name: "raised", Mode: "live", ServedMode: "shadow", Accepted: true, Reason: "relaxed", Message: "never served live", DemotedHash: "abc"},
 		{Name: "gone", Mode: "disabled", ServedMode: "disabled", Accepted: true},
 	}
-	if !slices.Equal(st.Classes, want) || st.ClassCount != 2 {
+	for i := range st.Classes {
+		st.Classes[i].Versions = nil // TestVersionsWith's
+	}
+	if !reflect.DeepEqual(st.Classes, want) || st.ClassCount != 2 {
 		t.Fatalf("count %d, got %+v\nwant %+v", st.ClassCount, st.Classes, want)
 	}
 }
@@ -379,4 +384,49 @@ func repoSpec(repos []v1alpha1.Repository, name string) string {
 		}
 	}
 	return ""
+}
+
+// A row keeps the last versions of its policy, the served one last: a mode flip or an unchanged
+// policy adds none, an edit undone moves its version back, and the oldest go first.
+func TestVersionsWith(t *testing.T) {
+	at := func(n int) metav1.Time { return metav1.NewTime(now.Add(time.Duration(n) * time.Hour)) }
+	class := func(lines int, live bool) map[string]config.Class {
+		return map[string]config.Class{"docs": {Live: live, Shadow: !live, MaxModifiedLines: lines}}
+	}
+	lines := func(vs []v1alpha1.PolicyVersion) string {
+		var out []string
+		for _, v := range vs {
+			cl, err := mergepolicy.ParseClass(v.Class)
+			if err != nil || cl.Live || cl.Shadow || v.Hash != config.ShortHash(config.ResolvedHash(cl)) {
+				t.Fatalf("%+v %v", v, err)
+			}
+			out = append(out, fmt.Sprintf("%d@%d", cl.MaxModifiedLines, int(v.FirstSeen.Sub(now.Time).Hours())))
+		}
+		return strings.Join(out, " ")
+	}
+	vs := versionsWith(nil, class(10, false), "docs", at(0))
+	vs = versionsWith(vs, class(10, true), "docs", at(1)) // promoted: the same version
+	vs = versionsWith(vs, class(20, true), "docs", at(2))
+	if got := lines(vs); got != "10@0 20@2" {
+		t.Fatal(got)
+	}
+	if got := lines(versionsWith(vs, class(10, true), "docs", at(3))); got != "20@2 10@0" {
+		t.Fatalf("an edit undone: %s", got)
+	}
+	if got := lines(versionsWith(vs, nil, "docs", at(3))); got != "10@0 20@2" {
+		t.Fatalf("a policy that serves nothing: %s", got)
+	}
+	for i := 3; i <= 12; i++ {
+		vs = versionsWith(vs, class(10*i, false), "docs", at(i))
+	}
+	if got := lines(vs); len(vs) != maxVersions || !strings.HasPrefix(got, "30@3 ") || !strings.HasSuffix(got, " 120@12") {
+		t.Fatal(got)
+	}
+	long := class(1, false)
+	cl := long["docs"]
+	cl.Description = strings.Repeat("x", maxVersionBytes-100)
+	long["docs"] = cl
+	if got := versionsWith(vs, long, "docs", at(13)); len(got) >= maxVersions || got[len(got)-1].FirstSeen != at(13) {
+		t.Fatalf("%d versions kept beside a long one", len(got))
+	}
 }
