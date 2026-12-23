@@ -700,13 +700,14 @@ When a pull request touches only `website/content/guide.md` within 20 lines and 
 
 `maku policy diff` proves a change structural, policy by policy (`mergepolicy.Structural`), on the
 resolved classes. A tightening is bounded on every row by the old policy: fewer allowed paths, more
-denied ones, a wider approval subset, lower caps, more evidence, a lower mode. Anything else,
-including a rewritten pattern, is a relaxation.
+denied ones, a wider approval subset, lower caps, more evidence, more required stages, a lower mode.
+Anything else, including a rewritten pattern, is a relaxation. Only the `description` is not compared.
 
 | Change to the `docs-broad` binding above | Verdict | Why, as printed |
 |---|---|---|
 | `maxModifiedLines: 100`, `protectedFiles` adds `'^docs/runbooks/'` | `tightening` | |
 | `allowedFiles` gains `'^docs/.+\.svg$'` | `relaxation` | `allowedFiles broadened or rewritten` |
+| The policy's `requires` loses `tests`, or its `evidence` goes from `standard` to `low` | `relaxation` | `requires narrowed`, `evidence lowered` |
 | A new binding | `relaxation` | `the class is new` (a new binding in `mode: disabled` is a tightening) |
 | A removed binding | `tightening` | |
 

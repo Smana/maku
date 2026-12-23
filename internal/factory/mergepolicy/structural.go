@@ -144,6 +144,8 @@ func looser(n, o config.Class) []string {
 	add(o.RequiredLabel == "" || n.RequiredLabel == o.RequiredLabel, "requiredLabel changed or removed")
 	add(o.Oracle == nil || jsonOf(n.Oracle) == jsonOf(o.Oracle), "oracle changed or removed")
 	add(o.Monitor == nil || jsonOf(n.Monitor) == jsonOf(o.Monitor), "monitor changed or removed: its evidence")
+	add(superset(n.Requires, o.Requires), "requires narrowed")
+	add(o.Evidence == config.EvidenceLow || n.Evidence != config.EvidenceLow, "evidence lowered")
 	return why
 }
 
