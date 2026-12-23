@@ -1013,6 +1013,21 @@ func hints() map[string]string {
 	}
 }
 
+// planMissingCause is why a plan-first task's last planning run left no plan.
+func planMissingCause(t *v1alpha1.Task) string {
+	end := ""
+	if n := len(t.Status.Runs); n > 0 {
+		end = t.Status.Runs[n-1].Reason
+	}
+	switch end {
+	case "budget-run":
+		return "the planning agent ran out of budget"
+	case envelope.EndBudgetCalls:
+		return "the planning agent reached its tool-call limit"
+	}
+	return "the planning agent finished without handing off a plan"
+}
+
 // deeperOffered: the task's workflow offers a deeper one and the task has not stepped up yet, so
 // /factory retry deeper would run (D20.4); on the top of its ladder it is a silent no-op.
 func deeperOffered(t *v1alpha1.Task) bool {
@@ -1056,6 +1071,9 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 	var b strings.Builder
 	fmt.Fprintf(&b, "Agent factory task `%s` %s", t.Name, headlines()[phase])
 	why := Reason(reason)
+	if reason == "plan_missing" {
+		why = "no plan was produced: " + planMissingCause(t) + ", so no code was written"
+	}
 	if reason == "budget-person" && strings.HasPrefix(payer, "system:") {
 		why = strings.Replace(why, "the person", "the principal", 1) // a sponsored principal pays, not a person
 	}

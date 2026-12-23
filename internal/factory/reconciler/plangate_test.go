@@ -286,3 +286,111 @@ func TestClassRequiringPlanMakesTaskPlanFirst(t *testing.T) {
 		t.Fatalf("expected plan gate after scoper, got %s/%s", tk.Status.Phase, tk.Status.Reason)
 	}
 }
+
+// infraNeedsPlan makes a rig's repository hold a class that requires a plan, and its task of it: plan-first
+// by policy, not by label.
+func infraNeedsPlan(t *testing.T) (*rig, *v1alpha1.Task) {
+	t.Helper()
+	tk := issueTask("3buqdlot", 7, "# Update infra\n\n## Acceptance check\n`task check` passes.")
+	tk.Spec.Intake = &v1alpha1.TaskIntake{Class: "infra", Login: "Smana"}
+	g := shippedRig(t, tk)
+	g.r.Cfg.Current().Defaults.PredictedClass = "infra"
+	g.r.Cfg.Current().Repositories[0].Classes["infra"] = config.Class{Live: true,
+		AllowedFiles: []string{`^infrastructure/.*$`}, Requires: []string{"plan"}}
+	return g, tk
+}
+
+// implementers counts the claims of the runs that write code.
+func implementers(g *rig) int {
+	n := 0
+	for _, s := range g.runs.specs {
+		if s.Role == "implementer" || s.Role == "tester" {
+			n++
+		}
+	}
+	return n
+}
+
+// A plan-first task whose planning run leaves no plan stops and says why: no code before an approved plan.
+func TestAPlanFirstTaskWithoutAPlanStops(t *testing.T) {
+	rigs := map[string]func(*testing.T) (*rig, *v1alpha1.Task){
+		"labelled plan-first": func(t *testing.T) (*rig, *v1alpha1.Task) { return planGateRig(t, "alice") },
+		"a class requires it": infraNeedsPlan,
+	}
+	for name, c := range map[string]struct{ phase, reason, says, outcome string }{
+		"its run budget":       {"BudgetExhausted", "budget-run", "the planning agent ran out of budget", "budget"},
+		"its tool-call limit":  {"Failed", "budget_calls", "the planning agent reached its tool-call limit", "budget_calls"},
+		"finished, no handoff": {"Succeeded", "agent_finished", "the planning agent finished without handing off a plan", "missing"},
+	} {
+		for from, rigOf := range rigs {
+			t.Run(from+", "+name, func(t *testing.T) {
+				g, _ := rigOf(t)
+				g.reconcile(t, "3buqdlot", 3)
+				tk := endScoper(t, g, c.phase, c.reason)
+				if tk.Status.Phase != v1alpha1.PhaseEscalated || tk.Status.Reason != ReasonPlanMissing {
+					t.Fatalf("got %s/%s, want Escalated/plan_missing", tk.Status.Phase, tk.Status.Reason)
+				}
+				if tk = g.reconcile(t, "3buqdlot", 2); implementers(g) != 0 || tk.Status.Phase != v1alpha1.PhaseEscalated {
+					t.Fatalf("code started with no plan: %s, runs %+v", tk.Status.Phase, tk.Status.Runs)
+				}
+				said := strings.Join(eventCommentBodies(g.f, 7), "\n")
+				if !strings.Contains(said, "no plan was produced: "+c.says) || !strings.Contains(said, "`/factory retry`") {
+					t.Fatalf("the issue is not told why, or what next:\n%s", said)
+				}
+				if !slices.ContainsFunc(g.metrics.recorded, func(m string) bool {
+					return strings.HasPrefix(m, "scoper ") && strings.HasSuffix(m, " "+c.outcome)
+				}) {
+					t.Fatalf("outcome %s not counted: %v", c.outcome, g.metrics.recorded)
+				}
+			})
+		}
+	}
+}
+
+func TestWhoOwesAPlan(t *testing.T) {
+	planFirst := func(edit func(*v1alpha1.Task)) *v1alpha1.Task {
+		tk := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Outcome: config.OutcomePlanFirst, ScopeMode: string(config.ScopeScoper)}}
+		edit(tk)
+		return tk
+	}
+	for name, c := range map[string]struct {
+		task *v1alpha1.Task
+		want bool
+	}{
+		"plan-first":                   {planFirst(func(*v1alpha1.Task) {}), true},
+		"a revised plan":               {planFirst(func(tk *v1alpha1.Task) { tk.Status.Plan = &v1alpha1.PlanGateStatus{State: PlanRevised} }), true},
+		"an approved plan":             {planFirst(func(tk *v1alpha1.Task) { tk.Status.Plan = &v1alpha1.PlanGateStatus{State: PlanApproved} }), false},
+		"a part, its scope approved":   {planFirst(func(tk *v1alpha1.Task) { tk.Spec.Scope = &v1alpha1.TaskScope{} }), false},
+		"an investigation":             {planFirst(func(tk *v1alpha1.Task) { tk.Spec.ScopeMode = string(config.ScopeOff) }), false},
+		"any other task":               {planFirst(func(tk *v1alpha1.Task) { tk.Spec.Outcome = config.OutcomeChange }), false},
+		"its scoper alone already ran": {planFirst(func(tk *v1alpha1.Task) { tk.Status.Runs = []v1alpha1.RunRecord{{Role: "triager"}} }), true},
+		"its implementer already ran":  {planFirst(func(tk *v1alpha1.Task) { tk.Status.Runs = []v1alpha1.RunRecord{{Role: "implementer"}} }), false},
+	} {
+		if got := planOwed(c.task); got != c.want {
+			t.Errorf("%s: planOwed = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// A task queued for its implementer by a release that started it without a plan stops at the upgrade; one
+// whose implementer already ran goes on.
+func TestATaskQueuedWithoutAPlanAtTheUpgradeStops(t *testing.T) {
+	queue := func(t *testing.T, runs ...v1alpha1.RunRecord) (*rig, *v1alpha1.Task) {
+		g, _ := planGateRig(t, "alice")
+		tk := g.reconcile(t, "3buqdlot", 2)
+		tk.Status.Scope = &v1alpha1.ScopeStatus{State: "failed"}
+		tk.Status.Runs, tk.Status.NextTrigger = runs, "initial"
+		if err := g.c.Status().Update(t.Context(), tk); err != nil {
+			t.Fatal(err)
+		}
+		return g, g.reconcile(t, "3buqdlot", 1)
+	}
+	scoper := v1alpha1.RunRecord{ID: rid(0), Role: "triager", Persona: "scoper", Trigger: "initial", Reason: "budget-run"}
+	if g, tk := queue(t, scoper); tk.Status.Reason != ReasonPlanMissing || implementers(g) != 0 {
+		t.Fatalf("%s/%s with %d implementer runs", tk.Status.Phase, tk.Status.Reason, implementers(g))
+	}
+	coded := v1alpha1.RunRecord{ID: rid(1), Role: "implementer", Trigger: "initial", Reason: "agent_finished"}
+	if g, tk := queue(t, scoper, coded); implementers(g) != 1 {
+		t.Fatalf("a task already coding was stopped: %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+}

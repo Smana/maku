@@ -49,6 +49,9 @@ Label the issue `plan-first` (or tick **Plan first** in the New task form or the
 | Re-plan once with your comment | `/factory plan revise <comment>` | `maku plan revise <task> "<comment>"` | Reply with what to change |
 | Cut it into parts | `/factory plan split` | `maku plan split <task>` | **Split** |
 
+No plan, no code. When the scoper runs out of budget, reaches its tool-call limit or ends without a plan, the task stops
+(`plan_missing`) and says why. A maintainer's `/factory retry` plans again.
+
 ## Splits {#splits}
 
 On a workflow your platform lets split (usually `careful`), the scoper of a wide issue may propose 2

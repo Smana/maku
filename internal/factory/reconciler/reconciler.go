@@ -2036,6 +2036,10 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 		s.Persona = "triager"
 		return r.startConsuming(ctx, cfg, t, s, nextTrigger(t), refs)
 	}
+	// The last door before code: whatever queued a plan-first task, only its scoper starts without a plan.
+	if planOwed(t) && !scoperDue(t) {
+		return r.planMissing(ctx, cfg, t, "")
+	}
 	// Drive the next pre-implementer or implementer stage from the compiled stage list (WR11).
 	for _, st := range r.compiledStagesForTask(cfg, t) {
 		switch st.Role {

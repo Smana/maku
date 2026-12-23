@@ -225,6 +225,8 @@ var summaryReasonCodes = []string{
 	"contract_push_unrecorded",
 	"split_proposed",
 	"plan_review",
+	"plan_missing",
+	"plan_revision_limit",
 	"budget-family",
 	"children_merged",
 	"child_dropped",

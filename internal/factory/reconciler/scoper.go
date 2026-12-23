@@ -93,6 +93,8 @@ func (r *Reconciler) scoped(ctx context.Context, cfg *config.Config, t *v1alpha1
 		split = nil
 	}
 	switch {
+	case sc == nil && phase == "Succeeded" && planOwed(t):
+		return r.planMissing(ctx, cfg, t, "missing")
 	case sc == nil && phase == "Succeeded":
 		// It finished and handed off no scope: the agent's own end, which fails open, said in the room.
 		return r.scopeNotChecked(ctx, cfg, t, "the scoper finished without handing off a scope", "missing", "missing")
@@ -136,16 +138,21 @@ func (r *Reconciler) lastScope(ctx context.Context, t *v1alpha1.Task) (*envelope
 
 // scoperFailed is a scoper run that ended without a handoff. Its own limits, the run cap and the
 // tool-call limit (HR2: the harness's budget_calls), fail open as designed (drill 6ysg5vvt): the
-// task runs whole, unscoped, and the room says the scope was not checked. Every other end is a
+// task runs whole, unscoped, and the room says the scope was not checked. A plan-first task stops there
+// instead (planMissing): its promise is no code before an approved plan. Every other end is a
 // failure of the scoper or its infrastructure, and the implementer never starts unscoped after it
 // (#451): the task escalates as scoper_failed, the issue and the room saying the scope was not
 // checked. A provider's refusal never reaches here: it holds the task like any run's (#450). A run cap
 // and the tool-call limit are each counted apart from other failures. The note is best effort.
 func (r *Reconciler) scoperFailed(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) error {
-	switch reason {
-	case "budget-run":
+	switch {
+	case reason == "budget-run" && planOwed(t):
+		return r.planMissing(ctx, cfg, t, "budget")
+	case reason == envelope.EndBudgetCalls && planOwed(t):
+		return r.planMissing(ctx, cfg, t, envelope.EndBudgetCalls)
+	case reason == "budget-run":
 		return r.scopeNotChecked(ctx, cfg, t, "the scoper ran out of budget before handing off", "failed", "budget")
-	case envelope.EndBudgetCalls:
+	case reason == envelope.EndBudgetCalls:
 		return r.scopeNotChecked(ctx, cfg, t, "the scoper reached its tool-call limit before handing off", "failed", envelope.EndBudgetCalls)
 	}
 	r.log().Warn("the scoper failed; the task escalates instead of running unscoped", "task.id", t.Name, "reason", reason)

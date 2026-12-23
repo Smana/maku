@@ -152,7 +152,7 @@ func stageNames() []string {
 func stageEffects() []string {
 	return []string{
 		"not_needed", "asked_answered", "asked_assumed",
-		"ready", "asked", "answer_changed_scope", "failed_open",
+		"ready", "asked", "answer_changed_scope", "failed_open", "no_plan",
 		"proposed_accepted", "proposed_declined", "not_proposed",
 		"contract_held", "contract_disputed", "not_testable", "contract_refused",
 		"changes_committed", "changes_ignored", "approve_agreed", "approve_overruled", "no_verdict",

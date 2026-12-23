@@ -124,6 +124,7 @@ export const REASONS: Record<string, { short: string; long: string; next: string
   "parent_not_split": { short: "the parent is no longer waiting", long: "its parent task is no longer waiting on its parts", next: "a maintainer reviews the task and chooses the next step" },
   "patch_too_large": { short: "exceeds the file or line limit", long: "it changes more files or lines than its class allows", next: "a maintainer reviews the task and chooses the next step" },
   "paused": { short: "merge policies are paused", long: "automatic policy decisions are paused by the repository operator", next: "a maintainer reads the pause reason, then resumes or merges by hand" },
+  "plan_missing": { short: "no plan was produced", long: "no plan was produced, so no code was written", next: "a maintainer comments `/factory retry` to run the planning agent again" },
   "plan_review": { short: "waiting on plan approval", long: "the scoper proposed a plan and waits for the author or a maintainer to approve, revise, or split it", next: "comment `/factory plan approve`, `/factory plan revise <comment>`, or `/factory plan split`" },
   "plan_revision_limit": { short: "plan revised once; maintainer decides", long: "the plan was already revised once; a second revision goes to a maintainer", next: "a maintainer reviews the plan and chooses `/factory retry` or edits the issue" },
   "pod_lost": { short: "the sandbox was lost", long: "the sandbox was lost (spot reclaim or eviction)", next: "a maintainer reviews the task and chooses the next step" },

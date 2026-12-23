@@ -20,6 +20,7 @@ import (
 const (
 	ReasonPlanReview        = "plan_review"
 	ReasonPlanRevisionLimit = "plan_revision_limit"
+	ReasonPlanMissing       = "plan_missing"
 	LabelPlanProposed       = "factory/plan-proposed"
 
 	PlanProposed  = "proposed"
@@ -48,6 +49,27 @@ func planGateApplies(t *v1alpha1.Task) bool {
 		return false
 	}
 	return t.Status.Plan == nil || t.Status.Plan.State != PlanApproved
+}
+
+// planOwed: t promised a plan before any code and has none approved. A part of a split carries its approved
+// scope, and an investigation or a review writes no code: neither plans a scoper. A task whose implementer or
+// tester already ran began before this rule, and goes on.
+func planOwed(t *v1alpha1.Task) bool {
+	return planGateApplies(t) && scoperPlanned(t) && !slices.ContainsFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool {
+		return rec.Role == "implementer" || rec.Role == "tester"
+	})
+}
+
+// planMissing stops a plan-first task whose planning run left no plan. status.scope stays unset, so whatever
+// starts the task's next run starts the scoper. outcome counts the scoper run, "" when it is already counted.
+func (r *Reconciler) planMissing(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, outcome string) error {
+	r.log().Warn("a plan-first task has no approved plan: it stops before any code", "task.id", t.Name, "outcome", outcome)
+	t.Status.Scope = nil
+	r.noteStage(t, "plan", "no_plan")
+	if class := t.Spec.PredictedClass; outcome != "" {
+		record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, outcome) })
+	}
+	return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, ReasonPlanMissing)
 }
 
 func (r *Reconciler) autoApprovePlanGate(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
