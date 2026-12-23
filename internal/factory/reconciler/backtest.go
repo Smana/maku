@@ -25,16 +25,13 @@ func DecideRecordedPolicy(rows decision.Rows, diff forge.Diff, checks forge.Chec
 		Checks: checks,
 		Task:   &v1alpha1.Task{Spec: v1alpha1.TaskSpec{PredictedClass: class}},
 	}
-	in.setDiff(diff)
+	in.setDiff(parsed(diff))
 	if rows.Paused {
 		in.PausedByClass = map[string]bool{class: true}
 	}
 	if rows.Capped {
 		in.ArmedToday = rc.Merge.PerDay()
 	}
-	d, holds := judge(in, rc, class, resolved, rows)
-	if holds && rows.Reviewer == noReviewer && !checksJudge(in, resolved) {
-		d = ArmDecision{Verdict: "human", Reason: reasonVerdictMissing, Matched: class, Rows: d.Rows}
-	}
-	return withApproval(d, in, approvalPaths(resolved))
+	d, _ := judge(in, nil, rc, class, resolved, approvalPaths(resolved), rows)
+	return d
 }

@@ -56,6 +56,12 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	if err != nil {
 		return err
 	}
+	headKey := t.Spec.Repository + "@" + pr.HeadSHA
+	defer func() {
+		if t.Status.Phase != v1alpha1.PhaseAwaitingCI { // decided, expired, or merged by hand: the wait is over
+			r.diffs.drop(headKey)
+		}
+	}()
 	switch pr.State {
 	case "MERGED": // a maintainer merged it through the bypass…
 		if !forge.SameLogin(pr.MergedBy, r.repo(cfg, t).Merge.MergerLogin) {
@@ -188,17 +194,32 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	d := decideUnder(in, policy)
 	evaluated := d // the evaluator's own decision, before the rows read after it, for dual evaluation
-	// Every arm reads the diff, whatever the class declares: no head that touches .agents/skills/
-	// merges on any path (D22), a maintainer's approval with policy-bot on and a class with no
-	// condition on its diff (the unbounded revert class MR6 exempts) included. On an approval the
-	// diff decides the paths no approval covers only (skill, upkeep, and without policy-bot a gate
-	// path: S9, D11); the approval itself is never re-judged on it (AM1).
-	if d.Verdict == "arm" || d.Verdict == "shadow" && (byDiff || policy.readsDiff(r.repo(cfg, t), t.Spec.PredictedClass) ||
-		cfg.SteeringOn() || upkeepPathProtected(r.repo(cfg, t))) {
-		// The diff is read late (steering on: always, to refuse a changed note): only a decision that
-		// would arm, or shadow a class with a condition on its diff, pays its 2N+1 API calls. The
-		// first pass held those conditions vacuously; this second pass decides on the real diff.
+	decideOn := func(diff parsedDiff) {
+		in.setDiff(diff)
+		if r.grantsOn(cfg) && needsGrantsUnder(in, cfg, policy) {
+			// Stages 4 and 5, and B13 under central authority: the grants of the deciding
+			// class(es) are read here, immediately before the decision, under their resolved hashes.
+			r.readGrantsUnder(ctx, cfg, t, &in, policy)
+		}
+		d = decideUnder(in, policy)
+		evaluated = d
+	}
+	// The diff is read late, once the rows no policy changes hold: it costs 2N+1 API calls. The first
+	// pass held the policies' conditions on it vacuously, so every decision one of them made, a pause,
+	// a cap or a wait included, is made again on the diff itself (MS3). Every arm reads it too, whatever
+	// the class declares: no head that touches .agents/skills/ merges on any path (D22), a maintainer's
+	// approval with policy-bot on included. On an approval the diff decides the paths no approval covers
+	// only (skill, upkeep, and without policy-bot a gate path: S9, D11); the approval itself is never
+	// re-judged on it (AM1).
+	readsDiff, whole := d.Judged || d.Verdict == "arm", false
+	if diff, kept := r.diffs.get(headKey); readsDiff && kept {
+		decideOn(diff)
+		whole = true
+		readsDiff = d.Verdict == "arm" // an arm decides on a diff read in its own pass, never on a kept one
+	}
+	if readsDiff {
 		diff, ferr := r.merger(ctx).Diff(ctx, "main", pr.HeadSHA)
+		whole = ferr == nil
 		if (errors.Is(ferr, forge.ErrDiffTooLarge) || errors.Is(ferr, forge.ErrNotAFile)) && d.Verdict == "arm" && d.Reason == "maintainer_approved" {
 			// Final review I1: an approval arms on the human's judgement of a diff too large to
 			// compare, or holding a file the contents API cannot inline (over 1 MB, a symlink, a
@@ -210,29 +231,29 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		switch {
 		case errors.Is(ferr, forge.ErrDiffTooLarge):
 			// A compare at GitHub's 300-file cap may hide files: hand it off, as the gate does.
-			d = ArmDecision{Verdict: "human", Reason: "patch_too_large", Matched: d.Matched, Rows: d.Rows}
+			d = undecided(in, d, "patch_too_large", byDiff)
 		case errors.Is(ferr, forge.ErrNotAFile):
-			d = ArmDecision{Verdict: "human", Reason: "diff_unreadable", Matched: d.Matched, Rows: d.Rows}
+			d = undecided(in, d, "diff_unreadable", byDiff)
 		case ferr != nil:
 			return ferr
 		default:
-			in.setDiff(diff)
-			if r.grantsOn(cfg) && needsGrantsUnder(in, cfg, policy) {
-				// Stages 4 and 5, and B13 under central authority: the grants of the deciding
-				// class(es) are read here, immediately before the decision, under their resolved hashes.
-				r.readGrantsUnder(ctx, cfg, t, &in, policy)
+			read := parsed(diff)
+			decideOn(read)
+			if whole && d.Verdict == "wait" {
+				r.diffs.put(headKey, read) // the next pass asks again in seconds
 			}
-			d = decideUnder(in, policy)
-			evaluated = d
 		}
 	}
 	// D18: before asking for an approval, the paths no approval covers decide; the list of the
 	// pull request's files is enough (renames' old paths included). Unreadable, the approval-time
 	// check still holds.
-	if d.Verdict == "human" && !in.DiffRead && r.approvalReturns(cfg, t, d.Reason) {
-		if files, ferr := r.listedFiles(ctx, pr.Number); ferr == nil {
-			probe := in
-			probe.Stats, probe.DiffRead = files, true
+	if d.Verdict == "human" && r.approvalReturns(cfg, t, d.Reason) {
+		probe, ferr := in, error(nil)
+		if !in.DiffRead {
+			probe.Stats, ferr = r.listedFiles(ctx, pr.Number)
+			probe.DiffRead = true
+		}
+		if ferr == nil {
 			d = byHandUpFront(d, probe, r.repo(cfg, t), gateOf(r.repo(cfg, t), t.Spec.PredictedClass).ProtectedFiles)
 		} else {
 			r.log().Warn("pull request files unreadable: the by-hand paths are read at approval", "task.id", t.Name, "pr", pr.Number, "err", ferr)
@@ -247,10 +268,10 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// GitHub records a push a little after it lands: wait for the head's, then hand off.
 		d = ArmDecision{Verdict: "wait", Reason: "push_unrecorded", Matched: d.Matched}
 	}
-	if !adopted && (d.Verdict == "arm" || d.Verdict == "shadow") {
+	if !adopted && (d.Verdict == "arm" || d.Verdict == "shadow" || len(d.Shadows) > 0) {
 		// #82: R02 and R03 pass on a human's push the agent pulled and pushed on top of, before the
 		// first gate or during a revision run. Only who moved the branch tells it apart, as on a CI
-		// fix (humanCommit), so every path into a merge reads it.
+		// fix (humanCommit), so every path into a merge reads it, and every shadow record of one.
 		pushed, err := r.factoryPushed(ctx, cfg, t, pr.HeadSHA)
 		if err != nil {
 			return err
@@ -276,8 +297,10 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	if reason := policy.loadError(); reason != "" {
 		record(ctx, func(ctx context.Context) { r.Metrics.PolicyLoadError(ctx, t.Spec.Repository, reason) })
 	}
+	// A wait names its policy too: a maintainer may merge before it ends.
+	t.Status.PullRequest.Policy = decidedPolicy(in, policy, d, byDiff, whole)
 	if d.Verdict != "wait" {
-		t.Status.PullRequest.Policy = decidedPolicy(t, d)
+		r.diffs.drop(headKey)
 		class, verdict, reason := classOf(t), d.Verdict, cmp.Or(d.Reason, "armed")
 		record(ctx, func(ctx context.Context) { r.Metrics.MergeDecision(ctx, class, verdict, reason) })
 		if d.ReuseOutcome != "" {
@@ -291,8 +314,8 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			}
 		}
 		for _, sh := range d.Shadows { // MR1: each shadow policy that held is a decision of its own
-			name := sh.Name
-			record(ctx, func(ctx context.Context) { r.Metrics.MergeDecision(ctx, name, "shadow", "shadow_would_arm") })
+			name, reason := sh.Name, sh.Reason
+			record(ctx, func(ctx context.Context) { r.Metrics.MergeDecision(ctx, name, "shadow", reason) })
 		}
 		r.dual(ctx, cfg, t, in, evaluated, &d)
 		r.log().Info("merge decision", "task.id", t.Name, "head", pr.HeadSHA, "verdict", d.Verdict, "reason", reason, "rows", d.Rows)
@@ -441,7 +464,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 	}
 	base := t.DeepCopy()
-	base.Status.PullRequest.Policy = "" // the policy merged under rides with the merge's write (MR1)
+	base.Status.PullRequest.Policy = "" // the policy merged under, never "", rides with the merge's write (MR1)
 	ref := t.Status.PullRequest
 	ref.HeadSHA, ref.DecidedHeadSHA = pr.HeadSHA, pr.HeadSHA
 	if d.Reason == "maintainer_approved" {
@@ -519,31 +542,12 @@ func (r *Reconciler) shadowProgress(ctx context.Context, cfg *config.Config, t *
 // tally that reads it, are unchanged.
 func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha1.Task, d ArmDecision, head string) narrate.Event {
 	class := recordClass(r.repo(cfg, t), t, d)
-	gen, repo, bound := cfg.ClassGenerations(t.Spec.Repository, class)
 	classes := r.repo(cfg, t).Classes
-	if p := r.gatePolicy(cfg, r.repo(cfg, t), t.Spec.Repository); p.on {
-		classes = make(map[string]config.Class, len(p.snap.Classes))
-		for name, resolved := range p.snap.Classes {
-			classes[name] = resolved.Class
-		}
-		// Repository authority: the class that decided is the file's, so are its generations: the
-		// policy its binding resolved against (a last resolved one's included), none for a class
-		// the file defines itself. Never the central config's for the class.
-		res, ok := p.snap.Classes[class]
-		gen, bound = res.PolicyGeneration, ok && p.err == nil && res.PolicyGeneration > 0
-		if !bound {
-			gen = 0
-		}
+	p := r.gatePolicy(cfg, r.repo(cfg, t), t.Spec.Repository)
+	if p.on {
+		classes = snapClasses(p.snap.Classes)
 	}
-	d.Rows.Generation = gen
-	if bound { // PR13: repogen= marks a decision of a bound class
-		d.Rows.RepoGeneration = repo
-	}
-	// B13: the hash grants of this class bind to, the deciding class's, so a rule made from the
-	// record holds: the central class's, or a cut-over repository's snapshot class's.
-	if h, ok := r.decidingHash(cfg, t); ok && class != "" {
-		d.Rows.Resolved = config.ShortHash(h)
-	}
+	r.recordVersion(cfg, t, p, class, &d.Rows)
 	details := narrate.DecisionDetails(d.Rows, classes)
 	if d.Detail != "" {
 		label := "Paused: " + d.Detail
@@ -566,15 +570,18 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	}
 	ev.Body += "\n\n" + decision.Marker(head, class, d.Verdict, reason, d.Rows)
 	if r.Decisions != nil && class != "" {
-		r.Decisions.Record(t.Spec.Repository, class, d.Verdict, reason, r.Now(), gen)
+		r.Decisions.Record(t.Spec.Repository, class, d.Verdict, reason, r.Now(), d.Rows.Generation)
 	}
-	// MR1: each other shadow policy that held records its own would-merge, a line of its own.
+	// MR1, MS5: each other shadow policy that held records its own decision under its own version, a
+	// line of its own, so a maintainer's unchanged merge counts for it as for the one that decided.
 	for _, sh := range d.Shadows {
-		sh.Rows.Signal = signalOf(classes, sh.Name, t)
-		ev.Body += "\n\n" + decision.Marker(head, sh.Name, "shadow", "shadow_would_arm", sh.Rows)
+		r.recordVersion(cfg, t, p, sh.Name, &sh.Rows)
+		if sh.Reason == "shadow_would_arm" {
+			sh.Rows.Signal = signalOf(classes, sh.Name, t)
+		}
+		ev.Body += "\n\n" + decision.Marker(head, sh.Name, "shadow", sh.Reason, sh.Rows)
 		if r.Decisions != nil {
-			g, _, _ := cfg.ClassGenerations(t.Spec.Repository, sh.Name)
-			r.Decisions.Record(t.Spec.Repository, sh.Name, "shadow", "shadow_would_arm", r.Now(), g)
+			r.Decisions.Record(t.Spec.Repository, sh.Name, "shadow", sh.Reason, r.Now(), sh.Rows.Generation)
 		}
 	}
 	return ev
@@ -1023,11 +1030,15 @@ func (r *Reconciler) factoryCommits(ctx context.Context, t *v1alpha1.Task, head 
 const pushRecordGrace = 2 * time.Minute
 
 // provenance is the gate's last row on an agents pull request, after the evaluator: every move of
-// its branch the factory App's (#82). An unrecorded push has waited out its deadline before this.
+// its branch the factory App's (#82). An unrecorded push has waited out its deadline before this. A
+// decision that stands without it, such as a cap, stands, and the shadow policies beside it record nothing.
 // Simulation applies it as the gate does, so a fixture's decision includes it (MP16).
 func provenance(d ArmDecision, adopted bool, pushed pushCheck) ArmDecision {
 	if !adopted && (d.Verdict == "arm" || d.Verdict == "shadow") && pushed != pushFactory {
 		return ArmDecision{Verdict: "human", Reason: "human_commit_in_pr", Rows: d.Rows}
+	}
+	if !adopted && pushed != pushFactory {
+		d.Shadows = nil
 	}
 	return d
 }
@@ -1387,7 +1398,9 @@ func (r *Reconciler) autoMerging(ctx context.Context, cfg *config.Config, t *v1a
 		merger := forge.SameLogin(pr.MergedBy, r.repo(cfg, t).Merge.MergerLogin)
 		if merger && ref.MergedHow == "approved" {
 			// AM1: the merger's merge on a maintainer's approval is a human merge in the ledger.
-			r.label(ctx, pr, MergedLabel(class))
+			if policy := countsFor(t); policy != "" {
+				r.label(ctx, pr, MergedLabel(policy))
+			}
 			r.label(ctx, pr, ApprovedMergeLabel)
 			r.countMerge(ctx, t, class, "approved_merged")
 			r.handedOffMerged(ctx, t, "approved")
@@ -1734,7 +1747,7 @@ func (r *Reconciler) paused(ctx context.Context, cfg *config.Config, rc *config.
 	var tasks []Merge
 	for i := range l.Items {
 		o := &l.Items[i]
-		if ref := o.Status.PullRequest; classOf(o) == class && ref != nil && ref.MergedAt != nil && r.onRepo(cfg, o, rc) &&
+		if ref := o.Status.PullRequest; countsFor(o) == class && ref != nil && ref.MergedAt != nil && r.onRepo(cfg, o, rc) &&
 			!undecidedAdoptedMerge(o, rc) { // as the label ledger: Renovate's merge of an undecided head is not the class's
 			mg := Merge{Number: ref.Number, At: ref.MergedAt.Time, Reverted: o.Status.Phase == v1alpha1.PhaseReverted && !ref.Drill,
 				Auto: ref.ArmedAt != nil}

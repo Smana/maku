@@ -184,9 +184,42 @@ func TestAnExternalRetargetNeedsAReviewer(t *testing.T) {
 	}
 }
 
+// A live policy's requiresApproval is read as soon as its conditions hold: nothing that would keep the
+// policy itself from merging lets a looser one merge past the paths it asks a maintainer about.
+func TestALiveApprovalSubsetHoldsWhateverThePolicyLacks(t *testing.T) {
+	for name, tweak := range map[string]func(*ArmInputs){
+		"reviewed":           func(*ArmInputs) {},
+		"no reviewer":        func(in *ArmInputs) { in.Task.Spec.Template, in.Task.Status.Verdict, in.Verifiers = "solo", "", nil },
+		"a stage it needs":   func(in *ArmInputs) { setClass(in, "docs", func(cl *config.Class) { cl.Requires = []string{"tests"} }) },
+		"paused":             func(in *ArmInputs) { in.PausedByClass = map[string]bool{"docs": true} },
+		"at its day":         func(in *ArmInputs) { in.ArmedByClass = map[string]int{"docs": 5} },
+		"the repository day": func(in *ArmInputs) { in.ArmedToday = in.Cfg.Repositories[0].Merge.PerDay() },
+		"a pending holdout": func(in *ArmInputs) {
+			setClass(in, "docs", func(cl *config.Class) { cl.HoldoutChecks = []string{"Never reported"} })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := selectInputs()
+			setClass(&in, "docs", func(cl *config.Class) {
+				cl.RequiresApproval = []config.ApprovalLeaf{{ChangedFiles: []string{`^website/content/`}}}
+			})
+			tweak(&in)
+			d := DecideArm(in)
+			if d.Verdict != "human" || d.Reason != reasonApprovalRequired || d.Matched != "docs" {
+				t.Fatalf("%s:%s matched=%s considered=%s, want human:approval_required under docs", d.Verdict, d.Reason, d.Matched, d.Rows.Considered)
+			}
+		})
+	}
+}
+
+// setClass edits the policy name of in's repository.
+func setClass(in *ArmInputs, name string, edit func(*config.Class)) {
+	cl := in.Cfg.Repositories[0].Classes[name]
+	edit(&cl)
+	in.Cfg.Repositories[0].Classes[name] = cl
+}
+
 // shadowOnly puts the policy name in shadow.
 func shadowOnly(in *ArmInputs, name string) {
-	cl := in.Cfg.Repositories[0].Classes[name]
-	cl.Live, cl.Shadow = false, true
-	in.Cfg.Repositories[0].Classes[name] = cl
+	setClass(in, name, func(cl *config.Class) { cl.Live, cl.Shadow = false, true })
 }

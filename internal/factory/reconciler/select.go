@@ -136,20 +136,13 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	}
 	var live, shadow, liveWait, shadowWait, liveGuards []held
 	var considered []string
-	for _, name := range candidates(classes, in.Task) {
+	names := candidates(classes, in.Task)
+	for _, name := range names {
 		cl := withShape(classes[name], name)
 		r := recordOf(in, cl)
 		r.Evidence = "ok"
-		d, holds := judge(in, rc, name, cl, r)
-		if e := missingRequiredStage(in, cfg, cl); holds && e != "" { // WR6/E7: a policy that holds needs its required stages
-			r.Evidence = e
-			d, holds = ArmDecision{Verdict: "human", Reason: e, Matched: name, Rows: r}, false
-		}
-		if e := verdictEvidence(in, cfg, cl); holds && e != "" { // MR12: a policy that holds needs a reviewer's verdict
-			r.Evidence = e
-			d, holds = ArmDecision{Verdict: "human", Reason: e, Matched: name, Rows: r}, false
-		}
-		d = withApproval(d, in, approvals[name])
+		d, holds := judge(in, cfg, rc, name, cl, approvals[name], r)
+		d.Judged = true
 		h := held{Name: name, Class: cl, Rows: d.Rows, Reason: d.Reason, D: d}
 		guard := cl.Live && d.Verdict == "human" && slices.Contains([]string{"file_protected", reasonApprovalRequired, "holdout_red"}, d.Reason)
 		switch {
@@ -196,31 +189,55 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	case len(shadow) > 0:
 		d, shadow = shadow[0].D, shadow[1:]
 	default:
-		d = ArmDecision{Verdict: "human", Reason: reasonNoPolicy, Rows: rows}
+		d = ArmDecision{Verdict: "human", Reason: reasonNoPolicy, Judged: len(names) > 0, Rows: rows}
 	}
 	d.Rows.Considered = strings.Join(considered, ",")
 	for _, h := range shadow {
-		d.Shadows = append(d.Shadows, ShadowHold{Name: h.Name, Rows: h.Rows})
+		d.Shadows = append(d.Shadows, ShadowHold{Name: h.Name, Reason: h.Reason, Rows: h.Rows})
 	}
 	return withIntegrationHold(in.Integration, d)
 }
 
-// classOf is the policy the gate last decided t's pull request under (MR1), which its merge, its
-// breaker, its day and its monitor count against; the task's predicted class before any did.
+// classOf is the class t's pull request is reported under: the policy the gate last decided it under
+// (MR1), else the task's predicted class. What counts for a policy asks countsFor.
 func classOf(t *v1alpha1.Task) string {
-	if ref := t.Status.PullRequest; ref != nil && ref.Policy != "" {
+	if ref := t.Status.PullRequest; ref != nil && ref.Policy != "" && ref.Policy != v1alpha1.PolicyNone {
 		return ref.Policy
 	}
 	return t.Spec.PredictedClass
 }
 
-// decidedPolicy is the policy a decision names for its task's record (MR1): the policy matched on
-// the diff, "" when none was; a task decided on its one class keeps that class.
-func decidedPolicy(t *v1alpha1.Task, d ArmDecision) string {
-	if d.Matched == "" || d.Matched == "review" || d.Matched == "gate" || d.Matched == t.Spec.PredictedClass {
+// countsFor is the policy whose breaker, ledger labels and monitor count the merge of t's pull request:
+// classOf's, or "" when the last decision named no policy, whose merge says nothing about any. The
+// factory's own auto-merge always counts: a policy decided it, even when the write that named it was lost.
+func countsFor(t *v1alpha1.Task) string {
+	if ref := t.Status.PullRequest; ref != nil && ref.Policy == v1alpha1.PolicyNone && !ref.AutoMerged {
 		return ""
 	}
-	return d.Matched
+	return classOf(t)
+}
+
+// decidedPolicy is the policy decision d names for its task's record (MR1): the one that decided, the
+// predicted class for a task decided on its one class, and PolicyNone when the diff picks the policy and
+// none was. Never "": a merge patch would leave it out, and the record keep an earlier decision's. A maintainer's approval names none itself: it counts for the policy that would have decided
+// the diff without it, when that diff was read whole. A repository policy that gives no authority
+// decides nothing, whatever class its hand-off shows.
+func decidedPolicy(in ArmInputs, p gatePolicy, d ArmDecision, byDiff, whole bool) string {
+	if byDiff && p.on && p.err != nil {
+		return v1alpha1.PolicyNone
+	}
+	name := d.Matched
+	if name == "review" && byDiff && whole {
+		in.PR.Reviews, in.PR.ReviewsTruncated = nil, false
+		name = decideUnder(in, p).Matched
+	}
+	switch {
+	case name != "" && name != "review" && name != "gate":
+		return name
+	case byDiff:
+		return v1alpha1.PolicyNone
+	}
+	return in.Task.Spec.PredictedClass
 }
 
 // candidateCounts are each diff candidate's breaker and merges today (MR1), the central classes'

@@ -952,10 +952,16 @@ func onApproval(t *v1alpha1.Task) bool {
 // mergedPolicy is the policy whose breaker counts the merge of t's pull request: the one its diff
 // matched, else the class triage predicted. No policy is recorded when the two are the same, when a
 // maintainer's approval decided the merge, and on a Task older than the record. After an approval, ""
-// says that no breaker counts it: `review` and `skill` are predicted classes no policy may be named.
+// says that no breaker counts it: the last decision named no policy, or triage predicted `review` or
+// `skill`, which no policy may be named.
 func mergedPolicy(t *v1alpha1.Task) string {
-	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy != "" {
-		return t.Status.PullRequest.Policy
+	if pr := t.Status.PullRequest; pr != nil && pr.Policy != "" {
+		switch {
+		case pr.Policy != v1alpha1.PolicyNone:
+			return pr.Policy
+		case !pr.AutoMerged: // the factory's own merge counts, even when the write that named its policy was lost
+			return ""
+		}
 	}
 	if class := t.Spec.PredictedClass; !onApproval(t) || (class != "review" && class != "skill") {
 		return class

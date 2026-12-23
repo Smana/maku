@@ -241,9 +241,9 @@ decides on. Each binding resolves on its own: one that does not drops its policy
 ### Resolution order
 
 The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.go`, the selection in
-`select.go`, then `withApproval` in `evaluate.go`). The first row that refuses names the reason.
+`select.go`, each policy's own rows in `judge`). The first row that refuses names the reason.
 
-![Resolution order. Pull request, exact head; Fixed base, leak scan, required CI, contract, ownership fence, policy-bot, factory/hold; human / escalate / wait; Author mode, agents login, or adopted login + branch;, a maintainer's approval; human; arm: maintainer_approved; Findings, or adopted?; Its one class, as below; Evidence, verdict, reported head, trailer; and 34 more](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
+![Resolution order. Pull request, exact head; Fixed base, leak scan, required CI, contract, ownership fence, policy-bot, factory/hold; human / escalate / wait; Author mode, agents login, or adopted login + branch;, a maintainer's approval; human; arm: maintainer_approved; Findings, or adopted?; Its one class, as below; Evidence, verdict, reported head, trailer; and 33 more](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
 
 ### Selection from the diff
 
@@ -252,15 +252,15 @@ The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.g
 | Candidates | Every policy the repository evaluates in `live` or `shadow`, the catalog's included, except adopted ones and those with an `oracle`. A task with findings (a schedule's probe) or an adopted pull request is decided on its one class instead |
 | A policy holds | Every condition it declares holds on the diff. A policy with no `diffShape` and no `oracle` also needs a reviewer's approve: without a reviewer in the workflow it refuses `reviewer_verdict_missing` (MR12). So does a `links-only` policy when a link moves to another page of an external host: see [which link moves need a reviewer](#link-moves) |
 | Strictest | A `diffShape` first; then the lower `maxModifiedLines`; then the lower `maxPatchFiles` (0, no cap, sorts last in both); then the name |
-| No fall-through | When the strictest live policy that holds is paused or at its `maxPerDay`, a human merges: a looser policy never takes over |
-| Shadow | Each shadow policy that holds records its own `shadow_would_arm` line, whether or not a live policy merged |
+| No fall-through | When the strictest live policy that holds is paused or at its `maxPerDay`, a human merges: a looser policy never takes over. A policy whose conditions refuse the diff does not hold, paused or not |
+| Shadow | Each shadow policy that holds records its own line (`shadow_would_arm` or `shadow_would_require_approval`) with its own `resolved=`, whether or not a live policy merged, so each earns its own promotion evidence |
 | Pending | A pending holdout waits only when its policy would decide: stricter than every policy of its tier that holds |
 | No match | `no_policy_matched`; the record's `considered=` names each policy's refusal |
 
 | Rule | Detail |
 |---|---|
-| The diff | Conditions on the diff hold until it is read: the first pass decides without it, and only a decision that would arm or shadow reads it and decides again |
-| The approval subset | Applies to a policy's own arm or shadow, never to a maintainer's approval, which is already a human's. It is decided after the caps: a capped pull request says `auto_merge_cap`, not `approval_required` |
+| The diff | No policy decides on a diff the gate has not read. Once the rows before the policies hold, the diff is read, then every candidate is judged on it, a paused, capped or waiting one included. A diff that cannot be read whole (`patch_too_large`, `diff_unreadable`) names no policy |
+| The approval subset | Applies to a policy's own arm or shadow, never to a maintainer's approval, which is already a human's. It is decided as soon as the policy's conditions hold, before its reviewer's verdict, its required stages, its breaker and its caps, and while one of its checks is pending: a live policy that could not merge anyway still sends the paths it guards to a maintainer, and no other policy merges them |
 | Deny | `protectedFiles` is the second condition checked, after `allowedFiles`: a file both outside the allow list and protected reports `file_not_allowed`. Either way a human merges |
 | Built-in shape | `docs-links` is held to `diffShape: links-only` when it declares none, and may declare no other. `links-only` reads `.md` files only; any other changed path, `.mdx` included, refuses `class_mismatch` even when `allowedFiles` admits it |
 | What `links-only` compares | Both versions of the page, parsed as GitHub parses them. Every byte outside a link, image or definition target must be the same, and so must the rendered page. A target is read with its entities and escapes decoded. A target may move only when both its old and its new form are plain: ASCII letters, digits, `-._~/%#?=&+`, one level of `( )`, and `:` in `https://` alone. A relative target may not hold a `//`, a `www.` or an HTML attribute such as `href=`; a target that starts its own line, or whose link touches a bare URL, may not move. Changed pages that are too costly to parse also refuse `class_mismatch`: about 1 MB in all, before and after together, or one block of about 40 KB with no blank line. Front matter, HTML, code, `<https://…>` links and Hugo's `relref` shortcode are text: changing one refuses `class_mismatch` |

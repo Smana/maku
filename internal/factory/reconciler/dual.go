@@ -38,7 +38,7 @@ func dualOf(central ArmDecision, in ArmInputs, snap mergepolicy.Snapshot, ok boo
 		return repo, dualAgree
 	case slices.ContainsFunc(snap.Divergences, func(d string) bool { return strings.HasPrefix(d, class+": ") }):
 		return repo, dualExplained
-	case !in.DiffRead && (repo.Verdict == "arm" || repo.Verdict == "shadow") && readsDiff(r, class):
+	case !in.DiffRead && repo.Judged && readsDiff(r, class):
 		return repo, dualUnread
 	}
 	return repo, dualUnexplained

@@ -1215,6 +1215,10 @@ func TestPostMergeCommentsNameThePolicyThatMerged(t *testing.T) {
 	if b := ClassDemoted(tk, 10, 1).Body; !strings.Contains(b, "`review`") {
 		t.Errorf("without a recorded policy, the predicted class stands: %s", b)
 	}
+	tk.Status.PullRequest.Policy, tk.Status.PullRequest.AutoMerged = v1alpha1.PolicyNone, true // the write that named it was lost
+	if b := ClassDemoted(tk, 10, 1).Body; !strings.Contains(b, "`review`") {
+		t.Errorf("the factory's own merge counts for the predicted class: %s", b)
+	}
 }
 
 // A maintainer's approval decides most merges of a new install, and those record no policy. What is
@@ -1222,15 +1226,16 @@ func TestPostMergeCommentsNameThePolicyThatMerged(t *testing.T) {
 // class triage predicted, unless it is `review` or `skill`, which no policy may be called.
 func TestPostMergeCommentsOfAnApprovedMerge(t *testing.T) {
 	const approval = "merged on a maintainer's approval"
-	for _, c := range []struct{ class, revert, demoted, monitor, watched string }{
-		{"review", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
-		{"skill", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
-		{"docs-links", "the revert counts toward the breaker of policy `docs-links`", "`docs-links` goes to human review while 1 or more of its last 10 merges are reverts",
+	for _, c := range []struct{ class, policy, revert, demoted, monitor, watched string }{
+		{"docs-links", v1alpha1.PolicyNone, "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
+		{"review", "", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
+		{"skill", "", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
+		{"docs-links", "", "the revert counts toward the breaker of policy `docs-links`", "`docs-links` goes to human review while 1 or more of its last 10 merges are reverts",
 			"The policy goes back to a maintainer at its next decision", "(" + approval + ", counted under `docs-links`)"},
 	} {
-		t.Run(c.class, func(t *testing.T) {
+		t.Run(c.class+c.policy, func(t *testing.T) {
 			tk := &v1alpha1.Task{ObjectMeta: metav1.ObjectMeta{Name: "t1"}, Spec: v1alpha1.TaskSpec{PredictedClass: c.class},
-				Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{Number: 12, MergedHow: "approved", ApprovedBy: "Smana"}}}
+				Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{Number: 12, Policy: c.policy, MergedHow: "approved", ApprovedBy: "Smana"}}}
 			for name, e := range map[string]struct {
 				body string
 				want []string

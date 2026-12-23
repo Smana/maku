@@ -91,7 +91,7 @@ func (r *Reconciler) monitorDue(cfg *config.Config, t *v1alpha1.Task) bool {
 	if t.Status.Phase != v1alpha1.PhaseDone || ref == nil || ref.MergedAt == nil || ref.MergeCommitSHA == "" {
 		return false
 	}
-	cl, ok := r.repo(cfg, t).Classes[classOf(t)]
+	cl, ok := r.repo(cfg, t).Classes[countsFor(t)]
 	if undecidedAdoptedMerge(t, r.repo(cfg, t)) {
 		return false // Renovate's automerge of a head the gate never decided is not the class's merge
 	}

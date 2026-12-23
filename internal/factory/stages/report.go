@@ -354,7 +354,7 @@ func taskTime(t *v1alpha1.Task) time.Time {
 }
 
 func classOf(t *v1alpha1.Task) string {
-	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy != "" {
+	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy != "" && t.Status.PullRequest.Policy != v1alpha1.PolicyNone {
 		return t.Status.PullRequest.Policy
 	}
 	if t.Spec.PredictedClass != "" {

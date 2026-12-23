@@ -176,3 +176,14 @@ func TestTheReportCountsMergesByPathAndTheUnmergedShare(t *testing.T) {
 		t.Fatalf("usd %v unmerged %v, want 5 and 2.5", rep.USD, rep.UnmergedUSD)
 	}
 }
+
+// A pull request no policy decided is reported under the class triage predicted, never under the mark.
+func TestAPullRequestNoPolicyDecidedKeepsItsClass(t *testing.T) {
+	tk := ended("docs", "accepted")
+	for policy, want := range map[string]string{"": "docs", "docs-links": "docs-links", v1alpha1.PolicyNone: "docs"} {
+		tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 1, Policy: policy}
+		if got := classOf(&tk); got != want {
+			t.Errorf("policy %q reports under %q, want %q", policy, got, want)
+		}
+	}
+}

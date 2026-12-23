@@ -227,6 +227,28 @@ version its promotion took live.
   of the same external host now merges only when a reviewer approved it, so not in the `quick` workflow
   ([which moves]({{< relref "/docs/reference/merge-policies.md#link-moves" >}})). Relative links inside the
   repository, and a `web.archive.org` copy of the old page, still merge on the check alone.
+- **`requiresApproval` always holds.** A live policy whose conditions admit the diff now sends the paths it
+  guards to a maintainer (`approval_required`), even while it is paused, at its cap, waiting on a check, or
+  without a reviewer's verdict or a required stage. Before, another live policy could merge them. With a
+  saved grant that covers those paths, it waits or merges as before. An adopted pull request that waits for
+  its release age is handed over at once when it changes a guarded path.
+- **Every policy is judged on the diff.** A live policy that is paused or at its cap no longer holds a pull
+  request whose files it does not admit: another policy merges it, or the record says
+  `no_policy_matched`.
+- **A merge counts only for the policy that decided it.** When the gate's last decision names no policy
+  (such as `no_policy_matched`, `patch_too_large` or `diff_unreadable` for a diff it could not read whole,
+  required CI not finished), a maintainer's merge no longer counts for the predicted class: it lifts no
+  breaker, starts no monitor and carries no `factory/merged:<class>` label. A merge on a maintainer's
+  approval counts for the policy that would have decided the diff. So a paused policy resumes only on merges
+  it decided. A task bound to one class (a schedule's finding, an adopted pull request) keeps that class.
+  Pull requests the gate decided before this release count as they did, and so does one merged
+  before the gate decided anything.
+- **A shadow record always rests on the diff and on the factory's own push.** Records written before this
+  release without their diff (`files=-`) were never read against it. When someone else pushed to the
+  branch, no shadow policy records anything.
+- **Two shadow policies on one pull request both earn evidence.** Each records its own version
+  (`resolved=`), so a pull request merged unchanged counts for both. Before, it counted only for the
+  strictest one. Records already posted do not change.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

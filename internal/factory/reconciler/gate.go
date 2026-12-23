@@ -21,7 +21,7 @@ import (
 // Condition is one condition a class declares in its config (merge gate classes MC1): Declared
 // reads whether the class names it; Check is "" when it holds on the decision's inputs, else the
 // reason it refuses with. A condition on the diff holds until the diff is read (in.DiffRead):
-// awaitingCI reads it only for a decision that would arm or shadow, then decides again.
+// awaitingCI reads it once a policy is judged at all, then decides again.
 type Condition struct {
 	Key      string
 	Declared func(cl config.Class) bool
