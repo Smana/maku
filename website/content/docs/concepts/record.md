@@ -26,6 +26,8 @@ The table answers three different questions. They are never added up.
 
 **At worst** is the highest error rate that these numbers still allow, with 95% confidence. Nine agreements out of nine sound perfect, yet the true rate could be as high as 28%. The figure falls as good merges add up. Under five, the page gives the counts and no percentage.
 
+A policy's own card can show fewer agreements than this table: the factory counts only decisions made under the policy as it is now or a tighter one, merged within 180 days, and only its configured maintainers' merges and approvals.
+
 **Waiting for a verdict** means that Maku has not yet said what became of the merge, or could not tell. Such a merge is not counted as quiet, and is not part of the rate. A revert, or a later fix once merged, counts against it without waiting for the verdict.
 
 A verdict marked "recovered" on a pull request was read from GitHub after the fact, because no watch had given one. It covers the checks on the main branch and later fixes, and the comment names each other signal that it could not read.

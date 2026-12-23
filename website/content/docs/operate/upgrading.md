@@ -120,6 +120,16 @@ Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker
 writes there. Without `liveClass`, a restart serves a repository's own policy live only in the very
 version its promotion took live.
 
+- **A merge with no monitor verdict gets one, read from GitHub.** With `policyManagement.stage: manage`, the factory takes
+  each labelled merge of the last 180 days that has no verdict comment, once its window (`followUpWindow`, 7 days for a
+  policy with no monitor) and one more day have passed, and posts one comment on it: at most one merge per repository every
+  10 minutes, so old pull requests get comments for a while. It skips reverted merges, drills and a bot's merges that the gate
+  never judged. It can add `factory/follow-up-of:#<n>` to a later pull request and `factory/monitor:regression` to the merge.
+  Either makes the merge a wrong call, which blocks the policy's promotion, and counts toward `merge.breaker.maxFollowUps`,
+  which can send a live policy back to a maintainer. The kill switch stops the recovery. A maintainer's approval of the exact
+  merged commit, given before the merger App or the bot that opened it merged it, now counts toward promotion. Recovered
+  verdicts have their own metric, `maku_factory_monitor_recovered_verdicts_total`, and raise no alert. A downgrade leaves the
+  comments and labels, and the older version counts them the same way.
 - **A plan-first task writes no code before a plan is approved.** A scoper that ran out of budget, reached its tool-call
   limit or left no plan used to start the implementer anyway. The task now stops as `plan_missing`, and `/factory retry`
   plans again. So does a task a policy made plan-first with `requires: [plan]`. A task queued for its implementer without a
