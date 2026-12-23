@@ -106,6 +106,8 @@ Everything else refuses: any other field, any object added or removed, any sourc
 
 **Unseen** means the version of a source moved and the render does not show what is behind it: a `GitRepository`, or an `OCIRepository` or `HelmRepository` that no rendered `HelmRelease` uses. Guessing "nothing changed" there would be the exact mistake this proof exists to prevent.
 
+**Amendment, 2026-12-23: two narrower rules.** On a pod template, only `app.kubernetes.io/version` and `helm.sh/chart` are version labels: a `Service` or a mesh subset may select `version` or `chart`. All four stay on the object's own metadata. A `HelmRelease` or an `OCIRepository` is one only with its Flux API group.
+
 **Amendment, 2026-12-23: the proof lists what it cannot see.** A change the example cannot compare, or a change of a release it does not render, is listed, as a change or in `unseen`, so that the gate refuses it.
 
 - A file that is not YAML by its name, a YAML document without `kind` and a symbolic link (by its target) are compared whole, and listed as `file/File/-/<path>`: the path only, never the content.
