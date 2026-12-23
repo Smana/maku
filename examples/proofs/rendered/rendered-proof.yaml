@@ -7,20 +7,26 @@
 # differs as the artifact maku-proof, which Maku reads. It holds no secret and reaches no cluster.
 # Both renders must succeed: a render that fails must fail the job, or nothing is proven.
 #
-# What the example cannot compare or render, it lists, and Maku's gate refuses it:
-#  - a HelmRelease is rendered only when its file says what is deployed: a chart from one http(s)
-#    HelmRepository under DIRS, and no chartRef, valuesFrom, postRenderers, valuesFile(s), OCI or Git
-#    source, "${" substitution, or Kustomize or Flux patch under DIRS that can reach it. Any change
-#    of the spec of another is listed as unseen (render.py has the exact rules);
-#  - a changed file outside DIRS is listed as unseen;
-#  - manifests are compared as written: patches and substitutions are not applied to them. A
-#    repository that relies on them for releases must render with its own tool;
-#  - a file under DIRS that is named .yaml or .yml and is not YAML fails the job.
+# Manifests are compared as written: patches and substitutions are not applied to them. A release is
+# rendered only when its file says what is deployed. A repository that patches or substitutes its
+# releases must render with its own tool.
+#
+# Listed in the proof, so that Maku's gate refuses it:
+#  - a change of the spec of a HelmRelease that was not rendered on both sides. Rendered are only
+#    those with a chart from one http(s) HelmRepository under DIRS and no chartRef, valuesFrom,
+#    postRenderers, valuesFile(s), SOPS encryption or "${" substitution, that nothing in a Kustomize
+#    or Flux Kustomization under DIRS may change. `images`, `postBuild` or any key that render.py
+#    does not know as harmless leaves every release out (render.py has the exact rules);
+#  - a changed file outside DIRS.
+# The job fails, and nothing is proven, on a .yaml or .yml file under DIRS that is not YAML or has a
+# key twice in one mapping, and when helm fails.
 #
 # Not seen, and not refused:
+#  - objects a chart creates only at install: it is rendered as an upgrade;
 #  - objects a chart creates only for an API missing from API_VERSIONS, or for another Kubernetes
 #    version than helm's own, or from what its `lookup` finds in the cluster;
-#  - patches and substitutions declared outside DIRS.
+#  - patches and substitutions declared outside DIRS, such as in a Flux Kustomization under
+#    clusters/: add that directory to DIRS.
 
 name: Rendered manifest proof
 

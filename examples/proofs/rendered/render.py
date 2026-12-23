@@ -12,14 +12,27 @@ A release is fully understood, and so rendered, when all of this holds:
   - it is a helm.toolkit.fluxcd.io/v2 HelmRelease whose spec.chart.spec names a chart, a version and
     a HelmRepository, and exactly one such repository with an http(s) URL is under the DIRs;
   - it has no chartRef, valuesFrom, postRenderers, chart.spec.valuesFile or chart.spec.valuesFiles;
+  - neither it nor its repository is encrypted with SOPS;
   - neither its spec nor that URL holds "${", a Flux substitution;
-  - no patch, replacement, transformer or var of a Kustomization or Component under the DIRs can
-    change it or its repository;
+  - nothing in a Kustomize or Flux Kustomization under the DIRs may change it or its repository (see
+    below);
   - no release of the same name is left out, when either of the two names no namespace.
 Any other is left out, not rendered.
 
+Of a Kustomize Kustomization or Component, only the keys of KUSTOMIZE_HARMLESS, and labels that hold
+pairs and include flags, are known to leave a spec alone. Of the spec of a Flux Kustomization, only
+those of FLUX_HARMLESS, and components that are found under the DIRs. patches,
+patchesStrategicMerge and patchesJson6902 are read: a patch leaves a release alone when its target,
+or without one its body, names another kind or name. Every other key, and whatever cannot be read,
+may change every release: a key of a patch entry or of its target, a body that is a list of objects
+or of no known shape, a file that is missing. With a namePrefix or nameSuffix anywhere, a name no
+longer tells releases apart. A linked Kustomization may change anything. Keys are compared without
+regard to case, as Kustomize reads them. An empty value is ignored.
+
 API_VERSIONS, in the environment, lists the APIs the cluster has, for charts that ask.
-Exit 1: a file is not YAML, two files would land on one, or helm failed. The message holds no value
+helm renders an upgrade, as Flux does for a release that already runs.
+Exit 1: a .yaml, .yml or Kustomization file is not YAML, something read as YAML has a key twice in
+one mapping, two files would land on one, or helm failed. The message holds no value
 of the repository's.
 """
 import hashlib
@@ -39,6 +52,18 @@ NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
 # The patterns that Python and Kustomize (RE2) read alike; any other may match anything.
 PLAIN_PATTERN = re.compile(r"[A-Za-z0-9._*+?|()^$-]*")
 KUSTOMIZATIONS = ("kustomization.yaml", "kustomization.yml", "Kustomization")
+# Keys that leave the spec of a HelmRelease and of a HelmRepository as written, lower case. Not
+# images, which rewrites every containers[] and initContainers[] of a spec, values included.
+KUSTOMIZE_HARMLESS = {
+    "apiversion", "kind", "metadata", "resources", "bases", "components", "namespace", "nameprefix", "namesuffix",
+    "configmapgenerator", "secretgenerator", "generatoroptions", "commonlabels", "commonannotations", "sortoptions",
+    "buildmetadata"}
+FLUX_HARMLESS = {
+    "interval", "retryinterval", "timeout", "path", "sourceref", "prune", "deletionpolicy", "wait", "healthchecks",
+    "healthcheckexprs", "dependson", "serviceaccountname", "kubeconfig", "suspend", "force", "targetnamespace",
+    "nameprefix", "namesuffix", "commonmetadata", "decryption", "ignoremissingcomponents"}
+PATCH_FIELDS = ("patches", "patchesstrategicmerge", "patchesjson6902")
+TARGET_KEYS = {"group", "version", "kind", "name", "namespace", "labelselector", "annotationselector"}
 
 
 class Failed(Exception):
@@ -95,10 +120,21 @@ def matches(pattern, value):
         return True
 
 
+def lowered(value):
+    """A mapping with its keys in lower case, or None when it is none, or one key is there in two
+    spellings."""
+    if not isinstance(value, dict):
+        return None
+    low = {str(key).lower(): item for key, item in value.items()}
+    return low if len(low) == len(value) else None
+
+
 def parsed(text):
     """The documents of an inline or a file's patch, or None when they cannot be read."""
     try:
         return [doc for doc in yaml.load_all(text, Loader=rendered_proof.Loader) if doc is not None]
+    except rendered_proof.DuplicateKey:
+        raise
     except Exception:  # unreadable means that it may reach anything
         return None
 
@@ -117,56 +153,115 @@ def everything(kind, name):
     return True
 
 
-def by_target(target, renamed):
-    def reaches(kind, name):
-        wanted_kind, wanted_name = mapping(target).get("kind"), mapping(target).get("name")
-        return not (wanted_kind and not matches(wanted_kind, kind)
-                    or wanted_name and not renamed and not matches(wanted_name, name))
-    return reaches
+def operations(body):
+    return isinstance(body, list) and all(isinstance(op, dict) and "op" in op and "path" in op for op in body)
 
 
-def by_body(bodies, renamed):
-    """A patch without a target changes what its body names."""
-    def other(body, kind, name):
-        stated, named_ = mapping(body).get("kind"), mapping(mapping(body).get("metadata")).get("name")
-        return (isinstance(stated, str) and stated != kind
-                or not renamed and isinstance(named_, str) and named_ != name)
+def manifest(body):
+    """Whether body is one object, and not a list of them, which Kustomize unwraps."""
+    stated = mapping(body).get("kind")
+    return isinstance(stated, str) and not stated.lower().endswith("list")
 
-    def reaches(kind, name):
-        return not bodies or not all(other(body, kind, name) for body in bodies)
-    return reaches
+
+def patch(bodies, target, renamed):
+    """A test of whether a patch can change the object of a kind and a name. target is None for a
+    patch without one, which changes what its bodies name."""
+    if not bodies:
+        return everything
+    if target is None:
+        if not all(manifest(b) and isinstance(mapping(b.get("metadata")).get("name"), str) for b in bodies):
+            return everything
+
+        def named_by_body(kind, name):
+            return any(b["kind"].lower() == kind.lower() and (renamed or b["metadata"]["name"] == name) for b in bodies)
+        return named_by_body
+    wanted = lowered(target)
+    if wanted is None or set(wanted) - TARGET_KEYS or not all(manifest(b) or operations(b) for b in bodies):
+        return everything
+
+    def named_by_target(kind, name):
+        return not (wanted.get("kind") and not matches(wanted["kind"], kind)
+                    or wanted.get("name") and not renamed and not matches(wanted["name"], name))
+    return named_by_target
+
+
+def patch_of(out, directory, field, entry, renamed):
+    """The test of one entry of patches, patchesStrategicMerge or patchesJson6902."""
+    if field == "patchesstrategicmerge":
+        if not isinstance(entry, str):
+            return patch([entry], None, renamed)
+        text = None if "\n" in entry else read(out, directory, entry)  # a file's name, or the patch
+        return patch(parsed(entry if text is None else text), None, renamed)
+    low = lowered(entry)
+    if low is None or set(low) - {"path", "patch", "target", "options"}:
+        return everything
+    texts = [low["patch"]] if low.get("patch") else []
+    if low.get("path"):
+        texts.append(read(out, directory, low["path"]))
+    bodies = []
+    for text in texts:
+        found = parsed(text) if isinstance(text, str) else None
+        if not found:
+            return everything
+        bodies += found
+    return patch(bodies, low.get("target"), renamed)
+
+
+def plain_labels(value):
+    return isinstance(value, list) and all(
+        (low := lowered(entry)) is not None and not set(low) - {"pairs", "includeselectors", "includetemplates"}
+        for entry in value)
+
+
+def found_component(out, root, component):
+    """Whether component, a path relative to root, is a directory whose Kustomization was copied."""
+    if not isinstance(component, str):
+        return False
+    path = pathlib.Path(os.path.normpath(root / component))
+    return path.is_relative_to(out) and any((path / name).is_file() for name in KUSTOMIZATIONS)
+
+
+def layers(found):
+    """(file, is it Flux's, its keys) for each Kustomization or Component of found."""
+    for path, doc in found:
+        api, kind = str(mapping(doc).get("apiVersion", "")), mapping(doc).get("kind")
+        if api.startswith("kustomize.toolkit.fluxcd.io/"):
+            for key, spec in doc.items():
+                if str(key).lower() == "spec":
+                    yield path, True, mapping(spec)
+        elif path.name in KUSTOMIZATIONS or (
+                kind in ("Kustomization", "Component") and (not api or api.startswith("kustomize.config.k8s.io/"))):
+            yield path, False, mapping(doc)
 
 
 def patchers(out, found):
     """found is (path, document) for every object or Kustomization file under out. Returns, for
-    each patch among them, a test of whether it can change the object of a kind and a name."""
-    layers = []
-    for path, doc in found:
-        if path.name in KUSTOMIZATIONS or mapping(doc).get("kind") in ("Kustomization", "Component"):
-            layers += [(path.parent, part) for part in (mapping(doc), mapping(mapping(doc).get("spec")))]
-    renamed = any(layer.get("namePrefix") or layer.get("nameSuffix") for _, layer in layers)
-    tests = [everything for path, _ in found if path.name.removesuffix(".symlink") in KUSTOMIZATIONS
-             and path.name.endswith(".symlink")]
-    for directory, layer in layers:
-        if any(layer.get(key) for key in ("replacements", "transformers", "vars")):
-            tests.append(everything)
-        for field in ("patches", "patchesStrategicMerge", "patchesJson6902"):
-            entries = layer.get(field) or []
-            if not isinstance(entries, list):
-                tests.append(everything)
+    each thing among them that may change an object, a test of whether it can change the object of
+    a kind and a name."""
+    every_layer = list(layers(found))
+    renamed = any(str(key).lower() in ("nameprefix", "namesuffix") and value
+                  for _, _, layer in every_layer for key, value in layer.items())
+    tests = [everything for path, _ in found if path.name.endswith(".symlink")
+             and path.name.removesuffix(".symlink") in KUSTOMIZATIONS]
+    for path, flux, layer in every_layer:
+        harmless = FLUX_HARMLESS if flux else KUSTOMIZE_HARMLESS
+        for key, value in layer.items():
+            field = str(key).lower()
+            if field in harmless:
                 continue
-            for entry in entries:
-                if field == "patchesStrategicMerge":
-                    if isinstance(entry, str):  # a file's name, or the patch itself
-                        text = None if "\n" in entry else read(out, directory, entry)
-                        tests.append(by_body(parsed(entry if text is None else text), renamed))
-                    else:
-                        tests.append(by_body([entry], renamed))
-                elif "target" in mapping(entry):
-                    tests.append(by_target(entry["target"], renamed))
-                else:
-                    text = mapping(entry).get("patch") or read(out, directory, mapping(entry).get("path"))
-                    tests.append(by_body(parsed(text) if isinstance(text, str) else None, renamed))
+            if field in PATCH_FIELDS and isinstance(value, list):
+                try:
+                    tests += [patch_of(out, path.parent, field, entry, renamed) for entry in value]
+                except rendered_proof.DuplicateKey:
+                    raise Failed(f"{path.relative_to(out)}: a patch it holds or names has a key twice") from None
+            elif not flux and field == "labels" and plain_labels(value):
+                continue
+            elif flux and field == "components" and isinstance(value, list):
+                root = out / str(layer.get("path") or ".")  # relative to the repository's root
+                if not all(found_component(out, root, component) for component in value):
+                    tests.append(everything)
+            elif value not in (None, [], {}):
+                tests.append(everything)
     return tests
 
 
@@ -178,7 +273,7 @@ def understood(doc, repositories, patched, apis):
     name, namespace = meta.get("name"), meta.get("namespace")
     values = spec.get("values") or {}
     if (doc.get("apiVersion") != "helm.toolkit.fluxcd.io/v2"
-            or {"chartRef", "valuesFrom", "postRenderers"} & set(spec) or {"valuesFile", "valuesFiles"} & set(chart)
+            or "sops" in doc or {"chartRef", "valuesFrom", "postRenderers"} & set(spec) or {"valuesFile", "valuesFiles"} & set(chart)
             or "${" in rendered_proof.text(spec)
             or not named(name) or not (namespace is None or named(namespace)) or not isinstance(values, dict)
             or not (argument(chart.get("chart")) and argument(chart.get("version")))
@@ -190,7 +285,7 @@ def understood(doc, repositories, patched, apis):
                      or r["metadata"]["namespace"] == wanted)]
     url = mapping(matching[0].get("spec")).get("url") if len(matching) == 1 else None
     if (not isinstance(url, str) or not url.startswith(("http://", "https://")) or "${" in url
-            or patched("HelmRepository", source.get("name"))):
+            or "sops" in matching[0] or patched("HelmRepository", source.get("name"))):
         return None
     target = spec.get("targetNamespace")
     release = spec.get("releaseName") or (f"{target}-{name}" if target else name)
@@ -209,7 +304,7 @@ def template(inputs, cache):
         values_file.write_text(values, encoding="utf-8")
         flags = [word for api in apis for word in ("--api-versions", api)]
         run = subprocess.run(["helm", "template", release, chart, "--repo", url, "--version", version,
-                              "--namespace", namespace, "--include-crds", "--values", str(values_file), *flags],
+                              "--namespace", namespace, "--include-crds", "--is-upgrade", "--values", str(values_file), *flags],
                              capture_output=True, check=False)
         if run.returncode:  # helm's own message may quote the values
             raise Failed(f"helm template exited {run.returncode}; run it locally to read why")
@@ -228,7 +323,7 @@ def documents(out):
         try:
             found = list(rendered_proof.documents(path))
         except Exception as err:  # never the text: it may be a Secret's
-            if path.suffix == ".json":
+            if path.suffix == ".json" and not isinstance(err, rendered_proof.DuplicateKey):
                 continue
             raise Failed(f"{path.relative_to(out)}: {type(err).__name__}") from None
         for position, doc in found:

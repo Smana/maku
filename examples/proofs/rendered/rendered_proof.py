@@ -12,7 +12,7 @@ What it cannot fully compare is listed, so that Maku's gate refuses it:
   - a file that is not .yaml or .yml, a document without a kind and a symbolic link (by its target)
     are compared whole, and listed as file/File/-/<path, with %2F for />;
   - unseen holds every GitRepository that moves, an OCIRepository whose tag moves without being
-    rendered on both sides, a HelmRelease that changes without being rendered on both sides, and
+    rendered on both sides, a HelmRelease whose spec changes without being rendered on both sides, and
     every file of --changed (NUL-separated paths) that neither directory holds.
 
 These values change at every render, so they are blanked on both sides and never reported:
@@ -24,7 +24,8 @@ inputs did not move once, and give both sides that output: render.py does.
 
 A change is a path, never its value, but for the few fields Maku can allow. Of a Secret, those are
 its version labels only, and of a SecretList none.
-Exit 0: proof.json is written. Exit 1: a side is missing, empty or not YAML, so nothing is proven.
+Exit 0: proof.json is written. Exit 1: a side is missing, empty, not YAML or has a key twice in one
+mapping, so nothing is proven.
 """
 import argparse
 import hashlib
@@ -49,8 +50,27 @@ class Unproven(Exception):
     """A side that cannot be compared: the job fails."""
 
 
+class DuplicateKey(yaml.constructor.ConstructorError):
+    """A mapping with one key twice: two readers may disagree on which counts."""
+
+
 class Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
-    """The safe loader, which alone refuses a plain "=": Prometheus' CRDs hold one."""
+    """The safe loader, which alone refuses a plain "=": Prometheus' CRDs hold one. It also takes
+    one key twice, which this one does not."""
+
+    def flatten_mapping(self, node):
+        # Before "<<" is merged in: a key may override a merged one, and merging rewrites node.
+        if not getattr(node, "checked", False):
+            node.checked = True
+            written, built = set(), set()
+            for key, _ in node.value:
+                if isinstance(key, yaml.ScalarNode) and key.tag != "tag:yaml.org,2002:merge":
+                    value = "=" if key.tag == "tag:yaml.org,2002:value" else self.construct_object(key)
+                    if key.value in written or value in built:  # 1 and "1" are one key in JSON
+                        raise DuplicateKey(None, None, "a key is there twice", key.start_mark)
+                    written.add(key.value)
+                    built.add(value)
+        super().flatten_mapping(node)
 
 
 Loader.add_constructor("tag:yaml.org,2002:value", lambda _, node: node.value)

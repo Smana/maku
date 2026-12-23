@@ -219,6 +219,17 @@ class RenderedProof(unittest.TestCase):
         self.assertEqual((len(report["unseen"]), report["unseen"][-1], report["truncated"]), (200, "and 101 more", False))
         self.assertEqual(len(self.sides({}, {}, changed=[f"docs/{i}" for i in range(200)])["unseen"]), 200)
 
+    def test_a_duplicate_key_is_unproven(self):
+        for body in ("kind: Secret\nhunter2: 1\nhunter2: 2", "a: {1: x, '1': hunter2}", "a: {yes: x, true: hunter2}",
+                     "a: &m {k: 1, k: 2}\nb: {<<: *m}"):
+            self.assertEqual(self.run_on(deployment(), body), (1, None), body)
+            self.assertIn("all.yaml: DuplicateKey", self.log)
+            self.assertNotIn("hunter2", self.log)
+
+    def test_a_key_may_override_a_merged_one(self):
+        doc = "apiVersion: v1\nkind: X\nmetadata: {name: x}\na: &m {k: 1}\nb: &n {<<: *m, k: %s}\nc: {<<: *n}"
+        self.assertEqual(len(self.differ(doc % 2, doc % 3)), 2)
+
     def test_the_command_reads_the_changed_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("base", "head"):

@@ -29,6 +29,93 @@ spec: {url: "https://charts.example"}
 """
 
 
+# Ways to write a patch, each checked against a real `kustomize build`.
+OPS = """'[{"op": "add", "path": "/spec/values", "value": {"admin": true}}]'"""
+SM = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: web, namespace: a}\nspec: {values: {admin: true}}\n"
+
+
+def indented(text, width):
+    return "".join(" " * width + line + "\n" for line in text.splitlines())
+
+
+def target(of, field="patches"):
+    return f"{field}: [{{target: {of}, patch: {OPS}}}]\n"
+
+
+LIST = "apiVersion: v1\nkind: List\nitems:\n- " + indented(SM, 2).lstrip()
+K = "apps/kustomization.yaml"
+P = "apps/p.yaml"
+BY_PATH = "patches: [{path: p.yaml}]\n"
+# why: (files beside the release, its name)
+LEFT_OUT = {
+    "control: plain target": ({K: target("{kind: HelmRelease, name: web}")}, "web"),
+    "group alternation, name exact": ({K: target("{group: helm.*, name: 'web|api'}")}, "web"),
+    "(?i) kind": ({K: target("{kind: '(?i)helmrelease'}")}, "web"),
+    "group and version only": ({K: target("{group: helm.toolkit.fluxcd.io, version: v2}")}, "web"),
+    "label selector": ({K: target("{labelSelector: app=web}")}, "web"),
+    "annotation selector": ({K: target("{annotationSelector: x=y}")}, "web"),
+    "key Patches": ({K: target("{kind: HelmRelease}", "Patches")}, "web"),
+    "key PATCHES": ({K: target("{kind: HelmRelease}", "PATCHES")}, "web"),
+    "key Target, other body": ({K: "patches: [{Target: {kind: HelmRelease}, patch: '{kind: HelmRelease, apiVersion: x/v1, "
+                                   "metadata: {name: other}, spec: {values: {admin: true}}}'}]\n"}, "web"),
+    "key patchesstrategicmerge": ({K: "patchesstrategicmerge: [p.yaml]\n", P: SM}, "web"),
+    "missing patch file": ({K: "patches: [{path: nope.yaml, target: {kind: Deployment}}]\n"}, "web"),
+    "patch file outside DIRS": ({K: "patches: [{path: ../outside/p.yaml}]\n", "outside/p.yaml": SM}, "web"),
+    "several documents": ({K: BY_PATH, P: "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: d}\n---\n" + SM}, "web"),
+    "several documents, SM list": ({K: "patchesStrategicMerge: [p.yaml]\n", P: "---\n" + SM + "---\n"}, "web"),
+    "a List as patch": ({K: BY_PATH, P: LIST}, "web"),
+    "a List as patchesStrategicMerge": ({K: "patchesStrategicMerge: [p.yaml]\n", P: LIST}, "web"),
+    "a HelmReleaseList as patch": ({K: BY_PATH, P: LIST.replace("kind: List", "kind: HelmReleaseList")}, "web"),
+    "json6902": ({K: f"patchesJson6902: [{{target: {{kind: HelmRelease, name: web}}, patch: {OPS}}}]\n"}, "web"),
+    "component": ({K: "components: [c]\n", "apps/c/kustomization.yaml":
+                   "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\n" + target("{kind: HelmRelease}")}, "web"),
+    "a List, inline patch": ({K: "patches:\n- patch: |\n" + indented(LIST, 4)}, "web"),
+    "a List, inline patchesStrategicMerge": ({K: "patchesStrategicMerge:\n- |\n" + indented(LIST, 2)}, "web"),
+    "key patchesstrategicmerge, inline": ({K: "patchesstrategicmerge:\n- |\n" + indented(SM, 2)}, "web"),
+    "labels.fields": ({K: "labels: [{pairs: {admin: 'true'}, fields: [{path: spec/values, kind: HelmRelease, create: true}]}]\n"}, "web"),
+    "configurations + commonAnnotations": ({K: "commonAnnotations: {admin: 'true'}\nconfigurations: [c.yaml]\n",
+                                            "apps/c.yaml": "commonAnnotations: [{path: spec/values, kind: HelmRelease, create: true}]\n"}, "web"),
+    "flags in the middle": ({K: target("{kind: 'Helm(?i)release'}")}, "web"),
+    "resource in a file without extension": ({K: "patches: [{path: p}]\n", "apps/p": SM}, "web"),
+    "anchored alternation": ({K: target("{kind: HelmRelease, name: '^web$|^api$'}")}, "web"),
+    "patch by path, no target, other case": ({K: BY_PATH, P: SM.replace("HelmRelease", "helmrelease")}, "web"),
+    "two patches, first renames": ({K: "patches:\n- {target: {kind: HelmRelease, name: web}, options: {allowNameChange: true}, "
+                                       "patch: '[{\"op\": \"replace\", \"path\": \"/metadata/name\", \"value\": \"n2\"}]'}\n"
+                                       f"- {{target: {{kind: HelmRelease, name: n2}}, patch: {OPS}}}\n"}, "web"),
+    "Kustomization in capitals of a base": ({K: "resources: [b]\n", "apps/b/Kustomization": target("{kind: HelmRelease}")}, "web"),
+    "key nameprefix, renamed target": ({K: "resources: [b]\n" + target("{kind: HelmRelease, name: p-web}"),
+                                        "apps/b/kustomization.yaml": "nameprefix: p-\n"}, "web"),
+    "key replacements in capitals": ({K: "Replacements: [{source: {kind: HelmRelease}}]\n"}, "web"),
+    # beyond the table
+    "images rewrite values.containers": ({K: "images: [{name: nginx, newTag: '9'}]\n"}, "web"),
+    "an unknown key": ({K: "helmCharts: [{name: x}]\n"}, "web"),
+    "an unknown key in a patch": ({K: "patches: [{target: {kind: Deployment}, patch: '{kind: Deployment}', other: 1}]\n"}, "web"),
+    "an unknown key in a target": ({K: "patches: [{target: {kind: Deployment, other: 1}, patch: '{kind: Deployment}'}]\n"}, "web"),
+    "a key spelt twice": ({K: "patches: [{target: {kind: Deployment, Kind: HelmRelease}, patch: '{kind: Deployment}'}]\n"}, "web"),
+    "a body of no known shape": ({K: "patches: [{target: {kind: Deployment}, patch: x}]\n"}, "web"),
+    "operations without a target": ({K: f"patches: [{{patch: {OPS}}}]\n"}, "web"),
+    "labels with a field it does not list": ({K: "labels: [{pairs: {a: b}, Fields: []}]\n"}, "web"),
+    "an encrypted release": ({}, "web", "sops: {mac: x}\n"),
+}
+# Kustomize 5.4.3 leaves the release alone, or the key cannot touch it.
+VOUCHED = {
+    "control: other kind": ({K: target("{kind: Deployment}")}, "web"),
+    "name alternation, prefix": ({K: target("{kind: HelmRelease, name: web|api}")}, "web-prod"),
+    "name alternation, suffix": ({K: target("{kind: HelmRelease, name: api|web}")}, "my-web"),
+    "kind alternation": ({K: target("{kind: Helm|Deployment}")}, "web"),
+    "lowercase kind": ({K: target("{kind: helmrelease}")}, "web"),
+    "json6902, alternation": ({K: f"patchesJson6902: [{{target: {{kind: HelmRelease, name: 'web|api'}}, patch: {OPS}}}]\n"}, "web-prod"),
+    "name list with a dash": ({K: target("{kind: HelmRelease, name: 'api|web'}")}, "web-api"),
+    "every harmless key": ({K: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nmetadata: {name: k}\n"
+                               "resources: [r.yaml]\nbases: []\ncomponents: []\nnamespace: a\nnamePrefix: p-\nnameSuffix: -s\n"
+                               "configMapGenerator: [{name: c}]\nsecretGenerator: [{name: s}]\ngeneratorOptions: {}\n"
+                               "commonLabels: {a: b}\ncommonAnnotations: {a: b}\nsortOptions: {order: fifo}\n"
+                               "buildMetadata: [managedByLabel]\nlabels: [{pairs: {a: b}, includeSelectors: true, includeTemplates: true}]\n"}, "web"),
+    "another tool's Component": ({"apps/catalog.yaml": "apiVersion: backstage.io/v1alpha1\nkind: Component\nspec: {type: x}\n"}, "web"),
+}
+FLUX = "apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: f}\nspec: {path: ./apps, %s}\n"
+
+
 def release(name="app", namespace="a", chart="demo", version="1.0.0", source="", spec="", of=""):
     return f"""
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -123,6 +210,50 @@ class Render(unittest.TestCase):
         self.assertEqual((self.out / "apps/r.yaml.helm-1.yaml").exists(), "a/app" in self.seen())
         return self.seen()
 
+    def table(self, rows, want):
+        for why, (files, name, *extra) in rows.items():
+            with self.subTest(why):
+                app = release(name).replace("metadata:", "".join(extra) + "metadata:")
+                run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app, **files})
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(self.seen(), want(name))
+
+    def test_what_may_change_a_release_leaves_it_out(self):
+        self.table(LEFT_OUT, lambda _: [])
+
+    def test_what_cannot_change_a_release_does_not(self):
+        self.table(VOUCHED, lambda name: [f"a/{name}"])
+
+    def test_a_flux_kustomization_is_held_to_its_own_list(self):
+        harmless = ("interval: 1m, retryInterval: 1m, timeout: 1m, prune: true, deletionPolicy: Delete, wait: true, force: false, "
+                    "suspend: false, sourceRef: {kind: GitRepository, name: x}, healthChecks: [], healthCheckExprs: [], dependsOn: [], "
+                    "serviceAccountName: x, kubeConfig: {}, targetNamespace: a, commonMetadata: {labels: {a: b}}, "
+                    "decryption: {provider: sops}, ignoreMissingComponents: true, namePrefix: p-, nameSuffix: -s, components: [c]")
+        found = {"apps/c/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\n"}
+        self.table({"harmless": ({"apps/f.yaml": FLUX % harmless, **found}, "web")}, lambda _: ["a/web"])
+        self.table({why: ({"apps/f.yaml": FLUX % spec}, "web") for why, spec in {
+            "postBuild": "postBuild: {substitute: {a: b}}", "images": "images: [{name: nginx}]",
+            "a component it does not find": "components: [c]", "patches": target("{kind: HelmRelease}").strip(),
+            "an unknown key": "somethingNew: 1"}.items()}, lambda _: [])
+
+    def test_a_duplicate_key_fails_and_names_the_file(self):
+        for why, files in {
+                "a release": {"apps/x.yaml": "hunter2: 1\nhunter2: 2"},
+                "a patch body": {K: BY_PATH, "apps/x.yaml": "a: 1", P: SM.replace("kind: HelmRelease\n", "kind: HelmRelease\nkind: Deployment\n")},
+                "a patch in a file without extension": {K: "patches: [{path: x}]", "apps/x": "hunter2: 1\nhunter2: 2"},
+                "an inline patch": {K: "patches: [{patch: '{hunter2: 1, hunter2: 2}'}]"},
+                "a JSON file": {"apps/x.json": '{"hunter2": 1, "hunter2": 2}'}}.items():
+            with self.subTest(why):
+                run = self.render({"apps/repo.yaml": REPO, **files})
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertRegex(run.stderr, "apps/(x|p|kustomization)")
+                self.assertNotIn("hunter2", run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+
+    def test_helm_renders_an_upgrade(self):
+        self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release()})
+        self.assertIn('"--is-upgrade"', self.helm_calls()[0])
+
     def test_a_substitution_leaves_the_release_out(self):
         self.assertEqual(self.alone({}, release(spec='values: {mode: "${mode}"}')), [])
         self.assertEqual(self.alone({}, release(spec='values: {"${k}": 1}')), [])
@@ -161,8 +292,9 @@ class Render(unittest.TestCase):
         self.assertEqual((run.returncode, self.seen()), (0, []), run.stderr)
 
     def test_a_patch_of_something_else_does_not(self):
-        for body in ("patches: [{target: {kind: Deployment}, patch: x}]",
-                     "patches: [{target: {kind: HelmRelease, name: ap}, patch: x}, {target: {kind: HelmRepository, name: other}, patch: x}]",
+        body = "patch: '{kind: Deployment}'"
+        for body in (f"patches: [{{target: {{kind: Deployment}}, {body}}}]",
+                     f"patches: [{{target: {{kind: HelmRelease, name: ap}}, {body}}}, {{target: {{kind: HelmRepository, name: other}}, {body}}}]",
                      "patches: [{patch: '{kind: Deployment, metadata: {name: app}}'}]",
                      "patches: [{patch: '{kind: HelmRelease, metadata: {name: other}}'}]",
                      "patches: []\nresources: [r.yaml]"):
