@@ -3,7 +3,7 @@ title: A harness that is not open source may be added by a user, never shipped b
 linkTitle: 0065 · Harnesses that are not open source
 weight: 650
 description: Accepted. Amends the harness part of ADR-0041. Open source stays the rule for what Maku ships and for its defaults. A user may add a harness that is not open source when Maku does not distribute it, it is off by default, and its model calls pass through the gateway with the same budget as any other run. OpenAI's Codex CLI is open source and is shipped as an opt-in harness.
-lastVerified: 2026-12-22
+lastVerified: 2026-12-23
 ---
 
 **Status**: Accepted\
@@ -46,6 +46,26 @@ of published images.
 
 Codex ships under this rule as an ordinary opt-in harness. It is never a default, and it runs only on
 a model alias the gateway serves from the `openai` preset, because it speaks the Responses API only.
+
+### Claude Code decision (2026-12-23)
+
+**Decided by**: Smana (Platform Owner)
+
+Maku will **not** add or maintain a Claude Code run harness.
+
+Anthropic's [Claude Code legal and compliance terms](https://code.claude.com/docs/en/legal-and-compliance)
+place running or packaging Claude Code in hosted sandboxes or other agent infrastructure under its
+Commercial Terms of Service and require commercial clearance through Anthropic rather than a public
+open-source grant. Maku will not pursue proprietary commercial licensing negotiations for a closed
+harness binary.
+
+- **Claude models remain supported** through Maku's open-source harnesses (OpenCode and OpenHands)
+  calling Anthropic's standard Messages API through `maku-gateway`, with the same sandboxing and hard
+  dollar caps.
+- **Claude Code remains supported as an external client** that hands tasks to Maku through `/mcp`
+  and `maku-handoff`.
+- **Reconsider only if** Anthropic releases Claude Code under an open-source licence or publishes
+  general public terms permitting open-source cluster/sandbox runners without commercial clearance.
 
 ---
 

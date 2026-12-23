@@ -203,8 +203,8 @@
         "label": "Agents that do the work",
         "cells": {
           "maku": {
-            "text": "OpenCode, OpenHands",
-            "doc": "/docs/reference/config.md"
+            "text": "OpenCode, OpenHands (no Claude Code: vendor commercial terms)",
+            "doc": "/docs/decisions/0065-harnesses-that-are-not-open-source.md"
           },
           "optio": {
             "text": "Claude Code, Codex, Copilot, Gemini, Cursor, OpenCode, Pi, OpenClaw",
