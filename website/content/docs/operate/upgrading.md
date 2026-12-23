@@ -117,8 +117,8 @@ Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker
 `maku-factory`, then each developer's `maku`. No migration and no chart value changes.
 `Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`, and so is
 `Repository.status.classes[].liveClass`: status fields only, but an older CRD drops what the factory
-writes there. Without `liveClass`, a restart serves a repository's own policy live only in the very
-version its promotion took live.
+writes there. The factory then has no proof that a policy in a repository's own file was live, and
+serves it in shadow after every restart.
 
 - **A merge with no monitor verdict gets one, read from GitHub.** With `policyManagement.stage: manage`, the factory takes
   each labelled merge of the last 180 days that has no verdict comment, once its window (`followUpWindow`, 7 days for a
