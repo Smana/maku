@@ -34,7 +34,33 @@ func adoptPolicy(shape string) PolicySpec {
 		Author: &Author{Adopt: &Adopt{Logins: []string{"renovate[bot]"}, Branches: []string{"^renovate/"}}}}}
 }
 
+// provenPolicy is adoptPolicy with a proof that leaves its check and workflow to the binding.
+func provenPolicy(shape string) PolicySpec {
+	p := adoptPolicy(shape)
+	p.Proof = &Proof{Kind: ProofRendered, Allow: ProofAllowVersions}
+	return p
+}
+
+func provenBinding(name, mode string) Binding {
+	return Binding{Name: name, Mode: mode, ProofCheck: "Rendered manifest proof", ProofWorkflow: ".github/workflows/rendered-proof.yaml"}
+}
+
 var testProfiles = map[string]HarnessProfile{"solo": {Template: "solo", Tier: "standard"}, "tf": {Checks: true}}
+
+// A policy that leaves the proof's check and workflow to its bindings is valid alone, and resolving
+// one binding never writes into the policy another shares.
+func TestAPolicyMayLeaveItsProofToBeLocated(t *testing.T) {
+	p := provenPolicy("semver-minor")
+	if got := ValidatePolicy("deps-minor", p, PolicyContext{}); len(got) != 0 {
+		t.Fatalf("refused alone: %v", got)
+	}
+	if _, refused := Resolve("deps-minor", p, provenBinding("deps-minor", ModeLive), PolicyContext{}, Merge{}); refused != nil {
+		t.Fatalf("refused: %+v", refused)
+	}
+	if p.Proof.Check != "" || p.Proof.Workflow != "" {
+		t.Fatalf("a binding wrote into the shared policy: %+v", p.Proof)
+	}
+}
 
 // B4: one row per field kind. Each row starts from dead-links (or names its own policy), changes
 // one thing, and states the reason or the resolved class.
@@ -129,7 +155,35 @@ func TestResolve(t *testing.T) {
 			reason: ReasonGuardrailMismatch, msg: "maxPerDay 2 is over the guardrail's 1"},
 		// Invalid: the resolved class fails the class rules.
 		"semver-minor live": {class: "deps-minor", policy: func(p *PolicySpec) { *p = adoptPolicy("semver-minor") }, bind: func(b *Binding) { *b = Binding{Name: "deps-minor", Mode: ModeLive} },
-			reason: ReasonInvalid, msg: "class deps-minor: semver-minor is shadow only (M2)"},
+			reason: ReasonInvalid, msg: "class deps-minor: a live semver-minor policy needs a rendered proof: add proof, or set mode: shadow"},
+		// The rendered proof: a live patch policy needs one where Flux delivers, a live minor one
+		// everywhere. The check and the workflow are the policy's or the binding's, never both.
+		"semver-minor live with a proof": {class: "deps-minor", policy: func(p *PolicySpec) { *p = provenPolicy("semver-minor") },
+			bind: func(b *Binding) { *b = provenBinding("deps-minor", ModeLive) },
+			check: func(t *testing.T, c Class) {
+				want(t, c.Live && c.Proof.Check == "Rendered manifest proof" && c.Proof.Workflow == ".github/workflows/rendered-proof.yaml" && c.Proof.Allow == ProofAllowVersions, "the policy's proof, on the binding's workflow")
+			}},
+		"semver-patch live under Flux, no proof": {class: "deps-patch", policy: func(p *PolicySpec) { *p = adoptPolicy("semver-patch") },
+			bind: func(b *Binding) { *b = Binding{Name: "deps-patch", Mode: ModeLive} }, merge: Merge{FluxSource: "flux-system/flux-system"},
+			reason: ReasonMissingParameter, msg: "needs a rendered proof: add proof to MergePolicy deps-patch, or set mode: shadow"},
+		"semver-patch live under Flux with a proof": {class: "deps-patch", policy: func(p *PolicySpec) { *p = provenPolicy("semver-patch") },
+			bind: func(b *Binding) { *b = provenBinding("deps-patch", ModeLive) }, merge: Merge{FluxSource: "flux-system/flux-system"},
+			check: func(t *testing.T, c Class) { want(t, c.Live && c.Proof != nil, "live, proven") }},
+		"semver-patch in shadow under Flux": {class: "deps-patch", policy: func(p *PolicySpec) { *p = adoptPolicy("semver-patch") },
+			bind: func(b *Binding) { *b = Binding{Name: "deps-patch", Mode: ModeShadow} }, merge: Merge{FluxSource: "flux-system/flux-system"},
+			check: func(t *testing.T, c Class) { want(t, c.Shadow && c.Proof == nil, "shadow needs none") }},
+		"semver-patch live without Flux": {class: "deps-patch", policy: func(p *PolicySpec) { *p = adoptPolicy("semver-patch") },
+			bind:  func(b *Binding) { *b = Binding{Name: "deps-patch", Mode: ModeLive} },
+			check: func(t *testing.T, c Class) { want(t, c.Live && c.Proof == nil, "no manifests to render") }},
+		"a proof nobody located": {class: "deps-patch", policy: func(p *PolicySpec) { *p = provenPolicy("semver-patch") },
+			bind:   func(b *Binding) { *b = Binding{Name: "deps-patch", Mode: ModeShadow} },
+			reason: ReasonMissingParameter, msg: "a proof needs its check and its workflow"},
+		"a proof located twice": {class: "deps-patch", policy: func(p *PolicySpec) { *p = provenPolicy("semver-patch"); p.Proof.Check = "x" },
+			bind:   func(b *Binding) { *b = provenBinding("deps-patch", ModeShadow) },
+			reason: ReasonParameterTwice, msg: "proofCheck is set by MergePolicy deps-patch and by the binding"},
+		"a proof's check without a proof": {class: "deps-patch", policy: func(p *PolicySpec) { *p = adoptPolicy("semver-patch") },
+			bind:   func(b *Binding) { *b = provenBinding("deps-patch", ModeShadow) },
+			reason: ReasonInvalid, msg: "proofCheck and proofWorkflow need a proof on MergePolicy deps-patch"},
 		// MR6, judged per binding (B9): an evaluated class without allowedFiles or a shape.
 		"live without allowedFiles and no policy-bot": {class: "x", policy: func(p *PolicySpec) { *p = PolicySpec{} }, bind: func(b *Binding) { *b = Binding{Name: "x", Mode: ModeLive} },
 			merge: Merge{PolicyBot: new(false)}, reason: ReasonUnbounded, msg: "class x: an evaluated policy needs allowedFiles or a diffShape"},

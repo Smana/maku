@@ -68,6 +68,9 @@ type MergeClass struct {
 	Monitor *Monitor `json:"monitor,omitempty"`
 	// Author is how the class's pull requests are authored: absent, the agents App through a task's runs; Adopt, another author's pull requests the factory adopts.
 	Author *Author `json:"author,omitempty"`
+	// Proof is the check that renders the repository's manifests before and after the change and
+	// reports what moved. Only beside diffShape semver-patch or semver-minor.
+	Proof *Proof `json:"proof,omitempty"`
 	// ReleaseAgeCheck names the commit status that holds the release age, posted by an adopted login: Renovate's renovate/stability-days.
 	// +kubebuilder:validation:MaxLength=1024
 	ReleaseAgeCheck string `json:"releaseAgeCheck,omitempty"`
@@ -109,6 +112,7 @@ func (m MergeClass) Class() Class {
 		Oracle:           cp.Oracle,
 		Monitor:          cp.Monitor,
 		Author:           cp.Author,
+		Proof:            cp.Proof,
 		ReleaseAgeCheck:  cp.ReleaseAgeCheck,
 		CompanionFiles:   cp.CompanionFiles,
 		RequiredLabel:    cp.RequiredLabel,
@@ -142,6 +146,7 @@ func (c Class) MergeClass() MergeClass {
 		Oracle:           cp.Oracle,
 		Monitor:          cp.Monitor,
 		Author:           cp.Author,
+		Proof:            cp.Proof,
 		ReleaseAgeCheck:  cp.ReleaseAgeCheck,
 		CompanionFiles:   cp.CompanionFiles,
 		RequiredLabel:    cp.RequiredLabel,
@@ -207,6 +212,9 @@ type Class struct {
 	Monitor *Monitor `json:"monitor,omitempty"`
 	// Author is how the class's pull requests are authored: absent, the agents App through a task's runs; Adopt, another author's pull requests the factory adopts.
 	Author *Author `json:"author,omitempty"`
+	// Proof is the check that renders the repository's manifests before and after the change and
+	// reports what moved. Only beside diffShape semver-patch or semver-minor.
+	Proof *Proof `json:"proof,omitempty"`
 	// ReleaseAgeCheck names the commit status that holds the release age, posted by an adopted login: Renovate's renovate/stability-days.
 	// +kubebuilder:validation:MaxLength=1024
 	ReleaseAgeCheck string `json:"releaseAgeCheck,omitempty"`
@@ -251,6 +259,36 @@ type Adopt struct {
 	// +kubebuilder:validation:items:MaxLength=253
 	Branches []string `json:"branches"`
 }
+
+// The rendered proof's vocabulary: its one kind, and what a class lets the render change.
+const (
+	ProofRendered      = "rendered"
+	ProofAllowNone     = "none"
+	ProofAllowVersions = "versions"
+)
+
+// Proof names the check that reports what a change does to the rendered manifests, the one
+// workflow file it may come from, and what may differ between the two renders.
+// +kubebuilder:object:generate=true
+type Proof struct {
+	// +kubebuilder:validation:Enum=rendered
+	Kind string `json:"kind"`
+	// Check is the job's name, as GitHub shows it on the pull request; a binding's proofCheck sets
+	// it when the policy does not.
+	// +kubebuilder:validation:MaxLength=1024
+	Check string `json:"check,omitempty"`
+	// Workflow is the file the check must come from, under .github/workflows/; a binding's
+	// proofWorkflow sets it when the policy does not.
+	// +kubebuilder:validation:Pattern=`^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$`
+	// +kubebuilder:validation:MaxLength=512
+	Workflow string `json:"workflow,omitempty"`
+	// Allow is what the two renders may differ by: nothing, or versions only (image tags of the
+	// same repository, version labels, the version of a chart that was rendered on both sides).
+	// +kubebuilder:validation:Enum=none;versions
+	Allow string `json:"allow"`
+}
+
+var proofWorkflowRE = regexp.MustCompile(`^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$`)
 
 // Adopted reports whether the class's pull requests are another author's, adopted (MC10).
 func (c Class) Adopted() bool { return c.Author != nil && c.Author.Adopt != nil }
@@ -483,10 +521,24 @@ func validateClass(name string, cl Class, bad func(string, ...any)) {
 		bad("class %s: added-entry needs holdoutChecks: the validator's check", name)
 	case entry && cl.RequiredLabel == "":
 		bad("class %s: added-entry needs requiredLabel", name)
-	case cl.DiffShape == "semver-minor" && cl.Live:
-		bad("class %s: semver-minor is shadow only (M2)", name)
+	case cl.DiffShape == "semver-minor" && cl.Live && cl.Proof == nil:
+		bad("class %s: a live semver-minor policy needs a rendered proof: add proof, or set mode: shadow", name)
 	case cl.ReleaseAgeCheck != "" && !cl.Adopted():
 		bad("class %s: releaseAgeCheck needs author.adopt", name)
+	}
+	if p := cl.Proof; p != nil {
+		switch {
+		case !semver:
+			bad("class %s: proof needs diffShape semver-patch or semver-minor", name)
+		case p.Kind != ProofRendered:
+			bad("class %s: proof.kind %q is not rendered", name, p.Kind)
+		case p.Check == "":
+			bad("class %s: proof.check names no check", name)
+		case !proofWorkflowRE.MatchString(p.Workflow):
+			bad("class %s: proof.workflow %q is not a file under .github/workflows/", name, p.Workflow)
+		case p.Allow != ProofAllowNone && p.Allow != ProofAllowVersions:
+			bad("class %s: proof.allow %q is none or versions", name, p.Allow)
+		}
 	}
 	switch {
 	case len(cl.CompanionFiles) > 0 && !entry:

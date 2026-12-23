@@ -334,6 +334,16 @@ spec:
                         report the policy's oracle findings.
                       maxLength: 1024
                       type: string
+                    proofCheck:
+                      description: |-
+                        ProofCheck and ProofWorkflow are fill-once too: the job and the workflow file of the policy's
+                        rendered proof, which are the repository's. What the proof allows is the policy's alone.
+                      maxLength: 1024
+                      type: string
+                    proofWorkflow:
+                      maxLength: 512
+                      pattern: ^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$
+                      type: string
                     protectedFiles:
                       items:
                         maxLength: 512

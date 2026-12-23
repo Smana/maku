@@ -140,6 +140,7 @@ func looser(n, o config.Class) []string {
 	add(capBounded(n.MaxPerDay, o.MaxPerDay), "maxPerDay raised or removed")
 	add(o.DiffShape == "" || n.DiffShape == o.DiffShape, "diffShape changed or removed")
 	add(superset(n.HoldoutChecks, o.HoldoutChecks), "holdoutChecks removed")
+	add(o.Proof == nil || proofBounded(n.Proof, o.Proof), "proof changed or removed")
 	add(o.ReleaseAgeCheck == "" || n.ReleaseAgeCheck == o.ReleaseAgeCheck, "releaseAgeCheck changed or removed")
 	add(o.RequiredLabel == "" || n.RequiredLabel == o.RequiredLabel, "requiredLabel changed or removed")
 	add(o.Oracle == nil || jsonOf(n.Oracle) == jsonOf(o.Oracle), "oracle changed or removed")
@@ -147,6 +148,12 @@ func looser(n, o config.Class) []string {
 	add(superset(n.Requires, o.Requires), "requires narrowed")
 	add(o.Evidence == config.EvidenceLow || n.Evidence != config.EvidenceLow, "evidence lowered")
 	return why
+}
+
+// proofBounded: the same check of the same workflow, allowing no more than the old one.
+func proofBounded(n, o *config.Proof) bool {
+	return n != nil && n.Kind == o.Kind && n.Check == o.Check && n.Workflow == o.Workflow &&
+		(n.Allow == o.Allow || n.Allow == config.ProofAllowNone)
 }
 
 func modeRank(cl config.Class) int {
