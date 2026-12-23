@@ -484,7 +484,7 @@ func TestAnAnswerThatCannotBeProvenIsNone(t *testing.T) {
 
 // Labels are anybody's text: a stranger's neither hides a wrong call nor makes one.
 func TestAStrangersLabelsDoNotAnswer(t *testing.T) {
-	const min = time.Minute
+	const minute = time.Minute
 	audit := forge.LabelEvent{Actor: merger, Label: AuditLabel("docs"), At: now.Add(-time.Hour)}
 	wrong := func(who string, ago time.Duration, removed bool) forge.LabelEvent {
 		return forge.LabelEvent{Actor: who, Label: WrongLabel, At: now.Add(-ago), Removed: removed}
@@ -493,15 +493,15 @@ func TestAStrangersLabelsDoNotAnswer(t *testing.T) {
 		events []forge.LabelEvent
 		wrong  bool
 	}{
-		"factory/wrong put and removed by a stranger":           {[]forge.LabelEvent{audit, wrong("mallory", 5*min, false), wrong("mallory", 4*min, true)}, true},
-		"factory/wrong by a maintainer while it was still open": {[]forge.LabelEvent{audit, wrong("Smana", 30*min, false), wrong(factoryApp, 29*min, true)}, true},
+		"factory/wrong put and removed by a stranger":           {[]forge.LabelEvent{audit, wrong("mallory", 5*minute, false), wrong("mallory", 4*minute, true)}, true},
+		"factory/wrong by a maintainer while it was still open": {[]forge.LabelEvent{audit, wrong("Smana", 30*minute, false), wrong(factoryApp, 29*minute, true)}, true},
 		"factory/audit by a stranger":                           {[]forge.LabelEvent{{Actor: "mallory", Label: AuditLabel("docs"), At: now.Add(-time.Hour)}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := auditRig(t)
 			asked(g, 50, "CLOSED", "asked", time.Hour)
 			pr, _ := g.f.PullRequest(t.Context(), 50)
-			pr.ClosedAt = now.Add(-10 * min)
+			pr.ClosedAt = now.Add(-10 * minute)
 			g.f.SetPR(pr)
 			g.f.SetEvents(50, c.events...)
 			tk := g.reconcile(t, "3buqdlot", 1)
@@ -588,4 +588,35 @@ func TestAnAdoptedPolicyIsNotCheckedByStagesItNeverRuns(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A stranger's factory/auto-merged label costs one history read, not one at each reading of the count.
+func TestAStrangersMergeLabelIsReadOnce(t *testing.T) {
+	g := auditRig(t)
+	label := AutoMergedLabel("docs")
+	g.f.SetPR(forge.PR{Number: 100, State: "MERGED", MergedAt: now.Add(-time.Hour), Labels: []string{label}})
+	g.f.SetEvents(100, forge.LabelEvent{Actor: "mallory", Label: label, At: now.Add(-time.Hour)})
+	g.f.SetUpdatedAt(100, now.Add(-time.Hour))
+	reads := 0
+	g.r.Forge = mergeHistories{g.r.Forge, &reads}
+	rc := &g.r.Cfg.Current().Repositories[0]
+	p := forge.LabelledPull{Number: 100, UpdatedAt: now.Add(-time.Hour)}
+	for range 2 {
+		if ok, err := g.r.mergedAloneBy(t.Context(), rc, "docs", p); err != nil || ok {
+			t.Fatalf("%v %v", ok, err)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("%d history reads", reads)
+	}
+}
+
+type mergeHistories struct {
+	TaskForge
+	n *int
+}
+
+func (f mergeHistories) LabelHistory(ctx context.Context, n int, label string) ([]forge.LabelEvent, error) {
+	*f.n++
+	return f.TaskForge.LabelHistory(ctx, n, label)
 }

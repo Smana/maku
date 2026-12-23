@@ -170,8 +170,8 @@ func (brokenHistory) LabelHistory(context.Context, int, string) ([]forge.LabelEv
 // CS6: unreadable is never "not wrong", and never hands the task off for good: the pass retries.
 func TestAnUnreadableWrongCallIsRetried(t *testing.T) {
 	for name, c := range map[string]struct {
-		break_ func(*rig)
-		says   string
+		spoil func(*rig)
+		says  string
 	}{
 		"truncated events": {func(g *rig) { g.f.SetEventsTruncated(9) }, "#9"},
 		"an empty history": {func(g *rig) { g.f.SetEvents(9) }, "#9"},
@@ -188,7 +188,7 @@ func TestAnUnreadableWrongCallIsRetried(t *testing.T) {
 			if _, err := g.r.githubLedger(t.Context(), &cfg.Repositories[0]); err != nil {
 				t.Fatal(err)
 			}
-			c.break_(g)
+			c.spoil(g)
 			_, err := pausedNow(t, g)
 			if err == nil || errors.Is(err, errLedgerTruncated) || !strings.Contains(err.Error(), c.says) {
 				t.Fatal(err)

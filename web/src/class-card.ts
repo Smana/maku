@@ -276,7 +276,9 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     fold.append(el("summary", "How sure is this?"), ladder(e), detail(e), ...extras);
     return fold;
   };
-  const words = (code: string) => unproposedWords[code] ?? code.replaceAll("_", " ");
+  const words = (code: string) => code === "unchecked" && c.meaning?.adopted
+    ? "nothing checks what its changes mean: add a shape, or keep every path to .md, .mdx, .adoc or .rst"
+    : unproposedWords[code] ?? code.replaceAll("_", " ");
   const notPromotable = () => {
     if (c.mode !== "shadow" || !c.unproposed) return;
     act.textContent = `Not promotable here: ${words(c.unproposed === "lift_refused" && neverLive ? "lift_refused_never_live" : c.unproposed)}.`;
@@ -310,7 +312,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       ? (e.eligible ? "Eligible to promote: enough agreed decisions, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
       : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
     // W6: one line per blocker, each with its next step.
-    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e, { uncheckedStaysShadow: true })));
+    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e, { uncheckedStaysShadow: true, adopted: c.meaning?.adopted })));
     // The broker refuses a second request while one is open (promotion_open), and so does the
     // factory while its pull request is (RP13): offer neither then.
     const open = intentOpen || ctx.page.promotions.some((p) => p.class === c.class && (p.state === "requested" || p.state === "pr_opened"));
@@ -375,7 +377,7 @@ export function intentLine(i: PromotionIntent | undefined, c: ClassReport, repos
     case "vetoed":
       if (i.reason === "merged_by_other") words = `${n} was merged by someone who is not a maintainer here: the policy runs in shadow.`;
       else {
-        const l = i.reason ? blockerLine(i.reason, c.evidence, { uncheckedStaysShadow: true }) : undefined;
+        const l = i.reason ? blockerLine(i.reason, c.evidence, { uncheckedStaysShadow: true, adopted: c.meaning?.adopted }) : undefined;
         words = `${n} merged but did not promote${!l ? "." : l.unknown ? ` (${l.code}).` : `. ${l.says}`}`;
       }
       break;

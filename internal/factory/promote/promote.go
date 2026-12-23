@@ -805,11 +805,14 @@ func (s *Service) Wrong(ctx context.Context, repository string, number int, reas
 		return forge.PR{}, fmt.Errorf("read #%d: %w", number, err)
 	}
 	// A label is anybody's text: only the name of a class the repository has shows an audit.
-	known := slices.DeleteFunc(slices.Clone(pr.Labels), func(l string) bool {
+	var known []string
+	for _, l := range pr.Labels {
+		l = rc.FactoryLabel(l)
 		name, _ := narrate.PolicyOf([]string{l})
-		_, ok := rc.Classes[name]
-		return !ok
-	})
+		if _, ok := rc.Classes[name]; ok {
+			known = append(known, l)
+		}
+	}
 	if _, audited := narrate.PolicyOf(known); pr.State != "MERGED" && (!audited || pr.State == "OPEN") {
 		return forge.PR{}, ErrNotMerged
 	}

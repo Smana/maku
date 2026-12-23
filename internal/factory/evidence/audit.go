@@ -72,11 +72,11 @@ var recordChange = regexp.MustCompile(` change=([0-9a-f]+) `)
 type AuditResult int
 
 const (
-	// AuditUnanswered: nobody's answer, or one that cannot be proven one.
+	// AuditUnanswered is nobody's answer, or one that cannot be proven one.
 	AuditUnanswered AuditResult = iota
-	// AuditAgreed: merged unchanged.
+	// AuditAgreed is a pull request merged unchanged.
 	AuditAgreed
-	// AuditChanged: closed, or merged as another change: a wrong call (owner decision 8 of 2026-11-26).
+	// AuditChanged is one closed, or merged as another change: a wrong call (owner decision 8 of 2026-11-26).
 	AuditChanged
 )
 
@@ -198,21 +198,38 @@ func allTrusted(ctx context.Context, rc *config.Repository, logins []string, can
 	return true, nil
 }
 
-// askedChanges are the changes the factory's surviving questions about class were asked about, however
-// late they were posted. One that records no change is none.
-func askedChanges(p PR, class, factory string) []string {
-	var out []string
+// askedAbout are the factory's surviving questions about class, however late they were posted.
+func askedAbout(p PR, class, factory string) []AuditRecord {
+	var out []AuditRecord
 	for _, c := range p.Comments {
 		if !by(c.Author.Login, factory) {
 			continue
 		}
 		for _, m := range record.FindAllStringSubmatch(c.Body, -1) {
-			if f := recordChange.FindStringSubmatch(m[0]); f != nil && m[2] == class && m[3] == "human" && m[4] == auditReason {
-				out = append(out, f[1])
+			if m[2] != class || m[3] != "human" || m[4] != auditReason {
+				continue
 			}
+			r := AuditRecord{Head: m[1]}
+			if f := recordChange.FindStringSubmatch(m[0]); f != nil {
+				r.Change = f[1]
+			}
+			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// excused is whether one of asked is about the change that merged: asked at the merged commit, since
+// Maku asks again only when the change is the same, or about that change.
+func excused(asked []AuditRecord, e AuditEnd) (bool, error) {
+	if slices.ContainsFunc(asked, func(r AuditRecord) bool { return r.Head == e.Head }) {
+		return true, nil
+	}
+	if !slices.ContainsFunc(asked, func(r AuditRecord) bool { return r.Change != "" }) {
+		return false, nil
+	}
+	change, err := e.Change()
+	return change != "" && slices.ContainsFunc(asked, func(r AuditRecord) bool { return r.Change == change }), err
 }
 
 // Audit is what became of the question p was asked (PR.Audit).
@@ -227,7 +244,8 @@ type Audit struct {
 	ByMerger bool
 	// Answerable: merged by somebody whose merge answers, so a record could change what it says.
 	Answerable bool
-	// Excused: Records is empty, and a question that survives is about the very change that merged.
+	// Excused: Records is empty, and a question that survives is about the very change that merged: it was
+	// asked at the merged commit, or records its change.
 	Excused bool
 	// TakenBack: the merger or a maintainer called it wrong once it had ended, and the call no longer stands.
 	TakenBack bool
@@ -266,12 +284,10 @@ func SettleAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanW
 			return p, err
 		}
 	}
-	if asked := askedChanges(p, class, factory); a.ByMerger && a.Answerable && len(a.Records) == 0 && len(asked) > 0 {
-		change, err := end.Change()
-		if err != nil {
+	if a.ByMerger && a.Answerable && len(a.Records) == 0 {
+		if a.Excused, err = excused(askedAbout(p, class, factory), end); err != nil {
 			return p, err
 		}
-		a.Excused = slices.Contains(asked, change)
 	}
 	if a.Result, err = AnswerAudit(ctx, rc, canWrite, end); err != nil {
 		return p, err

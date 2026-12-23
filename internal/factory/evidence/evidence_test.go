@@ -889,7 +889,8 @@ func sharedExamples(t *testing.T, folded bool) {
 		t.Fatal(err)
 	}
 	who := map[string]string{"maintainer": "Smana", "lapsed": "Lapsed", "merger": people.Merger, "someone": "someone", "": people.Factory}
-	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana", "Lapsed"}, Merge: config.Merge{MergerLogin: people.Merger}}
+	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana", "Lapsed"}, Merge: config.Merge{MergerLogin: people.Merger},
+		Classes: map[string]config.Class{"docs": {}}}
 	cl := config.Class{Shadow: true, MaxModifiedLines: 40}
 	hash := config.ShortHash(config.ResolvedHash(cl))
 	writes := func(_ context.Context, _, login string) (bool, error) { return login != "Lapsed", nil }

@@ -22,8 +22,10 @@ type Counts struct {
 	// AloneKnown: the factory says which Merges were Maku's alone. An older one does not, and then
 	// Merges may include a maintainer's.
 	AloneKnown bool
-	Drill      string
-	Unread     []int // pull requests that may hide a wrong call
+	// Adopted: the policy takes another bot's pull requests, which run no plan and no tests stage.
+	Adopted bool
+	Drill   string
+	Unread  []int // pull requests that may hide a wrong call
 }
 
 // WrongKind is how a decision was found wrong (evidence.WrongCall's Kind), in words.
@@ -166,8 +168,11 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`.", true
 	case "Unchecked":
 		if r.UncheckedStaysShadow {
-			return "Nothing checks what these changes mean, so this policy cannot merge alone.",
-				"Add a signal: require a plan and tests, or a shape.", true
+			next = "Add a signal: require a plan and tests, or a shape."
+			if c != nil && c.Adopted {
+				next = "Add a shape."
+			}
+			return "Nothing checks what these changes mean, so this policy cannot merge alone.", next, true
 		}
 	case "live_refused":
 		if c != nil && c.Refusal != "" { // config's own words, which name what to change

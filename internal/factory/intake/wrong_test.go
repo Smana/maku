@@ -195,7 +195,7 @@ func TestAStrangersRemovalIsUndone(t *testing.T) {
 	history(f, false, first...)
 	at(40)
 	polls(t, p, 1)
-	second := append(first, wrongEvent(factory, 40, false), wrongEvent("mallory", 50, true))
+	second := append(slices.Clone(first), wrongEvent(factory, 40, false), wrongEvent("mallory", 50, true))
 	history(f, false, second...)
 	at(55)
 	polls(t, p, 1)

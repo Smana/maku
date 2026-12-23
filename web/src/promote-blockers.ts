@@ -9,7 +9,7 @@ import type { Evidence } from "./settings";
 export interface BlockerLine { code: string; says: string; next?: string; unknown?: true }
 
 // The rules of the second plan the words may name: off until the factory enforces them.
-export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean }
+export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean; adopted?: boolean }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -40,7 +40,7 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
         : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };
     case "Unchecked":
       if (rules.uncheckedStaysShadow) return { code, says: "Nothing checks what these changes mean, so this policy cannot merge alone.",
-        next: "Add a signal: require a plan and tests, or a shape." };
+        next: rules.adopted ? "Add a shape." : "Add a signal: require a plan and tests, or a shape." };
       break;
     case "candidates_open":
       if (rules.wrongLabel) return { code, says: "Later fixes may have corrected a merge of this policy. Answer them first.", next: "Answer each candidate." };

@@ -54,7 +54,7 @@ func prosePattern(p string) bool {
 		pc   uint32
 		tail string
 	}
-	seen, todo, matched := map[state]bool{}, []state{{pc: uint32(prog.Start)}}, false
+	seen, todo, matched := map[state]bool{}, []state{{pc: uint32(prog.Start)}}, false //nolint:gosec // an index of a program regexp/syntax compiled, whose size it bounds
 	for len(todo) > 0 {
 		s := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
@@ -114,7 +114,7 @@ func runes(in *syntax.Inst) int {
 	}
 	if len(in.Rune) == 1 { // one rune, and its other cases under (?i)
 		n := 1
-		if syntax.Flags(in.Arg)&syntax.FoldCase != 0 {
+		if syntax.Flags(in.Arg)&syntax.FoldCase != 0 { //nolint:gosec // a rune instruction's Arg holds its syntax.Flags
 			for r := unicode.SimpleFold(in.Rune[0]); r != in.Rune[0]; r = unicode.SimpleFold(r) {
 				n++
 			}
@@ -130,9 +130,9 @@ func runes(in *syntax.Inst) int {
 
 // Unchecked reports whether nothing judges what class name's changes mean: no oracle, no shape that
 // gives every line one meaning, no plan with tests (Contracted). The factory's own reverts are never asked
-// about: a revert restores content that was already on the branch.
+// about (an adopted class of that name is): a revert restores content that was already on the branch.
 func Unchecked(name string, cl Class) bool {
-	if name == "revert" || cl.Oracle != nil {
+	if name == "revert" && !cl.Adopted() || cl.Oracle != nil {
 		return false
 	}
 	switch cmp.Or(cl.DiffShape, BuiltInShape(name)) {
@@ -144,8 +144,8 @@ func Unchecked(name string, cl Class) bool {
 
 // Contracted is whether a plan and tests written before the change say what it must do. An adopted pull
 // request comes with its change already made: it runs neither, whatever its class requires.
-func (c Class) Contracted() bool {
-	return !c.Adopted() && slices.Contains(c.Requires, "plan") && slices.Contains(c.Requires, "tests")
+func (cl Class) Contracted() bool {
+	return !cl.Adopted() && slices.Contains(cl.Requires, "plan") && slices.Contains(cl.Requires, "tests")
 }
 
 // Serve is the class a resolved class is served as (CS2). A live class that nothing checks for

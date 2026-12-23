@@ -35,3 +35,17 @@ func TestALiveUncheckedConfigClassIsServedInShadow(t *testing.T) {
 		}
 	}
 }
+
+// Only the factory's own reverts are exempt: an adopted class of that name is judged as any other.
+func TestAnAdoptedClassNamedRevertIsUnchecked(t *testing.T) {
+	if !Unchecked("revert", Class{Author: &Author{Adopt: &Adopt{}}}) || Unchecked("revert", Class{}) {
+		t.Fatal("only the factory's revert is exempt")
+	}
+	c, err := Parse([]byte(withClasses(t, "revert: {live: true, author: {adopt: {logins: ['a[bot]'], branches: ['^r/']}}, diffShape: added-entry, allowedFiles: ['^kb/.+[.]yaml$'], holdoutChecks: [validate], requiredLabel: kb/verified}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc := c.RepositoryFor("Smana/cloud-native-ref"); rc.Classes["revert"].Live || !slices.Equal(rc.Unchecked, []string{"revert"}) {
+		t.Fatalf("%+v %v", rc.Classes["revert"], rc.Unchecked)
+	}
+}

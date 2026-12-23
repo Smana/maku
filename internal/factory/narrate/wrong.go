@@ -109,7 +109,7 @@ func Said(cs []forge.Comment, login string, n int, e Event, after time.Time, une
 	marker := Marker(fmt.Sprintf("pr-%d", n), e.Key)
 	return slices.ContainsFunc(cs, func(c forge.Comment) bool {
 		return login != "" && strings.EqualFold(c.Author, login) && strings.Contains(c.Body, marker) &&
-			!(unedited && c.Edited) && (after.IsZero() || c.At.After(after))
+			(!unedited || !c.Edited) && (after.IsZero() || c.At.After(after))
 	})
 }
 

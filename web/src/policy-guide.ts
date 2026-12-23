@@ -30,7 +30,7 @@ export const KINDS: Kind[] = [
   { kind: "Entries a bot adds", signal: "Meaning checked by nothing: `added-entry` bounds the structure, the entry is prose.", preset: "kb-entries",
     says: "As prose: 20 agreed decisions before it can go live.", template: { diffShape: "added-entry", evidence: "standard" } },
   { kind: "Configuration (alerts, values, manifests)", signal: "Meaning checked by the test contract: require a plan and tests.", preset: "alert-rules",
-    says: "Needs a test runner for this file type in the repository. Without it, nothing checks the meaning.",
+    says: "Needs a test runner for this file type in the repository. Without it, nothing checks the meaning. An adopted pull request runs no plan and no tests: add a shape.",
     template: { requires: ["plan", "tests"], evidence: "standard" } },
   { kind: "Generated or formatted files", signal: "An equivalence proof would check the meaning.", says: "Available when proofs ship." },
   { kind: "Application code", signal: "Nothing can check it here.", says: "No policy covers it. A maintainer merges." },

@@ -621,7 +621,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 			continue
 		}
 		if a := p.auditOf(class); a != nil {
-			t.audit(p, a, l, version, rev, drilled, models, gens)
+			t.audit(p, a, version, rev, drilled, models, gens)
 			continue
 		}
 		if !p.merged() {
@@ -730,7 +730,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 
 // audit counts an audited pull request on the first thing Maku asked about it: agreed, a disagreement,
 // or nothing. A disagreement needs no merge; an agreement is a merge of that commit nobody calls wrong.
-func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev map[int]time.Time, drilled map[int]bool,
+func (t *ShadowTally) audit(p PR, a *Audit, version policyVersion, rev map[int]time.Time, drilled map[int]bool,
 	models map[string]*Reviewer, gens map[GenerationCount]*GenerationCount) {
 	_, undone := rev[p.Number]
 	undone = undone && p.merged()

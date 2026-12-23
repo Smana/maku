@@ -198,6 +198,12 @@ def when(stamp):
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
 
+def factory_label(name):
+    """name as the factory reads it (config.Repository.FactoryLabel): GitHub compares label names without case and keeps
+    the spelling a label was created with. A policy's name is in lower case, as the records write it."""
+    return name.lower() if name.lower().startswith("factory/") else name
+
+
 def settle_labels(now, events, cut, trust, factory, today):
     """The labels as maintainers and the merger App left them, whoever touched them since (evidence.settleLabels)."""
     # factory/wrong has its own rule, and GitHub compares label names without case.
@@ -232,8 +238,10 @@ def settle(repo, pulls, src):
     for p in pulls:
         h = history[p["number"]]
         events, cut = h["timelineItems"]["nodes"], h["timelineItems"]["pageInfo"]["hasPreviousPage"]
-        p["labels_now"] = labels(p)
-        p["labels"] = [{"name": n} for n in settle_labels(labels(p), events, cut, trust, src["factory"].lower(), now)]
+        events = [e if e["__typename"] == "ReviewDismissedEvent" else {**e, "label": {"name": factory_label(e["label"]["name"])}}
+                  for e in events]
+        p["labels_now"] = [factory_label(name) for name in labels(p)]
+        p["labels"] = [{"name": n} for n in settle_labels(p["labels_now"], events, cut, trust, src["factory"].lower(), now)]
         p["unread"], p["dismissed"] = cut, []
         p["events"] = [e for e in events if e["__typename"] != "ReviewDismissedEvent"]
         for e in events:
@@ -380,7 +388,10 @@ def audit_of(repo, p, comments, src):
     once = any(e["__typename"] == "LabeledEvent" and login(e["actor"]) in trusted(src) and ended and when(e["createdAt"]) >= when(ended)
                for e in events)
     def excused():  # a surviving question, however late, is about the very change that merged
-        asked = {m["change"] for _, body, _ in comments for m in AUDITED.finditer(body) if m["policy"] == policy and m["change"]}
+        about = [m for _, body, _ in comments for m in AUDITED.finditer(body) if m["policy"] == policy]
+        if any(m["head"] == p["head"]["sha"] for m in about):  # Maku asks again only when the change is the same
+            return True
+        asked = {m["change"] for m in about if m["change"]}
         return bool(asked) and fingerprint(gh(f"repos/{repo}/pulls/{p['number']}/files?per_page=100")) in asked
 
     return {"policy": policy, "records": records, "changed": result == "changed" and (stands or not once),

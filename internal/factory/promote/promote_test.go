@@ -321,11 +321,12 @@ func TestWrongLabelsTheMergeThenSaysTheReason(t *testing.T) {
 		pr   forge.PR
 		want error
 	}{
-		"a merge":           {forge.PR{Number: 41, State: "MERGED", Labels: []string{"factory/auto-merged:docs"}}, nil},
-		"a closed audit":    {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"factory/audit:docs"}}, nil},
-		"an open audit":     {forge.PR{Number: 41, State: "OPEN", Labels: []string{"factory/audit:docs"}}, ErrNotMerged},
-		"closed, not asked": {forge.PR{Number: 41, State: "CLOSED"}, ErrNotMerged},
-		"a forged audit":    {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"factory/audit:nope"}}, ErrNotMerged},
+		"a merge":                   {forge.PR{Number: 41, State: "MERGED", Labels: []string{"factory/auto-merged:docs"}}, nil},
+		"a closed audit":            {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"factory/audit:docs"}}, nil},
+		"an open audit":             {forge.PR{Number: 41, State: "OPEN", Labels: []string{"factory/audit:docs"}}, ErrNotMerged},
+		"closed, not asked":         {forge.PR{Number: 41, State: "CLOSED"}, ErrNotMerged},
+		"a label spelled otherwise": {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"Factory/audit:Docs"}}, nil},
+		"a forged audit":            {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"factory/audit:nope"}}, ErrNotMerged},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, word := wrongRig(tc.pr)

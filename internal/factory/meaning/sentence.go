@@ -60,7 +60,9 @@ type Sentence struct {
 	After      string `json:"after,omitempty"`
 	Undo       string `json:"undo,omitempty"`
 	WayOut     string `json:"wayOut,omitempty"`
-	Text       string `json:"text"`
+	// Adopted: the policy takes another bot's pull requests, so only a shape can check them.
+	Adopted bool   `json:"adopted,omitempty"`
+	Text    string `json:"text"`
 }
 
 var checkedBy = map[Signal]string{
@@ -104,7 +106,7 @@ const (
 // Build is the sentence of CS7 for one policy, or one repository's binding of it.
 func Build(in Input) Sentence {
 	cl, s := in.Class, Of(in.Name, in.Class)
-	out := Sentence{Signal: s, Prose: Prose(cl)}
+	out := Sentence{Signal: s, Prose: Prose(cl), Adopted: cl.Adopted()}
 	if in.Mode == config.ModeDisabled {
 		out.Lead, out.CheckedBy = "Merges nothing here:", "nothing"
 		out.Text = "**Merges nothing here:** the policy is off in this repository."

@@ -93,3 +93,11 @@ func TestABlockerSaysWhyTheBindingIsRefusedLive(t *testing.T) {
 		t.Errorf("%v %q %q", known, says, next)
 	}
 }
+
+// An adopted pull request runs neither a plan nor tests: only a shape is a signal for it.
+func TestAnAdoptedPolicyIsNotToldToRequireAPlan(t *testing.T) {
+	_, next := meaning.Blocker("Unchecked", meaning.Counts{Adopted: true}, meaning.Rules{UncheckedStaysShadow: true})
+	if next != "Add a shape." {
+		t.Fatalf("%q", next)
+	}
+}

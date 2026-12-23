@@ -274,25 +274,32 @@ func (r *Reconciler) auditState(ctx context.Context, cfg *config.Config, rc *con
 	return st, nil
 }
 
-// mergedKey is the key, in Reconciler.audits, of when a merge the policy is known to have made had last changed.
+// mergedKey is the key, in Reconciler.audits, of whether a labelled merge counts (aloneRead).
 type mergedKey auditKey
 
 // mergedAloneBy is whether p's factory/auto-merged counts as class's merge, as in the breaker's ledger
-// (trustedLabels): the merger's or a maintainer's, or a history that cannot say. A yes is kept until the
-// pull request changes; a change of the last minute may not show whole yet.
+// (trustedLabels): the merger's or a maintainer's, or a history that cannot say. A yes or a no is kept
+// until the pull request changes; a change of the last minute may not show whole yet.
 func (r *Reconciler) mergedAloneBy(ctx context.Context, rc *config.Repository, class string, p forge.LabelledPull) (bool, error) {
 	key := mergedKey{repo: rc.Name, label: AutoMergedLabel(class), n: p.Number}
-	if at, ok := r.audits.Load(key); ok && p.UpdatedAt.Equal(at.(time.Time)) {
-		return true, nil
+	if v, ok := r.audits.Load(key); ok && p.UpdatedAt.Equal(v.(aloneRead).at) {
+		return v.(aloneRead).counts, nil
 	}
 	trusted, err := r.trustedLabels(ctx, rc, []forge.LabelledPull{p}, key.label)
-	if err != nil || len(trusted) == 0 {
+	if err != nil {
 		return false, err
 	}
+	counts := len(trusted) > 0
 	if !p.UpdatedAt.IsZero() && r.Now().Sub(p.UpdatedAt) > wrongKept {
-		r.audits.Store(key, p.UpdatedAt)
+		r.audits.Store(key, aloneRead{p.UpdatedAt, counts})
 	}
-	return true, nil
+	return counts, nil
+}
+
+// aloneRead is mergedAloneBy's answer and when the pull request had last changed.
+type aloneRead struct {
+	at     time.Time
+	counts bool
 }
 
 // auditRead is an auditState and when it was read.

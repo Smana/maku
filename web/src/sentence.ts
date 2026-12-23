@@ -8,7 +8,7 @@ export type Signal = "links-only" | "semver-patch" | "semver-minor" | "oracle" |
 
 export interface Sentence {
   signal: Signal | string; prose: boolean; lead: string; when?: string; checkedBy: string; notChecked?: string;
-  onceLive?: string; after?: string; undo?: string; wayOut?: string; text: string;
+  onceLive?: string; after?: string; undo?: string; wayOut?: string; adopted?: boolean; text: string;
 }
 
 export const UNAVAILABLE = "This factory does not say what checks this policy's meaning. Update Maku to see it.";

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { blockerLine } from "../src/promote-blockers";
 import { describe, expect, it, vi } from "vitest";
 import { classCard, evidenceBar, READING, showProposal } from "../src/class-card";
 import { boundPage } from "./bound-fixture";
@@ -550,5 +551,11 @@ describe("a class card", () => {
     expect(box.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
     expect(box.querySelector("button")).toBeNull();
     expect(box.querySelector("pre")).toBeNull();
+  });
+});
+
+describe("an adopted policy nothing checks", () => {
+  it("is told to add a shape, having no plan or tests stage", () => {
+    expect(blockerLine("Unchecked", undefined, { uncheckedStaysShadow: true, adopted: true }).next).toBe("Add a shape.");
   });
 });

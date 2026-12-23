@@ -586,7 +586,9 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 			if underException {
 				break
 			}
-			says, next := meaning.Blocker(code, countsOf(e), meaning.InForce)
+			k := countsOf(e)
+			k.Adopted = c.Meaning != nil && c.Meaning.Adopted
+			says, next := meaning.Blocker(code, k, meaning.InForce)
 			if next != "" {
 				says += " " + next
 			}
