@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -102,6 +103,8 @@ const (
 // CRD older than liveClass or a class too long for it leaves. Any other row says what became of the
 // class since its promotion.
 //
+// Of two objects for one repository the first is read, as the status writer does.
+//
 // Repositories that cannot be listed fail the start, after seedTries: a watch seeded from nothing
 // would serve every live policy of a repository's own file in shadow, and the next status pass
 // would write that over the proofs. An API server without the kind keeps none.
@@ -113,8 +116,15 @@ func seedPolicyWatch(ctx context.Context, r client.Reader, ns string, w *mergepo
 	if err != nil {
 		return err
 	}
+	read := map[string]string{} // the object read for each repository
 	for i := range repos {
 		repo := &repos[i]
+		key := strings.ToLower(repo.Spec.Repository)
+		if first, ok := read[key]; ok {
+			log.Warn("policy watch: two Repository objects name one repository: delete one", "repository", repo.Spec.Repository, "read", first, "ignored", repo.Name)
+			continue
+		}
+		read[key] = repo.Name
 		demoted, promoted := map[string]string{}, map[string]string{}
 		served := map[string]config.Class{}
 		for _, p := range repo.Status.Promotions {
