@@ -6,8 +6,7 @@ diataxis: how-to
 description: "Require a CI job that renders your manifests before and after a dependency update, so a policy merges it alone only when the report shows that nothing but versions changed."
 ---
 
-A version bump is one line, but it can deploy anything: a patch release of a chart can add a
-permission. A `semver-patch` or `semver-minor` policy can therefore require a **rendered proof**: your
+A one-line version bump can deploy anything, such as a new permission. A `semver-patch` or `semver-minor` policy can therefore require a **rendered proof**: your
 CI renders the manifests before and after the update and uploads a report of what changed. A `live`
 policy then merges only if nothing but versions changed.
 
@@ -46,15 +45,15 @@ renders no release at all:
 - **These stop the release that has them**, for example: `valuesFrom`, `chartRef`, `postRenderers`,
   a `${` substitution, or a chart from an OCI registry.
 
-The job still succeeds. Its log names the file and the key:
+The job still succeeds and its log says why:
 
 ```text
 no release is rendered: apps/kustomization.yaml: images
 not rendered: apps/podinfo.yaml (document 1): spec.valuesFrom
 ```
 
-The top of [`render.py`](https://github.com/Smana/maku/blob/main/examples/proofs/rendered/render.py)
-has the full list.
+[`render.py`](https://github.com/Smana/maku/blob/main/examples/proofs/rendered/render.py) has the
+full list.
 
 ## Set it up {#set-up}
 
@@ -82,7 +81,7 @@ has the full list.
    kind: MergePolicy
    metadata:
      name: deps-patch-rendered
-     namespace: agent-system # the factory's namespace
+     namespace: maku # the factory's namespace
    spec:
      author: {adopt: {logins: ["renovate[bot]"], branches: ["^renovate/"]}}
      diffShape: semver-patch
@@ -106,6 +105,8 @@ has the full list.
        proofWorkflow: .github/workflows/rendered-proof.yaml
    ```
 
+   Updates already adopted under `deps-patch` are not picked up by the new name: merge them by hand.
+
    Set `proofCheck` and `proofWorkflow` on **every** binding of the policy. One without them is
    refused with `MissingParameter`, and its repository records no decision under it.
 7. **Stay in `shadow` and read the decisions** before you
@@ -123,7 +124,8 @@ ask for the proof.**
    nothing merges or is recorded under it.
 2. **After that upgrade**, apply the policy above as `deps-patch`. Applied earlier, it is the object
    that Helm deletes.
-3. Bind it in every repository: only shipped policies run in shadow without a binding.
+3. Bind it in every repository, without the `disabled` line: only shipped policies run in shadow
+   without a binding.
 
 Under this name, agreed decisions from before the proof can still count towards promotion.
 
@@ -139,7 +141,7 @@ Under this name, agreed decisions from before the proof can still count towards 
 - **A chart version**, when the chart was rendered on both sides.
 
 Any other changed field, and any object added or removed, goes to a maintainer. So does a report
-with no change: the render missed the update.
+with no change.
 
 `allow: none` accepts only two identical renders. The example also compares the file that holds the
 new version, so do not use `none` with it.
