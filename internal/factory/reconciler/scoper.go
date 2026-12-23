@@ -288,13 +288,16 @@ func (r *Reconciler) taskScope(ctx context.Context, t *v1alpha1.Task) (*Scoped, 
 }
 
 // unbounce readies an escalated task's scope for its next run. One that still owes a plan is planned again,
-// whatever scope it kept. A bounced one runs on without its author's answer (SC8 (b)): on the scoper's first
-// assumption, with no second scoper run.
+// whatever scope and proposed parts it kept. A bounced one runs on without its author's answer (SC8 (b)): on
+// the scoper's first assumption, with no second scoper run.
 func (r *Reconciler) unbounce(ctx context.Context, t *v1alpha1.Task) {
 	r.leaveBounce(ctx, t, "retry")
 	switch {
 	case planOwed(t):
 		t.Status.Scope = nil
+		if sp := t.Status.Split; sp != nil && sp.State == SplitProposed {
+			t.Status.Split = nil
+		}
 	case t.Status.Reason == ReasonNeedsAuthor && t.Status.Scope != nil: // nil: bounced at intake, before any scoper
 		t.Status.Scope.State = "assumed"
 	}

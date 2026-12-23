@@ -222,6 +222,9 @@ type Need struct {
 	// Approve marks a merge need a maintainer's approval settles (TaskFacts.MergeByApproval): the
 	// views say approve, not bypass. Absent for every other need.
 	Approve bool `json:"approve,omitempty"`
+	// PlanFirst marks a question need of a plan-first task: a retry shows a plan for approval, where any other
+	// task's proceeds on the assumption. Absent for every other need.
+	PlanFirst bool `json:"planFirst,omitempty"`
 	// Deeper carries the offered step-up target on a recovery need when automatic step-up was held
 	// back (WR4): absent when no deeper workflow is offered.
 	Deeper *DeeperOffer `json:"deeper,omitempty"`

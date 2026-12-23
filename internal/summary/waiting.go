@@ -112,18 +112,25 @@ func QuestionNeed(f *envelope.TaskFacts) (Need, bool) {
 	if f.Issue.Author != "" {
 		who = "@" + f.Issue.Author
 	}
-	return Need{Kind: NeedQuestion, Type: TypeQuestion, Act: "answer", ID: fmt.Sprint(f.Issue.Number), URL: f.Issue.URL, Author: f.Issue.Author,
-		What: fmt.Sprintf("%s answers the scoper's question by editing issue #%d, then a maintainer re-applies `factory/ready`; or a maintainer comments `/factory retry` %s", who, f.Issue.Number, unansweredRetry(f, "to proceed on its assumption"))}, true
+	n := Need{Kind: NeedQuestion, Type: TypeQuestion, Act: "answer", ID: fmt.Sprint(f.Issue.Number), URL: f.Issue.URL, Author: f.Issue.Author,
+		PlanFirst: planFirst(f)}
+	n.What = fmt.Sprintf("%s answers the scoper's question by editing issue #%d, then a maintainer re-applies `factory/ready`; or a maintainer comments `/factory retry` %s", who, f.Issue.Number, n.UnansweredRetry())
+	return n, true
 }
 
-// unansweredRetry is what `/factory retry` does with a question nobody answered: otherwise, but for a plan-first
-// task, whose plan waits for approval before any code.
-func unansweredRetry(f *envelope.TaskFacts, otherwise string) string {
-	if f.Outcome == "plan-first" {
-		return "to see a plan for approval"
+// planFirst: the task's plan waits for approval before any code.
+func planFirst(f *envelope.TaskFacts) bool { return f.Outcome == "plan-first" }
+
+// UnansweredRetry is what a retry does with a question need nobody answered, as every view says it.
+func (n Need) UnansweredRetry() string {
+	if n.PlanFirst {
+		return retryShowsPlan
 	}
-	return otherwise
+	return "to proceed on its assumption"
 }
+
+// retryShowsPlan is what a plan-first task's retry is for, after a question.
+const retryShowsPlan = "to see a plan for approval"
 
 // Merge is the need of a task that waits for a maintainer's merge, for a caller who may close the room:
 // the standing-checked wrapper a room row and the summary's neighbours use. needs/v1 decides a merge on
@@ -362,8 +369,11 @@ func nextStep(f *envelope.TaskFacts) string {
 	case "scoper_failed":
 		return "a maintainer reads the room, then comments `/factory retry` to run the scoper again, or closes the issue"
 	case "needs_author":
-		return "the issue's author edits the issue to answer and a maintainer re-applies `factory/ready`, or a maintainer comments `/factory retry` " +
-			unansweredRetry(f, "to proceed on the scoper's assumption")
+		retry := "to proceed on the scoper's assumption"
+		if planFirst(f) {
+			retry = retryShowsPlan
+		}
+		return "the issue's author edits the issue to answer and a maintainer re-applies `factory/ready`, or a maintainer comments `/factory retry` " + retry
 	}
 	next, _ := reasonwords.Next(reason)
 	return next

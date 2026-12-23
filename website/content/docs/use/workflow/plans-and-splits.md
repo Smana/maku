@@ -52,6 +52,7 @@ Label the issue `plan-first` (or tick **Plan first** in the New task form or the
 No plan, no code. When the scoper runs out of budget, reaches its tool-call limit or ends without a plan, the task stops
 (`plan_missing`) and says why. A maintainer's `/factory retry` plans again; their `/factory plan skip` starts the
 implementer without a plan. A skipped plan is recorded with who asked, and never counts as the plan a merge policy requires.
+While a plan waits for your decision, a skip is refused with a reply: approve the plan or revise it.
 
 When the scoper has a question instead (`needs_author`), `/factory retry` shows the plan with its assumptions for approval. A
 second revision goes to a maintainer (`plan_revision_limit`): `/factory retry` then gives one more plan, with the last note,

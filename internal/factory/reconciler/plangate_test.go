@@ -810,3 +810,72 @@ func TestAPlanSkipOnAnApprovedSplitIsAnswered(t *testing.T) {
 		})
 	}
 }
+
+// The release before this rule kept the rejected plan's parts too. The plan a retry brings proposes none, so
+// /factory plan split has no parts to approve.
+func TestARejectedPlansPartsAreDropped(t *testing.T) {
+	for _, cmd := range []string{cmdRetry, cmdRetryDeeper, cmdRetryRescue} {
+		t.Run(cmd, func(t *testing.T) {
+			g, tk := planGateRig(t, "alice")
+			tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 3), rid(0), nil)
+			setStatus(t, g, tk.Name, func(tk *v1alpha1.Task) {
+				tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, ReasonPlanRevisionLimit
+				tk.Status.Plan = &v1alpha1.PlanGateStatus{State: PlanEscalated, Revisions: 1}
+				tk.Status.Split = &v1alpha1.SplitStatus{State: SplitProposed, Seq: tk.Status.Scope.Seq, Of: 2}
+				if cmd == cmdRetryRescue {
+					tk.Status.Profile.Harness = config.HarnessOpenCode
+				}
+			})
+			appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmd, At: now.Add(time.Minute)})
+			tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 2), rid(1), nil)
+			if tk.Status.Reason != ReasonPlanReview {
+				t.Fatalf("%s/%s", tk.Status.Phase, tk.Status.Reason)
+			}
+			appendComment(g, 7, forge.Comment{ID: 78, Author: "Smana", Body: cmdPlanSplit, At: now.Add(2 * time.Minute)})
+			tk = g.reconcile(t, tk.Name, 1)
+			if tk.Status.Reason != ReasonPlanReview || !commentWith(eventCommentBodies(g.f, 7), "no split was proposed") {
+				t.Fatalf("%s/%s, split %+v: the old plan's parts were approved", tk.Status.Phase, tk.Status.Reason, tk.Status.Split)
+			}
+		})
+	}
+}
+
+// A skip sent while a plan is under review is answered at once and never held: the review's own answers decide,
+// so rejecting every plan up to the limit starts no code.
+func TestAPlanSkipDuringAReviewIsAnsweredNotHeld(t *testing.T) {
+	for name, revised := range map[string]bool{"the first plan": false, "the revised plan": true} {
+		t.Run(name, func(t *testing.T) {
+			g, tk := planGateRig(t, "alice")
+			clock, id := now, int64(100)
+			g.r.Now = func() time.Time { return clock }
+			say := func(who, body string, passes int) {
+				clock, id = clock.Add(2*time.Minute), id+1
+				appendComment(g, 7, forge.Comment{ID: id, Author: who, Body: body, At: clock})
+				tk = g.reconcile(t, tk.Name, passes)
+			}
+			revise := func() {
+				say("alice", "/factory plan revise Smaller", 2)
+				tk = endScoperReady(g, t, tk, rid(1), nil)
+			}
+			tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 3), rid(0), nil)
+			if revised {
+				revise()
+			}
+			say("Smana", cmdPlanSkip, 1)
+			if tk.Status.Reason != ReasonPlanReview || len(tk.Status.Held) != 0 || !slices.Contains(tk.Status.Handled, id) {
+				t.Errorf("%s/%s, held %+v: want the skip answered", tk.Status.Phase, tk.Status.Reason, tk.Status.Held)
+			}
+			if said := eventCommentBodies(g.f, 7); !commentWith(said, "`/factory plan skip` was not acted on: a plan is waiting for an answer") ||
+				!strings.Contains(said[len(said)-1], cmdPlanApprove) || !strings.Contains(said[len(said)-1], cmdPlanRevise) {
+				t.Errorf("the reply does not name the plan's answers:\n%s", said[len(said)-1])
+			}
+			if !revised {
+				revise()
+			}
+			say("alice", "/factory plan revise Smaller still", 3)
+			if tk.Status.Reason != ReasonPlanRevisionLimit || implementers(g) != 0 {
+				t.Errorf("%s/%s with %d implementer runs", tk.Status.Phase, tk.Status.Reason, implementers(g))
+			}
+		})
+	}
+}

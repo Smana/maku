@@ -474,10 +474,10 @@ func (c *card) answerLine(n summary.Need, room string) (string, bool) {
 	if envelope.ValidID(room) {
 		return who + " answers the scoper's question on issue #" + n.ID + " with " +
 			c.command("maku answer "+room+" \"<one line>\"") + "; or a maintainer runs " +
-			c.command("maku retry "+room) + " to proceed on its assumption", true
+			c.command("maku retry "+room) + " " + n.UnansweredRetry(), true
 	}
 	return who + " answers the scoper's question by editing issue #" + n.ID + ", then a maintainer re-applies " +
-		c.span("factory/ready") + "; or a maintainer comments " + c.span("/factory retry") + " to proceed on its assumption", true
+		c.span("factory/ready") + "; or a maintainer comments " + c.span("/factory retry") + " " + n.UnansweredRetry(), true
 }
 
 func digits(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }

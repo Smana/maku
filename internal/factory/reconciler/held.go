@@ -123,7 +123,7 @@ func heldWhen(name string) string {
 	return "is escalated"
 }
 
-// notApplicable is why this task can never act on the command, or "" when it can.
+// notApplicable is why the command is answered now and not held, or "" when it waits for its phase.
 func notApplicable(t *v1alpha1.Task, name string) string {
 	switch heldFamily(name) {
 	case "fix":
@@ -137,6 +137,9 @@ func notApplicable(t *v1alpha1.Task, name string) string {
 	case "skip-plan":
 		if !planOwed(t) {
 			return "this task does not wait for a plan"
+		}
+		if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.Reason == ReasonPlanReview {
+			return "a plan is waiting for an answer: `" + cmdPlanApprove + "` starts the work on it, `" + cmdPlanRevise + " <comment>` asks for another"
 		}
 	case "plan":
 		if !planGateApplies(t) {

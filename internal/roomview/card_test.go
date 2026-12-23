@@ -956,3 +956,28 @@ func TestCardNamesTheRoomsProject(t *testing.T) {
 		t.Fatalf("a room in no project names one:\n%s", plain)
 	}
 }
+
+// A retry of an unanswered question runs on its assumption; a plan-first task shows a plan for approval first.
+func TestTheAnswerLineSaysWhatARetryDoes(t *testing.T) {
+	owner := policy.Subject{Kind: envelope.ActorHuman, ID: "human:o", Role: policy.Owner, WebUI: true}
+	for outcome, want := range map[string]string{
+		"":           " to proceed on its assumption",
+		"change":     " to proceed on its assumption",
+		"plan-first": " to see a plan for approval",
+	} {
+		f := envelope.TaskFacts{Phase: "Escalated", Reason: "needs_author", Outcome: outcome,
+			Issue: &envelope.IssueFact{Number: 42, URL: "https://github.com/Smana/a/issues/42", Author: "alice"}}
+		for room, retry := range map[string]string{"26zfnuxm": "maku retry 26zfnuxm", "r": "/factory retry"} {
+			s := summary.View(summary.State{Facts: &f}, room, rooms+"/r/"+room, owner, summary.GitHubStanding{MayWrite: true}, 0, now)
+			var line string
+			for _, l := range strings.Split(card1(t, s, textOpts(now)), "\n") {
+				if strings.Contains(l, "1. ") && strings.Contains(l, "answers the scoper's question") {
+					line = l
+				}
+			}
+			if !strings.Contains(line, retry+want) {
+				t.Errorf("outcome %q, room %s: %q, want %q", outcome, room, line, retry+want)
+			}
+		}
+	}
+}

@@ -38,7 +38,7 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 
 | Comment | What happens |
 |---|---|
-| `/factory retry` | Tries an escalated task again (continuing from its saved branch after a budget stop or a stall), or proceeds on the scoper's assumption |
+| `/factory retry` | Tries an escalated task again (continuing from its saved branch after a budget stop or a stall), or proceeds on the scoper's assumption; a `plan-first` task shows a plan for approval first |
 | `/factory retry harness=openhands` | On an escalated OpenCode task, alone on a line: keeps the failed attempt counted, then reruns the task on OpenHands on the same branch |
 | `/factory split` | Accepts a proposed split; the parts then open one at a time |
 | `/factory plan approve` | Starts the implementer on the proposed plan |
