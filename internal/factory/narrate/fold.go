@@ -23,12 +23,14 @@ const maxDecisionComment = 60000
 const nearComments = 25
 
 var (
-	asks       = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=(would-arm|human-[a-z_]+|ci-wait-expired|ci-exhausted)-[0-9a-f]`)
+	asks       = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=((?:would-arm|human-[a-z_]+)-[0-9]+|ci-wait-expired|ci-exhausted)`)
+	handedOff  = regexp.MustCompile(` event=human-([a-z_]+)-[0-9]`)
 	recordHead = regexp.MustCompile(`^<!-- agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+)`)
 	recordAt   = regexp.MustCompile(` at=([^ ]+)`)
 )
 
-// need is what the first event marker of s asks a person for, "" for nothing.
+// need is what the first event marker of s asks a person for, "" for nothing. It holds the task's run
+// count: after another run the same request is a new one. An adopted task has no run.
 func need(s string) string {
 	if m := asks.FindStringSubmatch(s); m != nil {
 		return m[1]
@@ -38,8 +40,8 @@ func need(s string) string {
 
 // decisionComment is the factory's newest decision comment among cs, which are newest first, when
 // next may be written over it. It is nil when next holds no decision, when there is no such comment,
-// when nearComments newer ones follow it, and when next needs a person who was last asked for nothing
-// or for another reason: GitHub notifies nobody of an edit.
+// when nearComments newer ones follow it, and when next needs a person who was last asked for nothing,
+// for another reason or before another run: GitHub notifies nobody of an edit.
 func decisionComment(cs []forge.Comment, login, next string) *forge.Comment {
 	now := decision.Entries(next)
 	if len(now) == 0 {
@@ -173,8 +175,8 @@ func earlierDecision(e decision.Entry) string {
 		return "unreadable"
 	}
 	_, reason, _ := strings.Cut(decided, ":")
-	if r, ok := strings.CutPrefix(need(e.Event), "human-"); ok { // a hand-off's reason is its event's
-		reason = r
+	if m := handedOff.FindStringSubmatch(e.Event); m != nil { // a hand-off's reason is its event's
+		reason = m[1]
 	}
 	line := "`" + head[:min(len(head), 7)] + "`: " + Reason(reason)
 	if m := recordAt.FindStringSubmatch(e.Records[0]); m != nil {

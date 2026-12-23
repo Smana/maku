@@ -87,6 +87,7 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 		task.Name = "t"
 		var apart []evidence.Comment
 		var heads []string
+		seen := map[string]bool{} // a key is narrated once
 		long := seed%5 == 0 // fills a comment
 		for i := range 3 + r.IntN(20) {
 			now = now.Add(time.Duration(1+r.IntN(90)) * time.Minute)
@@ -95,7 +96,11 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 				head = heads[r.IntN(len(heads))]
 			}
 			heads = append(heads, head)
-			e := randomDecision(r, i, head, now, long)
+			e := randomDecision(r, i/10, head, now, long) // a run every ten decisions
+			if seen[e.Key] {
+				continue
+			}
+			seen[e.Key] = true
 			apart = append(apart, evidence.Comment{Author: evidence.Actor{Login: theFactory}, CreatedAt: now,
 				Body: e.Body + "\n\n" + narrate.Marker(task.Name, e.Key)})
 			if r.IntN(4) == 0 { // someone else's comment, a record in it
@@ -151,7 +156,7 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 			t.Fatalf("seed %d, %d decisions, %d kept in %d comments:\n got %+v\nwant %+v", seed, len(apart), records, mine, got, want)
 		}
 	}
-	if edited < 150 || dropped < 10 {
+	if edited < 100 || dropped < 10 {
 		t.Fatalf("too tame: %d edits, %d decisions dropped", edited, dropped)
 	}
 }
@@ -193,8 +198,8 @@ func read(pr evidence.PR, comments []evidence.Comment, all bool) reading {
 	return out
 }
 
-// randomDecision is the i-th decision, on head: one policy decides and others may have held beside it.
-func randomDecision(r *rand.Rand, i int, head string, at time.Time, long bool) narrate.Event {
+// randomDecision is a decision on head after runs runs: one policy decides and others may have held beside it.
+func randomDecision(r *rand.Rand, runs int, head string, at time.Time, long bool) narrate.Event {
 	policies := []string{"docs", "links", "deps"}
 	r.Shuffle(len(policies), func(a, b int) { policies[a], policies[b] = policies[b], policies[a] })
 	rows := decision.Rows{At: at, Counted: true, Files: r.IntN(5), MaxFiles: 3, Lines: r.IntN(50), MaxLines: 20, Reviewer: []string{"glm-5.3", "kimi-k3"}[r.IntN(2)]}
@@ -214,15 +219,15 @@ func randomDecision(r *rand.Rand, i int, head string, at time.Time, long bool) n
 	}
 	switch kind {
 	case 0:
-		key, rec = fmt.Sprintf("would-arm-%d head=%s paused=false capped=false", i, head), "shadow:shadow_would_arm"
+		key, rec = fmt.Sprintf("would-arm-%d head=%s paused=false capped=false", runs, head), "shadow:shadow_would_arm"
 	case 1:
-		key, rec = fmt.Sprintf("armed-%d", i), "arm:armed"
+		key, rec = fmt.Sprintf("armed-%d", runs), "arm:armed"
 	case 2:
-		key, rec = fmt.Sprintf("human-not_mergeable-%d head=%s", i, head), "arm:armed"
+		key, rec = fmt.Sprintf("human-not_mergeable-%d head=%s", runs, head), "arm:armed"
 	case 3:
-		key, rec = fmt.Sprintf("human-maintainer_approved-%d head=%s", i, head), "human:maintainer_approved"
+		key, rec = fmt.Sprintf("human-maintainer_approved-%d head=%s", runs, head), "human:maintainer_approved"
 	default:
-		key, rec = fmt.Sprintf("human-%s-%d head=%s", red, i, head), "human:"+red
+		key, rec = fmt.Sprintf("human-%s-%d head=%s", red, runs, head), "human:"+red
 	}
 	verdict, reason, _ := strings.Cut(rec, ":")
 	quoted := decision.Inert("It says:\n" + decision.Marker(head, "docs", "shadow", "shadow_would_arm", rows))

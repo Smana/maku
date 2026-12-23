@@ -222,7 +222,7 @@ In this order:
   used, and the factory prices them, so a task's `judge` stage now carries a cost and its total does not change. Upgrade
   the broker, the factory and the harness images together. With any of them older, the cost stays in `implement`.
 - **A pull request keeps one merge decision comment.** The factory edits its newest one instead of
-  posting one per commit. It posts a new one when a person becomes needed, or is needed for another reason.
+  posting one per commit. It posts a new one when a person becomes needed, is needed for another reason, or is needed again after another run.
   The older decisions stay in it, folded. A script of yours that reads `agent-factory-decision` records
   must read every record at the start of a line, and take a policy's last one. Each now carries `at=`, when
   it was decided: do not date a record by the comment's last edit. Comments written before the upgrade stay valid evidence.

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	roomv1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/intake"
@@ -1387,4 +1389,72 @@ func TestRoundsUsed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Review rounds run out and a maintainer retries: the gate's second hand-off, for the reason of the
+// first, is a new comment, since an edit would tell nobody.
+func TestTheSameHandOffAfterARetryIsANewComment(t *testing.T) {
+	g := pairRig(t)
+	g.r.Merger = g.f
+	g.r.Cfg.Current().AgentsLogin, g.r.Cfg.Current().FactoryLogin = "ogenki-agents[bot]", "ogenki-agent-factory[bot]"
+	g.f.SetChecks(12, green("SUCCESS"))
+	head, verdict := head1, "approve"
+	heads := []string{head2, "3333333333333333333333333333333333333333", "4444444444444444444444444444444444444444",
+		"5555555555555555555555555555555555555555", "6666666666666666666666666666666666666666"}
+	// until ends each run, a review with verdict, an implementer with a push, until phase is reached.
+	until := func(phase string) *v1alpha1.Task {
+		t.Helper()
+		for range 30 {
+			tk := g.reconcile(t, "3buqdlot", 1)
+			last := current(tk)
+			if tk.Status.Phase == phase {
+				return tk
+			}
+			if last.Finished != nil || g.runs.specs[last.ID].Role == "" {
+				continue
+			}
+			if last.Role == "reviewer" {
+				g.log.verdict(last.ID, verdict, head, "Reviewed.")
+			} else if len(heads) > 0 {
+				head, heads = heads[0], heads[1:]
+				g.f.SetPR(gatePR(head, last.ID))
+				g.log.handoff(last.ID, head)
+			}
+			g.finish(last.ID, "Succeeded", "agent_finished")
+		}
+		t.Fatalf("never %s", phase)
+		return nil
+	}
+	g.f.SetPR(gatePR(head1, rid(0)))
+	g.log.handoff(rid(0), head1)
+	first := until(v1alpha1.PhaseAwaitingHuman)
+	pr := gatePR(head1, rid(0))
+	pr.Reviews = []forge.Review{changes(9, "Smana", "Not this way.", -time.Minute)}
+	g.f.SetPR(pr)
+	verdict = "changes"
+	until(v1alpha1.PhaseQueued)
+	until(v1alpha1.PhaseEscalated)
+	g.f.SetComments(7, append(oldest(t, g, 7), forge.Comment{ID: 900, Author: "Smana", Body: "/factory retry", At: now.Add(time.Minute)})...)
+	verdict = "approve"
+	until(v1alpha1.PhaseQueued)
+	second := until(v1alpha1.PhaseAwaitingHuman)
+	n := 0
+	for _, c := range g.f.Comments(12) {
+		if len(decision.Entries(c)) > 0 {
+			n++
+		}
+	}
+	if first.Status.Reason != second.Status.Reason || n != 2 {
+		t.Fatalf("%s then %s: %d decision comments in %q", first.Status.Reason, second.Status.Reason, n, g.f.Comments(12))
+	}
+}
+
+func oldest(t *testing.T, g *rig, n int) []forge.Comment {
+	t.Helper()
+	cs, err := g.f.AllComments(t.Context(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(cs)
+	return cs
 }

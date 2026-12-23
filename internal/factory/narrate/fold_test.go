@@ -110,6 +110,47 @@ func TestAPersonIsAskedInANewComment(t *testing.T) {
 	}
 }
 
+// A task that ran again asks again, though it asks for the same thing: whoever answered the first
+// request is told of the second. What happened in between may be on the issue, so the run count in the
+// key says it. An adopted task has no runs and keeps one comment.
+func TestAPersonIsAskedAgainAfterAnotherRun(t *testing.T) {
+	would := func(runs int, head string) Event {
+		return decided(fmt.Sprintf("would-arm-%d head=%s paused=false capped=false", runs, head), head, "docs shadow:shadow_would_arm")
+	}
+	red := func(runs int, head string) Event {
+		return decided(fmt.Sprintf("human-holdout_red-%d", runs), head, "docs human:holdout_red")
+	}
+	between := []Event{{Key: "rounds-2-6", Body: "Used its 2 review rounds."}, {Key: "escalated-approve-6-0", Body: "Escalated."}, {Key: "retry-1", Body: "Retrying."}}
+	for name, tc := range map[string]struct {
+		first, second Event
+		between       []Event
+		thread        int // where between is posted
+		want          int
+	}{
+		"would merge, on the pull request": {would(2, "aaa"), would(8, "bbb"), between, 12, 2},
+		"would merge, on the issue":        {would(2, "aaa"), would(8, "bbb"), between, 7, 2},
+		"a retry alone":                    {would(2, "aaa"), would(8, "bbb"), between[2:], 7, 2},
+		"a refusal, on the issue":          {red(2, "aaa"), red(8, "bbb"), between, 7, 2},
+		"a merge asks nobody":              {would(2, "aaa"), decided("armed-8", "bbb", "docs arm:armed"), between, 7, 1},
+		"adopted, no run":                  {would(0, "aaa"), would(0, "bbb"), nil, 7, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := forgetest.NewFake()
+			post(t, f, tc.first)
+			for _, e := range tc.between {
+				if err := (Narrator{Forge: f, Login: bot}).Post(t.Context(), task(), tc.thread, e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			post(t, f, tc.second)
+			got := slices.DeleteFunc(f.Comments(12), func(c string) bool { return len(decision.Entries(c)) == 0 })
+			if len(got) != tc.want || len(decision.Entries(strings.Join(got, "\n"))) != 2 {
+				t.Fatalf("%d decision comments: %q", len(got), got)
+			}
+		})
+	}
+}
+
 // A failed edit posts a new comment, once, whatever the failure: the thread is read back first, so an
 // edit that landed and still failed is found. A thread that cannot be read is tried again later.
 func TestAFailedDecisionEdit(t *testing.T) {
