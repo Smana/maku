@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [On `main`, after v0.66.0-rc.2](#unreleased)
 - [v0.66.0-rc.2](#v0660-rc2)
   - [Before you upgrade](#before-you-upgrade)
 - [v0.66.0-rc.1](#v0660-rc1)
@@ -113,6 +114,13 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## On `main`, after v0.66.0-rc.2 {#unreleased}
+
+Not in a tagged release yet. No database migration and no chart value changes.
+
+- **`scripts/shadow-merge-tally.sh` is gone.** Run `maku policy explain owner/name <policy>` instead: with `--output json` it prints [every count]({{< relref "/docs/concepts/factory.md#calibration" >}}).
+  A merge that a bot such as Renovate made itself, with no approval, no longer counts as a person agreeing with the policy.
 
 ## v0.66.0-rc.2 {#v0660-rc2}
 
@@ -1237,7 +1245,7 @@ strictest `live` one that holds ([selection]({{< relref "/docs/reference/merge-p
 | Which policy decides | the class fixed at intake (a `class:` label, a schedule, the plan; else `review`) | the strictest `live` policy whose every condition holds on the diff; a task with findings (a schedule's probe) or an adopted pull request keeps its one class | none: `workflow:<name>` picks the workflow, never the merge policy |
 | A diff no policy admits | `class_unarmed`, or `class_mismatch` against the label | `no_policy_matched`, with each policy's refusal in the record's `considered=` | Alerts or dashboards on `class_unarmed` read `no_policy_matched` |
 | A policy with no `diffShape` and no `oracle` | merged on its conditions | holds only on a reviewer's approve: a workflow without a reviewer (`quick`) leaves it `reviewer_verdict_missing` | Run with a reviewer (`standard` or `careful`), or give the policy a shape |
-| Shadow evidence | one record, the class's | one record line per shadow policy that holds, beside the decision's | `scripts/shadow-merge-tally.sh` reads each class's own line |
+| Shadow evidence | one record, the class's | one record line per shadow policy that holds, beside the decision's | `maku policy explain owner/name <policy>` counts each class's own line |
 | A capped or paused strictest policy | — | the pull request goes to a human: a looser policy never takes over | none |
 | The decision's wording | "merged by the merger App: the class's conditions held" | "Merged automatically by policy `<name>`", or "Waits for a human: `<reason>`" | none |
 | Conformance fixtures | version 1 | version 2: a fixture decided under the class it names reads differently | Rewrite fixtures you keep outside Maku |

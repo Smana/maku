@@ -25,7 +25,7 @@ task check      # exit 0, or it is not done
 | `migrations` | `atlas migrate validate --dir file://internal/store/migrations`, offline | an `atlas.sum` that no longer matches the migrations: re-hash with `atlas migrate hash` |
 | `docs` | `hack/docs_test.sh`, `hack/docs.sh`, `hack/vocabulary_test.sh`, `hack/vocabulary.sh`, `hack/claims_test.sh`, `hack/claims.sh` | a reader page with a per-row status tag, a dead relative link or anchor, or "harness profile", "capability profile", "egress profile" or "trio" in prose, or a claim `hack/claims.sh` lists as false or uncheckable |
 | `names` | `hack/names_test.sh`, `hack/names.sh` | an artifact, API group or metric name from before the maku rebrand outside the historical docs |
-| `scripts` | `scripts/*_test.sh` | an operator script, such as `shadow-merge-tally.sh`, no longer reading GitHub's shapes as its test fakes them; the harness image's lock behind `upstream-constraints.txt`: recompile it with `task lock` |
+| `scripts` | `scripts/*_test.sh` | an operator script, such as `public-record.py`, no longer reading GitHub's shapes as its test fakes them; the harness image's lock behind `upstream-constraints.txt`: recompile it with `task lock` |
 | `ui:test` | `npm ci`, `tsc --noEmit`, `vitest run` in `web/` | a type error or a failing UI test |
 | `ui:check` | `web/`'s build into `internal/humanapi/ui/dist/` | a committed bundle that differs from what `web/` builds, or a built file not committed |
 
@@ -230,7 +230,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Gate | `internal/factory/skillref` | the paths and `task`/`make` targets a skill cites, found or missing at a pull request's head; informs, never blocks |
 | Gate | `internal/factory/skillpin` | the run skills a role is offered on the default branch: head commit, each skill validated once per git tree, at most 20 by name |
 | Gate | `internal/skills` | the Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, the limits, the pin; Kubernetes-free |
-| Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
+| Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so a cap can be replayed |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
 | Gate | `internal/factory/skillscan`, `internal/factory/skilllint` | the security scan of a pull request that changes `.agents/skills/`: SkillSpector in a Job with no token, credential or egress, its bounded report, the `maku/skill-scan` status that holds a high finding or a failed scan as `skill_security`, the head-bound `/factory skill-override`; the pure best-practice lint posted beside it |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |

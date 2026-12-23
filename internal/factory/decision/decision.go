@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package decision is the merge gate's per-decision record (human path AM8): the values each
-// declared row read, so a tally can replay a cap and count what the gate refused that a human
+// declared row read, so a backtest can replay a cap and the evidence count what the gate refused that a human
 // merged unchanged.
 package decision
 
@@ -68,10 +68,10 @@ type Rows struct {
 }
 
 // Marker is the hidden one-line record appended to the decision's comment. It is a line of its
-// own beside the comment's event marker (ruling R-m11), and class= lets the tally filter by
+// own beside the comment's event marker (ruling R-m11), and class= lets the evidence filter by
 // class (R-I9). An unread field prints "-" (R-m7): an empty string, and the counts of a diff not
 // read, so a replay never reads a count of 0 that nobody took. Every field is one token.
-// The dual and grant fields, considered= (MR1), signal= and proof= sit before reviewer, which the tally reads last.
+// The dual and grant fields, considered= (MR1), signal= and proof= sit before reviewer, which the evidence reads last.
 func Marker(head, class, verdict, reason string, r Rows) string {
 	dual := ""
 	switch {

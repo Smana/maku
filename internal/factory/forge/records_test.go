@@ -13,9 +13,9 @@ import (
 	"github.com/Smana/maku/internal/factory/evidence"
 )
 
-// The records come back in the shape the tally reads from gh: a Bot's login with [bot], the
+// The records come back in the shape gh prints them: a Bot's login with [bot], the
 // newest comments, the labels, across pages.
-func TestMergedRecordsReadEveryPageInTheTallysShape(t *testing.T) {
+func TestMergedRecordsReadEveryPageInGhsShape(t *testing.T) {
 	r := newRig(t)
 	var queries []string
 	r.gh.records = func(q string, after any) string {

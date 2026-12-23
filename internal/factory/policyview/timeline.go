@@ -103,7 +103,7 @@ func stageOf(reason string) string {
 }
 
 // Decisions reads every decision record the factory wrote on a pull request: only factory's own
-// comments count, as for the tally. A hand-off's record is a hand-off whatever decision= says.
+// comments count, as for the evidence. A hand-off's record is a hand-off whatever decision= says.
 func Decisions(repository string, pr int, factory string, comments []Comment) Timeline {
 	t := Timeline{Repository: repository, PullRequest: pr, Decisions: []Decision{}}
 	mine := func(a string) bool {

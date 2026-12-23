@@ -22,7 +22,7 @@ var ErrRecordsTruncated = evidence.ErrTruncated
 // search's dates cannot shorten it, so it is its own refusal.
 var ErrLabelsTruncated = errors.New("forge: a pull request has more labels than the evidence reads")
 
-// recordPages bounds the record reads: shadow-merge-tally.sh's --limit 500, in pages of 50 small
+// recordPages bounds the record reads: 500 pull requests, in pages of 50 small
 // enough that the newest 50 comments of each stay a bounded answer. The few pull requests with more have
 // them read apart (whole).
 const recordPages = 10
@@ -182,7 +182,7 @@ func labels(n recordNode) []evidence.Label {
 }
 
 // MergedRecords are the merged pull requests matching filter (search qualifiers the caller builds
-// from config, never from a request), in the shape shadow-merge-tally.sh reads from gh.
+// from config, never from a request), in the shape gh prints them.
 func (g *GitHub) MergedRecords(ctx context.Context, filter string) ([]evidence.PR, error) {
 	return g.records(ctx, "is:merged "+filter)
 }

@@ -4410,7 +4410,7 @@ spec:
         - alert: AgentFactoryClassPausedLong
           annotations:
             dashboard: /d/agent-factory?viewPanel=18
-            description: 'The breaker holds the class. Three clean mature merges lift it (recoverAfter); factory/drill lifts it only if added before factory/revert. Read the window: scripts/shadow-merge-tally.sh --repo {{ $labels.repository }} --class {{ $labels.class }} --outcomes --since <date> in Smana/maku. The gauge keeps its last value, so a class with no monitor can stay at 1 after it recovered, and a shadow or unarmed class''s pause is inert: check the class''s mode and recent PRs before acting.'
+            description: 'The breaker holds the class. Three clean mature merges lift it (recoverAfter); factory/drill lifts it only if added before factory/revert. Read what became of its merges: maku policy explain {{ $labels.repository }} {{ $labels.class }} --output json, field evidence.outcomes. The gauge keeps its last value, so a class with no monitor can stay at 1 after it recovered, and a shadow or unarmed class''s pause is inert: check the class''s mode and recent PRs before acting.'
             runbook_url: https://maku.build/docs/operate/failures/#factory-alerts
             summary: '{{ $labels.class }} on {{ $labels.repository }} has been paused for 7 days'
           expr: max by (repository, class) (maku_factory_class_paused{class!=""}) == 1

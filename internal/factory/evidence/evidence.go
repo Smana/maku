@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package evidence is a class's promotion evidence (merge policy stage 6, MP7): the count
-// scripts/shadow-merge-tally.sh makes, in Go, from the same pull request records. Shadow is the
-// script's default mode (merged unchanged at the judged head, per reviewer model), Outcomes its
-// --outcomes mode (bad mature outcomes and the Clopper-Pearson bound), Evaluate the eligibility
-// MP7 sets: enough agreed decisions since the last wrong call. Pure: the caller reads GitHub, and the
-// tests read the script's own fixtures.
+// Package evidence is a class's promotion evidence (merge policy stage 6, MP7), counted from pull
+// request records. Shadow is what became of the pull requests the class would have merged (merged
+// unchanged at the judged head, per reviewer model), Outcomes what became of its merges (bad mature
+// outcomes and the Clopper-Pearson bound), Evaluate the eligibility MP7 sets: enough agreed decisions
+// since the last wrong call. Pure: the caller reads GitHub.
 package evidence
 
 import (
@@ -51,7 +50,7 @@ type Comment struct {
 }
 
 // PR is a pull request in `gh pr list --json number,headRefOid,mergedBy,mergedAt,labels,comments`
-// shape, the script's input.
+// shape.
 type PR struct {
 	Number int `json:"number"`
 	// State is GitHub's, "" (a fixture's) read as MERGED.
@@ -128,7 +127,7 @@ type Logins struct {
 	Bots []string
 }
 
-// login is the script's: lowercased, without app/ or [bot].
+// login is s lowercased, without app/ or [bot].
 func login(s string) string {
 	s = strings.TrimPrefix(strings.ToLower(s), "app/")
 	return strings.TrimSuffix(s, "[bot]")
@@ -138,7 +137,7 @@ func (p PR) labelled(name string) bool {
 	return slices.ContainsFunc(p.Labels, func(l Label) bool { return l.Name == name })
 }
 
-// The labels and markers the script reads.
+// The labels and markers the counts read.
 const (
 	labelDrill       = "factory/drill"
 	labelRevertOf    = "factory/revert-of:#"
@@ -459,7 +458,7 @@ type ShadowTally struct {
 	AutoMerged int        `json:"autoMerged"`
 	Drill      int        `json:"drill"`
 	Reviewers  []Reviewer `json:"reviewers"`
-	// Refused and RefusedMergedUnchanged are --strictness: the newest decisions a class row refused
+	// Refused and RefusedMergedUnchanged are the newest decisions a class row refused
 	// (approval records skipped, as newestRecord does),
 	// and those a human then merged unchanged at that head (the gate's too-strict side).
 	Refused                int `json:"refused"`
@@ -511,7 +510,7 @@ func generationOf(body string) GenerationCount {
 	return GenerationCount{Generation: n}
 }
 
-// Shadow counts prs as the legacy tally does, without a resolved-policy comparison.
+// Shadow counts prs without a resolved-policy comparison.
 func Shadow(prs []PR, reverts []Revert, class, repo string, l Logins) ShadowTally {
 	return shadow(prs, reverts, class, repo, l, policyVersion{})
 }
@@ -791,16 +790,15 @@ func bucket(gens map[GenerationCount]*GenerationCount, body string) *GenerationC
 	return gens[k]
 }
 
-// strictRows are the class rows whose refusal --strictness counts.
+// strictRows are the class rows whose refusal strictness counts.
 var strictRows = []string{"patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
 	"holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red",
 	"proof_red", "proof_unreadable", "proof_unseen", "proof_fields"}
 
 var handOff = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=human-([a-z_]+)-[0-9]+`)
 
-// strictness counts p as --strictness does: its newest factory decision record, maintainer_approved
-// ones skipped (a person decided there, not the gate; the script's --replay skips them too), when it is
-// class's, refused by a class row (a hand-off takes the reason its event names).
+// strictness counts p's newest factory decision record, maintainer_approved ones skipped (a person
+// decided there, not the gate), when it is class's, refused by a class row (a hand-off takes the reason its event names).
 func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 	r := newestRecord(p, class, l.Factory)
 	if r == nil {
@@ -820,7 +818,7 @@ func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 	}
 }
 
-// OutcomeTally is the script's --outcomes mode: what became of the class's merges.
+// OutcomeTally is what became of the class's merges.
 type OutcomeTally struct {
 	Merges int `json:"merges"`
 	// Alone are the Merges nobody decided, of any age.
@@ -871,7 +869,7 @@ type SilentMerge struct {
 }
 
 // Outcomes counts the class's merges (labelled factory/merged:<class> or factory/auto-merged:<class>,
-// one per number) as `--outcomes --window window` does at now; followed is when the last merged pull
+// one per number) at now, the ones younger than window left out as immature; followed is when the last merged pull
 // request labelled factory/follow-up-of:#<n> merged, for each merge n that has one.
 func Outcomes(merges []PR, reverts []Revert, followed map[int]time.Time, class, repo string, l Logins, now time.Time, window time.Duration) OutcomeTally {
 	rev, drilled := Reverted(reverts, repo), drills(reverts, repo)
@@ -935,8 +933,8 @@ func b2i(b bool) int {
 	return 0
 }
 
-// UpperBound is clopper-pearson.py's one-sided 95% upper bound on a failure rate after bad
-// failures in n: the p at which P(X <= bad) = 0.05, X ~ Binomial(n, p), by the same 60 bisections.
+// UpperBound is the Clopper-Pearson one-sided 95% upper bound on a failure rate after bad
+// failures in n: the p at which P(X <= bad) = 0.05, X ~ Binomial(n, p), by 60 bisections.
 // n == 0 bounds nothing: 1.
 func UpperBound(bad, n int) float64 {
 	if n == 0 {

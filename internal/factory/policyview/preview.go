@@ -45,7 +45,7 @@ type Simulation struct {
 }
 
 // Strictness is the counterfactual of the class's current gate: the newest decisions a class row
-// refused, and those a human then merged unchanged at that head (the tally's --strictness).
+// refused, and those a human then merged unchanged at that head.
 type Strictness struct {
 	Class                  string `json:"class"`
 	Refused                int    `json:"refused"`

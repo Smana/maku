@@ -19,7 +19,7 @@ func TestTheMarkerIsOneLine(t *testing.T) {
 }
 
 // Ruling R-m7: a refusal leaves its later rows unread, and the marker prints them as "-", so
-// every field stays one token a tally can split on. Counts of a diff not read are unread too:
+// every field stays one token a reader can split on. Counts of a diff not read are unread too:
 // the caps print, never a count of 0 nobody took.
 func TestAnUnreadRowIsADash(t *testing.T) {
 	got := Marker("abc", "", "human", "head_unreported", Rows{MaxFiles: 3, MaxLines: 20, Reviewer: "none"})
@@ -102,7 +102,7 @@ func TestMarkerBindingFields(t *testing.T) {
 	}
 }
 
-// MR1: the candidates that did not hold print as considered=, before reviewer=, which the tally
+// MR1: the candidates that did not hold print as considered=, before reviewer=, which the evidence
 // reads last; with none it does not print.
 func TestMarkerConsidered(t *testing.T) {
 	got := Marker("abc", "", "human", "no_policy_matched", Rows{Reviewer: "none", Considered: "docs:file_not_allowed,alert-rules:patch_too_large"})
@@ -115,7 +115,7 @@ func TestMarkerConsidered(t *testing.T) {
 }
 
 // Correctness signals CS1, W11: a decision that held records what judged its meaning, before
-// reviewer= (which the tally reads last); a refusal prints no signal=, so its record is unchanged.
+// reviewer= (which the evidence reads last); a refusal prints no signal=, so its record is unchanged.
 func TestTheMarkerNamesTheSignal(t *testing.T) {
 	r := Rows{Counted: true, Files: 1, MaxFiles: 5, Lines: 4, MaxLines: 20, Gated: true, Reviewer: "none", Considered: "docs:class_mismatch"}
 	without := Marker("abc", "docs-links", "arm", "armed", r)
