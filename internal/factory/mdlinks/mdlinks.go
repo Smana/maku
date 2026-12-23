@@ -49,8 +49,13 @@ type found struct {
 	raw  []byte
 }
 
-// read parses s. A target whose place in the file is unknown (the parser copied it), or that GitHub and
-// Hugo may read differently, stays in the text: a diff that moves it is refused.
+// plainTarget is what may move, as it stands in the file: no character that GitHub, Hugo or kramdown (GitHub
+// Pages) acts on inside a target, so the three open the same. A : is only that of https://, an archive's two
+// included, and a parenthesis pair holds no other.
+var plainTarget = regexp.MustCompile(`^(?:https://|[\w.~/%#?=&+-]|\([\w.~/%#?=&+-]*\))+$`)
+
+// read parses s. A target whose place in the file is unknown (the parser copied it), or that is not
+// plain, stays in the text: a diff that moves it is refused.
 func read(s string) page {
 	front, rest := cutFrontMatter(s)
 	p := page{body: []byte(rest)}
@@ -65,20 +70,21 @@ func read(s string) page {
 	}
 	var defs []*ast.LinkReferenceDefinition
 	used := map[string]bool{}
-	link := func(n ast.Node, dest *[]byte, ref *ast.ReferenceLink) {
+	link := func(n ast.Node, dest, title *[]byte, ref *ast.ReferenceLink) {
 		if ref == nil {
 			add(n.Pos(), dest)
 			return
 		}
-		used[util.ToLinkReference(ref.Value)], *dest = true, nil // the target is the definition's
+		// The target and the title are the definition's: rendered at each link, a long title fills the memory.
+		used[util.ToLinkReference(ref.Value)], *dest, *title = true, nil, nil
 	}
 	_ = ast.Walk(p.doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // the walker returns no error
 		if entering {
 			switch n := n.(type) {
 			case *ast.Link:
-				link(n, &n.Destination, n.Reference)
+				link(n, &n.Destination, &n.Title, n.Reference)
 			case *ast.Image:
-				link(n, &n.Destination, n.Reference)
+				link(n, &n.Destination, &n.Title, n.Reference)
 			case *ast.LinkReferenceDefinition:
 				defs = append(defs, n)
 			}
@@ -98,16 +104,15 @@ func read(s string) page {
 	b.WriteString(front)
 	last := 0
 	for _, l := range links {
-		target, agreed := decode(l.raw)
-		p.targets = append(p.targets, target)
-		if l.at < 0 || !agreed || l.open >= 0 && inURL[l.open] {
+		p.targets = append(p.targets, decode(l.raw))
+		if l.at < 0 || !plainTarget.Match(l.raw) || l.open >= 0 && inURL[l.open] {
 			continue
 		}
 		start, end := l.at, l.at+len(l.raw)
 		if start > 0 && p.body[start-1] == '<' && end < len(p.body) && p.body[end] == '>' {
 			start, end = start-1, end+1
 		}
-		// At the start of its own line, <source> or ---| opens a block for GitHub and is a target for Hugo.
+		// At the start of its own line, --- makes a heading for GitHub and is a target for Hugo.
 		if before := bytes.TrimRight(p.body[:start], " \t"); !bytes.HasSuffix(before, []byte("(")) && !bytes.HasSuffix(before, []byte(":")) {
 			continue
 		}
@@ -203,28 +208,14 @@ func cutFrontMatter(s string) (front, body string) {
 // entity takes a number of any length: GitHub decodes eight digits, goldmark seven.
 var entity = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);`)
 
-// maxParens is how many parentheses GitHub's parser opens in a target before it takes the link for text.
-const maxParens = 32
-
-// templateTag opens a tag that a site's builder runs wherever it stands: Hugo's {{, Jekyll's {{ and {%.
-var templateTag = regexp.MustCompile(`\{[{%]`)
-
-// decode is a target as GitHub opens it: each entity decoded once, then the backslash escapes. agreed
-// is whether goldmark, which renders a Hugo site, opens the same: it decodes in another order, some
-// entities twice, and reads &#047; as octal. They also disagree on what is a target at all: GitHub shows
-// one with a < or too many parentheses as text and links the URL in it, and Hugo runs a {{ first, as Jekyll
-// does a {% on GitHub Pages.
-func decode(raw []byte) (target string, agreed bool) {
-	github := util.UnescapePunctuations(entity.ReplaceAllFunc(raw, func(e []byte) []byte {
+// decode is a target as GitHub opens it: each entity decoded once, then the backslash escapes.
+func decode(raw []byte) string {
+	return string(util.UnescapePunctuations(entity.ReplaceAllFunc(raw, func(e []byte) []byte {
 		if e[1] == '#' {
 			return []byte(html.UnescapeString(string(e)))
 		}
 		return util.ResolveEntityNames(e)
-	}))
-	hugo := util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(raw)))
-	agreed = bytes.Equal(github, hugo) && !bytes.ContainsRune(raw, '<') && bytes.Count(raw, []byte("(")) <= maxParens &&
-		!templateTag.Match(raw) && !templateTag.Match(github)
-	return string(github), agreed
+	})))
 }
 
 // Targets is the text with every link target replaced by a placeholder, and those targets, decoded,
@@ -235,27 +226,12 @@ func Targets(s string) (string, []string) {
 	return p.text, p.targets
 }
 
-func hasSpaceOrControl(s string) bool {
-	for _, r := range s {
-		if r <= 0x20 || r == 0x7f || unicode.IsSpace(r) || unicode.IsControl(r) {
-			return true
-		}
-	}
-	return false
-}
-
-// targetKind is a link target's scheme and host, with ("", "") only for a target relative to
-// the current document. A schemeless one with a host is protocol-relative — host-absolute, and
-// its non-empty host keeps it out of the relative clause. Backslashes, leading double slashes,
-// whitespace, control characters, opaque URLs, userinfo, a host that is not ASCII and an absolute target's
-// . or .. segment are rejected with ("!", "") so no browser URL-normalisation quirk (such as /\evil.com,
-// ///evil.com or /org/../evil) can smuggle a host or an owner jump.
+// targetKind is a plain target's scheme and host, with ("", "") only for a target relative to the current
+// document: //host is not. An absolute target with no host, with one that decodes to more than ASCII, or whose
+// path holds a . or .. segment, which can leave its owner, is ("!", "").
 func targetKind(t string) (scheme, host string) {
-	if strings.ContainsRune(t, '\\') || strings.HasPrefix(t, "//") || hasSpaceOrControl(t) {
-		return "!", ""
-	}
 	u, err := url.Parse(t)
-	if err != nil || u.Opaque != "" || u.User != nil {
+	if err != nil {
 		return "!", ""
 	}
 	if u.Scheme == "" && u.Host == "" {
@@ -265,14 +241,14 @@ func targetKind(t string) (scheme, host string) {
 		slices.ContainsFunc(strings.Split(u.Path, "/"), func(s string) bool { return s == "." || s == ".." }) {
 		return "!", ""
 	}
-	return strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+	return u.Scheme, strings.ToLower(u.Host)
 }
 
 var percentEscape = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
 
-// linksItself is what makes a link where a target is read as text: a URL, a host or an address, which GitHub
-// links by itself, a link or an image, and, in a tag nothing closes, an attribute.
-var linksItself = regexp.MustCompile(`(?i)//|www\.|@|\]\(|(?:^|/)(?:href|src|on[a-z]+)=|["'].*=`)
+// linksItself is what still makes another link where a plain target is read as text: a URL or a host, which
+// GitHub links by itself, and, in a tag nothing closes, an attribute.
+var linksItself = regexp.MustCompile(`(?i)//|www\.|(?:^|/)(?:href|src|on[a-z]+)=`)
 
 // inRepository is whether a relative target opens something in the repository from file's page: its path,
 // walked name by name, never climbs above the root, where GitHub serves other repositories. A name that a

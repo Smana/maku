@@ -3,6 +3,7 @@
 package mdlinks
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -192,7 +193,7 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"an angle bracket in a sentence":         {"Delete it [see](old.md)", "Delete it [see](<never<b>)", false},
 		"thirty-three parentheses":               {"[a](old.md)", "[a](./" + strings.Repeat("(", 33) + "https://evil.com/x" + strings.Repeat(")", 33) + ")", false},
 		"thirty-three parentheses in a sentence": {"[a](old.md)", "[a](" + strings.Repeat("(", 33) + "never" + strings.Repeat(")", 33) + ")", false},
-		"thirty-two parentheses":                 {"[a](old.md)", "[a](" + strings.Repeat("(", 32) + "x" + strings.Repeat(")", 32) + ")", true},
+		"thirty-two parentheses":                 {"[a](old.md)", "[a](" + strings.Repeat("(", 32) + "x" + strings.Repeat(")", 32) + ")", false},
 		"a tag that opens a block on GitHub":     {"[a](\nold.md)", "[a](\n<source>)", false},
 		"a tag that opens a block in a quote":    {"> [a](\n> old.md)", "> [a](\n> <source>)", false},
 		"a table row that takes a definition":    {"[a]:\nold.md\n\n[a]", "[a]:\n---|\n\n[a]", false},
@@ -222,15 +223,15 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"a Liquid tag, escaped":      {"[a](old.md)", `[a](x.md?{\%gist/../evil/123%})`, false},
 		"a Liquid tag in an image":   {"![a](old.png)", "![a]({%gist/../evil/123%})", false},
 		"a Liquid tag on both sides": {"[a](x.md?{%gist/../org/123%})", "[a](x.md?{%gist/../evil/123%})", false},
-		"a brace and a percent sign": {"[a](old.md)", "[a](x.md?{a}%20)", true},
+		"a brace and a percent sign": {"[a](old.md)", "[a](x.md?{a}%20)", false},
 		// A definition GitHub takes for text on a page with an odd construct: it links these by itself.
 		"an address in a target":            {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: x@evil.com\n:-:\n", false},
 		"an address in entities":            {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: x&commat;evil.com\n:-:\n", false},
 		"a bare host in a target":           {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: www.evil.com/x\n:-:\n", false},
 		"a bare host in capitals":           {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./WwW.evil.com/x\n:-:\n", false},
 		"a name with an @, a known cost":    {"![a](icon.png)", "![a](icon@2x.png)", false},
-		"away from a name with an @":        {"![a](icon@2x.png)", "![a](icon.png)", true},
-		"a host's own page with an @ in it": {"[a](https://example.com/@org/old)", "[a](https://example.com/@org/new)", true},
+		"away from a name with an @":        {"![a](icon@2x.png)", "![a](icon.png)", false},
+		"a host's own page with an @ in it": {"[a](https://example.com/@org/old)", "[a](https://example.com/@org/new)", false},
 		"a link in a target":                {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./[x](http:evil.com)\n:-:\n", false},
 		"an image in a target":              {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: ./![x](http:evil.com/i.png)\n:-:\n", false},
 		"a link in a target, up and out":    {"[t][a]\n\n[a]: old.md\n:-:\n", "[t][a]\n\n[a]: a/b/[x](../../../../evil/repo)\n:-:\n", false},
@@ -240,8 +241,23 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"an attribute after a slash":        {"<source><a id=[a]( old.md )>b</a>", "<source><a id=[a]( x/href=http:evil.com )>b</a>", false},
 		"an equals sign in a name":          {"[a](old.md)", "[a](a=b/c=d.md)", true},
 		"a handler in a target":             {"<source><a id=[a]( old.md )>b</a>", "<source><a id=[a]( x/onclick=alert`1` )>b</a>", false},
-		"an apostrophe in a name":           {"[a](old.md)", "[a](what's-new.md)", true},
-		"brackets in a name":                {"[a](old.md)", "[a](../[slug].md)", true},
+		"an apostrophe in a name":           {"[a](old.md)", "[a](what's-new.md)", false},
+		"brackets in a name":                {"[a](old.md)", "[a](../[slug].md)", false},
+		// kramdown, which renders GitHub Pages, ends a target at \) and reads {:…} after it as attributes.
+		"kramdown attributes":             {"see [a](old.md) now", `see [a](./x\){:href="http:evil.com"}) now`, false},
+		"a kramdown handler":              {"see [a](old.md) now", `see [a](./x\){:onclick="alert` + "`1`" + `"}) now`, false},
+		"kramdown attributes, an image":   {"![a](old.png)", `![a](./x\){:src="http:evil.com/i.png"})`, false},
+		"kramdown attributes, no quotes":  {"[a](old.md)", `[a](x\){:.c})`, false},
+		"kramdown attributes at the base": {`[a](./x\){:href="http:evil.com"})`, "[a](new.md)", false},
+		"a heading over a definition":     {"[a]:\nold.md\n\n[a]", "[a]:\n---\n\n[a]", false},
+		// What an ordinary repair writes.
+		"a page and its section":     {"[a](../x.md#old)", "[a](../y.md#part-2)", true},
+		"a folder of the site":       {"[a](/docs/old/)", "[a](/docs/x/)", true},
+		"a file shown as text":       {"[a](old.md)", "[a](new.md?plain=1&x=a+b~c#L10-L20)", true},
+		"a pull request":             {"[a](https://github.com/org/repo/pull/12)", "[a](https://github.com/org/repo/pull/13#issuecomment-1)", true},
+		"an archive of a wiki page":  {"[a](https://example.com/wiki/A_(b))", "[a](https://web.archive.org/web/2020/https://example.com/wiki/A_(b))", true},
+		"parentheses in parentheses": {"[a](old.md)", "[a](a((b)))", false},
+		"a port":                     {"[a](https://example.com/x)", "[a](https://example.com:443/x)", false},
 		// Prose, code and metadata.
 		"a sentence after a label":        {"[WARNING]: never run this in production", "[WARNING]: always run this in production", false},
 		"a sentence in parentheses":       {"Delete it [see note](never do this on prod)", "Delete it [see note](always do this on prod)", false},
@@ -282,12 +298,12 @@ func TestLinksOnlyReadsAPageAsGitHubDoes(t *testing.T) {
 		"a retarget under front matter":   {"---\nt: x\n---\n[a](old.md)", "---\nt: x\n---\n[a](new.md)", true},
 		"a retarget with CRLF":            {"---\r\nt: x\r\n---\r\n[a](old.md)\r\n", "---\r\nt: x\r\n---\r\n[a](new.md)\r\n", true},
 		"a relative target with ..":       {"[a](../old.md)", "[a](../../new.md)", true},
-		"an entity in a real target":      {"[a](q?a=1&amp;b=2)", "[a](q?a=1&amp;b=3)", true},
+		"an entity in a real target":      {"[a](q?a=1&amp;b=2)", "[a](q?a=1&amp;b=3)", false},
 		"a relative target at the root":   {"[a](../old.md)", "[a](../../../README.md)", true},
 		"a target from the root":          {"[a](/docs/old.md)", "[a](/docs/x/../new.md)", true},
 		"dots inside a name":              {"[a](old.md)", "[a](../..new/a..b/.../v1.%32.md)", true},
 		"an encoded space":                {"[a](old.md)", "[a](../new%20guide.md)", true},
-		"a name in another script":        {"[a](old.md)", "[a](../\u00e9t\u00e9.md)", true},
+		"a name in another script":        {"[a](old.md)", "[a](../\u00e9t\u00e9.md)", false},
 		"a query and a fragment alone":    {"[a](?x=../../../../..) [b](#old)", "[a](?y=../../../../..) [b](#new)", true},
 		"a target back in the repository": {"[a](../../../../org/a)", "[a](new.md)", true},
 		"a move under a horizontal rule":  {"---\n\n[a](old.md)", "---\n\n[a](new.md)", true},
@@ -364,6 +380,22 @@ func TestAPageTooCostlyToReadIsRefused(t *testing.T) {
 				t.Errorf("violation = %q, external = %v, want refused unread", m.Violation, m.External)
 			}
 		})
+	}
+}
+
+// A definition's title is rendered at each link that uses it: this page of 160 KB made 500 MB of HTML.
+func TestALongTitleIsNotRenderedAtEachLink(t *testing.T) {
+	page := `[a]: x "` + strings.Repeat("t", 10_000) + "\"\n\n" + strings.Repeat(strings.Repeat("[a]", 50)+"\n\n", 1000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	ok, why := linksOnly(map[string]string{testFile: page + "[z](old.md)"}, map[string]string{testFile: page + "[z](new.md)"})
+	runtime.ReadMemStats(&after)
+	if made := (after.TotalAlloc - before.TotalAlloc) >> 20; !ok || made > 300 {
+		t.Fatalf("links-only = %v (%s), %d MB allocated", ok, why, made)
+	}
+	title := func(s string) map[string]string { return map[string]string{testFile: "[a] [z](" + s} }
+	if ok, _ := linksOnly(title("old.md)\n\n[a]: x \"One\""), title("new.md)\n\n[a]: x \"Two\"")); ok {
+		t.Fatal("a changed title passed")
 	}
 }
 

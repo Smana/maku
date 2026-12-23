@@ -180,11 +180,11 @@ version its promotion took live.
   If you set `monitoring.prometheusRule.docsURL` to a copy of your own, serve the same paths there.
 - **`links-only` reads the page with a Markdown parser.** A target written with HTML entities or with a
   `..` segment can no longer hide another host or owner, and a sentence in brackets is no longer taken
-  for a link. A target that GitHub and Hugo can read differently may not move
+  for a link. Only a target written in plain URL characters, before and after, may move
   ([which ones]({{< relref "/docs/reference/merge-policies.md#selection-from-the-diff" >}})). `.mdx` files no longer
-  qualify: a policy that must cover them needs another shape, or a reviewer. A relative target that holds an
-  `@`, such as `icon@2x.png`, and a very large page (about 500 KB) now wait for a maintainer. Links in deeply
-  nested lists and targets with parentheses, refused until now, pass.
+  qualify: a policy that must cover them needs another shape, or a reviewer. A target
+  such as `icon@2x.png` or `été.md`, and a very large page (about 500 KB), now wait for a maintainer. Links in deeply
+  nested lists and targets with a pair of parentheses, refused until now, pass.
 - **A relative link may not leave the repository.** Under a `links-only` policy, a relative target whose
   `../` climb above the repository's root now refuses `class_mismatch`: on GitHub it opens another page of
   github.com, such as `../../issues` from the README, or another owner's repository. A maintainer merges it.
