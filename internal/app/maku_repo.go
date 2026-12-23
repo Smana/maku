@@ -201,7 +201,7 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 	fs.Var(&checks, "check", "a required check, repeatable (default: the default branch's)")
 	fs.StringVar(&in.LeakScanCheck, "leak-scan-check", "", "the required check that scans for leaks (default: the first)")
 	fs.BoolVar(&in.Acknowledged, "acknowledge-private-code", false, "a private repository's code may go to the model provider (D3)")
-	mergeDefaults := fs.Bool("merge-defaults", true, "the Factory's spec.mergeDefaults carries mergerLogin, verifyFor, revertWindow and breaker, as maku install --print writes it; =false writes them into the Repository")
+	mergeDefaults := fs.Bool("merge-defaults", true, "the Factory's spec.mergeDefaults carries mergerLogin, verifyFor, revertWindow, breaker and approveToMerge, as maku install --print writes it; =false writes them into the Repository")
 	factoryApp := fs.String("factory-app", "", "the factory App's slug")
 	agentsApp := fs.String("agents-app", "", "the agents App's slug")
 	factoryAppID := fs.Int64("factory-app-id", 0, "the factory App's ID, for private Apps: no App is looked up, the install links are derived from the slugs")

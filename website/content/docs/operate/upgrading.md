@@ -148,6 +148,9 @@ status field only, but an older CRD drops what the factory writes there.
   shipped line cap and with 20 agreed decisions to promote instead of 5. An existing install keeps what
   it has. To move to the shipped one, in one change: delete the `MergePolicy` `docs-links`, remove
   `docs-links` from `mergePolicies.catalog.exclude`, and remove `allowedFiles` from its bindings.
+- **A new install merges on a maintainer's approval.** `maku install --print` writes
+  `approveToMerge: true` in the `Factory`'s `mergeDefaults`. An existing install keeps its setting: add
+  the key to turn it on, or set `merge.approveToMerge: false` on a `Repository` to keep it off there.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

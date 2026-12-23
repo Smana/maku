@@ -30,7 +30,7 @@ type RepoInputs struct {
 	FactoryAppID   string // the ruleset's integration
 	FactoryLogin   string // the factory App's bot login: merge.mergerLogin
 	// NoMergeDefaults writes the merge settings every repository shares (mergerLogin, verifyFor,
-	// revertWindow, breaker) into the Repository, for a Factory with no spec.mergeDefaults: the
+	// revertWindow, breaker, approveToMerge) into the Repository, for a Factory with no spec.mergeDefaults: the
 	// factory refuses a Repository that lacks them and has no default to fill them. By default they
 	// are left to the Factory's spec.mergeDefaults, which maku install --print writes (Q15).
 	NoMergeDefaults bool
@@ -125,13 +125,13 @@ func repositoryNode(name string, in RepoInputs) *yaml.Node {
 	if in.NoMergeDefaults {
 		merge.Content = append(merge.Content, mapping(false, "mergerLogin", in.FactoryLogin, "verifyFor", defaultVerifyFor,
 			"revertWindow", defaultRevertWindow, "breaker", mapping(true, "window", intNode(defaultBreakerWindow),
-				"maxReverts", intNode(defaultBreakerMaxReverts))).Content...)
+				"maxReverts", intNode(defaultBreakerMaxReverts)), "approveToMerge", trueNode()).Content...)
 	}
 	spec := mapping(false, "factoryRef", in.Factory, "repository", in.Repository, "maintainers", flowList(in.Maintainers),
 		"triggerLabel", "factory/ready", "merge", merge)
 	if in.Private {
 		spec.Content = append(spec.Content, strNode("privateCode"),
-			mapping(true, "acknowledged", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}))
+			mapping(true, "acknowledged", trueNode()))
 	}
 	return mapping(false, "apiVersion", "maku.ogenki.io/v1alpha1", "kind", string(resources.KindRepository),
 		"metadata", mapping(true, "name", name, "namespace", in.Namespace), "spec", spec)
@@ -147,6 +147,8 @@ func strNode(s string) *yaml.Node {
 	}
 	return n
 }
+
+func trueNode() *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"} }
 
 func intNode(i int) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(i)}

@@ -134,6 +134,7 @@ spec:
     verifyFor: 30m
     revertWindow: 168h
     breaker: {window: 10, maxReverts: 1}
+    approveToMerge: true
 `
 	if string(repo) != want {
 		t.Fatalf("the Repository:\n%s", repo)
@@ -253,7 +254,7 @@ func TestRepoTreeAgreesWithInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	longMerge, _ := longObjs[0].Spec["merge"].(map[string]any)
-	for _, k := range []string{"mergerLogin", "verifyFor", "revertWindow", "breaker"} {
+	for _, k := range []string{"mergerLogin", "verifyFor", "revertWindow", "breaker", "approveToMerge"} {
 		if longMerge[k] == nil || !reflect.DeepEqual(longMerge[k], defaults[k]) {
 			t.Errorf("merge.%s: repo add --merge-defaults=false writes %v, install's mergeDefaults %v", k, longMerge[k], defaults[k])
 		}
@@ -319,6 +320,36 @@ func TestInstalledRepositoriesServeTheShippedCatalog(t *testing.T) {
 		}
 		for _, rc := range res.Config.Repos() {
 			shippedDocsLinks(t, &rc)
+		}
+	}
+}
+
+// A maintainer's approval merges on a new install, and one repository can still turn it off.
+func TestInstallTurnsApproveToMergeOn(t *testing.T) {
+	file, manifests, err := FactoryObjects(inputs(t, "generic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh := file["github"].(map[string]any)
+	gh["mergerAppIDFile"], gh["mergerKeyFile"] = gh["appIDFile"], gh["privateKeyFile"]
+	raw, _ := yamlDoc("", file)
+	objs, err := resources.Decode(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range objs {
+		objs[i].Generation = 1
+		if objs[i].Kind == resources.KindRepository && objs[i].Name == "docs" {
+			objs[i].Spec["merge"].(map[string]any)["approveToMerge"] = false
+		}
+	}
+	res, err := resources.Assemble(raw, slices.Concat(objs, shippedCatalog(t)))
+	if err != nil || len(res.Refused) > 0 {
+		t.Fatalf("%v\nrefused: %+v", err, res.Refused)
+	}
+	for name, want := range map[string]bool{"example/app": true, "example/docs": false} {
+		if got := res.Config.RepositoryFor(name).Merge.ApproveToMerge; got != want {
+			t.Errorf("%s: approveToMerge = %v, want %v", name, got, want)
 		}
 	}
 }

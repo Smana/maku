@@ -124,11 +124,14 @@ const (
 )
 
 // mergeDefaults is the Factory's spec.mergeDefaults: the merger is the factory App (the merger folded
-// in), and gateStatus and policyBot are left to the factory's defaults (true and false).
+// in), a maintainer's approval of the exact head merges it (a repository opts out with
+// merge.approveToMerge: false), and gateStatus and policyBot are left to the factory's defaults (true
+// and false).
 func mergeDefaults(factoryLogin string) map[string]any {
 	return map[string]any{
 		"mergerLogin": factoryLogin, "verifyFor": defaultVerifyFor, "revertWindow": defaultRevertWindow,
-		"breaker": map[string]any{"window": defaultBreakerWindow, "maxReverts": defaultBreakerMaxReverts},
+		"breaker":        map[string]any{"window": defaultBreakerWindow, "maxReverts": defaultBreakerMaxReverts},
+		"approveToMerge": true,
 	}
 }
 
