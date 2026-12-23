@@ -911,42 +911,85 @@ func CIExhausted(t *v1alpha1.Task, names []string) Event {
 		Body: fmt.Sprintf("Agent factory task `%s` used its %d CI fix runs; still failing: %s.", t.Name, t.Status.FixRuns, strings.Join(names, ", "))}
 }
 
-// mergedPolicy is the policy t's pull request merged under: the one its diff matched, or the predicted
-// class on a Task merged before the policy was recorded.
+// onApproval reports whether a maintainer's approval, not a policy, decided the merge of t's pull
+// request (AM1).
+func onApproval(t *v1alpha1.Task) bool {
+	return t.Status.PullRequest != nil && t.Status.PullRequest.MergedHow == "approved"
+}
+
+// mergedPolicy is the policy whose breaker counts the merge of t's pull request: the one its diff
+// matched, else the class triage predicted. No policy is recorded when the two are the same, when a
+// maintainer's approval decided the merge, and on a Task older than the record. After an approval, ""
+// says that no breaker counts it: `review` and `skill` are predicted classes no policy may be named.
 func mergedPolicy(t *v1alpha1.Task) string {
 	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy != "" {
 		return t.Status.PullRequest.Policy
 	}
-	return t.Spec.PredictedClass
+	if class := t.Spec.PredictedClass; !onApproval(t) || (class != "review" && class != "skill") {
+		return class
+	}
+	return ""
 }
 
-// RevertOpened announces the merger-authored revert of an auto-merged pull request (§6.4). A drill's
-// says the breaker does not count it (AM6).
-func RevertOpened(t *v1alpha1.Task, number int, why string, drill bool) Event {
-	if drill { // AM6: the breaker does not count a drill, so the class is not sent back to human review
-		return Event{Key: "revert", Class: ClassChanged, Body: fmt.Sprintf("Agent factory task `%s` opened #%d to revert this pull request: %s. "+
-			"The pull request carries `factory/drill`, so the revert is a drill: the policy's breaker does not count it.",
-			t.Name, number, Reason(why))}
+// mergedUnder is what a comment says, in parentheses, of how t's pull request merged.
+func mergedUnder(t *v1alpha1.Task) string {
+	policy := mergedPolicy(t)
+	switch {
+	case !onApproval(t):
+		return fmt.Sprintf("`%s`", policy)
+	case policy == "":
+		return "merged on a maintainer's approval"
 	}
-	return Event{Key: "revert", Class: ClassChanged, Body: fmt.Sprintf("Agent factory task `%s` opened #%d to revert this pull request: %s. "+
-		"Policy `%s` goes back to human review until its recent merges pass without a revert.",
-		t.Name, number, Reason(why), mergedPolicy(t))}
+	return fmt.Sprintf("merged on a maintainer's approval, counted under `%s`", policy)
+}
+
+// RevertOpened announces the merger-authored revert of a pull request the merger merged (§6.4). A
+// drill's says the breaker does not count it (AM6), and an approved merge's what the breaker counts.
+func RevertOpened(t *v1alpha1.Task, number int, why string, drill bool) Event {
+	policy := mergedPolicy(t)
+	var then string
+	switch {
+	case drill && onApproval(t):
+		then = "It merged on a maintainer's approval. It carries `factory/drill`, so the revert is a drill: no policy's breaker counts it."
+	case drill: // AM6: the breaker does not count a drill, so the class is not sent back to human review
+		then = "The pull request carries `factory/drill`, so the revert is a drill: the policy's breaker does not count it."
+	case onApproval(t) && policy == "":
+		then = "It merged on a maintainer's approval, so no policy's breaker counts the revert."
+	case onApproval(t):
+		then = fmt.Sprintf("It merged on a maintainer's approval, and the revert counts toward the breaker of policy `%s`.", policy)
+	default:
+		then = fmt.Sprintf("Policy `%s` goes back to human review until its recent merges pass without a revert.", policy)
+	}
+	return Event{Key: "revert", Class: ClassChanged, Body: fmt.Sprintf("Agent factory task `%s` opened #%d to revert this pull request: %s. %s",
+		t.Name, number, Reason(why), then)}
 }
 
 // ClassDrill goes to the control issue in ClassDemoted's place for a drill revert: the breaker does
 // not count it (AM6).
 func ClassDrill(t *v1alpha1.Task) Event {
-	return Event{Key: "drill-" + t.Name, Class: ClassChanged, Body: fmt.Sprintf("Agent factory: an auto-merge of `%s` was reverted as a drill "+
-		"(task `%s`, #%d). The pull request carries `factory/drill`, so the policy's breaker does not count the revert.",
-		mergedPolicy(t), t.Name, t.Status.PullRequest.Number)}
+	merge, then := fmt.Sprintf("an auto-merge of `%s`", mergedPolicy(t)), "the policy's breaker does not count the revert"
+	if onApproval(t) {
+		merge, then = "a merge on a maintainer's approval", "no policy's breaker counts the revert"
+	}
+	return Event{Key: "drill-" + t.Name, Class: ClassChanged, Body: fmt.Sprintf("Agent factory: %s was reverted as a drill "+
+		"(task `%s`, #%d). The pull request carries `factory/drill`, so %s.", merge, t.Name, t.Status.PullRequest.Number, then)}
 }
 
-// ClassDemoted goes to the control issue (Task 8.1a): a revert counts toward its class's breaker (R41).
+// ClassDemoted goes to the control issue (Task 8.1a): a revert counts toward its class's breaker
+// (R41). The revert of an approved merge no breaker counts says that instead.
 func ClassDemoted(t *v1alpha1.Task, window, maxReverts int) Event {
-	return Event{Key: "demoted-" + t.Name, Class: ClassChanged, Body: fmt.Sprintf("Agent factory: an auto-merge of `%s` was reverted "+
-		"(task `%s`, #%d). It counts toward the policy's breaker: `%s` goes to human review while %d or more of its "+
-		"last %d merges are reverts, and maintainers' merges under the policy count toward that window.",
-		mergedPolicy(t), t.Name, t.Status.PullRequest.Number, mergedPolicy(t), maxReverts, window)}
+	policy := mergedPolicy(t)
+	merge, breaker := fmt.Sprintf("an auto-merge of `%s`", policy), "the policy's breaker"
+	if onApproval(t) {
+		merge, breaker = "a merge on a maintainer's approval", fmt.Sprintf("the breaker of policy `%s`", policy)
+	}
+	then := fmt.Sprintf("It counts toward %s: `%s` goes to human review while %d or more of its last %d merges are reverts, "+
+		"and maintainers' merges under the policy count toward that window.", breaker, policy, maxReverts, window)
+	if policy == "" {
+		then = "No policy's breaker counts it."
+	}
+	return Event{Key: "demoted-" + t.Name, Class: ClassChanged, Body: fmt.Sprintf("Agent factory: %s was reverted (task `%s`, #%d). %s",
+		merge, t.Name, t.Status.PullRequest.Number, then)}
 }
 
 // RevertStalled announces the disarm of a revert that did not go green. Its key starts with
@@ -968,11 +1011,14 @@ func MonitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, contr
 	if verdict == "healthy" {
 		word = "quiet"
 	}
-	body := fmt.Sprintf("Agent factory monitor of #%d (`%s`): **%s**. %s", n, mergedPolicy(t), word, strings.Join(why, " · "))
+	body := fmt.Sprintf("Agent factory monitor of #%d (%s): **%s**. %s", n, mergedUnder(t), word, strings.Join(why, " · "))
 	if verdict == "regression" {
-		if demotes {
+		switch {
+		case mergedPolicy(t) == "":
+			body += "\n\nNo policy's breaker counts it; nothing is reverted."
+		case demotes:
 			body += "\n\nThe policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted."
-		} else {
+		default:
 			body += "\n\nbreaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
 		}
 	}
@@ -1002,8 +1048,8 @@ func FollowUpFound(t *v1alpha1.Task, m, later int, control bool) Event {
 	if control {
 		key += " control"
 	}
-	return Event{Key: key, Class: ClassChanged, Body: fmt.Sprintf("#%d changed lines #%d introduced within the monitor's window (`%s`): counted as a follow-up fix.",
-		later, m, mergedPolicy(t))}
+	return Event{Key: key, Class: ClassChanged, Body: fmt.Sprintf("#%d changed lines #%d introduced within the monitor's window (%s): counted as a follow-up fix.",
+		later, m, mergedUnder(t))}
 }
 
 func headlines() map[string]string {

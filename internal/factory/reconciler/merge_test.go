@@ -471,6 +471,42 @@ func TestAMaintainersRevertAfterDone(t *testing.T) {
 	}
 }
 
+// The revert of a merge on a maintainer's approval says what the breaker counts: the merge counts
+// under the class triage predicted, and under nothing when that is review, which is no policy.
+func TestTheRevertOfAnApprovedMergeSaysWhatTheBreakerCounts(t *testing.T) {
+	for class, counted := range map[string]bool{"docs-links": true, "review": false} {
+		t.Run(class, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseDone)
+			g.r.Cfg.Current().Control = config.Control{Repository: g.r.Cfg.Current().Repositories[0].Name, Issue: 1}
+			merged := metav1.NewTime(now.Add(-time.Hour))
+			g.patch(t, func(tk *v1alpha1.Task) {
+				tk.Annotations = map[string]string{v1alpha1.AnnotationRevert: "label"}
+				tk.Spec.PredictedClass = class
+				tk.Status.PullRequest.MergeCommitSHA, tk.Status.PullRequest.MergedAt = "m1", &merged
+				tk.Status.PullRequest.MergedHow, tk.Status.PullRequest.ApprovedBy = "approved", "Smana"
+			})
+			if got := g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseReverted {
+				t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+			}
+			cfg := g.r.Cfg.Current()
+			for name := range cfg.Repositories[0].Classes {
+				if paused, err := g.r.paused(t.Context(), cfg, cfg.RepositoryFor(""), name); err != nil || paused != (counted && name == class) {
+					t.Errorf("policy %s paused %v: %v", name, paused, err)
+				}
+			}
+			pr, ctl := strings.Join(g.f.Comments(12), "\n"), strings.Join(g.f.Comments(1), "\n")
+			for _, c := range []struct{ body, counts, none string }{
+				{pr, "the revert counts toward the breaker of policy `docs-links`", "no policy's breaker counts the revert"},
+				{ctl, "It counts toward the breaker of policy `docs-links`", "No policy's breaker counts it"},
+			} {
+				if !strings.Contains(c.body, "on a maintainer's approval") || strings.Contains(c.body, c.counts) != counted || strings.Contains(c.body, c.none) == counted {
+					t.Errorf("counted %v: %q", counted, c.body)
+				}
+			}
+		})
+	}
+}
+
 // AM6: "A main_red revert is never a drill", whatever the Task's annotation says.
 func TestAMainRedRevertIsNeverADrill(t *testing.T) {
 	g := mergeRig(t, v1alpha1.PhaseVerifying)

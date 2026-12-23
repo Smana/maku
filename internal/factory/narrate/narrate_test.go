@@ -1196,3 +1196,43 @@ func TestPostMergeCommentsNameThePolicyThatMerged(t *testing.T) {
 		t.Errorf("without a recorded policy, the predicted class stands: %s", b)
 	}
 }
+
+// A maintainer's approval decides most merges of a new install, and those record no policy. What is
+// posted about one says so. It names a policy only when that policy's breaker counts the merge: the
+// class triage predicted, unless it is `review` or `skill`, which no policy may be called.
+func TestPostMergeCommentsOfAnApprovedMerge(t *testing.T) {
+	const approval = "merged on a maintainer's approval"
+	for _, c := range []struct{ class, revert, demoted, monitor, watched string }{
+		{"review", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
+		{"skill", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
+		{"docs-links", "the revert counts toward the breaker of policy `docs-links`", "`docs-links` goes to human review while 1 or more of its last 10 merges are reverts",
+			"The policy goes back to a maintainer at its next decision", "(" + approval + ", counted under `docs-links`)"},
+	} {
+		t.Run(c.class, func(t *testing.T) {
+			tk := &v1alpha1.Task{ObjectMeta: metav1.ObjectMeta{Name: "t1"}, Spec: v1alpha1.TaskSpec{PredictedClass: c.class},
+				Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{Number: 12, MergedHow: "approved", ApprovedBy: "Smana"}}}
+			for name, e := range map[string]struct {
+				body string
+				want []string
+			}{
+				"revert":    {RevertOpened(tk, 13, "main_red", false).Body, []string{approval, c.revert}},
+				"drill":     {RevertOpened(tk, 13, "maintainer_revert", true).Body, []string{approval, "the revert is a drill: no policy's breaker counts it"}},
+				"drilled":   {ClassDrill(tk).Body, []string{"a merge on a maintainer's approval was reverted as a drill", "no policy's breaker counts the revert"}},
+				"demoted":   {ClassDemoted(tk, 10, 1).Body, []string{"a merge on a maintainer's approval was reverted (task", c.demoted}},
+				"monitor":   {MonitorVerdict(tk, 12, "regression", []string{"main CI: red"}, false, true).Body, []string{c.watched, c.monitor}},
+				"follow-up": {FollowUpFound(tk, 12, 14, false).Body, []string{c.watched}},
+			} {
+				for _, want := range e.want {
+					if !strings.Contains(e.body, want) {
+						t.Errorf("%s lacks %q: %s", name, want, e.body)
+					}
+				}
+				for _, not := range []string{"`review`", "`skill`", "auto-merge", "goes back to human review"} {
+					if strings.Contains(e.body, not) {
+						t.Errorf("%s says %q: %s", name, not, e.body)
+					}
+				}
+			}
+		})
+	}
+}
