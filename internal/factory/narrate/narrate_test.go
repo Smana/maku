@@ -577,7 +577,7 @@ func TestAMonitorRegressionSaysWhatItCosts(t *testing.T) {
 	tk := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{PredictedClass: "dead-links"}}
 	on := MonitorVerdict(tk, 12, "regression", []string{"main CI: regression"}, false, true).Body
 	off := MonitorVerdict(tk, 12, "regression", []string{"main CI: regression"}, false, false).Body
-	if !strings.Contains(on, "goes back to a maintainer at its next decision") || strings.Contains(off, "goes back") || !strings.Contains(off, "not counted") {
+	if !strings.Contains(on, "It counts toward the policy's breaker") || strings.Contains(on+off, "goes back") || !strings.Contains(off, "not counted") {
 		t.Fatalf("on %q off %q", on, off)
 	}
 	if got := Reason("class_paused"); !strings.Contains(got, "follow-up") || !strings.Contains(got, "revert") {
@@ -1231,7 +1231,7 @@ func TestPostMergeCommentsOfAnApprovedMerge(t *testing.T) {
 		{"review", "", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
 		{"skill", "", "no policy's breaker counts the revert", "No policy's breaker counts it", "No policy's breaker counts it", "(" + approval + ")"},
 		{"docs-links", "", "the revert counts toward the breaker of policy `docs-links`", "`docs-links` goes to human review while 1 or more of its last 10 merges are reverts",
-			"The policy goes back to a maintainer at its next decision", "(" + approval + ", counted under `docs-links`)"},
+			"It counts toward the policy's breaker", "(" + approval + ", counted under `docs-links`)"},
 	} {
 		t.Run(c.class+c.policy, func(t *testing.T) {
 			tk := &v1alpha1.Task{ObjectMeta: metav1.ObjectMeta{Name: "t1"}, Spec: v1alpha1.TaskSpec{PredictedClass: c.class},
