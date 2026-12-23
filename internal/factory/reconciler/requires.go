@@ -112,6 +112,29 @@ func ensureRequires(p *v1alpha1.ProfileStatus) *v1alpha1.ClassRequiresStatus {
 	return p.Requires
 }
 
+// requireInSpec adds stage to t's spec, for the two stages the spec carries: review and judge. False when the
+// workflow has it already, and for any other stage.
+func requireInSpec(cfg *config.Config, t *v1alpha1.Task, stage string) bool {
+	switch stage {
+	case "review":
+		if slices.Contains(cfg.Templates[t.Spec.Template].Roles, "reviewer") {
+			return false
+		}
+		t.Spec.Template = "pair"
+		return true
+	case "judge":
+		if t.Spec.Loop == nil {
+			t.Spec.Loop = &v1alpha1.Loop{StallSteps: config.DefaultStallSteps, Continuations: config.DefaultContinuations}
+		}
+		if t.Spec.Loop.JudgeModel != "" {
+			return false
+		}
+		t.Spec.Loop.JudgeModel = config.DefaultJudge
+		return true
+	}
+	return false
+}
+
 // applyClassRequires adds stages required by class to t's spec and profile at triage, never
 // removing a stage the workflow already enables (WR6, E7), and returns the stages newly added.
 func (r *Reconciler) applyClassRequires(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
@@ -139,22 +162,9 @@ func (r *Reconciler) applyClassRequires(ctx context.Context, cfg *config.Config,
 			}
 			t.Spec.ScopeMode = string(config.ScopeScoper)
 			t.Spec.Outcome = config.OutcomePlanFirst
-		case "review":
-			if !slices.Contains(cfg.Templates[t.Spec.Template].Roles, "reviewer") {
-				t.Spec.Template = "pair"
-				added = append(added, "review")
-			}
-		case "judge":
-			if t.Spec.Loop == nil {
-				t.Spec.Loop = &v1alpha1.Loop{
-					StallSteps:    config.DefaultStallSteps,
-					Continuations: config.DefaultContinuations,
-					JudgeModel:    config.DefaultJudge,
-				}
-				added = append(added, "judge")
-			} else if t.Spec.Loop.JudgeModel == "" {
-				t.Spec.Loop.JudgeModel = config.DefaultJudge
-				added = append(added, "judge")
+		case "review", "judge":
+			if requireInSpec(cfg, t, req) {
+				added = append(added, req)
 			}
 		case "tests":
 			if t.Spec.DataClass != "public" {
@@ -252,25 +262,10 @@ func (r *Reconciler) applyLatePlanRequires(ctx context.Context, cfg *config.Conf
 		var added []string
 		for _, req := range reqs {
 			switch req {
-			case "review":
-				if !slices.Contains(cfg.Templates[t.Spec.Template].Roles, "reviewer") {
-					t.Spec.Template = "pair"
+			case "review", "judge":
+				if requireInSpec(cfg, t, req) {
 					specChanged = true
-					added = append(added, "review")
-				}
-			case "judge":
-				if t.Spec.Loop == nil {
-					t.Spec.Loop = &v1alpha1.Loop{
-						StallSteps:    config.DefaultStallSteps,
-						Continuations: config.DefaultContinuations,
-						JudgeModel:    config.DefaultJudge,
-					}
-					specChanged = true
-					added = append(added, "judge")
-				} else if t.Spec.Loop.JudgeModel == "" {
-					t.Spec.Loop.JudgeModel = config.DefaultJudge
-					specChanged = true
-					added = append(added, "judge")
+					added = append(added, req)
 				}
 			case "tests":
 				if t.Spec.DataClass != "public" || ranTester(t) || t.Status.Contract != nil {
@@ -420,10 +415,9 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 					unmet(class, req, "`plan` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer")
 				}
 			case "review":
-				if !slices.Contains(cfg.Templates[t.Spec.Template].Roles, "reviewer") {
-					t.Spec.Template = "pair"
+				if requireInSpec(cfg, t, req) {
 					specChanged = true
-					added = append(added, "review")
+					added = append(added, req)
 				}
 			case "judge":
 				if t.Spec.Loop == nil || t.Spec.Loop.JudgeModel == "" {

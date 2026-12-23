@@ -145,7 +145,8 @@ and every merge of it is unchecked.
 
 A `MergePolicy` may declare `requires: [plan, tests, judge, review]` (at most 4 items) to require
 stages for tasks touching its paths. Class requirements add stages to whatever workflow a task runs
-and never remove one (`quick` under a class requiring `review` runs the reviewer). Requirements are
+and never remove one (`quick` under a class requiring `review` runs the reviewer, and so does the
+workflow it steps up to). Requirements are
 applied at triage for both the predicted class and every class matched by the paths listed in the
 issue's `## Files` section, so a required `plan` runs before implementation and waits at the plan
 gate for `/factory plan approve` unless `workflow.planGate` is `auto`. Late evaluation still runs

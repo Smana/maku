@@ -1418,7 +1418,8 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 // profileSpec writes what workflow p, called name, changes on t's spec: its template when set, the
 // loop, search and scope of its row (RowFor: its loop, else its own name's, else default's), and its
 // tier only when above t's, through the same ceiling as triage so a sponsored task's cap holds. An
-// empty name is default's row. A skill request keeps its own shape (skillRequestShape).
+// empty name is default's row. A review or a judge that a policy required is added back. A skill request
+// keeps its own shape (skillRequestShape).
 func profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.HarnessProfile) {
 	if !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		if tmpl := cfg.TemplateForProfile(name, p); tmpl != "" {
@@ -1440,6 +1441,12 @@ func profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.Har
 		mode = config.ScopeOff // investigate and review paths are never scoped
 		t.Spec.Loop = nil
 		t.Spec.Search = false
+	} else if p := t.Status.Profile; p != nil && p.Requires != nil {
+		// A task already triaged moves to another workflow: the stages a policy required go with it. Its plan
+		// and tests ran, or not, before this workflow, and stay as they are.
+		for _, stage := range p.Requires.Stages {
+			requireInSpec(cfg, t, stage)
+		}
 	}
 	t.Spec.ScopeMode = string(mode)
 	skillRequestShape(t)

@@ -184,6 +184,8 @@ serves it in shadow after every restart.
   and a judge that gave no verdict used to count. A judge required only by the diff no longer says it is running: a
   maintainer decides. A task in flight at the upgrade has no recorded result, so under a policy with `requires` it goes to a
   maintainer as `required_stage_missing`. Upgrade `agent-factory-crds` first: an older CRD drops the results.
+- **A step-up keeps the review and the judge a policy required.** The next workflow used to drop them, and the pull request
+  then waited as `required_stage_missing`.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
