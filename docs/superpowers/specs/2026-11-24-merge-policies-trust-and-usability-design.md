@@ -159,7 +159,7 @@ spec:
 
 The gate does not run formatters or renderers. Each repository brings its proof as a workflow, and Maku ships three reusable ones under `examples/proofs/` (formatter, generator, rendered manifests) that a repository copies.
 
-**Rendered manifests.**
+**Rendered manifests.** *Superseded for dependency updates by the [rendered-update proof](2026-12-23-rendered-update-proof-design.md), 2026-12-23: the result travels as an artifact, since an Actions job cannot write its check's output, and `allow: versions` replaces the list of paths.*
 
 ```yaml
 kind: MergePolicy

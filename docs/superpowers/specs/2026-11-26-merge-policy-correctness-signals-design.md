@@ -623,7 +623,7 @@ Each is an owner decision of 2026-11-26, given on the ten questions this study c
 | 3 | **"Clean" and "healthy" leave every human surface** for "agreed" and "quiet". JSON, metric and record names stay. "Verified" is never shown alone | CS7 |
 | 4 | **The contract counts only with `requires: [plan, tests]`.** Without an approved plan it is not a signal | CS3 |
 | 5 | **Any change to a sensitive kind goes to a maintainer**, a tightening included. The default list is additive only. `sensitiveFields` ships in the second step | CS5 |
-| 6 | **`deps-minor` has no live binding until MT2's `rendered` proof** reports the kinds a bump changes. `deps-patch` keeps its eligibility | CS1, CS2, migration |
+| 6 | **`deps-minor` has no live binding until MT2's `rendered` proof** reports the kinds a bump changes. `deps-patch` keeps its eligibility. **Amended 2026-12-23:** in a repository delivered by Flux, `deps-patch` needs the proof too ([rendered-update proof, D4](2026-12-23-rendered-update-proof-design.md#d4-who-needs-a-proof)) | CS1, CS2, migration |
 | 7 | **One `merge.latentWindow` of 30 days per repository.** Late follow-ups are candidates: they block promotion, never the breaker. `factory/wrong` has no window. No per-policy window | CS6 |
 | 8 | **Any change a maintainer makes to an audited pull request before merging is a wrong call**, whatever its size. So is a close | CS4 |
 | 9 | **No mutation probing now.** Revisit at the first wrong call under a contract | CS9 |
