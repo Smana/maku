@@ -57,6 +57,14 @@ type recordNode struct {
 				SubmittedAt *githubv4.DateTime
 			}
 		} `graphql:"reviews(last: 20, states: [APPROVED])"`
+		// Requests are the reviews still standing: a dismissed one has another state.
+		Requests struct {
+			Nodes []struct {
+				Author      *actor
+				Commit      *struct{ Oid githubv4.GitObjectID }
+				SubmittedAt *githubv4.DateTime
+			}
+		} `graphql:"requests: reviews(last: 50, states: [CHANGES_REQUESTED])"`
 	} `graphql:"... on PullRequest"`
 }
 
@@ -109,14 +117,24 @@ func labels(n recordNode) []evidence.Label {
 // MergedRecords are the merged pull requests matching filter (search qualifiers the caller builds
 // from config, never from a request), in the shape shadow-merge-tally.sh reads from gh.
 func (g *GitHub) MergedRecords(ctx context.Context, filter string) ([]evidence.PR, error) {
-	nodes, err := g.search(ctx, fmt.Sprintf("repo:%s/%s is:pr is:merged %s", g.owner, g.name, filter))
+	return g.records(ctx, "is:merged "+filter)
+}
+
+// UnmergedRecords are the open and closed pull requests matching filter, as MergedRecords reads the
+// merged ones.
+func (g *GitHub) UnmergedRecords(ctx context.Context, filter string) ([]evidence.PR, error) {
+	return g.records(ctx, "is:unmerged "+filter)
+}
+
+func (g *GitHub) records(ctx context.Context, filter string) ([]evidence.PR, error) {
+	nodes, err := g.search(ctx, fmt.Sprintf("repo:%s/%s is:pr %s", g.owner, g.name, filter))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]evidence.PR, 0, len(nodes))
 	for _, n := range nodes {
 		p := n.PullRequest
-		pr := evidence.PR{Number: p.Number, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, Labels: labels(n)}
+		pr := evidence.PR{Number: p.Number, State: p.State, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, Labels: labels(n)}
 		if p.MergeCommit != nil {
 			pr.MergeCommitOid = string(p.MergeCommit.Oid)
 		}
@@ -138,6 +156,16 @@ func (g *GitHub) MergedRecords(ctx context.Context, filter string) ([]evidence.P
 				a.SubmittedAt = r.SubmittedAt.Time
 			}
 			pr.Approvals = append(pr.Approvals, a)
+		}
+		for _, r := range p.Requests.Nodes {
+			if r.Commit == nil {
+				continue
+			}
+			q := evidence.Request{Login: r.Author.login(), Commit: string(r.Commit.Oid)}
+			if r.SubmittedAt != nil {
+				q.SubmittedAt = r.SubmittedAt.Time
+			}
+			pr.Requests = append(pr.Requests, q)
 		}
 		out = append(out, pr)
 	}
@@ -173,17 +201,4 @@ func (g *GitHub) reverts(ctx context.Context, state string) ([]evidence.Revert, 
 		out = append(out, r)
 	}
 	return out, nil
-}
-
-// AnyMerged is whether a merged pull request matches filter: one follow-up search of the script.
-func (g *GitHub) AnyMerged(ctx context.Context, filter string) (bool, error) {
-	var r struct {
-		Search struct{ IssueCount int } `graphql:"search(type: ISSUE, first: 1, query: $q)"`
-	}
-	err := g.v4.Query(ctx, &r, map[string]any{"q": githubv4.String(fmt.Sprintf("repo:%s/%s is:pr is:merged %s", g.owner, g.name, filter))})
-	g.mark(err)
-	if err != nil {
-		return false, wrap("search merged pull requests", err)
-	}
-	return r.Search.IssueCount > 0, nil
 }

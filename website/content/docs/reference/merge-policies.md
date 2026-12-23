@@ -855,23 +855,36 @@ consumer's change, live consumers first.
 
 ![Promotion: shadow to live. Maintainer; /policies or maku; Broker; Factory; GitHub; Maintainer to /policies or maku: Promote to live; /policies or maku to Broker: POST /api/policy/promotions; Broker to Factory: GET /v1/policy/evidence (caller's token); Factory to GitHub: 180 days of the policy's pull requests; Factory to Broker: clean, bad, drill, proposal; and 6 more](/images/diagrams/docs-reference-merge-policies-promotion-shadow-to-live.svg)
 
-A policy is eligible when all three hold (`evidence.Evaluate`):
+A policy needs enough agreed decisions since its last wrong call, and one passed rollback drill:
 
 | Blocker | Clears when |
 |---|---|
-| `below_minimum` | At least the policy's minimum shadow decisions merged unchanged at the head the decision judged, by a maintainer or, after a maintainer approved that commit, by the merger App or a bot: `5` at `evidence: low`, `20` at `standard` (the default) |
-| `bad_outcome` | No mature, conclusive merge of the policy was reverted (other than a drill), followed up or regressed |
+| `below_minimum` | The policy has its minimum of agreed decisions, merged after its last wrong call: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
 
 A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
 `semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
 where `merge.fluxSource` is set, for example.
 
+| What happened to the commit the policy would have merged | Counts as |
+|---|---|
+| A maintainer merged it, or approved it before Maku or a bot merged it | **Agreed** |
+| Its merge was reverted later, by Maku or with GitHub's **Revert** button | A **wrong call**, from when the revert merged. A drill is none |
+| Its merge broke the main branch, or needed a follow-up fix | A **wrong call**, from the monitor's verdict or the fix's merge |
+| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it; dismissing the review does |
+| Another commit was merged, or the pull request was closed | Nothing: both are shown |
+| Maku merged it alone, under another policy | Nothing, unless that merge went wrong |
+
+**A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
+it count, and no exception is needed to recover. A merge the policy made alone while it was live follows
+the same rule, at once: `followUpWindow` delays only the outcome figures. A revert's text that somebody
+other than a maintainer or the merger App edited after its merge is not read.
+
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
 migration. A decision counts while the policy is no looser than the version it was made under
 (`resolved=`); `Repository.status.classes[].versions` keeps up to 10, the newest, and the page says how many
-decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
+agreed decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
 its own file. The factory re-reads the GitOps file and changes only its `mode: shadow` line to
 `mode: live`; the pull request body carries the agreed, wrong-call and drill counts and the
 supporting pull requests. `Factory.spec.gitops` names the repository, path and base branch. A
@@ -918,7 +931,7 @@ whoever merged it.
 
 Below the minimum, a maintainer may request an exception (a lower minimum and a justification of 20
 to 2,000 characters); one of `policyManagement.operators` approves or refuses it once. An approved
-exception lasts 14 days; bad outcomes and the drill still block.
+exception lasts 14 days; a missing drill still blocks.
 
 ### Approval memory
 

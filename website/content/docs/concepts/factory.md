@@ -842,15 +842,15 @@ Each class's evidence:
 
 | Field | Source |
 |---|---|
-| clean | Shadow decisions merged unchanged at the head their would-arm comment judged: merged by a maintainer, or approved by one at that commit before the merger App or a bot merged it |
-| bad | Mature, conclusive merges of the class reverted (not a drill), followed up or regressed |
+| clean | Agreed decisions since the last wrong call: the head the policy judged was merged by a maintainer, or approved by one at that commit before the merger App or a bot merged it |
+| wrong, bad | The last [wrong call]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}), from which `clean` restarts; how many pull requests had one |
 | immature, pending | Merges younger than the class's `followUpWindow`; mature ones with no verdict yet |
-| bound, ladder | Clopper-Pearson 95% upper bound on bad; the 29/46/61 widening steps, reported only |
+| bound, ladder | Clopper-Pearson 95% upper bound on the share of merges that went wrong; the 29/46/61 widening steps, reported only |
 | reviewers | Per reviewer model, merged unchanged against changed |
 | drill | `passed` when a `factory/drill` revert of any pull request of the repository merged, so one drill covers every class; `open` while one of the class's own is open; `none` |
 
-A policy is eligible with enough agreed decisions (the `clean` count: 5 with `evidence: low`, else 20), no
-bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
+A policy is eligible with enough agreed decisions since its last wrong call (the `clean` count: 5 with
+`evidence: low`, else 20) and a passed drill. **Promote to live** reads the evidence again server side
 and records the request in `policy_promotions` with that evidence, its threshold and the requester.
 Where the bindings live decides the rest:
 
@@ -870,7 +870,7 @@ is promotable.
 
 Below the minimum, a maintainer asks for an exception with a written justification and a lower
 minimum; one of `policyManagement.operators` approves it (for 14 days) or refuses it, once, and an
-approved exception carries a promotion at its own minimum. Bad outcomes and the drill still block.
+approved exception carries a promotion at its own minimum. A missing drill still blocks.
 Both tables are insert then one constrained move; `maku_rooms_policy_changes_total` counts them.
 
 **The editor.** A bound repository's page edits its bindings: each binding's mode and parameters,

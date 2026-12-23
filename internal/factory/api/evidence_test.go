@@ -254,9 +254,9 @@ func (hangingSearch) RevertRecords(ctx context.Context) ([]evidence.Revert, erro
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
-func (hangingSearch) AnyMerged(ctx context.Context, _ string) (bool, error) {
+func (hangingSearch) UnmergedRecords(ctx context.Context, _ string) ([]evidence.PR, error) {
 	<-ctx.Done()
-	return false, ctx.Err()
+	return nil, ctx.Err()
 }
 func (hangingSearch) FenceFile(context.Context) (string, []byte, bool, error) {
 	return repopath.OldFile, []byte("factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n  - {name: revert, mode: shadow}\n"), true, nil

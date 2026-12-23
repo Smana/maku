@@ -33,7 +33,7 @@ type fakeSource struct {
 	found    bool
 	merged   map[string][]PR // by the filter's first word
 	reverts  []Revert
-	followed map[string]bool
+	unmerged map[string][]PR // the same
 	err      error
 	// gate, when set, holds every search until it is closed or the search's context ends.
 	gate chan struct{}
@@ -75,11 +75,13 @@ func (f *fakeSource) MergedRecords(ctx context.Context, filter string) ([]PR, er
 	return f.merged[strings.Fields(filter)[0]], f.err
 }
 func (f *fakeSource) RevertRecords(context.Context) ([]Revert, error) { return f.reverts, nil }
-func (f *fakeSource) AnyMerged(ctx context.Context, filter string) (bool, error) {
-	if err := f.enter(ctx, filter); err != nil {
-		return false, err
-	}
-	return f.followed[filter], nil
+
+// UnmergedRecords never waits on the gate: it is read before the classes, once per author.
+func (f *fakeSource) UnmergedRecords(_ context.Context, filter string) ([]PR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.filters = append(f.filters, filter)
+	return f.unmerged[strings.Fields(filter)[0]], nil
 }
 func (f *fakeSource) FenceFile(context.Context) (string, []byte, bool, error) {
 	return cmp.Or(f.filePath, repopath.OldFile), []byte(f.file), f.found, f.fileErr
@@ -428,8 +430,9 @@ func TestOneReadPerRepositoryAtATime(t *testing.T) {
 	}
 	close(src.gate)
 	s.wait(t, "Smana/cloud-native-ref")
-	// One read: the reverts, then per class one author search and two label searches.
-	if n := src.searches(); n != 2*3 {
+	// One read: the reverts and the author's unmerged pull requests, then per class one author search
+	// and two label searches.
+	if n := src.searches(); n != 1+2*3 {
 		t.Fatalf("%d searches: %q", n, src.filters)
 	}
 }
@@ -890,72 +893,101 @@ func TestRefreshPanicReleasesInFlightClaim(t *testing.T) {
 	}
 }
 
-// PERF-M3: follow-up checks skip immature merges and batch mature PRs with OR-label queries,
-// bisecting only when a batch hits.
+// The follow-ups of a policy's merges are read six merges to a search, the youngest included: a
+// merged follow-up is a wrong call from the moment it merged.
 func TestCollectBatchesFollowUpSearches(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	matureAt := now.Add(-10 * 24 * time.Hour)
-	immatureAt := now.Add(-2 * time.Hour)
-
 	var merges []PR
-	for i := 1; i <= 12; i++ {
-		merges = append(merges, PR{
-			Number:   i,
-			MergedAt: matureAt,
-			Comments: []Comment{{
-				Author: Actor{Login: "ogenki-agent-factory[bot]"},
-				Body:   "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->",
-			}},
-		})
+	for i := 1; i <= 13; i++ {
+		merges = append(merges, PR{Number: i, MergedAt: now.Add(-2 * time.Hour), Labels: []Label{{Name: "factory/auto-merged:docs-links"}}})
 	}
-	// Add 3 immature PRs that must not trigger any follow-up search.
-	for i := 101; i <= 103; i++ {
-		merges = append(merges, PR{Number: i, MergedAt: immatureAt})
-	}
-
-	// Custom source that evaluates comma-separated label OR queries like GitHub Search.
 	src := &batchFollowUpSource{
-		fakeSource: &fakeSource{
-			file:   "factory: aws-0\n",
-			found:  true,
-			merged: map[string][]PR{`label:"factory/merged:docs-links"`: merges},
-		},
-		followedPRs: map[int]bool{9: true},
+		fakeSource: &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{`label:"factory/auto-merged:docs-links"`: merges}},
+		followUp:   PR{Number: 40, MergedAt: now.Add(-time.Hour), Labels: []Label{{Name: "factory/follow-up-of:#9"}}},
 	}
-
 	s := service(src, func() time.Time { return now })
 	if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
-	if err != nil {
-		t.Fatal(err)
+	_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+	if e := m["docs-links"]; e.Wrong == nil || *e.Wrong != (WrongCall{PullRequest: 9, Kind: WrongFollowUp, At: now.Add(-time.Hour)}) || e.Bad != 1 {
+		t.Fatalf("%+v", e)
 	}
-	ev := r.Classes[0].Evidence
-	if ev == nil || ev.Outcomes.FollowUp != 1 || ev.Outcomes.Mature != 12 {
-		t.Fatalf("unexpected outcomes: %+v", ev)
-	}
-	// Batch 1 (#1..#6): 1 call (false). Batch 2 (#7..#12): 1 call (true) + bisect (<= 7 calls).
-	// Total AnyMerged calls must be well under 12+3=15.
-	if src.anyMergedCalls >= 10 {
-		t.Fatalf("AnyMerged called %d times for 12 mature + 3 immature PRs, want <10 (batched)", src.anyMergedCalls)
+	if src.searches != 3 {
+		t.Fatalf("%d searches for 13 merges, want 3", src.searches)
 	}
 }
 
 type batchFollowUpSource struct {
 	*fakeSource
-	followedPRs    map[int]bool
-	anyMergedCalls int
+	followUp PR
+	searches int
 }
 
-func (b *batchFollowUpSource) AnyMerged(_ context.Context, filter string) (bool, error) {
-	b.anyMergedCalls++
-	for pr := range b.followedPRs {
-		if strings.Contains(filter, fmt.Sprintf(`"factory/follow-up-of:#%d"`, pr)) {
-			return true, nil
-		}
+func (b *batchFollowUpSource) MergedRecords(ctx context.Context, filter string) ([]PR, error) {
+	if !strings.Contains(filter, "factory/follow-up-of:") {
+		return b.fakeSource.MergedRecords(ctx, filter)
 	}
-	return false, nil
+	b.searches++
+	if strings.Contains(filter, `"`+b.followUp.Labels[0].Name+`"`) {
+		return []PR{b.followUp}, nil
+	}
+	return nil, nil
+}
+
+// A request for changes on a pull request still open restarts the count of every policy that
+// would have merged it, read by one search per author.
+func TestAnOpenPullRequestsRequestForChangesCounts(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	agreed := cleanPRs(3)
+	open := cleanPRs(4)[3]
+	open.State, open.MergedBy = "OPEN", nil
+	open.Requests = []Request{{Login: "Smana", Commit: open.HeadRefOid, SubmittedAt: now.Add(-time.Hour)}}
+	for i := range agreed {
+		agreed[i].MergedAt = now.Add(-24 * time.Hour)
+	}
+	src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{"author:app/ogenki-agents": agreed},
+		unmerged: map[string][]PR{"author:app/ogenki-agents": {open}}}
+	s := service(src, func() time.Time { return now })
+	if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+		t.Fatal(err)
+	}
+	_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+	if e := m["docs-links"]; e.Clean != 0 || e.Shadow.MergedUnchanged != 3 || e.Wrong == nil || e.Wrong.PullRequest != open.Number {
+		t.Fatalf("%+v", e)
+	}
+	if want := "author:app/ogenki-agents updated:>=2026-05-24 commenter:app/ogenki-agent-factory"; !slices.Contains(src.filters, want) {
+		t.Fatalf("no search %q in %q", want, src.filters)
+	}
+}
+
+// Writing in an old pull request that merged restarts no count: the evidence takes a revert's text
+// on the breaker's terms, the permission check included.
+func TestALateEditByAnOutsiderRestartsNoCount(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	agreed := cleanPRs(3)
+	for i := range agreed {
+		agreed[i].MergedAt = now.Add(-24 * time.Hour)
+	}
+	for name, tc := range map[string]struct {
+		editor string
+		writes bool
+		clean  int
+	}{"an outsider": {"someone", true, 3}, "a maintainer": {"Smana", true, 0}, "a maintainer who lost the write": {"Smana", false, 3}} {
+		t.Run(name, func(t *testing.T) {
+			src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{"author:app/ogenki-agents": agreed},
+				reverts: []Revert{{Number: 9, State: "MERGED", Body: "Reverts Smana/cloud-native-ref#101", MergedAt: now.Add(-time.Hour), EditedAt: now.Add(-time.Minute), Editor: tc.editor}}}
+			s := service(src, func() time.Time { return now })
+			s.CanWrite = func(context.Context, string, string) (bool, error) { return tc.writes, nil }
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+				t.Fatal(err)
+			}
+			_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+			if e := m["docs-links"]; e.Clean != tc.clean {
+				t.Fatalf("%d agreed, want %d: %+v", e.Clean, tc.clean, e.Wrong)
+			}
+		})
+	}
 }
 
 // datedSource holds merged records by merge day and refuses, as the forge does, any search whose
@@ -1004,7 +1036,7 @@ func TestASearchPastTheBoundIsReadByDayRanges(t *testing.T) {
 		want += 3
 	}
 	d.byDay["2026-01-01"] = 7 // before since: never read
-	prs, err := mergedSince(t.Context(), d, func(m string) string { return "author:app/renovate merged:" + m }, since, now)
+	prs, err := recordsSince(t.Context(), d.MergedRecords, func(m string) string { return "author:app/renovate merged:" + m }, since, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1020,7 +1052,7 @@ func TestASearchPastTheBoundIsReadByDayRanges(t *testing.T) {
 	}
 
 	d = &datedSource{byDay: map[string]int{"2026-11-20": 501}, bound: 500}
-	if _, err := mergedSince(t.Context(), d, func(m string) string { return "author:app/renovate merged:" + m }, since, now); !errors.Is(err, ErrTruncated) {
+	if _, err := recordsSince(t.Context(), d.MergedRecords, func(m string) string { return "author:app/renovate merged:" + m }, since, now); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("one day past the bound: %v", err)
 	}
 }

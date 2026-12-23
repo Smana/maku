@@ -175,6 +175,11 @@ serves it in shadow after every restart.
   versions of each policy, the newest, so an edit that does not loosen it hides no agreed decision once
   the factory restarts. A version replaced before the upgrade was not kept: the decisions made under it
   stay unknown and do not count. Upgrade `agent-factory-crds` first: an older CRD drops the field.
+- **The promotion count has one rule, applied to past pull requests too.** A policy needs its minimum of
+  agreed decisions since its last wrong call, and a passed drill. A revert, a regression, a follow-up fix,
+  or a maintainer's request for changes on the commit the policy would have merged restarts the count, at
+  once. Counts move on the first read after the upgrade
+  ([what counts]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}})).
 - **GitHub's own reverts count for the breaker.** A merged revert that a person opened with the
   **Revert** button now demotes the policy whose merge it took back, as the factory's own does, past
   ones in the window included. A repository with more than 500 merged pull requests titled "Revert" decides

@@ -3,7 +3,10 @@
 package evidence
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -15,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 )
 
 // The fixtures are scripts/shadow-merge-tally_test.sh's: the Go count must agree with the script
@@ -50,6 +54,7 @@ func TestShadowAgreesWithTheTallyOnItsDecisionFixture(t *testing.T) {
 		Reviewers:    []Reviewer{{Model: "glm-5.3", MergedUnchanged: 2}, {Model: "kimi-k3", Changed: 1}},
 		ByGeneration: []GenerationCount{{Generation: 4, MergedUnchanged: 1}, {Before: true, MergedUnchanged: 1, Changed: 1}},
 		Judged:       []int{21, 22, 23, 29}, Drilled: []int{21}}
+	got.Agreed, got.Wrong = nil, nil // not the script's: it never restarts a count
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
@@ -100,12 +105,12 @@ func outcomes(t *testing.T, fx string) OutcomeTally {
 	if fx == "drill" {
 		rev = fixture[[]Revert](t, "reverts-drill.json")
 	}
-	followed := map[int]bool{}
+	followed := map[int]time.Time{}
 	if fx == "followup" {
-		followed[100] = true // gh-stub.sh: only #100 has a follow-up
+		followed[100] = time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC) // gh-stub.sh: only #100 has a follow-up
 	}
 	now := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
-	return Outcomes(fixture[[]PR](t, name), rev, followed, repo, logins, now, 168*time.Hour)
+	return Outcomes(fixture[[]PR](t, name), rev, followed, "docs-links", repo, logins, now, 168*time.Hour)
 }
 
 // Offline proof 7 of the script's test: the same counts, fixture by fixture.
@@ -120,7 +125,7 @@ func TestOutcomesAgreeWithTheTally(t *testing.T) {
 		t.Run(fx, func(t *testing.T) {
 			got := outcomes(t, fx)
 			got.Numbers, got.Drilled = nil, nil
-			got.Unattended, got.Silent = Unattended{}, nil // not the script's: TestTheOutcomeRateCountsOnlyWhatNobodyDecided
+			got.Unattended, got.Silent, got.Wrong = Unattended{}, nil, nil // not the script's: TestTheOutcomeRateCountsOnlyWhatNobodyDecided
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("got  %+v\nwant %+v", got, want)
 			}
@@ -198,7 +203,7 @@ func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
 		merge(9, "m[bot]", "healthy"), // reverted as a drill
 		merge(10, "Smana", ""),
 		moved, unjudged,
-	}, []Revert{{State: "MERGED", Labels: []Label{{Name: "factory/drill"}, {Name: "factory/revert-of:#9"}}}}, map[int]bool{10: true}, repo, l, now, 168*time.Hour)
+	}, []Revert{{State: "MERGED", Labels: []Label{{Name: "factory/drill"}, {Name: "factory/revert-of:#9"}}}}, map[int]time.Time{10: now}, "docs", repo, l, now, 168*time.Hour)
 	if want := (Unattended{Quiet: 2, Bad: 1, Waiting: 3}); got.Unattended != want {
 		t.Fatalf("unattended %+v, want %+v", got.Unattended, want)
 	}
@@ -218,7 +223,7 @@ func TestASilentMergeSaysItWasApproved(t *testing.T) {
 	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}}
 	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
 	got := Outcomes([]PR{{Number: 5, MergedBy: &Actor{Login: "m[bot]"}, MergedAt: at, MergeCommitOid: "c5",
-		Labels: []Label{{Name: "factory/approved-merge"}}}}, nil, nil, "o/r", l, at.Add(20*24*time.Hour), 168*time.Hour)
+		Labels: []Label{{Name: "factory/approved-merge"}}}}, nil, nil, "docs", "o/r", l, at.Add(20*24*time.Hour), 168*time.Hour)
 	if len(got.Silent) != 1 || !got.Silent[0].Approved {
 		t.Fatalf("%+v", got.Silent)
 	}
@@ -242,7 +247,7 @@ func TestAnApprovalBeforeTheMergeIsNotUnattended(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "m[bot]"}, MergedAt: at, Approvals: []Approval{c.a},
 				Comments: []Comment{{Author: Actor{Login: "f[bot]"}, Body: "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->"}}}
-			if got := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour); got.Unattended.Quiet != c.alone {
+			if got := Outcomes([]PR{p}, nil, nil, "docs", repo, l, now, 168*time.Hour); got.Unattended.Quiet != c.alone {
 				t.Fatalf("unattended %+v, want quiet %d", got.Unattended, c.alone)
 			}
 			if got := approvedMerge(p, l); got {
@@ -329,7 +334,7 @@ func TestTheGatesEarlierWaysOfSayingReadyCount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "renovate[bot]"}, MergedAt: now.Add(-10 * 24 * time.Hour),
 				Comments: []Comment{factoryComment(1, c.body)}}
-			got := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour)
+			got := Outcomes([]PR{p}, nil, nil, "docs", repo, l, now, 168*time.Hour)
 			if (got.Unattended.Waiting == 1) != c.ready || (len(got.Silent) == 1) != c.ready {
 				t.Fatalf("unattended %+v, silent %+v, want ready=%t", got.Unattended, got.Silent, c.ready)
 			}
@@ -362,7 +367,7 @@ func TestAnApprovedBotMergeIsAgreement(t *testing.T) {
 				Comments: []Comment{factoryComment(1, recordLine(c.judged, "docs", "shadow:shadow_would_arm")),
 					factoryComment(2, "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->")}}
 			sh := Shadow([]PR{p}, nil, "docs", repo, l)
-			out := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour)
+			out := Outcomes([]PR{p}, nil, nil, "docs", repo, l, now, 168*time.Hour)
 			if sh.MergedUnchanged != c.agreed || sh.Changed != 0 || out.Unattended.Quiet != c.alone {
 				t.Fatalf("agreed %d, changed %d, unattended %+v: want %d agreed, %d alone", sh.MergedUnchanged, sh.Changed, out.Unattended, c.agreed, c.alone)
 			}
@@ -386,7 +391,7 @@ func TestNoMergeIsInBothRates(t *testing.T) {
 	var agreed, alone []int
 	for _, p := range prs {
 		sh := Shadow([]PR{p}, nil, "docs", repo, l)
-		out := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour)
+		out := Outcomes([]PR{p}, nil, nil, "docs", repo, l, now, 168*time.Hour)
 		if sh.MergedUnchanged+sh.Changed+sh.Reverted > 0 {
 			agreed = append(agreed, p.Number)
 		}
@@ -427,9 +432,9 @@ func TestUpperBoundAgreesWithTheScript(t *testing.T) {
 	}
 }
 
-// MP7: twenty merged unchanged at their heads, no bad mature outcome, a passed drill.
+// Twenty agreed since the last wrong call and a passed drill.
 func TestEligibility(t *testing.T) {
-	clean := func(n int) ShadowTally { return ShadowTally{MergedUnchanged: n, Judged: []int{21}} }
+	clean := func(n int) ShadowTally { return ShadowTally{Agreed: make([]Agreement, n), Judged: []int{21}} }
 	drilled := []Revert{{Body: "Reverts " + repo + "#21", Labels: []Label{{Name: "factory/drill"}}, State: "MERGED"}}
 	open := []Revert{{Body: "Reverts " + repo + "#21", Labels: []Label{{Name: "factory/drill"}}, State: "OPEN"}}
 	for name, tc := range map[string]struct {
@@ -444,10 +449,10 @@ func TestEligibility(t *testing.T) {
 		"twenty, clean, drilled":   {clean(20), OutcomeTally{}, drilled, 20, true, nil, DrillPassed},
 		"nineteen":                 {clean(19), OutcomeTally{}, drilled, 20, false, []string{BlockBelowMinimum}, DrillPassed},
 		"a raised minimum":         {clean(20), OutcomeTally{}, drilled, 29, false, []string{BlockBelowMinimum}, DrillPassed},
-		"a bad mature outcome":     {clean(20), OutcomeTally{Bad: 1}, drilled, 20, false, []string{BlockBadOutcome}, DrillPassed},
+		"a wrong call since":       {clean(20), OutcomeTally{Wrong: []WrongCall{{PullRequest: 5, At: at(1, 0)}}}, drilled, 20, false, []string{BlockBelowMinimum}, DrillPassed},
 		"no drill":                 {clean(20), OutcomeTally{}, nil, 20, false, []string{BlockNoDrill}, DrillNone},
 		"a drill not yet merged":   {clean(20), OutcomeTally{}, open, 20, false, []string{BlockNoDrill}, DrillOpen},
-		"everything short at once": {clean(3), OutcomeTally{Bad: 2}, nil, 20, false, []string{BlockBelowMinimum, BlockBadOutcome, BlockNoDrill}, DrillNone},
+		"everything short at once": {clean(3), OutcomeTally{}, nil, 20, false, []string{BlockBelowMinimum, BlockNoDrill}, DrillNone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := Evaluate(tc.sh, tc.out, tc.reverts, repo, tc.min, false, time.Time{})
@@ -516,7 +521,7 @@ func TestShadowByGeneration(t *testing.T) {
 // pull requests counts for every class, so a class with no drilled pull request of its own is not
 // blocked on one.
 func TestDrillIsPerRepository(t *testing.T) {
-	clean := ShadowTally{MergedUnchanged: 20, Judged: []int{21}}
+	clean := ShadowTally{Agreed: make([]Agreement, 20), Judged: []int{21}}
 	e := Evaluate(clean, OutcomeTally{}, nil, repo, 20, true, time.Time{})
 	if !e.Eligible || slices.Contains(e.Blockers, BlockNoDrill) || e.Drill != DrillPassed {
 		t.Fatalf("a drilled repository: %+v", e)
@@ -578,23 +583,20 @@ func TestPromotionPaceAndETA(t *testing.T) {
 
 	cases := []struct {
 		name      string
-		clean     int
 		minimum   int
 		agreedAt  []time.Time
 		wantPace  int
 		wantWeeks int
 	}{
 		{
-			name:      "3 of 5 at 1/week (4 in 28d) -> 2 weeks",
-			clean:     3,
-			minimum:   5,
+			name:      "5 of 7 at 1/week (4 in 28d) -> 2 weeks",
+			minimum:   7,
 			agreedAt:  []time.Time{daysAgo(1), daysAgo(7), daysAgo(14), daysAgo(28), daysAgo(29)},
 			wantPace:  4,
 			wantWeeks: 2,
 		},
 		{
 			name:      "fractional weeks round up (3 of 5 at 3 in 28d -> 3 weeks)",
-			clean:     3,
 			minimum:   5,
 			agreedAt:  []time.Time{daysAgo(2), daysAgo(10), daysAgo(20)},
 			wantPace:  3,
@@ -602,7 +604,6 @@ func TestPromotionPaceAndETA(t *testing.T) {
 		},
 		{
 			name:      "4 of 5 at 4 in 28d -> 1 week",
-			clean:     4,
 			minimum:   5,
 			agreedAt:  []time.Time{daysAgo(1), daysAgo(5), daysAgo(12), daysAgo(25)},
 			wantPace:  4,
@@ -610,7 +611,6 @@ func TestPromotionPaceAndETA(t *testing.T) {
 		},
 		{
 			name:      "zero pace -> no ETA",
-			clean:     3,
 			minimum:   5,
 			agreedAt:  []time.Time{daysAgo(29), daysAgo(45)},
 			wantPace:  0,
@@ -618,8 +618,7 @@ func TestPromotionPaceAndETA(t *testing.T) {
 		},
 		{
 			name:      "already at minimum -> no ETA",
-			clean:     5,
-			minimum:   5,
+			minimum:   4,
 			agreedAt:  []time.Time{daysAgo(1), daysAgo(2), daysAgo(3), daysAgo(4)},
 			wantPace:  4,
 			wantWeeks: 0,
@@ -628,7 +627,10 @@ func TestPromotionPaceAndETA(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sh := ShadowTally{MergedUnchanged: tc.clean, AgreedAt: tc.agreedAt}
+			var sh ShadowTally
+			for _, at := range tc.agreedAt {
+				sh.Agreed = append(sh.Agreed, Agreement{At: at})
+			}
 			e := Evaluate(sh, OutcomeTally{}, nil, repo, tc.minimum, false, now)
 			if e.Pace != tc.wantPace || e.ETAWeeks != tc.wantWeeks {
 				t.Fatalf("got pace=%d etaWeeks=%d, want pace=%d etaWeeks=%d", e.Pace, e.ETAWeeks, tc.wantPace, tc.wantWeeks)
@@ -744,7 +746,7 @@ func TestAnOlderFactorysReportGainsNoRates(t *testing.T) {
 // A repository configured in another case than GitHub's is the same one.
 func TestARevertNamesItsRepositoryInAnyCase(t *testing.T) {
 	r := Revert{Body: "Reverts smana/Cloud-Native-Ref#9", State: "MERGED"}
-	if !Reverted([]Revert{r}, "Smana/cloud-native-ref")[9] {
+	if _, ok := Reverted([]Revert{r}, "Smana/cloud-native-ref")[9]; !ok {
 		t.Fatal("the revert is not read")
 	}
 }
@@ -815,5 +817,298 @@ func TestStrictnessReadsAHandOffKeyedByItsHead(t *testing.T) {
 	tally.strictness(PR{Number: 1, HeadRefOid: "a1", Comments: []Comment{{Author: Actor{Login: logins.Factory}, Body: body}}}, "docs", logins)
 	if tally.Refused != 1 {
 		t.Fatalf("refused %d", tally.Refused)
+	}
+}
+
+// at is a moment of October 2026, in days and hours.
+func at(day, hour int) time.Time { return time.Date(2026, 10, day, hour, 0, 0, 0, time.UTC) }
+
+// marker is a decision record of class on head.
+func marker(class, head, verdict, hash string) string {
+	v, reason, _ := strings.Cut(verdict, ":")
+	return decision.Marker(head, class, v, reason, decision.Rows{Resolved: hash, Reviewer: "glm-5.3"})
+}
+
+var people = Logins{Factory: "factory[bot]", Merger: "merger[bot]", Maintainers: []string{"Smana"}}
+
+// The examples scripts/public-record_test.sh reads too: the promotion count and the public record
+// say the same words of the same pull requests. toward is the count since the last wrong call.
+func TestSharedExamples(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "examples.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type event struct {
+		At                         time.Time
+		Head, Decision, Policy, By string
+	}
+	var examples []struct {
+		Name  string
+		Pulls []struct {
+			Number                       int
+			State, By, Head              string
+			Merged                       time.Time
+			Labels                       []string
+			Records, Requests, Approvals []event
+		}
+		Reverts []struct {
+			Of             int
+			State, Editor  string
+			Merged, Edited time.Time
+			Drill          bool
+		}
+		Want struct{ Agreed, Changed, Closed, Wrong, Toward int }
+	}
+	if err := json.Unmarshal(b, &examples); err != nil {
+		t.Fatal(err)
+	}
+	who := map[string]string{"maintainer": "Smana", "merger": people.Merger, "someone": "someone", "": people.Factory}
+	rc := &config.Repository{Name: repo, Maintainers: people.Maintainers, Merge: config.Merge{MergerLogin: people.Merger}}
+	cl := config.Class{Shadow: true, MaxModifiedLines: 40}
+	hash := config.ShortHash(config.ResolvedHash(cl))
+	for _, ex := range examples {
+		t.Run(ex.Name, func(t *testing.T) {
+			var prs []PR
+			for _, p := range ex.Pulls {
+				pr := PR{Number: p.Number, State: p.State, HeadRefOid: p.Head, MergedAt: p.Merged}
+				if p.By != "" {
+					pr.MergedBy = &Actor{Login: who[p.By]}
+				}
+				for _, l := range p.Labels {
+					pr.Labels = append(pr.Labels, Label{Name: l})
+				}
+				for _, r := range p.Records {
+					c := Comment{Author: Actor{Login: who[r.By]}, CreatedAt: r.At, Body: marker(cmp.Or(r.Policy, "docs"), r.Head, r.Decision, hash)}
+					if n := len(pr.Comments); n > 0 && pr.Comments[n-1].CreatedAt.Equal(r.At) { // one comment
+						pr.Comments[n-1].Body += "\n\n" + c.Body
+						continue
+					}
+					pr.Comments = append(pr.Comments, c)
+				}
+				for _, r := range p.Approvals {
+					pr.Approvals = append(pr.Approvals, Approval{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At})
+				}
+				for _, r := range p.Requests {
+					pr.Requests = append(pr.Requests, Request{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At})
+				}
+				prs = append(prs, pr)
+			}
+			var reverts []Revert
+			for _, r := range ex.Reverts {
+				rv := Revert{Body: fmt.Sprintf("Reverts %s#%d", repo, r.Of), State: r.State, MergedAt: r.Merged, EditedAt: r.Edited, Editor: who[r.Editor]}
+				if r.Drill {
+					rv.Labels = []Label{{Name: "factory/drill"}}
+				}
+				reverts = append(reverts, rv)
+			}
+			if err := DropLateEdits(t.Context(), rc, reverts, nil); err != nil {
+				t.Fatal(err)
+			}
+			sh := ShadowUnder(prs, reverts, "docs", repo, cl, nil, people)
+			e := Evaluate(sh, OutcomeTally{}, reverts, repo, 5, true, time.Time{})
+			got := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d", sh.MergedUnchanged, sh.Changed, sh.Closed, e.Bad, e.Clean)
+			want := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d", ex.Want.Agreed, ex.Want.Changed, ex.Want.Closed, ex.Want.Wrong, ex.Want.Toward)
+			if got != want {
+				t.Fatalf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
+// A body edited after the merge counts on the word of the merger or of a maintainer who can still
+// write; an unread permission stops the read. A label is no text: it stays.
+func TestDropLateEdits(t *testing.T) {
+	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana", "gone"}, Merge: config.Merge{MergerLogin: "merger[bot]"}}
+	canWrite := func(_ context.Context, _, login string) (bool, error) {
+		if login == "gone" {
+			return false, nil
+		}
+		return true, nil
+	}
+	for name, tc := range map[string]struct {
+		state, editor string
+		edited        time.Time
+		kept          bool
+	}{
+		"never edited":                       {"MERGED", "", time.Time{}, true},
+		"by its author before the merge":     {"MERGED", "someone", at(4, 0), true},
+		"by an outsider after the merge":     {"MERGED", "someone", at(6, 0), false},
+		"by a deleted account":               {"MERGED", "", at(6, 0), false},
+		"by a maintainer":                    {"MERGED", "smana", at(6, 0), true},
+		"by the merger":                      {"MERGED", "merger[bot]", at(6, 0), true},
+		"by a maintainer who lost the write": {"MERGED", "gone", at(6, 0), false},
+		"not merged yet":                     {"OPEN", "someone", at(6, 0), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := Revert{Body: "Reverts " + repo + "#1", State: tc.state, EditedAt: tc.edited, Editor: tc.editor, Labels: []Label{{Name: "factory/revert-of:#2"}}}
+			if tc.state == "MERGED" {
+				r.MergedAt = at(5, 0)
+			}
+			rs := []Revert{r}
+			if err := DropLateEdits(t.Context(), rc, rs, canWrite); err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(rs[0].targets(repo), 1); got != tc.kept || !slices.Contains(rs[0].targets(repo), 2) {
+				t.Fatalf("reverts %v, want #1 kept=%t and #2", rs[0].targets(repo), tc.kept)
+			}
+		})
+	}
+	unread := errors.New("github: 502")
+	rs := []Revert{{State: "MERGED", MergedAt: at(5, 0), EditedAt: at(6, 0), Editor: "Smana"}}
+	if err := DropLateEdits(t.Context(), rc, rs, func(context.Context, string, string) (bool, error) { return false, unread }); !errors.Is(err, unread) {
+		t.Fatalf("%v, want the permission's error", err)
+	}
+}
+
+// Two author searches can return one pull request: a login adopted in two spellings.
+func TestOnePullRequestReadTwiceCountsOnce(t *testing.T) {
+	cl := config.Class{Shadow: true, MaxModifiedLines: 40}
+	p := decisionPR(1, "Smana", people.Factory, config.ShortHash(config.ResolvedHash(cl)), "shadow_would_arm", "")
+	if got := ShadowUnder([]PR{p, p}, nil, "docs", repo, cl, nil, people); len(got.Agreed) != 1 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Five agreed, then a revert: none of five, naming it. Five more: eligible, with no exception.
+func TestTheCountRestartsAfterAWrongCall(t *testing.T) {
+	cl := config.Class{Shadow: true}
+	hash := config.ShortHash(config.ResolvedHash(cl))
+	reverts := []Revert{{Body: "Reverts " + repo + "#3", State: "MERGED", MergedAt: at(10, 0)}}
+	count := func(days ...int) Evidence {
+		var prs []PR
+		for _, d := range days {
+			head := fmt.Sprintf("a%d", d)
+			prs = append(prs, PR{Number: d, HeadRefOid: head, MergedBy: &Actor{Login: "smana"}, MergedAt: at(d, 0), Comments: []Comment{{
+				Author: Actor{Login: people.Factory}, Body: marker("docs", head, "shadow:shadow_would_arm", hash)}}})
+		}
+		return Evaluate(ShadowUnder(prs, reverts, "docs", repo, cl, nil, people), OutcomeTally{}, reverts, repo, 5, true, at(20, 0))
+	}
+	e := count(1, 2, 3, 4, 5)
+	if e.Clean != 0 || e.Eligible || e.Bad != 1 || e.Wrong == nil || *e.Wrong != (WrongCall{PullRequest: 3, Kind: WrongReverted, At: at(10, 0)}) {
+		t.Fatalf("after the revert: %+v", e)
+	}
+	e = count(1, 2, 3, 4, 5, 11, 12, 13, 14, 15)
+	if e.Clean != 5 || !e.Eligible || e.Pace != 5 || !slices.Equal(e.Counted, []int{11, 12, 13, 14, 15}) {
+		t.Fatalf("five more: %+v", e)
+	}
+}
+
+// A revert counts whatever version of the policy judged the merge: a looser policy would have made
+// the same call, and an unknown version hides no mistake.
+func TestAWrongCallCountsUnderAnyVersion(t *testing.T) {
+	old := config.Class{Shadow: true, MaxModifiedLines: 40}
+	hash := config.ShortHash(config.ResolvedHash(old))
+	pr := decisionPR(7, "Smana", people.Factory, hash, "shadow_would_arm", "")
+	reverts := []Revert{{Body: "Reverts " + repo + "#7", State: "MERGED", MergedAt: at(9, 0)}}
+	for name, known := range map[string]map[string]config.Class{"loosened since": {hash: old}, "unknown": nil} {
+		sh := ShadowUnder([]PR{pr}, reverts, "docs", repo, config.Class{Shadow: true, MaxModifiedLines: 80}, known, people)
+		if len(sh.Wrong) != 1 || sh.MergedUnchanged != 0 || sh.UnknownVersion != 0 {
+			t.Fatalf("%s: %+v", name, sh)
+		}
+	}
+}
+
+// Under an unknown version, only the decisions that would have been agreed are said to be left out:
+// an approved merge is one; what counts for nothing under a known version is not.
+func TestAnUnknownVersionLeavesOutAgreedDecisionsOnly(t *testing.T) {
+	merged := func(edit func(*PR)) PR {
+		p := approvedByMaintainer(1, factoryComment(1, marker("docs", "a1", "shadow:shadow_would_arm", "0123456789ab")))
+		edit(&p)
+		return p
+	}
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}, Bots: []string{"renovate[bot]"}}
+	for name, tc := range map[string]struct {
+		edit func(*PR)
+		want int
+	}{
+		"approved, merged by maku":     {func(*PR) {}, 1},
+		"merged by a maintainer":       {func(p *PR) { p.MergedBy, p.Labels, p.Approvals = &Actor{Login: "Smana"}, nil, nil }, 1},
+		"approved, merged by a bot":    {func(p *PR) { p.MergedBy, p.Labels = &Actor{Login: "renovate[bot]"}, nil }, 1},
+		"merged by maku alone":         {func(p *PR) { p.Labels, p.Approvals = nil, nil }, 0},
+		"approved, but another commit": {func(p *PR) { p.HeadRefOid, p.Approvals[0].Commit = "b2", "b2" }, 0},
+		"closed":                       {func(p *PR) { p.State, p.MergedBy = "CLOSED", nil }, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ShadowUnder([]PR{merged(tc.edit)}, nil, "docs", repo, config.Class{Shadow: true}, nil, l)
+			if got.UnknownVersion != tc.want || got.MergedUnchanged != 0 {
+				t.Fatalf("%+v, want %d under an unknown version", got, tc.want)
+			}
+		})
+	}
+}
+
+// A record may gain a field after the reviewer's.
+func TestARecordMayEndWithAnotherField(t *testing.T) {
+	cl := config.Class{Shadow: true}
+	line := strings.Replace(marker("docs", "a1", "shadow:shadow_would_arm", config.ShortHash(config.ResolvedHash(cl))), " -->", " at=2026-10-05T09:00:00Z -->", 1)
+	p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{{Author: Actor{Login: people.Factory}, Body: line}}}
+	if got := ShadowUnder([]PR{p}, nil, "docs", repo, cl, nil, people); got.MergedUnchanged != 1 || got.Reviewers[0].Model != "glm-5.3" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// ownMerges are the outcomes page's shape: 29 merges a monitor called healthy, one it never judged and one
+// younger than the window.
+func ownMerges(label string) []PR {
+	var out []PR
+	for i := range 31 {
+		p := PR{Number: 100 + i, HeadRefOid: "a1", MergedAt: at(1, i%24), Labels: []Label{{Name: label}}}
+		if i < 29 {
+			p.Comments = []Comment{{Author: Actor{Login: people.Factory}, CreatedAt: at(3, 0), Body: "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->"}}
+		}
+		if i == 30 {
+			p.MergedAt = at(20, 0)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// What became of a policy's merges: the window decides what is known, never when a wrong call
+// counts. A merge is the policy's call when it merged alone, or would have merged that very commit.
+func TestOutcomes(t *testing.T) {
+	base := OutcomeTally{Merges: 31, Mature: 30, Conclusive: 29, Inconclusive: 1}
+	revert := func(n int, labels ...Label) []Revert {
+		return []Revert{{Labels: append(labels, Label{Name: fmt.Sprintf("factory/revert-of:#%d", n)}), State: "MERGED", MergedAt: at(21, 0)}}
+	}
+	for name, tc := range map[string]struct {
+		label    string
+		edit     func(prs []PR)
+		reverts  []Revert
+		followed map[int]time.Time
+		want     func(*OutcomeTally)
+		wrong    []WrongCall
+	}{
+		"quiet": {want: func(*OutcomeTally) {}},
+		"regressed": {edit: func(prs []PR) {
+			prs[0].Comments[0].Body = "<!-- agent-factory scope=x event=monitor-1 verdict=regression -->"
+		},
+			want: func(o *OutcomeTally) { o.Bad, o.Regression = 1, 1 }, wrong: []WrongCall{{100, WrongRegressed, at(3, 0)}}},
+		"followed up": {followed: map[int]time.Time{101: at(4, 0)},
+			want: func(o *OutcomeTally) { o.Bad, o.FollowUp = 1, 1 }, wrong: []WrongCall{{101, WrongFollowUp, at(4, 0)}}},
+		"reverted inside the window": {reverts: revert(130), want: func(*OutcomeTally) {}, wrong: []WrongCall{{130, WrongReverted, at(21, 0)}}},
+		"a drill":                    {reverts: revert(100, Label{Name: "factory/drill"}), want: func(o *OutcomeTally) { o.Drill = 1 }},
+		"a merge it did not judge":   {label: "factory/merged:docs", reverts: revert(100), want: func(o *OutcomeTally) { o.Bad, o.Reverted = 1, 1 }},
+		"a person's merge it would have made": {label: "factory/merged:docs", followed: map[int]time.Time{100: at(4, 0)}, edit: func(prs []PR) {
+			prs[0].Comments = append(prs[0].Comments, Comment{Author: Actor{Login: people.Factory}, Body: marker("docs", "a1", "shadow:shadow_would_arm", "")})
+		},
+			want: func(o *OutcomeTally) { o.Bad, o.FollowUp = 1, 1 }, wrong: []WrongCall{{100, WrongFollowUp, at(4, 0)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prs := ownMerges(cmp.Or(tc.label, "factory/auto-merged:docs"))
+			if tc.edit != nil {
+				tc.edit(prs)
+			}
+			want := base
+			tc.want(&want)
+			got := Outcomes(append(prs, prs[0]), tc.reverts, tc.followed, "docs", repo, people, at(23, 0), 168*time.Hour)
+			if !slices.Equal(got.Wrong, tc.wrong) {
+				t.Fatalf("wrong calls %+v, want %+v", got.Wrong, tc.wrong)
+			}
+			got.Numbers, got.Drilled, got.Wrong, got.Silent = nil, nil, nil, nil
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("got  %+v\nwant %+v", got, want)
+			}
+		})
 	}
 }

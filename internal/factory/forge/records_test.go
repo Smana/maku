@@ -85,21 +85,15 @@ func TestASearchPastTheBoundIsRefusedOnItsFirstPage(t *testing.T) {
 	}
 }
 
-func TestRevertRecordsAndAnyMerged(t *testing.T) {
+func TestRevertRecords(t *testing.T) {
 	r := newRig(t)
-	r.gh.records = func(q string, _ any) string {
-		if strings.Contains(q, "follow-up-of") {
-			return `{"data":{"search":{"issueCount":1}}}`
-		}
+	r.gh.records = func(string, any) string {
 		return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":30,"state":"MERGED","body":"Reverts Smana/demo#21",` +
 			`"labels":{"nodes":[{"name":"factory/drill"}],"pageInfo":{"hasNextPage":false}}}]}}}`
 	}
 	rs, err := r.g.RevertRecords(t.Context())
 	if err != nil || len(rs) != 1 || rs[0].Number != 30 || rs[0].State != "MERGED" || rs[0].Body != "Reverts Smana/demo#21" || rs[0].Labels[0].Name != "factory/drill" {
 		t.Fatalf("%+v %v", rs, err)
-	}
-	if ok, err := r.g.AnyMerged(t.Context(), `label:"factory/follow-up-of:#21"`); err != nil || !ok {
-		t.Fatalf("%v %v", ok, err)
 	}
 }
 
@@ -127,5 +121,30 @@ func TestMergedReverts(t *testing.T) {
 	}
 	if !rs[1].EditedAt.IsZero() || rs[1].Editor != "" {
 		t.Fatalf("never edited: %+v", rs[1])
+	}
+}
+
+// An open or closed pull request is read for its requests for changes, each with its commit.
+func TestUnmergedRecords(t *testing.T) {
+	r := newRig(t)
+	var query string
+	r.gh.records = func(q string, _ any) string {
+		query = q
+		return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":31,"state":"CLOSED","headRefOid":"b31",` +
+			`"reviews":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"b31"},"submittedAt":"2026-10-04T00:00:00Z"}]},` +
+			`"requests":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"a31"},"submittedAt":"2026-10-03T00:00:00Z"}]}}]}}}`
+	}
+	prs, err := r.g.UnmergedRecords(t.Context(), "author:app/ogenki-agents updated:>=2026-05-01")
+	if err != nil || len(prs) != 1 || prs[0].State != "CLOSED" || len(prs[0].Requests) != 1 || len(prs[0].Approvals) != 1 {
+		t.Fatalf("%+v %v", prs, err)
+	}
+	if q := prs[0].Requests[0]; q.Login != "Smana" || q.Commit != "a31" || q.SubmittedAt.Day() != 3 {
+		t.Fatalf("%+v", q)
+	}
+	if query != "repo:Smana/demo is:pr is:unmerged author:app/ogenki-agents updated:>=2026-05-01" {
+		t.Fatalf("%q", query)
+	}
+	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], "requests: reviews(last: 50, states: [CHANGES_REQUESTED])") {
+		t.Fatalf("the query: %s", b[len(b)-1])
 	}
 }

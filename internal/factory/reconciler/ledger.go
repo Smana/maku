@@ -301,16 +301,10 @@ func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (
 	if err != nil {
 		return nil, fmt.Errorf("read the reverts: %w", err)
 	}
+	if err := evidence.DropLateEdits(ctx, rc, rs, r.CanWrite); err != nil {
+		return nil, fmt.Errorf("read the reverts: %w", err)
+	}
 	for i := range rs {
-		if rs[i].EditedAt.After(rs[i].MergedAt) {
-			ok, err := r.trusted(ctx, rc, rs[i].Editor)
-			if err != nil {
-				return nil, fmt.Errorf("read the reverts: %w", err)
-			}
-			if !ok {
-				rs[i].Body = ""
-			}
-		}
 		drill := slices.ContainsFunc(rs[i].Labels, func(l evidence.Label) bool { return l.Name == DrillLabel })
 		if drill {
 			if drill, err = r.drill(ctx, rc, forge.LabelledPull{Number: rs[i].Number, Labels: []string{DrillLabel}}); err != nil {
@@ -389,20 +383,7 @@ func (r *Reconciler) trustedLabel(ctx context.Context, rc *config.Repository, p 
 
 // trusted is whether by is the merger or a maintainer who can write to rc.
 func (r *Reconciler) trusted(ctx context.Context, rc *config.Repository, by string) (bool, error) {
-	if by != "" && forge.SameLogin(by, rc.Merge.MergerLogin) {
-		return true, nil
-	}
-	if !rc.IsMaintainer(by) {
-		return false, nil
-	}
-	if r.CanWrite != nil {
-		ok, err := r.CanWrite(ctx, rc.Name, by)
-		if err != nil {
-			return false, err
-		}
-		return ok, nil
-	}
-	return true, nil
+	return evidence.Trusted(ctx, rc, by, r.CanWrite)
 }
 
 // trustedLabels are the pulls whose label is trusted, and those whose history cannot say: dropped,
