@@ -195,7 +195,7 @@ func TestTheNextStepOfARefusalClearsIt(t *testing.T) {
 		says, never string
 		room        string // the room's own step holds this
 	}{
-		"a protected file, approved": {rig: protected, reason: "file_protected", steps: []step{approve12}, approval: true, says: byHand, never: "approv", room: "with the ruleset bypass"},
+		"a protected file, approved": {rig: protected, reason: "gate_path", steps: []step{approve12}, approval: true, says: byHand, never: "approv", room: "with the ruleset bypass"},
 
 		"no policy-bot status, approved": {rig: noPolicyBot, reason: "policy_absent", steps: []step{approve12}, approval: true, says: byHand, never: "approv", room: "get policy-bot to pass this head"},
 		"no policy-bot status, then it passes": {rig: noPolicyBot, reason: "policy_absent",
