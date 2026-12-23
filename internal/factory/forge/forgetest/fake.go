@@ -71,6 +71,7 @@ type Fake struct {
 	runs            []forge.WorkflowRun
 	artifacts       map[int64][]byte
 	jobRuns         map[int64]forge.WorkflowRun
+	proofErr        error
 	mainFiles       map[string]string
 	diffErr         error
 	open            []forge.PRSummary
@@ -1067,15 +1068,30 @@ func (f *Fake) WorkflowRuns(context.Context, string) ([]forge.WorkflowRun, error
 	return slices.Clone(f.runs), nil
 }
 
-// RunArtifact implements the Merger's RunArtifact: the run's artifact as SetRuns gave it.
-func (f *Fake) RunArtifact(_ context.Context, id int64, name, _ string) ([]byte, error) {
+// artifactFiles is the file each artifact the factory reads holds.
+var artifactFiles = map[string]string{"findings": "findings.json", forge.ProofArtifact: "proof.json"}
+
+// RunArtifact implements the Merger's RunArtifact: the run's artifact as SetRuns gave it, asked
+// for by one of artifactFiles' names and its file.
+func (f *Fake) RunArtifact(_ context.Context, id int64, name, file string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.proofErr != nil {
+		return nil, f.proofErr
+	}
 	b, ok := f.artifacts[id]
-	if !ok {
+	if !ok || file == "" || artifactFiles[name] != file {
 		return nil, fmt.Errorf("forgetest: run %d has no artifact %q: %w", id, name, forge.ErrArtifact)
 	}
 	return b, nil
+}
+
+// FailProofReads makes JobRun and RunArtifact answer err, an outage a retry may get past; nil
+// clears it.
+func (f *Fake) FailProofReads(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.proofErr = err
 }
 
 // SetJobRuns sets the workflow run JobRun returns for each Actions job id.
@@ -1089,6 +1105,9 @@ func (f *Fake) SetJobRuns(runs map[int64]forge.WorkflowRun) {
 func (f *Fake) JobRun(_ context.Context, id int64) (forge.WorkflowRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.proofErr != nil {
+		return forge.WorkflowRun{}, f.proofErr
+	}
 	r, ok := f.jobRuns[id]
 	if !ok {
 		return forge.WorkflowRun{}, fmt.Errorf("forgetest: no job %d: %w", id, forge.ErrArtifact)

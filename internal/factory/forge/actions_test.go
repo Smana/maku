@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -104,10 +105,10 @@ func TestJobRunNamesTheWorkflowFile(t *testing.T) {
 	r := actionsRig(t)
 	mux := r.gh.srv.Config.Handler.(*http.ServeMux)
 	mux.HandleFunc("GET /repos/Smana/demo/actions/jobs/9", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"id":9,"run_id":7,"name":"Rendered manifest proof"}`)
+		_, _ = io.WriteString(w, proofJob)
 	}))
 	mux.HandleFunc("GET /repos/Smana/demo/actions/runs/7", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"id":7,"event":"pull_request","path":".github/workflows/rendered-proof.yaml","conclusion":"success","head_repository":{"full_name":"Smana/demo"}}`)
+		_, _ = io.WriteString(w, proofRun(`"repository":{"id":1},"head_repository":{"id":1}`))
 	}))
 	run, err := r.g.JobRun(t.Context(), 9)
 	if err != nil || run.ID != 7 || run.Path != ".github/workflows/rendered-proof.yaml" || run.Event != "pull_request" {
@@ -116,28 +117,151 @@ func TestJobRunNamesTheWorkflowFile(t *testing.T) {
 	if _, err := r.g.JobRun(t.Context(), 10); !errors.Is(err, ErrArtifact) {
 		t.Fatalf("a job GitHub no longer has: %v", err)
 	}
-	if _, err := r.g.RunArtifact(t.Context(), 7, "maku-proof", "proof.json"); !errors.Is(err, ErrArtifact) {
+	if _, err := r.g.RunArtifact(t.Context(), 7, ProofArtifact, "proof.json"); !errors.Is(err, ErrArtifact) {
 		t.Fatalf("a run without the artifact: %v", err)
 	}
 }
 
-// A fork's pull request runs the workflow file as the fork wrote it: its report is nobody's proof.
-func TestJobRunRefusesARunOfAnotherRepository(t *testing.T) {
-	for name, head := range map[string]string{
-		"a fork":                         `,"head_repository":{"full_name":"mallory/demo"}`,
-		"a head repository GitHub drops": ``,
+// proofJob is job 9 of run 7 as GitHub shows a job a runner ran.
+const proofJob = `{"id":9,"run_id":7,"runner_id":1000120929,"steps":[{"name":"Set up job","number":1}]}`
+
+// proofRun is run 7, of the repositories given.
+func proofRun(repos string) string {
+	return `{"id":7,"event":"pull_request","path":".github/workflows/rendered-proof.yaml","conclusion":"success",` + repos + `}`
+}
+
+// jobRig is actionsRig with job 9 and run 7 answering as given; "" is a 404.
+func jobRig(t *testing.T, job, run string) *rig {
+	t.Helper()
+	r := actionsRig(t)
+	mux := r.gh.srv.Config.Handler.(*http.ServeMux)
+	for path, body := range map[string]string{"jobs/9": job, "runs/7": run} {
+		mux.HandleFunc("GET /repos/Smana/demo/actions/"+path, r.gh.authed(func(w http.ResponseWriter, req *http.Request) {
+			if body == "" {
+				http.NotFound(w, req)
+				return
+			}
+			_, _ = io.WriteString(w, body)
+		}))
+	}
+	return r
+}
+
+// Only a job a runner ran, of a run of a branch of this repository, names a workflow. A check
+// created through the API with GITHUB_TOKEN answers as a job too, of an unrelated run, with no
+// step and no runner. A fork's pull request runs the workflow file as the fork wrote it.
+func TestJobRunRefusesWhatNoWorkflowOfThisRepositoryRan(t *testing.T) {
+	ours := proofRun(`"repository":{"id":1},"head_repository":{"id":1}`)
+	for name, c := range map[string]struct{ job, run string }{
+		"a check created through the API": {`{"id":9,"run_id":7,"runner_id":null,"steps":[]}`, ours},
+		"a job without a step":            {`{"id":9,"run_id":7,"runner_id":5,"steps":[]}`, ours},
+		"a job without a runner":          {`{"id":9,"run_id":7,"runner_id":0,"steps":[{"number":1}]}`, ours},
+		"a fork":                          {proofJob, proofRun(`"repository":{"id":1},"head_repository":{"id":2,"full_name":"Smana/demo"}`)},
+		"no head repository":              {proofJob, proofRun(`"repository":{"id":1}`)},
+		"no repository":                   {proofJob, proofRun(`"head_repository":{"id":1}`)},
+		"neither":                         {proofJob, proofRun(`"head_branch":"x"`)},
+		"a run deleted after its job":     {proofJob, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := jobRig(t, c.job, c.run)
+			if run, err := r.g.JobRun(t.Context(), 9); !errors.Is(err, ErrArtifact) || run.Path != "" {
+				t.Fatalf("%+v %v", run, err)
+			}
+		})
+	}
+}
+
+// A refusal of GitHub's that a later try may not repeat is never ErrArtifact.
+func TestProofReadsThatAreRetried(t *testing.T) {
+	const list = `{"total_count":1,"artifacts":[{"id":81,"name":"maku-proof"}]}`
+	for _, step := range []string{"jobs/9", "runs/7", "runs/8/artifacts", "artifacts/81/zip"} {
+		for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+			t.Run(fmt.Sprintf("%s %d", step, status), func(t *testing.T) {
+				r := actionsRig(t)
+				mux := r.gh.srv.Config.Handler.(*http.ServeMux)
+				for path, body := range map[string]string{"jobs/9": proofJob, "runs/7": "", "runs/8/artifacts": list, "artifacts/81/zip": ""} {
+					mux.HandleFunc("GET /repos/Smana/demo/actions/"+path, r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+						if path == step {
+							w.WriteHeader(status)
+							return
+						}
+						_, _ = io.WriteString(w, body)
+					}))
+				}
+				var err error
+				if step == "jobs/9" || step == "runs/7" {
+					_, err = r.g.JobRun(t.Context(), 9)
+				} else {
+					_, err = r.g.RunArtifact(t.Context(), 8, ProofArtifact, "proof.json")
+				}
+				if err == nil || errors.Is(err, ErrArtifact) {
+					t.Fatalf("%v", err)
+				}
+			})
+		}
+	}
+}
+
+// An artifact deleted or expired between the listing and the download is gone for good.
+func TestRunArtifactGoneAtDownload(t *testing.T) {
+	for _, at := range []string{"api", "storage"} {
+		for _, status := range []int{http.StatusNotFound, http.StatusGone} {
+			t.Run(fmt.Sprintf("%s %d", at, status), func(t *testing.T) {
+				r := actionsRig(t)
+				mux := r.gh.srv.Config.Handler.(*http.ServeMux)
+				mux.HandleFunc("GET /repos/Smana/demo/actions/runs/8/artifacts", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = io.WriteString(w, `{"total_count":1,"artifacts":[{"id":81,"name":"maku-proof"}]}`)
+				}))
+				mux.HandleFunc("GET /repos/Smana/demo/actions/artifacts/81/zip", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+					if at == "api" {
+						w.WriteHeader(status)
+						return
+					}
+					w.Header().Set("Location", r.gh.srv.URL+"/storage/81.zip?sig=x")
+					w.WriteHeader(http.StatusFound)
+				}))
+				mux.HandleFunc("GET /storage/81.zip", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+				if _, err := r.g.RunArtifact(t.Context(), 8, ProofArtifact, "proof.json"); !errors.Is(err, ErrArtifact) {
+					t.Fatalf("%v", err)
+				}
+			})
+		}
+	}
+}
+
+// The listing is followed past its first page, within maxArtifactPages.
+func TestRunArtifactFollowsTheListingsPages(t *testing.T) {
+	for name, c := range map[string]struct {
+		pages int
+		says  string // "" reads the newest artifact, on the last page
+	}{
+		"the newest is on the last page": {pages: maxArtifactPages},
+		"more pages than are read":       {pages: maxArtifactPages + 1, says: "more than 1000 artifacts"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := actionsRig(t)
 			mux := r.gh.srv.Config.Handler.(*http.ServeMux)
-			mux.HandleFunc("GET /repos/Smana/demo/actions/jobs/9", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = io.WriteString(w, `{"id":9,"run_id":7}`)
+			mux.HandleFunc("GET /repos/Smana/demo/actions/runs/8/artifacts", r.gh.authed(func(w http.ResponseWriter, req *http.Request) {
+				n, _ := strconv.Atoi(req.URL.Query().Get("page"))
+				page := max(1, n)
+				if page < c.pages {
+					w.Header().Set("Link", fmt.Sprintf(`<%s%s?page=%d>; rel="next"`, r.gh.srv.URL, req.URL.Path, page+1))
+				}
+				id := 90 // an older one on every page but the last
+				if page == c.pages {
+					id = 71
+				}
+				_, _ = fmt.Fprintf(w, `{"artifacts":[{"id":%d,"name":"findings","created_at":"2026-10-%02dT00:00:00Z"}]}`, id, page)
 			}))
-			mux.HandleFunc("GET /repos/Smana/demo/actions/runs/7", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = io.WriteString(w, `{"id":7,"event":"pull_request","path":".github/workflows/rendered-proof.yaml"`+head+`}`)
-			}))
-			if run, err := r.g.JobRun(t.Context(), 9); !errors.Is(err, ErrArtifact) || run.Path != "" {
-				t.Fatalf("%+v %v", run, err)
+			b, err := r.g.RunArtifact(t.Context(), 8, "findings", "findings.json")
+			if c.says == "" {
+				if err != nil || len(b) == 0 {
+					t.Fatalf("%q %v", b, err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrArtifact) || !strings.Contains(err.Error(), c.says) {
+				t.Fatalf("%v", err)
 			}
 		})
 	}
@@ -159,6 +283,7 @@ func TestRunArtifactRefusesAProofItCannotTrust(t *testing.T) {
 		zipped  []byte
 		expired bool
 	}{
+		"a damaged zip":                {zipped: []byte("PK\x03\x04 cut short")},
 		"a second file":                {zipped: archive([2]string{"proof.json", "{}"}, [2]string{"other.json", "{}"})},
 		"the file twice":               {zipped: archive([2]string{"proof.json", "{}"}, [2]string{"proof.json", "{}"})},
 		"over the bound once unpacked": {zipped: archive([2]string{"proof.json", strings.Repeat("0", maxArtifactBytes+1)})},

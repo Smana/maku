@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/google/go-github/v92/github"
@@ -22,15 +21,18 @@ import (
 )
 
 // ErrArtifact is an artifact that no retry will read: its job or run is gone, the run holds none
-// of the name (or it expired), it is over maxArtifactBytes, it is not a zip, it holds no such
-// file, or it is a proof's with more than that file. JobRun also answers it for another
-// repository's run.
+// of the name (or it expired) or lists more than are read, it is over maxArtifactBytes, it is not
+// a zip, it holds no such file, or it is a proof's with more than that file. JobRun also answers it
+// for a job no runner ran and for another repository's run.
 var ErrArtifact = errors.New("forge: no readable artifact")
 
-// soleFileArtifact is the rendered proof's artifact, which holds its one file and nothing else: a
+// ProofArtifact is the rendered proof's artifact, which holds its one file and nothing else: a
 // second entry, even of the same name, leaves open which one is the report. A detector's artifact
 // may hold more.
-const soleFileArtifact = "maku-proof"
+const ProofArtifact = "maku-proof"
+
+// maxArtifactPages bounds the pages of 100 artifacts read of one run.
+const maxArtifactPages = 10
 
 // maxArtifactBytes bounds an artifact's zip and the file read out of it.
 const maxArtifactBytes = 4 << 20
@@ -55,8 +57,12 @@ func (g *GitHub) WorkflowRuns(ctx context.Context, workflow string) ([]WorkflowR
 }
 
 // JobRun implements the Merger's JobRun: the job names its run, and the run names its workflow
-// file and the event that started it. A run whose head is another repository's (a fork's, or one
-// GitHub no longer names) is refused: its workflow file is as that repository wrote it.
+// file and the event that started it.
+//
+// A job no runner ran is refused: a check run created through the API with a workflow's token
+// answers as a job too, of an unrelated run, with no step and no runner. So is a run whose head is
+// another repository's (a fork's, or one GitHub no longer names): its workflow file is as that
+// repository wrote it.
 func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	job, resp, err := g.rest.Actions.GetWorkflowJobByID(ctx, g.owner, g.name, jobID)
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
@@ -66,6 +72,9 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	if err != nil {
 		return WorkflowRun{}, wrap("read an Actions job", err)
 	}
+	if len(job.Steps) == 0 || job.GetRunnerID() == 0 {
+		return WorkflowRun{}, fmt.Errorf("%w: no runner ran job %d", ErrArtifact, jobID)
+	}
 	r, resp, err := g.rest.Actions.GetWorkflowRunByID(ctx, g.owner, g.name, job.GetRunID())
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
 		return WorkflowRun{}, fmt.Errorf("%w: run %d is gone", ErrArtifact, job.GetRunID())
@@ -74,7 +83,7 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	if err != nil {
 		return WorkflowRun{}, wrap("read a workflow run", err)
 	}
-	if head := r.GetHeadRepository().GetFullName(); !strings.EqualFold(head, g.owner+"/"+g.name) {
+	if repo := r.GetRepository().GetID(); repo == 0 || r.GetHeadRepository().GetID() != repo {
 		return WorkflowRun{}, fmt.Errorf("%w: run %d is not of a branch of this repository", ErrArtifact, job.GetRunID())
 	}
 	return WorkflowRun{ID: r.GetID(), RunAttempt: r.GetRunAttempt(), Event: r.GetEvent(), Branch: r.GetHeadBranch(),
@@ -86,22 +95,14 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 // fetched there through the plain egress client, without the installation token, and read whole
 // within maxArtifactBytes. ErrArtifact is an answer no retry changes.
 func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string) ([]byte, error) {
-	list, _, err := g.rest.Actions.ListWorkflowRunArtifacts(ctx, g.owner, g.name, runID, &github.ListOptions{PerPage: 100})
-	g.mark(err)
+	found, err := g.newestArtifact(ctx, runID, name)
 	if err != nil {
-		return nil, wrap("list run artifacts", err)
+		return nil, err
 	}
-	// A re-run uploads a new artifact of the same name: the newest unexpired one is the verdict.
-	i := -1
-	for j, a := range list.Artifacts {
-		if a.GetName() == name && !a.GetExpired() && (i < 0 || a.GetCreatedAt().After(list.Artifacts[i].GetCreatedAt().Time)) {
-			i = j
-		}
+	u, apiResp, err := g.rest.Actions.DownloadArtifact(ctx, g.owner, g.name, found.GetID(), 0)
+	if apiResp != nil && apiResp.Response != nil && gone(apiResp.StatusCode) {
+		return nil, fmt.Errorf("%w: %q is gone", ErrArtifact, name)
 	}
-	if i < 0 {
-		return nil, fmt.Errorf("%w: run %d holds no %q", ErrArtifact, runID, name)
-	}
-	u, _, err := g.rest.Actions.DownloadArtifact(ctx, g.owner, g.name, list.Artifacts[i].GetID(), 0)
 	g.mark(err)
 	if err != nil {
 		return nil, wrap("download an artifact", err)
@@ -115,6 +116,9 @@ func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string
 		return nil, fmt.Errorf("forge: fetch artifact %q: %w", name, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if gone(resp.StatusCode) {
+		return nil, fmt.Errorf("%w: %q is gone from storage", ErrArtifact, name)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("forge: fetch artifact %q: %s", name, resp.Status)
 	}
@@ -129,10 +133,10 @@ func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string
 	if err != nil {
 		return nil, fmt.Errorf("%w: %q is not a zip: %w", ErrArtifact, name, err)
 	}
-	if name == soleFileArtifact && len(zr.File) != 1 {
+	if name == ProofArtifact && len(zr.File) != 1 {
 		return nil, fmt.Errorf("%w: %q holds %d files, not %s alone", ErrArtifact, name, len(zr.File), file)
 	}
-	i = slices.IndexFunc(zr.File, func(f *zip.File) bool { return f.Name == file })
+	i := slices.IndexFunc(zr.File, func(f *zip.File) bool { return f.Name == file })
 	if i < 0 {
 		return nil, fmt.Errorf("%w: %q holds no %s", ErrArtifact, name, file)
 	}
@@ -147,6 +151,40 @@ func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string
 	}
 	return b, nil
 }
+
+// newestArtifact is run runID's newest unexpired artifact name, over every page of the listing up
+// to maxArtifactPages. A re-run uploads a new artifact of the same name: the newest is the verdict.
+func (g *GitHub) newestArtifact(ctx context.Context, runID int64, name string) (*github.Artifact, error) {
+	var found *github.Artifact
+	opt := &github.ListOptions{PerPage: 100}
+	for page := 1; ; page++ {
+		list, resp, err := g.rest.Actions.ListWorkflowRunArtifacts(ctx, g.owner, g.name, runID, opt)
+		g.mark(err)
+		if err != nil {
+			return nil, wrap("list run artifacts", err)
+		}
+		for _, a := range list.Artifacts {
+			if a.GetName() == name && !a.GetExpired() && (found == nil || a.GetCreatedAt().After(found.GetCreatedAt().Time)) {
+				found = a
+			}
+		}
+		if resp.NextPage == 0 {
+			break
+		}
+		if page == maxArtifactPages {
+			return nil, fmt.Errorf("%w: run %d lists more than %d artifacts, too many to find the newest %q",
+				ErrArtifact, runID, maxArtifactPages*opt.PerPage, name)
+		}
+		opt.Page = resp.NextPage
+	}
+	if found == nil {
+		return nil, fmt.Errorf("%w: run %d holds no %q", ErrArtifact, runID, name)
+	}
+	return found, nil
+}
+
+// gone is a status that says what was asked for no longer exists.
+func gone(status int) bool { return status == http.StatusNotFound || status == http.StatusGone }
 
 // maxJobLog bounds what FailedJobLog returns, the log's tail; maxJobLogStream bounds what it reads
 // to find that tail.
