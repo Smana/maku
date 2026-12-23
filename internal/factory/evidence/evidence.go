@@ -345,7 +345,13 @@ func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Ti
 	rec := newestRecord(p, class, l.Factory)
 	alone := p.labelled(labelAutoMerged + class)
 	its := alone || audit != nil || rec.wouldMerge() && rec.match[1] == p.HeadRefOid
-	if !p.merged() || !its {
+	if !p.merged() { // a maintainer's call on an audit stands however it ended
+		if i := slices.IndexFunc(p.Labels, func(l Label) bool { return l.Name == LabelWrong }); audit != nil && i >= 0 && !changed {
+			wrong(WrongReported, p.Labels[i].At)
+		}
+		return out
+	}
+	if !its {
 		return out
 	}
 	if at, ok := reverted[p.Number]; ok {
@@ -726,18 +732,19 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 // or nothing. A disagreement needs no merge; an agreement is a merge of that commit nobody calls wrong.
 func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev map[int]time.Time, drilled map[int]bool,
 	models map[string]*Reviewer, gens map[GenerationCount]*GenerationCount) {
+	_, undone := rev[p.Number]
+	undone = undone && p.merged()
+	wrong := undone || p.labelled(LabelWrong)
 	if len(a.Records) == 0 {
 		// Somebody deleted Maku's question, or it cannot be read: it may hide the answer. A close that is
 		// a wrong call counts without it.
-		if a.ByMerger && !a.changed() {
+		if a.ByMerger && !a.changed() && !wrong {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		return
 	}
 	first := a.Records[0]
 	rec := &classRecord{comment: first.comment, marker: first.Line, match: first.match}
-	_, undone := rev[p.Number]
-	wrong := p.merged() && (undone || p.labelled(LabelWrong))
 	if !a.changed() && !wrong && (a.Result != AuditAgreed || !p.merged()) {
 		return
 	}

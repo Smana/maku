@@ -374,7 +374,7 @@ def audit_of(repo, p, comments, src):
     once = any(e["__typename"] == "LabeledEvent" and login(e["actor"]) in trusted(src) and ended and when(e["createdAt"]) >= when(ended)
                for e in events)
     return {"policy": policy, "records": records, "changed": result == "changed" and (stands or not once),
-            "agreed": result == "agreed", "by_merger": by_merger}
+            "agreed": result == "agreed", "by_merger": by_merger, "called": WRONG in labels(p)}
 
 
 def newest_records(bodies):
@@ -424,7 +424,8 @@ def wrong_calls(p, bodies, reviews, reverted, bad, src, audit):
                      if decision in WOULD_MERGE and head == p["head"]["sha"])
         if audit and not audit["changed"]:
             wrong.add(audit["policy"])
-    if audit and audit["changed"]:
+    # A call on an audit stands however it ended.
+    if audit and (audit["changed"] or WRONG in labels(p)):
         wrong.add(audit["policy"])
     return wrong
 
@@ -549,7 +550,7 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
         if audit:
             r, head = row(audit["policy"]), audit["records"][0][0] if audit["records"] else None
             r.setdefault("audited", 0)  # an audited policy's row says how many of its merges a maintainer checked
-            undone = p["merged_at"] and (n in reverted or WRONG in labels(p))
+            undone = p["merged_at"] and n in reverted or WRONG in labels(p)
             if p["unread_comment"] or not head:
                 pass
             elif audit["changed"]:
@@ -594,7 +595,7 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
             row(policy)["wrong"] = None
     # A question of Maku's that is gone may hide its answer. A close that is a wrong call counts without it.
     for a in audits.values():
-        if a["by_merger"] and not a["records"] and not a["changed"]:
+        if a["by_merger"] and not a["records"] and not a["changed"] and not a["called"]:
             row(a["policy"])["wrong"] = None
     # Nor does a follow-up say it is one, when the removal of its label is unread (evidence.hidden).
     for n, p in prs.items():
