@@ -25,7 +25,7 @@
 | # | Branch | Title | Tasks | Needs merged first |
 |---|---|---|---|---|
 | 1 | `fix/plan-first-needs-a-plan` | `fix(factory): a plan-first task never codes without an approved plan` | 1 to 3 | Nothing. This is the fault a user can hit today |
-| 2 | `fix/required-stage-results` | `fix(factory): count a required stage only when it passed` | 4 to 6 | 1, and the merge gate safety change that carries MS3 to MS5 (Tasks 3 to 5 of its plan, published with its first pull request) |
+| 2 | `fix/required-stage-results` | `fix(factory): count a required stage only when it passed` | 4 to 6 | 1, and the merge gate safety change that carries MS3 to MS5 (Tasks 3 to 5 of [its plan](2026-12-23-merge-gate-safety-plan.md)) |
 | 3 | `fix/step-up-cap-and-rounds` | `fix(factory): quote the repository's cap, and count rounds per reviewer` | 7, 8 | Nothing |
 | 4 | `fix/refuse-idle-settings` | `fix(config): refuse the workflow settings that do nothing` | 9, 10 | Nothing. Its upgrade note lists the five messages |
 | 5 | `feat/measure-workflows` | `feat(factory): show what the judge costs and how each workflow does` | 11, 12 | 2, for Task 11. The broker, the factory and the harness images release together |
