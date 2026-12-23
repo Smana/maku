@@ -41,10 +41,10 @@ Computed from the pull requests' public data. "If quiet" supposes that every mis
 
 | Type | Repository | Agreement | Worst case | Merged without a person, mature | Worst case if quiet |
 |---|---|---|---|---|---|
-| `docs` | ai-native-ref | 9 of 9 | 28.3% | 1 | too few |
+| `docs` | ai-native-ref | 9 of 9 | 28.3% | 0 | — |
 | `docs` | headlamp-crossplane-trace | 4 of 4 | too few | 0 | — |
 | `docs-links` | ai-native-ref | 4 of 4 | too few | 0 | — |
-| `deps-patch` | cloud-native-ref | 1 of 2 | too few | 6 | 39.3% |
+| `deps-patch` | cloud-native-ref | 1 of 2 | too few | 10 | 25.9% |
 | `deps-minor` | cloud-native-ref | 3 of 3 | too few | 5 | 45.1% |
 
 These are weak numbers. They are published as they are ([decision 6](#decisions)).
@@ -85,8 +85,9 @@ The 29 missing verdicts have three causes:
 | Merges | Cause |
 |---|---|
 | 10 `docs` | The catalog's `docs` policy declares no `monitor`, so nothing watches them. `docs-links` and `deps-patch` in the catalog declare none either |
-| 15 `deps-patch` and `deps-minor` | Their policies declare one. The likely cause is that the watch was lost: its state lives on the `Task`, in the cluster, and today's rule never looks back (`monitorDue`: "Declaring a monitor never back-fills history"). Not confirmed: no log was read |
-| 4 `deps-patch` | Renovate merged them with no gate decision on that commit. The monitor leaves those out on purpose, and so does the recovery |
+| 19 `deps-patch` and `deps-minor` | Their policies declare one. The likely cause is that the watch was lost: its state lives on the `Task`, in the cluster, and today's rule never looks back (`monitorDue`: "Declaring a monitor never back-fills history"). Not confirmed: no log was read |
+
+Four of the `deps-patch` merges (cloud-native-ref 2570, 2582, 2653, 2662) carry no decision record: the gate judged the merged commit in the older would-arm comment, which counts. A merge Renovate makes of a commit the gate never judged, in either form, is left out: the monitor skips it on purpose, and so does the recovery.
 
 Adding a `monitor` to the catalog's policies would fix only future merges, and would cost the past ones: it changes the policy's hash, and an agreement earned under a hash the factory no longer knows stops counting (`ShadowUnder`). The recovery covers these types as they are.
 
@@ -101,7 +102,7 @@ flowchart LR
 
 | Rule | Detail |
 |---|---|
-| Who runs it | The leader, on owned repositories only, one merge per repository every 10 minutes. 25 merges take about four hours |
+| Who runs it | The leader, on owned repositories only, one merge per repository every 10 minutes. 29 merges take at most five hours |
 | Which merges | Labelled `factory/merged:<type>` or `factory/auto-merged:<type>`, inside the evidence's 180 days, whose window ended at least 24 hours ago, with no `event=monitor-<n> verdict=` comment. The day of grace leaves a live watch the time to post its own |
 | Which policy | The one bound now, for its window. A type with no `monitor` is read over 7 days, the window the evidence already matures it on. A type no longer bound is skipped |
 | What it reads | Main's CI on the merge commit, and later pull requests that rewrite its lines, by the monitor's own functions |
@@ -179,7 +180,7 @@ This does not reopen decision 9 of [2026-11-26](2026-11-26-merge-policy-correctn
 
 1. On the recorded data of 2026-12-23, `docs` on ai-native-ref reads 9 agreements, and `deps-patch` on cloud-native-ref 1 agreed and 1 not.
 2. A Renovate merge changes no agreement count, in the gate or on the page.
-3. After one day of a running factory, no merge of a bound type older than its window plus a day lacks a verdict comment, except Renovate's merges of a commit the gate never judged.
+3. After one day of a running factory, no merge of a bound type older than its window plus a day lacks a verdict comment, except Renovate's merges of a commit the gate never judged, neither in a decision record nor in an older would-arm comment.
 4. No promotion becomes possible that was refused before, except through approvals of the exact commit that were not counted.
 5. The Public record page shows no percentage for fewer than 5 decisions.
 6. Changing the result of any known-bad case fails `task check`.
