@@ -660,8 +660,9 @@ a maintainer and never stale-closes Renovate's pull request, which would fight R
 for any class, the pull requests merged at the head a would-arm comment judged
 (`merged_unchanged`) against those merged after a push (`changed`). `--author` is who opened the
 pull requests and defaults to `app/ogenki-agents`. For an adopted class, `merged_unchanged`
-includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory does
-not count those toward going live: it counts only what a maintainer merged. For a policy that
+includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory counts
+toward going live what a maintainer merged, and what the merger App, on that approval, or Renovate
+merged after a maintainer approved that exact commit. For a policy that
 declares `monitor`, `--outcomes` shows what became of the merges it watched, and a bad one blocks
 promotion, whoever merged. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
 not watched.
@@ -808,8 +809,9 @@ With `policyManagement.stage: manage` (the default; merge policy stage 6), the *
 class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
 [tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
 on the script's fixtures) with two differences: a decision is clean only when a maintainer merged the
-pull request themselves, where the script counts every merge at the judged head but the merger App's,
-and it counts only when it was recorded under the class as it is now or a tighter one. It is
+pull request, or approved that exact commit before the merger App (on that approval) or a bot that
+opened it merged it, where the script counts every merge at the judged head but those the merger App
+made alone, and it counts only when it was recorded under the class as it is now or a tighter one. It is
 read through the repository's App connection over the last 180 days and
 cached 10 minutes. The page never waits on it: the policy file and the default branch are read on
 the request, the evidence off it.
@@ -826,7 +828,7 @@ Each class's evidence:
 
 | Field | Source |
 |---|---|
-| clean | Shadow decisions a maintainer merged unchanged at the head their would-arm comment judged |
+| clean | Shadow decisions merged unchanged at the head their would-arm comment judged: merged by a maintainer, or approved by one at that commit before the merger App or a bot merged it |
 | bad | Mature, conclusive merges of the class reverted (not a drill), followed up or regressed |
 | immature, pending | Merges younger than the class's `followUpWindow`; mature ones with no verdict yet |
 | bound, ladder | Clopper-Pearson 95% upper bound on bad; the 29/46/61 widening steps, reported only |

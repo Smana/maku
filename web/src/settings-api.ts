@@ -84,9 +84,10 @@ export const LADDER_LEGEND = "29 / 46 / 61 quiet merges in a row prove a wrong-c
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-// cleanCount is the agreed decisions (the wire's clean: shadow decisions a maintainer merged
-// unchanged) against the minimum: "3 of 5" below it, and past it the count with what was needed,
-// since "9 of 5" reads as a fraction (#629). short is the table cell's form.
+// cleanCount is the agreed decisions (the wire's clean: shadow decisions merged unchanged, by a
+// maintainer or after one approved that exact commit) against the minimum: "3 of 5" below it, and
+// past it the count with what was needed, since "9 of 5" reads as a fraction (#629). short is the
+// table cell's form.
 export function cleanCount(e: Pick<Evidence, "clean" | "minimum">, short = false): string {
   if (e.clean >= e.minimum) return short ? `${e.clean} (${e.minimum} needed)` : `${e.clean} agreed (${e.minimum} needed)`;
   return short ? `${e.clean}/${e.minimum}` : `${e.clean} of ${e.minimum} agreed`;
@@ -103,7 +104,7 @@ export function worstCase(r: Rate, word: string): string {
 // trackRecordParts is a class's evidence in words, each with the explanation shown on hover.
 export function trackRecordParts(e: Evidence): { text: string; title: string }[] {
   const parts = [
-    { text: cleanCount(e), title: "Agreed decisions: shadow decisions a maintainer merged unchanged, toward the minimum needed to promote." },
+    { text: cleanCount(e), title: "Agreed decisions: shadow decisions merged unchanged, by a maintainer or after one approved that exact commit, toward the minimum needed to promote." },
     { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges of this policy that were reverted, followed up or regressed. One blocks promotion until a maintainer explains it." },
   ];
   if (e.immature > 0) parts.push({ text: `${e.immature} awaiting outcome`, title: "Merged, but still inside the monitor window: they neither count nor block yet." });

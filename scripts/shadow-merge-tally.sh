@@ -31,8 +31,10 @@
 # An adopted class's are Renovate's: scripts/shadow-merge-tally.sh --class deps-patch --author app/renovate.
 # Its would-arm comments (WouldArmAdopted) carry the same head= marker, so the count is the same.
 # For an adopted class merged_unchanged includes Renovate's own automerge of the judged head, which is
-# nobody's judgement. The factory counts only what a maintainer merged toward going live. --outcomes
-# reads what became of the merges, which the factory watches only for a policy that declares monitor.
+# nobody's judgement. The factory counts toward going live what a maintainer merged, and what the
+# merger App, on that approval, or Renovate merged after a maintainer approved that exact commit.
+# --outcomes reads what became of the merges, which the factory watches only for a policy that
+# declares monitor.
 #
 #   scripts/shadow-merge-tally.sh --class dead-links --outcomes --since 2026-08-01 [--window 168h] [--budget 0.10]
 #

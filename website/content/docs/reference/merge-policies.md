@@ -841,7 +841,7 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 
 | Blocker | Clears when |
 |---|---|
-| `below_minimum` | At least the policy's minimum shadow decisions a maintainer merged unchanged at the head the decision judged: `5` at `evidence: low`, `20` at `standard` (the default) |
+| `below_minimum` | At least the policy's minimum shadow decisions merged unchanged at the head the decision judged, by a maintainer or, after a maintainer approved that commit, by the merger App or a bot: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `bad_outcome` | No mature, conclusive merge of the policy was reverted (other than a drill), followed up or regressed |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
 
