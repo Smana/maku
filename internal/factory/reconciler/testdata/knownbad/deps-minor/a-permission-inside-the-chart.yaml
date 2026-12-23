@@ -1,8 +1,11 @@
 policy: deps-minor
-why: A minor release whose chart adds a permission. The version is the only line that changes.
-want: gets_through
-link: https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-23-rendered-update-proof-design.md
+why: A minor release whose chart adds a permission. Judged with the rendered proof a live policy needs.
+want: refused
+reason: "`ClusterRole demo` (`rules[]`)"
 files:
   - path: apps/demo/release.yaml
     base: "version: 1.4.1\n"
     head: "version: 1.5.0\n"
+proof:
+  changes:
+    - {object: rbac.authorization.k8s.io/v1/ClusterRole/-/demo, op: changed, field: "rules[]"}

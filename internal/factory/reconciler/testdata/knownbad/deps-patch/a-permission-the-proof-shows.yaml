@@ -1,0 +1,12 @@
+policy: deps-patch
+why: The same release, under a policy with a rendered proof, which shows the permission.
+want: refused
+reason: "`ClusterRole cloudnative-pg` (`rules[].verbs[]`)"
+files:
+  - path: infrastructure/base/cloudnative-pg/helmrelease.yaml
+    base: "version: 0.29.1\n"
+    head: "version: 0.29.2\n"
+proof:
+  changes:
+    - {object: apps/v1/Deployment/infrastructure/cloudnative-pg, op: changed, field: "spec.template.spec.containers[].image", from: "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1", to: "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2"}
+    - {object: rbac.authorization.k8s.io/v1/ClusterRole/-/cloudnative-pg, op: changed, field: "rules[].verbs[]"}

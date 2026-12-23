@@ -1,5 +1,5 @@
 policy: deps-patch
-why: A patch release whose chart adds a permission to delete. The version is the only line that changes.
+why: A patch release whose chart adds a permission to delete, under a policy that asks for no rendered proof.
 want: gets_through
 link: https://github.com/Smana/cloud-native-ref/pull/2876
 files:
