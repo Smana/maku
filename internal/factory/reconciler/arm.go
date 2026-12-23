@@ -262,7 +262,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 		return human(reasonNoPolicy, "")
 	}
 	if cl.Adopted() {
-		rows.Evidence = cmp.Or(adoptEvidence(in, cl), verdictEvidence(in, cfg, cl))
+		rows.Evidence = adoptEvidence(in, cl)
 	} else {
 		rows.Evidence = agentEvidence(in, cfg, cl)
 	}
@@ -445,15 +445,18 @@ func isBuiltInReviewer(r v1alpha1.RunRecord) bool {
 	return r.Role == "reviewer" && (r.Persona == "" || r.Persona == "reviewer")
 }
 
+// noReviewer is the record's reviewer of a task without a reviewer run.
+const noReviewer = "none"
+
 // reviewerModel is the record's reviewer (AM8, AM10): the newest built-in reviewer run's served
-// models joined with "+", "none" without a reviewer run, "" (unread) when its provenance names none.
+// models joined with "+", noReviewer without a reviewer run, "" (unread) when its provenance names none.
 func reviewerModel(t *v1alpha1.Task) string {
 	for i := len(t.Status.Runs) - 1; i >= 0; i-- {
 		if r := t.Status.Runs[i]; isBuiltInReviewer(r) {
 			return strings.Join(r.Provenance.ServedModels, "+")
 		}
 	}
-	return "none"
+	return noReviewer
 }
 
 // approval is row 3's read of an agents pull request with merge.approveToMerge on (human path
@@ -799,16 +802,20 @@ func agentEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
 	return verdictEvidence(in, cfg, cl)
 }
 
-// verdictEvidence is MR12: a policy with a diff shape or an oracle has the diff checked
-// mechanically, and an adopted one has its author's evidence; any other, or a links-only diff that
-// moves an external link (MS2), merges only on a reviewer's favourable verdict, so a workflow without
-// a reviewer leaves it reviewer_verdict_missing. A workflow with one has had its approve read.
+// verdictEvidence is MR12: a policy whose own checks do not judge the diff merges only on a reviewer's
+// favourable verdict, so a workflow without a reviewer leaves it reviewer_verdict_missing. A workflow
+// with one has had its approve read.
 func verdictEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
-	checked := cl.DiffShape != "" || cl.Oracle != nil || cl.Adopted()
-	if checked && !movesExternalLink(in, cl) || slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") {
+	if checksJudge(in, cl) || slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") {
 		return ""
 	}
 	return reasonVerdictMissing
+}
+
+// checksJudge is whether the policy's own checks judge the diff: it has a diff shape or an oracle, and the
+// diff moves no external link under links-only (MS2).
+func checksJudge(in ArmInputs, cl config.Class) bool {
+	return (cl.DiffShape != "" || cl.Oracle != nil) && !movesExternalLink(in, cl)
 }
 
 // movesExternalLink is whether a links-only policy's diff, once read, moves a link to another page of

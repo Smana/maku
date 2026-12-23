@@ -16,6 +16,11 @@ func TestDecideRecordedPolicy(t *testing.T) {
 		Head:  map[string]string{"docs/a.md": "[x](new.md)"},
 		Files: []forge.FileStat{{Path: "docs/a.md", Status: "modified", Additions: 1, Deletions: 1}},
 	}
+	externalDiff := forge.Diff{
+		Base:  map[string]string{"docs/a.md": "[x](https://example.com/old)"},
+		Head:  map[string]string{"docs/a.md": "[x](https://example.com/new)"},
+		Files: docDiff.Files,
+	}
 	for name, tc := range map[string]struct {
 		rows        decision.Rows
 		diff        forge.Diff
@@ -78,6 +83,40 @@ func TestDecideRecordedPolicy(t *testing.T) {
 			diff: docDiff, class: "docs-links",
 			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
 			wantVerdict: "arm", wantReason: "",
+		},
+		"an external link no reviewer read": {
+			rows: decision.Rows{Reviewer: "none"},
+			diff: externalDiff, class: "docs-links",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "human", wantReason: "reviewer_verdict_missing",
+		},
+		"an external link no reviewer read, paused": {
+			rows: decision.Rows{Reviewer: "none", Paused: true, Gated: true},
+			diff: externalDiff, class: "docs-links",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "human", wantReason: "reviewer_verdict_missing",
+		},
+		"an external link a reviewer read": {
+			rows: decision.Rows{Reviewer: "glm-5.3"},
+			diff: externalDiff, class: "docs-links",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "arm", wantReason: "",
+		},
+		"a relative link no reviewer read": {
+			rows: decision.Rows{Reviewer: "none"},
+			diff: docDiff, class: "docs-links",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "arm", wantReason: "",
+		},
+		"prose no reviewer read": {
+			rows: decision.Rows{Reviewer: "none"},
+			diff: docDiff, class: "docs", cl: &config.Class{Shadow: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "human", wantReason: "reviewer_verdict_missing",
+		},
+		"a refusal before the reviewer's": {
+			rows: decision.Rows{Reviewer: "none"},
+			diff: docDiff, class: "docs", cl: &config.Class{Live: true, AllowedFiles: []string{"^guides/.*$"}},
+			wantVerdict: "human", wantReason: "file_not_allowed",
 		},
 		"holdout check red refuses": {
 			diff:        docDiff,

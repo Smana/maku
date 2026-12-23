@@ -184,24 +184,6 @@ func TestAnExternalRetargetNeedsAReviewer(t *testing.T) {
 	}
 }
 
-// An adopted pull request has no reviewer run, so an adopted links-only policy never merges one.
-func TestAnAdoptedExternalRetargetIsAHumans(t *testing.T) {
-	cl := config.Class{Live: true, DiffShape: "links-only", Author: &config.Author{Adopt: &config.Adopt{Logins: []string{bot}, Branches: []string{"^links/"}}}}
-	in := selectInputs()
-	in.Cfg.Repositories[0].Classes = map[string]config.Class{"bot-links": cl}
-	in.Task = armTask("bot-links", "", "")
-	in.PR.Author, in.PR.HeadRef = bot, "links/fix"
-	in.Adoption = Adoption{Read: true, CommitAuthors: []string{bot}, Pushed: pushFactory}
-	in.Files = changed("[x](https://example.com/old)", "[x](https://example.com/new)")
-	if d := DecideArm(in); d.Verdict != "human" || d.Reason != reasonVerdictMissing {
-		t.Fatalf("%s:%s, want human:%s", d.Verdict, d.Reason, reasonVerdictMissing)
-	}
-	in.Files = changed("[x](old.md)", "[x](new.md)")
-	if d := DecideArm(in); d.Verdict != "arm" {
-		t.Fatalf("a relative move needs no reviewer: %s:%s", d.Verdict, d.Reason)
-	}
-}
-
 // shadowOnly puts the policy name in shadow.
 func shadowOnly(in *ArmInputs, name string) {
 	cl := in.Cfg.Repositories[0].Classes[name]
