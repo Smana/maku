@@ -840,6 +840,22 @@ func TestARejectedPlansPartsAreDropped(t *testing.T) {
 	}
 }
 
+// The release before this rule left the count at the limit as it was, and the decision that reached it on record.
+// The plan a retry brings is a round of its own, so the API and the CLI can answer it.
+func TestAPlanAfterAnOlderReleasesLimitIsANewRound(t *testing.T) {
+	g, tk := planGateRig(t, "alice")
+	tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 3), rid(0), nil)
+	setStatus(t, g, tk.Name, func(tk *v1alpha1.Task) {
+		tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, ReasonPlanRevisionLimit
+		tk.Status.Plan = &v1alpha1.PlanGateStatus{State: PlanEscalated, Revisions: 1} // the last decision's round
+	})
+	appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdRetry, At: now.Add(time.Minute)})
+	tk = endScoperReady(g, t, g.reconcile(t, tk.Name, 2), rid(1), nil)
+	if tk.Status.Reason != ReasonPlanReview || tk.Status.Plan.Revisions != 2 {
+		t.Fatalf("%s/%s, plan %+v: want round 2", tk.Status.Phase, tk.Status.Reason, tk.Status.Plan)
+	}
+}
+
 // A skip sent while a plan is under review is answered at once and never held: the review's own answers decide,
 // so rejecting every plan up to the limit starts no code.
 func TestAPlanSkipDuringAReviewIsAnsweredNotHeld(t *testing.T) {

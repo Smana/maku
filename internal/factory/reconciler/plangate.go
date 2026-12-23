@@ -179,6 +179,9 @@ func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v
 	var revisions int32
 	if t.Status.Plan != nil {
 		revisions = t.Status.Plan.Revisions
+		if t.Status.Plan.State == PlanEscalated && revisions%(maxPlanRevisions+1) != 0 {
+			revisions++ // v0.64.1 and older did not count the answer that reached the limit: this plan is a new round
+		}
 	}
 	t.Status.Plan = &v1alpha1.PlanGateStatus{
 		State:     PlanProposed,
