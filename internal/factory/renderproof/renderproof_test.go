@@ -88,6 +88,15 @@ func TestParseRefusesWhatItCannotTrust(t *testing.T) {
 		"base equal to head":             {raw(t, Report{Version: 1, Head: head, Base: head}), "same commit"},
 		"invalid UTF-8":                  {doc(`"changes":[]`, "\"unseen\":[\"a\xff\"]"), "UTF-8"},
 		"five slashes":                   {raw(t, Report{Version: 1, Head: head, Base: base, Changes: []Change{{Object: "a/v1/K/n/x/y", Op: OpAdded}}}), "names no object"},
+		"a lone surrogate in an object":  {doc(`"changes":[{"object":"v1/A/b/c\ud800","op":"added"}]`, `"unseen":[]`), "undecodable"},
+		"a lone surrogate in a field":    {doc(`"changes":[{"object":"v1/A/b/c","op":"changed","field":"x\ud800"}]`, `"unseen":[]`), "undecodable"},
+		"a lone surrogate in from":       {doc(`"changes":[{"object":"v1/A/b/c","op":"changed","field":"x.image","from":"a/b\ud800:1","to":"a/b:2"}]`, `"unseen":[]`), "undecodable"},
+		"a lone surrogate in to":         {doc(`"changes":[{"object":"v1/A/b/c","op":"changed","field":"x.image","from":"a/b:1","to":"a/b\ud801:2"}]`, `"unseen":[]`), "undecodable"},
+		"a lone surrogate in unseen":     {doc(`"changes":[]`, `"unseen":["a\udfff"]`), "undecodable"},
+		"a replacement character":        {doc(`"changes":[]`, "\"unseen\":[\"a\ufffd\"]"), "undecodable"},
+		"a lone surrogate in head":       {[]byte(`{"version":1,"head":"\ud800","base":"` + base + `","truncated":false,"changes":[],"unseen":[]}`), "undecodable"},
+		"a lone surrogate in base":       {[]byte(`{"version":1,"head":"` + head + `","base":"\ud800","truncated":false,"changes":[],"unseen":[]}`), "undecodable"},
+		"a lone surrogate in a key":      {doc(`"changes":[]`, `"unseen\ud800":[]`), "unknown field"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Parse(c.raw, head); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -239,5 +248,38 @@ func TestInertIsNeverEmpty(t *testing.T) {
 func TestDetailOfAnUnknownWord(t *testing.T) {
 	if got, want := Judge(Report{}, "all").Detail(), "the policy's proof allows a word Maku does not know"; got != want {
 		t.Errorf("Detail = %q, want %q", got, want)
+	}
+}
+
+// The script names what it can and ends with "and N more": Detail's figure counts those N.
+func TestDetailCountsWhatTheScriptDidNotName(t *testing.T) {
+	sources := func(n int, last string) []string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf("v1/GitRepository/a/s%d", i))
+		}
+		return append(out, last)
+	}
+	for name, c := range map[string]struct {
+		unseen []string
+		suffix string
+	}{
+		"added to the ones cut here": {sources(7, "and 12 more"), "`GitRepository s4` and 14 more"},
+		"none cut here":              {sources(2, "and 12 more"), "`GitRepository s1` and 12 more"},
+		"no number":                  {sources(7, "and many more"), "`GitRepository s4` and more"},
+		"a negative number":          {sources(7, "and -3 more"), "`GitRepository s4` and more"},
+		"zero":                       {sources(2, "and 0 more"), "`GitRepository s1` and more"},
+		"a number past the bound":    {sources(2, "and 1000001 more"), "`GitRepository s1` and more"},
+		"a number past an int":       {sources(2, "and 99999999999999999999 more"), "`GitRepository s1` and more"},
+		"not the last entry":         {[]string{"and 12 more", "v1/GitRepository/a/b"}, "`and 12 more`, `GitRepository b`"},
+		"the only entry":             {[]string{"and 12 more"}, "behind `and 12 more`"},
+		"an object that reads alike": {sources(1, "v1/and/a/3 more"), "`GitRepository s0`, `and 3 more`"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := Judge(Report{Unseen: c.unseen}, config.ProofAllowVersions).Detail()
+			if !strings.HasSuffix(got, c.suffix) {
+				t.Fatalf("Detail = %q, want it to end %q", got, c.suffix)
+			}
+		})
 	}
 }

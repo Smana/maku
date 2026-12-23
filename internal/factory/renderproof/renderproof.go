@@ -14,6 +14,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -99,6 +100,9 @@ func Parse(raw []byte, head string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if undecodable(r) {
+		return Report{}, errors.New("renderproof: undecodable text")
+	}
 	switch {
 	case r.Version != 1:
 		return Report{}, fmt.Errorf("renderproof: version %d is not 1", r.Version)
@@ -130,6 +134,16 @@ func Parse(raw []byte, head string) (Report, error) {
 		}
 	}
 	return r, nil
+}
+
+// undecodable reports whether a string of r holds U+FFFD. encoding/json writes it for an escaped
+// lone surrogate, which would make two different names equal. A key that holds it is unknown.
+func undecodable(r Report) bool {
+	all := append([]string{r.Head, r.Base}, r.Unseen...)
+	for _, c := range r.Changes {
+		all = append(all, c.Object, c.Op, c.Field, c.From, c.To)
+	}
+	return slices.ContainsFunc(all, func(s string) bool { return strings.ContainsRune(s, utf8.RuneError) })
 }
 
 // decode reads the one JSON object of a report token by token: encoding/json alone keeps the last
@@ -237,6 +251,8 @@ type Verdict struct {
 	Reason  string
 	Objects int
 	Refused []string
+	// unnamed counts the unseen sources the report only counted, -1 when its count cannot be read.
+	unnamed int
 }
 
 // Judge holds r to allow (config.ProofAllowNone or ProofAllowVersions). Any other word refuses,
@@ -269,7 +285,9 @@ func Judge(r Report, allow string) Verdict {
 	}
 	if len(r.Unseen) > 0 || allow == config.ProofAllowVersions && len(r.Changes) == 0 {
 		v.Reason = ReasonUnseen
-		for _, s := range r.Unseen {
+		sources, unnamed := countUnnamed(r.Unseen)
+		v.unnamed = unnamed
+		for _, s := range sources {
 			v.Refused = append(v.Refused, "`"+Inert(short(s))+"`")
 		}
 		return v
@@ -287,6 +305,30 @@ func Judge(r Report, allow string) Verdict {
 		v.Refused = append(v.Refused, "`"+Inert(short(o))+"` ("+what+")")
 	}
 	return v
+}
+
+// moreRE is the entry the script ends unseen with when it names no more sources. An object holds
+// slashes, so none reads like it.
+var moreRE = regexp.MustCompile(`^and ([^/]*) more$`)
+
+// maxUnnamed is the largest count read from that entry.
+const maxUnnamed = 1_000_000
+
+// countUnnamed splits unseen into the sources it names and the number it only counts: -1 when that
+// entry's figure is not one from 1 to maxUnnamed. An entry alone is kept as a name.
+func countUnnamed(unseen []string) ([]string, int) {
+	if len(unseen) < 2 {
+		return unseen, 0
+	}
+	m := moreRE.FindStringSubmatch(unseen[len(unseen)-1])
+	if m == nil {
+		return unseen, 0
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 1 || n > maxUnnamed {
+		n = -1
+	}
+	return unseen[:len(unseen)-1], n
 }
 
 func known(allow string) bool {
@@ -423,11 +465,11 @@ func (v Verdict) Detail() string {
 	case v.Reason == ReasonUnseen && len(v.Refused) == 0:
 		return "the rendered manifests show nothing of this update"
 	case v.Reason == ReasonUnseen:
-		return "the render cannot see behind " + named(v.Refused)
+		return "the render cannot see behind " + named(v.Refused, v.unnamed)
 	case v.Reason == ReasonFields && v.Allow == config.ProofAllowVersions:
-		return "the rendered manifests change more than versions: " + named(v.Refused)
+		return "the rendered manifests change more than versions: " + named(v.Refused, 0)
 	case v.Reason == ReasonFields:
-		return "the rendered manifests are not identical: " + named(v.Refused)
+		return "the rendered manifests are not identical: " + named(v.Refused, 0)
 	case v.Objects == 0:
 		return "rendered manifests: nothing changed"
 	case v.Objects == 1:
@@ -436,9 +478,16 @@ func (v Verdict) Detail() string {
 	return fmt.Sprintf("rendered manifests: %d objects changed, versions only", v.Objects)
 }
 
-func named(list []string) string {
-	if n := len(list) - maxNamed; n > 0 {
-		return strings.Join(list[:maxNamed], ", ") + fmt.Sprintf(" and %d more", n)
+// named joins the first names of list and counts the rest: those past maxNamed and the unnamed
+// ones. With unnamed -1 it gives no figure rather than one that is too low.
+func named(list []string, unnamed int) string {
+	cut := max(len(list)-maxNamed, 0)
+	out := strings.Join(list[:len(list)-cut], ", ")
+	switch {
+	case unnamed < 0:
+		return out + " and more"
+	case cut+unnamed > 0:
+		return out + fmt.Sprintf(" and %d more", cut+unnamed)
 	}
-	return strings.Join(list, ", ")
+	return out
 }
