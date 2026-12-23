@@ -151,6 +151,25 @@ func TestABuriedRemovalHidesNothingFromTheBreaker(t *testing.T) {
 	}
 }
 
+type shortComments struct{ TaskForge }
+
+func (s shortComments) Record(ctx context.Context, n int) (evidence.PR, error) {
+	p, err := s.TaskForge.Record(ctx, n)
+	p.Comments, p.CommentsCut = nil, true
+	return p, err
+}
+
+// More comments than are read may hold the factory's word of a follow-up: it counts against the policy.
+func TestUnreadCommentsHideNoFollowUpFromTheBreaker(t *testing.T) {
+	g := declaredRig(t)
+	followUpBreaker(g)
+	g.f.SetPR(forge.PR{Number: 40, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{MergedLabel("dead-links")}})
+	g.r.Forge = shortComments{g.r.Forge}
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "class_paused" {
+		t.Fatalf("%s %s, want paused", tk.Status.Phase, tk.Status.Reason)
+	}
+}
+
 func followUpBreaker(g *rig) {
 	g.r.Cfg.Current().Repositories[0].Merge.Breaker = config.Breaker{Window: 10, MaxReverts: 1, MaxFollowUps: 1}
 }

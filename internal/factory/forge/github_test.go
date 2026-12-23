@@ -788,7 +788,7 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			_ = json.NewEncoder(w).Encode(cs)
 			return
 		}
-		total := map[string]int{"7": 1, "9": 130, "10": 180, "11": 60, "13": 2}[r.PathValue("n")]
+		total := map[string]int{"7": 1, "9": 130, "10": 180, "11": 60, "13": 2, "19": 2001}[r.PathValue("n")]
 		q := r.URL.Query()
 		per, _ := strconv.Atoi(q.Get("per_page"))
 		page, _ := strconv.Atoi(q.Get("page"))

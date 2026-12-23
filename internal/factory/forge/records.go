@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/shurcooL/githubv4"
 
@@ -22,8 +23,8 @@ var ErrRecordsTruncated = evidence.ErrTruncated
 var ErrLabelsTruncated = errors.New("forge: a pull request has more labels than the evidence reads")
 
 // recordPages bounds the record reads: shadow-merge-tally.sh's --limit 500, in pages of 50 small
-// enough that the newest 50 comments of each stay a bounded answer. The newest comment decides every count, so
-// older ones are never needed.
+// enough that the newest 50 comments of each stay a bounded answer. The few pull requests with more have
+// them read apart (whole).
 const recordPages = 10
 
 type recordNode struct {
@@ -52,6 +53,7 @@ type pullRecord struct {
 			CreatedAt githubv4.DateTime
 			Body      string
 		}
+		PageInfo struct{ HasPreviousPage bool }
 	} `graphql:"comments(last: 50)"`
 	Reviews struct {
 		Nodes []struct {
@@ -177,9 +179,35 @@ func (g *GitHub) records(ctx context.Context, filter string) ([]evidence.PR, err
 	}
 	out := make([]evidence.PR, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, record(n))
+		pr, err := g.whole(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, pr)
 	}
 	return out, nil
+}
+
+// whole is n's record with every comment: anyone can write enough of them to push the factory's own past
+// the 50 a search returns. Past AllComments' bound it keeps those 50, and CommentsCut.
+func (g *GitHub) whole(ctx context.Context, n recordNode) (evidence.PR, error) {
+	pr := record(n)
+	if !n.PullRequest.Comments.PageInfo.HasPreviousPage {
+		return pr, nil
+	}
+	cs, err := g.AllComments(ctx, pr.Number)
+	if err != nil {
+		return evidence.PR{}, err
+	}
+	if len(cs) >= maxCommentPages*100 {
+		pr.CommentsCut = true
+		return pr, nil
+	}
+	pr.Comments = nil
+	for _, c := range slices.Backward(cs) {
+		pr.Comments = append(pr.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body})
+	}
+	return pr, nil
 }
 
 func record(n recordNode) evidence.PR {
@@ -260,7 +288,7 @@ func (g *GitHub) Record(ctx context.Context, number int) (evidence.PR, error) {
 	if n.PullRequest.Labels.PageInfo.HasNextPage {
 		return evidence.PR{}, ErrLabelsTruncated
 	}
-	return record(n), nil
+	return g.whole(ctx, n)
 }
 
 // RevertRecords are the pull requests that may be reverts, any state: see reverts.

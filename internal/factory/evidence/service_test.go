@@ -1123,6 +1123,7 @@ func TestABuriedRemovalBlocksThePromotion(t *testing.T) {
 		held         string // a label #40 still has
 		whole        bool   // every label change of #40 was read
 		cut          bool   // the merge's own were not, and its author is not the policy's any more
+		comments     bool   // its comments were not all read, and none read is a decision
 		want         []int
 	}{
 		"its follow-up's":                           {label: auto, state: "MERGED", want: []int{40}},
@@ -1132,6 +1133,9 @@ func TestABuriedRemovalBlocksThePromotion(t *testing.T) {
 		"a follow-up nobody merged":                 {label: auto, state: "OPEN"},
 		"a person's merge, which it makes no wrong": {label: merged, state: "MERGED"},
 		"its own, by an author no longer adopted":   {label: auto, state: "OPEN", cut: true, want: []int{100}},
+		"more comments than are read":               {label: auto, state: "OPEN", comments: true, want: []int{100}},
+		"the same, on a merge it may have judged":   {label: merged, state: "OPEN", comments: true, want: []int{100}},
+		"the same, by an author no longer adopted":  {label: auto, state: "OPEN", comments: true, cut: true, want: []int{100}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ps := cleanPRs(2)
@@ -1139,8 +1143,11 @@ func TestABuriedRemovalBlocksThePromotion(t *testing.T) {
 				ps[i].MergedAt, ps[i].Labels = now.Add(-24*time.Hour), []Label{{Name: tc.label}}
 				ps[i].LabelEvents = []LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: tc.label, At: now.Add(-24 * time.Hour)}}
 			}
-			ps[0].EventsCut = tc.cut
+			ps[0].EventsCut, ps[0].CommentsCut = tc.cut && !tc.comments, tc.comments
 			ps[0].Comments = append(ps[0].Comments, Comment{Author: Actor{Login: "ogenki-agent-factory[bot]"}, Body: "<!-- agent-factory scope=x event=follow-up-40 -->"})
+			if tc.comments {
+				ps[0].Comments = nil
+			}
 			later := PR{Number: 40, State: tc.state, EventsCut: !tc.whole}
 			if tc.state == "MERGED" {
 				later.MergedAt = now.Add(-2 * time.Hour)

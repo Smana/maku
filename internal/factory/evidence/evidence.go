@@ -64,6 +64,8 @@ type PR struct {
 	// requests for changes, are unread.
 	LabelEvents []LabelEvent `json:"-"`
 	EventsCut   bool         `json:"-"`
+	// CommentsCut: more comments than are read, so a decision or a follow-up may be missing.
+	CommentsCut bool `json:"-"`
 }
 
 func (p PR) merged() bool { return p.State == "" || p.State == stateMerged }
@@ -409,7 +411,7 @@ type ShadowTally struct {
 	Agreed []Agreement `json:"-"`
 	Wrong  []WrongCall `json:"-"`
 	// Unread are the pull requests this policy judged or merged, and the follow-ups of its merges, whose
-	// events are not all read.
+	// events or comments are not all read.
 	Unread []int `json:"-"`
 }
 
@@ -545,7 +547,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		}
 		seen[p.Number] = true
 		t.Wrong = append(t.Wrong, wrongCalls(p, class, l, rev, nil)...)
-		if p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0) {
+		if p.CommentsCut || p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0) {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		if !p.merged() {

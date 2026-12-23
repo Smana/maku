@@ -133,7 +133,7 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 			of = "#" + of
 		}
 		return "Maku cannot read who changed " + of + ", or what it said when it merged: it may hide a wrong call.",
-			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes blocks until 180 days after its merge.", true
+			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge.", true
 	case "Unchecked":
 		if r.UncheckedStaysShadow {
 			return "Nothing checks what these changes mean, so this policy cannot merge alone.",

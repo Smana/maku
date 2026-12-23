@@ -318,6 +318,7 @@ func (r *Reconciler) unlabelled(ctx context.Context, rc *config.Repository, m *M
 		return err
 	}
 	m.Regression = m.Regression || held
+	m.FollowUp = m.FollowUp || p.CommentsCut // an unread comment may name one
 	for _, later := range evidence.NarratedFollowUps(p, r.Cfg.Current().FactoryLogin) {
 		if m.FollowUp {
 			break

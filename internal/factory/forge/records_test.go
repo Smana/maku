@@ -4,6 +4,7 @@ package forge
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -191,6 +192,35 @@ func TestRecordsSayWhoChangedThem(t *testing.T) {
 			reqs := []evidence.Request{{Login: "Smana", Commit: "a31", SubmittedAt: day(1), Dismissed: true, DismissedBy: "someone"}}
 			if p := prs[0]; !slices.Equal(p.LabelEvents, evs) || !slices.Equal(p.Requests, reqs) || p.EventsCut != tc.cut {
 				t.Fatalf("%+v", p)
+			}
+		})
+	}
+}
+
+// A pull request with more comments than a search returns has the rest read, in order; one past that read's
+// bound keeps the newest and says so.
+func TestRecordsReadEveryComment(t *testing.T) {
+	for name, tc := range map[string]struct {
+		number, comments int
+		more             string
+		cut              bool
+	}{
+		"all in the search":  {9, 1, "false", false},
+		"the rest is read":   {9, 130, "true", false},
+		"more than are read": {19, 1, "true", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.records = func(string, any) string {
+				return fmt.Sprintf(`{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":%d,"state":"MERGED",`+
+					`"comments":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"createdAt":"2026-10-02T00:00:00Z","body":"new"}],"pageInfo":{"hasPreviousPage":%s}}}]}}}`, tc.number, tc.more)
+			}
+			prs, err := r.g.MergedRecords(t.Context(), "")
+			if err != nil || len(prs) != 1 || len(prs[0].Comments) != tc.comments || prs[0].CommentsCut != tc.cut {
+				t.Fatalf("%+v %v", prs, err)
+			}
+			if cs := prs[0].Comments; tc.comments > 1 && (cs[0].Body != "c1" || cs[129].Body != "c130") {
+				t.Fatalf("first %q, last %q", cs[0].Body, cs[129].Body)
 			}
 		})
 	}

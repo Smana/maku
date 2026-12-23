@@ -1225,13 +1225,13 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 	return Evaluate(sh, out, reverts, repo, c.minimum, drilled, now), nil
 }
 
-// hidden are the pull requests whose unread label changes may hide a wrong call of class's merge p: p
+// hidden are the pull requests whose unread label changes or comments may hide a wrong call of class's merge p: p
 // itself, and the follow-ups the factory's comments name, each read by followUp. Only a merge the policy
 // made alone has one to hide. summarise in scripts/public-record.py says the same.
 func hidden(p PR, class, factory string, followUp func(number int) (PR, error)) ([]int, error) {
 	alone := p.labelled(labelAutoMerged + class)
 	var out []int
-	if alone && p.EventsCut {
+	if alone && (p.EventsCut || p.CommentsCut) {
 		out = append(out, p.Number)
 	}
 	for _, later := range NarratedFollowUps(p, factory) {
