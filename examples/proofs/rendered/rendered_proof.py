@@ -40,6 +40,7 @@ import yaml
 MAX_BYTES, MAX_CHANGES, MAX_UNSEEN, MAX_TEXT = 1 << 20, 2000, 200, 1024  # Maku's own bounds
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}")
 VERSION_LABELS = {"app.kubernetes.io/version", "helm.sh/chart", "chart", "version"}
+TEMPLATE_VERSION_LABELS = {"app.kubernetes.io/version", "helm.sh/chart"}  # a Service may select the other two
 VERSION_LABEL = re.compile(
     r"(|spec\.template\.|spec\.jobTemplate\.|spec\.jobTemplate\.spec\.template\.)metadata\.labels\[([^\]]+)\]")
 PLAIN_KEY = re.compile(r"[A-Za-z0-9_-]+")
@@ -246,16 +247,19 @@ def differences(old, new, path=""):
     yield (path + "[]" if isinstance(old, list) or isinstance(new, list) else path or "."), old, new
 
 
-def allowable(kind, path):
+def allowable(doc, path):
     """The fields whose values Maku's gate reads (versions): no other value leaves this script."""
+    kind, api = doc["kind"], doc.get("apiVersion", "")
     label = VERSION_LABEL.fullmatch(path)
     if kind == "SecretList":
         return False
     if kind == "Secret":
         return bool(label and label.group(1) == "" and label.group(2) in VERSION_LABELS)
-    return (path.rsplit(".", 1)[-1] == "image" or bool(label and label.group(2) in VERSION_LABELS)
-            or kind == "HelmRelease" and path == "spec.chart.spec.version"
-            or kind == "OCIRepository" and path in ("spec.ref.tag", "spec.ref.digest"))
+    return (path.rsplit(".", 1)[-1] == "image"
+            or bool(label and label.group(2) in (TEMPLATE_VERSION_LABELS if label.group(1) else VERSION_LABELS))
+            or kind == "HelmRelease" and api.startswith("helm.toolkit.fluxcd.io/") and path == "spec.chart.spec.version"
+            or kind == "OCIRepository" and api.startswith("source.toolkit.fluxcd.io/")
+            and path in ("spec.ref.tag", "spec.ref.digest"))
 
 
 def compare(base, head):
@@ -273,7 +277,7 @@ def compare(base, head):
                 continue
             for path, before, after in differences(a, b):
                 change = {"object": key, "op": "changed", "field": path}
-                if allowable(a["kind"], path) and isinstance(before, str) and isinstance(after, str):
+                if allowable(a, path) and isinstance(before, str) and isinstance(after, str):
                     change.update({"from": before, "to": after})
                 if text(change) not in seen:
                     seen.add(text(change))

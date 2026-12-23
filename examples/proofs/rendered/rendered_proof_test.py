@@ -230,6 +230,31 @@ class RenderedProof(unittest.TestCase):
         doc = "apiVersion: v1\nkind: X\nmetadata: {name: x}\na: &m {k: 1}\nb: &n {<<: *m, k: %s}\nc: {<<: *n}"
         self.assertEqual(len(self.differ(doc % 2, doc % 3)), 2)
 
+    def carried(self, head, field_text):
+        """The paths of a change that carry their values."""
+        doc = head + "\nmetadata: {name: x}\n" + field_text
+        report = self.sides({"o.yaml": doc.replace("@", "1")}, {"o.yaml": doc.replace("@", "2")})
+        return [(c["field"], "from" in c) for c in report["changes"]]
+
+    def test_a_pod_templates_bare_labels_may_be_selected(self):
+        for prefix, body in (("spec.template.", "spec: {template: {metadata: {labels: {%s: '@'}}}}"),
+                             ("spec.jobTemplate.", "spec: {jobTemplate: {metadata: {labels: {%s: '@'}}}}"),
+                             ("spec.jobTemplate.spec.template.", "spec: {jobTemplate: {spec: {template: {metadata: {labels: {%s: '@'}}}}}}")):
+            for label, allowed in (("version", False), ("chart", False), ("app.kubernetes.io/version", True), ("helm.sh/chart", True)):
+                self.assertEqual(self.carried("apiVersion: apps/v1\nkind: X", body % label),
+                                 [(f"{prefix}metadata.labels[{label}]", allowed)])
+        for label in ("version", "chart"):
+            self.assertEqual(self.run_on(*(f"apiVersion: v1\nkind: X\nmetadata: {{name: x, labels: {{{label}: '{v}'}}}}" for v in "12"))[1]
+                             ["changes"][0]["from"], "1")
+
+    def test_a_source_is_known_by_its_api_group(self):
+        for api, kind, body, allowed in (
+                ("helm.toolkit.fluxcd.io/v2", "HelmRelease", "spec: {chart: {spec: {version: '@'}}}", True),
+                ("x.io/v1", "HelmRelease", "spec: {chart: {spec: {version: '@'}}}", False),
+                ("source.toolkit.fluxcd.io/v1", "OCIRepository", "spec: {ref: {tag: '@'}}", True),
+                ("x.io/v1", "OCIRepository", "spec: {ref: {tag: '@'}}", False)):
+            self.assertEqual([c for _, c in self.carried(f"apiVersion: {api}\nkind: {kind}", body)], [allowed], (api, kind))
+
     def test_the_command_reads_the_changed_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("base", "head"):
