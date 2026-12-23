@@ -4,7 +4,7 @@
 # only the factory App's comments are read, a bot's own merge or approval and an approval of an older commit
 # are nobody's agreement, a merge Maku made of a commit a person had already approved is not one without a person,
 # a merge GitHub names nobody for stops it unless a person approved it, a drill is
-# never an earned merge, an unpriced task stays unpriced, a private repository stops it, and a second run in
+# never an earned merge, an unpriced task stays unpriced, a workflow with fewer than ten tasks has a count and no figure, a private repository stops it, and a second run in
 # the same month replaces the entry.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -191,7 +191,30 @@ jq '[.[] | select(.id != 4 and .id != 5)]' "$tmp/comments.json" > "$tmp/c2.json"
 collect 2026-11-03
 expect "$(get '.months[0].cost | [.median_finished_usd, .spent_usd, .unfinished_share]')" '[null,null,null]' "no price is not zero"
 
-if PRIVATE=true collect 2026-11-04; then echo "FAIL: a private repository was read" >&2; exit 1; fi
+# status WORKFLOW PR: the factory's status comment, the only place that names a task's workflow.
+# shellcheck disable=SC2016 # the dollars are prices
+status() { printf 'Factory status · done\nWorkflow: %s · up to $5.10\nPR: [#%s](https://github.com/o/r/pull/%s)\n\n<!-- agent-factory issue-status -->' "$1" "$2" "$2"; }
+# shellcheck disable=SC2016 # the dollars are prices
+{
+  cat "$tmp/comments.json"
+  for i in 1 2 3 4 5 6 7 8 9 10; do # ten tasks of $1 to $10 in one run or three, six of them on a merged pull request
+    comment "3$i" "$((200 + i))" 'factory[bot]' "$(status standard "$((i <= 6 ? 1 : 6))")"
+    comment "4$i" "$((200 + i))" 'factory[bot]' "$(end "\$$i.00 (9 k tokens)" "done-$((i % 2 ? 1 : 3))")"
+  done
+  comment 50 301 'factory[bot]' "$(status careful 6)"
+  comment 51 301 'factory[bot]' "$(end '$2.00 (9 k tokens)' escalated-4-1)"
+  comment 52 302 'factory[bot]' "$(status careful 6)" # not ended
+  comment 53 303 'factory[bot]' "$(status careful 6)"
+  comment 54 303 'factory[bot]' "$(end '$0.00 (0 tokens)' rejected-0)" # no run started
+  comment 55 304 'someone' "$(status careful 1)"
+  comment 56 304 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-1)" # its workflow is not known
+} | jq -s 'map(if type == "array" then .[] else . end)' > "$tmp/c3.json" && mv "$tmp/c3.json" "$tmp/comments.json"
+collect 2026-11-04
+expect "$(get '.months[0].workflows')" \
+  '[{"workflow":"careful","tasks":1,"merged":0,"median_usd":null,"runs_after_first":null},{"workflow":"standard","tasks":10,"merged":6,"median_usd":5.5,"runs_after_first":1.0}]' \
+  "the workflows"
+
+if PRIVATE=true collect 2026-11-05; then echo "FAIL: a private repository was read" >&2; exit 1; fi
 grep -q 'o/r is private' "$tmp/log" || { echo "FAIL: the refusal does not name the repository" >&2; exit 1; }
 
 rm "$tmp/out.json"

@@ -22,7 +22,11 @@ import subprocess
 import sys
 
 # The factory writes each marker on a line of its own: one inside a line is text the comment quotes.
-END = re.compile(r"^<!-- agent-factory scope=[^ ]* event=end-([a-z_]+)", re.M)
+END = re.compile(r"^<!-- agent-factory scope=[^ ]* event=end-([a-z_]+)(?:-(\d+))?", re.M)  # the phase, then how many runs the task started
+STATUS = "<!-- agent-factory issue-status -->"
+WORKFLOW = re.compile(r"^Workflow: ([a-z0-9-]+)", re.M)
+PULL = re.compile(r"^PR: \[?#(\d+)", re.M)
+MIN_TASKS = 10  # a workflow with fewer gets its counts and no figure
 SPENT = re.compile(r"^Spent: (at least )?\$([0-9]+(?:\.[0-9]+)?) \(", re.M)
 UNPRICED = re.compile(r"^Spent: [0-9.]+ ?[kM]? tokens", re.M)
 RECORD = re.compile(r"^<!-- agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+) decision=([a-z_]+):([a-z_]+)", re.M)
@@ -219,8 +223,12 @@ def summarise(repo, pulls, by_number, people, src):
         if n in prs or not closing:
             continue
         body, spent = closing[-1], SPENT.search(closing[-1])
+        status = next((b for b in reversed(bodies) if STATUS in b), "")
+        workflow, pull = WORKFLOW.search(status), PULL.search(status)
+        pr = prs.get(int(pull[1])) if pull else None
         ends.append({"done": END.search(body)[1] == "done", "usd": float(spent[2]) if spent else None,
-                     "floor": bool(spent and spent[1])})
+                     "floor": bool(spent and spent[1]), "runs": int(END.search(body)[2] or 0),
+                     "workflow": workflow and workflow[1], "merged": bool(pr and pr["merged_at"])})
     return {
         "repository": {"name": repo, "merged": sum(bool(p["merged_at"]) for p in written),
                        "closed": sum(p["state"] == "closed" and not p["merged_at"] for p in written),
@@ -243,6 +251,19 @@ def cost(ends):
     }
 
 
+def workflows(ends):
+    """One row per workflow a status comment names, over its ended tasks that started a run. The page prints a
+    null figure as "too few to say"."""
+    rows = []
+    for name in sorted({e["workflow"] for e in ends if e["workflow"] and e["runs"]}):
+        own = [e for e in ends if e["workflow"] == name and e["runs"]]
+        usd = [e["usd"] for e in own if e["usd"] is not None]
+        rows.append({"workflow": name, "tasks": len(own), "merged": sum(e["merged"] for e in own),
+                     "median_usd": round(statistics.median(usd), 2) if len(usd) >= MIN_TASKS else None,
+                     "runs_after_first": round(statistics.fmean(e["runs"] - 1 for e in own), 1) if len(own) >= MIN_TASKS else None})
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--sources", required=True)
@@ -257,6 +278,7 @@ def main():
     entry = {"month": today[:7], "collected": today, "since": src["since"],
              "repositories": [p["repository"] for p in parts],
              "policies": [r for p in parts for r in p["policies"]],
+             "workflows": workflows([e for p in parts for e in p["ends"]]),
              "cost": cost([e for p in parts for e in p["ends"]])}
     months = []
     if os.path.exists(args.out):
