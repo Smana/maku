@@ -1,0 +1,94 @@
+# A platform's objects in the shape a real one runs: workflows written as stages, with a planning gate, a split, a
+# conditional tester and a judge, a custom read-only reviewer, and two repositories. The names are examples.
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Factory
+metadata: {name: aws-0, namespace: agent-system}
+spec:
+  mergeDefaults:
+    gateStatus: true
+    policyBot: false
+    policyBotLogin: example-merge-gate[bot]
+    mergerLogin: example-merger[bot]
+    verifyFor: 30m
+    revertWindow: 168h
+    awaitingCIFor: 24h
+    approveToMerge: true
+    breaker: {window: 10, maxReverts: 1, maxFollowUps: 1, recoverAfter: 3}
+  workflows:
+    standard:
+      description: "An implementer and a reviewer. The default."
+      budget: standard
+      stepUp: careful
+      models: {reviewer: gemini-standard}
+      effort: {reviewer: medium}
+      stages:
+        - {role: implementer, checks: true, stall: true}
+        - {role: reviewer, maxRounds: 2}
+    careful:
+      description: "Planned first, judged before review. For wide or unclear tasks."
+      budget: frontier
+      models: {scoper: gemini-standard, reviewer: gemini-standard}
+      effort: {scoper: low, reviewer: medium}
+      stages:
+        - {role: scoper, split: {maxParts: 4}, gate: {when: plan-first}}
+        - {role: tester, when: repository.testFirst}
+        - {role: implementer, checks: true, search: true, stall: true, judge: evidence}
+        - {role: reviewer, maxRounds: 2}
+    thorough:
+      description: "Tests first, then two reviews: correctness and security."
+      budget: frontier
+      models: {reviewer: gemini-standard}
+      effort: {reviewer: medium}
+      stages:
+        - {role: tester, when: repository.testFirst}
+        - {role: implementer, checks: true, stall: true}
+        - {role: security-reviewer}
+        - {role: reviewer, maxRounds: 2}
+  roles:
+    security-reviewer: {capability: read, brief: roles/security-reviewer.md, model: gemini-standard, effort: medium}
+  outcomes: [change, plan-first, review, report]
+  scoper: {planTier: frontier}
+  defaults: {dataClass: public, predictedClass: review, harness: opencode}
+  triage: {controlPercent: 0}
+  tiers:
+    light:    {model: agent-default, runTokens: 300000,  taskTokens: 600000,  runMinutes: 20, runUSD: 0.51, taskUSD: 1.02}
+    standard: {model: agent-default, runTokens: 1500000, taskTokens: 3000000, runMinutes: 45, runUSD: 2.55, taskUSD: 5.10}
+    frontier: {model: agent-default, runTokens: 4000000, taskTokens: 8000000, runMinutes: 90, runUSD: 6.80, taskUSD: 13.60}
+  caps: {activeTasks: 3, concurrentRuns: 4, tasksPerDay: 30, maxTextBytes: 14336, awaitingHumanWIP: 5, preferRevisions: true}
+  facts: {finalSpend: true}
+  brief: {ciEvidence: true}
+  budgets:
+    enforceTask: true
+    enforcePrincipal: false
+    factoryDailyUSD: 42.50
+    humanDailyUSD: 8.50
+    upkeepDailyUSD: 2.00
+    perPerson: {enabled: true}
+  resume: {maxPerTask: 2}
+  prices:
+    glm-5.4: {input: 1.40, cacheRead: 0.26, output: 4.40, source: "https://docs.z.ai/guides/overview/pricing", checkedAt: "2026-12-07"}
+    gemini-4-neon: {input: 3.30, cacheRead: 0.165, output: 16.50, source: "https://cloud.google.com/vertex-ai/generative-ai/pricing", checkedAt: "2026-11-26"}
+---
+# No test-first: the tester of careful and thorough stays out, and merge.contractCheck is not set.
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Repository
+metadata: {name: platform, namespace: agent-system}
+spec:
+  factoryRef: aws-0
+  repository: example/platform
+  maintainers: [example]
+  triggerLabel: factory/ready
+  workflow: {default: standard, stepUp: ask, planGate: ask}
+  checks: {egress: [pypi]}
+  merge: {requiredChecks: [build], verifyChecks: [build], leakScanCheck: build, maxPerDay: 5, fixRuns: 1, checkReruns: 0}
+---
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Repository
+metadata: {name: service, namespace: agent-system}
+spec:
+  factoryRef: aws-0
+  repository: example/service
+  maintainers: [example]
+  triggerLabel: factory/ready
+  workflow: {default: standard, stepUp: auto, planGate: auto, testFirst: true}
+  merge: {requiredChecks: [build], verifyChecks: [build], leakScanCheck: build, contractCheck: contract, maxPerDay: 3, fixRuns: 1, checkReruns: 0}
