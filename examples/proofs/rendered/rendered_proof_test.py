@@ -8,6 +8,7 @@ import pathlib
 import tempfile
 import traceback
 import unittest
+from unittest import mock
 
 import rendered_proof
 
@@ -36,10 +37,10 @@ metadata: {name: s, namespace: a, labels: {version: "%s"}}
 stringData: {password: %s, image: "%s"}
 """
 HOOK = """
-apiVersion: v1
-kind: Webhook
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
 metadata: {name: hook-2026-12-23-10-20-%s}
-clientConfig: {caBundle: "%s"}
+webhooks: [{name: a, clientConfig: {caBundle: "%s"}}]
 """
 RELEASE = """
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -57,6 +58,12 @@ apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata: {name: cnpg, namespace: cnpg-system}
 spec: {chartRef: {kind: OCIRepository, name: chart}}
+"""
+CONFIG = """
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: c, namespace: a}
+data: {k: "%s"}
 """
 GIT = """
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -156,6 +163,124 @@ class RenderedProof(unittest.TestCase):
         report = self.run_on(deployment(), deployment() + "---" + many)[1]
         self.assertTrue(report["truncated"])
         self.assertEqual(report["changes"], [])
+
+    def sides(self, base, head, changed=()):
+        """The report of two sides given as {path: text}; a path ending in "@" is a symlink."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, files in (("base", base), ("head", head)):
+                for path, body in {"keep.yaml": CONFIG % "k", **files}.items():
+                    file = pathlib.Path(tmp) / name / path.rstrip("@")
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    if path.endswith("@"):
+                        file.symlink_to(body)
+                    else:
+                        file.write_text(body, encoding="utf-8")
+            return rendered_proof.proof(f"{tmp}/base", f"{tmp}/head", BASE, HEAD, changed=changed)
+
+    def differ(self, base, head):
+        return [(c["object"], c["op"], c.get("field")) for c in self.sides({"o.yaml": base}, {"o.yaml": head})["changes"]]
+
+    def test_a_file_without_a_kind_is_compared_whole(self):
+        for path, before, after in (("apps/values.yaml", "tag: hunter1", "tag: hunter2"),
+                                    ("apps/patch.yaml", "- {op: add, value: hunter1}", "- {op: add, value: hunter2}"),
+                                    ("apps/rbac.json", '{"kind": "ClusterRole", "v": "hunter1"}', '{"kind": "ClusterRole", "v": "hunter2"}'),
+                                    ("apps/env", "A=hunter1", "A=hunter2"),
+                                    ("HelmRelease/x/y.yaml", "a: hunter1", "a: hunter2")):
+            report = self.sides({path: before}, {path: after})
+            self.assertEqual(report["changes"], [{"object": "file/File/-/" + path.replace("/", "%2F"), "op": "changed", "field": "content"}])
+            self.assertEqual(self.sides({path: before}, {path: before})["changes"], [])
+            self.assertEqual([c["op"] for c in self.sides({}, {path: after})["changes"]], ["added"])
+
+    def test_a_document_without_a_kind_beside_one_with(self):
+        self.assertEqual([c[1:] for c in self.differ(CONFIG % 1 + "---\na: 1", CONFIG % 1 + "---\na: 2")], [("changed", "content")])
+
+    def test_a_symlink_is_its_target(self):
+        report = self.sides({"l.yaml@": "../one"}, {"l.yaml@": "../two"})
+        self.assertEqual([(c["object"], c["op"]) for c in report["changes"]], [("file/File/-/l.yaml", "changed")])
+
+    def test_a_changed_file_that_was_not_copied_is_unseen(self):
+        files = {"apps/a.yaml": CONFIG % 1, "apps/l.symlink": "x", "apps/sub/inner": "x", "rendered.txt": ""}
+        report = self.sides(files, files, changed=["apps/a.yaml", "apps/l", "apps/sub", "rendered.txt", "docs/ClusterRole/a b.md"])
+        self.assertEqual(report["unseen"], ["file/File/-/apps%2Fsub", "file/File/-/rendered.txt", "file/File/-/docs%2FClusterRole%2Fa b.md"])
+
+    def test_the_command_reads_the_changed_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("base", "head"):
+                (pathlib.Path(tmp) / name).mkdir()
+                (pathlib.Path(tmp) / name / "a.yaml").write_text(CONFIG % 1, encoding="utf-8")
+            (pathlib.Path(tmp) / "changed").write_bytes(b"a.yaml\0x/\xff\0")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rendered_proof.main([f"{tmp}/base", f"{tmp}/head", "--base", BASE, "--head", HEAD,
+                                     "--changed", f"{tmp}/changed", "--out", f"{tmp}/p.json"])
+            self.assertEqual(json.loads((pathlib.Path(tmp) / "p.json").read_text())["unseen"], ["file/File/-/x%2F\\udcff"])
+
+    def test_a_ca_bundle_is_blanked_only_at_its_real_paths(self):
+        for head, body in (("apiVersion: v1\nkind: ConfigMap", "data: {caBundle: %s}"),
+                           ("apiVersion: v1\nkind: Secret", "stringData: {caBundle: %s}"),
+                           ("apiVersion: cert-manager.io/v1\nkind: ClusterIssuer", "spec: {vault: {caBundle: %s}}"),
+                           ("apiVersion: x.io/v1\nkind: APIService", "spec: {caBundle: %s}"),
+                           ("apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingWebhookConfiguration", "caBundle: %s")):
+            doc = head + "\nmetadata: {name: x}\n" + body
+            self.assertEqual(len(self.differ(doc % "AAA", doc % "BBB")), 1, doc)
+        for head, body in (("apiVersion: admissionregistration.k8s.io/v1\nkind: MutatingWebhookConfiguration", "webhooks: [{clientConfig: {caBundle: %s}}]"),
+                           ("apiVersion: apiregistration.k8s.io/v1\nkind: APIService", "spec: {caBundle: %s}"),
+                           ("apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition", "spec: {conversion: {webhook: {clientConfig: {caBundle: %s}}}}")):
+            doc = head + "\nmetadata: {name: x}\n" + body
+            self.assertEqual(self.differ(doc % "AAA", doc % "BBB"), [], doc)
+
+    def test_a_timestamp_is_blanked_only_in_the_name(self):
+        for kind, body in (("Secret", "stringData: {p: '%s'}"), ("ConfigMap", "data: {p: '%s'}"),
+                           ("ConfigMap", "binaryData: {p: '%s'}"), ("Pod", "spec: {containers: [{args: ['--until=%s']}]}"),
+                           ("Pod", "spec: {containers: [{image: 'r/a:%s'}]}")):
+            doc = "apiVersion: v1\nkind: " + kind + "\nmetadata: {name: x}\n" + body
+            self.assertEqual(len(self.differ(doc % "2026-01-02-03-04-05", doc % "2030-01-02-03-04-05")), 1, doc)
+
+    def test_a_checksum_is_blanked_only_in_metadata_annotations(self):
+        doc = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x}\ndata: {annotations: {checksum/a: %s}}"
+        self.assertEqual(len(self.differ(doc % "a", doc % "b")), 1)
+
+    def test_what_yaml_tells_apart_is_a_change(self):
+        doc = "apiVersion: v1\nkind: X\nmetadata: {name: x}\nspec: %s"
+        for before, after in (("{a: 1}", "{a: 1, b: null}"), ("{a: 2026-12-23}", "{a: '2026-12-23'}"),
+                              ("{1: a}", "{'1': a}"), ("{true: a}", "{1: a}"), ("{a: 1}", "{a: '1'}")):
+            self.assertTrue(self.differ(doc % before, doc % after), (before, after))
+
+    def test_duplicates_are_paired_in_load_order(self):
+        self.assertEqual(len(self.differ(CONFIG % 1 + "---" + CONFIG % 2, CONFIG % 2 + "---" + CONFIG % 1)), 1)  # one path, once
+
+    def test_a_list_inside_a_list_is_unwrapped(self):
+        doc = "kind: List\nitems:\n- kind: List\n  items:\n  - {apiVersion: v1, kind: Secret, metadata: {name: s}, stringData: {image: %s}}"
+        self.assertEqual(self.differ(doc % "hunter1", doc % "hunter2"), [("v1/Secret/-/s", "changed", "stringData[image]")])
+
+    def test_a_list_without_items_is_compared_whole(self):
+        self.assertEqual([c[1:] for c in self.differ("apiVersion: v1\nkind: List\nx: 1", "apiVersion: v1\nkind: List\nx: 2")],
+                         [("changed", "content")])
+
+    def test_no_value_of_a_secret_list_leaves(self):
+        doc = "kind: SecretList\nmetadata: {name: l}\nitems: [{stringData: {a: {image: %s}}}]"
+        report = self.sides({"o.yaml": doc % "hunter1"}, {"o.yaml": doc % "hunter2"})
+        self.assertNotIn("hunter", json.dumps(report))
+
+    def test_a_slash_in_a_name_does_not_move_the_kind(self):
+        doc = "apiVersion: v1\nkind: ClusterRole\nmetadata: {name: a/HelmRelease/b}\nv: %s"
+        self.assertEqual(self.differ(doc % 1, doc % 2)[0][0], "v1/ClusterRole/-/a%2FHelmRelease%2Fb")
+
+    def test_a_release_that_was_not_rendered_and_changes_is_unseen(self):
+        doc = RELEASE.replace("version: %s}}}", "version: 1}}, values: {image: 'r/a:%s'}}")
+        self.assertEqual(self.run_on(doc % 1, doc % 2)[1]["unseen"], ["helm.toolkit.fluxcd.io/v2/HelmRelease/cnpg-system/cnpg"])
+        self.assertEqual(self.run_on(doc % 1, doc % 2, ("cnpg-system/cnpg", "cnpg-system/cnpg"))[1]["unseen"], [])
+
+    def test_the_limit_is_on_the_text_that_is_written(self):
+        sides = ({"o.yaml": CONFIG % 1}, {"o.yaml": CONFIG % 2})
+        with mock.patch.object(rendered_proof, "MAX_BYTES", len(json.dumps(self.sides(*sides))) + 1):
+            self.assertTrue(self.sides(*sides)["truncated"])
+
+    def test_malformed_input_is_unproven_without_a_value(self):
+        for body in ("kind: Secret\nmetadata: hunter2", "kind: Secret\nmetadata: {name: {hunter2: 1}}",
+                     "kind: [hunter2]", "kind: Secret\ndata: &a {p: *a, q: hunter2}", "a: &a [*a, hunter2]"):
+            self.assertEqual(self.run_on(deployment(), body), (1, None), body)
+            self.assertNotIn("hunter2", self.log)
+            self.assertNotIn("Traceback", self.log)
 
 
 if __name__ == "__main__":

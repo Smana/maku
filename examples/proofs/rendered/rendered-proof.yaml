@@ -1,10 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
-# A rendered proof for Maku's dependency policies. Copy it to .github/workflows/rendered-proof.yaml
-# and rendered_proof.py to .github/scripts/, then set DIRS and, if your layout differs, `render`.
+# A rendered proof for Maku's dependency policies. Copy three files: this one to
+# .github/workflows/rendered-proof.yaml, render.py and rendered_proof.py to .github/scripts/. Then
+# set DIRS and, if your layout differs, render with your own tool.
 #
 # It renders the manifests of the merge base and of the pull request's head, and uploads what
 # differs as the artifact maku-proof, which Maku reads. It holds no secret and reaches no cluster.
 # Both renders must succeed: a render that fails must fail the job, or nothing is proven.
+#
+# Limits. What is listed below is refused by Maku's gate, never passed over:
+#  - only a HelmRelease whose chart comes from one http(s) HelmRepository under DIRS is rendered.
+#    With chartRef, valuesFrom, postRenderers, valuesFiles, an OCI or Git source, or a partial
+#    patch of a release, it is not, and any change of its spec is listed as unseen;
+#  - a changed file outside DIRS is listed as unseen;
+#  - manifests are read as written: Kustomize patches and Flux substitutions are not applied. A
+#    repository that relies on them must render with its own tool;
+#  - a file under DIRS that is named .yaml or .yml and is not YAML fails the job.
 name: Rendered manifest proof
 
 on:
@@ -33,40 +43,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.3
+          export PYTHONDONTWRITEBYTECODE=1
           read -ra dirs <<< "$DIRS"
-
-          # render TREE OUT: the manifests as written, and the chart of every HelmRelease, one per
-          # file, that names a HelmRepository.
-          render() {
-            local tree=$1 out=$2 file name ns chart version repo url
-            mkdir -p "$out"
-            : > "$out/rendered.txt"
-            (cd "$tree" && find "${dirs[@]}" -name '*.yaml' ! -name 'kustomization.yaml' -exec cp --parents -t "$out" {} +)
-            while IFS= read -r file; do
-              name=$(yq '.metadata.name' "$file")
-              ns=$(yq '.metadata.namespace // "-"' "$file")
-              chart=$(yq '.spec.chart.spec.chart' "$file")
-              version=$(yq '.spec.chart.spec.version' "$file")
-              repo=$(yq '.spec.chart.spec.sourceRef.name' "$file")
-              url=$(cd "$tree" && find "${dirs[@]}" -name '*.yaml' -exec yq -N \
-                "select(.kind == \"HelmRepository\" and .metadata.name == \"$repo\") | .spec.url" {} + | head -n 1)
-              yq '.spec.values // {}' "$file" > "$RUNNER_TEMP/values.yaml"
-              # The same inputs are rendered once for both sides: a certificate that a chart
-              # generates at each render is then no change, unless this update moves that chart.
-              once="$RUNNER_TEMP/$( (echo "$name|$ns|$chart|$version|$url"; cat "$RUNNER_TEMP/values.yaml") | sha256sum | cut -c1-64).yaml"
-              [ -f "$once" ] || helm template "$name" "$chart" --repo "$url" --version "$version" \
-                --namespace "${ns/#-/default}" --include-crds --values "$RUNNER_TEMP/values.yaml" > "$once"
-              cp "$once" "$out/helm-$ns-$name.yaml"
-              echo "$ns/$name" >> "$out/rendered.txt"
-            done < <(cd "$tree" && grep -rlE '^kind: HelmRelease$' "${dirs[@]}" | sed "s|^|$tree/|")
-          }
-
           base=$(git merge-base "origin/$BASE_REF" "$HEAD_SHA")
           git worktree add --quiet --detach "$RUNNER_TEMP/base" "$base"
+          git diff --name-only --no-renames -z "$base" "$HEAD_SHA" > "$RUNNER_TEMP/changed"
+          render() { python3 .github/scripts/render.py "$1" "$2" "$RUNNER_TEMP/charts" "${dirs[@]}"; }
           render "$PWD" "$RUNNER_TEMP/rendered-head"
           render "$RUNNER_TEMP/base" "$RUNNER_TEMP/rendered-base"
           python3 .github/scripts/rendered_proof.py "$RUNNER_TEMP/rendered-base" "$RUNNER_TEMP/rendered-head" \
-            --base "$base" --head "$HEAD_SHA" --out proof.json
+            --base "$base" --head "$HEAD_SHA" --changed "$RUNNER_TEMP/changed" --out proof.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
