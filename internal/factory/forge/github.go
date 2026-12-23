@@ -1934,13 +1934,17 @@ func (g *GitHub) fileAt(ctx context.Context, path, ref string) (string, error) {
 // FenceFile is the ownership fence (v2 D7) on the default branch and the name it has there, found
 // false when the repository has none under either. Both names are read at one commit, so a pull
 // request that moves the file is never seen as neither (which disowns the repository) or both.
-// Any failure other than GitHub's 404 is an error: the caller keeps its last answer.
+// Found false is GitHub's word that the commit holds neither (holdsNoFence); any failure is an
+// error, and the caller keeps its last answer.
 func (g *GitHub) FenceFile(ctx context.Context) (string, []byte, bool, error) {
 	head, err := g.DefaultBranchHead(ctx)
 	if err != nil {
 		return "", nil, false, err
 	}
 	used, fc, found, err := g.policyAt(ctx, head)
+	if err == nil && !found {
+		err = g.holdsNoFence(ctx, head)
+	}
 	return used, fc.Bytes, found, err
 }
 
@@ -2171,6 +2175,9 @@ func (g *GitHub) file(ctx context.Context, path string, opts *github.RepositoryC
 	}
 	if text == "" && fc.GetSize() > 0 {
 		return withheld, false, fmt.Errorf("forge: %s is %d bytes and not readable through the contents API: %w", path, fc.GetSize(), ErrNotAFile)
+	}
+	if len(text) < fc.GetSize() {
+		return FileContent{}, false, fmt.Errorf("forge: %s: GitHub gave %d of its %d bytes", path, len(text), fc.GetSize())
 	}
 	return FileContent{Path: fc.GetPath(), BlobSHA: fc.GetSHA(), Bytes: []byte(text), SizeBytes: int64(fc.GetSize())}, true, nil
 }

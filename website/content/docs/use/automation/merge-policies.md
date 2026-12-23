@@ -32,7 +32,7 @@ Policies are managed as code — either in your cluster's `Repository` / `MergeP
 1. **Edit the binding or policy.** Narrow `allowedFiles`, tighten line/file caps, or disable a catalog policy (`mode: disabled`). Central `mergeGuardrails` always cap what a repository binding can ask for.
 2. **Validate before pushing.** Use the Policies editor's check button or run `maku config validate --config FILE MANIFEST...` or `maku policy validate` locally so typos or guardrail violations fail fast before review. `maku policy explain owner/name POLICY` then shows what a live policy merges and what blocks its promotion.
 3. **Simulate against past pull requests.** Check how the edited policy would have classified recent pull requests before switching it on.
-4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths. In a repository that keeps its policies in its own file, a change that relaxes a live policy runs it in shadow until a later edit tightens it or maku's promotion pull request is merged ([demotion]({{< relref "/docs/use/automation/policies-pages.md#demoted" >}})).
+4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths. In a repository that keeps its policies in its own file, a change that relaxes a live policy runs it in shadow until a later edit restores the version last served live, or maku's promotion pull request is merged ([demotion]({{< relref "/docs/use/automation/policies-pages.md#demoted" >}})).
 
 ## Promote a policy {#promote-a-policy}
 

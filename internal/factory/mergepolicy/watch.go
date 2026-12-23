@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -51,13 +52,44 @@ type Demotion struct {
 	Hash      string
 	Why       []string
 	FirstRead time.Time
+	// FirstFile is a demotion made on the first valid file this process read: its Hash may be of a
+	// later file than the one a promotion merged before the process started.
+	FirstFile bool
 }
 
 type demotedClass struct {
 	hash      string
 	why       []string
-	relaxed   *Resolved // nil when seeded from Repository.status until the relaxed file is observed
 	firstRead time.Time
+	firstFile bool
+}
+
+// proof is why a class may be served live: the class last served live, which a later version may
+// tighten and never relax, or, for a promotion recorded before this process started, the Digest of
+// the one version it took live. The zero proof covers nothing.
+type proof struct {
+	class  *Resolved
+	digest string
+}
+
+// covers is whether next may be served live under p, and why not.
+func (p proof) covers(next Resolved) (bool, []string) {
+	switch {
+	case p.class != nil:
+		c := resolvedChange(*p.class, next)
+		return c.Kind != KindRelaxation, c.Why
+	case p.digest != "":
+		return p.digest == Digest(next), []string{"not the version its promotion took live"}
+	}
+	return false, []string{"never served live: promote it"}
+}
+
+// same is whether p and q prove the same version.
+func (p proof) same(q proof) bool {
+	if p.class == nil || q.class == nil {
+		return p == q
+	}
+	return resolvedChange(*p.class, *q.class).Kind == KindUnchanged
 }
 
 // Snapshot is the last file read for a repository, and what it came to: what a decision binds to
@@ -83,6 +115,13 @@ type Snapshot struct {
 
 // Watch observes each owned repository's file as the fence reads it. It decides nothing: the gate
 // keeps reading the central config, and dual evaluation reads Snapshot beside it.
+//
+// It owns the proofs a repository's own file is served live over (EP7), and drops one for three
+// reasons only: a valid file no longer binds the class live, as when the file is gone; a promotion
+// recorded before this process started does not cover the version read; or the platform's own
+// classes, which replace every proof while they decide. A read that failed, a file that does not
+// parse, a binding that does not resolve and a repository not served say nothing about a proof, and
+// keep it.
 type Watch struct {
 	Cfg     config.Source
 	Metrics Recorder
@@ -91,8 +130,9 @@ type Watch struct {
 	// Stale is how old a cut-over repository's last read may be and still decide (the fence's
 	// staleness window); 0 never ages.
 	Stale time.Duration
-	// OnDemotionChange is called outside the lock when a class is demoted or lifted, so the
-	// status writer can persist Repository.status.classes[] promptly.
+	// OnDemotionChange is called outside the lock when a class is demoted or lifted, or when the
+	// version it was last served live in changes, so the status writer can persist
+	// Repository.status.classes[] promptly: a restart before that brings the older proof back.
 	OnDemotionChange func()
 	// OnConfigState is called outside the lock after each Observe with the policy parse/validation
 	// error (nil when valid) and whether a last valid snapshot is serving in shadow (D6b).
@@ -102,7 +142,9 @@ type Watch struct {
 	state       map[string]Snapshot
 	valid       map[string]Snapshot                // each repository's last valid snapshot with classes
 	lastBinding map[string]map[string]Resolved     // each repository's bindings' last resolved classes (B9)
-	demoted     map[string]map[string]demotedClass // a cut-over repository's relaxed live classes
+	demoted     map[string]map[string]demotedClass // a cut-over repository's live classes held in shadow
+	live        map[string]map[string]proof        // each repository's classes last served live
+	settled     map[string]Snapshot                // the last read that settled each repository's proofs
 	evaluations int                                // files parsed and validated, for the cache's test
 }
 
@@ -149,6 +191,7 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 		changes      []Change
 		newlyDemoted []string
 		lifted       []string
+		reproved     []string
 		hasValid     bool
 	)
 	w.mu.Lock()
@@ -164,32 +207,39 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 	if w.demoted == nil {
 		w.demoted = map[string]map[string]demotedClass{}
 	}
+	if w.live == nil {
+		w.live = map[string]map[string]proof{}
+	}
+	if w.settled == nil {
+		w.settled = map[string]Snapshot{}
+	}
 	if cur, ok := w.state[key]; ok && read.Before(cur.Read) {
 		w.mu.Unlock()
 		return
 	}
 	w.state[key] = s
-	if s.Err == nil && s.HasClasses {
-		if cfg.RepositoryAuthoritative(rc) {
-			for class, d := range w.demoted[key] {
-				nextRes, present := s.Classes[class]
-				switch {
-				case !present || !nextRes.Class.Live:
-					delete(w.demoted[key], class)
-					lifted = append(lifted, class)
-				case d.relaxed == nil && s.Hash == d.hash:
-					res := nextRes
-					d.relaxed = &res
-					w.demoted[key][class] = d
-				}
-			}
-			// A binding file is compared again under a new config too: a policy edit changes its classes.
-			if prior, ok := w.valid[key]; ok && (prior.Hash != s.Hash || (s.File.Bound() && prior.cfgHash != s.cfgHash)) {
-				var liftedCmp []string
-				changes, newlyDemoted, liftedCmp = w.demote(cfg, rc, key, prior, s)
-				lifted = append(lifted, liftedCmp...)
-			}
+	proofs := maps.Clone(w.live[key])
+	switch {
+	case !cfg.RepositoryAuthoritative(rc):
+		// Whatever the file says: the platform's own classes are the proof a move to the file starts from.
+		lifted = w.reprove(key, liveOf(rc.Classes))
+		w.settled[key] = Snapshot{}
+	case s.Err != nil: // it says nothing of what was proven
+	case !s.HasClasses:
+		lifted = w.reprove(key, map[string]proof{}) // every binding is gone
+		w.settled[key] = s
+	default:
+		// The file is compared again under a new config too: a policy edit changes its classes.
+		prior, ok := w.valid[key]
+		if ok && (prior.Hash != s.Hash || prior.cfgHash != s.cfgHash) {
+			changes = slices.DeleteFunc(StructuralResolved(prior.Classes, s.Classes), func(c Change) bool { return c.Kind == KindUnchanged })
 		}
+		_, read := w.settled[key] // a seeded file was never read here
+		newlyDemoted, lifted = w.prove(key, s, changes, !read)
+		w.settled[key] = s
+	}
+	reproved = changedProofs(proofs, w.live[key])
+	if s.Err == nil && s.HasClasses {
 		w.valid[key] = s
 		if evaluated && s.File.Bound() {
 			w.lastBinding[key] = lastResolved(s, last)
@@ -202,24 +252,63 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 	}
 	for _, c := range changes {
 		w.Metrics.PolicyChange(ctx, repository, c.Class, c.Kind)
-		if c.Kind == KindRelaxation {
-			w.log().Warn("repository merge policy relaxed: the class runs in shadow", "repository", repository,
-				"class", c.Class, "hash", s.Hash, "why", c.Why)
-		}
 	}
-	for _, class := range newlyDemoted {
-		w.Metrics.PolicyDemoted(ctx, repository, class, true)
-	}
-	for _, class := range lifted {
-		w.Metrics.PolicyDemoted(ctx, repository, class, false)
-		w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", s.Hash)
-	}
-	if (len(newlyDemoted) > 0 || len(lifted) > 0) && w.OnDemotionChange != nil {
-		w.OnDemotionChange()
-	}
+	w.announce(ctx, repository, s.Hash, newlyDemoted, lifted, reproved)
 	if !seen || prev.Hash != s.Hash || prev.cfgHash != s.cfgHash {
 		w.log().Info("repository merge policy read", "repository", repository, "hash", s.Hash,
 			"classes", s.HasClasses, "err", s.Err, "divergences", s.Divergences, "refused", refusedNames(s))
+	}
+}
+
+// ObserveAbsent observes that repository has no policy file: one that declares nothing, so what its
+// own policies were proved by goes, and their demotions with it. It is for GitHub's answer that the
+// file is gone, never for a read that failed, which says nothing.
+func (w *Watch) ObserveAbsent(ctx context.Context, repository string) {
+	cfg := w.Cfg.Current()
+	rc := w.listed(cfg, repository)
+	if rc == nil {
+		return
+	}
+	next := map[string]proof{}
+	if !cfg.RepositoryAuthoritative(rc) {
+		next = liveOf(rc.Classes) // as observe: the platform's own classes are the proof while they decide
+	}
+	key := strings.ToLower(repository)
+	w.mu.Lock()
+	if w.live == nil {
+		w.live = map[string]map[string]proof{}
+	}
+	if w.settled == nil {
+		w.settled = map[string]Snapshot{}
+	}
+	prev, seen := w.state[key]
+	delete(w.state, key) // the last file read decides nothing any more
+	reproved := changedProofs(w.live[key], next)
+	lifted := w.reprove(key, next)
+	w.settled[key] = Snapshot{}
+	w.mu.Unlock()
+	w.Metrics.ForgetPolicyDivergence(repository)
+	w.announce(ctx, repository, prev.Hash, nil, lifted, reproved)
+	if seen {
+		w.log().Info("repository merge policy file gone", "repository", repository, "hash", prev.Hash)
+	}
+}
+
+// announce counts and logs the classes a read demoted and lifted, and has the status written when it
+// changed one of them or what a class was last served live in (reproved). hash is the file's.
+func (w *Watch) announce(ctx context.Context, repository, hash string, newlyDemoted, lifted, reproved []string) {
+	for _, class := range newlyDemoted {
+		w.Metrics.PolicyDemoted(ctx, repository, class, true)
+		w.log().Warn("repository merge policy relaxed: the class runs in shadow", "repository", repository,
+			"class", class, "hash", hash, "why", w.Demotions(repository)[class].Why)
+	}
+	for _, class := range lifted {
+		w.Metrics.PolicyDemoted(ctx, repository, class, false)
+		w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", hash)
+	}
+	w.warnUnkept(repository, reproved)
+	if len(newlyDemoted)+len(lifted)+len(reproved) > 0 && w.OnDemotionChange != nil {
+		w.OnDemotionChange()
 	}
 }
 
@@ -381,6 +470,90 @@ func (w *Watch) SeedDemotions(ctx context.Context, repository string, demoted ma
 	}
 }
 
+// SeedLive restores, at startup, the classes repository's status says were last served live, and
+// the Digest of each version a recorded promotion took live where the status names no class: what
+// the first read is compared with. A class with neither is served live only once promoted.
+func (w *Watch) SeedLive(repository string, served map[string]config.Class, promoted map[string]string) {
+	proofs := liveOf(served)
+	for class, digest := range promoted {
+		if _, ok := proofs[class]; !ok && digest != "" {
+			proofs[class] = proof{digest: digest}
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.live == nil {
+		w.live = map[string]map[string]proof{}
+	}
+	w.live[strings.ToLower(repository)] = proofs
+}
+
+// Settled is the last read of this process that settled what repository's policies are proved by:
+// its valid file, or an empty snapshot while it has none or the platform's own classes decide.
+// False until there is one: Repository.status then says more than this process knows.
+func (w *Watch) Settled(repository string) (Snapshot, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	s, ok := w.settled[strings.ToLower(repository)]
+	return s, ok
+}
+
+// LastLive are repository's classes as last served live, a demoted one's included: what
+// Repository.status keeps for the next start.
+func (w *Watch) LastLive(repository string) map[string]config.Class {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	out := map[string]config.Class{}
+	for name, p := range w.live[strings.ToLower(repository)] {
+		if p.class != nil {
+			out[name] = p.class.Class
+		}
+	}
+	return out
+}
+
+// liveOf are the proofs of classes, the live ones.
+func liveOf(classes map[string]config.Class) map[string]proof {
+	out := map[string]proof{}
+	for name, cl := range classes {
+		if cl.Live {
+			r := resolvedOf(cl)
+			out[name] = proof{class: &r}
+		}
+	}
+	return out
+}
+
+// changedProofs are the classes next proves in another version than old, or old no longer.
+func changedProofs(old, next map[string]proof) []string {
+	names := map[string]bool{}
+	for name, p := range next {
+		if q, ok := old[name]; !ok || !p.same(q) {
+			names[name] = true
+		}
+	}
+	for name := range old {
+		if _, ok := next[name]; !ok {
+			names[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
+// warnUnkept says which of classes, just served live, Repository.status has no room for.
+func (w *Watch) warnUnkept(repository string, classes []string) {
+	if len(classes) == 0 {
+		return
+	}
+	live := w.LastLive(repository)
+	for _, class := range classes {
+		if cl, ok := live[class]; ok && ClassJSON(cl) == "" {
+			w.log().Warn("repository merge policy too long for Repository.status: a restart serves it live only as its promotion took it",
+				"repository", repository, "class", class, "max_bytes", maxClassJSON)
+		}
+	}
+}
+
 // Demotions returns a snapshot of the classes currently demoted for repository.
 func (w *Watch) Demotions(repository string) map[string]Demotion {
 	w.mu.RLock()
@@ -391,7 +564,7 @@ func (w *Watch) Demotions(repository string) map[string]Demotion {
 	}
 	out := make(map[string]Demotion, len(m))
 	for class, d := range m {
-		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why), FirstRead: d.firstRead}
+		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why), FirstRead: d.firstRead, FirstFile: d.firstFile}
 	}
 	return out
 }
@@ -400,8 +573,7 @@ func (w *Watch) Demotions(repository string) map[string]Demotion {
 // hashes to want (RP10): the promotion's recognizer calls it once the merge is verified. A
 // demotion seeded from status (no relaxed class yet) compares against the current read too, and
 // waits while there is none. It returns whether a demotion was lifted; it does nothing when the
-// class is not demoted. The tightening lift (demote) and the "no longer live" lift (observe)
-// are unchanged: each ends in the same delete, and the first one wins.
+// class is not demoted. The class it lifts becomes the one last served live.
 func (w *Watch) LiftDemotion(ctx context.Context, repository, class, want string) bool {
 	if want == "" {
 		return false
@@ -414,6 +586,7 @@ func (w *Watch) LiftDemotion(ctx context.Context, repository, class, want string
 	ok := demoted && read && s.Err == nil && resolved && Digest(r) == want
 	if ok {
 		delete(w.demoted[key], class)
+		w.live[key][class] = proof{class: &r} // a demoted class was read, so prove made the map
 	}
 	w.mu.Unlock()
 	if !ok {
@@ -423,59 +596,88 @@ func (w *Watch) LiftDemotion(ctx context.Context, repository, class, want string
 		w.Metrics.PolicyDemoted(ctx, repository, class, false)
 	}
 	w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", s.Hash)
+	w.warnUnkept(repository, []string{class})
 	if w.OnDemotionChange != nil {
 		w.OnDemotionChange()
 	}
 	return true
 }
 
-// demote compares a cut-over repository's new valid file with its last (MP8), under w.mu: a
-// relaxation of a class the new file declares live runs that class in shadow until a promotion PR
-// or a file whose hash differs and tightens the relaxed class lifts it. It returns the changes
-// that are not unchanged, plus the classes newly demoted or lifted. A comparison that fails is a
-// relaxation of every live class: uncertainty fails toward shadow.
-func (w *Watch) demote(cfg *config.Config, rc *config.Repository, key string, last, next Snapshot) (out []Change, newlyDemoted, lifted []string) {
-	var changes []Change
-	var err error
-	if last.File.Bound() || next.File.Bound() {
-		changes = StructuralResolved(last.Classes, next.Classes) // each under the config it was read under
-	} else {
-		changes, err = Structural(last.File, next.File, rc, cfg)
+// reprove makes proofs all that covers key's classes, under w.mu, and returns the demotions it
+// lifts: every one, since the file no longer declares what they hold in shadow, or no longer decides.
+func (w *Watch) reprove(key string, proofs map[string]proof) (lifted []string) {
+	lifted = slices.Sorted(maps.Keys(w.demoted[key]))
+	delete(w.demoted, key)
+	w.live[key] = proofs
+	return lifted
+}
+
+// prove decides, under w.mu, which of the classes next writes live are served live: those the
+// class last served live covers (it is the same version or a tighter one). Any other runs in shadow
+// until such a version, or a promotion, lifts it, whatever the edits between and whether this
+// process read them. A class next no longer writes live loses its demotion and its proof, so
+// raising it again by hand proves nothing. One it writes live that does not resolve is served by
+// nothing, and keeps both: a MergePolicy deleted and created again is no edit of the file. changes
+// are next's from the previous file; firstFile is whether next is the first valid file this process
+// read.
+func (w *Watch) prove(key string, next Snapshot, changes []Change, firstFile bool) (newlyDemoted, lifted []string) {
+	if w.live[key] == nil {
+		w.live[key] = map[string]proof{}
 	}
-	if err != nil {
-		changes = nil
-		for name := range next.Classes {
-			changes = append(changes, Change{Class: name, Kind: KindRelaxation, Why: []string{err.Error()}})
+	if w.demoted[key] == nil {
+		w.demoted[key] = map[string]demotedClass{}
+	}
+	proofs, demoted := w.live[key], w.demoted[key]
+	written := map[string]bool{} // the classes next writes live
+	for _, b := range next.File.MergePolicies {
+		if b.Mode == config.ModeLive {
+			written[b.Name] = true
 		}
 	}
-	for _, c := range changes {
-		if c.Kind == KindUnchanged {
+	for class := range demoted {
+		if !written[class] {
+			delete(demoted, class)
+			lifted = append(lifted, class)
+		}
+	}
+	for class := range proofs {
+		if !written[class] {
+			delete(proofs, class)
+		}
+	}
+	for _, class := range slices.Sorted(maps.Keys(written)) {
+		r, p := next.Classes[class], proofs[class]
+		if !r.Class.Live && p != (proof{}) {
+			continue // it does not resolve: its proof waits for a version to cover
+		}
+		d, held := demoted[class]
+		covered, why := p.covers(r)
+		if covered {
+			proofs[class] = proof{class: &r}
+			if held {
+				delete(demoted, class)
+				lifted = append(lifted, class)
+			}
 			continue
 		}
-		out = append(out, c)
-		switch {
-		case c.Kind == KindRelaxation && next.Classes[c.Class].Class.Live:
-			if w.demoted[key] == nil {
-				w.demoted[key] = map[string]demotedClass{}
-			}
-			res := next.Classes[c.Class]
-			first := next.Read
-			if d, ok := w.demoted[key][c.Class]; ok && d.hash == next.Hash && !d.firstRead.IsZero() {
-				first = d.firstRead // the same file demoted again (a config re-comparison): first read then
-			}
-			w.demoted[key][c.Class] = demotedClass{hash: next.Hash, why: slices.Clone(c.Why), relaxed: &res, firstRead: first}
-			newlyDemoted = append(newlyDemoted, c.Class)
-		case c.Kind == KindTightening:
-			if d, ok := w.demoted[key][c.Class]; ok && next.Hash != d.hash {
-				nextRes, exists := next.Classes[c.Class]
-				if !exists || !nextRes.Class.Live || d.relaxed == nil || resolvedChange(*d.relaxed, nextRes).Kind == KindTightening {
-					delete(w.demoted[key], c.Class)
-					lifted = append(lifted, c.Class)
-				}
-			}
+		if p.class == nil {
+			delete(proofs, class) // a recorded promotion covers its version on the first read only
 		}
+		i := slices.IndexFunc(changes, func(c Change) bool { return c.Class == class && c.Kind == KindRelaxation })
+		if held && i < 0 {
+			continue // demoted already, and this file relaxes nothing more
+		}
+		if i >= 0 && p.class == nil {
+			why = changes[i].Why // what this edit did, rather than that no version was ever live
+		}
+		at, first := next.Read, firstFile
+		if held && d.hash == next.Hash && !d.firstRead.IsZero() {
+			at, first = d.firstRead, d.firstFile // the same file demoted again (a config re-comparison): first read then
+		}
+		demoted[class] = demotedClass{hash: next.Hash, why: slices.Clone(why), firstRead: at, firstFile: first}
+		newlyDemoted = append(newlyDemoted, class)
 	}
-	return out, newlyDemoted, lifted
+	return newlyDemoted, lifted
 }
 
 // Authority is a cut-over repository's policy as the gate decides on it (stage 4): its current

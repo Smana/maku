@@ -4,6 +4,7 @@ package statuswriter
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -191,6 +192,7 @@ func TestDesiredPersistsDemotedClass(t *testing.T) {
 				"docs-links": {Hash: "abc123", Why: []string{"maxModifiedLines raised or removed"}},
 			}
 		},
+		Settled: settledOn("docs-links", "live"),
 	}
 	r := repoObj("cloud-native-ref", repo, 1)
 	r.Spec.ClassAuthority = config.ClassAuthorityRepository
@@ -201,4 +203,180 @@ func TestDesiredPersistsDemotedClass(t *testing.T) {
 		b.DemotedHash != "abc123" || !b.Accepted || !strings.Contains(b.Message, "maxModifiedLines") {
 		t.Fatalf("unexpected demoted BindingStatus: %+v", b)
 	}
+}
+
+// A repository's own file has a row per policy too, and each row keeps the version last served
+// live, a demoted one's included: what the next start compares the file with.
+func TestDesiredKeepsTheVersionLastServedLive(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	docs, links, small := config.Class{Live: true, MaxModifiedLines: 10}, config.Class{Live: true, MaxModifiedLines: 5}, config.Class{Shadow: true}
+	held := links
+	held.Live, held.Shadow, held.MaxModifiedLines = false, true, 50
+	c := cfg(config.Repository{Name: repo, ClassAuthority: config.ClassAuthorityRepository,
+		Classes: map[string]config.Class{"docs": docs, "links": held, "small": small}})
+	c.PolicyManagement = config.PolicyManagement{Stage: config.StageManage}
+	in := Inputs{
+		Config: c, GitHubUp: true,
+		Outcomes: []configsource.Outcome{{Kind: resources.KindRepository, Name: "cloud-native-ref", Repository: repo, ObservedGeneration: 1, ServedGeneration: 1, Accepted: true}},
+		Demoted: func(string) map[string]mergepolicy.Demotion {
+			return map[string]mergepolicy.Demotion{"links": {Hash: "abc123"}}
+		},
+		LastLive: func(string) map[string]config.Class { return map[string]config.Class{"docs": docs, "links": links} },
+		Settled:  settledOn("docs", "live", "links", "live", "small", "shadow"),
+	}
+	st := Desired(in, nil, []v1alpha1.Repository{repoObj("cloud-native-ref", repo, 1)}, nil, nil, now).Repositories["cloud-native-ref"]
+	for name, want := range map[string]struct {
+		mode, served string
+		live         *config.Class
+	}{
+		"docs":  {config.ModeLive, config.ModeLive, &docs},
+		"links": {config.ModeLive, config.ModeShadow, &links},
+		"small": {config.ModeShadow, config.ModeShadow, nil},
+	} {
+		b := binding(t, st, name)
+		if b.Mode != want.mode || b.ServedMode != want.served || (b.LiveClass != "") != (want.live != nil) {
+			t.Fatalf("%s: %+v", name, b)
+		}
+		if want.live == nil {
+			continue
+		}
+		if got, err := mergepolicy.ParseClass(b.LiveClass); err != nil || got.MaxModifiedLines != want.live.MaxModifiedLines || !got.Live {
+			t.Fatalf("%s: %+v %v", name, got, err)
+		}
+	}
+	if len(st.Classes) != 3 || st.ClassCount != 3 || st.LiveCount != 1 {
+		t.Fatalf("%d rows, counts %d %d", len(st.Classes), st.ClassCount, st.LiveCount)
+	}
+}
+
+// settledOn is the watch of a repository whose own file binds each name in the mode after it.
+func settledOn(bindings ...string) func(string) (mergepolicy.Snapshot, bool) {
+	f := &mergepolicy.File{MergePolicies: []config.Binding{}}
+	for i := 0; i < len(bindings); i += 2 {
+		f.MergePolicies = append(f.MergePolicies, config.Binding{Name: bindings[i], Mode: bindings[i+1]})
+	}
+	return func(string) (mergepolicy.Snapshot, bool) {
+		return mergepolicy.Snapshot{HasClasses: true, File: f}, true
+	}
+}
+
+// A pass that knows less than the stored rows keeps them: what they prove is all the next start has.
+// Only what they serve, and the last decision, are this process's to say.
+func TestDesiredKeepsTheRowsItCannotReplace(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	stored := repoObj("cloud-native-ref", repo, 1)
+	at := now
+	stored.Status.Classes = []v1alpha1.BindingStatus{
+		{Name: "docs", Mode: "live", ServedMode: "live", Accepted: true, LiveClass: `{"live":true}`, LastDecision: "arm:ok", LastDecisionAt: &at},
+		{Name: "links", Mode: "live", ServedMode: "shadow", Accepted: true, Reason: "relaxed", Message: "why", DemotedHash: "abc", LiveClass: `{"live":true}`},
+		{Name: "small", Mode: "shadow", ServedMode: "shadow", Accepted: true},
+	}
+	stored.Status.Promotions = []v1alpha1.PromotionIntent{{Class: "gone", State: v1alpha1.PromotionRecognized}}
+	own := config.Repository{Name: repo, ClassAuthority: config.ClassAuthorityRepository, Classes: map[string]config.Class{"docs": {Shadow: true}}}
+	unread := func(string) (mergepolicy.Snapshot, bool) { return mergepolicy.Snapshot{}, false }
+	for name, tc := range map[string]struct {
+		cfg     *config.Config
+		settled func(string) (mergepolicy.Snapshot, bool)
+		docs    string // what docs serves now
+		count   int
+	}{
+		"the file not read validly yet": {cfg(own), unread, config.ModeShadow, 3},
+		"policyManagement.read is off":  {cfg(own), nil, config.ModeShadow, 3},
+		"the factory does not serve it": {cfg(), unread, config.ModeDisabled, 0},
+		"nothing is published yet":      {nil, unread, config.ModeDisabled, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.cfg != nil && tc.settled != nil {
+				tc.cfg.PolicyManagement = config.PolicyManagement{Stage: config.StageManage}
+			}
+			in := Inputs{Config: tc.cfg, Settled: tc.settled,
+				Demoted: func(string) map[string]mergepolicy.Demotion {
+					return map[string]mergepolicy.Demotion{"links": {Hash: "abc"}}
+				},
+				LastLive: func(string) map[string]config.Class { return nil }}
+			st := Desired(in, nil, []v1alpha1.Repository{stored}, nil, nil, now).Repositories["cloud-native-ref"]
+			if len(st.Classes) != 3 || st.ClassCount != tc.count {
+				t.Fatalf("%d rows, count %d: %+v", len(st.Classes), st.ClassCount, st.Classes)
+			}
+			for i, b := range st.Classes {
+				want := stored.Status.Classes[i]
+				want.ServedMode, want.LastDecision, want.LastDecisionAt = config.ModeDisabled, "", nil
+				if b.Name == "docs" {
+					want.ServedMode = tc.docs
+				}
+				if b != want {
+					t.Errorf("got %+v, want %+v", b, want)
+				}
+			}
+		})
+	}
+}
+
+// Once the watch settled the repository, a row says what the file writes: a binding that does not
+// resolve is refused and keeps the version it was served live in, and a policy promoted once and
+// bound no more is disabled, so its promotion proves nothing at the next start.
+func TestDesiredRowsOfASettledFile(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	live := config.Class{Live: true, MaxModifiedLines: 10}
+	stored := repoObj("cloud-native-ref", repo, 1)
+	stored.Status.Classes = []v1alpha1.BindingStatus{{Name: "old", Mode: "live", LiveClass: `{"live":true}`}}
+	for class, state := range map[string]string{"gone": v1alpha1.PromotionRecognized, "docs": v1alpha1.PromotionRecognized, "asked": v1alpha1.PromotionOpen} {
+		stored.Status.Promotions = append(stored.Status.Promotions, v1alpha1.PromotionIntent{Class: class, State: state})
+	}
+	snap := func(string) (mergepolicy.Snapshot, bool) {
+		s, _ := settledOn("docs", "live", "raised", "live")("")
+		s.Refused = map[string]config.BindingRefusal{"docs": {Reason: v1alpha1.ReasonMissingRef, Message: "no MergePolicy docs"}}
+		return s, true
+	}
+	c := cfg(config.Repository{Name: repo, ClassAuthority: config.ClassAuthorityRepository, Classes: map[string]config.Class{"raised": {Shadow: true}}})
+	c.PolicyManagement = config.PolicyManagement{Stage: config.StageManage}
+	in := Inputs{Config: c, Settled: snap,
+		Demoted: func(string) map[string]mergepolicy.Demotion {
+			return map[string]mergepolicy.Demotion{"raised": {Hash: "abc", Why: []string{"never served live"}}}
+		},
+		LastLive: func(string) map[string]config.Class { return map[string]config.Class{"docs": live} }}
+	st := Desired(in, nil, []v1alpha1.Repository{stored}, nil, nil, now).Repositories["cloud-native-ref"]
+	want := []v1alpha1.BindingStatus{
+		{Name: "docs", Mode: "live", ServedMode: "disabled", Reason: v1alpha1.ReasonMissingRef, Message: "no MergePolicy docs", LiveClass: mergepolicy.ClassJSON(live)},
+		{Name: "raised", Mode: "live", ServedMode: "shadow", Accepted: true, Reason: "relaxed", Message: "never served live", DemotedHash: "abc"},
+		{Name: "gone", Mode: "disabled", ServedMode: "disabled", Accepted: true},
+	}
+	if !slices.Equal(st.Classes, want) || st.ClassCount != 2 {
+		t.Fatalf("count %d, got %+v\nwant %+v", st.ClassCount, st.Classes, want)
+	}
+}
+
+// Under central authority the row keeps the version the platform serves live now, whatever the watch
+// last read: what a move to the repository's file starts from.
+func TestDesiredKeepsTheCentralVersion(t *testing.T) {
+	in, repos, policies := bindingsWorld()
+	in.LastLive = func(string) map[string]config.Class {
+		return map[string]config.Class{"dead-links": {Live: true, MaxModifiedLines: 99}, "docs-links": {Live: true, MaxModifiedLines: 99}}
+	}
+	in.Demoted = func(string) map[string]mergepolicy.Demotion {
+		return map[string]mergepolicy.Demotion{"dead-links": {Hash: "abc"}}
+	}
+	in.Settled = func(string) (mergepolicy.Snapshot, bool) { return mergepolicy.Snapshot{}, true }
+	out := Desired(in, nil, repos, policies, nil, now)
+	for name, st := range out.Repositories {
+		rc := in.Config.RepositoryFor(repoSpec(repos, name))
+		for _, b := range st.Classes {
+			want := ""
+			if cl := rc.Classes[b.Name]; cl.Live {
+				want = mergepolicy.ClassJSON(cl)
+			}
+			if b.LiveClass != want || b.DemotedHash != "" {
+				t.Errorf("%s %s: liveClass %q, want %q; demotedHash %q", name, b.Name, b.LiveClass, want, b.DemotedHash)
+			}
+		}
+	}
+}
+
+func repoSpec(repos []v1alpha1.Repository, name string) string {
+	for _, r := range repos {
+		if r.Name == name {
+			return r.Spec.Repository
+		}
+	}
+	return ""
 }

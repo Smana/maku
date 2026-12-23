@@ -134,6 +134,7 @@ func TestObserveRejectsStaleCommit(t *testing.T) {
 	newer := "factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: live, maxPatchFiles: 3}\n  - {name: revert, mode: live}\n"
 
 	// Commit the newer snapshot first (t2), then an older snapshot arrives late (t1 < t2).
+	w.SeedLive("o/r", liveIn(w, newer), nil)
 	w.observe(t.Context(), "o/r", []byte(newer), t2)
 	sBefore, ok := w.Snapshot("o/r")
 	if !ok {
@@ -158,8 +159,8 @@ func TestObserveRejectsStaleCommit(t *testing.T) {
 }
 
 // D10: a relaxation sets the demoted gauge and records the relaxed file hash; a restart (new
-// Watch seeded with that hash) keeps the class in shadow on the same file or a non-tightening
-// edit, and lifts it when a file with a different hash tightens the relaxed class.
+// Watch seeded with that hash and the version last served live) keeps the class in shadow on the
+// same file or a comment edit, and lifts it on a version no looser than the one served live.
 func TestDemotionPersistsAcrossRestartAndLiftsOnTightening(t *testing.T) {
 	w1, r1, _ := authorityRig()
 	kicks := 0

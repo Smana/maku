@@ -246,10 +246,12 @@ func (r *Recognizer) RecognizeOnce(ctx context.Context) error {
 }
 
 // reapply lifts this replica's demotion of the very file a recognised promotion lifted, and of no
-// other: a later relaxation is another file, and LiftDemotion still checks want. It lifts only a
-// demotion first read no later than liftSettle after the decision: the intent stays on status, and
-// a file restored to the same bytes later (a tighten, then a revert) is a new hand edit no earlier
-// decision covers. An intent with no decision time lifts nothing.
+// other: a later relaxation is another file, and LiftDemotion still checks want. A demotion made on
+// this process's first file is lifted on want alone: a replica started since the merge may have read
+// a later file first. It lifts only a demotion first read no later than liftSettle after the
+// decision: the intent stays on status, and a file restored to the same bytes later (a tighten, then
+// a revert) is a new hand edit no earlier decision covers. An intent with no decision time lifts
+// nothing.
 //
 // It also lifts at most once per decision on this replica: once it has lifted for one, a later
 // demotion of the same file, even inside the window, is a later edit and stays demoted.
@@ -268,7 +270,7 @@ func (r *Recognizer) reapply(ctx context.Context, repository string, in factoryv
 		return
 	}
 	d, ok := r.Watch.Demotions(repository)[in.Class]
-	if !ok || d.Hash != in.LiftedHash || d.FirstRead.After(in.DecidedAt.Add(liftSettle)) {
+	if !ok || (d.Hash != in.LiftedHash && !d.FirstFile) || d.FirstRead.After(in.DecidedAt.Add(liftSettle)) {
 		return
 	}
 	if !r.Watch.LiftDemotion(ctx, repository, in.Class, in.Want) {
@@ -387,31 +389,10 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	}
 	var lifted string
 	switch {
-	case served.Digest == in.Want && served.Live && served.Demoted:
-		d, ok := r.Watch.Demotions(repository)[in.Class]
-		if !ok {
-			return nil // lifted between the two reads: the next pass reads the class served
-		}
-		lifted = d.Hash // the file this replica demoted, whatever it serves since
-	case served.Digest == in.Want && served.Live && in.Kind == factoryv1.PromotionKindLift:
-		// Nothing demoted here, but a follower may hold the relaxation demoted: the file the lift was
-		// opened against, not the merged annotation, which no replica demoted.
-		if !isSHA256(in.DemotedHash) {
-			stuck = "no_demoted_file"
-			return nil // nothing a follower could lift: decide nothing
-		}
-		lifted = in.DemotedHash
 	case served.Digest == in.Want && served.Live:
-		// Nothing demoted here (this replica's first read compared with nothing, or a tightening
-		// lifted it), but another replica may hold the raise demoted. It demoted the file it read the
-		// raise in: the file the merge produced, the policy file at the merge commit. That file is
-		// recorded, not the file served here, which a later commit may have moved on.
-		h, err := mergedFile(ctx, f, pr)
-		if err != nil || h == "" {
-			stuck = "merged_file_unread"
-			return err // unread: decide nothing, the next pass reads it again
+		if lifted, stuck, err = r.demotedFile(ctx, f, repository, in, pr, served.Demoted); lifted == "" {
+			return err // decide nothing: the next pass reads it again
 		}
-		lifted = h
 	case served.Digest != in.Want && served.Read.After(pr.MergedAt.Add(settle)):
 		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionClassChanged, Outcome: OutcomeClassChanged}, pr)
 		return err
@@ -425,6 +406,34 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 	}
 	r.reapply(ctx, repository, stored) // the lift every replica makes, the leader's first, on the intent as written
 	return nil
+}
+
+// demotedFile is the SHA-256 of the file whose demotion a verified promotion lifts on every replica,
+// or "" and why it is not known yet. It is the file this replica demoted when it saw the policy file
+// change. One that serves the class live already, or started since the merge, names what the others
+// demoted: the relaxed file a lift was opened against, or the file a raise's merge produced, which a
+// later commit may have moved on from.
+func (r *Recognizer) demotedFile(ctx context.Context, f PRForge, repository string, in factoryv1.PromotionIntent, pr forge.PR, demoted bool) (hash, stuck string, err error) {
+	if demoted {
+		d, ok := r.Watch.Demotions(repository)[in.Class]
+		if !ok {
+			return "", "", nil // lifted between the two reads: the next pass reads the class served
+		}
+		if !d.FirstFile {
+			return d.Hash, "", nil
+		}
+	}
+	if in.Kind == factoryv1.PromotionKindLift {
+		if !isSHA256(in.DemotedHash) {
+			return "", "no_demoted_file", nil // nothing a follower could lift
+		}
+		return in.DemotedHash, "", nil
+	}
+	hash, err = mergedFile(ctx, f, pr)
+	if err != nil || hash == "" {
+		return "", "merged_file_unread", err
+	}
+	return hash, "", nil
 }
 
 // warnUndecided says at warn that a verified merge is still undecided more than undecidedAfter

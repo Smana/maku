@@ -115,8 +115,10 @@ a cluster.
 
 Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker, then
 `maku-factory`, then each developer's `maku`. No migration and no chart value changes.
-`Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`: a
-status field only, but an older CRD drops what the factory writes there.
+`Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`, and so is
+`Repository.status.classes[].liveClass`: status fields only, but an older CRD drops what the factory
+writes there. Without `liveClass`, a restart serves a repository's own policy live only in the very
+version its promotion took live.
 
 - **A plan-first task writes no code before a plan is approved.** A scoper that ran out of budget, reached its tool-call
   limit or left no plan used to start the implementer anyway. The task now stops as `plan_missing`, and `/factory retry`
@@ -125,6 +127,15 @@ status field only, but an older CRD drops what the factory writes there.
 - **Retrying a plan-first task plans again.** After a question, `/factory retry` shows the plan with its assumptions for
   approval, where it started the implementer. After a second revision it runs the scoper once more, where it coded the
   rejected plan. A maintainer's new `/factory plan skip` starts the code without a plan. `planGate: auto` approves a plan the scoper is sure of, never one that rests on an unanswered question.
+- **A repository's own file never goes live by a hand edit.** A policy written `mode: live` in
+  `.github/maku.yaml` now serves live only when `Repository.status` says that version was served live,
+  or records its promotion. After the upgrade, one that was raised by hand serves in shadow: promote it
+  ([demotions]({{< relref "/docs/operate/merge-policies.md#demotions" >}})). A repository declared in the
+  factory's config file has no status to keep that in, so its live policies serve in shadow after every
+  restart: move it to a `Repository` object. The `revert` binding follows the same rule: set
+  `spec.merge.autoRevert` instead. Policies bound on a `Repository` object do not change. A factory that
+  cannot list the `Repository` objects at startup now exits after five tries, so a Role you wrote
+  yourself needs `list` on `repositories` in the API group `maku.ogenki.io`.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or

@@ -800,7 +800,11 @@ spec:
                 minimum: 0
                 type: integer
               classes:
-                description: Classes is one entry per binding (B10).
+                description: |-
+                  Classes is one entry per binding (B10), of the Repository or of the repository's own file, and
+                  a disabled one per policy promoted once and bound no more. The entries of a repository's own
+                  file are also what the next start serves it live over: they stay while the factory has not
+                  read the file, or does not serve the repository.
                 items:
                   description: |-
                     BindingStatus is one binding: its written mode, the mode actually served, the policy generation,
@@ -820,6 +824,13 @@ spec:
                       type: string
                     lastDecisionAt:
                       format: date-time
+                      type: string
+                    liveClass:
+                      description: |-
+                        LiveClass is the policy as resolved when it was last served live, as JSON, kept through a
+                        demotion: the version a later one is compared with, across restarts too. A string, so the API
+                        server neither defaults nor refuses a field of it.
+                      maxLength: 16384
                       type: string
                     message:
                       maxLength: 1024

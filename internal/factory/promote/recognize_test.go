@@ -340,8 +340,7 @@ func TestRecognizeALift(t *testing.T) {
 	}
 }
 
-// A lift the leader serves as proposed with no demotion of its own (its first read was the merged
-// annotation) records the relaxed file the lift was opened against, not the merged file: a follower
+// A lift whose merged annotation is the leader's first read records the relaxed file the lift was opened against, not the merged file: a follower
 // demoted the relaxation, and lifts it once its served class is the want.
 func TestRecognizeALiftAFollowerDemoted(t *testing.T) {
 	f := newHeldRig(t, liveFile, looserFile)
@@ -353,7 +352,7 @@ func TestRecognizeALiftAFollowerDemoted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newHeldRig(t, string(lifted)) // the leader: a first read compares with nothing
+	r := newHeldRig(t, string(lifted)) // the leader, started after the merge
 	f.intents = r.intents
 	in := r.intend(t)
 	in.Kind, in.DemotedHash = factoryv1.PromotionKindLift, d.Hash
@@ -383,7 +382,8 @@ func TestRecognizeALiftWithoutItsDemotedFileWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = newHeldRig(t, string(lifted))
+	r = newHeldRig(t)
+	r.serve(t, string(lifted))
 	in := r.intend(t)
 	in.Kind = factoryv1.PromotionKindLift
 	if in.Want, err = r.watch.DigestOf(heldRepo, lifted, "docs-links"); err != nil {
@@ -430,8 +430,28 @@ func (r *heldRig) follower(t *testing.T, files ...string) *heldRig {
 	return f
 }
 
-// A class the leader already serves live as proposed, with no demotion of its own (its first read
-// compared with nothing), is recognised under the file the merge produced: the policy file at the
+// A leader started after the merge first reads the raise in a later file, and a follower read it
+// in the merged one: each lifts its own demotion of the class as promoted.
+func TestRecognizeAfterARestartPastTheMerge(t *testing.T) {
+	later := liveFile + "# an unrelated commit after the merge\n"
+	r := newHeldRig(t, later)
+	r.intend(t)
+	if err := r.recognizer(&fakePRForge{pr: mergedPR(), files: map[string]string{mergeSHA: liveFile}}).RecognizeOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := r.intent(); in.State != factoryv1.PromotionRecognized || len(r.watch.Demotions(heldRepo)) != 0 {
+		t.Fatalf("the leader: %+v %v", in, r.watch.Demotions(heldRepo))
+	}
+	f := r.follower(t, heldFile, liveFile, later)
+	rec := f.recognizer(&fakePRForge{err: errors.New("a follower reads no pull request")})
+	rec.Leader = func() bool { return false }
+	if err := rec.RecognizeOnce(t.Context()); err != nil || len(f.watch.Demotions(heldRepo)) != 0 {
+		t.Fatalf("the follower kept its demotion: %v %v", err, f.watch.Demotions(heldRepo))
+	}
+}
+
+// A class the leader already serves live as proposed, with no demotion of its own (the version it
+// served live before is no looser), is recognised under the file the merge produced: the policy file at the
 // merge commit. A follower demoted that file on reading the raise, whether or not the leader now
 // serves a later commit, and lifts it; an unread merged file decides nothing.
 func TestRecognizeAClassAlreadyServedAsProposed(t *testing.T) {
@@ -452,7 +472,8 @@ func TestRecognizeAClassAlreadyServedAsProposed(t *testing.T) {
 		"no merge commit waits":       {leader: liveFile, files: map[string]string{mergeSHA: liveFile}, state: factoryv1.PromotionOpen},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newHeldRig(t, tc.leader)
+			r := newHeldRig(t)
+			r.serve(t, tc.leader)
 			r.intend(t)
 			pr := mergedPR()
 			pr.MergeCommitSHA = tc.merge

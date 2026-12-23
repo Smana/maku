@@ -101,9 +101,9 @@ reverted disables it. **Export** gives every rule as YAML. Details:
 
 In a repository that keeps its policies in its own file, a pull request that *relaxes* a live policy
 (more files, higher caps, a rewritten pattern) does not take effect live: the policy runs in shadow,
-and its card and status say `relaxed`. Your platform is alerted. It returns to live only when a
-later edit of the file tightens it again and keeps it `live`; restoring the file as it was before
-the relaxation does that. If you meant the relaxation, **Promote to live** opens a one-line pull
+and its card and status say `relaxed`. Your platform is alerted. It returns to live when a later edit
+restores the version last served live, or a tighter one. A policy raised from shadow by hand was never
+served live, so only a promotion takes it there. If you meant the relaxation, **Promote to live** opens a one-line pull
 request that annotates the policy's mode line; merge it unchanged and the policy runs live.
 Switching it to shadow and back does not lift it. Lowering a mode or narrowing a pattern is a
 tightening and applies at once ([what lifts a demotion]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).

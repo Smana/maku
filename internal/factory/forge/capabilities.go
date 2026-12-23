@@ -114,6 +114,31 @@ func (g *GitHub) policyAt(ctx context.Context, sha string) (string, FileContent,
 	return repopath.Read(repopath.File, func(p string) (FileContent, bool, error) { return g.FileAtCommit(ctx, sha, p) })
 }
 
+// holdsNoFence is nil when GitHub lists commit's tree without the ownership file under either name.
+// A 404 on the file alone does not say so: an access lost since the commit was read, or a replica
+// that has not received it, answers 404 too, and a file taken for gone costs the repository what
+// its live policies were proved by.
+func (g *GitHub) holdsNoFence(ctx context.Context, commit string) error {
+	const parent = ".github"
+	for _, dir := range []string{"", parent} {
+		_, entries, _, err := g.rest.Repositories.GetContents(ctx, g.owner, g.name, dir, &github.RepositoryContentGetOptions{Ref: commit})
+		g.mark(err)
+		if err != nil {
+			return wrap("list the files of "+commit, err)
+		}
+		holds := func(p string) bool {
+			return slices.ContainsFunc(entries, func(e *github.RepositoryContent) bool { return e.GetPath() == p })
+		}
+		if holds(repopath.File) || holds(repopath.OldFile) {
+			return fmt.Errorf("forge: %s holds the ownership file, and GitHub answered 404 for it", commit)
+		}
+		if !holds(parent) {
+			return nil
+		}
+	}
+	return nil
+}
+
 // findCapabilityChangeCommit locates the most recent commit whose parent did not carry the same
 // capability IDs, walking the file's history from head under used, the name it has there. Unrelated
 // commits editing only mergePolicies or hardening are skipped cleanly, and so is the commit that

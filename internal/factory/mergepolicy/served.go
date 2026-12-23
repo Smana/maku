@@ -5,7 +5,9 @@ package mergepolicy
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -27,6 +29,29 @@ func Digest(r Resolved) string {
 		Approval []string     `json:"approval"`
 	}{r.Class, r.Approval})))
 	return hex.EncodeToString(sum[:])
+}
+
+// maxClassJSON is what Repository.status keeps of one class (BindingStatus.liveClass's MaxLength).
+const maxClassJSON = 16384
+
+// ClassJSON is cl as Repository.status keeps it, "" when it is too long to keep: a class kept
+// nowhere proves nothing at the next start.
+func ClassJSON(cl config.Class) string {
+	s := jsonOf(cl)
+	if len(s) > maxClassJSON {
+		return ""
+	}
+	return s
+}
+
+// ParseClass reads what ClassJSON wrote. A field this release no longer has is dropped, one it
+// added since reads as unset.
+func ParseClass(s string) (config.Class, error) {
+	var cl config.Class
+	if err := json.Unmarshal([]byte(s), &cl); err != nil {
+		return config.Class{}, fmt.Errorf("mergepolicy: a class kept on the status: %w", err)
+	}
+	return cl, nil
 }
 
 // DigestOf is the Digest of class as body resolves it for repository under the current config:

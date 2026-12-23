@@ -306,20 +306,27 @@ func printPolicies(out interface{ Write([]byte) (int, error) }, rows []policyRow
 
 // demotedLine says why a policy its file writes live runs in shadow, and what serves it live
 // (D10, RP7): with maku's promotion pull request open, its merge; where maku cannot annotate the
-// mode line (lift_refused), a tightening only; else a promotion or a tightening. The web class card
+// mode line (lift_refused), the version last served live only; else either. A policy raised by hand
+// has no such version (no liveClass on row): only a promotion takes it live. The web class card
 // says the same.
-func demotedLine(why string, promotionOpen, liftRefused bool) string {
-	if why = oneLine(why); why != "" {
+func demotedLine(row factoryv1.BindingStatus, promotionOpen, liftRefused bool) string {
+	why := oneLine(row.Message)
+	if why != "" {
 		why = " (" + why + ")"
 	}
-	next := "Promote to serve it live as written, or tighten it in the file."
+	next := "Promote it to serve it live as written, or restore the version last served live in the file."
+	neverLive := row.LiveClass == ""
 	switch {
 	case promotionOpen:
 		next = "It runs in shadow until maku's promotion pull request is merged unchanged."
+	case liftRefused && neverLive:
+		next = "Set it back to mode: shadow in the file, then promote it."
 	case liftRefused:
-		next = "Tighten it in the file to serve it live."
+		next = "Restore the version last served live in the file."
+	case neverLive:
+		next = "Promote it to serve it live as written."
 	}
-	return "Demoted: a merged edit relaxed this live policy" + why + ". " + next
+	return "Demoted: no promotion covers this live policy as written" + why + ". " + next
 }
 
 // promoteLine is the command that promotes class on repository, under exception when one is
@@ -357,17 +364,17 @@ func recordOpen(ps []makucli.PromotionRecord, class string) bool {
 // heldWords is the class card's promotion sentence for a policy the repository's own file holds.
 const heldWords = "Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow."
 
-// demotedWhy is the demotion's why, as Repository.status.classes[] carries it.
-func demotedWhy(rep evidence.Report, class string) string {
+// statusRow is class's row of Repository.status.classes[], empty when there is none.
+func statusRow(rep evidence.Report, class string) factoryv1.BindingStatus {
 	if rep.RepositoryStatus == nil {
-		return ""
+		return factoryv1.BindingStatus{}
 	}
 	for _, b := range rep.RepositoryStatus.Status.Classes {
 		if b.Name == class {
-			return b.Message
+			return b
 		}
 	}
-	return ""
+	return factoryv1.BindingStatus{}
 }
 
 // intentOf is the factory's promotion intent of class on the repository, if it records one.
@@ -500,7 +507,7 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	promotionOpen := ok && intent.State == factoryv1.PromotionOpen
 	switch {
 	case c.Reason == "relaxed":
-		lines = append(lines, demotedLine(demotedWhy(rep, c.Class), promotionOpen, c.Unproposed == "lift_refused"))
+		lines = append(lines, demotedLine(statusRow(rep, c.Class), promotionOpen, c.Unproposed == "lift_refused"))
 	case held && c.Mode == "shadow":
 		lines = append(lines, heldWords)
 	}

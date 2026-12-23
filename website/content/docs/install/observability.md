@@ -134,7 +134,7 @@ them per server and per tool. The older `maku_rooms_human_mcp_calls_total` is de
 
 | Metric | Meaning | Alert |
 |---|---|---|
-| `maku_factory_policy_demoted{repository, class}` | 1 while a live class runs in shadow because a merged change relaxed it; it survives restarts until a promotion pull request or a tightening edit lifts it | `MakuFactoryPolicyDemoted` |
+| `maku_factory_policy_demoted{repository, class}` | 1 while a policy its file writes live runs in shadow, because no promotion covers that version; it survives restarts | `MakuFactoryPolicyDemoted` |
 | `maku_factory_policy_shadow_tally{repository, class, result}` | The shadow tally the leader last counted: `clean`, `changed`, `reverted` | `MakuFactoryShadowDisagreement` (info): a pull request a shadow class would have armed was changed or reverted |
 | `maku_factory_policy_central_divergence{repository}` | Classes where a repository's policy differs from the central config | `MakuFactoryPolicyDivergence` |
 | `maku_factory_approval_reuses_total{repository, rule, outcome}` | A maintainer approval carried to a newer head (`same_files`, `ci_fix`), or why not | none |

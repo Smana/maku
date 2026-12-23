@@ -245,7 +245,10 @@ type RepositoryStatus struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	LiveCount int `json:"liveCount"`
-	// Classes is one entry per binding (B10).
+	// Classes is one entry per binding (B10), of the Repository or of the repository's own file, and
+	// a disabled one per policy promoted once and bound no more. The entries of a repository's own
+	// file are also what the next start serves it live over: they stay while the factory has not
+	// read the file, or does not serve the repository.
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=32
@@ -330,6 +333,12 @@ type BindingStatus struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	DemotedHash string `json:"demotedHash,omitempty"`
+	// LiveClass is the policy as resolved when it was last served live, as JSON, kept through a
+	// demotion: the version a later one is compared with, across restarts too. A string, so the API
+	// server neither defaults nor refuses a field of it.
+	// +kubebuilder:validation:MaxLength=16384
+	// +optional
+	LiveClass string `json:"liveClass,omitempty"`
 	// +kubebuilder:validation:MaxLength=63
 	LastDecision   string       `json:"lastDecision,omitempty"`
 	LastDecisionAt *metav1.Time `json:"lastDecisionAt,omitempty"`
