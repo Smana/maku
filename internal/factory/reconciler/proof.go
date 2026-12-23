@@ -60,7 +60,7 @@ var (
 	causeEvent    = proofCause{reasonProofRed, "the rendered proof was started by another event than pull_request"}
 	causeBranch   = proofCause{reasonProofRed, "the rendered proof ran on another branch than the pull request's"}
 	causeUnread   = proofCause{reasonProofUnreadable, "the rendered proof was not read for this policy"}
-	causeGone     = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: the job or its report is gone, or its artifact cannot be opened"}
+	causeGone     = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: the job or its report is gone, no runner of this repository ran it, or its artifact cannot be opened"}
 	causeInvalid  = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: its report is not valid for this commit"}
 )
 

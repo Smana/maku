@@ -81,7 +81,7 @@ func TestTheRenderedProofDecides(t *testing.T) {
 		"a source it cannot see":  {func(g *rig) { g.setReport(report("", gitSource)) }, "proof_unseen", "the render cannot see behind `GitRepository gateway-api`"},
 		"the check failed":        {func(g *rig) { g.setProofCheck("FAILURE") }, "proof_red", "the rendered proof's check did not succeed as a GitHub Actions job"},
 		"the check was skipped":   {func(g *rig) { g.setProofCheck("SKIPPED") }, "proof_red", "the rendered proof's check did not succeed as a GitHub Actions job"},
-		"the artifact is missing": {func(g *rig) { g.f.SetRuns(nil, nil) }, "proof_unreadable", "the rendered proof cannot be read: the job or its report is gone"},
+		"the artifact is missing": {func(g *rig) { g.f.SetRuns(nil, nil) }, "proof_unreadable", "the rendered proof cannot be read: the job or its report is gone, no runner of this repository ran it, or its artifact cannot be opened"},
 		"the report is not JSON":  {func(g *rig) { g.setReport("versions only") }, "proof_unreadable", "the rendered proof cannot be read: its report is not valid"},
 		"another commit's report": {func(g *rig) { g.setReport(strings.Replace(report(imageMoved, ""), adoptHead, adoptBase, 1)) }, "proof_unreadable", "the rendered proof cannot be read: its report is not valid"},
 		"a truncated report": {func(g *rig) {
@@ -99,7 +99,7 @@ func TestTheRenderedProofDecides(t *testing.T) {
 		"a run of no branch": {func(g *rig) {
 			g.f.SetJobRuns(map[int64]forge.WorkflowRun{proofJob: {ID: proofRun, Path: proofPath, Event: "pull_request"}})
 		}, "proof_red", "the rendered proof ran on another branch than the pull request's"},
-		"the job is gone": {func(g *rig) { g.f.SetJobRuns(nil) }, "proof_unreadable", "the rendered proof cannot be read: the job or its report is gone"},
+		"the job is gone": {func(g *rig) { g.f.SetJobRuns(nil) }, "proof_unreadable", "the rendered proof cannot be read: the job or its report is gone, no runner of this repository ran it, or its artifact cannot be opened"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := proofRig(t)
