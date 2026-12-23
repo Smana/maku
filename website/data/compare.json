@@ -203,7 +203,7 @@
         "label": "Agents that do the work",
         "cells": {
           "maku": {
-            "text": "OpenCode, OpenHands (no Claude Code: vendor commercial terms)",
+            "text": "OpenCode, OpenHands, and Codex if you turn it on (no Claude Code: vendor commercial terms)",
             "doc": "/docs/decisions/0065-harnesses-that-are-not-open-source.md"
           },
           "optio": {
@@ -261,7 +261,7 @@
         "label": "Talk to a run while it works",
         "cells": {
           "maku": {
-            "text": "Yes: web, command line or Slack",
+            "text": "Yes, from the web; the command line and Slack leave a note for the next run",
             "doc": "/docs/use/workflow/following-and-steering.md",
             "tone": "strong"
           },
@@ -388,17 +388,17 @@
         "name": "GitHub Agentic Workflows",
         "repo": "https://github.com/github/gh-aw",
         "commit": "a3eaac6c29196f420eb4e52e731e67927c5bae26",
-        "checked": "2026-12-22"
+        "checked": "2026-12-23"
       },
       {
         "key": "grok",
         "name": "Grok Build (Cursor)",
-        "checked": "2026-12-22"
+        "checked": "2026-12-23"
       },
       {
         "key": "devin",
         "name": "Devin",
-        "checked": "2026-12-22"
+        "checked": "2026-12-23"
       },
       {
         "key": "factory",
@@ -408,7 +408,7 @@
       {
         "key": "warp",
         "name": "Warp Factories",
-        "checked": "2026-12-22"
+        "checked": "2026-12-23"
       }
     ],
     "rows": [
@@ -459,7 +459,8 @@
             "url": "https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys"
           },
           "devin": {
-            "none": true
+            "text": "They do; your own keys are not supported",
+            "url": "https://docs.devin.ai/enterprise/deployment/overview"
           },
           "factory": {
             "text": "They do, or you: your own keys stay on your machine",
@@ -479,15 +480,17 @@
             "url": "https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/watch-and-fix-pull-requests"
           },
           "ghaw": {
-            "text": "You; an experimental step can merge into branches you declare",
+            "text": "You; an experimental step can merge into branches you declare, never into the default one",
             "file": "docs/src/content/docs/reference/safe-outputs-pull-requests.md",
-            "line": 398
+            "line": 401
           },
           "grok": {
-            "none": true
+            "text": "You; an agent can approve pull requests it scores as low risk",
+            "url": "https://docs.grok.com/build/agents-window/approval-agents"
           },
           "devin": {
-            "none": true
+            "text": "You; Autoapprover, in beta, can approve the pull requests your rules select",
+            "url": "https://docs.devin.ai/work-with-devin/devin-review"
           },
           "factory": {
             "text": "You, from its app",
@@ -524,8 +527,79 @@
             "url": "https://docs.factory.com/enterprise/shared-usage-limits"
           },
           "warp": {
-            "text": "A shared balance; runs can be blocked when it is empty",
-            "url": "https://docs.warp.dev/support-and-community/plans-and-billing/factory-billing/"
+            "text": "Limits for cloud, local and total usage, and for each person, on Enterprise",
+            "url": "https://docs.warp.dev/support-and-community/plans-and-billing/enterprise-billing/"
+          }
+        }
+      }
+    ]
+  },
+  "gate": {
+    "products": [
+      {
+        "key": "maku",
+        "name": "Maku"
+      },
+      {
+        "key": "dash0",
+        "name": "Dash0 AutoMerge",
+        "checked": "2026-12-23"
+      },
+      {
+        "key": "claude",
+        "name": "Claude Approvals",
+        "checked": "2026-12-23"
+      }
+    ],
+    "rows": [
+      {
+        "label": "What judges a change",
+        "cells": {
+          "maku": {
+            "text": "Rules on the diff and your own CI checks, then a reviewer agent for prose",
+            "doc": "/docs/use/automation/merge-policies.md"
+          },
+          "dash0": {
+            "text": "AI evaluators that score each criterion from 0 to 100, after fixed limits on paths and size",
+            "url": "https://www.dash0.com/docs/dash0/ai-sdlc/automerge"
+          },
+          "claude": {
+            "text": "Rules in a file in your repository, which can ask a model to classify the change",
+            "url": "https://code.claude.com/docs/en/approvals"
+          }
+        }
+      },
+      {
+        "label": "What makes autonomy rise or fall",
+        "cells": {
+          "maku": {
+            "text": "A maintainer promotes a type of change on its record; a revert pauses it, or as many as you set",
+            "doc": "/docs/concepts/factory.md"
+          },
+          "dash0": {
+            "text": "An admin moves a repository, or some of its paths, between dry run, approve and merge",
+            "url": "https://www.dash0.com/docs/dash0/ai-sdlc/automerge/key-concepts"
+          },
+          "claude": {
+            "text": "You edit the file; an observe mode first shows what it would decide",
+            "url": "https://code.claude.com/docs/en/approvals"
+          }
+        }
+      },
+      {
+        "label": "Where it runs",
+        "cells": {
+          "maku": {
+            "text": "On your Kubernetes cluster, as part of the whole factory",
+            "doc": "/docs/install/_index.md"
+          },
+          "dash0": {
+            "text": "In Dash0, connected to GitHub, GitLab or Bitbucket Cloud",
+            "url": "https://www.dash0.com/docs/dash0/ai-sdlc/automerge"
+          },
+          "claude": {
+            "text": "On github.com, with a Claude Team or Enterprise plan",
+            "url": "https://code.claude.com/docs/en/approvals"
           }
         }
       }

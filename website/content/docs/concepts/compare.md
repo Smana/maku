@@ -39,6 +39,12 @@ GitHub Agentic Workflows is [open source under MIT](https://github.com/github/gh
 
 GitHub's **Agent Merge** has a similar name and a different job. It fixes failing checks, conflicts and review comments so that a pull request can be merged. It does not decide which types of change may merge without you.
 
+## If you only want the merge gate
+
+Two products judge pull requests and write no code. If you already have agents you like and only want to decide which of their changes merge without you, start there: Maku's gate comes with the rest of the factory.
+
+{{< compare "gate" "Merge gates compared" >}}
+
 ## How this page is checked
 
 - Every claim links to the project's own documentation or code, at a fixed commit where there is one.

@@ -28,6 +28,7 @@ page="$tmp/site/docs/concepts/compare/index.html"
 grep -q 'Not found in their docs' "$page" || { echo "FAIL: an unknown cell is not named as such" >&2; exit 1; }
 grep -q 'blob/a0ce671851d1eff684378c517592a795327a2cfd/docs/merge-confirmation.md#L8' "$page" ||
   { echo "FAIL: a file link is not pinned to its commit" >&2; exit 1; }
+grep -q 'Dash0 AutoMerge' "$page" || { echo "FAIL: the merge gates are not compared" >&2; exit 1; }
 [ -f "$tmp/site/docs/concepts/alternatives/index.html" ] || { echo "FAIL: the old Alternatives address is gone" >&2; exit 1; }
 
 refuses "a claim without a source" 'del(.open.rows[0].cells.optio.file)' 'a claim needs its source'
