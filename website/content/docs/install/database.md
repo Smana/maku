@@ -61,9 +61,9 @@ each refuse to start, with one message per failure, when:
 | The server is below 16 | `PostgreSQL <version>: Maku needs 16 or later (D26)` |
 | The DSN is another role's | `connected as "<role>": the broker runs as rooms_broker` (likewise for the others) |
 | The role bypasses row-level security: a superuser, `BYPASSRLS`, a member of a role that is either, or, for the broker and the retention job, a member of `rooms_owner` or the owner of a table with row-level security and no `FORCE ROW LEVEL SECURITY` | `<role> bypasses row-level security (<why>): the room log would be writable` |
-| `migrate` only: `rooms_broker` or `rooms_retention` does not exist | `create the login roles rooms_broker and rooms_retention first (docs/database.md)` |
+| `migrate` only: `rooms_broker` or `rooms_retention` does not exist | `create the login roles rooms_broker and rooms_retention first (https://maku.build/docs/install/database/)` |
 | The broker only: the schema is behind its binary | `the schema is at <version>, this broker needs <version>: run migrate (broker.database.ownerSecret)` |
-| The broker only: `rooms_broker` cannot read the migration ledger | `rooms_broker cannot read the migration ledger: set broker.database.ownerSecret, whose migrate grants SELECT (version) ON public.room_broker_revisions TO rooms_broker (docs/database.md)` |
+| The broker only: `rooms_broker` cannot read the migration ledger | `rooms_broker cannot read the migration ledger: set broker.database.ownerSecret, whose migrate grants SELECT (version) ON public.room_broker_revisions TO rooms_broker (https://maku.build/docs/install/database/)` |
 
 A database the command cannot reach is not a refusal. The retention job retries it every 5 s for two
 minutes: a CNI that enforces NetworkPolicy admits a new pod's address a few seconds after it starts.

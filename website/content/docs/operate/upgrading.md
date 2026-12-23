@@ -1675,7 +1675,7 @@ The factory config's top-level `repository`, `maintainers`, `triggerLabel`, `con
 `classes`, `merge` and `schedules` are refused at start, each by name:
 
 ```text
-config: repository is the single-repository shape, removed (v2 D1): serve the repository from a Repository object, which maku config migrate writes from this file (docs/upgrading.md#the-single-repository-config)
+config: repository is the single-repository shape, removed (v2 D1): serve the repository from a Repository object, which maku config migrate writes from this file (https://maku.build/docs/operate/upgrading/#the-single-repository-config)
 ```
 
 Convert the file before you upgrade. `maku config migrate` still reads the old shape: it writes the

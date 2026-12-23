@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,6 +263,33 @@ func TestAFindingTheGateWouldRefuseIsDropped(t *testing.T) {
 				t.Fatalf("the gate says %q of the repair", m.Violation)
 			}
 		})
+	}
+}
+
+// Nothing repairs a dead link the gate would refuse to move, so the log names it for a maintainer.
+func TestADroppedRepairIsNamedInTheLog(t *testing.T) {
+	const day, entity = "https://web.archive.org/web/20261011195309/", "https://example.com/?a=1&b=2"
+	var fs []LinkFinding
+	for _, u := range []string{goneURL, "https://example.com/a,b", entity, "https://example.com/prose,x"} {
+		fs = append(fs, LinkFinding{File: "docs/a.md", Line: 1, URL: u, Status: "404", Archive: day + u})
+	}
+	m := runPair(fs, fs, "[a]("+goneURL+") [b](https://example.com/a,b) [c](https://example.com/?a=1&amp;b=2) https://example.com/prose,x")
+	var logged strings.Builder
+	got, err := evaluateRuns(t.Context(), m, m.runs, linksClass(), slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	var urls []string
+	for line := range strings.Lines(logged.String()) {
+		var l struct{ Level, File, URL string }
+		if err := json.Unmarshal([]byte(line), &l); err != nil || l.Level != "WARN" || l.File != "docs/a.md" {
+			t.Fatalf("%q %v", line, err)
+		}
+		urls = append(urls, l.URL)
+	}
+	slices.Sort(urls)
+	if want := []string{entity, "https://example.com/a,b"}; !slices.Equal(urls, want) {
+		t.Fatalf("the log names %q, want %q", urls, want)
 	}
 }
 

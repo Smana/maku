@@ -234,10 +234,6 @@ func evaluateRuns(ctx context.Context, m DeadLinksMerger, two []forge.WorkflowRu
 			drops["no_archive"]++
 			continue
 		}
-		if !mdlinks.Archives(k.URL, k.Archive) {
-			drops["gate_refuses"]++
-			continue
-		}
 		if len(out) == cl.Oracle.MaxFindings {
 			drops["over_cap"]++
 			continue
@@ -256,8 +252,9 @@ func evaluateRuns(ctx context.Context, m DeadLinksMerger, two []forge.WorkflowRu
 			drops["not_a_link_target"]++
 			continue
 		}
-		if !movable {
+		if !movable || !mdlinks.Archives(k.URL, k.Archive) {
 			drops["gate_refuses"]++
+			log.Warn("dead link not repaired, the merge gate would refuse the change: fix it by hand", "file", k.File, "url", k.URL)
 			continue
 		}
 		out = append(out, k)
