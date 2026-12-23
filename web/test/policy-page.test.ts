@@ -109,6 +109,17 @@ describe("a policy's page", () => {
     expect(impact[1][0]).toBe("ai-native-ref");
   });
 
+  it("says why a repository that resolves is held, and in which mode it is served", async () => {
+    const app = document.createElement("div");
+    await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks,
+      "/api/policy/policies/dead-links/preview": { valid: true, manifest: deadLinks.manifest, consumers: [
+        { repository: "cloud-native-ref", mode: "live", change: "tightening", resolves: true, servedMode: "shadow", reason: "Unchecked: nothing checks it" }] } }, []));
+    app.querySelector<HTMLButtonElement>(".policy-editor button.primary")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    const row = [...app.querySelectorAll("table.impact tbody tr td")].map((td) => td.textContent);
+    expect(row[2]).toBe("tightening, served in shadow: Unchecked: nothing checks it");
+  });
+
   it("says an edit the factory refuses, and offers nothing to copy", async () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks,

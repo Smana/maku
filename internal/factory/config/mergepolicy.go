@@ -167,6 +167,12 @@ type MergeGuardrails struct {
 	MaxPatchFiles    int      `json:"maxPatchFiles,omitempty"`
 	MaxModifiedLines int      `json:"maxModifiedLines,omitempty"`
 	MaxPerDay        int      `json:"maxPerDay,omitempty"`
+	// AuditEvery is how often a live policy that nothing checks for meaning asks a maintainer: every
+	// AuditEvery-th decision that would merge waits for one (correctness signals CS4). 2 to 10; unset is
+	// DefaultAuditEvery. There is no value that turns the audit off.
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=10
+	AuditEvery int `json:"auditEvery,omitempty"`
 	// MaxGrantLifetime caps a saved approval grant's life from its creation or last renewal (merge
 	// policy stage 5): the factory's lookup expires an older grant. 0 is DefaultGrantLifetime.
 	MaxGrantLifetime Duration `json:"maxGrantLifetime,omitzero"`
@@ -201,6 +207,12 @@ const (
 	DefaultGrantLifetime = 90 * 24 * time.Hour
 	MaxGrantLifetime     = 365 * 24 * time.Hour
 )
+
+// DefaultAuditEvery is CS4's one in five: at most eight merges alone between two answers.
+const DefaultAuditEvery = 5
+
+// Audit is AuditEvery in force: DefaultAuditEvery when unset.
+func (g MergeGuardrails) Audit() int { return cmp.Or(g.AuditEvery, DefaultAuditEvery) }
 
 // GrantLifetime is the cap in force: MaxGrantLifetime, or DefaultGrantLifetime when unset.
 func (g MergeGuardrails) GrantLifetime() time.Duration {
@@ -337,6 +349,9 @@ func (c *Config) validateMergePolicy(bad func(string, ...any)) {
 		if f.n < 0 {
 			bad("mergeGuardrails.%s must be 0 (no guardrail) or more", f.key)
 		}
+	}
+	if n := g.AuditEvery; n != 0 && (n < 2 || n > 10) {
+		bad("mergeGuardrails.auditEvery must be 0 (the default, %d) or 2 to 10", DefaultAuditEvery)
 	}
 	for _, p := range g.ProtectedFiles {
 		if _, err := regexp.Compile(p); err != nil || p == "" {

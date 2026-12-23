@@ -200,6 +200,7 @@ A decision records what judged it: `signal=links-only:ok`, `signal=contract:ok`,
 | Unchecked, anything else | Refused `Unchecked`; served in shadow | Served |
 
 - Prose suffixes are a closed list: `\.md$`, `\.mdx$`, `\.mdx?$`, `\.rst$`, `\.txt$`, `\.adoc$`. The gate checks each changed file's extension again at decision time.
+- **2026-12-23:** `.txt` is no longer prose (`requirements.txt`, `CMakeLists.txt`), so `\.txt$` leaves the list above. A pattern is prose only when every path it can match ends in a listed suffix, and `companionFiles` count: they must be empty or all prose.
 - `Unchecked` is a binding reason beside `Unbounded`. It follows the existing rule: never above the mode the binding asks for, so it falls to shadow and keeps gathering agreed decisions.
 - `MergePolicy.status` gains `signal` (`links-only`, `oracle`, `contract`, `none`) and a printer column `CHECKED BY`.
 - A `semver-minor` policy bound `live` without a `rendered` proof (MT2) also resolves `Unchecked`: the shape checks the bump, not what the new chart renders. `semver-patch` is not held to this.

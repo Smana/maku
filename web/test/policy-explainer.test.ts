@@ -18,6 +18,9 @@ describe("How merge policies decide (correctness signals W9)", () => {
     expect(HOW_POLICIES_DECIDE).not.toMatch(/settings\s+page/);
     expect(HOW_POLICIES_DECIDE).toContain("Policies page");
   });
+  it("shows no raw shortcode: this section links by full URL", () => {
+    expect(HOW_POLICIES_DECIDE).not.toContain("{{<");
+  });
   it("renders the vocabulary, links the docs, and draws no diagram of its own", () => {
     const box = policyExplainer();
     expect(box.querySelector("summary")?.textContent).toBe("How merge policies decide");

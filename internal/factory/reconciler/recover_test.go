@@ -433,6 +433,14 @@ func (w writes) AddLabels(ctx context.Context, n int, labels ...string) error {
 	return w.Merger.AddLabels(ctx, n, labels...)
 }
 
+func (w writes) LabelHistory(ctx context.Context, n int, label string) ([]forge.LabelEvent, error) {
+	return w.Merger.LabelHistory(ctx, n, label)
+}
+
+func (w writes) RemoveLabel(ctx context.Context, n int, label string) error {
+	return w.Merger.RemoveLabel(ctx, n, label)
+}
+
 func (w writes) Comment(ctx context.Context, n int, body string) error {
 	if _, ok := ctx.Deadline(); ok {
 		*w.limited = append(*w.limited, "comment")

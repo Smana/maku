@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/meaning"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/policyview"
 	"github.com/Smana/maku/internal/factory/reasons"
 	makucli "github.com/Smana/maku/internal/maku"
@@ -32,6 +33,7 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 	since := fs.String("since", "", "merged since a YYYY-MM-DD or RFC3339 date")
 	output := fs.String("output", "", "json")
 	exception := fs.String("exception", "", "promote under this approved exception's minimum")
+	reason := fs.String("reason", "", "why the merge was wrong, posted on the pull request")
 	pos, err := flags(fs, args)
 	if err != nil {
 		return err
@@ -76,7 +78,7 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 		if *repository != "" || len(pos) != 1 {
 			return errors.New("policy explain takes owner/name#PR, or owner/name and a policy name")
 		}
-		repo, pr, err := policyPR(pos[0])
+		repo, pr, err := policyPR(verb, pos[0])
 		if err != nil {
 			return err
 		}
@@ -127,7 +129,7 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 		if *repository != "" || len(pos) != 1 {
 			return errors.New("policy drill takes owner/name#PR")
 		}
-		repo, pr, err := policyPR(pos[0])
+		repo, pr, err := policyPR(verb, pos[0])
 		if err != nil {
 			return err
 		}
@@ -139,6 +141,26 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 			return writePolicyJSON(r.Out, result)
 		}
 		_, err = fmt.Fprintln(r.Out, result.URL)
+		return err
+	case "wrong":
+		if *repository != "" || len(pos) != 1 || strings.TrimSpace(*reason) == "" {
+			return errors.New("policy wrong takes owner/name#PR and --reason")
+		}
+		repo, pr, err := policyPR(verb, pos[0])
+		if err != nil {
+			return err
+		}
+		if refusal := narrate.ReasonRefusal(*reason); refusal != "" {
+			return errors.New("policy wrong: " + makucli.Explain(refusal))
+		}
+		result, err := client.PolicyWrong(ctx, repo, pr, *reason)
+		if err != nil {
+			return err
+		}
+		if *output == "json" {
+			return writePolicyJSON(r.Out, result)
+		}
+		_, err = fmt.Fprintln(r.Out, oneLine(result.URL))
 		return err
 	}
 	return fmt.Errorf("policy: unknown online verb %q", verb)
@@ -157,12 +179,12 @@ func (r Maku) policyClient(_ context.Context) (makucli.Client, error) {
 		Token: func(ctx context.Context) (string, error) { return makucli.Token(ctx, r.HC, cfg, tokPath) }}, nil
 }
 
-func policyPR(value string) (string, int, error) {
+func policyPR(verb, value string) (string, int, error) {
 	repo, raw, ok := strings.Cut(value, "#")
 	parts := strings.Split(repo, "/")
 	n, err := strconv.Atoi(raw)
 	if !ok || len(parts) != 2 || parts[0] == "" || parts[1] == "" || err != nil || n < 1 {
-		return "", 0, fmt.Errorf("policy explain: %q is not owner/name#PR", value)
+		return "", 0, fmt.Errorf("policy %s: %q is not owner/name#PR", verb, value)
 	}
 	return repo, n, nil
 }
@@ -249,8 +271,9 @@ func countsOf(e *evidence.Evidence) meaning.Counts {
 		return meaning.Counts{}
 	}
 	c := meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
-		Merged: e.Shadow.MergedUnchanged + e.Shadow.Reverted, Closed: e.Shadow.Closed,
+		Merged: e.Shadow.MergedUnchanged + e.Shadow.Reverted + e.Shadow.Reported, Closed: e.Shadow.Closed,
 		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill,
+		Alone: e.Outcomes.Alone, Audited: e.Shadow.Audited,
 		Unread: e.Unread, Refusal: oneLine(e.Refusal)}
 	if e.Wrong != nil {
 		c.RestartedBy = e.Wrong.PullRequest
@@ -288,6 +311,9 @@ func policyRows(rep evidence.Report) []policyRow {
 			switch c.Mode {
 			case "live":
 				row.Progress = fmt.Sprintf("%d merged alone, %d quiet", k.Merges, k.Quiet)
+				if m := c.Meaning; m != nil && m.Prose && m.Signal == meaning.None {
+					row.Progress = meaning.Audit(k)
+				}
 			case "shadow":
 				row.Progress = shadowProgress(e)
 			}

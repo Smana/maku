@@ -15,20 +15,20 @@ func ModeOf(cl config.Class) string {
 	return config.ModeDisabled
 }
 
-// For is the Input of repository rc's class name (its binding of the policy, resolved), under the
-// rules in force; false when rc declares no such class.
-func For(rc *config.Repository, name string) (Input, bool) {
+// For is the Input of repository rc's class name (its binding of the policy, resolved), under rules
+// (RulesOf the factory's config); false when rc declares no such class.
+func For(rc *config.Repository, name string, rules Rules) (Input, bool) {
 	cl, ok := rc.Class(name)
 	if !ok {
 		return Input{}, false
 	}
 	return Input{Name: name, Class: cl, Mode: ModeOf(cl), VerifyFor: rc.Merge.VerifyFor.Duration,
-		RevertWindow: rc.Merge.RevertWindow.Duration, AutoRevert: rc.Merge.AutoRevert, Rules: InForce}, true
+		RevertWindow: rc.Merge.RevertWindow.Duration, AutoRevert: rc.Merge.AutoRevert, Rules: rules}, true
 }
 
 // OfRepository is the sentence of repository rc's class name, nil when rc declares no such class.
-func OfRepository(rc *config.Repository, name string) *Sentence {
-	in, ok := For(rc, name)
+func OfRepository(rc *config.Repository, name string, rules Rules) *Sentence {
+	in, ok := For(rc, name, rules)
 	if !ok {
 		return nil
 	}
@@ -36,7 +36,9 @@ func OfRepository(rc *config.Repository, name string) *Sentence {
 	return &s
 }
 
-// OfPolicy is the sentence of a policy read without a repository: its own fields, no mode.
-func OfPolicy(name string, spec config.PolicySpec) Sentence {
-	return Build(Input{Name: name, Class: spec.Class(), Rules: InForce})
+// OfPolicy is the sentence of a policy read without a repository: its own fields, no mode. One with
+// no allowedFiles leaves them to each binding, so whether it is prose is not known here.
+func OfPolicy(name string, spec config.PolicySpec, rules Rules) Sentence {
+	rules.UncheckedStaysShadow = rules.UncheckedStaysShadow && len(spec.AllowedFiles) > 0
+	return Build(Input{Name: name, Class: spec.Class(), Rules: rules})
 }

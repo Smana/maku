@@ -16,8 +16,11 @@ type Counts struct {
 	Agreed, Minimum, RestartedBy        int
 	Merged, Changed, Closed, WrongCalls int
 	Merges, Quiet                       int
-	Drill                               string
-	Unread                              []int // pull requests that may hide a wrong call
+	// Alone are the merges nobody decided, Audited the ones a maintainer was asked about and agreed
+	// with: both of a live policy that nothing checks (CS4).
+	Alone, Audited int
+	Drill          string
+	Unread         []int // pull requests that may hide a wrong call
 }
 
 // WrongKind is how a decision was found wrong (evidence.WrongCall's Kind), in words.
@@ -31,6 +34,10 @@ func WrongKind(kind string) string {
 		return "main regressed after it merged"
 	case "follow_up":
 		return "a later fix corrected it"
+	case "audit":
+		return "a maintainer closed or changed the pull request Maku asked them about"
+	case "reported":
+		return "a maintainer reported it as wrong"
 	}
 	return strings.ReplaceAll(kind, "_", " ")
 }
@@ -59,12 +66,13 @@ func DrillWords(drill string) string {
 func Progress(mode string, s Sentence, c Counts) string {
 	wrong := plural(c.WrongCalls, "wrong call", "wrong calls")
 	if mode == "live" {
+		if s.Signal == None && s.Prose { // CS4: audited, so the checked and the unchecked are told apart
+			return fmt.Sprintf("Live. Of %s. %d quiet. %s.", Audit(c), c.Quiet, wrong)
+		}
 		line := "Live. " + plural(c.Merges, "merged alone", "merged alone")
 		switch {
 		case s.Signal != None && s.Signal != "":
 			line += ", all signal-checked by `" + string(s.Signal) + "`"
-		case s.Prose:
-			line += ", unchecked: nothing checks the meaning of prose"
 		default:
 			line += ", unchecked: nothing checks their meaning"
 		}
@@ -79,6 +87,11 @@ func Progress(mode string, s Sentence, c Counts) string {
 		return fmt.Sprintf("%s: in all, you merged or approved %d %s", c.since(), c.Merged, tail)
 	}
 	return fmt.Sprintf("%s: you merged or approved %d %s", c.since(), c.Agreed, tail)
+}
+
+// Audit is how much of an audited policy's merging a maintainer checked (CS4).
+func Audit(c Counts) string {
+	return fmt.Sprintf("%d merged alone: %d audited and agreed, %d unchecked", c.Audited+c.Alone, c.Audited, c.Alone)
 }
 
 // since is the count toward the minimum, and what restarted it.

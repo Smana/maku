@@ -20,11 +20,15 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/promote"
 )
 
 func TestPromotionAndDrillRoutes(t *testing.T) {
 	s := policiesServer(true)
+	s.Cfg.Current().Repositories[0].Maintainers = []string{"Smana"}
+	s.Logins = coordLogins{"291": "Smana"}
+	s.Writers = func(context.Context, string, string) (bool, error) { return true, nil }
 	post := func(token, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -42,6 +46,16 @@ func TestPromotionAndDrillRoutes(t *testing.T) {
 	if w := post("human", "/v1/policy/drill", `{"repository":"`+coordPrimary+`","pullRequest":41}`); w.Code != http.StatusOK ||
 		!strings.Contains(w.Body.String(), `"pullRequest":41`) {
 		t.Fatalf("drill: %d %s", w.Code, w.Body)
+	}
+	if w := post("human", "/v1/policy/wrong", `{"repository":"`+coordPrimary+`","pullRequest":41,"reason":"It names the wrong flag."}`); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"number":41`) || !strings.Contains(w.Body.String(), `"reason":"It names the wrong flag."`) {
+		t.Fatalf("wrong: %d %s", w.Code, w.Body)
+	}
+	if w := post("human", "/v1/policy/wrong", `{"repository":"`+coordPrimary+`","pullRequest":41,"reason":" "}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("wrong without a reason: %d %s", w.Code, w.Body)
+	}
+	if w := post("onlyreader", "/v1/policy/wrong", `{"repository":"`+coordPrimary+`","pullRequest":41,"reason":"x"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("a reader calls a merge wrong: %d %s", w.Code, w.Body)
 	}
 	w := getAs(s.Handler(), "human", "/v1/policy/promotion?repository="+coordPrimary+"&class=docs&pr=42")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"pullRequestState":"CLOSED"`) || !strings.Contains(w.Body.String(), `"servedMode":"shadow"`) {
@@ -197,6 +211,50 @@ func TestPromoteCause(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := promoteCause(tc.err); got != tc.want {
 				t.Fatalf("promoteCause(%v) = %q, want %q", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+// CS6: only a listed maintainer who can write calls a merge wrong: the merger puts the label, so it
+// counts whoever asked. A reason must say something and fit; a success is logged without it.
+func TestWrongIsAListedMaintainers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		maintainers []string
+		reason      string
+		err         error
+		code        int
+		says        string
+	}{
+		"write, not listed":        {[]string{"other"}, "r", nil, http.StatusForbidden, "not_a_maintainer"},
+		"nothing once inert":       {[]string{"Smana"}, "\u200b `", nil, http.StatusBadRequest, "reason_required"},
+		"too long":                 {[]string{"Smana"}, strings.Repeat("é", narrate.MaxWrongReason+1), nil, http.StatusBadRequest, "reason_too_long"},
+		"the reason is not posted": {[]string{"Smana"}, "secret reason", promote.ErrReasonNotPosted, http.StatusBadGateway, "wrong_reason_not_posted"},
+		"recorded":                 {[]string{"Smana"}, "secret reason", nil, http.StatusOK, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := policiesServer(true)
+			s.Cfg.Current().Repositories[0].Maintainers = tc.maintainers
+			s.Logins = coordLogins{"291": "Smana"}
+			s.Writers = func(context.Context, string, string) (bool, error) { return true, nil }
+			editor := s.Editor.(*fakeEditor)
+			editor.drillErr = tc.err
+			var logs bytes.Buffer
+			s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			body, _ := json.Marshal(map[string]any{"repository": coordPrimary, "pullRequest": 41, "reason": tc.reason})
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/wrong", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer human")
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, req)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.says) {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if refused := tc.code != http.StatusOK && tc.err == nil; refused && editor.wrongs != 0 {
+				t.Fatal("a refused call was written")
+			}
+			if tc.code == http.StatusOK && (!strings.Contains(logs.String(), "human:291") || !strings.Contains(logs.String(), "pullRequest=41") ||
+				strings.Contains(logs.String(), "secret reason")) {
+				t.Fatalf("log: %s", logs.String())
 			}
 		})
 	}

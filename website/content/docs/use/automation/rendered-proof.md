@@ -179,12 +179,12 @@ Replace the workflow's two lines that start with `render "` by commands that fil
 | `proof_fields` | More than versions changed. The comment names up to five objects, permissions first | Review the change and merge it by hand |
 
 **Re-running the job on the same commit is not enough.** After `proof_red`, `proof_unreadable` or
-`ci_wait_expired` (the check did not finish within `merge.awaitingCIFor`), Maku decides again only on
+`ci_wait_expired` (the check outlasted `merge.awaitingCIFor`), Maku decides again only on
 a new commit, at most three times. After `proof_unseen` or `proof_fields`, it never does.
 
-**Every run of the check on the commit must pass**, as a GitHub Actions job from the file in
-`proofWorkflow`, started by `pull_request` on the pull request's own branch. The pull request must not
-change that file, nor come from a fork.
+**Every run of the check on the commit must pass**, as a GitHub Actions job from the `proofWorkflow` file,
+started by `pull_request` on the pull request's own branch. A fork's runs do not count. The pull request
+must neither come from a fork nor change that file.
 
 ## What it does not protect against {#limits}
 
@@ -193,5 +193,5 @@ change that file, nor come from a fork.
 - **An image that a chart moves to an older or a major version.** The policy bounds only the
   version written in your repository.
 - **What the new version does when it runs.**
-- **What the example does not see and does not refuse.** `rendered-proof.yaml` lists it, such as
+- **What the example neither sees nor refuses.** `rendered-proof.yaml` lists it, such as
   objects a chart creates only at install.

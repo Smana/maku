@@ -151,6 +151,17 @@ func TestTheMarkerNamesApprovalReuseOnlyWhenSet(t *testing.T) {
 
 // The proof's row sits between signal= and reviewer=, and a record without one is unchanged. Its
 // words are for the comment only.
+// CS4: an audit's record names the change it asked about, and no other record moves.
+func TestTheMarkerNamesTheAuditedChange(t *testing.T) {
+	r := Rows{Signal: "none"}
+	without := Marker("h", "docs", "human", "audit_sample", r)
+	r.Change = "0123abcd"
+	with := Marker("h", "docs", "human", "audit_sample", r)
+	if !strings.HasSuffix(with, " change=0123abcd reviewer=- -->") || strings.Replace(with, " change=0123abcd", "", 1) != without {
+		t.Fatalf("%s\n%s", with, without)
+	}
+}
+
 func TestTheMarkerNamesTheProofOnlyWhenRead(t *testing.T) {
 	r := Rows{Signal: "semver-patch:ok", ProofDetail: "rendered manifests: 3 objects changed"}
 	without := Marker("h", "deps-patch", "arm", "", r)

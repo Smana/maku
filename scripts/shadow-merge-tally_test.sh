@@ -141,6 +141,27 @@ merged_unchanged=1 changed=1 reverted=0 auto_merged=0 drill=0'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 grep -qF -- '--author app/renovate' "$tmp/adopted.log" || { echo "FAIL: --author reaches the pull request list" >&2; exit 1; }
 
+# An audit of a live policy (CS4) is judged on the head Maku first asked about.
+q() { printf '{"author":{"login":"ogenki-agent-factory"},"createdAt":"%s","body":"<!-- agent-factory-decision head=%s class=docs-links decision=human:audit_sample files=1/3 lines=1/9 reviewer=- -->"}' "$1" "$2"; }
+printf '[{"number":1,"headRefOid":"aaa","mergedBy":{"login":"Smana"},"comments":[%s]},{"number":2,"headRefOid":"bbb","mergedBy":{"login":"Smana"},"comments":[%s,%s]}]' \
+  "$(q 2026-10-01T00:00:00Z aaa)" "$(q 2026-10-01T00:00:00Z aaa)" "$(q 2026-10-02T00:00:00Z bbb)" > "$tmp/audited.json"
+printf '#!/usr/bin/env bash\ncase "$*" in *"Revert in:title"*) echo "[]" ;; *) cat "%s/audited.json" ;; esac\n' "$tmp" > "$tmp/gh-audited"; chmod +x "$tmp/gh-audited"
+out=$(GH="$tmp/gh-audited" scripts/shadow-merge-tally.sh --class docs-links | sed -n 1,2p)
+[ "$out" = '#1 merged_unchanged
+#2 changed' ] || { printf 'audits:\n%s\n' "$out"; exit 1; }
+
+# A maintainer's factory/wrong (CS6): a judged merge is no agreement, and an outcome is bad as "wrong".
+printf '[{"number":1,"headRefOid":"aaa","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"Smana"},"labels":[{"name":"factory/wrong"}],"comments":[%s]}]' \
+  "$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links aaa)" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links)
+want='#1 wrong
+merged_unchanged=0 changed=0 reverted=0 auto_merged=0 drill=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+printf '#!/usr/bin/env bash\ncase "$*" in *"Revert in:title"*|*follow-up-of*) echo "[]" ;; *) cat "%s/approved.json" ;; esac\n' "$tmp" > "$tmp/gh-wrong"
+chmod +x "$tmp/gh-wrong"
+out=$(GH="$tmp/gh-wrong" NOW=2026-10-23T00:00:00Z scripts/shadow-merge-tally.sh --class docs-links --outcomes --since 2026-08-01 | sed -n 1p)
+if [ "$out" != "#1 mature none wrong" ]; then echo "FAIL: a reported merge is a bad outcome: $out" >&2; exit 1; fi
+
 # Offline proof 7: the bound on fixtures. 0 bad in 28 fails 10%, 0 in 29 passes; 1 in 46 passes;
 # immature (merged under followUpWindow ago) and inconclusive merges are left out of the bound. A
 # stub gh serves scripts/testdata/tally/, so nothing reaches GitHub.

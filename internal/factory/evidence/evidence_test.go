@@ -824,9 +824,9 @@ func TestStrictnessReadsAHandOffKeyedByItsHead(t *testing.T) {
 func at(day, hour int) time.Time { return time.Date(2026, 10, day, hour, 0, 0, 0, time.UTC) }
 
 // marker is a decision record of class on head.
-func marker(class, head, verdict, hash string) string {
+func marker(class, head, verdict, hash string, change ...string) string {
 	v, reason, _ := strings.Cut(verdict, ":")
-	return decision.Marker(head, class, v, reason, decision.Rows{Resolved: hash, Reviewer: "glm-5.3"})
+	return decision.Marker(head, class, v, reason, decision.Rows{Resolved: hash, Reviewer: "glm-5.3", Change: strings.Join(change, "")})
 }
 
 var people = Logins{Factory: "factory[bot]", Merger: "merger[bot]", Maintainers: []string{"Smana"}}
@@ -857,6 +857,7 @@ func sharedExamples(t *testing.T, folded bool) {
 			By, Head, Decision string
 		}
 		Unreadable bool
+		Change     string // the fingerprint a record holds
 	}
 	var examples []struct {
 		Name  string
@@ -869,6 +870,10 @@ func sharedExamples(t *testing.T, folded bool) {
 			Events                       []event
 			FollowUps                    []int // the pull requests the factory's comments call one of it
 			Cut                          bool
+			// How an audited pull request ended: who closed it and when, and "same" or "other" for the
+			// change that merged against the one asked about ("" is one GitHub does not show whole).
+			Closer, Change string
+			Closed         time.Time
 		}
 		Reverts []struct {
 			Number, Of     int
@@ -883,11 +888,11 @@ func sharedExamples(t *testing.T, folded bool) {
 	if err := json.Unmarshal(b, &examples); err != nil {
 		t.Fatal(err)
 	}
-	who := map[string]string{"maintainer": "Smana", "merger": people.Merger, "someone": "someone", "": people.Factory}
-	rc := &config.Repository{Name: repo, Maintainers: people.Maintainers, Merge: config.Merge{MergerLogin: people.Merger}}
+	who := map[string]string{"maintainer": "Smana", "lapsed": "Lapsed", "merger": people.Merger, "someone": "someone", "": people.Factory}
+	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana", "Lapsed"}, Merge: config.Merge{MergerLogin: people.Merger}}
 	cl := config.Class{Shadow: true, MaxModifiedLines: 40}
 	hash := config.ShortHash(config.ResolvedHash(cl))
-	writes := func(context.Context, string, string) (bool, error) { return true, nil }
+	writes := func(_ context.Context, _, login string) (bool, error) { return login != "Lapsed", nil }
 	// A label no event of the example added is the merger's.
 	labelled := func(names []string, events []event, at time.Time) (ls []Label, evs []LabelEvent) {
 		for _, n := range names {
@@ -911,21 +916,24 @@ func sharedExamples(t *testing.T, folded bool) {
 		t.Run(ex.Name, func(t *testing.T) {
 			var prs []PR
 			posts := map[string][]BodyVersion{} // by comment
+			src := &fakeSource{texts: posts, closedBy: map[int]string{}, closedAt: map[int]time.Time{}, changes: map[int]string{}}
 			for _, p := range ex.Pulls {
 				pr := PR{Number: p.Number, State: p.State, HeadRefOid: p.Head, MergedAt: p.Merged, EventsCut: p.Cut}
 				if p.By != "" {
 					pr.MergedBy = &Actor{Login: who[p.By]}
 				}
 				pr.Labels, pr.LabelEvents = labelled(p.Labels, p.Events, p.Merged)
+				src.closedBy[p.Number], src.closedAt[p.Number] = who[p.Closer], p.Closed
+				src.changes[p.Number] = map[string]string{"same": "aaaa", "other": "bbbb"}[p.Change]
 				for _, r := range p.Records {
-					c := Comment{Author: Actor{Login: who[r.By]}, CreatedAt: r.At, Body: marker(cmp.Or(r.Policy, "docs"), r.Head, r.Decision, hash)}
+					c := Comment{Author: Actor{Login: who[r.By]}, CreatedAt: r.At, Body: marker(cmp.Or(r.Policy, "docs"), r.Head, r.Decision, hash, r.Change)}
 					if len(r.Texts) > 0 { // somebody edited it: a comment of its own, which nothing is folded into
 						c.Node = fmt.Sprintf("%d-%d", p.Number, len(pr.Comments))
 						vs := []BodyVersion{{At: r.At, Editor: c.Author.Login, Text: c.Body, Gone: r.Gone}}
 						for _, v := range slices.Backward(r.Texts) {
 							c.Body = ""
 							if v.Decision != "" {
-								c.Body = marker("docs", v.Head, v.Decision, hash)
+								c.Body = marker("docs", v.Head, v.Decision, hash, r.Change)
 							}
 							c.EditedAt, c.Editor = v.At, cmp.Or(who[v.By], people.Factory)
 							vs = append(vs, BodyVersion{At: v.At, Editor: c.Editor, Text: c.Body})
@@ -983,7 +991,7 @@ func sharedExamples(t *testing.T, folded bool) {
 			if err := SettleReverts(t.Context(), rc, rs, versions, writes); err != nil {
 				t.Fatal(err)
 			}
-			prs, err := settled{Source: &fakeSource{texts: posts}, rc: rc, canWrite: writes, factory: people.Factory}.settle(t.Context(), prs)
+			prs, err := settled{Source: src, rc: rc, canWrite: writes, factory: people.Factory, now: at(30, 0)}.settle(t.Context(), prs)
 			if err != nil {
 				t.Fatal(err)
 			}

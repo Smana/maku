@@ -630,7 +630,7 @@ func (d *desirer) mergePolicy(p *v1alpha1.MergePolicy) v1alpha1.MergePolicyStatu
 		if cs.Accepted && cs.ServedGeneration == g {
 			st.CurrentCount++
 		}
-		if b.Mode == config.ModeLive && b.Served {
+		if b.Mode == config.ModeLive && b.Served && d.servedLive(b.Repository, p.Name, b.Reason) {
 			st.LiveCount++
 		}
 		st.Consumers = append(st.Consumers, cs)
@@ -641,6 +641,15 @@ func (d *desirer) mergePolicy(p *v1alpha1.MergePolicy) v1alpha1.MergePolicyStatu
 	st.ConsumerCount = len(st.Consumers)
 	st.Consumers = st.Consumers[:min(len(st.Consumers), maxConsumers)]
 	return st
+}
+
+// servedLive reports whether a served live binding's class is live: the config says it for a
+// repository it serves; else the binding's reason, held in shadow when Unchecked (CS2).
+func (d *desirer) servedLive(object, policy, reason string) bool {
+	if rc, ok := d.served[d.repoNames[object]]; ok {
+		return rc.Classes[policy].Live
+	}
+	return reason != config.ReasonUnchecked
 }
 
 // routine computes a Routine's status: Accepted and its consumers. A refused generation whose

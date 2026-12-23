@@ -20,9 +20,18 @@ type Rules struct {
 	WrongLabel           bool
 }
 
-// InForce is the rules this build enforces: none yet, so no surface promises a rule the gate does
-// not apply. Each field turns on in the commit that enforces its rule.
-var InForce = Rules{}
+// InForce is the rules this build enforces, at the default audit rate; RulesOf reads a factory's own.
+// Each field turns on in the commit that enforces its rule.
+var InForce = Rules{UncheckedStaysShadow: true, AuditEvery: config.DefaultAuditEvery}
+
+// RulesOf is InForce at the audit rate cfg sets.
+func RulesOf(cfg *config.Config) Rules {
+	r := InForce
+	if cfg != nil {
+		r.AuditEvery = cfg.MergeGuardrails.Audit()
+	}
+	return r
+}
 
 // Input is one policy, or one repository's binding of it.
 type Input struct {

@@ -105,6 +105,9 @@ describe("timeText", () => {
 });
 
 describe("a refusal in words", () => {
+  it("says what an unchecked refusal needs", () => {
+    expect(explainRefusal(new Refusal("not_eligible", ["Unchecked"]))).toContain("Add a signal");
+  });
   it("says a not_eligible's blockers with the class's counts, else in words that need none", () => {
     const err = new Refusal("not_eligible", ["below_minimum", "bad_outcome"]);
     expect(explainRefusal(err, { clean: 18, minimum: 20, bad: 2 })).toBe("Not eligible to promote: Needs 2 more decisions you agree with. " +

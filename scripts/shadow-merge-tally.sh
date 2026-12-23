@@ -137,6 +137,7 @@ if [ -n "$outcomes" ]; then
         | (if $c == null then "none" else ($c.body | capture("(?:^|\n)<!-- agent-factory scope=[^ ]* event=monitor-[0-9]+ verdict=(?<v>[a-z]+)").v) end) as $verdict
         | [ (select($reverted | index($pr.number)) | "reverted"),
             (select($followed[$pr.number | tostring]) | "follow_up"),
+            (select([$pr.labels[].name] | index("factory/wrong")) | "wrong"),
             (select(([$pr.labels[].name] | index("factory/monitor:regression")) or $verdict == "regression") | "regression") ] as $bad
         | { n: .number, mature: ((.mergedAt | fromdateiso8601) <= $cutoff), verdict: $verdict, bad: $bad,
             drill: ($drilled | index($pr.number) != null),
@@ -187,7 +188,9 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
   def wouldmerge: [records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | last;
   def wouldarm: (test("(?:^|\n)<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=[0-9a-f]+") and contains("would auto-merge: `\($class)`"))
     or wouldmerge != null;
-  def judgedhead: wouldmerge.head
+  # An audit of a live policy (CS4) is judged on the first head Maku asked about. Closed audits are not read here.
+  def audited: [records[] | select(.class == $class and .v == "human" and .r == "audit_sample")] | first;
+  def judgedhead: audited.head // wouldmerge.head
     // ([capture("(?:^|\n)<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=(?<h>[0-9a-f]+)"; "g")] | last | .h);
   # The merger made this merge alone: not on an approval of the very commit merged, given before the
   # merge, which is the approver'"'"'s decision (evidence.approvedMerge).
@@ -203,13 +206,15 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
   | [ .[]
       | . as $pr
       | [ .comments[] | select(if ($factory | endswith("[bot]")) then .author.login == $factory else ((.author.login | login) == $factory) end) ] as $own
-      | ([ $own[] | select(.body | wouldarm) ] | sort_by(.createdAt) | last) as $last
+      | (([ $own[] | select(.body | audited != null) ] | sort_by(.createdAt) | first)
+         // ([ $own[] | select(.body | wouldarm) ] | sort_by(.createdAt) | last)) as $last
       | ([ $own[] | select(.body | record != null) ] | sort_by(.createdAt) | last) as $dc
       | { n: .number,
           judged: (if $last != null then
               ($last.body | judgedhead) as $head
               | { verdict: (if alone then "auto_merged"
                             elif ($reverted | index($pr.number)) != null then "reverted"
+                            elif any(($pr.labels // [])[]; .name == "factory/wrong") and .headRefOid == $head then "wrong"
                             elif .headRefOid == $head then "merged_unchanged"
                             else "changed" end),
                   drill: ($drilled | index($pr.number) != null),

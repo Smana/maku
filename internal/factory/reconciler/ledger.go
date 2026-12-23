@@ -28,6 +28,11 @@ func RevertOfLabel(n int) string { return fmt.Sprintf("factory/revert-of:#%d", n
 // Renovate): the monitor's record, so the breaker's window sees merges the factory did not issue.
 func MergedLabel(class string) string { return "factory/merged:" + class }
 
+// WrongLabel marks a wrong call (CS4, CS6): a merged pull request a maintainer says should not have
+// merged, or an audited one they closed or changed. The merger's or a maintainer's, read as
+// factory/hold is; a maintainer who removes it takes the call back (see markWrong).
+const WrongLabel = "factory/wrong"
+
 // ApprovedMergeLabel marks a merge the merger made on a maintainer's approval (human path AM1),
 // beside MergedLabel: a human merge in the breaker's window, outside the daily caps.
 const ApprovedMergeLabel = "factory/approved-merge"
@@ -86,14 +91,20 @@ func (r *Reconciler) pageTruncated(ps []forge.LabelledPull, window int) bool {
 // FollowUp: a later merge fixed it (MC8). Regression: the monitor found one (MC7). Auto: the
 // merger merged it, so it counts against the daily caps. Mature: merged longer ago than the
 // class's follow-up window (or the revert window without a monitor): its outcome is known (AM7).
+// Wrong: a maintainer called it wrong, by label or by their answer to an audit (CS4, CS6), at
+// WrongAt; ReportFresh: that report is recent enough to count outside the window.
 type Merge struct {
 	Number     int
 	At         time.Time
 	Reverted   bool
 	FollowUp   bool
 	Regression bool
+	Wrong      bool
 	Auto       bool
 	Mature     bool
+
+	WrongAt     time.Time
+	ReportFresh bool
 }
 
 // repoLedger caches one repository's GitHub-labelled merges per loaded class.

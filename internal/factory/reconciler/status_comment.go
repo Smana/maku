@@ -52,7 +52,7 @@ func (r *Reconciler) statusCommentDueCtx(ctx context.Context, cfg *config.Config
 	if comment == nil && len(t.Status.Outbox) == 0 && len(t.Status.Narrated) == 0 {
 		return false
 	}
-	return comment == nil || comment.ID == 0 || comment.Body != narrate.Status(t, cfg.RoomsURL, r.statusFactsCtx(ctx, cfg, t), r.repo(cfg, t).Merge.ApproveToMerge)
+	return comment == nil || comment.ID == 0 || comment.Body != narrate.Status(t, cfg.RoomsURL, r.statusFactsCtx(ctx, cfg, t), r.repo(cfg, t).Merge.ApproveToMerge && !auditMoved(t))
 }
 
 // syncStatusComment records the remote identity and body in t.Status; Reconcile's second status
@@ -61,5 +61,5 @@ func (r *Reconciler) syncStatusComment(ctx context.Context, cfg *config.Config, 
 	if comment := t.Status.StatusComment; comment != nil && comment.Inactive {
 		return nil
 	}
-	return r.narrator(ctx, cfg).SyncStatus(ctx, t, cfg.RoomsURL, r.statusFactsCtx(ctx, cfg, t), r.repo(cfg, t).Merge.ApproveToMerge)
+	return r.narrator(ctx, cfg).SyncStatus(ctx, t, cfg.RoomsURL, r.statusFactsCtx(ctx, cfg, t), r.repo(cfg, t).Merge.ApproveToMerge && !auditMoved(t))
 }

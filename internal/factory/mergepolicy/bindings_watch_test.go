@@ -193,19 +193,19 @@ func TestARefusedFileBindingIsIsolated(t *testing.T) {
 // in shadow, though the file did not change.
 func TestAPolicyRelaxationDemotesALiveBinding(t *testing.T) {
 	w, r, src := boundAuthorityRig()
-	src.c.Policies["paths"] = config.ServedPolicy{Spec: config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}}}, Generation: 1}
+	src.c.Policies["paths"] = config.ServedPolicy{Spec: config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`}}}, Generation: 1}
 	body := []byte(bindingFile + "  - {name: paths, mode: live}\n")
 	w.SeedLive("o/r", liveIn(w, string(body)), nil)
 	w.Observe(t.Context(), "o/r", body)
 	if s, err := w.Authority("o/r"); err != nil || !s.Classes["paths"].Class.Live {
 		t.Fatalf("%v %+v", err, s.Classes["paths"])
 	}
-	republish(w, src, "two", "paths", config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}, MaxModifiedLines: 9}})
+	republish(w, src, "two", "paths", config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`}, MaxModifiedLines: 9}})
 	w.Observe(t.Context(), "o/r", body)
 	if s, _ := w.Authority("o/r"); !s.Classes["paths"].Class.Live {
 		t.Fatal("a tightening stays live")
 	}
-	republish(w, src, "three", "paths", config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$", "^b/.+$"}}})
+	republish(w, src, "three", "paths", config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`, `^b/.+\.md$`}}})
 	w.Observe(t.Context(), "o/r", body)
 	s, err := w.Authority("o/r")
 	if err != nil {
@@ -226,8 +226,8 @@ func TestAPolicyRelaxationDemotesALiveBinding(t *testing.T) {
 // last served live, not with the file, which did not change.
 func TestAPolicyRelaxedDuringARestartDemotesALiveBinding(t *testing.T) {
 	body := []byte(bindingFile + "  - {name: paths, mode: live}\n")
-	served := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}}}
-	relaxed := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$", "^b/.+$"}}}
+	served := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`}}}
+	relaxed := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`, `^b/.+\.md$`}}}
 	for name, tc := range map[string]struct {
 		now  config.PolicySpec
 		live bool
@@ -245,6 +245,21 @@ func TestAPolicyRelaxedDuringARestartDemotesALiveBinding(t *testing.T) {
 				t.Fatalf("%v %+v, want live %v", err, s.Classes["paths"], tc.live)
 			}
 		})
+	}
+}
+
+// Correctness signals CS2: a file that binds live a policy nothing checks, and that is not prose, has
+// it served in shadow, not dropped and not at a last resolved class.
+func TestALiveUncheckedFileBindingRunsInShadow(t *testing.T) {
+	w, _, src := boundAuthorityRig()
+	src.c.Policies["paths"] = config.ServedPolicy{Spec: config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}}}, Generation: 1}
+	w.Observe(t.Context(), "o/r", []byte(bindingFile+"  - {name: paths, mode: live}\n"))
+	s, err := w.Authority("o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl := s.Classes["paths"].Class; cl.Live || !cl.Shadow || s.Refused["paths"].Reason != config.ReasonUnchecked {
+		t.Fatalf("%+v %+v", cl, s.Refused["paths"])
 	}
 }
 
@@ -286,6 +301,10 @@ func TestStructuralBetweenBindingFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := Structural(old, next, rc, c); err == nil || !strings.Contains(err.Error(), config.ReasonUnchecked) {
+		t.Fatalf("a live binding nothing checks: %v", err) // CS2
+	}
+	c.Policies["alert-rules"] = config.ServedPolicy{Spec: config.PolicySpec{MergeClass: config.MergeClass{MaxModifiedLines: 40, Requires: []string{"plan", "tests"}}}, Generation: 3}
 	ch, err := Structural(old, next, rc, c)
 	if err != nil {
 		t.Fatal(err)

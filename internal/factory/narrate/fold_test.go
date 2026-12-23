@@ -69,6 +69,32 @@ func TestOneDecisionCommentIsKeptUpToDate(t *testing.T) {
 	}
 }
 
+// An audit is read from its comment, so no decision is folded into it, and it is folded into none: not
+// twenty later ones on the same pull request either.
+func TestAnAuditsCommentIsNeverEdited(t *testing.T) {
+	f := forgetest.NewFake()
+	asked := func(head string) Event {
+		return decided("human-audit_sample-1 head="+head, head, "docs human:audit_sample")
+	}
+	later := func(i int) Event { // one that asks nobody, so it would be folded into the newest comment
+		return decided(fmt.Sprintf("decided-%d", i), fmt.Sprintf("%07x", i), "docs wait:proof_pending")
+	}
+	post(t, f, asked("aaa"))
+	question := f.Comments(12)[0]
+	post(t, f, asked("bbb"))
+	if got := f.Comments(12); len(got) != 2 || got[0] != question {
+		t.Fatalf("asked again in the same comment: %q", got)
+	}
+	again := f.Comments(12)[1]
+	for i := range 20 {
+		post(t, f, later(i))
+	}
+	got := f.Comments(12)
+	if len(got) != 3 || got[0] != question || got[1] != again || len(decision.Entries(got[2])) != 20 {
+		t.Fatalf("%d comments\n%s", len(got), strings.Join(got, "\n---\n"))
+	}
+}
+
 func chatter(n int) []Event {
 	var es []Event
 	for i := range n {

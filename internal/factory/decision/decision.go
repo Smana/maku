@@ -61,6 +61,10 @@ type Rows struct {
 	Reuse string
 	// At is when the decision was made: a comment kept up to date holds several. Zero prints nothing.
 	At time.Time
+	// Change is the fingerprint of the change an audit asked about (forge.Fingerprint, correctness
+	// signals CS4), so that a rebase is told from a change; "" when it could not be read, and for every
+	// other decision, and then it does not print.
+	Change string
 }
 
 // Marker is the hidden one-line record appended to the decision's comment. It is a line of its
@@ -102,6 +106,9 @@ func Marker(head, class, verdict, reason string, r Rows) string {
 	}
 	if !r.At.IsZero() {
 		dual += " at=" + r.At.UTC().Format(time.RFC3339)
+	}
+	if r.Change != "" {
+		dual += " change=" + r.Change
 	}
 	return fmt.Sprintf("<!-- agent-factory-decision head=%s class=%s decision=%s:%s files=%s/%d lines=%s/%d shape=%s holdout=%s oracle=%s age=%s evidence=%s paused=%s capped=%s%s reviewer=%s -->",
 		dash(head), dash(class), dash(verdict), dash(reason), count(r.Files, r.Counted), r.MaxFiles, count(r.Lines, r.Counted), r.MaxLines,

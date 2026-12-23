@@ -11,6 +11,7 @@ import (
 
 	"github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	correctness "github.com/Smana/maku/internal/factory/meaning" // this package has a meaning of its own
 )
 
 // BindingKey names one binding: the Repository object's name and the policy's (the class's, B1).
@@ -157,6 +158,7 @@ func resolveBindings(r Object, mergeDefaults map[string]any, ctx config.PolicyCo
 
 	type entry struct {
 		out      config.BindingRefusal
+		held     *config.BindingRefusal // served, in shadow: the Unchecked refusal (CS2)
 		cl       config.Class
 		gen      int64
 		ok       bool
@@ -185,7 +187,8 @@ func resolveBindings(r Object, mergeDefaults map[string]any, ctx config.PolicyCo
 				entries[i].out = *refusal
 				break
 			}
-			entries[i].cl, entries[i].gen, entries[i].ok = cl, p.Generation, true
+			entries[i].cl, entries[i].held = correctness.Serve(b.Name, cl)
+			entries[i].gen, entries[i].ok = p.Generation, true
 		}
 	}
 	// B6, plan PR9: the later of two evaluated ambiguous adopted bindings is refused.
@@ -218,7 +221,10 @@ func resolveBindings(r Object, mergeDefaults map[string]any, ctx config.PolicyCo
 		case e.disabled:
 			o.Accepted = true
 		case e.ok:
-			o.Accepted, o.Served, o.PolicyGeneration = true, true, e.gen
+			o.Accepted, o.Served, o.PolicyGeneration = e.held == nil, true, e.gen
+			if e.held != nil {
+				o.Reason, o.Message = e.held.Reason, e.held.Message
+			}
 			if res.resolved == nil {
 				res.resolved = map[BindingKey]ResolvedClass{}
 			}

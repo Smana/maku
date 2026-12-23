@@ -75,6 +75,12 @@ func (f *fakeGit) RevertPR(_ context.Context, of forge.RevertOf) (forge.Revert, 
 	f.revertOf = of
 	return forge.Revert{Number: 92, URL: "https://github.com/Smana/ai-native-ref/pull/92"}, nil
 }
+func (f *fakeGit) LabelHistory(context.Context, int, string) ([]forge.LabelEvent, error) {
+	return nil, nil
+}
+
+func (f *fakeGit) RemoveLabel(context.Context, int, string) error { return nil }
+
 func (f *fakeGit) AddLabels(_ context.Context, _ int, labels ...string) error {
 	f.labels = append(f.labels, labels...)
 	return nil
@@ -130,7 +136,7 @@ func TestOpenPromotesOneLineWithItsEvidence(t *testing.T) {
 	// Correctness signals CS7: the body says what the policy will merge and what checks it, and
 	// names the judge of every count.
 	// W1: the sentence is meaning.Build's, for the binding the pull request turns live.
-	in, _ := meaning.For(s.Cfg.Current().RepositoryFor("Smana/ai-native-ref"), "docs")
+	in, _ := meaning.For(s.Cfg.Current().RepositoryFor("Smana/ai-native-ref"), "docs", meaning.InForce)
 	in.Mode = config.ModeLive
 	for _, want := range []string{"Once merged: " + meaning.Build(in).Text, "**Meaning checked by** nothing: this is prose", "20 agreed decisions (minimum 20) since the wrong call on #12 (its merge was reverted)",
 		"rollback drill done", "Agreed decisions:", "/pull/42", "/pull/43", "never merges it"} {
@@ -245,6 +251,125 @@ func TestDrillOfAMaintainersMergeRevertsThroughTheMerger(t *testing.T) {
 	}
 }
 
+// maintainersWord is the factory App's connection as a wrong call's reason is posted, and the merger's
+// as it labels: log is their writes in order, and fail names the one that is refused.
+type maintainersWord struct {
+	*fakeGit
+	bodies, log []string
+	fail        string
+	history     []forge.LabelEvent
+}
+
+func (w *maintainersWord) LabelHistory(context.Context, int, string) ([]forge.LabelEvent, error) {
+	if w.fail == "history" {
+		return nil, errors.New("502")
+	}
+	return w.history, nil
+}
+
+func (w *maintainersWord) RemoveLabel(_ context.Context, _ int, label string) error {
+	w.log = append(w.log, "unlabel "+label)
+	return nil
+}
+
+func (w *maintainersWord) RecentComments(context.Context, int) ([]forge.Comment, error) {
+	var out []forge.Comment
+	for _, b := range w.bodies {
+		out = append(out, forge.Comment{Author: "ogenki-agent-factory[bot]", Body: b})
+	}
+	return out, nil
+}
+
+func (w *maintainersWord) Comment(_ context.Context, _ int, body string) error {
+	if w.fail == "comment" {
+		return errors.New("502")
+	}
+	w.bodies, w.log = append(w.bodies, body), append(w.log, "comment")
+	return nil
+}
+
+func (w *maintainersWord) AddLabels(_ context.Context, _ int, labels ...string) error {
+	if w.fail == "label" {
+		return errors.New("502")
+	}
+	w.log = append(w.log, "label "+strings.Join(labels, ","))
+	return nil
+}
+
+func wrongRig(pr forge.PR) (*Service, *maintainersWord) {
+	s, git := promotionRig("live")
+	s.Cfg.Current().FactoryLogin = "ogenki-agent-factory[bot]"
+	git.pr = pr
+	word := &maintainersWord{fakeGit: git}
+	s.Now = time.Now
+	s.Cfg.Current().Repositories[0].Maintainers = []string{"smana", "bob"}
+	s.CanWrite = func(_ context.Context, _, login string) (bool, error) {
+		if word.fail == "write check" {
+			return false, errors.New("502")
+		}
+		return login != "bob", nil // bob has lost write access
+	}
+	s.Comments = func(string) (Commenter, bool) { return word, true }
+	s.Merger = func(string) (Reverter, bool) { return word, true }
+	return s, word
+}
+
+// CS6: the merger adds factory/wrong, then the factory App says the reason, also on an audit that was
+// closed. An open pull request, and a closed one Maku never asked about, are refused.
+func TestWrongLabelsTheMergeThenSaysTheReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pr   forge.PR
+		want error
+	}{
+		"a merge":           {forge.PR{Number: 41, State: "MERGED", Labels: []string{"factory/auto-merged:docs"}}, nil},
+		"a closed audit":    {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"factory/audit:docs"}}, nil},
+		"an open audit":     {forge.PR{Number: 41, State: "OPEN", Labels: []string{"factory/audit:docs"}}, ErrNotMerged},
+		"closed, not asked": {forge.PR{Number: 41, State: "CLOSED"}, ErrNotMerged},
+		"a forged audit":    {forge.PR{Number: 41, State: "CLOSED", Labels: []string{"factory/audit:nope"}}, ErrNotMerged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, word := wrongRig(tc.pr)
+			if _, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, "It names the wrong flag."); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if tc.want != nil {
+				if len(word.log) != 0 {
+					t.Fatalf("a refusal wrote %q", word.log)
+				}
+				return
+			}
+			if !slices.Equal(word.log, []string{"label factory/wrong", "comment"}) || !strings.Contains(word.bodies[0], "Reason: It names the wrong flag.") ||
+				!strings.Contains(word.bodies[0], "scope=pr-41 event=wrong-reason-41-") {
+				t.Fatalf("%q %q", word.log, word.bodies)
+			}
+		})
+	}
+	s, _ := promotionRig("live")
+	if _, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, "x"); !errors.Is(err, ErrNoConnection) {
+		t.Fatalf("no factory App: %v", err)
+	}
+}
+
+// CS6: no reason without its label, and a retry after either refusal says the reason once.
+func TestARetriedWrongCallSaysTheReasonOnce(t *testing.T) {
+	for _, refused := range []string{"label", "comment"} {
+		s, word := wrongRig(forge.PR{Number: 41, State: "MERGED"})
+		word.fail = refused
+		if _, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, "r"); err == nil || len(word.bodies) != 0 {
+			t.Fatalf("%s refused: %v %q", refused, err, word.bodies)
+		}
+		word.fail = ""
+		for range 2 {
+			if _, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, "r"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(word.bodies) != 1 {
+			t.Fatalf("after a refused %s: %q", refused, word.bodies)
+		}
+	}
+}
+
 func TestDrillRefusalsAreNamed(t *testing.T) {
 	s, git := promotionRig("shadow")
 	git.pr = forge.PR{Number: 7, State: "OPEN"}
@@ -282,5 +407,53 @@ func TestOpenRefusesABindingRefusedLive(t *testing.T) {
 	var ne *NotEligibleError
 	if !errors.As(err, &ne) || !slices.Equal(ne.Blockers, []string{evidence.BlockLiveRefused}) || !strings.Contains(err.Error(), "needs a rendered proof") || len(git.branches) != 0 {
 		t.Fatalf("%v %v %v", err, ne, git.branches)
+	}
+}
+
+// CS6: success means the call counts: a label that does not stand is taken off and put again, a
+// standing one is left alone, and what cannot be read writes nothing.
+func TestAWrongCallThatSucceedsCounts(t *testing.T) {
+	at := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	added := func(actor string) []forge.LabelEvent {
+		return []forge.LabelEvent{{Actor: actor, Label: "factory/wrong", At: at}}
+	}
+	again := []string{"unlabel factory/wrong", "label factory/wrong", "comment"}
+	for name, tc := range map[string]struct {
+		history []forge.LabelEvent
+		fail    string
+		log     []string
+	}{
+		"a stranger's label":        {added("mallory"), "", again},
+		"its author lost access":    {added("bob"), "", again},
+		"a standing call":           {added("smana"), "", []string{"label factory/wrong", "comment"}},
+		"an unreadable history":     {nil, "history", nil},
+		"an unreadable write check": {added("smana"), "write check", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, word := wrongRig(forge.PR{Number: 41, State: "MERGED", Labels: []string{"factory/wrong"}})
+			word.history, word.fail = tc.history, tc.fail
+			_, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, "r")
+			if (err != nil) != (tc.log == nil) || !slices.Equal(word.log, tc.log) {
+				t.Fatal(err, word.log)
+			}
+		})
+	}
+}
+
+// CS6: a call whose reason was not posted says so, and a later reason is said too.
+func TestAWrongCallsReason(t *testing.T) {
+	s, word := wrongRig(forge.PR{Number: 41, State: "MERGED"})
+	word.fail = "comment"
+	if _, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, "first"); !errors.Is(err, ErrReasonNotPosted) {
+		t.Fatal(err)
+	}
+	word.fail = ""
+	for _, reason := range []string{"first", "first", "second"} {
+		if _, err := s.Wrong(t.Context(), "Smana/ai-native-ref", 41, reason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(word.bodies) != 2 || !strings.Contains(word.bodies[1], "Reason: second") {
+		t.Fatalf("%q", word.bodies)
 	}
 }

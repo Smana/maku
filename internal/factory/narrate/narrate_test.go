@@ -655,7 +655,7 @@ func TestAProofHandOffSaysANewCommitBringsMakuBack(t *testing.T) {
 		"proof_red": back, "proof_unreadable": back, "proof_fields": "", "proof_unseen": "", "gate_path": "",
 	} {
 		plain := "Agent factory task `3buqdlot` waits for a maintainer's review: " + Reason(reason) + ".\n\nTo merge: " +
-			howAMaintainerMerges(tk, reason, 12) + ". Without maintainer activity, it stays parked and closes after 14 days."
+			howAMaintainerMerges(tk, reason, 12) + ". Without maintainer activity, it stays parked and closes after 14 days, unless Maku asked you about it."
 		if got := WaitingForHuman(tk, reason).Body; got != plain+want {
 			t.Errorf("%s:\n got %q\nwant %q", reason, got, plain+want)
 		}
@@ -989,6 +989,14 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"LessonLearned":            {LessonLearned(tk, 99, rooms.Lesson{ID: "L-1", Number: 1, Class: "docs", Text: "Run checks"}), ClassChanged},
 		"LessonForgotten":          {LessonForgotten(tk, 100, rooms.Lesson{ID: "L-1", Number: 1, Text: "Run checks"}), ClassChanged},
 		"LessonRefused":            {LessonRefused(tk, 101, "alice", "Write the lesson text after `/factory remember`."), ClassNeedsYou},
+		"Audit":                    {Audit(tk, "docs", 5, false), ClassNeedsYou},
+		"AuditReminder":            {AuditReminder(tk, []string{"smana"}, now, false), ClassNeedsYou},
+		"AuditPendingReminder":     {AuditPendingReminder(tk, []string{"smana"}, now, "docs", 0, false), ClassNeedsYou},
+		"AuditMoved":               {AuditMoved(tk, "abcdef0123456789"), ClassNeedsYou},
+		"WrongCall":                {WrongCall([]string{"factory/auto-merged:docs"}, 7, now.Add(-49*time.Hour), now, true), ClassChanged},
+		"WrongReason":              {WrongReason(7, "r"), ClassChanged},
+		"WrongOnOpen":              {WrongOnOpen(7), ClassNeedsYou},
+		"WrongRestored":            {WrongRestored(7, now), ClassChanged},
 		"ApprovalReused":           {ApprovalReused(tk, "Smana", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "same_files", []string{"go.sum"}), ClassChanged},
 	}
 
@@ -1277,5 +1285,55 @@ func TestPostMergeCommentsOfAnApprovedMerge(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// CS4: every audit hand-off is keyed by the head it asks about, whoever opened the pull request: the next
+// head's record would else read as already posted. No other hand-off of the factory's own is.
+func TestAnAuditIsKeyedByItsHead(t *testing.T) {
+	tk := &v1alpha1.Task{}
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12}
+	if got := Audit(tk, "docs", 5, false).AtHead(tk, "abc").Key; got != "human-audit_sample-0 head=abc" || got != AuditMoved(tk, "abc").Key {
+		t.Fatal(got, AuditMoved(tk, "abc").Key)
+	}
+	if got := (Event{Key: "human-ci_red-0"}).AtHead(tk, "abc").Key; got != "human-ci_red-0" {
+		t.Fatal(got)
+	}
+}
+
+// What is asked or waits behind a question is never closed for age, and an approval does not merge a head
+// the gate has not decided: the comments say so.
+func TestTheAuditsCommentsSayWhatHappens(t *testing.T) {
+	tk := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Repository: "Smana/x"}}
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12}
+	const alone = "Merge it yourself: an approval does not merge this commit."
+	pending := func(n int, returns bool) string {
+		return AuditPendingReminder(tk, []string{"smana"}, time.Time{}, "docs", n, returns).Body
+	}
+	for name, c := range map[string]struct {
+		body      string
+		has, lack []string
+	}{
+		"asked again":                {AuditMoved(tk, "abc").Body, []string{alone}, nil},
+		"reminder":                   {AuditReminder(tk, nil, time.Time{}, false).Body, []string{"never closes"}, []string{alone, "14 days"}},
+		"reminder, moved":            {AuditReminder(tk, nil, time.Time{}, true).Body, []string{"never closes", alone}, []string{"14 days"}},
+		"pending":                    {pending(50, true), []string{"@smana", "#12", "on #50", "Maku decides #12 again", "never closes"}, []string{"14 days"}},
+		"pending, number not known":  {pending(0, true), []string{"`factory/audit:docs`"}, []string{"#0"}},
+		"pending, no approveToMerge": {pending(50, false), []string{"#12 is yours to merge"}, []string{"decides #12 again"}},
+		"hand-off":                   {WaitingForHuman(tk, "ci_red").Body, []string{"14 days, unless Maku asked you about it"}, nil},
+		"hand-off, by approval":      {WaitingForApproval(tk, "ci_red").Body, []string{"14 days, unless Maku asked you about it"}, nil},
+		"hand-off, pending":          {WaitingForHuman(tk, "audit_pending").Body, []string{"never closes it"}, []string{"14 days"}},
+		"by approval, pending":       {WaitingForApproval(tk, "audit_pending").Body, []string{"never closes it"}, []string{"14 days"}},
+	} {
+		for _, want := range c.has {
+			if !strings.Contains(c.body, want) {
+				t.Errorf("%s: no %q in %q", name, want, c.body)
+			}
+		}
+		for _, not := range c.lack {
+			if strings.Contains(c.body, not) {
+				t.Errorf("%s: %q in %q", name, not, c.body)
+			}
+		}
 	}
 }

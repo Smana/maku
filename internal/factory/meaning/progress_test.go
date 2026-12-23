@@ -19,8 +19,8 @@ func TestProgress(t *testing.T) {
 			"2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done."},
 		{meaning.Progress("live", links, meaning.Counts{Merges: 34, Quiet: 34}),
 			"Live. 34 merged alone, all signal-checked by `links-only`. 34 quiet. 0 wrong calls."},
-		{meaning.Progress("live", prose, meaning.Counts{Merges: 20, Quiet: 19, WrongCalls: 1}),
-			"Live. 20 merged alone, unchecked: nothing checks the meaning of prose. 19 quiet. 1 wrong call."},
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 16, Alone: 16, Audited: 4, Quiet: 19, WrongCalls: 1}),
+			"Live. Of 20 merged alone: 4 audited and agreed, 16 unchecked. 19 quiet. 1 wrong call."},
 	} {
 		if c.got != c.want {
 			t.Errorf("\n got %s\nwant %s", c.got, c.want)
@@ -39,7 +39,7 @@ func TestUncountedBlocker(t *testing.T) {
 		{"bad_outcome", "Wrong calls among its recent merges.", true},
 		{"no_drill", "No rollback drill on this repository yet.", true},
 		{"history_unread", "Maku cannot read who changed a pull request, or what it said when it merged: it may hide a wrong call.", true},
-		{"Unchecked", "Unchecked.", false},
+		{"Unchecked", "Nothing checks what these changes mean, so this policy cannot merge alone.", true},
 		{"x_y", "x y.", false},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
@@ -58,7 +58,7 @@ func TestBlocker(t *testing.T) {
 		"below_minimum": "Needs 13 more decisions you agree with.",
 		"bad_outcome":   "1 wrong call among its recent merges.",
 		"no_drill":      "No rollback drill on this repository yet.",
-		"Unchecked":     "Unchecked.", // plan 1: the factory never emits it, and no word promises the rule
+		"Unchecked":     "Unchecked.", // no word promises a rule that is not in force
 		"x_y":           "x y.",
 	} {
 		if says, _ := meaning.Blocker(code, c, meaning.Rules{}); says != want {

@@ -32,6 +32,7 @@ Every label below is read once a minute (`poll.issues`). Labels applied by non-m
 | `maku approve <room>`, or a maintainer's approval of the pull request's current head | Arms the merger at once: the factory reads the approval without waiting for its next pass, stops a reviewer still reading that head (`approved_early`) to save its spend, and merges when the checks hold ([merging]({{< relref "/docs/use/workflow/merging.md" >}})) | Maintainer with `write` |
 | Label `factory/revert` on an auto-merged PR within `merge.revertWindow` | Opens a revert PR via the merger App, ends the task `Reverted`, and counts against the class [breaker](#the-merge-gate) (human merges are never reverted: on a PR the factory did not merge, the factory removes the label and comments that it opened no revert, naming `maku policy drill`) | Maintainer |
 | Label `factory/drill` on an auto-merged PR **before** `factory/revert` | Marks the revert a [drill](#the-merge-gate), copies the label to the revert PR, and skips the breaker | Maintainer |
+| Label `factory/wrong` on a merged PR, or `maku policy wrong owner/name#PR --reason "..."` | Records a [wrong call]({{< relref "/docs/reference/merge-policies.md#wrong-call" >}}): the policy's promotion count restarts, and the call can pause the class. Removing the label takes it back | Maintainer with `write` |
 | Label `factory/hold` on a PR | Hands the PR to a human (`held`) before class or approval checks; removing it re-enters the gate (`reentered_unheld`), though it does not disarm an already-armed GitHub auto-merge | Anyone able to label |
 | Comment `/factory split` alone on a line on a `split_proposed` issue | Approves the proposed [split](#splits) and charges every part to the commenter (read before `/factory retry`) | Maintainer with `write` |
 | Comment `/factory retry` alone on a line on an escalated issue or PR | Queues a fresh run ([Escalation](#escalation-reminders-and-stale-tasks)) | Maintainer with `write` |
@@ -277,8 +278,9 @@ towards `recoverAfter`. The merge was fine and the revert was planned.
 
 The breaker and the daily cap read their merges from the Tasks and from GitHub, so a rebuild that
 loses every Task keeps a demoted class demoted. The merger App labels what it merged
-`factory/auto-merged:<class>` and its revert pull request `factory/revert-of:#<n>`. The factory
-reads those labels at its first decision and keeps them for the process's life. Until that read
+`factory/auto-merged:<class>`, its revert pull request `factory/revert-of:#<n>`, and one it asks a maintainer
+about `factory/audit:<class>`. The factory
+reads the first two at its first decision and keeps them for the process's life; it reads `factory/audit:` again as it decides. Until that read
 succeeds, the gate decides nothing. Only auto-merges carry a label, so maintainers' merges from
 before a rebuild do not refill the window: a demotion can only last longer. A failed label write
 is logged and retried while the factory still reads that pull request; it never holds up the
@@ -814,9 +816,10 @@ this; a maintainer's `class:` label naming a longer window is.
 | `factory/follow-up-of:#<n>` | A later merged pull request | It fixed lines of #n: one bad outcome of #n (`outcome=follow_up`) |
 | `factory/monitor:regression` | The monitored pull request | Its verdict was `regression`: a bad outcome |
 
-**What demotes.** The breaker counts, among a class's newest `window` merges, reverts, follow-ups
-and regressions: `maxReverts` of the first, or `maxFollowUps` of the others, send the class back
-to human review (`class_paused`). A ledger read that fills its page of 100 with its oldest pull
+**What demotes.** The breaker counts, among a class's newest `window` merges, reverts, follow-ups,
+regressions and [wrong calls]({{< relref "/docs/reference/merge-policies.md#wrong-call" >}}): `maxReverts` of the first, or `maxFollowUps` of the others, send the class back
+to human review (`class_paused`). A wrong call also counts for 30 days after its report, however old the merge, and
+on an [audited]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) class even with `maxFollowUps` at 0. A ledger read that fills its page of 100 with its oldest pull
 request still inside the window or the day fails closed (`ledger_truncated`). These reads (the
 regression and merged labels, a follow-up read per windowed merge, the truncation check) happen only
 for a repository with a class that declares `monitor` or with `maxFollowUps > 0`; without either the
@@ -1080,7 +1083,7 @@ The notes are quoted after the brief, in the untrusted `QUEUED-DATA` fence, olde
 |---|---|
 | Maintainer with `write` comments `/factory retry` alone on a line (outside code fences, unedited, after escalation, or [held](#commands-posted-early-and-input-that-is-not-acted-on) from before it) | Queues one fresh run within 5 minutes; after `review_rounds_exhausted` or `no_verdict`, buys one revision and one review |
 | `AwaitingHuman` PR has no maintainer review, comment or human push for **48 h** | Posts one reminder mentioning maintainers per quiet spell (noting if already approved and waiting for merge) |
-| Still quiet at **14 days** (≥ 24 h after reminder) and latest maintainer review is not an approval | Applies `factory/stale`, closes the PR, and ends the task `Closed` (`stale`); approved PRs are never closed |
+| Still quiet at **14 days** (≥ 24 h after reminder) and latest maintainer review is not an approval | Applies `factory/stale`, closes the PR, and ends the task `Closed` (`stale`). An approved PR, an [audited]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) one, and one waiting behind an unanswered audit are never closed for age |
 | `Escalated` task has no retry for `caps.escalatedHours` (default `168`, `0` disables) | Ends `Stopped` (`escalation_expired`), leaving the PR open; paused while a human drives the room |
 
 ## The kill switch

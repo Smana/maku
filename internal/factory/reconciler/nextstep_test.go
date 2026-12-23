@@ -273,6 +273,23 @@ func TestTheNextStepOfARefusalClearsIt(t *testing.T) {
 		"a shadow policy, approved": {rig: onAgent(func(_ *rig, rc *config.Repository, _ *forge.PR) {
 			rc.Classes = map[string]config.Class{"docs-links": {Shadow: true}}
 		}), reason: "shadow_would_arm", steps: []step{approve12}, approval: true, merges: true, room: "approves"},
+		"an audit, approved": {rig: func(t *testing.T) *rig {
+			g := approves(auditRig(t), true)
+			mergedAlone(g, 4)
+			return g
+		}, reason: reasonAuditSample, steps: []step{approve12}, approval: true, merges: true, says: "merges it unchanged", room: "approves"},
+		"behind an audit, approved": {rig: func(t *testing.T) *rig {
+			g := approves(auditRig(t), true)
+			mergedAlone(g, 8)
+			asked(g, 50, "OPEN", "asked", 4*time.Hour)
+			return g
+		}, reason: reasonAuditPending, steps: []step{approve12}, approval: true, merges: true, says: byHand, room: "approves"},
+		"a file that is not prose, approved": {rig: func(t *testing.T) *rig {
+			g := approves(auditRig(t), true)
+			repo(g).Classes["docs"] = config.Class{Live: true}
+			g.f.SetFiles(map[string]string{"main.go": "a\n"}, map[string]string{"main.go": "b\n"})
+			return g
+		}, reason: reasonUnchecked, steps: []step{approve12}, approval: true, merges: true, says: switched, room: "approves"},
 		"no approving verdict, approved": {rig: onAgent(func(g *rig, _ *config.Repository, _ *forge.PR) {
 			g.patch(t, func(tk *v1alpha1.Task) { tk.Spec.Template = "pair" })
 		}), reason: "no_approving_verdict", steps: []step{approve12}, approval: true, merges: true, room: "approves"},

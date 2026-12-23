@@ -104,7 +104,7 @@ func TestTheHandOffCommentClearsTheHoldFirst(t *testing.T) {
 		"policy_absent":        merge, "policy_invalid": merge, "merge_gate_off": merge, "ledger_truncated": merge, "file_protected": merge,
 	} {
 		_, got, _ := strings.Cut(WaitingForHuman(tk, reason).Body, "\n\nTo merge: ")
-		if got != want+". Without maintainer activity, it stays parked and closes after 14 days." {
+		if got != want+". Without maintainer activity, it stays parked and closes after 14 days, unless Maku asked you about it." {
 			t.Errorf("%s: %q, want %q", reason, got, want)
 		}
 	}

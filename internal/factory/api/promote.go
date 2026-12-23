@@ -15,6 +15,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/promote"
 )
 
@@ -120,6 +121,67 @@ func (s *Server) policyDrill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// policyWrong labels a merge a wrong call for a maintainer, with their reason (CS6).
+func (s *Server) policyWrong(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.policyReader(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Repository  string `json:"repository"`
+		PullRequest int    `json:"pullRequest"`
+		Reason      string `json:"reason"`
+	}
+	if !decodePromotion(w, r, &in) {
+		return
+	}
+	if in.PullRequest < 1 {
+		refuse(w, http.StatusBadRequest, "pr_required")
+		return
+	}
+	if refusal := narrate.ReasonRefusal(in.Reason); refusal != "" {
+		refuse(w, http.StatusBadRequest, refusal)
+		return
+	}
+	repo := s.policyMaintainer(w, r, p, in.Repository)
+	if repo == "" {
+		return
+	}
+	// The merger puts the label, so the call counts whoever asked: only who may label it may ask.
+	if rc := s.Cfg.Current().RepositoryFor(repo); rc == nil || !s.callerCanWrite(r.Context(), p, rc) {
+		refuse(w, http.StatusForbidden, "not_a_maintainer")
+		return
+	}
+	out, err := s.Editor.Wrong(r.Context(), repo, in.PullRequest, in.Reason)
+	if err != nil {
+		code, reason := wrongRefusal(err)
+		if s.Log != nil { // never the maintainer's reason
+			s.Log.ErrorContext(r.Context(), "policy wrong: "+reason, "repository", repo, "pullRequest", in.PullRequest, "error", err)
+		}
+		refuse(w, code, reason)
+		return
+	}
+	if s.Log != nil {
+		s.Log.InfoContext(r.Context(), "policy wrong recorded", "principal", p.ID, "repository", repo, "pullRequest", in.PullRequest)
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// wrongRefusal names why a wrong call was not recorded.
+func wrongRefusal(err error) (int, string) {
+	switch {
+	case errors.Is(err, promote.ErrReasonNotPosted):
+		return http.StatusBadGateway, "wrong_reason_not_posted"
+	case errors.Is(err, promote.ErrNotMerged):
+		return http.StatusConflict, "wrong_not_merged"
+	case errors.Is(err, promote.ErrUnknownRepository):
+		return http.StatusNotFound, "not_found"
+	case errors.Is(err, promote.ErrNoConnection), errors.Is(err, promote.ErrNoMerger):
+		return http.StatusServiceUnavailable, "wrong_no_connection"
+	}
+	return http.StatusBadGateway, "wrong_failed"
 }
 
 // drillRefusal names why a drill opened nothing, so `maku policy drill` says which: a pull request

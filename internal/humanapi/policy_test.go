@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/policyview"
 	promotepkg "github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/repopath"
@@ -123,6 +124,11 @@ func (f *fakePolicyFactory) PolicyPromotionStatus(_ context.Context, _, _, _ str
 		return f.status, nil
 	}
 	return promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow"}, nil
+}
+
+func (f *fakePolicyFactory) PolicyWrong(_ context.Context, token, _ string, number int, reason string) (runrequest.PolicyWrongResult, error) {
+	f.tokens = append(f.tokens, token)
+	return runrequest.PolicyWrongResult{Number: number, URL: "https://github.com/Smana/maku/pull/41 " + reason}, nil
 }
 
 func (f *fakePolicyFactory) PolicyDrill(_ context.Context, token, _ string, number int) (runrequest.PolicyDrillResult, error) {
@@ -851,6 +857,28 @@ func TestPolicyDrillAndRefusalCounts(t *testing.T) {
 	if code, body := sendJSON(t, e, http.MethodPost, "/api/policy/repositories/Smana/maku/drill", header("maint"), map[string]any{"pullRequest": 41}); code != http.StatusOK ||
 		!strings.Contains(body, `"number":42`) || !strings.Contains(body, `"url":"https://github.com/Smana/maku/pull/92"`) {
 		t.Fatalf("drill: %d %s", code, body)
+	}
+	wrong := "/api/policy/repositories/Smana/maku/wrong"
+	if code, body := sendJSON(t, e, http.MethodPost, wrong, web("maint"), map[string]any{"pullRequest": 41, "reason": "It names the wrong flag."}); code != http.StatusOK ||
+		!strings.Contains(body, `"number":41`) || !strings.Contains(body, "It names the wrong flag.") {
+		t.Fatalf("wrong: %d %s", code, body)
+	}
+	if code, body := sendJSON(t, e, http.MethodPost, wrong, web("maint"), map[string]any{"pullRequest": 41}); code != http.StatusBadRequest {
+		t.Fatalf("wrong without a reason: %d %s", code, body)
+	}
+	for name, tc := range map[string]struct {
+		h      http.Header
+		reason string
+		code   int
+		says   string
+	}{
+		"not a maintainer":  {web("anyone"), "r", http.StatusForbidden, "not_a_maintainer"},
+		"a foreign origin":  {func() http.Header { h := web("maint"); h.Set("Origin", "https://evil.test"); return h }(), "r", http.StatusForbidden, "cross_origin"},
+		"a reason too long": {web("maint"), strings.Repeat("é", narrate.MaxWrongReason+1), http.StatusBadRequest, "reason_too_long"},
+	} {
+		if code, body := sendJSON(t, e, http.MethodPost, wrong, tc.h, map[string]any{"pullRequest": 41, "reason": tc.reason}); code != tc.code || !strings.Contains(body, tc.says) {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
 	}
 	f.clean = 12
 	if code, body := promote(t, e, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"}); code != http.StatusConflict ||

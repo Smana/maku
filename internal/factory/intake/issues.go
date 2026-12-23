@@ -47,6 +47,10 @@ const LabelRevert = "factory/revert"
 // read with factory/revert, so it must be on the pull request before factory/revert is.
 const LabelDrill = "factory/drill"
 
+// LabelWrong says a merge was a wrong call (correctness signals CS6). It stays on the pull request:
+// the breaker, the evidence and the public record read it.
+const LabelWrong = "factory/wrong"
+
 // Outcome labels read alongside factory/ready (phase F6) and the pull-request review trigger (phase F4).
 const (
 	LabelPlanFirst = "plan-first"
@@ -62,12 +66,16 @@ const maxSnapshot = 65536
 type issueForge interface {
 	Labeled(ctx context.Context, label string) ([]forge.Item, error)
 	LabelEvents(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
+	LabelHistory(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
+	// LabelEventsBy says which policy a pull request was asked about under (CS4).
+	LabelEventsBy(ctx context.Context, number int, actor string, since time.Time) ([]forge.LabelEvent, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
 	// PullRequest reads a pull request's current labels: a factory/drill removed after it was added
 	// makes no drill (AM6). Issue cannot: GraphQL's issue(number:) does not resolve a pull request.
 	PullRequest(ctx context.Context, number int) (forge.PR, error)
 	RemoveLabel(ctx context.Context, number int, label string) error
 	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
+	AllComments(ctx context.Context, number int) ([]forge.Comment, error)
 	Comment(ctx context.Context, number int, body string) error
 	AgentPulls(ctx context.Context) ([]forge.AgentPull, error)
 	AddLabels(ctx context.Context, number int, labels ...string) error
@@ -139,6 +147,10 @@ type IssuePoller struct {
 	}
 	// Breaker records proposal acceptance/rejection outcomes for propose-mode routines.
 	Breaker RoutineBreaker
+
+	// The wrong calls said or left, watched for removal; the time is when one was first found off the
+	// list with no removal, else zero. Poll's alone.
+	wrong map[int]time.Time
 }
 
 // repo is the poller's repository entry; nil when the published config no longer serves it.
@@ -258,6 +270,9 @@ func (p *IssuePoller) Poll(ctx context.Context) error {
 		return errors.Join(errs...) // another factory's, or nobody's: its labels wait for the owner (v2 D7)
 	}
 	if err := p.reverts(ctx, cfg); err != nil {
+		errs = append(errs, err)
+	}
+	if err := p.wrongs(ctx, cfg); err != nil {
 		errs = append(errs, err)
 	}
 	if engaged || p.Stopped(ctx) {

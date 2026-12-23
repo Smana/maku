@@ -69,6 +69,12 @@ func TestHarnessProfilesAndGuardrailsValidate(t *testing.T) {
 		"an operator":      {Config{PolicyManagement: PolicyManagement{Operators: []string{"Smana"}}}, ""},
 		"a bad operator":   {Config{PolicyManagement: PolicyManagement{Operators: []string{"not a login"}}}, "operators"},
 		"a year of grant":  {Config{MergeGuardrails: MergeGuardrails{MaxGrantLifetime: Duration{MaxGrantLifetime}}}, ""},
+		"no audit rate":    {Config{}, ""},
+		"every second":     {Config{MergeGuardrails: MergeGuardrails{AuditEvery: 2}}, ""},
+		"every tenth":      {Config{MergeGuardrails: MergeGuardrails{AuditEvery: 10}}, ""},
+		"every one":        {Config{MergeGuardrails: MergeGuardrails{AuditEvery: 1}}, "auditEvery"},
+		"every eleventh":   {Config{MergeGuardrails: MergeGuardrails{AuditEvery: 11}}, "auditEvery"},
+		"a negative rate":  {Config{MergeGuardrails: MergeGuardrails{AuditEvery: -1}}, "auditEvery"},
 		"negative grant":   {Config{MergeGuardrails: MergeGuardrails{MaxGrantLifetime: Duration{-time.Hour}}}, "maxGrantLifetime"},
 		"too long a grant": {Config{MergeGuardrails: MergeGuardrails{MaxGrantLifetime: Duration{MaxGrantLifetime + time.Hour}}}, "maxGrantLifetime"},
 	} {
@@ -93,6 +99,9 @@ func TestIsOperator(t *testing.T) {
 func TestGrantLifetimeDefaultsToNinetyDays(t *testing.T) {
 	if got := (MergeGuardrails{}).GrantLifetime(); got != 90*24*time.Hour {
 		t.Fatal(got)
+	}
+	if a, b := (MergeGuardrails{}).Audit(), (MergeGuardrails{AuditEvery: 3}).Audit(); a != DefaultAuditEvery || b != 3 {
+		t.Fatalf("audit rates %d %d", a, b)
 	}
 	if got := (MergeGuardrails{MaxGrantLifetime: Duration{time.Hour}}).GrantLifetime(); got != time.Hour {
 		t.Fatal(got)

@@ -271,6 +271,11 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
 
+# A change is named as the factory names it (TestThePublicRecordNamesAChangeAlike).
+expect "$(python3 -c 'import importlib.util,json,sys; sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("r", "scripts/public-record.py"); r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+print(r.fingerprint(json.load(open("scripts/testdata/fingerprint.json"))))')" 0a3783826edce1e3eb62167e60437364 "the fingerprint of a change"
+
 # The shared examples: the same pull requests give the same counts in Go, with a comment per decision
 # and with one comment kept up to date. A wrong call nobody can rule out is null.
 examples=internal/factory/evidence/testdata/examples.json
@@ -297,5 +302,12 @@ with open("scripts/testdata/reverts/bodies.json") as f:
 wrong = [(c["name"], got) for c in cases if (got := record.reverts(c["body"], "Smana/cloud-native-ref")) != c["reverts"]]
 if wrong:
     raise SystemExit(f"FAIL: a revert's body is misread: {wrong}")
+# GitHub compares label names without case.
+event = {"__typename": "LabeledEvent", "label": {"name": "Factory/Wrong"}, "actor": {"__typename": "User", "login": "m"},
+         "createdAt": "2026-10-06T00:00:00Z"}
+for events, cut in (([event], False), ([], True)):
+    got = record.settle_labels(["Factory/Wrong"], events, cut, {"m"}, "factory[bot]", None)
+    if record.WRONG not in got:
+        raise SystemExit(f"FAIL: a report under another case is lost (cut={cut}): {got}")
 PY
 echo "==> public-record_test: ok"

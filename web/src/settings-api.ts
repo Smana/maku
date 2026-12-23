@@ -60,7 +60,7 @@ export function explain(code: string): string {
 // with its next step, counted from the class's evidence when given; any other refusal is explain's.
 export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong">): string {
   if (err instanceof Refusal && err.message === "not_eligible" && err.blockers.length) {
-    const lines = err.blockers.map((b) => blockerLine(b, e));
+    const lines = err.blockers.map((b) => blockerLine(b, e, { uncheckedStaysShadow: true }));
     return `Not eligible to promote: ${lines.map((l) => l.next ? `${l.says} ${l.next}` : l.says).join(" ")}`;
   }
   return explain(err instanceof Error ? err.message : String(err));

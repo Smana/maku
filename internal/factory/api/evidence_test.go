@@ -40,6 +40,7 @@ func (readAccess) CanRead(_ context.Context, p authn.Principal, repository strin
 }
 
 type fakeEditor struct {
+	wrongs                                  int
 	previews, timelines, recents, backtests int
 	backtestErr                             error
 	drillErr                                error
@@ -90,6 +91,14 @@ func (f *fakeEditor) Promote(_ context.Context, repo, class, requestedBy string,
 
 func (f *fakeEditor) PromotionStatus(_ context.Context, _, _ string, _ int) (any, error) {
 	return map[string]any{"pullRequestState": "CLOSED", "servedMode": "shadow"}, nil
+}
+
+func (f *fakeEditor) Wrong(_ context.Context, repo string, number int, reason string) (any, error) {
+	f.wrongs++
+	if f.drillErr != nil {
+		return nil, f.drillErr
+	}
+	return map[string]any{"number": number, "url": "https://github.com/" + repo + "/pull/41", "reason": reason}, nil
 }
 
 func (f *fakeEditor) Drill(_ context.Context, repo string, number int) (any, error) {
@@ -257,6 +266,10 @@ func (hangingSearch) BodyVersions(context.Context, int) ([]evidence.BodyVersion,
 func (hangingSearch) CommentVersions(context.Context, string) ([]evidence.BodyVersion, error) {
 	return nil, nil
 }
+func (hangingSearch) ClosedBy(context.Context, int) (string, time.Time, error) {
+	return "", time.Time{}, nil
+}
+func (hangingSearch) Change(context.Context, int) (string, error) { return "", nil }
 func (hangingSearch) RevertRecords(ctx context.Context) ([]evidence.Revert, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()

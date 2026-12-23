@@ -11,7 +11,7 @@ import { backtestView, type Backtest } from "./backtest";
 import { explain, post } from "./settings-api";
 import type { Binding, Report } from "./settings";
 
-export interface BindingResult { name: string; mode: string; resolves: boolean; reason?: string; message?: string; change?: string; why?: string[] }
+export interface BindingResult { name: string; mode: string; resolves: boolean; reason?: string; message?: string; change?: string; why?: string[]; servedMode?: string }
 export interface BindingPreview { valid: boolean; errors?: string[]; bindings?: BindingResult[]; manifest?: string; manifestPath?: string }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
@@ -196,9 +196,10 @@ function previewOf(pv: BindingPreview): Node[] {
   }
   const ul = el("ul", undefined, "binding-results");
   for (const b of pv.bindings ?? []) {
+    const reason = [b.reason, b.message].filter(Boolean).join(": ");
     ul.append(el("li", b.resolves
-      ? `${b.name}: ${b.mode}, ${b.change ?? "resolves"}${b.why?.length ? ` (${b.why.join("; ")})` : ""}`
-      : `${b.name}: does not resolve: ${[b.reason, b.message].filter(Boolean).join(": ")}`));
+      ? `${b.name}: ${b.mode}, ${reason ? `served in ${b.servedMode}, ` : ""}${b.change ?? "resolves"}${b.why?.length ? ` (${b.why.join("; ")})` : ""}${reason ? `: ${reason}` : ""}`
+      : `${b.name}: does not resolve: ${reason}`));
   }
   const path = pv.manifestPath ?? "repository.yaml";
   const actions = el("p", undefined, "file-actions");

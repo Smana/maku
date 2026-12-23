@@ -34,7 +34,7 @@ export interface Rate { right: number; wrong: number; worst?: number }
 // WrongCall is a decision found wrong: how, and when.
 export interface WrongCall { pullRequest: number; kind: string; at: string }
 export interface Evidence {
-  shadow: { mergedUnchanged: number; changed: number; reverted: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[]; unknownVersion?: number; closed?: number };
+  shadow: { mergedUnchanged: number; changed: number; reverted: number; reported?: number; audited?: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[]; unknownVersion?: number; closed?: number };
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];
@@ -49,7 +49,7 @@ export interface Evidence {
   // The pull requests that may hide a wrong call, since who changed them is unread.
   unread?: number[];
   // The live merges: all of them, those whose monitor window closed (conclusive), and the wrong calls.
-  outcomes?: { merges: number; mature?: number; conclusive: number; bad: number };
+  outcomes?: { merges: number; mature?: number; conclusive: number; bad: number; alone?: number };
 }
 export interface Proposal { path: string; line: number; file: string; editURL: string }
 // evidence is absent while the factory reads it: never read yet, or the class was added since.

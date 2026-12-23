@@ -93,6 +93,9 @@ type Fake struct {
 	refused         map[string]error
 	labelErr        error
 	labelErrFor     map[string]error
+	closedBy        map[int]string
+	updatedAt       map[int]time.Time // SetUpdatedAt
+	labelEvents     bool              // SetLabelEvents
 	files           map[string]string // default-branch files by path; "!" fails the read
 	blobs           map[string][]byte // git blobs by sha, populated by SetFile and SetBlob
 	// atCommit is the files at exact commits, keyed "<sha>:<path>"; fileReads the reads, in order.
@@ -187,6 +190,13 @@ func (f *Fake) SetEvents(n int, evs ...forge.LabelEvent) {
 	f.events[n] = evs
 }
 
+// SetLabelEvents makes AddLabels record the merger's label event, as GitHub does.
+func (f *Fake) SetLabelEvents(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.labelEvents = on
+}
+
 // SetIssue stores an issue under its number.
 func (f *Fake) SetIssue(i forge.Issue) {
 	f.mu.Lock()
@@ -203,7 +213,7 @@ func (f *Fake) SetPR(p forge.PR) {
 	for _, label := range p.Labels {
 		if strings.HasPrefix(label, "factory/auto-merged:") || strings.HasPrefix(label, "factory/merged:") ||
 			strings.HasPrefix(label, "factory/revert-of:#") || strings.HasPrefix(label, "factory/follow-up-of:#") ||
-			label == "factory/monitor:regression" {
+			strings.HasPrefix(label, "factory/audit:") || label == "factory/wrong" || label == "factory/monitor:regression" {
 			f.events[p.Number] = append(f.events[p.Number], forge.LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: label, At: p.MergedAt})
 		}
 	}
@@ -266,12 +276,18 @@ func (f *Fake) Labeled(_ context.Context, label string) ([]forge.Item, error) {
 }
 
 // LabelEvents implements the forge's LabelEvents.
-func (f *Fake) LabelEvents(_ context.Context, n int, label string) ([]forge.LabelEvent, error) {
+func (f *Fake) LabelEvents(ctx context.Context, n int, label string) ([]forge.LabelEvent, error) {
+	evs, err := f.LabelHistory(ctx, n, label)
+	return slices.DeleteFunc(evs, func(e forge.LabelEvent) bool { return e.Removed }), err
+}
+
+// LabelHistory implements the forge's LabelHistory. SetEvents stores additions and removals alike.
+func (f *Fake) LabelHistory(_ context.Context, n int, label string) ([]forge.LabelEvent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []forge.LabelEvent
 	for _, e := range f.events[n] {
-		if e.Label == label {
+		if strings.EqualFold(e.Label, label) {
 			out = append(out, e)
 		}
 	}
@@ -281,11 +297,6 @@ func (f *Fake) LabelEvents(_ context.Context, n int, label string) ([]forge.Labe
 	return out, nil
 }
 
-// LabelHistory implements the forge's LabelHistory. SetEvents stores additions and removals alike.
-func (f *Fake) LabelHistory(ctx context.Context, n int, label string) ([]forge.LabelEvent, error) {
-	return f.LabelEvents(ctx, n, label)
-}
-
 // LabelEventsBy implements the forge's LabelEventsBy: n's stored events by actor at or after
 // since, oldest first, truncated as LabelEvents is.
 func (f *Fake) LabelEventsBy(_ context.Context, n int, actor string, since time.Time) ([]forge.LabelEvent, error) {
@@ -293,7 +304,7 @@ func (f *Fake) LabelEventsBy(_ context.Context, n int, actor string, since time.
 	defer f.mu.Unlock()
 	var out []forge.LabelEvent
 	for _, e := range f.events[n] {
-		if e.Actor == actor && !e.At.Before(since) {
+		if forge.SameLogin(e.Actor, actor) && !e.At.Before(since) {
 			out = append(out, e)
 		}
 	}
@@ -499,6 +510,11 @@ func (f *Fake) AddLabels(_ context.Context, n int, labels ...string) error {
 	defer f.mu.Unlock()
 	f.added[n] = append(f.added[n], labels...)
 	f.calls = append(f.calls, fmt.Sprintf("add-labels %d %s", n, strings.Join(labels, ",")))
+	if f.labelEvents {
+		for _, l := range labels {
+			f.events[n] = append(f.events[n], forge.LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: l, At: f.now()})
+		}
+	}
 	if p, ok := f.prs[n]; ok {
 		p.Labels = append(slices.Clone(p.Labels), labels...)
 		f.prs[n] = p
@@ -770,8 +786,18 @@ func (f *Fake) DeleteIssue(n int) {
 	delete(f.issues, n)
 }
 
+// SetClosedBy sets who closed issue or pull request n, as IssueState reports it.
+func (f *Fake) SetClosedBy(n int, login string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closedBy == nil {
+		f.closedBy = map[int]string{}
+	}
+	f.closedBy[n] = login
+}
+
 // IssueState implements the forge's IssueState: Gone for an issue DeleteIssue removed, Closed for
-// an issue whose State is CLOSED.
+// an issue whose State is CLOSED and for a pull request that ended.
 func (f *Fake) IssueState(_ context.Context, n int) (forge.IssueStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -779,7 +805,10 @@ func (f *Fake) IssueState(_ context.Context, n int) (forge.IssueStatus, error) {
 		return forge.IssueStatus{Gone: true}, nil
 	}
 	if i, ok := f.issues[n]; ok && strings.EqualFold(i.State, "closed") {
-		return forge.IssueStatus{Closed: true, Reason: strings.ToLower(i.StateReason), ClosedAt: i.ClosedAt}, nil
+		return forge.IssueStatus{Closed: true, Reason: strings.ToLower(i.StateReason), ClosedAt: i.ClosedAt, ClosedBy: f.closedBy[n]}, nil
+	}
+	if p, ok := f.prs[n]; ok && p.State != "" && p.State != "OPEN" {
+		return forge.IssueStatus{Closed: true, ClosedAt: p.ClosedAt, ClosedBy: f.closedBy[n]}, nil
 	}
 	return forge.IssueStatus{}, nil
 }
@@ -1496,6 +1525,16 @@ func (f *Fake) FailLabelReadsFor(label string, err error) {
 	f.labelErrFor[label] = err
 }
 
+// SetUpdatedAt sets when pull request n last changed, as PullsWithLabel reports it.
+func (f *Fake) SetUpdatedAt(n int, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.updatedAt == nil {
+		f.updatedAt = map[int]time.Time{}
+	}
+	f.updatedAt[n] = at
+}
+
 // PullsWithLabel implements the Merger's PullsWithLabel over the stored pull requests, newest
 // number first.
 func (f *Fake) PullsWithLabel(_ context.Context, label string) ([]forge.LabelledPull, error) {
@@ -1510,8 +1549,8 @@ func (f *Fake) PullsWithLabel(_ context.Context, label string) ([]forge.Labelled
 	}
 	var out []forge.LabelledPull
 	for _, n := range slices.Sorted(maps.Keys(f.prs)) {
-		if p := f.prs[n]; slices.Contains(p.Labels, label) {
-			out = append(out, forge.LabelledPull{Number: n, State: p.State, MergedAt: p.MergedAt, Labels: slices.Clone(p.Labels), LabelsTruncated: p.LabelsTruncated})
+		if p := f.prs[n]; slices.ContainsFunc(p.Labels, func(l string) bool { return strings.EqualFold(l, label) }) {
+			out = append(out, forge.LabelledPull{Number: n, State: p.State, MergedAt: p.MergedAt, UpdatedAt: f.updatedAt[n], Labels: slices.Clone(p.Labels), LabelsTruncated: p.LabelsTruncated})
 		}
 	}
 	slices.Reverse(out)
@@ -2072,4 +2111,22 @@ func (f *Fake) Permission(_ context.Context, login string) (string, error) {
 		return p, nil
 	}
 	return "none", nil
+}
+
+// ClosedBy implements evidence.AuditSource.
+func (f *Fake) ClosedBy(ctx context.Context, n int) (string, time.Time, error) {
+	st, err := f.IssueState(ctx, n)
+	return st.ClosedBy, st.ClosedAt, err
+}
+
+// Change implements evidence.AuditSource.
+func (f *Fake) Change(ctx context.Context, n int) (string, error) {
+	fs, err := f.PullFiles(ctx, n)
+	if errors.Is(err, forge.ErrDiffTooLarge) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return forge.Fingerprint(fs), nil
 }

@@ -27,17 +27,20 @@ import (
 )
 
 type fakeSource struct {
-	file     string
-	filePath string
-	fileErr  error
-	found    bool
-	merged   map[string][]PR // by the filter's first word
-	reverts  []Revert
-	bodies   map[int][]BodyVersion
-	texts    map[string][]BodyVersion // a comment's, by node
-	records  map[int]PR               // by number: what no search finds any more
-	unmerged map[string][]PR          // the same
-	err      error
+	// How an audited pull request ended, and the fingerprint of its change.
+	closedBy, changes map[int]string
+	closedAt          map[int]time.Time
+	file              string
+	filePath          string
+	fileErr           error
+	found             bool
+	merged            map[string][]PR // by the filter's first word
+	reverts           []Revert
+	bodies            map[int][]BodyVersion
+	texts             map[string][]BodyVersion // a comment's, by node
+	records           map[int]PR               // by number: what no search finds any more
+	unmerged          map[string][]PR          // the same
+	err               error
 	// gate, when set, holds every search until it is closed or the search's context ends.
 	gate chan struct{}
 
@@ -104,6 +107,12 @@ func (f *fakeSource) CommentVersions(_ context.Context, node string) ([]BodyVers
 	}
 	return vs, nil
 }
+
+func (f *fakeSource) ClosedBy(_ context.Context, n int) (string, time.Time, error) {
+	return f.closedBy[n], f.closedAt[n], nil
+}
+
+func (f *fakeSource) Change(_ context.Context, n int) (string, error) { return f.changes[n], nil }
 
 func (f *fakeSource) Record(_ context.Context, n int) (PR, error) {
 	f.mu.Lock()
@@ -1586,6 +1595,50 @@ func TestABindingRefusedLiveBlocksItsPromotion(t *testing.T) {
 					t.Fatalf("%s: setup: no proposal (%s)", cr.Class, cr.Unproposed)
 				}
 			}
+		})
+	}
+}
+
+// A policy whose name fits no merge label is refused before its promotion is proposed, from the
+// Repository object or in the repository's own file.
+func TestATooLongNameBlocksItsPromotion(t *testing.T) {
+	long := strings.Repeat("a", 31)
+	for name, bound := range map[string]bool{"bound": true, "in its own file": false} {
+		t.Run(name, func(t *testing.T) {
+			cfg := serviceCfg()
+			h := head{path: ".github/maku.yaml", found: true, body: []byte("factory: aws-0\nmergePolicies:\n  - {name: " + long + ", mode: shadow}\n")}
+			if bound {
+				h = head{}
+				b := boundCfg()
+				cfg = b.Current()
+				rc := &cfg.Repositories[0]
+				rc.Bound = append(rc.Bound, long)
+				rc.Bindings = append(rc.Bindings, config.Binding{Name: long, Mode: "shadow"})
+			}
+			rc := &cfg.Repositories[0]
+			if !bound {
+				cfg.PolicyManagement.Stage, rc.ClassAuthority = config.StageManage, config.ClassAuthorityRepository
+			}
+			rc.Classes[long] = config.Class{Shadow: true, AllowedFiles: []string{`^docs/.+\.md$`}}
+			s := &Service{Namespace: "factory", Now: time.Now}
+			read := Evidence{Clean: 20, Minimum: 20, Drill: DrillPassed, Eligible: true}
+			r, err := s.build(t.Context(), cfg, rc, h, map[string]Evidence{long: read}, time.Now(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cr := range r.Classes {
+				if cr.Class != long {
+					continue
+				}
+				if cr.Proposal == nil {
+					t.Fatalf("setup: no proposal (%s)", cr.Unproposed)
+				}
+				if e := *cr.Evidence; e.Eligible || !slices.Contains(e.Blockers, BlockLiveRefused) || !strings.Contains(e.Refusal, "at most 30 characters") {
+					t.Fatalf("%+v", e)
+				}
+				return
+			}
+			t.Fatal("no report")
 		})
 	}
 }

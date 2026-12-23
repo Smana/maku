@@ -10,6 +10,8 @@ package forge
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -24,6 +26,9 @@ import (
 // ErrEventsTruncated is LabelEvents or LabelEventsBy reaching its page cap: the newest events are
 // unread.
 var ErrEventsTruncated = errors.New("forge: label events past the page cap are unread")
+
+// ErrPagesTruncated is a labelled listing read whole (factory/wrong) past its page cap.
+var ErrPagesTruncated = errors.New("forge: more labelled results than the pages read")
 
 // ErrEditsTruncated is ContentEdits reaching its page cap: some edits are unread.
 var ErrEditsTruncated = errors.New("forge: content edits past the page cap are unread")
@@ -460,6 +465,7 @@ type LabelledPull struct {
 	Number          int
 	State           string // OPEN | CLOSED | MERGED
 	MergedAt        time.Time
+	UpdatedAt       time.Time // zero when not read
 	Labels          []string
 	LabelsTruncated bool
 }
@@ -500,6 +506,33 @@ type FilePatch struct {
 	// PatchMissing: GitHub omitted the patch although the file changed (a large or binary diff),
 	// so BaseLines is unknown.
 	PatchMissing bool
+}
+
+// Fingerprint names the change files make, so that the same change on another base has the same name
+// (correctness signals CS4): each file's path, previous path and status, and the lines its patch adds
+// and removes, in order. Line numbers and context stay out: a rebase moves them. "" for no file, or
+// for a patch GitHub omitted, whose change is unknown.
+func Fingerprint(files []FilePatch) string {
+	if len(files) == 0 {
+		return ""
+	}
+	sorted := slices.SortedFunc(slices.Values(files), func(a, b FilePatch) int { return strings.Compare(a.Path, b.Path) })
+	h := sha256.New()
+	for _, f := range sorted {
+		if f.PatchMissing {
+			return ""
+		}
+		var lines []string
+		changed := false // the line before is one of the change's: "\ No newline at end of file" is then about it
+		for l := range strings.SplitSeq(f.Patch, "\n") {
+			changed = strings.HasPrefix(l, "+") || strings.HasPrefix(l, "-") || changed && strings.HasPrefix(l, "\\")
+			if changed {
+				lines = append(lines, l)
+			}
+		}
+		_, _ = fmt.Fprintf(h, "%q %q %q %q\n", f.Path, f.Previous, f.Status, lines) // quoted: no text reads as another field
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // BlameRange is a run of lines, Start to End inclusive, last changed by Commit.
@@ -647,6 +680,9 @@ type Merger interface {
 	// that loses every Task, and only the merger's key writes it. It needs issues: write, GitHub's
 	// permission for a pull request's labels.
 	AddLabels(ctx context.Context, number int, labels ...string) error
+	// LabelHistory and RemoveLabel let a wrong call replace a factory/wrong that does not count.
+	LabelHistory(ctx context.Context, number int, label string) ([]LabelEvent, error)
+	RemoveLabel(ctx context.Context, number int, label string) error
 	PullsWithLabel(ctx context.Context, label string) ([]LabelledPull, error)
 	// WorkflowRuns, RunArtifact and FileAt are the dead-links probe's reads (merge gate MC5):
 	// the detector's runs on main, their findings, and a finding's file there.

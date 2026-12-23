@@ -15,6 +15,15 @@ function fakeFetch(routes: Record<string, unknown>, calls: string[] = []): typeo
 }
 
 describe("the binding editor (B4, B16)", () => {
+  it("says why a binding that resolves is held, and in which mode it is served", async () => {
+    const get = fakeFetch({ "/api/policy/repositories/Smana/ai-native-ref/preview": { valid: true, manifest: MANIFEST, bindings: [
+      { name: "docs-links", mode: "live", resolves: true, change: "relaxation", servedMode: "shadow", reason: "Unchecked", message: "nothing checks what these changes mean" }] } }, []);
+    const box = bindingEditor(boundPage().report, {}, true, get);
+    [...box.querySelectorAll("button")].find((b) => b.textContent === "Check the bindings")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(box.querySelector(".binding-results li")?.textContent).toBe("docs-links: live, served in shadow, relaxation: Unchecked: nothing checks what these changes mean");
+  });
+
   it("edits a binding's parameters, never the policy's meaning, and copies the Repository manifest", async () => {
     const calls: string[] = [];
     const get = fakeFetch({ "/api/policy/repositories/Smana/ai-native-ref/preview": { valid: true, manifest: MANIFEST, manifestPath: "repository-ai-native-ref.yaml",

@@ -79,6 +79,9 @@ func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs [
 	var out []Label
 	var names []string
 	for _, l := range now {
+		if strings.EqualFold(l.Name, LabelWrong) {
+			continue // settleWrong's
+		}
 		if strings.HasPrefix(l.Name, factoryLabels) {
 			names = append(names, l.Name)
 		} else {
@@ -86,7 +89,7 @@ func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs [
 		}
 	}
 	for _, e := range evs {
-		if strings.HasPrefix(e.Label, factoryLabels) {
+		if strings.HasPrefix(e.Label, factoryLabels) && !strings.EqualFold(e.Label, LabelWrong) {
 			names = append(names, e.Label)
 		}
 	}
@@ -101,6 +104,8 @@ func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs [
 		if err != nil {
 			return nil, err
 		}
+		// factory/audit:<policy> excuses nothing, it only adds a question: unlike the drill and approval
+		// labels it needs no exception here, and keeps counting when the history is cut short.
 		if !decided && cut {
 			held = i < on && name != labelDrill && name != labelApproved
 		}
@@ -109,6 +114,33 @@ func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs [
 		}
 	}
 	return out, nil
+}
+
+// settleWrong is p's factory/wrong as WrongStands reads it, not as settleLabels reads the other labels:
+// the newest Trusted event does not decide it. Anybody's removal that stands two hours ends a call, and
+// the factory's own addition only puts it back. The breaker, the poller and `maku policy wrong` decide
+// by the same rule. A cut history keeps one that is on now, since older events may have made it.
+func settleWrong(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite, factory string, now time.Time) (Label, bool, error) {
+	var evs []LabelEvent
+	for _, e := range p.LabelEvents {
+		if strings.EqualFold(e.Label, LabelWrong) {
+			evs = append(evs, e)
+		}
+	}
+	at, takenBack, stands, err := WrongStands(evs, func(by string) (bool, error) { return Trusted(ctx, rc, by, canWrite) }, factory, now)
+	if err != nil {
+		return Label{}, false, err
+	}
+	if !stands && p.EventsCut && takenBack.IsZero() &&
+		slices.ContainsFunc(p.Labels, func(l Label) bool { return strings.EqualFold(l.Name, LabelWrong) }) {
+		at, stands = p.MergedAt, true // when it was called is unread
+		for _, e := range evs {
+			if !e.Removed {
+				at = e.At
+			}
+		}
+	}
+	return Label{Name: LabelWrong, At: at}, stands, nil
 }
 
 // SettleReverts makes each of reverts read as maintainers and the merger left it: its labels, and for
@@ -210,7 +242,8 @@ type settled struct {
 	Source
 	rc       *config.Repository
 	canWrite CanWrite
-	factory  string
+	factory  string // the factory App's login
+	now      time.Time
 }
 
 func (s settled) MergedRecords(ctx context.Context, filter string) ([]PR, error) {
@@ -254,15 +287,25 @@ func (s settled) one(ctx context.Context, p PR) (PR, error) {
 	if err != nil {
 		return PR{}, err
 	}
-	return Settle(ctx, s.rc, p, s.canWrite)
+	if p, err = SettleAudit(ctx, s.rc, p, s.canWrite, s.factory, s.now, s.Source); err != nil {
+		return PR{}, err
+	}
+	return Settle(ctx, s.rc, p, s.canWrite, s.factory, s.now)
 }
 
 // Settle is p as maintainers and the merger left it: its factory labels, and its requests for changes
-// without those one of them dismissed.
-func Settle(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite) (PR, error) {
-	var err error
+// without those one of them dismissed. factory is the factory App's login and now is when it is read:
+// factory/wrong's rule needs both.
+func Settle(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite, factory string, now time.Time) (PR, error) {
+	wrong, stands, err := settleWrong(ctx, rc, p, canWrite, factory, now)
+	if err != nil {
+		return PR{}, err
+	}
 	if p.Labels, err = settleLabels(ctx, rc, p.Labels, p.LabelEvents, p.EventsCut, canWrite); err != nil {
 		return PR{}, err
+	}
+	if stands {
+		p.Labels = append(p.Labels, wrong)
 	}
 	var standing []Request
 	for _, r := range p.Requests {

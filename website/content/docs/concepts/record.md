@@ -18,9 +18,9 @@ The table answers four different questions. They are never added up.
 
 | Column | Question |
 |---|---|
-| People agreed with Maku | When a person decided, did they merge exactly what Maku would have merged? A person agrees by merging that exact commit, or by approving it before Maku or Renovate merges it. Merging any later commit counts against, even when the update was only rebased, and so does reverting it afterwards. |
+| People agreed with Maku | When a person decided, did they merge exactly what Maku would have merged? A person agrees by merging that exact commit, or by approving it before Maku or Renovate merges it. Merging any later commit counts against, even when the update was only rebased, and so does reverting it afterwards. Where Maku [asked a maintainer]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) about a live policy's pull request, the answer counts too. Merged unchanged, it agrees. Closed, or merged with another change, it counts against, and is a wrong call. A rebase with the same change can still agree, once Maku has asked again at that commit. |
 | Merged without a person, and stayed quiet | When nobody decided, because Maku merged alone or Renovate merged its own update that Maku had judged ready, did the merge stay quiet: no failed check, no revert and no later fix? |
-| Wrong calls | On how many pull requests was Maku found wrong? The commit it would have merged was merged, by anyone, and then reverted. Or a maintainer asked for changes on it. Or Maku merged it alone, and it broke the main branch or needed a later fix. |
+| Wrong calls | On how many pull requests was Maku found wrong? The commit it would have merged was merged, by anyone, and then reverted. Or a maintainer asked for changes on it. Or Maku merged it alone, and it broke the main branch or needed a later fix. Or a maintainer reported the merge with `factory/wrong`. |
 | Known-bad changes refused | Does Maku's gate refuse changes we know are bad? [The set](https://github.com/Smana/maku/tree/main/internal/factory/reconciler/testdata/knownbad) is public, and runs on every change to Maku |
 
 {{< record "policies" >}}

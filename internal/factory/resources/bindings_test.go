@@ -136,6 +136,38 @@ maxPerDay: 1
 	}
 }
 
+// Correctness signals CS2: a live binding of a policy nothing checks, and that is not prose, is
+// served in shadow with reason Unchecked; a prose one is served live, and audited by the gate.
+func TestALiveUncheckedBindingIsServedInShadow(t *testing.T) {
+	r, err := Assemble(file(t), append(specPolicies(t), boundRepo(t, "ai-native-ref", "Smana/ai-native-ref", 2, `
+- {name: docs-links, mode: shadow, holdoutChecks: [validate]}
+- {name: revert, mode: shadow, holdoutChecks: [validate]}
+- {name: docs, mode: live, allowedFiles: ['^observability/.+\.ya?ml$'], holdoutChecks: [validate]}
+`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := binding(r, "ai-native-ref", "docs")
+	if b == nil || b.Accepted || !b.Served || b.Reason != config.ReasonUnchecked {
+		t.Fatalf("outcome %+v", b)
+	}
+	if cl := r.Config.RepositoryFor("Smana/ai-native-ref").Classes["docs"]; cl.Live || !cl.Shadow {
+		t.Fatalf("served %+v", cl)
+	}
+
+	r, err = Assemble(file(t), append(specPolicies(t), boundRepo(t, "ai-native-ref", "Smana/ai-native-ref", 2, `
+- {name: docs-links, mode: shadow, holdoutChecks: [validate]}
+- {name: revert, mode: shadow, holdoutChecks: [validate]}
+- {name: docs, mode: live, allowedFiles: ['^docs/.+\.md$'], holdoutChecks: [validate]}
+`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, cl := binding(r, "ai-native-ref", "docs"), r.Config.RepositoryFor("Smana/ai-native-ref").Classes["docs"]; !b.Accepted || !cl.Live {
+		t.Fatalf("prose: %+v %+v", b, cl)
+	}
+}
+
 // B9: dead-links at generation 4 watches Flux. ai-native-ref has no fluxSource, so its binding
 // alone is dropped (or keeps its last resolved class); runlore's serves generation 4.
 func TestBindingIsolation(t *testing.T) {

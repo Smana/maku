@@ -465,6 +465,8 @@ type Repository struct {
 	UIRoutines map[string]bool `json:"-"`
 	// MergeDefaulted are the merge keys taken from mergeDefaults (Q8), sorted.
 	MergeDefaulted []string `json:"-"`
+	// Unchecked are the classes written live that the parse serves in shadow (CS2, Serve), sorted.
+	Unchecked []string `json:"-"`
 }
 
 // declares reports whether the repository declares class name: for a bound repository, a bound
@@ -2156,6 +2158,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	c.serveUnchecked() // after Validate, which checks each class as written
 	for _, s := range c.API.Sponsored {
 		c.Budgets.addSponsoredDay(s)
 	}
@@ -2290,6 +2293,23 @@ func (c *Config) EscalatedLimit() time.Duration {
 		return 0
 	}
 	return time.Duration(*c.Caps.EscalatedHours) * time.Hour
+}
+
+// serveUnchecked serves in shadow every live class nothing checks (CS2): the classes a file
+// declares itself reach the gate through no binding. A bound one is already served so.
+func (c *Config) serveUnchecked() {
+	for i := range c.Repositories {
+		r := &c.Repositories[i]
+		for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
+			cl, held := Serve(name, r.Classes[name])
+			if held == nil {
+				continue
+			}
+			r.Classes[name] = cl
+			r.Unchecked = append(r.Unchecked, name)
+			c.Warnings = append(c.Warnings, r.Name+": "+held.Reason+": "+held.Message)
+		}
+	}
 }
 
 // Validate reports every problem at once, so one rollout shows them all.

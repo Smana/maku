@@ -35,7 +35,7 @@ func TestDecisionMessagesCarryTheSignal(t *testing.T) {
 		"adopted": {WouldArmAdopted(tk, config.Class{DiffShape: "semver-patch"}, patch, "deps-patch", "abc", false, false).Body,
 			"Agent factory: would auto-merge: `deps-patch`, checks green, the diff a semver bump. The class is in shadow: nothing is merged by the factory.\n\nMeaning checked by the `semver-patch` shape. " + DocsLink},
 		"monitor quiet": {MonitorVerdict(tk, 12, "healthy", []string{"main CI: green"}, false, false).Body,
-			"Agent factory monitor of #12 (`docs-links`): **quiet**. main CI: green"},
+			"Agent factory monitor of #12 (`docs-links`): **quiet**. main CI: green\n\nFound it wrong later? Label this pull request `factory/wrong`."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, c.got, c.want)

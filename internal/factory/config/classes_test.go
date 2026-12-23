@@ -308,6 +308,55 @@ func TestValidateClassDescription(t *testing.T) {
 	}
 }
 
+// GitHub's labels hold 50 characters and factory/auto-merged: takes 20: a live policy whose name does not
+// fit could not have its merges counted. In shadow it merges nothing, and keeps working.
+func TestALivePolicysNameFitsItsLabel(t *testing.T) {
+	for _, tc := range []struct {
+		n    int
+		live bool
+		bad  bool
+	}{{30, true, false}, {31, true, true}, {31, false, false}} {
+		var got []string
+		ValidateClass(strings.Repeat("a", tc.n), Class{Live: tc.live, Shadow: !tc.live, AllowedFiles: []string{`^docs/.+\.md$`}},
+			func(f string, a ...any) { got = append(got, fmt.Sprintf(f, a...)) })
+		if hit := slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "at most 30 characters") }); hit != tc.bad {
+			t.Errorf("%d characters, live %v: %q", tc.n, tc.live, got)
+		}
+		// A binding, of the Repository object or of a repository's own file, meets the same rule.
+		b := Binding{Name: strings.Repeat("a", tc.n), Mode: ModeShadow}
+		if tc.live {
+			b.Mode = ModeLive
+		}
+		if _, refusal := Resolve(b.Name, PolicySpec{MergeClass: MergeClass{AllowedFiles: []string{`^docs/.+\.md$`}}}, b, PolicyContext{}, Merge{}); (refusal != nil) != tc.bad {
+			t.Errorf("binding of %d characters, live %v: %+v", tc.n, tc.live, refusal)
+		}
+	}
+}
+
+// A factory that ran such a policy before the limit still starts after an upgrade: the policy is served in
+// shadow, and a warning says why.
+func TestALongLiveNameOfTheConfigFileIsHeldInShadow(t *testing.T) {
+	long := strings.Repeat("a", 31)
+	for name, modes := range map[string]struct {
+		mode string
+		warn bool
+	}{"live": {"live: true", true}, "shadow": {"shadow: true", false}} {
+		t.Run(name, func(t *testing.T) {
+			c, err := Parse([]byte(withClasses(t, "docs-links: {shadow: true}\n  revert: {shadow: true}\n  "+long+": {"+modes.mode+`, allowedFiles: ['^docs/.+\.md$'], holdoutChecks: ["lint"]}`)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cl := c.RepositoryFor("Smana/cloud-native-ref").Classes[long]; cl.Live || !cl.Shadow {
+				t.Fatalf("live %v, shadow %v", cl.Live, cl.Shadow)
+			}
+			want := "Smana/cloud-native-ref: runs in shadow: " + LiveNameRefusal(long)
+			if got := slices.Contains(c.Warnings, want); got != modes.warn {
+				t.Fatalf("warned %v: %q", got, c.Warnings)
+			}
+		})
+	}
+}
+
 // Reusable merge policies PR2: a class carries requiresApproval, so a resolved binding's approval
 // paths reach the central gate.
 func TestClassRequiresApproval(t *testing.T) {

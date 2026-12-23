@@ -72,6 +72,8 @@ type PR struct {
 	// requests for changes, are unread.
 	LabelEvents []LabelEvent `json:"-"`
 	EventsCut   bool         `json:"-"`
+	// Audit is SettleAudit's: what became of the audit of this ended pull request.
+	Audit *Audit `json:"-"`
 	// CommentsCut: more comments than are read, or one of the factory's is Unread, so a decision or a
 	// follow-up may be missing.
 	CommentsCut bool `json:"-"`
@@ -314,6 +316,8 @@ const (
 	WrongRequested = "changes_requested"
 	WrongRegressed = "regression"
 	WrongFollowUp  = "follow_up"
+	WrongReported  = "reported" // a maintainer's factory/wrong (CS6)
+	WrongAudit     = "audit"    // an audited pull request closed, or merged as another change (CS4)
 )
 
 // wrongCalls are class's wrong calls on p, each at its own time and whatever version of the policy
@@ -333,14 +337,22 @@ func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Ti
 	for _, r := range requested(p, class, l) {
 		wrong(WrongRequested, r.SubmittedAt)
 	}
+	audit := p.auditOf(class)
+	changed := audit.changed()
+	if changed {
+		wrong(WrongAudit, audit.At)
+	}
 	rec := newestRecord(p, class, l.Factory)
 	alone := p.labelled(labelAutoMerged + class)
-	its := alone || rec.wouldMerge() && rec.match[1] == p.HeadRefOid
+	its := alone || audit != nil || rec.wouldMerge() && rec.match[1] == p.HeadRefOid
 	if !p.merged() || !its {
 		return out
 	}
 	if at, ok := reverted[p.Number]; ok {
 		wrong(WrongReverted, at)
+	}
+	if i := slices.IndexFunc(p.Labels, func(l Label) bool { return l.Name == LabelWrong }); i >= 0 && !changed {
+		wrong(WrongReported, p.Labels[i].At) // when the call was made, as Settle leaves it
 	}
 	if !alone {
 		return out
@@ -359,12 +371,23 @@ func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Ti
 	return out
 }
 
-// judged are the commits of p class would have merged, in any of its records.
+// auditOf is class's audit of p, nil for none.
+func (p PR) auditOf(class string) *Audit {
+	if p.Audit == nil || p.Audit.Class != class {
+		return nil
+	}
+	return p.Audit
+}
+
+// changed: the maintainer's answer disagreed, and they did not take that back.
+func (a *Audit) changed() bool { return a != nil && a.Result == AuditChanged && !a.TakenBack }
+
+// judged are the commits of p class would have merged, in any of its records, an audit's question among them.
 func judged(p PR, class string, l Logins) map[string]bool {
 	out := map[string]bool{}
 	for _, c := range own(p, l.Factory, record) {
 		for _, m := range record.FindAllStringSubmatch(c.Body, -1) {
-			if m[2] == class && (&classRecord{match: m}).wouldMerge() {
+			if m[2] == class && ((&classRecord{match: m}).wouldMerge() || m[3] == "human" && m[4] == auditReason) {
 				out[m[1]] = true
 			}
 		}
@@ -405,11 +428,16 @@ type Agreement struct {
 // lookback: Evaluate counts from the last wrong call.
 type ShadowTally struct {
 	// MergedUnchanged are the agreed decisions; Reverted the ones reverted since. Changed merged at
-	// another commit and Closed did not merge: neither costs the policy anything.
+	// another commit and Closed did not merge: neither costs the policy anything, unless Maku asked about
+	// it (CS4), when either is a wrong call and counts as Changed.
 	MergedUnchanged int `json:"mergedUnchanged"`
 	Changed         int `json:"changed"`
-	Closed          int `json:"closed,omitempty"`
-	Reverted        int `json:"reverted"`
+	// Audited are the MergedUnchanged a maintainer was asked about, of a policy that was live.
+	Audited  int `json:"audited,omitempty"`
+	Closed   int `json:"closed,omitempty"`
+	Reverted int `json:"reverted"`
+	// Reported merged as judged and was then called wrong by a maintainer: no agreement either.
+	Reported int `json:"reported,omitempty"`
 	// Requested merged unchanged after a maintainer requested changes on that very commit: a wrong call,
 	// so no agreement.
 	Requested  int        `json:"requested,omitempty"`
@@ -577,6 +605,10 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		if p.CommentsCut { // its newest decision may be the one missing: no agreement
 			continue
 		}
+		if a := p.auditOf(class); a != nil {
+			t.audit(p, a, l, version, rev, drilled, models, gens)
+			continue
+		}
 		if !p.merged() {
 			if rec := newestRecord(p, class, l.Factory); p.State == stateClosed && rec.wouldMerge() {
 				ok, _ := version.allows(rec)
@@ -604,6 +636,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 			}
 			if ok, unknown := version.allows(rec); !ok {
 				_, undone := rev[p.Number]
+				undone = undone || p.labelled(LabelWrong)
 				t.UnknownVersion += b2i(unknown && !auto && !undone && p.HeadRefOid == rec.match[1])
 				continue
 			}
@@ -645,6 +678,8 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 			t.AutoMerged++
 		case undone:
 			t.Reverted++
+		case p.HeadRefOid == head && p.labelled(LabelWrong):
+			t.Reported++
 		case p.HeadRefOid == head && slices.ContainsFunc(requested(p, class, l), func(r Request) bool { return r.Commit == head }):
 			t.Requested++
 		case p.HeadRefOid == head:
@@ -676,6 +711,55 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		}
 	}
 	return t
+}
+
+// audit counts an audited pull request on the first thing Maku asked about it: agreed, a disagreement,
+// or nothing. A disagreement needs no merge; an agreement is a merge of that commit nobody calls wrong.
+func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev map[int]time.Time, drilled map[int]bool,
+	models map[string]*Reviewer, gens map[GenerationCount]*GenerationCount) {
+	if len(a.Records) == 0 {
+		return
+	}
+	first := a.Records[0]
+	rec := &classRecord{comment: first.comment, marker: first.Line, match: first.match}
+	_, undone := rev[p.Number]
+	wrong := p.merged() && (undone || p.labelled(LabelWrong))
+	if !a.changed() && !wrong && (a.Result != AuditAgreed || !p.merged()) {
+		return
+	}
+	if ok, unknown := version.allows(rec); !ok {
+		t.UnknownVersion += b2i(unknown && !a.changed() && !wrong)
+		return
+	}
+	t.Judged = append(t.Judged, p.Number)
+	if drilled[p.Number] {
+		t.Drill++
+		t.Drilled = append(t.Drilled, p.Number)
+	}
+	model := rec.match[9]
+	r := models[model]
+	if r == nil {
+		r = &Reviewer{Model: model}
+		models[model] = r
+	}
+	switch {
+	case a.changed():
+		t.Changed++
+		r.Changed++
+		bucket(gens, first.Line).Changed++
+	case undone:
+		t.Reverted++
+	case p.labelled(LabelWrong):
+		t.Reported++
+	case slices.ContainsFunc(requested(p, a.Class, l), func(q Request) bool { return q.Commit == p.HeadRefOid }):
+		t.Requested++
+	default:
+		t.MergedUnchanged++
+		t.Audited++
+		r.MergedUnchanged++
+		bucket(gens, first.Line).MergedUnchanged++
+		t.Agreed = append(t.Agreed, Agreement{PullRequest: p.Number, At: p.MergedAt})
+	}
 }
 
 func bucket(gens map[GenerationCount]*GenerationCount, body string) *GenerationCount {
@@ -718,7 +802,9 @@ func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 
 // OutcomeTally is the script's --outcomes mode: what became of the class's merges.
 type OutcomeTally struct {
-	Merges       int `json:"merges"`
+	Merges int `json:"merges"`
+	// Alone are the Merges nobody decided, of any age.
+	Alone        int `json:"alone,omitempty"`
 	Mature       int `json:"mature"`
 	Conclusive   int `json:"conclusive"`
 	Inconclusive int `json:"inconclusive"`
@@ -734,8 +820,10 @@ type OutcomeTally struct {
 	Drilled []int `json:"-"`
 	// Silent are the mature merges with no verdict comment, not reverted and not drilled: no watch
 	// finished, and the reconciler recovers their verdict from GitHub. A follow-up or regression label
-	// keeps a merge here: it is bad already and still owed its comment. An adopted author's merge of a
-	// commit the gate never judged is not the class's, so it is not one.
+	// keeps a merge here: it is bad already and still owed its comment. A merge reported wrong is not
+	// one, since a person has judged it and a recovered "quiet" would say otherwise; take the report
+	// back and it returns. An adopted author's merge of a commit the gate never judged is not the
+	// class's, so it is not one.
 	Silent []SilentMerge `json:"-"`
 	// Wrong are the wrong calls among these merges, at once: no window applies.
 	Wrong []WrongCall `json:"-"`
@@ -777,23 +865,27 @@ func Outcomes(merges []PR, reverts []Revert, followed map[int]time.Time, class, 
 		seen[p.Number] = true
 		t.Merges++
 		t.Numbers = append(t.Numbers, p.Number)
-		t.Wrong = append(t.Wrong, wrongCalls(p, class, l, rev, followed)...)
+		calls := wrongCalls(p, class, l, rev, followed)
+		t.Wrong = append(t.Wrong, calls...)
+		reported := p.labelled(LabelWrong) // the raw fact, as a revert is: whatever its records say
 		verdict, _ := verdictOf(p, l)
 		_, isRev := rev[p.Number]
 		_, isFollow := followed[p.Number]
 		isReg := p.labelled(labelRegression) || verdict == verdictRegressed
-		bad := isRev || isFollow || isReg
+		bad := isRev || isFollow || isReg || reported
 		if drilled[p.Number] {
 			t.Drill++
 			t.Drilled = append(t.Drilled, p.Number)
 		}
 		alone := unattended(p, l) && !drilled[p.Number]
+		t.Alone += b2i(unattended(p, l))
 		if p.MergedAt.After(cutoff) {
 			t.Unattended.Waiting += b2i(alone)
 			continue // immature: neither counts nor blocks
 		}
 		t.Mature++
-		if verdict == "none" && !isRev && !drilled[p.Number] && (!botMerged(p, l) || judgedReady(p, l)) {
+		// Unread label changes may hide a report: nothing is recovered as quiet over them.
+		if verdict == "none" && !isRev && !reported && !p.EventsCut && !drilled[p.Number] && (!botMerged(p, l) || judgedReady(p, l)) {
 			t.Silent = append(t.Silent, SilentMerge{Number: p.Number, MergeCommitOid: p.MergeCommitOid, MergedAt: p.MergedAt,
 				Regressed: p.labelled(labelRegression), Followed: isFollow,
 				Approved: p.labelled(labelApproved)})
@@ -961,7 +1053,7 @@ func RepoDrilled(reverts []Revert, repo string) bool {
 // wrong call, every history read, and a passed drill: on one of its pull requests, or, repoDrilled, on
 // any of the repository's (RepoDrilled). now is the clock for the 28-day promotion pace and ETA.
 func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, minimum int, repoDrilled bool, now time.Time) Evidence {
-	agreement, outcome := NewRate(sh.MergedUnchanged, sh.Changed+sh.Reverted+sh.Requested), NewRate(out.Unattended.Quiet, out.Unattended.Bad)
+	agreement, outcome := NewRate(sh.MergedUnchanged, sh.Changed+sh.Reverted+sh.Requested+sh.Reported), NewRate(out.Unattended.Quiet, out.Unattended.Bad)
 	e := Evidence{Shadow: sh, Outcomes: out,
 		Immature: out.Merges - out.Mature, Pending: out.Inconclusive,
 		Bound: UpperBound(out.Bad, out.Conclusive), Budget: Budget, Minimum: minimum, Drill: DrillNone,

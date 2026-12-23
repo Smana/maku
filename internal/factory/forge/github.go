@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -188,7 +189,7 @@ func (g *GitHub) Ping(ctx context.Context) error {
 // primary rate-limit quota.
 func (g *GitHub) Labeled(ctx context.Context, label string) ([]Item, error) {
 	state := "open"
-	if label == "factory/revert" { // merged PRs are closed: the revert label lands on them (§6.4)
+	if label == "factory/revert" || label == "factory/wrong" { // both land on merged pull requests, which are closed (§6.4, CS6)
 		state = "all"
 	}
 	key := labelKey{label: label, state: state}
@@ -225,13 +226,36 @@ func (g *GitHub) Labeled(ctx context.Context, label string) ([]Item, error) {
 		g.labeledMu.Unlock()
 		return nil, wrap("list labelled issues", err)
 	}
-	out := make([]Item, 0, len(iss))
-	for _, i := range iss {
-		out = append(out, Item{Number: i.GetNumber(), PullRequest: i.IsPullRequest(), Title: i.GetTitle(), URL: i.GetHTMLURL()})
-	}
 	var etag string
 	if resp != nil {
 		etag = resp.Header.Get("ETag")
+	}
+	// The wrong calls only ever grow, so they are read whole (CS6). A first page's ETag says nothing
+	// of the others: such a listing is not cached.
+	for page := 1; label == "factory/wrong" && resp != nil && resp.NextPage != 0; page++ {
+		etag = ""
+		if page == labelledPages {
+			return nil, ErrPagesTruncated
+		}
+		q.Set("page", strconv.Itoa(resp.NextPage))
+		req, err := g.rest.NewRequest(ctx, http.MethodGet, fmt.Sprintf("repos/%s/%s/issues?%s", g.owner, g.name, q.Encode()), nil)
+		if err != nil {
+			return nil, wrap("list labelled issues", err)
+		}
+		var more []*github.Issue
+		resp, err = g.rest.Do(req, &more)
+		g.mark(err)
+		if err != nil {
+			return nil, wrap("list labelled issues", err)
+		}
+		iss = append(iss, more...)
+	}
+	if label == "factory/wrong" && len(iss) >= 100 {
+		etag = "" // a full page: the next label lands on a second one, and this one would not change
+	}
+	out := make([]Item, 0, len(iss))
+	for _, i := range iss {
+		out = append(out, Item{Number: i.GetNumber(), PullRequest: i.IsPullRequest(), Title: i.GetTitle(), URL: i.GetHTMLURL()})
 	}
 	g.labeledMu.Lock()
 	if etag != "" {
@@ -250,18 +274,18 @@ func (g *GitHub) Labeled(ctx context.Context, label string) ([]Item, error) {
 // Past them it returns what it read and ErrEventsTruncated: GitHub lists events oldest first, so
 // the unread ones are the newest.
 func (g *GitHub) LabelEvents(ctx context.Context, number int, label string) ([]LabelEvent, error) {
-	return g.labelEvents(ctx, number, func(e LabelEvent) bool { return e.Label == label }, false)
+	return g.labelEvents(ctx, number, func(e LabelEvent) bool { return strings.EqualFold(e.Label, label) }, false)
 }
 
 // LabelHistory is label's complete add/remove history, oldest first, capped as LabelEvents.
 func (g *GitHub) LabelHistory(ctx context.Context, number int, label string) ([]LabelEvent, error) {
-	return g.labelEvents(ctx, number, func(e LabelEvent) bool { return e.Label == label }, true)
+	return g.labelEvents(ctx, number, func(e LabelEvent) bool { return strings.EqualFold(e.Label, label) }, true)
 }
 
 // LabelEventsBy are every label actor added to an issue or pull request at or after since,
 // whatever the label, oldest first (hardening HR1: the labels a run added); capped as LabelEvents.
 func (g *GitHub) LabelEventsBy(ctx context.Context, number int, actor string, since time.Time) ([]LabelEvent, error) {
-	return g.labelEvents(ctx, number, func(e LabelEvent) bool { return e.Actor == actor && !e.At.Before(since) }, false)
+	return g.labelEvents(ctx, number, func(e LabelEvent) bool { return SameLogin(e.Actor, actor) && !e.At.Before(since) }, false)
 }
 
 // labelEvents are the label events of an issue that keep accepts, oldest first; at most ten pages
@@ -724,6 +748,8 @@ type IssueStatus struct {
 	Reason string // GitHub state_reason (e.g. "completed", "not_planned"), lowercased
 	// ClosedAt is GitHub's closed_at; zero while open or when GitHub gave none.
 	ClosedAt time.Time
+	// ClosedBy is who closed it, GitHub's closed_by; "" while open or when GitHub names nobody.
+	ClosedBy string
 }
 
 // IssueState reports whether issue number is gone (404 or 410) or closed on GitHub (#644, #811).
@@ -742,6 +768,7 @@ func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error
 		Closed:   strings.EqualFold(iss.GetState(), "closed"),
 		Reason:   strings.ToLower(iss.GetStateReason()),
 		ClosedAt: iss.GetClosedAt().Time,
+		ClosedBy: iss.GetClosedBy().GetLogin(),
 	}, nil
 }
 
@@ -921,38 +948,60 @@ func (g *GitHub) PullsWithLabel(ctx context.Context, label string) ([]LabelledPu
 	var q struct {
 		Repository struct {
 			PullRequests struct {
+				PageInfo struct {
+					HasNextPage bool
+					EndCursor   githubv4.String
+				}
 				Nodes []struct {
-					Number   int
-					State    string
-					MergedAt *githubv4.DateTime
-					Labels   struct {
+					Number    int
+					State     string
+					MergedAt  *githubv4.DateTime
+					UpdatedAt *githubv4.DateTime
+					Labels    struct {
 						PageInfo struct{ HasNextPage bool }
 						Nodes    []struct{ Name string }
 					} `graphql:"labels(first: 30)"`
 				}
-			} `graphql:"pullRequests(labels: $labels, first: 100, orderBy: {field: CREATED_AT, direction: DESC})"`
+			} `graphql:"pullRequests(labels: $labels, first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC})"`
 		} `graphql:"repository(owner: $owner, name: $name)"`
 	}
 	vars := map[string]any{"owner": githubv4.String(g.owner), "name": githubv4.String(g.name),
-		"labels": []githubv4.String{githubv4.String(label)}}
-	err := g.v4.Query(ctx, &q, vars)
-	g.mark(err)
-	if err != nil {
-		return nil, wrap("list labelled pull requests", err)
-	}
-	out := make([]LabelledPull, 0, len(q.Repository.PullRequests.Nodes))
-	for _, p := range q.Repository.PullRequests.Nodes {
-		lp := LabelledPull{Number: p.Number, State: p.State, LabelsTruncated: p.Labels.PageInfo.HasNextPage}
-		if p.MergedAt != nil {
-			lp.MergedAt = p.MergedAt.Time
+		"labels": []githubv4.String{githubv4.String(label)}, "after": (*githubv4.String)(nil)}
+	var out []LabelledPull
+	for page := 1; ; page++ {
+		err := g.v4.Query(ctx, &q, vars)
+		g.mark(err)
+		if err != nil {
+			return nil, wrap("list labelled pull requests", err)
 		}
-		for _, l := range p.Labels.Nodes {
-			lp.Labels = append(lp.Labels, l.Name)
+		for _, p := range q.Repository.PullRequests.Nodes {
+			lp := LabelledPull{Number: p.Number, State: p.State, LabelsTruncated: p.Labels.PageInfo.HasNextPage}
+			if p.MergedAt != nil {
+				lp.MergedAt = p.MergedAt.Time
+			}
+			if p.UpdatedAt != nil {
+				lp.UpdatedAt = p.UpdatedAt.Time
+			}
+			for _, l := range p.Labels.Nodes {
+				lp.Labels = append(lp.Labels, l.Name)
+			}
+			out = append(out, lp)
 		}
-		out = append(out, lp)
+		// The ledger's labels are read one page, which it checks against its window itself; the
+		// wrong calls only ever grow, so they are read whole (CS6).
+		next := q.Repository.PullRequests.PageInfo
+		if label != "factory/wrong" || !next.HasNextPage {
+			return out, nil
+		}
+		if page == labelledPages {
+			return nil, ErrPagesTruncated
+		}
+		vars["after"] = &next.EndCursor
 	}
-	return out, nil
 }
+
+// labelledPages is how many pages of 100 the wrong calls are read before ErrPagesTruncated.
+const labelledPages = 10
 
 // mergedWindow is MergedSince's one page: a result of this size may be the first of more.
 const mergedWindow = 100

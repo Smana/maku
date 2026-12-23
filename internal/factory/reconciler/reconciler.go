@@ -96,6 +96,8 @@ type TaskForge interface {
 	// FileAtCommit reads a producer's landed artifact at its exact merge commit (v4 MR7).
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
+	// IssueState says who closed a pull request a maintainer was asked about (CS4).
+	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 	// LabelEvents verifies who added factory/drill to a revert PR (AM6), as intake verifies factory/revert.
 	LabelEvents(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
 	// LabelHistory verifies who removed factory/hold before a held task re-enters the gate.
@@ -159,6 +161,7 @@ type metrics interface {
 	ApprovalGrantEvent(ctx context.Context, repository, class, event string)
 	PolicyLoadError(ctx context.Context, repository, reason string)
 	ClassPaused(ctx context.Context, repository, class string, paused bool)
+	LabelEventsTruncated(ctx context.Context, label string)
 	Resumed(ctx context.Context, reason string)
 	ModelRefused(ctx context.Context, cause, role string)
 	LoopRun(ctx context.Context, class, end string)
@@ -336,6 +339,9 @@ type Reconciler struct {
 	notServed     onceSet    // tasks whose repository is not served, said once each
 	probes        probeClock // when each task's issue was last probed for a deletion (#644)
 	ledger        mergeLedger
+	wrong         wrongCache
+	audits        sync.Map // what was read of each audit, by auditKey (audit.go)
+	auditStates   sync.Map // the last auditRead of each policy, by auditKey: what audit_pending waits on
 	mon           monitorCache
 	held          heldScans
 	lessonScans   lessonScans
