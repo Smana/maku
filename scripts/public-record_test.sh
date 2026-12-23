@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # scripts/public-record.py against a fake gh: only the agents App's pull requests are counted as written,
-# only the factory App's comments are read, a bot's own merge or an approval of an older commit is nobody's
-# agreement, a drill is never an earned merge, an unpriced task stays unpriced, a private repository stops
-# it, and a second run in the same month replaces the entry.
+# only the factory App's comments are read, a bot's own merge or approval and an approval of an older commit
+# are nobody's agreement, a merge GitHub names nobody for stops it unless a person approved it, a drill is
+# never an earned merge, an unpriced task stays unpriced, a private repository stops it, and a second run in
+# the same month replaces the entry.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -38,6 +39,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 9 'renovate[bot]' 2026-10-06T00:00:00Z ab9
   pr 10 'renovate[bot]' 2026-10-06T00:00:00Z ac0
   pr 11 'agents[bot]' 2026-10-06T00:00:00Z ac1 factory/approved-merge
+  pr 12 'agents[bot]' 2026-10-06T00:00:00Z ac2 factory/approved-merge
 } | jq -s . > "$tmp/pulls.json"
 # shellcheck disable=SC2016 # the dollars are prices
 {
@@ -52,6 +54,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 9 9 'factory[bot]' "$(shadow ab9 deps)"
   comment 10 10 'factory[bot]' "$(shadow b10 deps)"
   comment 11 11 'factory[bot]' "$(shadow ac1 docs)"
+  comment 12 12 'factory[bot]' "$(shadow ac2 docs)"
 } | jq -s . > "$tmp/comments.json"
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
@@ -60,7 +63,11 @@ case "\$3" in
   repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
   repos/o/r/pulls/8/reviews*) echo '[{"state": "APPROVED", "commit_id": "ab8", "user": {"type": "User"}}]' ;;
   repos/o/r/pulls/11/reviews*) echo '[{"state": "APPROVED", "commit_id": "old", "user": {"type": "User"}}]' ;;
-  repos/o/r/pulls/9 | repos/o/r/pulls/10) echo '{"merged_by": {"type": "Bot"}}' ;;
+  repos/o/r/pulls/12/reviews*) echo '[{"state": "APPROVED", "commit_id": "ac2", "user": {"type": "Bot"}}]' ;;
+  repos/o/r/pulls/9/reviews*) if [ "\$NOBODY" = approved ]; then
+      echo '[{"state": "APPROVED", "commit_id": "ab9", "user": {"type": "User"}}]'; else echo '[]'; fi ;;
+  repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"type": "Bot"}}'; fi ;;
+  repos/o/r/pulls/10) echo '{"merged_by": {"type": "Bot"}}' ;;
   repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"type": "User"}}' ;;
   repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
   *) echo "unexpected call: \$*" >&2; exit 1 ;;
@@ -71,7 +78,7 @@ collect() { GH="$tmp/gh" TODAY=$1 python3 -I scripts/public-record.py --sources 
 get() { jq -c "$1" "$tmp/out.json"; }
 
 collect 2026-10-20
-expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":6,"closed":1,"approved":2}' "the agents App's pull requests"
+expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":7,"closed":1,"approved":3}' "the agents App's pull requests"
 expect "$(get '.months[0].policies[1]')" \
   '{"repository":"o/r","policy":"docs","agreed":2,"changed":1,"by_bot":0,"unattended":1,"drills":1,"reverted":0}' "one type of change"
 expect "$(get '.months[0].policies[0]')" \
@@ -91,4 +98,11 @@ expect "$(get '.months[0].cost | [.median_finished_usd, .spent_usd, .unfinished_
 
 if PRIVATE=true collect 2026-11-04; then echo "FAIL: a private repository was read" >&2; exit 1; fi
 grep -q 'o/r is private' "$tmp/log" || { echo "FAIL: the refusal does not name the repository" >&2; exit 1; }
+
+rm "$tmp/out.json"
+if NOBODY=unknown collect 2026-11-05; then echo "FAIL: a merge by nobody was counted" >&2; exit 1; fi
+grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { echo "FAIL: the refusal does not name the pull request: $(cat "$tmp/log")" >&2; exit 1; }
+[ ! -e "$tmp/out.json" ] || { echo "FAIL: a stopped run wrote the record" >&2; exit 1; }
+NOBODY=approved collect 2026-11-06
+expect "$(get '.months[0].policies[0] | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
 echo "==> public-record_test: ok"

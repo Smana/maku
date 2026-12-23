@@ -55,12 +55,21 @@ def decided(p, body):
 
 def by_person(repo, p):
     """Whether a person merged p, or approved the very commit that was merged. A list of pull requests
-    does not say who merged, so each one is read."""
-    if APPROVED in labels(p):
+    does not say who merged, so each one is read. Stops the run when GitHub names nobody and no person
+    approved that commit: it is then neither a person's merge nor a bot's."""
+    def approved():
         return any(r["state"] == "APPROVED" and r["user"] and r["user"]["type"] == "User" and r["commit_id"] == p["head"]["sha"]
                    for r in gh(f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100"))
-    by = gh(f"repos/{repo}/pulls/{p['number']}")[0]["merged_by"]
-    return bool(by) and by["type"] == "User"
+
+    if APPROVED in labels(p):
+        return approved()
+    path = f"repos/{repo}/pulls/{p['number']}"
+    by = gh(path)[0].get("merged_by")
+    if by:
+        return by["type"] == "User"
+    if approved():
+        return True
+    raise SystemExit(f"gh api {path}: GitHub does not say who merged it")
 
 
 def read(repo, src):

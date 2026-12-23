@@ -30,7 +30,11 @@ The factory writes the price on the issue when a task ends. Early tasks were clo
 
 ## What went wrong
 
-**23 December 2026: this page overstated agreement.** It counted 34 changes as "merged as judged" by a person. Renovate had merged 13 of them itself: 8 of the 9 `deps-patch` and 5 of the 8 `deps-minor`. Four of the five "changed first" were also Renovate's. The script now reads who merged each pull request, and those merges have their own column. Promotions were not affected: the factory reads who merged on its own.
+**23 December 2026: this page overstated agreement.** It counted 39 decisions as a person's: 34 changes "merged as judged" and 5 "changed first". Renovate had merged 17 of them itself.
+
+13 of those were counted as "merged as judged": 8 of the 9 `deps-patch` and 5 of the 8 `deps-minor`. They now have their own column. The other 4 were counted as "changed first". Nobody decided them, and Renovate merged a commit that Maku had not judged. They are in no column.
+
+So of the 39, the table now shows 21 merged as judged, 1 changed first and 13 merged by a bot. 4 are left out. The script now reads who merged each pull request. Promotions were not affected: the factory reads who merged on its own.
 
 **December 2026.** Under a recent version of GitHub's command line, the script that maintainers read before a promotion counted none of Maku's decisions: the factory's name comes back in a form it did not expect. It now counts them. The table above is collected separately and was not affected.
 
