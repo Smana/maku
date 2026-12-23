@@ -347,7 +347,7 @@ func TestAPolicysDecisionOnAnUnreadDiffIsProvisional(t *testing.T) {
 		"shadow":          {func(in *ArmInputs) { shadowOnly(in, "docs"); shadowOnly(in, "docs-links") }, "shadow_would_arm", true},
 		"paused":          {func(in *ArmInputs) { in.PausedByClass = map[string]bool{"docs-links": true} }, "class_paused", true},
 		"at its day":      {func(in *ArmInputs) { in.ArmedByClass = map[string]int{"docs-links": 1} }, "auto_merge_cap", true},
-		"a missing stage": {func(in *ArmInputs) { needsTests(in, "docs"); needsTests(in, "docs-links") }, reasonNoPolicy, true},
+		"a missing stage": {func(in *ArmInputs) { needsTests(in, "docs"); needsTests(in, "docs-links") }, reasonRequiredStageMissing, true},
 		"no verdict": {func(in *ArmInputs) {
 			delete(in.Cfg.Repositories[0].Classes, "docs-links")
 			in.Task.Spec.Template, in.Task.Status.Verdict, in.Verifiers = "solo", "", nil

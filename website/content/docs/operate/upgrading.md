@@ -194,6 +194,8 @@ serves it in shadow after every restart.
   and a judge that gave no verdict used to count. A judge required only by the diff no longer says it is running: a
   maintainer decides. A task in flight at the upgrade has no recorded result, so under a policy with `requires` it goes to a
   maintainer as `required_stage_missing`. Upgrade `agent-factory-crds` first: an older CRD drops the results.
+- **A missing stage stops only what its policy decides.** A live policy that lacks a stage it requires keeps the pull
+  request for a maintainer, even when a looser live policy would merge it. A policy in shadow no longer holds a live one up.
 - **A step-up keeps the review and the judge a policy required.** The next workflow used to drop them, and the pull request
   then waited as `required_stage_missing`.
 - **The judge's cost has its own line.** It was part of `implement`. The new harness images report the tokens the judge

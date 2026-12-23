@@ -800,3 +800,57 @@ func TestAnInvalidJudgeUsageCostsNothing(t *testing.T) {
 	g.finish(rid(0), "Succeeded", "agent_finished")
 	wantCosts(t, g.reconcile(t, "3buqdlot", 2), 0)
 }
+
+// The whole way, with a stage that only the diff shows to be required: a policy in shadow holds no live one up.
+func TestALateStageHoldsOnlyWhatItsPolicyDecides(t *testing.T) {
+	yaml := []string{`^infrastructure/.*$`}
+	strict := config.Class{MaxModifiedLines: 20, AllowedFiles: yaml, Requires: []string{"judge"}}
+	loose := config.Class{Live: true, MaxModifiedLines: 100, AllowedFiles: yaml}
+	for name, tc := range map[string]struct {
+		live   bool // the strict one
+		loose  bool // beside it
+		armed  int
+		reason string // of the hand-off
+		says   string // on the issue
+	}{
+		"shadow beside live": {loose: true, armed: 1, says: "`strict` is in shadow, so it holds nothing up"},
+		"live beside live":   {live: true, loose: true, reason: reasonRequiredStageMissing, says: "a maintainer decides"},
+		"shadow alone":       {reason: reasonNoPolicy, says: "`strict` is in shadow, so it holds nothing up"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := shippedRig(t, issueTask("3buqdlot", 7, "# Change infra\n\n## Acceptance check\n`task check` passes."))
+			c := g.r.Cfg.Current()
+			c.AgentsLogin = agentsApp
+			cl := strict
+			cl.Live, cl.Shadow = tc.live, !tc.live
+			c.Repositories[0].Classes = map[string]config.Class{"strict": cl}
+			if tc.loose {
+				c.Repositories[0].Classes["loose"] = loose
+			}
+			g.reconcile(t, "3buqdlot", 3)
+			pr := pr12At(head1)
+			pr.NodeID, pr.Author, pr.HeadMessage = "PR_12", agentsApp, "update\n\nAgent-Run: "+rid(0)
+			g.f.SetBranch("agent/3buqdlot", 12)
+			g.f.SetPR(pr)
+			g.f.SetFileStats(forge.FileStat{Path: "infrastructure/app.yaml", Status: "modified", Additions: 2})
+			g.f.SetCommits(12, agentCommit(head1))
+			g.f.SetActivity("agent/3buqdlot", appCreated(head1))
+			g.f.SetChecks(12, green("SUCCESS"))
+			g.log.handoff(rid(0), head1)
+			g.finish(rid(0), "Succeeded", "agent_finished")
+			g.reconcile(t, "3buqdlot", 2)
+			g.log.verdict(rid(1), "approve", head1, "ok")
+			g.finish(rid(1), "Succeeded", "agent_finished")
+			tk := g.reconcile(t, "3buqdlot", 3)
+			if req := tk.Status.Profile.Requires; req == nil || !slices.Contains(req.Unmet, "judge") {
+				t.Fatalf("setup: requires %+v, want the judge unmet", req)
+			}
+			if len(g.f.Armed()) != tc.armed || tc.reason != "" && tk.Status.Reason != tc.reason {
+				t.Fatalf("%d armed, %s %q (%s), want %d and %q", len(g.f.Armed()), tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.Decision, tc.armed, tc.reason)
+			}
+			if said := strings.Join(eventCommentBodies(g.f, 7), "\n"); !strings.Contains(said, tc.says) {
+				t.Fatalf("the issue does not say %q:\n%s", tc.says, said)
+			}
+		})
+	}
+}

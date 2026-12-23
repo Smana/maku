@@ -71,7 +71,13 @@ func TestNoArmPassesAnUngrantedGuard(t *testing.T) {
 		}
 		arms++
 		for name, cl := range classes {
-			if _, reason, wait := declared(cl, in, decision.Rows{}); !cl.Live || (reason != "" && !wait) || !asksApproval(in, approvalPaths(cl)) {
+			if _, reason, wait := declared(cl, in, decision.Rows{}); !cl.Live || (reason != "" && !wait) {
+				continue
+			}
+			if len(cl.Requires) > 0 {
+				t.Fatalf("case %d: armed under %s past %s, whose stage has no record\npolicies %+v", i, d.Matched, name, classes)
+			}
+			if !asksApproval(in, approvalPaths(cl)) {
 				continue
 			}
 			guarded++

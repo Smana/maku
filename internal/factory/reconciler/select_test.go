@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -222,4 +223,47 @@ func setClass(in *ArmInputs, name string, edit func(*config.Class)) {
 // shadowOnly puts the policy name in shadow.
 func shadowOnly(in *ArmInputs, name string) {
 	setClass(in, name, func(cl *config.Class) { cl.Live, cl.Shadow = false, true })
+}
+
+// A stage a policy requires is that policy's own: in shadow it refuses that policy and holds nothing, live it holds
+// every other one too. It is the same whether the stage was recorded unmet or has no record.
+func TestARequiredStageIsEachPolicysOwn(t *testing.T) {
+	const missing = "docs-links:" + reasonRequiredStageMissing
+	for name, tc := range map[string]struct {
+		edit                     func(*ArmInputs) // docs-links, the stricter policy, requires the stage
+		verdict, reason, matched string
+	}{
+		"in shadow beside a live one": {func(in *ArmInputs) { shadowOnly(in, "docs-links") }, "arm", "", "docs"},
+		"live beside a live one":      {func(*ArmInputs) {}, "human", reasonRequiredStageMissing, "docs-links"},
+		"live and still waiting on its own check": {func(in *ArmInputs) {
+			setClass(in, "docs-links", func(cl *config.Class) { cl.MaxModifiedLines, cl.HoldoutChecks = 200, []string{"Never reported"} })
+		}, "human", reasonRequiredStageMissing, "docs-links"},
+		"both in shadow": {func(in *ArmInputs) { shadowOnly(in, "docs-links"); shadowOnly(in, "docs") }, "shadow", "shadow_would_arm", "docs"},
+		"both in shadow, after an approval": {func(in *ArmInputs) {
+			shadowOnly(in, "docs-links")
+			shadowOnly(in, "docs")
+			in.RecordOnly = true
+		}, "shadow", "shadow_would_arm", "docs"},
+		"alone in shadow": {func(in *ArmInputs) {
+			shadowOnly(in, "docs-links")
+			delete(in.Cfg.Repositories[0].Classes, "docs")
+		}, "human", reasonNoPolicy, ""},
+	} {
+		for kind, requires := range map[string]*v1alpha1.ClassRequiresStatus{
+			"recorded unmet": {By: "docs-links", Stages: []string{"judge"}, Unmet: []string{"judge"}, DiffChecked: true},
+			"no record":      nil,
+		} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				in := selectInputs()
+				setClass(&in, "docs-links", func(cl *config.Class) { cl.Requires = []string{"judge"} })
+				in.Task.Status.Profile = &v1alpha1.ProfileStatus{Requires: requires}
+				tc.edit(&in)
+				d := DecideArm(in)
+				if d.Verdict != tc.verdict || d.Reason != tc.reason || d.Matched != tc.matched || !strings.Contains(d.Rows.Considered, missing) {
+					t.Fatalf("%s:%s matched=%q considered=%q, want %s:%s under %q with %s", d.Verdict, d.Reason, d.Matched, d.Rows.Considered,
+						tc.verdict, tc.reason, tc.matched, missing)
+				}
+			})
+		}
+	}
 }

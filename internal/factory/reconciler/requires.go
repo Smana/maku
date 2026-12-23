@@ -102,6 +102,14 @@ func matchingRequireClasses(rc *config.Repository, paths []string) []string {
 	return out
 }
 
+// whoDecides ends the note about a stage of class that will not run: only a live policy hands off for it.
+func whoDecides(rc *config.Repository, class string) string {
+	if cl := rc.Classes[class]; cl.Shadow && !cl.Live {
+		return fmt.Sprintf("`%s` is in shadow, so it holds nothing up and records that it would not have merged this", class)
+	}
+	return "a maintainer decides"
+}
+
 func ensureRequires(p *v1alpha1.ProfileStatus) *v1alpha1.ClassRequiresStatus {
 	if p == nil {
 		return nil
@@ -196,8 +204,8 @@ func (r *Reconciler) applyClassRequires(ctx context.Context, cfg *config.Config,
 				narrateLater(t, narrate.Event{
 					Key:   fmt.Sprintf("required-stage-unmet-%s-tests", class),
 					Class: narrate.ClassChanged,
-					Body: fmt.Sprintf("Maku task `%s`: class `%s` requires `tests`, but this repository has no `tests.paths` or `merge.contractCheck`; the merge gate will hand off to a maintainer (`%s`).",
-						t.Name, class, reasonRequiredStageMissing),
+					Body: fmt.Sprintf("Maku task `%s`: class `%s` requires `tests`, but this repository has no `tests.paths` or `merge.contractCheck`; %s (`%s`).",
+						t.Name, class, whoDecides(rc, class), reasonRequiredStageMissing),
 				})
 			}
 		}
@@ -301,8 +309,8 @@ func (r *Reconciler) applyLatePlanRequires(ctx context.Context, cfg *config.Conf
 					narrateLater(t, narrate.Event{
 						Key:   fmt.Sprintf("required-stage-unmet-%s-tests", class),
 						Class: narrate.ClassChanged,
-						Body: fmt.Sprintf("Maku task `%s`: class `%s` requires `tests`, but this repository has no `tests.paths` or `merge.contractCheck`; the merge gate will hand off to a maintainer (`%s`).",
-							t.Name, class, reasonRequiredStageMissing),
+						Body: fmt.Sprintf("Maku task `%s`: class `%s` requires `tests`, but this repository has no `tests.paths` or `merge.contractCheck`; %s (`%s`).",
+							t.Name, class, whoDecides(rc, class), reasonRequiredStageMissing),
 					})
 				}
 			}
@@ -333,8 +341,8 @@ func (r *Reconciler) applyLatePlanRequires(ctx context.Context, cfg *config.Conf
 
 // applyLateDiffRequires evaluates class requirements against the PR diff after the first push
 // (Task E1/E7). A review, which follows implementation, is added in place. The stages that precede it (plan,
-// tests) or run inside it (judge) are recorded unmet without requeueing, so the merge gate hands off to a
-// maintainer.
+// tests) or run inside it (judge) are recorded unmet without requeueing: each policy that requires
+// one refuses the merge at the gate, and a live one hands off to a maintainer.
 func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
 	rc := r.repo(cfg, t)
 	if !hasClassRequires(rc) || t.Status.PullRequest == nil || cfg.Investigates(t.Spec.Template) || cfg.ReviewsOnly(t.Spec.Template) {
@@ -401,8 +409,8 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 			cr.Unmet = appendUnique(cr.Unmet, stage)
 		}
 		key := fmt.Sprintf("required-stage-unmet-%s-%s", class, stage)
-		body := fmt.Sprintf("Maku task `%s`: class `%s` requires `%s` for files changed in the diff; %s (`%s`).",
-			t.Name, class, stage, why, reasonRequiredStageMissing)
+		body := fmt.Sprintf("Maku task `%s`: class `%s` requires `%s` for files changed in the diff; %s, and %s (`%s`).",
+			t.Name, class, stage, why, whoDecides(rc, class), reasonRequiredStageMissing)
 		narrateLater(t, narrate.Event{Key: key, Class: narrate.ClassChanged, Body: body})
 		notes = append(notes, roomNote{key: key, msg: body})
 	}
@@ -414,7 +422,7 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 			switch req {
 			case "plan":
 				if stageRecord(t, "plan").Result != ResultPassed {
-					unmet(class, req, "`plan` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer")
+					unmet(class, req, "`plan` precedes implementation so it will not run now")
 				}
 			case "review":
 				if requireInSpec(cfg, t, req) {
@@ -423,13 +431,13 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 				}
 			case "judge":
 				if t.Spec.Loop == nil || t.Spec.Loop.JudgeModel == "" {
-					unmet(class, req, "`judge` runs inside the implementer's run, so it will not run now, and a maintainer decides")
+					unmet(class, req, "`judge` runs inside the implementer's run, so it will not run now")
 				}
 			case "tests":
 				if t.Spec.DataClass != "public" || ranTester(t) || t.Status.Contract != nil {
 					continue
 				}
-				unmet(class, req, "`tests` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer")
+				unmet(class, req, "`tests` precedes implementation so it will not run now")
 			}
 		}
 		if len(added) > 0 {
@@ -485,7 +493,7 @@ func requiresAgreement(triageStages, diffStages []string) (result string, ok boo
 }
 
 // missingRequiredStage reports reasonRequiredStageMissing when a stage cl.Requires has no passing record on the
-// head, or a stage was recorded unmet (WR6, E7). It reads status.stages and nothing else: a scope, a configured
+// head (WR6, E7). A stage recorded unmet for another policy is that one's. It reads status.stages: a scope, a configured
 // judge or a contract says that a stage was set up, not how it ended.
 func missingRequiredStage(in ArmInputs, _ *config.Config, cl config.Class) string {
 	if in.Task == nil || len(missingStages(in.Task, cl.Requires, in.PR.HeadSHA)) == 0 {
@@ -494,14 +502,13 @@ func missingRequiredStage(in ArmInputs, _ *config.Config, cl config.Class) strin
 	return reasonRequiredStageMissing
 }
 
-// missingStages says what is recorded for each stage of requires that does not count on head, and for each stage
-// recorded unmet.
+// missingStages says what is recorded for each stage of requires that does not count on head.
 func missingStages(t *v1alpha1.Task, requires []string, head string) []string {
 	var unmet, out []string
 	if p := t.Status.Profile; p != nil && p.Requires != nil {
 		unmet = p.Requires.Unmet
 	}
-	for _, stage := range appendUnique(slices.Clone(requires), unmet...) {
+	for _, stage := range requires {
 		rec := stageRecord(t, stage)
 		// A plan has no head, and the contract's own gate row checks its commit against the head.
 		bound := stage == "judge" || stage == "review"
