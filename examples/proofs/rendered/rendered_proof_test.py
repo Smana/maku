@@ -300,6 +300,20 @@ class RenderedProof(unittest.TestCase):
     def test_duplicates_are_paired_in_load_order(self):
         self.assertEqual(len(self.differ(CONFIG % 1 + "---" + CONFIG % 2, CONFIG % 2 + "---" + CONFIG % 1)), 1)  # one path, once
 
+    def test_an_object_that_moves_to_another_file_is_removed_and_added(self):
+        role, other = ROLE % '"*"', CONFIG % 1
+        for why, (old, new) in {
+                "a gate from .Release.IsInstall to .Release.IsUpgrade": ("app.helm-install.yaml", "app.helm-upgrade.yaml"),
+                "from one cluster to another": ("aws-0/app.yaml", "gcp-0/app.yaml"),
+                "one release loses it, another of the chart gains it": ("app.yaml.helm-1.yaml", "other.yaml.helm-1.yaml")}.items():
+            with self.subTest(why):
+                report = self.sides({old: role + "---" + other, new: other}, {old: other, new: role + "---" + other})
+                self.assertEqual(report["changes"], [
+                    {"object": "rbac.authorization.k8s.io/v1/ClusterRole/-/cloudnative-pg", "op": op} for op in ("removed", "added")])
+        # Two copies on each side, and one of them moves.
+        report = self.sides({"a.yaml": role, "b.yaml": role}, {"a.yaml": role, "c.yaml": role})
+        self.assertEqual([c["op"] for c in report["changes"]], ["removed", "added"])
+
     def test_a_list_inside_a_list_is_unwrapped(self):
         doc = "kind: List\nitems:\n- kind: List\n  items:\n  - {apiVersion: v1, kind: Secret, metadata: {name: s}, stringData: {image: %s}}"
         self.assertEqual(self.differ(doc % "hunter1", doc % "hunter2"), [("v1/Secret/-/s", "changed", "stringData[image]")])

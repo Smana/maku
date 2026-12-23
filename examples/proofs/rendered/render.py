@@ -32,17 +32,23 @@ One release is left out unless all of this holds:
   - neither it nor one of these is encrypted with SOPS, or holds "${", a Flux substitution, in its
     spec or its URL;
   - its names are plain names, and its values a mapping;
+  - its chart, subcharts included, does not read the cluster, which this render cannot show. No template
+    action, in any file of the chart or in the values, holds `lookup`, `.Release.Revision`, a cloud
+    provider's version suffix such as -eks, or .Release or .Capabilities as a whole in a function that
+    reads any field; and each `APIVersions.Has` names, in quotes, an API of API_VERSIONS, SERVED or ABSENT;
   - no release of its name is left out while one of that name gives no namespace.
 
-Why a release was left out is on stderr: the file and the key or the field, never a value.
+Why a release was left out is on stderr: the file and the key or the field, never a value of a manifest.
 
-API_VERSIONS, in the environment, lists the APIs the cluster has, for charts that ask.
+API_VERSIONS, in the environment, lists the APIs the cluster has, each spelled as the charts ask for it:
+<group>/<version>, or <group>/<version>/<Kind>.
 helm renders an upgrade, as Flux does for a release that already runs.
 Exit 1: a DIR is not a path inside TREE; a .yaml, .yml or Kustomization file cannot be read as YAML;
 one of those or a .json file has a key twice in one mapping; two files would land on one; OUT is
 there already; or helm failed. The message names files, and no value they hold.
 """
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -50,6 +56,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 
 import yaml
 
@@ -72,6 +79,31 @@ PATCH_KEYS = {"path", "patch", "target"}  # not options; without them too, a pat
 TARGET_KEYS = {"group", "version", "kind", "name", "namespace", "labelSelector", "annotationSelector"}
 LABEL_KEYS = {"pairs", "includeSelectors", "includeTemplates"}
 DEPLOYING = {"helmrelease", "helmrepository", "kustomization"}  # a patched Flux Kustomization may patch
+
+# What a chart may ask for without API_VERSIONS, because helm and the cluster give the same answer.
+# helm says yes to every built-in <group>/<version> it knows, removed ones such as policy/v1beta1
+# included, and no to every <group>/<version>/<Kind>. So SERVED holds what every supported cluster has...
+SERVED = {
+    "v1", "admissionregistration.k8s.io/v1", "apiextensions.k8s.io/v1", "apps/v1", "autoscaling/v1", "autoscaling/v2",
+    "batch/v1", "networking.k8s.io/v1", "policy/v1", "rbac.authorization.k8s.io/v1", "storage.k8s.io/v1"}
+# ...and ABSENT what none has. On OpenShift, empty it.
+ABSENT = {
+    "security.openshift.io/v1", "route.openshift.io/v1", "route.openshift.io/v1/Route", "policy/v1beta1/PodSecurityPolicy",
+    "extensions/v1beta1/Ingress", "networking.k8s.io/v1beta1/Ingress"}
+# A template action, with quoted text that may hold "}}", or a comment.
+ACTION = re.compile(r"""\{\{(?:-\s)?\s*(?P<comment>/\*.*?\*/)\s*-?\}\}
+    |\{\{(?:"(?:\\.|[^"\\])*"|`[^`]*`|'(?:\\.|[^'\\])*'|[^}"`']|\}(?!\}))*\}\}""", re.S | re.X)
+HAS_API = re.compile(r"""\bAPIVersions\.Has\s+(?:"([^"\\]*)"|`([^`]*)`)""")
+ANY_FIELD = r"\b(?:to\w*(?:Json|Yaml|Toml|String)|print\w*|range|index|get|dig|pluck|pick|omit|values)"
+WHOLE = (r"""ANY\s+(?:"[^"]*"\s+|\$\w+(?:\s*,\s*\$\w+)?\s*:?=\s*)*\(?[$\w.]*\.(?:Release|Capabilities)\b(?!\.)"""
+         r"""|\.(?:Release|Capabilities)\s*\)?\s*\|\s*ANY""")
+VALUES = "values"  # where cluster_reads finds a release's own values: it names nothing they hold
+READS = {
+    "lookup": re.compile(r"\blookup\b"),
+    ".Release.Revision": re.compile(r"\bRevision\b"),
+    "the provider of the cluster": re.compile(r"[-+]\(?(?:eks|gke|aks|k3s|rke)"),
+    ".Release or .Capabilities as a whole": re.compile(WHOLE.replace("ANY", ANY_FIELD)),
+}
 
 
 class Failed(Exception):
@@ -214,16 +246,60 @@ def understood(doc, repositories, apis):
             yaml.safe_dump(values, sort_keys=True), apis]
 
 
+def pull(inputs, cache):
+    """The archive of the chart, pulled once: what is scanned is what is rendered."""
+    chart, version, url = inputs[2:5]
+    directory = cache / hashlib.sha256(json.dumps([chart, version, url]).encode()).hexdigest()
+    if not directory.is_dir():
+        directory.mkdir()
+        run = subprocess.run(["helm", "pull", chart, "--repo", url, "--version", version, "--destination", str(directory)],
+                             capture_output=True, check=False)
+        if run.returncode:
+            raise Failed(f"helm pull exited {run.returncode}; run it locally to read why")
+    archive, = directory.iterdir()
+    return archive
+
+
+def texts(data):
+    """(path, text) for every file of a chart's archive, and of the archives in it."""
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for entry in archive:
+            if entry.isfile():
+                body = archive.extractfile(entry).read()
+                if entry.name.endswith(".tgz"):
+                    yield from texts(body)
+                else:
+                    yield entry.name, body.decode("utf-8", "replace")
+
+
+def cluster_reads(files, apis):
+    """What the template actions of these (path, text) take from the cluster and the render cannot know."""
+    reads = set()
+    for path, body in files:
+        body = ACTION.sub(lambda match: "" if match["comment"] else match[0], body)
+        if "/templates/" in path and "{{" in ACTION.sub("", body):
+            reads.add("a template that cannot be read")
+        # Both readings of where an action ends: outside templates, a quote may be an apostrophe.
+        for action in {match[0] for match in ACTION.finditer(body)} | set(re.findall(r"\{\{.*?\}\}", body, re.S)):
+            reads.update(what for what, pattern in READS.items() if pattern.search(action))
+            for quoted, raw in HAS_API.findall(action):
+                if (quoted or raw) not in SERVED | ABSENT | set(apis):
+                    reads.add("an API that is not written out" if path == VALUES else f"the API {quoted or raw}")
+            if re.search(r"\bAPIVersions\b", HAS_API.sub("", action)):
+                reads.add("an API that is not written out")
+    return sorted(reads)
+
+
 def template(inputs, cache):
     """The cached output of helm for these inputs."""
-    release, namespace, chart, version, url, values, apis = inputs
+    release, namespace, _, _, _, values, apis = inputs
     once = cache / (hashlib.sha256(json.dumps(inputs).encode()).hexdigest() + ".yaml")
     if not once.is_file():
         values_file = cache / "values.yaml"
         values_file.write_text(values, encoding="utf-8")
         flags = [word for api in apis for word in ("--api-versions", api)]
-        run = subprocess.run(["helm", "template", release, chart, "--repo", url, "--version", version,
-                              "--namespace", namespace, "--include-crds", "--is-upgrade", "--values", str(values_file), *flags],
+        run = subprocess.run(["helm", "template", release, str(pull(inputs, cache)), "--namespace", namespace,
+                              "--include-crds", "--is-upgrade", "--values", str(values_file), *flags],
                              capture_output=True, check=False)
         if run.returncode:  # helm's own message may quote the values
             raise Failed(f"helm template exited {run.returncode}; run it locally to read why")
@@ -255,7 +331,13 @@ def say(line):
     print(rendered_proof.shown(line), file=sys.stderr)
 
 
-def inputs_of(found, out, apis):
+def doubtful(releases):
+    """The names of which one release is left out and one names no namespace: they may be the same."""
+    return ({str(name) for _, _, _, name, inputs in releases if inputs is None}
+            & {str(name) for _, _, namespace, name, _ in releases if not namespace})
+
+
+def inputs_of(found, out, cache, apis):
     """(path, position, key, inputs) for every release document; inputs is None for one that is
     left out, and stderr says why."""
     release_documents = [(path, position, doc) for path, position, doc in found if mapping(doc).get("kind") == "HelmRelease"]
@@ -273,12 +355,22 @@ def inputs_of(found, out, apis):
             say(f"not rendered: {path.relative_to(out)} (document {position}): {why}")
             inputs = None
         releases.append((path, position, meta.get("namespace"), meta.get("name"), inputs))
-    # One that is left out may be any other of its name, when one of them names no namespace.
-    doubtful = ({str(name) for _, _, _, name, inputs in releases if inputs is None}
-                & {str(name) for _, _, namespace, name, _ in releases if not namespace})
+    doubts = doubtful(releases)
+    for index, (path, position, namespace, name, inputs) in enumerate(releases):
+        if stops or inputs is None or str(name) in doubts:
+            continue
+        try:
+            reads = cluster_reads([*texts(pull(inputs, cache).read_bytes()), (VALUES, inputs[5])], apis)
+        except (Failed, OSError, tarfile.TarError) as err:
+            raise Failed(f"{path.relative_to(out)} (document {position}): {err}") from None
+        if reads:
+            say(f"not rendered: {path.relative_to(out)} (document {position}): "
+                f"spec.chart: what it deploys depends on the cluster: {', '.join(reads)}")
+            releases[index] = (path, position, namespace, name, None)
+    doubts = doubtful(releases)
     result = []
     for path, position, namespace, name, inputs in releases:
-        if inputs is not None and str(name) in doubtful:
+        if inputs is not None and str(name) in doubts:
             say(f"not rendered: {path.relative_to(out)} (document {position}): another release of its metadata.name is not")
             inputs = None
         result.append((path, position, f"{namespace or '-'}/{name}", None if stops else inputs))
@@ -292,7 +384,7 @@ def render(tree, out, cache, directories, apis=()):
     for directory in directories:
         copy(tree, out, directory, copied)
     seen = {}
-    for path, position, key, inputs in inputs_of(list(documents(out)), out, list(apis)):
+    for path, position, key, inputs in inputs_of(list(documents(out)), out, cache, list(apis)):
         seen[key] = seen.get(key, True) and inputs is not None
         if inputs is None:
             continue

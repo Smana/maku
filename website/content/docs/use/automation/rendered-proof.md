@@ -6,9 +6,10 @@ diataxis: how-to
 description: "Require a CI job that renders your manifests before and after a dependency update, so a policy merges it alone only when the report shows that nothing but versions changed."
 ---
 
-A one-line version bump can deploy anything, such as a new permission. A `semver-patch` or `semver-minor` policy can therefore require a **rendered proof**: your
-CI renders the manifests before and after the update and uploads a report of what changed. A `live`
-policy then merges only if nothing but versions changed.
+A one-line version bump can deploy anything, such as a new permission. A `semver-patch` or
+`semver-minor` policy can therefore require a **rendered proof**: your CI renders the manifests before
+and after the update and reports what changed. A `live` policy then merges only if nothing but
+versions changed.
 
 ```mermaid
 flowchart TD
@@ -24,9 +25,8 @@ flowchart TD
 
 ## Will it work on your repository? {#fit}
 
-The **renderer** depends on your layout; the **comparison script** does not. **If you run Flux,
-expect to bring your own renderer.** On nine real Flux repositories, the example renderer rendered
-releases in one.
+**If you run Flux, expect to bring your own renderer.** On nine real Flux repositories, the example
+renderer rendered releases in one.
 
 | The update changes | With the example renderer |
 |---|---|
@@ -40,12 +40,13 @@ The example does not run Kustomize or Flux. When a file could change what a rele
 renders no release at all:
 
 - **One of these stops every release**, for example: a patch whose target is a `HelmRelease`, a
-  `HelmRepository` or a `Kustomization` (the most common case with Flux), a patch whose target names
+  `HelmRepository` or a `Kustomization`, a patch whose target names
   no `kind`, `images`, `replacements` or `postBuild`.
 - **These stop the release that has them**, for example: `valuesFrom`, `chartRef`, `postRenderers`,
-  a `${` substitution, or a chart from an OCI registry.
+  a `${` substitution, a chart from an OCI registry, or one that reads the cluster (`lookup`,
+  `.Release.Revision`, an API missing from `API_VERSIONS`). Many common charts do.
 
-The job succeeds; its log says why:
+The job's log says why:
 
 ```text
 no release is rendered: apps/kustomization.yaml: images
@@ -60,12 +61,12 @@ full list.
 1. **Copy three files** from [`examples/proofs/rendered`](https://github.com/Smana/maku/tree/main/examples/proofs/rendered):
    `rendered-proof.yaml` to `.github/workflows/`, `render.py` and `rendered_proof.py` to
    `.github/scripts/`. With [your own renderer](#own-renderer), leave out `render.py`.
-2. **Set `DIRS`** in the workflow. Only these directories are rendered and compared.
+2. **Set `DIRS`** in the workflow, the directories to render and compare.
    - Include every directory that `allowedFiles` admits. A changed file outside `DIRS` is unseen.
    - Include the directories whose Kustomizations change those releases, such as `clusters/`.
      **The example cannot warn you about one you leave out.**
-3. **Set `API_VERSIONS`** to the APIs your charts test for, such as `monitoring.coreos.com/v1`.
-   Objects that depend on a missing one are not in the report.
+3. **Set `API_VERSIONS`** to the APIs your cluster has, such as `monitoring.coreos.com/v1`. The log
+   names those a chart misses. On OpenShift, also empty `ABSENT` in `render.py`.
 4. **Merge the workflow, then rebase the open update pull requests.** The job fails on a branch
    without the scripts.
 5. **Let the merger read Actions.** The [App that merges]({{< relref "/docs/install/github-apps.md" >}}) needs
@@ -129,7 +130,7 @@ ask for the proof.**
 3. Bind it in every repository, without the `disabled` line: only shipped policies run in shadow
    without a binding.
 
-Under this name, agreed decisions from before the proof can still count towards promotion.
+Agreed decisions from before the proof can still count towards promotion.
 
 ## What counts as a version {#allow}
 
@@ -141,28 +142,28 @@ Under this name, agreed decisions from before the proof can still count towards 
   template; `chart` or `version`, on the object only.
 - **A chart version**, when the chart was rendered on both sides.
 
-Any other changed field, and any object added or removed, goes to a maintainer. So does a report
-with no change.
+Anything else, an object added or removed, or a report with no change goes to a maintainer.
 
 `allow: none` accepts only two identical renders. The example also compares the file that holds the
 new version, so do not use `none` with it.
 
 ## Use your own renderer {#own-renderer}
 
-In the workflow, replace the two lines that start with `render "` by your own commands. They must fill
+Replace the workflow's two lines that start with `render "` by commands that fill
 `$RUNNER_TEMP/rendered-head` from `$PWD`, and `$RUNNER_TEMP/rendered-base` from `$RUNNER_TEMP/base`.
 
 - **Apply everything your cluster applies:** Kustomize patches, Flux substitutions, values from
   other objects. The script cannot tell that you skipped one.
 - **Let a failed render fail the job:** no `|| true`, no final `exit 0`.
+- **Cache nothing between runs:** a commit could forge what the next one reads.
 - **List what you rendered** in `rendered.txt`, in each directory: one `<namespace>/<name>` per
   `HelmRelease`, with `-` for no namespace. One that is missing is unseen. One listed by mistake
-  can pass.
+  can pass, so leave out a chart that reads the cluster, such as with `lookup`.
+- **Keep file names stable.** An object that changes files counts as removed and added.
 - **Render a chart whose inputs did not change once**, and use that output on both sides. Otherwise
   a certificate that it generates looks like a change.
 - **Choose what happens to `--changed`.** Either copy your source files into both directories at
-  their repository paths and keep `--changed`, or remove `--changed`. Without it, a changed file you
-  did not render is not noticed.
+  their repository paths, or remove it: a changed file you did not render then goes unnoticed.
 - **Keep the upload step as it is**, with `if-no-files-found: error`.
 
 ## When it refuses {#refusals}
@@ -185,10 +186,10 @@ change that file. Runs from a fork do not count.
 
 ## What it does not protect against {#limits}
 
-- **Somebody with write access.** They can supply a clean report, through a branch or a second pull
-  request with another base, and so get the bot's exact update merged without review.
-- **An image that a chart moves to an older or a major version.** The policy's diff shape bounds only
-  the version written in your repository, not the images a chart picks.
-- **What the new version does when it runs.** The report shows manifests, not code.
-- **What the example does not see and does not refuse.** The list is at the top of
-  `rendered-proof.yaml`. It includes objects that a chart creates only at install.
+- **Somebody with write access.** They can supply a clean report, from a branch or another pull
+  request, and so get the bot's update merged without review.
+- **An image that a chart moves to an older or a major version.** The policy bounds only the
+  version written in your repository.
+- **What the new version does when it runs.**
+- **What the example does not see and does not refuse.** `rendered-proof.yaml`
+  lists it, such as objects a chart creates only at install or for another Kubernetes version.

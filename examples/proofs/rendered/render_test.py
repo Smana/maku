@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Tests of render.py, with a fake helm on PATH: python3 render_test.py"""
+import json
 import os
 import pathlib
 import subprocess
@@ -10,13 +11,33 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 
-# Echoes its arguments and values as a ConfigMap, and fails for the chart "broken".
+# Pulls the chart that HELM_CHARTS holds under its name, or under <name>-<version>, and not "missing".
+# Its template echoes its arguments and values as a ConfigMap, and fails for the chart "broken".
 HELM = """#!/usr/bin/env python3
-import json, os, sys
+import io, json, os, sys, tarfile
 args = sys.argv[1:]
+def pack(name, files):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for path, body in files.items():
+            body = pack("sub", body) if isinstance(body, dict) else body.encode()
+            entry = tarfile.TarInfo(name + "/" + path)
+            entry.size = len(body)
+            archive.addfile(entry, io.BytesIO(body))
+    return data.getvalue()
+if args[0] == "pull":
+    open(os.environ["HELM_LOG"], "a").write(json.dumps(args) + "\\n")
+    name, version = args[1], args[args.index("--version") + 1]
+    if name == "missing":
+        sys.exit("Error: hunter2")
+    charts = json.loads(os.environ["HELM_CHARTS"])
+    files = charts.get(name + "-" + version) or charts.get(name) or {"templates/a.yaml": "a: 1"}
+    with open(os.path.join(args[args.index("--destination") + 1], name + "-" + version + ".tgz"), "wb") as out:
+        out.write(pack(name, files))
+    sys.exit()
 values = open(args[args.index("--values") + 1]).read()
 open(os.environ["HELM_LOG"], "a").write(json.dumps(args) + "\\n")
-if args[2] == "broken":
+if os.path.basename(args[2]).startswith("broken-"):
     sys.exit("Error: cannot use " + values)
 data = {"args": " ".join(a for a in args if not a.endswith("values.yaml")), "values": values}
 print(json.dumps({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "out"}, "data": data}))
@@ -138,7 +159,7 @@ spec:
 
 
 class Render(unittest.TestCase):
-    def render(self, files, dirs=("apps",), links=(), apis=""):
+    def render(self, files, dirs=("apps",), links=(), apis="", charts=None):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         tmp = pathlib.Path(self.tmp.name)
@@ -153,22 +174,23 @@ class Render(unittest.TestCase):
             (tmp / "tree" / path).symlink_to(target)
         self.out, self.log = tmp / "out", tmp / "helm.log"
         env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "HELM_LOG": str(self.log),
-               "PYTHONDONTWRITEBYTECODE": "1", "API_VERSIONS": apis}
+               "PYTHONDONTWRITEBYTECODE": "1", "API_VERSIONS": apis, "HELM_CHARTS": json.dumps(charts or {})}
         return subprocess.run([sys.executable, str(HERE / "render.py"), str(tmp / "tree"), str(self.out), str(tmp / "cache"), *dirs],
                               env=env, capture_output=True, text=True, check=False)
 
     def seen(self):
         return (self.out / "rendered.txt").read_text(encoding="utf-8").split()
 
-    def helm_calls(self):
-        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+    def helm_calls(self, verb="template"):
+        lines = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+        return [line for line in lines if json.loads(line)[0] == verb]
 
     def test_two_releases_of_one_name_keep_both_outputs(self):
         run = self.render({"apps/repo.yaml": REPO, "apps/staging.yaml": release(version="1.0.0"),
                            "apps/production.yaml": release(version="2.0.0")})
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("--version 1.0.0", (self.out / "apps/staging.yaml.helm-1.yaml").read_text())
-        self.assertIn("--version 2.0.0", (self.out / "apps/production.yaml.helm-1.yaml").read_text())
+        self.assertIn("demo-1.0.0.tgz", (self.out / "apps/staging.yaml.helm-1.yaml").read_text())
+        self.assertIn("demo-2.0.0.tgz", (self.out / "apps/production.yaml.helm-1.yaml").read_text())
         self.assertEqual(self.seen(), ["a/app"])
 
     def test_several_documents_in_one_file_and_one_render_per_input(self):
@@ -177,6 +199,7 @@ class Render(unittest.TestCase):
         self.assertTrue((self.out / "apps/all.yaml.helm-2.yaml").is_file())
         self.assertTrue((self.out / "apps/all.yaml.helm-3.yaml").is_file())
         self.assertEqual((self.seen(), len(self.helm_calls())), (["a/app", "a/two"], 2))
+        self.assertEqual(len(self.helm_calls("pull")), 1)  # one chart, scanned and rendered from one archive
 
     def test_a_release_that_is_not_fully_understood_is_left_out(self):
         others = {
@@ -308,7 +331,7 @@ class Render(unittest.TestCase):
         partial = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: app%s}\nspec: {interval: 1m}"
         for app, other in ((bare, partial % ", namespace: a"), (release(), partial % "")):
             run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app, "apps/o.yaml": other})
-            self.assertEqual((run.returncode, self.seen(), self.helm_calls()), (0, [], []), run.stderr)
+            self.assertEqual((run.returncode, self.seen(), self.helm_calls() + self.helm_calls("pull")), (0, [], []), run.stderr)
             self.assertIn("not rendered: apps/r.yaml (document 1): another release of its metadata.name is not\n", run.stderr)
         run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(), "apps/o.yaml": partial % ", namespace: b"})
         self.assertEqual(self.seen(), ["a/app"])
@@ -333,6 +356,87 @@ class Render(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertIn("apps/r.yaml", run.stderr)
         self.assertNotIn("hunter2", run.stdout + run.stderr)
+
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(chart="missing")})
+        self.assertEqual((run.returncode, run.stderr),
+                         (1, "nothing is proven: apps/r.yaml (document 1): helm pull exited 1; run it locally to read why\n"))
+
+    def scan(self, chart, apis="", app=release()):
+        """Why a release of a chart of these files is left out, or None. A text is its one template."""
+        chart = {"templates/a.yaml": chart} if isinstance(chart, str) else chart
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app}, apis=apis, charts={"demo": chart})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.seen(), [] if run.stderr else ["a/app"])
+        self.assertEqual((self.out / "apps/r.yaml.helm-1.yaml").exists(), not run.stderr)
+        before = "not rendered: apps/r.yaml (document 1): spec.chart: what it deploys depends on the cluster: "
+        self.assertTrue(run.stderr in ("", before + run.stderr[len(before):]), run.stderr)
+        return run.stderr[len(before):-1] or None
+
+    def test_a_chart_that_reads_the_cluster_is_left_out(self):
+        has = '{{ if .Capabilities.APIVersions.Has %s }}a: 1{{ end }}'
+        for template, want in (
+                ('{{ if not (lookup "v1" "Secret" "a" "b") }}a: 1{{ end }}', "lookup"),
+                ('{{ $x :=\n  lookup "v1" "Secret" "a" "b" }}', "lookup"),
+                ("{{ if gt (int .Release.Revision) 1 }}a: 1{{ end }}", ".Release.Revision"),
+                ("{{ with .Release }}{{ .Revision }}{{ end }}", ".Release.Revision"),
+                ('{{ get .Release "Rev" }}', ".Release or .Capabilities as a whole"),
+                ("{{ .Capabilities | toString }}", ".Release or .Capabilities as a whole"),
+                ("{{ range $k, $v := $.Release }}{{ end }}", ".Release or .Capabilities as a whole"),
+                (has % '"a.io/v1"', "the API a.io/v1"),
+                (has % "`a.io/v1`", "the API a.io/v1"),
+                (has % '"monitoring.coreos.com/v1/PodMonitor"', "the API monitoring.coreos.com/v1/PodMonitor"),
+                # helm says yes to the first and no to the second, whatever the cluster has.
+                (has % '"policy/v1beta1"', "the API policy/v1beta1"),
+                (has % '"policy/v1/PodDisruptionBudget"', "the API policy/v1/PodDisruptionBudget"),
+                (has % ".Values.api", "an API that is not written out"),
+                (has % '(printf "%s/v1" "a.io")', "an API that is not written out"),
+                ('{{ "a.io/v1" | .Capabilities.APIVersions.Has }}', "an API that is not written out"),
+                ("{{ range .Capabilities.APIVersions }}{{ end }}", "an API that is not written out"),
+                ('{{ if contains "-eks-" .Capabilities.KubeVersion.GitVersion }}a: 1{{ end }}', "the provider of the cluster"),
+                ('{{ if regexMatch "-(gke|eks)" .Capabilities.KubeVersion.GitVersion }}a: 1{{ end }}', "the provider of the cluster"),
+                ('{{ "}}" }}{{ "{{/*" }}{{ lookup "v1" "Pod" "" "" }}{{ "*/}}" }}', "lookup"),
+                ("{{ lookup", "a template that cannot be read"),
+                ('{{ lookup "v1" "Pod" "" "" }}' + has % '"b/v1"' + has % '"a/v1"', "lookup, the API a/v1, the API b/v1")):
+            with self.subTest(template):
+                self.assertEqual(self.scan(template, "monitoring.coreos.com/v1"), want)
+
+    def test_the_scan_reads_every_file_a_template_can(self):
+        reads = '{{ lookup "v1" "Pod" "" "" }}'
+        for chart in ({"templates/_helpers.tpl": reads}, {"templates/NOTES.txt": reads}, {"values.yaml": f"a: '{reads}'"},
+                      {"files/a.tpl": reads}, {"charts/b/templates/a.yaml": reads}, {"charts/b.tgz": {"templates/a.yaml": reads}},
+                      {"charts/b.tgz": {"charts/c.tgz": {"templates/a.yaml": reads}}}):
+            with self.subTest(chart):
+                self.assertEqual(self.scan({"templates/z.yaml": "a: 1", **chart}), "lookup")
+        self.assertEqual(self.scan("{{ tpl .Values.a . }}", app=release(spec="""values: {a: '{{ lookup "v1" "Pod" "" "" }}'}""")), "lookup")
+        # The name of an API that is written in the values is a value.
+        self.assertEqual(self.scan("a: 1", app=release(spec="""values: {a: '{{ .Capabilities.APIVersions.Has "hunter2/v1" }}'}""")),
+                         "an API that is not written out")
+
+    def test_an_ordinary_chart_is_rendered(self):
+        self.assertIsNone(self.scan({
+            "templates/a.yaml": """{{- /* lookup "v1" and .Release.Revision {{ lookup }} */ -}}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1" }}{{ end }}
+{{- if (.Capabilities.APIVersions.Has "policy/v1") }}{{ end }}
+{{- if $.Capabilities.APIVersions.Has "security.openshift.io/v1" -}}{{ end }}
+{{- if .Capabilities.APIVersions.Has "policy/v1beta1/PodSecurityPolicy" }}{{ end }}
+{{- if semverCompare ">=1.21-0" .Capabilities.KubeVersion.GitVersion }}{{ end }}
+name: {{ printf "%s-%s" .Release.Name (include "b" (dict "Release" .Release "a" "}}")) }} # a lookup, in words
+""",
+            "values.yaml": "# lookup finds a Secret\nsuffix: -eks\nalert: '{{ $labels.pod }}'\n", "README.md": "Uses {{ .Values.a }}, don't lookup",
+            "charts/b.tgz": {"templates/_b.tpl": '{{ define "b" }}b{{ end }}'}}, "monitoring.coreos.com/v1"))
+
+    def test_a_chart_that_reads_the_cluster_on_one_side_only(self):
+        charts = {"demo-1.0.0": {"templates/a.yaml": "a: 1"}, "demo-2.0.0": {"templates/a.yaml": '{{ lookup "v1" "Pod" "" "" }}'}}
+        for version, want in (("1.0.0", ["a/app"]), ("2.0.0", [])):
+            self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(version=version)}, charts=charts)
+            self.assertEqual(self.seen(), want)
+
+    def test_a_namesake_of_a_release_that_reads_the_cluster(self):
+        bare = release().replace(", namespace: a", "").replace("name: demo}", "name: demo, namespace: a}")
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": bare, "apps/o.yaml": release(chart="reads")},
+                          charts={"reads": {"templates/a.yaml": '{{ lookup "v1" "Pod" "" "" }}'}})
+        self.assertEqual((run.returncode, self.seen(), self.helm_calls()), (0, [], []), run.stderr)
+        self.assertIn("not rendered: apps/r.yaml (document 1): another release of its metadata.name is not\n", run.stderr)
 
     def test_invalid_yaml_fails_and_prints_no_value(self):
         for body in ("a: [hunter2", "a: !!int hunter2"):

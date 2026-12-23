@@ -20,6 +20,9 @@
 #    valuesFrom, postRenderers, valuesFile(s), SOPS encryption or "${" substitution, when nothing
 #    under DIRS falls outside the harmless list (render.py has the exact rules, and the job's log says
 #    why one was not rendered);
+#  - the same change when the chart, or a chart in it, reads the cluster: `lookup`, `.Release.Revision`,
+#    a cloud provider's version suffix such as -eks, or an API that API_VERSIONS does not list, but for
+#    the few that render.py knows. Many common charts do;
 #  - a change of the ref of a GitRepository or an OCIRepository;
 #  - a changed file outside DIRS.
 #
@@ -36,8 +39,12 @@
 #
 # Not seen, and not refused:
 #  - objects a chart creates only at install: it is rendered as an upgrade;
-#  - what a chart takes from the cluster: an API missing from API_VERSIONS, another Kubernetes version
-#    than helm's own, what its `lookup` finds, the values that `upgrade.preserveValues` keeps;
+#  - what depends on the Kubernetes version, when the cluster's is not helm's own;
+#  - an API in API_VERSIONS that the cluster does not have, or an OpenShift API that it has: on
+#    OpenShift, empty ABSENT in render.py;
+#  - the values that `upgrade.preserveValues` keeps;
+#  - a chart that hides from a search of its text what it reads from the cluster, for example a
+#    `lookup` that a template puts together from pieces;
 #  - what a version range picks after the job ran;
 #  - a chart that creates something only in a given namespace, when Kustomize or Flux sets that
 #    namespace;
@@ -61,6 +68,9 @@ jobs:
     name: Rendered manifest proof # the policy's proof.check, or the binding's proofCheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Cache nothing between runs: no actions/cache, and `cache: false` for an action that caches by
+    # default, such as mise-action. A commit of a pull request could store a forged chart or tool, and
+    # the proof of its next commit would use it.
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -73,7 +83,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           DIRS: apps infrastructure # the directories your policy's allowedFiles admits
-          API_VERSIONS: "" # APIs your cluster has, e.g. monitoring.coreos.com/v1
+          API_VERSIONS: "" # APIs your cluster has, as charts ask for them, e.g. monitoring.coreos.com/v1
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.3
