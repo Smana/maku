@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # scripts/public-record.py against a fake gh: only the agents App's pull requests are counted as written,
 # only the factory App's comments are read, a bot's own merge or approval and an approval of an older commit
-# are nobody's agreement, a merge GitHub names nobody for stops it unless a person approved it, a drill is
+# are nobody's agreement, a merge Maku made of a commit a person had already approved is not one without a person,
+# a merge GitHub names nobody for stops it unless a person approved it, a drill is
 # never an earned merge, an unpriced task stays unpriced, a private repository stops it, and a second run in
 # the same month replaces the entry.
 set -euo pipefail
@@ -40,6 +41,10 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 10 'renovate[bot]' 2026-10-06T00:00:00Z ac0
   pr 11 'agents[bot]' 2026-10-06T00:00:00Z ac1 factory/approved-merge
   pr 12 'agents[bot]' 2026-10-06T00:00:00Z ac2 factory/approved-merge
+  pr 13 'agents[bot]' 2026-10-06T00:00:00Z ac3 factory/auto-merged:t-before
+  pr 14 'agents[bot]' 2026-10-06T00:00:00Z ac4 factory/auto-merged:t-after
+  pr 15 'agents[bot]' 2026-10-06T00:00:00Z ac5 factory/auto-merged:t-older
+  pr 16 'agents[bot]' 2026-10-06T00:00:00Z ac6 factory/auto-merged:t-bot
 } | jq -s . > "$tmp/pulls.json"
 # shellcheck disable=SC2016 # the dollars are prices
 {
@@ -56,18 +61,26 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 11 11 'factory[bot]' "$(shadow ac1 docs)"
   comment 12 12 'factory[bot]' "$(shadow ac2 docs)"
 } | jq -s . > "$tmp/comments.json"
+# review COMMIT USER_TYPE SUBMITTED_AT: one approval; every pull request above merged at 2026-10-06T00:00:00Z
+review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"type": "%s"}, "submitted_at": "%s"}]' "$@"; }
+early=2026-10-05T23:59:00Z
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
 case "\$3" in
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
   repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
-  repos/o/r/pulls/8/reviews*) echo '[{"state": "APPROVED", "commit_id": "ab8", "user": {"type": "User"}}]' ;;
-  repos/o/r/pulls/11/reviews*) echo '[{"state": "APPROVED", "commit_id": "old", "user": {"type": "User"}}]' ;;
-  repos/o/r/pulls/12/reviews*) echo '[{"state": "APPROVED", "commit_id": "ac2", "user": {"type": "Bot"}}]' ;;
+  repos/o/r/pulls/8/reviews*) echo '$(review ab8 User $early)' ;;
+  repos/o/r/pulls/11/reviews*) echo '$(review old User $early)' ;;
+  repos/o/r/pulls/12/reviews*) echo '$(review ac2 Bot $early)' ;;
   repos/o/r/pulls/9/reviews*) if [ "\$NOBODY" = approved ]; then
-      echo '[{"state": "APPROVED", "commit_id": "ab9", "user": {"type": "User"}}]'; else echo '[]'; fi ;;
+      echo '$(review ab9 User $early)'; else echo '[]'; fi ;;
   repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"type": "Bot"}}'; fi ;;
   repos/o/r/pulls/10) echo '{"merged_by": {"type": "Bot"}}' ;;
+  repos/o/r/pulls/13/reviews*) echo '$(review ac3 User $early)' ;;
+  repos/o/r/pulls/14/reviews*) echo '$(review ac4 User 2026-10-06T00:00:01Z)' ;;
+  repos/o/r/pulls/15/reviews*) echo '$(review old User $early)' ;;
+  repos/o/r/pulls/16/reviews*) echo '$(review ac6 Bot $early)' ;;
+  repos/o/r/pulls/[0-9]*/reviews*) echo '[]' ;;
   repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"type": "User"}}' ;;
   repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
   *) echo "unexpected call: \$*" >&2; exit 1 ;;
@@ -78,11 +91,16 @@ collect() { GH="$tmp/gh" TODAY=$1 python3 -I scripts/public-record.py --sources 
 get() { jq -c "$1" "$tmp/out.json"; }
 
 collect 2026-10-20
-expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":7,"closed":1,"approved":3}' "the agents App's pull requests"
+expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":11,"closed":1,"approved":3}' "the agents App's pull requests"
 expect "$(get '.months[0].policies[1]')" \
   '{"repository":"o/r","policy":"docs","agreed":2,"changed":1,"by_bot":0,"unattended":1,"drills":1,"reverted":0}' "one type of change"
 expect "$(get '.months[0].policies[0]')" \
   '{"repository":"o/r","policy":"deps","agreed":0,"changed":0,"by_bot":1,"unattended":0,"drills":0,"reverted":0}' "a bot's own merges"
+alone() { get ".months[0].policies[] | select(.policy == \"$1\") | [.unattended, .agreed, .changed, .by_bot]"; }
+expect "$(alone t-before)" '[0,0,0,0]' "a person approved the merged commit before Maku merged it"
+expect "$(alone t-after)" '[1,0,0,0]' "an approval after the merge decided nothing"
+expect "$(alone t-older)" '[1,0,0,0]' "an approval of an older commit decided nothing"
+expect "$(alone t-bot)" '[1,0,0,0]' "a bot's approval is nobody's"
 expect "$(get '.months[0].cost')" \
   '{"tasks":3,"unpriced":1,"at_least":1,"median_finished_usd":1.0,"spent_usd":4.0,"unfinished_share":0.75}' "the cost"
 

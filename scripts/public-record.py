@@ -47,21 +47,27 @@ def labels(pr):
     return [label["name"] for label in pr["labels"]]
 
 
+def auto_merged(p):
+    """The policies under which Maku merged p itself."""
+    return [name[len(AUTO):] for name in labels(p) if name.startswith(AUTO)]
+
+
 def decided(p, body):
     """The judged head by policy, for a merged pull request Maku did not merge alone."""
-    auto = [name[len(AUTO):] for name in labels(p) if name.startswith(AUTO)]
+    auto = auto_merged(p)
     return {policy: head for head, policy in RECORD.findall(body) if policy not in auto}
 
 
 def by_person(repo, p):
-    """Whether a person merged p, or approved the very commit that was merged. A list of pull requests
+    """Whether a person merged p, or approved the very commit that was merged, before it was. A list of pull requests
     does not say who merged, so each one is read. Stops the run when GitHub names nobody and no person
     approved that commit: it is then neither a person's merge nor a bot's."""
     def approved():
         return any(r["state"] == "APPROVED" and r["user"] and r["user"]["type"] == "User" and r["commit_id"] == p["head"]["sha"]
+                   and r["submitted_at"] <= p["merged_at"]
                    for r in gh(f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100"))
 
-    if APPROVED in labels(p):
+    if APPROVED in labels(p) or auto_merged(p):  # Maku merged it, so only an approval is a person's
         return approved()
     path = f"repos/{repo}/pulls/{p['number']}"
     by = gh(path)[0].get("merged_by")
@@ -84,7 +90,8 @@ def read(repo, src):
     by_number = {}
     for c in sorted(own, key=lambda c: (c["created_at"], c["id"])):
         by_number.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c["body"])
-    judged = [p for p in pulls if p["merged_at"] and decided(p, "\n".join(by_number.get(p["number"], [])))]
+    judged = [p for p in pulls
+              if p["merged_at"] and (auto_merged(p) or decided(p, "\n".join(by_number.get(p["number"], []))))]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         people = dict(zip([p["number"] for p in judged], pool.map(lambda p: by_person(repo, p), judged)))
     return pulls, by_number, people
@@ -107,12 +114,11 @@ def summarise(repo, pulls, by_number, people, src):
     for n, p in prs.items():
         if not p["merged_at"]:
             continue
-        auto = [name[len(AUTO):] for name in labels(p) if name.startswith(AUTO)]
-        for policy in auto:
+        for policy in auto_merged(p):
             r = row(policy)
             if n in drills or reverts.get(n) is True:
                 r["drills"] += 1
-            else:
+            elif not people[n]:
                 r["unattended"] += 1
                 r["reverted"] += n in reverts
         for policy, head in decided(p, "\n".join(by_number.get(n, []))).items():

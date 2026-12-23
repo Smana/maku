@@ -12,7 +12,7 @@ Maku's claim is that agents earn the right to merge, one type of change at a tim
 
 ## By type of change
 
-A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. "Merged as judged" means a person merged that exact commit, or approved it and let Maku merge. "Changed first" means they merged something else. "Merged by a bot" means that nobody decided: Renovate merged its own update, which Maku had also judged ready. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
+A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. "Merged as judged" means a person merged that exact commit, or approved it and let Maku merge. "Changed first" means they merged something else. "Merged alone" means Maku merged it, and no person had approved that commit. "Merged by a bot" means that nobody decided: Renovate merged its own update, which Maku had also judged ready. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
 
 {{< record "policies" >}}
 
@@ -35,6 +35,8 @@ The factory writes the price on the issue when a task ends. Early tasks were clo
 13 of those were counted as "merged as judged": 8 of the 9 `deps-patch` and 5 of the 8 `deps-minor`. They now have their own column. The other 4 were counted as "changed first". Nobody decided them, and Renovate merged a commit that Maku had not judged. They are in no column.
 
 So of the 39, the table showed on that day 21 merged as judged, 1 changed first and 13 merged by a bot. 4 were left out. The script now reads who merged each pull request. Promotions were not affected: the factory reads who merged on its own.
+
+The page also counted one merge as made without a person, though a maintainer had approved that very commit. That count is now zero.
 
 **December 2026.** Under a recent version of GitHub's command line, the script that maintainers read before a promotion counted none of Maku's decisions: the factory's name comes back in a form it did not expect. It now counts them. The table above is collected separately and was not affected.
 
