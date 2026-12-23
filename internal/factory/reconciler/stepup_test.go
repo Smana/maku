@@ -973,6 +973,19 @@ func TestAStepQuotesTheTasksOwnBudget(t *testing.T) {
 	}
 }
 
+// The card's offer quotes what /factory retry deeper would give now, not the ceiling recorded with the offer.
+func TestTheOffersFactQuotesTheCommandsCeiling(t *testing.T) {
+	cf := ladderCfg()
+	cf.Repositories[0].Workflow.StepUp = "ask"
+	g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) { tk.Status.Profile.Name = config.WorkflowStandard })
+	tk = g.fail(t, tk, "budget-task")
+	tk.Status.Profile.StepUp.CeilingMicroUSD = 1 // what it said when the offer was made
+	_, want, taken := DeeperRetry(cf, tk)
+	if su := g.r.factsFor(cf, tk).Profile.StepUp; !taken || su == nil || su.CeilingMicroUSD != want {
+		t.Fatalf("the card offers %+v, the command gives %d (taken %v)", su, want, taken)
+	}
+}
+
 // Every text and the room's facts name /factory retry deeper exactly when the command would be taken.
 func TestTheDeeperRetryIsNamedOnlyWhenItWouldBeTaken(t *testing.T) {
 	for name, tc := range map[string]struct {
