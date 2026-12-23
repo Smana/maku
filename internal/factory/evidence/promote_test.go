@@ -182,19 +182,35 @@ func TestModeLine(t *testing.T) {
 	}
 }
 
-// YAML ends a line at U+2028, U+2029 and U+0085 too, an edit only at a line feed: a policy past one
-// is refused, and never changed on another line.
-func TestProposeAfterAnotherLineBreak(t *testing.T) {
-	for _, br := range []string{"\u2028", "\u2029", "\u0085"} {
-		for name, tail := range map[string]string{"on the last line": "", "with lines after it": "  - {name: docs, mode: disabled, requiredLabel: a-label}\n  - {name: deps, mode: disabled, requiredLabel: a-label}\n"} {
-			shadow := "# one" + br + "# two" + br + "# three\nfactory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n" + tail
-			if out, _, err := Propose([]byte(shadow), "docs-links"); err == nil {
-				t.Errorf("%q %s: raised:\n%s", br, name, out)
+// YAML ends a line at U+2028, U+2029, U+0085 and a lone carriage return too, an edit only at a line feed: a file that holds
+// one is refused, since its lines are not the ones YAML counts and the edit would land on another
+// policy.
+func TestProposeRefusesAnotherLineBreak(t *testing.T) {
+	for br, name := range map[string]string{"\u2028": "U+2028", "\u2029": "U+2029", "\u0085": "U+0085", "\r": "U+000D"} {
+		for where, file := range map[string]string{
+			"above two adjacent policies": "factory: aws-0\n# one" + br + "# two\nmergePolicies:\n  - {name: docs-a, mode: shadow}\n  - {name: docs-b, mode: shadow}\n",
+			"past the last line":          "factory: aws-0\n# one" + br + "# two" + br + "# three\nmergePolicies:\n  - {name: docs-a, mode: shadow}\n",
+			"below the policy":            "factory: aws-0\nmergePolicies: [{name: docs-a, mode: shadow}] # one" + br + "# two\n",
+		} {
+			refused := func(what string, out []byte, err error) {
+				t.Helper()
+				if !errors.Is(err, ErrLineBreak) || !strings.Contains(err.Error(), name+" on line 2") || out != nil {
+					t.Errorf("%s %s: %s: %v\n%s", name, where, what, err, out)
+				}
 			}
-			live := strings.Replace(shadow, "mode: shadow", "mode: live", 1)
-			if out, _, err := ProposeLift([]byte(live), "docs-links", "0123456789abcdef"); err == nil {
-				t.Errorf("%q %s: lifted:\n%s", br, name, out)
-			}
+			out, _, err := Propose([]byte(file), "docs-a")
+			refused("raise", out, err)
+			out, _, err = ProposeLift([]byte(strings.ReplaceAll(file, "mode: shadow", "mode: live")), "docs-a", "0123456789abcdef")
+			refused("lift", out, err)
 		}
+	}
+}
+
+// A file with Windows line endings is an ordinary one.
+func TestProposeKeepsWindowsLineEndings(t *testing.T) {
+	file := strings.ReplaceAll(policyFile, "\n", "\r\n")
+	got, line, err := Propose([]byte(file), "docs-links")
+	if want := strings.Replace(file, "mode: shadow   #", "mode: live   #", 1); err != nil || string(got) != want || line != 6 {
+		t.Fatalf("line %d %v: %q", line, err, got)
 	}
 }

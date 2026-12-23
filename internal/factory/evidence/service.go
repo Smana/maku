@@ -79,7 +79,8 @@ type ClassReport struct {
 	// Evidence is nil while it is being read: the class was never read, or was added since.
 	Evidence *Evidence `json:"evidence,omitempty"`
 	Proposal *Proposal `json:"proposal,omitempty"`
-	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy, relaxed.
+	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy, relaxed,
+	// lift_refused, unsupported_line_break.
 	Unproposed string `json:"unproposed,omitempty"`
 	// Meaning is the sentence of the class as this repository serves it: what it merges, what
 	// checks its meaning (correctness signals CS7). Nil for a class the factory's config does not
@@ -706,6 +707,11 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 	if s.Demoted != nil && cfg.RepositoryAuthoritative(rc) {
 		demoted = s.Demoted(rc.Name)
 	}
+	// A file maku cannot edit costs a policy its proposal, never the repository its report.
+	lineBreak := func(cr *ClassReport, err error) {
+		s.log().WarnContext(ctx, "policy not proposed", "repository", rc.Name, "class", cr.Class, "error", err)
+		cr.Unproposed = "unsupported_line_break"
+	}
 	for _, c := range s.classes(cfg, rc, file) {
 		cr := ClassReport{Class: c.name, Source: c.source, Mode: c.mode, Meaning: meaning.OfRepository(rc, c.name)}
 		if e, ok := classes[c.name]; ok {
@@ -720,6 +726,10 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			// B5, central authority: the binding's mode, in the Repository manifest a GitOps pull
 			// request changes.
 			out, line, err := ProposeInManifest([]byte(r.RepositoryManifest), c.name)
+			if errors.Is(err, ErrLineBreak) {
+				lineBreak(&cr, err)
+				break
+			}
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
@@ -740,6 +750,10 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			cr.Unproposed = "not_shadow"
 		default:
 			out, line, err := Propose(h.body, c.name)
+			if errors.Is(err, ErrLineBreak) {
+				lineBreak(&cr, err)
+				break
+			}
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}

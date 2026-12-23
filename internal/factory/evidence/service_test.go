@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -249,6 +250,41 @@ func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 		if other.Class != "docs-links" && other.Reason != "" {
 			t.Fatalf("only the demoted class carries a reason: %+v", other)
 		}
+	}
+}
+
+// A policy file maku cannot edit costs its policies their proposal, never the repository its report.
+func TestAFileWithAnotherLineBreakIsStillReported(t *testing.T) {
+	s := cutOver(&fakeSource{file: "# one\u2028# two\n" + boundFile, found: true}, time.Now)
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, c := range r.Classes {
+		if c.Proposal != nil {
+			t.Errorf("%s is proposed: %+v", c.Class, c.Proposal)
+		}
+		got[c.Class] = c.Unproposed
+	}
+	want := map[string]string{"docs-links": "unsupported_line_break", "revert": "unsupported_line_break", "docs": "not_shadow"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("reported %v, want %v", got, want)
+	}
+}
+
+// The same for a manifest that quotes such a character, from a check's name here.
+func TestAManifestWithAnotherLineBreakIsStillReported(t *testing.T) {
+	cfg := boundCfg()
+	cfg.Repositories[0].Bindings[0].HoldoutChecks = []string{"lint\u2028docs"}
+	s := service(&fakeSource{file: "factory: aws-0\n", found: true}, time.Now)
+	s.Cfg, s.Namespace = cfg, "factory"
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Classes) != 3 || r.Classes[0].Proposal != nil || r.Classes[0].Unproposed != "unsupported_line_break" {
+		t.Fatalf("%+v", r.Classes)
 	}
 }
 
