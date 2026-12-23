@@ -4,6 +4,7 @@ package reconciler
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,7 +86,7 @@ func TestAPolicyThatRefusesTheDiffHoldsNothing(t *testing.T) {
 				blocked(g)
 				g.changes("cmd/main.go", "a", "b")
 				tk := g.reconcile(t, "3buqdlot", 1)
-				if tk.Status.Reason != reasonNoPolicy || tk.Status.PullRequest.Policy != "" {
+				if tk.Status.Reason != reasonNoPolicy || tk.Status.PullRequest.Policy != v1alpha1.PolicyNone {
 					t.Fatalf("%s %s under %q", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.Policy)
 				}
 			})
@@ -93,37 +94,102 @@ func TestAPolicyThatRefusesTheDiffHoldsNothing(t *testing.T) {
 	}
 }
 
-// A maintainer's merge of a change docs-links never held for says nothing about docs-links, so its
-// breaker stays open.
-func TestAnUnrelatedMergeLeavesTheBreakerOpen(t *testing.T) {
-	for name, change := range map[string]func(*rig){
-		"a code change":      func(g *rig) { g.changes("cmd/main.go", "a", "b") },
-		"a diff too large":   func(g *rig) { g.f.SetDiffError(forge.ErrDiffTooLarge) },
-		"an unreadable diff": func(g *rig) { g.f.SetDiffError(forge.ErrNotAFile) },
+// A maintainer's merge counts for the policy that decided the pull request, whatever class triage
+// predicted. One no policy decided says nothing about any, so the breaker of docs-links stays open.
+func TestAMergeCountsForThePolicyThatDecided(t *testing.T) {
+	retarget := func(g *rig) { g.changes(testFile, "[x](old.md)", "[x](new.md)") }
+	for name, c := range map[string]struct {
+		change func(*rig)
+		open   bool
+	}{
+		"a code change":      {func(g *rig) { g.changes("cmd/main.go", "a", "b") }, true},
+		"a diff too large":   {func(g *rig) { retarget(g); g.unreadable(forge.ErrDiffTooLarge) }, true},
+		"an unreadable diff": {func(g *rig) { retarget(g); g.unreadable(forge.ErrNotAFile) }, true},
+		"required CI runs": {func(g *rig) {
+			retarget(g)
+			g.f.SetChecks(12, green("PENDING"))
+		}, true},
+		"a retarget": {retarget, false},
 	} {
-		t.Run(name, func(t *testing.T) {
-			classes := twoPolicies()
-			delete(classes, "docs")
-			g := reviewedRig(t, classes, false)
-			g.pauseDocsLinks()
-			change(g)
-			cfg := g.r.Cfg.Current()
-			rc := &cfg.Repositories[0]
-			rc.Merge.Breaker = config.Breaker{Window: 1, MaxReverts: 1}
-			g.reconcile(t, "3buqdlot", 1)
-			pr, err := g.f.PullRequest(t.Context(), 12)
-			if err != nil {
-				t.Fatal(err)
+		for _, predicted := range []string{"review", "docs-links"} {
+			for _, approved := range []bool{false, true} {
+				if approved && name == "required CI runs" {
+					continue // no approval merges a pull request whose CI runs
+				}
+				by := map[bool]string{false: "by hand", true: "on an approval"}[approved]
+				t.Run(name+"/"+predicted+"/"+by, func(t *testing.T) {
+					classes := twoPolicies()
+					delete(classes, "docs")
+					g := reviewedRig(t, classes, false)
+					g.patch(t, func(tk *v1alpha1.Task) { tk.Spec.PredictedClass = predicted })
+					g.pauseDocsLinks()
+					c.change(g)
+					cfg := g.r.Cfg.Current()
+					rc := &cfg.Repositories[0]
+					rc.Merge.Breaker, rc.Merge.ApproveToMerge = config.Breaker{Window: 1, MaxReverts: 1}, approved
+					pr, err := g.f.PullRequest(t.Context(), 12)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pr.MergedBy = "Smana"
+					if approved { // before the gate decided: no earlier hand-off named a policy
+						pr.MergedBy = "ogenki-agent-merger[bot]"
+						pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
+						g.f.SetPR(pr)
+					}
+					if tk := g.reconcile(t, "3buqdlot", 1); approved != (tk.Status.PullRequest.MergedHow == "approved") {
+						t.Fatalf("%s %s %+v", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest)
+					}
+					pr.State, pr.MergedAt, pr.MergeCommitSHA = "MERGED", now, "m1"
+					g.f.SetPR(pr)
+					if tk := g.reconcile(t, "3buqdlot", 2); tk.Status.Phase != v1alpha1.PhaseDone {
+						t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
+					}
+					if open, err := g.r.paused(t.Context(), cfg, rc, "docs-links"); err != nil || open != c.open {
+						t.Fatalf("docs-links' breaker is open: %v (%v), want %v", open, err, c.open)
+					}
+					if labelled := slices.Contains(g.f.Added(12), MergedLabel("docs-links")); labelled && c.open {
+						t.Fatal("the merge is labelled as docs-links'")
+					}
+				})
 			}
-			pr.State, pr.MergedBy, pr.MergedAt, pr.MergeCommitSHA = "MERGED", "Smana", now, "m1"
-			g.f.SetPR(pr)
-			if tk := g.reconcile(t, "3buqdlot", 2); tk.Status.Phase != v1alpha1.PhaseDone {
-				t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
-			}
-			if open, err := g.r.paused(t.Context(), cfg, rc, "docs-links"); err != nil || !open {
-				t.Fatalf("docs-links' breaker is open: %v (%v)", open, err)
-			}
-		})
+		}
+	}
+}
+
+// unreadable makes the diff fail with err; GitHub's list of the pull request's files still reads.
+func (g *rig) unreadable(err error) {
+	g.f.SetDiffError(err)
+	g.f.SetPullFiles(12, forge.FilePatch{Path: testFile, Status: "modified"})
+}
+
+// GitHub's list of a diff too large to read has no line counts, so no policy's caps were checked: the
+// approved merge counts for none.
+func TestAnApprovalOfAnUnreadDiffNamesNoPolicy(t *testing.T) {
+	classes := twoPolicies()
+	delete(classes, "docs-links")
+	g := reviewedRig(t, classes, false)
+	g.unreadable(forge.ErrDiffTooLarge)
+	g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+	pr, err := g.f.PullRequest(t.Context(), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
+	g.f.SetPR(pr)
+	if ref := g.reconcile(t, "3buqdlot", 1).Status.PullRequest; ref.MergedHow != "approved" || ref.Policy != v1alpha1.PolicyNone {
+		t.Fatalf("merged %q under %q", ref.MergedHow, ref.Policy)
+	}
+}
+
+// A repository policy that cannot be read decides nothing: its hand-off names triage's class, and the
+// merge counts for none.
+func TestAnInvalidPolicyFileNamesNoPolicy(t *testing.T) {
+	in, p := selectInputs(), gatePolicy{on: true, err: mergepolicy.ErrInvalid}
+	in.Task.Spec.PredictedClass = "docs-links"
+	d := decideUnder(in, p)
+	if got := decidedPolicy(in, p, d, true, true); d.Reason != reasonPolicyInvalid || got != v1alpha1.PolicyNone {
+		t.Fatalf("%s:%s counts for %q", d.Verdict, d.Reason, got)
 	}
 }
 
@@ -202,15 +268,35 @@ func TestAnAdoptedWaitIsJudgedOnItsDiff(t *testing.T) {
 	}
 }
 
+// An adopted pull request has no run, so the stages its class requires are not read.
+func TestAnAdoptedPolicyReadsNoStage(t *testing.T) {
+	for _, stage := range []string{"plan", "tests", "review", "judge"} {
+		t.Run(stage, func(t *testing.T) {
+			g := adoptRig(t)
+			cl := depsPatchClass()
+			cl.Requires = []string{stage}
+			g.r.Cfg.Current().Repositories[0].Classes["deps-patch"] = cl
+			if tk := g.reconcile(t, adoptTask, 1); tk.Status.Reason != "shadow_would_arm" {
+				t.Fatalf("%s %s, want shadow_would_arm", tk.Status.Phase, tk.Status.Reason)
+			}
+		})
+	}
+}
+
 // diffReads counts the reads of the pull request's diff.
 type diffReads struct {
 	forge.Merger
-	n *int
+	n    *int
+	last *forge.Diff // the newest one read, when set
 }
 
 func (m diffReads) Diff(ctx context.Context, base, head string) (forge.Diff, error) {
 	*m.n++
-	return m.Merger.Diff(ctx, base, head)
+	d, err := m.Merger.Diff(ctx, base, head)
+	if m.last != nil {
+		*m.last = d
+	}
+	return d, err
 }
 
 // A task waiting on a check is polled every pass, and its head's diff is read once: again only for a
@@ -234,23 +320,92 @@ func TestAWaitingTaskReadsItsDiffOnce(t *testing.T) {
 	}
 }
 
-// The cache is bounded in entries and in bytes: the oldest head goes first, and the newest stays
-// whatever its size, so the task that just read it does not read it on every pass.
-func TestTheDiffCacheIsBounded(t *testing.T) {
-	var c diffCache
-	big := forge.Diff{Head: map[string]string{"a.md": strings.Repeat("x", diffCacheBytes+1)}}
-	c.put("small", forge.Diff{Head: map[string]string{"a.md": "x"}})
-	c.put("big", big)
-	if _, ok := c.get("small"); ok {
-		t.Fatal("the oldest entry stays past the byte bound")
+// waitingRig is a retarget docs-links holds for, waiting on its holdout.
+func waitingRig(t *testing.T) *rig {
+	t.Helper()
+	classes := twoPolicies()
+	delete(classes, "docs")
+	links := classes["docs-links"]
+	links.HoldoutChecks = []string{"Never reported"}
+	classes["docs-links"] = links
+	g := reviewedRig(t, classes, false)
+	g.changes(testFile, "[x](old.md)", "[x](new.md)")
+	return g
+}
+
+// A page can take seconds to parse, so a waiting task parses its head's pages once, as it reads them.
+func TestAWaitingTaskParsesItsDiffOnce(t *testing.T) {
+	g := waitingRig(t)
+	reads, last := 0, forge.Diff{}
+	g.r.Merger = diffReads{Merger: g.f, n: &reads, last: &last}
+	g.reconcile(t, "3buqdlot", 1)
+	last.Head[testFile] = "reworded" // a second parse would see it, and refuse the shape
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "holdout_pending" || reads != 1 {
+		t.Fatalf("%s %s after %d reads: the diff was parsed again", tk.Status.Phase, tk.Status.Reason, reads)
 	}
-	if _, ok := c.get("big"); !ok {
-		t.Fatal("the newest entry is kept whatever its size")
+}
+
+// A head's diff is kept for the wait only.
+func TestAKeptDiffGoesWithTheWait(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, *rig){
+		"decided": func(_ *testing.T, g *rig) {
+			checks := green("SUCCESS")
+			checks.Runs = append(checks.Runs, forge.Check{Name: "Never reported", State: "FAILURE", App: forge.ActionsApp, Conclusion: "FAILURE"})
+			g.f.SetChecks(12, checks)
+		},
+		"merged by hand": func(t *testing.T, g *rig) {
+			pr, err := g.f.PullRequest(t.Context(), 12)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pr.State, pr.MergedBy, pr.MergedAt, pr.MergeCommitSHA = "MERGED", "Smana", now, "m1"
+			g.f.SetPR(pr)
+		},
+		"expired": func(_ *testing.T, g *rig) {
+			g.r.Now = func() time.Time { return now.Add(24 * time.Hour) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := waitingRig(t)
+			g.r.Cfg.Current().Repositories[0].Merge.AwaitingCIFor = &config.Duration{Duration: time.Hour}
+			if g.reconcile(t, "3buqdlot", 1); len(g.r.diffs.items) != 1 {
+				t.Fatalf("%d diffs kept for a waiting task, want 1", len(g.r.diffs.items))
+			}
+			end(t, g)
+			if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase == v1alpha1.PhaseAwaitingCI || len(g.r.diffs.items) != 0 || g.r.diffs.bytes != 0 {
+				t.Fatalf("%s %s: %d diffs, %d bytes kept", tk.Status.Phase, tk.Status.Reason, len(g.r.diffs.items), g.r.diffs.bytes)
+			}
+		})
+	}
+}
+
+// The cache is bounded in entries, in bytes and by diff: the oldest head goes first, and a diff over
+// its own bound is read again on every pass.
+func TestTheDiffCacheIsBounded(t *testing.T) {
+	page := func(n int) parsedDiff {
+		return parsed(forge.Diff{Head: map[string]string{"a.md": strings.Repeat("x", n)}})
+	}
+	var c diffCache
+	c.put("too big", page(diffCacheEntryBytes+1))
+	if _, ok := c.get("too big"); ok {
+		t.Fatal("a diff over the bound of one is kept")
+	}
+	fit := diffCacheBytes / diffCacheEntryBytes
+	for i := range fit + 1 {
+		c.put(strings.Repeat("b", i+1), page(diffCacheEntryBytes))
+	}
+	if _, ok := c.get("b"); ok || len(c.items) != fit || c.bytes != diffCacheBytes {
+		t.Fatalf("%d entries, %d bytes, want the oldest out", len(c.items), c.bytes)
 	}
 	for i := range diffCacheEntries + 1 {
-		c.put(strings.Repeat("h", i+1), forge.Diff{})
+		c.put(strings.Repeat("h", i+1), page(0))
 	}
 	if _, ok := c.get("h"); ok || len(c.items) != diffCacheEntries || c.bytes != 0 {
 		t.Fatalf("%d entries, %d bytes", len(c.items), c.bytes)
+	}
+	c.drop("hh")
+	c.drop("never kept")
+	if _, ok := c.get("hh"); ok || len(c.items) != diffCacheEntries-1 || len(c.order) != len(c.items) {
+		t.Fatalf("%d entries, %d in order", len(c.items), len(c.order))
 	}
 }

@@ -25,7 +25,7 @@ func DecideRecordedPolicy(rows decision.Rows, diff forge.Diff, checks forge.Chec
 		Checks: checks,
 		Task:   &v1alpha1.Task{Spec: v1alpha1.TaskSpec{PredictedClass: class}},
 	}
-	in.setDiff(diff)
+	in.setDiff(parsed(diff))
 	if rows.Paused {
 		in.PausedByClass = map[string]bool{class: true}
 	}

@@ -102,7 +102,7 @@ func TestEachDeclaredConditionRefusesAlone(t *testing.T) {
 func TestADecisionParsesItsDiffOnce(t *testing.T) {
 	in := gateInputs()
 	d := forge.Diff{Base: in.Files.Base, Head: in.Files.Head, Files: in.Stats}
-	in.setDiff(d)
+	in.setDiff(parsed(d))
 	if dec := DecideArm(in); dec.Verdict != "arm" {
 		t.Fatalf("got %+v, want arm", dec)
 	}

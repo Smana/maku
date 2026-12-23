@@ -11,6 +11,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 )
 
@@ -92,5 +93,38 @@ func TestAShadowBesideTheDecisionKeepsItsOwnReason(t *testing.T) {
 	}
 	if c := shadowMergedUnchanged(g, "docs", docs); c != 0 {
 		t.Errorf("docs counts %d agreed decisions, want 0", c)
+	}
+}
+
+// A would-merge is recorded for a head only the factory pushed to, so for a shadow policy beside a
+// live one at its day as for one alone.
+func TestAShadowBesideTheDecisionNeedsTheFactorysPush(t *testing.T) {
+	for name, c := range map[string]struct {
+		actor string
+		want  int
+	}{"the factory's push": {"ogenki-agents[bot]", 1}, "a human's push": {"Smana", 0}} {
+		t.Run(name, func(t *testing.T) {
+			classes := twoPolicies()
+			docs := classes["docs"]
+			docs.Live, docs.Shadow = false, true
+			classes["docs"] = docs
+			g := reviewedRig(t, classes, false)
+			g.capDocsLinks()
+			g.changes(testFile, "[x](old.md)", "[x](new.md)")
+			pr, err := g.f.PullRequest(t.Context(), 12)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.f.SetActivity(pr.HeadRef, forge.Push{Type: "push", Actor: c.actor, Before: "c1", After: "abc"},
+				forge.Push{Type: "branch_creation", Actor: "ogenki-agents[bot]", After: "c1"})
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Reason != "auto_merge_cap" {
+				t.Fatalf("%s %s, want auto_merge_cap", tk.Status.Phase, tk.Status.Reason)
+			}
+			got := strings.Join(g.f.Comments(12), "\n")
+			if n := strings.Count(got, " class=docs decision=shadow:"); n != c.want || shadowMergedUnchanged(g, "docs", docs) != c.want {
+				t.Fatalf("%d shadow records, %d agreed decisions, want %d in:\n%s", n, shadowMergedUnchanged(g, "docs", docs), c.want, got)
+			}
+		})
 	}
 }

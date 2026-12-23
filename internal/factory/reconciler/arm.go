@@ -375,7 +375,8 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 // judge is one policy's own rows, on a pull request whose base, author and run evidence hold, in
 // order: its declared conditions; the paths it asks a maintainer to approve; the stages and the verdict
 // it needs; its breaker and its day. A live policy asks for the approval first, so a policy that could
-// not merge for one of the later rows still holds the paths it guards (MS4). A saved grant that covers
+// not merge for one of the later rows still holds the paths it guards (MS4), and so does one still
+// waiting on a check: another policy could merge them meanwhile. A saved grant that covers
 // them answers for the maintainer, and the record of the arm names it (merge policy stage 5, MP9); a
 // shadow policy never consults one. holds is true when every row before the breaker and the day held.
 // A nil cfg replays a recorded decision, whose stages the record already holds; it names no workflow, so
@@ -383,14 +384,15 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 func judge(in ArmInputs, cfg *config.Config, rc *config.Repository, name string, cl config.Class, approval []string,
 	rows decision.Rows) (ArmDecision, bool) {
 	rows, reason, wait := declared(cl, in, rows)
-	if wait {
-		return ArmDecision{Verdict: "wait", Reason: reason, Matched: name, Rows: rows}, false
-	} else if reason != "" {
+	if reason != "" && !wait {
 		return ArmDecision{Verdict: "human", Reason: reason, Matched: name, Rows: rows}, false
 	}
 	missing := ""
 	if cfg != nil {
-		missing = cmp.Or(missingRequiredStage(in, cfg, cl), verdictEvidence(in, cfg, cl)) // WR6, E7, MR12
+		missing = verdictEvidence(in, cfg, cl) // MR12
+		if !cl.Adopted() {                     // an adopted pull request has no run, so no stage to read
+			missing = cmp.Or(missingRequiredStage(in, cfg, cl), missing) // WR6, E7
+		}
 	} else if rows.Reviewer == noReviewer && !checksJudge(in, cl) {
 		missing = reasonVerdictMissing
 	}
@@ -410,6 +412,8 @@ func judge(in ArmInputs, cfg *config.Config, rc *config.Repository, name string,
 		granted = g.Ref()
 	}
 	switch {
+	case wait:
+		return ArmDecision{Verdict: "wait", Reason: reason, Matched: name, Rows: rows}, false
 	case missing != "":
 		return ArmDecision{Verdict: "human", Reason: missing, Matched: name, Rows: rows}, false
 	case !cl.Live: // R32, AM4: every condition holds; the gate is in shadow, which nothing blocks
@@ -864,11 +868,21 @@ func movesExternalLink(in ArmInputs, cl config.Class) bool {
 	return in.DiffRead && cl.DiffShape == "links-only" && cl.Oracle == nil && in.linkMoves().External
 }
 
-// setDiff gives the decision the pull request's diff. Its pages are parsed once at most, however many
-// policies and grants ask what their links do: one read can take seconds.
-func (in *ArmInputs) setDiff(d forge.Diff) {
+// parsedDiff is a pull request's diff and what it does to its pages' links. The pages are parsed once at
+// most, however many policies, grants and passes ask: one read can take seconds.
+type parsedDiff struct {
+	forge.Diff
+	links func() mdlinks.Moves
+}
+
+func parsed(d forge.Diff) parsedDiff {
+	return parsedDiff{Diff: d, links: sync.OnceValue(func() mdlinks.Moves { return mdlinks.Judge(d.Base, d.Head) })}
+}
+
+// setDiff gives the decision the pull request's diff.
+func (in *ArmInputs) setDiff(d parsedDiff) {
 	in.Files.Base, in.Files.Head, in.Stats, in.DiffRead = d.Base, d.Head, d.Files, true
-	in.links = sync.OnceValue(func() mdlinks.Moves { return mdlinks.Judge(d.Base, d.Head) })
+	in.links = d.links
 }
 
 func (in ArmInputs) linkMoves() mdlinks.Moves {

@@ -48,6 +48,16 @@ func TestAGrantArmsInsideTheApprovalSubset(t *testing.T) {
 			in.Grants.Read = false // MP13: whatever was listed, an unread lookup never authorizes
 			return in
 		}, "human", "approval_required", ""},
+		"a pending check, granted": {declaredClass(), func() ArmInputs {
+			in := grantInputs(activeGrant())
+			in.Checks.Runs[2].State = "PENDING"
+			return in
+		}, "wait", "holdout_pending", ""},
+		"a pending check, no grant": {declaredClass(), func() ArmInputs {
+			in := grantInputs()
+			in.Checks.Runs[2].State = "PENDING"
+			return in
+		}, "human", "approval_required", ""},
 		"a shadow class": {shadow, func() ArmInputs { return grantInputs(activeGrant()) }, "shadow", "shadow_would_require_approval", ""},
 		"suspended": {declaredClass(), func() ArmInputs {
 			g := activeGrant()

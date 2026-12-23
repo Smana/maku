@@ -188,7 +188,7 @@ func TestNoPolicyMatched(t *testing.T) {
 	g.f.SetChecks(12, green("SUCCESS"))
 	g.f.SetFiles(map[string]string{"main.go": "package main\n"}, map[string]string{"main.go": "package main\n\nfunc main() {}\n"})
 	tk := g.reconcile(t, "3buqdlot", 1)
-	if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != reasonNoPolicy || tk.Status.PullRequest.Policy != "" {
+	if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != reasonNoPolicy || tk.Status.PullRequest.Policy != v1alpha1.PolicyNone {
 		t.Fatalf("%s %s %q", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.Policy)
 	}
 	c := strings.Join(append(g.f.Comments(12), g.f.Comments(7)...), "\n")

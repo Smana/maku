@@ -194,6 +194,9 @@ func TestALiveApprovalSubsetHoldsWhateverThePolicyLacks(t *testing.T) {
 		"paused":             func(in *ArmInputs) { in.PausedByClass = map[string]bool{"docs": true} },
 		"at its day":         func(in *ArmInputs) { in.ArmedByClass = map[string]int{"docs": 5} },
 		"the repository day": func(in *ArmInputs) { in.ArmedToday = in.Cfg.Repositories[0].Merge.PerDay() },
+		"a pending holdout": func(in *ArmInputs) {
+			setClass(in, "docs", func(cl *config.Class) { cl.HoldoutChecks = []string{"Never reported"} })
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := selectInputs()

@@ -831,7 +831,8 @@ func TestASubstantiveHandOffStaysWithTheHuman(t *testing.T) {
 }
 
 // Human path AM1: an approved merge is the merger's merge of the head a maintainer approved. It is
-// outside the caps (no armedAt), labelled factory/merged:<class> and factory/approved-merge, counted
+// outside the caps (no armedAt), labelled factory/approved-merge (and factory/merged:<policy> when a
+// policy would have decided it: TestAMergeCountsForThePolicyThatDecided), counted
 // approved_merged, and Done at once: no Verifying, so main_red never reverts it. A maintainer's
 // factory/revert still opens the revert (R-B2).
 func TestAnApprovedMergeIsAHumanMergeTheMergerMade(t *testing.T) {
@@ -872,7 +873,8 @@ func TestAnApprovedMergeIsAHumanMergeTheMergerMade(t *testing.T) {
 	if got.Status.Phase != v1alpha1.PhaseDone || got.Status.Reason != "merged" || got.Status.PullRequest.AutoMerged {
 		t.Fatalf("%s %s autoMerged=%v", got.Status.Phase, got.Status.Reason, got.Status.PullRequest.AutoMerged)
 	}
-	if a := g.f.Added(12); !slices.Contains(a, MergedLabel("docs-links")) || !slices.Contains(a, ApprovedMergeLabel) ||
+	// No policy decided it, so it is in no policy's ledger: docs-links is only what triage predicted.
+	if a := g.f.Added(12); slices.Contains(a, MergedLabel("docs-links")) || !slices.Contains(a, ApprovedMergeLabel) ||
 		slices.Contains(a, AutoMergedLabel("docs-links")) {
 		t.Fatalf("labels %q", a)
 	}
