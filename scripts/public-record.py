@@ -226,13 +226,14 @@ def judged_ready(p, bodies):
 def by_person(repo, p, reviews, src):
     """Who decided the merge of p: "person", a maintainer merged it; "approved", Maku merged, and labelled so, the very
     commit a maintainer had approved; "bot-approved", a bot merged its own and a maintainer had approved that commit
-    before; "other", somebody else merged it; None, nobody. A list of pull requests does not say who merged, so each
+    before; "other", someone had a say that is no decision on the policy: a merge by anybody else, or one Maku made
+    alone though a maintainer had approved it; None, nobody. A list of pull requests does not say who merged, so each
     one is read. Stops the run when GitHub names nobody and no maintainer approved that commit."""
     maintainers = {name.lower() for name in src["maintainers"]}
     approved = any(r["state"] == "APPROVED" and r["user"] and r["user"]["login"].lower() in maintainers
                    and r["commit_id"] == p["head"]["sha"] and r["submitted_at"] <= p["merged_at"] for r in reviews)
     if auto_merged(p) and APPROVED not in labels(p):
-        return "approved" if approved else None
+        return "other" if approved else None
     path = f"repos/{repo}/pulls/{p['number']}"
     by = gh(path)[0].get("merged_by")
     if by and by["type"] == "User":

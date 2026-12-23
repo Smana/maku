@@ -398,6 +398,13 @@
     "want": {"agreed": 1, "toward": 1, "unread": 1}
   },
   {
+    "name": "maku merges alone under another policy a commit a maintainer had approved",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/auto-merged:deps"], "approvals": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {}
+  },
+  {
     "name": "somebody who is not a maintainer merges the judged commit",
     "pulls": [
       {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "someone", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
