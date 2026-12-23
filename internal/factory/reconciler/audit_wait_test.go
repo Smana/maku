@@ -436,6 +436,83 @@ func TestAnUpdatedBranchIsAskedAboutAgain(t *testing.T) {
 	}
 }
 
+// The gate never decides on what the waiting tasks read: a question answered, or a merge made, a second ago
+// counts.
+func TestTheGateReadsTheAuditAfresh(t *testing.T) {
+	g := auditRig(t)
+	mergedAlone(g, 8)
+	asked(g, 50, "OPEN", "asked", 4*time.Hour)
+	rc := &g.r.Cfg.Current().Repositories[0]
+	g.r.keepAuditState(rc, "docs", auditState{Alone: 0}) // a reading that lets the merge go
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != reasonAuditPending {
+		t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
+	}
+}
+
+// Nothing is asked again of a task that waits for something else, nor at a head that moved while its change
+// was read. A record not posted yet is looked for again.
+func TestAnAuditIsNotAskedAgainTooSoon(t *testing.T) {
+	records := func(g *rig, head string) int {
+		return strings.Count(strings.Join(g.f.Comments(12), "\n"), "<!-- agent-factory-decision head="+head+" class=docs decision=human:audit_sample ")
+	}
+	move := func(g *rig) { setPR(g, 12, func(pr *forge.PR) { pr.HeadSHA = "up1" }) }
+	t.Run("another reason", func(t *testing.T) {
+		g := waiting(t, reasonAuditSample)
+		setTask(t, g, func(tk *v1alpha1.Task) { tk.Status.Reason = "no_approving_verdict" })
+		move(g)
+		if g.reconcile(t, "3buqdlot", 2); records(g, "up1") != 0 {
+			t.Fatal("asked again")
+		}
+	})
+	t.Run("the head moves", func(t *testing.T) {
+		g := waiting(t, reasonAuditSample)
+		move(g)
+		g.r.Merger = movingHead{g.f}
+		if g.reconcile(t, "3buqdlot", 1); records(g, "up1") != 0 {
+			t.Fatal("asked again at a head whose change was not the one read")
+		}
+	})
+	t.Run("the record comes late", func(t *testing.T) {
+		g := waiting(t, reasonAuditSample)
+		posted, err := g.f.AllComments(t.Context(), 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.f.SetComments(12)
+		move(g)
+		g.reconcile(t, "3buqdlot", 1)
+		g.f.SetComments(12, posted...)
+		if g.reconcile(t, "3buqdlot", 2); records(g, "up1") != 1 {
+			t.Fatal("not asked again once the record was there")
+		}
+	})
+}
+
+// A draft gets no reminder, as before the audit; an audit already approved is reminded as approved.
+func TestAnAuditsReminderFitsItsPullRequest(t *testing.T) {
+	for name, c := range map[string]struct {
+		set  func(*forge.PR)
+		want string
+	}{
+		"a draft": {set: func(pr *forge.PR) { pr.Draft = true }},
+		"approved": {want: "is approved and has waited 48 hours for a merge", set: func(pr *forge.PR) {
+			pr.Reviews = []forge.Review{{ID: 9, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := waiting(t, reasonAuditSample) // approveToMerge is off: the approval returns nothing
+			setPR(g, 12, c.set)
+			at := now.Add(15 * 24 * time.Hour)
+			g.r.Now = func() time.Time { return at }
+			g.reconcile(t, "3buqdlot", 2)
+			said := strings.Join(g.f.Comments(7), "\n")
+			if strings.Contains(said, "still waits for your answer") || !strings.Contains(said, c.want) || g.f.Closed(12) {
+				t.Fatalf("closed %v:\n%s", g.f.Closed(12), said)
+			}
+		})
+	}
+}
+
 // A first record that is gone would let the next one, of a changed head, pass for it: the question's own
 // follows its label within minutes.
 func TestALateFirstRecordIsNotTheQuestions(t *testing.T) {
