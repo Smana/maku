@@ -63,7 +63,7 @@ func TestACutOverRepositoryShadowsOrHandsOff(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := cutOverRig(t, snapshotOf(tc.classes), nil)
-			g.f.SetFiles(map[string]string{"docs/a.md": "[a](https://x/old)"}, map[string]string{"docs/a.md": "[a](https://x/new)"})
+			g.f.SetFiles(map[string]string{"docs/a.md": "[a](old.md)"}, map[string]string{"docs/a.md": "[a](new.md)"})
 			tk := g.reconcile(t, "3buqdlot", 1)
 			if len(g.f.Armed()) != 0 || tk.Status.Reason != tc.reason {
 				t.Fatalf("%s %s %v", tk.Status.Phase, tk.Status.Reason, g.f.Armed())

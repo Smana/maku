@@ -122,7 +122,7 @@ func TestDualEvaluationConsultsAGrantReadImmediatelyBefore(t *testing.T) {
 			g.r.Cfg.Current().MergeGuardrails.MaxGrantLifetime = config.Duration{Duration: 30 * 24 * time.Hour}
 			g.r.Policy = func(string) (mergepolicy.Snapshot, bool) { return approvalSnapshot() }
 			g.r.Grants = tc.grants
-			files := changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+			files := changed("[x](old.md)", "[x](new.md)")
 			g.f.SetFiles(files.Base, files.Head) // one retargeted link: in the subset, which reads every file
 			g.f.SetChecks(12, green("SUCCESS"))
 			if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseAutoMerging {
@@ -295,7 +295,7 @@ func TestSavedApprovalGrantWorksUnderDiffChosenPolicy(t *testing.T) {
 	}
 	fg := &fakeGrants{list: []grant.Grant{gr}}
 	g.r.Grants = fg
-	files := changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+	files := changed("[x](old.md)", "[x](new.md)")
 	g.f.SetFiles(files.Base, files.Head)
 	g.f.SetFileStats(forge.FileStat{Path: testFile, Status: "modified", Additions: 1, Deletions: 1})
 	g.f.SetChecks(12, green("SUCCESS"))

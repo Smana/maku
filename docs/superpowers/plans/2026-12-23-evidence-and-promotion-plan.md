@@ -14,11 +14,11 @@
 |---|---|---|
 | 1. Hand edits | 1, 2 | Nothing. A safety fix: it goes first |
 | 2. Versions | 3 | Pull request 1 |
-| 3. The count | 4 to 8 | Pull request 2, and the merge gate safety change that carries MS3 and MS5 (Tasks 3 to 5 of its plan, published with its first pull request) |
+| 3. The count | 4 to 8 | Pull request 2, and the merge gate safety change that carries MS3 and MS5 (Tasks 3 to 5 of [its plan](2026-12-23-merge-gate-safety-plan.md)) |
 | 4. Promotion and breaker | 9 to 11 | Nothing in behaviour. Its diffs are cut after pull request 3: see its own note |
 | 5. One comment | 12 | Pull request 3 |
 
-**Before pull request 3, cut its diffs again.** They were made on `9fe288c3`, without the plans merged in #1117. Those change the same count, the same record script and the tally script that Task 7 deletes. What the owner
+**Before pull request 3, cut its diffs again.** They were made on `9fe288c3`, without the plans merged in #1117. Those change the same count, the same record script and the tally script that Task 8 deletes. What the owner
 settled is in the spec's [overlap section](../specs/2026-12-23-evidence-and-promotion-design.md#overlap-with-the-designs-of-the-same-day). Task 8 (the script's removal) becomes a pull request of its own, last. Task 12 (pull request 5) follows pull request 3. `use/automation/merge-policies.md` has a limit of 1,500 words and is nearly there: this plan and the onboarding one together pass it. Tasks 1 to 3 and 9 to 11 share a few files with those plans, and no rule.
 
 ## Global Constraints

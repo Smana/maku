@@ -227,13 +227,13 @@ func TestAShadowDecisionIgnoresThePauseAndTheCaps(t *testing.T) {
 	cfg.Repositories[0].Classes["docs-links"] = config.Class{Shadow: true}
 	cfg.Repositories[0].Merge.MaxPerDay = 1
 	d := DecideArm(ArmInputs{PR: agentPR(), Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg,
-		ReportedHead: head, Paused: true, ArmedToday: 1, Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true})
+		ReportedHead: head, Paused: true, ArmedToday: 1, Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true})
 	if d.Verdict != "shadow" || d.Reason != "shadow_would_arm" || !d.Paused || !d.Capped {
 		t.Fatalf("%+v", d)
 	}
 	cfg.Repositories[0].Classes["docs-links"] = config.Class{Live: true}
 	if d := DecideArm(ArmInputs{PR: agentPR(), Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg,
-		ReportedHead: head, Paused: true, Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true}); d.Reason != "class_paused" {
+		ReportedHead: head, Paused: true, Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true}); d.Reason != "class_paused" {
 		t.Fatalf("a live class is paused: %+v", d)
 	}
 }
@@ -291,7 +291,7 @@ func TestAMaintainersApprovalArmsWhenTheSwitchIsOn(t *testing.T) {
 			pr.Reviews, pr.ReviewsTruncated = c.reviews, c.truncated
 			tk := armTask("docs-links", "solo", "")
 			d := DecideArm(ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: tk, Cfg: cfg, ReportedHead: head, HeadPushedAt: pushedAt,
-				Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true})
+				Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true})
 			if d.Verdict != c.verdict || d.Reason != c.reason {
 				t.Fatalf("%s %s, want %s %s", d.Verdict, d.Reason, c.verdict, c.reason)
 			}
@@ -359,7 +359,7 @@ func TestAnApprovalBindsToTheHeadsPush(t *testing.T) {
 			end := metav1.NewTime(ended)
 			tk.Status.Runs[1].Finished = &end
 			in := ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: tk, Cfg: cfg, ReportedHead: head, HeadPushedAt: c.pushed,
-				Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true}
+				Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true}
 			if c.mutate != nil {
 				c.mutate(&in)
 			}
@@ -408,7 +408,7 @@ func TestASameSecondRequestForChangesVetoes(t *testing.T) {
 			pr := agentPR()
 			pr.Reviews = reviews
 			d := DecideArm(ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg, ReportedHead: head,
-				HeadPushedAt: pushedAt, Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true})
+				HeadPushedAt: pushedAt, Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true})
 			if d.Verdict != "human" || d.Reason != "changes_requested" {
 				t.Fatalf("%s %s, want human changes_requested", d.Verdict, d.Reason)
 			}
@@ -430,7 +430,7 @@ func TestAValidApprovalArmsBesideAMovedOne(t *testing.T) {
 	for _, order := range [][]forge.Review{{moved, valid}, {valid, moved}} {
 		pr.Reviews = order
 		d := DecideArm(ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg, ReportedHead: head,
-			HeadPushedAt: pushedAt, Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true})
+			HeadPushedAt: pushedAt, Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true})
 		if d.Verdict != "arm" || d.Approver != "octocat" {
 			t.Fatalf("%+v, want arm by octocat", d)
 		}
@@ -452,7 +452,7 @@ func TestAnApprovalArmsOutsideTheCaps(t *testing.T) {
 			pr := agentPR()
 			pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: head, At: now}}
 			in := ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg, ReportedHead: head,
-				HeadPushedAt: pushedAt, Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true}
+				HeadPushedAt: pushedAt, Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true}
 			spent(&in)
 			if d := DecideArm(in); d.Verdict != "arm" || d.Reason != "maintainer_approved" {
 				t.Fatalf("%+v, want arm maintainer_approved", d)
@@ -489,7 +489,7 @@ func TestADecisionCarriesItsRows(t *testing.T) {
 		Provenance: v1alpha1.RunProvenance{ServedModels: []string{"glm-5.3"}}})
 	d := DecideArm(ArmInputs{PR: agentPR(), Checks: green("SUCCESS"), Task: tk, Cfg: cfg, ReportedHead: head,
 		Verifiers: []v1alpha1.RunRecord{tk.Status.Runs[2]}, Stats: []forge.FileStat{{Path: testFile, Additions: 1, Deletions: 1}},
-		Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true})
+		Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true})
 	want := decision.Rows{Files: 1, MaxFiles: 3, Lines: 2, MaxLines: 20, Counted: true, Shape: "ok", Holdout: "n/a", Oracle: "n/a", Age: "n/a", Evidence: "ok", Gated: true, Reviewer: "glm-5.3"}
 	if d.Verdict != "shadow" || d.Rows != want {
 		t.Fatalf("%s %+v\nwant shadow %+v", d.Verdict, d.Rows, want)
@@ -509,7 +509,7 @@ func TestARefusalLeavesItsLaterRowsUnread(t *testing.T) {
 		t.Fatalf("%s %+v\nwant head_unreported %+v", d.Reason, d.Rows, want)
 	}
 	d = DecideArm(ArmInputs{PR: agentPR(), Checks: green("SUCCESS"), Task: tk, Cfg: cfg, ReportedHead: head, DiffRead: true,
-		Stats: []forge.FileStat{{Path: testFile, Additions: 30}}, Files: changed("[a](https://x/old)", "[a](https://x/new)")})
+		Stats: []forge.FileStat{{Path: testFile, Additions: 30}}, Files: changed("[a](old.md)", "[a](new.md)")})
 	// No policy held: the counts and the evidence are the decision's, the refusal is in considered=.
 	want = decision.Rows{Files: 1, Lines: 30, Counted: true, Evidence: "ok", Reviewer: "none", Considered: "docs-links:patch_too_large"}
 	if d.Reason != reasonNoPolicy || d.Rows != want {

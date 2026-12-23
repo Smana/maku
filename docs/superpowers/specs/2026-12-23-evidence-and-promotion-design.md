@@ -8,8 +8,8 @@ the promotion parts of `web/` and of the reader pages.
 **Builds on:** [trust and usability](2026-11-24-merge-policies-trust-and-usability-design.md) (evidence counts only under a policy at least as tight),
 [correctness signals](2026-11-26-merge-policy-correctness-signals-design.md) (the words *agreed* and *wrong call*) and
 [repository-held promotion](2026-12-19-repository-held-promotion-design.md) (RP1 to RP10).
-**Order:** pull request 3 comes after the merge gate safety change that carries MS3 and MS5. That design is published with its first pull request,
-together with the record of the questions, Q1 to Q15.
+**Order:** pull request 3 comes after the [merge gate safety](2026-12-23-merge-gate-safety-design.md) change that carries MS3 and MS5. That design
+also holds the record of the questions, Q1 to Q15.
 
 Facts are as of `9fe288c3`, 2026-12-23.
 

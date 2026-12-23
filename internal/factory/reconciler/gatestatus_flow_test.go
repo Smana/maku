@@ -50,7 +50,7 @@ func TestTheGateNeverLeavesASuccessItDidNotMerge(t *testing.T) {
 		g.r.Cfg.Current().Repositories[0].Merge.GateStatus = new(true)
 		f := &laterFailingGrants{fakeGrants{list: []grant.Grant{rigGrant()}}}
 		g.r.Grants = f
-		files := changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+		files := changed("[x](old.md)", "[x](new.md)")
 		g.f.SetFiles(files.Base, files.Head)
 		tk := g.reconcile(t, "3buqdlot", 1)
 		if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != reasonApprovalRequired || len(f.calls) < 2 {

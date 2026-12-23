@@ -265,7 +265,7 @@ func approvalReasons() map[string]string {
 	return map[string]string{
 		"class_unarmed":            "the factory does not merge this class on its own: it merges once a maintainer approves the current commit",
 		"no_policy_matched":        "no merge policy of the repository holds on this diff: it merges once a maintainer approves the current commit",
-		"reviewer_verdict_missing": "no reviewer read this change, and its policy has no shape to check it",
+		"reviewer_verdict_missing": "no reviewer read this change, and the checks of its policy do not judge it",
 		"diff_unreadable":          "a changed file could not be read, so the gate cannot prove the diff: it merges once a maintainer inspects that file and approves the current commit",
 	}
 }

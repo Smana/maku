@@ -7,8 +7,8 @@
 `scripts/public-record.py`, and the reader pages on plans, workflows and the config reference.
 **Builds on:** [workflows review](2026-11-14-workflows-review-design.md) (WF1 to WF13) and
 [required stages at triage](2026-12-09-required-stages-at-triage-design.md).
-**Siblings:** [evidence and promotion](2026-12-23-evidence-and-promotion-design.md), and merge gate safety (ids MS1 to MS7),
-published with its first pull request together with the record of the questions, Q1 to Q15.
+**Siblings:** [evidence and promotion](2026-12-23-evidence-and-promotion-design.md), and [merge gate safety](2026-12-23-merge-gate-safety-design.md) (ids MS1 to MS7),
+which also holds the record of the questions, Q1 to Q15.
 
 Facts are as of `9fe288c3`, 2026-12-23.
 

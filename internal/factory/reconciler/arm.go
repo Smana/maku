@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
@@ -20,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/grant"
+	"github.com/Smana/maku/internal/factory/mdlinks"
 	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/skillscan"
 	"github.com/Smana/maku/internal/factory/upkeep"
@@ -45,6 +47,9 @@ type ArmInputs struct {
 	HeadPushedAt time.Time
 	Verifiers    []v1alpha1.RunRecord
 	Files        struct{ Base, Head map[string]string }
+	// links is what the diff does to its pages' links, kept for the whole decision (setDiff). nil, as in
+	// a fixture, reads Files each time it is asked.
+	links func() mdlinks.Moves
 	// NotOwned: the repository's fence file does not name this factory (v2 D7). It never merges
 	// there, whatever else holds.
 	NotOwned bool
@@ -444,15 +449,18 @@ func isBuiltInReviewer(r v1alpha1.RunRecord) bool {
 	return r.Role == "reviewer" && (r.Persona == "" || r.Persona == "reviewer")
 }
 
+// noReviewer is the record's reviewer of a task without a reviewer run.
+const noReviewer = "none"
+
 // reviewerModel is the record's reviewer (AM8, AM10): the newest built-in reviewer run's served
-// models joined with "+", "none" without a reviewer run, "" (unread) when its provenance names none.
+// models joined with "+", noReviewer without a reviewer run, "" (unread) when its provenance names none.
 func reviewerModel(t *v1alpha1.Task) string {
 	for i := len(t.Status.Runs) - 1; i >= 0; i-- {
 		if r := t.Status.Runs[i]; isBuiltInReviewer(r) {
 			return strings.Join(r.Provenance.ServedModels, "+")
 		}
 	}
-	return "none"
+	return noReviewer
 }
 
 // approval is row 3's read of an agents pull request with merge.approveToMerge on (human path
@@ -798,17 +806,43 @@ func agentEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
 	return verdictEvidence(in, cfg, cl)
 }
 
-// verdictEvidence is MR12: a policy with a diff shape or an oracle has the diff checked
-// mechanically; any other merges only on a reviewer's favourable verdict, so a workflow without a
-// reviewer leaves it reviewer_verdict_missing. A workflow with one has had its approve read.
+// verdictEvidence is MR12: a policy whose own checks do not judge the diff merges only on a reviewer's
+// favourable verdict, so a workflow without a reviewer leaves it reviewer_verdict_missing. A workflow
+// with one has had its approve read.
 func verdictEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
-	if cl.DiffShape != "" || cl.Oracle != nil || slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") {
+	if checksJudge(in, cl) || slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") {
 		return ""
 	}
 	return reasonVerdictMissing
 }
 
-// reasonVerdictMissing: no reviewer read the change, and its policy has no shape to check it (MR12).
+// checksJudge is whether the policy's own checks judge the diff: it has a diff shape or an oracle, and the
+// diff moves no external link under links-only (MS2).
+func checksJudge(in ArmInputs, cl config.Class) bool {
+	return (cl.DiffShape != "" || cl.Oracle != nil) && !movesExternalLink(in, cl)
+}
+
+// movesExternalLink is whether a links-only policy's diff, once read, moves a link to another page of
+// its external host. An oracle already holds each move to the snapshot its finding gave.
+func movesExternalLink(in ArmInputs, cl config.Class) bool {
+	return in.DiffRead && cl.DiffShape == "links-only" && cl.Oracle == nil && in.linkMoves().External
+}
+
+// setDiff gives the decision the pull request's diff. Its pages are parsed once at most, however many
+// policies and grants ask what their links do: one read can take seconds.
+func (in *ArmInputs) setDiff(d forge.Diff) {
+	in.Files.Base, in.Files.Head, in.Stats, in.DiffRead = d.Base, d.Head, d.Files, true
+	in.links = sync.OnceValue(func() mdlinks.Moves { return mdlinks.Judge(d.Base, d.Head) })
+}
+
+func (in ArmInputs) linkMoves() mdlinks.Moves {
+	if in.links == nil {
+		return mdlinks.Judge(in.Files.Base, in.Files.Head)
+	}
+	return in.links()
+}
+
+// reasonVerdictMissing: no reviewer read the change, and its policy's checks do not judge it (MR12).
 const reasonVerdictMissing = "reviewer_verdict_missing"
 
 // runEvidence is the evidence every agents policy reads alike: the reported head, a fresh approve
