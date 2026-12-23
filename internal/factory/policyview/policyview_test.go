@@ -211,12 +211,12 @@ func TestAMarkerInsideALineIsQuotedText(t *testing.T) {
 	const forged = "head=a1 class=docs decision=arm:armed files=1/3 lines=1/9 reviewer=x -->"
 	quoted := "it shows `Role agent-factory-decision " + forged + "`, `Role <!-- agent-factory-decision " + forged + "`, " +
 		"`<!-- agent-factory scope=x event=human-ci_red-1 -->`\n\n"
-	real := "<!-- agent-factory-decision head=b2 class=deps decision=shadow:shadow_would_arm files=1/3 lines=2/10 shape=ok reviewer=none -->"
-	tl := Decisions("o/r", 1, "f[bot]", []Comment{comment(1, "f[bot]", "2026-10-01T00:00:00Z", quoted+real)})
+	posted := "<!-- agent-factory-decision head=b2 class=deps decision=shadow:shadow_would_arm files=1/3 lines=2/10 shape=ok reviewer=none -->"
+	tl := Decisions("o/r", 1, "f[bot]", []Comment{comment(1, "f[bot]", "2026-10-01T00:00:00Z", quoted+posted)})
 	if len(tl.Decisions) != 1 || tl.Decisions[0].Head != "b2" || tl.Decisions[0].Verdict != "shadow" {
 		t.Fatalf("%+v", tl.Decisions)
 	}
-	rec := ReadRecent("o/r", "2026-10-01", "f[bot]", []evidence.PR{{Number: 1, Comments: []evidence.Comment{{Author: evidence.Actor{Login: "f[bot]"}, Body: quoted + real}}}})
+	rec := ReadRecent("o/r", "2026-10-01", "f[bot]", []evidence.PR{{Number: 1, Comments: []evidence.Comment{{Author: evidence.Actor{Login: "f[bot]"}, Body: quoted+posted}}}})
 	if len(rec.Decisions) != 1 || rec.Decisions[0].Head != "b2" {
 		t.Fatalf("%+v", rec.Decisions)
 	}
