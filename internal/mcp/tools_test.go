@@ -688,7 +688,8 @@ func TestReadIsBoundedForLargeEvents(t *testing.T) {
 func TestJudgeVerdictIsAMessage(t *testing.T) {
 	log := &memLog{}
 	out, err := tool(tools(log), "room_judge").Call(t.Context(), impl,
-		json.RawMessage(`{"verdict":"not_yet","reason":"check:validate failed.","evidence":["check:validate","diff"]}`))
+		json.RawMessage(`{"verdict":"not_yet","reason":"check:validate failed.","evidence":["check:validate","diff"],`+
+			`"usage":{"model":"glm-5.3-flash","inputTokens":9000,"cachedTokens":1000,"outputTokens":200}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,8 +706,15 @@ func TestJudgeVerdictIsAMessage(t *testing.T) {
 		strings.Join(p.Evidence, ",") != "check:validate,diff" || p.Delivery != envelope.DeliveryNone {
 		t.Fatalf("payload = %+v", p)
 	}
+	if u := p.JudgeUsage; u == nil || *u != (envelope.JudgeUsage{Model: "glm-5.3-flash", InputTokens: 9000, CachedTokens: 1000, OutputTokens: 200}) {
+		t.Fatalf("usage = %+v", u)
+	}
 	for _, bad := range []string{`{"verdict":"done","reason":"x","evidence":["diff"]}`, `{"verdict":"met","reason":"","evidence":["diff"]}`,
-		`{"verdict":"met","reason":"x","evidence":[]}`, `{"verdict":"met","reason":"x","evidence":["a\nb"]}`} {
+		`{"verdict":"met","reason":"x","evidence":[]}`, `{"verdict":"met","reason":"x","evidence":["a\nb"]}`,
+		`{"verdict":"met","reason":"x","evidence":["diff"],"usage":{"inputTokens":-1}}`,
+		`{"verdict":"met","reason":"x","evidence":["diff"],"usage":{"inputTokens":1,"cachedTokens":2}}`,
+		`{"verdict":"met","reason":"x","evidence":["diff"],"usage":{"model":"a b"}}`,
+		`{"verdict":"met","reason":"x","evidence":["diff"],"usage":{"dollars":1}}`} {
 		if _, err := tool(tools(log), "room_judge").Call(t.Context(), impl, json.RawMessage(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
 		}

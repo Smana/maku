@@ -161,6 +161,7 @@ func (r *Reconciler) scoperFailed(ctx context.Context, cfg *config.Config, t *v1
 	}
 	r.log().Warn("the scoper failed; the task escalates instead of running unscoped", "task.id", t.Name, "reason", reason)
 	r.countScoper(ctx, t, "failed")
+	r.notePlanFailed(t)
 	return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, ReasonScoperFailed)
 }
 
@@ -222,6 +223,11 @@ func (r *Reconciler) scopeEndAs(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	t.Status.Scope = &v1alpha1.ScopeStatus{State: state, Seq: seq}
 	r.noteStage(t, "plan", planEffect(nil, scopeForEffect(sc), false, sc != nil))
+	if state == "ready" {
+		r.noteResult(t, "plan", ResultPassed, current(t).ID, "")
+	} else {
+		r.notePlanFailed(t)
+	}
 	if state == "assumed" {
 		r.noteStage(t, "ask", "asked_assumed")
 	}
@@ -239,6 +245,7 @@ func (r *Reconciler) scopeEndAs(ctx context.Context, cfg *config.Config, t *v1al
 func (r *Reconciler) bounce(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, sc *envelope.Scope, seq int64) error {
 	t.Status.Scope = &v1alpha1.ScopeStatus{State: "question", Seq: seq}
 	r.noteStage(t, "plan", planEffect(nil, nil, true, true))
+	r.notePlanFailed(t)
 	n, name := t.Spec.Issue, t.Name
 	r.countScoper(ctx, t, "question")
 	record(ctx, func(ctx context.Context) {

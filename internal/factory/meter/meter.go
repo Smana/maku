@@ -195,6 +195,16 @@ func cost(p config.Price, u Usage) int64 {
 		float64(u.CacheWrite)*write + float64(u.Output)*p.Output))
 }
 
+// PriceOf is what u costs in micro-USD at the list price of the first of models that has one; false when none has.
+func PriceOf(prices map[string]config.Price, u ModelUsage, models ...string) (int64, bool) {
+	for _, m := range models {
+		if p, ok := prices[m]; ok {
+			return cost(p, Usage{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output}), true
+		}
+	}
+	return 0, false
+}
+
 // inputExcludesCache is true of an input below its cache tokens: only a gateway that reports
 // input without them yields one. An input at or above them is read as including them, the shape
 // the internal runs' route reports; a run whose calls mix both shapes is priced as the larger.

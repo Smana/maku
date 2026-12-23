@@ -145,17 +145,32 @@ and every merge of it is unchecked.
 
 A `MergePolicy` may declare `requires: [plan, tests, judge, review]` (at most 4 items) to require
 stages for tasks touching its paths. Class requirements add stages to whatever workflow a task runs
-and never remove one (`quick` under a class requiring `review` runs the reviewer). Requirements are
+and never remove one (`quick` under a class requiring `review` runs the reviewer, and so does the
+workflow it steps up to). Requirements are
 applied at triage for both the predicted class and every class matched by the paths listed in the
 issue's `## Files` section, so a required `plan` runs before implementation and waits at the plan
 gate for `/factory plan approve` unless `workflow.planGate` is `auto`. Late evaluation still runs
-against the scoper's `touches` list before implementation, and against the first pull request diff:
-stages that follow implementation (`review` and `judge`) are added in place, while stages that
-precede it (`plan` and `tests`) are never run retroactively — they are recorded unmet, narrated to
-the issue and room, and the merge gate hands the pull request to a maintainer with
-`required_stage_missing`. `tests` is added at triage or from the scoper's plan only when the
+against the scoper's `touches` list before implementation, and against the first pull request diff.
+A `review` required only by the diff still runs. A `plan`, `tests` or `judge` required only by the
+diff is too late: it is recorded unmet, the issue and the room say so, and the merge gate hands the
+pull request to a maintainer with `required_stage_missing`. `tests` is added at triage or from the scoper's plan only when the
 repository configures both `tests.paths` and `merge.contractCheck`; otherwise it is recorded unmet
 and handed off with `required_stage_missing`.
+
+The gate counts a required stage only when the stage recorded that it passed
+([`status.stages[]`]({{< relref "/docs/reference/task-crd.md" >}})):
+
+| Stage | Passes when |
+|---|---|
+| `plan` | A person approved the plan, or `workflow.planGate: auto` did. An approved split passes for its parts. `/factory plan skip` never passes |
+| `tests` | The factory accepted the tester's contract |
+| `judge` | The judge found the work done, on the commit to merge |
+| `review` | The built-in reviewer approved the commit to merge |
+
+Anything else is `required_stage_missing`, and the hand-off names each stage and what is recorded: a
+judge that failed, a judge that passed on an earlier commit, or no result at all. The last run of the judge
+and of the reviewer decides: one that ends without a verdict replaces an earlier pass, and so does a verdict
+that the factory could not read from the room for 30 minutes.
 
 Two-human sign-off on a pull request is enforced by a GitHub branch ruleset requiring two approvals,
 without the merger App on that ruleset's bypass list: `merge.approveToMerge` merges via an ordinary

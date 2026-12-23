@@ -1106,6 +1106,10 @@ func (r *Reconciler) settle(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return err // not ready: the parts still settle, and settleLeft requeues on the poll
 	}
 	t.Status.UsageSettled = true
+	for i := range t.Status.Runs { // not before: a late reading still raises a run's cost
+		rec := &t.Status.Runs[i]
+		rec.JudgeMicroUSD = min(rec.JudgeMicroUSD, rec.CostMicroUSD)
+	}
 	blind := slices.ContainsFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool { return rec.Tokens == 0 })
 	for i := range t.Status.Outbox {
 		if o := &t.Status.Outbox[i]; narrate.Closing(o.Key) { // the closing comment waited for this total (#42)
@@ -1418,7 +1422,8 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 // profileSpec writes what workflow p, called name, changes on t's spec: its template when set, the
 // loop, search and scope of its row (RowFor: its loop, else its own name's, else default's), and its
 // tier only when above t's, through the same ceiling as triage so a sponsored task's cap holds. An
-// empty name is default's row. A skill request keeps its own shape (skillRequestShape).
+// empty name is default's row. A review or a judge that a policy required is added back. A skill request
+// keeps its own shape (skillRequestShape).
 func profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.HarnessProfile) {
 	if !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		if tmpl := cfg.TemplateForProfile(name, p); tmpl != "" {
@@ -1440,6 +1445,12 @@ func profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.Har
 		mode = config.ScopeOff // investigate and review paths are never scoped
 		t.Spec.Loop = nil
 		t.Spec.Search = false
+	} else if p := t.Status.Profile; p != nil && p.Requires != nil {
+		// A task already triaged moves to another workflow: the stages a policy required go with it. Its plan
+		// and tests ran, or not, before this workflow, and stay as they are.
+		for _, stage := range p.Requires.Stages {
+			requireInSpec(cfg, t, stage)
+		}
 	}
 	t.Spec.ScopeMode = string(mode)
 	skillRequestShape(t)

@@ -879,12 +879,18 @@ class ProgressNotes:
                     raise
                 self.names, self.tool, self.session = None, None, None
 
-    def judge(self, kind: str, reason: str, evidence: list) -> None:
-        """Posts the completion judge's verdict as a room event (O15), through the run's own MCP route.
-        Best effort: a verdict that cannot be posted is still in the harness log."""
+    def judge(self, kind: str, reason: str, evidence: list, used: dict | None = None) -> None:
+        """Posts the completion judge's verdict as a room event (O15), through the run's own MCP route,
+        with the tokens the judge used so far in this run. Best effort: a verdict that cannot be posted
+        is still in the harness log."""
+        args = {"verdict": kind, "reason": _short(reason, loop_policy.REASON_MAX), "evidence": list(evidence)[:20]}
         try:
-            self.harness_call("room_judge", {"verdict": kind, "reason": _short(reason, loop_policy.REASON_MAX),
-                                             "evidence": list(evidence)[:20]})
+            try:
+                self.harness_call("room_judge", dict(args, usage=dict(used)) if used else args)
+            except RuntimeError:
+                if not used:
+                    raise
+                self.harness_call("room_judge", args)  # an older broker refuses the tokens: the verdict matters more
         except Exception as exc:  # noqa: BLE001 -- a verdict note must never fail the run
             print("agent-run: judge verdict not posted: %s" % exc, file=sys.stderr, flush=True)
 
@@ -2273,14 +2279,30 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
 
 
-def ask_judge(env: dict, model: str, message: str) -> tuple[str, str] | None:
+def add_judge_usage(used: dict, reply) -> None:
+    """Adds one judge response's tokens to used, the run's total so far as room_judge takes it. A response
+    with no usage, or with counts that are not counts, adds nothing."""
+    usage = reply.get("usage") if isinstance(reply, dict) else None
+    if not isinstance(usage, dict):
+        return
+    details = usage.get("prompt_tokens_details")
+    cached = details.get("cached_tokens") if isinstance(details, dict) else 0
+    got = (usage.get("prompt_tokens"), cached or 0, usage.get("completion_tokens"))
+    if any(type(n) is not int or n < 0 for n in got):
+        return
+    used["model"] = str(reply.get("model") or "")
+    for key, n in zip(loop_policy.JUDGE_TOKENS, got):
+        used[key] = used.get(key, 0) + n
+
+
+def ask_judge(env: dict, model: str, message: str, used: dict | None = None) -> tuple[str, str] | None:
     """The judge's answer and the model that gave it, in a fresh context with no tools (loops L2), or
     None when no answer came. By default it goes to the identity proxy's /judge/v1 beside LLM_BASE_URL's
     /v1, on the run's token, so the gateway meters it against the run's cap. The proxy pins the alias from
     its own JUDGE_MODEL (profiles P4), so model is a hint; before P4, or with JUDGE_MODEL none, the path
     answers 404 or 403, and the run ends as it would with no judge. With JUDGE_BASE_URL set (the portable
     runtime, no proxy) it is a direct chat-completions call whose model is the environment's JUDGE_MODEL,
-    not model."""
+    not model. used, when given, gains the call's tokens."""
     direct = env.get("JUDGE_BASE_URL")
     key_var = "LLM_API_KEY_FILE"
     if direct and env.get("JUDGE_API_KEY_FILE"):
@@ -2313,6 +2335,8 @@ def ask_judge(env: dict, model: str, message: str) -> tuple[str, str] | None:
                                      headers={"Content-Type": "application/json", "Authorization": "Bearer " + _api_key(env, key_var)})
         with NO_REDIRECT.open(req, timeout=JUDGE_TIMEOUT_S) as resp:
             reply = json.loads(resp.read(1 << 20))
+        if used is not None:
+            add_judge_usage(used, reply)  # before the answer is read: an empty one was paid for too
         content = reply["choices"][0]["message"]["content"]
     except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError) as exc:
         print("agent-run judge unavailable: %s" % _short(exc, 200), file=sys.stderr, flush=True)
@@ -2566,7 +2590,8 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
             message, offered = evidence(env, task)
             failing = getattr(offered, "failing", ())
             while True:
-                answer = ask_judge(env, policy.judge_model, message)
+                answer = ask_judge(env, policy.judge_model, message, state.judged)
+                save_state(state, path)  # a resumed run reports its judge's total from here
                 if answer is None:
                     if failing:
                         return 1, "not_met", NO_VERDICT_FAILING % ", ".join(failing)
@@ -2599,7 +2624,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                 message, offered = rebuilt
                 failing = getattr(offered, "failing", ())
             if notes is not None and v.kind != "invalid":
-                notes.judge(v.kind, v.reason, v.evidence)
+                notes.judge(v.kind, v.reason, v.evidence, state.judged)
             print("agent-run judge %d: %s by %s, evidence %s: %s" % (rounds, v.kind, answer[1] or "?", ",".join(v.evidence) or "-",
                                                                    _short(v.reason, 300)), flush=True)
             no_change_ok = (state.sent >= 1 and not state.committed and not new_commit and clean_no_change(env))

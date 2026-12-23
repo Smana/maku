@@ -90,7 +90,10 @@ type MessagePayload struct {
 	Delivery Delivery    `json:"delivery"`
 	Verdict  string      `json:"verdict,omitempty"`  // approve | changes (review_verdict); met | not_yet | impossible (judge_verdict)
 	Evidence []string    `json:"evidence,omitempty"` // the ids a judge_verdict cited
-	Commit   string      `json:"commit,omitempty"`
+	// JudgeUsage is the tokens the completion judge used so far in the run, on a judge_verdict: the harness's
+	// report, never a meter. Additive.
+	JudgeUsage *JudgeUsage `json:"judgeUsage,omitempty"`
+	Commit     string      `json:"commit,omitempty"`
 	// PullRequest is the pull request a review_verdict is about (SP2 design §3).
 	// Additive: C4 v1's envelope is unchanged, and SP3 reads it (ruling P29).
 	PullRequest string `json:"pullRequest,omitempty"`
@@ -126,6 +129,32 @@ type MessagePayload struct {
 	// CapabilityFinding is a broker-released cloud capability finding (external capabilities v1):
 	// closed enum status and identifiers only, never raw provider data.
 	CapabilityFinding *CapabilityFindingRecord `json:"capabilityFinding,omitempty"`
+}
+
+// maxJudgeTokens bounds each count of a JudgeUsage: far above any run, and far below an overflow once priced.
+const maxJudgeTokens = 1_000_000_000
+
+var judgeModel = regexp.MustCompile(`^[A-Za-z0-9._:@/-]{0,128}$`)
+
+// JudgeUsage is what a run's completion judge used, summed over its calls. InputTokens counts CachedTokens inside it.
+type JudgeUsage struct {
+	Model        string `json:"model,omitempty"` // the model that answered
+	InputTokens  int64  `json:"inputTokens,omitempty"`
+	CachedTokens int64  `json:"cachedTokens,omitempty"`
+	OutputTokens int64  `json:"outputTokens,omitempty"`
+}
+
+// Validate refuses a model that is not a plain name and counts that are not counts.
+func (u JudgeUsage) Validate() error {
+	switch {
+	case !judgeModel.MatchString(u.Model):
+		return errors.New("the judge's model is at most 128 letters, digits and ._:@/-")
+	case min(u.InputTokens, u.CachedTokens, u.OutputTokens) < 0 || max(u.InputTokens, u.OutputTokens) > maxJudgeTokens:
+		return fmt.Errorf("the judge's tokens are 0 to %d", maxJudgeTokens)
+	case u.CachedTokens > u.InputTokens:
+		return errors.New("the judge's cached tokens are part of its input")
+	}
+	return nil
 }
 
 // CapabilityFindingRecord is the closed, secret-free metadata stored on a capability_finding message.

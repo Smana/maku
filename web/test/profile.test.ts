@@ -54,9 +54,9 @@ test("the Cost row says a confirmed cost caps the task, and whether a step-up ru
 test("Will run marks the stages that ran, as roomview.PathLine does", async () => {
   const { progress, pathWords } = await import("../src/profile");
   const { default: cases } = await import("../../internal/roomview/testdata/progress.json");
-  for (const c of cases as { name: string; path: string[]; runs: { persona?: string; role?: string; outcome?: string; verdict?: string }[]; want: string }[]) {
+  for (const c of cases as { name: string; path: string[]; runs: { persona?: string; role?: string; outcome?: string; verdict?: string }[]; results?: Record<string, string>; want: string }[]) {
     const runs = c.runs.map((r) => ({ persona: r.persona ?? "", role: r.role ?? "", outcome: r.outcome, verdict: r.verdict }));
-    expect(pathWords(progress(c.path, runs)), c.name).toBe(c.want);
+    expect(pathWords(progress(c.path, runs), c.results), c.name).toBe(c.want);
   }
 });
 

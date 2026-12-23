@@ -119,6 +119,12 @@ on, all public:
 The targets are judgement; no benchmark exists for this niche. Traffic figures come from owner-only
 GitHub data and never enter this public repository.
 
+**Decide the same day: keep, change or remove the judge.** It runs in `careful` only. Read the public record's table by
+workflow, and the `judge` line of `maku stages` for what it cost and changed. The table counts a task under
+the workflow it started in. On 23 December, 145 ended tasks had started in `standard`: 87 merged, and 36 stepped up to
+`careful` after a failure, 21 of those merged. Only 6 had started in `careful`, and none merged. That is far too few to
+compare the two, and a step-up is not a fair test of `careful` either, so the table cannot say what the judge is worth.
+
 **If it does not work:** fewer than three outsiders finishing the demo by the end of February, with the
 page live, means the entry cost is the problem. The next bet is then the merge gate alone, judging
 Renovate's pull requests with no model key and no sandbox. Before building it, show five maintainers who

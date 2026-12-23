@@ -182,6 +182,9 @@ func Fold(repository string, tasks []v1alpha1.Task, last int) Report {
 			ma.merged++
 		}
 		for _, st := range t.Status.Stages {
+			if st.ResultOnly() {
+				continue
+			}
 			stages := modelAt(modelOf(t, roleOfStage(st.Stage))).stages
 			sa, ok := stages[st.Stage]
 			if !ok {
@@ -195,6 +198,9 @@ func Fold(repository string, tasks []v1alpha1.Task, last int) Report {
 			}
 		}
 		for _, st := range t.Status.Stages {
+			if st.ResultOnly() {
+				continue
+			}
 			sa, ok := ca.stages[st.Stage]
 			if !ok {
 				sa = &stageAgg{effects: map[string]int{}}

@@ -431,6 +431,7 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 		if !isCustom {
 			t.Status.Verdict = v.Verdict
 			r.noteReviewStage(t, false)
+			r.noteResult(t, "review", ResultPassed, cur.ID, cur.HeadSHA)
 			r.recordReady(ctx, t, &pr)
 		} else {
 			r.noteStage(t, stageRole, "approve")
@@ -464,6 +465,7 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 	}
 	t.Status.Verdict = v.Verdict
 	r.noteReviewStage(t, false)
+	r.noteResult(t, "review", ResultFailed, cur.ID, cur.HeadSHA)
 	if roundsUsed(t, stageRole) >= maxR {
 		return r.roundsExhausted(ctx, cfg, t, v)
 	}
@@ -518,6 +520,7 @@ func (r *Reconciler) noVerdict(ctx context.Context, cfg *config.Config, t *v1alp
 	if !isCustom {
 		t.Status.Verdict = "none"
 		r.noteReviewStage(t, false)
+		r.noteResult(t, "review", ResultFailed, cur.ID, cur.HeadSHA)
 	} else {
 		r.noteStage(t, stageRole, "no_verdict")
 	}

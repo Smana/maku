@@ -21,8 +21,16 @@ import statistics
 import subprocess
 import sys
 
-# The factory writes each marker on a line of its own: one inside a line is text the comment quotes.
-END = re.compile(r"^<!-- agent-factory scope=[^ ]* event=end-([a-z_]+)", re.M)
+# A comment can quote an agent, so each of these reads the factory's own marker only: the comment's last line.
+END = re.compile(r"^<!-- agent-factory scope=(?P<task>\S+) event=end-(?P<phase>[a-z_]+)(?:-(?P<runs>\d+))?\b[^\n]*-->\s*\Z", re.M)
+STATUS = re.compile(r"\AFactory status · .*^<!-- agent-factory issue-status -->(?:\n<!-- agent-factory issue-status-owner [^\n]*-->)?\s*\Z",
+                    re.M | re.S)
+WORKFLOW = re.compile(r"^Workflow: ([a-z0-9-]+)( · stepped up after)?", re.M)  # the one the task runs now
+# The comments that name the workflow a task started in: the one that chose it, or the step-up out of it.
+STARTED = re.compile(r"\A(?:Agent factory: this task runs the workflow|Maku stepped this task up from) `([a-z0-9-]+)`.*"
+                     r"^<!-- agent-factory scope=(\S+) event=profile-(?:chosen|escalated)-\d+ -->\s*\Z", re.M | re.S)
+PULL = re.compile(r"^PR: \[?#(\d+)", re.M)
+MIN_TASKS = 10  # a median needs as many priced tasks, an average of runs as many tasks
 SPENT = re.compile(r"^Spent: (at least )?\$([0-9]+(?:\.[0-9]+)?) \(", re.M)
 UNPRICED = re.compile(r"^Spent: [0-9.]+ ?[kM]? tokens", re.M)
 RECORD = re.compile(r"^<!-- agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+) decision=([a-z_]+):([a-z_]+)", re.M)
@@ -218,9 +226,17 @@ def summarise(repo, pulls, by_number, people, src):
         closing = [b for b in bodies if END.search(b)]
         if n in prs or not closing:
             continue
-        body, spent = closing[-1], SPENT.search(closing[-1])
-        ends.append({"done": END.search(body)[1] == "done", "usd": float(spent[2]) if spent else None,
-                     "floor": bool(spent and spent[1])})
+        end, spent = END.search(closing[-1]), SPENT.search(closing[-1])
+        status = next((b for b in reversed(bodies) if STATUS.search(b)), "")
+        now, pull = WORKFLOW.search(status), PULL.search(status)
+        # An issue can have had several tasks: only this one's comments say where it started.
+        started = next((m[1] for b in bodies if (m := STARTED.search(b)) and m[2] == end["task"]), None)
+        stepped = bool(now and now[2])
+        pr = prs.get(int(pull[1])) if pull else None
+        ends.append({"done": end["phase"] == "done", "usd": float(spent[2]) if spent else None,
+                     "floor": bool(spent and spent[1]), "runs": int(end["runs"] or 0),
+                     "stepped": stepped,
+                     "workflow": started or (now[1] if now and not stepped else None), "merged": bool(pr and pr["merged_at"])})
     return {
         "repository": {"name": repo, "merged": sum(bool(p["merged_at"]) for p in written),
                        "closed": sum(p["state"] == "closed" and not p["merged_at"] for p in written),
@@ -243,6 +259,22 @@ def cost(ends):
     }
 
 
+def workflows(ends):
+    """One row per workflow, over the ended tasks that started in it and ran at least once: a step-up to a deeper
+    workflow stays in the row of the one that needed it. The page prints a null figure as "too few to say"."""
+    rows = []
+    for name in sorted({e["workflow"] for e in ends if e["workflow"] and e["runs"]}):
+        own = [e for e in ends if e["workflow"] == name and e["runs"]]
+        usd = [e["usd"] for e in own if e["usd"] is not None]
+        rows.append({"workflow": name, "tasks": len(own), "merged": sum(e["merged"] for e in own),
+                     "stepped_up": sum(e["stepped"] for e in own),
+                     "stepped_up_merged": sum(e["stepped"] and e["merged"] for e in own),
+                     "priced": len(usd), "at_least": sum(e["floor"] for e in own),
+                     "median_usd": round(statistics.median(usd), 2) if len(usd) >= MIN_TASKS else None,
+                     "runs_after_first": round(statistics.fmean(e["runs"] - 1 for e in own), 1) if len(own) >= MIN_TASKS else None})
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--sources", required=True)
@@ -257,6 +289,9 @@ def main():
     entry = {"month": today[:7], "collected": today, "since": src["since"],
              "repositories": [p["repository"] for p in parts],
              "policies": [r for p in parts for r in p["policies"]],
+             "workflows": workflows([e for p in parts for e in p["ends"]]),
+             # Their public comments do not say more: not even, for most, which pull request they made.
+             "workflow_unknown": sum(e["workflow"] is None and e["runs"] > 0 for p in parts for e in p["ends"]),
              "cost": cost([e for p in parts for e in p["ends"]])}
     months = []
     if os.path.exists(args.out):

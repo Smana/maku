@@ -126,6 +126,14 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 		if p.Requires != nil {
 			pf.RequiredBy, pf.RequiredStages = p.Requires.By, slices.Clone(p.Requires.Stages)
 		}
+		for _, st := range t.Status.Stages {
+			if st.Result != "" {
+				if pf.StageResults == nil {
+					pf.StageResults = map[string]string{}
+				}
+				pf.StageResults[st.Stage] = st.Result
+			}
+		}
 		if t.Spec.Budget.TaskMicroUSD > 0 {
 			pf.CeilingMicroUSD = dollars(t.Spec.Budget.TaskMicroUSD)
 		}

@@ -18,7 +18,9 @@ type progressCase struct {
 	Name string             `json:"name"`
 	Path []string           `json:"path"`
 	Runs []envelope.RunFact `json:"runs"`
-	Want string             `json:"want"`
+	// Results is how a stage last ended, by stage.
+	Results map[string]string `json:"results"`
+	Want    string            `json:"want"`
 }
 
 func TestProgressMarksStagesThatRan(t *testing.T) {
@@ -33,7 +35,7 @@ func TestProgressMarksStagesThatRan(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			done, rest := Progress(c.Path, c.Runs)
-			got := PathLine(WorkflowCard{Done: done, Path: rest}, func(s string) string { return s })
+			got := PathLine(WorkflowCard{Done: done, Path: rest, Results: c.Results}, func(s string) string { return s })
 			if got != c.Want {
 				t.Fatalf("PathLine = %q, want %q", got, c.Want)
 			}

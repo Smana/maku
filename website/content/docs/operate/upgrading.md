@@ -179,6 +179,16 @@ serves it in shadow after every restart.
   **Revert** button now demotes the policy whose merge it took back, as the factory's own does, past
   ones in the window included. A repository with more than 500 merged pull requests titled "Revert" decides
   `ledger_truncated`: a person merges there.
+- **A required stage counts only when it passed.** For `requires: [plan, tests, judge, review]`, the gate now reads the
+  result each stage recorded, and the judge's and the reviewer's must be about the commit to merge. A plan that failed
+  and a judge that gave no verdict used to count. A judge required only by the diff no longer says it is running: a
+  maintainer decides. A task in flight at the upgrade has no recorded result, so under a policy with `requires` it goes to a
+  maintainer as `required_stage_missing`. Upgrade `agent-factory-crds` first: an older CRD drops the results.
+- **A step-up keeps the review and the judge a policy required.** The next workflow used to drop them, and the pull request
+  then waited as `required_stage_missing`.
+- **The judge's cost has its own line.** It was part of `implement`. The new harness images report the tokens the judge
+  used, and the factory prices them, so a task's `judge` stage now carries a cost and its total does not change. Upgrade
+  the broker, the factory and the harness images together. With any of them older, the cost stays in `implement`.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or

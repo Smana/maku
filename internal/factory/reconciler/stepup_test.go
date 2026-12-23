@@ -21,6 +21,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/triage"
 )
@@ -1062,4 +1063,98 @@ func TestAStepSaysWhichRunComesNext(t *testing.T) {
 			t.Fatalf("it says:\n%s", said)
 		}
 	})
+}
+
+// A step rebuilds the spec from the next workflow. The stages a policy required come back with it.
+func TestAStepKeepsTheStagesAPolicyRequired(t *testing.T) {
+	for _, tc := range []struct{ from, requires, to string }{
+		{config.WorkflowQuick, "judge", config.WorkflowStandard},
+		{config.WorkflowQuick, "review", config.WorkflowStandard},
+		{config.WorkflowStandard, "judge", config.WorkflowCareful},
+	} {
+		for how, step := range map[string]func(*testing.T, *rig, *v1alpha1.Task) *v1alpha1.Task{
+			"automatic": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task { return g.fail(t, tk, "stalled") },
+			"asked for": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task {
+				tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, "stalled"
+				if err := g.r.stepUpBy(t.Context(), g.r.Cfg.Current(), tk, "smana", 77); err != nil {
+					t.Fatal(err)
+				}
+				return tk
+			},
+		} {
+			t.Run(tc.from+" with a required "+tc.requires+", "+how, func(t *testing.T) {
+				cf := ladderCfg()
+				cf.Repositories[0].Classes["review"] = config.Class{Live: true, Requires: []string{tc.requires}}
+				g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) {
+					tk.Status.Profile.Name = tc.from
+					tk.Status.Usage.CostMicroUSD = 100_000
+				})
+				if _, err := g.r.applyClassRequires(t.Context(), cf, tk, tk.Status.Profile, "review"); err != nil {
+					t.Fatal(err)
+				}
+				st := tk.Status
+				if err := g.c.Update(t.Context(), tk); err != nil {
+					t.Fatal(err)
+				}
+				tk.Status = st
+				tk = step(t, g, tk)
+				if tk.Status.Profile.Name != tc.to {
+					t.Fatalf("setup: %s/%s under %s", tk.Status.Phase, tk.Status.Reason, tk.Status.Profile.Name)
+				}
+				judged := tk.Spec.Loop != nil && tk.Spec.Loop.JudgeModel != ""
+				reviewed := slices.Contains(cf.Templates[tk.Spec.Template].Roles, "reviewer")
+				if tc.requires == "judge" && !judged || tc.requires == "review" && !reviewed {
+					t.Fatalf("the required %s is gone: template %s, loop %+v", tc.requires, tk.Spec.Template, tk.Spec.Loop)
+				}
+			})
+		}
+	}
+}
+
+// So does the scoper's pick, which rebuilds the spec the same way.
+func TestTheScopersPickKeepsTheStagesAPolicyRequired(t *testing.T) {
+	cf := ladderCfg()
+	g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) {
+		tk.Status.Profile.Name = config.WorkflowQuick
+		tk.Status.Profile.Requires = &v1alpha1.ClassRequiresStatus{By: "review", Stages: []string{"judge", "review"}}
+	})
+	if err := g.r.applyProfile(t.Context(), cf, tk, profileDecision{Name: config.WorkflowStandard, Source: "scoper"}); err != nil {
+		t.Fatal(err)
+	}
+	if tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "" || tk.Spec.Template != "pair" {
+		t.Fatalf("template %s, loop %+v", tk.Spec.Template, tk.Spec.Loop)
+	}
+}
+
+// A stage the workflow already ran is required all the same when the policy is matched late, from the plan or
+// from the diff: a step to a workflow without it brings it back.
+func TestAStepKeepsALateRequirementTheWorkflowAlreadyMet(t *testing.T) {
+	for name, late := range map[string]func(*rig, *v1alpha1.Task) error{
+		"the plan": func(g *rig, tk *v1alpha1.Task) error {
+			return g.r.applyLatePlanRequires(t.Context(), g.r.Cfg.Current(), tk, []string{"infrastructure/app.yaml"})
+		},
+		"the diff": func(g *rig, tk *v1alpha1.Task) error {
+			tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12, HeadSHA: head1}
+			g.f.SetFileStats(forge.FileStat{Path: "infrastructure/app.yaml", Additions: 2})
+			return g.r.applyLateDiffRequires(t.Context(), g.r.Cfg.Current(), tk)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cf := ladderCfg()
+			cf.Repositories[0].Classes["infra"] = config.Class{Live: true, AllowedFiles: []string{`^infrastructure/.*$`}, Requires: []string{"judge", "review"}}
+			g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) { tk.Status.Profile.Name = config.WorkflowCareful })
+			if !slices.Contains(cf.Templates[tk.Spec.Template].Roles, "reviewer") || tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "" {
+				t.Fatalf("setup: template %s, loop %+v", tk.Spec.Template, tk.Spec.Loop)
+			}
+			if err := late(g, tk); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.r.applyProfile(t.Context(), cf, tk, profileDecision{Name: config.WorkflowQuick, Source: "escalation"}); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(cf.Templates[tk.Spec.Template].Roles, "reviewer") || tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "" {
+				t.Fatalf("template %s, loop %+v, requires %+v: a required stage is gone", tk.Spec.Template, tk.Spec.Loop, tk.Status.Profile.Requires)
+			}
+		})
+	}
 }

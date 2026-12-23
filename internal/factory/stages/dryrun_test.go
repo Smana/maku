@@ -138,6 +138,21 @@ func TestADryRunDropsARemovedStagesCost(t *testing.T) {
 	}
 }
 
+// A judge's cost is a line of its own in the task's stages, and part of the implementer in a dry run.
+func TestADryRunKeepsTheJudgesCost(t *testing.T) {
+	cfg := dryRunTestConfig()
+	tasks := []v1alpha1.Task{endedTask("3buqdlot", time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC), "docs", "careful",
+		v1alpha1.StageRecord{Stage: "plan", Runs: 1, MicroUSD: 60_000},
+		v1alpha1.StageRecord{Stage: "implement", Runs: 1, MicroUSD: 390_000},
+		v1alpha1.StageRecord{Stage: "judge", MicroUSD: 10_000, Effect: "met_merged"},
+		v1alpha1.StageRecord{Stage: "review", Runs: 1, MicroUSD: 140_000},
+	)}
+	row := DryRun(cfg, config.WorkflowCareful, cfg.HarnessProfiles[config.WorkflowCareful], "acme/app", tasks, 20).Rows[0]
+	if row.EstimateUSD == nil || *row.EstimateUSD != 0.60 || row.CostUSD != 0.60 || slices.Contains(row.Ran, "judge") {
+		t.Fatalf("row = %+v, want the same workflow estimated at its own $0.60", row)
+	}
+}
+
 func TestADryRunSaysWhenItHasNoFigure(t *testing.T) {
 	cfg := dryRunTestConfig()
 	base := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)

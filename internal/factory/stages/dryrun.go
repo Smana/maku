@@ -61,7 +61,7 @@ func canonicalStageKey(name string) string {
 		return "plan"
 	case "tester", "tests":
 		return "tests"
-	case "implementer", "implement":
+	case "implementer", "implement", "judge": // the judge works inside the implementer's run, and has no stage of its own
 		return "implement"
 	case "reviewer", "review":
 		return "review"

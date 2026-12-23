@@ -100,6 +100,7 @@ func (r *Reconciler) proposeSplit(ctx context.Context, cfg *config.Config, t *v1
 	t.Status.Scope = &v1alpha1.ScopeStatus{State: "ready", Seq: seq}
 	t.Status.Split = &v1alpha1.SplitStatus{State: SplitProposed, Seq: seq, Of: int32(len(sp.Children))} //nolint:gosec // Validate bounds it to 2..5
 	r.noteStage(t, "plan", planEffect(nil, scopeForEffect(sc), false, true))
+	r.noteResult(t, "plan", ResultPassed, current(t).ID, "")
 	class, n, name := t.Spec.PredictedClass, t.Spec.Issue, t.Name
 	record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, "ready") })
 	record(ctx, func(ctx context.Context) {
@@ -495,6 +496,7 @@ func (r *Reconciler) receivedChild(ctx context.Context, cfg *config.Config, t *v
 	}
 	t.Status = status
 	t.Status.Classification = &v1alpha1.Classification{Tier: t.Spec.Budget.Tier, Classifier: "split", Fallback: "static"}
+	r.noteResult(t, "plan", ResultPassed, "", "") // the approved split's
 	recordConfig(cfg, t)
 	r.to(t, v1alpha1.PhaseTriaged, "")
 	return nil

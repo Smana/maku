@@ -206,6 +206,7 @@ func (r *Reconciler) recordExisting(ctx context.Context, cfg *config.Config, t *
 		Round: t.Status.ReviewRounds, Phase: x.Phase, Tokens: x.Tokens, StartSeq: x.StartSeq, HeadSHA: x.Head,
 		Started: &started, ChargedTo: x.ChargedTo, Provenance: v1alpha1.RunProvenance{ModelSource: r.modelSourceOf(cfg, t, x), Harness: x.Harness, Screenshots: x.Screenshots > 0},
 		Audited: x.Canary != "" && r.auditsRun(cfg, t, x.Role)}) // the claim says whether it started under audit
+	clearResult(t)
 	if overlapPending(t) && x.Role == "triager" {
 		t.Status.Overlap.ScoperRun = x.ID
 	}
@@ -562,6 +563,7 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	t.Status.Runs = append(t.Status.Runs, v1alpha1.RunRecord{ID: s.RunID, Role: s.Role, Persona: s.Persona, Trigger: trigger,
 		Round: t.Status.ReviewRounds, StartSeq: last, HeadSHA: s.Head, Started: &now, ChargedTo: s.ChargedTo,
 		Provenance: v1alpha1.RunProvenance{ModelSource: source, Harness: s.Harness, Screenshots: s.Screenshots > 0}, Audited: r.auditsRun(cfg, t, s.Role)})
+	clearResult(t)
 	t.Status.NextTrigger = ""
 	r.recordInputTrust(ctx, cfg, t, trigger) // hardening audit or enforce only (UH7)
 	r.to(t, phaseFor(s.Role), "")
@@ -1133,14 +1135,12 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 		case run.Phase == "Succeeded":
 			end = "finished"
 		}
-		record(ctx, func(ctx context.Context) { r.Metrics.LoopRun(ctx, t.Spec.PredictedClass, end) })
 		if t.Spec.Loop.JudgeModel != "" && r.Rooms != nil {
-			if v, jerr := r.lastJudgeVerdict(ctx, t); jerr == nil && v != "" {
-				if eff := judgeEffect(v, false); eff != "" {
-					r.noteStage(t, "judge", eff)
-				}
+			if err := r.noteJudgeResult(ctx, cfg, t, reason); err != nil {
+				return err // before the run is counted: the pass is retried
 			}
 		}
+		record(ctx, func(ctx context.Context) { r.Metrics.LoopRun(ctx, t.Spec.PredictedClass, end) })
 	}
 	if scoperRun(t) {
 		return r.scoped(ctx, cfg, t, run.Phase, reason)

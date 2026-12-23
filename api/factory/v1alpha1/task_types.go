@@ -911,9 +911,25 @@ type StageRecord struct {
 	// +kubebuilder:validation:MaxLength=32
 	// +optional
 	Effect string `json:"effect,omitempty"`
+	// Result is how the stage last ended, on a plan, tests, judge or review stage. The merge gate reads it for
+	// the stages a MergePolicy requires, and reads nothing else.
+	// +kubebuilder:validation:Enum=passed;failed;skipped
+	// +optional
+	Result string `json:"result,omitempty"`
+	// Run is the run that produced the result; empty when a person answered.
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Run string `json:"run,omitempty"`
+	// Commit is the head the result speaks about; empty for a plan, which has none.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	Commit string `json:"commit,omitempty"`
 	// +optional
 	Counted bool `json:"counted,omitempty"`
 }
+
+// ResultOnly reports that the record holds a result and no run of the task ran the stage, as an approved split's plan on a part.
+func (s StageRecord) ResultOnly() bool { return s.Runs == 0 && s.Effect == "" }
 
 // StatusComment is the durable identity, last successful body and activity of a task's issue status comment.
 type StatusComment struct {
@@ -1128,6 +1144,11 @@ type RunRecord struct {
 	// The run's cost in micro-dollars, cache reads at their own rate, as the meter priced it.
 	// +optional
 	CostMicroUSD int64 `json:"costMicroUSD,omitempty"`
+	// The completion judge's part of costMicroUSD, priced from the tokens the harness reported: a split
+	// for people, which no cap reads.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	JudgeMicroUSD int64 `json:"judgeMicroUSD,omitempty"`
 	// Why the meter could not price the run: its task is then held to TaskTokens.
 	// +kubebuilder:validation:Enum=unpriced;untyped
 	// +optional

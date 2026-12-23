@@ -137,6 +137,53 @@
           "quiet_worst": null
         }
       ],
+      "workflows": [
+        {
+          "workflow": "careful",
+          "tasks": 6,
+          "merged": 0,
+          "stepped_up": 0,
+          "stepped_up_merged": 0,
+          "priced": 1,
+          "at_least": 0,
+          "median_usd": null,
+          "runs_after_first": null
+        },
+        {
+          "workflow": "quick",
+          "tasks": 14,
+          "merged": 2,
+          "stepped_up": 0,
+          "stepped_up_merged": 0,
+          "priced": 6,
+          "at_least": 1,
+          "median_usd": null,
+          "runs_after_first": 0.1
+        },
+        {
+          "workflow": "standard",
+          "tasks": 145,
+          "merged": 87,
+          "stepped_up": 36,
+          "stepped_up_merged": 21,
+          "priced": 96,
+          "at_least": 14,
+          "median_usd": 0.98,
+          "runs_after_first": 1.5
+        },
+        {
+          "workflow": "thorough",
+          "tasks": 3,
+          "merged": 1,
+          "stepped_up": 0,
+          "stepped_up_merged": 0,
+          "priced": 2,
+          "at_least": 0,
+          "median_usd": null,
+          "runs_after_first": null
+        }
+      ],
+      "workflow_unknown": 143,
       "cost": {
         "tasks": 327,
         "unpriced": 216,

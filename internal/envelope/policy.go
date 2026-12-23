@@ -94,6 +94,9 @@ type ProfileFact struct {
 	// RequiredBy and RequiredStages name the merge class that added stages to the workflow (WR6).
 	RequiredBy     string   `json:"requiredBy,omitempty"`
 	RequiredStages []string `json:"requiredStages,omitempty"`
+	// StageResults is how each stage a merge policy may require last ended, by stage: a word of
+	// StageResultWords. A stage that has not ended is absent.
+	StageResults map[string]string `json:"stageResults,omitempty"`
 }
 
 // StepUpFact is the task's recorded or offered step-up projected into room facts (WR4).
@@ -117,7 +120,19 @@ var ProfileRefusalCodes = []string{"profile_unknown", "profile_not_offered", "no
 	"profile_no_tests_paths", "catalogue_unavailable",
 	"profile_not_allowed", "class_profile_fixed", "class_no_profiles", "profile_internal"}
 
+// ResultStages are the stages whose end is recorded, and StageResultWords how one ends: the Task CRD's
+// status.stages[].result enum.
+var (
+	ResultStages     = []string{"plan", "tests", "judge", "review"}
+	StageResultWords = []string{"passed", "failed", "skipped"}
+)
+
 func (p ProfileFact) validate() error {
+	for stage, result := range p.StageResults {
+		if !slices.Contains(ResultStages, stage) || !slices.Contains(StageResultWords, result) {
+			return errors.New("stageResults is " + strings.Join(ResultStages, ", ") + ", each " + strings.Join(StageResultWords, ", "))
+		}
+	}
 	switch {
 	case p.Name == "" || utf8.RuneCountInString(p.Name) > 63:
 		return errors.New("name is 1 to 63 characters")

@@ -141,12 +141,13 @@ func RoomTools(log Log, red Redactor, now func() time.Time) []Tool {
 			}},
 		{Name: "room_judge", Roles: []string{"implementer"}, Action: policy.Chat, HarnessOnly: true,
 			Description: "The harness's completion judge records its verdict on your finished conversation: met, not_yet or impossible, a reason and the evidence ids it cited. Only the harness's own client lists or may call it; it is never on the model's list.",
-			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["verdict","reason","evidence"],"properties":{"verdict":{"type":"string","enum":["met","not_yet","impossible"]},"reason":{"type":"string","minLength":1,"maxLength":1000},"evidence":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","minLength":1,"maxLength":200}}}}`),
+			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["verdict","reason","evidence"],"properties":{"verdict":{"type":"string","enum":["met","not_yet","impossible"]},"reason":{"type":"string","minLength":1,"maxLength":1000},"evidence":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","minLength":1,"maxLength":200}},"usage":{"type":"object","additionalProperties":false,"properties":{"model":{"type":"string","maxLength":128},"inputTokens":{"type":"integer","minimum":0},"cachedTokens":{"type":"integer","minimum":0},"outputTokens":{"type":"integer","minimum":0}}}}}`),
 			Call: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {
 				var a struct {
-					Verdict  string   `json:"verdict"`
-					Reason   string   `json:"reason"`
-					Evidence []string `json:"evidence"`
+					Verdict  string               `json:"verdict"`
+					Reason   string               `json:"reason"`
+					Evidence []string             `json:"evidence"`
+					Usage    *envelope.JudgeUsage `json:"usage"`
 				}
 				ok := mcpwire.DecodeArgs(args, &a) == nil && (a.Verdict == "met" || a.Verdict == "not_yet" || a.Verdict == "impossible") &&
 					text(a.Reason, 1000) && len(a.Evidence) >= 1 && len(a.Evidence) <= 20
@@ -156,8 +157,13 @@ func RoomTools(log Log, red Redactor, now func() time.Time) []Tool {
 				if !ok {
 					return nil, argError("verdict is met, not_yet or impossible; reason 1 to 1000 bytes; evidence 1 to 20 ids of one line each")
 				}
+				if a.Usage != nil {
+					if err := a.Usage.Validate(); err != nil {
+						return nil, argError(err.Error())
+					}
+				}
 				return appendAs(ctx, c, envelope.Message, envelope.MessagePayload{Kind: envelope.KindJudgeVerdict, Text: a.Reason,
-					Verdict: a.Verdict, Evidence: a.Evidence, Delivery: envelope.DeliveryNone})
+					Verdict: a.Verdict, Evidence: a.Evidence, JudgeUsage: a.Usage, Delivery: envelope.DeliveryNone})
 			}},
 		{Name: "room_checks", Roles: []string{"implementer"}, Action: policy.Chat, HarnessOnly: true,
 			Description: "The harness records a sandbox check run's structured result on the implementer's head alongside its one-line summary. Only the harness's own client lists or may call it; it is never on the model's list.",

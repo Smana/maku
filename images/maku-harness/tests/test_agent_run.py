@@ -472,6 +472,7 @@ class FakeMCP(http.server.BaseHTTPRequestHandler):
     calls = []
     tool = "room_progress"
     judge_tool = "room_judge"
+    judge_usage = True  # False: a broker from before room_judge took one
     timings_tool = "room_timings"
     limited = 0
     sse = False
@@ -512,6 +513,8 @@ class FakeMCP(http.server.BaseHTTPRequestHandler):
             if type(self).limited:
                 type(self).limited -= 1
                 result = {"isError": True, "content": [{"type": "text", "text": "rate_limited: one progress note a minute"}]}
+            elif not type(self).judge_usage and "usage" in body["params"]["arguments"]:
+                result = {"isError": True, "content": [{"type": "text", "text": 'bad_args: unknown field "usage"'}]}
             else:
                 result = {"content": [{"type": "text", "text": '{"seq":7}'}]}
         out = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result}).encode()
@@ -693,6 +696,19 @@ class ProgressNotesTest(unittest.TestCase):
         self.assertTrue(FakeMCP.harness and all(h == "1" for h in FakeMCP.harness), FakeMCP.harness)
         self.assertEqual(call["params"]["arguments"], {"verdict": "not_yet", "reason": "check:validate failed",
                                                        "evidence": ["check:validate", "diff"]})
+
+    def test_a_judge_verdict_carries_the_judges_tokens(self):
+        used = {"model": "glm-5.3-flash", "inputTokens": 9000, "cachedTokens": 0, "outputTokens": 200}
+        self.notes.judge("met", "ok", ["diff"], used)
+        self.assertEqual(FakeMCP.calls[-1]["params"]["arguments"]["usage"], used)
+
+    def test_an_older_broker_still_gets_the_verdict(self):
+        FakeMCP.judge_usage = False
+        self.addCleanup(setattr, FakeMCP, "judge_usage", True)
+        self.notes.judge("met", "ok", ["diff"], {"inputTokens": 9000})
+        calls = [c["params"]["arguments"] for c in FakeMCP.calls if c.get("method") == "tools/call"]
+        self.assertEqual(["usage" in c for c in calls], [True, False])
+        self.assertEqual(calls[-1], {"verdict": "met", "reason": "ok", "evidence": ["diff"]})
 
     def test_a_judge_verdict_is_best_effort_and_prefixed_names_are_found(self):
         FakeMCP.judge_tool = "room-broker_room_judge"

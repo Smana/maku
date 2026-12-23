@@ -294,12 +294,28 @@ func (r *Reconciler) lastJudgeVerdict(ctx context.Context, t *v1alpha1.Task) (st
 }
 
 func (r *Reconciler) lastJudgeMessage(ctx context.Context, t *v1alpha1.Task) (envelope.MessagePayload, bool, error) {
+	said, complete, err := r.judgeMessages(ctx, t)
+	if err != nil || !complete || len(said) == 0 {
+		return envelope.MessagePayload{}, false, err
+	}
+	return said[len(said)-1].MessagePayload, true, nil
+}
+
+// judgeMessage is one verdict of the completion judge, with the run it judged.
+type judgeMessage struct {
+	run string
+	envelope.MessagePayload
+}
+
+// judgeMessages are the completion judge's verdicts, oldest first, across t's newest implementer run and the runs
+// it resumed. complete is false when the room's log was not read to its end: a newer verdict may exist.
+func (r *Reconciler) judgeMessages(ctx context.Context, t *v1alpha1.Task) (said []judgeMessage, complete bool, err error) {
 	i := len(t.Status.Runs) - 1
 	for i >= 0 && t.Status.Runs[i].Role != "implementer" {
 		i--
 	}
 	if i < 0 {
-		return envelope.MessagePayload{}, false, nil
+		return nil, true, nil
 	}
 	chain := map[string]bool{t.Status.Runs[i].ID: true}
 	for i > 0 && t.Status.Runs[i].Trigger == "resume" {
@@ -310,14 +326,11 @@ func (r *Reconciler) lastJudgeMessage(ctx context.Context, t *v1alpha1.Task) (en
 		return chain[e.RunID] && e.Origin == envelope.OriginClient && e.Actor.Kind == envelope.ActorAgent &&
 			e.Actor.ID == "agent:"+e.RunID && e.Type == envelope.Message
 	})
-	if err != nil || !complete {
-		return envelope.MessagePayload{}, false, err
-	}
-	for j := len(evs) - 1; j >= 0; j-- {
+	for _, e := range evs {
 		var p envelope.MessagePayload
-		if json.Unmarshal(evs[j].Payload, &p) == nil && p.Kind == envelope.KindJudgeVerdict {
-			return p, true, nil
+		if json.Unmarshal(e.Payload, &p) == nil && p.Kind == envelope.KindJudgeVerdict {
+			said = append(said, judgeMessage{e.RunID, p})
 		}
 	}
-	return envelope.MessagePayload{}, false, nil
+	return said, complete, err
 }

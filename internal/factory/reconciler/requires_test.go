@@ -219,7 +219,6 @@ func TestLateDiffRequiresByPosition(t *testing.T) {
 		withTests    bool
 		wantUnmet    []string
 		wantTemplate string
-		wantJudge    bool
 		wantNextRole string
 		wantNarrate  string
 	}{
@@ -243,13 +242,13 @@ func TestLateDiffRequiresByPosition(t *testing.T) {
 			wantNarrate:  "required_stage_missing",
 		},
 		{
-			name:         "late review and judge are still added in place",
+			name:         "late review is still added in place, a late judge is unmet",
 			requires:     []string{"review", "judge"},
 			workflow:     config.WorkflowQuick,
-			wantUnmet:    nil,
+			wantUnmet:    []string{"judge"},
 			wantTemplate: "pair",
-			wantJudge:    true,
 			wantNextRole: "reviewer",
+			wantNarrate:  "required_stage_missing",
 		},
 	}
 
@@ -289,9 +288,6 @@ func TestLateDiffRequiresByPosition(t *testing.T) {
 			}
 			if tk.Spec.Template != tc.wantTemplate {
 				t.Errorf("Template = %q, want %q", tk.Spec.Template, tc.wantTemplate)
-			}
-			if tc.wantJudge && (tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel == "") {
-				t.Errorf("expected JudgeModel set, got %+v", tk.Spec.Loop)
 			}
 			if g.runs.specs[rid(1)].Role != tc.wantNextRole {
 				t.Errorf("next run role = %q, want %q", g.runs.specs[rid(1)].Role, tc.wantNextRole)

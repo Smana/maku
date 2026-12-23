@@ -3069,6 +3069,13 @@ spec:
                       maxLength: 8
                       pattern: ^[a-z2-7]{8}$
                       type: string
+                    judgeMicroUSD:
+                      description: |-
+                        The completion judge's part of costMicroUSD, priced from the tokens the harness reported: a split
+                        for people, which no cap reads.
+                      format: int64
+                      minimum: 0
+                      type: integer
                     persona:
                       description: |-
                         Persona is the run's human-facing role when it differs from Role (e.g. scoper on a triager run,
@@ -3359,6 +3366,11 @@ spec:
                   description: StageRecord is one stage's runs, spend, and effect
                     on a Task (WR5).
                   properties:
+                    commit:
+                      description: Commit is the head the result speaks about; empty
+                        for a plan, which has none.
+                      maxLength: 64
+                      type: string
                     counted:
                       type: boolean
                     effect:
@@ -3370,6 +3382,20 @@ spec:
                       format: int64
                       minimum: 0
                       type: integer
+                    result:
+                      description: |-
+                        Result is how the stage last ended, on a plan, tests, judge or review stage. The merge gate reads it for
+                        the stages a MergePolicy requires, and reads nothing else.
+                      enum:
+                      - passed
+                      - failed
+                      - skipped
+                      type: string
+                    run:
+                      description: Run is the run that produced the result; empty
+                        when a person answered.
+                      maxLength: 253
+                      type: string
                     runs:
                       format: int32
                       minimum: 0
