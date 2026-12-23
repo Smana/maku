@@ -339,7 +339,7 @@ func TestNoProofNoRecord(t *testing.T) {
 	}{
 		"shadow":                  {func(*rig) {}, "shadow:shadow_would_arm files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=ok evidence=ok paused=false capped=false resolved=576d94a9c472 signal=semver-patch:ok reviewer=none", "1 of 3 files, 2 of 10 lines"},
 		"live":                    {liveClass, "arm:armed files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=ok evidence=ok paused=false capped=false resolved=576d94a9c472 signal=semver-patch:ok reviewer=none", "1 of 3 files, 2 of 10 lines"},
-		"refused by a condition":  {func(g *rig) { g.setStatus(30, ageCheck, "FAILURE", bot) }, "human:release_age_red files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=release_age_red evidence=ok paused=- capped=- resolved=576d94a9c472 reviewer=none", ""},
+		"refused by a condition":  {func(g *rig) { g.setStatus(30, ageCheck, "FAILURE", bot) }, "human:release_age_red files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=release_age_red evidence=ok paused=- capped=- resolved=576d94a9c472 reviewer=none", "1 of 3 files, 2 of 10 lines"},
 		"refused before the diff": {func(g *rig) { g.setHeadRef(30, "feature/x") }, "human:branch_not_allowed files=-/3 lines=-/10 shape=- holdout=- oracle=- age=- evidence=- paused=- capped=- resolved=576d94a9c472 reviewer=none", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -455,6 +455,59 @@ func TestAnUnreadProofIsLogged(t *testing.T) {
 			g.reconcile(t, adoptTask, 1)
 			if !strings.Contains(buf.String(), "job=4242") || !strings.Contains(buf.String(), "err=") {
 				t.Fatalf("not logged:\n%s", buf.String())
+			}
+		})
+	}
+}
+
+// A read that keeps failing, a missing permission for one, is retried only as long as a check is
+// waited for: then the pull request is handed off, in fixed words.
+func TestAProofThatStaysUnreadableIsHandedOff(t *testing.T) {
+	const refused = "403 Resource not accessible by integration"
+	for name, c := range map[string]struct {
+		live         bool
+		bound, green time.Duration
+		handOff      bool
+	}{
+		"live, past the bound":     {true, time.Hour, 2 * time.Hour, true},
+		"live, before it":          {true, time.Hour, 59 * time.Minute, false},
+		"live, no bound":           {true, 0, 48 * time.Hour, false},
+		"shadow, past its limit":   {false, 24 * time.Hour, shadowWaitMax, true},
+		"shadow, before its limit": {false, 24 * time.Hour, shadowWaitMax - time.Minute, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := proofRig(t)
+			rc := &g.r.Cfg.Current().Repositories[0]
+			cl := rc.Classes["deps-patch"]
+			cl.Live, cl.Shadow = c.live, !c.live
+			rc.Classes["deps-patch"] = cl
+			rc.Merge.AwaitingCIFor = &config.Duration{Duration: c.bound}
+			checks, _ := g.f.PullRequestChecks(t.Context(), 30)
+			for i := range checks.Runs {
+				checks.Runs[i].CompletedAt = now.Add(-c.green)
+			}
+			g.f.SetChecks(30, checks)
+			g.setPhaseSince(t, adoptTask, now.Add(-c.green))
+			outage := errors.New(refused)
+			g.f.FailProofReads(outage)
+			req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "agent-system", Name: adoptTask}}
+			_, err := g.r.Reconcile(t.Context(), req)
+			if !c.handOff {
+				if !errors.Is(err, outage) || len(g.f.Comments(30)) != 0 {
+					t.Fatalf("not retried: %v %v", err, g.f.Comments(30))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			tk := g.reconcile(t, adoptTask, 0)
+			said := strings.Join(g.f.Comments(30), "\n")
+			if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != "proof_unreadable" || len(g.f.Armed()) != 0 {
+				t.Fatalf("%s %q %v", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
+			}
+			if !strings.Contains(said, "actions: read") || strings.Contains(said, "not accessible") {
+				t.Fatalf("the comment:\n%s", said)
 			}
 		})
 	}

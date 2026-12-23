@@ -41,6 +41,8 @@ type ProofRead struct {
 	// Recorded is a replay's: the record's proof= in place of a read, since the artifact expires.
 	// It says what the render showed under the policy of that day, whatever allow says now.
 	Recorded string
+	// Failed is a read that kept failing for as long as a check is waited for.
+	Failed bool `json:",omitempty"`
 }
 
 // own is checks without the runs of forks.
@@ -61,6 +63,7 @@ var (
 	causeBranch   = proofCause{reasonProofRed, "the rendered proof ran on another branch than the pull request's"}
 	causeUnread   = proofCause{reasonProofUnreadable, "the rendered proof was not read for this policy"}
 	causeGone     = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: the job or its report is gone, no runner of this repository ran it, or its artifact cannot be opened"}
+	causeFailed   = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: GitHub kept refusing the read, likely because the merger App lacks the actions: read permission"}
 	causeInvalid  = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: its report is not valid for this commit"}
 )
 
@@ -119,6 +122,9 @@ func judgeProof(p *config.Proof, in ArmInputs) (proofCause, bool) {
 		}
 		return proofCause{reason: rec}, false
 	}
+	if in.Proof.Failed { // nothing was read, the forks' runs included
+		return causeFailed, false
+	}
 	if red, wait := checksPassed([]string{p.Check}, in.Proof.own(in.Checks)); red {
 		return causeCheck, false
 	} else if wait {
@@ -139,6 +145,16 @@ func (p gatePolicy) proofClass(rc *config.Repository, class string) *config.Proo
 		return p.snap.Classes[class].Class.Proof
 	}
 	return gateOf(rc, class).Proof
+}
+
+// proofWaitOver is whether a proof whose read fails has been retried as long as its check would be
+// waited for: a shadow policy's half hour (MS6), else merge.awaitingCIFor.
+func (r *Reconciler) proofWaitOver(cfg *config.Config, t *v1alpha1.Task, policy gatePolicy, shadowOver bool) bool {
+	if shadowOver && !policy.class(r.repo(cfg, t), t.Spec.PredictedClass).Live {
+		return true
+	}
+	b := r.repo(cfg, t).Merge.AwaitingCIBound()
+	return b > 0 && t.Status.PhaseSince != nil && r.Now().Sub(t.Status.PhaseSince.Time) >= b
 }
 
 // readProof reads p's proof on pr's head: the run behind each check of the name, forks' left out,

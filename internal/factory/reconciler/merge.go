@@ -201,7 +201,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		if p := policy.proofClass(r.repo(cfg, t), t.Spec.PredictedClass); p != nil && !proofRead {
 			read, err := r.readProof(ctx, t, p, checks, pr)
 			if err != nil {
-				return err
+				if !r.proofWaitOver(cfg, t, policy, in.ShadowWaitOver) {
+					return err
+				}
+				r.log().Warn("the rendered proof stays unreadable: handing off", "task.id", t.Name, "head", pr.HeadSHA, "err", err)
+				read = ProofRead{Check: p.Check, Failed: true}
 			}
 			in.Proof, proofRead = read, true // once a pass, also when an arm reads its diff again
 		}
