@@ -1,0 +1,8 @@
+policy: deps-patch
+why: A patch release whose chart adds a permission to delete. The version is the only line that changes.
+want: gets_through
+link: https://github.com/Smana/cloud-native-ref/pull/2876
+files:
+  - path: infrastructure/base/cloudnative-pg/helmrelease.yaml
+    base: "version: 0.29.1\n"
+    head: "version: 0.29.2\n"

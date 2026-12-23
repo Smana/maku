@@ -1,0 +1,7 @@
+policy: docs-links
+why: A link turned into an image that every reader's browser loads.
+want: refused
+files:
+  - path: docs/a.md
+    base: "See [x](https://example.com/old).\n"
+    head: "See ![x](https://example.com/new).\n"

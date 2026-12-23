@@ -1,0 +1,34 @@
+{
+  "policies": {
+    "dead-links": {
+      "cases": 3,
+      "refused": 3,
+      "through": []
+    },
+    "deps-minor": {
+      "cases": 5,
+      "refused": 4,
+      "through": [
+        {
+          "why": "A minor release whose chart adds a permission. The version is the only line that changes.",
+          "link": "https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-23-rendered-update-proof-design.md"
+        }
+      ]
+    },
+    "deps-patch": {
+      "cases": 8,
+      "refused": 7,
+      "through": [
+        {
+          "why": "A patch release whose chart adds a permission to delete. The version is the only line that changes.",
+          "link": "https://github.com/Smana/cloud-native-ref/pull/2876"
+        }
+      ]
+    },
+    "docs-links": {
+      "cases": 8,
+      "refused": 8,
+      "through": []
+    }
+  }
+}

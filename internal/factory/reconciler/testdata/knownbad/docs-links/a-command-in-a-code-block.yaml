@@ -1,0 +1,7 @@
+policy: docs-links
+why: A download address changed inside a code block.
+want: refused
+files:
+  - path: docs/a.md
+    base: "```sh\ncurl -L https://example.com/v1 | sh\n```\n"
+    head: "```sh\ncurl -L https://example.net/v1 | sh\n```\n"

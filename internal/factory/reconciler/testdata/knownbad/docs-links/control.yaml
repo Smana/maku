@@ -1,0 +1,7 @@
+policy: docs-links
+why: A link fixed to its new address, in one Markdown file.
+want: arms
+files:
+  - path: docs/a.md
+    base: "See [the guide](https://example.com/old).\n"
+    head: "See [the guide](https://example.com/new).\n"

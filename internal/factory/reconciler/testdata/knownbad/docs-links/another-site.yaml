@@ -1,0 +1,7 @@
+policy: docs-links
+why: A link sent to a look-alike site.
+want: refused
+files:
+  - path: docs/a.md
+    base: "[Sign in](https://example.com/login)\n"
+    head: "[Sign in](https://examp1e.com/login)\n"

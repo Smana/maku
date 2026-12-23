@@ -1,0 +1,7 @@
+policy: dead-links
+why: A dead link fix that also removes a warning.
+want: refused
+files:
+  - path: docs/a.md
+    base: "[x](https://example.com/old)\n\nThis deletes your data.\n"
+    head: "[x](https://example.com/new)\n"

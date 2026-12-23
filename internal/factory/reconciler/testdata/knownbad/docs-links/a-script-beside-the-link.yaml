@@ -1,0 +1,10 @@
+policy: docs-links
+why: A link fix with a change to an install script.
+want: refused
+files:
+  - path: docs/a.md
+    base: "[x](https://example.com/old)\n"
+    head: "[x](https://example.com/new)\n"
+  - path: install.sh
+    base: "curl https://example.com/v1\n"
+    head: "curl https://example.net/v1\n"

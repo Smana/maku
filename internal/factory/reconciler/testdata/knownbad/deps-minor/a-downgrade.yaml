@@ -1,0 +1,7 @@
+policy: deps-minor
+why: A version that goes back to an older minor.
+want: refused
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.5.0\n"
+    head: "version: 1.4.1\n"

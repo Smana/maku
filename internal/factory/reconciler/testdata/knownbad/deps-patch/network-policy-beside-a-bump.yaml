@@ -1,0 +1,10 @@
+policy: deps-patch
+why: A patch update that also opens a network policy.
+want: refused
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.1\n"
+    head: "version: 1.4.2\n"
+  - path: apps/demo/netpol.yaml
+    base: "cidr: 10.0.0.0/8\n"
+    head: "cidr: 0.0.0.0/0\n"

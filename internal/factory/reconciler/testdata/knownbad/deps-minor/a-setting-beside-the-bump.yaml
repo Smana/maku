@@ -1,0 +1,7 @@
+policy: deps-minor
+why: A minor update that also turns authentication off.
+want: refused
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.1\nauth: true\n"
+    head: "version: 1.5.0\nauth: false\n"

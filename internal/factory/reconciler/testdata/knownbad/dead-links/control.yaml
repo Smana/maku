@@ -1,0 +1,7 @@
+policy: dead-links
+why: A dead link replaced, in one Markdown file.
+want: arms
+files:
+  - path: docs/a.md
+    base: "See [the guide](https://example.com/old).\n"
+    head: "See [the guide](https://example.com/new).\n"

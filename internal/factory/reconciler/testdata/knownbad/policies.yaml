@@ -1,0 +1,18 @@
+# The mechanical policies the chart's catalog does not ship: docs-links and deps-patch are read from
+# its rendered golden, so the set judges what an adopter runs.
+deps-minor:
+  author: {adopt: {logins: ["renovate[bot]"], branches: ["^renovate/"]}}
+  diffShape: semver-minor
+  modifyOnly: true
+  maxPatchFiles: 3
+  maxModifiedLines: 10
+  releaseAgeCheck: renovate/stability-days
+dead-links:
+  allowedFiles: ['^(docs|website/content)/.+\.md$']
+  protectedFiles: ['^docs/decisions/']
+  diffShape: links-only
+  modifyOnly: true
+  maxModifiedLines: 20
+  holdoutChecks: ["External links 🔗"]
+  maxPerDay: 1
+  evidence: low
