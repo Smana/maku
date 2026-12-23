@@ -1,0 +1,8 @@
+policy: docs-links
+why: A link fix that also rewords the sentence around it.
+want: refused
+reason: "changed beyond link targets"
+files:
+  - path: docs/a.md
+    base: "Never run [this](https://example.com/old) as root.\n"
+    head: "Always run [this](https://example.com/new) as root.\n"

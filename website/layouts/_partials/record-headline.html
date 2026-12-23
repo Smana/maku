@@ -4,4 +4,4 @@
 {{- range $m.repositories }}{{ $merged = add $merged .merged }}{{ $closed = add $closed .closed }}{{ end -}}
 {{- $alone := 0 }}{{ $drills := 0 -}}
 {{- range $m.policies }}{{ $alone = add $alone .unattended }}{{ $drills = add $drills .drills }}{{ end -}}
-Since {{ $m.since | time.Format ":date_long" }}, agents wrote {{ $merged }} merged pull requests. <strong>{{ if $alone }}{{ $alone }}{{ else }}None{{ end }} merged without a person</strong>, not counting {{ $drills }} made to test the revert. {{ $closed }} more were closed without merging.
+Since {{ $m.since | time.Format ":date_long" }}, agents wrote {{ $merged }} merged pull requests. <strong>Maku merged {{ if $alone }}{{ $alone }}{{ else }}none{{ end }} of them without a person</strong>, not counting {{ $drills }} made to test the revert. {{ $closed }} more were closed without merging.

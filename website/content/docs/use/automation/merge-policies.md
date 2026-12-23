@@ -38,7 +38,7 @@ Policies are managed as code — either in your cluster's `Repository` / `MergeP
 
 A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, editing by hand demotes it at once; promote it instead ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
-1. **Check evidence on the Policies page.** A policy is eligible with enough **agreed** shadow decisions (pull requests the gate would have merged that a maintainer merged unchanged at the same head) and the repository has passed a rollback drill.
+1. **Check evidence on the Policies page.** A policy is eligible with enough [**agreed**](#holds-agreed-signal-checked) shadow decisions and the repository has passed a rollback drill.
 2. **Use Promote to live.** When eligible, the **Policies** page offers **Promote to live**, opening the one-line PR on the repository when its own file holds the policies, else on its manifest (`Factory.spec.gitops`).
 3. **Review and merge the pull request.** Nothing merges a promotion automatically. Once merged, unattended merges under that policy are guarded by the daily cap, required CI checks, the post-merge monitor, and the regression breaker.
 
@@ -60,7 +60,7 @@ pages, in `maku policy` and in the comments names who judged it: a signal, a mai
 | **correctness signal** | Something independent of the author that checks what the change means, from the closed list below | A green check | `signal=` |
 | **signal-checked** | A decision a correctness signal judged, and passed | Proven correct | `signal=<kind>:ok` |
 | **unchecked** | A decision nothing judged for meaning. Also a policy with no correctness signal | Wrong | `signal=none` |
-| **agreed** | A maintainer merged a shadow decision unchanged, at the judged head | The maintainer read every line | `clean`, `mergedUnchanged` |
+| **agreed** | A maintainer merged a shadow decision unchanged, at the judged head, or approved that exact commit before Maku or a bot merged it | The maintainer read every line | `clean`, `mergedUnchanged` |
 | **quiet** | The monitor's window ended with no revert, no regression, no follow-up | Right | `verdict=healthy` |
 | **regression** | A monitor signal turned bad inside the window | Every bad merge | `verdict=regression` |
 | **wrong call** | A merge under a policy later found wrong | A drill | `bad` |

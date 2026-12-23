@@ -6,13 +6,29 @@ A null figure prints as "not measured", never as 0. */ -}}
 <p>{{ partial "record-headline.html" .Page }}</p>
 {{- else if eq $part "policies" -}}
 <div class="maku-table" role="region" aria-label="Merge decisions by type of change" tabindex="0">
-<table class="maku-record">
-<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">Merged alone</th><th scope="col">Of those, reverted</th><th scope="col">In shadow: merged as judged</th><th scope="col">In shadow: changed first</th><th scope="col">In shadow: merged by a bot</th><th scope="col">Drills</th></tr></thead>
+<table class="maku-record maku-record-rates">
+<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">People agreed with Maku</th><th scope="col">Merged without a person, and stayed quiet</th><th scope="col">Known-bad changes refused</th><th scope="col">Drills</th></tr></thead>
 <tbody>
 {{- range $m.policies }}
-<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ .unattended }}</td><td>{{ .reverted }}</td><td>{{ .agreed }}</td><td>{{ .changed }}</td><td>{{ .by_bot }}</td><td>{{ .drills }}</td></tr>
+<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ partial "record-rate.html" (dict "right" .agreed "wrong" .changed "worst" .agreed_worst) }}</td><td>{{ if or .quiet .bad }}{{ partial "record-rate.html" (dict "right" .quiet "wrong" .bad "worst" .quiet_worst) }}{{ with .waiting }}<br>{{ . }} more waiting for a verdict{{ end }}{{ else if .waiting }}{{ .waiting }} waiting for a verdict{{ else }}none yet{{ end }}</td><td>{{ with index (index hugo.Data "known-bad").policies .policy }}{{ .refused }} of {{ .cases }}{{ with .through }}<br>{{ len . }} got through, see below{{ end }}{{ else }}not tested{{ end }}</td><td>{{ .drills }}</td></tr>
 {{- end }}
 </tbody></table></div>
+{{- $types := slice }}{{ range $m.policies }}{{ $types = $types | append .policy }}{{ end }}
+{{- $through := slice }}
+{{- range $type, $set := (index hugo.Data "known-bad").policies }}{{ if in $types $type }}{{ range $set.through }}{{ $through = $through | append (dict "type" $type "link" .link "why" .why) }}{{ end }}{{ end }}{{ end }}
+{{- with $through }}
+<p>Known-bad changes that get through the gate today:</p>
+<ul>
+{{- range . }}
+<li><code>{{ .type }}</code>: <a href="{{ .link }}">{{ .why }}</a></li>
+{{- end }}
+</ul>
+{{- end }}
+{{- $known := 0 }}{{ $waiting := 0 }}
+{{- range $m.policies }}{{ $known = add $known .quiet .bad }}{{ $waiting = add $waiting .waiting }}{{ end }}
+{{- if $waiting }}
+<p><strong>{{ if $known }}{{ $waiting }} of the {{ add $known $waiting }} merges made without a person are still waiting for a verdict.{{ else }}None of the {{ $waiting }} merges made without a person has a verdict yet.{{ end }}</strong> Waiting is not quiet: any of them may still prove wrong.</p>
+{{- end }}
 {{- else if eq $part "repositories" -}}
 <div class="maku-table" role="region" aria-label="Pull requests by repository" tabindex="0">
 <table class="maku-record">
@@ -34,7 +50,7 @@ A null figure prints as "not measured", never as 0. */ -}}
 {{- with after 1 hugo.Data.record.months }}
 <ul>
 {{- range . }}{{ $n := 0 }}{{ range .repositories }}{{ $n = add $n .merged }}{{ end }}{{ $a := 0 }}{{ $r := 0 }}{{ range .policies }}{{ $a = add $a .unattended }}{{ $r = add $r .reverted }}{{ end }}
-<li>{{ .month }}: {{ $n }} merged, {{ $a }} without a person, {{ $r }} of those reverted.</li>
+<li>{{ .month }}: {{ $n }} merged, {{ $a }} of them by Maku without a person, {{ $r }} of those reverted.</li>
 {{- end }}
 </ul>
 {{- else }}<p>This is the first month.</p>{{ end -}}

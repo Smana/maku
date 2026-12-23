@@ -50,6 +50,15 @@ type PR struct {
 	MergedAt       time.Time `json:"mergedAt"`
 	Labels         []Label   `json:"labels"`
 	Comments       []Comment `json:"comments"`
+	// Approvals are the approving reviews, each on the commit it approved.
+	Approvals []Approval `json:"approvals,omitempty"`
+}
+
+// Approval is one approving review of a pull request.
+type Approval struct {
+	Login       string    `json:"login"`
+	Commit      string    `json:"commit"`
+	SubmittedAt time.Time `json:"submittedAt"`
 }
 
 // Revert is a pull request titled "Revert", any state: GitHub's revert body or the merger's
@@ -66,6 +75,9 @@ type Revert struct {
 type Logins struct {
 	Factory, Merger string
 	Maintainers     []string
+	// Bots are the logins an adopted class adopts (Renovate): a merge one of them makes itself is
+	// nobody's decision, unless a maintainer had approved it.
+	Bots []string
 }
 
 // login is the script's: lowercased, without app/ or [bot].
@@ -83,6 +95,7 @@ const (
 	labelDrill       = "factory/drill"
 	labelRevertOf    = "factory/revert-of:#"
 	labelRegression  = "factory/monitor:regression"
+	labelApproved    = "factory/approved-merge"
 	stateClosed      = "CLOSED"
 	stateMerged      = "MERGED"
 	verdictHealthy   = "healthy"
@@ -91,8 +104,10 @@ const (
 
 var (
 	wouldArm = regexp.MustCompile(`event=would-arm-[0-9]+ head=([0-9a-f]+)`)
-	monitor  = regexp.MustCompile(`event=monitor-[0-9]+ verdict=([a-z]+)`)
-	record   = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) files=([0-9]+|-)/([0-9]+) lines=([0-9]+|-)/([0-9]+) .*reviewer=([^ ]+) -->`)
+	// readyRecord is a decision record that merges or would have merged, and the commit it judged.
+	readyRecord = regexp.MustCompile(`agent-factory-decision head=([0-9a-f]+) class=[a-z0-9-]+ decision=(?:shadow:shadow_would_arm|arm:armed)`)
+	monitor     = regexp.MustCompile(`event=monitor-[0-9]+ verdict=([a-z]+)`)
+	record      = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) files=([0-9]+|-)/([0-9]+) lines=([0-9]+|-)/([0-9]+) .*reviewer=([^ ]+) -->`)
 )
 
 // targets are the pull requests r reverts.
@@ -166,12 +181,14 @@ type classRecord struct {
 	match   []string
 }
 
-// newestRecord is the newest record for class, wherever it sits in a comment's per-policy lines.
+// newestRecord is the newest record for class in which the gate judged, wherever it sits in a
+// comment's per-policy lines. A maintainer_approved record (arm: or human:) says a person decided,
+// not the gate, so it hides no earlier one.
 func newestRecord(p PR, class, factory string) *classRecord {
 	comments := own(p, factory, record)
 	for i := len(comments) - 1; i >= 0; i-- {
 		for _, m := range record.FindAllStringSubmatch(comments[i].Body, -1) {
-			if m[2] == class {
+			if m[2] == class && m[4] != "maintainer_approved" {
 				return &classRecord{comment: comments[i], marker: m[0], match: m}
 			}
 		}
@@ -208,7 +225,8 @@ type ShadowTally struct {
 	AutoMerged      int        `json:"autoMerged"`
 	Drill           int        `json:"drill"`
 	Reviewers       []Reviewer `json:"reviewers"`
-	// Refused and RefusedMergedUnchanged are --strictness: the newest decisions a class row refused,
+	// Refused and RefusedMergedUnchanged are --strictness: the newest decisions a class row refused
+	// (approval records skipped, as newestRecord does),
 	// and those a human then merged unchanged at that head (the gate's too-strict side).
 	Refused                int `json:"refused"`
 	RefusedMergedUnchanged int `json:"refusedMergedUnchanged"`
@@ -291,6 +309,54 @@ func maintainerMerge(p PR, l Logins) bool {
 	return slices.ContainsFunc(l.Maintainers, func(m string) bool { return strings.EqualFold(p.MergedBy.Login, m) })
 }
 
+// approvedMerge: the merger made p's merge on a maintainer's approval (maintainerApproved) and
+// labelled it so.
+func approvedMerge(p PR, l Logins) bool {
+	return p.MergedBy != nil && login(p.MergedBy.Login) == login(l.Merger) && p.labelled(labelApproved) && maintainerApproved(p, l)
+}
+
+// maintainerApproved: a maintainer approved the very commit merged, before the merge. An approval of
+// an earlier commit is not one, nor is one given after: nobody judged this head when it merged.
+func maintainerApproved(p PR, l Logins) bool {
+	return slices.ContainsFunc(p.Approvals, func(a Approval) bool {
+		return a.Commit == p.HeadRefOid && !a.SubmittedAt.IsZero() && !a.SubmittedAt.After(p.MergedAt) &&
+			slices.ContainsFunc(l.Maintainers, func(m string) bool { return strings.EqualFold(a.Login, m) })
+	})
+}
+
+// unattended: nobody decided p's merge. The merger made it with no maintainer's approval, or an
+// adopted author merged its own pull request, with no maintainer's approval, at a commit the gate
+// would have merged. Merged at another commit, it says nothing about the gate.
+func unattended(p PR, l Logins) bool {
+	if p.MergedBy == nil || p.labelled(labelApproved) {
+		return false
+	}
+	if login(p.MergedBy.Login) == login(l.Merger) {
+		return !maintainerApproved(p, l)
+	}
+	return botMerged(p, l) && judgedReady(p, l) && !maintainerApproved(p, l)
+}
+
+// botMerged: an adopted author merged its own pull request.
+func botMerged(p PR, l Logins) bool {
+	return p.MergedBy != nil && slices.ContainsFunc(l.Bots, func(b string) bool { return login(p.MergedBy.Login) == login(b) })
+}
+
+// judgedReady: the gate would have merged p at the very commit merged, by a decision record or by a
+// would-arm comment from before the records.
+func judgedReady(p PR, l Logins) bool {
+	for _, re := range []*regexp.Regexp{readyRecord, wouldArm} {
+		for _, c := range own(p, l.Factory, re) {
+			for _, m := range re.FindAllStringSubmatch(c.Body, -1) {
+				if m[1] == p.HeadRefOid {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version policyVersion) ShadowTally {
 	rev, drilled := reverted(reverts, repo, false), reverted(reverts, repo, true)
 	var t ShadowTally
@@ -328,8 +394,10 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		if p.MergedBy != nil {
 			by = login(p.MergedBy.Login)
 		}
-		auto := by == login(l.Merger)
-		if !auto && l.Maintainers != nil && !maintainerMerge(p, l) {
+		auto := by == login(l.Merger) && !approvedMerge(p, l)
+		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
+		approvedBot := botMerged(p, l) && maintainerApproved(p, l) && p.HeadRefOid == head
+		if by != login(l.Merger) && l.Maintainers != nil && !maintainerMerge(p, l) && !approvedBot {
 			continue
 		}
 		t.Judged = append(t.Judged, p.Number)
@@ -395,7 +463,8 @@ var strictRows = []string{"patch_too_large", "file_not_allowed", "file_protected
 
 var handOff = regexp.MustCompile(`event=human-([a-z_]+)-[0-9]+`)
 
-// strictness counts p as --strictness does: its newest factory decision record, when it is
+// strictness counts p as --strictness does: its newest factory decision record, maintainer_approved
+// ones skipped (a person decided there, not the gate; the script's --replay skips them too), when it is
 // class's, refused by a class row (a hand-off takes the reason its event names).
 func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 	r := newestRecord(p, class, l.Factory)
@@ -429,9 +498,37 @@ type OutcomeTally struct {
 	FollowUp     int `json:"followUp"`
 	Regression   int `json:"regression"`
 	Drill        int `json:"drill"`
+	// Unattended is the share of these merges that nobody decided, drills apart.
+	Unattended Unattended `json:"unattended"`
 	// Numbers and Drilled are the merges' numbers, for the drill check.
 	Numbers []int `json:"-"`
 	Drilled []int `json:"-"`
+	// Silent are the mature merges with no verdict comment, not reverted and not drilled: no watch
+	// finished, and the reconciler recovers their verdict from GitHub. A follow-up or regression label
+	// keeps a merge here: it is bad already and still owed its comment. An adopted author's merge of a
+	// commit the gate never judged is not the class's, so it is not one.
+	Silent []SilentMerge `json:"-"`
+}
+
+// Unattended is what became of the merges nobody decided: Quiet and Bad are mature, Waiting are
+// immature, or mature without a verdict that says either.
+type Unattended struct {
+	Quiet   int `json:"quiet"`
+	Bad     int `json:"bad"`
+	Waiting int `json:"waiting"`
+}
+
+// SilentMerge is a merge whose monitor verdict is missing.
+type SilentMerge struct {
+	Number         int
+	MergeCommitOid string
+	MergedAt       time.Time
+	// Regressed: it carries the regression label already, so its verdict can be no other.
+	Regressed bool
+	// Followed: a later pull request is labelled its follow-up, so it is counted a wrong call.
+	Followed bool
+	// Approved: the merger merged it on a maintainer's approval, not on a policy's.
+	Approved bool
 }
 
 // Outcomes counts the class's merges (labelled factory/merged:<class> or factory/auto-merged:<class>,
@@ -460,18 +557,28 @@ func Outcomes(merges []PR, reverts []Revert, followed map[int]bool, repo string,
 			t.Drill++
 			t.Drilled = append(t.Drilled, p.Number)
 		}
+		alone := unattended(p, l) && !drilled[p.Number]
 		if p.MergedAt.After(cutoff) {
+			t.Unattended.Waiting += b2i(alone)
 			continue // immature: neither counts nor blocks
 		}
 		t.Mature++
+		if verdict == "none" && !isRev && !drilled[p.Number] && (!botMerged(p, l) || judgedReady(p, l)) {
+			t.Silent = append(t.Silent, SilentMerge{Number: p.Number, MergeCommitOid: p.MergeCommitOid, MergedAt: p.MergedAt,
+				Regressed: p.labelled(labelRegression), Followed: isFollow,
+				Approved: p.labelled(labelApproved)})
+		}
 		if verdict != verdictHealthy && verdict != verdictRegressed && !bad {
 			t.Inconclusive++
+			t.Unattended.Waiting += b2i(alone)
 			continue
 		}
 		t.Conclusive++
 		if bad {
 			t.Bad++
 		}
+		t.Unattended.Bad += b2i(alone && bad)
+		t.Unattended.Quiet += b2i(alone && !bad)
 		t.Reverted += b2i(isRev)
 		t.FollowUp += b2i(isFollow)
 		t.Regression += b2i(isReg)
@@ -515,6 +622,29 @@ func cdf(k, n int, p float64) float64 {
 		sum += math.Exp(ln - li - lni + float64(i)*math.Log(p) + float64(n-i)*math.Log1p(-p))
 	}
 	return sum
+}
+
+// RateMinimum is how many decisions a rate needs before its worst case is worth a number: under it,
+// even a clean record leaves more than half of what follows unknown.
+const RateMinimum = 5
+
+// Rate is one of a class's two measured error rates. The two are never added up: Agreement is what
+// maintainers decided, Outcome what became of the merges nobody decided.
+type Rate struct {
+	Right int `json:"right"`
+	Wrong int `json:"wrong"`
+	// Worst is UpperBound, absent under RateMinimum decisions.
+	Worst *float64 `json:"worst,omitempty"`
+}
+
+// NewRate is right and wrong with their worst case.
+func NewRate(right, wrong int) Rate {
+	r := Rate{Right: right, Wrong: wrong}
+	if right+wrong >= RateMinimum {
+		w := UpperBound(wrong, right+wrong)
+		r.Worst = &w
+	}
+	return r
 }
 
 // Budget is the class bad-rate budget the widening bound is compared with (MP7's 10%).
@@ -569,6 +699,10 @@ type Evidence struct {
 	// ceil((Minimum - Clean) / (Pace / 4)), absent (0) when Pace is zero or Minimum is met.
 	Pace     int `json:"pace"`
 	ETAWeeks int `json:"etaWeeks,omitempty"`
+	// Agreement and Outcome are the two measured error rates, beside Bound, which mixes every
+	// conclusive merge. Neither gates anything. Nil is not measured, as from an older factory.
+	Agreement *Rate `json:"agreement,omitempty"`
+	Outcome   *Rate `json:"outcome,omitempty"`
 }
 
 // RepoDrilled reports whether a factory/drill revert of one of repo's pull requests merged: the
@@ -583,9 +717,11 @@ func RepoDrilled(reverts []Revert, repo string) bool {
 // outcome, and a passed drill: on one of its pull requests, or, repoDrilled, on any of the
 // repository's (RepoDrilled). now is the clock for the 28-day promotion pace and ETA.
 func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, minimum int, repoDrilled bool, now time.Time) Evidence {
+	agreement, outcome := NewRate(sh.MergedUnchanged, sh.Changed+sh.Reverted), NewRate(out.Unattended.Quiet, out.Unattended.Bad)
 	e := Evidence{Shadow: sh, Outcomes: out, Clean: sh.MergedUnchanged, Bad: out.Bad,
 		Immature: out.Merges - out.Mature, Pending: out.Inconclusive,
-		Bound: UpperBound(out.Bad, out.Conclusive), Budget: Budget, Minimum: minimum, Drill: DrillNone}
+		Bound: UpperBound(out.Bad, out.Conclusive), Budget: Budget, Minimum: minimum, Drill: DrillNone,
+		Agreement: &agreement, Outcome: &outcome}
 	if !now.IsZero() {
 		cutoff := now.Add(-PaceWindow)
 		for _, at := range sh.AgreedAt {

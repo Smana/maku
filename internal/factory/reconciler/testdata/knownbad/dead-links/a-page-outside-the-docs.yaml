@@ -1,0 +1,8 @@
+policy: dead-links
+why: A link changed in a file outside the documentation.
+want: refused
+reason: "file_not_allowed"
+files:
+  - path: SECURITY.md
+    base: "[x](https://example.com/old)\n"
+    head: "[x](https://example.com/new)\n"

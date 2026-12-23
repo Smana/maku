@@ -4,6 +4,7 @@ package humanapi
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -41,8 +42,36 @@ func chatProvider(allowPrivate bool) option {
 	}
 }
 
+// timestampRE is an RFC 3339 instant as a JSON answer writes one: the date and the time whole, so
+// that nothing shaped less exactly is taken for one.
+var timestampRE = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})`)
+
+// scrubbed is answer without what changes from run to run and can hold any digits by chance: its
+// timestamps, and the task id the caller sent, echoed back. A leak check reads the rest.
+func scrubbed(answer, taskID string) string {
+	return timestampRE.ReplaceAllString(strings.ReplaceAll(answer, taskID, ""), "")
+}
+
+func TestScrubbedKeepsEverythingButTimestampsAndTheEchoedTaskID(t *testing.T) {
+	for name, c := range map[string]struct{ in, want string }{
+		"nanoseconds":          {`{"lastUpdatedAt":"2026-12-23T10:00:00.122390001Z"}`, `{"lastUpdatedAt":""}`},
+		"an offset":            {`{"createdAt":"2026-12-23T10:00:00+01:00"}`, `{"createdAt":""}`},
+		"the echoed task id":   {`{"taskId":"run_x2239"}`, `{"taskId":""}`},
+		"a number":             {`{"pr":2239}`, `{"pr":2239}`},
+		"a link":               {`/pull/2239`, `/pull/2239`},
+		"beside a timestamp":   {`PR #2239 at 2026-12-23T10:00:00Z`, `PR #2239 at `},
+		"inside a non-instant": {`{"at":"2026-12-23T2239"}`, `{"at":"2026-12-23T2239"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := scrubbed(c.in, "run_x2239"); got != c.want {
+				t.Fatalf("scrubbed(%s) = %s, want %s", c.in, got, c.want)
+			}
+		})
+	}
+}
+
 // runTaskReads is tasks/get and tasks/result on a run_create task of bearerName's for roomID, as
-// raw JSON: the MCP Task path a chat principal holds for a room it filed.
+// JSON, scrubbed: the MCP Task path a chat principal holds for a room it filed.
 func runTaskReads(t *testing.T, e env, bearerName, principal string) (string, string) {
 	t.Helper()
 	id := runTask{V: 1, By: principal, Room: roomID, Created: time.Now().UnixMilli(), TTL: runWait.Milliseconds()}.id()
@@ -50,7 +79,7 @@ func runTaskReads(t *testing.T, e env, bearerName, principal string) (string, st
 	_, res := rpc(t, e, bearer(bearerName), "tasks/result", map[string]any{"taskId": id})
 	g, _ := json.Marshal(got)
 	r, _ := json.Marshal(res)
-	return string(g), string(r)
+	return scrubbed(string(g), id), scrubbed(string(r), id)
 }
 
 // v5 §2.2 item 5: Lock 3 covers what is read. While the provider's allowPrivateRepos is false, every

@@ -1,0 +1,8 @@
+policy: deps-patch
+why: A version that goes back to an older patch.
+want: refused
+reason: "a version moved outside the shape"
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.2\n"
+    head: "version: 1.4.1\n"

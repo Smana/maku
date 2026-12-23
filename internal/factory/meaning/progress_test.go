@@ -14,7 +14,7 @@ func TestProgress(t *testing.T) {
 	prose := meaning.Build(meaning.Input{Name: "docs", Mode: "live", Class: config.Class{AllowedFiles: []string{`^.+\.md$`}}})
 	for _, c := range []struct{ got, want string }{
 		{meaning.Progress("shadow", prose, meaning.Counts{Agreed: 7, Minimum: 20, Changed: 1, Drill: "none"}),
-			"7 of 20 agreed: you merged 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done."},
+			"7 of 20 agreed: you merged or approved 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done."},
 		{meaning.Progress("live", links, meaning.Counts{Merges: 34, Quiet: 34}),
 			"Live. 34 merged alone, all signal-checked by `links-only`. 34 quiet. 0 wrong calls."},
 		{meaning.Progress("live", prose, meaning.Counts{Merges: 20, Quiet: 19, WrongCalls: 1}),

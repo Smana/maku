@@ -99,6 +99,7 @@ type Fake struct {
 	mergedErr        error
 	labelReads       []string  // the labels PullsWithLabel was asked for, in order
 	mergedCutoff     time.Time // MergedSince truncates a read that starts before it
+	mergedPage       int       // MergedBetween truncates a window holding more
 	filesErr         map[int]error
 	blameErr         map[string]error
 	subErr           error
@@ -1621,6 +1622,34 @@ func (f *Fake) MergedSince(_ context.Context, since time.Time) ([]forge.MergedPu
 		}
 	}
 	return out, nil
+}
+
+// MergedBetween implements the Merger's MergedBetween: MergedSince's answer up to to.
+// TruncateMergedOver makes a window holding more pull requests answer forge.ErrMergedTruncated.
+func (f *Fake) MergedBetween(ctx context.Context, from, to time.Time) ([]forge.MergedPull, error) {
+	all, err := f.MergedSince(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	var out []forge.MergedPull
+	for _, p := range all {
+		if !p.MergedAt.After(to) {
+			out = append(out, p)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mergedPage > 0 && len(out) > f.mergedPage {
+		return nil, forge.ErrMergedTruncated
+	}
+	return out, nil
+}
+
+// TruncateMergedOver sets the largest window MergedBetween answers; 0 is no bound.
+func (f *Fake) TruncateMergedOver(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mergedPage = n
 }
 
 // SetPullFiles sets the files of pull request n.

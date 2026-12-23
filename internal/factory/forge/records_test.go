@@ -4,6 +4,7 @@ package forge
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func TestMergedRecordsReadEveryPageInTheTallysShape(t *testing.T) {
 			return `{"data":{"search":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[{"number":21,"headRefOid":"a21",` +
 				`"mergedAt":"2026-10-01T00:00:00Z","mergedBy":{"__typename":"User","login":"Smana"},` +
 				`"labels":{"nodes":[{"name":"factory/merged:docs-links"}],"pageInfo":{"hasNextPage":false}},` +
+				`"reviews":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"a21"},"submittedAt":"2026-09-30T23:00:00Z"},{"author":null,"commit":null}]},` +
 				`"comments":{"nodes":[{"author":{"__typename":"Bot","login":"ogenki-agent-factory"},"createdAt":"2026-10-01T00:00:00Z","body":"x"}]}}]}}}`
 		}
 		return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":22,"headRefOid":"a22"}]}}}`
@@ -35,10 +37,17 @@ func TestMergedRecordsReadEveryPageInTheTallysShape(t *testing.T) {
 		prs[1].MergedBy != nil {
 		t.Fatalf("%+v", prs)
 	}
+	if want := []evidence.Approval{{Login: "Smana", Commit: "a21", SubmittedAt: time.Date(2026, 9, 30, 23, 0, 0, 0, time.UTC)}}; !slices.Equal(prs[0].Approvals, want) {
+		t.Fatalf("approvals %+v, want %+v", prs[0].Approvals, want)
+	}
 	if queries[0] != "repo:Smana/demo is:pr is:merged author:app/ogenki-agents merged:>=2026-05-01" {
 		t.Fatalf("%q", queries)
 	}
 	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], "comments(last: 50)") {
+		t.Fatalf("the query: %s", b[len(b)-1])
+	}
+	// APPROVED only, so a dismissed approval can never count.
+	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], "reviews(last: 20, states: [APPROVED])") {
 		t.Fatalf("the query: %s", b[len(b)-1])
 	}
 }

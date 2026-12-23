@@ -660,11 +660,12 @@ a maintainer and never stale-closes Renovate's pull request, which would fight R
 for any class, the pull requests merged at the head a would-arm comment judged
 (`merged_unchanged`) against those merged after a push (`changed`). `--author` is who opened the
 pull requests and defaults to `app/ogenki-agents`. For an adopted class, `merged_unchanged`
-includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory does
-not count those toward going live: it counts only what a maintainer merged. For a policy that
+includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory counts
+toward going live what a maintainer merged, and what the merger App, on that approval, or Renovate
+merged after a maintainer approved that exact commit. For a policy that
 declares `monitor`, `--outcomes` shows what became of the merges it watched, and a bad one blocks
 promotion, whoever merged. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
-not watched.
+not watched. A labelled merge no watch finished gets a recovered verdict, which counts the same.
 
 ### The post-merge monitor
 
@@ -755,6 +756,20 @@ what it read, with `follow_ups=N`. A regression, and each follow-up found, are a
 control issue (under their own keys), when it lives on the task's repository.
 `maku_factory_monitor_verdicts_total{class,verdict,repository}` counts each verdict once.
 
+**A verdict that no watch gave is recovered.** The watch lives on the `Task`, so a factory that is rebuilt, moved to another
+cluster or down for the window loses it, and a class with no `monitor` never had one. One day after the window
+(`followUpWindow`, 7 days for a class with no monitor), the leader reads what GitHub still shows for each labelled merge of the
+last 180 days (reverted merges, drills and Renovate's merges that the gate never judged are skipped): main's `merge.verifyChecks` on the merge commit, and the later fixes. It reads one merge per repository every 10
+minutes, and posts the same comment, marked `verdict=<v> recovered`. The comment names each declared signal that GitHub cannot
+show (Flux, the detector, RunLore). A merge that a later pull request followed up, and that did not regress, reads **changed again later**,
+not quiet: it counts as a wrong call, and nobody judged whether the later change was a fix. The recovery counts a check GitHub marked `stale` as never concluded. A `Task` whose verdict comment
+is still queued, or whose watch is at most three days past its window, keeps its merge. A merge gets one verdict comment,
+watched or recovered, and a recovery adds none on the control issue. A failed read, label write or comment is tried again the
+next day; follow-ups still unreadable on the third day, with none found, make it `inconclusive`. A recovered regression or
+follow-up counts like a watched one: it blocks promotion, and the breaker reads it at its next decision. It is history, so it is
+counted in `maku_factory_monitor_recovered_verdicts_total` and raises no alert.
+It runs with `policyManagement.stage: manage`, whose evidence read finds the merges, and the kill switch stops it.
+
 **An origin task's verdict reaches the room.** For a task with `spec.origin`, the verdict is in the task facts (`monitor`) and
 the broker sends it as [`room.monitor_verdict`]({{< relref "/docs/reference/api.md#webhooks" >}}). A sealed log takes no facts, so the room stays open while
 the task's monitor is due and has no verdict; the reconciler looks again after `monitorEvery`. A task without an origin closes its room
@@ -789,7 +804,9 @@ every task of it). Each later pull request is read once per process (`PullFiles`
 per file both changed), so a steady state costs about 2 GitHub calls per watched task per
 10 minutes. A restart forgets the throttle and the caches and re-reads up to 100 pull requests and
 their blames in one burst per repository. The caches hold derived line sets, never patches, and
-drop an entry when the pull request it describes leaves the longest window.
+drop an entry when the pull request it describes leaves the longest window. A recovery reads through
+the same caches and drops the entries older than that window as it ends, so it reads them again for
+the next merge.
 
 ### Promotion
 
@@ -798,8 +815,9 @@ With `policyManagement.stage: manage` (the default; merge policy stage 6), the *
 class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
 [tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
 on the script's fixtures) with two differences: a decision is clean only when a maintainer merged the
-pull request themselves, where the script counts every merge at the judged head but the merger App's,
-and it counts only when it was recorded under the class as it is now or a tighter one. It is
+pull request, or approved that exact commit before the merger App (on that approval) or a bot that
+opened it merged it, where the script counts every merge at the judged head but those the merger App
+made alone, and it counts only when it was recorded under the class as it is now or a tighter one. It is
 read through the repository's App connection over the last 180 days and
 cached 10 minutes. The page never waits on it: the policy file and the default branch are read on
 the request, the evidence off it.
@@ -816,7 +834,7 @@ Each class's evidence:
 
 | Field | Source |
 |---|---|
-| clean | Shadow decisions a maintainer merged unchanged at the head their would-arm comment judged |
+| clean | Shadow decisions merged unchanged at the head their would-arm comment judged: merged by a maintainer, or approved by one at that commit before the merger App or a bot merged it |
 | bad | Mature, conclusive merges of the class reverted (not a drill), followed up or regressed |
 | immature, pending | Merges younger than the class's `followUpWindow`; mature ones with no verdict yet |
 | bound, ladder | Clopper-Pearson 95% upper bound on bad; the 29/46/61 widening steps, reported only |

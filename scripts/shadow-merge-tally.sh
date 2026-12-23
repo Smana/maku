@@ -2,7 +2,7 @@
 # shadow-merge-tally.sh: the replayable count behind the live auto-merge gate (v2 D3, G4).
 #
 # A shadow decision is "merged unchanged" when the pull request was merged, by anyone but the merger
-# App, at the head its last would-arm comment judged (`event=would-arm-<n> head=<sha>`, D2). Only the factory's
+# App or by the merger App on a maintainer's approval of that commit, at the head its last would-arm comment judged (`event=would-arm-<n> head=<sha>`, D2). Only the factory's
 # own comments count. Comments from before D2 carry no head and never count.
 #
 #   scripts/shadow-merge-tally.sh --class docs-links [--repo Smana/cloud-native-ref]
@@ -16,7 +16,8 @@
 #   scripts/shadow-merge-tally.sh --class docs-links [--replay lines=40 | --replay files=3] [--strictness]
 #
 # Both read each merged pull request's newest decision record (AM8, `agent-factory-decision ...
-# class=<class>`, the factory's own comments only) whose class= is --class. A hand-off's record
+# class=<class>`, the factory's own comments only) whose class= is --class. A maintainer_approved
+# record is skipped by both: a person decided there, not the gate. A hand-off's record
 # is a hand-off whatever its decision= says: a not_mergeable hand-off after an arm reads arm:armed.
 # --replay recounts the would-arm and armed decisions and those refused patch_too_large on their
 # recorded lines (or files) against N, the other count against its recorded cap (0 = none). A
@@ -30,8 +31,10 @@
 # An adopted class's are Renovate's: scripts/shadow-merge-tally.sh --class deps-patch --author app/renovate.
 # Its would-arm comments (WouldArmAdopted) carry the same head= marker, so the count is the same.
 # For an adopted class merged_unchanged includes Renovate's own automerge of the judged head, which is
-# nobody's judgement. The factory counts only what a maintainer merged toward going live. --outcomes
-# reads what became of the merges, which the factory watches only for a policy that declares monitor.
+# nobody's judgement. The factory counts toward going live what a maintainer merged, and what the
+# merger App, on that approval, or Renovate merged after a maintainer approved that exact commit.
+# --outcomes reads what became of the merges, which the factory watches only for a policy that
+# declares monitor. A labelled merge no watch finished gets a recovered verdict, which counts the same.
 #
 #   scripts/shadow-merge-tally.sh --class dead-links --outcomes --since 2026-08-01 [--window 168h] [--budget 0.10]
 #
@@ -157,14 +160,17 @@ if [ -n "$outcomes" ]; then
 fi
 
 prs=$("$gh" pr list -R "$repo" --state merged --author "$author" --limit "$limit" \
-  --json number,headRefOid,mergedBy,comments)
+  --json number,headRefOid,mergedAt,mergedBy,labels,reviews,comments)
 prs=$(full_logins <<<"$prs")
 
 jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg merger "$merger" \
   --arg replay "$replay" --arg strictness "$strictness" --argjson reverts "$(reverts_of)" "$revert_defs"'
   # The decision record (AM8) of --class, or null. Unread counts are "-". A comment holds one
   # marker line per policy (MR1): the decision'"'"'s, then each shadow policy that held.
-  def records: [capture("agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")];
+  # A maintainer_approved record (arm: or human:) says a person decided, not the gate: records leaves
+  # it out. allrecords is every line, for which policy a comment'"'"'s decision is about.
+  def allrecords: [capture("agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")];
+  def records: [allrecords[] | select(.r != "maintainer_approved")];
   def record: [records[] | select(.class == $class)] | first;
   # A would-merge of --class: a would-arm comment naming it, or its shadow line beside another
   # policy'"'"'s decision (MR1).
@@ -172,6 +178,13 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
     or ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | length > 0);
   def judgedhead: ([capture("event=would-arm-[0-9]+ head=(?<h>[0-9a-f]+)")] | first | .h)
     // ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | first | .head);
+  # The merger made this merge alone: not on an approval of the very commit merged, given before the
+  # merge, which is the approver'"'"'s decision (evidence.approvedMerge).
+  def alone: .headRefOid as $h | (.mergedAt // "") as $at
+    | ((.mergedBy.login // "") | login) == $merger
+      and ((any(.labels[]?; .name == "factory/approved-merge")
+        and any(.reviews[]?; .state == "APPROVED" and .commit.oid == $h and (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+          and (.submittedAt // "") != "" and .submittedAt <= $at)) | not);
   # The class rows whose refusal --strictness counts.
   ["patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
    "holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red"] as $rows
@@ -183,7 +196,7 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
       | { n: .number,
           judged: (if $last != null then
               ($last.body | judgedhead) as $head
-              | { verdict: (if ((.mergedBy.login // "") | login) == $merger then "auto_merged"
+              | { verdict: (if alone then "auto_merged"
                             elif ($reverted | index($pr.number)) != null then "reverted"
                             elif .headRefOid == $head then "merged_unchanged"
                             else "changed" end),
@@ -195,7 +208,7 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
               | if $d == null or $d.class != $class then null else
                   # A hand-off is never an arm: it takes the reason its event names. A shadow line
                   # beside the decision (MR1) is that policy'"'"'s own would-merge, not the hand-off.
-                  (if ($dc.body | records | first | .class) == $class then
+                  (if ($dc.body | allrecords | first | .class) == $class then
                      [$dc.body | capture("event=human-(?<r>[a-z_]+)-[0-9]+")] | first else null end) as $ho
                   | $d + (if $ho != null then {v: "human", r: $ho.r} else {} end)
                        + {unchanged: ($pr.headRefOid == $d.head and ((($pr.mergedBy.login // "") | login) != $merger))}

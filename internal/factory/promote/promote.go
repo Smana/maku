@@ -787,7 +787,7 @@ func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassRepor
 	in.Mode = config.ModeLive
 	fmt.Fprintf(&body, "Once merged: %s\n\n", meaning.Build(in).Text)
 	fmt.Fprintf(&body, "Evidence read at %s:\n\n", rep.EvidenceAt.UTC().Format("2006-01-02 15:04 UTC"))
-	fmt.Fprintf(&body, "- %d agreed decisions (minimum %d): shadow decisions a maintainer merged unchanged\n- %d wrong calls\n- rollback drill %s\n",
+	fmt.Fprintf(&body, "- %d agreed decisions (minimum %d): shadow decisions merged unchanged, by a maintainer or after one approved that exact commit\n- %d wrong calls\n- rollback drill %s\n",
 		e.Clean, e.Minimum, e.Bad, meaning.DrillWords(e.Drill))
 	if len(e.Shadow.Judged) > 0 {
 		body.WriteString("\nAgreed decisions:\n")

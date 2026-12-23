@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { canonicalPath, evidenceAge, blockerActions, hardeningLine, explain, isSettings, LADDER_LEGEND, modeCounts, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type RepositoryPage } from "../src/settings";
+import { canonicalPath, evidenceAge, blockerActions, hardeningLine, explain, isSettings, LADDER_LEGEND, modeCounts, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type Rate, type RepositoryPage } from "../src/settings";
 import { READING } from "../src/class-card";
 
 const ev = (over: Partial<Evidence> = {}): Evidence => ({
@@ -92,6 +92,13 @@ describe("evidence", () => {
     expect(blockerActions(ev({ clean: 19, bad: 2, blockers: ["below_minimum", "bad_outcome", "no_drill"] })))
       .toEqual(["needs 1 more decision you agree with", "2 wrong calls to explain", "run a rollback drill (factory/drill)"]);
     expect(blockerActions(ev({ blockers: [] }))).toEqual([]);
+  });
+  it("shows the two rates apart, with no percentage under five decisions", () => {
+    const rates = (agreement: Rate, outcome: Rate) => trackRecord(ev({ agreement, outcome })).textContent;
+    expect(rates({ right: 9, wrong: 0, worst: 0.283 }, { right: 4, wrong: 1, worst: 0.657 }))
+      .toBe("20 agreed (20 needed) · 0 wrong calls · 2 awaiting outcome · 1 awaiting a verdict · people's decisions: 9 of 9 agreed, at worst 28 % wrong · without a person: 4 of 5 quiet, at worst 66 % wrong · rollback drill done");
+    expect(rates({ right: 1, wrong: 0 }, { right: 0, wrong: 0 })).toContain("people's decisions: too few to say (1 merge) · without a person: none yet");
+    expect(rates({ right: 1, wrong: 0, worst: null as unknown as number }, { right: 0, wrong: 0 })).toContain("people's decisions: too few to say (1 merge)");
   });
   it("explains a refusal by its code, and names an unknown one", () => {
     expect(explain("not_eligible")).toMatch(/minimum/);

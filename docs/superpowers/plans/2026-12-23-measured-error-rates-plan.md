@@ -31,7 +31,7 @@ The whole change was built in a scratch worktree on top of the record fixes. It 
 | Does the gate miss approved merges? | Yes. On ai-native-ref, `docs` was merged 9 times by the merger App on a maintainer's approval. With Task 1's rule the operator's tally reads 9 agreements there |
 | Is every one of those approvals on the merged commit? | Yes, all 9. The rule excludes an approval of an earlier commit |
 | Is main's CI still readable months later? | Yes. On the 16 bot merges of cloud-native-ref checked, back to 12 November, each check in `verifyChecks` is still there and green |
-| Why do 29 merges have no verdict? | 10 are of a type whose policy declares no `monitor`, 15 most likely lost their watch, and 4 were merged by Renovate at a commit the gate never judged. The recovery covers the first two groups: 25 merges |
+| Why do 29 merges have no verdict? | 10 are of a type whose policy declares no `monitor`, 19 most likely lost their watch, and 0 were merged by Renovate at a commit the gate never judged. The recovery covers all 29 merges |
 | Does one search hold a week of merges? | No. cloud-native-ref merged up to 168 in seven days, and a search returns 100. `mergedBetween` halves the window |
 | Does a marker ending in ` recovered` count as a verdict? | Yes, by the existing pattern in `evidence.go`. No reader changes |
 | Which known-bad changes get through today? | 2 of 24, both the same gap: a chart that adds a permission behind a clean version bump |

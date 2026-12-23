@@ -1,0 +1,8 @@
+policy: docs-links
+why: A link fix that changes the words of the link.
+want: refused
+reason: "changed beyond link targets"
+files:
+  - path: docs/a.md
+    base: "See [the guide](https://example.com/old).\n"
+    head: "See [the official guide](https://example.com/new).\n"

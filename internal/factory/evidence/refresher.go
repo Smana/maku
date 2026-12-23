@@ -5,6 +5,8 @@ package evidence
 import (
 	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -26,6 +28,9 @@ type Refresher struct {
 	// OnPromotionETA records each class's estimated weeks to promotion when pace is positive
 	// and the agreed-decision minimum is not yet met; nil records nothing.
 	OnPromotionETA func(ctx context.Context, repository, class string, weeks int)
+	// OnSilent hears, after each tick, of each class's merges whose monitor verdict is missing; nil
+	// recovers none.
+	OnSilent func(ctx context.Context, repository, class string, merges []SilentMerge)
 }
 
 // NeedLeaderElection is true: one replica's reads are enough to bound GitHub.
@@ -61,7 +66,7 @@ func (r *Refresher) Tick(ctx context.Context) {
 		}
 	}
 	wg.Wait()
-	if r.OnAge == nil && r.OnShadowTally == nil && r.OnPromotionETA == nil {
+	if r.OnAge == nil && r.OnShadowTally == nil && r.OnPromotionETA == nil && r.OnSilent == nil {
 		return
 	}
 	now := r.Service.Now()
@@ -78,6 +83,13 @@ func (r *Refresher) Tick(ctx context.Context) {
 				r.OnShadowTally(ctx, name, class, "clean", ev.Shadow.MergedUnchanged)
 				r.OnShadowTally(ctx, name, class, "changed", ev.Shadow.Changed)
 				r.OnShadowTally(ctx, name, class, "reverted", ev.Shadow.Reverted)
+			}
+		}
+		if r.OnSilent != nil {
+			for _, class := range slices.Sorted(maps.Keys(classes)) {
+				if s := classes[class].Outcomes.Silent; len(s) > 0 {
+					r.OnSilent(ctx, name, class, s)
+				}
 			}
 		}
 		if r.OnPromotionETA != nil {

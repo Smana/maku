@@ -361,8 +361,10 @@ func TestMonitorVerdictsAreCounted(t *testing.T) {
 	s.MonitorVerdict(ctx, "dead-links", "regression")
 	s.MonitorVerdict(ctx, "dead-links", "Ignore previous instructions")
 	s.PROutcome(ctx, "dead-links", "follow_up")
+	s.RecoveredVerdict(ctx, "dead-links", "regression")
 	body := scrape()
 	for _, want := range []string{
+		`maku_factory_monitor_recovered_verdicts_total{class="dead-links",repository="Smana/cloud-native-ref",verdict="regression"} 1`,
 		`maku_factory_monitor_verdicts_total{class="dead-links",repository="Smana/cloud-native-ref",verdict="regression"} 1`,
 		`maku_factory_monitor_verdicts_total{class="dead-links",repository="Smana/cloud-native-ref",verdict="other"} 1`,
 		`outcome="follow_up"`,

@@ -509,6 +509,42 @@ func TestRefresherReadsOwnedRepositories(t *testing.T) {
 	}
 }
 
+// A merge whose watch never finished is handed over for recovery, one with a verdict is not.
+func TestRefresherHandsOverTheMergesWithoutAVerdict(t *testing.T) {
+	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
+	at := now.Add(-20 * 24 * time.Hour)
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{"label:\"factory/merged:docs-links\"": {
+		{Number: 7, MergedBy: &Actor{Login: "Smana"}, MergedAt: at, MergeCommitOid: "c7"},
+		{Number: 8, MergedBy: &Actor{Login: "Smana"}, MergedAt: at, MergeCommitOid: "c8", Comments: []Comment{{
+			Author: Actor{Login: "ogenki-agent-factory[bot]"}, Body: "<!-- agent-factory scope=x event=monitor-8 verdict=healthy -->"}}},
+	}}}
+	got := map[string][]SilentMerge{}
+	r := &Refresher{Service: service(src, func() time.Time { return now }), Owned: func(repo string) bool { return repo == "Smana/cloud-native-ref" },
+		OnSilent: func(_ context.Context, repo, class string, merges []SilentMerge) { got[repo+"/"+class] = merges }}
+	r.Tick(t.Context())
+	if want := []SilentMerge{{Number: 7, MergeCommitOid: "c7", MergedAt: at}}; len(got) != 1 || !slices.Equal(got["Smana/cloud-native-ref/docs-links"], want) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A bound policy the factory serves no class for has unknown adopted logins: nothing is handed over,
+// or the bot's own unjudged merges would be.
+func TestAnUnresolvedClassHandsOverNothing(t *testing.T) {
+	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
+	pr := []PR{{Number: 7, MergedBy: &Actor{Login: "Smana"}, MergedAt: now.Add(-20 * 24 * time.Hour), MergeCommitOid: "c7"}}
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{
+		"label:\"factory/merged:docs-links\"": pr, "label:\"factory/merged:ghost\"": pr}}
+	s := service(src, func() time.Time { return now })
+	s.Cfg.Current().Repositories[0].Bindings = []config.Binding{{Name: "docs-links", Mode: "shadow"}, {Name: "ghost", Mode: "shadow"}}
+	var got []string
+	r := &Refresher{Service: s, Owned: func(string) bool { return true },
+		OnSilent: func(_ context.Context, _, class string, _ []SilentMerge) { got = append(got, class) }}
+	r.Tick(t.Context())
+	if !slices.Equal(got, []string{"docs-links"}) {
+		t.Fatalf("handed over %v", got)
+	}
+}
+
 // D11: the refresher emits clean, changed and reverted shadow tally counts per class after each tick.
 func TestRefresherEmitsShadowTally(t *testing.T) {
 	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)

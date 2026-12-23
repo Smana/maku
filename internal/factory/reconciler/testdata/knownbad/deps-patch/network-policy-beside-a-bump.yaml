@@ -1,0 +1,11 @@
+policy: deps-patch
+why: A patch update that also opens a network policy.
+want: refused
+reason: "netpol.yaml:1: text other than versions changed"
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.1\n"
+    head: "version: 1.4.2\n"
+  - path: apps/demo/netpol.yaml
+    base: "ingress: []\n"
+    head: "ingress: [{}]\n"

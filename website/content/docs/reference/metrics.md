@@ -263,6 +263,7 @@ went. `maku stages` reads the same records from the `Task` objects.
 | `maku_factory_checks_skipped_total` | counter | `reason`, `outcome` | Sandbox checks skipped, by closed reason and the task's outcome |
 | `maku_factory_task_spend_final_seconds` | histogram | — | From a terminal task's last run to the pass that posted its final spend (`facts.finalSpend`) |
 | `maku_factory_monitor_verdicts_total` | counter | `class`, `verdict` | Post-merge monitor verdicts |
+| `maku_factory_monitor_recovered_verdicts_total` | counter | `class`, `verdict` | Verdicts recovered from GitHub for merges no watch finished; not in the counter above, so they raise no alert |
 | `maku_factory_monitor_verifications_total` | counter | `class`, `verdict` (`resolved`, `persisting`, `none`) | RunLore's verdict on a merged fix, as the monitor read it |
 | `maku_factory_policy_evidence_age_seconds` | gauge | `repository` | Age of the promotion evidence the leader last served; above 600 the reads are failing |
 

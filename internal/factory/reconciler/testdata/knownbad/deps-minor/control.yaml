@@ -1,0 +1,7 @@
+policy: deps-minor
+why: A minor update of one chart.
+want: arms
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.1\n"
+    head: "version: 1.5.0\n"

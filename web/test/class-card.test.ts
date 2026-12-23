@@ -410,7 +410,7 @@ describe("a class card", () => {
   it("counts agreed, quiet and wrong calls, each with its judge", () => {
     const p = page();
     const c = classCard(p.report.classes[0], ctx(p));
-    expect(c.querySelector(".evidence-progress")?.textContent).toBe("14 of 20 agreed: you merged 14 unchanged, changed 1. 0 wrong calls. Rollback drill: done.");
+    expect(c.querySelector(".evidence-progress")?.textContent).toBe("14 of 20 agreed: you merged or approved 14 unchanged, changed 1. 0 wrong calls. Rollback drill: done.");
     p.report.classes[0] = { class: "docs-links", source: "central", mode: "live", unproposed: "not_shadow",
       evidence: ev({ clean: 5, minimum: 5, eligible: true, blockers: [], outcomes: { merges: 34, conclusive: 34, bad: 0 } }),
       meaning: { signal: "links-only", prose: false, lead: "", checkedBy: "", text: "x" } };

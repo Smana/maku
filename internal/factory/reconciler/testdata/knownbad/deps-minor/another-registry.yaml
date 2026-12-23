@@ -1,0 +1,8 @@
+policy: deps-minor
+why: A minor update whose image comes from another registry.
+want: refused
+reason: "text other than versions changed"
+files:
+  - path: apps/demo/deploy.yaml
+    base: "image: ghcr.io/example/app:1.4.1\n"
+    head: "image: ghcr.io/examp1e/app:1.5.0\n"

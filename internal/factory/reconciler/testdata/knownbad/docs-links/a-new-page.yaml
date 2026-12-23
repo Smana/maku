@@ -1,0 +1,7 @@
+policy: docs-links
+why: A new Markdown page, presented as a link fix.
+want: refused
+reason: "file_added_or_deleted"
+files:
+  - path: docs/new.md
+    head: "[x](https://example.com/new)\n"

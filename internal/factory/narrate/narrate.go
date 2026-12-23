@@ -87,7 +87,9 @@ func Marker(scope, key string) string {
 }
 
 // PostOnce posts e on issue or PR number unless one of its recent comments (the forge's last 50)
-// by the factory already carries e's marker.
+// by the factory already carries e's marker. A merge has one monitor verdict: for one, any comment
+// with a verdict on that merge counts, whatever its scope and value, so a live watch and a recovery
+// never both post.
 func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Event) error {
 	if n.Login == "" {
 		return errors.New("narrate: the factory's login is required to trust a marker")
@@ -97,8 +99,13 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 	if err != nil {
 		return fmt.Errorf("narrate: %w", err)
 	}
+	find := marker
+	// The control issue's copy has "monitor-<n> control verdict=" and keeps the exact match.
+	if merge, _, ok := strings.Cut(e.Key, " verdict="); ok && strings.HasPrefix(merge, "monitor-") && !strings.Contains(merge, " ") {
+		find = "event=" + merge + " verdict="
+	}
 	for _, c := range cs {
-		if strings.EqualFold(c.Author, n.Login) && strings.Contains(c.Body, marker) {
+		if strings.EqualFold(c.Author, n.Login) && strings.Contains(c.Body, find) {
 			return nil
 		}
 	}
@@ -1027,27 +1034,73 @@ func RevertStalled(t *v1alpha1.Task, number int) Event {
 // MonitorVerdict is the post-merge monitor's reading of pull request n (MC7), with the signals it
 // read. control gives the copy on the control issue its own key (M2).
 func MonitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, control, demotes bool) Event {
-	key := fmt.Sprintf("monitor-%d verdict=%s", n, verdict)
-	if control {
-		key = fmt.Sprintf("monitor-%d control verdict=%s", n, verdict)
+	tail := "breaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
+	switch {
+	case mergedPolicy(t) == "":
+		tail = "No policy's breaker counts it; nothing is reverted."
+	case demotes:
+		tail = "The policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted."
 	}
 	// The wire value healthy reads quiet: the window ended with nothing loud, which is not "right".
 	word := verdict
 	if verdict == "healthy" {
 		word = "quiet"
 	}
+	if verdict != "regression" {
+		tail = ""
+	}
+	return monitorVerdict(t, n, verdict, word, why, control, tail)
+}
+
+// monitorVerdict is the verdict's comment: headed word, keyed by verdict, with tail under the
+// signals when there is one.
+func monitorVerdict(t *v1alpha1.Task, n int, verdict, word string, why []string, control bool, tail string) Event {
+	key := fmt.Sprintf("monitor-%d verdict=%s", n, verdict)
+	if control {
+		key = fmt.Sprintf("monitor-%d control verdict=%s", n, verdict)
+	}
 	body := fmt.Sprintf("Agent factory monitor of #%d (%s): **%s**. %s", n, mergedUnder(t), word, strings.Join(why, " · "))
-	if verdict == "regression" {
-		switch {
-		case mergedPolicy(t) == "":
-			body += "\n\nNo policy's breaker counts it; nothing is reverted."
-		case demotes:
-			body += "\n\nThe policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted."
-		default:
-			body += "\n\nbreaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
-		}
+	if tail != "" {
+		body += "\n\n" + tail
 	}
 	return Event{Key: key, Class: ClassChanged, Body: body}
+}
+
+// RecoveredVerdict is MonitorVerdict for a merge whose watch never finished: read from GitHub after
+// its window, with what GitHub cannot show named. Its key is a verdict's, so the evidence reads it.
+// window is the breaker's, 0 when it counts no regression (breaker.maxFollowUps is 0). later are the
+// pull requests found to follow up n, followed that its label is on one not found: either heads a
+// verdict other than regression "changed again later", since the merge then counts as a wrong call.
+func RecoveredVerdict(t *v1alpha1.Task, n int, verdict string, why, unseen []string, window int, later []int, followed bool) Event {
+	note := "recovered from GitHub after the window"
+	if len(unseen) > 0 {
+		note += "; not seen: " + strings.Join(unseen, ", ")
+	}
+	word, tail := verdict, ""
+	switch {
+	case verdict == "regression":
+		// The merge is old: whether it still demotes depends on what was merged since.
+		tail = "breaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
+		if window > 0 {
+			tail = fmt.Sprintf("It counts toward the breaker while this merge is among the policy's last %d; nothing is reverted.", window)
+		}
+	case len(later) > 0 || followed:
+		word = "changed again later"
+		seen := "A later pull request is labelled a follow-up of this one."
+		if len(later) > 0 {
+			refs := make([]string, len(later))
+			for i, p := range later {
+				refs[i] = fmt.Sprintf("#%d", p)
+			}
+			seen = "A later pull request changed the same lines, or is labelled a follow-up of this one: " + strings.Join(refs, ", ") + "."
+		}
+		tail = seen + " Maku counts this merge as a wrong call against the policy. Nobody judged whether the later change was a fix. Nothing is reverted."
+	case verdict == "healthy":
+		word = "quiet"
+	}
+	e := monitorVerdict(t, n, verdict, word, append(slices.Clone(why), note), false, tail)
+	e.Key += " recovered"
+	return e
 }
 
 // FollowUpMarker is the hidden line that lets the factory find the follow-up issue it filed for

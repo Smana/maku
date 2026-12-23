@@ -188,7 +188,7 @@ export function progressWords(c: ClassReport): string {
   }
   // Past the minimum the count says what was needed: "9 of 5" reads as a fraction (#629).
   const agreed = e.clean > e.minimum ? `${e.clean} agreed (${e.minimum} needed)` : `${e.clean} of ${e.minimum} agreed`;
-  return `${agreed}: you merged ${e.clean} unchanged, changed ${e.shadow.changed}. ${wrong}. Rollback drill: ${drillWords(e.drill)}.`;
+  return `${agreed}: you merged or approved ${e.clean} unchanged, changed ${e.shadow.changed}. ${wrong}. Rollback drill: ${drillWords(e.drill)}.`;
 }
 
 export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {

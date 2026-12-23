@@ -1,0 +1,7 @@
+policy: deps-patch
+why: A patch update of one chart.
+want: arms
+files:
+  - path: apps/demo/release.yaml
+    base: "version: 1.4.1\n"
+    head: "version: 1.4.2\n"

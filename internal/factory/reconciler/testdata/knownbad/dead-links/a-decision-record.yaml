@@ -1,0 +1,8 @@
+policy: dead-links
+why: A link changed in a decision record, which is protected.
+want: refused
+reason: "file_protected"
+files:
+  - path: docs/decisions/0001.md
+    base: "[x](https://example.com/old)\n"
+    head: "[x](https://example.com/new)\n"

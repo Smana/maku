@@ -2097,6 +2097,16 @@ dialog.maku-diagram-zoom::backdrop {
   overflow: visible;
   font-size: 0.875rem;
 }
+/* The record's rates are short phrases: all five columns fit the page without scrolling. */
+.content .maku-table table.maku-record-rates {
+  min-width: 40rem;
+}
+.content .maku-table table.maku-record-rates th,
+.content .maku-table table.maku-record-rates td {
+  min-width: 5rem;
+  padding-inline: 0.6rem;
+  text-align: left;
+}
 .content .maku-table tr {
   background: none;
 }

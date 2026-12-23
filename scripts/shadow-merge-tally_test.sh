@@ -42,6 +42,49 @@ merged_unchanged=3 changed=1 reverted=1 auto_merged=1 drill=0'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 if scripts/shadow-merge-tally.sh 2>/dev/null; then echo "--class is required"; exit 1; fi
 
+# The merger's merge on a maintainer's approval of that commit, given before the merge, is an
+# agreement; on an approval of an earlier commit or after the merge, or a stranger's, it is not.
+approved() { printf '{"number":%s,"headRefOid":"%s","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"ogenki-agent-merger"},"labels":[{"name":"factory/approved-merge"}],"reviews":[{"state":"APPROVED","authorAssociation":"%s","submittedAt":"%s","commit":{"oid":"%s"}}],"comments":[%s]}' "$1" "$2" "$4" "${5:-2026-10-01T23:00:00Z}" "$3" "$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links "$2")"; }
+printf '[%s,%s,%s,%s]' "$(approved 1 aaa aaa OWNER)" "$(approved 2 bbb aaa OWNER)" "$(approved 3 ccc ccc NONE)" "$(approved 4 ddd ddd OWNER 2026-10-02T00:00:30Z)" > "$tmp/approved.json"
+printf '#!/usr/bin/env bash\ncase "$*" in *"Revert in:title"*) echo "[]" ;; *) cat "%s/approved.json" ;; esac\n' "$tmp" > "$tmp/gh-approved"
+chmod +x "$tmp/gh-approved"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links)
+want='#1 merged_unchanged
+#2 auto_merged
+#3 auto_merged
+#4 auto_merged
+merged_unchanged=1 changed=0 reverted=0 auto_merged=3 drill=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
+# A refusal a maintainer then approved, merged by the merger: refused, never "merged unchanged" by a
+# person, with or without the merge's own arm:maintainer_approved record (Go's strictness).
+rec() { printf '{"author":{"login":"ogenki-agent-factory"},"createdAt":"%s","body":"<!-- agent-factory-decision head=eee class=docs-links decision=%s files=1/3 lines=30/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=false capped=false reviewer=none -->"}' "$1" "$2"; }
+refused() { printf '{"number":%s,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"ogenki-agent-merger"},"labels":[{"name":"factory/approved-merge"}],"reviews":[{"state":"APPROVED","authorAssociation":"OWNER","submittedAt":"2026-10-01T23:00:00Z","commit":{"oid":"eee"}}],"comments":[%s]}' "$1" "$2"; }
+printf '[%s,%s]' "$(refused 1 "$(rec 2026-10-01T00:00:00Z human:patch_too_large)")" \
+  "$(refused 2 "$(rec 2026-10-01T00:00:00Z human:patch_too_large),$(rec 2026-10-01T01:00:00Z arm:maintainer_approved)")" > "$tmp/approved.json"
+expect_line='strictness: refused=2 refused_merged_unchanged=0'
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness | tail -1)
+if [ "$out" != "$expect_line" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$expect_line"; exit 1; fi
+
+# A hand-off to a maintainer who had already approved (human:maintainer_approved) hides neither the
+# would-merge nor the refusal before it: the maintainer's merge at that head counts.
+byhand() { printf '{"number":%s,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"Smana"},"comments":[%s,%s]}' "$1" "$(rec 2026-10-01T00:00:00Z "$2")" "$(rec 2026-10-01T01:00:00Z human:maintainer_approved)"; }
+printf '[%s,%s]' "$(byhand 1 shadow:shadow_would_arm)" "$(byhand 2 human:patch_too_large)" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness)
+want='#1 merged_unchanged
+merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0
+reviewer none: merged_unchanged=1 changed=0
+strictness: refused=1 refused_merged_unchanged=1'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
+# Renovate's own merge of a judged commit a maintainer had approved is an agreement (the script also
+# counts its unapproved ones, which the factory does not: see the --author paragraph).
+printf '[{"number":1,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"renovate[bot]"},"reviews":[{"state":"APPROVED","authorAssociation":"OWNER","submittedAt":"2026-10-01T23:00:00Z","commit":{"oid":"eee"}}],"comments":[%s]}]' \
+  "$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links eee)" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --author app/renovate | tail -1)
+want='merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
 # --author reads another opener's pull requests: Renovate's, judged by WouldArmAdopted comments.
 cat > "$tmp/gh-adopted" <<EOF3
 #!/usr/bin/env bash

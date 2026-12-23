@@ -51,7 +51,7 @@ func Progress(mode string, s Sentence, c Counts) string {
 		}
 		return fmt.Sprintf("%s. %d quiet. %s.", line, c.Quiet, wrong)
 	}
-	return fmt.Sprintf("%d of %d agreed: you merged %d unchanged, changed %d. %s. Rollback drill: %s.",
+	return fmt.Sprintf("%d of %d agreed: you merged or approved %d unchanged, changed %d. %s. Rollback drill: %s.",
 		c.Agreed, c.Minimum, c.Agreed, c.Changed, wrong, DrillWords(c.Drill))
 }
 

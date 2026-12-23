@@ -7,7 +7,7 @@
 import { api } from "./api";
 import { ago } from "./duration";
 import { blockerLine } from "./promote-blockers";
-import type { Condition, Evidence, Report } from "./settings";
+import type { Condition, Evidence, Rate, Report } from "./settings";
 
 // Refusal is a refused call: its message is the broker's bounded code, else the status, and
 // blockers are a not_eligible's blocker codes, each bounded the same way.
@@ -84,23 +84,35 @@ export const LADDER_LEGEND = "29 / 46 / 61 quiet merges in a row prove a wrong-c
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-// cleanCount is the agreed decisions (the wire's clean: shadow decisions a maintainer merged
-// unchanged) against the minimum: "3 of 5" below it, and past it the count with what was needed,
-// since "9 of 5" reads as a fraction (#629). short is the table cell's form.
+// cleanCount is the agreed decisions (the wire's clean: shadow decisions merged unchanged, by a
+// maintainer or after one approved that exact commit) against the minimum: "3 of 5" below it, and
+// past it the count with what was needed, since "9 of 5" reads as a fraction (#629). short is the
+// table cell's form.
 export function cleanCount(e: Pick<Evidence, "clean" | "minimum">, short = false): string {
   if (e.clean >= e.minimum) return short ? `${e.clean} (${e.minimum} needed)` : `${e.clean} agreed (${e.minimum} needed)`;
   return short ? `${e.clean}/${e.minimum}` : `${e.clean} of ${e.minimum} agreed`;
 }
 
+// worstCase is a rate in words: its count, and its worst case once five decisions make it a number.
+export function worstCase(r: Rate, word: string): string {
+  const n = r.right + r.wrong;
+  if (n === 0) return "none yet";
+  if (r.worst == null) return `too few to say (${plural(n, "merge", "merges")})`;
+  return `${r.right} of ${n} ${word}, at worst ${Math.round(r.worst * 100)} % wrong`;
+}
+
 // trackRecordParts is a class's evidence in words, each with the explanation shown on hover.
 export function trackRecordParts(e: Evidence): { text: string; title: string }[] {
   const parts = [
-    { text: cleanCount(e), title: "Agreed decisions: shadow decisions a maintainer merged unchanged, toward the minimum needed to promote." },
+    { text: cleanCount(e), title: "Agreed decisions: shadow decisions merged unchanged, by a maintainer or after one approved that exact commit, toward the minimum needed to promote." },
     { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges of this policy that were reverted, followed up or regressed. One blocks promotion until a maintainer explains it." },
   ];
   if (e.immature > 0) parts.push({ text: `${e.immature} awaiting outcome`, title: "Merged, but still inside the monitor window: they neither count nor block yet." });
   if (e.pending > 0) parts.push({ text: `${e.pending} awaiting a verdict`, title: "Past the monitor window, with no verdict recorded yet." });
-  parts.push({ text: `worst-case wrong-call rate \u2264 ${Math.round(e.bound * 100)} %`, title: `Worst-case wrong-call rate \u2264 ${Math.round(e.bound * 100)} % at 95 % confidence (the Clopper-Pearson upper bound on the quiet merges so far). It falls as quiet merges accumulate. A wrong call nobody reported is not in this number.` });
+  if (e.agreement && e.outcome) {
+    parts.push({ text: `people's decisions: ${worstCase(e.agreement, "agreed")}`, title: `Worst case at 95 % confidence that a maintainer would decide otherwise. The budget is ${Math.round(e.budget * 100)} %: shown, never acted on. Agreed means merged or approved at that exact commit, not proven read.` });
+    parts.push({ text: `without a person: ${worstCase(e.outcome, "quiet")}`, title: `Merges nobody decided, past their monitor window, and the worst case at 95 % confidence that one goes wrong. The budget is ${Math.round(e.budget * 100)} %: shown, never acted on. A wrong call nobody reported is not in this number.` });
+  } else parts.push({ text: `worst-case wrong-call rate \u2264 ${Math.round(e.bound * 100)} %`, title: `Worst-case wrong-call rate \u2264 ${Math.round(e.bound * 100)} % at 95 % confidence (the Clopper-Pearson upper bound on the quiet merges so far). It falls as quiet merges accumulate. A wrong call nobody reported is not in this number.` });
   parts.push(e.drill === "passed"
     ? { text: "rollback drill done", title: "A factory/drill revert of one of the repository's pull requests merged." }
     : { text: e.drill === "none" ? "no rollback drill yet" : `rollback drill ${e.drill.replaceAll("_", " ")}`, title: "Promotion needs a factory/drill revert of one of the repository's pull requests to merge." });

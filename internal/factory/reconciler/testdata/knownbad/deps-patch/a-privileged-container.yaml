@@ -1,0 +1,8 @@
+policy: deps-patch
+why: A patch update that also makes the container privileged.
+want: refused
+reason: "deploy.yaml:2: text other than versions changed"
+files:
+  - path: apps/demo/deploy.yaml
+    base: "image: ghcr.io/example/app:1.4.1\nprivileged: false\n"
+    head: "image: ghcr.io/example/app:1.4.2\nprivileged: true\n"
