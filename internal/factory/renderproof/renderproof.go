@@ -437,11 +437,15 @@ var unescape = strings.NewReplacer("%2F", "/", "%25", "%", "%5C", `\`)
 const maxInert = 120
 
 // Inert is s as a surface may print it inside backticks: no backtick, control, format or line
-// character, at most 120 runes, and "(unprintable)" rather than nothing.
+// character, at most 120 runes, and "(unprintable)" rather than nothing. "=", "<" and ">" read "_":
+// the factory's comments carry their records as <!-- key=value --> lines, and no name may write one.
 func Inert(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '`' || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
 			return -1
+		}
+		if r == '=' || r == '<' || r == '>' {
+			return '_'
 		}
 		return r
 	}, s)

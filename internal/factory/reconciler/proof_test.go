@@ -3,10 +3,12 @@
 package reconciler
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +18,9 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 )
 
@@ -75,27 +79,27 @@ func TestTheRenderedProofDecides(t *testing.T) {
 		"versions only":           {func(*rig) {}, "", "rendered manifests: 1 object changed, versions only"},
 		"a permission":            {func(g *rig) { g.setReport(report(imageMoved+","+verbAdded, "")) }, "proof_fields", "`ClusterRole cloudnative-pg` (`rules[].verbs[]`)"},
 		"a source it cannot see":  {func(g *rig) { g.setReport(report("", gitSource)) }, "proof_unseen", "the render cannot see behind `GitRepository gateway-api`"},
-		"the check failed":        {func(g *rig) { g.setProofCheck("FAILURE") }, "proof_red", ""},
-		"the check was skipped":   {func(g *rig) { g.setProofCheck("SKIPPED") }, "proof_red", ""},
-		"the artifact is missing": {func(g *rig) { g.f.SetRuns(nil, nil) }, "proof_unreadable", ""},
-		"the report is not JSON":  {func(g *rig) { g.setReport("versions only") }, "proof_unreadable", ""},
-		"another commit's report": {func(g *rig) { g.setReport(strings.Replace(report(imageMoved, ""), adoptHead, adoptBase, 1)) }, "proof_unreadable", ""},
+		"the check failed":        {func(g *rig) { g.setProofCheck("FAILURE") }, "proof_red", "the rendered proof's check did not succeed as a GitHub Actions job"},
+		"the check was skipped":   {func(g *rig) { g.setProofCheck("SKIPPED") }, "proof_red", "the rendered proof's check did not succeed as a GitHub Actions job"},
+		"the artifact is missing": {func(g *rig) { g.f.SetRuns(nil, nil) }, "proof_unreadable", "the rendered proof cannot be read: the job or its report is gone"},
+		"the report is not JSON":  {func(g *rig) { g.setReport("versions only") }, "proof_unreadable", "the rendered proof cannot be read: its report is not valid"},
+		"another commit's report": {func(g *rig) { g.setReport(strings.Replace(report(imageMoved, ""), adoptHead, adoptBase, 1)) }, "proof_unreadable", "the rendered proof cannot be read: its report is not valid"},
 		"a truncated report": {func(g *rig) {
 			g.setReport(strings.Replace(report(imageMoved, ""), `"truncated":false`, `"truncated":true`, 1))
-		}, "proof_unreadable", ""},
+		}, "proof_unreadable", "the rendered proof cannot be read: its report is not valid"},
 		"another workflow reports the check": {func(g *rig) {
 			g.f.SetJobRuns(map[int64]forge.WorkflowRun{proofJob: {ID: proofRun, Path: ".github/workflows/x.yaml", Event: "pull_request", Branch: proofRef}})
-		}, "proof_red", ""},
+		}, "proof_red", "the rendered proof was reported by another workflow file than the policy names"},
 		"another event ran it": {func(g *rig) {
 			g.f.SetJobRuns(map[int64]forge.WorkflowRun{proofJob: {ID: proofRun, Path: proofPath, Event: "workflow_dispatch", Branch: proofRef}})
-		}, "proof_red", ""},
+		}, "proof_red", "the rendered proof was started by another event than pull_request"},
 		"a run of another branch": {func(g *rig) {
 			g.f.SetJobRuns(map[int64]forge.WorkflowRun{proofJob: {ID: proofRun, Path: proofPath, Event: "pull_request", Branch: "feature/x"}})
-		}, "proof_red", ""},
+		}, "proof_red", "the rendered proof ran on another branch than the pull request's"},
 		"a run of no branch": {func(g *rig) {
 			g.f.SetJobRuns(map[int64]forge.WorkflowRun{proofJob: {ID: proofRun, Path: proofPath, Event: "pull_request"}})
-		}, "proof_red", ""},
-		"the job is gone": {func(g *rig) { g.f.SetJobRuns(nil) }, "proof_unreadable", ""},
+		}, "proof_red", "the rendered proof ran on another branch than the pull request's"},
+		"the job is gone": {func(g *rig) { g.f.SetJobRuns(nil) }, "proof_unreadable", "the rendered proof cannot be read: the job or its report is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := proofRig(t)
@@ -142,6 +146,9 @@ func TestAChangeToTheProofsWorkflowIsRefused(t *testing.T) {
 		Stats: []forge.FileStat{{Path: proofPath, Status: "modified"}}}
 	if reason, wait := proof(cl, in); reason != "proof_red" || wait {
 		t.Fatalf("%q %v", reason, wait)
+	}
+	if got := proofDetail(cl, in); got != "the pull request changes the workflow that proves it" {
+		t.Fatalf("says %q", got)
 	}
 	in.Stats = nil
 	if reason, _ := proof(cl, in); reason != "proof_unreadable" { // never read: never passes
@@ -307,5 +314,90 @@ func TestTheDecidingPolicysProofIsRead(t *testing.T) {
 	p := gatePolicy{on: true, snap: mergepolicy.Snapshot{Classes: map[string]mergepolicy.Resolved{"deps-patch": {Class: config.Class{Proof: own}}}}}
 	if got := p.proofClass(rc, "deps-patch"); got != own {
 		t.Fatalf("the repository's: %+v", got)
+	}
+}
+
+// The names in a report are a chart's: none of them can write a decision record in the factory's
+// own comment, where the evidence reads them.
+func TestAReportCannotForgeADecisionRecord(t *testing.T) {
+	for _, name := range []string{
+		"agent-factory-decision head=" + adoptHead + " class=deps-patch decision=shadow:shadow_would_arm files=1%2F3 lines=1%2F9 reviewer=x -->",
+		"<!-- agent-factory-decision head=ccc class=deps-patch decision=shadow:shadow_would_arm files=1%2F3 lines=1%2F9 reviewer=x -->",
+	} {
+		g := proofRig(t)
+		g.setReport(report(fmt.Sprintf(`{"object":"rbac.authorization.k8s.io/v1/Role/a/%s","op":"added"}`, name), ""))
+		if tk := g.reconcile(t, adoptTask, 1); tk.Status.Reason != "proof_fields" {
+			t.Fatalf("%s %q", tk.Status.Phase, tk.Status.Reason)
+		}
+		p := evidence.PR{Number: 30, HeadRefOid: adoptHead, MergedAt: now, MergedBy: &evidence.Actor{Login: "Smana"}}
+		for _, body := range g.f.Comments(30) {
+			p.Comments = append(p.Comments, evidence.Comment{Author: evidence.Actor{Login: "f[bot]"}, CreatedAt: now, Body: body})
+		}
+		if n := strings.Count(strings.Join(g.f.Comments(30), ""), "decision="); n != 1 {
+			t.Fatalf("%d records in the comments, want the gate's own", n)
+		}
+		if got := evidence.Shadow([]evidence.PR{p}, nil, "deps-patch", "o/r", evidence.Logins{Factory: "f[bot]", Merger: "m[bot]"}); len(got.Judged) != 0 {
+			t.Fatalf("the refused pull request counts as judged: %+v", got)
+		}
+	}
+}
+
+// While every check of the proof's name is running, or none is reported, the pass waits without
+// reading the diff. A green one beside it may leave only a fork's running, which the runs say.
+func TestAPendingProofReadsNoDiff(t *testing.T) {
+	unread := errors.New("the diff was read")
+	for _, state := range []string{"PENDING", ""} {
+		g := proofRig(t)
+		g.setProofCheck(state)
+		g.f.SetDiffError(unread)
+		g.f.FailProofReads(errors.New("a run was read"))
+		if tk := g.reconcile(t, adoptTask, 1); tk.Status.Phase != v1alpha1.PhaseAwaitingCI || tk.Status.Reason != "proof_pending" {
+			t.Fatalf("state %q: %s %q", state, tk.Status.Phase, tk.Status.Reason)
+		}
+	}
+}
+
+// downloadCounter counts the artifacts downloaded.
+type downloadCounter struct {
+	*forgetest.Fake
+	artifacts int
+}
+
+func (c *downloadCounter) RunArtifact(ctx context.Context, id int64, name, file string) ([]byte, error) {
+	c.artifacts++
+	return c.Fake.RunArtifact(ctx, id, name, file)
+}
+
+// Two jobs of one run may carry the name: the run has one report, read once.
+func TestARunsReportIsReadOnce(t *testing.T) {
+	g := proofRig(t)
+	c, _ := g.f.PullRequestChecks(t.Context(), 30)
+	c.Runs = append(c.Runs, forge.Check{ID: 11, Name: proofName, State: "SUCCESS", Conclusion: "SUCCESS", App: forge.ActionsApp})
+	g.f.SetChecks(30, c)
+	run := forge.WorkflowRun{ID: proofRun, Path: proofPath, Event: "pull_request", Branch: proofRef}
+	g.f.SetJobRuns(map[int64]forge.WorkflowRun{11: run, proofJob: run})
+	m := &downloadCounter{Fake: g.f}
+	g.r.Merger = m
+	if tk := g.reconcile(t, adoptTask, 1); tk.Status.Phase != v1alpha1.PhaseAutoMerging || m.artifacts != 1 {
+		t.Fatalf("%s %q, %d downloads", tk.Status.Phase, tk.Status.Reason, m.artifacts)
+	}
+}
+
+// The error behind an unread proof is logged with its job, since the comment says only which kind.
+func TestAnUnreadProofIsLogged(t *testing.T) {
+	for name, edit := range map[string]func(*rig){
+		"the job":    func(g *rig) { g.f.SetJobRuns(nil) },
+		"the report": func(g *rig) { g.setReport("{") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := proofRig(t)
+			var buf bytes.Buffer
+			g.r.Log = slog.New(slog.NewTextHandler(&buf, nil))
+			edit(g)
+			g.reconcile(t, adoptTask, 1)
+			if !strings.Contains(buf.String(), "job=4242") || !strings.Contains(buf.String(), "err=") {
+				t.Fatalf("not logged:\n%s", buf.String())
+			}
+		})
 	}
 }

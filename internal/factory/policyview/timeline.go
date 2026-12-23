@@ -61,10 +61,11 @@ type Timeline struct {
 	Meanings map[string]meaning.Sentence `json:"meanings,omitempty"`
 }
 
+// A marker counts only at the start of its line, as in evidence.
 var (
-	record = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) (.*?) -->`)
+	record = regexp.MustCompile(`(?m)^<!-- agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) (.*?) -->`)
 	field  = regexp.MustCompile(`([a-z]+)=([^ ]+)`)
-	event  = regexp.MustCompile(`event=human-([a-z_]+)-[0-9]+`)
+	event  = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=human-([a-z_]+)-[0-9]+`)
 )
 
 // The gate's stages, in order (the spec's resolution order), and the reasons each refuses with.

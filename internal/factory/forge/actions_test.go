@@ -172,22 +172,27 @@ func TestJobRunRefusesWhatNoWorkflowOfThisRepositoryRan(t *testing.T) {
 }
 
 // A run whose head is another repository's is a fork's, and told apart from a run that cannot be
-// read, whatever its job did: a skipped or queued job has no runner. A run that does not name both
+// read, also when its job had no runner because it was skipped or is waiting. A run that does not name both
 // repositories is no fork's for certain.
 func TestJobRunTellsAForksRun(t *testing.T) {
-	const skipped = `{"id":9,"run_id":7,"runner_id":null,"steps":[]}`
+	idle := func(s string) string { return `{"id":9,"run_id":7,"runner_id":null,"steps":[],` + s + `}` }
+	skipped := idle(`"status":"completed","conclusion":"skipped"`)
 	fork := proofRun(`"repository":{"id":1},"head_repository":{"id":2}`)
 	for name, c := range map[string]struct {
 		job, run string
 		fork     bool
 	}{
-		"a fork's":            {proofJob, fork, true},
-		"a fork's, no runner": {skipped, fork, true},
-		"ours, no runner":     {skipped, proofRun(`"repository":{"id":1},"head_repository":{"id":1}`), false},
-		"no head repository":  {proofJob, proofRun(`"repository":{"id":1}`), false},
-		"no repository":       {proofJob, proofRun(`"head_repository":{"id":2}`), false},
-		"a run deleted since": {proofJob, "", false},
-		"a job deleted since": {"", fork, false},
+		"a fork's":          {proofJob, fork, true},
+		"a fork's, skipped": {skipped, fork, true},
+		"a fork's, queued":  {idle(`"status":"queued"`), fork, true},
+		// A check created through the API answers as a job of an unrelated run, a fork's too.
+		"a fork's, green, no runner": {idle(`"status":"completed","conclusion":"success"`), fork, false},
+		"a fork's, of no status":     {idle(`"conclusion":null`), fork, false},
+		"ours, no runner":            {skipped, proofRun(`"repository":{"id":1},"head_repository":{"id":1}`), false},
+		"no head repository":         {proofJob, proofRun(`"repository":{"id":1}`), false},
+		"no repository":              {proofJob, proofRun(`"head_repository":{"id":2}`), false},
+		"a run deleted since":        {proofJob, "", false},
+		"a job deleted since":        {"", fork, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := jobRig(t, c.job, c.run).g.JobRun(t.Context(), 9)

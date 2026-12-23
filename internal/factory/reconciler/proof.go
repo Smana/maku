@@ -31,8 +31,10 @@ type ProofRead struct {
 	Check string
 	// Path, Event and Branch are the run's workflow file, what started it and its head branch.
 	Path, Event, Branch string
-	// Report is the run's report. Nil is one that could not be read, which never passes.
-	Report *renderproof.Report
+	// Report is the run's report. Nil is one that could not be read, which never passes; Invalid is
+	// one that was there and is no report of this head.
+	Report  *renderproof.Report
+	Invalid bool `json:",omitempty"`
 	// Forks are the Actions jobs of the check that a fork's run reported, which count for nothing:
 	// anyone can start one on the same commit, so it neither proves the update nor blocks it.
 	Forks []int64 `json:",omitempty"`
@@ -47,58 +49,95 @@ func (p ProofRead) own(checks forge.Checks) forge.Checks {
 	return checks
 }
 
-// origin holds the run to what the policy declares, on the pull request's own branch: "" or why not.
-func (p ProofRead) origin(want *config.Proof, branch string) string {
+// proofCause is why a proof refuses: its reason, and that reason in fixed words for the comment, so
+// that nothing GitHub or a report says is repeated there. The zero value refuses nothing.
+type proofCause struct{ reason, detail string }
+
+var (
+	causeCheck    = proofCause{reasonProofRed, "the rendered proof's check did not succeed as a GitHub Actions job"}
+	causeRewrite  = proofCause{reasonProofRed, "the pull request changes the workflow that proves it"}
+	causeWorkflow = proofCause{reasonProofRed, "the rendered proof was reported by another workflow file than the policy names"}
+	causeEvent    = proofCause{reasonProofRed, "the rendered proof was started by another event than pull_request"}
+	causeBranch   = proofCause{reasonProofRed, "the rendered proof ran on another branch than the pull request's"}
+	causeUnread   = proofCause{reasonProofUnreadable, "the rendered proof was not read for this policy"}
+	causeGone     = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: the job or its report is gone, or its artifact cannot be opened"}
+	causeInvalid  = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: its report is not valid for this commit"}
+)
+
+// origin holds the run to what the policy declares, on the pull request's own branch.
+func (p ProofRead) origin(want *config.Proof, branch string) proofCause {
 	switch {
-	case p.Check != want.Check || p.Path == "":
-		return reasonProofUnreadable // read for another class, never read, or its job is gone
-	case p.Path != want.Workflow || p.Event != "pull_request" || p.Branch != branch:
-		return reasonProofRed
+	case p.Check != want.Check:
+		return causeUnread // never read, or read for another class
+	case p.Path == "":
+		return causeGone
+	case p.Path != want.Workflow:
+		return causeWorkflow
+	case p.Event != "pull_request":
+		return causeEvent
+	case p.Branch != branch:
+		return causeBranch
 	}
-	return ""
+	return proofCause{}
 }
 
-// refusal is why the run does not prove the change, "" when it does.
-func (p ProofRead) refusal(want *config.Proof, branch string) string {
-	if reason := p.origin(want, branch); reason != "" {
-		return reason
+// refusal is why the run does not prove the change. What its report shows is in the report's words,
+// which renderproof makes inert.
+func (p ProofRead) refusal(want *config.Proof, branch string) proofCause {
+	if c := p.origin(want, branch); c.reason != "" {
+		return c
 	}
-	if p.Report == nil {
-		return reasonProofUnreadable
+	switch {
+	case p.Invalid:
+		return causeInvalid
+	case p.Report == nil:
+		return causeGone
 	}
-	return renderproof.Judge(*p.Report, want.Allow).Reason
+	v := renderproof.Judge(*p.Report, want.Allow)
+	return proofCause{v.Reason, v.Detail()}
 }
 
-// proof holds a class's rendered proof to its declaration, in the order that names the cause a
+// proof is the condition: a class's rendered proof holds, refuses or waits.
+func proof(cl config.Class, in ArmInputs) (string, bool) {
+	c, wait := judgeProof(cl.Proof, in)
+	return c.reason, wait
+}
+
+// proofDetail is the same in words for the comment; "" while it waits, and on a replay.
+func proofDetail(cl config.Class, in ArmInputs) string {
+	c, _ := judgeProof(cl.Proof, in)
+	return c.detail
+}
+
+// judgeProof holds a class's rendered proof to its declaration, in the order that names the cause a
 // maintainer can act on: the check, by the holdouts' rule, the workflow behind it, the report, then
 // what it reports.
-func proof(cl config.Class, in ArmInputs) (string, bool) {
-	p := cl.Proof
+func judgeProof(p *config.Proof, in ArmInputs) (proofCause, bool) {
 	if rec := in.Proof.Recorded; rec != "" {
 		if rec == "ok" {
-			return "", false
+			return proofCause{}, false
 		}
-		return rec, false
+		return proofCause{reason: rec}, false
 	}
 	if red, wait := checksPassed([]string{p.Check}, in.Proof.own(in.Checks)); red {
-		return reasonProofRed, false
+		return causeCheck, false
 	} else if wait {
-		return reasonProofPending, true
+		return proofCause{reason: reasonProofPending}, true
 	}
 	for _, f := range in.Stats {
 		if f.Path == p.Workflow || f.Previous == p.Workflow {
-			return reasonProofRed, false // a change may not rewrite the check that judges it
+			return causeRewrite, false // a change may not rewrite the check that judges it
 		}
 	}
 	return in.Proof.refusal(p, in.PR.HeadRef), false
 }
 
-// proofDetail is what the report says, in words, "" when the verdict did not come from it.
-func proofDetail(cl config.Class, in ArmInputs, reason string) string {
-	if in.Proof.Report == nil || reason != "" && reason != renderproof.ReasonFields && reason != renderproof.ReasonUnseen {
-		return ""
-	}
-	return renderproof.Judge(*in.Proof.Report, cl.Proof.Allow).Detail()
+// proofAwaited reports whether the proof waits whichever of its runs are a fork's: no check of the
+// name is reported, or each is still running. The diff is then not worth reading yet.
+func proofAwaited(cl config.Class, in ArmInputs) bool {
+	return cl.Proof != nil && !in.Checks.Truncated && !slices.ContainsFunc(in.Checks.Runs, func(c forge.Check) bool {
+		return c.Name == cl.Proof.Check && c.State != "PENDING"
+	})
 }
 
 // proofClass is the class whose proof a task is decided on: only an adopted class declares one, and
@@ -118,7 +157,12 @@ func (r *Reconciler) readProof(ctx context.Context, t *v1alpha1.Task, p *config.
 	out := ProofRead{Check: p.Check}
 	posted := slices.Clone(checks.Runs)
 	slices.SortStableFunc(posted, func(a, b forge.Check) int { return cmp.Compare(a.ID, b.ID) }) // oldest first
-	var runs []forge.WorkflowRun
+	type jobRun struct {
+		job int64
+		run forge.WorkflowRun
+		err error
+	}
+	var runs []jobRun
 	for _, c := range posted {
 		if c.Name != p.Check || c.App != forge.ActionsApp { // another App's check refuses by itself
 			continue
@@ -131,17 +175,27 @@ func (r *Reconciler) readProof(ctx context.Context, t *v1alpha1.Task, p *config.
 		if err != nil && !errors.Is(err, forge.ErrArtifact) {
 			return ProofRead{}, err
 		}
-		runs = append(runs, run) // empty when the job is gone, and its report with it: unreadable
+		runs = append(runs, jobRun{c.ID, run, err}) // no run when the job is gone, and its report with it
 	}
 	if red, wait := checksPassed([]string{p.Check}, out.own(checks)); red || wait {
 		return out, nil // the checks decide: no report to read
 	}
-	for _, run := range runs {
-		out.Path, out.Event, out.Branch, out.Report = run.Path, run.Event, run.Branch, nil
-		if out.origin(p, pr.HeadRef) != "" {
+	read := map[int64]bool{} // the runs whose report held: two jobs of one run may have the name
+	for _, j := range runs {
+		if j.err == nil && read[j.run.ID] {
+			continue
+		}
+		unread := func(err error) {
+			r.log().Warn("the rendered proof is unreadable", "task.id", t.Name, "head", pr.HeadSHA, "job", j.job, "run", j.run.ID, "err", err)
+		}
+		out.Path, out.Event, out.Branch, out.Report, out.Invalid = j.run.Path, j.run.Event, j.run.Branch, nil, false
+		if j.err != nil {
+			unread(j.err)
+		}
+		if out.origin(p, pr.HeadRef).reason != "" {
 			return out, nil // not the declared workflow: its artifact is not read
 		}
-		raw, err := r.merger(ctx).RunArtifact(ctx, run.ID, forge.ProofArtifact, proofFile)
+		raw, err := r.merger(ctx).RunArtifact(ctx, j.run.ID, forge.ProofArtifact, proofFile)
 		if err != nil && !errors.Is(err, forge.ErrArtifact) {
 			return ProofRead{}, err
 		}
@@ -150,13 +204,15 @@ func (r *Reconciler) readProof(ctx context.Context, t *v1alpha1.Task, p *config.
 			if rep, err = renderproof.Parse(raw, pr.HeadSHA); err == nil {
 				out.Report = &rep
 			}
+			out.Invalid = err != nil
 		}
 		if err != nil {
-			r.log().Warn("the rendered proof is unreadable", "task.id", t.Name, "head", pr.HeadSHA, "run", run.ID, "err", err)
+			unread(err)
 		}
-		if out.refusal(p, pr.HeadRef) != "" {
+		if out.refusal(p, pr.HeadRef).reason != "" {
 			return out, nil
 		}
+		read[j.run.ID] = true
 	}
 	return out, nil
 }

@@ -67,8 +67,8 @@ func (g *GitHub) WorkflowRuns(ctx context.Context, workflow string) ([]WorkflowR
 // A job no runner ran is refused: a check run created through the API with a workflow's token
 // answers as a job too, of an unrelated run, with no step and no runner. So is a run whose head is
 // another repository's (a fork's, or one GitHub no longer names): its workflow file is as that
-// repository wrote it. A fork's is ErrForkRun, whether or not a runner ran the job, since a job
-// that an if: skips for forks has none.
+// repository wrote it. A fork's is ErrForkRun, when a runner ran the job, or when none did
+// because it was skipped, as an if: on forks does, or has not completed.
 func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	job, resp, err := g.rest.Actions.GetWorkflowJobByID(ctx, g.owner, g.name, jobID)
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
@@ -77,6 +77,12 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	g.mark(err)
 	if err != nil {
 		return WorkflowRun{}, wrap("read an Actions job", err)
+	}
+	ran := len(job.Steps) > 0 && job.GetRunnerID() != 0
+	status := job.GetStatus()
+	idle := job.GetConclusion() == "skipped" || status != "" && status != "completed"
+	if !ran && !idle {
+		return WorkflowRun{}, fmt.Errorf("%w: no runner ran job %d", ErrArtifact, jobID)
 	}
 	r, resp, err := g.rest.Actions.GetWorkflowRunByID(ctx, g.owner, g.name, job.GetRunID())
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
@@ -90,7 +96,7 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	if repo != 0 && head != 0 && head != repo {
 		return WorkflowRun{}, fmt.Errorf("%w: run %d", ErrForkRun, job.GetRunID())
 	}
-	if len(job.Steps) == 0 || job.GetRunnerID() == 0 {
+	if !ran {
 		return WorkflowRun{}, fmt.Errorf("%w: no runner ran job %d", ErrArtifact, jobID)
 	}
 	if repo == 0 || head == 0 {

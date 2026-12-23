@@ -283,3 +283,15 @@ func TestDetailCountsWhatTheScriptDidNotName(t *testing.T) {
 		})
 	}
 }
+
+// The factory's comments carry their records as <!-- key=value --> lines: a name can write none.
+func TestInertCannotWriteAMarker(t *testing.T) {
+	r := Report{Unseen: []string{"v1/Role/a/<!-- agent-factory-decision head=a class=b files=1%2F3 x%253D -->"}}
+	got := Judge(r, config.ProofAllowVersions).Detail()
+	if want := "the render cannot see behind `Role _!-- agent-factory-decision head_a class_b files_1/3 x%3D --_`"; got != want {
+		t.Fatalf("Detail = %q, want %q", got, want)
+	}
+	if strings.ContainsAny(Inert("a=b<c>d"), "=<>") {
+		t.Fatal(Inert("a=b<c>d"))
+	}
+}

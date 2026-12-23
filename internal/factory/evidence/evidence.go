@@ -108,12 +108,14 @@ const (
 	verdictRegressed = "regression"
 )
 
+// The factory writes each marker on a line of its own. One inside a line is text the comment quotes,
+// such as a name from a rendered proof, and is none of the factory's.
 var (
-	wouldArm = regexp.MustCompile(`event=would-arm-[0-9]+ head=([0-9a-f]+)`)
+	wouldArm = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=([0-9a-f]+)`)
 	// readyRecord is a decision record that merges or would have merged, and the commit it judged.
-	readyRecord = regexp.MustCompile(`agent-factory-decision head=([0-9a-f]+) class=[a-z0-9-]+ decision=(?:shadow:shadow_would_arm|arm:armed)`)
-	monitor     = regexp.MustCompile(`event=monitor-[0-9]+ verdict=([a-z]+)`)
-	record      = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) files=([0-9]+|-)/([0-9]+) lines=([0-9]+|-)/([0-9]+) .*reviewer=([^ ]+) -->`)
+	readyRecord = regexp.MustCompile(`(?m)^<!-- agent-factory-decision head=([0-9a-f]+) class=[a-z0-9-]+ decision=(?:shadow:shadow_would_arm|arm:armed)`)
+	monitor     = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=monitor-[0-9]+ verdict=([a-z]+)`)
+	record      = regexp.MustCompile(`(?m)^<!-- agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) files=([0-9]+|-)/([0-9]+) lines=([0-9]+|-)/([0-9]+) .*reviewer=([^ ]+) -->`)
 )
 
 // revertLine is the line GitHub's Revert button writes in the body. scripts/public-record.py reads the
@@ -478,7 +480,7 @@ func bucket(gens map[GenerationCount]*GenerationCount, body string) *GenerationC
 var strictRows = []string{"patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
 	"holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red"}
 
-var handOff = regexp.MustCompile(`event=human-([a-z_]+)-[0-9]+`)
+var handOff = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=human-([a-z_]+)-[0-9]+`)
 
 // strictness counts p as --strictness does: its newest factory decision record, maintainer_approved
 // ones skipped (a person decided there, not the gate; the script's --replay skips them too), when it is

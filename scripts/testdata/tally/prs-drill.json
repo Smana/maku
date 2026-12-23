@@ -13,7 +13,7 @@
           "login": "app/ogenki-agent-factory"
         },
         "createdAt": "2026-09-01T10:00:00Z",
-        "body": "Agent factory monitor of #200: **healthy**. <!-- agent-factory scope=x event=monitor-200 verdict=healthy -->"
+        "body": "Agent factory monitor of #200: **healthy**.\n\n<!-- agent-factory scope=x event=monitor-200 verdict=healthy -->"
       }
     ]
   },

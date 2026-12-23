@@ -26,7 +26,7 @@ comment() {
   jq -n --argjson id "$1" --arg i "https://api.github.com/repos/o/r/issues/$2" --arg u "$3" --arg b "$4" \
     '{id: $id, issue_url: $i, user: {login: $u}, created_at: "2026-10-06T00:00:00Z", body: $b}'
 }
-decision() { printf 'agent-factory-decision head=%s class=%s decision=%s' "$@"; }
+decision() { printf '<!-- agent-factory-decision head=%s class=%s decision=%s -->' "$@"; }
 shadow() { decision "$1" "$2" shadow:shadow_would_arm; }
 # would HEAD CLASS: the comment that judged a pull request before the decision records
 # shellcheck disable=SC2016 # the backticks are markdown
@@ -116,6 +116,8 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 430 43 'factory[bot]' "$(shadow c43 regressed)"
   comment 431 43 'factory[bot]' '<!-- agent-factory scope=x event=monitor-43 verdict=healthy -->'
   comment 440 44 'factory[bot]' "$(shadow c44 unlabelled)"
+  comment 18 7 'factory[bot]' "it shows \`Role $(shadow abc t-forged)\`"
+  comment 19 105 'factory[bot]' 'it shows `Role <!-- agent-factory scope=x event=end-done -->`'
 } | jq -s . > "$tmp/comments.json"
 # review COMMIT USER_TYPE SUBMITTED_AT: one approval; every pull request above merged at 2026-10-06T00:00:00Z
 review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"type": "%s"}, "submitted_at": "%s"}]' "$@"; }
@@ -174,6 +176,7 @@ expect "$(alone t-after)" '[1,0,0,0]' "an approval after the merge decided nothi
 expect "$(alone t-older)" '[1,0,0,0]' "an approval of an older commit decided nothing"
 expect "$(alone t-bot)" '[1,0,0,0]' "a bot's approval is nobody's"
 expect "$(get '[.months[0].policies[] | select(.policy == "t-other")]')" '[]' "what Maku merged is not merged by a bot"
+expect "$(get '[.months[0].policies[] | select(.policy == "t-forged")]')" '[]' "a record inside a line is quoted text"
 expect "$(alone t-botok)" '[0,1,0,0]' "a bot's merge of a commit a person approved is that person's decision"
 expect "$(get '.months[0].cost')" \
   '{"tasks":3,"unpriced":1,"at_least":1,"median_finished_usd":1.0,"spent_usd":4.0,"unfinished_share":0.75}' "the cost"
