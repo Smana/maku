@@ -283,6 +283,43 @@ class Test(unittest.TestCase):
                 after = {"changed": (policy, new), "added": (policy, added)}
                 self.assertEqual(render.applied(before, after), (base, head))
 
+    def crds_of(self, *policies):
+        """What render() takes for the crds/ folders of one release per upgrade.crds policy."""
+        calls = []
+
+        class Fake:
+            def template(self, release, flux, again=False, crds=False):
+                calls.append(crds)  # a name that differs at every call, as a timestamp makes it
+                out = f"apiVersion: v1\nkind: ConfigMap\nmetadata: {{name: c-{len(calls)}}}\n"
+                if crds:
+                    out += "---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata: {name: x}\n"
+                return out
+
+            def generates(self, *_):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "tree").mkdir()
+            names = []
+            for number, policy in enumerate(policies):
+                doc = release(upgrade={"crds": policy} if policy else {})
+                doc["metadata"]["name"] = f"r{number}"
+                names.append(f"{number}.yaml")
+                (tmp / "tree" / names[-1]).write_text(render.yaml.safe_dump(doc))
+            return render.render(tmp / "tree", names, Fake(), tmp / "out")["crds"]
+
+    def test_only_a_definition_comes_from_a_crds_folder(self):
+        self.assertEqual([doc["kind"] for _, doc in self.crds_of(None).values()], ["CustomResourceDefinition"])
+
+    def test_the_strongest_policy_of_the_releases_that_ship_a_crd_wins(self):
+        for policies, strongest in (((None, "Skip"), None), (("Skip", None), None), (("Create", "Skip"), "Create"),
+                                    (("Skip", "Create"), "Create"), (("CreateReplace", "Skip"), "CreateReplace"),
+                                    (("Skip", "CreateReplace"), "CreateReplace"), (("Create", "CreateReplace"), "CreateReplace"),
+                                    (("CreateReplace", None), "CreateReplace"), (("Skip", "Skip"), "Skip")):
+            with self.subTest(policies):
+                self.assertEqual([policy for policy, _ in self.crds_of(*policies).values()], [strongest])
+
     def test_a_plain_manifest_an_overlay_edits_is_not_fully_known(self):
         plain = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "d"}}
         layer = {"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization"}

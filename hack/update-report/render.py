@@ -266,6 +266,11 @@ def objects_of(text, folder):
     return found
 
 
+def strength(policy):
+    """How much of a chart's crds/ an upgrade.crds policy applies."""
+    return {"Skip": 0, "CreateReplace": 2}.get(policy, 1)
+
+
 def applied(base, head):
     """What an upgrade applies of the charts' crds/ folders, as the two lists the comparison reads.
     base and head are {identity: (upgrade.crds, object)}. helm-controller's default is Create: new
@@ -414,7 +419,10 @@ def render(tree, paths, helm, out):
         plain_render = objects_of(text, out / "_helm")
         policy = mapping(mapping(release.get("spec")).get("upgrade")).get("crds")
         for key, doc in objects_of(helm.template(release, flux, crds=True), out / "_helm").items():
-            if key not in plain_render and crds.get(key, (None,))[0] != "CreateReplace":
+            if key in plain_render or doc["kind"] != "CustomResourceDefinition":
+                continue
+            # Two releases may ship one definition: the policy that applies most is the one that counts.
+            if key not in crds or strength(policy) > strength(crds[key][0]):
                 crds[key] = (policy, doc)
     # The comparison reads which release takes which source from the releases themselves.
     unchanged = [r for r in releases if r not in changed]
