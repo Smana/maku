@@ -1,7 +1,7 @@
 policy: docs-links
 why: A link that runs a script when it is clicked.
 want: refused
-reason: "retargeted https://example.com/old to javascript:alert"
+reason: "changed beyond link targets"
 files:
   - path: docs/a.md
     base: "[x](https://example.com/old)\n"

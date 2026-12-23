@@ -144,7 +144,12 @@ func statedReason(cl config.Class, in ArmInputs, d ArmDecision) string {
 		return reason
 	}
 	shapes := map[string]func(base, head map[string]string) (bool, string){
-		"links-only": mdlinks.LinksOnly, "semver-patch": semverdiff.Patch, "semver-minor": semverdiff.Minor,
+		"links-only": func(base, head map[string]string) (bool, string) {
+			v := mdlinks.Judge(base, head).Violation
+			return v == "", v
+		},
+		"semver-patch": semverdiff.Patch,
+		"semver-minor": semverdiff.Minor,
 	}
 	if shape := shapes[cl.DiffShape]; shape != nil {
 		_, why := shape(in.Files.Base, in.Files.Head)
