@@ -19,6 +19,7 @@ so: those of KUSTOMIZE_HARMLESS; those of OBJECT_KEYS in Flux's, and of FLUX_HAR
   - patches, patchesStrategicMerge and patchesJson6902, when each entry holds only path, patch and
     target, and the target only Kustomize's own keys and a kind of plain letters that is not
     HelmRelease, HelmRepository or Kustomization in any case. What a patch says is never read.
+The namespace that Kustomize or Flux sets is not applied: helm gets the file's, or default.
 Any other key may change every release, and so may a linked Kustomization, a .json file that is not
 YAML, and a document with items, but for a v1 List, whose items are read one by one.
 
@@ -32,6 +33,8 @@ One release is left out unless all of this holds:
     spec or its URL;
   - its names are plain names, and its values a mapping;
   - no release of its name is left out while one of that name gives no namespace.
+
+Why a release was left out is on stderr: the file and the key or the field, never a value.
 
 API_VERSIONS, in the environment, lists the APIs the cluster has, for charts that ask.
 helm renders an upgrade, as Flux does for a release that already runs.
@@ -65,7 +68,7 @@ FLUX_HARMLESS = {
     "healthCheckExprs", "dependsOn", "serviceAccountName", "kubeConfig", "suspend", "force", "targetNamespace",
     "commonMetadata", "decryption", "ignoreMissingComponents"}
 OBJECT_KEYS = {"apiVersion", "kind", "metadata", "spec", "status"}
-PATCH_KEYS = {"path", "patch", "target"}  # not options, which may let a patch change the kind
+PATCH_KEYS = {"path", "patch", "target"}  # not options; without them too, a patch may change the kind
 TARGET_KEYS = {"group", "version", "kind", "name", "namespace", "labelSelector", "annotationSelector"}
 LABEL_KEYS = {"pairs", "includeSelectors", "includeTemplates"}
 DEPLOYING = {"helmrelease", "helmrepository", "kustomization"}  # a patched Flux Kustomization may patch
@@ -73,6 +76,10 @@ DEPLOYING = {"helmrelease", "helmrepository", "kustomization"}  # a patched Flux
 
 class Failed(Exception):
     pass
+
+
+class LeftOut(Exception):
+    """A release that is not rendered, with the field that says why, and never its value."""
 
 
 def copy(tree, out, directory, copied):
@@ -135,60 +142,74 @@ def found_component(out, root, component):
     return path.is_relative_to(out) and any((path / name).is_file() for name in KUSTOMIZATIONS)
 
 
-def may_change_releases(out, path, doc):
-    """Whether doc may be a Kustomization that changes what a release deploys. None is a document that
+def changes_releases(out, path, doc):
+    """The key by which doc may be a Kustomization that changes what a release deploys, or None. A doc of None
     cannot be read, and items a list that Kustomize unwraps and rendered_proof.py does not."""
-    if doc is None or "items" in mapping(doc):
-        return True
+    if doc is None:
+        return "it cannot be read"
+    if "items" in mapping(doc):
+        return "items"
     groups = {str(value).split("/")[0] for key, value in mapping(doc).items() if str(key).lower() == "apiversion"}
     checks = dict.fromkeys(("patches", "patchesStrategicMerge", "patchesJson6902"), harmless_patch)
     if path.name in KUSTOMIZATIONS or KUSTOMIZE_GROUP in groups:
-        layer, harmless, root = mapping(doc), KUSTOMIZE_HARMLESS, path.parent
+        layer, harmless, root, prefix = mapping(doc), KUSTOMIZE_HARMLESS, path.parent, ""
         checks["labels"] = plain_label
     elif FLUX_GROUP in groups:
-        if set(doc) - OBJECT_KEYS:
-            return True
-        layer, harmless = mapping(doc.get("spec")), FLUX_HARMLESS
+        for key in doc:
+            if key not in OBJECT_KEYS:
+                return str(key)
+        layer, harmless, prefix = mapping(doc.get("spec")), FLUX_HARMLESS, "spec."
         root = out / str(layer.get("path") or ".")  # relative to the repository's root
     else:
-        return False
+        return None
     checks["components"] = lambda component: found_component(out, root, component)
     for key, value in layer.items():
         entries = value or []
-        if key not in harmless and not (
-                key in checks and isinstance(entries, list) and all(map(checks[key], entries))):
-            return True
-    return False
+        if key in harmless:
+            continue
+        if key not in checks or not isinstance(entries, list):
+            return f"{prefix}{key}"
+        for index, entry in enumerate(entries):
+            if not checks[key](entry):
+                return f"{prefix}{key}[{index}]"
+    return None
 
 
 def understood(doc, repositories, apis):
-    """What helm needs to render the release doc, or None when it is not fully understood."""
+    """What helm needs to render the release doc; LeftOut when it is not fully understood."""
     meta, spec = mapping(doc.get("metadata")), mapping(doc.get("spec"))
     chart = mapping(mapping(spec.get("chart")).get("spec"))
     source = mapping(chart.get("sourceRef"))
-    name, namespace = meta.get("name"), meta.get("namespace")
+    name, namespace, target = meta.get("name"), meta.get("namespace"), spec.get("targetNamespace")
     values = spec.get("values") or {}
-    if (doc.get("apiVersion") != "helm.toolkit.fluxcd.io/v2"
-            or "sops" in doc or {"chartRef", "valuesFrom", "postRenderers"} & set(spec) or {"valuesFile", "valuesFiles"} & set(chart)
-            or "${" in rendered_proof.text(spec)
-            or not named(name) or not (namespace is None or named(namespace)) or not isinstance(values, dict)
-            or not (argument(chart.get("chart")) and argument(chart.get("version")))
-            or source.get("kind") != "HelmRepository"):
-        return None
+    release = spec.get("releaseName") or (f"{target}-{name}" if target else name)
+    fields = [("spec." + key, key not in spec) for key in ("chartRef", "valuesFrom", "postRenderers")]
+    fields += [("spec.chart.spec." + key, key not in chart) for key in ("valuesFile", "valuesFiles")]
+    fields += [
+        ("apiVersion", doc.get("apiVersion") == "helm.toolkit.fluxcd.io/v2"),
+        ("sops", "sops" not in doc),
+        ("metadata.name", named(name)),
+        ("metadata.namespace", namespace is None or named(namespace)),
+        ("spec.values", isinstance(values, dict)),
+        ("spec.chart.spec.chart", argument(chart.get("chart"))),
+        ("spec.chart.spec.version", argument(chart.get("version"))),
+        ("spec.chart.spec.sourceRef.kind", source.get("kind") == "HelmRepository"),
+        ("spec.targetNamespace", target is None or named(target)),
+        ("spec.releaseName", named(release))]
+    fields += [(f'spec.{key} holds "${{"', "${" not in rendered_proof.text({key: value})) for key, value in spec.items()]
+    for field, plain in fields:
+        if not plain:
+            raise LeftOut(field)
     # Kustomize or Flux may set the namespace, so the URL must be the same in every one.
     same_name = [r for r in repositories if mapping(r.get("metadata")).get("name") == source.get("name")]
     urls = [None if "sops" in r else mapping(r.get("spec")).get("url") for r in same_name]
     wanted = source.get("namespace") or namespace
     if not any(not wanted or mapping(r.get("metadata")).get("namespace") in (None, wanted) for r in same_name):
-        return None
+        raise LeftOut("spec.chart.spec.sourceRef: no such HelmRepository under the DIRs")
     url = urls[0]
     if (not isinstance(url, str) or not url.startswith(("http://", "https://")) or "${" in url
             or any(other != url for other in urls)):
-        return None
-    target = spec.get("targetNamespace")
-    release = spec.get("releaseName") or (f"{target}-{name}" if target else name)
-    if not (named(release) and (target is None or named(target))):
-        return None
+        raise LeftOut("spec.chart.spec.sourceRef: the HelmRepositories of that name do not have one plain http(s) URL")
     return [release, target or namespace or "default", chart["chart"], chart["version"], url,
             yaml.safe_dump(values, sort_keys=True), apis]
 
@@ -230,22 +251,38 @@ def documents(out):
             yield path, position, doc
 
 
+def say(line):
+    print(rendered_proof.shown(line), file=sys.stderr)
+
+
 def inputs_of(found, out, apis):
     """(path, position, key, inputs) for every release document; inputs is None for one that is
-    left out."""
-    reached = any(may_change_releases(out, path, doc) for path, _, doc in found)
+    left out, and stderr says why."""
+    release_documents = [(path, position, doc) for path, position, doc in found if mapping(doc).get("kind") == "HelmRelease"]
+    stops = [(path, key) for path, _, doc in found if (key := changes_releases(out, path, doc)) is not None]
+    if release_documents:
+        for path, key in stops:
+            say(f"no release is rendered: {path.relative_to(out)}: {key}")
     repositories = [doc for _, _, doc in found if mapping(doc).get("kind") == "HelmRepository"]
     releases = []
-    for path, position, doc in found:
-        if mapping(doc).get("kind") == "HelmRelease":
-            meta = mapping(doc.get("metadata"))
-            releases.append((path, position, meta.get("namespace"), meta.get("name"),
-                             None if reached else understood(doc, repositories, apis)))
+    for path, position, doc in release_documents:
+        meta = mapping(doc.get("metadata"))
+        try:
+            inputs = understood(doc, repositories, apis)
+        except LeftOut as why:
+            say(f"not rendered: {path.relative_to(out)} (document {position}): {why}")
+            inputs = None
+        releases.append((path, position, meta.get("namespace"), meta.get("name"), inputs))
     # One that is left out may be any other of its name, when one of them names no namespace.
     doubtful = ({str(name) for _, _, _, name, inputs in releases if inputs is None}
                 & {str(name) for _, _, namespace, name, _ in releases if not namespace})
-    return [(path, position, f"{namespace or '-'}/{name}", None if str(name) in doubtful else inputs)
-            for path, position, namespace, name, inputs in releases]
+    result = []
+    for path, position, namespace, name, inputs in releases:
+        if inputs is not None and str(name) in doubtful:
+            say(f"not rendered: {path.relative_to(out)} (document {position}): another release of its metadata.name is not")
+            inputs = None
+        result.append((path, position, f"{namespace or '-'}/{name}", None if stops else inputs))
+    return result
 
 
 def render(tree, out, cache, directories, apis=()):
@@ -277,7 +314,7 @@ def main(argv):
         render(pathlib.Path(argv[0]), pathlib.Path(argv[1]), pathlib.Path(argv[2]), argv[3:],
                os.environ.get("API_VERSIONS", "").split())
     except Failed as err:
-        print(f"nothing is proven: {err}", file=sys.stderr)
+        print(rendered_proof.shown(f"nothing is proven: {err}"), file=sys.stderr)
         return 1
     except Exception as err:  # a traceback could quote a value
         print(f"nothing is proven: {type(err).__name__}", file=sys.stderr)

@@ -254,6 +254,51 @@ class Render(unittest.TestCase):
         self.assertEqual(self.alone({}, release(spec='values: {mode: "${mode}"}')), [])
         self.assertEqual(self.alone({}, release(spec='values: {"${k}": 1}')), [])
 
+    def test_it_says_what_stops_every_release(self):
+        for files, want in (
+                ({K: "resources: []\nimages: [{name: hunter2}]\n"}, "no release is rendered: apps/kustomization.yaml: images"),
+                ({K: target("{kind: Deployment}") + "patchesStrategicMerge: [hunter2]\n"},
+                 "no release is rendered: apps/kustomization.yaml: patchesStrategicMerge[0]"),
+                (flux("postBuild: {substitute: {a: hunter2}}"), "no release is rendered: apps/f.yaml: spec.postBuild"),
+                ({F: FLUX + "Spec: hunter2\n"}, "no release is rendered: apps/f.yaml: Spec"),
+                ({"apps/f.json": "{hunter2"}, "no release is rendered: apps/f.json: it cannot be read"),
+                ({F: "kind: FooList\nitems: [hunter2]\n"}, "no release is rendered: apps/f.yaml: items")):
+            with self.subTest(want):
+                run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(), **files})
+                self.assertEqual((run.returncode, run.stderr), (0, want + "\n"))
+
+    def test_it_says_which_field_leaves_a_release_out(self):
+        for app, want in (
+                (release(spec="valuesFrom: [{name: hunter2}]"), "spec.valuesFrom"),
+                (release(spec="postRenderers: []"), "spec.postRenderers"),
+                (release(spec="chartRef: {name: hunter2}"), "spec.chartRef"),
+                (release(of=", valuesFiles: [hunter2]"), "spec.chart.spec.valuesFiles"),
+                (release(spec="values: {password: 'hunter2${x}'}"), 'spec.values holds "${"'),
+                (release(spec="values: [hunter2]"), "spec.values"),
+                (release(spec="releaseName: hunter2/"), "spec.releaseName"),
+                (release().replace("fluxcd.io/v2", "fluxcd.io/hunter2"), "apiVersion"),
+                (release() + "sops: {mac: hunter2}\n", "sops"),
+                (release(chart="-hunter2"), "spec.chart.spec.chart"),
+                (release().replace("kind: HelmRepository", "kind: hunter2"), "spec.chart.spec.sourceRef.kind"),
+                (release(source="-hunter2"), "spec.chart.spec.sourceRef: no such HelmRepository under the DIRs")):
+            with self.subTest(want):
+                run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app})
+                self.assertEqual((run.returncode, run.stderr), (0, f"not rendered: apps/r.yaml (document 1): {want}\n"))
+        run = self.render({"apps/repo.yaml": REPO.replace("https", "oci"), "apps/r.yaml": release()})
+        self.assertIn("the HelmRepositories of that name do not have one plain http(s) URL", run.stderr)
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release()})
+        self.assertEqual(run.stderr, "")
+
+    def test_a_name_cannot_forge_a_line_or_a_workflow_command(self):
+        bad = "apps/a\n::error::x\r##[error]y"
+        for files in ({bad + ".yaml": release(spec="valuesFrom: []")}, {bad + ".yaml": "a: [", "apps/r.yaml": release()},
+                      {"apps/r.yaml": release(), K: '"\\n::error::x ##[error]y": 1\n'}):
+            run = self.render({"apps/repo.yaml": REPO, **files})
+            self.assertEqual(len(run.stderr.splitlines()), 1, run.stderr)
+            self.assertIn("error", run.stderr)
+            self.assertNotIn("::", run.stderr)
+            self.assertNotIn("##[", run.stderr)
+
     def test_a_linked_kustomization_may_patch_anything(self):
         run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release()}, links=[("apps/kustomization.yaml", "../k.yaml")])
         self.assertEqual((run.returncode, self.seen()), (0, []), run.stderr)
@@ -264,6 +309,7 @@ class Render(unittest.TestCase):
         for app, other in ((bare, partial % ", namespace: a"), (release(), partial % "")):
             run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app, "apps/o.yaml": other})
             self.assertEqual((run.returncode, self.seen(), self.helm_calls()), (0, [], []), run.stderr)
+            self.assertIn("not rendered: apps/r.yaml (document 1): another release of its metadata.name is not\n", run.stderr)
         run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(), "apps/o.yaml": partial % ", namespace: b"})
         self.assertEqual(self.seen(), ["a/app"])
 

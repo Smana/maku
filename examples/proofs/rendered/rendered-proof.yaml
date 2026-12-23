@@ -18,7 +18,8 @@
 #  - a change of the spec of a HelmRelease that was not rendered on both sides. Rendered are only
 #    those with a chart from a HelmRepository under DIRS that has one http(s) URL, and no chartRef,
 #    valuesFrom, postRenderers, valuesFile(s), SOPS encryption or "${" substitution, when nothing
-#    under DIRS falls outside the harmless list (render.py has the exact rules);
+#    under DIRS falls outside the harmless list (render.py has the exact rules, and the job's log says
+#    why one was not rendered);
 #  - a change of the ref of a GitRepository or an OCIRepository;
 #  - a changed file outside DIRS.
 #
@@ -40,6 +41,8 @@
 #  - what a version range picks after the job ran;
 #  - a chart that creates something only in a given namespace, when Kustomize or Flux sets that
 #    namespace;
+#  - a patch that turns an object of another kind into a release, a HelmRepository or a Flux
+#    Kustomization;
 #  - what is outside DIRS, or in a file not named *.yaml, *.yml, *.json or Kustomization: a
 #    Kustomization that changes a release, such as a Flux one under clusters/ (add that directory to
 #    DIRS), and a HelmRepository of the same name in the namespace that Kustomize or Flux sets;

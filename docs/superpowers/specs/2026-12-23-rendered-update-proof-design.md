@@ -127,6 +127,7 @@ So a repository whose Kustomize or Flux files use anything outside the list gets
 - What a chart takes from the cluster: an API missing from the `API_VERSIONS` setting, another Kubernetes version than helm's own, what its `lookup` finds, the values that `upgrade.preserveValues` keeps.
 - What a version range picks after the job ran.
 - A chart that creates something only in a given namespace, when Kustomize or Flux sets that namespace. `namespace` and `targetNamespace` stay on the list: refusing them would refuse almost every repository.
+- A patch that turns an object of another kind into a release, a `HelmRepository` or a Flux Kustomization.
 - What is outside the rendered directories, or in a file not named `*.yaml`, `*.yml`, `*.json` or `Kustomization`: a Kustomization that changes a release, and a `HelmRepository` of the same name in the namespace that Kustomize or Flux sets.
 - A change made to a release in the cluster, by the Flux Operator or an admission webhook.
 

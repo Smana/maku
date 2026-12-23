@@ -162,6 +162,12 @@ def is_object(doc):
         doc["kind"] == "List" and doc.get("apiVersion", "v1") == "v1")
 
 
+def shown(line):
+    """line for the log: a file's name or a key in it starts no other line and no GitHub workflow command."""
+    line = "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in line)
+    return line.replace("::", ":\\u003a").replace("##[", "##\\u005b")
+
+
 def text(value):
     """value spelled out with its types, so that a date, a string and a number never look alike."""
     if value is ABSENT:
@@ -360,7 +366,7 @@ def main(argv=None):
         paths = pathlib.Path(args.changed).read_bytes().split(b"\0") if args.changed else []
         report = proof(args.base_dir, args.head_dir, args.base, args.head, [os.fsdecode(p) for p in paths if p])
     except Unproven as err:
-        print(f"nothing is proven: {err}", file=sys.stderr)
+        print(shown(f"nothing is proven: {err}"), file=sys.stderr)
         return 1
     pathlib.Path(args.out).write_text(dump(report), encoding="utf-8")
     print(f"{len(report['changes'])} changes, {len(report['unseen'])} unseen sources, truncated: {report['truncated']}")

@@ -327,6 +327,16 @@ class RenderedProof(unittest.TestCase):
         with mock.patch.object(rendered_proof, "MAX_BYTES", len(json.dumps(self.sides(*sides))) + 1):
             self.assertTrue(self.sides(*sides)["truncated"])
 
+    def test_a_file_name_cannot_forge_a_line_of_the_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "a\n::error::x ##[error]y.yaml").write_text("a: [", encoding="utf-8")
+            log = io.StringIO()
+            with contextlib.redirect_stderr(log):
+                self.assertEqual(rendered_proof.main([tmp, tmp, "--base", BASE, "--head", HEAD]), 1)
+        self.assertEqual(len(log.getvalue().splitlines()), 1)
+        self.assertNotIn("::", log.getvalue())
+        self.assertNotIn("##[", log.getvalue())
+
     def test_malformed_input_is_unproven_without_a_value(self):
         for body in ("kind: Secret\nmetadata: hunter2", "kind: Secret\nmetadata: {name: {hunter2: 1}}",
                      "kind: [hunter2]", "kind: Secret\ndata: &a {p: *a, q: hunter2}", "a: &a [*a, hunter2]"):
