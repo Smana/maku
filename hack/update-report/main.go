@@ -55,14 +55,15 @@ var labels = [lines]string{"Changed only versions", "Changed permissions", "Chan
 // howToRead defines the page's words. Its last lines are the run's own counts.
 const howToRead = "\n## How to read this\n\n" +
 	"- Plain manifests are compared as written. Charts are rendered with `helm template`, before and after the merge, with no access to a cluster: " +
-	"what a chart adds only for some of the cluster's APIs is not compared. A chart's `crds/` folder is compared only when the release's `upgrade.crds` applies it.\n" +
+	"anything a chart creates only when the cluster offers a certain API is not compared.\n" +
+	"- A chart's `crds/` folder is compared as Flux applies it on upgrade: new definitions by default, changes to existing ones only with `upgrade.crds: CreateReplace`.\n" +
 	"- A release may be suspended, or used by no cluster: a change here does not show that anything was deployed.\n" +
-	"- **Changed only versions**: every difference is in image fields, version labels and the chart's version. " +
-	"Any move of those counts, a new digest, a downgrade or a major jump too. " +
-	"A version held in an environment variable, an annotation or a custom resource counts as \"something else\".\n" +
+	"- **Changed only versions**: the only differences are image tags or digests (same image name), version labels and the chart's version. " +
+	"Any such change counts, including a downgrade or a major version. " +
+	"A version written anywhere else, such as an environment variable, an annotation or a separate `tag` field, counts as \"something else\".\n" +
 	"- **Changed permissions** means `Role`, `ClusterRole`, `RoleBinding` and `ClusterRoleBinding` only. Such a change is listed here even when the rest of the update cannot be judged.\n" +
-	"- **Cannot be judged**, in two cases. What moved is something this page does not open: most often the source is only a Git tag, or the file is not a Kubernetes manifest. " +
-	"Or some settings that apply are not in the render: they are kept in the cluster, or the repository adds them in a way this page does not apply.\n" +
+	"- **Cannot be judged**: the update moves something this page does not open (a Git reference, a file that is not a Kubernetes manifest), " +
+	"or the render may miss settings or values the cluster uses.\n" +
 	"- **Merged by Renovate alone** means that the pull request shows Renovate merging it, with no approval by a person, no commit by anybody else and no auto-merge switched on by a person.\n"
 
 // tooFew is the number of updates under which a page says nothing about them.
@@ -114,7 +115,7 @@ func notCompared(list []string) string {
 	case len(list) == 0:
 		return "nothing in the comparison shows what it did"
 	case !slices.ContainsFunc(list, func(s string) bool { return !strings.HasPrefix(s, "`GitRepository ") }):
-		return "the source is only a Git tag, and its content is not compared (" + some(list) + ")"
+		return "it moves a Git reference, and this page does not open what that points to (" + some(list) + ")"
 	}
 	return "not compared: " + some(list)
 }
@@ -181,7 +182,7 @@ func page(w io.Writer, in updates, read func(number int) []byte) error {
 		}
 	}
 	b.WriteString(howToRead)
-	fmt.Fprintf(&b, "- %d updates were rendered without cluster values: a `HelmRelease` reads some from a `ConfigMap` or a `Secret`.\n", cluster)
+	fmt.Fprintf(&b, "- %d updates were rendered without some of their settings, which a `HelmRelease` reads from a `ConfigMap` or a `Secret` in the cluster.\n", cluster)
 	fmt.Fprintf(&b, "- %d of the updates under \"%s\" come from a chart that generates new values at each render, a certificate for example, so they always differ.\n", generated, labels[other])
 	fmt.Fprintf(&b, "- %d of the updates under \"%s\" or \"%s\" were rendered without all their inputs, so the cluster may get something else.\n", doubted, labels[permissions], labels[other])
 	fmt.Fprintf(&b, "- %d other updates of the same period touched no manifest and are not counted.\n", in.Elsewhere)

@@ -41,7 +41,7 @@ def commit(author="renovate[bot]", committer=None, email="noreply@github.com"):
 def pull(**over):
     """A pull request the bot opened and merged alone, as the query reads it."""
     return {"number": 1, "title": "t", "changedFiles": 2, "author": BOT, "mergedBy": BOT, "autoMergeRequest": None,
-            "reviews": page(), "commits": page(commit()), "timelineItems": page(), **over}
+            "reviews": page(), "commits": page(commit()), "timelineItems": page(), "files": page({"path": "source.yaml"}), **over}
 
 
 class Test(unittest.TestCase):
@@ -121,16 +121,16 @@ class Test(unittest.TestCase):
             (release(postRenderers=[{}]), [], [], "edits the chart's output"),
             (release(chart={"spec": {"valuesFiles": ["a.yaml"]}}), [], [], "another settings file"),
             (release(values={"a": "${b}"}), [], [], "${variable}"),
-            (plain, [("o.yaml", overlay)], [], "partial definition"),
-            (plain, [kustomization(patches=aimed(kind="HelmRelease", name="r"))], [], "edits what this update changes"),
-            (plain, [kustomization(patches=aimed(kind="Helm.*"))], [], "edits what this update changes"),
-            (plain, [flux_layer(patches=aimed(kind="HelmRepository"))], [], "edits what this update changes"),
-            (plain, [kustomization(patches=[{"patch": "kind: HelmRelease\nmetadata: {name: r}\n"}])], [], "edits what this update changes"),
-            (plain, [kustomization(patches=[{"path": "missing.yaml"}])], [], "edits what this update changes"),
+            (plain, [("o.yaml", overlay)], [], "overrides part of this release"),
+            (plain, [kustomization(patches=aimed(kind="HelmRelease", name="r"))], [], "modifies what this update changes"),
+            (plain, [kustomization(patches=aimed(kind="Helm.*"))], [], "modifies what this update changes"),
+            (plain, [flux_layer(patches=aimed(kind="HelmRepository"))], [], "modifies what this update changes"),
+            (plain, [kustomization(patches=[{"patch": "kind: HelmRelease\nmetadata: {name: r}\n"}])], [], "modifies what this update changes"),
+            (plain, [kustomization(patches=[{"path": "missing.yaml"}])], [], "modifies what this update changes"),
             (plain, [kustomization(patches=aimed(kind="HelmRelease", name="other"))], [], None),
             (plain, [kustomization(patches=aimed(kind="Deployment"))], [], None),
             (plain, [kustomization(patches=[{"patch": "kind: Deployment\nmetadata: {name: r}\n"}])], [], None),
-            (plain, [kustomization(images=[{"name": "n"}])], [], "renames or rewrites"),
+            (plain, [kustomization(images=[{"name": "n"}])], [], "which this page does not apply"),
             (plain, [], ["kind: HelmRelease\nname: r\nname: r\n"], "cannot be read"),
         )
         for doc, others, unreadable, why in cases:
@@ -158,8 +158,14 @@ class Test(unittest.TestCase):
         ref = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: r, namespace: a}\nspec: {chartRef: {kind: OCIRepository, name: repo}}\n"
 
         class Fake:
-            def template(self, release, flux, again=False):
-                return "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c}\ndata: {k: v}\n"
+            def template(self, release, flux, again=False, crds=False):
+                out = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c}\ndata: {k: v}\n"
+                if crds:
+                    tag = flux["OCIRepository"][0]["spec"]["ref"]["tag"]
+                    for name in ["kept"] + (["new"] if tag == "1.0.1" else []):
+                        out += ("---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n"
+                                f"metadata: {{name: {name}}}\nspec: {{v: '{tag}'}}\n")
+                return out
 
             def generates(self, *_):
                 return False
@@ -183,7 +189,7 @@ class Test(unittest.TestCase):
             entry = render.update(clone, tmp, Fake(), node, names, render.manifests(clone, *commits, names), *commits)
             self.assertEqual((entry.get("notRendered"), entry.get("doubts"), entry["alone"]), (None, [], True))
             proof = render.json.loads((tmp / "updates/1/proof.json").read_text())
-            self.assertEqual([c["field"] for c in proof["changes"]], ["spec.ref.tag"])
+            self.assertEqual([(c["object"].rsplit("/", 1)[-1], c.get("field")) for c in proof["changes"]], [("new", None), ("repo", "spec.ref.tag")])
             self.assertEqual(proof["unseen"], ["file/File/-/tool.sh"])
             short = render.update(clone, tmp, Fake(), {**node, "changedFiles": 3}, names, ["source.yaml"], *commits)
             self.assertIn("does not hold all", short["notRendered"])
@@ -195,6 +201,18 @@ class Test(unittest.TestCase):
                 entries, elsewhere = render.collect([pull(**parent(1))], clone, tmp, Fake(), 50)
             self.assertIn("rebased", entries[0]["notRendered"])
             self.assertEqual(elsewhere, 0)
+            # It counts only when a path of it is a manifest, as far as GitHub lists them.
+            for files, counted in ((page({"path": "tool.sh"}), False), (page({"path": "tool.sh"}, more=True), True),
+                                   (page({"path": "gone.yaml"}), True)):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    entries, elsewhere = render.collect([pull(**parent(1), files=files)], clone, tmp, Fake(), 50)
+                self.assertEqual((len(entries), elsewhere), (1, 0) if counted else (0, 1), files)
+            many = parent(9)
+            many["mergeCommit"]["parents"]["nodes"][0]["associatedPullRequests"] = page({"number": 9}, more=True)
+            with contextlib.redirect_stderr(io.StringIO()):
+                entries, _ = render.collect([pull(**many)], clone, tmp, Fake(), 50)
+            self.assertNotIn("rebased as several", entries[0]["notRendered"])
+            self.assertIn("too many pull requests", entries[0]["notRendered"])
             with contextlib.redirect_stderr(io.StringIO()):
                 entries, _ = render.collect([pull(**parent(9))], clone, tmp, Fake(), 50)
             self.assertNotIn("notRendered", entries[0])
@@ -246,21 +264,30 @@ class Test(unittest.TestCase):
         self.assertIn("outside", self.refused("--work", str(inside)))
         self.assertFalse(inside.exists())
 
-    def test_crds_of_a_chart_are_rendered_only_when_an_upgrade_applies_them(self):
-        for spec, included in (({}, False), ({"upgrade": {"crds": "Skip"}}, False), ({"upgrade": {"crds": "CreateReplace"}}, True),
-                               ({"upgrade": {"crds": "Create"}}, True)):
-            with self.subTest(spec), tempfile.TemporaryDirectory() as tmp, \
+    def test_crds_of_a_chart_are_rendered_only_when_asked(self):
+        for crds in (False, True):
+            with self.subTest(crds), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(render, "run", return_value="") as run, \
                     mock.patch.object(render.Helm, "pull", return_value="c.tgz"), \
                     mock.patch.object(render, "chart_of", return_value=()):
-                render.Helm(pathlib.Path(tmp)).template(release(**spec), {})
-                self.assertEqual("--include-crds" in run.call_args.args, included)
+                render.Helm(pathlib.Path(tmp)).template(release(), {}, crds=crds)
+                self.assertEqual("--include-crds" in run.call_args.args, crds)
+
+    def test_a_charts_crds_count_as_flux_applies_them(self):
+        """helm-controller on upgrade: Create by default, which leaves an existing definition alone."""
+        old, new, added, gone = ({"v": v} for v in ("old", "new", "added", "gone"))
+        for policy, base, head in ((None, [], [added]), ("Create", [], [added]), ("", [], [added]),
+                                   ("CreateReplace", [old], [new, added]), ("Skip", [], [])):
+            with self.subTest(policy):
+                before = {"changed": (policy, old), "gone": (policy, gone)}
+                after = {"changed": (policy, new), "added": (policy, added)}
+                self.assertEqual(render.applied(before, after), (base, head))
 
     def test_a_plain_manifest_an_overlay_edits_is_not_fully_known(self):
         plain = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "d"}}
         layer = {"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization"}
-        for over, why in (({"images": [{"name": "n"}]}, "renames or rewrites"),
-                          ({"patches": [{"target": {"kind": "Deployment"}, "patch": "[]"}]}, "edits what this update changes"),
+        for over, why in (({"images": [{"name": "n"}]}, "which this page does not apply"),
+                          ({"patches": [{"target": {"kind": "Deployment"}, "patch": "[]"}]}, "modifies what this update changes"),
                           ({"patches": [{"target": {"kind": "Service"}, "patch": "[]"}]}, None)):
             objects = [("k/kustomization.yaml", {**layer, **over})]
             got = render.doubts(pathlib.Path("/nowhere"), [], objects, [], render.flux_objects(objects), [plain])

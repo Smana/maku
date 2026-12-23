@@ -41,6 +41,7 @@ QUERY = """query($q: String!, $after: String) { search(query: $q, type: ISSUE, f
     timelineItems(first: 100, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT]) {
       pageInfo { hasNextPage } nodes { ... on AutoMergeEnabledEvent { actor { __typename } }
       ... on AutoSquashEnabledEvent { actor { __typename } } ... on AutoRebaseEnabledEvent { actor { __typename } } } }
+    files(first: 100) { pageInfo { hasNextPage } nodes { path } }
     mergeCommit { oid parents(first: 1) { nodes { oid
       associatedPullRequests(first: 20) { pageInfo { hasNextPage } nodes { number } } } } } } } } }"""
 
@@ -230,7 +231,7 @@ class Helm:
             self.call("pull", *([url] if name is None else [name, "--repo", url]), "--version", version, "--destination", str(folder))
         return str(next(folder.glob("*.tgz")))
 
-    def template(self, release, flux, again=False):
+    def template(self, release, flux, again=False, crds=False):
         """One release rendered. The same inputs are rendered once, as the proof does, unless again."""
         spec = mapping(release.get("spec"))
         namespace, name = meta(release)
@@ -240,8 +241,6 @@ class Helm:
         if not all(isinstance(v, str) and NAME.fullmatch(v) for v in (full, namespace)):
             raise NotRendered("its release has no plain name")
         chart = self.pull(*chart_of(release, flux))
-        # Flux leaves a chart's crds/ folder as it is on an upgrade, unless the release says otherwise.
-        crds = mapping(spec.get("upgrade")).get("crds") in ("Create", "CreateReplace")
         flags = ["--include-crds"] if crds else []
         values = yaml.safe_dump(spec.get("values") or {}, sort_keys=True)
         key = (full, namespace, chart, values, crds)
@@ -256,6 +255,32 @@ class Helm:
             (folder / side).mkdir(parents=True)
             (folder / side / "helm.yaml").write_text(self.template(release, flux, again=side == "two"), encoding="utf-8")
         return any(True for _ in rendered_proof.compare(*(rendered_proof.load(folder / side) for side in ("one", "two"))))
+
+
+def objects_of(text, folder):
+    """{identity: object} of a render."""
+    path = folder / "render.yaml"
+    path.write_text(text, encoding="utf-8")
+    found = {rendered_proof.identity(d, "crds"): d for _, d in rendered_proof.documents(path) if rendered_proof.is_object(d)}
+    path.unlink()
+    return found
+
+
+def applied(base, head):
+    """What an upgrade applies of the charts' crds/ folders, as the two lists the comparison reads.
+    base and head are {identity: (upgrade.crds, object)}. helm-controller's default is Create: new
+    definitions are created and existing ones left. CreateReplace also replaces them. Nothing is
+    ever deleted."""
+    before, after = [], []
+    for key, (policy, doc) in head.items():
+        if policy == "Skip":
+            continue
+        if key not in base:
+            after.append(doc)
+        elif policy == "CreateReplace":
+            before.append(base[key][1])
+            after.append(doc)
+    return before, after
 
 
 def touched(changed, flux):
@@ -318,7 +343,7 @@ def doubts(tree, releases, objects, unreadable, flux, plain=()):
             out.add("Flux fills in a ${variable} that this script does not know")
         if any(meta(d)[1] == name and not ({"chart", "chartRef"} & set(mapping(d.get("spec"))))
                for d in flux["HelmRelease"]):
-            out.add("the repository has a second, partial definition of a release, which is not applied here")
+            out.add("another file of the repository overrides part of this release, and this page does not apply it")
     if not targets:
         return out
     if any(str(name) in text for _, name in targets for text in unreadable):
@@ -330,11 +355,11 @@ def doubts(tree, releases, objects, unreadable, flux, plain=()):
             continue
         layer = doc if kustomize else mapping(doc.get("spec"))
         if any(layer.get(k) for k in ("replacements", "transformers", "images", "namePrefix", "nameSuffix")):
-            out.add("a kustomization of the repository renames or rewrites objects, which is not applied here")
+            out.add("a kustomization of the repository renames or rewrites objects, which this page does not apply")
         folder = pathlib.PurePosixPath(path).parent if kustomize else str(layer.get("path") or ".")
         entries = [e for k in ("patches", "patchesStrategicMerge", "patchesJson6902") for e in layer.get(k) or []]
         if any(reaches(tree, folder, e, kind, name) for e in entries for kind, name in targets):
-            out.add("another file of the repository edits what this update changes, and that edit is not applied")
+            out.add("another file of the repository modifies what this update changes, and this page does not apply that modification")
     return out
 
 
@@ -381,14 +406,22 @@ def render(tree, paths, helm, out):
     objects, unreadable = scan(tree)
     flux = flux_objects(objects)
     releases = touched(changed, flux)
+    crds = {}
     for number, release in enumerate(releases):
-        (out / "_helm" / f"{number}.yaml").write_text(helm.template(release, flux), encoding="utf-8")
+        text = helm.template(release, flux)
+        (out / "_helm" / f"{number}.yaml").write_text(text, encoding="utf-8")
+        # What --include-crds adds is the chart's crds/ folder, which update() writes as Flux applies it.
+        plain_render = objects_of(text, out / "_helm")
+        policy = mapping(mapping(release.get("spec")).get("upgrade")).get("crds")
+        for key, doc in objects_of(helm.template(release, flux, crds=True), out / "_helm").items():
+            if key not in plain_render and crds.get(key, (None,))[0] != "CreateReplace":
+                crds[key] = (policy, doc)
     # The comparison reads which release takes which source from the releases themselves.
     unchanged = [r for r in releases if r not in changed]
     (out / "_helm" / "releases.yaml").write_text(yaml.safe_dump_all(unchanged, sort_keys=False), encoding="utf-8")
     (out / "rendered.txt").write_text("".join(f"{ns or '-'}/{name}\n" for ns, name in map(meta, releases)), encoding="utf-8")
     plain = [d for d in changed if d["kind"] != "HelmRelease"]
-    return {"clusterValues": any(mapping(r.get("spec")).get("valuesFrom") for r in releases),
+    return {"crds": crds, "clusterValues": any(mapping(r.get("spec")).get("valuesFrom") for r in releases),
             "doubts": doubts(tree, releases, objects, unreadable, flux, plain),
             "generated": any([helm.generates(r, flux, out.parent / f"{out.name}-twice-{n}") for n, r in enumerate(releases)])}
 
@@ -426,13 +459,16 @@ def update(clone, work, helm, node, names, paths, base, head):
         # A pull request rebased as several commits has only its last one here.
         if len(names) != node["changedFiles"]:
             raise NotRendered("its merge commit does not hold all of it")
-        found, doubted = {}, set()
+        found, doubted, crds = {}, set(), []
         for side, commit in (("base", base), ("head", head)):
             run("git", "checkout", "--quiet", "--force", "--detach", commit, cwd=clone)
             facts = render(clone, paths, helm, folder / side)
             doubted |= facts.pop("doubts")
+            crds.append(facts.pop("crds"))
             for name, value in facts.items():
                 found[name] = found.get(name, False) or value
+        for side, docs in zip(("base", "head"), applied(*crds)):
+            (folder / side / "_helm" / "crds.yaml").write_text(yaml.safe_dump_all(docs, sort_keys=False), encoding="utf-8")
         if blanked(folder / "base", folder / "head"):
             doubted.add("a value that changes by itself, such as a certificate, differs and is not compared")
         report = rendered_proof.proof(folder / "base", folder / "head", base, head, names)
@@ -447,6 +483,18 @@ def update(clone, work, helm, node, names, paths, base, head):
     return entry
 
 
+def no_manifest(node, clone, base, head):
+    """Whether GitHub's list of the pull request's files shows that none is a manifest."""
+    if node["files"]["pageInfo"]["hasNextPage"]:
+        return False
+    paths = [f["path"] for f in node["files"]["nodes"]
+             if f["path"].endswith((".yaml", ".yml")) or pathlib.PurePosixPath(f["path"]).name in KUSTOMIZATIONS]
+    # A file that is not there now cannot be read, so it may have been one.
+    there = all(subprocess.run(["git", "cat-file", "-e", f"{head}:{p}"], cwd=clone, capture_output=True, check=False).returncode == 0
+                for p in paths)
+    return there and not manifests(clone, base, head, paths)
+
+
 def collect(nodes, clone, work, helm, limit):
     """The last updates that touch a manifest, at most limit, and how many of the same period do not."""
     entries, elsewhere = [], 0
@@ -458,9 +506,14 @@ def collect(nodes, clone, work, helm, limit):
         base, before = parent["oid"], parent["associatedPullRequests"]
         # A rebase merge leaves the pull request's own commits below the last one: where it began
         # is not known, so neither is what it touched.
-        if before["pageInfo"]["hasNextPage"] or any(p["number"] == node["number"] for p in before["nodes"]):
-            entry = {"number": node["number"], "title": node["title"], "alone": alone(node),
-                     "notRendered": "it was rebased as several commits, so what it changed is not known"}
+        rebased = any(p["number"] == node["number"] for p in before["nodes"])
+        if rebased or before["pageInfo"]["hasNextPage"]:
+            if rebased and no_manifest(node, clone, base, head):
+                elsewhere += 1
+                continue
+            why = ("it was rebased as several commits, so what it changed is not known" if rebased else
+                   "its parent commit belongs to too many pull requests to tell whether it was rebased")
+            entry = {"number": node["number"], "title": node["title"], "alone": alone(node), "notRendered": why}
         else:
             names = differing(clone, base, head)
             paths = manifests(clone, base, head, names)

@@ -59,15 +59,16 @@ func TestThePageCountsWhatTheGateWouldSay(t *testing.T) {
 		"| Changed only versions | 5 | 2 |", "| Changed permissions | 2 | 1 |", "| Changed something else | 1 | 1 |",
 		"| Cannot be judged | 1 | 0 |", "| **Could not be rendered** | 1 | 0 |",
 		"- [#6](https://github.com/o/r/pull/6) `bump x@all`: `ClusterRole op` (`rules[].verbs[]`), merged by Renovate alone",
-		"`CustomResourceDefinition`, from a chart that generates new values at each render, merged by Renovate alone", "the source is only a Git tag, and its content is not compared (`GitRepository git`)", "its registry needs a login",
-		"- 1 updates were rendered without cluster values", "- 1 of the updates under \"Changed something else\" come from a chart",
+		"`CustomResourceDefinition`, from a chart that generates new values at each render, merged by Renovate alone", "it moves a Git reference, and this page does not open what that points to (`GitRepository git`)", "its registry needs a login",
+		"- 1 updates were rendered without some of their settings, which a `HelmRelease` reads from a `ConfigMap` or a `Secret` in the cluster.", "- 1 of the updates under \"Changed something else\" come from a chart",
 		"- 3 other updates of the same period touched no manifest",
 		"Plain manifests are compared as written", "`helm template`", "may be suspended, or used by no cluster",
-		"some of the cluster's APIs", "`upgrade.crds`",
-		"image fields, version labels and the chart's version", "a new digest, a downgrade or a major jump",
-		"an environment variable, an annotation or a custom resource",
+		"A chart's `crds/` folder is compared as Flux applies it on upgrade: new definitions by default, changes to existing ones only with `upgrade.crds: CreateReplace`.",
+		"anything a chart creates only when the cluster offers a certain API is not compared",
+		"the only differences are image tags or digests (same image name), version labels and the chart's version. Any such change counts, including a downgrade or a major version.",
+		"A version written anywhere else, such as an environment variable, an annotation or a separate `tag` field, counts as \"something else\".",
 		"`Role`, `ClusterRole`, `RoleBinding` and `ClusterRoleBinding` only",
-		"**Cannot be judged**", "only a Git tag", "not in the render",
+		"**Cannot be judged**: the update moves something this page does not open (a Git reference, a file that is not a Kubernetes manifest), or the render may miss settings or values the cluster uses.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page lacks %q:\n%s", want, got)
