@@ -44,7 +44,7 @@ The directory it writes:
 |---|---|
 | `values.yaml` | the umbrella's values, every image by digest, no secret value |
 | `crds/values.yaml` | the CRD chart's values |
-| `factory/` | the `Factory`, one `Repository` per repository, and a `MergePolicy` per class, every class in shadow. The `Factory`'s `spec.mergeDefaults` holds the merge settings every repository shares, so each `Repository` names only its own ([below](#onboard-another-repository)), and it writes out the three workflows, `quick`, `standard` and `careful` ([the shipped workflows]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}})) |
+| `factory/` | the `Factory`, one `Repository` per repository, and the `MergePolicy` of `revert`. The chart ships the other policies, every one in shadow. The `Factory`'s `spec.mergeDefaults` holds the merge settings every repository shares, so each `Repository` names only its own ([below](#onboard-another-repository)), and it writes out the three workflows, `quick`, `standard` and `careful` ([the shipped workflows]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}})) |
 | `github/` | the merge gate's ruleset and the `gh` commands that create it, which it never runs |
 | `secrets/` | mode 0700, files 0600, git-ignored: the Apps' keys, a generated cookie secret, the client ids, and templates with empty keys for what it never asks (the DSNs, the provider key, the issuer's client secret, Slack's) |
 | `gitops/` | the same install for Flux and for Argo CD |
@@ -66,11 +66,12 @@ spec:
     verifyFor: 30m                    # a merge is watched this long for a failing verify check
     revertWindow: 168h                # a revert within it counts against the class
     breaker: {window: 10, maxReverts: 1}  # 1 revert in the last 10 merges demotes the class
+    approveToMerge: true              # a maintainer's approval of the exact commit merges it
 ```
 
 So the `Repository` it writes is 12 lines: the repository, its maintainers, its trigger label and its
 checks. A key the `Repository` sets wins whole ([merge policies]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}})).
-For a `Factory` without `mergeDefaults`, `--merge-defaults=false` writes the four keys into the
+For a `Factory` without `mergeDefaults`, `--merge-defaults=false` writes the five keys into the
 `Repository` instead: the factory refuses a `Repository` that lacks them and has no default to fill.
 
 ## Preflight CLI permissions and checks

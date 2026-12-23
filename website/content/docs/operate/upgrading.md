@@ -146,11 +146,16 @@ status field only, but an older CRD drops what the factory writes there.
   should read the code: retry `evidence_pending` later, and clear each blocker before promoting again.
 - **`maku install --print` keeps the shipped `docs-links` policy.** It used to write its own, without the
   shipped line cap and with 20 agreed decisions to promote instead of 5. An existing install keeps what
-  it has. To move to the shipped one, in one change: delete the `MergePolicy` `docs-links`, remove
-  `docs-links` from `mergePolicies.catalog.exclude`, and remove `allowedFiles` from its bindings.
+  it has. To move to the shipped one: delete the `MergePolicy` `docs-links` first, then remove
+  `docs-links` from `mergePolicies.catalog.exclude` and `allowedFiles` from its bindings.
 - **A new install merges on a maintainer's approval.** `maku install --print` writes
   `approveToMerge: true` in the `Factory`'s `mergeDefaults`. An existing install keeps its setting: add
   the key to turn it on, or set `merge.approveToMerge: false` on a `Repository` to keep it off there.
+  `maku repo add --merge-defaults=false` writes the key into the new `Repository` too.
+- **Before you apply the files of a second `maku install --print`**, compare them with what you run. The
+  command does not read your install, so its files carry both changes above. Remove `approveToMerge`
+  from `factory/factory.yaml` to keep merging by hand, and keep `docs-links` in
+  `mergePolicies.catalog.exclude` while your own `docs-links` policy exists: Helm refuses the upgrade without it.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 
