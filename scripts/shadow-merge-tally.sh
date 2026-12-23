@@ -166,19 +166,29 @@ prs=$(full_logins <<<"$prs")
 jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg merger "$merger" \
   --arg replay "$replay" --arg strictness "$strictness" --argjson reverts "$(reverts_of)" "$revert_defs"'
   # A marker counts only at the start of its line: inside one it is text the comment quotes.
-  # The decision record (AM8) of --class, or null. Unread counts are "-". A comment holds one
-  # marker line per policy (MR1): the decision'"'"'s, then each shadow policy that held.
+  # The decision record (AM8) of --class, or null. Unread counts are "-". A comment holds its decisions
+  # oldest first, each a record line per policy (MR1), the deciding one first, then its event marker; the
+  # first comments had the event before the record. The last of a policy counts.
   # A maintainer_approved record (arm: or human:) says a person decided, not the gate: records leaves
-  # it out. allrecords is every line, for which policy a comment'"'"'s decision is about.
-  def allrecords: [capture("(?:^|\n)<!-- agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")];
-  def records: [allrecords[] | select(.r != "maintainer_approved")];
-  def record: [records[] | select(.class == $class)] | first;
-  # A would-merge of --class: a would-arm comment naming it, or its shadow line beside another
-  # policy'"'"'s decision (MR1).
+  # it out. ho is why the decision went to a person, by its event, on the deciding record only.
+  def entries: reduce split("\n")[] as $l ({out: [], records: [], before: ""};
+      if ($l | startswith("<!-- agent-factory-decision ")) then .records += [$l]
+      elif ($l | startswith("<!-- agent-factory scope=") | not) then .
+      elif .records == [] then .before = $l
+      else .out += [{records, event: $l}] | .records = [] end)
+    | .out + (if .records == [] then [] else [{records, event: (if .out == [] then .before else "" end)}] end);
+  def records: [entries[] | .event as $e | .records | to_entries[] | .key as $i
+    | .value | capture("^<!-- agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+)(?: [a-z_]+=[^ ]+)* -->")
+    | select(.r != "maintainer_approved")
+    | .ho = (if $i == 0 then ([$e | capture(" event=human-(?<r>[a-z_]+)-[0-9]+") | .r] | first) else null end)];
+  def record: [records[] | select(.class == $class)] | last;
+  # A would-merge of --class: a would-arm comment naming it, or its shadow line, alone or beside
+  # another policy'"'"'s decision (MR1).
+  def wouldmerge: [records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | last;
   def wouldarm: (test("(?:^|\n)<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=[0-9a-f]+") and contains("would auto-merge: `\($class)`"))
-    or ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | length > 0);
-  def judgedhead: ([capture("(?:^|\n)<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=(?<h>[0-9a-f]+)")] | first | .h)
-    // ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | first | .head);
+    or wouldmerge != null;
+  def judgedhead: wouldmerge.head
+    // ([capture("(?:^|\n)<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=(?<h>[0-9a-f]+)"; "g")] | last | .h);
   # The merger made this merge alone: not on an approval of the very commit merged, given before the
   # merge, which is the approver'"'"'s decision (evidence.approvedMerge).
   def alone: .headRefOid as $h | (.mergedAt // "") as $at
@@ -203,18 +213,14 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
                             elif .headRefOid == $head then "merged_unchanged"
                             else "changed" end),
                   drill: ($drilled | index($pr.number) != null),
-                  model: ((($last.body | record) // {}).m // "-") }
+                  model: ((($last.body | wouldmerge // record) // {}).m // "-") }
             else null end),
           decision: (if $dc == null then null else
+              # A hand-off is never an arm: it takes the reason its event names. A shadow line beside
+              # the decision (MR1) is that policy'"'"'s own would-merge, not the hand-off.
               ($dc.body | record) as $d
-              | if $d == null or $d.class != $class then null else
-                  # A hand-off is never an arm: it takes the reason its event names. A shadow line
-                  # beside the decision (MR1) is that policy'"'"'s own would-merge, not the hand-off.
-                  (if ($dc.body | allrecords | first | .class) == $class then
-                     [$dc.body | capture("(?:^|\n)<!-- agent-factory scope=[^ ]* event=human-(?<r>[a-z_]+)-[0-9]+")] | first else null end) as $ho
-                  | $d + (if $ho != null then {v: "human", r: $ho.r} else {} end)
-                       + {unchanged: ($pr.headRefOid == $d.head and ((($pr.mergedBy.login // "") | login) != $merger))}
-                end
+              | $d + (if $d.ho != null then {v: "human", r: $d.ho} else {} end)
+                   + {unchanged: ($pr.headRefOid == $d.head and ((($pr.mergedBy.login // "") | login) != $merger))}
             end) } ]
   | [ .[] | select(.judged != null) | {n} + .judged ] as $j
   | [ .[] | .decision | select(. != null) ] as $d

@@ -77,6 +77,33 @@ reviewer none: merged_unchanged=1 changed=0
 strictness: refused=1 refused_merged_unchanged=1'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 
+# A comment kept up to date holds several decisions: it counts as the same decisions in a comment each.
+# What is judged is the last of a policy, and a hand-off's reason is its own decision's.
+one() { printf '<!-- agent-factory-decision head=%s class=%s decision=%s files=1/3 lines=%s/20 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=false capped=false at=2026-10-01T00:00:00Z reviewer=%s -->' "$@"; }
+event() { printf '<!-- agent-factory scope=x event=%s -->' "$1"; }
+refusal="$(one ddd docs-links arm:armed 30 glm)"$'\n'"$(event human-patch_too_large-1)"
+beside="$(one ddd deps human:holdout_red 3 glm)"$'\n'"$(one ddd docs-links shadow:shadow_would_arm 3 glm)"$'\n'"$(event human-holdout_red-1)"
+would="$(one eee docs-links shadow:shadow_would_arm 4 kimi)"$'\n'"$(event 'would-arm-1 head=eee paused=false capped=false')"
+folds() { # want, then the decisions, oldest first
+  local want=$1 out; shift
+  for joined in false true; do
+    jq -n --argjson joined "$joined" '$ARGS.positional as $d | def c($i; $b): {author: {login: "ogenki-agent-factory"}, createdAt: "2026-10-01T0\($i):00:00Z", body: $b};
+      [{number: 1, headRefOid: "eee", mergedAt: "2026-10-02T00:00:00Z", mergedBy: {login: "Smana"},
+        comments: (if $joined then [c(0; "Text.\n\n<details>\n\n- one\n" + ($d | join("\n- next\n")))] else [$d | to_entries[] | c(.key; "Text.\n\n" + .value)] end)}]' \
+      --args "$@" > "$tmp/approved.json"
+    out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness --replay lines=10 | grep -v '^#' | paste -sd' ')
+    if [ "$out" != "$want" ]; then printf 'joined %s got:\n%s\nwant:\n%s\n' "$joined" "$out" "$want"; exit 1; fi
+  done
+}
+none='merged_unchanged=0 changed=0 reverted=0 auto_merged=0 drill=0'
+agreed='merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0 reviewer kimi: merged_unchanged=1 changed=0'
+moved='merged_unchanged=0 changed=1 reverted=0 auto_merged=0 drill=0 reviewer glm: merged_unchanged=0 changed=1'
+folds "$none replay lines=10: would_arm=0 would_refuse=1 unreplayable=0 strictness: refused=1 refused_merged_unchanged=0" "$refusal"
+folds "$agreed replay lines=10: would_arm=1 would_refuse=0 unreplayable=0 strictness: refused=0 refused_merged_unchanged=0" "$refusal" "$would"
+folds "$agreed replay lines=10: would_arm=1 would_refuse=0 unreplayable=0 strictness: refused=0 refused_merged_unchanged=0" "$beside" "$would"
+folds "$agreed replay lines=10: would_arm=0 would_refuse=1 unreplayable=0 strictness: refused=1 refused_merged_unchanged=0" "$would" "$refusal"
+folds "$moved replay lines=10: would_arm=1 would_refuse=0 unreplayable=0 strictness: refused=0 refused_merged_unchanged=0" "$refusal" "$beside"
+
 # A rendered proof's refusal is a class row's: --strictness counts it, a wait it does not.
 printf '[%s,%s]' "$(refused 1 "$(rec 2026-10-01T00:00:00Z human:proof_fields)")" \
   "$(refused 2 "$(rec 2026-10-01T00:00:00Z wait:proof_pending)")" > "$tmp/approved.json"
