@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -63,6 +65,108 @@ func TestADemotionOnFollowUpSurvivesEveryTaskDeleted(t *testing.T) {
 		Labels: []string{MergedLabel("dead-links"), RegressionLabel}})
 	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "class_paused" {
 		t.Fatalf("a regression label demotes: %s %s", tk.Status.Phase, tk.Status.Reason)
+	}
+}
+
+// Nobody but a maintainer or the merger takes a label back, whatever a search by label finds: a
+// follow-up the factory's comment names, and a merge's regression, still count.
+func TestAnOutsidersRemovalHidesNothingFromTheBreaker(t *testing.T) {
+	for by, paused := range map[string]bool{"mallory": true, "Smana": false, "ogenki-agent-merger[bot]": false} {
+		for name, removed := range map[string]struct {
+			number int
+			label  string
+		}{"follow-up": {41, FollowUpOfLabel(40)}, "regression": {40, RegressionLabel}} {
+			t.Run(name+" removed by "+by, func(t *testing.T) {
+				g := declaredRig(t)
+				followUpBreaker(g)
+				g.f.SetPR(forge.PR{Number: 40, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{MergedLabel("dead-links")}})
+				g.f.SetPR(forge.PR{Number: 41, State: "MERGED", MergedAt: now.Add(-24 * time.Hour)})
+				g.f.SetComments(40, forge.Comment{Author: g.r.Cfg.Current().FactoryLogin, Body: "<!-- agent-factory scope=x event=follow-up-41 -->"})
+				evs := []forge.LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: removed.label, At: now.Add(-23 * time.Hour)},
+					{Actor: by, Label: removed.label, At: now.Add(-22 * time.Hour), Removed: true}}
+				if removed.number == 40 {
+					evs = append(evs, forge.LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: MergedLabel("dead-links"), At: now.Add(-48 * time.Hour)})
+				}
+				g.f.SetEvents(removed.number, evs...)
+				if tk := g.reconcile(t, "3buqdlot", 1); (tk.Status.Reason == "class_paused") != paused {
+					t.Fatalf("%s %s, want paused %v", tk.Status.Phase, tk.Status.Reason, paused)
+				}
+			})
+		}
+	}
+}
+
+// shortEvents is a forge whose Record holds none of the label events: every one is older than it reads.
+type shortEvents struct{ TaskForge }
+
+func (s shortEvents) Record(ctx context.Context, n int) (evidence.PR, error) {
+	p, err := s.TaskForge.Record(ctx, n)
+	p.LabelEvents, p.EventsCut = nil, true
+	return p, err
+}
+
+// The removal is buried under more label changes than one read holds: the label's own history decides,
+// and one too long for that too counts against the policy.
+func TestABuriedRemovalHidesNothingFromTheBreaker(t *testing.T) {
+	const merger = "ogenki-agent-merger[bot]"
+	for name, tc := range map[string]struct {
+		by      string // who removed the label; "" when only an outsider ever touched it
+		endless bool
+		paused  bool
+	}{
+		"by an outsider":            {by: "mallory", paused: true},
+		"by a maintainer":           {by: "Smana"},
+		"an outsider's own label":   {},
+		"in a history past the cap": {endless: true, paused: true},
+	} {
+		for what, removed := range map[string]struct {
+			number int
+			label  string
+		}{"follow-up": {41, FollowUpOfLabel(40)}, "regression": {40, RegressionLabel}} {
+			t.Run(what+" removed "+name, func(t *testing.T) {
+				g := declaredRig(t)
+				followUpBreaker(g)
+				g.f.SetPR(forge.PR{Number: 40, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{MergedLabel("dead-links")}})
+				g.f.SetPR(forge.PR{Number: 41, State: "MERGED", MergedAt: now.Add(-24 * time.Hour)})
+				g.f.SetComments(40, forge.Comment{Author: g.r.Cfg.Current().FactoryLogin, Body: "<!-- agent-factory scope=x event=follow-up-41 -->"})
+				added, by := merger, tc.by
+				if by == "" {
+					added, by = "mallory", "mallory"
+				}
+				evs := []forge.LabelEvent{{Actor: added, Label: removed.label, At: now.Add(-23 * time.Hour)},
+					{Actor: by, Label: removed.label, At: now.Add(-22 * time.Hour), Removed: true}}
+				if removed.number == 40 {
+					evs = append(evs, forge.LabelEvent{Actor: merger, Label: MergedLabel("dead-links"), At: now.Add(-48 * time.Hour)})
+				}
+				g.f.SetEvents(removed.number, evs...)
+				if tc.endless {
+					g.f.SetEventsTruncated(removed.number)
+				}
+				g.r.Forge = shortEvents{g.r.Forge}
+				if tk := g.reconcile(t, "3buqdlot", 1); (tk.Status.Reason == "class_paused") != tc.paused {
+					t.Fatalf("%s %s, want paused %v", tk.Status.Phase, tk.Status.Reason, tc.paused)
+				}
+			})
+		}
+	}
+}
+
+type shortComments struct{ TaskForge }
+
+func (s shortComments) Record(ctx context.Context, n int) (evidence.PR, error) {
+	p, err := s.TaskForge.Record(ctx, n)
+	p.Comments, p.CommentsCut = nil, true
+	return p, err
+}
+
+// More comments than are read may hold the factory's word of a follow-up: it counts against the policy.
+func TestUnreadCommentsHideNoFollowUpFromTheBreaker(t *testing.T) {
+	g := declaredRig(t)
+	followUpBreaker(g)
+	g.f.SetPR(forge.PR{Number: 40, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{MergedLabel("dead-links")}})
+	g.r.Forge = shortComments{g.r.Forge}
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "class_paused" {
+		t.Fatalf("%s %s, want paused", tk.Status.Phase, tk.Status.Reason)
 	}
 }
 

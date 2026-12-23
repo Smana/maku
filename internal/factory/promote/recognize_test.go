@@ -142,17 +142,22 @@ func TestRecognize(t *testing.T) {
 			state: factoryv1.PromotionRecognized, demoted: []string{"revert"}, outcomes: []string{"docs-links:recognized"}},
 		"a wrong call after open keeps it, vetoed": {read: []string{liveFile},
 			before: func(_ *testing.T, r *heldRig) {
-				r.report.Classes[0].Evidence.Bad, r.report.Classes[0].Evidence.Blockers = 1, []string{evidence.BlockBadOutcome}
+				r.report.Classes[0].Evidence.Clean, r.report.Classes[0].Evidence.Wrong = 0, &evidence.WrongCall{PullRequest: 7, Kind: evidence.WrongReverted}
 			},
 			state: factoryv1.PromotionVetoed, reason: evidence.BlockBadOutcome, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:vetoed"}},
-		"a wrong call the blockers do not name still vetoes": {read: []string{liveFile},
-			before: func(_ *testing.T, r *heldRig) { r.report.Classes[0].Evidence.Bad = 1 },
-			state:  factoryv1.PromotionVetoed, reason: evidence.BlockBadOutcome, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:vetoed"}},
+		"a wrong call the count has recovered from is no veto": {read: []string{liveFile},
+			before: func(_ *testing.T, r *heldRig) {
+				r.report.Classes[0].Evidence.Wrong = &evidence.WrongCall{PullRequest: 7, Kind: evidence.WrongReverted}
+			},
+			state: factoryv1.PromotionRecognized, outcomes: []string{"docs-links:recognized"}},
 		"a missing drill at merge keeps it, vetoed": {read: []string{liveFile},
 			before: func(_ *testing.T, r *heldRig) {
 				r.report.Classes[0].Evidence.Blockers = []string{evidence.BlockNoDrill}
 			},
 			state: factoryv1.PromotionVetoed, reason: evidence.BlockNoDrill, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:vetoed"}},
+		"a history that may hide a wrong call retries and never lifts": {read: []string{liveFile},
+			before: func(_ *testing.T, r *heldRig) { r.report.Classes[0].Evidence.Unread = []int{9} },
+			state:  factoryv1.PromotionOpen, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:unreadable"}},
 		"a drill that is not passed still vetoes": {read: []string{liveFile},
 			before: func(_ *testing.T, r *heldRig) { r.report.Classes[0].Evidence.Drill = evidence.DrillOpen },
 			state:  factoryv1.PromotionVetoed, reason: evidence.BlockNoDrill, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:vetoed"}},
@@ -906,7 +911,7 @@ func TestRecognizeNeedsEvidenceReadAfterTheMerge(t *testing.T) {
 		out   []string
 	}{
 		"a wrong call found only after the merge vetoes": {
-			later: func(e *evidence.Evidence) { e.Bad, e.Blockers = 1, []string{evidence.BlockBadOutcome} },
+			later: func(e *evidence.Evidence) { e.Clean, e.Wrong = 0, &evidence.WrongCall{PullRequest: 7} },
 			state: factoryv1.PromotionVetoed, out: []string{"docs-links:vetoed"}},
 		"a drill lost after the merge vetoes": {
 			later: func(e *evidence.Evidence) { e.Drill, e.Blockers = evidence.DrillNone, []string{evidence.BlockNoDrill} },

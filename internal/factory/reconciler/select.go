@@ -173,7 +173,9 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	// A pending check waits only where it could decide: the strictest pending policy of the tier
 	// that decides, stricter than every policy of that tier that holds. A looser pending policy, or
 	// a shadow one beside a live policy that holds, is recorded as considered and waits for nothing.
-	pending := func(wait, hold []held) bool { return len(wait) > 0 && (len(hold) == 0 || stricter(wait[0], hold[0])) }
+	pending := func(wait, hold []held) bool {
+		return !in.RecordOnly && len(wait) > 0 && (len(hold) == 0 || stricter(wait[0], hold[0]))
+	}
 	switch {
 	case pending(liveWait, live):
 		return withIntegrationHold(in.Integration, liveWait[0].D)

@@ -106,6 +106,10 @@ type TaskForge interface {
 	IssuesByAuthorSince(ctx context.Context, login string, since time.Time) ([]forge.Issue, error)
 	// MergedReverts are the repository's merged reverts, whoever opened them: the breaker counts GitHub's own.
 	MergedReverts(ctx context.Context) ([]evidence.Revert, error)
+	// Record is a pull request with its label events and comments.
+	Record(ctx context.Context, number int) (evidence.PR, error)
+	// BodyVersions are a pull request's texts, one per edit: what a revert said when it merged.
+	BodyVersions(ctx context.Context, number int) ([]evidence.BodyVersion, error)
 	CreateIssue(ctx context.Context, title, body string, labels []string) (forge.Issue, error)
 	RenderMarkdown(ctx context.Context, text string) (string, error)
 	IssuesLabelled(ctx context.Context, label string) ([]forge.Issue, error)

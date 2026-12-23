@@ -96,7 +96,7 @@ naming it, until it is listed there or deleted.
 
 Each example uses the repository's defaults: `verifyFor` 30 minutes, `revertWindow` 7 days,
 `autoRevert` off. A merge found wrong is reported by reverting it with `factory/revert` inside
-the window, or by a follow-up fix the monitor reads: either is a wrong call against the policy.
+the window, or by a follow-up fix the monitor reads. Either is a wrong call against a policy that merged it alone.
 
 **`docs-links`.** A pull request that changes `[guide](https://example.com/old)` to
 `[guide](https://example.com/new)` in `docs/setup.md` holds once a reviewer approved it
@@ -855,26 +855,51 @@ consumer's change, live consumers first.
 
 ![Promotion: shadow to live. Maintainer; /policies or maku; Broker; Factory; GitHub; Maintainer to /policies or maku: Promote to live; /policies or maku to Broker: POST /api/policy/promotions; Broker to Factory: GET /v1/policy/evidence (caller's token); Factory to GitHub: 180 days of the policy's pull requests; Factory to Broker: clean, bad, drill, proposal; and 6 more](/images/diagrams/docs-reference-merge-policies-promotion-shadow-to-live.svg)
 
-A policy is eligible when all three hold (`evidence.Evaluate`):
+A policy needs enough agreed decisions since its last wrong call, and one passed rollback drill:
 
 | Blocker | Clears when |
 |---|---|
-| `below_minimum` | At least the policy's minimum shadow decisions merged unchanged at the head the decision judged, by a maintainer or, after a maintainer approved that commit, by the merger App or a bot: `5` at `evidence: low`, `20` at `standard` (the default) |
-| `bad_outcome` | No mature, conclusive merge of the policy was reverted (other than a drill), followed up or regressed |
+| `below_minimum` | The policy has its minimum of agreed decisions, merged after its last wrong call: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
+| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge |
 
 A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
 `semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
 where `merge.fluxSource` is set, for example.
 
+| What happened to the commit the policy would have merged | Counts as |
+|---|---|
+| A maintainer merged it, or approved it before Maku or a bot merged it | **Agreed** |
+| Its merge was reverted later, by Maku or with GitHub's **Revert** button | A **wrong call**, from when the revert merged. A drill is none |
+| The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict, the regression label or the fix's merge |
+| A person or a bot merged it, and the merge broke the main branch or needed a follow-up fix | No wrong call. A maintainer's merge stays agreed: revert it to say the policy was wrong |
+| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
+| Another commit was merged, or the pull request was closed | Nothing: both are shown |
+| Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
+
+An approval given before the gate's first decision counts too: Maku judges each shadow policy in the
+same pass as the merge, for the record only. The merge waits for none of them, so a policy whose own
+check is still running leaves no record. Nor does any when a live policy keeps a changed path for a
+maintainer, since no policy could have merged it.
+
+**A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
+it count, and no exception is needed to recover. A merge the policy made alone while it was live follows
+the same rule, at once: `followUpWindow` delays only the outcome figures. Reverting a merge older than 180
+days restarts nothing: Maku no longer reads that merge.
+
+**Only a maintainer or the merger App adds, removes or excuses a wrong call.** The maintainer must be
+listed for the repository and still have write access to it. A `factory/` label anyone
+else adds or removes changes nothing, nor does a review they dismiss. When they edit a revert's text after
+its merge, Maku reads the text as it was at the merge. A changed title hides no revert.
+
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
 migration. A decision counts while the policy is no looser than the version it was made under
 (`resolved=`); `Repository.status.classes[].versions` keeps up to 10, the newest, and the page says how many
-decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
+agreed decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
 its own file. The factory re-reads the GitOps file and changes only its `mode: shadow` line to
-`mode: live`; the pull request body carries the agreed, wrong-call and drill counts and the
-supporting pull requests. `Factory.spec.gitops` names the repository, path and base branch. A
+`mode: live`; the pull request body carries the agreed count, the wrong call it restarted from, the
+drill and the pull requests counted. `Factory.spec.gitops` names the repository, path and base branch. A
 `requested` record resumes after a failed open; a second request is refused once the PR is open.
 There are no **Merged** or **Abandon** buttons: served live closes the record `merged`, and an
 unmerged close closes it `abandoned`, allowing another request.
@@ -906,7 +931,7 @@ with the factory's status:
 | `no_repository_object` | No `Repository` object records the promotion | Serve the repository from a `Repository` |
 | `requester_too_long` | Your principal is longer than the 64 characters a promotion records | Promote from an account with a shorter principal |
 | `promotion_unavailable` | The factory could not be reached, or refused for a reason that is not about the promotion | Retry later; if it persists, check the factory's logs and its connection to the broker |
-| `not_eligible` | A blocker holds: fewer agreed decisions than the minimum, a wrong call, or no rollback drill; the refusal lists each | The blocker's next step, as `maku policy explain` prints it |
+| `not_eligible` | A blocker holds: fewer agreed decisions than the minimum since the last wrong call, or no rollback drill; the refusal lists each | The blocker's next step, as `maku policy explain` prints it |
 | `not_promotable` | The policy is neither served `shadow` nor demoted on a repository that keeps its own file | Read the policy with `maku policy explain` |
 
 With `gitops` unset, the response instead carries the one-line proposal and its `gh pr create`
@@ -918,7 +943,7 @@ whoever merged it.
 
 Below the minimum, a maintainer may request an exception (a lower minimum and a justification of 20
 to 2,000 characters); one of `policyManagement.operators` approves or refuses it once. An approved
-exception lasts 14 days; bad outcomes and the drill still block.
+exception lasts 14 days; a missing drill still blocks.
 
 ### Approval memory
 
@@ -1045,7 +1070,7 @@ Other policy vocabularies:
 |---|---|
 | `maku_factory_policy_load_errors_total{reason}` | `invalid`, counted at every read; `unreadable`, `stale`, counted per gate pass of a cut-over repository. A binding over a guardrail is refused alone (`GuardrailMismatch`), never the file |
 | `policy diff` | `unchanged`, `tightening`, `relaxation` |
-| Promotion blockers | `below_minimum`, `bad_outcome`, `no_drill`, `live_refused` |
+| Promotion blockers | `below_minimum`, `no_drill`, `history_unread`, `live_refused`; `bad_outcome` only as the reason of a `vetoed` promotion |
 | Settings API refusals | `not_a_maintainer`, `not_an_operator`, `no_such_class`, `not_promotable`, `evidence_pending`, `not_eligible`, `exception_unusable`, `minimum_not_below`, `justification_length`, `bad_state`, `records_unavailable` |
 | Grant API refusals | `bad_predicate`, `repository_permission`, `grant_state` (status or version moved: reload), `grants_unavailable` |
 

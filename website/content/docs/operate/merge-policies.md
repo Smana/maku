@@ -103,7 +103,7 @@ from GitHub:
 | Its author is the writer App | An agent's pull request with the same line promotes nothing |
 | A maintainer of the repository merged it | `maintainers` in the factory config |
 | The policy served from the file is the one proposed | A later edit on the default branch is judged on its own |
-| No wrong call and a passed rollback drill, checked again at merge | A wrong call after the request still stops it |
+| No wrong call has restarted the count, and a passed rollback drill, checked again at merge | A wrong call after the request still stops it |
 
 The factory decides only on evidence read after the merge. Once GitHub reports the merge, it waits
 for an evidence read that started at least 30 seconds after the merge time, and asks for one. Count

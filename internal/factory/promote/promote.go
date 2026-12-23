@@ -608,7 +608,7 @@ func thresholdOf(minimum int, c evidence.ClassReport, rep evidence.Report) (int,
 	return minimum, nil
 }
 
-// notEligible is RP5's gate: agreed decisions at the threshold, no wrong call, a passed drill and
+// notEligible is RP5's gate: agreed decisions at the threshold, a passed drill, every history read and
 // a binding the factory would serve live; nil when every one holds, else a *NotEligibleError naming
 // each that does not, as the broker does.
 func notEligible(e evidence.Evidence, threshold int) error {
@@ -616,11 +616,11 @@ func notEligible(e evidence.Evidence, threshold int) error {
 	if e.Clean < threshold {
 		blockers = append(blockers, evidence.BlockBelowMinimum)
 	}
-	if e.Bad > 0 {
-		blockers = append(blockers, evidence.BlockBadOutcome)
-	}
 	if e.Drill != evidence.DrillPassed {
 		blockers = append(blockers, evidence.BlockNoDrill)
+	}
+	if len(e.Unread) > 0 {
+		blockers = append(blockers, evidence.BlockUnread)
 	}
 	if e.Refusal != "" {
 		blockers = append(blockers, evidence.BlockLiveRefused)
@@ -835,11 +835,15 @@ func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassRepor
 	in.Mode = config.ModeLive
 	fmt.Fprintf(&body, "Once merged: %s\n\n", meaning.Build(in).Text)
 	fmt.Fprintf(&body, "Evidence read at %s:\n\n", rep.EvidenceAt.UTC().Format("2006-01-02 15:04 UTC"))
-	fmt.Fprintf(&body, "- %d agreed decisions (minimum %d): shadow decisions merged unchanged, by a maintainer or after one approved that exact commit\n- %d wrong calls\n- rollback drill %s\n",
-		e.Clean, e.Minimum, e.Bad, meaning.DrillWords(e.Drill))
-	if len(e.Shadow.Judged) > 0 {
+	since := ""
+	if e.Wrong != nil {
+		since = fmt.Sprintf(" since the wrong call on #%d (%s)", e.Wrong.PullRequest, meaning.WrongKind(e.Wrong.Kind))
+	}
+	fmt.Fprintf(&body, "- %d agreed decisions (minimum %d)%s: a maintainer merged, or approved, exactly the commit the policy would have merged\n- rollback drill %s\n",
+		e.Clean, e.Minimum, since, meaning.DrillWords(e.Drill))
+	if len(e.Counted) > 0 {
 		body.WriteString("\nAgreed decisions:\n")
-		for _, n := range e.Shadow.Judged {
+		for _, n := range e.Counted {
 			fmt.Fprintf(&body, "- https://github.com/%s/pull/%d\n", repository, n)
 		}
 	}

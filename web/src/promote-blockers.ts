@@ -13,20 +13,28 @@ export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boo
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+// sinceWords is the count toward the minimum, and the wrong call that restarted it.
+export function sinceWords(e: Pick<Evidence, "clean" | "minimum" | "wrong">): string {
+  return `${e.clean} of ${e.minimum} agreed${e.wrong ? ` since the wrong call on #${e.wrong.pullRequest}` : ""}`;
+}
+
 // Without the evidence (e undefined), a blocker that counts is said with no count: a made-up one
 // would be wrong.
-export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad" | "refusal"> | undefined, rules: BlockerRules = {}): BlockerLine {
+export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong" | "unread" | "refusal"> | undefined, rules: BlockerRules = {}): BlockerLine {
   switch (code) {
     case "below_minimum":
-      return { code, says: e ? `Needs ${plural(Math.max(1, e.minimum - e.clean), "more decision", "more decisions")} you agree with.` : "Needs more decisions you agree with.",
+      return { code, says: e ? `Needs ${plural(Math.max(1, e.minimum - e.clean), "more decision", "more decisions")} you agree with${e.wrong ? `: ${sinceWords(e)}` : ""}.` : "Needs more decisions you agree with.",
         next: "Merge unchanged the pull requests it would have merged." };
     case "bad_outcome":
       return { code, says: e ? `${plural(Math.max(1, e.bad), "wrong call", "wrong calls")} among its recent merges.` : "Wrong calls among its recent merges.",
-        next: "Read each one in the decisions list: a wrong call blocks promotion." };
+        next: "The count restarted after the last one: promote again once enough decisions agree." };
     case "no_drill":
     case "drill_not_passed":
       return { code, says: "No rollback drill on this repository yet.",
         next: "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens." };
+    case "history_unread":
+      return { code, says: `Maku cannot read who changed ${e?.unread?.length ? e.unread.map((n) => `#${n}`).join(", ") : "a pull request"}, or what it said when it merged: it may hide a wrong call.`,
+        next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge." };
     case "live_refused":
       return e?.refusal ? { code, says: `The factory would refuse it live: ${e.refusal}.` }
         : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };

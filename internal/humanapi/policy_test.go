@@ -33,11 +33,12 @@ const policyRepo = "Smana/maku"
 
 // fakePolicyFactory is the factory's evidence: docs-links at clean, eligible as given; revert live.
 type fakePolicyFactory struct {
-	refusal string
 	clean   int
 	bad     int
 	drill   string
+	unread  []int
 	tokens  []string
+	refusal string
 	// minimum is the class's own (MR4); 0 is standard's 20.
 	minimum int
 	status  promotepkg.Status
@@ -59,7 +60,7 @@ func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository 
 	var at *time.Time
 	if f.drill != "" {
 		minimum := cmp.Or(f.minimum, 20)
-		ev = &evidence.Evidence{Clean: f.clean, Bad: f.bad, Drill: f.drill, Minimum: minimum, Refusal: f.refusal}
+		ev = &evidence.Evidence{Clean: f.clean, Bad: f.bad, Drill: f.drill, Minimum: minimum, Unread: f.unread, Refusal: f.refusal}
 		ev.Eligible = f.clean >= minimum && f.bad == 0 && f.drill == evidence.DrillPassed
 		read := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
 		at = &read
@@ -392,19 +393,20 @@ func TestPromotionRequest(t *testing.T) {
 	}{
 		"a maintainer, eligible": {"maint", 20, 0, evidence.DrillPassed, req, http.StatusCreated, ""},
 		// MR4: a class at evidence low needs its own 5, not the report's 20.
-		"low evidence, five":  {"maint", 5, 0, evidence.DrillPassed, req, http.StatusCreated, ""},
-		"low evidence, four":  {"maint", 4, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
-		"a reader":            {"anyone", 20, 0, evidence.DrillPassed, req, http.StatusForbidden, "not_a_maintainer"},
-		"nineteen":            {"maint", 19, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
-		"a bad outcome":       {"maint", 30, 1, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
-		"no drill":            {"maint", 30, 0, evidence.DrillOpen, req, http.StatusConflict, "not_eligible"},
-		"refused once live":   {"maint", 30, 0, evidence.DrillPassed, req, http.StatusConflict, "needs a rendered proof"},
-		"evidence being read": {"maint", 30, 0, "", req, http.StatusConflict, "evidence_pending"},
-		"a live class":        {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": policyRepo, "class": "revert"}, http.StatusConflict, "not_promotable"},
-		"no such class":       {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": policyRepo, "class": "nope"}, http.StatusNotFound, "no_such_class"},
-		"another repository":  {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": "Smana/other", "class": "docs-links"}, http.StatusNotFound, "not_found"},
-		"an unknown field":    {"maint", 30, 0, evidence.DrillPassed, `{"repository":"Smana/maku","class":"docs-links","mode":"live"}`, http.StatusBadRequest, "bad_json"},
-		"an unbounded body":   {"maint", 30, 0, evidence.DrillPassed, `{"repository":"` + strings.Repeat("a", 9<<10) + `"}`, http.StatusBadRequest, "bad_json"},
+		"low evidence, five": {"maint", 5, 0, evidence.DrillPassed, req, http.StatusCreated, ""},
+		"low evidence, four": {"maint", 4, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
+		"a reader":           {"anyone", 20, 0, evidence.DrillPassed, req, http.StatusForbidden, "not_a_maintainer"},
+		"nineteen":           {"maint", 19, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
+		"a wrong call before the count restarted": {"maint", 30, 1, evidence.DrillPassed, req, http.StatusCreated, ""},
+		"no drill":                             {"maint", 30, 0, evidence.DrillOpen, req, http.StatusConflict, "not_eligible"},
+		"a history that may hide a wrong call": {"maint", 30, 0, evidence.DrillPassed, req, http.StatusConflict, "history_unread"},
+		"refused once live":                    {"maint", 30, 0, evidence.DrillPassed, req, http.StatusConflict, "needs a rendered proof"},
+		"evidence being read":                  {"maint", 30, 0, "", req, http.StatusConflict, "evidence_pending"},
+		"a live class":                         {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": policyRepo, "class": "revert"}, http.StatusConflict, "not_promotable"},
+		"no such class":                        {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": policyRepo, "class": "nope"}, http.StatusNotFound, "no_such_class"},
+		"another repository":                   {"maint", 30, 0, evidence.DrillPassed, map[string]string{"repository": "Smana/other", "class": "docs-links"}, http.StatusNotFound, "not_found"},
+		"an unknown field":                     {"maint", 30, 0, evidence.DrillPassed, `{"repository":"Smana/maku","class":"docs-links","mode":"live"}`, http.StatusBadRequest, "bad_json"},
+		"an unbounded body":                    {"maint", 30, 0, evidence.DrillPassed, `{"repository":"` + strings.Repeat("a", 9<<10) + `"}`, http.StatusBadRequest, "bad_json"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, m := newPolicy(tc.clean)
@@ -414,6 +416,9 @@ func TestPromotionRequest(t *testing.T) {
 			}
 			if strings.HasPrefix(name, "low evidence") {
 				f.minimum = 5
+			}
+			if tc.reason == evidence.BlockUnread {
+				f.unread = []int{9}
 			}
 			e := setup(t, policyOn(f, m))
 			code, body := promote(t, e, tc.user, tc.body)

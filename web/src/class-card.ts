@@ -12,7 +12,7 @@ import { patternDetails } from "./policy-words";
 import { meaningNode } from "./sentence";
 import { blockerLine, blockerLines, blockerList } from "./promote-blockers";
 import { explain, explainRefusal, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
-import type { Binding, Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage } from "./settings";
+import type { Binding, Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
 
 export const READING = "Reading evidence from GitHub…";
 
@@ -188,7 +188,25 @@ export function progressWords(c: ClassReport): string {
   }
   // Past the minimum the count says what was needed: "9 of 5" reads as a fraction (#629).
   const agreed = e.clean > e.minimum ? `${e.clean} agreed (${e.minimum} needed)` : `${e.clean} of ${e.minimum} agreed`;
-  return `${agreed}: you merged or approved ${e.clean} unchanged, changed ${e.shadow.changed}. ${wrong}. Rollback drill: ${drillWords(e.drill)}.`;
+  const tail = `unchanged, changed ${e.shadow.changed}${e.shadow.closed ? `, closed ${e.shadow.closed}` : ""}. ${wrong}. Rollback drill: ${drillWords(e.drill)}.`;
+  if (e.wrong) return `${agreed} since the wrong call on #${e.wrong.pullRequest}: in all, you merged or approved ${e.shadow.mergedUnchanged + e.shadow.reverted} ${tail}`;
+  return `${agreed}: you merged or approved ${e.clean} ${tail}`;
+}
+
+const wrongKinds: Record<string, string> = {
+  reverted: "its merge was reverted",
+  changes_requested: "a maintainer requested changes on the commit it would have merged",
+  regression: "main regressed after it merged",
+  follow_up: "a later fix corrected it",
+};
+
+// wrongLine is the wrong call that restarted the count, linked.
+function wrongLine(w: WrongCall, repository: string): HTMLElement {
+  const p = el("p", undefined, "evidence-wrong");
+  const a = el("a", `#${w.pullRequest}`);
+  a.href = `https://github.com/${repository}/pull/${w.pullRequest}`;
+  p.append("Last wrong call: ", a, `, ${wrongKinds[w.kind] ?? w.kind.replaceAll("_", " ")}.`);
+  return p;
 }
 
 export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
@@ -258,17 +276,19 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     notPromotable();
   } else if (c.mode === "live") {
     card.append(el("p", progressWords(c), "evidence-live"), certainty(e));
+    if (e.wrong) card.append(wrongLine(e.wrong, r.repository));
   } else if (c.mode === "off" || c.mode === "disabled") {
     card.append(e.clean === 0 ? el("p", "Off: no decisions recorded.", "evidence-detail") : certainty(e));
   } else {
     const exc = ctx.page.exceptions.find((x) => x.class === c.class && x.state === "approved" && Date.parse(x.expiresAt ?? "") > Date.now());
-    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.bad === 0 && e.drill === "passed" && !e.refusal);
+    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.unread?.length && !e.refusal);
     const extras: Node[] = [];
     const gens = generationLine(e);
     if (gens) extras.push(el("p", gens, "evidence-generations"));
     const reviewers = (e.shadow.reviewers ?? []).map((x) => `${x.model} ${x.mergedUnchanged}/${x.mergedUnchanged + x.changed}`).join(", ");
     if (reviewers) extras.push(el("p", `Reviewers: ${reviewers}`, "evidence-reviewers"));
     card.append(evidenceBar(e, eligible), el("p", progressWords(c), "evidence-progress"), certainty(e, extras));
+    if (e.wrong) card.append(wrongLine(e.wrong, r.repository));
     // A repository-held class is promoted by maku's pull request: editing mode by hand demotes it (RP7).
     if (r.repositoryObject && c.reason !== "relaxed" && !intentOpen) {
       card.append(el("p", policyState(r) === "repository"
@@ -276,7 +296,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
         : `To promote, set mode: live on the binding in ${r.repositoryManifestPath ?? "the Repository manifest"} and merge the change.`, "promote-where"));
     }
     card.append(el("p", eligible
-      ? (e.eligible ? "Eligible to promote: enough agreed decisions, no wrong call, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
+      ? (e.eligible ? "Eligible to promote: enough agreed decisions, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
       : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
     // W6: one line per blocker, each with its next step.
     if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e)));

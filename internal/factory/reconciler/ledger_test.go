@@ -60,17 +60,20 @@ func TestARebuiltFactoryReadsADemotedClassFromGitHub(t *testing.T) {
 
 // Human path AM6: a revert PR carrying factory/drill does not count as a revert of what it
 // reverts, on GitHub's side (a rebuild) as on the Task's, when the merger or a maintainer added
-// the label: verified as factory/revert is. Anyone else's, or an unverified one, counts.
+// the label: verified as factory/revert is. Anyone else's, or an unverified one, counts, and nobody
+// else takes theirs back.
 func TestADrillRevertDoesNotTripTheBreaker(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		actors []string // who added factory/drill to the revert PR, oldest first
+		actors []string // who added factory/drill to the revert PR, or with "-" removed it, oldest first
 		paused bool
 	}{
 		{"the merger's copy", []string{"ogenki-agent-merger[bot]"}, false},
 		{"a maintainer's", []string{"Smana"}, false},
 		{"a non-maintainer's", []string{"mallory"}, true},
-		{"a non-maintainer's re-add after a maintainer's", []string{"Smana", "mallory"}, true},
+		{"a non-maintainer's re-add after a maintainer's", []string{"Smana", "mallory"}, false},
+		{"a maintainer's, removed by a non-maintainer", []string{"Smana", "-mallory"}, false},
+		{"a maintainer's, removed by a maintainer", []string{"Smana", "-Smana"}, true},
 		{"no event read", nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,7 +84,11 @@ func TestADrillRevertDoesNotTripTheBreaker(t *testing.T) {
 			g.f.SetPR(forge.PR{Number: 30, State: "MERGED", MergedAt: now.Add(-47 * time.Hour), Labels: []string{RevertOfLabel(9), DrillLabel}})
 			evs := []forge.LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: RevertOfLabel(9), At: now.Add(-47 * time.Hour)}}
 			for i, a := range tc.actors {
-				evs = append(evs, forge.LabelEvent{Actor: a, Label: DrillLabel, At: now.Add(time.Duration(i-47) * time.Hour)})
+				a, removed := strings.CutPrefix(a, "-")
+				evs = append(evs, forge.LabelEvent{Actor: a, Label: DrillLabel, At: now.Add(time.Duration(i-47) * time.Hour), Removed: removed})
+				if removed {
+					g.f.SetPR(forge.PR{Number: 30, State: "MERGED", MergedAt: now.Add(-47 * time.Hour), Labels: []string{RevertOfLabel(9)}})
+				}
 			}
 			g.f.SetEvents(30, evs...)
 			got := g.reconcile(t, "3buqdlot", 1)
@@ -101,6 +108,9 @@ func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 	edited := func(by string, at time.Time) evidence.Revert {
 		return evidence.Revert{Body: body, State: "MERGED", MergedAt: merged, EditedAt: at, Editor: by}
 	}
+	was := func(merge, now string) []evidence.BodyVersion {
+		return []evidence.BodyVersion{{At: merged.Add(time.Minute), Editor: "mallory", Text: now}, {At: merged.Add(-time.Hour), Editor: "mallory", Text: merge}}
+	}
 	drill := []evidence.Label{{Name: DrillLabel}}
 	for _, tc := range []struct {
 		name      string
@@ -108,13 +118,17 @@ func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 		drilledBy string // who added factory/drill to it
 		truncated bool
 		paused    bool
+		texts     []evidence.BodyVersion // unset, the edit history is unread
 	}{
 		{name: "merged", revert: evidence.Revert{Body: body, State: "MERGED"}, paused: true},
 		{name: "the repository in another case", revert: evidence.Revert{Body: "Reverts smana/Cloud-Native-Ref#9", State: "MERGED"}, paused: true},
 		{name: "a sentence that says it never does", revert: evidence.Revert{Body: "this never " + body, State: "MERGED"}},
 		{name: "edited by its author before the merge", revert: edited("mallory", merged.Add(-time.Minute)), paused: true},
-		{name: "edited by its author after the merge", revert: edited("mallory", merged.Add(time.Minute))},
-		{name: "edited after the merge by a deleted account", revert: edited("", merged.Add(time.Minute))},
+		{name: "written by its author after the merge", revert: edited("mallory", merged.Add(time.Minute)), texts: was("none", body)},
+		{name: "emptied by its author after the merge", revert: evidence.Revert{Body: "none", State: "MERGED", MergedAt: merged,
+			EditedAt: merged.Add(time.Minute), Editor: "mallory"}, texts: was(body, "none"), paused: true},
+		{name: "edited after the merge by a deleted account", revert: edited("", merged.Add(time.Minute)), texts: was("none", body)},
+		{name: "edited after the merge, its history unread", revert: edited("mallory", merged.Add(time.Minute))},
 		{name: "edited after the merge by a maintainer", revert: edited("Smana", merged.Add(time.Minute)), paused: true},
 		{name: "edited after the merge by the merger", revert: edited("ogenki-agent-merger[bot]", merged.Add(time.Minute)), paused: true},
 		{name: "still open", revert: evidence.Revert{Body: body, State: "OPEN"}},
@@ -122,9 +136,12 @@ func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 		{name: "of another pull request", revert: evidence.Revert{Body: "Reverts Smana/cloud-native-ref#91", State: "MERGED"}},
 		{name: "of another repository's", revert: evidence.Revert{Body: "Reverts Smana/other#9", State: "MERGED"}},
 		{name: "a revert-of label anyone added", revert: evidence.Revert{State: "MERGED", Labels: []evidence.Label{{Name: RevertOfLabel(9)}}}},
+		{name: "a revert-of label anyone added under more label changes than one search reads", revert: evidence.Revert{State: "MERGED", EventsCut: true,
+			Labels: []evidence.Label{{Name: RevertOfLabel(9)}}}},
+		{name: "a maintainer's drill label anyone removed", revert: evidence.Revert{Body: body, State: "MERGED"}, drilledBy: "Smana"},
 		{name: "a maintainer's drill", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana"},
 		{name: "a drill label anyone added", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "mallory", paused: true},
-		{name: "a drill label whose history is too long", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana", truncated: true, paused: true},
+		{name: "a drill label whose history is too long", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "mallory", truncated: true, paused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
@@ -132,6 +149,9 @@ func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 			g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
 			tc.revert.Number = 30
 			g.f.SetReverts(tc.revert)
+			if tc.texts != nil {
+				g.f.SetBodyVersions(30, tc.texts...)
+			}
 			g.f.SetEvents(30, forge.LabelEvent{Actor: tc.drilledBy, Label: DrillLabel, At: now.Add(-47 * time.Hour)})
 			if tc.truncated {
 				g.f.SetEventsTruncated(30)
@@ -606,7 +626,7 @@ func TestLedgerLabelsNeedATrustedLabeller(t *testing.T) {
 		"the merger":                 {[]string{"ogenki-agent-merger[bot]"}, true},
 		"a maintainer":               {[]string{"Smana"}, true},
 		"the agents App":             {[]string{"ogenki-agents[bot]"}, false},
-		"an untrusted latest re-add": {[]string{"Smana", "ogenki-agents[bot]"}, false},
+		"an untrusted latest re-add": {[]string{"Smana", "ogenki-agents[bot]"}, true},
 		"no label event":             {nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -644,7 +664,7 @@ func TestADeletedAccountIsNotAnUnsetMerger(t *testing.T) {
 	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 	rc := g.r.Cfg.Current().Repositories[0]
 	rc.Merge.MergerLogin = ""
-	if ok, err := g.r.trusted(t.Context(), &rc, ""); ok || err != nil {
+	if ok, err := evidence.Trusted(t.Context(), &rc, "", g.r.CanWrite); ok || err != nil {
 		t.Fatalf("trusted %v %v", ok, err)
 	}
 }

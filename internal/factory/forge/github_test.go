@@ -340,6 +340,15 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			return
 		}
 		switch {
+		case strings.Contains(string(b), "timeline: timelineItems") && strings.Contains(string(b), "pullRequest(number: $number)"):
+			_, _ = io.WriteString(w, `{"data":{"repository":{"pullRequest":{"number":40,"state":"MERGED","mergedAt":"2026-10-04T00:00:00Z","timeline":{"nodes":[`+
+				`{"__typename":"LabeledEvent","createdAt":"2026-10-04T00:00:00Z","actor":{"__typename":"Bot","login":"ogenki-agent-merger"},"label":{"name":"factory/follow-up-of:#9"}},`+
+				`{"__typename":"UnlabeledEvent","createdAt":"2026-10-05T00:00:00Z","actor":{"__typename":"User","login":"someone"},"label":{"name":"factory/follow-up-of:#9"}}]}}}}}`)
+		case strings.Contains(string(b), "userContentEdits(first: 100){"):
+			_, _ = io.WriteString(w, `{"data":{"repository":{"pullRequest":{"userContentEdits":{"nodes":[`+
+				`{"editedAt":"2026-10-03T00:00:00Z","editor":{"__typename":"Bot","login":"ogenki-agents"},"diff":""},`+
+				`{"editedAt":"2026-10-02T00:00:00Z","editor":null,"diff":null},`+
+				`{"editedAt":"2026-10-01T00:00:00Z","editor":{"__typename":"User","login":"Smana"},"diff":"Reverts Smana/demo#21"}]}}}}}`)
 		case strings.Contains(string(b), "... on Comment"):
 			var in struct{ Variables map[string]any }
 			_ = json.Unmarshal(b, &in)
@@ -369,7 +378,7 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 				_, _ = io.WriteString(w, `{"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a node"}]}`)
 			}
 			return
-		case g.records != nil && strings.Contains(string(b), "search(type: ISSUE"):
+		case g.records != nil && strings.Contains(string(b), "search(type: $type"):
 			var in struct{ Variables map[string]any }
 			_ = json.Unmarshal(b, &in)
 			q, _ := in.Variables["q"].(string)
@@ -779,7 +788,7 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			_ = json.NewEncoder(w).Encode(cs)
 			return
 		}
-		total := map[string]int{"7": 1, "9": 130, "10": 180, "11": 60, "13": 2}[r.PathValue("n")]
+		total := map[string]int{"7": 1, "9": 130, "10": 180, "11": 60, "13": 2, "19": 2001}[r.PathValue("n")]
 		q := r.URL.Query()
 		per, _ := strconv.Atoi(q.Get("per_page"))
 		page, _ := strconv.Atoi(q.Get("page"))

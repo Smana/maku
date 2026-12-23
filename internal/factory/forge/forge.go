@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Smana/maku/internal/factory/evidence"
 )
 
 // ErrEventsTruncated is LabelEvents or LabelEventsBy reaching its page cap: the newest events are
@@ -132,12 +134,7 @@ type AgentPull struct {
 
 // LabelEvent is one time a label was added or removed, and by whom (R4: only maintainers' count).
 // Removed is false for an addition and true for a removal.
-type LabelEvent struct {
-	Actor   string
-	Label   string
-	At      time.Time
-	Removed bool
-}
+type LabelEvent = evidence.LabelEvent
 
 // Comment is an issue or pull request comment. Edited: its body changed after it was posted,
 // perhaps by someone other than its author, so a command in it is never acted on.

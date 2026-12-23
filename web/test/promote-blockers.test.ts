@@ -9,6 +9,9 @@ describe("why Promote is disabled (correctness signals W6)", () => {
     expect(blockerLine("below_minimum", e)).toEqual({ code: "below_minimum", says: "Needs 13 more decisions you agree with.", next: "Merge unchanged the pull requests it would have merged." });
     expect(blockerLine("bad_outcome", e).says).toBe("2 wrong calls among its recent merges.");
     expect(blockerLine("no_drill", e).next).toContain("maku policy drill");
+    expect(blockerLine("history_unread", { ...e, unread: [9, 12] })).toEqual({ code: "history_unread",
+      says: "Maku cannot read who changed #9, #12, or what it said when it merged: it may hide a wrong call.",
+      next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge." });
     expect(blockerLine("drill_not_passed", e).says).toBe("No rollback drill on this repository yet.");
   });
   it("names the second plan's blockers only under the rules that emit them", () => {

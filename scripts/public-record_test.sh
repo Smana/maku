@@ -6,14 +6,14 @@
 # a merge GitHub names nobody for stops it unless a person approved it, a drill is
 # never an earned merge, an unpriced task stays unpriced, a task counts under the workflow it started in, a workflow
 # with too few tasks has counts and no figure, a private repository stops it, and a second run in the same month
-# replaces the entry.
+# replaces the entry. It counts every example of internal/factory/evidence/testdata as the factory does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 expect() { [ "$1" = "$2" ] || { echo "FAIL: $3: got $1, want $2" >&2; exit 1; }; }
 
 cat > "$tmp/sources.json" <<'JSON'
-{"agents": "agents[bot]", "factory": "factory[bot]", "since": "2026-10-01", "repositories": ["o/r"]}
+{"agents": "agents[bot]", "factory": "factory[bot]", "merger": "merger[bot]", "maintainers": ["Maintainer"], "since": "2026-10-01", "repositories": ["o/r"]}
 JSON
 # pr NUMBER AUTHOR MERGED_AT HEAD LABEL...
 pr() {
@@ -63,7 +63,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 34 'agents[bot]' 2026-10-06T00:00:00Z c34
   pr 35 'renovate[bot]' 2026-10-06T00:00:00Z c35
   # a merge a person approved, then reverted: the revert says so in its body only
-  pr 36 'agents[bot]' 2026-10-06T00:00:00Z c36 factory/auto-merged:t-rev
+  pr 36 'agents[bot]' 2026-10-06T00:00:00Z c36 factory/approved-merge
   pr 37 'someone' 2026-10-08T00:00:00Z c37 | jq '.title = "Revert \"feat: x\"" | .body = "Reverts o/r#36"'
   # reverted by a drill: the agreement stays
   pr 38 'agents[bot]' 2026-10-06T00:00:00Z c38
@@ -108,6 +108,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 340 34 'factory[bot]' "$(shadow c34 w-skipped)"
   comment 341 34 'factory[bot]' "$(decision c34 w-skipped arm:maintainer_approved)"
   comment 350 35 'factory[bot]' "$(shadow b35 t-moved)"
+  comment 360 36 'factory[bot]' "$(shadow c36 t-rev)"
   comment 380 38 'factory[bot]' "$(shadow c38 t-drilled)"
   comment 400 40 'factory[bot]' "$(shadow c40 later)"
   comment 401 40 'factory[bot]' '<!-- agent-factory scope=x event=monitor-40 verdict=inconclusive recovered -->'
@@ -120,11 +121,19 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 18 7 'factory[bot]' "it shows \`Role $(shadow abc t-forged)\`"
   comment 19 105 'factory[bot]' 'it shows `Role <!-- agent-factory scope=x event=end-done -->`'
 } | jq -s . > "$tmp/comments.json"
+# history: what GitHub says of each pull request's labels and text, every label added by the merger App
+history() {
+  jq '{data: {repository: (map({key: "p\(.number)", value: {number, mergedAt: .merged_at, lastEditedAt: null, editor: null,
+    timelineItems: {pageInfo: {hasPreviousPage: false}, nodes: (.labels | map({__typename: "LabeledEvent", label: ., actor: {__typename: "Bot", login: "merger"}}))},
+    userContentEdits: {nodes: []}}}) | from_entries)}}' "$tmp/pulls.json" > "$tmp/history.json"
+}
+history
 # review COMMIT USER_TYPE SUBMITTED_AT: one approval; every pull request above merged at 2026-10-06T00:00:00Z
-review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"type": "%s"}, "submitted_at": "%s"}]' "$@"; }
+review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"login": "maintainer", "type": "%s"}, "submitted_at": "%s"}]' "$@" | sed 's/"maintainer", "type": "Bot"/"robot[bot]", "type": "Bot"/'; }
 early=2026-10-05T23:59:00Z
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
+[ "\$2" = graphql ] && { cat "$tmp/history.json"; exit; }
 case "\$3" in
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
   repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
@@ -133,17 +142,18 @@ case "\$3" in
   repos/o/r/pulls/12/reviews*) echo '$(review ac2 Bot $early)' ;;
   repos/o/r/pulls/9/reviews*) if [ "\$NOBODY" = approved ]; then
       echo '$(review ab9 User $early)'; else echo '[]'; fi ;;
-  repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"type": "Bot"}}'; fi ;;
+  repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"login": "renovate[bot]", "type": "Bot"}}'; fi ;;
   repos/o/r/pulls/17/reviews*) echo '$(review ac7 User $early)' ;;
   repos/o/r/pulls/35/reviews*) echo '$(review c35 User $early)' ;;
   repos/o/r/pulls/36/reviews*) echo '$(review c36 User $early)' ;;
-  repos/o/r/pulls/10 | repos/o/r/pulls/17 | repos/o/r/pulls/2[0-4] | repos/o/r/pulls/30 | repos/o/r/pulls/35 | repos/o/r/pulls/4[0234]) echo '{"merged_by": {"type": "Bot"}}' ;;
+  repos/o/r/pulls/10 | repos/o/r/pulls/17 | repos/o/r/pulls/2[0-4] | repos/o/r/pulls/30 | repos/o/r/pulls/35 | repos/o/r/pulls/4[0234]) echo '{"merged_by": {"login": "renovate[bot]", "type": "Bot"}}' ;;
+  repos/o/r/pulls/8 | repos/o/r/pulls/1[12] | repos/o/r/pulls/36) echo '{"merged_by": {"login": "merger[bot]", "type": "Bot"}}' ;;
   repos/o/r/pulls/13/reviews*) echo '$(review ac3 User $early)' ;;
   repos/o/r/pulls/14/reviews*) echo '$(review ac4 User 2026-10-06T00:00:01Z)' ;;
   repos/o/r/pulls/15/reviews*) echo '$(review old User $early)' ;;
   repos/o/r/pulls/16/reviews*) echo '$(review ac6 Bot $early)' ;;
   repos/o/r/pulls/[0-9]*/reviews*) echo '[]' ;;
-  repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"type": "User"}}' ;;
+  repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"login": "maintainer", "type": "User"}}' ;;
   repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
   *) echo "unexpected call: \$*" >&2; exit 1 ;;
 esac
@@ -158,7 +168,7 @@ row() { get ".months[0].policies[] | select(.policy == \"$1\") | [.agreed, .chan
 expect "$(row docs)" '[2,1,null,0,1,0,0,1,null,1,0]' "one type of change: three decisions are too few for a worst case"
 expect "$(row deps)" '[0,0,null,1,0,0,0,1,null,0,0]' "a bot's own merge without a verdict is waiting, never quiet"
 expect "$(row images)" '[0,0,null,5,0,4,1,0,0.657408,0,0]' "a later fix makes a quiet merge a wrong one, and five give a worst case"
-expect "$(row docs-links)" '[0,1,null,0,0,0,0,0,null,0,0]' "a merge that a person agreed with and that was reverted is not an agreement"
+expect "$(row docs-links)" '[0,0,null,0,0,0,0,0,null,0,0]' "a merge that a person agreed with and that was reverted is not an agreement"
 expect "$(row w-bot)" '[0,0,null,1,0,1,0,0,null,0,0]' "a merge judged only by the older would-arm comment is judged"
 expect "$(row w-person)" '[1,0,null,0,0,0,0,0,null,0,0]' "a person's merge judged only by the older comment is an agreement"
 policies() { get "[.months[0].policies[] | select(.policy == \"$1\")]"; }
@@ -166,7 +176,14 @@ expect "$(policies w-refused)" '[]' "a decision record says more than the older 
 expect "$(policies w-newest)" '[]' "the newest decision record is the gate's judgement"
 expect "$(row w-skipped)" '[1,0,null,0,0,0,0,0,null,0,0]' "a record that a person approved hides no judgement"
 expect "$(policies t-moved)" '[]' "a person approved another commit than the one judged, and a bot merged it"
-expect "$(row t-rev)" '[0,1,null,0,0,0,0,0,null,0,0]' "an approved merge that was reverted is a wrong agreement"
+expect "$(row t-rev)" '[0,0,null,0,0,0,0,0,null,0,0]' "an approved merge that was reverted is no agreement"
+wrong() { get ".months[0].policies[] | select(.policy == \"$1\") | [.undone, .wrong]"; }
+expect "$(wrong docs-links)" '[1,1]' "a merge a person made and that was reverted is a wrong call"
+expect "$(wrong t-rev)" '[1,1]' "a merge a person approved and that was reverted is a wrong call"
+expect "$(wrong t-drilled)" '[0,0]' "a drill is no wrong call"
+expect "$(wrong regressed)" '[0,0]' "a merge Maku did not make alone, and that broke the main branch, is no wrong call"
+expect "$(wrong images)" '[0,0]' "a merge Maku did not make alone, and that a later fix corrected, is no wrong call"
+expect "$(wrong docs)" '[0,0]' "a changed pull request is no wrong call"
 expect "$(row t-drilled)" '[1,0,null,0,0,0,0,0,null,0,0]' "a drill's revert keeps the agreement"
 expect "$(row later)" '[0,0,null,1,0,0,0,1,null,0,0]' "an inconclusive verdict and an unmerged fix are waiting"
 expect "$(row regressed)" '[0,0,null,2,0,0,2,0,null,0,0]' "the newest verdict and the regression label are wrong outcomes"
@@ -251,6 +268,16 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 [ ! -e "$tmp/out.json" ] || { echo "FAIL: a stopped run wrote the record" >&2; exit 1; }
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
+
+# The shared examples: the same pull requests give the same counts in Go. A wrong call nobody can rule out is null.
+examples=internal/factory/evidence/testdata/examples.json
+i=0
+while read -r got; do
+  expect "$got" "$(jq -c --argjson i "$i" '.[$i].want | [.agreed // 0, .changed // 0, if .unread then null else .wrong // 0 end]' "$examples")" \
+    "$(jq -r --argjson i "$i" '.[$i].name' "$examples")"
+  i=$((i + 1))
+done < <(python3 scripts/testdata/public-record-examples.py "$examples" 2>/dev/null | jq -c .)
+expect "$i" "$(jq length "$examples")" "every shared example is counted"
 
 # The breaker's reader of the same sentence (internal/factory/evidence) runs these cases too.
 python3 -B - <<'PY'

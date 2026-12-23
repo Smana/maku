@@ -108,9 +108,9 @@ describe("a refusal in words", () => {
   it("says a not_eligible's blockers with the class's counts, else in words that need none", () => {
     const err = new Refusal("not_eligible", ["below_minimum", "bad_outcome"]);
     expect(explainRefusal(err, { clean: 18, minimum: 20, bad: 2 })).toBe("Not eligible to promote: Needs 2 more decisions you agree with. " +
-      "Merge unchanged the pull requests it would have merged. 2 wrong calls among its recent merges. Read each one in the decisions list: a wrong call blocks promotion.");
+      "Merge unchanged the pull requests it would have merged. 2 wrong calls among its recent merges. The count restarted after the last one: promote again once enough decisions agree.");
     expect(explainRefusal(err)).toBe("Not eligible to promote: Needs more decisions you agree with. " +
-      "Merge unchanged the pull requests it would have merged. Wrong calls among its recent merges. Read each one in the decisions list: a wrong call blocks promotion.");
+      "Merge unchanged the pull requests it would have merged. Wrong calls among its recent merges. The count restarted after the last one: promote again once enough decisions agree.");
   });
   it("says promotion_unavailable's cause as the reference does, with its next step", () => {
     expect(explain("promotion_unavailable")).toBe("The factory could not be reached, or refused for a reason that is not about the promotion. " +

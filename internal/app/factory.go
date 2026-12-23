@@ -809,7 +809,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	var evidenceRefresh *evidence.Refresher
 	var recognizer *promote.Recognizer // nil unless the factory manages and reads merge policies
 	if cfg.PolicyManagement.Manages() {
-		ev := &evidence.Service{Cfg: live, Namespace: ns, Now: time.Now, Log: log,
+		ev := &evidence.Service{Cfg: live, Namespace: ns, Now: time.Now, Log: log, CanWrite: perms.CanWrite,
 			// The cached client, on every replica: a miss is no status, never an error page.
 			PolicyStatus: func(ctx context.Context, name string) (evidence.PolicyStatus, bool) {
 				var mp factoryv1.MergePolicy

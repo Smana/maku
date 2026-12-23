@@ -48,6 +48,7 @@ type Fake struct {
 	removed         map[int][]string
 	cut             map[int]bool
 	nativeReverts   []evidence.Revert
+	bodies          map[int][]evidence.BodyVersion
 	revertsErr      error
 	closed          map[int]bool
 	agentPulls      []forge.AgentPull
@@ -1483,6 +1484,45 @@ func (f *Fake) SetRevertsError(err error) {
 	f.revertsErr = err
 }
 
+// Record implements the forge's Record from n's pull request, comments and label events.
+func (f *Fake) Record(_ context.Context, n int) (evidence.PR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.prs[n]
+	if !ok {
+		return evidence.PR{}, fmt.Errorf("pull request %d not found", n)
+	}
+	out := evidence.PR{Number: n, State: p.State, MergedAt: p.MergedAt, LabelEvents: slices.Clone(f.events[n]), EventsCut: f.cut[n]}
+	for _, l := range p.Labels {
+		out.Labels = append(out.Labels, evidence.Label{Name: l})
+	}
+	for _, c := range f.comments[n] {
+		out.Comments = append(out.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body})
+	}
+	return out, nil
+}
+
+// SetBodyVersions sets the texts of pull request n, one per edit; unset, reading them fails.
+func (f *Fake) SetBodyVersions(n int, vs ...evidence.BodyVersion) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.bodies == nil {
+		f.bodies = map[int][]evidence.BodyVersion{}
+	}
+	f.bodies[n] = vs
+}
+
+// BodyVersions implements the forge's BodyVersions.
+func (f *Fake) BodyVersions(_ context.Context, n int) ([]evidence.BodyVersion, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	vs, ok := f.bodies[n]
+	if !ok {
+		return nil, errors.New("forge: fake: the edit history is unread")
+	}
+	return slices.Clone(vs), nil
+}
+
 // MergedReverts implements the forge's MergedReverts.
 func (f *Fake) MergedReverts(context.Context) ([]evidence.Revert, error) {
 	f.mu.Lock()
@@ -1493,6 +1533,7 @@ func (f *Fake) MergedReverts(context.Context) ([]evidence.Revert, error) {
 	out := slices.DeleteFunc(slices.Clone(f.nativeReverts), func(r evidence.Revert) bool { return r.State != "MERGED" })
 	for i := range out {
 		out[i].Labels = slices.Clone(out[i].Labels)
+		out[i].LabelEvents, out[i].EventsCut = slices.Clone(f.events[out[i].Number]), out[i].EventsCut || f.cut[out[i].Number]
 	}
 	return out, nil
 }

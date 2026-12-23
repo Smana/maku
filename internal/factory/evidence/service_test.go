@@ -33,7 +33,9 @@ type fakeSource struct {
 	found    bool
 	merged   map[string][]PR // by the filter's first word
 	reverts  []Revert
-	followed map[string]bool
+	bodies   map[int][]BodyVersion
+	records  map[int]PR      // by number: what no search finds any more
+	unmerged map[string][]PR // the same
 	err      error
 	// gate, when set, holds every search until it is closed or the search's context ends.
 	gate chan struct{}
@@ -72,14 +74,55 @@ func (f *fakeSource) MergedRecords(ctx context.Context, filter string) ([]PR, er
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.merged[strings.Fields(filter)[0]], f.err
-}
-func (f *fakeSource) RevertRecords(context.Context) ([]Revert, error) { return f.reverts, nil }
-func (f *fakeSource) AnyMerged(ctx context.Context, filter string) (bool, error) {
-	if err := f.enter(ctx, filter); err != nil {
-		return false, err
+	out := slices.Clone(f.merged[strings.Fields(filter)[0]])
+	for i, p := range out {
+		out[i].LabelEvents = byMerger(p.Labels, p.LabelEvents)
 	}
-	return f.followed[filter], nil
+	return out, f.err
+}
+func (f *fakeSource) RevertRecords(context.Context) ([]Revert, error) {
+	out := slices.Clone(f.reverts)
+	for i, r := range out {
+		out[i].LabelEvents = byMerger(r.Labels, r.LabelEvents)
+	}
+	return out, nil
+}
+
+func (f *fakeSource) BodyVersions(_ context.Context, n int) ([]BodyVersion, error) {
+	vs, ok := f.bodies[n]
+	if !ok {
+		return nil, errors.New("github: 502")
+	}
+	return vs, nil
+}
+
+func (f *fakeSource) Record(_ context.Context, n int) (PR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.records[n]
+	if !ok {
+		return PR{}, fmt.Errorf("github: no pull request %d", n)
+	}
+	return p, nil
+}
+
+// byMerger are evs, or, for a fixture that names none, the merger adding each of ls.
+func byMerger(ls []Label, evs []LabelEvent) []LabelEvent {
+	if evs != nil {
+		return evs
+	}
+	for _, l := range ls {
+		evs = append(evs, LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: l.Name})
+	}
+	return evs
+}
+
+// UnmergedRecords never waits on the gate: it is read before the classes, once per author.
+func (f *fakeSource) UnmergedRecords(_ context.Context, filter string) ([]PR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.filters = append(f.filters, filter)
+	return f.unmerged[strings.Fields(filter)[0]], nil
 }
 func (f *fakeSource) FenceFile(context.Context) (string, []byte, bool, error) {
 	return cmp.Or(f.filePath, repopath.OldFile), []byte(f.file), f.found, f.fileErr
@@ -112,7 +155,8 @@ func serviceCfg() *config.Config {
 }
 
 func service(src Source, now func() time.Time) *Service {
-	return &Service{Cfg: serviceCfg(), Sources: func(string) (Source, bool) { return src, true }, Now: now}
+	return &Service{Cfg: serviceCfg(), Sources: func(string) (Source, bool) { return src, true }, Now: now,
+		CanWrite: func(context.Context, string, string) (bool, error) { return true, nil }}
 }
 
 // cutOver is a service whose repository is cut over to its own file (stage 4): the file's bindings
@@ -428,8 +472,9 @@ func TestOneReadPerRepositoryAtATime(t *testing.T) {
 	}
 	close(src.gate)
 	s.wait(t, "Smana/cloud-native-ref")
-	// One read: the reverts, then per class one author search and two label searches.
-	if n := src.searches(); n != 2*3 {
+	// One read: the reverts and the author's unmerged pull requests, then per class one author search
+	// and two label searches.
+	if n := src.searches(); n != 1+2*3 {
 		t.Fatalf("%d searches: %q", n, src.filters)
 	}
 }
@@ -890,72 +935,270 @@ func TestRefreshPanicReleasesInFlightClaim(t *testing.T) {
 	}
 }
 
-// PERF-M3: follow-up checks skip immature merges and batch mature PRs with OR-label queries,
-// bisecting only when a batch hits.
+// The follow-ups of a policy's merges are read six merges to a search, the youngest included: a
+// merged follow-up is a wrong call from the moment it merged.
 func TestCollectBatchesFollowUpSearches(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	matureAt := now.Add(-10 * 24 * time.Hour)
-	immatureAt := now.Add(-2 * time.Hour)
-
 	var merges []PR
-	for i := 1; i <= 12; i++ {
-		merges = append(merges, PR{
-			Number:   i,
-			MergedAt: matureAt,
-			Comments: []Comment{{
-				Author: Actor{Login: "ogenki-agent-factory[bot]"},
-				Body:   "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->",
-			}},
-		})
+	for i := 1; i <= 13; i++ {
+		merges = append(merges, PR{Number: i, MergedAt: now.Add(-2 * time.Hour), Labels: []Label{{Name: "factory/auto-merged:docs-links"}}})
 	}
-	// Add 3 immature PRs that must not trigger any follow-up search.
-	for i := 101; i <= 103; i++ {
-		merges = append(merges, PR{Number: i, MergedAt: immatureAt})
-	}
-
-	// Custom source that evaluates comma-separated label OR queries like GitHub Search.
 	src := &batchFollowUpSource{
-		fakeSource: &fakeSource{
-			file:   "factory: aws-0\n",
-			found:  true,
-			merged: map[string][]PR{`label:"factory/merged:docs-links"`: merges},
-		},
-		followedPRs: map[int]bool{9: true},
+		fakeSource: &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{`label:"factory/auto-merged:docs-links"`: merges}},
+		followUp:   PR{Number: 40, MergedAt: now.Add(-time.Hour), Labels: []Label{{Name: "factory/follow-up-of:#9"}}},
 	}
-
 	s := service(src, func() time.Time { return now })
 	if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
-	if err != nil {
-		t.Fatal(err)
+	_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+	if e := m["docs-links"]; e.Wrong == nil || *e.Wrong != (WrongCall{PullRequest: 9, Kind: WrongFollowUp, At: now.Add(-time.Hour)}) || e.Bad != 1 {
+		t.Fatalf("%+v", e)
 	}
-	ev := r.Classes[0].Evidence
-	if ev == nil || ev.Outcomes.FollowUp != 1 || ev.Outcomes.Mature != 12 {
-		t.Fatalf("unexpected outcomes: %+v", ev)
-	}
-	// Batch 1 (#1..#6): 1 call (false). Batch 2 (#7..#12): 1 call (true) + bisect (<= 7 calls).
-	// Total AnyMerged calls must be well under 12+3=15.
-	if src.anyMergedCalls >= 10 {
-		t.Fatalf("AnyMerged called %d times for 12 mature + 3 immature PRs, want <10 (batched)", src.anyMergedCalls)
+	if src.searches != 3 {
+		t.Fatalf("%d searches for 13 merges, want 3", src.searches)
 	}
 }
 
 type batchFollowUpSource struct {
 	*fakeSource
-	followedPRs    map[int]bool
-	anyMergedCalls int
+	followUp PR
+	searches int
 }
 
-func (b *batchFollowUpSource) AnyMerged(_ context.Context, filter string) (bool, error) {
-	b.anyMergedCalls++
-	for pr := range b.followedPRs {
-		if strings.Contains(filter, fmt.Sprintf(`"factory/follow-up-of:#%d"`, pr)) {
-			return true, nil
+func (b *batchFollowUpSource) MergedRecords(ctx context.Context, filter string) ([]PR, error) {
+	if !strings.Contains(filter, "factory/follow-up-of:") {
+		return b.fakeSource.MergedRecords(ctx, filter)
+	}
+	b.searches++
+	if strings.Contains(filter, `"`+b.followUp.Labels[0].Name+`"`) {
+		p := b.followUp
+		p.LabelEvents = byMerger(p.Labels, p.LabelEvents)
+		return []PR{p}, nil
+	}
+	return nil, nil
+}
+
+// A request for changes on a pull request still open restarts the count of every policy that
+// would have merged it, read by one search per author.
+func TestAnOpenPullRequestsRequestForChangesCounts(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	agreed := cleanPRs(3)
+	open := cleanPRs(4)[3]
+	open.State, open.MergedBy = "OPEN", nil
+	open.Requests = []Request{{Login: "Smana", Commit: open.HeadRefOid, SubmittedAt: now.Add(-time.Hour)}}
+	for i := range agreed {
+		agreed[i].MergedAt = now.Add(-24 * time.Hour)
+	}
+	src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{"author:app/ogenki-agents": agreed},
+		unmerged: map[string][]PR{"author:app/ogenki-agents": {open}}}
+	s := service(src, func() time.Time { return now })
+	if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+		t.Fatal(err)
+	}
+	_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+	if e := m["docs-links"]; e.Clean != 0 || e.Shadow.MergedUnchanged != 3 || e.Wrong == nil || e.Wrong.PullRequest != open.Number {
+		t.Fatalf("%+v", e)
+	}
+	if want := "author:app/ogenki-agents updated:>=2026-05-24 commenter:app/ogenki-agent-factory"; !slices.Contains(src.filters, want) {
+		t.Fatalf("no search %q in %q", want, src.filters)
+	}
+}
+
+// Only a maintainer who can write, or the merger, adds, removes or excuses a wrong call, whatever anyone
+// else with write access does to the pull requests: the evidence reads them on the breaker's terms.
+func TestOnlyATrustedActorChangesAWrongCall(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	merged, later := now.Add(-time.Hour), now.Add(-time.Minute)
+	const reverts, merger = "Reverts Smana/cloud-native-ref#101", "ogenki-agent-merger[bot]"
+	drilled := []Label{{Name: labelDrill}}
+	for name, tc := range map[string]struct {
+		change  func(by string, r *Revert, last *PR, bodies map[int][]BodyVersion)
+		trusted int // agreed decisions once a trusted actor did it
+		others  int
+		unread  bool // when anyone else did it
+	}{
+		"a drill label": {func(by string, r *Revert, _ *PR, _ map[int][]BodyVersion) {
+			r.Body, r.Labels, r.LabelEvents = reverts, drilled, []LabelEvent{{Actor: by, Label: labelDrill, At: later}}
+		}, 3, 0, false},
+		"a revert-of label": {func(by string, r *Revert, _ *PR, _ map[int][]BodyVersion) {
+			l := labelRevertOf + "101"
+			r.Labels, r.LabelEvents = []Label{{Name: l}}, []LabelEvent{{Actor: by, Label: l, At: later}}
+		}, 0, 3, false},
+		"an emptied text": {func(by string, r *Revert, _ *PR, bodies map[int][]BodyVersion) {
+			r.EditedAt, r.Editor = later, by
+			bodies[9] = []BodyVersion{{At: later, Editor: by}, {At: merged.Add(-time.Hour), Editor: "someone", Text: reverts}}
+		}, 3, 0, false},
+		"an emptied text whose history is gone": {func(by string, r *Revert, _ *PR, _ map[int][]BodyVersion) {
+			r.EditedAt, r.Editor = later, by
+		}, 3, 3, true},
+		"a dismissed request for changes": {func(by string, _ *Revert, last *PR, _ map[int][]BodyVersion) {
+			last.Requests = []Request{{Login: "Smana", Commit: last.HeadRefOid, SubmittedAt: later, Dismissed: true, DismissedBy: by}}
+		}, 3, 0, false},
+	} {
+		for actor, who := range map[string]struct {
+			login   string
+			writes  bool
+			trusted bool
+		}{"a maintainer": {"Smana", true, true}, "the merger": {merger, false, true}, "someone with write access who is not listed": {"someone", true, false},
+			"a listed maintainer who no longer has write access": {"Smana", false, false}} {
+			t.Run(name+" by "+actor, func(t *testing.T) {
+				agreed := cleanPRs(3)
+				for i := range agreed {
+					agreed[i].MergedAt = now.Add(-24 * time.Hour)
+				}
+				r := Revert{Number: 9, State: "MERGED", MergedAt: merged}
+				src := &fakeSource{file: "factory: aws-0\n", found: true, bodies: map[int][]BodyVersion{}}
+				tc.change(who.login, &r, &agreed[2], src.bodies)
+				src.merged, src.reverts = map[string][]PR{"author:app/ogenki-agents": agreed}, []Revert{r}
+				s := service(src, func() time.Time { return now })
+				s.CanWrite = func(context.Context, string, string) (bool, error) { return who.writes, nil }
+				if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+					t.Fatal(err)
+				}
+				_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+				e, want, unread := m["docs-links"], tc.trusted, []int(nil)
+				if !who.trusted {
+					want = tc.others
+					if tc.unread {
+						unread = []int{9}
+					}
+				}
+				if e.Clean != want || !slices.Equal(e.Unread, unread) || slices.Contains(e.Blockers, BlockUnread) != (unread != nil) {
+					t.Fatalf("%d agreed, unread %v, blockers %v: want %d, %v", e.Clean, e.Unread, e.Blockers, want, unread)
+				}
+			})
 		}
 	}
-	return false, nil
+}
+
+// A search by label finds no pull request whose label somebody removed. The factory's own comment names
+// the follow-up, and the merge is still its author's: an outsider's removal hides neither.
+func TestARemovedLabelHidesNoFollowUp(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	const auto, follow, merger = "factory/auto-merged:docs-links", "factory/follow-up-of:#100", "ogenki-agent-merger[bot]"
+	for by, wrong := range map[string]bool{"someone": true, "Smana": false, merger: false} {
+		for _, removed := range []string{follow, auto} {
+			t.Run(removed+" removed by "+by, func(t *testing.T) {
+				history := func(label string) []LabelEvent {
+					evs := []LabelEvent{{Actor: merger, Label: label, At: now.Add(-3 * time.Hour)}}
+					if label == removed {
+						evs = append(evs, LabelEvent{Actor: by, Label: label, At: now.Add(-time.Hour), Removed: true})
+					}
+					return evs
+				}
+				p := cleanPRs(1)[0]
+				p.MergedAt, p.MergedBy, p.LabelEvents = now.Add(-24*time.Hour), &Actor{Login: merger}, history(auto)
+				p.Comments = append(p.Comments, Comment{Author: Actor{Login: "ogenki-agent-factory[bot]"}, Body: "<!-- agent-factory scope=x event=follow-up-40 -->"})
+				later := PR{Number: 40, State: "MERGED", MergedAt: now.Add(-2 * time.Hour), LabelEvents: history(follow)}
+				src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{}, records: map[int]PR{40: later}}
+				if removed == follow {
+					p.Labels = []Label{{Name: auto}}
+					src.merged[`label:"`+auto+`"`] = []PR{p}
+				} else {
+					later.Labels = []Label{{Name: follow}}
+					src.records[40] = later
+				}
+				src.merged["author:app/ogenki-agents"] = []PR{p}
+				s := service(src, func() time.Time { return now })
+				if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+					t.Fatal(err)
+				}
+				_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+				if e := m["docs-links"]; (e.Wrong != nil) != wrong || (wrong && e.Wrong.Kind != WrongFollowUp) {
+					t.Fatalf("wrong call %+v, want one: %v", e.Wrong, wrong)
+				}
+			})
+		}
+	}
+}
+
+// A removal buried under more label changes than are read is unread: the count names the pull request and
+// waits. It matters only to a policy that merged alone, whose wrong call it may hide.
+func TestABuriedRemovalBlocksThePromotion(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	const auto, merged, follow = "factory/auto-merged:docs-links", "factory/merged:docs-links", "factory/follow-up-of:#"
+	for name, tc := range map[string]struct {
+		label, state string // of the merge, and of its follow-up #40
+		held         string // a label #40 still has
+		whole        bool   // every label change of #40 was read
+		cut          bool   // the merge's own were not, and its author is not the policy's any more
+		comments     bool   // its comments were not all read, and none read is a decision
+		want         []int
+	}{
+		"its follow-up's":                           {label: auto, state: "MERGED", want: []int{40}},
+		"of one that also follows another merge":    {label: auto, state: "MERGED", held: follow + "101", want: []int{40}},
+		"all read":                                  {label: auto, state: "MERGED", whole: true},
+		"the label is still there":                  {label: auto, state: "MERGED", held: follow + "100"},
+		"a follow-up nobody merged":                 {label: auto, state: "OPEN"},
+		"a person's merge, which it makes no wrong": {label: merged, state: "MERGED"},
+		"its own, by an author no longer adopted":   {label: auto, state: "OPEN", cut: true, want: []int{100}},
+		"more comments than are read":               {label: auto, state: "OPEN", comments: true, want: []int{100}},
+		"the same, on a merge it may have judged":   {label: merged, state: "OPEN", comments: true, want: []int{100}},
+		"the same, by an author no longer adopted":  {label: auto, state: "OPEN", comments: true, cut: true, want: []int{100}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ps := cleanPRs(2)
+			for i := range ps {
+				ps[i].MergedAt, ps[i].Labels = now.Add(-24*time.Hour), []Label{{Name: tc.label}}
+				ps[i].LabelEvents = []LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: tc.label, At: now.Add(-24 * time.Hour)}}
+			}
+			ps[0].EventsCut, ps[0].CommentsCut = tc.cut && !tc.comments, tc.comments
+			ps[0].Comments = append(ps[0].Comments, Comment{Author: Actor{Login: "ogenki-agent-factory[bot]"}, Body: "<!-- agent-factory scope=x event=follow-up-40 -->"})
+			if tc.comments {
+				ps[0].Comments = nil
+			}
+			later := PR{Number: 40, State: tc.state, EventsCut: !tc.whole}
+			if tc.state == "MERGED" {
+				later.MergedAt = now.Add(-2 * time.Hour)
+			}
+			src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{`label:"` + tc.label + `"`: ps}}
+			if tc.held != "" {
+				later.Labels = []Label{{Name: tc.held}}
+				src.merged[followUpFilter([]int{100, 101})] = []PR{later}
+			}
+			src.records = map[int]PR{40: later}
+			if !tc.cut {
+				src.merged["author:app/ogenki-agents"] = ps
+			}
+			s := service(src, func() time.Time { return now })
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+				t.Fatal(err)
+			}
+			_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+			if e := m["docs-links"]; !slices.Equal(e.Unread, tc.want) || slices.Contains(e.Blockers, BlockUnread) != (tc.want != nil) {
+				t.Fatalf("unread %v, blockers %v, want %v", e.Unread, e.Blockers, tc.want)
+			}
+		})
+	}
+}
+
+// A permission that cannot be read excuses nothing: the read fails, and no evidence is served from it.
+func TestAnUnreadPermissionExcusesNoWrongCall(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	agreed := cleanPRs(1)
+	agreed[0].Requests = []Request{{Login: "Smana", Commit: agreed[0].HeadRefOid, Dismissed: true, DismissedBy: "Smana"}}
+	drill := Revert{Number: 9, State: "MERGED", Body: "Reverts Smana/cloud-native-ref#100", MergedAt: now.Add(-time.Hour),
+		Labels: []Label{{Name: labelDrill}}, LabelEvents: []LabelEvent{{Actor: "Smana", Label: labelDrill}}}
+	edited := Revert{Number: 9, State: "MERGED", MergedAt: now.Add(-time.Hour), EditedAt: now, Editor: "Smana"}
+	for name, src := range map[string]*fakeSource{
+		"a drill label":       {reverts: []Revert{drill}},
+		"an edited text":      {reverts: []Revert{edited}},
+		"a dismissed request": {merged: map[string][]PR{"author:app/ogenki-agents": agreed}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src.file, src.found = "factory: aws-0\n", true
+			s := service(src, func() time.Time { return now })
+			unread := errors.New("github: 502")
+			s.CanWrite = func(context.Context, string, string) (bool, error) { return false, unread }
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); !errors.Is(err, unread) {
+				t.Fatalf("%v, want the permission's error", err)
+			}
+			if _, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref"); len(m) != 0 {
+				t.Fatalf("served %+v", m)
+			}
+		})
+	}
 }
 
 // datedSource holds merged records by merge day and refuses, as the forge does, any search whose
@@ -1004,7 +1247,7 @@ func TestASearchPastTheBoundIsReadByDayRanges(t *testing.T) {
 		want += 3
 	}
 	d.byDay["2026-01-01"] = 7 // before since: never read
-	prs, err := mergedSince(t.Context(), d, func(m string) string { return "author:app/renovate merged:" + m }, since, now)
+	prs, err := recordsSince(t.Context(), d.MergedRecords, func(m string) string { return "author:app/renovate merged:" + m }, since, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1020,7 +1263,7 @@ func TestASearchPastTheBoundIsReadByDayRanges(t *testing.T) {
 	}
 
 	d = &datedSource{byDay: map[string]int{"2026-11-20": 501}, bound: 500}
-	if _, err := mergedSince(t.Context(), d, func(m string) string { return "author:app/renovate merged:" + m }, since, now); !errors.Is(err, ErrTruncated) {
+	if _, err := recordsSince(t.Context(), d.MergedRecords, func(m string) string { return "author:app/renovate merged:" + m }, since, now); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("one day past the bound: %v", err)
 	}
 }

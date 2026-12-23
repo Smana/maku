@@ -251,8 +251,7 @@ func (g *rig) ledgered(t *testing.T) *config.Repository {
 	if err := g.f.AddLabels(t.Context(), 12, MergedLabel("dead-links")); err != nil {
 		t.Fatal(err)
 	}
-	g.f.SetEvents(12, forge.LabelEvent{Label: MergedLabel("dead-links"), Actor: rc.Merge.MergerLogin},
-		forge.LabelEvent{Label: RegressionLabel, Actor: rc.Merge.MergerLogin})
+	g.f.SetEvents(12, forge.LabelEvent{Label: MergedLabel("dead-links"), Actor: rc.Merge.MergerLogin})
 	return rc
 }
 
@@ -274,6 +273,8 @@ func TestARecoveredRegressionReachesTheBreakerAtOnce(t *testing.T) {
 	}
 	g.f.SetCommitChecks(mSHA, forge.Check{Name: green("SUCCESS").Runs[0].Name, State: "FAILURE", Conclusion: "FAILURE"})
 	got := g.recover(t, merges)
+	g.f.SetEvents(12, forge.LabelEvent{Label: MergedLabel("dead-links"), Actor: rc.Merge.MergerLogin}, // as GitHub records the label it added
+		forge.LabelEvent{Label: RegressionLabel, Actor: rc.Merge.MergerLogin})
 	if !contains(got, "It counts toward the breaker while this merge is among the policy's last 10; nothing is reverted.") {
 		t.Fatalf("%q", got)
 	}
@@ -336,7 +337,7 @@ func TestARecoveredVerdictIsCountedApart(t *testing.T) {
 // A merge counted a wrong call is never headed "quiet", whether this read found the later pull
 // request or only the evidence knows its label (one merged after the window).
 func TestARecoveredVerdictSaysWhenTheMergeWasChangedAgain(t *testing.T) {
-	const rest = " Maku counts this merge as a wrong call against the policy. Nobody judged whether the later change was a fix. Nothing is reverted."
+	const rest = " If a policy merged it alone, Maku counts a wrong call against that policy. Nobody judged whether the later change was a fix. Nothing is reverted."
 	found := "A later pull request changed the same lines, or is labelled a follow-up of this one: #20."
 	for name, c := range map[string]struct {
 		main              string

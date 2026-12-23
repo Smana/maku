@@ -1,6 +1,8 @@
 {
   "agents": "ogenki-agents[bot]",
   "factory": "ogenki-agent-factory[bot]",
+  "merger": "ogenki-agent-merger[bot]",
+  "maintainers": ["Smana"],
   "since": "2026-09-26",
   "repositories": ["Smana/ai-native-ref", "Smana/cloud-native-ref", "Smana/headlamp-crossplane-trace", "Smana/maku"]
 }

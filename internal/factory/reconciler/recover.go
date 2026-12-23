@@ -130,7 +130,7 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 		return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
 	}
 	r.followUpsIn(reads, cfg, t, cl, later, true)
-	// A follow-up found makes the merge a wrong call whatever else was unread: post at once.
+	// A follow-up found makes the merge a bad outcome whatever else was unread: post at once.
 	if m.FollowUpsUnread && m.Main != "regression" && !s.Regressed && len(m.FollowUps) == 0 && r.mon.unreadAgain(repository, s.Number) < maxUnread {
 		return nil // read again tomorrow: one failed read must not cost the merge its verdict
 	}

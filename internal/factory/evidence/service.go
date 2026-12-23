@@ -31,8 +31,12 @@ import (
 // Source is the part of a repository's GitHub connection the evidence reads; *forge.GitHub.
 type Source interface {
 	MergedRecords(ctx context.Context, filter string) ([]PR, error)
+	UnmergedRecords(ctx context.Context, filter string) ([]PR, error)
 	RevertRecords(ctx context.Context) ([]Revert, error)
-	AnyMerged(ctx context.Context, filter string) (bool, error)
+	// Record is one pull request by its number.
+	Record(ctx context.Context, number int) (PR, error)
+	// BodyVersions are the texts of pull request number, one per edit.
+	BodyVersions(ctx context.Context, number int) ([]BodyVersion, error)
 	FenceFile(ctx context.Context) (path string, body []byte, found bool, err error)
 	DefaultBranch(ctx context.Context) (string, error)
 }
@@ -249,7 +253,10 @@ type Service struct {
 	// Demoted are a cut-over repository's live classes a relaxation runs in shadow
 	// (mergepolicy.Watch.Demotions); nil reports none.
 	Demoted func(repository string) map[string]mergepolicy.Demotion
-	Log     *slog.Logger
+	// CanWrite is whether login can write to repository (Trusted), as the breaker asks it; nil trusts
+	// no maintainer.
+	CanWrite CanWrite
+	Log      *slog.Logger
 	// OnRead, optional, hears of each good read of a repository's evidence, by its configured name,
 	// once the read has released its claim and with no lock held; it must not block (the promotion
 	// recognizer's Kick). A failed read says nothing.
@@ -633,6 +640,10 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	if err != nil {
 		return head{}, nil, fmt.Errorf("evidence: %w", err)
 	}
+	if err := SettleReverts(ctx, rc, reverts, src.BodyVersions, s.CanWrite); err != nil {
+		return head{}, nil, fmt.Errorf("evidence: who changed a revert: %w", err)
+	}
+	src = settled{Source: src, rc: rc, canWrite: s.CanWrite}
 	drilled := RepoDrilled(reverts, rc.Name)
 	l := Logins{Factory: cfg.FactoryLogin, Merger: rc.Merge.MergerLogin, Maintainers: append([]string{}, rc.Maintainers...)}
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)
@@ -647,13 +658,26 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	}
 	s.mu.Unlock()
 	out := make([]Evidence, len(cs))
-	fc := &followUpCache{hits: map[int]bool{}}
+	unmerged := map[string][]PR{} // by author: every class of one author reads the same
+	for _, c := range cs {
+		for _, a := range c.authors {
+			if _, ok := unmerged[a]; ok {
+				continue
+			}
+			prs, err := recordsSince(ctx, src.UnmergedRecords, func(updated string) string { return "author:" + a + " updated:" + updated + commentedBy(l.Factory) }, since, now)
+			if err != nil {
+				return head{}, nil, fmt.Errorf("evidence: %w", err)
+			}
+			unmerged[a] = prs
+		}
+	}
+	fc := &followUpCache{at: map[int]time.Time{}, read: map[int]PR{}}
 	// Each class reads serially, so Parallel classes at once is Parallel searches at once.
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(cmp.Or(s.Parallel, DefaultParallel))
 	for i, c := range cs {
 		g.Go(func() error {
-			e, err := collect(gctx, src, c, reverts, rc.Name, drilled, l, now, since, fc, known[c.name])
+			e, err := collect(gctx, src, c, reverts, rc.Name, drilled, l, now, since, fc, known[c.name], unmerged)
 			out[i] = e
 			return err
 		})
@@ -1043,33 +1067,51 @@ func SearchLogin(l string) string {
 	return l
 }
 
-// followUpBatchSize caps the comma-separated label OR list in one AnyMerged search so the full
+// followUpBatchSize caps the comma-separated label OR list in one follow-up search so the full
 // GitHub search query stays well under 256 characters.
 const followUpBatchSize = 6
 
-// followUpCache deduplicates follow-up lookups across classes within one collectAll pass.
+// followUpCache deduplicates follow-up lookups across classes within one collectAll pass: when each
+// merge's last follow-up merged, zero for none, and the follow-ups already read, by number.
 type followUpCache struct {
 	mu   sync.Mutex
-	hits map[int]bool
+	at   map[int]time.Time
+	read map[int]PR
 }
 
-func (c *followUpCache) get(n int) (bool, bool) {
-	if c == nil {
-		return false, false
-	}
+// add counts the merged follow-up p, whatever merge it follows.
+func (c *followUpCache) add(p PR) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	hit, ok := c.hits[n]
-	return hit, ok
+	c.read[p.Number] = p
+	for _, n := range numbered(p.Labels, labelFollowUpOf) {
+		if p.merged() && p.MergedAt.After(c.at[n]) {
+			c.at[n] = p.MergedAt
+		}
+	}
 }
 
-func (c *followUpCache) set(n int, hit bool) {
-	if c == nil {
-		return
-	}
+func (c *followUpCache) known(number int) (PR, bool) {
 	c.mu.Lock()
-	c.hits[n] = hit
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	p, ok := c.read[number]
+	return p, ok
+}
+
+func (c *followUpCache) get(n int) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	at, ok := c.at[n]
+	return at, ok
+}
+
+// none marks n read: zero unless add already counted one.
+func (c *followUpCache) none(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.at[n]; !ok {
+		c.at[n] = time.Time{}
+	}
 }
 
 func followUpFilter(nums []int) string {
@@ -1087,102 +1129,137 @@ func followUpFilter(nums []int) string {
 	return b.String()
 }
 
-// resolveFollowUps populates followed for nums using batched OR-label queries, bisecting only when
-// a batch has at least one follow-up PR.
-func resolveFollowUps(ctx context.Context, src Source, nums []int, followed map[int]bool, cache *followUpCache) error {
-	if len(nums) == 0 {
-		return nil
-	}
-	hit, err := src.AnyMerged(ctx, followUpFilter(nums))
+// followUps fills cache with when the last merged follow-up of each of nums merged, by one search.
+func followUps(ctx context.Context, src Source, nums []int, cache *followUpCache) error {
+	prs, err := src.MergedRecords(ctx, followUpFilter(nums))
 	if err != nil {
 		return err
 	}
-	if !hit || len(nums) == 1 {
-		for _, n := range nums {
-			followed[n] = hit
-			cache.set(n, hit)
-		}
-		return nil
+	for _, p := range prs {
+		cache.add(p)
 	}
-	mid := len(nums) / 2
-	if err := resolveFollowUps(ctx, src, nums[:mid], followed, cache); err != nil {
-		return err
+	for _, n := range nums {
+		cache.none(n)
 	}
-	return resolveFollowUps(ctx, src, nums[mid:], followed, cache)
+	return nil
 }
 
-// collect reads one class: the script's two modes, then MP7, with the repository's drill.
-//
-// The judged search names the factory as a commenter when its login is known: shadow and strictness
-// count only a pull request carrying a factory comment, so the qualifier drops none they count and
-// keeps a busy author's (Renovate's) merges from overflowing the read.
-func collect(ctx context.Context, src Source, c class, reverts []Revert, repo string, drilled bool, l Logins, now time.Time, since time.Time, cache *followUpCache, known map[string]config.Class) (Evidence, error) {
-	var commenter string
-	if l.Factory != "" {
-		commenter = " commenter:" + SearchLogin(l.Factory)
+// commentedBy narrows a search to the pull requests the factory commented on, when its login is
+// known: the count reads no other, and a busy author's (Renovate's) would overflow the read.
+func commentedBy(factory string) string {
+	if factory == "" {
+		return ""
 	}
+	return " commenter:" + SearchLogin(factory)
+}
+
+// collect reads one class: the pull requests it judged, merged or not, and its own merges.
+func collect(ctx context.Context, src Source, c class, reverts []Revert, repo string, drilled bool, l Logins, now, since time.Time, cache *followUpCache,
+	known map[string]config.Class, unmerged map[string][]PR) (Evidence, error) {
 	var judged []PR
 	for _, a := range c.authors {
-		prs, err := mergedSince(ctx, src, func(merged string) string { return "author:" + a + " merged:" + merged + commenter }, since, now)
+		prs, err := recordsSince(ctx, src.MergedRecords, func(merged string) string { return "author:" + a + " merged:" + merged + commentedBy(l.Factory) }, since, now)
 		if err != nil {
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
 		}
-		judged = append(judged, prs...)
+		judged = append(append(judged, prs...), unmerged[a]...)
 	}
 	var merges []PR
-	for _, label := range []string{"factory/merged:", "factory/auto-merged:"} {
-		prs, err := mergedSince(ctx, src, func(merged string) string { return fmt.Sprintf(`label:"%s%s" merged:%s`, label, c.name, merged) }, since, now)
+	for _, label := range []string{labelMerged, labelAutoMerged} {
+		prs, err := recordsSince(ctx, src.MergedRecords, func(merged string) string { return fmt.Sprintf(`label:"%s%s" merged:%s`, label, c.name, merged) }, since, now)
 		if err != nil {
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
 		}
 		merges = append(merges, prs...)
 	}
-	followed := map[int]bool{}
-	cutoff := now.Add(-c.window)
+	for _, p := range judged { // no search finds a merge by a label somebody removed: its author's does
+		if p.merged() && (p.labelled(labelMerged+c.name) || p.labelled(labelAutoMerged+c.name)) {
+			merges = append(merges, p)
+		}
+	}
+	followed := map[int]time.Time{}
 	seen := map[int]bool{}
-	var pending []int
+	var unread []int
 	for _, p := range merges {
-		if seen[p.Number] || p.MergedAt.After(cutoff) {
-			continue
+		if _, ok := cache.get(p.Number); !ok && !seen[p.Number] {
+			unread = append(unread, p.Number)
 		}
 		seen[p.Number] = true
-		if hit, ok := cache.get(p.Number); ok {
-			followed[p.Number] = hit
-			continue
-		}
-		pending = append(pending, p.Number)
 	}
-	for i := 0; i < len(pending); i += followUpBatchSize {
-		end := min(i+followUpBatchSize, len(pending))
-		if err := resolveFollowUps(ctx, src, pending[i:end], followed, cache); err != nil {
+	for batch := range slices.Chunk(unread, followUpBatchSize) {
+		if err := followUps(ctx, src, batch, cache); err != nil {
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+	}
+	var hiding []int
+	for _, p := range merges {
+		ns, err := hidden(p, c.name, l.Factory, func(n int) (PR, error) {
+			if f, ok := cache.known(n); ok {
+				return f, nil
+			}
+			f, err := src.Record(ctx, n)
+			if err == nil {
+				cache.add(f)
+			}
+			return f, err
+		})
+		if err != nil {
+			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+		hiding = append(hiding, ns...)
+	}
+	for n := range seen {
+		if at, _ := cache.get(n); !at.IsZero() {
+			followed[n] = at
 		}
 	}
 	if c.resolved.Adopted() {
 		l.Bots = c.resolved.Author.Adopt.Logins
 	}
 	sh := ShadowUnder(judged, reverts, c.name, repo, c.resolved, known, l)
-	out := Outcomes(merges, reverts, followed, repo, l, now, c.window)
+	sh.Unread = append(sh.Unread, hiding...)
+	out := Outcomes(merges, reverts, followed, c.name, repo, l, now, c.window)
 	if !c.served { // its adopted logins are unknown, so a bot's unjudged merge could be handed over
 		out.Silent = nil
 	}
 	return Evaluate(sh, out, reverts, repo, c.minimum, drilled, now), nil
 }
 
-// mergedSince is every record src holds merged on or after the day since, by the search
+// hidden are the pull requests whose unread label changes or comments may hide a wrong call of class's merge p: p
+// itself, and the follow-ups the factory's comments name, each read by followUp. Only a merge the policy
+// made alone has one to hide. summarise in scripts/public-record.py says the same.
+func hidden(p PR, class, factory string, followUp func(number int) (PR, error)) ([]int, error) {
+	alone := p.labelled(labelAutoMerged + class)
+	var out []int
+	if alone && (p.EventsCut || p.CommentsCut) {
+		out = append(out, p.Number)
+	}
+	for _, later := range NarratedFollowUps(p, factory) {
+		f, err := followUp(later)
+		if err != nil {
+			return nil, err
+		}
+		if alone && f.merged() && f.EventsCut && !f.labelled(fmt.Sprintf("%s%d", labelFollowUpOf, p.Number)) {
+			out = append(out, later)
+		}
+	}
+	return out, nil
+}
+
+// recordsSince is every record search holds dated on or after the day since, by the filter
 // query(">=since"). A search past the read's bound (ErrTruncated) is read again as two searches of
 // disjoint, adjacent day ranges, since..mid and >=mid+1, each split again while it overflows: the
 // parts' union is exactly the first search's records, so none is dropped. A single day still
 // past the bound is refused with ErrTruncated.
-func mergedSince(ctx context.Context, src Source, query func(merged string) string, since, now time.Time) ([]PR, error) {
+func recordsSince(ctx context.Context, search func(context.Context, string) ([]PR, error), query func(dates string) string, since, now time.Time) ([]PR, error) {
 	today := now.UTC().Truncate(24 * time.Hour)
 	var read func(from time.Time, to *time.Time) ([]PR, error)
 	read = func(from time.Time, to *time.Time) ([]PR, error) {
-		merged, last := ">="+from.Format(time.DateOnly), today
+		dates, last := ">="+from.Format(time.DateOnly), today
 		if to != nil {
-			merged, last = from.Format(time.DateOnly)+".."+to.Format(time.DateOnly), *to
+			dates, last = from.Format(time.DateOnly)+".."+to.Format(time.DateOnly), *to
 		}
-		prs, err := src.MergedRecords(ctx, query(merged))
+		prs, err := search(ctx, query(dates))
 		days := int(last.Sub(from) / (24 * time.Hour))
 		if !errors.Is(err, ErrTruncated) || days < 1 {
 			return prs, err

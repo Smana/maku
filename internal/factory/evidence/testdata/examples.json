@@ -1,0 +1,493 @@
+[
+  {
+    "name": "a maintainer merges the judged commit",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a maintainer approves the judged commit and maku merges it",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "labels": ["factory/approved-merge"], "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T10:00:00Z", "head": "a1", "decision": "arm:maintainer_approved", "policy": "-"}], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "the approval's record names the policy of a task decided on one",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T10:00:00Z", "head": "a1", "decision": "arm:maintainer_approved"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a maintainer approves another commit",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "b2", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T10:00:00Z", "head": "b2", "decision": "arm:maintainer_approved", "policy": "-"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "b2", "by": "maintainer"}]}
+    ],
+    "want": {"changed": 1}
+  },
+  {
+    "name": "maku merges alone under another policy",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "labels": ["factory/auto-merged:docs-links"], "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "the last record of the policy decides, within one comment too",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "b2", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T09:00:00Z", "head": "b2", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a record in someone else's comment",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm", "by": "someone"}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a revert restarts the count",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [{"at": "2026-10-06T09:00:00Z", "head": "a2", "decision": "shadow:shadow_would_arm"}]},
+      {"number": 3, "merged": "2026-10-08T10:00:00Z", "by": "maintainer", "head": "a3", "records": [{"at": "2026-10-08T09:00:00Z", "head": "a3", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 2, "state": "MERGED", "merged": "2026-10-07T10:00:00Z"}],
+    "want": {"agreed": 2, "wrong": 1, "toward": 1}
+  },
+  {
+    "name": "a drill, and a revert nobody merged, are no wrong call",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [{"at": "2026-10-06T09:00:00Z", "head": "a2", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 8, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "drill": true}, {"number": 9, "of": 2, "state": "OPEN"}],
+    "want": {"agreed": 2, "toward": 2}
+  },
+  {
+    "name": "a maintainer requests changes on the judged commit, then merges another",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "b2", "records": [{"at": "2026-10-05T08:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {"changed": 1, "wrong": 1}
+  },
+  {
+    "name": "changes requested on the judged commit, then the same commit approved: a wrong call and no agreement",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T08:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T10:00:00Z", "head": "a1", "decision": "arm:maintainer_approved", "policy": "-"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "changes requested by someone else, or on a commit nobody judged",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T08:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "someone"}]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [{"at": "2026-10-06T08:00:00Z", "head": "a2", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-06T07:00:00Z", "head": "a0", "by": "maintainer"}]}
+    ],
+    "want": {"agreed": 2, "toward": 2}
+  },
+  {
+    "name": "a closed duplicate costs nothing, a request on it does",
+    "pulls": [
+      {"number": 1, "state": "CLOSED", "head": "a1", "records": [{"at": "2026-10-05T08:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]},
+      {"number": 2, "state": "CLOSED", "head": "a2", "records": [{"at": "2026-10-06T08:00:00Z", "head": "a2", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-06T09:00:00Z", "head": "a2", "by": "maintainer"}]}
+    ],
+    "want": {"closed": 2, "wrong": 1}
+  },
+  {
+    "name": "an approval of an earlier commit is nobody's word",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a0", "by": "maintainer"}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "an approved merge is reverted",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [{"at": "2026-10-06T09:00:00Z", "head": "a2", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z"}],
+    "want": {"agreed": 1, "wrong": 1}
+  },
+  {
+    "name": "a merge that went wrong before the next one counts from the next one",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/approved-merge"], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}]},
+      {"number": 4, "merged": "2026-10-08T10:00:00Z", "by": "maintainer", "head": "a4", "records": [{"at": "2026-10-08T09:00:00Z", "head": "a4", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z"}],
+    "want": {"agreed": 1, "wrong": 1, "toward": 1}
+  },
+  {
+    "name": "a revert whose text someone else wrote after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-09T10:00:00Z", "editor": "someone", "texts": [{"at": "2026-10-09T10:00:00Z", "by": "someone", "of": 1}, {"at": "2026-10-07T08:00:00Z", "by": "someone"}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a revert whose text a maintainer edited after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-09T10:00:00Z", "editor": "maintainer"}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert whose text someone else edited before the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-07T09:00:00Z", "editor": "someone"}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a maintainer's merge of the judged commit that broke the main branch and needed a later fix",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/merged:docs", "factory/monitor:regression"]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "labels": ["factory/follow-up-of:#1"]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "an approved merge of the judged commit that broke the main branch and needed a later fix",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}], "labels": ["factory/approved-merge", "factory/merged:docs", "factory/monitor:regression"]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "labels": ["factory/follow-up-of:#1"]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a merge maku made alone that broke the main branch",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs", "factory/monitor:regression"]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a merge maku made alone that needed a later fix",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "labels": ["factory/follow-up-of:#1"]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a merge maku made alone under another policy that broke the main branch",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/auto-merged:docs-links", "factory/monitor:regression"]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a merge of another commit that broke the main branch",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "b1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/monitor:regression"]}
+    ],
+    "want": {"changed": 1}
+  },
+  {
+    "name": "a drill label a maintainer added excuses a revert",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "labels": ["factory/drill"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/drill", "by": "maintainer"}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a drill label a maintainer removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/drill", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/drill", "by": "maintainer", "removed": true}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert-of label a maintainer added",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "labels": ["factory/revert-of:#1"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/revert-of:#1", "by": "maintainer"}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert-of label a maintainer removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/revert-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/revert-of:#1", "by": "maintainer", "removed": true}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a revert's text a maintainer emptied after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-08T10:00:00Z", "editor": "maintainer", "texts": [{"at": "2026-10-08T10:00:00Z", "by": "maintainer"}, {"at": "2026-10-07T08:00:00Z", "by": "someone", "of": 1}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a request for changes a maintainer dismissed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "b2", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer", "dismissed": "maintainer"}]}
+    ],
+    "want": {"changed": 1}
+  },
+  {
+    "name": "a regression label a maintainer added to a merge maku made alone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs", "factory/monitor:regression"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "maintainer"}]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a regression label a maintainer removed from a merge maku made alone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/monitor:regression", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "maintainer", "removed": true}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a drill label the merger added excuses a revert",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "labels": ["factory/drill"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/drill", "by": "merger"}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a drill label the merger removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/drill", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/drill", "by": "merger", "removed": true}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert-of label the merger added",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "labels": ["factory/revert-of:#1"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/revert-of:#1", "by": "merger"}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert-of label the merger removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/revert-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/revert-of:#1", "by": "merger", "removed": true}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a revert's text the merger emptied after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-08T10:00:00Z", "editor": "merger", "texts": [{"at": "2026-10-08T10:00:00Z", "by": "merger"}, {"at": "2026-10-07T08:00:00Z", "by": "someone", "of": 1}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a request for changes the merger dismissed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "b2", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer", "dismissed": "merger"}]}
+    ],
+    "want": {"changed": 1}
+  },
+  {
+    "name": "a regression label the merger added to a merge maku made alone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs", "factory/monitor:regression"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "merger"}]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a regression label the merger removed from a merge maku made alone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/monitor:regression", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "merger", "removed": true}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a drill label someone else added excuses nothing",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "labels": ["factory/drill"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/drill", "by": "someone"}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a drill label someone else removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/drill", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/drill", "by": "someone", "removed": true}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a revert-of label someone else added",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "labels": ["factory/revert-of:#1"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/revert-of:#1", "by": "someone"}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a revert-of label someone else removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/revert-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/revert-of:#1", "by": "someone", "removed": true}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert's text someone else emptied after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-08T10:00:00Z", "editor": "someone", "texts": [{"at": "2026-10-08T10:00:00Z", "by": "someone"}, {"at": "2026-10-07T08:00:00Z", "by": "someone", "of": 1}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a request for changes someone else dismissed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "b2", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer", "dismissed": "someone"}]}
+    ],
+    "want": {"changed": 1, "wrong": 1}
+  },
+  {
+    "name": "a regression label someone else added to a merge maku made alone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs", "factory/monitor:regression"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "someone"}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a regression label someone else removed from a merge maku made alone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/monitor:regression", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "someone", "removed": true}]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a maintainer's text stands under a later edit by someone else",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-09T10:00:00Z", "editor": "someone", "texts": [{"at": "2026-10-09T10:00:00Z", "by": "someone", "of": 1}, {"at": "2026-10-08T10:00:00Z", "by": "maintainer"}, {"at": "2026-10-07T08:00:00Z", "by": "someone", "of": 1}]}],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "the text a revert was merged with is gone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "edited": "2026-10-08T10:00:00Z", "editor": "someone", "texts": [{"at": "2026-10-08T10:00:00Z", "by": "someone"}, {"at": "2026-10-07T08:00:00Z", "by": "someone", "gone": true}]}],
+    "want": {"agreed": 1, "toward": 1, "unread": 1}
+  },
+  {
+    "name": "a follow-up whose label was removed under more label events than are read",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "labels": ["factory/auto-merged:docs"], "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "followUps": [2]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [], "cut": true}
+    ],
+    "want": {"unread": 1}
+  },
+  {
+    "name": "a follow-up whose label is still there under more label events than are read",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "labels": ["factory/auto-merged:docs"], "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "followUps": [2]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [], "labels": ["factory/follow-up-of:#1"], "cut": true}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "the unread follow-up of a merge a person made",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "followUps": [2]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "a2", "records": [], "cut": true}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "changes requested on a commit GitHub no longer names",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "requests": [{"at": "2026-10-05T09:30:00Z", "head": null, "by": "maintainer"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1, "unread": 1}
+  },
+  {
+    "name": "a pull request with more label events than are read",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "cut": true}
+    ],
+    "want": {"agreed": 1, "toward": 1, "unread": 1}
+  },
+  {
+    "name": "maku merges alone under another policy a commit a maintainer had approved",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/auto-merged:deps"], "approvals": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "somebody who is not a maintainer merges the judged commit",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "someone", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a regression dated by its label",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs", "factory/monitor:regression"], "events": [{"at": "2026-10-08T10:00:00Z", "label": "factory/monitor:regression", "by": "merger"}]},
+      {"number": 2, "merged": "2026-10-07T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {"agreed": 1, "wrong": 1}
+  },
+  {
+    "name": "a revert whose title somebody changed after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 1, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "renamed": true}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a revert whose title and text someone else changed after the merge",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "reverts": [{"number": 9, "of": 0, "state": "MERGED", "merged": "2026-10-07T10:00:00Z", "renamed": true, "edited": "2026-10-08T10:00:00Z", "editor": "someone", "texts": [{"at": "2026-10-08T10:00:00Z", "by": "someone"}, {"at": "2026-10-07T08:00:00Z", "by": "someone", "of": 1}]}],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a follow-up label a maintainer removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"]},
+      {"number": 2, "merged": "2026-10-07T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/follow-up-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/follow-up-of:#1", "by": "maintainer", "removed": true}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a follow-up label the merger removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"]},
+      {"number": 2, "merged": "2026-10-07T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/follow-up-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/follow-up-of:#1", "by": "merger", "removed": true}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a follow-up label someone else removed",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"]},
+      {"number": 2, "merged": "2026-10-07T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/follow-up-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/follow-up-of:#1", "by": "someone", "removed": true}]}
+    ],
+    "want": {"wrong": 1}
+  }
+]

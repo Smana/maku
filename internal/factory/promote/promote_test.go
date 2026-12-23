@@ -107,7 +107,7 @@ func promotionRig(mode string) (*Service, *fakeGit) {
 		Merger: func(string) (Reverter, bool) { return git, true }, Reports: reportFunc(func(context.Context, string) (evidence.Report, error) {
 			return evidence.Report{Repository: "Smana/ai-native-ref", EvidenceAt: &at, Classes: []evidence.ClassReport{{
 				Class: "docs", Mode: mode, Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: evidence.DrillPassed,
-					Shadow: evidence.ShadowTally{Judged: []int{42, 43}}},
+					Counted: []int{42, 43}, Wrong: &evidence.WrongCall{PullRequest: 12, Kind: evidence.WrongReverted}},
 				Proposal: &evidence.Proposal{Path: "factory/repository-ai-native-ref.yaml", Line: 8, File: manifest},
 			}}}, nil
 		})}, git
@@ -132,8 +132,8 @@ func TestOpenPromotesOneLineWithItsEvidence(t *testing.T) {
 	// W1: the sentence is meaning.Build's, for the binding the pull request turns live.
 	in, _ := meaning.For(s.Cfg.Current().RepositoryFor("Smana/ai-native-ref"), "docs")
 	in.Mode = config.ModeLive
-	for _, want := range []string{"Once merged: " + meaning.Build(in).Text, "**Meaning checked by** nothing: this is prose", "20 agreed decisions (minimum 20)",
-		"0 wrong calls", "rollback drill done", "Agreed decisions:", "/pull/42", "/pull/43", "never merges it"} {
+	for _, want := range []string{"Once merged: " + meaning.Build(in).Text, "**Meaning checked by** nothing: this is prose", "20 agreed decisions (minimum 20) since the wrong call on #12 (its merge was reverted)",
+		"rollback drill done", "Agreed decisions:", "/pull/42", "/pull/43", "never merges it"} {
 		if !strings.Contains(git.createBody, want) {
 			t.Errorf("body lacks %q:\n%s", want, git.createBody)
 		}

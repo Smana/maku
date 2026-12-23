@@ -4,6 +4,7 @@ package forge
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -85,21 +86,15 @@ func TestASearchPastTheBoundIsRefusedOnItsFirstPage(t *testing.T) {
 	}
 }
 
-func TestRevertRecordsAndAnyMerged(t *testing.T) {
+func TestRevertRecords(t *testing.T) {
 	r := newRig(t)
-	r.gh.records = func(q string, _ any) string {
-		if strings.Contains(q, "follow-up-of") {
-			return `{"data":{"search":{"issueCount":1}}}`
-		}
+	r.gh.records = func(string, any) string {
 		return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":30,"state":"MERGED","body":"Reverts Smana/demo#21",` +
 			`"labels":{"nodes":[{"name":"factory/drill"}],"pageInfo":{"hasNextPage":false}}}]}}}`
 	}
 	rs, err := r.g.RevertRecords(t.Context())
 	if err != nil || len(rs) != 1 || rs[0].Number != 30 || rs[0].State != "MERGED" || rs[0].Body != "Reverts Smana/demo#21" || rs[0].Labels[0].Name != "factory/drill" {
 		t.Fatalf("%+v %v", rs, err)
-	}
-	if ok, err := r.g.AnyMerged(t.Context(), `label:"factory/follow-up-of:#21"`); err != nil || !ok {
-		t.Fatalf("%v %v", ok, err)
 	}
 }
 
@@ -118,8 +113,13 @@ func TestMergedReverts(t *testing.T) {
 	if err != nil || len(rs) != 2 {
 		t.Fatalf("%+v %v", rs, err)
 	}
-	if want := "repo:Smana/demo is:pr is:merged Revert in:title"; query != want {
+	// Anyone can change a title or a text after the merge. Nobody can change the branch, which GitHub's
+	// Revert button names, so any one of the three finds it.
+	if want := `repo:Smana/demo is:pr is:merged ((Revert in:title) OR head:revert OR ("Reverts Smana/demo" in:body))`; query != want {
 		t.Fatalf("query %q, want %q", query, want)
+	}
+	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], `"ISSUE_ADVANCED"`) { // the only search that knows OR
+		t.Fatalf("the query: %s", b[len(b)-1])
 	}
 	at := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 	if rs[0].Number != 30 || !rs[0].MergedAt.Equal(at) || !rs[0].EditedAt.Equal(at.Add(24*time.Hour)) || rs[0].Editor != "ogenki-agent-merger[bot]" {
@@ -127,5 +127,121 @@ func TestMergedReverts(t *testing.T) {
 	}
 	if !rs[1].EditedAt.IsZero() || rs[1].Editor != "" {
 		t.Fatalf("never edited: %+v", rs[1])
+	}
+}
+
+// An open or closed pull request is read for its requests for changes, each with its commit.
+func TestUnmergedRecords(t *testing.T) {
+	r := newRig(t)
+	var query string
+	r.gh.records = func(q string, _ any) string {
+		query = q
+		return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":31,"state":"CLOSED","headRefOid":"b31",` +
+			`"reviews":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"b31"},"submittedAt":"2026-10-04T00:00:00Z"}]},` +
+			`"requests":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"a31"},"submittedAt":"2026-10-03T00:00:00Z"}]}}]}}}`
+	}
+	prs, err := r.g.UnmergedRecords(t.Context(), "author:app/ogenki-agents updated:>=2026-05-01")
+	if err != nil || len(prs) != 1 || prs[0].State != "CLOSED" || len(prs[0].Requests) != 1 || len(prs[0].Approvals) != 1 {
+		t.Fatalf("%+v %v", prs, err)
+	}
+	if q := prs[0].Requests[0]; q.Login != "Smana" || q.Commit != "a31" || q.SubmittedAt.Day() != 3 {
+		t.Fatalf("%+v", q)
+	}
+	if query != "repo:Smana/demo is:pr is:unmerged author:app/ogenki-agents updated:>=2026-05-01" {
+		t.Fatalf("%q", query)
+	}
+	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], "requests: reviews(last: 50, states: [CHANGES_REQUESTED])") {
+		t.Fatalf("the query: %s", b[len(b)-1])
+	}
+}
+
+// Who labelled a pull request and who dismissed a request for changes come with the record itself. What
+// is past the page, or is a review GitHub no longer names, is said to be unread.
+func TestRecordsSayWhoChangedThem(t *testing.T) {
+	const labelled = `{"__typename":"LabeledEvent","createdAt":"2026-10-02T00:00:00Z","actor":{"__typename":"Bot","login":"ogenki-agent-merger"},"label":{"name":"factory/drill"}}`
+	const removed = `{"__typename":"UnlabeledEvent","createdAt":"2026-10-03T00:00:00Z","actor":null,"label":{"name":"factory/drill"}}`
+	const dismissed = `{"__typename":"ReviewDismissedEvent","actor":{"__typename":"User","login":"someone"},"previousReviewState":"CHANGES_REQUESTED",` +
+		`"review":{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"a31"},"submittedAt":"2026-10-01T00:00:00Z"}}`
+	const approval = `{"__typename":"ReviewDismissedEvent","actor":{"__typename":"User","login":"someone"},"previousReviewState":"APPROVED","review":null}`
+	const gone = `{"__typename":"ReviewDismissedEvent","actor":null,"previousReviewState":"CHANGES_REQUESTED","review":null}`
+	for name, tc := range map[string]struct {
+		nodes, more, requests string
+		cut                   bool
+		standing              string // a request for changes nobody dismissed
+	}{
+		"all read":                  {labelled + "," + removed + "," + dismissed + "," + approval, "false", "false", false, ""},
+		"older events unread":       {labelled + "," + removed + "," + dismissed, "true", "false", true, ""},
+		"older requests unread":     {labelled + "," + removed + "," + dismissed, "false", "true", true, ""},
+		"a dismissed review unread": {labelled + "," + removed + "," + dismissed + "," + gone, "false", "false", true, ""},
+		"a standing request on an unread commit": {labelled + "," + removed + "," + dismissed, "false", "false", true,
+			`{"author":{"__typename":"User","login":"Smana"},"commit":null,"submittedAt":"2026-10-01T00:00:00Z"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.records = func(string, any) string {
+				return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":31,"state":"MERGED",` +
+					`"requests":{"nodes":[` + tc.standing + `],"pageInfo":{"hasPreviousPage":` + tc.requests + `}},` +
+					`"timeline":{"nodes":[` + tc.nodes + `],"pageInfo":{"hasPreviousPage":` + tc.more + `}}}]}}}`
+			}
+			prs, err := r.g.MergedRecords(t.Context(), "")
+			if err != nil || len(prs) != 1 {
+				t.Fatalf("%+v %v", prs, err)
+			}
+			day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+			evs := []LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: "factory/drill", At: day(2)}, {Label: "factory/drill", At: day(3), Removed: true}}
+			reqs := []evidence.Request{{Login: "Smana", Commit: "a31", SubmittedAt: day(1), Dismissed: true, DismissedBy: "someone"}}
+			if p := prs[0]; !slices.Equal(p.LabelEvents, evs) || !slices.Equal(p.Requests, reqs) || p.EventsCut != tc.cut {
+				t.Fatalf("%+v", p)
+			}
+		})
+	}
+}
+
+// A pull request with more comments than a search returns has the rest read, in order; one past that read's
+// bound keeps the newest and says so.
+func TestRecordsReadEveryComment(t *testing.T) {
+	for name, tc := range map[string]struct {
+		number, comments int
+		more             string
+		cut              bool
+	}{
+		"all in the search":  {9, 1, "false", false},
+		"the rest is read":   {9, 130, "true", false},
+		"more than are read": {19, 1, "true", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.records = func(string, any) string {
+				return fmt.Sprintf(`{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":%d,"state":"MERGED",`+
+					`"comments":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"createdAt":"2026-10-02T00:00:00Z","body":"new"}],"pageInfo":{"hasPreviousPage":%s}}}]}}}`, tc.number, tc.more)
+			}
+			prs, err := r.g.MergedRecords(t.Context(), "")
+			if err != nil || len(prs) != 1 || len(prs[0].Comments) != tc.comments || prs[0].CommentsCut != tc.cut {
+				t.Fatalf("%+v %v", prs, err)
+			}
+			if cs := prs[0].Comments; tc.comments > 1 && (cs[0].Body != "c1" || cs[129].Body != "c130") {
+				t.Fatalf("first %q, last %q", cs[0].Body, cs[129].Body)
+			}
+		})
+	}
+}
+
+// One pull request read by its number has the shape of a search's.
+func TestRecord(t *testing.T) {
+	r := newRig(t)
+	p, err := r.g.Record(t.Context(), 40)
+	if err != nil || p.Number != 40 || p.State != "MERGED" || p.MergedAt.IsZero() || len(p.LabelEvents) != 2 || !p.LabelEvents[1].Removed {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+// Each edit comes with the whole text it left; an empty text is one, a deleted edit's is gone.
+func TestBodyVersions(t *testing.T) {
+	r := newRig(t)
+	got, err := r.g.BodyVersions(t.Context(), 30)
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+	want := []evidence.BodyVersion{{At: day(3), Editor: "ogenki-agents[bot]"}, {At: day(2), Gone: true}, {At: day(1), Editor: "Smana", Text: "Reverts Smana/demo#21"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%+v %v, want %+v", got, err, want)
 	}
 }

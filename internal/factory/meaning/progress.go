@@ -8,13 +8,31 @@ import (
 )
 
 // Counts are a policy's evidence as its words read them: agreed (the wire `clean`) of the
-// minimum, the shadow decisions a maintainer changed, the wrong calls (`bad`), the live merges and
-// the quiet ones among them, and the repository's rollback drill.
+// minimum since the last wrong call, which RestartedBy names (0 for none); in all, the shadow
+// decisions Merged unchanged, Changed and Closed; the wrong calls (`bad`), the live merges and the
+// quiet ones among them, and the repository's rollback drill.
 type Counts struct {
-	Refusal                              string // why the binding would be refused live
-	Agreed, Minimum, Changed, WrongCalls int
-	Merges, Quiet                        int
-	Drill                                string
+	Refusal                             string // why the binding would be refused live
+	Agreed, Minimum, RestartedBy        int
+	Merged, Changed, Closed, WrongCalls int
+	Merges, Quiet                       int
+	Drill                               string
+	Unread                              []int // pull requests that may hide a wrong call
+}
+
+// WrongKind is how a decision was found wrong (evidence.WrongCall's Kind), in words.
+func WrongKind(kind string) string {
+	switch kind {
+	case "reverted":
+		return "its merge was reverted"
+	case "changes_requested":
+		return "a maintainer requested changes on the commit it would have merged"
+	case "regression":
+		return "main regressed after it merged"
+	case "follow_up":
+		return "a later fix corrected it"
+	}
+	return strings.ReplaceAll(kind, "_", " ")
 }
 
 func plural(n int, one, many string) string {
@@ -52,8 +70,24 @@ func Progress(mode string, s Sentence, c Counts) string {
 		}
 		return fmt.Sprintf("%s. %d quiet. %s.", line, c.Quiet, wrong)
 	}
-	return fmt.Sprintf("%d of %d agreed: you merged or approved %d unchanged, changed %d. %s. Rollback drill: %s.",
-		c.Agreed, c.Minimum, c.Agreed, c.Changed, wrong, DrillWords(c.Drill))
+	tail := fmt.Sprintf("unchanged, changed %d", c.Changed)
+	if c.Closed > 0 {
+		tail += fmt.Sprintf(", closed %d", c.Closed)
+	}
+	tail += fmt.Sprintf(". %s. Rollback drill: %s.", wrong, DrillWords(c.Drill))
+	if c.RestartedBy > 0 {
+		return fmt.Sprintf("%s: in all, you merged or approved %d %s", c.since(), c.Merged, tail)
+	}
+	return fmt.Sprintf("%s: you merged or approved %d %s", c.since(), c.Agreed, tail)
+}
+
+// since is the count toward the minimum, and what restarted it.
+func (c Counts) since() string {
+	s := fmt.Sprintf("%d of %d agreed", c.Agreed, c.Minimum)
+	if c.RestartedBy > 0 {
+		s += fmt.Sprintf(" since the wrong call on #%d", c.RestartedBy)
+	}
+	return s
 }
 
 // Blocker is why promotion is refused, in words, and the next step: one per code the evidence
@@ -76,7 +110,11 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 	case "below_minimum":
 		says = "Needs more decisions you agree with."
 		if c != nil {
-			says = "Needs " + plural(max(1, c.Minimum-c.Agreed), "more decision", "more decisions") + " you agree with."
+			says = "Needs " + plural(max(1, c.Minimum-c.Agreed), "more decision", "more decisions") + " you agree with"
+			if c.RestartedBy > 0 {
+				says += ": " + c.since()
+			}
+			says += "."
 		}
 		return says, "Merge unchanged the pull requests it would have merged.", true
 	case "bad_outcome":
@@ -84,10 +122,18 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 		if c != nil {
 			says = plural(max(1, c.WrongCalls), "wrong call", "wrong calls") + " among its recent merges."
 		}
-		return says, "Read each one in the decisions list: a wrong call blocks promotion.", true
+		return says, "The count restarted after the last one: promote again once enough decisions agree.", true
 	case "no_drill", "drill_not_passed":
 		return "No rollback drill on this repository yet.",
 			"Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.", true
+	case "history_unread":
+		of := "a pull request"
+		if c != nil && len(c.Unread) > 0 {
+			of = strings.ReplaceAll(strings.Trim(fmt.Sprint(c.Unread), "[]"), " ", ", #")
+			of = "#" + of
+		}
+		return "Maku cannot read who changed " + of + ", or what it said when it merged: it may hide a wrong call.",
+			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge.", true
 	case "Unchecked":
 		if r.UncheckedStaysShadow {
 			return "Nothing checks what these changes mean, so this policy cannot merge alone.",
