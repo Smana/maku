@@ -71,11 +71,11 @@ def by_person(repo, p):
         return approved()
     path = f"repos/{repo}/pulls/{p['number']}"
     by = gh(path)[0].get("merged_by")
-    if by:
-        return by["type"] == "User"
-    if approved():
+    if by and by["type"] == "User" or approved():
         return True
-    raise SystemExit(f"gh api {path}: GitHub does not say who merged it")
+    if not by:
+        raise SystemExit(f"gh api {path}: GitHub does not say who merged it")
+    return False
 
 
 def read(repo, src):
@@ -125,7 +125,7 @@ def summarise(repo, pulls, by_number, people, src):
             same = p["head"]["sha"] == head
             if people[n]:
                 row(policy)["agreed" if same else "changed"] += 1
-            elif same and APPROVED not in labels(p):
+            elif same and APPROVED not in labels(p) and not auto_merged(p):
                 row(policy)["by_bot"] += 1
     ends = []
     for n, bodies in by_number.items():
@@ -138,7 +138,8 @@ def summarise(repo, pulls, by_number, people, src):
     return {
         "repository": {"name": repo, "merged": sum(bool(p["merged_at"]) for p in written),
                        "closed": sum(p["state"] == "closed" and not p["merged_at"] for p in written),
-                       "approved": sum("factory/approved-merge" in labels(p) and bool(p["merged_at"]) for p in written)},
+                       "approved": sum(bool(p["merged_at"]) and (APPROVED in labels(p) or bool(auto_merged(p)) and people[p["number"]])
+                                       for p in written)},
         "policies": [policies[k] for k in sorted(policies)],
         "ends": ends,
     }

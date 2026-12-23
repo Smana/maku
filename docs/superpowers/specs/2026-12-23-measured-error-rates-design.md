@@ -70,7 +70,7 @@ Three consequences in the code:
 | | Today | After |
 |---|---|---|
 | Promotion | 5 or 20 agreements, no bad outcome, one drill | The same |
-| A bad outcome | Blocks promotion; repeated, pauses the type | The same |
+| A bad outcome | Blocks promotion; one revert pauses the type by default | The same |
 | The 10% budget | Shown | Shown next to both rates. **It gates nothing** |
 | Unattended merges by Renovate | Counted by nobody as agreement in the gate; counted as agreement on the public page | Outcome only, everywhere |
 
