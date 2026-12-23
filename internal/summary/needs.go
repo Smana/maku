@@ -312,7 +312,7 @@ func failedCheckNeed(in NeedsIn, f *envelope.TaskFacts) Need {
 	n := Need{Kind: NeedFailedCheck, ID: f.Reason, Issue: issueNumber(f), PR: prNumber(f),
 		Why: whyOf(f.Reason), URL: firstURL(urlOf(f.PR), firstURL(issueURL(in, f), in.URL))}
 	n.What = clipWhat("a maintainer checks the failure and re-runs it, or retries the task")
-	if s := nextStep(f.Reason, f.MergeByApproval); s != "" {
+	if s := nextStep(f); s != "" {
 		n.What = clipWhat(s)
 	}
 	n.Action = NeedAction{Kind: "retry", Label: "re-run the check or retry the task", URL: n.URL}

@@ -667,7 +667,7 @@ func TestDescribeOutputPush(t *testing.T) {
 	}
 }
 
-// While a plan-first task waits in plan review, the summary carries the scoper's ready plan, so the
+// While a plan-first task waits in plan review, the summary carries the scoper's plan, so the
 // room shows what it asks a maintainer to approve; any other state carries none (gcp-0, 2026-11-25).
 func TestPlanReviewCarriesTheProposedPlan(t *testing.T) {
 	scope := &envelope.Scope{State: envelope.ScopeReady, Task: "Fix the dead links", Touches: []string{"docs/a.md"},
@@ -677,6 +677,11 @@ func TestPlanReviewCarriesTheProposedPlan(t *testing.T) {
 	p := s.Status.ProposedPlan
 	if p == nil || p.Task != scope.Task || !slices.Equal(p.Touches, scope.Touches) || !slices.Equal(p.Steps, scope.Plan) || len(p.Acceptance) != 1 {
 		t.Fatalf("proposed plan %+v", p)
+	}
+	// A question nobody answered: the plan is shown with the assumption it rests on.
+	scope.State, scope.Question, scope.Assumptions = envelope.ScopeQuestion, "Which page?", []string{"The runbook."}
+	if p := view(st, "r", "https://x/r/r", owner(), 0, time.Now()).Status.ProposedPlan; p == nil || !slices.Equal(p.Assumptions, scope.Assumptions) {
+		t.Fatalf("an assumed plan %+v", p)
 	}
 	st.Facts.Phase, st.Facts.Reason = "Implementing", ""
 	if s := view(st, "r", "https://x/r/r", owner(), 0, time.Now()); s.Status.ProposedPlan != nil {

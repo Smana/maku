@@ -417,7 +417,8 @@ as the scope is known, within `scoper.nudgeAt` tool calls (25 by default). The h
 exploration: it nudges at `scoper.nudgeAt` tool calls and ends the run at `scoper.maxToolCalls`
 (40 by default), counted as `budget_calls`. A scoper that ends without a handoff on its own
 limits (the run cap or the tool-call limit) or after finishing with no scope starts the implementer
-unscoped, and the room says "scope not checked". Any other failure of the scoper (an agent error, a
+unscoped, and the room says "scope not checked". A [plan-first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}})
+task never does: with no plan it escalates as `plan_missing`, and no code is written. Any other failure of the scoper (an agent error, a
 stuck or lost run) never starts the implementer unscoped: the task escalates as `scoper_failed`, and
 the issue's status comment says the scope was not checked. A model provider's refusal is neither: it
 holds the task like any run's ([the hold]({{< relref "/docs/concepts/factory.md#model-provider-refusals" >}})). A run cap counts as `budget` in
@@ -440,7 +441,8 @@ takes the scoper's first assumption instead.
   comment to the author (quoted for a public task, left in the room otherwise), with the label
   `factory/needs-author`. Only a maintainer ends the wait: a re-applied `factory/ready` (a new
   task, scoped again), or `/factory retry` from a maintainer with write access (the task proceeds
-  on the assumption, state `assumed`, with no second scoper run). Otherwise it stops at
+  on the assumption, state `assumed`, with no second scoper run; a plan-first task first shows its
+  plan for approval). Otherwise it stops at
   `caps.escalatedHours` (`escalation_expired`). The author's own comments end nothing, and the
   room's owner sees the wait as an `answer` need.
 

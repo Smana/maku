@@ -2019,6 +2019,7 @@ spec:
                       - retry-deeper
                       - retry-openhands
                       - split
+                      - skip-plan
                       - fix
                       - plan-approve
                       - plan-revise
@@ -2512,12 +2513,18 @@ spec:
                     maxLength: 1024
                     type: string
                   revisions:
-                    description: Revisions counts how many times the plan was revised
-                      via /factory plan revise (at most 1).
+                    description: |-
+                      Revisions counts the answers that sent a plan back (/factory plan revise). It never goes down: a decision
+                      names the plan it answers by it. Bounded as status.runs is.
                     format: int32
-                    maximum: 4
+                    maximum: 256
                     minimum: 0
                     type: integer
+                  skippedBy:
+                    description: SkippedBy is the maintainer whose /factory plan skip
+                      started the work without a plan, github:<login>.
+                    maxLength: 64
+                    type: string
                   state:
                     enum:
                     - proposed
@@ -2525,6 +2532,7 @@ spec:
                     - revised
                     - split
                     - escalated
+                    - skipped
                     type: string
                 type: object
               profile:

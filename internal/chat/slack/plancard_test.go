@@ -279,6 +279,20 @@ func TestPauseRefusals(t *testing.T) {
 	}
 }
 
+// Splitting a plan that proposes no parts is answered on the Confirm only: the plan's card keeps its openers.
+func TestSplittingAPlanWithNoPartsLeavesItsCardOpen(t *testing.T) {
+	rig, _ := pauseRig(t, "plan_review", "plan", "split")
+	rig.webhook(pauseEvent("plan_review"))
+	card := rig.lastPost()
+	pressAct(t, rig, "U02DEF", card.ts, actionPlanSplit, pauseButtons(t, card)[1].Value, "1729.0601")
+	confirm := rig.lastPost()
+	rig.broker.actAnswer = "no_split"
+	pressConfirm(t, rig, "U02DEF", confirm, "1729.0602")
+	if edits := rig.slack.proposalEdits(); len(edits) != 1 || edits[0].ts != confirm.ts || edits[0].text != actNoSplitLine {
+		t.Fatalf("edits = %+v, want %q on the Confirm only", edits, actNoSplitLine)
+	}
+}
+
 // m5: a split decided twice points to the split's own GitHub commands, not /factory plan.
 func TestSplitAlreadyDecidedNamesTheSplitCommands(t *testing.T) {
 	_, line, _ := loopResultLine(actSplitAccept, "already_decided", "", "U02DEF", "U02DEF")

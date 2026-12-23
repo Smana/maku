@@ -20,11 +20,11 @@ const maxStages = 16
 
 // stageOf is the measured workflow stage for one run record (WR5).
 func stageOf(run v1alpha1.RunRecord) string {
+	if run.Role == "triager" && run.Persona == "scoper" { // a step taken before any plan plans first
+		return "plan"
+	}
 	if run.Trigger == TriggerEscalation {
 		return "step_up"
-	}
-	if run.Role == "triager" && run.Persona == "scoper" {
-		return "plan"
 	}
 	switch run.Role {
 	case "tester":

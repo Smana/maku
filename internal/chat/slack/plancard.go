@@ -224,6 +224,9 @@ func planSummary(p *summary.ProposedPlan) string {
 	}
 	var b strings.Builder
 	b.WriteString("Plan: " + answerText(p.Task))
+	for _, s := range p.Assumptions {
+		b.WriteString("\nAssumes: " + answerText(s))
+	}
 	for i, s := range p.Steps {
 		if i == maxPauseSteps {
 			fmt.Fprintf(&b, "\n…and %d more steps in the room.", len(p.Steps)-maxPauseSteps)
@@ -365,7 +368,7 @@ func pauseSettled(code string) bool {
 // cannot rewrite is logged: its openers then answer the same settled code.
 func (a *App) closePause(ctx context.Context, channel string, p ActPayload, code, line string) {
 	settled := (p.Action == actPlanRevise && code == "plan_revised") || (fixedLine(p.Action) && pauseSettled(code))
-	if !settled {
+	if !settled || (p.Action == actPlanSplit && code == "no_split") { // the plan proposes no parts, and still waits
 		return
 	}
 	// The round is over: the room's next pause, identical or not, is a new card.

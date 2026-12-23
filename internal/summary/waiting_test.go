@@ -286,3 +286,21 @@ func TestChangesRequestedUnderApprovalSaysApproveAgain(t *testing.T) {
 		t.Fatalf("unexpected next step: %q", next)
 	}
 }
+
+// A retry of an unanswered question runs on its assumption, but a plan-first task shows a plan for approval first.
+func TestWhatARetryOfAQuestionDoes(t *testing.T) {
+	for outcome, want := range map[string]string{
+		"":           "to proceed on ",
+		"change":     "to proceed on ",
+		"plan-first": "to see a plan for approval",
+	} {
+		f := envelope.TaskFacts{Phase: "Escalated", Reason: "needs_author", Outcome: outcome, Issue: &envelope.IssueFact{Number: 2266, URL: issueURL}}
+		n, ok := summary.QuestionNeed(&f)
+		_, next := summary.Waiting(&f)
+		for from, got := range map[string]string{"need": n.What, "next": next} {
+			if !ok || !strings.Contains(got, "`/factory retry` "+want) {
+				t.Errorf("outcome %q, %s: %q, want %q", outcome, from, got, want)
+			}
+		}
+	}
+}

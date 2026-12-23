@@ -20,6 +20,7 @@ import (
 const (
 	ReasonPlanReview        = "plan_review"
 	ReasonPlanRevisionLimit = "plan_revision_limit"
+	ReasonPlanMissing       = "plan_missing"
 	LabelPlanProposed       = "factory/plan-proposed"
 
 	PlanProposed  = "proposed"
@@ -27,12 +28,19 @@ const (
 	PlanRevised   = "revised"
 	PlanSplit     = "split"
 	PlanEscalated = "escalated"
+	PlanSkipped   = "skipped"
 
 	cmdPlanApprove = "/factory plan approve"
 	cmdPlanRevise  = "/factory plan revise"
 	cmdPlanSplit   = "/factory plan split"
+	cmdPlanSkip    = "/factory plan skip"
 
+	// maxPlanRevisions is how often one plan may be sent back before a maintainer decides. Their retry plans
+	// again and allows as many more.
 	maxPlanRevisions = 1
+
+	// maxRevisionNote is the CRD's cap on status.plan.revisionNote, in characters.
+	maxRevisionNote = 1024
 )
 
 // PlanDecisionAnnotation is the JSON shape stored on AnnotationPlanDecision by POST /v1/tasks/{task}/plans.
@@ -43,11 +51,33 @@ type PlanDecisionAnnotation struct {
 	Round    int32  `json:"round"`
 }
 
+// planGateApplies: t is plan-first and its plan is not settled: approved, whole or as a split, or skipped.
 func planGateApplies(t *v1alpha1.Task) bool {
 	if t.Spec.Outcome != config.OutcomePlanFirst {
 		return false
 	}
-	return t.Status.Plan == nil || t.Status.Plan.State != PlanApproved
+	return t.Status.Plan == nil || !slices.Contains([]string{PlanApproved, PlanSplit, PlanSkipped}, t.Status.Plan.State)
+}
+
+// planOwed: t promised a plan before any code and has none approved. A part of a split carries its approved
+// scope, and an investigation or a review writes no code: neither plans a scoper. A task whose implementer or
+// tester already ran began before this rule, and goes on.
+func planOwed(t *v1alpha1.Task) bool {
+	return planGateApplies(t) && scoperPlanned(t) && !slices.ContainsFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool {
+		return rec.Role == "implementer" || rec.Role == "tester"
+	})
+}
+
+// planMissing stops a plan-first task whose planning run left no plan. status.scope stays unset, so whatever
+// starts the task's next run starts the scoper. outcome counts the scoper run, "" when it is already counted.
+func (r *Reconciler) planMissing(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, outcome string) error {
+	r.log().Warn("a plan-first task has no approved plan: it stops before any code", "task.id", t.Name, "outcome", outcome)
+	t.Status.Scope = nil
+	r.noteStage(t, "plan", "no_plan")
+	if outcome != "" {
+		r.countScoper(ctx, t, outcome)
+	}
+	return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, ReasonPlanMissing)
 }
 
 func (r *Reconciler) autoApprovePlanGate(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
@@ -69,8 +99,68 @@ func (r *Reconciler) autoApprovePlanGate(ctx context.Context, cfg *config.Config
 	return r.scopeEnd(ctx, cfg, t, sc, "ready", seq)
 }
 
+// showAssumedPlan answers a plain retry of a plan-first task its scoper bounced (SC8 (b)): the plan and the
+// assumptions it rests on go to review, with no second scoper run. False when the room no longer holds the
+// scope: the caller plans again.
+func (r *Reconciler) showAssumedPlan(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, c forge.Comment) (bool, error) {
+	if !planOwed(t) || t.Status.Reason != ReasonNeedsAuthor {
+		return false, nil
+	}
+	sc, err := r.taskScope(ctx, t)
+	if sc == nil || err != nil {
+		return false, err
+	}
+	markHandled(t, c.ID)
+	r.leaveBounce(ctx, t, "retry")
+	t.Status.Retries++
+	t.Status.RetriedBy = v1alpha1.Person(c.Author)
+	r.intervention(ctx, cfg, t, "retry")
+	return true, r.enterPlanGate(ctx, cfg, t, assumed(sc.Scope), nil, sc.Seq, "assumed")
+}
+
+// planSkip answers a maintainer's /factory plan skip on a stopped plan-first task: the work starts with no
+// approved plan, recorded with who asked. A question's scope goes with it, as its assumption; nothing else does.
+func (r *Reconciler) planSkip(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) (bool, error) {
+	if !planOwed(t) {
+		return false, nil
+	}
+	c, ok, err := r.command(ctx, cfg, t, pr, cmdPlanSkip)
+	if err != nil || !ok {
+		return false, err
+	}
+	if RetryHeld(cfg, t) { // as a retry's: Queued would only escalate it again
+		markHandled(t, c.ID)
+		narrateLater(t, narrate.TaskCapHolds(t, c.ID))
+		return true, nil
+	}
+	if err := r.resolveRetried(ctx, cfg, t); err != nil {
+		return true, err
+	}
+	resolveUnscoped(t)
+	markHandled(t, c.ID)
+	by := v1alpha1.Person(c.Author)
+	if t.Status.Plan == nil {
+		t.Status.Plan = &v1alpha1.PlanGateStatus{}
+	}
+	t.Status.Plan.State, t.Status.Plan.SkippedBy, t.Status.Plan.RevisionNote = PlanSkipped, by, ""
+	r.unbounce(ctx, t)
+	if t.Status.Reason != ReasonNeedsAuthor || t.Status.Scope == nil {
+		t.Status.Scope = &v1alpha1.ScopeStatus{State: "missing"} // no scoper is due, and a rejected plan is no scope
+	}
+	r.noteStage(t, "plan", "skipped")
+	t.Status.Retries++
+	t.Status.RetriedBy = by
+	t.Status.NextTrigger = "initial"
+	r.intervention(ctx, cfg, t, "plan_skip")
+	r.to(t, retryPhase(t), "")
+	narrateLater(t, narrate.PlanSkipped(t, c.Author))
+	return true, nil
+}
+
+// enterPlanGate puts the scoper's plan to review. state is status.scope's: ready, or assumed for the plan of a
+// question nobody answered.
 func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
-	sc *envelope.Scope, sp *envelope.Split, seq int64) error {
+	sc *envelope.Scope, sp *envelope.Split, seq int64, state string) error {
 	if err := r.resolveProfile(ctx, cfg, t, sc); err != nil {
 		return err
 	}
@@ -79,7 +169,7 @@ func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v
 			return err
 		}
 	}
-	t.Status.Scope = &v1alpha1.ScopeStatus{State: "ready", Seq: seq}
+	t.Status.Scope = &v1alpha1.ScopeStatus{State: state, Seq: seq}
 	r.noteStage(t, "plan", planEffect(nil, scopeForEffect(sc), false, sc != nil))
 	var validSplit *envelope.Split
 	if sp != nil && t.Spec.Split != nil && len(sp.Children) <= int(t.Spec.Split.MaxChildren) && sp.Validate() == nil {
@@ -94,8 +184,7 @@ func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v
 		State:     PlanProposed,
 		Revisions: revisions,
 	}
-	class, n, name := t.Spec.PredictedClass, t.Spec.Issue, t.Name
-	record(ctx, func(ctx context.Context) { r.Metrics.ScoperRun(ctx, class, "ready") })
+	n, name := t.Spec.Issue, t.Name
 	if n > 0 {
 		record(ctx, func(ctx context.Context) {
 			if err := r.gh(ctx).AddLabels(ctx, n, LabelPlanProposed); err != nil {
@@ -108,7 +197,7 @@ func (r *Reconciler) enterPlanGate(ctx context.Context, cfg *config.Config, t *v
 	if n > 0 {
 		narrateLater(t, narrate.PlanProposed(t, sc, validSplit, cfg.RoomsURL))
 	}
-	dropPlanHeld(t) // named in that comment, never applied to this plan
+	dropPlanHeld(t) // named in that comment, never applied to this plan or after it
 	return nil
 }
 
@@ -176,19 +265,21 @@ func (r *Reconciler) applyPlanApprove(ctx context.Context, _ *config.Config, t *
 func (r *Reconciler) applyPlanRevise(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, ans planAnswer) error {
 	markHandled(t, ans.id)
 	r.leavePlanGate(ctx, t, PlanRevised)
-	if t.Status.Plan.Revisions >= maxPlanRevisions {
+	// Revisions only grows: a decision names the plan it answers by it. The note and the empty scope are what
+	// a retry plans again from, after the limit too.
+	last := t.Status.Plan.Revisions%(maxPlanRevisions+1) == maxPlanRevisions
+	t.Status.Plan.Revisions++
+	t.Status.Plan.RevisionNote = truncateRunes(ans.note, maxRevisionNote)
+	t.Status.Scope = nil
+	t.Status.Split = nil
+	if last {
 		t.Status.Plan.State = PlanEscalated
-		t.Status.Plan.RevisionNote = ""
 		r.to(t, v1alpha1.PhaseEscalated, ReasonPlanRevisionLimit)
 		if t.Spec.Issue > 0 {
 			narrateLater(t, narrate.PlanRevisionLimit(t, ans.author, r.repo(cfg, t).Maintainers, cfg.RoomsURL))
 		}
 		return nil
 	}
-	t.Status.Plan.Revisions++
-	t.Status.Plan.RevisionNote = ans.note
-	t.Status.Scope = nil
-	t.Status.Split = nil
 	t.Status.NextTrigger = "plan_revise"
 	r.to(t, v1alpha1.PhaseQueued, "")
 	return nil
@@ -197,8 +288,7 @@ func (r *Reconciler) applyPlanRevise(ctx context.Context, cfg *config.Config, t 
 func (r *Reconciler) applyPlanSplit(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, ans planAnswer) error {
 	if t.Status.Split == nil || t.Status.Split.State != SplitProposed {
 		markHandled(t, ans.id)
-		r.leavePlanGate(ctx, t, PlanEscalated)
-		r.to(t, v1alpha1.PhaseEscalated, ReasonSplitProposed)
+		narrateLater(t, narrate.CommandNotApplicable(t, ans.id, cmdPlanSplit, "no split was proposed. The plan still waits for an answer"))
 		return nil
 	}
 	person := v1alpha1.Person(ans.author)

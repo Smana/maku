@@ -364,9 +364,13 @@ func NeedsAuthor(t *v1alpha1.Task, question, assumption string, maintainers []st
 	} else {
 		fmt.Fprintf(&b, " The scoper's question stays in [the room](%s/r/%s): the task's data class is not public.", strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	}
+	planned := ""
+	if t.Spec.Outcome == config.OutcomePlanFirst {
+		planned = ", and its plan waits for approval"
+	}
 	b.WriteString("\n\n**To answer**, edit this issue's title or body: the factory reads the issue as it was labelled, " +
 		"never its comments. Then a maintainer re-applies `factory/ready`. **To proceed on the assumption**, a maintainer " +
-		"comments `/factory retry`. Without either, the task stops when its escalation expires.")
+		"comments `/factory retry`" + planned + ". Without either, the task stops when its escalation expires.")
 	if len(maintainers) > 0 {
 		b.WriteString("\n\n@" + strings.Join(maintainers, " @") + ": this task waits on its author.")
 	}
@@ -416,6 +420,15 @@ func PlanProposed(t *v1alpha1.Task, sc *envelope.Scope, sp *envelope.Split, room
 	} else if sc != nil {
 		b.WriteString("\n\n**Bounded task:**\n\n")
 		b.WriteString(summary(sc.Task, maxBody/3))
+		if sc.Question != "" {
+			b.WriteString("\n\n**The scoper asked, and nobody answered:**\n\n" + summary(sc.Question, 500))
+		}
+		if len(sc.Assumptions) > 0 {
+			b.WriteString("\n\n**It assumes:**\n")
+			for _, a := range sc.Assumptions {
+				fmt.Fprintf(&b, "- %s\n", prose(strings.Join(strings.Fields(a), " "), 300))
+			}
+		}
 		if len(sc.Touches) > 0 {
 			b.WriteString("\n\n**Expected files to touch:**\n")
 			for _, p := range sc.Touches {
@@ -451,7 +464,10 @@ func PlanProposed(t *v1alpha1.Task, sc *envelope.Scope, sp *envelope.Split, room
 	// Plan commands held before this plan existed answer no plan: named, never applied to this one.
 	var early []string
 	for _, h := range t.Status.Held {
-		if strings.HasPrefix(h.Command, "plan-") {
+		switch {
+		case h.Command == "skip-plan":
+			early = append(early, fmt.Sprintf("`/factory plan skip` by @%s", h.Author))
+		case strings.HasPrefix(h.Command, "plan-"):
 			early = append(early, fmt.Sprintf("`/factory %s` by @%s", strings.Replace(h.Command, "-", " ", 1), h.Author))
 		}
 	}
@@ -488,12 +504,21 @@ func PlanParked(t *v1alpha1.Task, hours int, maintainers []string, roomsURL stri
 func PlanRevisionLimit(t *v1alpha1.Task, actor string, maintainers []string, roomsURL string) Event {
 	room := fmt.Sprintf("%s/r/%s", strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Agent factory task `%s`: @%s asked to revise the plan a second time. Each task allows one plan revision, so a maintainer decides next (room: [the room](%s)).",
+	fmt.Fprintf(&b, "Agent factory task `%s`: @%s asked to revise the plan a second time, so a maintainer decides next (room: [the room](%s)). "+
+		"**To plan again** with that note, a maintainer comments `/factory retry`: it gives one more plan, and one more revision. "+
+		"**To start without a plan**, a maintainer comments `/factory plan skip`. Without either, the task stops when its escalation expires.",
 		t.Name, actor, room)
 	if len(maintainers) > 0 {
 		b.WriteString("\n\n@" + strings.Join(maintainers, " @") + ": this plan waits on a maintainer.")
 	}
 	return Event{Key: fmt.Sprintf("plan-revision-limit-%d", len(t.Status.Runs)), Class: ClassNeedsYou, Body: b.String()}
+}
+
+// PlanSkipped says a maintainer started a plan-first task's work with no approved plan.
+func PlanSkipped(t *v1alpha1.Task, actor string) Event {
+	return Event{Key: fmt.Sprintf("plan-skipped-%d", t.Status.Retries), Class: ClassChanged, Body: fmt.Sprintf(
+		"Agent factory task `%s`: the work is started without an approved plan, as @%s asked. A merge policy that requires a plan "+
+			"will not merge its pull request by itself.", t.Name, actor)}
 }
 
 // Revising says a maintainer's review sent the task back for another run (Δ5), once per round.
@@ -1013,6 +1038,25 @@ func hints() map[string]string {
 	}
 }
 
+// planMissingHint is Escalated's hint for a plan-first task with no plan.
+const planMissingHint = "**To plan again**, a maintainer comments `/factory retry` on this issue. **To start without a plan**, a maintainer " +
+	"comments `/factory plan skip`. Without either, it stops when its escalation expires."
+
+// planMissingCause is why a plan-first task's last planning run left no plan.
+func planMissingCause(t *v1alpha1.Task) string {
+	end := ""
+	if n := len(t.Status.Runs); n > 0 {
+		end = t.Status.Runs[n-1].Reason
+	}
+	switch end {
+	case "budget-run":
+		return "the planning agent ran out of budget"
+	case envelope.EndBudgetCalls:
+		return "the planning agent reached its tool-call limit"
+	}
+	return "the planning agent finished without handing off a plan"
+}
+
 // deeperOffered: the task's workflow offers a deeper one and the task has not stepped up yet, so
 // /factory retry deeper would run (D20.4); on the top of its ladder it is a silent no-op.
 func deeperOffered(t *v1alpha1.Task) bool {
@@ -1056,6 +1100,9 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 	var b strings.Builder
 	fmt.Fprintf(&b, "Agent factory task `%s` %s", t.Name, headlines()[phase])
 	why := Reason(reason)
+	if reason == "plan_missing" {
+		why = "no plan was produced: " + planMissingCause(t) + ", so no code was written"
+	}
 	if reason == "budget-person" && strings.HasPrefix(payer, "system:") {
 		why = strings.Replace(why, "the person", "the principal", 1) // a sponsored principal pays, not a person
 	}
@@ -1089,6 +1136,9 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 				h = fmt.Sprintf("It has stopped at its run budget twice: this task is too large for one run. Split the issue into "+
 					"smaller ones; branch `agent/%s` holds what was done so far.", t.Name)
 			}
+		}
+		if phase == v1alpha1.PhaseEscalated && reason == "plan_missing" {
+			h = planMissingHint
 		}
 		b.WriteString("\n\n" + h)
 	}

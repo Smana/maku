@@ -47,6 +47,7 @@ var heldVerbs = []struct{ name, verb string }{
 	{"retry-deeper", cmdRetryDeeper},
 	{"retry", cmdRetry},
 	{"split", cmdSplit},
+	{"skip-plan", cmdPlanSkip}, // not plan-skip: it answers an escalation, never a plan
 	{"fix", cmdFix},
 }
 
@@ -96,6 +97,8 @@ func (r *Reconciler) heldTarget(t *v1alpha1.Task, name string) bool {
 	case "split":
 		return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == ReasonSplitProposed &&
 			t.Status.Split != nil && t.Status.Split.State == SplitProposed
+	case "skip-plan":
+		return t.Status.Phase == v1alpha1.PhaseEscalated && planOwed(t)
 	case "fix":
 		return r.reportFixable(t)
 	case "plan":
@@ -109,6 +112,8 @@ func heldWhen(name string) string {
 	switch heldFamily(name) {
 	case "split":
 		return "proposes a split"
+	case "skip-plan":
+		return "stops without an approved plan"
 	case "fix":
 		return "posts its findings"
 	}
@@ -118,7 +123,7 @@ func heldWhen(name string) string {
 	return "is escalated"
 }
 
-// notApplicable is why this task can never act on the command, or "" when it can.
+// notApplicable is why the command is answered now and not held, or "" when it waits for its phase.
 func notApplicable(t *v1alpha1.Task, name string) string {
 	switch heldFamily(name) {
 	case "fix":
@@ -128,6 +133,13 @@ func notApplicable(t *v1alpha1.Task, name string) string {
 	case "split":
 		if t.Spec.Split == nil {
 			return "this task's workflow does not offer a split"
+		}
+	case "skip-plan":
+		if !planOwed(t) {
+			return "this task does not wait for a plan"
+		}
+		if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.Reason == ReasonPlanReview {
+			return "a plan is waiting for an answer: `" + cmdPlanApprove + "` starts the work on it, `" + cmdPlanRevise + " <comment>` asks for another"
 		}
 	case "plan":
 		if !planGateApplies(t) {
@@ -284,7 +296,7 @@ func (r *Reconciler) heldInPhase(t *v1alpha1.Task) []int64 {
 
 // settleHeld ends the held commands this pass decided: applied (handled by their phase's
 // handler), or expired because the task left their phase without them, ended, or waited past
-// heldTTL. Plan commands end at the plan's review comment (dropPlanHeld). Each is answered and
+// heldTTL. Plan commands and a skip end at the plan's review comment (dropPlanHeld). Each is answered and
 // handled, so no scan holds it again.
 func (r *Reconciler) settleHeld(t *v1alpha1.Task, wasInPhase []int64) {
 	if len(t.Status.Held) == 0 {
@@ -315,10 +327,10 @@ func (r *Reconciler) settleHeld(t *v1alpha1.Task, wasInPhase []int64) {
 	}
 }
 
-// dropPlanHeld ends the held plan commands once a plan's review comment names them.
+// dropPlanHeld ends the held plan commands, and a held skip, once a plan's review comment names them.
 func dropPlanHeld(t *v1alpha1.Task) {
 	t.Status.Held = slices.DeleteFunc(t.Status.Held, func(h v1alpha1.HeldCommand) bool {
-		if heldFamily(h.Command) == "plan" {
+		if f := heldFamily(h.Command); f == "plan" || f == "skip-plan" {
 			markHandled(t, h.ID)
 			return true
 		}

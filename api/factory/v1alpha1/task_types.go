@@ -935,12 +935,17 @@ type ScopeStatus struct {
 
 // PlanGateStatus tracks the plan gate on a plan-first task (phase F3).
 type PlanGateStatus struct {
-	// +kubebuilder:validation:Enum=proposed;approved;revised;split;escalated
+	// +kubebuilder:validation:Enum=proposed;approved;revised;split;escalated;skipped
 	// +optional
 	State string `json:"state,omitempty"`
-	// Revisions counts how many times the plan was revised via /factory plan revise (at most 1).
+	// SkippedBy is the maintainer whose /factory plan skip started the work without a plan, github:<login>.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	SkippedBy string `json:"skippedBy,omitempty"`
+	// Revisions counts the answers that sent a plan back (/factory plan revise). It never goes down: a decision
+	// names the plan it answers by it. Bounded as status.runs is.
 	// +kubebuilder:validation:Minimum=0
-	// +kubebuilder:validation:Maximum=4
+	// +kubebuilder:validation:Maximum=256
 	// +optional
 	Revisions int32 `json:"revisions,omitempty"`
 	// Parked is true once the plan waited past workflow.planGateHours without an answer.
@@ -1539,7 +1544,7 @@ type HeldCommand struct {
 	// +kubebuilder:validation:Minimum=1
 	ID int64 `json:"id"`
 	// The command, without its /factory prefix.
-	// +kubebuilder:validation:Enum=retry;retry-deeper;retry-openhands;split;fix;plan-approve;plan-revise;plan-split
+	// +kubebuilder:validation:Enum=retry;retry-deeper;retry-openhands;split;skip-plan;fix;plan-approve;plan-revise;plan-split
 	Command string `json:"command"`
 	// The maintainer's GitHub login.
 	// +kubebuilder:validation:MaxLength=39

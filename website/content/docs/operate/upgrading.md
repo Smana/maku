@@ -118,6 +118,13 @@ Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker
 `Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`: a
 status field only, but an older CRD drops what the factory writes there.
 
+- **A plan-first task writes no code before a plan is approved.** A scoper that ran out of budget, reached its tool-call
+  limit or left no plan used to start the implementer anyway. The task now stops as `plan_missing`, and `/factory retry`
+  plans again. So does a task a policy made plan-first with `requires: [plan]`. A task queued for its implementer without a
+  plan at the upgrade stops the same way; one already coding goes on.
+- **Retrying a plan-first task plans again.** After a question, `/factory retry` shows the plan with its assumptions for
+  approval, where it started the implementer. After a second revision it runs the scoper once more, where it coded the
+  rejected plan. A maintainer's new `/factory plan skip` starts the code without a plan. `planGate: auto` approves a plan the scoper is sure of, never one that rests on an unanswered question.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or

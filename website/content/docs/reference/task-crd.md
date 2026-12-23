@@ -70,7 +70,7 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `status.evaluated` | A split's part the evaluation counts under its parent's workflow: written at the part's triage when the parent has one. Its merge's provenance is read for the mark, never for the parent |
 | `status.reviewRounds`, `status.fixRuns`, `status.retries`, `status.resumes` | Counters behind `maxReviewRounds`, `merge.fixRuns`, `/factory retry` and `resume.maxPerTask`. `status.fixRunsBeforeStep` is `fixRuns` at the escalation step: the cap counts from it. `status.retriedBy` is the maintainer whose retry sent the task back: its later runs are charged to them |
 | `status.modelHolds`, `status.modelHoldUntil` | A reviewer the model provider refused is held, not ended: the task waits in `Queued` until `modelHoldUntil`, and escalates past the bound |
-| `status.plan` | A plan-first task's plan gate: `state`, `revisions`, `parked`, `revisionNote` |
+| `status.plan` | A plan-first task's plan gate: `state` (`skipped` after `/factory plan skip`, by `skippedBy`), `revisions`, `parked`, `revisionNote` |
 | `status.profile` | The workflow frozen at triage (its stages, harness and model) and the evaluation cohort |
 | `status.statusComment` | The issue's one live status comment, edited in place as the task moves |
 | `status.monitor`, `status.published` | The post-merge monitor's readings and verdict; the issue an `investigate` task's proposal was filed as |
@@ -82,7 +82,7 @@ stop) can follow almost any phase. `Coordinating` is a multi-repository parent's
 | `status.roomSeq`, `status.facts` | The task's message sequence in its room; the facts last written there |
 | `status.nextTrigger`, `status.nextRole` | Why the next run exists; the verifier it is for |
 | `status.handled` | GitHub review and comment ids already acted on |
-| `status.held` | Up to 16 maintainers' commands posted before the phase they apply in: `id` (the comment), `command` (`retry`, `retry-deeper`, `retry-openhands`, `split`, `fix`, `plan-approve`, `plan-revise`, `plan-split`), `author`, `at`. Each leaves when applied or expired ([Commands posted early]({{< relref "/docs/concepts/factory.md#commands-posted-early-and-input-that-is-not-acted-on" >}})) |
+| `status.held` | Up to 16 maintainers' commands posted before the phase they apply in: `id` (the comment), `command` (`retry`, `retry-deeper`, `retry-openhands`, `split`, `skip-plan`, `fix`, `plan-approve`, `plan-revise`, `plan-split`), `author`, `at`. Each leaves when applied or expired ([Commands posted early]({{< relref "/docs/concepts/factory.md#commands-posted-early-and-input-that-is-not-acted-on" >}})) |
 | `status.refusals` | Up to 16 `login`, `at`: the last "not acted on" reply to each person, at most one an hour |
 | `status.configHash`, `status.configGenerations` | The config that triaged the task; the `Factory`, `Repository` and `MergePolicy` generations it was read from |
 | `status.contract` | `runId`, `commit` (40 hex), `files`, `ids` (1 to 50 each): the tester's commit as GitHub recorded it. Set once, when its push is read; every implementer run is held to it |
