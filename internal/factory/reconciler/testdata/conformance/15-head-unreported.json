@@ -104,10 +104,10 @@
     "Verifiers": null,
     "Files": {
       "Base": {
-        "website/content/docs/a.md": "[x](https://example.com/old)"
+        "website/content/docs/a.md": "[x](old.md)"
       },
       "Head": {
-        "website/content/docs/a.md": "[x](https://example.com/new)"
+        "website/content/docs/a.md": "[x](new.md)"
       }
     },
     "NotOwned": false,

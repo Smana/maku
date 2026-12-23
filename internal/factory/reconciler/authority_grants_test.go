@@ -32,7 +32,7 @@ func TestACutOverRepositoryConsultsItsGrants(t *testing.T) {
 			snap, _ := approvalSnapshot()
 			g := cutOverRig(t, snap, nil)
 			g.r.Grants = tc.grants
-			files := changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+			files := changed("[x](old.md)", "[x](new.md)")
 			g.f.SetFiles(files.Base, files.Head)
 			tk := g.reconcile(t, "3buqdlot", 1)
 			if tk.Status.Phase != tc.phase || (tc.reason != "" && tk.Status.Reason != tc.reason) {

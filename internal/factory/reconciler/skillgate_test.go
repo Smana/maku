@@ -73,7 +73,7 @@ func TestTheGateChecksASkillRequestsReferencesAtTheHeadItHandsOff(t *testing.T) 
 // approval with policy-bot on. Each reads the diff now; without a skill the decision is unchanged.
 func TestNoArmSkipsTheDiffOfASkillChange(t *testing.T) {
 	skill := map[string]string{".agents/skills/chart-changes/SKILL.md": "---\nname: chart-changes\n---\n"}
-	docs := map[string]string{testFile: "[x](https://example.com/new)"}
+	docs := map[string]string{testFile: "[x](new.md)"}
 	for name, c := range map[string]struct {
 		approved bool
 		head     map[string]string
@@ -88,7 +88,7 @@ func TestNoArmSkipsTheDiffOfASkillChange(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 			repo := &g.r.Cfg.Current().Repositories[0]
-			g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, c.head)
+			g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, c.head)
 			g.f.SetChecks(12, green("SUCCESS"))
 			if c.approved { // the approval is there at the first decision: front arms on it
 				repo.Merge.ApproveToMerge = true // policy-bot stays on: mergeRig's default
@@ -96,7 +96,7 @@ func TestNoArmSkipsTheDiffOfASkillChange(t *testing.T) {
 			} else {
 				g.patch(t, func(tk *v1alpha1.Task) { // the one-policy path on the unbounded revert class
 					tk.Spec.PredictedClass, tk.Spec.Template = "revert", "pair"
-					tk.Spec.Findings = []v1alpha1.Finding{{File: testFile, URL: "https://example.com/old"}}
+					tk.Spec.Findings = []v1alpha1.Finding{{File: testFile, URL: "old.md"}}
 					tk.Status.Verdict = "approve"
 					tk.Status.Runs = append(tk.Status.Runs,
 						v1alpha1.RunRecord{ID: rid(1), Role: "reviewer", Trigger: "review", Phase: "Succeeded", Verdict: "approve", HeadSHA: "abc"})

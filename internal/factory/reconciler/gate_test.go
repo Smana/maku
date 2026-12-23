@@ -23,7 +23,7 @@ func gateInputs() ArmInputs {
 	checks := green("SUCCESS")
 	checks.Runs = append(checks.Runs, forge.Check{Name: "External links 🔗", State: "SUCCESS", App: forge.ActionsApp, Conclusion: "SUCCESS"})
 	in := ArmInputs{PR: agentPR(), Checks: checks, Task: armTask("dead-links", "solo", ""), ReportedHead: head,
-		Files: changed("[x](https://example.com/old)", "[x](https://example.com/new)"), DiffRead: true,
+		Files: changed("[x](old.md)", "[x](new.md)"), DiffRead: true,
 		Stats: []forge.FileStat{{Path: testFile, Status: "modified", Additions: 1, Deletions: 1}}}
 	in.Cfg = armCfg()
 	// The one policy of the repository, so each refusal is its own (MR1: the diff picks the policy).

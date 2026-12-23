@@ -200,3 +200,27 @@ func TestTargetsAreDecodedInOrder(t *testing.T) {
 		t.Fatalf("%q %q", text, got)
 	}
 }
+
+// Which moves of a links-only diff only a reviewer can judge: another page of the same host. A relative
+// target stays in the repository, and an archive holds exactly the old page.
+func TestExternal(t *testing.T) {
+	for name, c := range map[string]struct {
+		base, head string
+		want       bool
+	}{
+		"relative to relative":            {"[a](old.md)", "[a](new.md)", false},
+		"an archive of the old target":    {"[a](https://example.com/x)", "[a](https://web.archive.org/web/2020/https://example.com/x)", false},
+		"another page of the host":        {"[a](https://example.com/old)", "[a](https://example.com/new)", true},
+		"another package of a registry":   {"[a](https://pypi.org/project/requests)", "[a](https://pypi.org/project/requestz)", true},
+		"another owner on a gist host":    {"[a](https://gist.github.com/org/1)", "[a](https://gist.github.com/evil/1)", true},
+		"one external among relatives":    {"[a](old.md) [b](https://example.com/old)", "[a](new.md) [b](https://example.com/new)", true},
+		"an external link left as it was": {"[a](old.md) [b](https://example.com/x)", "[a](new.md) [b](https://example.com/x)", false},
+		"a move links-only refuses":       {"[a](old.md)", "[a](https://example.com/x)", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := External(map[string]string{testFile: c.base}, map[string]string{testFile: c.head}); got != c.want {
+				t.Fatalf("external = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

@@ -18,7 +18,7 @@ func centralApprovalRig(t *testing.T, docsLinks config.Class) *rig {
 	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 	docsLinks.RequiresApproval = []config.ApprovalLeaf{{ChangedFiles: []string{"."}}}
 	g.r.Cfg.Current().Repositories[0].Classes = map[string]config.Class{"docs-links": docsLinks, "revert": {Shadow: true}}
-	files := changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+	files := changed("[x](old.md)", "[x](new.md)")
 	g.f.SetFiles(files.Base, files.Head)
 	g.f.SetChecks(12, green("SUCCESS"))
 	return g

@@ -39,7 +39,7 @@ func TestHoldLabelStopsEveryPath(t *testing.T) {
 				pr.Labels = []string{"documentation", LabelHold}
 			}
 			d := DecideArm(ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg,
-				ReportedHead: head, HeadPushedAt: pushedAt, Files: changed("[a](https://x/old)", "[a](https://x/new)"), DiffRead: true})
+				ReportedHead: head, HeadPushedAt: pushedAt, Files: changed("[a](old.md)", "[a](new.md)"), DiffRead: true})
 			want, reason := c.verdict, c.reason
 			if held {
 				want, reason = "human", "held"

@@ -38,7 +38,7 @@ func declaredRig(t *testing.T) *rig {
 	checks := green("SUCCESS")
 	checks.Runs = append(checks.Runs, forge.Check{Name: "External links 🔗", State: "SUCCESS", App: forge.ActionsApp, Conclusion: "SUCCESS"})
 	g.f.SetChecks(12, checks)
-	g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, map[string]string{testFile: "[x](https://example.com/new)"})
+	g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 	return g
 }
 
@@ -161,7 +161,7 @@ func TestShadowRecordedForEachHoldingPolicy(t *testing.T) {
 		"docs":       {Shadow: true, AllowedFiles: []string{`^.+\.md$`}, DiffShape: "links-only"},
 	}
 	g.f.SetChecks(12, green("SUCCESS"))
-	g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, map[string]string{testFile: "[x](https://example.com/new)"})
+	g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 	tk := g.reconcile(t, "3buqdlot", 1)
 	if tk.Status.Phase != v1alpha1.PhaseAutoMerging || tk.Status.PullRequest.Policy != "docs-links" {
 		t.Fatalf("docs-links merges it: %s %s %q", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.Policy)

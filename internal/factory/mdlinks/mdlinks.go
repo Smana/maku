@@ -210,26 +210,35 @@ func targetKind(t string) (scheme, host string) {
 	return strings.ToLower(u.Scheme), strings.ToLower(u.Host)
 }
 
-// retargetOK is R52's rule for a changed pair: relative to relative — hosts empty on both sides,
-// so a protocol-relative //host is never "relative" — or https staying on its host without crossing
-// a user-owned path boundary, or an archive of exactly the old target. Never another scheme.
-func retargetOK(from, to string) bool {
+// move is what R52's rule says of one changed target.
+type move int
+
+const (
+	refused    move = iota
+	mechanical      // the check alone settles it
+	external        // allowed, but only a reviewer can judge the new page
+)
+
+// retarget is R52's rule for a changed pair: relative to relative — hosts empty on both sides,
+// so a protocol-relative //host is never "relative" — or an archive of exactly the old target, both
+// mechanical; https staying on its host without crossing a user-owned path boundary is external.
+// Never another scheme.
+func retarget(from, to string) move {
 	fs, fh := targetKind(from)
 	ts, th := targetKind(to)
-	if fs == "" && fh == "" && ts == "" && th == "" {
-		return true
+	switch {
+	case fs == "" && fh == "" && ts == "" && th == "":
+		return mechanical
+	case fs != "https" || ts != "https" || fh == "":
+		return refused
+	case th == "web.archive.org":
+		if archived, ok := archiveTarget(to); ok && archived == from {
+			return mechanical
+		}
+	case fh == th && sameUserPath(from, to):
+		return external
 	}
-	if fs != "https" || ts != "https" || fh == "" {
-		return false
-	}
-	if th == "web.archive.org" {
-		archived, ok := archiveTarget(to)
-		return ok && archived == from
-	}
-	if fh != th {
-		return false
-	}
-	return sameUserPath(from, to)
+	return refused
 }
 
 var userOwnedHosts = map[string]bool{
@@ -294,10 +303,25 @@ func LinksOnly(base, head map[string]string) (bool, string) {
 			return false, p + ": changed beyond link targets"
 		}
 		for i, from := range pb.targets {
-			if to := ph.targets[i]; from != to && !retargetOK(from, to) {
+			if to := ph.targets[i]; from != to && retarget(from, to) == refused {
 				return false, p + ": retargeted " + from + " to " + to
 			}
 		}
 	}
 	return true, ""
+}
+
+// External is whether a links-only diff moves a target to another page of an external host, which only
+// a reviewer can judge. A diff LinksOnly refuses may read either way.
+func External(base, head map[string]string) bool {
+	for p := range head {
+		_, from := Targets(base[p])
+		_, to := Targets(head[p])
+		for i := range min(len(from), len(to)) {
+			if from[i] != to[i] && retarget(from[i], to[i]) != mechanical {
+				return true
+			}
+		}
+	}
+	return false
 }

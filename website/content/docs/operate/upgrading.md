@@ -182,6 +182,10 @@ version its promotion took live.
   `..` segment can no longer hide another host or owner, and a sentence in brackets is no longer taken
   for a link. `.mdx` files no longer qualify: a policy that must cover them needs another shape, or a
   reviewer. Links in deeply nested lists and targets with parentheses, refused until now, pass.
+- **An external link needs a reviewer to move.** Under a `links-only` policy, a link moved to another page
+  of the same external host now merges only when a reviewer approved it, so not in the `quick` workflow
+  ([which moves]({{< relref "/docs/reference/merge-policies.md#link-moves" >}})). Relative links, and a
+  `web.archive.org` copy of the old page, still merge on the check alone.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

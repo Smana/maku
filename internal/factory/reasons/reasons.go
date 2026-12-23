@@ -204,7 +204,7 @@ var table = map[string]Words{
 	"review_posted":                 {Short: "the review verdict was posted on the PR", Long: "the read-only reviewer posted its verdict on the pull request", Next: ""},
 	"review_ref_invalid":            {Short: "the review pull request ref is invalid", Long: "the review task does not name a valid pull request number", Next: ""},
 	"review_rounds_exhausted":       {Short: "the reviewer still wants changes", Long: "the reviewer still asked for changes after the last review round", Next: "read the reviewer's last verdict in the room; if it is right, a maintainer comments `/factory retry`, else review and merge it yourself"},
-	"reviewer_verdict_missing":      {Short: "no reviewer read this change", Long: "no reviewer read this change, and its policy has no shape to check it", Next: ""},
+	"reviewer_verdict_missing":      {Short: "no reviewer read this change", Long: "no reviewer read this change, and the checks of its policy do not judge it", Next: ""},
 	"revoked":                       {Short: "the run was stopped by hand", Long: "the run was stopped by hand", Next: ""},
 	"room_log_too_long":             {Short: "the room's log was too long to read to …", Long: "the room's log was too long to read to its end", Next: ""},
 	"room_log_unreadable":           {Short: "the room's log, which holds the review …", Long: "the room's log, which holds the review verdict, could not be read", Next: ""},

@@ -23,7 +23,7 @@ func approvedGateInputs() ArmInputs {
 	pr := agentPR()
 	pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: head, At: now.Add(time.Minute)}}
 	return ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg,
-		ReportedHead: head, HeadPushedAt: pushedAt, Files: changed("[a](https://x/old)", "[a](https://x/new)"),
+		ReportedHead: head, HeadPushedAt: pushedAt, Files: changed("[a](old.md)", "[a](new.md)"),
 		Stats: []forge.FileStat{{Path: ".github/workflows/ci.yaml", Status: "modified"}}, DiffRead: true}
 }
 
@@ -79,7 +79,7 @@ func TestAnApprovedGatePathIsNeverArmedWithoutPolicyBot(t *testing.T) {
 			pr := agentPR()
 			pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: head, At: now.Add(time.Minute)}}
 			d := DecideArm(ArmInputs{PR: pr, Checks: green("SUCCESS"), Task: armTask("docs-links", "solo", ""), Cfg: cfg,
-				ReportedHead: head, HeadPushedAt: pushedAt, Files: changed("[a](https://x/old)", "[a](https://x/new)"),
+				ReportedHead: head, HeadPushedAt: pushedAt, Files: changed("[a](old.md)", "[a](new.md)"),
 				Stats: c.stats, DiffRead: true})
 			if d.Verdict != c.verdict || d.Reason != c.reason {
 				t.Fatalf("%s %s, want %s %s", d.Verdict, d.Reason, c.verdict, c.reason)

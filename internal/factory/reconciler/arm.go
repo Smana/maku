@@ -20,6 +20,7 @@ import (
 	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/grant"
+	"github.com/Smana/maku/internal/factory/mdlinks"
 	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/skillscan"
 	"github.com/Smana/maku/internal/factory/upkeep"
@@ -261,7 +262,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 		return human(reasonNoPolicy, "")
 	}
 	if cl.Adopted() {
-		rows.Evidence = adoptEvidence(in, cl)
+		rows.Evidence = cmp.Or(adoptEvidence(in, cl), verdictEvidence(in, cfg, cl))
 	} else {
 		rows.Evidence = agentEvidence(in, cfg, cl)
 	}
@@ -799,16 +800,24 @@ func agentEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
 }
 
 // verdictEvidence is MR12: a policy with a diff shape or an oracle has the diff checked
-// mechanically; any other merges only on a reviewer's favourable verdict, so a workflow without a
-// reviewer leaves it reviewer_verdict_missing. A workflow with one has had its approve read.
+// mechanically, and an adopted one has its author's evidence; any other, or a links-only diff that
+// moves an external link (MS2), merges only on a reviewer's favourable verdict, so a workflow without
+// a reviewer leaves it reviewer_verdict_missing. A workflow with one has had its approve read.
 func verdictEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
-	if cl.DiffShape != "" || cl.Oracle != nil || slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") {
+	checked := cl.DiffShape != "" || cl.Oracle != nil || cl.Adopted()
+	if checked && !movesExternalLink(in, cl) || slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") {
 		return ""
 	}
 	return reasonVerdictMissing
 }
 
-// reasonVerdictMissing: no reviewer read the change, and its policy has no shape to check it (MR12).
+// movesExternalLink is whether a links-only policy's diff, once read, moves a link to another page of
+// its external host. An oracle already holds each move to the snapshot its finding gave.
+func movesExternalLink(in ArmInputs, cl config.Class) bool {
+	return in.DiffRead && cl.DiffShape == "links-only" && cl.Oracle == nil && mdlinks.External(in.Files.Base, in.Files.Head)
+}
+
+// reasonVerdictMissing: no reviewer read the change, and its policy's checks do not judge it (MR12).
 const reasonVerdictMissing = "reviewer_verdict_missing"
 
 // runEvidence is the evidence every agents policy reads alike: the reported head, a fresh approve

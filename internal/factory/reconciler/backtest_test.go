@@ -12,8 +12,8 @@ import (
 
 func TestDecideRecordedPolicy(t *testing.T) {
 	docDiff := forge.Diff{
-		Base:  map[string]string{"docs/a.md": "[x](https://example.com/old)"},
-		Head:  map[string]string{"docs/a.md": "[x](https://example.com/new)"},
+		Base:  map[string]string{"docs/a.md": "[x](old.md)"},
+		Head:  map[string]string{"docs/a.md": "[x](new.md)"},
 		Files: []forge.FileStat{{Path: "docs/a.md", Status: "modified", Additions: 1, Deletions: 1}},
 	}
 	for name, tc := range map[string]struct {

@@ -23,7 +23,7 @@ func selectInputs() ArmInputs {
 	tk := armTask("review", "pair", "approve")
 	return ArmInputs{PR: agentPR(), Checks: green("SUCCESS"), Task: tk, Cfg: cfg, ReportedHead: head,
 		Verifiers: []v1alpha1.RunRecord{{ID: "r3vnwr3v", Role: "reviewer", Trigger: "review", Verdict: "approve", HeadSHA: head}},
-		Files:     changed("[x](https://example.com/old)", "[x](https://example.com/new)"), DiffRead: true,
+		Files:     changed("[x](old.md)", "[x](new.md)"), DiffRead: true,
 		Stats: []forge.FileStat{{Path: testFile, Status: "modified", Additions: 1, Deletions: 1}}}
 }
 
@@ -148,4 +148,63 @@ func TestPauseStopsPoliciesButApproveToMergeStillWorks(t *testing.T) {
 	if d := DecideArm(in); d.Verdict != "arm" || d.Reason != "maintainer_approved" {
 		t.Fatalf("%+v, want approve-to-merge to take precedence", d)
 	}
+}
+
+// A links-only policy says where a link may move, not that the new page is the right one: without a
+// reviewer, a move to another page of an external host is a human's.
+func TestAnExternalRetargetNeedsAReviewer(t *testing.T) {
+	relative := changed("[x](old.md)", "[x](new.md)")
+	archive := changed("[x](https://example.com/old)", "[x](https://web.archive.org/web/2020/https://example.com/old)")
+	external := changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+	noReviewer := func(in *ArmInputs) { in.Task.Spec.Template, in.Task.Status.Verdict, in.Verifiers = "solo", "", nil }
+	for name, tc := range map[string]struct {
+		files           struct{ Base, Head map[string]string }
+		tweak           func(*ArmInputs)
+		verdict, reason string
+	}{
+		"external, reviewed":       {external, func(*ArmInputs) {}, "arm", ""},
+		"external, no reviewer":    {external, noReviewer, "human", reasonNoPolicy},
+		"relative, no reviewer":    {relative, noReviewer, "arm", ""},
+		"an archive, no reviewer":  {archive, noReviewer, "arm", ""},
+		"external, in shadow only": {external, func(in *ArmInputs) { noReviewer(in); shadowOnly(in, "docs-links") }, "human", reasonNoPolicy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := selectInputs()
+			delete(in.Cfg.Repositories[0].Classes, "docs")
+			in.Files = tc.files
+			tc.tweak(&in)
+			d := DecideArm(in)
+			if d.Verdict != tc.verdict || d.Reason != tc.reason {
+				t.Fatalf("%s:%s considered=%s, want %s:%s", d.Verdict, d.Reason, d.Rows.Considered, tc.verdict, tc.reason)
+			}
+			if tc.reason == reasonNoPolicy && d.Rows.Considered != "docs-links:"+reasonVerdictMissing {
+				t.Fatalf("considered=%s, want docs-links:%s", d.Rows.Considered, reasonVerdictMissing)
+			}
+		})
+	}
+}
+
+// An adopted pull request has no reviewer run, so an adopted links-only policy never merges one.
+func TestAnAdoptedExternalRetargetIsAHumans(t *testing.T) {
+	cl := config.Class{Live: true, DiffShape: "links-only", Author: &config.Author{Adopt: &config.Adopt{Logins: []string{bot}, Branches: []string{"^links/"}}}}
+	in := selectInputs()
+	in.Cfg.Repositories[0].Classes = map[string]config.Class{"bot-links": cl}
+	in.Task = armTask("bot-links", "", "")
+	in.PR.Author, in.PR.HeadRef = bot, "links/fix"
+	in.Adoption = Adoption{Read: true, CommitAuthors: []string{bot}, Pushed: pushFactory}
+	in.Files = changed("[x](https://example.com/old)", "[x](https://example.com/new)")
+	if d := DecideArm(in); d.Verdict != "human" || d.Reason != reasonVerdictMissing {
+		t.Fatalf("%s:%s, want human:%s", d.Verdict, d.Reason, reasonVerdictMissing)
+	}
+	in.Files = changed("[x](old.md)", "[x](new.md)")
+	if d := DecideArm(in); d.Verdict != "arm" {
+		t.Fatalf("a relative move needs no reviewer: %s:%s", d.Verdict, d.Reason)
+	}
+}
+
+// shadowOnly puts the policy name in shadow.
+func shadowOnly(in *ArmInputs, name string) {
+	cl := in.Cfg.Repositories[0].Classes[name]
+	cl.Live, cl.Shadow = false, true
+	in.Cfg.Repositories[0].Classes[name] = cl
 }

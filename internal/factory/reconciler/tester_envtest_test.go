@@ -220,7 +220,7 @@ func TestEnvtestRows2bAnd2cDecideBeforeTheHoldouts(t *testing.T) {
 		c.Repositories[0].Classes["scripts"] = config.Class{Shadow: true, DiffShape: "links-only", HoldoutChecks: []string{"Holdout 🧪"}}
 	})
 	g.contractAndImplementer(t)
-	g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, map[string]string{testFile: "[x](https://example.com/new)"})
+	g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 	if tk := g.implementerOpensThePR(t, 1); tk.Status.Phase != v1alpha1.PhaseAwaitingCI {
 		t.Fatalf("%s %q", tk.Status.Phase, tk.Status.Reason)
 	}

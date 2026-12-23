@@ -99,8 +99,9 @@ Each example uses the repository's defaults: `verifyFor` 30 minutes, `revertWind
 the window, or by a follow-up fix the monitor reads: either is a wrong call against the policy.
 
 **`docs-links`.** A pull request that changes `[guide](https://example.com/old)` to
-`[guide](https://example.com/new)` in `docs/setup.md` holds. One that also rewords the link text
-does not: `class_mismatch` (not a links-only diff).
+`[guide](https://example.com/new)` in `docs/setup.md` holds once a reviewer approved it
+([why](#link-moves)). One that also rewords the link text does not: `class_mismatch` (not a
+links-only diff).
 
 > **Merges without you when** an agent changes only link targets in Markdown, at most 20 lines.
 > **Meaning checked by** the `links-only` shape: every changed line is a link target on the same
@@ -130,6 +131,15 @@ approves. Six changed files do not: `patch_too_large`, "6 files changed, limit 5
 
 The record reads `… signal=none`: nothing judged the meaning. Twenty agreed decisions promote it,
 and every merge of it is unchecked.
+
+#### Which link moves need a reviewer {#link-moves}
+
+| Under `diffShape: links-only`, a link moves | Without a reviewer in the workflow |
+|---|---|
+| From one relative target to another | Holds |
+| From an `https` page to a `web.archive.org` copy of exactly that page | Holds |
+| To another page of the same `https` host, and of the same owner on GitHub, GitLab and Bitbucket | `reviewer_verdict_missing` |
+| Anywhere else | `class_mismatch`, with a reviewer or not |
 
 ### Required workflow stages (`spec.requires`)
 
@@ -240,7 +250,7 @@ The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.g
 | Rule | Detail |
 |---|---|
 | Candidates | Every policy the repository evaluates in `live` or `shadow`, the catalog's included, except adopted ones and those with an `oracle`. A task with findings (a schedule's probe) or an adopted pull request is decided on its one class instead |
-| A policy holds | Every condition it declares holds on the diff. A policy with no `diffShape` and no `oracle` also needs a reviewer's approve: without a reviewer in the workflow it refuses `reviewer_verdict_missing` (MR12) |
+| A policy holds | Every condition it declares holds on the diff. A policy with no `diffShape` and no `oracle` also needs a reviewer's approve: without a reviewer in the workflow it refuses `reviewer_verdict_missing` (MR12). So does a `links-only` policy when a link moves to another page of an external host: see [which link moves need a reviewer](#link-moves) |
 | Strictest | A `diffShape` first; then the lower `maxModifiedLines`; then the lower `maxPatchFiles` (0, no cap, sorts last in both); then the name |
 | No fall-through | When the strictest live policy that holds is paused or at its `maxPerDay`, a human merges: a looser policy never takes over |
 | Shadow | Each shadow policy that holds records its own `shadow_would_arm` line, whether or not a live policy merged |
@@ -976,7 +986,7 @@ The gate's policy-related reasons. Every other reason is in [the factory]({{< re
 | `shadow_would_require_approval` | a shadow policy would merge, except a path needs a maintainer approval | a maintainer approves the current head; this does not count as an agreed decision |
 | `shadow_would_arm` | it would auto-merge, and the merge gate is in shadow | a maintainer reviews the task and chooses the next step |
 | `no_policy_matched` | no merge policy of the repository holds on this diff: a maintainer reviews and merges it | a maintainer reviews the task and chooses the next step |
-| `reviewer_verdict_missing` | no reviewer read this change, and its policy has no shape to check it | a maintainer reviews the task and chooses the next step |
+| `reviewer_verdict_missing` | no reviewer read this change, and the checks of its policy do not judge it | a maintainer reviews the task and chooses the next step |
 | `file_not_allowed` | it changes a file outside its class's allowed files | a maintainer reviews the task and chooses the next step |
 | `file_protected` | it changes a file its class protects | a maintainer reviews the task and chooses the next step |
 | `file_added_or_deleted` | it changes a file in a way other than editing its content (an add, delete, rename, copy or mode change), which its class does not allow | a maintainer reviews the task and chooses the next step |

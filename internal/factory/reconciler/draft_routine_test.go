@@ -116,7 +116,7 @@ func TestDraftRoutineRunsReviewerAndCIHoldsAndReentersOnReady(t *testing.T) {
 		BaseRef: "main", HeadRef: "agent/" + tk.Name, HeadSHA: "abc1234", HeadCommittedAt: now.Add(-time.Minute),
 		HeadMessage: "chore: remove dead helper\n\nAgent-Run: " + implID,
 	})
-	g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, map[string]string{testFile: "[x](https://example.com/new)"})
+	g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 	g.runs.set(implID, "Succeeded")
 	g.log.handoff(implID, "abc1234")
 	g.log.end(implID, "Succeeded", "agent_finished")
@@ -273,7 +273,7 @@ func TestDraftRoutineEarlyReadyDoesNotMismatch(t *testing.T) {
 		Author: "ogenki-agents[bot]", BaseRef: "main", HeadRef: "agent/" + tk.Name, HeadSHA: "abc",
 		HeadMessage: "fix\n\nAgent-Run: " + runID(tk.Name, 0),
 	})
-	g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, map[string]string{testFile: "[x](https://example.com/new)"})
+	g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 	g.f.SetChecks(12, forge.Checks{Runs: []forge.Check{{Name: required[0], State: "PENDING"}, {Name: required[1], State: "SUCCESS"}}})
 	g.log.handoff(runID(tk.Name, 0), "abc")
 
