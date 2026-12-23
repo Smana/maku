@@ -154,7 +154,7 @@ expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":17,"closed"
 row() { get ".months[0].policies[] | select(.policy == \"$1\") | [.agreed, .changed, .agreed_worst, .by_bot, .unattended, .quiet, .bad, .waiting, .quiet_worst, .drills, .reverted]"; }
 expect "$(row docs)" '[2,1,null,0,1,0,0,1,null,1,0]' "one type of change: three decisions are too few for a worst case"
 expect "$(row deps)" '[0,0,null,1,0,0,0,1,null,0,0]' "a bot's own merge without a verdict is waiting, never quiet"
-expect "$(row images)" '[0,0,null,5,0,4,1,0,0.657,0,0]' "a later fix makes a quiet merge a wrong one, and five give a worst case"
+expect "$(row images)" '[0,0,null,5,0,4,1,0,0.657408,0,0]' "a later fix makes a quiet merge a wrong one, and five give a worst case"
 expect "$(row docs-links)" '[0,1,null,0,0,0,0,0,null,0,0]' "a merge that a person agreed with and that was reverted is not an agreement"
 expect "$(row w-bot)" '[0,0,null,1,0,1,0,0,null,0,0]' "a merge judged only by the older would-arm comment is judged"
 expect "$(row w-person)" '[1,0,null,0,0,0,0,0,null,0,0]' "a person's merge judged only by the older comment is an agreement"

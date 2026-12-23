@@ -201,8 +201,20 @@ func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
 		silent = append(silent, s.Number)
 	}
 	// 3 is labelled a regression and 10 has a follow-up: bad already, and still owed their comment.
-	if !slices.Equal(silent, []int{3, 6, 10}) || got.Silent[0].MergeCommitOid != "c3" || !got.Silent[0].Regressed || got.Silent[1].Regressed || got.Silent[1].Followed || !got.Silent[2].Followed {
+	if !slices.Equal(silent, []int{3, 6, 10}) || got.Silent[0].MergeCommitOid != "c3" || !got.Silent[0].Regressed || got.Silent[1].Regressed || got.Silent[1].Followed || !got.Silent[2].Followed ||
+		got.Silent[0].Approved {
 		t.Fatalf("silent %+v: want 3, 6 and 10, whoever merged, never an inconclusive or immature one", got.Silent)
+	}
+}
+
+// The recovery's comment must not say a policy merged what a maintainer had approved.
+func TestASilentMergeSaysItWasApproved(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}}
+	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	got := Outcomes([]PR{{Number: 5, MergedBy: &Actor{Login: "m[bot]"}, MergedAt: at, MergeCommitOid: "c5",
+		Labels: []Label{{Name: "factory/approved-merge"}}}}, nil, nil, "o/r", l, at.Add(20*24*time.Hour), 168*time.Hour)
+	if len(got.Silent) != 1 || !got.Silent[0].Approved {
+		t.Fatalf("%+v", got.Silent)
 	}
 }
 

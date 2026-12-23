@@ -51,7 +51,7 @@ def worst_case(wrong, n):
             lo = p
         else:
             hi = p
-    return round(hi, 3)
+    return round(hi, 6)
 
 
 def gh(path):

@@ -452,6 +452,57 @@ func TestTheTimeLimitDoesNotCoverTheWrites(t *testing.T) {
 	}
 }
 
+func TestARecoveredCommentSaysWhoDecidedTheMerge(t *testing.T) {
+	for name, c := range map[string]struct {
+		approved bool
+		want     string
+	}{
+		"a maintainer's approval": {true, "#12 (merged on a maintainer's approval, counted under `dead-links`):"},
+		"a policy":                {false, "#12 (`dead-links`):"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, merges := recoverRig(t)
+			merges[0].Approved = c.approved
+			if got := g.recover(t, merges); !contains(got, c.want) {
+				t.Fatalf("want %q in %q", c.want, got)
+			}
+		})
+	}
+}
+
+// labels counts every label write.
+type labels struct {
+	forge.Merger
+	n *int
+}
+
+func (l labels) AddLabels(ctx context.Context, n int, ls ...string) error {
+	*l.n++
+	return l.Merger.AddLabels(ctx, n, ls...)
+}
+
+// The evidence can stay stale for days: a merge already given its verdict is not read again, so it is
+// counted once and a label a maintainer removed stays removed.
+func TestAStaleListDoesNotRecoverAMergeTwice(t *testing.T) {
+	g, merges := recoverRig(t)
+	g.f.SetCommitChecks(mSHA, forge.Check{Name: green("SUCCESS").Runs[0].Name, State: "FAILURE", Conclusion: "FAILURE"})
+	writes := 0
+	g.r.Merger = labels{g.r.Merger, &writes}
+	for day := range 10 {
+		g.r.Now = func() time.Time { return now.Add(time.Duration(day) * 25 * time.Hour) }
+		g.recover(t, merges)
+	}
+	counted := 0
+	for _, m := range g.metrics.recorded {
+		if strings.HasPrefix(m, "recovered ") {
+			counted++
+		}
+	}
+	if writes != 1 || counted != 1 {
+		t.Fatalf("%d label writes and %d counts, want 1 and 1", writes, counted)
+	}
+}
+
 // uncommented refuses every comment.
 type uncommented struct{ TaskForge }
 

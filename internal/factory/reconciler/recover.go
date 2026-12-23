@@ -41,12 +41,13 @@ const recoverTimeout = 3 * time.Minute
 // forgetAfter is how long what was tried for a merge is kept once it is no longer handed over.
 const forgetAfter = 7 * 24 * time.Hour
 
-// recovery is when a merge was last read, how often its follow-ups came back incomplete, and
-// whether leaving it to its Task was logged.
+// recovery is when a merge was last read, how often its follow-ups came back incomplete, whether
+// leaving it to its Task was logged, and whether its verdict was posted.
 type recovery struct {
 	at       time.Time
 	unread   int
 	deferred bool
+	posted   bool
 }
 
 // Recover posts the verdict of one of repository's merges of class that no watch finished: the class
@@ -100,6 +101,9 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	defer func() { r.mon.prune(r.Now().Add(-r.longestWindow(cfg) - searchLag)) }()
 	at := metav1.Time{Time: s.MergedAt}
 	t.Status.PullRequest = &v1alpha1.PullRequestRef{Number: s.Number, MergeCommitSHA: s.MergeCommitOid, MergedAt: &at}
+	if s.Approved { // the comment must not say a policy merged it
+		t.Status.PullRequest.MergedHow = "approved"
+	}
 	m := &v1alpha1.MonitorStatus{Since: at}
 	t.Status.Monitor = m
 
@@ -181,6 +185,7 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	if err := r.narrator(ctx, cfg).PostOnce(ctx, s.Number, t.Name, e); err != nil {
 		return err
 	}
+	r.mon.posted(repository, s.Number)
 	r.Metrics.RecoveredVerdict(ctx, class, m.Verdict)
 	r.log().Info("monitor verdict recovered", "repository", repository, "pr", s.Number, "class", class, "verdict", m.Verdict)
 	return nil
@@ -241,19 +246,28 @@ func (r *Reconciler) mergedBetween(ctx context.Context, from, to time.Time) ([]f
 	return append(first, second...), nil
 }
 
-// claimRecovery is the oldest of merges older than age that was not tried in the last day, claimed
-// for this pass; false when there is none, or the repository was swept within monitorEvery.
+// claimRecovery is the oldest of merges older than age that has no verdict posted and was not tried
+// in the last day, claimed for this pass; false when there is none, or the repository was swept
+// within monitorEvery.
 func (c *monitorCache) claimRecovery(repository string, merges []evidence.SilentMerge, now time.Time, age time.Duration) (evidence.SilentMerge, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A stale list still hands over a merge already posted: it is remembered as long as that lasts.
+	for _, s := range merges {
+		k := recoveryKey(repository, s.Number)
+		if v, ok := c.recovered[k]; ok && v.posted {
+			v.at = now
+			c.recovered[k] = v
+		}
+	}
 	if last, ok := c.swept[repository]; ok && now.Sub(last) < monitorEvery {
 		return evidence.SilentMerge{}, false
 	}
-	// A merge not tried for a week is no longer handed over: every one that is gets tried daily.
+	// A merge not tried or handed over for a week has left the list: forget it.
 	maps.DeleteFunc(c.recovered, func(_ string, v recovery) bool { return now.Sub(v.at) > forgetAfter })
 	due := slices.DeleteFunc(slices.Clone(merges), func(s evidence.SilentMerge) bool {
 		tried, ok := c.recovered[recoveryKey(repository, s.Number)]
-		return s.MergeCommitOid == "" || now.Sub(s.MergedAt) < age || (ok && now.Sub(tried.at) < recoverGrace)
+		return s.MergeCommitOid == "" || now.Sub(s.MergedAt) < age || (ok && (tried.posted || now.Sub(tried.at) < recoverGrace))
 	})
 	if len(due) == 0 {
 		return evidence.SilentMerge{}, false
@@ -268,6 +282,16 @@ func (c *monitorCache) claimRecovery(repository string, merges []evidence.Silent
 	c.recovered[k] = v
 	c.swept[repository] = now
 	return s, true
+}
+
+// posted records that pull request n has its verdict.
+func (c *monitorCache) posted(repository string, n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := recoveryKey(repository, n)
+	v := c.recovered[k]
+	v.posted = true
+	c.recovered[k] = v
 }
 
 // firstDeferral is true once per claimed merge: the first time it is left to its Task.

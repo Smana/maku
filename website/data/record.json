@@ -43,7 +43,7 @@
           "waiting": 0,
           "drills": 0,
           "reverted": 0,
-          "agreed_worst": 0.283,
+          "agreed_worst": 0.283129,
           "quiet_worst": null
         },
         {
@@ -88,7 +88,7 @@
           "waiting": 5,
           "drills": 0,
           "reverted": 0,
-          "agreed_worst": 0.811,
+          "agreed_worst": 0.810745,
           "quiet_worst": null
         },
         {

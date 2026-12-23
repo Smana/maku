@@ -474,6 +474,8 @@ type class struct {
 	resolved config.Class
 	// minimum is the clean decisions its promotion needs: its policy's evidence level (MR4).
 	minimum int
+	// served: the factory's config holds the class, so resolved is it and not the zero class.
+	served bool
 }
 
 func (s *Service) refreshHead(ctx context.Context, repo string, src Source, now time.Time) (head, error) {
@@ -899,7 +901,7 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 	agents := []string{SearchLogin(cfg.AgentsLogin)}
 	var out []class
 	policy := func(c *class) {
-		c.resolved = rc.Classes[c.name]
+		c.resolved, c.served = rc.Classes[c.name]
 		if p, ok := cfg.Policies[c.name]; ok {
 			if p.Spec.Adopted() {
 				c.authors = adopters(p.Spec.Author.Adopt.Logins)
@@ -943,7 +945,7 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 	}
 	for _, name := range slices.Sorted(maps.Keys(rc.Classes)) {
 		cl := rc.Classes[name]
-		c := class{name: name, source: source, mode: classMode(cl), authors: agents, window: DefaultWindow, resolved: cl, minimum: cl.MinClean(name)}
+		c := class{name: name, source: source, mode: classMode(cl), authors: agents, window: DefaultWindow, resolved: cl, served: true, minimum: cl.MinClean(name)}
 		if cl.Adopted() {
 			c.authors = adopters(cl.Author.Adopt.Logins)
 		}
@@ -1102,6 +1104,9 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 	}
 	sh := ShadowUnder(judged, reverts, c.name, repo, c.resolved, known, l)
 	out := Outcomes(merges, reverts, followed, repo, l, now, c.window)
+	if !c.served { // its adopted logins are unknown, so a bot's unjudged merge could be handed over
+		out.Silent = nil
+	}
 	return Evaluate(sh, out, reverts, repo, c.minimum, drilled, now), nil
 }
 

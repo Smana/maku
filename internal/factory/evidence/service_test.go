@@ -527,6 +527,24 @@ func TestRefresherHandsOverTheMergesWithoutAVerdict(t *testing.T) {
 	}
 }
 
+// A bound policy the factory serves no class for has unknown adopted logins: nothing is handed over,
+// or the bot's own unjudged merges would be.
+func TestAnUnresolvedClassHandsOverNothing(t *testing.T) {
+	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
+	pr := []PR{{Number: 7, MergedBy: &Actor{Login: "Smana"}, MergedAt: now.Add(-20 * 24 * time.Hour), MergeCommitOid: "c7"}}
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{
+		"label:\"factory/merged:docs-links\"": pr, "label:\"factory/merged:ghost\"": pr}}
+	s := service(src, func() time.Time { return now })
+	s.Cfg.Current().Repositories[0].Bindings = []config.Binding{{Name: "docs-links", Mode: "shadow"}, {Name: "ghost", Mode: "shadow"}}
+	var got []string
+	r := &Refresher{Service: s, Owned: func(string) bool { return true },
+		OnSilent: func(_ context.Context, _, class string, _ []SilentMerge) { got = append(got, class) }}
+	r.Tick(t.Context())
+	if !slices.Equal(got, []string{"docs-links"}) {
+		t.Fatalf("handed over %v", got)
+	}
+}
+
 // D11: the refresher emits clean, changed and reverted shadow tally counts per class after each tick.
 func TestRefresherEmitsShadowTally(t *testing.T) {
 	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
