@@ -89,8 +89,9 @@ monitored class, and `merge.gateStatus` all on:
 | `statuses` | write |
 <!-- apps:factory-folded:end -->
 
-`actions: write` serves `merge.checkReruns` alone, `statuses: write` serves both `merge.gateStatus`
-(`maku/merge-gate`) and `skillScan.enabled` (`maku/skill-scan`), and `issues: write` is the factory's
+`actions: write` serves `merge.checkReruns`, and lets the merger read a
+[rendered proof]({{< relref "/docs/use/automation/rendered-proof.md#set-up" >}}) in a private repository.
+`statuses: write` serves both `merge.gateStatus` (`maku/merge-gate`) and `skillScan.enabled` (`maku/skill-scan`), and `issues: write` is the factory's
 own. Leave out what your config does not use: the merger asks only for what is on. Note that enabling
 `skillScan.enabled: true` makes every merger call request `statuses: write`, so an App not granted
 `statuses: write` fails every merger call ([The skill security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})).

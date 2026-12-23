@@ -111,7 +111,7 @@ what checks the meaning of a change, and what is left open (see
 that sentence and never builds one: a factory that sends none gets "This factory does not say what
 checks this policy's meaning". Then one line, **Meaning checked by**, with the way to add a signal
 when nothing checks it; the fields the form does not edit (`requires`, `evidence` where no shape or
-oracle allows `low`, `monitor`, `oracle`, `author`), read-only in plain words; and, under
+oracle allows `low`, `monitor`, `oracle`, `author`, `proof`), read-only in plain words; and, under
 **Repositories using it**, each binding the reader can see, read-only, linked to the repository's
 page where it is edited.
 
@@ -125,6 +125,7 @@ Every field of the editor carries one help line:
 | Most merges a day | After this many, the next one waits until tomorrow (`auto_merge_cap`) |
 | Edit files only | A file added, deleted or renamed sends the pull request to a maintainer (`file_added_or_deleted`) |
 | Required diff shape | Every changed line must have this shape, or the policy does not apply (`class_mismatch`). A shape is what lets Maku check the meaning |
+| Rendered proof (`proof`) | The repository renders its manifests before and after the change, and only what this allows may differ (`proof_fields`, `proof_unseen`). The policy's form shows it read-only: change it in the YAML. A binding's form sets the job and the workflow file |
 | Checks that must pass | Each must report success from GitHub Actions on this exact commit. Skipped counts as failed (`holdout_red`). A check says something still works, not that the change is right |
 | Changes that need approval | A matching file asks a maintainer even when the policy is live (`approval_required`) |
 | Required stages (`requires`) | Tasks touching these files run these stages. A plan and tests together are what let Maku check the meaning of a configuration change |
@@ -150,7 +151,7 @@ the factory's sentence and the backtest is.
 | Link targets in docs | `links-only` shape | `docs-links` | Can go live after 5 agreed decisions |
 | Dead links a scan finds | Oracle and `links-only` | `dead-links` | Needs a detector workflow in the repository |
 | Dependency patch updates | `semver-patch` shape | `deps-patch` | Checks the bump, not the release |
-| Dependency minor updates | `semver-minor` shape, shadow only | `deps-minor` | Stays in shadow until a rendered-manifest proof exists |
+| Dependency minor updates | `semver-minor` shape, and a rendered proof once live | `deps-minor` | Stays in shadow until the policy has a rendered proof |
 | Prose | None | `docs` | Can go live after 20 agreed decisions |
 | Entries a bot adds | None: `added-entry` bounds the structure | `kb-entries` | As prose: 20 agreed decisions before it can go live |
 | Configuration (alerts, values, manifests) | Test contract: `requires: [plan, tests]` | `alert-rules` | Needs a test runner for this file type in the repository |

@@ -172,13 +172,13 @@ When a `Repository` reports `BindingsValid: False` ([refused bindings]({{< relre
 | Reason | Means | Fix |
 |---|---|---|
 | `MissingRef` | No served `MergePolicy` has the binding's name, or the policy was refused with no generation served before | Apply the policy, or fix the refused one (`kubectl describe mergepolicy`) |
-| `MissingParameter` | The policy `requires` a parameter the binding does not set, or `monitor.flux` without `spec.merge.fluxSource` | Set it on the binding, or `fluxSource` on the `Repository` |
-| `ParameterTwice` | A fill-once parameter (`companionFiles`, `requiredLabel`, `oracleWorkflow`) is set by the policy and the binding | Remove one |
+| `MissingParameter` | The policy `requires` a parameter the binding does not set, `monitor.flux` without `spec.merge.fluxSource`, a `proof` without its check or workflow, or a `live` `semver-patch` binding with no `proof` where `fluxSource` is set | Set it on the binding, or `fluxSource` on the `Repository`; for a `proof`, see [how to set it up]({{< relref "/docs/use/automation/rendered-proof.md#set-up" >}}), or bind the policy `shadow` |
+| `ParameterTwice` | A fill-once parameter (`companionFiles`, `requiredLabel`, `oracleWorkflow`, `proofCheck`, `proofWorkflow`) is set by the policy and the binding | Remove one |
 | `OverPolicy` | A cap above the policy's | Lower it, or raise the policy's |
 | `GuardrailMismatch` | A cap above `mergeGuardrails` | Lower it |
 | `Unbounded` | Bound `live` or `shadow`, the resolved class has neither `allowedFiles` nor a `diffShape` | Set `allowedFiles` on the policy or the binding, or a `diffShape` on the policy |
 | `AmbiguousAdoption` | Two adopted bindings of one shape share a login and an overlapping branch prefix: the later in the list is refused, and keeps no last class | Narrow one, or unbind it |
-| `Invalid` | The resolved class fails the class rules (`semver-minor` bound `live`, `testFirst` without `merge.contractCheck`, a workflow below its floor) | The message names the rule |
+| `Invalid` | The resolved class fails the class rules (`semver-minor` bound `live` without a `proof`, `testFirst` without `merge.contractCheck`, a workflow below its floor) | The message names the rule |
 
 
 ## Budget signals

@@ -264,6 +264,13 @@ version its promotion took live.
   the required checks are green. The pull request then goes on without it and gives it no evidence.
   A holdout that takes longer than that never earns its policy a promotion while it is in shadow. A
   live policy still waits for `merge.awaitingCIFor`.
+- **A live `semver-patch` policy needs a rendered proof where Flux delivers the repository.** After the
+  upgrade, a `live` `semver-patch` binding without a `proof` is refused with `MissingParameter` in a
+  repository that sets `merge.fluxSource`. Its updates no longer merge alone, and no decision is
+  recorded under that policy. **Before you upgrade, set that binding to `mode: shadow`** to keep the
+  record. After it, add the [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}), then promote the policy again. Do not remove
+  `merge.fluxSource` to get past the refusal: the policy would merge updates whose effect nobody saw.
+  Add `proof` only once the new CRDs are applied: older ones do not know the field.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

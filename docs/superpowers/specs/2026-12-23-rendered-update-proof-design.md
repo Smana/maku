@@ -66,13 +66,19 @@ The factory accepts a proof only when all of these hold:
 | Check | Otherwise |
 |---|---|
 | Every run of `check` on the judged commit is by GitHub Actions and concluded `success` | `proof_red`, or `proof_pending` while it runs |
-| The run's workflow file is `workflow`, and its event is `pull_request` | `proof_red` |
+| Each of these runs is from the file `workflow`, on the event `pull_request`, on the pull request's own branch. A fork's runs do not count | `proof_red` |
 | The pull request does not change `workflow` | `proof_red` |
 | The artifact exists, parses, names the judged commit, and is not truncated | `proof_unreadable` |
 | Nothing is listed as unseen | `proof_unseen` |
 | Every change is allowed | `proof_fields` |
 
 A check that never reports becomes a hand-off at the existing CI wait limit, naming the check.
+
+**Amendment, 2026-12-23: the way back.** After `proof_red`, `proof_unreadable` or `ci_wait_expired`, the gate decides again only on a new head, at most three times. Re-running the job on the same commit is not enough. After `proof_unseen` or `proof_fields` it never does. Otherwise a maintainer merges by hand.
+
+**Amendment, 2026-12-23: the trust limit.** Somebody with write access to the repository can supply a clean report, through a branch or a second pull request with another base (a retargeted one included), and so get the bot's exact update merged without review. They cannot change what the update contains. This is accepted and documented, not closed.
+
+**Amendment, 2026-12-23: the permission.** Reading the run and its artifact needs `actions: read` on the merger App. The merger's token asks for `actions` only when `merge.checkReruns` is on, and then for `write`. A read that GitHub refuses is retried without end, and the CI wait limit does not apply to it.
 
 `proof.json`, version 1:
 
@@ -95,14 +101,14 @@ A check that never reports becomes a hand-off at the existing CI wait limit, nam
 | Allowed | Condition |
 |---|---|
 | A field named `image` | Same registry and repository on both sides. Only the tag or the digest moved |
-| The labels `app.kubernetes.io/version`, `helm.sh/chart`, `chart` and `version`, under `metadata.labels` of the object or its pod template | Any value. Never in a selector |
+| The labels `app.kubernetes.io/version`, `helm.sh/chart`, `chart` and `version`, under `metadata.labels` of the object; only the first two on its pod template | Any value. Never in a selector |
 | A `HelmRelease`'s chart version, an `OCIRepository`'s tag or digest | Only when that chart was rendered on both sides, so its effect is in the list too |
 
 An **empty** list refuses too, with `proof_unseen`: the update moved something, so an empty result means the render does not cover it.
 
 Everything else refuses: any other field, any object added or removed, any source listed as unseen.
 
-*Amended 2026-12-23:* on a pod template, the bare `chart` and `version` labels are no longer versions, since a Service or a mesh subset may select them; and an image must keep a well-formed tag or digest on both sides, never losing a digest it had.
+*Amended 2026-12-23:* an image must keep a well-formed tag or digest on both sides, never losing a digest it had.
 
 **Unseen** means the version of a source moved and the render does not show what is behind it: a `GitRepository`, or an `OCIRepository` or `HelmRepository` that no rendered `HelmRelease` uses. Guessing "nothing changed" there would be the exact mistake this proof exists to prevent.
 
@@ -145,7 +151,7 @@ So a repository whose Kustomize or Flux files use anything outside the list gets
 - `merge.fluxSource` is already in the repository's settings, for the monitor. A GitOps repository that never set it is not recognised; the documentation says so.
 - **This amends decision 6 of 2026-11-26**, which let `deps-patch` go live on the version check alone.
 
-Adding the proof to `deps-patch` tightens it. Agreements made under the looser policy stop counting, and `deps-patch` has one. **Keep Renovate's own automerge on until the proof is in force**: merging updates by hand before that earns nothing.
+Adding the proof to `deps-patch` tightens it. Corrected 2026-12-23: agreements made under the looser policy can still count, because the code drops them only after a loosening. `deps-patch` has one. **Keep Renovate's own automerge on until the proof is in force**: merging updates by hand before that earns nothing.
 
 ## D5: what a person sees
 
@@ -182,10 +188,10 @@ One difference matters: that comment job is **best effort** and passes when a re
 | Something the example cannot compare (amended 2026-12-23) | Listed, as above, and the job stays green |
 | A `.yaml` file or a chart's output that is not YAML, a key twice in one of them or in a `.json` file (amended 2026-12-23), or malformed metadata | The job is red: `proof_red` |
 | The chart cannot be fetched | The job is red: `proof_red` |
-| The pull request is updated after the proof ran | The proof names another commit: `proof_unreadable` until the new run reports |
-| The job is re-run | The newest unexpired artifact of the run counts, as for the detector |
+| The pull request is updated after the proof ran | The check is read on the new head: `proof_pending` until its run reports |
+| The job is re-run before the gate has decided | The newest unexpired artifact of the run counts, as for the detector |
 | The base branch moved since | The render used the merge base. The usual required checks decide whether the branch must be updated |
-| The artifact expired | `proof_unreadable`: re-run the job |
+| The artifact expired | `proof_unreadable`: a new head or a hand merge. Re-running the job on the same commit is not enough |
 | The same check name in two workflows | Any run not from `workflow` refuses |
 
 ## Acceptance
