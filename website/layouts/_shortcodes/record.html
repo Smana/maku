@@ -38,6 +38,17 @@ A null figure prints as "not measured", never as 0. */ -}}
 <tr><th scope="row"><a href="https://github.com/{{ .name }}/pulls?q=is%3Apr+is%3Amerged+author%3Aapp%2Fogenki-agents">{{ path.Base .name }}</a></th><td>{{ .merged }}</td><td>{{ .approved }}</td><td>{{ .closed }}</td></tr>
 {{- end }}
 </tbody></table></div>
+{{- else if eq $part "workflows" -}}
+{{- with $m.workflows -}}
+<div class="maku-table" role="region" aria-label="Tasks by workflow" tabindex="0">
+<table class="maku-record">
+<thead><tr><th scope="col">Workflow</th><th scope="col">Tasks ended</th><th scope="col">Of those, merged</th><th scope="col">Median cost</th><th scope="col">Runs after the first, on average</th></tr></thead>
+<tbody>
+{{- range . }}
+<tr><th scope="row"><code>{{ .workflow }}</code></th><td>{{ .tasks }}</td><td>{{ .merged }}</td><td>{{ if eq .median_usd nil }}too few to say{{ else }}${{ lang.FormatNumber 2 .median_usd }}{{ end }}</td><td>{{ if eq .runs_after_first nil }}too few to say{{ else }}{{ lang.FormatNumber 1 .runs_after_first }}{{ end }}</td></tr>
+{{- end }}
+</tbody></table></div>
+{{- else }}<p>Not collected this month.</p>{{ end -}}
 {{- else if eq $part "cost" -}}
 {{- with $m.cost -}}
 <ul>

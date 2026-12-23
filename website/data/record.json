@@ -137,6 +137,36 @@
           "quiet_worst": null
         }
       ],
+      "workflows": [
+        {
+          "workflow": "careful",
+          "tasks": 41,
+          "merged": 21,
+          "median_usd": 2.26,
+          "runs_after_first": 1.8
+        },
+        {
+          "workflow": "quick",
+          "tasks": 10,
+          "merged": 0,
+          "median_usd": null,
+          "runs_after_first": 0.2
+        },
+        {
+          "workflow": "standard",
+          "tasks": 93,
+          "merged": 57,
+          "median_usd": 0.63,
+          "runs_after_first": 1.4
+        },
+        {
+          "workflow": "thorough",
+          "tasks": 3,
+          "merged": 1,
+          "median_usd": null,
+          "runs_after_first": null
+        }
+      ],
       "cost": {
         "tasks": 327,
         "unpriced": 216,

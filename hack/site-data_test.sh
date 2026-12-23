@@ -38,11 +38,19 @@ refuses "an unpinned GitHub link" \
   '.open.rows[0].cells.hive = {text: "x", url: "https://github.com/hivecommons/hive/blob/v6/README.md"}' 'pin the GitHub link'
 cp "$repo/website/data/compare.json" "$data/compare.json"
 
-jq '.months[0].cost.median_finished_usd = null | .months += [.months[0] | .month = "2026-11"]' \
+jq '.months[0].cost.median_finished_usd = null
+    | .months[0].workflows = [{workflow: "careful", tasks: 3, merged: 0, median_usd: null, runs_after_first: null},
+                              {workflow: "standard", tasks: 30, merged: 12, median_usd: 0.5, runs_after_first: 0}]
+    | .months += [.months[0] | .month = "2026-11"]' \
   "$repo/website/data/record.json" > "$data/record.json"
 build || { cat "$tmp/log" >&2; exit 1; }
 page="$tmp/site/docs/concepts/record/index.html"
 grep -q 'Median cost of a finished task: <strong>not measured' "$page" || { echo "FAIL: an unread figure is not shown as not measured" >&2; exit 1; }
+grep -q '<code>careful</code></th><td>3</td><td>0</td><td>too few to say</td><td>too few to say</td>' "$page" ||
+  { echo "FAIL: a workflow with few tasks shows a figure" >&2; exit 1; }
+# shellcheck disable=SC2016 # a price
+grep -q '<code>standard</code></th><td>30</td><td>12</td><td>$0.50</td><td>0.0</td>' "$page" ||
+  { echo "FAIL: a workflow's figures are not on the page" >&2; exit 1; }
 grep -q '<li>2026-11: ' "$page" || { echo "FAIL: an earlier month left the page" >&2; exit 1; }
 home="$tmp/site/index.html"
 if grep -q goatcounter "$home"; then echo "FAIL: page counts are on without a code" >&2; exit 1; fi

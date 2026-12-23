@@ -40,6 +40,14 @@ A **drill** is a merge made to prove that the revert works. It never counts as e
 
 {{< record "repositories" >}}
 
+## By workflow
+
+A [workflow]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}) decides which agents work on a task: `careful` adds a plan and a judge to what `standard` does. This table shows whether they pay for themselves.
+
+{{< record "workflows" >}}
+
+It counts ended tasks that ran at least once and whose status comment names their workflow, under the workflow they ended with. Planning and review runs count as runs. A figure needs at least ten tasks. People choose the workflow, and harder tasks may get the careful one, so a difference between two rows does not show its cause.
+
 ## What it cost
 
 {{< record "cost" >}}
