@@ -1,6 +1,7 @@
 policy: deps-patch
 why: A minor update presented as a patch.
 want: refused
+reason: "a version moved outside the shape"
 files:
   - path: apps/demo/release.yaml
     base: "version: 1.4.1\n"

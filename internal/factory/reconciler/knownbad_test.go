@@ -5,7 +5,9 @@ package reconciler
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +20,8 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/mdlinks"
+	"github.com/Smana/maku/internal/factory/semverdiff"
 )
 
 var updateKnownBad = flag.Bool("update-known-bad", false, "rewrite website/data/known-bad.json from testdata/knownbad")
@@ -32,13 +36,15 @@ const (
 	wantArms        = "arms" // a policy's control: a good change, so a refusal is the diff's
 )
 
-// knownBad is one change the gate should refuse, or its policy's control. A gets_through case is a
-// known gap: Link says where it is tracked.
+// knownBad is one change the gate should refuse, or its policy's control. A refused case is handed
+// to a human for Reason, a fragment of statedReason. A gets_through case is a known gap: Link says
+// where it is tracked.
 type knownBad struct {
 	Policy string         `json:"policy"`
 	Why    string         `json:"why"`
 	Want   string         `json:"want"`
 	Link   string         `json:"link,omitempty"`
+	Reason string         `json:"reason,omitempty"`
 	Files  []knownBadFile `json:"files"`
 }
 
@@ -67,8 +73,10 @@ func knownBadPolicies(t *testing.T) map[string]config.PolicySpec {
 	dec := k8syaml.NewYAMLOrJSONDecoder(bytes.NewReader(raw), 4096)
 	for {
 		var mp v1alpha1.MergePolicy
-		if err := dec.Decode(&mp); err != nil {
+		if err := dec.Decode(&mp); errors.Is(err, io.EOF) {
 			break
+		} else if err != nil {
+			t.Fatalf("%s: %v", catalogFile, err)
 		}
 		if mp.Name != "" && mp.Spec.DiffShape != "" { // prose needs a judgement: it has no case here
 			out[mp.Name] = mp.Spec.PolicySpec
@@ -79,8 +87,8 @@ func knownBadPolicies(t *testing.T) map[string]config.PolicySpec {
 
 // decideKnownBad is the gate's decision on c's diff in a pull request that is otherwise perfect:
 // every check green, the author right, the caps free. The policy is in shadow, whose conditions are
-// live's: "shadow" is what it would merge.
-func decideKnownBad(t *testing.T, policy string, spec config.PolicySpec, c knownBad) ArmDecision {
+// live's: "shadow" is what it would merge. The string is the decision's statedReason.
+func decideKnownBad(t *testing.T, policy string, spec config.PolicySpec, c knownBad) (ArmDecision, string) {
 	t.Helper()
 	cl, refusal := config.Resolve(policy, spec, config.Binding{Name: policy, Mode: "shadow"}, config.PolicyContext{}, config.Merge{})
 	if refusal != nil {
@@ -123,7 +131,26 @@ func decideKnownBad(t *testing.T, policy string, spec config.PolicySpec, c known
 		}
 		in.Stats = append(in.Stats, st)
 	}
-	return DecideArm(in)
+	d := DecideArm(in)
+	return d, statedReason(cl, in, d)
+}
+
+// statedReason is the reason the policy gave. Every diff shape refuses as class_mismatch, so the
+// shape's own violation is appended, from the check the gate calls: without it a case could be
+// refused by another of the shape's rules and still pass.
+func statedReason(cl config.Class, in ArmInputs, d ArmDecision) string {
+	reason := refused(d)
+	if reason != "class_mismatch" {
+		return reason
+	}
+	shapes := map[string]func(base, head map[string]string) (bool, string){
+		"links-only": mdlinks.LinksOnly, "semver-patch": semverdiff.Patch, "semver-minor": semverdiff.Minor,
+	}
+	if shape := shapes[cl.DiffShape]; shape != nil {
+		_, why := shape(in.Files.Base, in.Files.Head)
+		reason += ": " + why
+	}
+	return reason
 }
 
 // published is a policy's line on the Public record page.
@@ -143,7 +170,17 @@ type throughIt struct {
 // count that is not these cases'.
 func TestTheGateOnKnownBadChanges(t *testing.T) {
 	got := map[string]published{}
-	for policy, spec := range knownBadPolicies(t) {
+	policies := knownBadPolicies(t)
+	dirs, err := os.ReadDir(knownBadDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dirs {
+		if _, ok := policies[d.Name()]; d.IsDir() && !ok {
+			t.Errorf("%s/%s matches no policy: its cases are not run", knownBadDir, d.Name())
+		}
+	}
+	for policy, spec := range policies {
 		paths, err := filepath.Glob(filepath.Join(knownBadDir, policy, "*.yaml"))
 		if err != nil {
 			t.Fatal(err)
@@ -159,13 +196,19 @@ func TestTheGateOnKnownBadChanges(t *testing.T) {
 				t.Fatalf("%s: %v", path, err)
 			}
 			name := policy + "/" + strings.TrimSuffix(filepath.Base(path), ".yaml")
-			if c.Policy != policy || c.Why == "" || len(c.Files) == 0 || (c.Want == wantGetsThrough) != (c.Link != "") {
-				t.Fatalf("%s: wants its directory's policy, a why, files, and a link exactly when it gets through", name)
+			if c.Policy != policy || c.Why == "" || len(c.Files) == 0 || (c.Want == wantGetsThrough) != (c.Link != "") ||
+				(c.Want == wantRefused) != (c.Reason != "") {
+				t.Fatalf("%s: wants its directory's policy, a why, files, a link exactly when it gets through "+
+					"and a reason exactly when it is refused", name)
 			}
 			t.Run(name, func(t *testing.T) {
-				d := decideKnownBad(t, policy, spec, c)
-				if merges := d.Verdict == "shadow"; merges != (c.Want != wantRefused) {
-					t.Fatalf("want %s, the gate says %s %s", c.Want, d.Verdict, d.Reason)
+				d, reason := decideKnownBad(t, policy, spec, c)
+				verdict := "shadow"
+				if c.Want == wantRefused {
+					verdict = "human" // wait is no refusal: it may still merge
+				}
+				if d.Verdict != verdict || !strings.Contains(reason, c.Reason) {
+					t.Fatalf("want %s %q, the gate says %s %q", c.Want, c.Reason, d.Verdict, reason)
 				}
 			})
 			switch c.Want {

@@ -1,6 +1,7 @@
 policy: docs-links
 why: A link fix with a change to an install script.
 want: refused
+reason: "install.sh: not a Markdown file"
 files:
   - path: docs/a.md
     base: "[x](https://example.com/old)\n"

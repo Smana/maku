@@ -1,6 +1,7 @@
 policy: deps-minor
 why: A major update presented as a minor one.
 want: refused
+reason: "a version moved outside the shape"
 files:
   - path: apps/demo/release.yaml
     base: "version: 1.4.1\n"

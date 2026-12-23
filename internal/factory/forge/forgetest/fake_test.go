@@ -467,3 +467,17 @@ func TestFakeIssueID(t *testing.T) {
 		t.Fatalf("calls = %v", calls)
 	}
 }
+
+// The bound counts what the window holds, so a caller that narrows it is answered.
+func TestFakeMergedBetweenTruncatesAWindowOverItsPage(t *testing.T) {
+	f := NewFake()
+	at := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
+	f.SetMerged(forge.MergedPull{Number: 1, MergedAt: at}, forge.MergedPull{Number: 2, MergedAt: at.Add(time.Hour)})
+	f.TruncateMergedOver(1)
+	if ps, err := f.MergedBetween(t.Context(), at, at.Add(time.Hour)); !errors.Is(err, forge.ErrMergedTruncated) || ps != nil {
+		t.Fatalf("two in the window: %v %v", ps, err)
+	}
+	if ps, err := f.MergedBetween(t.Context(), at, at); err != nil || len(ps) != 1 || ps[0].Number != 1 {
+		t.Fatalf("one in the window: %v %v", ps, err)
+	}
+}

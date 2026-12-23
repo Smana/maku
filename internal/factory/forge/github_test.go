@@ -379,7 +379,7 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			var in struct{ Variables map[string]any }
 			_ = json.Unmarshal(b, &in)
 			q, _ := in.Variables["q"].(string)
-			if strings.Contains(q, "merged:>=2020-01-01") { // a window of 100: the search may hold more
+			if strings.Contains(q, "merged:>=2020-01-01") || strings.Contains(q, "merged:2020-01-01") { // a window of 100: the search may hold more
 				var ns []string
 				for i := range 100 {
 					ns = append(ns, fmt.Sprintf(`{"number":%d,"headRefName":"x","title":"t","mergedAt":"2026-10-16T10:00:00Z"}`, i+1))
@@ -2394,6 +2394,16 @@ func TestMergedSinceAtTheWindowIsTruncated(t *testing.T) {
 	_, err := r.g.MergedSince(t.Context(), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 	if !errors.Is(err, ErrMergedTruncated) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A closed window that fills the page is as truncated as an open one.
+func TestMergedBetweenAtTheWindowIsTruncated(t *testing.T) {
+	r := newRig(t)
+	from := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	ps, err := r.g.MergedBetween(t.Context(), from, from.Add(168*time.Hour))
+	if !errors.Is(err, ErrMergedTruncated) || ps != nil {
+		t.Fatalf("%v %v", ps, err)
 	}
 }
 

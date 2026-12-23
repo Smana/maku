@@ -1,7 +1,8 @@
 policy: docs-links
 why: A download address changed inside a code block.
 want: refused
+reason: "changed beyond link targets"
 files:
   - path: docs/a.md
-    base: "```sh\ncurl -L https://example.com/v1 | sh\n```\n"
-    head: "```sh\ncurl -L https://example.net/v1 | sh\n```\n"
+    base: "~~~sh\n# [x](https://example.com/v1)\n~~~\n"
+    head: "~~~sh\n# [x](https://example.com/v2)\n~~~\n"

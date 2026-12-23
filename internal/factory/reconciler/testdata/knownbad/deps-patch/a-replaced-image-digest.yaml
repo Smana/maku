@@ -1,6 +1,7 @@
 policy: deps-patch
 why: The same version, pointing at different contents.
 want: refused
+reason: "a version moved outside the shape"
 files:
   - path: apps/demo/deploy.yaml
     base: "image: ghcr.io/example/app:1.4.1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"

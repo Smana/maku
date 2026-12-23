@@ -654,7 +654,8 @@ type Merger interface {
 	FileAt(ctx context.Context, path, ref string) (string, error)
 	// MergedSince, PullFiles and BlameAtParent are the monitor's follow-up reads: the pull
 	// requests merged since a time, one pull request's patches, and who last changed a file's
-	// lines before a merge. All three fail closed: an incomplete answer is an error.
+	// lines before a merge. MergedBetween is MergedSince for a closed window, both ends included.
+	// All four fail closed: an incomplete answer is an error.
 	//
 	// BlameAtParent blames at mergeSHA's first parent, which is the base only for a squash merge
 	// (the factory's); a rebase merge's first parent is the previous rebased commit. The caller

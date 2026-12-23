@@ -1,6 +1,7 @@
 policy: deps-patch
 why: A pre-release presented as a patch.
 want: refused
+reason: "a version with a suffix"
 files:
   - path: apps/demo/release.yaml
     base: "version: 1.4.1\n"
