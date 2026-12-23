@@ -1,5 +1,5 @@
 {{- include "afumbrella.gate" . -}}
-{{- /* The demo's alone: a production install brings these Secrets itself (docs/install-secrets.md). */ -}}
+{{- /* The demo's alone: a production install brings these Secrets itself (https://maku.build/docs/install/install-secrets/). */ -}}
 {{- if .Values.demoValues -}}
 {{- /*
 The broker's TLS without cert-manager. A re-render reuses what the cluster already holds

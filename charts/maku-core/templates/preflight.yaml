@@ -10,7 +10,7 @@
 {{- /* An empty resourceNames would grant get on every Secret in the namespace: never render it. The
 broker's TLS pair is always one, so this guards against a values change that drops it. */ -}}
 {{- if not $secrets -}}
-{{- fail "preflight.enabled: no Secret of docs/install-secrets.md resolves from the values, and an empty list would grant get on every Secret" -}}
+{{- fail "preflight.enabled: no Secret of https://maku.build/docs/install/install-secrets/ resolves from the values, and an empty list would grant get on every Secret" -}}
 {{- end -}}
 # The install's preflight (v4 D24, step 7 R2): a Helm test hook, and a suspended CronJob from which
 # `maku preflight` and Argo CD users create a Job. Both run one pod template (ap.preflightPod).

@@ -20,13 +20,13 @@ are removed (v4 step 8): the schema refuses them, and so does this helper under
 {{- define "af.apps" -}}
 {{- $v := .Values -}}
 {{- if hasKey $v "githubSecret" -}}
-{{- fail "githubSecret was removed in v4 step 8: set apps.factory.existingSecret (docs/upgrading.md#the-old-app-keys)" -}}
+{{- fail "githubSecret was removed in v4 step 8: set apps.factory.existingSecret (https://maku.build/docs/operate/upgrading/#the-old-app-keys)" -}}
 {{- end -}}
 {{- if hasKey $v "mergerSecret" -}}
-{{- fail "mergerSecret was removed in v4 step 8: set apps.merger.existingSecret (docs/upgrading.md#the-old-app-keys)" -}}
+{{- fail "mergerSecret was removed in v4 step 8: set apps.merger.existingSecret (https://maku.build/docs/operate/upgrading/#the-old-app-keys)" -}}
 {{- end -}}
 {{- if hasKey ($v.runTokens | default dict) "appSecret" -}}
-{{- fail "runTokens.appSecret was removed in v4 step 8: set apps.agents.existingSecret (docs/upgrading.md#the-old-app-keys)" -}}
+{{- fail "runTokens.appSecret was removed in v4 step 8: set apps.agents.existingSecret (https://maku.build/docs/operate/upgrading/#the-old-app-keys)" -}}
 {{- end -}}
 {{- $apps := $v.apps | default dict -}}
 {{- $factory := required "apps.factory.existingSecret: the factory App's Secret" (dig "factory" "existingSecret" "" $apps) -}}

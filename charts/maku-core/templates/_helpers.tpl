@@ -46,10 +46,10 @@ schema refuses them, and so does this helper under --skip-schema-validation. */}
 {{- $s := .Values.sandbox | default dict -}}
 {{- $c := .Values.runController -}}
 {{- if hasKey $c "runtimeClassName" -}}
-{{- fail "runController.runtimeClassName was removed in v4 step 8: set sandbox.runtimeClassName (docs/upgrading.md#the-run-paths-old-keys)" -}}
+{{- fail "runController.runtimeClassName was removed in v4 step 8: set sandbox.runtimeClassName (https://maku.build/docs/operate/upgrading/#the-run-paths-old-keys)" -}}
 {{- end -}}
 {{- if hasKey $c "allowUnsandboxed" -}}
-{{- fail "runController.allowUnsandboxed was removed in v4 step 8: set sandbox.unsafeAllowRunc (docs/upgrading.md#the-run-paths-old-keys)" -}}
+{{- fail "runController.allowUnsandboxed was removed in v4 step 8: set sandbox.unsafeAllowRunc (https://maku.build/docs/operate/upgrading/#the-run-paths-old-keys)" -}}
 {{- end -}}
 {{- if and $s.unsafeAllowRunc $s.runtimeClassName -}}
 {{- fail "sandbox.unsafeAllowRunc and sandbox.runtimeClassName: choose one (unsafeAllowRunc needs sandbox.runtimeClassName \"\", whose default is gvisor)" -}}
@@ -67,16 +67,16 @@ demo-only. The removed shared-token keys fail here, as the schema refuses them, 
 {{- define "ap.gitSecret" -}}
 {{- $c := .Values.runController -}}
 {{- if hasKey $c "gitTokens" -}}
-{{- fail "runController.gitTokens was removed in v4 step 8: each run mounts its own token; a laptop's PAT is runController.gitSecret with demoValues (docs/upgrading.md#the-shared-git-token)" -}}
+{{- fail "runController.gitTokens was removed in v4 step 8: each run mounts its own token; a laptop's PAT is runController.gitSecret with demoValues (https://maku.build/docs/operate/upgrading/#the-shared-git-token)" -}}
 {{- end -}}
 {{- if hasKey $c "gitReadSecret" -}}
-{{- fail "runController.gitReadSecret was removed in v4 step 8: each run mounts its own token, minted for its role (docs/upgrading.md#the-shared-git-token)" -}}
+{{- fail "runController.gitReadSecret was removed in v4 step 8: each run mounts its own token, minted for its role (https://maku.build/docs/operate/upgrading/#the-shared-git-token)" -}}
 {{- end -}}
 {{- if hasKey $c "unsafeSharedGitToken" -}}
-{{- fail "runController.unsafeSharedGitToken was removed in v4 step 8: a laptop's PAT is runController.gitSecret with demoValues (docs/upgrading.md#the-shared-git-token)" -}}
+{{- fail "runController.unsafeSharedGitToken was removed in v4 step 8: a laptop's PAT is runController.gitSecret with demoValues (https://maku.build/docs/operate/upgrading/#the-shared-git-token)" -}}
 {{- end -}}
 {{- if and $c.gitSecret (not .Values.demoValues) -}}
-{{- fail "runController.gitSecret is demo-only (v4 step 8): every role would share one PAT, so a reviewer could push. Leave it empty, and each run mounts its own token from maku-factory's runTokens.perRun; or set demoValues: true for a demo (values-quickstart.yaml); docs/upgrading.md#the-shared-git-token" -}}
+{{- fail "runController.gitSecret is demo-only (v4 step 8): every role would share one PAT, so a reviewer could push. Leave it empty, and each run mounts its own token from maku-factory's runTokens.perRun; or set demoValues: true for a demo (values-quickstart.yaml); https://maku.build/docs/operate/upgrading/#the-shared-git-token" -}}
 {{- end -}}
 {{- dict "name" ($c.gitSecret | default "") | toJson -}}
 {{- end -}}
@@ -106,7 +106,7 @@ whose proxy and per-run policies it is. */}}
 {{- define "ap.netMode" -}}
 {{- $np := .Values.networkPolicies | default dict -}}
 {{- if hasKey $np "enabled" -}}
-{{- fail "networkPolicies.enabled was removed in v4 step 8: set networkPolicies.mode (cilium, kubernetes or none; docs/upgrading.md#the-run-paths-old-keys)" -}}
+{{- fail "networkPolicies.enabled was removed in v4 step 8: set networkPolicies.mode (cilium, kubernetes or none; https://maku.build/docs/operate/upgrading/#the-run-paths-old-keys)" -}}
 {{- end -}}
 {{- $mode := $np.mode | default "kubernetes" -}}
 {{- if not (has $mode (list "cilium" "kubernetes" "none")) -}}
@@ -226,7 +226,7 @@ by database.podLabels or podLabel, or database.egress.cidrs for a database outsi
 {{- fail "apiServerPorts is empty: every CiliumNetworkPolicy that reaches the apiserver would render no port" -}}
 {{- end -}}
 {{- if eq .Values.runs.group "cloud.ogenki.io" -}}
-{{- fail "runs.group cloud.ogenki.io, cloud-native-ref's Crossplane AgentRun, was removed in v4 step 8 (D5): runs are the run-controller's, runs.group maku.ogenki.io (docs/upgrading.md#the-xr-run-kind-and-octo-sts)" -}}
+{{- fail "runs.group cloud.ogenki.io, cloud-native-ref's Crossplane AgentRun, was removed in v4 step 8 (D5): runs are the run-controller's, runs.group maku.ogenki.io (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)" -}}
 {{- else if ne .Values.runs.group "maku.ogenki.io" -}}
 {{- fail (printf "runs.group %q: runs are the run-controller's AgentRuns, runs.group maku.ogenki.io (D5)" .Values.runs.group) -}}
 {{- end -}}
@@ -649,7 +649,7 @@ and an empty namespace the release's, which is where the umbrella runs it. */}}
   "prices" ($g.prices | default dict) | toJson -}}
 {{- else if eq $mode "secret" -}}
 {{- if not .Values.demoValues -}}
-{{- fail "runController.model.mode secret is demo-only (v4 D7): the provider key would sit in the sandbox. Set model.mode gateway with model.gateway.aliases, or demoValues: true for a demo (values-quickstart.yaml, the umbrella's values-demo.yaml); docs/upgrading.md#the-gateway-is-the-model-path" -}}
+{{- fail "runController.model.mode secret is demo-only (v4 D7): the provider key would sit in the sandbox. Set model.mode gateway with model.gateway.aliases, or demoValues: true for a demo (values-quickstart.yaml, the umbrella's values-demo.yaml); https://maku.build/docs/operate/upgrading/#the-gateway-is-the-model-path" -}}
 {{- end -}}
 {}
 {{- else -}}

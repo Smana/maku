@@ -91,10 +91,10 @@ grep -qx 'agent-factory/values-production.example.yaml' <<<"$shipped" || { echo 
 # --skip-schema-validation, by the gate, naming the replacement.
 for p in demo production ""; do
   msg="$(helm template af . -n maku "${img[@]}" -f values-demo.yaml --set profile="$p" "${secrets[@]}" 2>&1 >/dev/null || true)"
-  grep -qF 'removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (docs/upgrading.md#the-chart-contract)' <<<"$msg" ||
+  grep -qF 'removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (https://maku.build/docs/operate/upgrading/#the-chart-contract)' <<<"$msg" ||
     { echo "FAIL: profile '$p' is not refused by the schema with its replacement (got: $msg)" >&2; fail=1; }
   msg="$(helm template af . -n maku "${img[@]}" -f values-demo.yaml --set profile="$p" "${secrets[@]}" --skip-schema-validation 2>&1 >/dev/null || true)"
-  grep -qF 'profile was removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (docs/upgrading.md#the-chart-contract)' <<<"$msg" ||
+  grep -qF 'profile was removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (https://maku.build/docs/operate/upgrading/#the-chart-contract)' <<<"$msg" ||
     { echo "FAIL: profile '$p' is not refused by the gate under --skip-schema-validation (got: $msg)" >&2; fail=1; }
 done
 # networkPolicies.plain is removed (v4 step 8): refused the same two ways, naming the components' policies
@@ -193,7 +193,7 @@ pbad 'maku-factory.demo, maku-factory.config.demo: the factory'"'"'s laptop demo
 # model.mode secret puts the provider key in the sandbox (D7): demo-only, so production refuses it
 pbad '  - maku.runController.model.mode: secret is demo-only (D7), admitted by values-demo.yaml alone' "${prod[@]}" --set maku.runController.model.mode=secret --set maku-factory.config.runs.gatewayIdentity=false
 pbad 'maku.sandbox.unsafeAllowRunc: runs on the node'"'"'s own runtime are for the demo and kind only (D18), admitted by values-demo.yaml alone' "${prod[@]}" --set maku.sandbox.unsafeAllowRunc=true --set maku.sandbox.runtimeClassName=
-pbad 'demo.metrics.enabled: the laptop demo'"'"'s one-day usage store, admitted by values-demo.yaml alone; point maku-factory.config.meter at your own metrics backend (docs/observability.md)' "${prod[@]}" --set demo.metrics.enabled=true
+pbad 'demo.metrics.enabled: the laptop demo'"'"'s one-day usage store, admitted by values-demo.yaml alone; point maku-factory.config.meter at your own metrics backend (https://maku.build/docs/install/observability/)' "${prod[@]}" --set demo.metrics.enabled=true
 # values-demo.yaml without its marker is production: every demo-only setting it carries is listed
 msg="$(helm template af . -n maku "${img[@]}" -f values-demo.yaml -f tests/values-demo-secret.yaml "${secrets[@]}" --set demoValues=false 2>&1 >/dev/null || true)"
 for line in 'postgres.enabled: the bundled Postgres is single-replica' 'maku.demoValues: the maku chart'"'"'s demo marker' 'maku.sandbox.unsafeAllowRunc:' 'maku-factory.demo, maku-factory.config.demo:'; do
@@ -212,7 +212,7 @@ for line in 'maku.broker.image.tag: <version>@sha256:<digest>' 'maku.runControll
   grep -qF -- "  - $line" <<<"$msg" || { echo "FAIL: an empty production file does not list '$line' (got: $msg)" >&2; fail=1; }
 done
 # maku.sandbox.runtimeClassName defaults to gvisor (v4 step 8): no seam unless a values file empties it
-grep -qF '8 missing or refused seams (docs/upgrading.md#from-the-demo-to-production; the demo is -f values-demo.yaml):' <<<"$msg" ||
+grep -qF '8 missing or refused seams (https://maku.build/docs/operate/upgrading/#from-the-demo-to-production; the demo is -f values-demo.yaml):' <<<"$msg" ||
   { echo "FAIL: an empty production file's one message does not count its 8 seams (got: $msg)" >&2; fail=1; }
 pbad 'maku.sandbox.runtimeClassName: the RuntimeClass' "${prod[@]}" --set maku.sandbox.runtimeClassName=
 grep -qF 'templates/gate/renders/before/subcharts.yaml' <<<"$msg" || { echo "FAIL: a subchart refused before the gate (got: $msg)" >&2; fail=1; }
@@ -606,9 +606,9 @@ ykind ExternalSecret 'select(.metadata.name=="db-ca") | .spec.refreshInterval ==
 ykind ExternalSecret 'select(.metadata.name=="agent-factory-intake") | (.metadata.namespace == "maku" and .spec.refreshInterval == "1h" and .apiVersion == "external-secrets.io/v1")' 'a default name, the release namespace, the default refresh, ESO v1'
 ynone 'select(.kind=="Secret" and (.metadata.name=="db-broker" or .metadata.name=="agent-factory-intake"))' 'never a Secret beside an ExternalSecret of the same name'
 bad 'externalSecrets.enabled needs externalSecrets.storeRef.name' "${esv[@]}" --set externalSecrets.storeRef.name=
-bad 'externalSecrets.secrets.databaseBroker: key uri is required (docs/install-secrets.md)' "${esv[@]}" --set 'externalSecrets.secrets.databaseBroker.template=null'
-bad 'externalSecrets.secrets.databaseBroker: key dsn is required (docs/install-secrets.md)' "${esv[@]}" --set maku.broker.database.secretKey=dsn
-bad 'externalSecrets.secrets.nope: not a seam id (docs/install-secrets.md)' "${esv[@]}" --set-json 'externalSecrets.secrets.nope={"dataFrom":[{"extract":{"key":"x"}}]}'
+bad 'externalSecrets.secrets.databaseBroker: key uri is required (https://maku.build/docs/install/install-secrets/)' "${esv[@]}" --set 'externalSecrets.secrets.databaseBroker.template=null'
+bad 'externalSecrets.secrets.databaseBroker: key dsn is required (https://maku.build/docs/install/install-secrets/)' "${esv[@]}" --set maku.broker.database.secretKey=dsn
+bad 'externalSecrets.secrets.nope: not a seam id (https://maku.build/docs/install/install-secrets/)' "${esv[@]}" --set-json 'externalSecrets.secrets.nope={"dataFrom":[{"extract":{"key":"x"}}]}'
 bad 'externalSecrets.secrets.factoryApp: the demo writes agent-factory-github from demo.githubApp' "${esv[@]}" --set-json 'externalSecrets.secrets.factoryApp={"dataFrom":[{"extract":{"key":"x"}}]}'
 bad 'externalSecrets.secrets.databaseBroker: the bundled Postgres (postgres.enabled) writes rooms-broker-dsn' "${args[@]}" -f tests/externalsecrets-values.yaml \
   --set postgres.enabled=true --set maku.broker.database.brokerSecret=rooms-broker-dsn

@@ -27,7 +27,6 @@ var (
 // this repository. The pages moved to the site once, and the messages kept the old paths.
 func TestPrintedDocLinksOpen(t *testing.T) {
 	const root = "../.."
-	elsewhere := map[string]bool{"docs/drill/injection.md": true} // a file of the repository a drill runs on
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, _ fs.DirEntry, err error) error {
 			if err != nil || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
@@ -46,22 +45,54 @@ func TestPrintedDocLinksOpen(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %v", p, err)
 				}
-				for _, m := range siteLink.FindAllStringSubmatch(text, -1) {
-					if !sitePageHas(t, root, m[1], m[2]) {
-						t.Errorf("%s: %s opens nothing", p, m[0])
-					}
-				}
-				for _, doc := range docPath.FindAllString(siteLink.ReplaceAllString(text, ""), -1) {
-					if _, err := os.Stat(filepath.Join(root, doc)); err != nil && !elsewhere[doc] {
-						t.Errorf("%s: %s does not exist", p, doc)
-					}
-				}
+				docLinksOpen(t, root, p, text)
 				return true
 			})
 			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// The same for what a chart prints: the messages of its templates and of its values schema.
+func TestChartDocLinksOpen(t *testing.T) {
+	const root = "../.."
+	files, err := filepath.Glob(filepath.Join(root, "charts/*/values.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(filepath.Join(root, "charts"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.Contains(filepath.ToSlash(p), "/templates/") {
+			files = append(files, p)
+		}
+		return err
+	})
+	if err != nil || len(files) < 20 {
+		t.Fatalf("%d chart files, %v", len(files), err)
+	}
+	for _, p := range files {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docLinksOpen(t, root, p, string(raw))
+	}
+}
+
+// docLinksOpen fails t for each documentation page that text, of file p, names and that does not exist.
+func docLinksOpen(t *testing.T, root, p, text string) {
+	t.Helper()
+	elsewhere := map[string]bool{"docs/drill/injection.md": true} // a file of the repository a drill runs on
+	for _, m := range siteLink.FindAllStringSubmatch(text, -1) {
+		if !sitePageHas(t, root, m[1], m[2]) {
+			t.Errorf("%s: %s opens nothing", p, m[0])
+		}
+	}
+	for _, doc := range docPath.FindAllString(siteLink.ReplaceAllString(text, ""), -1) {
+		if _, err := os.Stat(filepath.Join(root, doc)); err != nil && !elsewhere[doc] {
+			t.Errorf("%s: %s does not exist", p, doc)
 		}
 	}
 }
