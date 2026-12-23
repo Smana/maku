@@ -202,3 +202,52 @@ func TestDesiredPersistsDemotedClass(t *testing.T) {
 		t.Fatalf("unexpected demoted BindingStatus: %+v", b)
 	}
 }
+
+// A repository's own file has a row per policy too, and each row keeps the version last served
+// live, a demoted one's included: what the next start compares the file with.
+func TestDesiredKeepsTheVersionLastServedLive(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	docs, links, small := config.Class{Live: true, MaxModifiedLines: 10}, config.Class{Live: true, MaxModifiedLines: 5}, config.Class{Shadow: true}
+	held := links
+	held.Live, held.Shadow, held.MaxModifiedLines = false, true, 50
+	c := cfg(config.Repository{Name: repo, ClassAuthority: config.ClassAuthorityRepository,
+		Classes: map[string]config.Class{"docs": docs, "links": held, "small": small}})
+	c.PolicyManagement = config.PolicyManagement{Stage: config.StageManage}
+	in := Inputs{
+		Config: c, GitHubUp: true,
+		Outcomes: []configsource.Outcome{{Kind: resources.KindRepository, Name: "cloud-native-ref", Repository: repo, ObservedGeneration: 1, ServedGeneration: 1, Accepted: true}},
+		Demoted: func(string) map[string]mergepolicy.Demotion {
+			return map[string]mergepolicy.Demotion{"links": {Hash: "abc123"}}
+		},
+		LastLive: func(string) map[string]config.Class { return map[string]config.Class{"docs": docs, "links": links} },
+	}
+	st := Desired(in, nil, []v1alpha1.Repository{repoObj("cloud-native-ref", repo, 1)}, nil, nil, now).Repositories["cloud-native-ref"]
+	for name, want := range map[string]struct {
+		mode, served string
+		live         *config.Class
+	}{
+		"docs":  {config.ModeLive, config.ModeLive, &docs},
+		"links": {config.ModeLive, config.ModeShadow, &links},
+		"small": {config.ModeShadow, config.ModeShadow, nil},
+	} {
+		b := binding(t, st, name)
+		if b.Mode != want.mode || b.ServedMode != want.served || (b.LiveClass != "") != (want.live != nil) {
+			t.Fatalf("%s: %+v", name, b)
+		}
+		if want.live == nil {
+			continue
+		}
+		if got, err := mergepolicy.ParseClass(b.LiveClass); err != nil || got.MaxModifiedLines != want.live.MaxModifiedLines || !got.Live {
+			t.Fatalf("%s: %+v %v", name, got, err)
+		}
+	}
+	if len(st.Classes) != 3 || st.ClassCount != 3 || st.LiveCount != 1 {
+		t.Fatalf("%d rows, counts %d %d", len(st.Classes), st.ClassCount, st.LiveCount)
+	}
+	// A pass before the file's first read keeps what the last process served live.
+	c.Repositories[0].Classes, in.Demoted = nil, nil
+	st = Desired(in, nil, []v1alpha1.Repository{repoObj("cloud-native-ref", repo, 1)}, nil, nil, now).Repositories["cloud-native-ref"]
+	if b := binding(t, st, "docs"); b.LiveClass == "" || b.ServedMode != config.ModeDisabled || len(st.Classes) != 2 {
+		t.Fatalf("%+v", st.Classes)
+	}
+}

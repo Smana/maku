@@ -545,7 +545,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 					configFiles.RecordValid(ctx, repo, repofiles.FileMerge, fenced.File(repo), "", "")
 				}
 			}}
-		seedDemotionsFromRepositories(ctx, mgr.GetAPIReader(), ns, w, log)
+		seedPolicyWatch(ctx, mgr.GetAPIReader(), ns, w, log)
 		policyWatch = w
 		fenced.OnFile = w.Observe
 		if cfg.PolicyManagement.Simulates() {

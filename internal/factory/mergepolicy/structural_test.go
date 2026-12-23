@@ -86,6 +86,7 @@ func TestDroppingAStageOrLoweringEvidenceDemotesALiveBinding(t *testing.T) {
 			w, _, src := boundAuthorityRig()
 			src.c.Policies["paths"] = config.ServedPolicy{Spec: config.PolicySpec{MergeClass: strict}, Generation: 1}
 			body := []byte(bindingFile + "  - {name: paths, mode: live}\n")
+			w.SeedLive("o/r", liveIn(w, string(body)), nil)
 			w.Observe(t.Context(), "o/r", body)
 			if s, err := w.Authority("o/r"); err != nil || !s.Classes["paths"].Class.Live {
 				t.Fatalf("setup: %v %+v", err, s.Classes["paths"])

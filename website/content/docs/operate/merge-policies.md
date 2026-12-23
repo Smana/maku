@@ -38,6 +38,14 @@ On a repository whose policies live in its own `.github/maku.yaml`, a merged cha
 effect as live. The policy runs in shadow, and the demotion is persisted on the `Repository`, so a
 restart does not quietly lift it.
 
+The factory serves a policy of that file live only when one of these covers the version it reads:
+
+- the version last served live, kept in `Repository.status.classes[].liveClass`: the same or a tighter one;
+- a promotion maku opened and a maintainer merged.
+
+Nothing else does: not the order of the edits, not a restart, not the first read of a new file. The
+platform's own `Repository` bindings are not concerned, since a platform change is reviewed there.
+
 ```bash
 kubectl get repository <name> -n <factory namespace> \
   -o jsonpath='{range .status.classes[*]}{.name}{"\t"}{.servedMode}{"\t"}{.reason}{"\t"}{.demotedHash}{"\n"}{end}'
@@ -48,13 +56,9 @@ relaxed it. `maku_factory_policy_demoted{repository, class}` is 1 and `MakuFacto
 (warning) fires after 15 minutes. The factory log names why: `repository merge policy relaxed: the
 class runs in shadow`.
 
-**To lift it**, merge a later edit of the file that tightens the policy and keeps it `mode: live`: a
-lower cap, fewer allowed files, an added check. The factory compares each file it reads with the one
-before, policy by policy, as `maku policy diff` does: the policy must read `tightening` against that
-file and against the file that relaxed it, and the new file's SHA-256 must differ from
-`demotedHash`. Restoring the file as it was before the relaxation qualifies: it is tighter than the
-relaxed file, and its content differs. If the comparison itself fails, every live policy in the file
-is treated as relaxed: uncertainty fails toward shadow.
+**To lift it**, merge an edit of the file that restores the version last served live, or a tighter one,
+and keeps it `mode: live`. The factory compares the two as `maku policy diff` does. Tightening the
+relaxed version is not enough while it stays looser than the one served live.
 
 **Or promote it**, when you meant the relaxation. **Promote to live** on its card (or
 `maku policy promote <policy> --repository owner/name`) opens a one-line pull request on the
@@ -69,9 +73,9 @@ does not start from zero.
 | An edit that leaves the policy as it is (a comment, another policy) | Still demoted |
 | Maku's promotion pull request, merged unchanged by a maintainer | Lifted: the factory opened it, recorded its commit, and checks the merge on GitHub |
 | A promotion pull request someone else opened, or maku's with a commit pushed to it | Still demoted: only the commit maku wrote and recorded is recognised |
-| `mode: shadow`, then `mode: live` again by hand | Lifted while in shadow, then demoted again: raising a mode is a relaxation |
-| Removing the binding, then adding it back live | Demoted again: a new binding is a relaxation |
-| A factory restart | Still demoted: the demotion is read back from `Repository.status` |
+| `mode: shadow`, then `mode: live` again by hand, then any tightening | Demoted: once in shadow, no version counts as served live, and only a promotion lifts it |
+| Removing the binding, then adding it back live | Demoted again, for the same reason |
+| A factory restart | Still demoted: the demotion and the version last served live are read back from `Repository.status` |
 
 `MakuFactoryPolicyDivergence` fires when a repository's file and the central bindings disagree, or
 dual evaluation recorded an unexplained disagreement: run `maku policy diff` and read the decision

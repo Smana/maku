@@ -4637,7 +4637,7 @@ spec:
         - alert: MakuFactoryPolicyDemoted
           annotations:
             dashboard: /d/agent-factory?viewPanel=18
-            description: A merged change relaxed {{ $labels.class }} on {{ $labels.repository }}, so it runs in shadow and survives restarts until a promotion pull request or a tightening edit lifts it. Inspect Repository.status.classes[] for the demotedHash and reason.
+            description: A merged change relaxed {{ $labels.class }} on {{ $labels.repository }}, so it runs in shadow and survives restarts until a promotion pull request, or an edit back to the version last served live or a tighter one, lifts it. Inspect Repository.status.classes[] for the demotedHash and reason.
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/reference/merge-policies.md#troubleshooting
             summary: Merge policy {{ $labels.class }} on {{ $labels.repository }} is demoted to shadow
           expr: max by (repository, class) (maku_factory_policy_demoted) > 0

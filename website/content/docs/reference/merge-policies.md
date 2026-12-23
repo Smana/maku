@@ -715,9 +715,9 @@ On a cut-over repository, a relaxation of a policy that is `live` in the new fil
 in shadow, logs `repository merge policy relaxed: the class runs in shadow` with the why, sets
 `maku_factory_policy_demoted` to `1`, and writes `servedMode: shadow`, `reason: relaxed`, and
 `demotedHash` to `Repository.status.classes[]`. Restarts reload that state so a demotion survives
-restarts. It lifts only on a later file whose SHA-256 differs from `demotedHash` and that tightens
-the policy while keeping it `live`; restoring the file from before the relaxation qualifies. Raising
-a binding from `shadow` to `live` in the file is itself a relaxation. A promotion pull request the
+restarts. It lifts only on a file whose version is no looser than the one last served live
+(`liveClass` in the same status). A binding raised from `shadow` to `live` in the file has none, and
+neither has a file read for the first time: only a promotion takes it live. A promotion pull request the
 factory opened, merged unchanged by a maintainer, lifts it ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 ### Moving a repository to its own file (`classAuthority: repository`)
@@ -1025,7 +1025,7 @@ for a policy, or to the central `Factory` / config for a stage.
 | Undo a bad file on a cut-over repository | Revert it on the default branch. Meanwhile an invalid file already pauses auto-merge (`policy_invalid`); human merges continue | On the next read |
 
 A relaxation needs no rollback to be safe: a cut-over repository runs a relaxed live policy in
-shadow until a later edit tightens it again; a restart keeps the demotion.
+shadow until an edit restores the version last served live; a restart keeps the demotion.
 
 ### A stage
 
@@ -1080,8 +1080,8 @@ Human merges still work.
 
 **A live policy went to shadow on its own.** A merged change was a relaxation; the log line
 `repository merge policy relaxed` and `Repository.status.classes[]` (`reason: relaxed`,
-`demotedHash`) say why. Restarts keep it in shadow. A later edit that tightens it lifts the
-demotion. If you meant the relaxation, promote it: its pull request annotates the `mode: live` line,
+`demotedHash`) say why. Restarts keep it in shadow. An edit that restores the version last served
+live, or a tighter one, lifts the demotion. If you meant the relaxation, promote it: its pull request annotates the `mode: live` line,
 and the verified merge serves it live ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 **A merged promotion was not recognised.** Read `status.promotions[].state` on the `Repository`:
@@ -1305,8 +1305,8 @@ error, the first time it refuses a generation, and one `binding refused` line pe
 | `Ready` | `Factory` | `True` `Ready`; `True` `ServingLastGood` (a newer generation was refused and the last accepted one keeps serving: the message reads `serving generation 3; generation 4 refused`, and `Accepted` carries the error); `False` `NotAccepted` (nothing is served), `GitHubDown` (a served repository is unhealthy; one not checked yet is not counted), `SyncFailing` (the last sync failed, or none in 15 minutes) |
 
 A `Repository` reports its `authority` (`central` or `repository`), its resolved `merge` and
-`mergeDefaulted`, and one entry per binding in `classes[]`: the written `mode`, the `servedMode`
-actually in force, the `policyGeneration` it serves, `accepted` with `reason` and `message`, and the
+`mergeDefaulted`, and one entry per binding in `classes[]`, whichever side holds it: the written `mode`, the `servedMode`
+actually in force, `liveClass` (the version last served live), the `policyGeneration` it serves, `accepted` with `reason` and `message`, and the
 last decision as `verdict:reason` with its time. A `MergePolicy` reports its `consumers[]` (each binding `Repository`,
 its mode, the generation it serves, whether it resolved and why not), `consumerCount`, `currentCount`
 (consumers serving its current generation) and `liveCount`. The last decision is kept in memory and

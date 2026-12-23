@@ -17,8 +17,32 @@ func (r *rec) PolicyChange(_ context.Context, _, class, change string) {
 }
 
 // authorityRig is a Watch over one repository cut over to its own file (stage 4), at a clock the
-// test moves.
+// test moves, whose status says docs-links was served live as liveDocs declares it.
 func authorityRig() (*Watch, *rec, *time.Time) {
+	w, r, now := unprovenRig()
+	w.SeedLive("o/r", liveIn(w, liveDocs), nil)
+	return w, r, now
+}
+
+// liveIn are the classes body declares live, as o/r resolves them: what a status that says they
+// were served live seeds. None for an invalid file.
+func liveIn(w *Watch, body string) map[string]config.Class {
+	out := map[string]config.Class{}
+	f, err := Parse([]byte(body))
+	if err != nil {
+		return out
+	}
+	classes, _ := ResolveBindings(f, w.Cfg.Current().RepositoryFor("o/r"), w.Cfg.Current())
+	for name, r := range classes {
+		if r.Class.Live {
+			out[name] = r.Class
+		}
+	}
+	return out
+}
+
+// unprovenRig is authorityRig with nothing served live before.
+func unprovenRig() (*Watch, *rec, *time.Time) {
 	c := central()
 	c.PolicyManagement = config.PolicyManagement{Stage: config.StageManage}
 	c.Repositories = []config.Repository{{Name: "o/r", Merge: config.Merge{PolicyBot: new(true)}, ClassAuthority: config.ClassAuthorityRepository}}
@@ -51,7 +75,8 @@ func TestAuthority(t *testing.T) {
 		"without revert":   {"factory: aws-0\nmergePolicies: [{name: docs-links, mode: live}]\n", 0, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w, _, now := authorityRig()
+			w, _, now := unprovenRig()
+			w.SeedLive("o/r", liveIn(w, tc.body), nil)
 			if tc.body != "" {
 				w.Observe(t.Context(), "o/r", []byte(tc.body))
 			}
@@ -95,7 +120,7 @@ func TestClassesPauseWhileThePolicyGivesNoAuthority(t *testing.T) {
 }
 
 // MP8, D10: a valid file relaxing a live class runs that class in shadow, a tightening keeps it
-// live, and both are counted. A non-tightening edit keeps the demotion; a tightening lifts it.
+// live, and both are counted. Only a version no looser than the one last served live lifts it.
 func TestARelaxationReturnsTheClassToShadow(t *testing.T) {
 	w, r, _ := authorityRig()
 	w.Observe(t.Context(), "o/r", []byte(liveDocs))
@@ -124,11 +149,15 @@ func TestARelaxationReturnsTheClassToShadow(t *testing.T) {
 	if s, _ := w.Authority("o/r"); s.Classes["docs-links"].Class.Live {
 		t.Fatal("a non-tightening edit must not lift a demotion")
 	}
-	w.Observe(t.Context(), "o/r", []byte(liveDocs)) // tighter than the relaxed file: lifts demotion
-	if s, _ := w.Authority("o/r"); !s.Classes["docs-links"].Class.Live {
-		t.Fatal("a tightening of the relaxed file lifts the demotion")
+	w.Observe(t.Context(), "o/r", []byte(liveDocs)) // tighter than the relaxed file, looser than the one served live
+	if s, _ := w.Authority("o/r"); s.Classes["docs-links"].Class.Live {
+		t.Fatal("a tightening of the relaxed file alone must not lift the demotion")
 	}
-	if want := []string{"docs-links tightening", "docs-links relaxation", "docs-links tightening"}; !slices.Equal(r.changes, want) {
+	w.Observe(t.Context(), "o/r", []byte(tighterDocs))
+	if s, _ := w.Authority("o/r"); !s.Classes["docs-links"].Class.Live {
+		t.Fatal("the version last served live lifts the demotion")
+	}
+	if want := []string{"docs-links tightening", "docs-links relaxation", "docs-links tightening", "docs-links tightening"}; !slices.Equal(r.changes, want) {
 		t.Fatalf("%q", r.changes)
 	}
 }

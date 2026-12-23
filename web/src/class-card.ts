@@ -30,7 +30,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 const unproposedWords: Record<string, string> = {
   not_shadow: "the class is not in shadow",
   not_in_repository_policy: "the class is not declared in the repository's policy file",
-  lift_refused: "maku cannot annotate this policy's mode line safely; tighten the policy in the file instead",
+  lift_refused: "maku cannot annotate this policy's mode line safely; restore the version last served live in the file instead",
 };
 
 // evidenceBar is a class's agreed decisions (the wire's clean) toward the minimum; eligible says whether it may promote
@@ -218,13 +218,13 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const intent = r.repositoryStatus?.status.promotions?.find((x) => x.class === c.class);
   const intentOpen = intent?.state === "open";
   // D10, RP7: the file says live and the factory serves shadow until maku's promotion merges, or an
-  // edit tightens it; where maku cannot annotate the mode line (lift_refused), only the tightening.
+  // edit restores the version last served live; where maku cannot annotate the mode line (lift_refused), only that.
   if (c.reason === "relaxed") {
     const why = r.repositoryStatus?.status.classes?.find((x) => x.name === c.class)?.message;
     const next = intentOpen ? "It runs in shadow until maku's promotion pull request is merged unchanged."
-      : c.unproposed === "lift_refused" ? "Tighten it in the file to serve it live."
-      : "Promote to serve it live as written, or tighten it in the file.";
-    card.append(el("p", `Demoted: a merged edit relaxed this live policy${why ? ` (${why})` : ""}. ${next}`, "class-demoted"));
+      : c.unproposed === "lift_refused" ? "Restore the version last served live in the file."
+      : "Promote it to serve it live as written, or restore the version last served live in the file.";
+    card.append(el("p", `Demoted: no promotion covers this live policy as written${why ? ` (${why})` : ""}. ${next}`, "class-demoted"));
   }
   const patterns = binding?.allowedFiles?.length ? binding.allowedFiles : (Array.isArray(spec.allowedFiles) ? spec.allowedFiles as string[] : []);
   if (patterns.length) card.append(patternDetails(patterns));

@@ -219,14 +219,14 @@ describe("a class card", () => {
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".mode-badge")?.textContent).toBe("Shadow");
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
-      "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Promote to serve it live as written, or tighten it in the file.");
+      "Demoted: no promotion covers this live policy as written (maxModifiedLines raised or removed). Promote it to serve it live as written, or restore the version last served live in the file.");
     expect(c.querySelector(".promote-where")).toBeNull();
     expect(c.querySelector(".evidence-eligibility")?.textContent).toContain("Eligible to promote");
     const b = c.querySelector<HTMLButtonElement>("button.primary");
     expect(b?.textContent).toBe("Promote to live");
     expect(b?.disabled).toBe(false);
   });
-  it("tells a demoted class maku cannot annotate only to tighten it, and offers no promotion", () => {
+  it("tells a demoted class maku cannot annotate only to restore the version served live, and offers no promotion", () => {
     const p = page();
     p.report.repositoryObject = "r";
     p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { authority: "repository",
@@ -235,7 +235,7 @@ describe("a class card", () => {
       evidence: ev({ eligible: true, blockers: [] }), meaning: docsMeaning };
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
-      "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Tighten it in the file to serve it live.");
+      "Demoted: no promotion covers this live policy as written (maxModifiedLines raised or removed). Restore the version last served live in the file.");
     expect(c.textContent).not.toContain("Promote to serve it live");
     expect(c.querySelector("button.primary")).toBeNull();
   });
@@ -250,7 +250,7 @@ describe("a class card", () => {
       meaning: docsMeaning, proposal: { path: ".github/maku.yaml", line: 4, file: "", editURL: "" } };
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
-      "Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). It runs in shadow until maku's promotion pull request is merged unchanged.");
+      "Demoted: no promotion covers this live policy as written (maxModifiedLines raised or removed). It runs in shadow until maku's promotion pull request is merged unchanged.");
     expect(c.querySelector(".promotion-intent")?.textContent).toBe("Pull request #94 open: merge it unchanged.");
     expect(c.querySelector("button.primary")).toBeNull();
   });

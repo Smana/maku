@@ -812,7 +812,7 @@
           "type": "integer"
         },
         "classes": {
-          "description": "Classes is one entry per binding (B10).",
+          "description": "Classes is one entry per binding (B10), of the Repository or of the repository's own file.",
           "items": {
             "additionalProperties": false,
             "description": "BindingStatus is one binding: its written mode, the mode actually served, the policy generation,\nand whether its current generation resolves.",
@@ -832,6 +832,11 @@
               },
               "lastDecisionAt": {
                 "format": "date-time",
+                "type": "string"
+              },
+              "liveClass": {
+                "description": "LiveClass is the policy as resolved when it was last served live, as JSON, kept through a\ndemotion: the version a later one is compared with, across restarts too. A string, so the API\nserver neither defaults nor refuses a field of it.",
+                "maxLength": 16384,
                 "type": "string"
               },
               "message": {

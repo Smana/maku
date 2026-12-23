@@ -338,7 +338,7 @@ func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Promote to serve it live as written, or tighten it in the file.",
+		"Demoted: no promotion covers this live policy as written (maxModifiedLines raised or removed). Promote it to serve it live as written, or restore the version last served live in the file.",
 		"Blocks promotion: No rollback drill on this repository yet.",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -352,7 +352,7 @@ func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {
 
 // M4: the promote command is offered as the card offers its button: an eligible policy maku can
 // propose, with no promotion open. A policy the file does not bind, or whose mode line maku cannot
-// annotate, gets none, and a demoted one maku cannot lift is told only to tighten it.
+// annotate, gets none, and a demoted one maku cannot lift is told only to restore the version served live.
 func TestPolicyExplainOffersPromoteOnlyWhereTheCardDoes(t *testing.T) {
 	for _, tc := range []struct {
 		policy  string
@@ -362,7 +362,7 @@ func TestPolicyExplainOffersPromoteOnlyWhereTheCardDoes(t *testing.T) {
 	}{
 		{policy: "faq", promote: true},
 		{policy: "glossary"},
-		{policy: "notes", want: []string{"Demoted: a merged edit relaxed this live policy (maxModifiedLines raised or removed). Tighten it in the file to serve it live."},
+		{policy: "notes", want: []string{"Demoted: no promotion covers this live policy as written (maxModifiedLines raised or removed). Restore the version last served live in the file."},
 			not: []string{"Promote to serve it live"}},
 	} {
 		t.Run(tc.policy, func(t *testing.T) {
@@ -443,7 +443,7 @@ func TestPolicyExplainOfADemotedPolicyWithAnOpenPromotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Demoted: a merged edit relaxed this live policy (allowedFiles widened). It runs in shadow until maku's promotion pull request is merged unchanged.",
+		"Demoted: no promotion covers this live policy as written (allowedFiles widened). It runs in shadow until maku's promotion pull request is merged unchanged.",
 		"Pull request #92 open: merge it unchanged. https://github.com/Smana/a/pull/92",
 	} {
 		if !strings.Contains(out.String(), want) {

@@ -267,6 +267,22 @@ func newHeldRig(t *testing.T, files ...string) *heldRig {
 	return r
 }
 
+// serve makes file, the watcher's next read, served live as it is: the version Repository.status
+// says was served live before this process started.
+func (r *heldRig) serve(t *testing.T, file string) {
+	t.Helper()
+	want, err := r.watch.DigestOf(heldRepo, []byte(file), "docs-links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.watch.SeedLive(heldRepo, nil, map[string]string{"docs-links": want})
+	r.watch.Observe(t.Context(), heldRepo, []byte(file))
+	r.report.EvidenceFileHash = hashOf(file)
+	if classes, _ := r.watch.Classes(heldRepo); !classes["docs-links"].Live {
+		t.Fatalf("not served live: %+v", r.watch.Demotions(heldRepo))
+	}
+}
+
 // intend records an open raise of docs-links as Open would have: pull request 93, the head the
 // factory wrote, and liveFile's docs-links as want.
 func (r *heldRig) intend(t *testing.T) factoryv1.PromotionIntent {
@@ -699,7 +715,8 @@ func TestStatusOnRepositoryHeldClass(t *testing.T) {
 	if got, _ := r.s.Status(t.Context(), heldRepo, "docs-links", 93); got.ServedMode != config.ModeShadow {
 		t.Fatalf("a demoted class reads %+v", got)
 	}
-	live := newHeldRig(t, liveFile) // a first read compares with nothing: served live
+	live := newHeldRig(t)
+	live.serve(t, liveFile)
 	live.git.pr = forge.PR{State: "MERGED"}
 	if got, _ := live.s.Status(t.Context(), heldRepo, "docs-links", 93); got.ServedMode != config.ModeLive || got.Intent != "" {
 		t.Fatalf("%+v", got)
@@ -810,10 +827,12 @@ func TestOpenLiftGuards(t *testing.T) {
 		check func(t *testing.T, r *heldRig, got Result)
 	}{
 		{
-			name:  "refuses policy_moving when the watcher holds no demotion of the class",
-			read:  []string{looserFile}, // a first read demotes nothing
-			setup: func(_ *testing.T, r *heldRig) { r.git.file = looserFile },
-			want:  ErrPolicyMoving,
+			name: "refuses policy_moving when the watcher holds no demotion of the class",
+			setup: func(t *testing.T, r *heldRig) {
+				r.serve(t, looserFile)
+				r.git.file = looserFile
+			},
+			want: ErrPolicyMoving,
 		},
 		{
 			name: "refuses policy_moving when the evidence was read against the file before the relaxation",

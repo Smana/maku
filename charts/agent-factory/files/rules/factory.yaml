@@ -317,7 +317,7 @@ rules:
       severity: warning
     annotations:
       summary: "Merge policy {{ $labels.class }} on {{ $labels.repository }} is demoted to shadow"
-      description: "A merged change relaxed {{ $labels.class }} on {{ $labels.repository }}, so it runs in shadow and survives restarts until a promotion pull request or a tightening edit lifts it. Inspect Repository.status.classes[] for the demotedHash and reason."
+      description: "A merged change relaxed {{ $labels.class }} on {{ $labels.repository }}, so it runs in shadow and survives restarts until a promotion pull request, or an edit back to the version last served live or a tighter one, lifts it. Inspect Repository.status.classes[] for the demotedHash and reason."
       runbook_url: "__DOCS__/reference/merge-policies.md#troubleshooting"
       dashboard: "/d/agent-factory?viewPanel=18"
   - alert: MakuFactoryPolicyDivergence

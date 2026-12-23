@@ -47,6 +47,9 @@ func TestAMoveNeitherDemotesNorPromotes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, at := movedRig(t)
+			if c.before == liveFile {
+				r.serve(t, liveFile)
+			}
 			at(repopath.OldFile, c.before)
 			at(repopath.File, c.after)
 			classes, ok := r.watch.Classes(heldRepo)
@@ -68,13 +71,13 @@ func TestAMoveNeitherDemotesNorPromotes(t *testing.T) {
 // commit, under the name the file has there.
 func TestAPromotionIsRecognisedAcrossTheMove(t *testing.T) {
 	for name, read := range map[string][]string{
-		"this replica demoted the raise":        {heldFile, liveFile},
-		"this replica served it from the start": {liveFile},
+		"this replica demoted the raise":       {heldFile, liveFile},
+		"this replica started after the merge": {liveFile},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, at := movedRig(t)
 			at(repopath.OldFile, heldFile)
-			if len(read) == 1 { // a replica started after the merge: its first read compares with nothing
+			if len(read) == 1 { // its first read is the merged file
 				r, at = movedRig(t)
 			}
 			r.intend(t)

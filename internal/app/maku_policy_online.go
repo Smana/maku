@@ -306,20 +306,20 @@ func printPolicies(out interface{ Write([]byte) (int, error) }, rows []policyRow
 
 // demotedLine says why a policy its file writes live runs in shadow, and what serves it live
 // (D10, RP7): with maku's promotion pull request open, its merge; where maku cannot annotate the
-// mode line (lift_refused), a tightening only; else a promotion or a tightening. The web class card
-// says the same.
+// mode line (lift_refused), the version last served live only; else either. The web class card says
+// the same.
 func demotedLine(why string, promotionOpen, liftRefused bool) string {
 	if why = oneLine(why); why != "" {
 		why = " (" + why + ")"
 	}
-	next := "Promote to serve it live as written, or tighten it in the file."
+	next := "Promote it to serve it live as written, or restore the version last served live in the file."
 	switch {
 	case promotionOpen:
 		next = "It runs in shadow until maku's promotion pull request is merged unchanged."
 	case liftRefused:
-		next = "Tighten it in the file to serve it live."
+		next = "Restore the version last served live in the file."
 	}
-	return "Demoted: a merged edit relaxed this live policy" + why + ". " + next
+	return "Demoted: no promotion covers this live policy as written" + why + ". " + next
 }
 
 // promoteLine is the command that promotes class on repository, under exception when one is

@@ -58,6 +58,7 @@ const (
 	maxLastDecisionLen = 63
 	maxBindingMessage  = 1024
 	maxConsumers       = 64 // MergePolicyStatus.consumers MaxItems (B10)
+	maxClasses         = 32 // RepositoryStatus.classes MaxItems
 )
 
 // Inputs are what the factory knows besides the objects themselves.
@@ -77,6 +78,9 @@ type Inputs struct {
 	// Demoted is the cut-over repository's live classes currently demoted to shadow by a
 	// relaxation (D10), keyed by class name; nil when policyManagement.read is off.
 	Demoted func(repository string) map[string]mergepolicy.Demotion
+	// LastLive is the repository's classes as last served live (mergepolicy.Watch.LastLive), a
+	// demoted one's included; nil when policyManagement.read is off.
+	LastLive func(repository string) map[string]config.Class
 	// Decisions is the latest decision per class of the repository.
 	Decisions func(repository string) map[string]decision.Last
 	Stopped   bool
@@ -343,20 +347,20 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 	if d.in.Demoted != nil {
 		demoted = d.in.Demoted(rc.Name)
 	}
+	var lastLive map[string]config.Class
+	if d.in.LastLive != nil {
+		lastLive = d.in.LastLive(rc.Name)
+	}
+	keepLive := func(b *v1alpha1.BindingStatus) {
+		if cl, ok := lastLive[b.Name]; ok {
+			b.LiveClass = mergepolicy.ClassJSON(cl)
+		}
+	}
 	seenClass := map[string]bool{}
 	var refused []string
 	if o != nil {
 		for _, b := range o.Bindings {
-			servedMode := config.ModeDisabled
-			if cl, ok := rc.Classes[b.Name]; ok {
-				switch {
-				case cl.Live:
-					servedMode = config.ModeLive
-				case cl.Shadow:
-					servedMode = config.ModeShadow
-				}
-			}
-			bs := v1alpha1.BindingStatus{Name: b.Name, Mode: b.Mode, ServedMode: servedMode, Accepted: b.Accepted, Reason: b.Reason, Message: truncate(b.Message, maxBindingMessage)}
+			bs := v1alpha1.BindingStatus{Name: b.Name, Mode: b.Mode, ServedMode: modeOf(rc.Classes[b.Name]), Accepted: b.Accepted, Reason: b.Reason, Message: truncate(b.Message, maxBindingMessage)}
 			if b.Served {
 				bs.PolicyGeneration = b.PolicyGeneration
 			}
@@ -372,6 +376,7 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 				refused = append(refused, fmt.Sprintf("%s (%s)", b.Name, b.Reason))
 			}
 			stamp(&bs)
+			keepLive(&bs)
 			st.Classes = append(st.Classes, bs)
 			seenClass[b.Name] = true
 		}
@@ -391,7 +396,26 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			DemotedHash: dem.Hash,
 		}
 		stamp(&bs)
+		keepLive(&bs)
 		st.Classes = append(st.Classes, bs)
+		seenClass[name] = true
+	}
+	if st.Authority == config.ClassAuthorityRepository { // the file's own policies have no binding on the object
+		names := slices.Collect(maps.Keys(rc.Classes))
+		names = append(names, slices.Collect(maps.Keys(lastLive))...) // kept before the file's first read too
+		slices.Sort(names)
+		for _, name := range slices.Compact(names) {
+			if seenClass[name] || len(st.Classes) >= maxClasses {
+				continue
+			}
+			bs := v1alpha1.BindingStatus{Name: name, Mode: modeOf(rc.Classes[name]), ServedMode: modeOf(rc.Classes[name]), Accepted: true}
+			if _, ok := lastLive[name]; ok {
+				bs.Mode = config.ModeLive // served otherwise only while the file is unread or gives no authority
+			}
+			stamp(&bs)
+			keepLive(&bs)
+			st.Classes = append(st.Classes, bs)
+		}
 	}
 	var refusedRoutines []string
 	if o != nil {
@@ -686,6 +710,17 @@ func fileNotes(snap mergepolicy.Snapshot) string {
 		shown = append(shown, fmt.Sprintf("and %d more", more))
 	}
 	return strings.Join(shown, "; ")
+}
+
+// modeOf is the mode a resolved class is served in: disabled when nothing serves.
+func modeOf(cl config.Class) string {
+	switch {
+	case cl.Live:
+		return config.ModeLive
+	case cl.Shadow:
+		return config.ModeShadow
+	}
+	return config.ModeDisabled
 }
 
 func truncate(s string, n int) string {

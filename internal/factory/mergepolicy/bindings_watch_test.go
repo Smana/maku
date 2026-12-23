@@ -113,7 +113,8 @@ func TestExportRefusesALegacyServedRepository(t *testing.T) {
 	}
 }
 
-// boundAuthorityRig is authorityRig with the repository's file binding the factory's policies.
+// boundAuthorityRig is authorityRig with the repository's file binding the factory's policies, and
+// bindingFile's live ones served live before.
 func boundAuthorityRig() (*Watch, *rec, *swapSource) {
 	c, _ := boundCentral()
 	c.Hash = "one"
@@ -124,6 +125,7 @@ func boundAuthorityRig() (*Watch, *rec, *swapSource) {
 	src := &swapSource{c: c}
 	w := &Watch{Cfg: src, Metrics: r, Stale: 15 * time.Minute, Now: func() time.Time { return now }}
 	c.SetClassSource(w.Classes)
+	w.SeedLive("o/r", liveIn(w, bindingFile), nil)
 	return w, r, src
 }
 
@@ -193,6 +195,7 @@ func TestAPolicyRelaxationDemotesALiveBinding(t *testing.T) {
 	w, r, src := boundAuthorityRig()
 	src.c.Policies["paths"] = config.ServedPolicy{Spec: config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}}}, Generation: 1}
 	body := []byte(bindingFile + "  - {name: paths, mode: live}\n")
+	w.SeedLive("o/r", liveIn(w, string(body)), nil)
 	w.Observe(t.Context(), "o/r", body)
 	if s, err := w.Authority("o/r"); err != nil || !s.Classes["paths"].Class.Live {
 		t.Fatalf("%v %+v", err, s.Classes["paths"])
@@ -216,6 +219,32 @@ func TestAPolicyRelaxationDemotesALiveBinding(t *testing.T) {
 	}
 	if want := []string{"paths tightening", "paths relaxation"}; !slices.Equal(r.changes, want) {
 		t.Fatalf("%q", r.changes)
+	}
+}
+
+// The same relaxation published while the factory restarts: the first read is compared with the version
+// last served live, not with the file, which did not change.
+func TestAPolicyRelaxedDuringARestartDemotesALiveBinding(t *testing.T) {
+	body := []byte(bindingFile + "  - {name: paths, mode: live}\n")
+	served := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}}}
+	relaxed := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$", "^b/.+$"}}}
+	for name, tc := range map[string]struct {
+		now  config.PolicySpec
+		live bool
+	}{"unchanged": {served, true}, "relaxed": {relaxed, false}} {
+		t.Run(name, func(t *testing.T) {
+			before, _, src := boundAuthorityRig()
+			src.c.Policies["paths"] = config.ServedPolicy{Spec: served, Generation: 1}
+			lastLive := liveIn(before, string(body))
+			w, _, src := boundAuthorityRig()
+			republish(w, src, "two", "paths", tc.now)
+			w.SeedLive("o/r", lastLive, nil)
+			w.SeedValid(t.Context(), "o/r", body)
+			w.Observe(t.Context(), "o/r", body)
+			if s, err := w.Authority("o/r"); err != nil || s.Classes["paths"].Class.Live != tc.live {
+				t.Fatalf("%v %+v, want live %v", err, s.Classes["paths"], tc.live)
+			}
+		})
 	}
 }
 

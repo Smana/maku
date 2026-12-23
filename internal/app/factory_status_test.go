@@ -3,10 +3,18 @@
 package app
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/runwatch"
 )
 
 type health struct{ checked, healthy bool }
@@ -46,5 +54,66 @@ func TestStatusWithoutAFactoryConnection(t *testing.T) {
 	}
 	if !conns.githubUp(time.Now()) {
 		t.Error("no connection is no outage")
+	}
+}
+
+// quietRecorder is a mergepolicy.Recorder that keeps nothing.
+type quietRecorder struct{}
+
+func (quietRecorder) PolicyLoadError(context.Context, string, string)      {}
+func (quietRecorder) PolicyDivergence(context.Context, string, int)        {}
+func (quietRecorder) ForgetPolicyDivergence(string)                        {}
+func (quietRecorder) PolicyChange(context.Context, string, string, string) {}
+func (quietRecorder) PolicyDemoted(context.Context, string, string, bool)  {}
+
+// A starting factory serves a repository's live line only when Repository.status says that version,
+// or a looser one, was served live, or records the promotion that took it live.
+func TestAStartReadsWhatWasServedLive(t *testing.T) {
+	const file = "factory: aws-0\nmergePolicies: [{name: docs-links, mode: live, maxModifiedLines: 10}]\n"
+	c := &config.Config{Factory: "aws-0", PolicyManagement: config.PolicyManagement{Stage: config.StageManage},
+		Policies:     map[string]config.ServedPolicy{"docs-links": {Spec: config.PolicySpec{MergeClass: config.MergeClass{MaxModifiedLines: 10}}, Generation: 1}},
+		Repositories: []config.Repository{{Name: "o/r", ClassAuthority: config.ClassAuthorityRepository}}}
+	probe := &mergepolicy.Watch{Cfg: c, Metrics: quietRecorder{}}
+	probe.Observe(t.Context(), "o/r", []byte(file))
+	snap, _ := probe.Snapshot("o/r")
+	served := snap.Classes["docs-links"].Class
+	want, err := probe.DigestOf("o/r", []byte(file), "docs-links")
+	if err != nil || !served.Live {
+		t.Fatalf("setup: %v %+v", err, snap)
+	}
+	tighter := served
+	tighter.MaxModifiedLines = 5
+	recognized := []factoryv1.PromotionIntent{{Class: "docs-links", State: factoryv1.PromotionRecognized, Want: want}}
+	row := func(b factoryv1.BindingStatus) []factoryv1.BindingStatus {
+		b.Name = "docs-links"
+		return []factoryv1.BindingStatus{b}
+	}
+	sch, err := factoryScheme(runwatch.DefaultKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		classes    []factoryv1.BindingStatus
+		promotions []factoryv1.PromotionIntent
+		live       bool
+	}{
+		"no status":                         {nil, nil, false},
+		"served live as it is":              {row(factoryv1.BindingStatus{ServedMode: "live", LiveClass: mergepolicy.ClassJSON(served)}), nil, true},
+		"served live, tighter":              {row(factoryv1.BindingStatus{ServedMode: "live", LiveClass: mergepolicy.ClassJSON(tighter)}), nil, false},
+		"a version that does not parse":     {row(factoryv1.BindingStatus{ServedMode: "live", LiveClass: "{"}), nil, false},
+		"a promotion, no row yet":           {nil, recognized, true},
+		"a promotion, since back to shadow": {row(factoryv1.BindingStatus{ServedMode: "shadow"}), recognized, false},
+		"a promotion still open":            {nil, []factoryv1.PromotionIntent{{Class: "docs-links", State: factoryv1.PromotionOpen, Want: want}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &factoryv1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "ns"}, Spec: factoryv1.RepositorySpec{Repository: "O/r"},
+				Status: factoryv1.RepositoryStatus{Classes: tc.classes, Promotions: tc.promotions}}
+			w := &mergepolicy.Watch{Cfg: c, Metrics: quietRecorder{}}
+			seedPolicyWatch(t.Context(), fake.NewClientBuilder().WithScheme(sch).WithObjects(repo).Build(), "ns", w, slog.New(slog.DiscardHandler))
+			w.Observe(t.Context(), "o/r", []byte(file))
+			if s, err := w.Authority("o/r"); err != nil || s.Classes["docs-links"].Class.Live != tc.live {
+				t.Fatalf("%v %+v, want live %v", err, s.Classes["docs-links"], tc.live)
+			}
+		})
 	}
 }

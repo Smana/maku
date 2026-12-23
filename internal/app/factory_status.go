@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/configsource"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/fence"
@@ -53,6 +54,7 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 		if w := watch(); w != nil {
 			in.Snapshot = w.Snapshot
 			in.Demoted = w.Demotions
+			in.LastLive = w.LastLive
 		}
 		if routineState != nil {
 			states, err := routineState.List(ctx)
@@ -79,30 +81,47 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 	}
 }
 
-// seedDemotionsFromRepositories restores persisted demotions from Repository.status.classes[]
-// at startup so a factory restart does not silently lift a relaxation demotion.
-func seedDemotionsFromRepositories(ctx context.Context, r client.Reader, ns string, w *mergepolicy.Watch, log *slog.Logger) {
+// seedPolicyWatch restores, at startup, what each Repository.status says of the policies served
+// live: the demotions, so a restart lifts none, and the version last served live, the only one the
+// first read is served live over. A class with no row at all is proved by the promotion recorded
+// for it: a status written before liveClass existed has none.
+func seedPolicyWatch(ctx context.Context, r client.Reader, ns string, w *mergepolicy.Watch, log *slog.Logger) {
 	if r == nil || w == nil {
 		return
 	}
 	var repos factoryv1.RepositoryList
 	if err := r.List(ctx, &repos, client.InNamespace(ns)); err != nil {
 		if !apimeta.IsNoMatchError(err) && !apierrors.IsNotFound(err) && log != nil {
-			log.Warn("policy watch: repositories not read for demotion restore", "error", err)
+			log.Warn("policy watch: repositories not read, live policies of repository files serve in shadow", "error", err)
 		}
 		return
 	}
 	for i := range repos.Items {
 		repo := &repos.Items[i]
-		demoted := map[string]string{}
+		demoted, promoted := map[string]string{}, map[string]string{}
+		served := map[string]config.Class{}
+		for _, p := range repo.Status.Promotions {
+			if p.State == factoryv1.PromotionRecognized {
+				promoted[p.Class] = p.Want
+			}
+		}
 		for _, c := range repo.Status.Classes {
+			delete(promoted, c.Name) // the row says what is served now, whatever was promoted once
 			if c.DemotedHash != "" {
 				demoted[c.Name] = c.DemotedHash
 			}
+			if c.LiveClass == "" {
+				continue
+			}
+			cl, err := mergepolicy.ParseClass(c.LiveClass)
+			if err != nil {
+				log.Warn("policy watch: the version last served live not read", "repository", repo.Spec.Repository, "class", c.Name, "error", err)
+				continue
+			}
+			served[c.Name] = cl
 		}
-		if len(demoted) > 0 {
-			w.SeedDemotions(ctx, repo.Spec.Repository, demoted)
-		}
+		w.SeedDemotions(ctx, repo.Spec.Repository, demoted)
+		w.SeedLive(repo.Spec.Repository, served, promoted)
 	}
 }
 

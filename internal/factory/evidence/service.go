@@ -73,8 +73,8 @@ type ClassReport struct {
 	Source string `json:"source"`
 	// Mode is the mode served, which a demotion holds below the one written.
 	Mode string `json:"mode"`
-	// Reason says why the served mode is not the one written: relaxed, a merged edit relaxed the
-	// live class, which runs in shadow until a later edit tightens it (D10).
+	// Reason says why the served mode is not the one written: relaxed, no promotion covers the
+	// version the file writes live, which runs in shadow until one does (D10).
 	Reason string `json:"reason,omitempty"`
 	// Evidence is nil while it is being read: the class was never read, or was added since.
 	Evidence *Evidence `json:"evidence,omitempty"`
