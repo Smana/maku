@@ -17,10 +17,11 @@ import (
 )
 
 var (
-	docPath  = regexp.MustCompile(`\bdocs/[\w./-]+\.md\b`)
-	siteLink = regexp.MustCompile(`https://maku\.build/docs/([\w/-]*)(?:#([\w-]+))?`)
-	heading  = regexp.MustCompile(`(?m)^#+ +(.*?)(?: *\{#([\w-]+)\})?$`)
-	notSlug  = regexp.MustCompile(`[^\w\s-]`)
+	docPath   = regexp.MustCompile(`\bdocs/[\w./-]+\.md\b`)
+	siteLink  = regexp.MustCompile(`https://maku\.build/docs/([\w/-]*)(?:#([\w-]+))?`)
+	chartText = regexp.MustCompile(`/charts/[^/]+/(templates|files)/`)
+	heading   = regexp.MustCompile(`(?m)^#+ +(.*?)(?: *\{#([\w-]+)\})?$`)
+	notSlug   = regexp.MustCompile(`[^\w\s-]`)
 )
 
 // Every documentation page a binary's text names exists: a site link's page and anchor, or a file of
@@ -56,7 +57,7 @@ func TestPrintedDocLinksOpen(t *testing.T) {
 	}
 }
 
-// The same for what a chart prints: the messages of its templates and of its values schema.
+// The same for what a chart prints: the messages of its templates, its alerts and its values schema.
 func TestChartDocLinksOpen(t *testing.T) {
 	const root = "../.."
 	files, err := filepath.Glob(filepath.Join(root, "charts/*/values.schema.json"))
@@ -64,7 +65,7 @@ func TestChartDocLinksOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = filepath.WalkDir(filepath.Join(root, "charts"), func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.Contains(filepath.ToSlash(p), "/templates/") {
+		if err == nil && !d.IsDir() && chartText.MatchString(filepath.ToSlash(p)) {
 			files = append(files, p)
 		}
 		return err
@@ -77,7 +78,7 @@ func TestChartDocLinksOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		docLinksOpen(t, root, p, string(raw))
+		docLinksOpen(t, root, p, strings.ReplaceAll(string(raw), "__DOCS__", "https://maku.build/docs")) // the alerts' docsURL
 	}
 }
 

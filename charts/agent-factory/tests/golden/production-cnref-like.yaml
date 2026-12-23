@@ -4559,7 +4559,7 @@ spec:
         - alert: FactoryMergeGateNotRequired
           annotations:
             dashboard: /d/agent-factory?viewPanel=46
-            description: 'The default branch no longer requires maku/merge-gate from the App that posts it, so a merge can bypass the factory''s gate. Restore the rule: docs/factory.md, branch protection for the merge gate.'
+            description: 'The default branch no longer requires maku/merge-gate from the App that posts it, so a merge can bypass the factory''s gate. Restore the rule: https://maku.build/docs/concepts/factory/#branch-protection-for-the-merge-gate.'
             runbook_url: https://maku.build/docs/operate/failures/#factory-alerts
             summary: '{{ $labels.repository }}''s ruleset no longer requires maku/merge-gate'
           expr: min by (repository) (maku_factory_merge_gate_required) == 0
@@ -4731,7 +4731,7 @@ spec:
         - alert: AgentRouterMetricContractBroken
           annotations:
             dashboard: /d/agent-gateway?viewPanel=23
-            description: An agentgateway upgrade renamed a token metric or a token type the factory's meter.query reads. The run meter, the budgets and the run page read zero or misprice until meter.query follows. Compare the gateway's /metrics on :15020 with docs/gateway.md, metering the runs.
+            description: An agentgateway upgrade renamed a token metric or a token type the factory's meter.query reads. The run meter, the budgets and the run page read zero or misprice until meter.query follows. Compare the gateway's /metrics on :15020 with https://maku.build/docs/install/gateway/#metering-the-runs.
             runbook_url: https://maku.build/docs/operate/failures/#gateway-alerts
             summary: The model gateway serves model calls the meter's token contract does not see
           expr: (sum(increase(agentgateway_requests_total{job="model-gateway", namespace="agent-system", status="200", route!~".*/maku-models-[a-z]+-list"}[15m])) > 0 unless sum(increase(agentgateway_gen_ai_client_token_usage_count{job="model-gateway", namespace="agent-system"}[15m])) > 0) or count(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", gen_ai_token_type!~"input|output|input_cache_read|input_cache_write"}) > 0

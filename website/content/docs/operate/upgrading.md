@@ -123,8 +123,8 @@ Not in a tagged release yet. No database migration and no chart value changes.
 In this order:
 
 1. Install the new release's `maku` on the machine you upgrade from.
-2. Run `maku config validate` on your `Factory`, `Repository` and `MergePolicy` manifests, and fix what it refuses: a
-   refused `Factory` stops every repository.
+2. Run `maku config validate --config FILE MANIFEST...`, where FILE is the factory's config file and the manifests are
+   your `Factory`, `Repository` and `MergePolicy` objects. Fix what it refuses: a refused `Factory` stops every repository.
 3. Where Flux delivers a repository (`merge.fluxSource`), set each `live` `semver-patch` binding that has no `proof` to
    `mode: shadow`.
 4. If you wrote the factory's Role yourself, add `list` on `repositories` in the API group `maku.ogenki.io`.
@@ -132,7 +132,9 @@ In this order:
    policy served live (`Repository.status.classes[].liveClass`), its earlier versions, and the result of each stage. Without
    the first, a live policy in a repository's own file serves in shadow after every restart.
 6. Upgrade the broker, `maku-factory` and the harness images together, then each developer's `maku`.
-7. Promote again the policies of a repository's own file that now serve in shadow.
+7. If the factory's config file declares a repository, move it to a `Repository` object. The factory keeps the proof of a
+   live policy only there: without one, the policies of the repository's own file return to shadow at every restart.
+8. Promote again the policies of a repository's own file that now serve in shadow.
 
 ### What changes {#unreleased-changes}
 

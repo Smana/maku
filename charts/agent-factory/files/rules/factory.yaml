@@ -1,5 +1,5 @@
 # The factory's alerts (group maku-factory), ported from ai-native-ref's vmrule-agent-factory.yaml at
-# 1529b3b, plus the three step 3 alerts docs/operations.md stated before any rule shipped them.
+# 1529b3b, plus the three step 3 alerts the operations page stated before any rule shipped them.
 # Placeholders as in rooms.yaml. The factory's leader-only gauges are read with max().
 name: maku-factory
 rules:
@@ -48,7 +48,7 @@ rules:
   # The Repository condition gauge kube-state-metrics' customResourceState emits from
   # status.conditions (valueFrom status): no status label, 1 for True and 0 for False or Unknown.
   # Rendered with monitoring.prometheusRule.kubeStateMetrics; the KSM config is in
-  # docs/observability.md#repository-conditions.
+  # https://maku.build/docs/install/observability/#repository-conditions.
   - alert: AgentFactoryBindingRefused
     expr: max by (namespace, name) (kube_customresource_status_condition{customresource_group="maku.ogenki.io", customresource_kind="Repository", type="BindingsValid"}) == 0
     for: 15m
@@ -238,7 +238,7 @@ rules:
       severity: warning
     annotations:
       summary: "{{ $labels.repository }}'s ruleset no longer requires maku/merge-gate"
-      description: "The default branch no longer requires maku/merge-gate from the App that posts it, so a merge can bypass the factory's gate. Restore the rule: docs/factory.md, branch protection for the merge gate."
+      description: "The default branch no longer requires maku/merge-gate from the App that posts it, so a merge can bypass the factory's gate. Restore the rule: __DOCS__/concepts/factory/#branch-protection-for-the-merge-gate."
       runbook_url: "__DOCS__/operate/failures/#factory-alerts"
       dashboard: "/d/agent-factory?viewPanel=46"
   - alert: AgentFactoryPrivateCodeUnacknowledged
