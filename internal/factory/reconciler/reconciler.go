@@ -1808,6 +1808,9 @@ func (r *Reconciler) price(ctx context.Context, t *v1alpha1.Task) {
 				rec.Unpriced = c.Why
 			}
 		}
+		if rec.Finished != nil && r.Now().Sub(rec.Finished.Time) >= r.settleWindow(r.Cfg.Current()) {
+			rec.JudgeMicroUSD = min(rec.JudgeMicroUSD, rec.CostMicroUSD) // not before: a late reading still raises the cost
+		}
 		sum += rec.CostMicroUSD
 	}
 	t.Status.Usage.CostMicroUSD = sum

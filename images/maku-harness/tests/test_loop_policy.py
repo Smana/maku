@@ -241,6 +241,9 @@ class StateTest(unittest.TestCase):
     def test_wrong_types_in_the_file_start_fresh(self):
         bad = ['{"start": 1}', '{"start": "a", "sent": "2"}', '{"start": "a", "sent": true}',
                '{"start": "a", "committed": 1}', '{"start": "a", "mark": null}', '{"start": "a", "said": 1}',
+               '{"start": "a", "judged": 1}', '{"start": "a", "judged": {"inputTokens": "9"}}',
+               '{"start": "a", "judged": {"inputTokens": -1}}', '{"start": "a", "judged": {"model": 1}}',
+               '{"start": "a", "judged": {"other": 1}}',
                '[1]', '"x"']
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "loop.json")

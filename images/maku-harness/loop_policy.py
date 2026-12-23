@@ -11,7 +11,7 @@ its 500 iterations still bound every run, and an agent that games these rules on
 import json
 import os
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 # The design's defaults (L2, L3). They apply only once AGENT_LOOP switches the policy on (D4).
 DEFAULTS = {"stallSteps": 80, "continuations": 2, "judgeModel": "tier-light"}
@@ -304,6 +304,9 @@ def guard(v: Verdict, offered) -> Verdict:
                    v.evidence)
 
 
+JUDGE_TOKENS = ("inputTokens", "cachedTokens", "outputTokens")  # the counts of room_judge's usage
+
+
 @dataclass
 class State:
     """A run's loop state, kept in /workspace so a suspended run's next pod goes on counting."""
@@ -315,6 +318,7 @@ class State:
     failed: int = 0  # consecutive continuations that ended with no new commit
     mark: str = ""  # the head when the last continuation was sent
     said: str = ""  # the last verdict's not_yet reason, normalized; empty after any other verdict
+    judged: dict = field(default_factory=dict)  # the tokens the judge used so far, reported with each verdict
 
     @classmethod
     def load(cls, path: str, head: str, resumed: bool = False) -> "State":
@@ -326,7 +330,10 @@ class State:
                 state = cls(**json.load(f))
             ok = (isinstance(state.start, str) and isinstance(state.mark, str) and isinstance(state.said, str)
                   and type(state.committed) is bool and type(state.warned) is bool
-                  and all(type(n) is int and n >= 0 for n in (state.sent, state.invalid, state.failed)))
+                  and all(type(n) is int and n >= 0 for n in (state.sent, state.invalid, state.failed))
+                  and isinstance(state.judged, dict) and all(
+                      type(n) is str if k == "model" else k in JUDGE_TOKENS and type(n) is int and n >= 0
+                      for k, n in state.judged.items()))
             if ok:
                 return state
         except (OSError, ValueError, TypeError, RecursionError):

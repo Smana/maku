@@ -108,11 +108,11 @@ func (r *Reconciler) noteJudgeResult(ctx context.Context, cfg *config.Config, t 
 // noteJudgeCosts prices what the harness says the judge used, on the run that posted it: a lost run keeps its own
 // share, and the run that resumed it does not take it. Each report is its run's total so far, so the last one
 // counts, and a retried pass writes the same figure. The price is the model's that answered, else the alias's. With
-// no report or no price, the implement stage keeps the cost.
+// no report, an invalid one or no price, the implement stage keeps the cost. price holds it to the run's cost.
 func noteJudgeCosts(cfg *config.Config, t *v1alpha1.Task, said []judgeMessage) {
 	for _, m := range said {
 		i := slices.IndexFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool { return rec.ID == m.run })
-		if u := m.JudgeUsage; u != nil && i >= 0 {
+		if u := m.JudgeUsage; u != nil && u.Validate() == nil && i >= 0 {
 			t.Status.Runs[i].JudgeMicroUSD, _ = meter.PriceOf(cfg.Meter.Prices,
 				meter.ModelUsage{Input: u.InputTokens, CacheRead: u.CachedTokens, Output: u.OutputTokens}, u.Model, t.Spec.Loop.JudgeModel)
 		}

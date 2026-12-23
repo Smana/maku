@@ -762,3 +762,38 @@ func TestAnUnreadJudgeCostsNothing(t *testing.T) {
 		})
 	}
 }
+
+// A run's judge figure is held to the run's cost once the meter's late readings are in, and not before.
+func TestTheJudgesCostIsWithinItsRun(t *testing.T) {
+	for name, tc := range map[string]struct{ first, last, judge int64 }{
+		"more than the run cost": {5_000, 5_000, 5_000},
+		"a late reading":         {5_000, 400_000, 9_000},
+		"a run nobody metered":   {0, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := costRig(t)
+			g.r.Costs = fakeCosts{rid(0): {MicroUSD: tc.first}}
+			g.log.handoff(rid(0), head1)
+			g.judgeUsed(rid(0), "met", 90_000)
+			g.finish(rid(0), "Succeeded", "agent_finished")
+			if got := g.reconcile(t, "3buqdlot", 2).Status.Runs[0].JudgeMicroUSD; got != 9_000 {
+				t.Fatalf("before the meter settles: %d µ$, want the 9000 its tokens cost", got)
+			}
+			g.r.Costs = fakeCosts{rid(0): {MicroUSD: tc.last}}
+			g.r.Now = func() time.Time { return now.Add(g.r.settleWindow(g.r.Cfg.Current())) }
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if got, line := tk.Status.Runs[0].JudgeMicroUSD, stageRecord(tk, "judge").MicroUSD; got != tc.judge || line != tc.judge {
+				t.Fatalf("once it settled: %d µ$ on the run and %d on the judge's line, want %d", got, line, tc.judge)
+			}
+		})
+	}
+}
+
+// The broker refuses such a report; one that gets past it is not priced.
+func TestAnInvalidJudgeUsageCostsNothing(t *testing.T) {
+	g := costRig(t)
+	g.log.handoff(rid(0), head1)
+	g.judgeUsed(rid(0), "met", -50_000_000)
+	g.finish(rid(0), "Succeeded", "agent_finished")
+	wantCosts(t, g.reconcile(t, "3buqdlot", 2), 0)
+}

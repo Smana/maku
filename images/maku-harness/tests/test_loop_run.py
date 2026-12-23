@@ -509,6 +509,28 @@ class DriveTest(unittest.TestCase):
         self.drive([0, 0], ask, notes=Notes())
         self.assertEqual(posted, [("not_yet", {"inputTokens": 9000}), ("met", {"inputTokens": 18000})])
 
+    def test_a_resumed_run_goes_on_counting_the_judges_tokens(self):
+        # The pod that resumes a suspended run posts under the same run id, and the last total posted is the one charged.
+        posted, path = [], os.path.join(tempfile.mkdtemp(), "loop.json")
+        notes = mock.Mock(judge=lambda kind, reason, evidence, used: posted.append(used["inputTokens"]))
+        tokens = iter([90_000, 20_000])
+
+        def ask(env, model, message, used):
+            agent_run.add_judge_usage(used, {"model": "m", "usage": {"prompt_tokens": next(tokens), "completion_tokens": 1}})
+            return self.answer("not_yet", "lint fails")
+
+        class Suspended(BaseException):
+            pass
+
+        for resumed in (False, True):
+            state = lp.State.load(path, "s", resumed=resumed)
+            with mock.patch("agent_run.poll", return_value=0), mock.patch("agent_run.evidence", return_value=("e", {"diff"})), \
+                    mock.patch("agent_run.ask_judge", side_effect=ask), mock.patch("agent_run.commits_since", return_value=1), \
+                    mock.patch("agent_run.head", return_value="h"), mock.patch("sys.stdout", new=io.StringIO()), \
+                    mock.patch("agent_run.continue_conversation", side_effect=Suspended), self.assertRaises(Suspended):
+                agent_run.drive({}, "cid", Steps(0), POLICY, state, "task", path, notes)
+        self.assertEqual(posted, [90_000, 110_000])
+
     def test_no_verdict_with_a_known_failing_check_is_not_met(self):
         # The run must not end 0 on a failing check just because the judge gave no answer or its round failed.
         offered = lp.Offered(["diff", "check:validate"])

@@ -2291,7 +2291,7 @@ def add_judge_usage(used: dict, reply) -> None:
     if any(type(n) is not int or n < 0 for n in got):
         return
     used["model"] = str(reply.get("model") or "")
-    for key, n in zip(("inputTokens", "cachedTokens", "outputTokens"), got):
+    for key, n in zip(loop_policy.JUDGE_TOKENS, got):
         used[key] = used.get(key, 0) + n
 
 
@@ -2537,7 +2537,6 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
     cfence = "CONTRACT-" + secrets.token_hex(4)  # the contract hold's ids, likewise
     ffence = "CHECKS-FIX-" + secrets.token_hex(4)  # the sandbox checks fix round's tails, likewise
     checked_head, checks_fixed, fix_before, saved_res = None, False, None, None
-    judged = {}  # the tokens the judge used so far in this run, reported with each verdict
     while True:
         try:
             code = poll(cid, on_tick=tick)
@@ -2591,7 +2590,8 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
             message, offered = evidence(env, task)
             failing = getattr(offered, "failing", ())
             while True:
-                answer = ask_judge(env, policy.judge_model, message, judged)
+                answer = ask_judge(env, policy.judge_model, message, state.judged)
+                save_state(state, path)  # a resumed run reports its judge's total from here
                 if answer is None:
                     if failing:
                         return 1, "not_met", NO_VERDICT_FAILING % ", ".join(failing)
@@ -2624,7 +2624,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                 message, offered = rebuilt
                 failing = getattr(offered, "failing", ())
             if notes is not None and v.kind != "invalid":
-                notes.judge(v.kind, v.reason, v.evidence, judged)
+                notes.judge(v.kind, v.reason, v.evidence, state.judged)
             print("agent-run judge %d: %s by %s, evidence %s: %s" % (rounds, v.kind, answer[1] or "?", ",".join(v.evidence) or "-",
                                                                    _short(v.reason, 300)), flush=True)
             no_change_ok = (state.sent >= 1 and not state.committed and not new_commit and clean_no_change(env))
