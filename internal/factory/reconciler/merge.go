@@ -582,6 +582,12 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	}
 	r.recordVersion(cfg, t, p, class, &d.Rows)
 	details := narrate.DecisionDetails(d.Rows, classes)
+	if missing := missingStagesOf(t, d, class, classes, head); missing != "" {
+		if details != "" {
+			details += "; "
+		}
+		details += missing
+	}
 	if d.Detail != "" {
 		label := "Paused: " + d.Detail
 		if d.Reason == "approval_stale" {

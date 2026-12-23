@@ -336,8 +336,8 @@ func (r *Reconciler) applyLatePlanRequires(ctx context.Context, cfg *config.Conf
 }
 
 // applyLateDiffRequires evaluates class requirements against the PR diff after the first push
-// (Task E1/E7). Stages that follow implementation (review, judge) are added in place; stages that
-// precede it (plan, tests) are recorded unmet without requeueing so the merge gate hands off to a
+// (Task E1/E7). A review, which follows implementation, is added in place. The stages that precede it (plan,
+// tests) or run inside it (judge) are recorded unmet without requeueing, so the merge gate hands off to a
 // maintainer.
 func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
 	rc := r.repo(cfg, t)
@@ -397,30 +397,27 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 		key, msg string
 	}
 	var notes []roomNote
+	unmet := func(class, stage, why string) {
+		if cr := ensureRequires(t.Status.Profile); cr != nil {
+			if cr.By == "" {
+				cr.By = class
+			}
+			cr.Unmet = appendUnique(cr.Unmet, stage)
+		}
+		key := fmt.Sprintf("required-stage-unmet-%s-%s", class, stage)
+		body := fmt.Sprintf("Maku task `%s`: class `%s` requires `%s` for files changed in the diff; %s (`%s`).",
+			t.Name, class, stage, why, reasonRequiredStageMissing)
+		narrateLater(t, narrate.Event{Key: key, Class: narrate.ClassChanged, Body: body})
+		notes = append(notes, roomNote{key: key, msg: body})
+	}
 	for _, class := range classes {
 		reqs := cfg.RequiredStagesFor(rc, class)
 		var added []string
 		for _, req := range reqs {
 			switch req {
 			case "plan":
-				if t.Status.Scope == nil && t.Spec.Scope == nil {
-					if cr := ensureRequires(t.Status.Profile); cr != nil {
-						if cr.By == "" {
-							cr.By = class
-						}
-						cr.Unmet = appendUnique(cr.Unmet, "plan")
-					}
-					body := fmt.Sprintf("Maku task `%s`: class `%s` requires `plan` for files changed in the diff; `plan` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer (`%s`).",
-						t.Name, class, reasonRequiredStageMissing)
-					narrateLater(t, narrate.Event{
-						Key:   fmt.Sprintf("required-stage-unmet-%s-plan", class),
-						Class: narrate.ClassChanged,
-						Body:  body,
-					})
-					notes = append(notes, roomNote{
-						key: fmt.Sprintf("required-stage-unmet-%s-plan", class),
-						msg: body,
-					})
+				if stageRecord(t, "plan").Result != ResultPassed {
+					unmet(class, req, "`plan` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer")
 				}
 			case "review":
 				if !slices.Contains(cfg.Templates[t.Spec.Template].Roles, "reviewer") {
@@ -429,40 +426,14 @@ func (r *Reconciler) applyLateDiffRequires(ctx context.Context, cfg *config.Conf
 					added = append(added, "review")
 				}
 			case "judge":
-				if t.Spec.Loop == nil {
-					t.Spec.Loop = &v1alpha1.Loop{
-						StallSteps:    config.DefaultStallSteps,
-						Continuations: config.DefaultContinuations,
-						JudgeModel:    config.DefaultJudge,
-					}
-					specChanged = true
-					added = append(added, "judge")
-				} else if t.Spec.Loop.JudgeModel == "" {
-					t.Spec.Loop.JudgeModel = config.DefaultJudge
-					specChanged = true
-					added = append(added, "judge")
+				if t.Spec.Loop == nil || t.Spec.Loop.JudgeModel == "" {
+					unmet(class, req, "`judge` runs inside the implementer's run, so it will not run now, and a maintainer decides")
 				}
 			case "tests":
 				if t.Spec.DataClass != "public" || ranTester(t) || t.Status.Contract != nil {
 					continue
 				}
-				if cr := ensureRequires(t.Status.Profile); cr != nil {
-					if cr.By == "" {
-						cr.By = class
-					}
-					cr.Unmet = appendUnique(cr.Unmet, "tests")
-				}
-				body := fmt.Sprintf("Maku task `%s`: class `%s` requires `tests` for files changed in the diff; `tests` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer (`%s`).",
-					t.Name, class, reasonRequiredStageMissing)
-				narrateLater(t, narrate.Event{
-					Key:   fmt.Sprintf("required-stage-unmet-%s-tests", class),
-					Class: narrate.ClassChanged,
-					Body:  body,
-				})
-				notes = append(notes, roomNote{
-					key: fmt.Sprintf("required-stage-unmet-%s-tests", class),
-					msg: body,
-				})
+				unmet(class, req, "`tests` precedes implementation so it will not run retroactively, and the merge gate will hand off to a maintainer")
 			}
 		}
 		if len(added) > 0 {
@@ -523,34 +494,57 @@ func requiresAgreement(triageStages, diffStages []string) (result string, ok boo
 	return "agree", true
 }
 
-// missingRequiredStage reports reasonRequiredStageMissing when a stage declared in cl.Requires (or
-// recorded as unmet on t.Status.Profile.Requires.Unmet) did not run on the task (WR6, E7).
-func missingRequiredStage(in ArmInputs, cfg *config.Config, cl config.Class) string {
-	if in.Task == nil {
+// missingRequiredStage reports reasonRequiredStageMissing when a stage cl.Requires has no passing record on the
+// head, or a stage was recorded unmet (WR6, E7). It reads status.stages and nothing else: a scope, a configured
+// judge or a contract says that a stage was set up, not how it ended.
+func missingRequiredStage(in ArmInputs, _ *config.Config, cl config.Class) string {
+	if in.Task == nil || len(missingStages(in.Task, cl.Requires, in.PR.HeadSHA)) == 0 {
 		return ""
 	}
-	if p := in.Task.Status.Profile; p != nil && p.Requires != nil && len(p.Requires.Unmet) > 0 {
-		return reasonRequiredStageMissing
+	return reasonRequiredStageMissing
+}
+
+// missingStages says what is recorded for each stage of requires that does not count on head, and for each stage
+// recorded unmet.
+func missingStages(t *v1alpha1.Task, requires []string, head string) []string {
+	var unmet, out []string
+	if p := t.Status.Profile; p != nil && p.Requires != nil {
+		unmet = p.Requires.Unmet
 	}
-	for _, req := range cl.Requires {
-		switch req {
-		case "plan":
-			if p := in.Task.Status.Plan; (p != nil && p.State == PlanSkipped) || (in.Task.Status.Scope == nil && in.Task.Spec.Scope == nil) {
-				return reasonRequiredStageMissing
-			}
-		case "tests":
-			if in.Task.Status.Contract == nil {
-				return reasonRequiredStageMissing
-			}
-		case "review":
-			if !slices.Contains(cfg.Templates[in.Task.Spec.Template].Roles, "reviewer") || in.Task.Status.Verdict != "approve" {
-				return reasonRequiredStageMissing
-			}
-		case "judge":
-			if in.Task.Spec.Loop == nil || in.Task.Spec.Loop.JudgeModel == "" {
-				return reasonRequiredStageMissing
-			}
+	for _, stage := range appendUnique(slices.Clone(requires), unmet...) {
+		rec := stageRecord(t, stage)
+		// A plan has no head, and the contract's own gate row checks its commit against the head.
+		bound := stage == "judge" || stage == "review"
+		switch {
+		case rec.Result == ResultFailed:
+			out = append(out, "`"+stage+"` failed")
+		case rec.Result == ResultSkipped:
+			out = append(out, "`"+stage+"` was skipped")
+		case slices.Contains(unmet, stage):
+			out = append(out, "`"+stage+"` did not run")
+		case rec.Result == "" || bound && rec.Commit == "":
+			out = append(out, "`"+stage+"` has no recorded result")
+		case bound && rec.Commit != head:
+			out = append(out, fmt.Sprintf("`%s` passed on `%.7s`, not on this commit", stage, rec.Commit))
 		}
 	}
-	return ""
+	return out
+}
+
+// missingStagesOf is missingStages for every policy that decision d refused for its stages, "" when none was.
+func missingStagesOf(t *v1alpha1.Task, d ArmDecision, class string, classes map[string]config.Class, head string) string {
+	var requires []string
+	refused := d.Reason == reasonRequiredStageMissing
+	if refused {
+		requires = appendUnique(requires, classes[class].Requires...)
+	}
+	for _, c := range strings.Split(d.Rows.Considered, ",") {
+		if name, reason, _ := strings.Cut(c, ":"); reason == reasonRequiredStageMissing {
+			refused, requires = true, appendUnique(requires, classes[name].Requires...)
+		}
+	}
+	if !refused {
+		return ""
+	}
+	return "Required stages: " + strings.Join(missingStages(t, requires, head), ", ")
 }

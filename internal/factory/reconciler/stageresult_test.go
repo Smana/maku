@@ -3,6 +3,9 @@
 package reconciler
 
 import (
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/narrate"
 )
 
 // wantResult fails unless stage's record says result, by run, about commit.
@@ -182,5 +186,118 @@ func TestAPartsPlanHasPassed(t *testing.T) {
 	}
 	if parts == 0 {
 		t.Fatal("no part was opened")
+	}
+}
+
+// infraGate is the gate's inputs for tk's open pull request on head1, which changes infrastructure/app.yaml: every
+// condition holds but the stages its live class requires.
+func infraGate(c *config.Config, tk *v1alpha1.Task) ArmInputs {
+	return ArmInputs{Cfg: c, Task: tk, ReportedHead: head1, Verifiers: verifiers(tk), DiffRead: true,
+		Stats: []forge.FileStat{{Path: "infrastructure/app.yaml", Additions: 2}},
+		PR: forge.PR{Number: 12, BaseRef: "main", HeadSHA: head1, Author: c.AgentsLogin,
+			HeadMessage: "update\n\nAgent-Run: " + rid(0)},
+		Checks: forge.Checks{Runs: []forge.Check{
+			{Name: "Pre-commit checks", App: forge.ActionsApp, State: "SUCCESS", Conclusion: "SUCCESS"},
+			{Name: "Kubernetes validation", App: forge.ActionsApp, State: "SUCCESS", Conclusion: "SUCCESS"}},
+			Statuses: []forge.Status{{Context: "policy-bot: main", State: "SUCCESS", Creator: "ogenki-merge-gate[bot]"}}}}
+}
+
+// The gate counts a required stage by its record and nothing else: not a scope, not a configured judge.
+func TestARequiredStageCountsOnlyWhenItPassed(t *testing.T) {
+	scope := func(state string) func(*v1alpha1.Task) {
+		return func(tk *v1alpha1.Task) { tk.Status.Scope = &v1alpha1.ScopeStatus{State: state, Seq: 3} }
+	}
+	record := func(result, commit string) func(*v1alpha1.Task, string) {
+		return func(tk *v1alpha1.Task, stage string) {
+			tk.Status.Stages = []v1alpha1.StageRecord{{Stage: stage, Result: result, Run: rid(0), Commit: commit}}
+		}
+	}
+	configured := func(tk *v1alpha1.Task) {
+		tk.Spec.Loop = &v1alpha1.Loop{StallSteps: 80, JudgeModel: config.DefaultJudge}
+	}
+	for name, tc := range map[string]struct {
+		stage string
+		edit  func(*v1alpha1.Task)
+		with  func(*v1alpha1.Task, string)
+		arms  bool
+		says  string // in the hand-off
+	}{
+		"plan: a failed scope":           {"plan", scope("failed"), record(ResultFailed, ""), false, "`plan` failed"},
+		"plan: a missing scope":          {"plan", scope("missing"), record(ResultFailed, ""), false, "`plan` failed"},
+		"plan: an assumed scope":         {"plan", scope("assumed"), record(ResultFailed, ""), false, "`plan` failed"},
+		"plan: in flight at the upgrade": {"plan", scope("ready"), nil, false, "`plan` has no recorded result"},
+		"plan: skipped":                  {"plan", scope("missing"), record(ResultSkipped, ""), false, "`plan` was skipped"},
+		"plan: approved":                 {"plan", scope("ready"), record(ResultPassed, ""), true, ""},
+		"judge: configured, no verdict":  {"judge", configured, record(ResultSkipped, ""), false, "`judge` was skipped"},
+		"judge: configured, no record":   {"judge", configured, nil, false, "`judge` has no recorded result"},
+		"judge: not met":                 {"judge", configured, record(ResultFailed, head1), false, "`judge` failed"},
+		"judge: another commit":          {"judge", configured, record(ResultPassed, head2), false, "`judge` passed on `" + head2[:7] + "`, not on this commit"},
+		"judge: no reported commit":      {"judge", configured, record(ResultPassed, ""), false, "`judge` has no recorded result"},
+		"judge: met on the head":         {"judge", configured, record(ResultPassed, head1), true, ""},
+		"review: another commit":         {"review", nil, record(ResultPassed, head2), false, "`review` passed on `" + head2[:7] + "`, not on this commit"},
+		"review: approved":               {"review", nil, record(ResultPassed, head1), true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tk := issueTask("3buqdlot", 7, "# Change infra\n\n## Acceptance check\n`task check` passes.")
+			g := shippedRig(t, tk)
+			c := g.r.Cfg.Current()
+			c.Repositories[0].Classes["infra"] = config.Class{Live: true, AllowedFiles: []string{`^infrastructure/.*$`}, Requires: []string{tc.stage}}
+			tk = g.reconcile(t, tk.Name, 3)
+			tk.Status.Verdict, tk.Status.PullRequest = "approve", &v1alpha1.PullRequestRef{Number: 12, HeadSHA: head1}
+			tk.Status.Runs = append(tk.Status.Runs, v1alpha1.RunRecord{ID: rid(1), Role: "reviewer", Verdict: "approve", HeadSHA: head1})
+			tk.Status.Stages = nil
+			if tc.edit != nil {
+				tc.edit(tk)
+			}
+			if tc.with != nil {
+				tc.with(tk, tc.stage)
+			}
+			d := DecideArm(infraGate(c, tk))
+			if arms := d.Verdict == "arm"; arms != tc.arms {
+				t.Fatalf("%s %q (considered %s), want armed %v", d.Verdict, d.Reason, d.Rows.Considered, tc.arms)
+			}
+			if tc.arms {
+				return
+			}
+			if !strings.Contains(d.Rows.Considered, "infra:"+reasonRequiredStageMissing) {
+				t.Fatalf("considered %q, want infra refused for its stage", d.Rows.Considered)
+			}
+			ev := g.r.withRecord(c, narrate.WaitingForHuman(tk, d.Reason), tk, d, head1)
+			if !strings.Contains(ev.Body, tc.says) || !strings.Contains(tk.Status.PullRequest.Decision, tc.says) {
+				t.Fatalf("the hand-off does not say %q:\n%s", tc.says, ev.Body)
+			}
+		})
+	}
+}
+
+// A judge runs inside the implementer's run: one the diff requires afterwards cannot run, so a maintainer decides.
+func TestAJudgeRequiredByTheDiffGoesToAMaintainer(t *testing.T) {
+	tk := issueTask("3buqdlot", 7, "# Change infra\n\n## Acceptance check\n`task check` passes.")
+	g := shippedRig(t, tk)
+	c := g.r.Cfg.Current()
+	c.Repositories[0].Classes["infra"] = config.Class{Live: true, AllowedFiles: []string{`^infrastructure/.*$`}, Requires: []string{"judge"}}
+	g.reconcile(t, tk.Name, 3)
+	g.f.SetBranch("agent/3buqdlot", 12)
+	g.f.SetPR(pr12At(head1))
+	g.f.SetFileStats(forge.FileStat{Path: "infrastructure/app.yaml", Additions: 2})
+	g.finish(rid(0), "Succeeded", "agent_finished")
+	g.reconcile(t, "3buqdlot", 2)
+	g.log.verdict(rid(1), "approve", head1, "ok")
+	g.finish(rid(1), "Succeeded", "agent_finished")
+	tk = g.reconcile(t, "3buqdlot", 1)
+
+	if req := tk.Status.Profile.Requires; req == nil || !slices.Contains(req.Unmet, "judge") || tk.Spec.Loop != nil && tk.Spec.Loop.JudgeModel != "" {
+		t.Fatalf("requires %+v, loop %+v: want the judge unmet, and none configured", req, tk.Spec.Loop)
+	}
+	said := strings.Join(append(slices.Collect(maps.Values(g.log.states)), eventCommentBodies(g.f, 7)...), "\n")
+	if strings.Contains(said, "running judge") || !strings.Contains(said, "`judge` runs inside the implementer's run, so it will not run now, and a maintainer decides") {
+		t.Fatalf("the room and the issue say:\n%s", said)
+	}
+	d := DecideArm(infraGate(c, tk))
+	if d.Verdict != "human" || d.Reason != reasonRequiredStageMissing {
+		t.Fatalf("%s %q, want a maintainer", d.Verdict, d.Reason)
+	}
+	if ev := g.r.withRecord(c, narrate.WaitingForHuman(tk, d.Reason), tk, d, head1); !strings.Contains(ev.Body, "Required stages: `judge` did not run") {
+		t.Fatalf("the hand-off:\n%s", ev.Body)
 	}
 }
