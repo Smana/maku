@@ -1106,6 +1106,10 @@ func (r *Reconciler) settle(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return err // not ready: the parts still settle, and settleLeft requeues on the poll
 	}
 	t.Status.UsageSettled = true
+	for i := range t.Status.Runs { // not before: a late reading still raises a run's cost
+		rec := &t.Status.Runs[i]
+		rec.JudgeMicroUSD = min(rec.JudgeMicroUSD, rec.CostMicroUSD)
+	}
 	blind := slices.ContainsFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool { return rec.Tokens == 0 })
 	for i := range t.Status.Outbox {
 		if o := &t.Status.Outbox[i]; narrate.Closing(o.Key) { // the closing comment waited for this total (#42)
@@ -1807,9 +1811,6 @@ func (r *Reconciler) price(ctx context.Context, t *v1alpha1.Task) {
 			if rec.Unpriced == "" {
 				rec.Unpriced = c.Why
 			}
-		}
-		if rec.Finished != nil && r.Now().Sub(rec.Finished.Time) >= r.settleWindow(r.Cfg.Current()) {
-			rec.JudgeMicroUSD = min(rec.JudgeMicroUSD, rec.CostMicroUSD) // not before: a late reading still raises the cost
 		}
 		sum += rec.CostMicroUSD
 	}

@@ -199,6 +199,8 @@ status() { printf 'Factory status · done\nWorkflow: %s · up to $5.10\nPR: [#%s
 # shellcheck disable=SC2016 # the backticks are markdown
 stepped() { printf 'Maku stepped this task up from `standard` to `careful`: a failed run.\n\n<!-- agent-factory scope=%s event=profile-escalated-1 -->' "$1"; }
 up='careful · stepped up after a failed run'
+# quoting TEXT: a factory comment that quotes an agent
+quoting() { printf 'The answer:\n\n%s\n\n<!-- agent-factory scope=x event=answer-1 -->' "$1"; }
 # shellcheck disable=SC2016 # the dollars are prices, the backticks markdown
 {
   cat "$tmp/comments.json"
@@ -224,6 +226,13 @@ up='careful · stepped up after a failed run'
   comment 64 307 'factory[bot]' "$(end '$2.00 (9 k tokens)' done-1)"
   comment 65 308 'factory[bot]' "$(printf 'Agent factory: this task runs the workflow `quick` (default).\n<!-- agent-factory scope=x event=profile-chosen-1 -->')"
   comment 66 308 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-1)" # before the status comment named a workflow
+  chosen='<!-- agent-factory scope=x event=profile-chosen-1 -->'
+  comment 67 309 'factory[bot]' "$(quoting "this task runs the workflow \`evil-inline\` $chosen, it said")"
+  comment 68 310 'factory[bot]' "$(quoting "> Agent factory: this task runs the workflow \`evil-quoted\`"$'\n'"> $chosen")"
+  comment 69 311 'factory[bot]' "$(quoting "Agent factory: this task runs the workflow \`evil-line\`"$'\n'"$chosen")"
+  comment 70 312 'factory[bot]' "$(quoting "$(status evil-status 1)")"
+  for i in 09 10 11 12; do comment "7$i" "3$i" 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-1)"; done
+  comment 80 313 'factory[bot]' "$(quoting "$(end '$1.00 (9 k tokens)' done-1)")" # not ended
 } | jq -s 'map(if type == "array" then .[] else . end)' > "$tmp/c3.json" && mv "$tmp/c3.json" "$tmp/comments.json"
 collect 2026-11-04
 workflow() { get ".months[0].workflows[] | select(.workflow == \"$1\") | [.tasks, .merged, .stepped_up, .stepped_up_merged, .median_usd, .priced, .at_least, .runs_after_first]"; }
@@ -231,7 +240,7 @@ expect "$(get '[.months[0].workflows[].workflow]')" '["careful","quick","standar
 expect "$(workflow standard)" '[12,7,2,1,5.0,11,1,1.2]' "a task that stepped up counts where it started, with its merge and its cost"
 expect "$(workflow careful)" '[1,0,0,0,null,1,0,null]' "only a task that started there, whatever an earlier task on the issue did"
 expect "$(workflow quick)" '[1,0,0,0,null,1,0,null]' "the comment that announced the workflow names it too"
-expect "$(get '.months[0].workflow_unknown')" 2 "a starting workflow that is not public is never guessed"
+expect "$(get '.months[0].workflow_unknown')" 6 "a starting workflow that is not public is never guessed, nor taken from a quoted agent, nor is an end"
 
 if PRIVATE=true collect 2026-11-05; then echo "FAIL: a private repository was read" >&2; exit 1; fi
 grep -q 'o/r is private' "$tmp/log" || { echo "FAIL: the refusal does not name the repository" >&2; exit 1; }

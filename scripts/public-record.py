@@ -21,13 +21,14 @@ import statistics
 import subprocess
 import sys
 
-# The factory writes each marker on a line of its own: one inside a line is text the comment quotes.
-END = re.compile(r"^<!-- agent-factory scope=[^ ]* event=end-([a-z_]+)(?:-(\d+))?", re.M)  # the phase, then how many runs the task started
-STATUS = "<!-- agent-factory issue-status -->"
+# A comment can quote an agent, so each of these reads the factory's own marker only: the comment's last line.
+END = re.compile(r"^<!-- agent-factory scope=(?P<task>\S+) event=end-(?P<phase>[a-z_]+)(?:-(?P<runs>\d+))?\b[^\n]*-->\s*\Z", re.M)
+STATUS = re.compile(r"\AFactory status · .*^<!-- agent-factory issue-status -->(?:\n<!-- agent-factory issue-status-owner [^\n]*-->)?\s*\Z",
+                    re.M | re.S)
 WORKFLOW = re.compile(r"^Workflow: ([a-z0-9-]+)( · stepped up after)?", re.M)  # the one the task runs now
 # The comments that name the workflow a task started in: the one that chose it, or the step-up out of it.
-STARTED = re.compile(r"(?:this task runs the workflow|stepped this task up from) `([a-z0-9-]+)`")
-SCOPE = re.compile(r"<!-- agent-factory scope=\S+ ")  # one task: an issue can have had several
+STARTED = re.compile(r"\A(?:Agent factory: this task runs the workflow|Maku stepped this task up from) `([a-z0-9-]+)`.*"
+                     r"^<!-- agent-factory scope=(\S+) event=profile-(?:chosen|escalated)-\d+ -->\s*\Z", re.M | re.S)
 PULL = re.compile(r"^PR: \[?#(\d+)", re.M)
 MIN_TASKS = 10  # a median needs as many priced tasks, an average of runs as many tasks
 SPENT = re.compile(r"^Spent: (at least )?\$([0-9]+(?:\.[0-9]+)?) \(", re.M)
@@ -225,14 +226,15 @@ def summarise(repo, pulls, by_number, people, src):
         closing = [b for b in bodies if END.search(b)]
         if n in prs or not closing:
             continue
-        body, spent = closing[-1], SPENT.search(closing[-1])
-        status = next((b for b in reversed(bodies) if STATUS in b), "")
-        now, pull, scope = WORKFLOW.search(status), PULL.search(status), SCOPE.search(body)
-        started = next((m[1] for b in bodies if scope and scope[0] in b and (m := STARTED.search(b))), None)
+        end, spent = END.search(closing[-1]), SPENT.search(closing[-1])
+        status = next((b for b in reversed(bodies) if STATUS.search(b)), "")
+        now, pull = WORKFLOW.search(status), PULL.search(status)
+        # An issue can have had several tasks: only this one's comments say where it started.
+        started = next((m[1] for b in bodies if (m := STARTED.search(b)) and m[2] == end["task"]), None)
         stepped = bool(now and now[2])
         pr = prs.get(int(pull[1])) if pull else None
-        ends.append({"done": END.search(body)[1] == "done", "usd": float(spent[2]) if spent else None,
-                     "floor": bool(spent and spent[1]), "runs": int(END.search(body)[2] or 0),
+        ends.append({"done": end["phase"] == "done", "usd": float(spent[2]) if spent else None,
+                     "floor": bool(spent and spent[1]), "runs": int(end["runs"] or 0),
                      "stepped": stepped,
                      "workflow": started or (now[1] if now and not stepped else None), "merged": bool(pr and pr["merged_at"])})
     return {
