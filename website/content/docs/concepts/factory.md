@@ -319,6 +319,7 @@ when only those are left, the next decision is a new comment.
 Anyone with write access can edit the factory's comments. So each counts as the factory last wrote it, whoever
 edited it since, a maintainer included. When GitHub no longer has that text, `history_unread` blocks the
 promotion of every policy that reads the pull request, and the decision timeline links the comment.
+Text that somebody writes into one never stops the factory from asking a person.
 
 **The decision record.** Every non-wait decision the gate's rows reach (arm, shadow, human,
 escalate, and an adopted task's `ci_red` or `ci_cancelled`) also appends one hidden line to its

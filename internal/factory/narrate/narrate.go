@@ -93,7 +93,7 @@ func Marker(scope, key string) string {
 }
 
 // PostOnce posts e on issue or PR number unless one of its recent comments (the forge's last 50)
-// by the factory already carries e's marker. A merge has one monitor verdict: for one, any comment
+// by the factory already carries e's marker, as the factory last wrote it (Wrote). A merge has one monitor verdict: for one, any comment
 // with a verdict on that merge counts, whatever its scope and value, so a live watch and a recovery
 // never both post. An adopted hand-off posted before its key named the head is the old marker
 // beside the record of that head, and counts too. A merge decision is written over the newest
@@ -116,11 +116,13 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 	byHead = byHead && strings.HasPrefix(base, "human-")
 	posted := func(cs []forge.Comment) bool {
 		return slices.ContainsFunc(cs, func(c forge.Comment) bool {
-			return strings.EqualFold(c.Author, n.Login) && (strings.Contains(c.Body, find) ||
-				byHead && slices.ContainsFunc(decision.Entries(c.Body), func(d decision.Entry) bool {
-					judged, _, _ := recordOf(d.Records[0])
-					return d.Event == Marker(scope, base) && judged == head
-				}))
+			return n.Wrote(ctx, c, func(body string) bool {
+				return strings.Contains(body, find) ||
+					byHead && slices.ContainsFunc(decision.Entries(body), func(d decision.Entry) bool {
+						judged, _, _ := recordOf(d.Records[0])
+						return d.Event == Marker(scope, base) && judged == head
+					})
+			})
 		})
 	}
 	if posted(cs) {

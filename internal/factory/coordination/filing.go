@@ -167,8 +167,9 @@ func (s *Service) repost(ctx context.Context, cfg *config.Config, f IssueForge, 
 	if err != nil {
 		return fmt.Errorf("%w: comments: %w", ErrAccessUnverified, err)
 	}
+	n := narrate.Narrator{Forge: f, Login: cfg.FactoryLogin}
 	for _, c := range cs {
-		if forge.SameLogin(c.Author, cfg.FactoryLogin) && strings.HasPrefix(c.Body, marker) {
+		if n.Wrote(ctx, c, func(body string) bool { return strings.HasPrefix(body, marker) }) {
 			return nil
 		}
 	}

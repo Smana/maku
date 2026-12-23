@@ -138,10 +138,10 @@ def settle_comments(own, src):
     can write can edit one. Returns the numbers of the issues and pull requests with one that cannot be read; its text
     is then empty. Only a comment edited by somebody else has its edits read."""
     factory, unread = src["factory"].lower(), set()
-    edited = [c for c in own if c.get("updated_at", c["created_at"]) > c["created_at"]]
-    editors = graphql_nodes([c["node_id"] for c in edited], EDITOR)
+    # REST names no editor, and its times miss an edit in the second of the post.
+    editors = graphql_nodes([c["node_id"] for c in own], EDITOR)
     others = []
-    for c in edited:
+    for c in own:
         last = editors[c["node_id"]]
         if last is None or last["lastEditedAt"] and login(last["editor"]) != factory:
             others.append(c)

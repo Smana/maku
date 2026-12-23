@@ -849,6 +849,25 @@ func TestNoStaleCloseBeforeItsReminder(t *testing.T) {
 	}
 }
 
+// Nor does its marker written into an older comment of the factory: the reminder is still posted, and its
+// notice runs from there.
+func TestAPlantedReminderDoesNotShortenTheNotice(t *testing.T) {
+	g := newRig(t, staleTask(15*24*time.Hour))
+	g.f.SetPR(pr12())
+	since := now.Add(-15 * 24 * time.Hour)
+	g.f.SetComments(7, forge.Comment{ID: 900, NodeID: "IC_900", Author: g.r.Cfg.Current().FactoryLogin, Body: "x", At: since})
+	key := narrate.Reminder(staleTask(15*24*time.Hour), nil, since, false).Key
+	if err := g.f.EditCommentAs("mallory", 900, narrate.Marker("3buqdlot", key)); err != nil {
+		t.Fatal(err)
+	}
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || g.f.Closed(12) {
+		t.Fatalf("closed without a reminder: %s", tk.Status.Phase)
+	}
+	if got := eventCommentBodies(g.f, 7); len(got) != 2 {
+		t.Fatalf("%d comments: %q", len(got), got)
+	}
+}
+
 // The reminder's age is read from the factory's own comment: anyone can post its marker, the key
 // being guessable, and an older forged copy must not shorten the notice.
 func TestAForgedReminderDoesNotShortenTheNotice(t *testing.T) {

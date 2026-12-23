@@ -39,7 +39,11 @@ func (f *unreliable) RecentComments(ctx context.Context, n int) ([]forge.Comment
 	if f.r.IntN(8) == 0 {
 		return nil, errGitHub
 	}
-	return f.Fake.RecentComments(ctx, n)
+	cs, err := f.Fake.RecentComments(ctx, n)
+	for i := range cs {
+		cs[i].Edited = cs[i].Edited && f.r.IntN(4) != 0 // an edit within the comment's second
+	}
+	return cs, err
 }
 
 func (f *unreliable) write(do func() error) error {
@@ -105,7 +109,7 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 				Body: e.Body + "\n\n" + narrate.Marker(task.Name, e.Key)})
 			if cs := oldestFirst(t, fake); len(cs) > 0 && r.IntN(12) == 0 { // someone forges a record, or takes some out
 				if c := cs[r.IntN(len(cs))]; c.Author == theFactory {
-					if err := fake.EditCommentAs("mallory", c.ID, []string{"x", e.Body}[r.IntN(2)]); err != nil {
+					if err := fake.EditCommentAs("mallory", c.ID, []string{"x", e.Body, c.Body + "\n" + narrate.Marker(task.Name, e.Key)}[r.IntN(3)]); err != nil {
 						t.Fatal(err)
 					}
 					forged++

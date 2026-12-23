@@ -547,5 +547,12 @@
       {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "someone"}]}], "requests": [{"at": "2026-10-05T09:20:00Z", "head": "a1", "by": "maintainer"}]}
     ],
     "want": {"wrong": 1}
+  },
+  {
+    "name": "someone edits the factory's comment within the second it was posted",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "human:file_protected", "texts": [{"at": "2026-10-05T09:00:00Z", "by": "someone", "head": "a1", "decision": "shadow:shadow_would_arm"}]}]}
+    ],
+    "want": {}
   }
 ]

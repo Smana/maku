@@ -1658,34 +1658,34 @@ func (e evidenceSource) DefaultBranch(ctx context.Context) (string, error) {
 
 type timelineForge interface {
 	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
-	CommentEditor(ctx context.Context, node string) (login string, at time.Time, err error)
+	Record(ctx context.Context, number int) (evidence.PR, error)
 	CommentVersions(ctx context.Context, node string) ([]evidence.BodyVersion, error)
 }
 
 // commentReader is a pull request's 50 newest comments as the decision timeline reads them, the factory's
-// as it last wrote them. An editor that cannot be read is somebody else.
+// as it last wrote them. The texts and their editors come from Record: REST names no editor, and its times
+// miss an edit in the second of the post.
 func commentReader(gh timelineForge, factory string) policyview.CommentReader {
 	return func(ctx context.Context, number int) ([]policyview.Comment, error) {
 		cs, err := gh.RecentComments(ctx, number)
 		if err != nil {
 			return nil, err
 		}
-		var pr evidence.PR
+		ids := map[string]int64{}
 		for _, c := range cs {
-			e := evidence.Comment{Node: c.NodeID, Author: evidence.Actor{Login: c.Author}, Body: c.Body}
-			if c.Edited && forge.SameLogin(c.Author, factory) {
-				if e.Editor, e.EditedAt, err = gh.CommentEditor(ctx, c.NodeID); err != nil {
-					e.EditedAt = c.At
-				}
-			}
-			pr.Comments = append(pr.Comments, e)
+			ids[c.NodeID] = c.ID
 		}
+		pr, err := gh.Record(ctx, number)
+		if err != nil {
+			return nil, err
+		}
+		pr.Comments = slices.DeleteFunc(pr.Comments, func(c evidence.Comment) bool { return ids[c.Node] == 0 })
 		if pr, err = evidence.SettleComments(ctx, pr, factory, gh.CommentVersions); err != nil {
 			return nil, err
 		}
-		out := make([]policyview.Comment, 0, len(cs))
-		for i, c := range cs {
-			out = append(out, policyview.Comment{ID: c.ID, Author: c.Author, Body: pr.Comments[i].Body, At: c.At, Unread: pr.Comments[i].Unread})
+		out := make([]policyview.Comment, 0, len(pr.Comments))
+		for _, c := range pr.Comments {
+			out = append(out, policyview.Comment{ID: ids[c.Node], Author: c.Author.Login, Body: c.Body, At: c.CreatedAt, Unread: c.Unread})
 		}
 		return out, nil
 	}

@@ -134,6 +134,28 @@ func TestCoordinationIssuesAreFiledWithTheirMarkers(t *testing.T) {
 	}
 }
 
+// The plan is posted though somebody wrote its marker into another comment of the factory.
+func TestAPlantedRepostMarkerDoesNotHideThePlan(t *testing.T) {
+	r := newFilingRig(t)
+	f, p := r.forges[repoA], draftPlan(t)
+	id, err := f.CommentWithID(t.Context(), 5, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.EditCommentAs("mallory", id, narrate.CoordinationRepostMarker(p.ID, 1, "h")); err != nil {
+		t.Fatal(err)
+	}
+	cfg := r.s.Cfg.Current()
+	for range 2 {
+		if err := r.s.repost(t.Context(), cfg, f, p.ID, 5, p, "h", nil, Materiality{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.Comments(5); len(got) != 2 {
+		t.Fatalf("%d comments", len(got))
+	}
+}
+
 // Every repository check finishes before the first issue write: B's lost write files nothing in A.
 func TestCoordinationFilingChecksEveryRepositoryFirst(t *testing.T) {
 	r := newFilingRig(t)

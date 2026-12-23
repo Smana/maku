@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/factory/decision"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -38,10 +39,10 @@ func need(s string) string {
 	return ""
 }
 
-// decisionEditor is a forge that can bring a comment up to date and say who edited it last.
-type decisionEditor interface {
-	commentEditor
+// commentHistory is a forge that can say who edited a comment last, and what it said before.
+type commentHistory interface {
 	CommentEditor(ctx context.Context, node string) (login string, at time.Time, err error)
+	CommentVersions(ctx context.Context, node string) ([]evidence.BodyVersion, error)
 }
 
 // decisionComment is the factory's newest decision comment among cs, which are newest first, and its text
@@ -86,17 +87,34 @@ func (n Narrator) mayEditDecision(ctx context.Context, held forge.Comment, newer
 
 // asWritten is whether c, a comment of the factory, is as the factory last wrote it: anyone with write
 // access can edit it, and a fold would carry their words on in the factory's name. An editor that cannot
-// be read is somebody else.
+// be read is somebody else. The editor is always read: c.Edited misses an edit in the second of the post.
 func (n Narrator) asWritten(ctx context.Context, c forge.Comment) bool {
-	if !c.Edited {
-		return true
-	}
-	f, ok := n.Forge.(decisionEditor)
+	f, ok := n.Forge.(commentHistory)
 	if !ok {
 		return false
 	}
 	editor, at, err := f.CommentEditor(ctx, c.NodeID)
 	return err == nil && (at.IsZero() || strings.EqualFold(editor, n.Login))
+}
+
+// Wrote is whether c is a comment of the factory whose text, as the factory last wrote it, holds what holds
+// looks for: a marker somebody else wrote into it is no marker. Its editor is read only when its present
+// text matches, and its history only when that is somebody else. An edited comment that cannot be read is false.
+func (n Narrator) Wrote(ctx context.Context, c forge.Comment, holds func(body string) bool) bool {
+	if !strings.EqualFold(c.Author, n.Login) || !holds(c.Body) {
+		return false
+	}
+	f, ok := n.Forge.(commentHistory)
+	if !ok || c.NodeID == "" {
+		return !c.Edited
+	}
+	editor, at, err := f.CommentEditor(ctx, c.NodeID)
+	if err != nil {
+		return !c.Edited
+	}
+	p, err := evidence.SettleComments(ctx, evidence.PR{Comments: []evidence.Comment{{Node: c.NodeID, Author: evidence.Actor{Login: c.Author},
+		Body: c.Body, Editor: editor, EditedAt: at}}}, n.Login, f.CommentVersions)
+	return err == nil && !p.CommentsCut && holds(p.Comments[0].Body)
 }
 
 // updateDecision writes folded over the comment id, and reports whether the thread now holds the

@@ -90,6 +90,10 @@ def count(ex, folded):
                       for key, state in (("requests", "CHANGES_REQUESTED"), ("approvals", "APPROVED")) for r in p.get(key) or [] if not r.get("dismissed")]
         merged[n] = {"merged_by": rest(p["by"]) if p.get("by") else None}
         history[n] = {"mergedAt": p.get("merged"), "lastEditedAt": None, "editor": None, "timelineItems": timeline(p, names)}
+    for i, c in enumerate(comments):  # nobody edited the others
+        if "node_id" not in c:
+            c["node_id"] = f"IC_unedited_{i}"
+            nodes[c["node_id"]] = {"lastEditedAt": None, "editor": None}
     for r in ex.get("reverts") or []:
         n, names = r["number"], (["factory/drill"] if r.get("drill") else []) + (r.get("labels") or [])
         pulls.append({"number": n, "user": {"login": "maintainer"}, "state": "open" if r["state"] == "OPEN" else "closed", "title": "docs: x" if r.get("renamed") else 'Revert "x"',

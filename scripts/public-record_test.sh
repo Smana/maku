@@ -25,7 +25,7 @@ pr() {
 # comment ID ISSUE AUTHOR BODY
 comment() {
   jq -n --argjson id "$1" --arg i "https://api.github.com/repos/o/r/issues/$2" --arg u "$3" --arg b "$4" \
-    '{id: $id, issue_url: $i, user: {login: $u}, created_at: "2026-10-06T00:00:00Z", body: $b}'
+    '{id: $id, node_id: "IC_\($id)", issue_url: $i, user: {login: $u}, created_at: "2026-10-06T00:00:00Z", body: $b}'
 }
 decision() { printf '<!-- agent-factory-decision head=%s class=%s decision=%s -->' "$@"; }
 shadow() { decision "$1" "$2" shadow:shadow_would_arm; }
@@ -133,6 +133,8 @@ review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"login": "
 early=2026-10-05T23:59:00Z
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
+# nobody edited a comment
+[[ "\$*" == *"node(id:"* ]] && { jq -n '{data: ([range(50) | {key: "c\(.)", value: {lastEditedAt: null, editor: null}}] | from_entries)}'; exit; }
 [ "\$2" = graphql ] && { cat "$tmp/history.json"; exit; }
 case "\$3" in
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
