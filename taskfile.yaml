@@ -80,7 +80,6 @@ tasks:
   scripts:
     desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh, hack/values-contract.sh, hack/chart-alias.sh and hack/subissues-probe.sh, against fakes; the harness lock carries every constrained version.
     cmds:
-      - bash scripts/shadow-merge-tally_test.sh
       - bash scripts/public-record_test.sh
       - bash scripts/stall-steps_test.sh
       - python3 examples/proofs/rendered/rendered_proof_test.py

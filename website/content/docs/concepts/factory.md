@@ -302,8 +302,8 @@ is on.
 
 A shadow decision's comment carries the head it judged and what a live class would have met
 (`event=would-arm-<n> head=<sha> paused=<bool> capped=<bool>`).
-`scripts/shadow-merge-tally.sh --class docs-links` counts the pull requests a maintainer then
-merged at that head: the gate's evidence that the class would have merged nothing a human would
+`maku policy explain owner/name docs-links` counts the pull requests a maintainer then merged, or
+approved, at that head: the gate's evidence that the class would have merged nothing a human would
 not. Comments from before the head was recorded never count.
 
 **One comment, kept up to date.** The factory writes each new decision over its newest decision comment
@@ -325,9 +325,9 @@ Text that somebody writes into one never stops the factory from asking a person.
 
 **The decision record.** Every non-wait decision the gate's rows reach (arm, shadow, human,
 escalate, and an adopted task's `ci_red` or `ci_cancelled`) also appends one hidden line to its
-comment, with the values each row read, so a tally can replay a cap later. That comment is posted on the
+comment, with the values each row read, so another cap can be tried on it later. That comment is posted on the
 pull request, a hand-off's included (`no_policy_matched` with its `considered=`), where the decision timeline
-and the evidence tally read it. An agent task's `ci_red`
+and the promotion evidence read it. An agent task's `ci_red`
 or `ci_cancelled` starts a fix run or a re-run instead, and posts no record:
 
 ```
@@ -336,7 +336,7 @@ or `ci_cancelled` starts a fix run or a re-run instead, and posts no record:
 
 | Field | Reads |
 |---|---|
-| `class=` | The policy the decision was made under: the one the diff matched, `-` when none did, the task's class for a task with findings or an adopted pull request. The tally filters by it under `--class`; each shadow policy that held has a line of its own |
+| `class=` | The policy the decision was made under: the one the diff matched, `-` when none did, the task's class for a task with findings or an adopted pull request. The evidence is counted by it; each shadow policy that held has a line of its own |
 | `decision=` | `<verdict>:<reason>` as the gate decided it |
 | `files=`, `lines=` | GitHub's counts of the diff over the class's caps (0 is no cap). Lines are additions plus deletions |
 | `shape=`, `holdout=`, `oracle=`, `age=` | `ok` when held, `n/a` when the class declares none, the refusal's reason when refused, `pending` for a release age still waiting |
@@ -351,11 +351,9 @@ or `ci_cancelled` starts a fix run or a re-run instead, and posts no record:
 
 A value the decision never read prints `-`: a refusal leaves the rows after it unread, and a
 decision that did not read the diff prints `files=-/3 lines=-/20` (the caps always print). `-` is
-not `0`: a replay must not count a diff nobody read as an empty one, so it counts such a record as
-unreplayable. A `patch_too_large` from a compare at GitHub's 300-file cap prints `-` too. The
+not `0`: nobody read that diff, so it is not an empty one. A `patch_too_large` from a compare at GitHub's 300-file cap prints `-` too. The
 record is **its own `agent-factory-decision` line, beside the event marker, not fields in it**,
-which leaves the would-arm marker and the
-tally's regex for it unchanged. The same facts go to the log as `merge decision` with `rows=`.
+which leaves the would-arm marker unchanged. The same facts go to the log as `merge decision` with `rows=`.
 
 Some hand-offs carry no record:
 - the ones decided before the rows are read: `merge_gate_off`, `ledger_truncated`, and the
@@ -684,15 +682,11 @@ such grace. `ci_red` hands off instead of starting a fix run: a red Renovate bra
 a maintainer and never stale-closes Renovate's pull request, which would fight Renovate. A shadow decision is narrated `would auto-merge:
 `<class>`` with `head=<sha> paused=<bool> capped=<bool>` and no claim of a verdict: no agent reviewed the change.
 
-**The tally.** `scripts/shadow-merge-tally.sh --class deps-patch --author app/renovate` counts, as
-for any class, the pull requests merged at the head a would-arm comment judged
-(`merged_unchanged`) against those merged after a push (`changed`). `--author` is who opened the
-pull requests and defaults to `app/ogenki-agents`. For an adopted class, `merged_unchanged`
-includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory counts
-toward going live what a maintainer merged, and what the merger App, on that approval, or Renovate
-merged after a maintainer approved that exact commit. For a policy that
-declares `monitor`, `--outcomes` shows what became of the merges it watched, and a bad one blocks
-promotion, whoever merged. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
+**Its evidence.** The factory counts toward going live what a maintainer merged at the head a
+would-arm comment judged, and what the merger App, on that approval, or Renovate merged after a
+maintainer approved that exact commit. Renovate's own automerge of that head is nobody's judgement and
+does not count. A pull request merged after a push is shown as changed. For a policy that
+declares `monitor`, the evidence also shows what became of the merges it watched. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
 not watched. A labelled merge no watch finished gets a recovered verdict, which counts the same.
 
 ### The post-merge monitor
@@ -703,7 +697,7 @@ the factory's own auto-merge, and a Renovate or maintainer merge made before the
 the breaker counts outcomes of merges the factory never decided: a demotion can follow from one).
 An adopted class is the exception: its merge is watched only when the gate recorded `shadow_would_arm`
 or `arm` for the head that was merged. Renovate's automerge of a pull request the gate refused, or
-never decided, is not labelled `factory/merged:<class>` and feeds neither the breaker nor the tally. Nothing
+never decided, is not labelled `factory/merged:<class>` and feeds neither the breaker nor the evidence. Nothing
 here ever reverts: main red within `verifyFor` still opens the revert (see above); the monitor only
 records a verdict, labels, narrates and feeds the breaker.
 
@@ -841,12 +835,11 @@ the next merge.
 
 The workflow end to end, with approval memory, is in [merge policies]({{< relref "/docs/reference/merge-policies.md#workflows" >}}).
 With `policyManagement.stage: manage` (the default; merge policy stage 6), the **Policies** pages show each
-class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
-[tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
-on the script's fixtures) with two differences: a decision is clean only when a maintainer merged the
-pull request, or approved that exact commit before the merger App (on that approval) or a bot that
-opened it merged it, where the script counts every merge at the judged head but those the merger App
-made alone, and it counts only when it was recorded under the class as it is now or a tighter one. It is
+class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is
+counted from the decision records (`internal/factory/evidence`): a decision is clean only when a
+maintainer merged the pull request, or approved that exact commit before the merger App (on that
+approval) or a bot that opened it merged it, and only when it was recorded under the class as it is now
+or a tighter one. It is
 read through the repository's App connection over the last 180 days and
 cached 10 minutes. The page never waits on it: the policy file and the default branch are read on
 the request, the evidence off it.
@@ -912,57 +905,34 @@ file's commits.
 
 ### Calibration
 
-Widen a class one step only when the evidence allows it. `scripts/shadow-merge-tally.sh --class
-<class> --outcomes --since <date> --window <followUpWindow>` (whole hours, like `168h`) lists the class's merged pull requests
-and their outcomes (reverted, follow-up fix, regression), leaves out the immature (merged less than
-the window ago) and the inconclusive, and prints the Clopper-Pearson 95% upper bound on the rest:
+Widen a class one step only when the evidence allows it. `maku policy explain owner/name <policy>`
+prints its progress, its last wrong call and what blocks its promotion. With `--output json` it prints
+every count, over the last 180 days, under `evidence`:
 
-```
-merges=31 mature=30 conclusive=29 inconclusive=1 bad=0 reverted=0 follow_up=0 regression=0 bound=0.098… budget=0.10 widen=yes
-```
+| Field | What it counts |
+|---|---|
+| `outcomes.merges`, `mature`, `conclusive`, `inconclusive` | The class's merges; those past its `followUpWindow`; of these, the ones with a verdict or a bad outcome, and the ones without |
+| `outcomes.bad`, `reverted`, `followUp`, `regression` | Conclusive merges that went wrong, and how |
+| `outcomes.drill` | Merges a rollback drill reverted: neither `reverted` nor `bad` |
+| `bound`, `budget`, `widen` | The Clopper-Pearson 95% upper bound on `bad` over `conclusive`; the 10% it is compared with; whether it is under |
+| `shadow.mergedUnchanged`, `changed`, `reverted`, `closed` | What became of the pull requests the class would have merged |
+| `shadow.reviewers` | The same per reviewer model, merged unchanged against changed. `none` is a class with no reviewer; a record that names none has no line |
+| `shadow.refused`, `refusedMergedUnchanged` | Pull requests a class row refused last (a cap, a file, the holdout, the oracle, the release age or the proof), and those that anyone but the merger App then merged at that very head: the gate's too-strict side |
 
-A pause no longer stops a shadow class's would-arm record: the tally counts through it.
-A drill revert does not count for the breaker, and the tally sets drills apart: a drilled
-merge keeps its verdict and its line ends in ` drill`, the totals gain `drill=<n>`, and under
-`--outcomes` it is neither `reverted` nor bad (`drill=<n>` counts every listed drill, apart from
-`bad`).
+The rule: widen one step only when `widen` is `true`, by the owner's config pull request citing these
+counts. Zero bad merges need 29 conclusive ones, one needs 46, two need 61. A pause does not stop a
+shadow class's would-arm record, so the counts go on through it.
 
-The [decision record](#the-merge-gate) makes two more counts possible:
+To try another cap first, edit a copy of the policy and run
+[`maku policy backtest`]({{< relref "/docs/reference/cli.md" >}}): it decides the recorded pull requests
+again under the copy, and prints the ones whose decision changes. One whose diff can no longer be read
+is `unknown`.
 
-```
-scripts/shadow-merge-tally.sh --class docs-links --replay lines=40 --strictness
-merged_unchanged=2 changed=1 reverted=1 auto_merged=0 drill=1
-reviewer glm-5.3: merged_unchanged=2 changed=0
-reviewer kimi-k3: merged_unchanged=0 changed=1
-replay lines=40: would_arm=6 would_refuse=0 unreplayable=1
-strictness: refused=3 refused_merged_unchanged=2
-```
+A change of a live class's reviewer model is a config change, reviewed as a class switch is:
+`shadow.reviewers` shows each model's own count.
 
-- `--replay lines=N` (or `files=N`) says how many recorded decisions would arm under another cap.
-  The set is the `shadow` and `arm:armed` decisions plus those refused `patch_too_large`, recounted
-  on their recorded counts: a decision would arm when the chosen count is at most N and the other
-  count is within its recorded cap. A record with an unread count (`-`) is counted as
-  `unreplayable=`. `arm:maintainer_approved` is left out: it is a human's judgement, not a cap of
-  the class. Anything but `lines=N` or `files=N` exits 2.
-- `--strictness` counts the decisions a class row refused (`patch_too_large`, `file_not_allowed`,
-  `file_protected`, `file_added_or_deleted`, `class_mismatch`, `holdout_red`,
-  `oracle_finding_open`, `oracle_unrequested`, `release_age_red`, `proof_red`, `proof_unreadable`,
-  `proof_unseen`, `proof_fields`): `refused=<n>`, and
-  `refused_merged_unchanged=<m>` of them a human then merged unchanged, at the head the record
-  names. That is the gate's too-strict side.
-- Per reviewer model, `reviewer <model>: merged_unchanged=<n> changed=<n>`, read from the record
-  in the comment of the last would-arm. A record with `reviewer=-` and a comment from before the
-  record get no line; `none` (a class with no reviewer) does. A change of a live class's reviewer
-  model is a config change, reviewed as a class switch is, and starts a new count: tally
-  from the date of the change.
-
-The tally reads merged pull requests only, and keeps a record whose `class=` is the `--class`.
 A record on a hand-off comment counts as its hand-off whatever its `decision=` says, so a
 `not_mergeable` hand-off after an arm is no arm.
-
-The rule: widen one step only when `bound < budget` (0.10 by default; `--budget` changes it), by
-the owner's config pull request citing the tally's output. Zero bad merges need 29 conclusive
-ones, one needs 46, two need 61.
 
 ## Oracle classes
 

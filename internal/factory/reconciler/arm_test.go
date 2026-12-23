@@ -480,7 +480,7 @@ func TestAnAdoptedPullRequestsApprovalHandsOffWithTheSwitchOn(t *testing.T) {
 	}
 }
 
-// Human path AM8: every decision carries its row vector, so the tally can replay a cap and count
+// Human path AM8: every decision carries its row vector, so a cap can be replayed and the evidence count
 // the refusals a human merged unchanged.
 func TestADecisionCarriesItsRows(t *testing.T) {
 	cfg := armCfg()

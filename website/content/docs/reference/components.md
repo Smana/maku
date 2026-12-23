@@ -208,7 +208,7 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Gate | `internal/factory/skillpin` | Default-branch run skills offered to a role: head commit, each skill validated once per git tree, at most 20 by name |
 | Gate | `internal/factory/skillref` | Paths and `task`/`make` targets a skill cites, checked as found or missing at a pull request's head; informs, never blocks |
 | Gate | `internal/factory/skillscan`, `internal/factory/skilllint` | Security scan of pull requests changing `.agents/skills/`: SkillSpector Job with no token, credential or egress, bounded report, `maku/skill-scan` status (`skill_security` hold), head-bound `/factory skill-override`; plus pure best-practice lint posted beside it |
-| Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
+| Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so a cap can be replayed |
 | Gate | `internal/factory/mergepolicy`, `internal/factory/evidence` | A repository's merge-policy bindings from its fence file; each class's promotion evidence |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor: uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |

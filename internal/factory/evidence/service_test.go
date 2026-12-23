@@ -978,6 +978,29 @@ func TestCollectBatchesFollowUpSearches(t *testing.T) {
 	}
 }
 
+// One failed search of several fails the read: counted without it, a class would look better than it is.
+func TestOneFailedSearchFailsTheRead(t *testing.T) {
+	for _, failing := range []string{"factory/merged:", "factory/auto-merged:", "author:"} {
+		src := &failingSearch{fakeSource: &fakeSource{file: policyFile, found: true, merged: map[string][]PR{"author:app/ogenki-agents": cleanPRs(4)}}, on: failing}
+		s := service(src, func() time.Time { return time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC) })
+		if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err == nil {
+			t.Errorf("the search on %s failed, and the read did not", failing)
+		}
+	}
+}
+
+type failingSearch struct {
+	*fakeSource
+	on string
+}
+
+func (f *failingSearch) MergedRecords(ctx context.Context, filter string) ([]PR, error) {
+	if strings.Contains(filter, f.on) {
+		return nil, errors.New("HTTP 502: Bad Gateway")
+	}
+	return f.fakeSource.MergedRecords(ctx, filter)
+}
+
 type batchFollowUpSource struct {
 	*fakeSource
 	followUp PR

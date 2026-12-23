@@ -21,16 +21,15 @@ import (
 	"github.com/Smana/maku/internal/factory/decision"
 )
 
-// The fixtures are scripts/shadow-merge-tally_test.sh's: the Go count must agree with the script
-// on every one of them (stage 6), so the evidence page and the operator's tally never disagree.
+// fixture is a file of testdata/records, pull requests or reverts in gh's shape.
 func fixture[T any](t *testing.T, name string) T {
 	t.Helper()
-	return scriptData[T](t, filepath.Join("tally", name))
+	return testData[T](t, filepath.Join("testdata", "records", name))
 }
 
-func scriptData[T any](t *testing.T, name string) T {
+func testData[T any](t *testing.T, name string) T {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "testdata", name))
+	b, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,30 +44,39 @@ var logins = Logins{Factory: "ogenki-agent-factory", Merger: "ogenki-agent-merge
 
 const repo = "Smana/cloud-native-ref"
 
-// shadow-merge-tally_test.sh's "decision record" block: --class docs-links on prs-decisions.json
-// with reverts-drill.json.
-func TestShadowAgreesWithTheTallyOnItsDecisionFixture(t *testing.T) {
+// The newest factory record of each pull request counts, for docs-links:
+//
+//	#21 would-arm a21, merged at a21, drill-reverted
+//	#22 a holdout_red hand-off, then the newer would-arm a22, merged at a22
+//	#23 would-arm a23, merged at b23 (changed)
+//	#24, #25 hand-offs patch_too_large, merged at the head they judged (#25's diff unread)
+//	#26 hand-off file_not_allowed a26, merged at b26
+//	#27 a not_mergeable hand-off whose record reads arm:armed: no arm, and no class row's refusal
+//	#28 another class's
+//	#29 would-arm a29 that names no reviewer, merged at a29, reverted
+//	#31 armed, merged by the merger
+//	#32 a record in someone else's comment
+func TestShadowOnTheDecisionFixture(t *testing.T) {
 	got := Shadow(fixture[[]PR](t, "prs-decisions.json"), fixture[[]Revert](t, "reverts-drill.json"), "docs-links", repo, logins)
-	// --strictness: refused=3 refused_merged_unchanged=2, as the script's test says.
 	want := ShadowTally{MergedUnchanged: 2, Changed: 1, Reverted: 1, Drill: 1, Refused: 3, RefusedMergedUnchanged: 2,
 		Reviewers:    []Reviewer{{Model: "glm-5.3", MergedUnchanged: 2}, {Model: "kimi-k3", Changed: 1}},
 		ByGeneration: []GenerationCount{{Generation: 4, MergedUnchanged: 1}, {Before: true, MergedUnchanged: 1, Changed: 1}},
 		Judged:       []int{21, 22, 23, 29}, Drilled: []int{21}}
-	got.Agreed, got.Wrong = nil, nil // not the script's: it never restarts a count
+	got.Agreed, got.Wrong = nil, nil // TestTheCountRestartsAfterAWrongCall
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
 }
 
 // The adopted block: Renovate's pull requests, judged by WouldArmAdopted comments.
-func TestShadowAgreesWithTheTallyOnTheAdoptedFixture(t *testing.T) {
+func TestShadowOnTheAdoptedFixture(t *testing.T) {
 	got := Shadow(fixture[[]PR](t, "prs-adopted.json"), nil, "deps-patch", repo, logins)
 	if got.MergedUnchanged != 1 || got.Changed != 1 || got.Reverted != 0 || got.AutoMerged != 0 || got.Drill != 0 {
 		t.Fatalf("%+v", got)
 	}
 }
 
-// The script's first block, inline there: only the factory's head-pinned would-arm comments count,
+// Only the factory's head-pinned would-arm comments count,
 // the newest decides, a merge at another head is changed, a merger's merge is auto_merged.
 func TestShadowCountsOnlyTheFactorysHeadPinnedComments(t *testing.T) {
 	wa := func(author, at, class, head string) Comment {
@@ -87,11 +95,14 @@ func TestShadowCountsOnlyTheFactorysHeadPinnedComments(t *testing.T) {
 		pr(5, "eee", "Smana", wa("ogenki-agent-factory", "2026-10-01T00:00:00Z", "review", "eee")),
 		pr(6, "fff", "Smana", wa("ogenki-agent-factory", "2026-10-01T00:00:00Z", "docs-links", "fff")),
 		pr(7, "abc", "ogenki-agent-merger", wa("ogenki-agent-factory", "2026-10-01T00:00:00Z", "docs-links", "abc")),
+		// From before the head was recorded, and one with fields after it.
+		pr(8, "ab8", "Smana", Comment{Author: Actor{Login: "ogenki-agent-factory"}, Body: "would auto-merge: `docs-links`\n\n<!-- agent-factory scope=x event=would-arm-1 -->"}),
+		pr(9, "ab9", "Smana", Comment{Author: Actor{Login: "ogenki-agent-factory"}, Body: "would auto-merge: `docs-links`\n\n<!-- agent-factory scope=x event=would-arm-1 head=ab9 paused=true capped=false -->"}),
 	}
 	reverts := []Revert{{Body: "Reverts Smana/cloud-native-ref#6", State: "MERGED"},
 		{Labels: []Label{{Name: "factory/revert-of:#1"}}, State: "CLOSED"}}
 	got := Shadow(prs, reverts, "docs-links", repo, logins)
-	if got.MergedUnchanged != 2 || got.Changed != 1 || got.Reverted != 1 || got.AutoMerged != 1 || !slices.Equal(got.Judged, []int{1, 2, 3, 6, 7}) {
+	if got.MergedUnchanged != 3 || got.Changed != 1 || got.Reverted != 1 || got.AutoMerged != 1 || !slices.Equal(got.Judged, []int{1, 2, 3, 6, 7, 9}) {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -107,14 +118,14 @@ func outcomes(t *testing.T, fx string) OutcomeTally {
 	}
 	followed := map[int]time.Time{}
 	if fx == "followup" {
-		followed[100] = time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC) // gh-stub.sh: only #100 has a follow-up
+		followed[100] = time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC) // only #100 has a follow-up
 	}
 	now := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
 	return Outcomes(fixture[[]PR](t, name), rev, followed, "docs-links", repo, logins, now, 168*time.Hour)
 }
 
-// Offline proof 7 of the script's test: the same counts, fixture by fixture.
-func TestOutcomesAgreeWithTheTally(t *testing.T) {
+// Immature and inconclusive merges stay out of the bound; a label, a comment or a later fix makes one bad.
+func TestOutcomesByFixture(t *testing.T) {
 	for fx, want := range map[string]OutcomeTally{
 		"":           {Merges: 31, Mature: 30, Conclusive: 29, Inconclusive: 1},
 		"regression": {Merges: 31, Mature: 30, Conclusive: 29, Inconclusive: 1, Bad: 1, Regression: 1},
@@ -125,7 +136,7 @@ func TestOutcomesAgreeWithTheTally(t *testing.T) {
 		t.Run(fx, func(t *testing.T) {
 			got := outcomes(t, fx)
 			got.Numbers, got.Drilled, got.Alone = nil, nil, nil
-			got.Unattended, got.Silent, got.Wrong = Unattended{}, nil, nil // not the script's: TestTheOutcomeRateCountsOnlyWhatNobodyDecided
+			got.Unattended, got.Silent, got.Wrong = Unattended{}, nil, nil // TestTheOutcomeRateCountsOnlyWhatNobodyDecided
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("got  %+v\nwant %+v", got, want)
 			}
@@ -417,12 +428,12 @@ func TestARateNeedsFiveDecisions(t *testing.T) {
 	}
 }
 
-// clopper-pearson.py's answers, to its six decimals, and the ladder the script's test proves.
-func TestUpperBoundAgreesWithTheScript(t *testing.T) {
+// The bound to six decimals: under 10% from 29 merges with none bad, 46 with one, 61 with two.
+func TestUpperBound(t *testing.T) {
 	for _, tc := range []struct {
 		bad, n int
 		want   string
-	}{{0, 20, "0.139108"}, {0, 29, "0.098145"}, {0, 28, "0.101466"}, {1, 46, "0.099024"}, {2, 61, "0.099635"}, {3, 10, "0.606624"}} {
+	}{{0, 20, "0.139108"}, {0, 29, "0.098145"}, {0, 28, "0.101466"}, {1, 45, "0.101134"}, {1, 46, "0.099024"}, {2, 61, "0.099635"}, {3, 10, "0.606624"}} {
 		if got := fmt.Sprintf("%.6f", UpperBound(tc.bad, tc.n)); got != tc.want {
 			t.Errorf("UpperBound(%d, %d) = %s, want %s", tc.bad, tc.n, got, tc.want)
 		}
@@ -714,7 +725,7 @@ func TestShadowUnderRequiresAMaintainerAndATightEnoughPolicy(t *testing.T) {
 	}
 }
 
-func TestShadowAgreesWithTheTallyOnTwoPoliciesInOneComment(t *testing.T) {
+func TestShadowOnTwoPoliciesInOneComment(t *testing.T) {
 	prs := fixture[[]PR](t, "prs-two-policies.json")
 	l := Logins{Factory: "ogenki-agent-factory[bot]", Merger: "ogenki-agent-merger[bot]", Maintainers: []string{"Smana"}}
 	for _, class := range []string{"docs-links", "docs"} {
@@ -754,10 +765,10 @@ func TestARevertNamesItsRepositoryInAnyCase(t *testing.T) {
 // Only the line GitHub's Revert button writes names a revert. scripts/public-record_test.sh reads
 // the same cases: the two readers of the sentence stay in step.
 func TestARevertIsNamedByItsOwnLine(t *testing.T) {
-	for _, tc := range scriptData[[]struct {
+	for _, tc := range testData[[]struct {
 		Name, Body string
 		Reverts    []int
-	}](t, "reverts/bodies.json") {
+	}](t, filepath.Join("..", "..", "..", "scripts", "testdata", "reverts", "bodies.json")) {
 		t.Run(tc.Name, func(t *testing.T) {
 			if got := (Revert{Body: tc.Body}).targets("Smana/cloud-native-ref"); !slices.Equal(got, tc.Reverts) {
 				t.Fatalf("reverts %v, want %v", got, tc.Reverts)
@@ -817,6 +828,31 @@ func TestStrictnessReadsAHandOffKeyedByItsHead(t *testing.T) {
 	tally.strictness(PR{Number: 1, HeadRefOid: "a1", Comments: []Comment{{Author: Actor{Login: logins.Factory}, Body: body}}}, "docs", logins)
 	if tally.Refused != 1 {
 		t.Fatalf("refused %d", tally.Refused)
+	}
+}
+
+// A pull request refused at two heads is one refusal, at the newer head: merging the older one's
+// commit is no merge of what the gate refused.
+func TestStrictnessCountsTwoHeadsOnce(t *testing.T) {
+	for head, unchanged := range map[string]int{"a2": 1, "a1": 0} {
+		p := PR{Number: 1, HeadRefOid: head, MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{
+			{Author: Actor{Login: people.Factory}, CreatedAt: at(1, 0), Body: marker("docs", "a1", "human:patch_too_large", "")},
+			{Author: Actor{Login: people.Factory}, CreatedAt: at(1, 2), Body: marker("docs", "a2", "human:patch_too_large", "")}}}
+		if got := Shadow([]PR{p}, nil, "docs", repo, people); got.Refused != 1 || got.RefusedMergedUnchanged != unchanged {
+			t.Errorf("merged at %s: refused %d, merged unchanged %d, want 1 and %d", head, got.Refused, got.RefusedMergedUnchanged, unchanged)
+		}
+	}
+}
+
+// The reviewer is the one the last would-merge names, not an earlier decision's of the same comment.
+func TestTheReviewerIsTheLastWouldMerges(t *testing.T) {
+	record := func(verdict, reason, model, event string) string {
+		return decision.Marker("a1", "docs", verdict, reason, decision.Rows{Reviewer: model}) + "\n<!-- agent-factory scope=task event=" + event + " -->\n"
+	}
+	p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{{Author: Actor{Login: people.Factory},
+		Body: record("shadow", "shadow_would_arm", "glm-5.3", "would-arm-1 head=a1") + record("shadow", "shadow_would_arm", "kimi-k3", "would-arm-2 head=a1")}}}
+	if got := Shadow([]PR{p}, nil, "docs", repo, people).Reviewers; !slices.Equal(got, []Reviewer{{Model: "kimi-k3", MergedUnchanged: 1}}) {
+		t.Fatalf("%+v", got)
 	}
 }
 

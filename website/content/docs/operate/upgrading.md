@@ -173,6 +173,7 @@ In this order:
 - **Each reviewer role has its own rounds.** A change request from a custom role such as `security-reviewer` used to spend the
   built-in reviewer's `maxRounds` too, so the reviewer's first request could end the task as `review_rounds_exhausted`. A
   workflow with several reviewers can now run more reviews; the task's budget still bounds them all.
+- **`scripts/shadow-merge-tally.sh` is gone.** Run `maku policy explain owner/name <policy>` instead: with `--output json` it prints [every count]({{< relref "/docs/concepts/factory.md#calibration" >}}).
 - **Settings that did nothing are now refused.** Check your `Factory` and `Repository` objects before the upgrade, with the
   new release's `maku config validate`. The message says what to use instead.
   - A refused `Factory` stops everything: at its start, the factory waits and serves no repository. It writes no `Accepted`
