@@ -208,17 +208,18 @@ func classOf(t *v1alpha1.Task) string {
 }
 
 // countsFor is the policy whose breaker, ledger labels and monitor count the merge of t's pull request:
-// classOf's, or "" when the last decision named no policy, whose merge says nothing about any.
+// classOf's, or "" when the last decision named no policy, whose merge says nothing about any. The
+// factory's own auto-merge always counts: a policy decided it, even when the write that named it was lost.
 func countsFor(t *v1alpha1.Task) string {
-	if ref := t.Status.PullRequest; ref != nil && ref.Policy == v1alpha1.PolicyNone {
+	if ref := t.Status.PullRequest; ref != nil && ref.Policy == v1alpha1.PolicyNone && !ref.AutoMerged {
 		return ""
 	}
 	return classOf(t)
 }
 
-// decidedPolicy is the policy decision d names for its task's record (MR1): "" for the task's predicted
-// class, which a task decided on its one class keeps, and PolicyNone when the diff picks the policy and
-// none was. A maintainer's approval names none itself: it counts for the policy that would have decided
+// decidedPolicy is the policy decision d names for its task's record (MR1): the one that decided, the
+// predicted class for a task decided on its one class, and PolicyNone when the diff picks the policy and
+// none was. Never "": a merge patch would leave it out, and the record keep an earlier decision's. A maintainer's approval names none itself: it counts for the policy that would have decided
 // the diff without it, when that diff was read whole. A repository policy that gives no authority
 // decides nothing, whatever class its hand-off shows.
 func decidedPolicy(in ArmInputs, p gatePolicy, d ArmDecision, byDiff, whole bool) string {
@@ -231,14 +232,12 @@ func decidedPolicy(in ArmInputs, p gatePolicy, d ArmDecision, byDiff, whole bool
 		name = decideUnder(in, p).Matched
 	}
 	switch {
-	case name == in.Task.Spec.PredictedClass && name != "review":
-		return ""
 	case name != "" && name != "review" && name != "gate":
 		return name
 	case byDiff:
 		return v1alpha1.PolicyNone
 	}
-	return ""
+	return in.Task.Spec.PredictedClass
 }
 
 // candidateCounts are each diff candidate's breaker and merges today (MR1), the central classes'

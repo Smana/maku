@@ -107,7 +107,7 @@ func TestAMergeCountsForThePolicyThatDecided(t *testing.T) {
 		"an unreadable diff": {func(g *rig) { retarget(g); g.unreadable(forge.ErrNotAFile) }, true},
 		"required CI runs": {func(g *rig) {
 			retarget(g)
-			g.f.SetChecks(12, green("PENDING"))
+			g.f.SetChecks(12, ciRunning())
 		}, true},
 		"a retarget": {retarget, false},
 	} {
@@ -180,6 +180,121 @@ func TestAnApprovalOfAnUnreadDiffNamesNoPolicy(t *testing.T) {
 	if ref := g.reconcile(t, "3buqdlot", 1).Status.PullRequest; ref.MergedHow != "approved" || ref.Policy != v1alpha1.PolicyNone {
 		t.Fatalf("merged %q under %q", ref.MergedHow, ref.Policy)
 	}
+}
+
+// ciRunning is every check green but one required run still going.
+func ciRunning() forge.Checks {
+	checks := green("SUCCESS")
+	checks.Runs[0].State, checks.Runs[0].Conclusion = "PENDING", ""
+	return checks
+}
+
+// Whatever came before the merge the factory made, its revert opens the breaker of the policy that
+// decided it, triage's class or not. Every state goes through the API server: the merge is written as a
+// patch, which leaves out a field that is empty on both sides.
+func TestARevertedMergeOpensItsPolicysBreaker(t *testing.T) {
+	wait := func(t *testing.T, g *rig) {
+		g.f.SetChecks(12, ciRunning())
+		if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "ci_pending" || tk.Status.PullRequest.Policy != v1alpha1.PolicyNone {
+			t.Fatalf("%s %s under %q", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.Policy)
+		}
+		g.f.SetChecks(12, green("SUCCESS"))
+	}
+	pull := func(t *testing.T, g *rig, edit func(*forge.PR)) {
+		pr, err := g.f.PullRequest(t.Context(), 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit(&pr)
+		g.f.SetPR(pr)
+	}
+	restart := func(g *rig) { g.r.ledger, g.r.diffs = mergeLedger{}, diffCache{} }
+	for name, before := range map[string]func(*testing.T, *rig){
+		"a wait": wait,
+		"a wait and a restart": func(t *testing.T, g *rig) {
+			wait(t, g)
+			restart(g)
+		},
+		"a wait and a hand-off": func(t *testing.T, g *rig) {
+			wait(t, g)
+			pull(t, g, func(pr *forge.PR) { pr.Labels = []string{LabelHold} })
+			if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "held" {
+				t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
+			}
+			restart(g)
+			pull(t, g, func(pr *forge.PR) { pr.Labels = nil })
+			g.f.SetEvents(12, forge.LabelEvent{Actor: "Smana", Label: LabelHold, At: now.Add(-time.Minute), Removed: true})
+			if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseAwaitingCI {
+				t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
+			}
+		},
+		"a wait and an approval": func(t *testing.T, g *rig) {
+			wait(t, g)
+			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+			pull(t, g, func(pr *forge.PR) {
+				pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
+			})
+		},
+	} {
+		for _, predicted := range []string{"docs-links", "review"} {
+			t.Run(name+"/"+predicted, func(t *testing.T) {
+				classes := twoPolicies()
+				delete(classes, "docs")
+				g := reviewedRig(t, classes, false)
+				g.patch(t, func(tk *v1alpha1.Task) { tk.Spec.PredictedClass = predicted })
+				g.changes(testFile, "[x](old.md)", "[x](new.md)")
+				before(t, g)
+				if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseAutoMerging || tk.Status.PullRequest.Policy != "docs-links" {
+					t.Fatalf("%s %s under %q, want docs-links", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.Policy)
+				}
+				pull(t, g, func(pr *forge.PR) {
+					pr.State, pr.MergedBy, pr.MergedAt, pr.MergeCommitSHA = "MERGED", "ogenki-agent-merger[bot]", now, "m1"
+				})
+				g.reconcile(t, "3buqdlot", 1)
+				g.revertOpensDocsLinks(t)
+			})
+		}
+	}
+}
+
+// revertOpensDocsLinks has a maintainer revert the task's merge, and reads docs-links' breaker.
+func (g *rig) revertOpensDocsLinks(t *testing.T) {
+	t.Helper()
+	cfg := g.r.Cfg.Current()
+	if open, err := g.r.paused(t.Context(), cfg, &cfg.Repositories[0], "docs-links"); err != nil || open {
+		t.Fatalf("open before the revert: %v (%v)", open, err)
+	}
+	var tk v1alpha1.Task
+	if err := g.c.Get(t.Context(), keyFor("3buqdlot"), &tk); err != nil {
+		t.Fatal(err)
+	}
+	tk.Annotations = map[string]string{v1alpha1.AnnotationRevert: "label"}
+	if err := g.c.Update(t.Context(), &tk); err != nil {
+		t.Fatal(err)
+	}
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseReverted {
+		t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
+	}
+	if open, err := g.r.paused(t.Context(), cfg, &cfg.Repositories[0], "docs-links"); err != nil || !open {
+		t.Fatalf("docs-links' breaker is open: %v (%v), want true", open, err)
+	}
+}
+
+// The merge landed and its write was lost, so the task still holds the wait's mark: the factory's own
+// merge counts all the same, for triage's class.
+func TestAMergeWhoseWriteWasLostStillCounts(t *testing.T) {
+	g := reviewedRig(t, twoPolicies(), false)
+	g.patch(t, func(tk *v1alpha1.Task) {
+		tk.Spec.PredictedClass, tk.Status.PullRequest.Policy = "docs-links", v1alpha1.PolicyNone
+	})
+	pr, err := g.f.PullRequest(t.Context(), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr.State, pr.MergedBy, pr.MergedAt, pr.MergeCommitSHA = "MERGED", "ogenki-agent-merger[bot]", now, "m1"
+	g.f.SetPR(pr)
+	g.reconcile(t, "3buqdlot", 1)
+	g.revertOpensDocsLinks(t)
 }
 
 // A repository policy that cannot be read decides nothing: its hand-off names triage's class, and the

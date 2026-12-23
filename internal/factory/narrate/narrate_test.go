@@ -1214,6 +1214,10 @@ func TestPostMergeCommentsNameThePolicyThatMerged(t *testing.T) {
 	if b := ClassDemoted(tk, 10, 1).Body; !strings.Contains(b, "`review`") {
 		t.Errorf("without a recorded policy, the predicted class stands: %s", b)
 	}
+	tk.Status.PullRequest.Policy, tk.Status.PullRequest.AutoMerged = v1alpha1.PolicyNone, true // the write that named it was lost
+	if b := ClassDemoted(tk, 10, 1).Body; !strings.Contains(b, "`review`") {
+		t.Errorf("the factory's own merge counts for the predicted class: %s", b)
+	}
 }
 
 // A maintainer's approval decides most merges of a new install, and those record no policy. What is

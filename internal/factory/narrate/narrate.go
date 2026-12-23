@@ -948,11 +948,13 @@ func onApproval(t *v1alpha1.Task) bool {
 // says that no breaker counts it: the last decision named no policy, or triage predicted `review` or
 // `skill`, which no policy may be named.
 func mergedPolicy(t *v1alpha1.Task) string {
-	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy == v1alpha1.PolicyNone {
-		return ""
-	}
-	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy != "" {
-		return t.Status.PullRequest.Policy
+	if pr := t.Status.PullRequest; pr != nil && pr.Policy != "" {
+		switch {
+		case pr.Policy != v1alpha1.PolicyNone:
+			return pr.Policy
+		case !pr.AutoMerged: // the factory's own merge counts, even when the write that named its policy was lost
+			return ""
+		}
 	}
 	if class := t.Spec.PredictedClass; !onApproval(t) || (class != "review" && class != "skill") {
 		return class

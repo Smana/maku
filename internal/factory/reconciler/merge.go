@@ -464,7 +464,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 	}
 	base := t.DeepCopy()
-	base.Status.PullRequest.Policy = "" // the policy merged under rides with the merge's write (MR1)
+	base.Status.PullRequest.Policy = "" // the policy merged under, never "", rides with the merge's write (MR1)
 	ref := t.Status.PullRequest
 	ref.HeadSHA, ref.DecidedHeadSHA = pr.HeadSHA, pr.HeadSHA
 	if d.Reason == "maintainer_approved" {

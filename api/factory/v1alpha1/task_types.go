@@ -1441,8 +1441,8 @@ type PullRequestRef struct {
 	MergePath string `json:"mergePath,omitempty"`
 	// Policy is the merge policy the gate last decided the pull request under, chosen from its diff
 	// (merge policies MR1): the merge, the breaker, the day's count and the monitor read it. Empty
-	// before a decision and when it named the task's predictedClass, which then stands for it; "-" when
-	// the last decision named no policy, and then no policy counts the merge.
+	// before a decision, and then the task's predictedClass stands for it; "-" when the last decision
+	// named no policy, and then no policy counts a maintainer's merge.
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	Policy string `json:"policy,omitempty"`
