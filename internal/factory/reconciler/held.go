@@ -47,6 +47,7 @@ var heldVerbs = []struct{ name, verb string }{
 	{"retry-deeper", cmdRetryDeeper},
 	{"retry", cmdRetry},
 	{"split", cmdSplit},
+	{"skip-plan", cmdPlanSkip}, // not plan-skip: it answers an escalation, never a plan
 	{"fix", cmdFix},
 }
 
@@ -96,6 +97,8 @@ func (r *Reconciler) heldTarget(t *v1alpha1.Task, name string) bool {
 	case "split":
 		return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == ReasonSplitProposed &&
 			t.Status.Split != nil && t.Status.Split.State == SplitProposed
+	case "skip-plan":
+		return t.Status.Phase == v1alpha1.PhaseEscalated && planOwed(t)
 	case "fix":
 		return r.reportFixable(t)
 	case "plan":
@@ -109,6 +112,8 @@ func heldWhen(name string) string {
 	switch heldFamily(name) {
 	case "split":
 		return "proposes a split"
+	case "skip-plan":
+		return "stops without an approved plan"
 	case "fix":
 		return "posts its findings"
 	}
@@ -128,6 +133,10 @@ func notApplicable(t *v1alpha1.Task, name string) string {
 	case "split":
 		if t.Spec.Split == nil {
 			return "this task's workflow does not offer a split"
+		}
+	case "skip-plan":
+		if !planOwed(t) {
+			return "this task does not wait for a plan"
 		}
 	case "plan":
 		if !planGateApplies(t) {

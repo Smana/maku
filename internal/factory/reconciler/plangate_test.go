@@ -334,7 +334,8 @@ func TestAPlanFirstTaskWithoutAPlanStops(t *testing.T) {
 					t.Fatalf("code started with no plan: %s, runs %+v", tk.Status.Phase, tk.Status.Runs)
 				}
 				said := strings.Join(eventCommentBodies(g.f, 7), "\n")
-				if !strings.Contains(said, "no plan was produced: "+c.says) || !strings.Contains(said, "`/factory retry`") {
+				if !strings.Contains(said, "no plan was produced: "+c.says) || !strings.Contains(said, "`/factory retry`") ||
+					!strings.Contains(said, "`/factory plan skip`") {
 					t.Fatalf("the issue is not told why, or what next:\n%s", said)
 				}
 				if !slices.ContainsFunc(g.metrics.recorded, func(m string) bool {
@@ -553,5 +554,83 @@ func TestARetryAfterTwoRejectionsGivesOnePlanAndOneRevision(t *testing.T) {
 	appendComment(g, 7, forge.Comment{ID: 79, Author: "alice", Body: "/factory plan revise Again", At: now.Add(5 * time.Minute)})
 	if tk = g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != ReasonPlanRevisionLimit || implementers(g) != 0 {
 		t.Fatalf("got %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+}
+
+// /factory plan skip starts the code of a stopped plan-first task without a plan. A maintainer's only, and
+// recorded with who asked; anyone else is refused, the issue's author included.
+func TestOnlyAMaintainerSkipsThePlan(t *testing.T) {
+	for name, s := range planStops {
+		t.Run(name, func(t *testing.T) {
+			g, _ := planGateRig(t, "alice")
+			g.reconcile(t, "3buqdlot", 3)
+			before := len(s.stop(t, g).Status.Runs)
+			appendComment(g, 7, forge.Comment{ID: 76, Author: "alice", Body: cmdPlanSkip, At: now.Add(3 * time.Minute)})
+			tk := g.reconcile(t, "3buqdlot", 1)
+			said := eventCommentBodies(g.f, 7)
+			if tk.Status.Phase != v1alpha1.PhaseEscalated || !strings.Contains(said[len(said)-1], "`/factory plan skip` was not acted on") {
+				t.Fatalf("the author skipped the plan: %s, last comment:\n%s", tk.Status.Phase, said[len(said)-1])
+			}
+			appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdPlanSkip, At: now.Add(4 * time.Minute)})
+			tk = g.reconcile(t, "3buqdlot", 2)
+			if len(tk.Status.Runs) != before+1 || implementers(g) != 1 {
+				t.Fatalf("%s/%s after %+v: want the implementer started", tk.Status.Phase, tk.Status.Reason, tk.Status.Runs)
+			}
+			if p := tk.Status.Plan; p == nil || p.State != PlanSkipped || p.SkippedBy != "github:smana" || !tk.Status.Profile.Resolved {
+				t.Fatalf("the skip is not recorded: %+v, profile %+v", p, tk.Status.Profile)
+			}
+			if said = eventCommentBodies(g.f, 7); !strings.Contains(strings.Join(said, "\n"), "started without an approved plan, as @Smana asked") {
+				t.Fatalf("the issue does not say so:\n%s", strings.Join(said, "\n"))
+			}
+		})
+	}
+}
+
+// A skipped plan never satisfies a policy that requires one.
+func TestASkippedPlanIsNotAPlan(t *testing.T) {
+	g, _ := infraNeedsPlan(t)
+	g.reconcile(t, "3buqdlot", 3)
+	endRun(t, g, 0, "BudgetExhausted", "budget-run")
+	appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdPlanSkip, At: now.Add(time.Minute)})
+	tk := g.reconcile(t, "3buqdlot", 2)
+	if implementers(g) != 1 {
+		t.Fatalf("not started: %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+	cfg := g.r.Cfg.Current()
+	if got := missingRequiredStage(ArmInputs{Task: tk}, cfg, cfg.Repositories[0].Classes["infra"]); got != reasonRequiredStageMissing {
+		t.Fatalf("got %q, want %s", got, reasonRequiredStageMissing)
+	}
+}
+
+// A skip posted while the scoper still runs is held until the task stops without a plan.
+func TestAnEarlyPlanSkipIsHeld(t *testing.T) {
+	g, _ := planGateRig(t, "alice")
+	g.reconcile(t, "3buqdlot", 3)
+	g.r.Now = func() time.Time { return now.Add(time.Minute) } // past the last scan for early commands
+	appendComment(g, 7, forge.Comment{ID: 77, Author: "Smana", Body: cmdPlanSkip, At: now.Add(30 * time.Second)})
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if len(tk.Status.Held) != 1 || tk.Status.Held[0].Command != "skip-plan" {
+		t.Fatalf("held %+v", tk.Status.Held)
+	}
+	endRun(t, g, 0, "BudgetExhausted", "budget-run")
+	if tk = g.reconcile(t, "3buqdlot", 2); implementers(g) != 1 {
+		t.Fatalf("the held skip did not start the work: %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+}
+
+// /factory plan split on a plan that proposes no parts is answered, and the plan stays under review.
+func TestAPlanSplitWithNoSplitStaysInReview(t *testing.T) {
+	g, tk := planGateRig(t, "alice")
+	tk = g.reconcile(t, tk.Name, 3)
+	tk = endScoperReady(g, t, tk, rid(0), nil)
+	appendComment(g, 7, forge.Comment{ID: 101, Author: "alice", Body: cmdPlanSplit, At: now.Add(time.Minute)})
+	tk = g.reconcile(t, tk.Name, 1)
+	said := eventCommentBodies(g.f, 7)
+	if tk.Status.Reason != ReasonPlanReview || tk.Status.Plan.State != PlanProposed || !strings.Contains(said[len(said)-1], "no split was proposed") {
+		t.Fatalf("%s/%s, plan %+v, last comment:\n%s", tk.Status.Phase, tk.Status.Reason, tk.Status.Plan, said[len(said)-1])
+	}
+	appendComment(g, 7, forge.Comment{ID: 102, Author: "alice", Body: cmdPlanApprove, At: now.Add(2 * time.Minute)})
+	if g.reconcile(t, tk.Name, 2); implementers(g) != 1 {
+		t.Fatal("the plan could not be approved afterwards")
 	}
 }

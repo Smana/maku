@@ -535,7 +535,7 @@ func missingRequiredStage(in ArmInputs, cfg *config.Config, cl config.Class) str
 	for _, req := range cl.Requires {
 		switch req {
 		case "plan":
-			if in.Task.Status.Scope == nil && in.Task.Spec.Scope == nil {
+			if p := in.Task.Status.Plan; (p != nil && p.State == PlanSkipped) || (in.Task.Status.Scope == nil && in.Task.Spec.Scope == nil) {
 				return reasonRequiredStageMissing
 			}
 		case "tests":

@@ -69,7 +69,7 @@ const (
 
 // chatPlanResults and chatSplitResults are the factory answers each route passes on.
 var (
-	chatPlanResults = []string{"plan_approved", "plan_revised", "plan_split", chatNoPlan, slackNotAllowed,
+	chatPlanResults = []string{"plan_approved", "plan_revised", "plan_split", chatNoPlan, chatNoSplit, slackNotAllowed,
 		slackNotLinked, chatUnknownTask, slackAlreadyDecided}
 	chatSplitResults = []string{"split_accepted", "split_declined", chatNoSplit, slackNotMaintainer, slackNotLinked,
 		chatUnknownTask, slackAlreadyDecided}

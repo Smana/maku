@@ -43,7 +43,8 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 | `/factory split` | Accepts a proposed split; the parts then open one at a time |
 | `/factory plan approve` | Starts the implementer on the proposed plan |
 | `/factory plan revise <comment>` | The scoper re-plans once with that comment. After a second one, a maintainer's `/factory retry` plans again |
-| `/factory plan split` | Splits the plan into parts |
+| `/factory plan split` | Splits the plan into parts, when it proposes some |
+| `/factory plan skip` | Starts a stopped plan-first task without a plan. A maintainer only |
 | `/factory retry deeper` | Retries on the next workflow up: quick → standard → careful |
 | `/factory fix` | On a `report` issue: files a change task from the findings |
 | `/factory remember <text>` | Teaches the repository a lesson the next implementer and reviewer runs recall ([repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})); needs `write` and `learning.enabled` |

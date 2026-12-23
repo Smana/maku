@@ -368,7 +368,7 @@ func pauseSettled(code string) bool {
 // cannot rewrite is logged: its openers then answer the same settled code.
 func (a *App) closePause(ctx context.Context, channel string, p ActPayload, code, line string) {
 	settled := (p.Action == actPlanRevise && code == "plan_revised") || (fixedLine(p.Action) && pauseSettled(code))
-	if !settled {
+	if !settled || (p.Action == actPlanSplit && code == "no_split") { // the plan proposes no parts, and still waits
 		return
 	}
 	// The round is over: the room's next pause, identical or not, is a new card.

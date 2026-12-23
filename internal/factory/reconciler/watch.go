@@ -606,6 +606,9 @@ func (r *Reconciler) escalated(ctx context.Context, cfg *config.Config, t *v1alp
 			return nil
 		}
 	}
+	if skipped, err := r.planSkip(ctx, cfg, t, pr); skipped || err != nil {
+		return err
+	}
 	c, deeper, ok, err := r.retryCommand(ctx, cfg, t, pr)
 	if err != nil {
 		return err

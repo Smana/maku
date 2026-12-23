@@ -503,12 +503,19 @@ func PlanRevisionLimit(t *v1alpha1.Task, actor string, maintainers []string, roo
 	var b strings.Builder
 	fmt.Fprintf(&b, "Agent factory task `%s`: @%s asked to revise the plan a second time, so a maintainer decides next (room: [the room](%s)). "+
 		"**To plan again** with that note, a maintainer comments `/factory retry`: it gives one more plan, and one more revision. "+
-		"Without it, the task stops when its escalation expires.",
+		"**To start without a plan**, a maintainer comments `/factory plan skip`. Without either, the task stops when its escalation expires.",
 		t.Name, actor, room)
 	if len(maintainers) > 0 {
 		b.WriteString("\n\n@" + strings.Join(maintainers, " @") + ": this plan waits on a maintainer.")
 	}
 	return Event{Key: fmt.Sprintf("plan-revision-limit-%d", len(t.Status.Runs)), Class: ClassNeedsYou, Body: b.String()}
+}
+
+// PlanSkipped says a maintainer started a plan-first task's work with no approved plan.
+func PlanSkipped(t *v1alpha1.Task, actor string) Event {
+	return Event{Key: fmt.Sprintf("plan-skipped-%d", t.Status.Retries), Class: ClassChanged, Body: fmt.Sprintf(
+		"Agent factory task `%s`: the work is started without an approved plan, as @%s asked. A merge policy that requires a plan "+
+			"will not merge its pull request by itself.", t.Name, actor)}
 }
 
 // Revising says a maintainer's review sent the task back for another run (Δ5), once per round.
@@ -1028,6 +1035,10 @@ func hints() map[string]string {
 	}
 }
 
+// planMissingHint is Escalated's hint for a plan-first task with no plan.
+const planMissingHint = "**To plan again**, a maintainer comments `/factory retry` on this issue. **To start without a plan**, a maintainer " +
+	"comments `/factory plan skip`. Without either, it stops when its escalation expires."
+
 // planMissingCause is why a plan-first task's last planning run left no plan.
 func planMissingCause(t *v1alpha1.Task) string {
 	end := ""
@@ -1122,6 +1133,9 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 				h = fmt.Sprintf("It has stopped at its run budget twice: this task is too large for one run. Split the issue into "+
 					"smaller ones; branch `agent/%s` holds what was done so far.", t.Name)
 			}
+		}
+		if phase == v1alpha1.PhaseEscalated && reason == "plan_missing" {
+			h = planMissingHint
 		}
 		b.WriteString("\n\n" + h)
 	}

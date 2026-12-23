@@ -693,6 +693,10 @@ func TestPlanRouteApproveReviseSplit(t *testing.T) {
 	if rec := postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/plans", `{"onBehalfOf":"slack:T01ABC/UMAINT","decision":"revise"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("revise without note: got %d, want 400", rec.Code)
 	}
+	// A split the plan does not propose is refused, and the round stays open for the plan's other answers.
+	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/plans", `{"onBehalfOf":"slack:T01ABC/UMAINT","decision":"split"}`)); got != api.ActNoSplit {
+		t.Fatalf("split with no split: got %q, want %q", got, api.ActNoSplit)
+	}
 	// Maintainer approves via /plans and writes the plan-decision annotation.
 	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/plans", `{"onBehalfOf":"slack:T01ABC/UMAINT","decision":"approve"}`)); got != api.ActPlanApproved {
 		t.Fatalf("maintainer approve: got %q, want %q", got, api.ActPlanApproved)

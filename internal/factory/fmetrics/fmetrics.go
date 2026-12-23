@@ -52,7 +52,7 @@ func taskOutcomes() []string {
 	return []string{"accepted", "merged_human", "no_op", "closed", "stopped", "rejected", "reverted", "failed"}
 }
 func interventions() []string {
-	return []string{"stop", "retry", "request_changes", "steer", "takeover", "approve", "split", "needs_author", "human_commit", "escalated"}
+	return []string{"stop", "retry", "request_changes", "steer", "takeover", "approve", "split", "needs_author", "human_commit", "escalated", "plan_skip"}
 }
 func revocations() []string {
 	return []string{"budget-run", "budget-task", "budget-principal", "budget-fleet", "manual",
@@ -152,7 +152,7 @@ func stageNames() []string {
 func stageEffects() []string {
 	return []string{
 		"not_needed", "asked_answered", "asked_assumed",
-		"ready", "asked", "answer_changed_scope", "failed_open", "no_plan",
+		"ready", "asked", "answer_changed_scope", "failed_open", "no_plan", "skipped",
 		"proposed_accepted", "proposed_declined", "not_proposed",
 		"contract_held", "contract_disputed", "not_testable", "contract_refused",
 		"changes_committed", "changes_ignored", "approve_agreed", "approve_overruled", "no_verdict",

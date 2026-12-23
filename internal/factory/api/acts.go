@@ -408,6 +408,11 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 			reply(w, http.StatusOK, ActResult{Result: ActNoPlan})
 			return
 		}
+		// Refused before it is written: a decision on record would lock the plan's other answers out.
+		if s := t.Status.Split; in.Decision == "split" && (s == nil || s.State != "proposed") {
+			reply(w, http.StatusOK, ActResult{Result: ActNoSplit})
+			return
+		}
 		var round int32
 		if t.Status.Plan != nil {
 			round = t.Status.Plan.Revisions

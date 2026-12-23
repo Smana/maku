@@ -1974,7 +1974,8 @@ with `onBehalfOf`. Body (`application/json`, at most 4 KiB, unknown fields refus
   non-empty on `revise`, refused on `approve`/`split`). Requires the issue's author or a maintainer
   with write (`not_allowed`) and a task in `AwaitingHuman` (`plan_review`, else `no_plan`). Writes
   `agents.ogenki.io/plan-decision`. Answers `200 {"result"}` in `{plan_approved, plan_revised,
-  plan_split, no_plan, not_linked, not_allowed, unknown_task, already_decided}`.
+  plan_split, no_plan, no_split, not_linked, not_allowed, unknown_task, already_decided}`; `no_split` refuses a
+  `split` of a plan that proposes none, and leaves the plan open.
 - `proof` is a sponsored caller's only (a human caller sending it is `400 bad_json`), as on
   `/stops`. `already_decided` is a second decision of the same plan round or split, from anyone over
   any transport: nothing is written.

@@ -2019,6 +2019,7 @@ spec:
                       - retry-deeper
                       - retry-openhands
                       - split
+                      - skip-plan
                       - fix
                       - plan-approve
                       - plan-revise
@@ -2519,6 +2520,11 @@ spec:
                     maximum: 256
                     minimum: 0
                     type: integer
+                  skippedBy:
+                    description: SkippedBy is the maintainer whose /factory plan skip
+                      started the work without a plan, github:<login>.
+                    maxLength: 64
+                    type: string
                   state:
                     enum:
                     - proposed
@@ -2526,6 +2532,7 @@ spec:
                     - revised
                     - split
                     - escalated
+                    - skipped
                     type: string
                 type: object
               profile:

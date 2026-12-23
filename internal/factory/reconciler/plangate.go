@@ -28,10 +28,12 @@ const (
 	PlanRevised   = "revised"
 	PlanSplit     = "split"
 	PlanEscalated = "escalated"
+	PlanSkipped   = "skipped"
 
 	cmdPlanApprove = "/factory plan approve"
 	cmdPlanRevise  = "/factory plan revise"
 	cmdPlanSplit   = "/factory plan split"
+	cmdPlanSkip    = "/factory plan skip"
 
 	// maxPlanRevisions is how often one plan may be sent back before a maintainer decides. Their retry plans
 	// again and allows as many more.
@@ -50,7 +52,7 @@ func planGateApplies(t *v1alpha1.Task) bool {
 	if t.Spec.Outcome != config.OutcomePlanFirst {
 		return false
 	}
-	return t.Status.Plan == nil || t.Status.Plan.State != PlanApproved
+	return t.Status.Plan == nil || (t.Status.Plan.State != PlanApproved && t.Status.Plan.State != PlanSkipped)
 }
 
 // planOwed: t promised a plan before any code and has none approved. A part of a split carries its approved
@@ -110,6 +112,45 @@ func (r *Reconciler) showAssumedPlan(ctx context.Context, cfg *config.Config, t 
 	t.Status.RetriedBy = v1alpha1.Person(c.Author)
 	r.intervention(ctx, cfg, t, "retry")
 	return true, r.enterPlanGate(ctx, cfg, t, assumed(sc.Scope), nil, sc.Seq, "assumed")
+}
+
+// planSkip answers a maintainer's /factory plan skip on a stopped plan-first task: the work starts with no
+// approved plan, recorded with who asked. A question's scope goes with it, as its assumption; nothing else does.
+func (r *Reconciler) planSkip(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) (bool, error) {
+	if !planOwed(t) {
+		return false, nil
+	}
+	c, ok, err := r.command(ctx, cfg, t, pr, cmdPlanSkip)
+	if err != nil || !ok {
+		return false, err
+	}
+	if RetryHeld(cfg, t) { // as a retry's: Queued would only escalate it again
+		markHandled(t, c.ID)
+		narrateLater(t, narrate.TaskCapHolds(t, c.ID))
+		return true, nil
+	}
+	if err := r.resolveRetried(ctx, cfg, t); err != nil {
+		return true, err
+	}
+	resolveUnscoped(t)
+	markHandled(t, c.ID)
+	by := v1alpha1.Person(c.Author)
+	if t.Status.Plan == nil {
+		t.Status.Plan = &v1alpha1.PlanGateStatus{}
+	}
+	t.Status.Plan.State, t.Status.Plan.SkippedBy, t.Status.Plan.RevisionNote = PlanSkipped, by, ""
+	r.unbounce(ctx, t)
+	if t.Status.Scope == nil {
+		t.Status.Scope = &v1alpha1.ScopeStatus{State: "missing"} // no scoper is due
+	}
+	r.noteStage(t, "plan", "skipped")
+	t.Status.Retries++
+	t.Status.RetriedBy = by
+	t.Status.NextTrigger = "initial"
+	r.intervention(ctx, cfg, t, "plan_skip")
+	r.to(t, retryPhase(t), "")
+	narrateLater(t, narrate.PlanSkipped(t, c.Author))
+	return true, nil
 }
 
 // enterPlanGate puts the scoper's plan to review. state is status.scope's: ready, or assumed for the plan of a
@@ -243,8 +284,7 @@ func (r *Reconciler) applyPlanRevise(ctx context.Context, cfg *config.Config, t 
 func (r *Reconciler) applyPlanSplit(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, ans planAnswer) error {
 	if t.Status.Split == nil || t.Status.Split.State != SplitProposed {
 		markHandled(t, ans.id)
-		r.leavePlanGate(ctx, t, PlanEscalated)
-		r.to(t, v1alpha1.PhaseEscalated, ReasonSplitProposed)
+		narrateLater(t, narrate.CommandNotApplicable(t, ans.id, cmdPlanSplit, "no split was proposed. The plan still waits for an answer"))
 		return nil
 	}
 	person := v1alpha1.Person(ans.author)
