@@ -381,7 +381,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		auto := by == login(l.Merger) && !approvedMerge(p, l)
 		theirs := by == login(l.Merger) || l.Maintainers == nil || maintainerMerge(p, l)
 		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
-		if !theirs && !(botMerged(p, l) && maintainerApproved(p, l)) {
+		if !theirs && (!botMerged(p, l) || !maintainerApproved(p, l)) {
 			continue
 		}
 		rec := newestRecord(p, class, l.Factory)
