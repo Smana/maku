@@ -99,7 +99,8 @@ func (in ArmInputs) armedOf(name string) int {
 }
 
 // decideAmong is the diff-chosen gate (MR1): the rows no policy changes once, then each candidate
-// of classes judged on the diff. A pending check waits where it could decide. Otherwise the strictest live
+// of classes judged on the diff. A pending check waits where it could decide, a shadow policy's for
+// shadowWaitMax only (MS6). Otherwise the strictest live
 // policy that holds decides, its breaker and its day included, and no looser one takes over; with
 // none, the strictest shadow one that holds; with none, no_policy_matched. Every other shadow
 // policy that holds is in Shadows, and every candidate that did not hold is in Rows.Considered.
@@ -151,7 +152,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 			considered = append(considered, name+":"+d.Reason)
 		case d.Verdict == "wait" && cl.Live:
 			liveWait = append(liveWait, h)
-		case d.Verdict == "wait":
+		case d.Verdict == "wait" && !in.ShadowWaitOver:
 			shadowWait = append(shadowWait, h)
 		case !holds:
 			considered = append(considered, name+":"+d.Reason)

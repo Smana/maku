@@ -222,6 +222,8 @@ entry passes only when every run of that name was posted by GitHub Actions with 
 `SUCCESS`: a skipped or neutral job (an `if:` or `paths:` filter) refuses as `holdout_red`, since
 it checked nothing. A holdout check that is not reported yet, or still running, holds the task as
 `holdout_pending`; one that never reports holds it for `merge.awaitingCIFor` (24h unless set, `0s` for no bound), then hands it off as `ci_wait_expired` (issue #182).
+A `shadow` class holds it for 30 minutes at most, counted from the moment the required checks are
+green: its check then no longer delays the hand-off.
 
 When every check holds on a live class, the merger App merges the decided head; GitHub refuses
 the merge if the head moved, and the new head is decided again. The task then watches
@@ -847,8 +849,8 @@ Each class's evidence:
 | reviewers | Per reviewer model, merged unchanged against changed |
 | drill | `passed` when a `factory/drill` revert of any pull request of the repository merged, so one drill covers every class; `open` while one of the class's own is open; `none` |
 
-A class is eligible with enough agreed decisions (the `clean` count: 20, or 5 for a policy with
-`evidence: low`), no bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
+A policy is eligible with enough agreed decisions (the `clean` count: 5 with `evidence: low`, else 20), no
+bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
 and records the request in `policy_promotions` with that evidence, its threshold and the requester.
 Where the bindings live decides the rest:
 

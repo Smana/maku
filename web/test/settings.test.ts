@@ -536,7 +536,7 @@ describe("the decision timeline", () => {
     const h2 = app.querySelector("section.timeline h2")!;
     expect(h2.textContent).toContain("Waited for a maintainer");
     expect(h2.textContent).toContain("docs-links");
-    expect(h2.textContent).toContain("it changes more files or lines than its class allows");
+    expect(h2.textContent).toContain("it changes more files or lines than its policy allows");
     expect(h2.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-01T00:00:00Z");
     expect(h2.querySelector("code")?.textContent).toBe("head a24bcde");
     expect(app.querySelectorAll("tr.timeline-row-fail")).toHaveLength(1);

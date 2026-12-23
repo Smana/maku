@@ -70,6 +70,9 @@ type ArmInputs struct {
 	// Contract is what row 2c reads of a task with a contract: the files changed since the tester's
 	// commit. Read is false until awaitingCI has read them, and an unread one never passes.
 	Contract ContractRead
+	// ShadowWaitOver is whether a shadow policy's pending check has held the task long enough (MS6):
+	// the policy is then only considered, and the decision goes on without it.
+	ShadowWaitOver bool `json:",omitempty"`
 	// Integration is a coordination dependent's integration hold (v4 MR9), applied to every
 	// decision DecideArm returns.
 	Integration IntegrationGate

@@ -1472,12 +1472,13 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 									Nodes    []struct {
 										Typename string `graphql:"__typename"`
 										CheckRun struct {
-											DatabaseID int64
-											Name       string
-											Status     string
-											Conclusion string
-											Title      string
-											CheckSuite struct {
+											DatabaseID  int64
+											Name        string
+											Status      string
+											Conclusion  string
+											CompletedAt *githubv4.DateTime
+											Title       string
+											CheckSuite  struct {
 												App *struct{ DatabaseID int64 }
 											}
 										} `graphql:"... on CheckRun"`
@@ -1521,6 +1522,9 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 				Summary: checkSummary(n.CheckRun.Title, "")}
 			if a := n.CheckRun.CheckSuite.App; a != nil {
 				c.App = a.DatabaseID
+			}
+			if at := n.CheckRun.CompletedAt; at != nil {
+				c.CompletedAt = at.Time
 			}
 			out.Runs = append(out.Runs, c)
 		case "StatusContext":

@@ -178,7 +178,7 @@ func TestTokensAndReasons(t *testing.T) {
 			t.Errorf("Tokens(%d) = %q, want %q", n, got, want)
 		}
 	}
-	if got := Reason("class_unarmed"); got != "the factory does not merge this class: a maintainer reviews and merges it" ||
+	if got := Reason("class_unarmed"); got != "the factory does not merge under this policy: a maintainer reviews and merges it" ||
 		strings.Contains(got, "predicted") {
 		t.Fatalf("class_unarmed is not a mismatch: %q", got)
 	}
@@ -563,9 +563,9 @@ func TestEndedNamesASponsoredPayerAsAPrincipal(t *testing.T) {
 }
 
 // #182: the hand-off says how long the task waited, as the caller measured it, and what is missing.
-func TestChecksNeverReportedSaysWhatAndHowLong(t *testing.T) {
+func TestWaitExpiredSaysWhatAndHowLong(t *testing.T) {
 	tk := &v1alpha1.Task{ObjectMeta: metav1.ObjectMeta{Name: "3buqdlot"}, Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{HeadSHA: "abc"}}}
-	e := ChecksNeverReported(tk, 90*time.Minute, []string{"External links", "Unit"})
+	e := WaitExpired(tk, 90*time.Minute, []string{"External links", "Unit"}, "holdout_pending")
 	if e.Key != "ci-wait-expired-abc" || !strings.Contains(e.Body, "waited 1h30m0s for checks that had not reported as completed: External links, Unit.") {
 		t.Fatalf("%+v", e)
 	}
@@ -930,7 +930,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"WaitingForApproval":       {WaitingForApproval(tk, "class_unarmed"), ClassNeedsYou},
 		"ArmedByApproval":          {ArmedByApproval(tk, "smana"), ClassChanged},
 		"ApprovalShown":            {ApprovalShown(tk, 77, "smana", "abcdef1", ""), ClassNeedsYou},
-		"ChecksNeverReported":      {ChecksNeverReported(tk, 30*time.Minute, []string{"unit"}), ClassNeedsYou},
+		"WaitExpired":              {WaitExpired(tk, 30*time.Minute, []string{"unit"}, "ci_pending"), ClassNeedsYou},
 		"BackToGate":               {BackToGate(tk, "reentered_policy", 1), ClassChanged},
 		"Held":                     {Held(tk, "waiting_room_busy", "https://rooms.example"), ClassChanged},
 		"CIFixing":                 {CIFixing(tk, 12, "abcdef1", []string{"unit: failure"}, 1, 2), ClassChanged},

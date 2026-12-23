@@ -42,7 +42,7 @@ func TestStatus(t *testing.T) {
 	for _, want := range []string{
 		"Factory status · awaitinghuman · updated 2026-11-09 14:02 UTC",
 		"Room: [3buqdlot](https://rooms.example/r/3buqdlot)",
-		"waiting on: the factory does not merge this class: a maintainer reviews and merges it; next: a maintainer reviews and merges or closes the pull request on GitHub",
+		"waiting on: the factory does not merge under this policy: a maintainer reviews and merges it; next: a maintainer reviews and merges or closes the pull request on GitHub",
 		"Spec: sha256:" + strings.Repeat("a", 64) + " · 2 decisions · 1 assumption",
 		"PR: [#1234](https://github.com/Smana/repo/pull/1234)",
 	} {
@@ -107,7 +107,7 @@ func TestStatusApproveToMergeGuidance(t *testing.T) {
 	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 1234, URL: "https://github.com/Smana/repo/pull/1234"}
 	got := Status(tk, statusRoomsURL, StatusFacts{}, true)
 	for _, want := range []string{
-		"waiting on: the factory does not merge this class on its own: it merges once a maintainer approves the current commit",
+		"waiting on: the factory does not merge under this policy on its own: it merges once a maintainer approves the current commit",
 		"next: a maintainer reviews, then approves the current commit or closes the pull request on GitHub; the merger App merges that commit",
 	} {
 		if !strings.Contains(got, want) {

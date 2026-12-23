@@ -67,3 +67,40 @@ func TestSkillSecurityIncludesOverrideReason(t *testing.T) {
 		t.Fatalf("skill_security = %+v, want %q in Long and Next", w, want)
 	}
 }
+
+// The reference lists the merge-policy reasons with what to do next: the default sentence, which only
+// says that a maintainer chooses, is no answer there.
+func TestPolicyReasonsNameTheirOwnNextStep(t *testing.T) {
+	for _, code := range PolicyReasons {
+		next := For(code).Next
+		if next == For("no such reason").Next {
+			t.Errorf("%s has the default next step", code)
+		}
+		if len(next) > 160 || strings.Contains(next, "class") || strings.Contains(next, "Settings") {
+			t.Errorf("%s: %q is long, or names what a reader cannot find", code, next)
+		}
+	}
+	// An approval merges an agent's pull request with approveToMerge alone: a step that names one says so.
+	for _, code := range PolicyReasons {
+		next := For(code).Next
+		if code == "approval_stale" || code == "changes_requested" { // the first exists with approveToMerge alone; the second lifts a request
+			continue
+		}
+		if strings.Contains(next, "approv") && !strings.Contains(next, "where `approveToMerge` is on") && !strings.Contains(next, "an approval does not merge it") &&
+			!strings.Contains(next, "files that need approval and merges it by hand") {
+			t.Errorf("%s: an approval merges nothing without approveToMerge: %q", code, next)
+		}
+	}
+	// The gate refuses these whatever a maintainer approves: the step must not be an approval.
+	for _, code := range []string{"file_protected", "policy_absent", "gate_path", "skill_path", "head_unreported", "label_missing", "label_not_adopted"} {
+		if next := For(code).Next; !strings.Contains(next, "by hand") {
+			t.Errorf("%s: an approval does not merge it: %q", code, next)
+		}
+	}
+	// A live hand-off keeps the step summary.Waiting words for its pull request.
+	for code := range policySteps {
+		if _, own := Next(code); own {
+			t.Errorf("%s: the table's own step replaces the pull request's", code)
+		}
+	}
+}

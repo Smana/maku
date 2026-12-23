@@ -36,9 +36,10 @@ The hand-off comment carries a reason. The ones you will meet:
 
 | Reason | What it means | What you do |
 |---|---|---|
-| `class_unarmed` | This kind of change never merges on its own | Review it; approve to merge, or request changes |
+| `no_policy_matched` | No merge policy covers this diff | Review it; approve to merge, or request changes |
+| `reviewer_verdict_missing` | A policy covers it, but no reviewer agent read it | Review it; approve to merge, or request changes |
 | `shadow_would_arm` | A shadow policy would have merged it | Review it; approve if the gate was right |
-| `policy_pending` | The repository's policy waits for a maintainer | Approve the current commit |
+| `policy_pending` | policy-bot, where you run it, waits for a maintainer | Approve the current commit |
 | `approval_stale` | Your approval was of an older commit, or came while an agent was pushing | Approve again, on the current head |
 | `approval_required` | The diff touches files that always need a maintainer | Review those files, then approve |
 | `auto_merge_cap`, `class_paused` | A live policy hit its daily cap, or its breaker paused it | Approve, or wait for tomorrow's cap |

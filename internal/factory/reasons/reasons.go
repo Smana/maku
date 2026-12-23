@@ -4,6 +4,7 @@
 package reasons
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ var table = map[string]Words{
 	"agent_error":                 {Short: "the agent stopped on an error", Long: "the agent stopped on an error", Next: ""},
 	"agent_finished":              {Short: "the agent finished its work", Long: "the agent finished its work", Next: ""},
 	"agent_stuck":                 {Short: "the agent said it was stuck", Long: "the agent reported that it was stuck", Next: ""},
-	"approval_required":           {Short: "a maintainer approves this change", Long: "it changes a file its class asks a maintainer to approve", Next: ""},
+	"approval_required":           {Short: "a maintainer approves this change", Long: "it changes a file its policy asks a maintainer to approve", Next: ""},
 	"approval_stale":              {Short: "the approval is of an older head", Long: "a maintainer's approval is of an older head: approve the current one", Next: ""},
 	"approved_early":              {Short: "a maintainer approved before the review ended", Long: "a maintainer approved the head under review, so the reviewer was stopped to save its spend", Next: ""},
 	"auto_merge_cap":              {Short: "today's auto-merge cap is reached", Long: "today's auto-merge cap is reached", Next: ""},
@@ -46,17 +47,17 @@ var table = map[string]Words{
 	"budget-upkeep":               {Short: "the upkeep daily budget is spent", Long: "the upkeep routines' daily budget in dollars is spent", Next: "nothing to do: it resumes after 00:00 UTC"},
 	"budget_calls":                {Short: "the scoper hit its tool-call limit", Long: "the scoper reached its tool-call limit before handing off", Next: ""},
 	"cancelled":                   {Short: "its owner or a maintainer cancelled it …", Long: "its owner or a maintainer cancelled it from its room", Next: ""},
-	"changes_requested":           {Short: "changes were requested", Long: "a reviewer requested changes, and the factory does not merge over them", Next: "the agent revises after a Request changes review; to merge as it stands, the reviewer approves"},
+	"changes_requested":           {Short: "changes were requested", Long: "a reviewer requested changes, and the factory does not merge over them", Next: "the agent revises after a Request changes review; to merge it as it stands, the reviewer approves; if that merges nothing, a maintainer merges it by hand"},
 	"checks_truncated":            {Short: "the pull request's check rollup was tru…", Long: "the pull request's check rollup was truncated, so not every check could be read", Next: ""},
 	"child_dropped":               {Short: "a part was dropped", Long: "a part of the split was closed without merging, or its merge was reverted", Next: ""},
 	"children_merged":             {Short: "every part merged", Long: "every part of the split merged", Next: ""},
 	"ci_cancelled":                {Short: "a check was cancelled", Long: "a required check was cancelled and re-running it did not settle it", Next: "re-run the cancelled check on the pull request in GitHub"},
 	"ci_pending":                  {Short: "CI is running", Long: "CI has not finished", Next: "nothing to do: the task goes on when CI finishes"},
 	"ci_red":                      {Short: "CI is red", Long: "CI stayed red after the fix runs", Next: "read the failing check on the pull request; if the request was wrong, fix the issue, then a maintainer comments `/factory retry`"},
-	"ci_wait_expired":             {Short: "CI took too long", Long: "a check it waits on never reported within merge.awaitingCIFor", Next: ""},
+	"ci_wait_expired":             {Short: "CI took too long", Long: "a check it waits on never reported in time: within merge.awaitingCIFor, or 30 minutes for a policy in shadow", Next: ""},
 	"class_mismatch":              {Short: "does not match the policy's diff shape", Long: "the diff is not the class the triage predicted", Next: ""},
-	"class_paused":                {Short: "auto-merge of this class is paused afte…", Long: "auto-merge of this class is paused after a revert, a follow-up fix or a regression in its recent merges", Next: ""},
-	"class_unarmed":               {Short: "a maintainer merges this policy", Long: "the factory does not merge this class: a maintainer reviews and merges it", Next: ""},
+	"class_paused":                {Short: "auto-merge under this policy is paused", Long: "auto-merge under this policy is paused after a revert, a follow-up fix or a regression in its recent merges", Next: ""},
+	"class_unarmed":               {Short: "a maintainer merges this policy", Long: "the factory does not merge under this policy: a maintainer reviews and merges it", Next: ""},
 	"closes_parent":               {Short: "it would close the parent issue", Long: "it would close the parent issue, which only the last part may", Next: ""},
 	"committed_no_pr":             {Short: "committed, never pushed: work lost", Long: "the agent committed but never pushed, so its work was lost with the sandbox and no pull request was opened", Next: ""},
 	"contract_check_not_run":      {Short: "the contract check did not run to a pas…", Long: "the contract check did not run to a passing conclusion (skipped or neutral)", Next: ""},
@@ -108,9 +109,9 @@ var table = map[string]Words{
 		Next: "an operator connects the merger App or the factory App with contents: write"},
 	"escalation_expired":            {Short: "it waited past the escalation time limi…", Long: "it waited past the escalation time limit for a maintainer", Next: ""},
 	"family_dropped":                {Short: "the split was dropped", Long: "the split's family was dropped because another part was dropped or reverted", Next: ""},
-	"file_added_or_deleted":         {Short: "adds, deletes or renames a file", Long: "it changes a file in a way other than editing its content (an add, delete, rename, copy or mode change), which its class does not allow", Next: ""},
-	"file_not_allowed":              {Short: "changes a file outside the allowed files", Long: "it changes a file outside its class's allowed files", Next: ""},
-	"file_protected":                {Short: "touches a protected file", Long: "it changes a file its class protects", Next: ""},
+	"file_added_or_deleted":         {Short: "adds, deletes or renames a file", Long: "it changes a file in a way other than editing its content (an add, delete, rename, copy or mode change), which its policy does not allow", Next: ""},
+	"file_not_allowed":              {Short: "changes a file outside the allowed files", Long: "it changes a file outside its policy's allowed files", Next: ""},
+	"file_protected":                {Short: "touches a protected file", Long: "it changes a file its policy protects", Next: ""},
 	"findings_posted":               {Short: "the findings were posted on the issue", Long: "the read-only investigation posted its findings on the issue", Next: ""},
 	"foreign_room":                  {Short: "a room of the task's name exists and is…", Long: "a room of the task's name exists and is not the factory's", Next: ""},
 	"foreign_trailer":               {Short: "its head commit comes from another task's run", Long: "its head commit comes from another task's run", Next: ""},
@@ -119,17 +120,17 @@ var table = map[string]Words{
 	"handoff_unconfirmed":           {Short: "the web start could not be confirmed", Long: "the web start could not be confirmed with the broker; a maintainer can label the issue factory/ready", Next: ""},
 	"head_moved":                    {Short: "a new commit landed since the decision,…", Long: "a new commit landed since the decision, so the merge was refused and it is decided again", Next: "nothing: the new commit is decided again"},
 	"head_unreported":               {Short: "no run reported the head", Long: "the task's implementer never reported its current head in the room: no handoff of its runs names that commit", Next: ""},
-	"held":                          {Short: "on hold (factory/hold)", Long: "a maintainer put this pull request on hold (factory/hold)", Next: ""},
+	"held":                          {Short: "on hold (factory/hold)", Long: "a maintainer put this pull request on hold (factory/hold)", Next: "a maintainer removes the `factory/hold` label, and the gate decides again"},
 	"holdout_pending":               {Short: "waiting for holdout checks", Long: "a holdout check has not passed yet", Next: "nothing to do: the task goes on when the holdout checks report"},
-	"holdout_red":                   {Short: "a holdout check failed", Long: "a holdout check its class requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read", Next: ""},
+	"holdout_red":                   {Short: "a holdout check failed", Long: "a holdout check its policy requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read", Next: ""},
 	"human_commit_in_pr":            {Short: "a human commit is in the pull request", Long: "it holds a commit no run of the task reported", Next: ""},
 	"invalid_draft":                 {Short: "the proposal does not follow the issue …", Long: "the proposal does not follow the issue template (a title `<area>: <what is wrong>`, then the sections What is wrong, What it should be and Acceptance check)", Next: ""},
 	"issue_closed":                  {Short: "its issue was closed on GitHub", Long: "its issue was closed on GitHub", Next: ""},
 	"issue_deleted":                 {Short: "its issue was deleted on GitHub", Long: "its issue was deleted on GitHub", Next: ""},
 	"judge_impossible":              {Short: "the judge found it cannot be done", Long: "the completion judge found the task cannot be done as asked", Next: "read why in the room; rewrite the issue so it can be done, then a maintainer comments `/factory retry`"},
 	"kill_switch":                   {Short: "the factory's kill switch is engaged", Long: "the factory's kill switch is engaged", Next: ""},
-	"label_missing":                 {Short: "the required label is missing", Long: "it does not carry the label its class requires", Next: ""},
-	"label_not_adopted":             {Short: "the wrong login applied the label", Long: "its required label was not applied by a login the class adopts", Next: ""},
+	"label_missing":                 {Short: "the required label is missing", Long: "it does not carry the label its policy requires", Next: ""},
+	"label_not_adopted":             {Short: "the wrong login applied the label", Long: "its required label was not applied by a login the policy adopts", Next: ""},
 	"labels_truncated":              {Short: "the pull request labels could not all b…", Long: "the pull request labels could not all be read, so the hold state is unknown", Next: "a maintainer checks `factory/hold` and merges by hand"},
 	"ledger_truncated":              {Short: "the merge ledger read is incomplete", Long: "the merge ledger read is incomplete (a full page of 100 labelled pull requests), so the factory does not arm", Next: ""},
 	"live_reference":                {Short: "the proposal holds a link, a mention or…", Long: "the proposal holds a link, a mention or a reference the factory cannot make inert, so it stays in the room; a multi-line code span, a table row with more cells than its header or an unclosed code fence is the usual cause", Next: ""},
@@ -151,7 +152,7 @@ var table = map[string]Words{
 	"no_pr":                         {Short: "the agent opened no pull request", Long: "the agent opened no pull request", Next: ""},
 	"no_proposal":                   {Short: "the triager's run made no proposal to p…", Long: "the triager's run made no proposal to publish", Next: ""},
 	"no_verdict":                    {Short: "the review gave no verdict", Long: "the last review ended without a verdict the factory can act on", Next: ""},
-	"not_adopted_author":            {Short: "the pull request's author is not adopted", Long: "it is not authored by a login the class adopts", Next: ""},
+	"not_adopted_author":            {Short: "the pull request's author is not adopted", Long: "it is not authored by a login the policy adopts", Next: ""},
 	"not_agent_authored":            {Short: "it is not the agents' pull request", Long: "it is not the agents' pull request", Next: ""},
 	"not_mergeable":                 {Short: "the pull request is not mergeable", Long: "GitHub does not allow merging it as it stands", Next: "open the pull request and read why GitHub will not merge it; a maintainer resolves that, or closes it"},
 	"not_met":                       {Short: "the acceptance checks are unmet", Long: "the completion judge still found the acceptance checks unmet after the last continuation, or a continuation did not finish within its time box", Next: "read the acceptance check in the issue; if it is wrong, fix it, then a maintainer comments `/factory retry`"},
@@ -164,14 +165,14 @@ var table = map[string]Words{
 	"overlap_active_duplicate":      {Short: "an active task is already pursuing the …", Long: "an active task is already pursuing the same outcome", Next: ""},
 	"parent_missing":                {Short: "the parent task is gone", Long: "its parent task no longer exists", Next: ""},
 	"parent_not_split":              {Short: "the parent is no longer waiting", Long: "its parent task is no longer waiting on its parts", Next: ""},
-	"patch_too_large":               {Short: "exceeds the file or line limit", Long: "it changes more files or lines than its class allows", Next: ""},
+	"patch_too_large":               {Short: "exceeds the file or line limit", Long: "it changes more files or lines than its policy allows", Next: ""},
 	"plan_missing":                  {Short: "no plan was produced", Long: "no plan was produced, so no code was written", Next: "a maintainer comments `/factory retry` to plan again, or `/factory plan skip` to start without a plan"},
 	"plan_review":                   {Short: "waiting on plan approval", Long: "the scoper proposed a plan and waits for the author or a maintainer to approve, revise, or split it", Next: "comment `/factory plan approve`, `/factory plan revise <comment>`, or `/factory plan split`"},
 	"plan_revision_limit":           {Short: "plan revised once; maintainer decides", Long: "the plan was already revised once; a second revision goes to a maintainer", Next: "a maintainer comments `/factory retry` for one more plan with the last note, or `/factory plan skip` to start without a plan"},
 	"pod_lost":                      {Short: "the sandbox was lost", Long: "the sandbox was lost (spot reclaim or eviction)", Next: ""},
 	"policy_absent":                 {Short: "no merge policy evaluation reported", Long: "policy-bot has not evaluated the pull request", Next: ""},
 	"policy_invalid":                {Short: "the merge policy is invalid", Long: "the repository's merge policy is invalid, so auto-merge is paused", Next: ""},
-	"policy_pending":                {Short: "the merge policy is not ready", Long: "the policy needs a maintainer's approval", Next: "a maintainer approves the merge policy in Settings"},
+	"policy_pending":                {Short: "the merge policy is not ready", Long: "the policy needs a maintainer's approval", Next: ""},
 	"policy_unavailable":            {Short: "waiting to read the merge policy", Long: "the repository's merge policy could not be read recently, so auto-merge waits", Next: ""},
 	"pr_closed":                     {Short: "the pull request was closed", Long: "the pull request was closed", Next: ""},
 	"principal_unknown":             {Short: "the API principal that requested it is …", Long: "the API principal that requested it is no longer in the factory's configuration", Next: ""},
@@ -216,7 +217,7 @@ var table = map[string]Words{
 	"scoper_failed":                 {Short: "the scope was not checked", Long: "the scoper failed before it checked the scope (scope not checked), so the implementer was not started", Next: ""},
 	"secret_scan_red":               {Short: "the secret scan found a credential", Long: "the secret scan found a live credential in the pull request", Next: "a maintainer revokes the leaked key and closes the pull request; the factory does not retry"},
 	"shadow_would_arm":              {Short: "it would merge, the gate is in shadow", Long: "it would auto-merge, and the merge gate is in shadow", Next: ""},
-	"shadow_would_require_approval": {Short: "a shadow policy would merge, except a p…", Long: "a shadow policy would merge, except a path needs a maintainer approval", Next: "a maintainer approves the current head; this does not count as an agreed decision"},
+	"shadow_would_require_approval": {Short: "a shadow policy would merge, except a p…", Long: "a shadow policy would merge, except a path needs a maintainer approval", Next: ""},
 	"skill_invalid":                 {Short: "the bound Agent Skill failed validation", Long: "the bound Agent Skill file failed validation or could not be read as a regular file", Next: "a maintainer fixes the skill file on the default branch and retries"},
 	"skill_missing":                 {Short: "the bound Agent Skill was not found", Long: "the bound Agent Skill file is missing from the default branch", Next: "a maintainer restores the skill file on the default branch and retries"},
 	"split_proposed":                {Short: "a split is proposed", Long: "the scoper proposes to split the task into parts, and a maintainer decides", Next: "a maintainer comments `/factory split` to approve the parts, or `/factory retry` to run the task whole"},
@@ -269,6 +270,58 @@ var DeveloperReasons = []string{"ci_red", "not_mergeable", "budget-person", "bud
 	"changes_requested", "review_rounds_exhausted", "stale", "split_proposed", "ci_cancelled", "policy_pending",
 	"head_moved"}
 
+// approvalMerges is when a maintainer's approval merges a refused pull request: merge.approveToMerge
+// on, and never one the factory adopted.
+const approvalMerges = "where `approveToMerge` is on, approving an agent's pull request merges it"
+
+// reviewAndMerge is the step that holds in every repository.
+const reviewAndMerge = "a maintainer reviews it and merges it by hand; " + approvalMerges
+
+// policySteps are the next steps the reference and the web reasons list give for a merge hand-off. They
+// are not the table's own Next: a live task's step is worded for its pull request (summary.Waiting),
+// and a sentence in the table would replace it. Each step clears its reason
+// (TestTheNextStepOfARefusalClearsIt in the reconciler).
+var policySteps = map[string]string{
+	"approval_required":             "a maintainer reads the files that need approval and merges it by hand; " + approvalMerges,
+	"approval_stale":                "a maintainer approves the current head",
+	"auto_merge_cap":                "a maintainer merges it by hand; where `approveToMerge` is on, an agent's pull request also merges on approval or after midnight UTC",
+	"class_mismatch":                reviewAndMerge,
+	"class_paused":                  "a maintainer reviews and merges it; merges without a revert lift the pause",
+	"class_unarmed":                 reviewAndMerge,
+	"closes_parent":                 "remove the parent issue's closing word from the pull request, then a maintainer merges it by hand; " + approvalMerges,
+	"file_added_or_deleted":         reviewAndMerge,
+	"file_not_allowed":              reviewAndMerge,
+	"file_protected":                "a maintainer with the ruleset bypass reviews it and merges it by hand",
+	"gate_path":                     "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
+	"head_unreported":               "a maintainer reviews the current head and merges it by hand",
+	"holdout_red":                   "run the failed check again, then a maintainer merges it by hand; " + approvalMerges,
+	"label_missing":                 "a maintainer reviews it and merges it by hand",
+	"label_not_adopted":             "a maintainer reviews it and merges it by hand",
+	"no_policy_matched":             reviewAndMerge,
+	"patch_too_large":               reviewAndMerge,
+	"policy_absent":                 "get policy-bot to pass this head, or a maintainer merges it by hand; an adopted pull request also needs a new head",
+	"policy_invalid":                "fix the policy file (`maku repo lint`), then a maintainer merges it by hand; " + approvalMerges,
+	"policy_pending":                reviewAndMerge,
+	"policy_unavailable":            "nothing at first: the factory reads it again; if it lasts, run `maku repo check owner/name`",
+	"release_age_red":               "a maintainer merges it by hand once the release is old enough, or the bot's next push brings it back to the gate",
+	"reviewer_verdict_missing":      reviewAndMerge,
+	"shadow_would_arm":              "merge it unchanged if you agree, which counts toward promotion; request changes if you do not",
+	"shadow_would_require_approval": "a maintainer reads the files that need approval and merges it by hand; this does not count as an agreed decision",
+	"skill_path":                    "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
+}
+
+// PolicyReasons are the merge gate's policy reasons, in the order the reference lists them
+// (hack/gen-reasons.go): each has its own next step.
+var PolicyReasons = []string{
+	"held", "policy_unavailable", "policy_invalid", "approval_required",
+	"shadow_would_require_approval", "shadow_would_arm", "no_policy_matched",
+	"reviewer_verdict_missing", "file_not_allowed", "file_protected", "file_added_or_deleted",
+	"patch_too_large", "class_mismatch", "holdout_red", "holdout_pending", "release_age_red",
+	"release_age_pending", "label_missing", "label_not_adopted", "approval_stale",
+	"head_unreported", "changes_requested", "policy_pending", "policy_absent", "gate_path",
+	"class_paused", "auto_merge_cap", "skill_path", "skill_security",
+}
+
 // For returns a reason's words. policyBot enables legacy policy-bot wording; it is off by default.
 func For(code string, policyBot ...bool) Words {
 	w, ok := table[code]
@@ -282,7 +335,7 @@ func For(code string, policyBot ...bool) Words {
 		w.Short = string(short[:39]) + "…"
 	}
 	if w.Next == "" {
-		w.Next = "a maintainer reviews the task and chooses the next step"
+		w.Next = cmp.Or(policySteps[code], "a maintainer reviews the task and chooses the next step")
 	}
 	if replacement, legacy := policyBotWords[code]; legacy && (len(policyBot) == 0 || !policyBot[0]) {
 		w.Long = replacement

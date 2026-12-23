@@ -139,8 +139,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	if err != nil {
 		return err
 	}
+	shadowWaited := r.shadowWaited(cfg, t, checks)
 	in := ArmInputs{PR: pr, Checks: checks, Task: t, Cfg: cfg, ArmedToday: today, ClassArmedToday: classToday, Paused: paused,
-		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository)}
+		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository), ShadowWaitOver: shadowWaited >= shadowWaitMax}
 	byDiff := !selectsOne(r.repo(cfg, t).Classes, t)
 	if byDiff { // MR1: every candidate's breaker and day, so the strictest that holds is capped on its own
 		in.PausedByClass, in.ArmedByClass, err = r.candidateCounts(ctx, cfg, r.repo(cfg, t), policy, t)
@@ -336,12 +337,27 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 				b = max(b, releaseAgeWaitMax)
 			}
 		}
-		if b > 0 && d.Reason != reasonIntegrationPending && t.Status.PhaseSince != nil && r.Now().Sub(t.Status.PhaseSince.Time) >= b {
+		waiting := d.Matched // the policy whose check is pending; a required check names none
+		if waiting == "" && !byDiff {
+			waiting = t.Spec.PredictedClass
+		}
+		judged := policy.class(r.repo(cfg, t), waiting)
+		// MS6: a task decided on its one shadow policy has no other to go to. A release age is a
+		// stability window, not a check that never reported: it keeps its own bound.
+		shadowOver := in.ShadowWaitOver && d.Reason == "holdout_pending" && !judged.Live
+		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonIntegrationPending && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
 			// #182: a check that never reports (a typo in a holdout, a workflow not set up) must not
-			// hold the task silently. Nothing merged: the hand-off says what is missing.
+			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
 			t.Status.PullRequest.HeadSHA = pr.HeadSHA
 			waited := r.Now().Sub(t.Status.PhaseSince.Time) // before to: it restarts PhaseSince
-			ev := narrate.ChecksNeverReported(t, waited, unreported(in, gateOf(r.repo(cfg, t), t.Spec.PredictedClass)))
+			if shadowOver {
+				waited = shadowWaited
+			}
+			var missing []string
+			if d.Reason != reasonPolicyUnavailable { // no policy was read, so none waits on a check
+				missing = unreported(in, judged)
+			}
+			ev := narrate.WaitExpired(t, waited, missing, d.Reason)
 			r.to(t, v1alpha1.PhaseAwaitingHuman, "ci_wait_expired")
 			narrateOn(t, pr.Number, ev)
 			return nil
@@ -634,7 +650,7 @@ func draftModeMismatch(t *v1alpha1.Task, pr forge.PR) bool {
 // for an agents pull request an approval can merge; the bypass instructions for an adopted one and
 // for the by-hand reasons, which no approval returns.
 func (r *Reconciler) handOff(cfg *config.Config, t *v1alpha1.Task, reason string, adopted bool) narrate.Event {
-	if !adopted && r.approvalReturns(cfg, t, reason) {
+	if !adopted && r.approvalMerges(cfg, t, reason) {
 		return narrate.WaitingForApproval(t, reason)
 	}
 	return narrate.WaitingForHuman(t, reason, r.repo(cfg, t).Merge.UsesPolicyBot())
@@ -642,9 +658,25 @@ func (r *Reconciler) handOff(cfg *config.Config, t *v1alpha1.Task, reason string
 
 // approvalReturns is whether a maintainer's approval returns t's hand-off for reason to the gate
 // (AM2, AM3): approveToMerge on, an agents class, and a reason no human must fix on the pull
-// request. The hand-off comment and the room's facts both read it, so they never disagree.
+// request.
 func (r *Reconciler) approvalReturns(cfg *config.Config, t *v1alpha1.Task, reason string) bool {
 	return r.repo(cfg, t).Merge.ApproveToMerge && !gateOf(r.repo(cfg, t), t.Spec.PredictedClass).Adopted() && !byHandReasons[reason]
+}
+
+// approvalMerges is whether the approval that returns t's hand-off for reason also merges it. For
+// these reasons the gate reads the same refusal again, before or after the approval, so the words ask
+// for something else. The hand-off comment and the room's facts both read it, so they never disagree.
+func (r *Reconciler) approvalMerges(cfg *config.Config, t *v1alpha1.Task, reason string) bool {
+	switch reason {
+	case "policy_absent", reasonPolicyInvalid, "merge_gate_off", "ledger_truncated", "held", "labels_truncated",
+		"contract_check_unset", "ci_cancelled", "closes_parent":
+		return false
+	case "file_protected": // without policy-bot the approval meets gate_path (withGatePath)
+		if !r.repo(cfg, t).Merge.UsesPolicyBot() {
+			return false
+		}
+	}
+	return r.approvalReturns(cfg, t, reason)
 }
 
 // approvalReturn is AM2's return: a maintainer's APPROVED review of the hand-off head, submitted

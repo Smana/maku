@@ -107,7 +107,7 @@ const appID = "123456"
 // rollupJSON is the merger's one-query read of a head commit (task 7.1, R16): three check runs
 // in three states and one policy-bot commit status whose creator is a Bot.
 const rollupJSON = `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
-   {"__typename":"CheckRun","name":"Pre-commit checks","status":"COMPLETED","conclusion":"SUCCESS","checkSuite":{"app":{"databaseId":15368}}},
+   {"__typename":"CheckRun","name":"Pre-commit checks","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"2026-09-27T09:30:00Z","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"CheckRun","name":"Kubernetes validation","status":"IN_PROGRESS","conclusion":null},
    {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE","title":"  2 high findings in   go.sum "},
    {"__typename":"CheckRun","name":"External links","status":"COMPLETED","conclusion":"SKIPPED","checkSuite":{"app":{"databaseId":15368}}},
@@ -1502,7 +1502,9 @@ func TestChecksAndMutations(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Conclusion is the raw word: a skipped job reads State SUCCESS but is not a pass (holdoutChecks).
-	want := []Check{{Name: "Pre-commit checks", State: "SUCCESS", App: ActionsApp, Conclusion: "SUCCESS"}, {Name: "Kubernetes validation", State: "PENDING"},
+	// A run still going, or whose time GitHub leaves out, has none.
+	done := time.Date(2026, 9, 27, 9, 30, 0, 0, time.UTC)
+	want := []Check{{Name: "Pre-commit checks", State: "SUCCESS", App: ActionsApp, Conclusion: "SUCCESS", CompletedAt: done}, {Name: "Kubernetes validation", State: "PENDING"},
 		{Name: "Security scanning", State: "FAILURE", Conclusion: "FAILURE", Summary: "2 high findings in go.sum"}, {Name: "External links", State: "SUCCESS", App: ActionsApp, Conclusion: "SKIPPED"}}
 	if len(c.Runs) != 4 || c.Runs[0] != want[0] || c.Runs[1] != want[1] || c.Runs[2] != want[2] || c.Runs[3] != want[3] {
 		t.Fatalf("%+v", c.Runs)

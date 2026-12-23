@@ -47,6 +47,15 @@ func (r *Reconciler) gatePolicy(cfg *config.Config, rc *config.Repository, repos
 	return gatePolicy{on: true, snap: snap, err: err}
 }
 
+// class is the policy name as the gate judges it: the repository's own under its authority, else the
+// central config's.
+func (p gatePolicy) class(rc *config.Repository, name string) config.Class {
+	if p.on {
+		return withShape(p.snap.Classes[name].Class, name)
+	}
+	return gateOf(rc, name)
+}
+
 // loadError is the policy load error the gate counts for p: unreadable or stale, which only the
 // gate sees; an invalid file is counted on each read (mergepolicy.Watch).
 func (p gatePolicy) loadError() string {

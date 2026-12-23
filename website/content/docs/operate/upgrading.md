@@ -257,6 +257,13 @@ version its promotion took live.
 - **Two shadow policies on one pull request both earn evidence.** Each records its own version
   (`resolved=`), so a pull request merged unchanged counts for both. Before, it counted only for the
   strictest one. Records already posted do not change.
+- **`ci_wait_expired` names the right check.** The comment lists the missing checks of the policy that
+  waited, one that is still running included, or says that the policy file could not be read. Before, it
+  could list none.
+- **A shadow policy waits 30 minutes at most** for one of its `holdoutChecks`, counted from the moment
+  the required checks are green. The pull request then goes on without it and gives it no evidence.
+  A holdout that takes longer than that never earns its policy a promotion while it is in shadow. A
+  live policy still waits for `merge.awaitingCIFor`.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

@@ -39,6 +39,9 @@ alone fails. Keep those steps in the issue's `## Checklist`
 
 ## Plan first {#plan-first}
 
+Your platform turns this on: `plan-first` must be in the factory's `outcomes`, which holds only `change`
+by default ([config]({{< relref "/docs/reference/config.md#keys" >}})).
+
 Label the issue `plan-first` (or tick **Plan first** in the New task form or the `start` form, or
 `maku start --plan-first`). The scoper reads the issue and the repository, posts a plan and waits
 (`plan_review`). Nothing changes until you decide:
@@ -98,6 +101,8 @@ reviewer on one gateway alias, such as `model:mistral-standard`. An unknown alia
 (`model_public_only`).
 
 ## Review and report tasks {#outcomes}
+
+Your platform turns these on too: `review` and `report` in the factory's `outcomes`.
 
 | Label | On | What you get |
 |---|---|---|

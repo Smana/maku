@@ -489,3 +489,26 @@ func TestARecoveryAtAHeldCapOffersNoRetry(t *testing.T) {
 		t.Fatalf("items %+v", got)
 	}
 }
+
+// A hold protects something: the merge need says to clear it first, from the pull request's URL or
+// from the room's repository alone.
+func TestTheMergeNeedClearsTheHoldFirst(t *testing.T) {
+	const merge = "a maintainer with admin on Smana/maku merges PR #12: the ruleset blocks a plain merge, so tick \"bypass rules\" on the PR page, or run `gh pr merge 12 --squash --admin --repo Smana/maku`"
+	for reason, want := range map[string]string{
+		"closes_parent":        "first remove the parent issue's closing word from the pull request, or the merge closes the parent; then " + merge,
+		"held":                 "first a maintainer removes the `factory/hold` label, and the gate decides again; if it still waits after that, " + merge,
+		"labels_truncated":     "first check that the pull request does not carry the `factory/hold` label; then " + merge,
+		"contract_check_unset": "first check that the task's contract tests pass on this head and that the pull request does not change them; then " + merge,
+		"ci_cancelled":         "first re-run the cancelled check and see it pass; then " + merge,
+		"policy_absent":        merge, "policy_invalid": merge, "merge_gate_off": merge, "ledger_truncated": merge, "file_protected": merge,
+	} {
+		for _, url := range []string{"https://github.com/Smana/maku/pull/12", ""} {
+			got := summary.Items(summary.NeedsIn{Room: "r1111111", URL: "https://rooms.example/r/r1111111", Repository: "Smana/maku", FactsRead: true,
+				Facts:  &envelope.TaskFacts{Phase: "AwaitingHuman", Reason: reason, PR: &envelope.PRFact{Number: 12, URL: url}},
+				GitHub: summary.GitHubStanding{Login: "smana", MayWrite: true}, Caller: summary.Caller{CanClose: true}, Now: time.Now()})
+			if len(got) != 1 || got[0].Kind != summary.NeedMerge || got[0].What != want {
+				t.Errorf("%s, URL %q: %+v, want %q", reason, url, got, want)
+			}
+		}
+	}
+}

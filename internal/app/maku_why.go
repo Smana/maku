@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,11 +46,8 @@ func (r Maku) why(ctx context.Context, c maku.Client, args []string) error {
 	default:
 		line("%s: %s (%s)", st.Phase, st.Reason, st.ReasonCode)
 		if !factoryv1.TerminalPhase(st.Phase) { // #942: a closed room has nothing left to do
-			next := reasons.For(st.ReasonCode).Next
-			if next == "" {
-				next = st.Next
-			}
-			line("What to do: %s", next)
+			// The room's step is worded for its pull request; the table's is the fallback.
+			line("What to do: %s", cmp.Or(st.Next, reasons.For(st.ReasonCode).Next))
 		}
 	}
 	if n := len(sum.Runs); n > 0 {

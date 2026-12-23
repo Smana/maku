@@ -68,7 +68,7 @@ func TestEveryWaitingPhaseHasAReasonAndANextStep(t *testing.T) {
 	if s := taskView(envelope.TaskFacts{Phase: "AwaitingCI", Reason: "holdout_pending"}, watcher()); !strings.Contains(s.Status.Next, "holdout checks report") {
 		t.Errorf("holdout_pending has its own next step: %q", s.Status.Next)
 	}
-	if s := taskView(envelope.TaskFacts{Phase: "AwaitingCI", Reason: "holdout_pending"}, watcher()); !strings.Contains(s.Status.Next, "until merge.awaitingCIFor, 24h unless set") {
+	if s := taskView(envelope.TaskFacts{Phase: "AwaitingCI", Reason: "holdout_pending"}, watcher()); !strings.Contains(s.Status.Next, "until merge.awaitingCIFor (24h unless set), or 30 minutes when the policy is in shadow") {
 		t.Errorf("holdout_pending says the bound ends the wait: %q", s.Status.Next)
 	}
 	if s := taskView(envelope.TaskFacts{Phase: "AwaitingHuman", Reason: "ci_wait_expired"}, watcher()); !strings.Contains(s.Status.Next, "a maintainer takes it from here") {
@@ -194,7 +194,7 @@ func TestTheNextStepUnderApproveToMergeSaysApprove(t *testing.T) {
 	}
 	f.MergeByApproval = false
 	st = taskView(f, owner()).Status
-	if st.Reason != "the factory does not merge this class: a maintainer reviews and merges it" ||
+	if st.Reason != "the factory does not merge under this policy: a maintainer reviews and merges it" ||
 		st.Next != "a maintainer reviews and merges or closes the pull request on GitHub" {
 		t.Fatalf("without approveToMerge: reason %q next %q", st.Reason, st.Next)
 	}
