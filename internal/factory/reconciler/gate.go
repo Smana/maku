@@ -307,7 +307,7 @@ func declared(cl config.Class, in ArmInputs, rows decision.Rows) (decision.Rows,
 		}
 	}
 	for _, c := range Conditions() {
-		if !c.Declared(cl) || (!in.DiffRead && onDiffFor(c, cl) && !(c.Key == "proof" && proofAwaited(cl, in))) {
+		if !c.Declared(cl) || (!in.DiffRead && onDiffFor(c, cl)) {
 			continue
 		}
 		reason, wait := c.Check(cl, in)

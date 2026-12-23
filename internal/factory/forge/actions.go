@@ -68,7 +68,9 @@ func (g *GitHub) WorkflowRuns(ctx context.Context, workflow string) ([]WorkflowR
 // answers as a job too, of an unrelated run, with no step and no runner. So is a run whose head is
 // another repository's (a fork's, or one GitHub no longer names): its workflow file is as that
 // repository wrote it. A fork's is ErrForkRun, when a runner ran the job, or when none did
-// because it was skipped, as an if: on forks does, or has not completed.
+// because it was skipped, as an if: on forks does, or has not completed. A fork's job cancelled
+// before a runner took it is refused as any other: that can hold an update until its next push, and
+// never passes one.
 func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	job, resp, err := g.rest.Actions.GetWorkflowJobByID(ctx, g.owner, g.name, jobID)
 	if resp != nil && resp.StatusCode == http.StatusNotFound {

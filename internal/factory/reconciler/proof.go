@@ -132,14 +132,6 @@ func judgeProof(p *config.Proof, in ArmInputs) (proofCause, bool) {
 	return in.Proof.refusal(p, in.PR.HeadRef), false
 }
 
-// proofAwaited reports whether the proof waits whichever of its runs are a fork's: no check of the
-// name is reported, or each is still running. The diff is then not worth reading yet.
-func proofAwaited(cl config.Class, in ArmInputs) bool {
-	return cl.Proof != nil && !in.Checks.Truncated && !slices.ContainsFunc(in.Checks.Runs, func(c forge.Check) bool {
-		return c.Name == cl.Proof.Check && c.State != "PENDING"
-	})
-}
-
 // proofClass is the class whose proof a task is decided on: only an adopted class declares one, and
 // an adopted task is decided on its one class (selectsOne).
 func (p gatePolicy) proofClass(rc *config.Repository, class string) *config.Proof {

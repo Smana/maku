@@ -342,16 +342,13 @@ func TestAReportCannotForgeADecisionRecord(t *testing.T) {
 	}
 }
 
-// While every check of the proof's name is running, or none is reported, the pass waits without
-// reading the diff. A green one beside it may leave only a fork's running, which the runs say.
-func TestAPendingProofReadsNoDiff(t *testing.T) {
-	unread := errors.New("the diff was read")
-	for _, state := range []string{"PENDING", ""} {
+// A diff the policy refuses is refused at once, for the diff's reason, whatever the proof's state.
+func TestARefusedDiffDoesNotWaitForItsProof(t *testing.T) {
+	for _, state := range []string{"PENDING", "", "FAILURE", "SUCCESS"} {
 		g := proofRig(t)
 		g.setProofCheck(state)
-		g.f.SetDiffError(unread)
-		g.f.FailProofReads(errors.New("a run was read"))
-		if tk := g.reconcile(t, adoptTask, 1); tk.Status.Phase != v1alpha1.PhaseAwaitingCI || tk.Status.Reason != "proof_pending" {
+		g.f.SetFileStats(forge.FileStat{Path: "README.md", Status: "modified", Additions: 1, Deletions: 1})
+		if tk := g.reconcile(t, adoptTask, 1); tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != "file_not_allowed" {
 			t.Fatalf("state %q: %s %q", state, tk.Status.Phase, tk.Status.Reason)
 		}
 	}
