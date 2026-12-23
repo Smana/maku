@@ -176,9 +176,9 @@ serves it in shadow after every restart.
   the factory restarts. A version replaced before the upgrade was not kept: the decisions made under it
   stay unknown and do not count. Upgrade `agent-factory-crds` first: an older CRD drops the field.
 - **The promotion count has one rule, applied to past pull requests too.** A policy needs its minimum of
-  agreed decisions since its last wrong call, and a passed drill. A revert, a regression, a follow-up fix,
-  or a maintainer's request for changes on the commit the policy would have merged restarts the count, at
-  once. Every approved merge now records what each shadow policy would have done, so approving early earns
+  agreed decisions since its last wrong call, and a passed drill. A revert, or a
+  maintainer's request for changes on the commit the policy would have merged, restarts the count at once.
+  So does a regression or a follow-up fix, for a merge the policy made alone. Every approved merge now records what each shadow policy would have done, so approving early earns
   evidence too. The `bad_outcome` blocker is gone: `below_minimum` names the wrong call. Counts move on the first read after the upgrade
   ([what counts]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}})).
 - **GitHub's own reverts count for the breaker.** A merged revert that a person opened with the

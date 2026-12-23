@@ -194,7 +194,6 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 	}
 	d := decideUnder(in, policy)
-	whole := false // the diff was read, contents included
 	evaluated := d // the evaluator's own decision, before the rows read after it, for dual evaluation
 	proofRead := false
 	decideOn := func(diff parsedDiff) error {
@@ -226,7 +225,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	// approval with policy-bot on included. On an approval the diff decides the paths no approval covers
 	// only (skill, upkeep, and without policy-bot a gate path: S9, D11); the approval itself is never
 	// re-judged on it (AM1).
-	readsDiff, whole := d.Judged || d.Verdict == "arm", false
+	readsDiff, whole := d.Judged || d.Verdict == "arm", false // whole: read, contents included
 	if diff, kept := r.diffs.get(headKey); readsDiff && kept {
 		if err := decideOn(diff); err != nil {
 			return err

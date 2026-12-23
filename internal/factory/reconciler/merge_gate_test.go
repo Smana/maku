@@ -181,33 +181,51 @@ func TestShadowRecordedForEachHoldingPolicy(t *testing.T) {
 
 // An approval arms the merge before any policy decides, so most approved merges left no policy
 // record. Each shadow policy that holds is judged beside the approval, in the same reconcile, and the
-// merge is what it was: on a check still running, or a diff that cannot be read, it neither waits nor
-// changes.
+// merge is what it was, for the policy it was: a check still running or a diff that cannot be read
+// changes nothing, and the diff is read once.
 func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
 	md := []string{`^.+\.md$`}
 	for name, tc := range map[string]struct {
 		classes map[string]config.Class
 		diffErr error
 		want    []string // the shadow records beside the approval's
+		policy  string   // the one the merge counts for
 	}{
 		"two hold": {classes: map[string]config.Class{
 			"docs-links": {Shadow: true, DiffShape: "links-only", MaxModifiedLines: 20},
 			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
 			"yaml":       {Shadow: true, DiffShape: "links-only", AllowedFiles: []string{`^.+\.yaml$`}},
-		}, want: []string{"docs-links shadow:shadow_would_arm", "docs shadow:shadow_would_arm"}},
+		}, want: []string{"docs-links shadow:shadow_would_arm", "docs shadow:shadow_would_arm"}, policy: "docs-links"},
 		"one still waits on its own check": {classes: map[string]config.Class{
 			"docs-links": {Shadow: true, DiffShape: "links-only", HoldoutChecks: []string{"Never reported"}},
 			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
-		}, want: []string{"docs shadow:shadow_would_arm"}},
+		}, want: []string{"docs shadow:shadow_would_arm"}, policy: "docs"},
+		"the only one waits on its own check": {classes: map[string]config.Class{
+			"docs-links": {Shadow: true, DiffShape: "links-only", HoldoutChecks: []string{"Never reported"}},
+		}, policy: "docs-links"},
+		"beside a live one that holds": {classes: map[string]config.Class{
+			"docs-links": {Live: true, DiffShape: "links-only", MaxModifiedLines: 20},
+			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
+		}, want: []string{"docs shadow:shadow_would_arm"}, policy: "docs-links"},
+		"beside a live one that waits on its own check": {classes: map[string]config.Class{
+			"docs-links": {Live: true, DiffShape: "links-only", HoldoutChecks: []string{"Never reported"}},
+			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
+		}, want: []string{"docs shadow:shadow_would_arm"}, policy: "docs-links"},
+		"beside a live one that keeps this path for a maintainer": {classes: map[string]config.Class{ // no policy merges it, so none would have
+			"docs-links": {Shadow: true, DiffShape: "links-only", MaxModifiedLines: 20},
+			"docs":       {Live: true, DiffShape: "links-only", RequiresApproval: []config.ApprovalLeaf{{ChangedFiles: md}}},
+		}, policy: "docs"},
 		"one asks for an approval on this path": {classes: map[string]config.Class{
 			"docs-links": {Shadow: true, DiffShape: "links-only", MaxModifiedLines: 20},
 			"docs":       {Shadow: true, DiffShape: "links-only", RequiresApproval: []config.ApprovalLeaf{{ChangedFiles: md}}},
-		}, want: []string{"docs-links shadow:shadow_would_arm", "docs shadow:shadow_would_require_approval"}},
+		}, want: []string{"docs-links shadow:shadow_would_arm", "docs shadow:shadow_would_require_approval"}, policy: "docs-links"},
 		"the diff is too large to read": {classes: map[string]config.Class{"docs-links": {Shadow: true, DiffShape: "links-only"}},
-			diffErr: forge.ErrDiffTooLarge},
+			diffErr: forge.ErrDiffTooLarge, policy: v1alpha1.PolicyNone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			reads := 0
+			g.r.Merger = diffReads{Merger: g.f, n: &reads}
 			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
 			g.r.Cfg.Current().Repositories[0].Classes = tc.classes
 			g.f.SetChecks(12, green("SUCCESS"))
@@ -223,12 +241,53 @@ func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
 			if tk.Status.Phase != v1alpha1.PhaseAutoMerging || tk.Status.PullRequest.MergedHow != "approved" || !slices.Equal(g.f.Armed(), []string{"PR_12 abc"}) {
 				t.Fatalf("the approval merges it: %s %s, merged %q", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
 			}
+			if ref := tk.Status.PullRequest; ref.Policy != tc.policy || ref.ApprovedBy != "Smana" || ref.ArmedAt != nil || reads != 1 {
+				t.Fatalf("counts for %q (want %q), approved by %q, armed at %v, %d diff reads", ref.Policy, tc.policy, ref.ApprovedBy, ref.ArmedAt, reads)
+			}
 			var got []string
 			for _, m := range regexp.MustCompile(`agent-factory-decision head=abc class=(\S+) decision=(\S+)`).FindAllStringSubmatch(strings.Join(g.f.Comments(12), "\n"), -1) {
 				got = append(got, m[1]+" "+m[2])
 			}
 			if len(got) == 0 || got[0] != "- arm:maintainer_approved" || !slices.Equal(got[1:], tc.want) {
 				t.Fatalf("records %q, want the approval's, then %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// An approval that merges nothing leaves no shadow record: somebody else pushed the head, or it moved
+// before the merge.
+func TestAnApprovalThatMergesNothingRecordsNoShadowPolicy(t *testing.T) {
+	push := func(at time.Time) func(*rig) {
+		return func(g *rig) {
+			g.f.SetActivity("agent/3buqdlot", forge.Push{Type: "push", Actor: "Smana", Before: "c1", After: "abc", At: at},
+				forge.Push{Type: "branch_creation", Actor: "ogenki-agents[bot]", After: "c1"})
+		}
+	}
+	for name, tc := range map[string]struct {
+		before func(*rig)
+		reason string
+	}{
+		"somebody else pushed after the runs":  {push(now), "human_commit_in_pr"},
+		"somebody else pushed during the runs": {push(now.Add(-24 * time.Hour)), "human_commit_in_pr"},
+		"the head moved":                       {func(g *rig) { g.f.RefuseMerge("PR_12", forge.ErrHeadMoved) }, "head_moved"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+			g.r.Cfg.Current().Repositories[0].Classes = map[string]config.Class{"docs-links": {Shadow: true, DiffShape: "links-only"}}
+			g.f.SetChecks(12, green("SUCCESS"))
+			g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
+			pr, _ := g.f.PullRequest(t.Context(), 12)
+			pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
+			g.f.SetPR(pr)
+			tc.before(g)
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Reason != tc.reason || tk.Status.PullRequest.MergedHow != "" {
+				t.Fatalf("%s %s, merged %q", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest.MergedHow)
+			}
+			if c := strings.Join(g.f.Comments(12), "\n"); strings.Contains(c, "decision=shadow:") {
+				t.Fatalf("a shadow record of a merge that did not happen:\n%s", c)
 			}
 		})
 	}

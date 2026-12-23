@@ -313,8 +313,9 @@ const (
 // sets, say) is one more block here, and an example in testdata/examples.json.
 //
 // A maintainer requested changes on a commit the policy would have merged: a later approval takes it
-// back no more than a later push. Or the commit it would have merged, or merged alone, was merged and
-// went wrong, whoever merged it: reverted, fixed by a follow-up, or a regression of the main branch.
+// back no more than a later push. Or the commit it would have merged, or merged alone, was merged,
+// whoever merged it, and reverted. A follow-up fix or a regression of the main branch is one only for a
+// merge the policy made alone: any other merge is judged by what a maintainer says of it (EP4).
 // reverted and followed are when, by merge. A pull request closed, or merged at another commit, is none.
 func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Time) []WrongCall {
 	var out []WrongCall
@@ -335,12 +336,16 @@ func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Ti
 		}
 	}
 	rec := newestRecord(p, class, l.Factory)
-	its := p.labelled(labelAutoMerged+class) || rec.wouldMerge() && rec.match[1] == p.HeadRefOid
+	alone := p.labelled(labelAutoMerged + class)
+	its := alone || rec.wouldMerge() && rec.match[1] == p.HeadRefOid
 	if !p.merged() || !its {
 		return out
 	}
 	if at, ok := reverted[p.Number]; ok {
 		wrong(WrongReverted, at)
+	}
+	if !alone {
+		return out
 	}
 	if at, ok := followed[p.Number]; ok {
 		wrong(WrongFollowUp, at)
@@ -711,7 +716,7 @@ type SilentMerge struct {
 	MergedAt       time.Time
 	// Regressed: it carries the regression label already, so its verdict can be no other.
 	Regressed bool
-	// Followed: a later pull request is labelled its follow-up, so it is counted a wrong call.
+	// Followed: a later pull request is labelled its follow-up, so it is counted bad.
 	Followed bool
 	// Approved: the merger merged it on a maintainer's approval, not on a policy's.
 	Approved bool

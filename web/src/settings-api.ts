@@ -105,7 +105,7 @@ export function worstCase(r: Rate, word: string): string {
 export function trackRecordParts(e: Evidence): { text: string; title: string }[] {
   const parts = [
     { text: cleanCount(e), title: "Agreed decisions: shadow decisions merged unchanged since the last wrong call, by a maintainer or after one approved that exact commit, toward the minimum needed to promote." },
-    { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges reverted, regressed or followed up, and requests for changes on a commit the policy would have merged. The count of agreed decisions restarts after each." },
+    { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges reverted, requests for changes on a commit the policy would have merged, and merges it made alone that regressed or needed a later fix. The count of agreed decisions restarts after each." },
   ];
   if (e.shadow.unknownVersion) parts.push({ text: `${e.shadow.unknownVersion} under an unknown version`, title: "Agreed decisions that do not count: maku keeps up to 10 versions of a policy, and these were made under another." });
   if (e.immature > 0) parts.push({ text: `${e.immature} awaiting outcome`, title: "Merged, but still inside the monitor window: they neither count nor block yet." });

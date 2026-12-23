@@ -1108,7 +1108,7 @@ func monitorVerdict(t *v1alpha1.Task, n int, verdict, word string, why []string,
 // its window, with what GitHub cannot show named. Its key is a verdict's, so the evidence reads it.
 // window is the breaker's, 0 when it counts no regression (breaker.maxFollowUps is 0). later are the
 // pull requests found to follow up n, followed that its label is on one not found: either heads a
-// verdict other than regression "changed again later", since the merge then counts as a wrong call.
+// verdict other than regression "changed again later", since the merge then counts as a bad outcome.
 func RecoveredVerdict(t *v1alpha1.Task, n int, verdict string, why, unseen []string, window int, later []int, followed bool) Event {
 	note := "recovered from GitHub after the window"
 	if len(unseen) > 0 {
@@ -1132,7 +1132,7 @@ func RecoveredVerdict(t *v1alpha1.Task, n int, verdict string, why, unseen []str
 			}
 			seen = "A later pull request changed the same lines, or is labelled a follow-up of this one: " + strings.Join(refs, ", ") + "."
 		}
-		tail = seen + " Maku counts this merge as a wrong call against the policy. Nobody judged whether the later change was a fix. Nothing is reverted."
+		tail = seen + " If a policy merged it alone, Maku counts a wrong call against that policy. Nobody judged whether the later change was a fix. Nothing is reverted."
 	case verdict == "healthy":
 		word = "quiet"
 	}

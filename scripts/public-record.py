@@ -140,17 +140,18 @@ def judgements(p, bodies):
             if decision == WOULD_MERGE[0] and policy not in auto}
 
 
-def wrong_calls(p, bodies, reviews, went_wrong, src):
+def wrong_calls(p, bodies, reviews, reverted, bad, src):
     """The policies whose decision on p was a wrong call (evidence.wrongCalls, the one place with the rule): a
-    maintainer requested changes on a commit the policy would have merged, or the merge of that commit, or the one
-    it made alone, went wrong."""
+    maintainer requested changes on a commit the policy would have merged, or the merge of that commit was reverted,
+    or the merge it made alone went wrong in any way."""
     maintainers = {name.lower() for name in src["maintainers"]}
     asked = {r["commit_id"] for r in reviews if r["state"] == "CHANGES_REQUESTED" and r["user"]
              and r["user"].get("login", "").lower() in maintainers}
     wrong = {policy for body in bodies for head, policy, kind, reason in RECORD.findall(body)
              if (kind, reason) in WOULD_MERGE and head in asked}
-    if p["merged_at"] and went_wrong:
+    if p["merged_at"] and bad:
         wrong.update(auto_merged(p))
+    if p["merged_at"] and reverted:
         wrong.update(policy for policy, (head, decision) in newest_records(bodies).items()
                      if decision in WOULD_MERGE and head == p["head"]["sha"])
     return wrong
@@ -256,7 +257,7 @@ def summarise(repo, pulls, by_number, people, reviews, late, src):
 
     for n, p in prs.items():
         bodies, who = by_number.get(n, []), people.get(n)
-        for policy in wrong_calls(p, bodies, reviews.get(n, []), outcome(n, p) == "bad", src):
+        for policy in wrong_calls(p, bodies, reviews.get(n, []), n in reverted, outcome(n, p) == "bad", src):
             row(policy)["wrong"] += 1
         if not p["merged_at"]:
             continue

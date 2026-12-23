@@ -173,8 +173,8 @@ wrong() { get ".months[0].policies[] | select(.policy == \"$1\") | [.undone, .wr
 expect "$(wrong docs-links)" '[1,1]' "a merge a person made and that was reverted is a wrong call"
 expect "$(wrong t-rev)" '[1,1]' "a merge a person approved and that was reverted is a wrong call"
 expect "$(wrong t-drilled)" '[0,0]' "a drill is no wrong call"
-expect "$(wrong regressed)" '[0,2]' "a merge that broke the main branch is a wrong call"
-expect "$(wrong images)" '[0,1]' "a merge a later fix corrected is a wrong call"
+expect "$(wrong regressed)" '[0,0]' "a merge Maku did not make alone, and that broke the main branch, is no wrong call"
+expect "$(wrong images)" '[0,0]' "a merge Maku did not make alone, and that a later fix corrected, is no wrong call"
 expect "$(wrong docs)" '[0,0]' "a changed pull request is no wrong call"
 expect "$(row t-drilled)" '[1,0,null,0,0,0,0,0,null,0,0]' "a drill's revert keeps the agreement"
 expect "$(row later)" '[0,0,null,1,0,0,0,1,null,0,0]' "an inconclusive verdict and an unmerged fix are waiting"
@@ -285,7 +285,7 @@ for i in $(jq 'keys[]' "$examples"); do
       labels: (if .drill then [{name: "factory/drill"}] else [] end)}))' > "$tmp/pulls.json"
   ex "$i" '[.pulls[] | .number as $n | .records | group_by(.at)[] | {issue_url: "https://api.github.com/repos/o/r/issues/\($n)",
     user: {login: (.[0].by // "factory[bot]")}, created_at: .[0].at,
-    body: (map("<!-- agent-factory-decision head=\(.head) class=\(.policy // "docs") decision=\(.decision) files=1/0 at=\(.at) -->") | join("\n\n"))}]
+    body: (map("<!-- agent-factory-decision head=\(.head) class=\(.policy // "docs") decision=\(.decision) files=1/0 at=\(.at) proof=passed -->") | join("\n\n"))}]
     | to_entries | map(.value + {id: .key})' > "$tmp/comments.json"
   ex "$i" '[.pulls[] | {key: (.number | tostring), value: (((.requests // []) | map({user: $who[.by], state: "CHANGES_REQUESTED", commit_id: .head, submitted_at: .at})) +
     ((.approvals // []) | map({user: $who[.by], state: "APPROVED", commit_id: .head, submitted_at: .at})))}] | from_entries' > "$tmp/reviews.json"

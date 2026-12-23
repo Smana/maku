@@ -147,11 +147,42 @@
     "want": {"wrong": 1}
   },
   {
-    "name": "a merge of the judged commit that broke the main branch",
+    "name": "a maintainer's merge of the judged commit that broke the main branch and needed a later fix",
     "pulls": [
-      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/monitor:regression"]}
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/merged:docs", "factory/monitor:regression"]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "labels": ["factory/follow-up-of:#1"]}
     ],
-    "want": {"agreed": 1, "wrong": 1}
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "an approved merge of the judged commit that broke the main branch and needed a later fix",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "approvals": [{"at": "2026-10-05T09:30:00Z", "head": "a1", "by": "maintainer"}], "labels": ["factory/approved-merge", "factory/merged:docs", "factory/monitor:regression"]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "labels": ["factory/follow-up-of:#1"]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "a merge maku made alone that broke the main branch",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs", "factory/monitor:regression"]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a merge maku made alone that needed a later fix",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "arm:armed"}], "labels": ["factory/auto-merged:docs"]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "labels": ["factory/follow-up-of:#1"]}
+    ],
+    "want": {"wrong": 1}
+  },
+  {
+    "name": "a merge maku made alone under another policy that broke the main branch",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "merger", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm"}], "labels": ["factory/auto-merged:docs-links", "factory/monitor:regression"]}
+    ],
+    "want": {}
   },
   {
     "name": "a merge of another commit that broke the main branch",

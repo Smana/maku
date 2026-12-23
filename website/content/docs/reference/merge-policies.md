@@ -96,7 +96,7 @@ naming it, until it is listed there or deleted.
 
 Each example uses the repository's defaults: `verifyFor` 30 minutes, `revertWindow` 7 days,
 `autoRevert` off. A merge found wrong is reported by reverting it with `factory/revert` inside
-the window, or by a follow-up fix the monitor reads: either is a wrong call against the policy.
+the window, or by a follow-up fix the monitor reads. Either is a wrong call against a policy that merged it alone.
 
 **`docs-links`.** A pull request that changes `[guide](https://example.com/old)` to
 `[guide](https://example.com/new)` in `docs/setup.md` holds once a reviewer approved it
@@ -870,14 +870,16 @@ where `merge.fluxSource` is set, for example.
 |---|---|
 | A maintainer merged it, or approved it before Maku or a bot merged it | **Agreed** |
 | Its merge was reverted later, by Maku or with GitHub's **Revert** button | A **wrong call**, from when the revert merged. A drill is none |
-| Its merge broke the main branch, or needed a follow-up fix | A **wrong call**, from the monitor's verdict or the fix's merge |
+| The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict or the fix's merge |
+| A person or a bot merged it, and the merge broke the main branch or needed a follow-up fix | No wrong call. A maintainer's merge stays agreed: revert it to say the policy was wrong |
 | A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it; dismissing the review does |
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
-| Maku merged it alone, under another policy | Nothing, unless that merge went wrong |
+| Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
 
 An approval given before the gate's first decision counts too: Maku judges each shadow policy in the
 same pass as the merge, for the record only. The merge waits for none of them, so a policy whose own
-check is still running leaves no record.
+check is still running leaves no record. Nor does any when a live policy keeps a changed path for a
+maintainer, since no policy could have merged it.
 
 **A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
 it count, and no exception is needed to recover. A merge the policy made alone while it was live follows

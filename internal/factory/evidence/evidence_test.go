@@ -904,8 +904,21 @@ func TestSharedExamples(t *testing.T) {
 			if err := DropLateEdits(t.Context(), rc, reverts, nil); err != nil {
 				t.Fatal(err)
 			}
+			var merges []PR // the policy's, as the service lists them
+			followed := map[int]time.Time{}
+			for _, p := range prs {
+				if p.labelled("factory/auto-merged:docs") || p.labelled("factory/merged:docs") {
+					merges = append(merges, p)
+				}
+				for _, l := range p.Labels {
+					var n int
+					if _, err := fmt.Sscanf(l.Name, "factory/follow-up-of:#%d", &n); err == nil {
+						followed[n] = p.MergedAt
+					}
+				}
+			}
 			sh := ShadowUnder(prs, reverts, "docs", repo, cl, nil, people)
-			e := Evaluate(sh, OutcomeTally{}, reverts, repo, 5, true, time.Time{})
+			e := Evaluate(sh, Outcomes(merges, reverts, followed, "docs", repo, people, at(30, 0), 168*time.Hour), reverts, repo, 5, true, time.Time{})
 			got := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d", sh.MergedUnchanged, sh.Changed, sh.Closed, e.Bad, e.Clean)
 			want := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d", ex.Want.Agreed, ex.Want.Changed, ex.Want.Closed, ex.Want.Wrong, ex.Want.Toward)
 			if got != want {
@@ -1037,10 +1050,10 @@ func TestAnUnknownVersionLeavesOutAgreedDecisionsOnly(t *testing.T) {
 	}
 }
 
-// A record may gain a field after the reviewer's.
-func TestARecordMayEndWithAnotherField(t *testing.T) {
+// A record may gain fields after the reviewer's.
+func TestARecordMayEndWithOtherFields(t *testing.T) {
 	cl := config.Class{Shadow: true}
-	line := strings.Replace(marker("docs", "a1", "shadow:shadow_would_arm", config.ShortHash(config.ResolvedHash(cl))), " -->", " at=2026-10-05T09:00:00Z -->", 1)
+	line := strings.Replace(marker("docs", "a1", "shadow:shadow_would_arm", config.ShortHash(config.ResolvedHash(cl))), " -->", " at=2026-10-05T09:00:00Z proof=passed -->", 1)
 	p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "Smana"}, Comments: []Comment{{Author: Actor{Login: people.Factory}, Body: line}}}
 	if got := ShadowUnder([]PR{p}, nil, "docs", repo, cl, nil, people); got.MergedUnchanged != 1 || got.Reviewers[0].Model != "glm-5.3" {
 		t.Fatalf("%+v", got)
@@ -1092,7 +1105,7 @@ func TestOutcomes(t *testing.T) {
 		"a person's merge it would have made": {label: "factory/merged:docs", followed: map[int]time.Time{100: at(4, 0)}, edit: func(prs []PR) {
 			prs[0].Comments = append(prs[0].Comments, Comment{Author: Actor{Login: people.Factory}, Body: marker("docs", "a1", "shadow:shadow_would_arm", "")})
 		},
-			want: func(o *OutcomeTally) { o.Bad, o.FollowUp = 1, 1 }, wrong: []WrongCall{{100, WrongFollowUp, at(4, 0)}}},
+			want: func(o *OutcomeTally) { o.Bad, o.FollowUp = 1, 1 }}, // only a revert, or a request for changes, says it was wrong
 	} {
 		t.Run(name, func(t *testing.T) {
 			prs := ownMerges(cmp.Or(tc.label, "factory/auto-merged:docs"))
