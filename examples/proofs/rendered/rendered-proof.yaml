@@ -17,12 +17,13 @@
 # Listed as unseen, so that Maku's gate refuses it:
 #  - a change of the spec of a HelmRelease that was not rendered on both sides. Rendered are only
 #    those with a chart from a HelmRepository under DIRS that has one http(s) URL, and no chartRef,
-#    valuesFrom, postRenderers, valuesFile(s), SOPS encryption or "${" substitution, when nothing
-#    under DIRS falls outside the harmless list (render.py has the exact rules, and the job's log says
-#    why one was not rendered);
+#    valuesFrom, postRenderers, upgrade.preserveValues, valuesFile(s), SOPS encryption or "${"
+#    substitution, when nothing under DIRS falls outside the harmless list (render.py has the exact
+#    rules, and the job's log says why one was not rendered);
 #  - the same change when the chart, or a chart in it, reads the cluster: `lookup`, `.Release.Revision`,
-#    a cloud provider's version suffix such as -eks, or an API that API_VERSIONS does not list, but for
-#    the few that render.py knows. Many common charts do;
+#    helm's version, the text of the Kubernetes version (its -eks suffix, for example; comparing
+#    versions is fine), or an API that API_VERSIONS does not list, but for the few that render.py
+#    knows. Many common charts do;
 #  - a change of the ref of a GitRepository or an OCIRepository;
 #  - a changed file outside DIRS.
 #
@@ -39,12 +40,13 @@
 #
 # Not seen, and not refused:
 #  - objects a chart creates only at install: it is rendered as an upgrade;
-#  - what depends on the Kubernetes version, when the cluster's is not helm's own;
+#  - what depends on the Kubernetes version, when KUBE_VERSION is not the cluster's, its suffix
+#    included: `>=1.30` refuses 1.37.2-eks-3abcdef, `>=1.30-0` does not;
 #  - an API in API_VERSIONS that the cluster does not have, or an OpenShift API that it has: on
 #    OpenShift, empty ABSENT in render.py;
-#  - the values that `upgrade.preserveValues` keeps;
-#  - a chart that hides from a search of its text what it reads from the cluster, for example a
-#    `lookup` that a template puts together from pieces;
+#  - a chart that asks the DNS (`getHostByName`), or that hides from a search of its text what it reads
+#    from the cluster: a `lookup` put together from pieces, or its root context read whole (`toJson .`,
+#    `range .`);
 #  - what a version range picks after the job ran;
 #  - a chart that creates something only in a given namespace, when Kustomize or Flux sets that
 #    namespace;
@@ -84,6 +86,7 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           DIRS: apps infrastructure # the directories your policy's allowedFiles admits
           API_VERSIONS: "" # APIs your cluster has, as charts ask for them, e.g. monitoring.coreos.com/v1
+          KUBE_VERSION: "" # your cluster's, as `kubectl version` prints it, e.g. v1.37.2-eks-3abcdef
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.3

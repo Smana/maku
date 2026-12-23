@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+import render
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -159,7 +162,7 @@ spec:
 
 
 class Render(unittest.TestCase):
-    def render(self, files, dirs=("apps",), links=(), apis="", charts=None):
+    def render(self, files, dirs=("apps",), links=(), apis="", charts=None, kube=""):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         tmp = pathlib.Path(self.tmp.name)
@@ -174,7 +177,7 @@ class Render(unittest.TestCase):
             (tmp / "tree" / path).symlink_to(target)
         self.out, self.log = tmp / "out", tmp / "helm.log"
         env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "HELM_LOG": str(self.log),
-               "PYTHONDONTWRITEBYTECODE": "1", "API_VERSIONS": apis, "HELM_CHARTS": json.dumps(charts or {})}
+               "PYTHONDONTWRITEBYTECODE": "1", "API_VERSIONS": apis, "KUBE_VERSION": kube, "HELM_CHARTS": json.dumps(charts or {})}
         return subprocess.run([sys.executable, str(HERE / "render.py"), str(tmp / "tree"), str(self.out), str(tmp / "cache"), *dirs],
                               env=env, capture_output=True, text=True, check=False)
 
@@ -294,6 +297,7 @@ class Render(unittest.TestCase):
         for app, want in (
                 (release(spec="valuesFrom: [{name: hunter2}]"), "spec.valuesFrom"),
                 (release(spec="postRenderers: []"), "spec.postRenderers"),
+                (release(spec="upgrade: {preserveValues: true}"), "spec.upgrade.preserveValues"),
                 (release(spec="chartRef: {name: hunter2}"), "spec.chartRef"),
                 (release(of=", valuesFiles: [hunter2]"), "spec.chart.spec.valuesFiles"),
                 (release(spec="values: {password: 'hunter2${x}'}"), 'spec.values holds "${"'),
@@ -351,6 +355,23 @@ class Render(unittest.TestCase):
         self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release()}, apis="a.io/v1 b.io/v1/Kind")
         self.assertIn('"--api-versions", "a.io/v1", "--api-versions", "b.io/v1/Kind"', self.helm_calls()[0])
 
+    def test_the_kubernetes_version_reaches_helm(self):
+        files = {"apps/repo.yaml": REPO, "apps/r.yaml": release(spec="upgrade: {preserveValues: false}")}
+        run = self.render(files, kube="1.37.0")
+        self.assertIn('"--kube-version", "1.37.0"', self.helm_calls()[0])
+        self.assertEqual((self.seen(), run.stdout), (["a/app"], "Kubernetes 1.37.0, from KUBE_VERSION\n"))
+        run = self.render(files)
+        self.assertNotIn("--kube-version", self.helm_calls()[0])
+        self.assertEqual(run.stdout, "KUBE_VERSION is not set: helm renders for its own default Kubernetes version\n")
+
+    def test_another_kubernetes_version_is_another_render(self):
+        inputs = ["app", "a", "demo", "1.0.0", "https://charts.example", "{}", []]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(render, "pull", return_value="demo.tgz"), \
+                mock.patch.object(render.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=b"a: 1")) as helm:
+            for kube in ("1.36.0", "1.37.0", "1.37.0"):
+                render.template([*inputs, kube], pathlib.Path(tmp))
+        self.assertEqual(helm.call_count, 2)
+
     def test_a_helm_failure_fails_and_prints_no_value(self):
         run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(chart="broken", spec="values: {password: hunter2}")})
         self.assertEqual(run.returncode, 1)
@@ -392,9 +413,23 @@ class Render(unittest.TestCase):
                 (has % '(printf "%s/v1" "a.io")', "an API that is not written out"),
                 ('{{ "a.io/v1" | .Capabilities.APIVersions.Has }}', "an API that is not written out"),
                 ("{{ range .Capabilities.APIVersions }}{{ end }}", "an API that is not written out"),
-                ('{{ if contains "-eks-" .Capabilities.KubeVersion.GitVersion }}a: 1{{ end }}', "the provider of the cluster"),
-                ('{{ if regexMatch "-(gke|eks)" .Capabilities.KubeVersion.GitVersion }}a: 1{{ end }}', "the provider of the cluster"),
+                ('{{ if contains "-eks-" .Capabilities.KubeVersion.GitVersion }}a: 1{{ end }}', "the text of the Kubernetes version"),
+                ('{{ if regexMatch "-(gke|eks)" .Capabilities.KubeVersion.GitVersion }}a: 1{{ end }}', "the text of the Kubernetes version"),
                 ('{{ "}}" }}{{ "{{/*" }}{{ lookup "v1" "Pod" "" "" }}{{ "*/}}" }}', "lookup"),
+                *((f"{{{{ if {test} }}}}a: 1{{{{ end }}}}", "the text of the Kubernetes version") for test in (
+                    'contains "eks" .Capabilities.KubeVersion.GitVersion',
+                    'regexMatch "(eks|gke)" .Capabilities.KubeVersion.GitVersion',
+                    'eq .Capabilities.KubeVersion.GitVersion "v1.37.0"',
+                    'hasSuffix "gke" .Capabilities.KubeVersion.Version',
+                    '.Capabilities.KubeVersion.Version | regexMatch "x"',
+                    'index (splitList "+" .Capabilities.KubeVersion.Version) 1 | eq "a"',
+                    '(semver .Capabilities.KubeVersion.Version).Prerelease',
+                    '(.Capabilities.KubeVersion.Version | semver).Metadata')),
+                ('{{ $v := .Capabilities.KubeVersion.GitVersion }}a: 1', "the text of the Kubernetes version"),
+                ('{{ $v := .Capabilities.KubeVersion.Version }}{{ if contains "eks" $v }}a: 1{{ end }}', "the text of the Kubernetes version"),
+                ('{{ if semverCompare "<4" .Capabilities.HelmVersion.Version }}a: 1{{ end }}', "the version of helm"),
+                ('{{ if has "a.io/v1" .Capabilities.APIVersions }}a: 1{{ end }}', "the API a.io/v1"),
+                ("{{ if has .Values.api .Capabilities.APIVersions }}a: 1{{ end }}", "an API that is not written out"),
                 ("{{ lookup", "a template that cannot be read"),
                 ('{{ lookup "v1" "Pod" "" "" }}' + has % '"b/v1"' + has % '"a/v1"', "lookup, the API a/v1, the API b/v1")):
             with self.subTest(template):
@@ -420,6 +455,8 @@ class Render(unittest.TestCase):
 {{- if $.Capabilities.APIVersions.Has "security.openshift.io/v1" -}}{{ end }}
 {{- if .Capabilities.APIVersions.Has "policy/v1beta1/PodSecurityPolicy" }}{{ end }}
 {{- if semverCompare ">=1.21-0" .Capabilities.KubeVersion.GitVersion }}{{ end }}
+{{- $version := default .Capabilities.KubeVersion.Version .Values.kubeVersion }}
+{{- if not (has "monitoring.coreos.com/v1" $.Capabilities.APIVersions) }}{{ end }}
 name: {{ printf "%s-%s" .Release.Name (include "b" (dict "Release" .Release "a" "}}")) }} # a lookup, in words
 """,
             "values.yaml": "# lookup finds a Secret\nsuffix: -eks\nalert: '{{ $labels.pod }}'\n", "README.md": "Uses {{ .Values.a }}, don't lookup",

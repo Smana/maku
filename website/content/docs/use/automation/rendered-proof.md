@@ -25,7 +25,7 @@ flowchart TD
 
 ## Will it work on your repository? {#fit}
 
-**If you run Flux, expect to bring your own renderer.** On nine real Flux repositories, the example
+**If you run Flux, expect to bring your own renderer.** On nine Flux repositories, the example
 renderer rendered releases in one.
 
 | The update changes | With the example renderer |
@@ -36,17 +36,17 @@ renderer rendered releases in one.
 | An image `tag` in Helm values, or `newTag` in a Kustomization | A maintainer decides |
 | The ref of a `GitRepository` or an `OCIRepository` | A maintainer decides |
 
-The example does not run Kustomize or Flux. When a file could change what a release deploys, it
+The example runs neither Kustomize nor Flux. When a file could change what a release deploys, it
 renders no release at all:
 
 - **One of these stops every release**, for example: a patch whose target is a `HelmRelease`, a
-  `HelmRepository` or a `Kustomization`, a patch whose target names
-  no `kind`, `images`, `replacements` or `postBuild`.
+  `HelmRepository` or a `Kustomization`, a patch without a target `kind`, `images`, `replacements` or
+  `postBuild`.
 - **These stop the release that has them**, for example: `valuesFrom`, `chartRef`, `postRenderers`,
   a `${` substitution, a chart from an OCI registry, or one that reads the cluster (`lookup`,
   `.Release.Revision`, an API missing from `API_VERSIONS`). Many common charts do.
 
-The job's log says why:
+The job still succeeds; its log says why.
 
 ```text
 no release is rendered: apps/kustomization.yaml: images
@@ -61,12 +61,13 @@ full list.
 1. **Copy three files** from [`examples/proofs/rendered`](https://github.com/Smana/maku/tree/main/examples/proofs/rendered):
    `rendered-proof.yaml` to `.github/workflows/`, `render.py` and `rendered_proof.py` to
    `.github/scripts/`. With [your own renderer](#own-renderer), leave out `render.py`.
-2. **Set `DIRS`** in the workflow, the directories to render and compare.
+2. **Set `DIRS`** in the workflow: the directories to compare.
    - Include every directory that `allowedFiles` admits. A changed file outside `DIRS` is unseen.
    - Include the directories whose Kustomizations change those releases, such as `clusters/`.
      **The example cannot warn you about one you leave out.**
-3. **Set `API_VERSIONS`** to the APIs your cluster has, such as `monitoring.coreos.com/v1`. The log
-   names those a chart misses. On OpenShift, also empty `ABSENT` in `render.py`.
+3. **Describe your cluster.** Set `KUBE_VERSION` to its Kubernetes version, suffix included. When the log names an API,
+   add it to `API_VERSIONS` as spelled there, **only if your cluster has it**. On OpenShift, also empty
+   `ABSENT` in `render.py`.
 4. **Merge the workflow, then rebase the open update pull requests.** The job fails on a branch
    without the scripts.
 5. **Let the merger read Actions.** The [App that merges]({{< relref "/docs/install/github-apps.md" >}}) needs
@@ -154,14 +155,15 @@ Replace the workflow's two lines that start with `render "` by commands that fil
 
 - **Apply everything your cluster applies:** Kustomize patches, Flux substitutions, values from
   other objects. The script cannot tell that you skipped one.
+- **Give helm your cluster's Kubernetes version and APIs.**
 - **Let a failed render fail the job:** no `|| true`, no final `exit 0`.
 - **Cache nothing between runs:** a commit could forge what the next one reads.
 - **List what you rendered** in `rendered.txt`, in each directory: one `<namespace>/<name>` per
   `HelmRelease`, with `-` for no namespace. One that is missing is unseen. One listed by mistake
-  can pass, so leave out a chart that reads the cluster, such as with `lookup`.
+  can pass, so leave out a chart that uses `lookup`.
 - **Keep file names stable.** An object that changes files counts as removed and added.
 - **Render a chart whose inputs did not change once**, and use that output on both sides. Otherwise
-  a certificate that it generates looks like a change.
+  a certificate it generates looks like a change.
 - **Choose what happens to `--changed`.** Either copy your source files into both directories at
   their repository paths, or remove it: a changed file you did not render then goes unnoticed.
 - **Keep the upload step as it is**, with `if-no-files-found: error`.
@@ -171,9 +173,9 @@ Replace the workflow's two lines that start with `render "` by commands that fil
 | Reason | What happened | What to do |
 |---|---|---|
 | `proof_pending` | The check has not finished, or never reported | Wait. If it never reports, compare `proofCheck` with the job's name on GitHub |
-| `proof_red` | A run of the check failed or broke a rule below | Read the workflow run, then merge by hand, or get a new commit, such as a Renovate rebase |
+| `proof_red` | A run of the check failed or broke a rule below | Read the workflow run, then merge by hand, or get a new commit |
 | `proof_unreadable` | The report is missing, expired, truncated, invalid or about another commit | The same |
-| `proof_unseen` | The render does not show what is behind a changed source, or shows nothing of the update | Review the change and merge it by hand. The job's log says why |
+| `proof_unseen` | The render does not show what is behind a changed source, or shows nothing of the update | Review the change and merge it by hand. The log says why |
 | `proof_fields` | More than versions changed. The comment names up to five objects, permissions first | Review the change and merge it by hand |
 
 **Re-running the job on the same commit is not enough.** After `proof_red`, `proof_unreadable` or
@@ -182,7 +184,7 @@ a new commit, at most three times. After `proof_unseen` or `proof_fields`, it ne
 
 **Every run of the check on the commit must pass**, as a GitHub Actions job from the file in
 `proofWorkflow`, started by `pull_request` on the pull request's own branch. The pull request must not
-change that file. Runs from a fork do not count.
+change that file, nor come from a fork.
 
 ## What it does not protect against {#limits}
 
@@ -191,5 +193,5 @@ change that file. Runs from a fork do not count.
 - **An image that a chart moves to an older or a major version.** The policy bounds only the
   version written in your repository.
 - **What the new version does when it runs.**
-- **What the example does not see and does not refuse.** `rendered-proof.yaml`
-  lists it, such as objects a chart creates only at install or for another Kubernetes version.
+- **What the example does not see and does not refuse.** `rendered-proof.yaml` lists it, such as
+  objects a chart creates only at install.
