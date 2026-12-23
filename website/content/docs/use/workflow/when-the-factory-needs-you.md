@@ -69,7 +69,8 @@ assumption and pauses the task (`factory/needs-author`):
 - **From the Slack thread:** reply in the thread and press **Answer**. A maintainer's answer
   restarts the task; the issue author's is recorded and a maintainer restarts it.
 - **From a terminal:** `maku answer <task> "<one line>"`.
-- **To proceed on the assumption instead:** `/factory retry` on the issue, or `retry` in Slack.
+- **To proceed on the assumption instead:** `/factory retry` on the issue, or `retry` in Slack. A
+  [plan-first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}}) task shows a plan for your approval first.
 
 ## Plans, splits, failed checks, recovery, holds and coordination {#split}
 

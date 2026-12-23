@@ -441,7 +441,8 @@ takes the scoper's first assumption instead.
   comment to the author (quoted for a public task, left in the room otherwise), with the label
   `factory/needs-author`. Only a maintainer ends the wait: a re-applied `factory/ready` (a new
   task, scoped again), or `/factory retry` from a maintainer with write access (the task proceeds
-  on the assumption, state `assumed`, with no second scoper run). Otherwise it stops at
+  on the assumption, state `assumed`, with no second scoper run; a plan-first task first shows its
+  plan for approval). Otherwise it stops at
   `caps.escalatedHours` (`escalation_expired`). The author's own comments end nothing, and the
   room's owner sees the wait as an `answer` need.
 

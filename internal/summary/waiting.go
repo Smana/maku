@@ -113,7 +113,16 @@ func QuestionNeed(f *envelope.TaskFacts) (Need, bool) {
 		who = "@" + f.Issue.Author
 	}
 	return Need{Kind: NeedQuestion, Type: TypeQuestion, Act: "answer", ID: fmt.Sprint(f.Issue.Number), URL: f.Issue.URL, Author: f.Issue.Author,
-		What: fmt.Sprintf("%s answers the scoper's question by editing issue #%d, then a maintainer re-applies `factory/ready`; or a maintainer comments `/factory retry` to proceed on its assumption", who, f.Issue.Number)}, true
+		What: fmt.Sprintf("%s answers the scoper's question by editing issue #%d, then a maintainer re-applies `factory/ready`; or a maintainer comments `/factory retry` %s", who, f.Issue.Number, unansweredRetry(f, "to proceed on its assumption"))}, true
+}
+
+// unansweredRetry is what `/factory retry` does with a question nobody answered: otherwise, but for a plan-first
+// task, whose plan waits for approval before any code.
+func unansweredRetry(f *envelope.TaskFacts, otherwise string) string {
+	if f.Outcome == "plan-first" {
+		return "to see a plan for approval"
+	}
+	return otherwise
 }
 
 // Merge is the need of a task that waits for a maintainer's merge, for a caller who may close the room:
@@ -295,9 +304,10 @@ const humanCommitNext = "a person pushed a commit the factory cannot vouch for, 
 // and the admin's bypass, the one path a maintainer has meanwhile.
 const headUnreportedNext = "an approval does not merge it until the room reports this head: the task goes back to the merge gate when a run of the task reports it, and an approval of it then merges it; meanwhile a maintainer with admin can read the diff, then tick \"bypass rules\" on the PR page, or run `gh pr merge --admin`"
 
-// nextStep is the next step a reason has of its own; "" leaves it to the phase's default. byApproval
+// nextStep is the next step f's reason has of its own; "" leaves it to the phase's default. byApproval
 // is TaskFacts.MergeByApproval: a step that would merge by hand says approve instead.
-func nextStep(reason string, byApproval bool) string {
+func nextStep(f *envelope.TaskFacts) string {
+	reason, byApproval := f.Reason, f.MergeByApproval
 	switch reason {
 	case "waiting_daily_budget":
 		return "nothing to do: it resumes after 00:00 UTC"
@@ -352,7 +362,8 @@ func nextStep(reason string, byApproval bool) string {
 	case "scoper_failed":
 		return "a maintainer reads the room, then comments `/factory retry` to run the scoper again, or closes the issue"
 	case "needs_author":
-		return "the issue's author edits the issue to answer and a maintainer re-applies `factory/ready`, or a maintainer comments `/factory retry` to proceed on the scoper's assumption"
+		return "the issue's author edits the issue to answer and a maintainer re-applies `factory/ready`, or a maintainer comments `/factory retry` " +
+			unansweredRetry(f, "to proceed on the scoper's assumption")
 	}
 	next, _ := reasonwords.Next(reason)
 	return next
@@ -419,7 +430,7 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 			why = string(r[:maxReason]) + "…"
 		}
 	}
-	next = nextStep(f.Reason, f.MergeByApproval)
+	next = nextStep(f)
 	switch f.Phase {
 	case "Queued":
 		if why == "" {
