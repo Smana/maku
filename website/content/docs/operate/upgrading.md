@@ -268,7 +268,10 @@ version its promotion took live.
   upgrade, a `live` `semver-patch` binding without a `proof` is refused with `MissingParameter` in a
   repository that sets `merge.fluxSource`. Its updates no longer merge alone, and no decision is
   recorded under that policy. **Before you upgrade, set that binding to `mode: shadow`** to keep the
-  record. After it, add the [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}), then promote the policy again. Do not remove
+  record. After it, move to a policy with a
+  [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md#set-up" >}}) and promote that one.
+  The shipped `deps-patch` has none, so it needs a new name or
+  [an exclusion from the catalog]({{< relref "/docs/use/automation/rendered-proof.md#keep-the-name" >}}). Do not remove
   `merge.fluxSource` to get past the refusal: the policy would merge updates whose effect nobody saw.
   Add `proof` only once the new CRDs are applied: older ones do not know the field.
 

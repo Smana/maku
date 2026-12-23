@@ -7,9 +7,9 @@ description: "Require a CI job that renders your manifests before and after a de
 ---
 
 A version bump is one line, but it can deploy anything: a patch release of a chart can add a
-permission. A `semver-patch` or `semver-minor` policy can therefore require a **rendered proof**. A
-job in your repository renders the manifests before and after the update and uploads a report of what
-changed. Maku reads the report, and a `live` policy merges only if nothing but versions changed.
+permission. A `semver-patch` or `semver-minor` policy can therefore require a **rendered proof**: your
+CI renders the manifests before and after the update and uploads a report of what changed. A `live`
+policy then merges only if nothing but versions changed.
 
 ```mermaid
 flowchart TD
@@ -25,9 +25,9 @@ flowchart TD
 
 ## Will it work on your repository? {#fit}
 
-There are two parts: a **renderer**, which depends on your layout, and a **comparison script**,
-which does not. **If you run Flux, expect to bring your own renderer.** We ran the example renderer
-on nine real Flux repositories, and it rendered releases in one of them.
+The **renderer** depends on your layout; the **comparison script** does not. **If you run Flux,
+expect to bring your own renderer.** On nine real Flux repositories, the example renderer rendered
+releases in one.
 
 | The update changes | With the example renderer |
 |---|---|
@@ -40,136 +40,152 @@ on nine real Flux repositories, and it rendered releases in one of them.
 The example does not run Kustomize or Flux. When a file could change what a release deploys, it
 renders no release at all:
 
-- **One of these stops every release:** `images`, `replacements`, `namePrefix`, `postBuild`, or one
-  patch whose target names no `kind`.
-- **These stop the release that has them:** `valuesFrom`, `chartRef`, `postRenderers`, SOPS
-  encryption, a `${` substitution, or a chart that does not come from a `HelmRepository` with an
-  HTTP(S) URL.
+- **One of these stops every release**, for example: a patch whose target is a `HelmRelease`, a
+  `HelmRepository` or a `Kustomization` (the most common case with Flux), a patch whose target names
+  no `kind`, `images`, `replacements` or `postBuild`.
+- **These stop the release that has them**, for example: `valuesFrom`, `chartRef`, `postRenderers`,
+  a `${` substitution, or a chart from an OCI registry.
 
-The job still succeeds, and its log names the file and the key:
+The job still succeeds. Its log names the file and the key:
 
 ```text
 no release is rendered: apps/kustomization.yaml: images
 not rendered: apps/podinfo.yaml (document 1): spec.valuesFrom
 ```
 
-The [header of the workflow](https://github.com/Smana/maku/blob/main/examples/proofs/rendered/rendered-proof.yaml)
+The top of [`render.py`](https://github.com/Smana/maku/blob/main/examples/proofs/rendered/render.py)
 has the full list.
 
 ## Set it up {#set-up}
 
 1. **Copy three files** from [`examples/proofs/rendered`](https://github.com/Smana/maku/tree/main/examples/proofs/rendered):
    `rendered-proof.yaml` to `.github/workflows/`, `render.py` and `rendered_proof.py` to
-   `.github/scripts/`. With your own renderer, leave out `render.py` and read
-   [the next section](#own-renderer).
+   `.github/scripts/`. With [your own renderer](#own-renderer), leave out `render.py`.
 2. **Set `DIRS`** in the workflow. Only these directories are rendered and compared.
-   - Include every directory that the policy's `allowedFiles` admits. A changed file outside `DIRS`
-     is reported as unseen, so a maintainer decides.
+   - Include every directory that `allowedFiles` admits. A changed file outside `DIRS` is unseen.
    - Include the directories whose Kustomizations change those releases, such as `clusters/`.
      **The example cannot warn you about one you leave out.**
 3. **Set `API_VERSIONS`** to the APIs your charts test for, such as `monitoring.coreos.com/v1`.
-   Objects that a chart creates only when an API exists are otherwise missing from the report.
-4. **Merge the workflow, then rebase the open update pull requests.** The job runs the scripts from
-   the pull request's head, so it fails on a branch that does not have them.
-5. **Let the merger read Actions.** The App that merges needs `actions: read` to read the run and
-   its report. Its token asks for `actions` only when a repository sets `merge.checkReruns` to 1 or
-   more, and it then asks for `write`. On a private repository, set `checkReruns` and grant
-   `actions: write` ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})). If GitHub refuses
-   the read, the update waits without end.
-6. **Add the proof to the policy**, and name the job and its file on the binding:
+   Objects that depend on a missing one are not in the report.
+4. **Merge the workflow, then rebase the open update pull requests.** The job fails on a branch
+   without the scripts.
+5. **Let the merger read Actions.** The [App that merges]({{< relref "/docs/install/github-apps.md" >}}) needs
+   `actions: read`, but its token asks for `actions` only when a repository sets `merge.checkReruns`
+   to 1 or more, and then for `write`. On a private repository, set `checkReruns` and grant
+   `actions: write`. If GitHub refuses the read, the update waits without end.
+6. **Create a policy with the proof**, and bind it. The shipped `deps-patch` has no proof, a binding
+   cannot add one, and a chart upgrade can overwrite your edit. So use a new name and disable the
+   shipped one:
 
    ```yaml
-   # MergePolicy
+   apiVersion: maku.ogenki.io/v1alpha1
+   kind: MergePolicy
+   metadata:
+     name: deps-patch-rendered
+     namespace: agent-system # the factory's namespace
    spec:
+     author: {adopt: {logins: ["renovate[bot]"], branches: ["^renovate/"]}}
      diffShape: semver-patch
      proof: {kind: rendered, allow: versions}
-   ---
-   # Repository
-   spec:
-     mergePolicies:
-       - name: deps-patch
-         mode: shadow
-         proofCheck: Rendered manifest proof
-         proofWorkflow: .github/workflows/rendered-proof.yaml
+     modifyOnly: true
+     maxPatchFiles: 3
+     maxModifiedLines: 10
+     releaseAgeCheck: renovate/stability-days
+     maxPerDay: 2
+     evidence: low
    ```
 
-   If several repositories share the policy, set both fields on **every** binding. A binding without
-   them is refused with `MissingParameter`: that repository stops using the policy and records no
-   shadow decision under it.
-7. **Stay in `shadow` and read the decisions.** `proof=ok` in the decision comment means the proof
-   held. Agreed decisions from before the proof can still count towards promotion, so read several
-   made with it before you [promote]({{< relref "/docs/use/automation/merge-policies.md#promote-a-policy" >}}).
+   ```yaml
+   # In the Repository's spec
+   mergePolicies:
+     - {name: deps-patch, mode: disabled}
+     - name: deps-patch-rendered
+       mode: shadow
+       allowedFiles: ['^(apps|infrastructure)/.+\.ya?ml$'] # the same directories as DIRS
+       proofCheck: Rendered manifest proof
+       proofWorkflow: .github/workflows/rendered-proof.yaml
+   ```
 
-A `live` `semver-minor` policy always needs a proof. A `live` `semver-patch` policy needs one when
-the repository sets `merge.fluxSource`, which is how Maku knows that Flux delivers it. **If yours
-does not set it, Maku does not ask for the proof.**
+   Set `proofCheck` and `proofWorkflow` on **every** binding of the policy. One without them is
+   refused with `MissingParameter`, and its repository records no decision under it.
+7. **Stay in `shadow` and read the decisions** before you
+   [promote]({{< relref "/docs/use/automation/merge-policies.md#promote-a-policy" >}}). `proof=ok` in
+   the decision comment means the proof held.
+
+A `live` `semver-minor` policy always needs a proof. A `live` `semver-patch` policy needs one only
+when the repository sets `merge.fluxSource`. **If Flux delivers yours and it is not set, Maku does not
+ask for the proof.**
+
+### Keep the name `deps-patch` {#keep-the-name}
+
+1. Add `deps-patch` to `mergePolicies.catalog.exclude` in the `agent-factory` values, and upgrade.
+   **Helm deletes the shipped policy.** Until step 2, its bindings are refused with `MissingRef`:
+   nothing merges or is recorded under it.
+2. **After that upgrade**, apply the policy above as `deps-patch`. Applied earlier, it is the object
+   that Helm deletes.
+3. Bind it in every repository: only shipped policies run in shadow without a binding.
+
+Under this name, agreed decisions from before the proof can still count towards promotion.
 
 ## What counts as a version {#allow}
 
-| `allow` | The gate accepts |
-|---|---|
-| `versions` | The changes listed below, and nothing else |
-| `none` | Two identical renders. The example also compares the file that holds the new version, so use `versions` with it |
+`allow: versions` accepts only these changes:
 
-- **An `image` field:** a new tag or digest in the same registry and repository. An image pinned by
-  digest must stay pinned.
+- **An `image` field:** any other tag or digest in the same registry and repository, older and major
+  versions included. The policy's diff shape bounds only the version written in your repository, not
+  the images a chart picks. An image pinned by digest must stay pinned.
 - **A version label:** `app.kubernetes.io/version` or `helm.sh/chart`, on an object or its pod
   template; `chart` or `version`, on the object only.
 - **A chart version**, when the chart was rendered on both sides.
 
 Any other changed field, and any object added or removed, goes to a maintainer. So does a report
-with no change at all under `versions`: the render missed the update.
+with no change: the render missed the update.
+
+`allow: none` accepts only two identical renders. The example also compares the file that holds the
+new version, so do not use `none` with it.
 
 ## Use your own renderer {#own-renderer}
 
-`rendered_proof.py` compares two directories and does not care how you filled them:
-
-```bash
-python3 .github/scripts/rendered_proof.py BASE_DIR HEAD_DIR \
-  --base "$BASE_SHA" --head "$HEAD_SHA" --out proof.json
-```
+In the workflow, replace the two lines that start with `render "` by your own commands. They must fill
+`$RUNNER_TEMP/rendered-head` from `$PWD`, and `$RUNNER_TEMP/rendered-base` from `$RUNNER_TEMP/base`.
 
 - **Apply everything your cluster applies:** Kustomize patches, Flux substitutions, values from
   other objects. The script cannot tell that you skipped one.
-- **Let a failed render fail the job.** Remove any `|| true` or final `exit 0`: half a render proves
-  nothing.
+- **Let a failed render fail the job:** no `|| true`, no final `exit 0`.
 - **List what you rendered** in `rendered.txt`, in each directory: one `<namespace>/<name>` per
-  `HelmRelease`, with `-` for no namespace. A changed release that is not listed is unseen. One
-  listed by mistake can pass.
+  `HelmRelease`, with `-` for no namespace. One that is missing is unseen. One listed by mistake
+  can pass.
 - **Render a chart whose inputs did not change once**, and use that output on both sides. Otherwise
-  a certificate or password that it generates looks like a change.
-- **Upload `proof.json` alone**, as the artifact `maku-proof`, with `if-no-files-found: error`.
-- **Keep `allowedFiles` inside what you render.** `--changed FILE` (NUL-separated paths) reports the changed files that
-  neither directory holds, but only if you also copy your source files there, at their repository
-  paths.
+  a certificate that it generates looks like a change.
+- **Choose what happens to `--changed`.** Either copy your source files into both directories at
+  their repository paths and keep `--changed`, or remove `--changed`. Without it, a changed file you
+  did not render is not noticed.
+- **Keep the upload step as it is**, with `if-no-files-found: error`.
 
 ## When it refuses {#refusals}
 
 | Reason | What happened | What to do |
 |---|---|---|
 | `proof_pending` | The check has not finished, or never reported | Wait. If it never reports, compare `proofCheck` with the job's name on GitHub |
-| `proof_red` | A run of the check failed or broke a rule below | Read the workflow run, then merge by hand, or fix the cause and get a new commit, such as a Renovate rebase |
+| `proof_red` | A run of the check failed or broke a rule below | Read the workflow run, then merge by hand, or get a new commit, such as a Renovate rebase |
 | `proof_unreadable` | The report is missing, expired, truncated, invalid or about another commit | The same |
-| `proof_unseen` | The render does not show what is behind a changed source, or shows nothing of the update | Review the change and merge it by hand. The job's log says why a release was not rendered |
+| `proof_unseen` | The render does not show what is behind a changed source, or shows nothing of the update | Review the change and merge it by hand. The job's log says why |
 | `proof_fields` | More than versions changed. The comment names up to five objects, permissions first | Review the change and merge it by hand |
 
 **Re-running the job on the same commit is not enough.** After `proof_red`, `proof_unreadable` or
 `ci_wait_expired` (the check did not finish within `merge.awaitingCIFor`), Maku decides again only on
-a new commit, at most three times. After `proof_unseen` or `proof_fields`, it does not decide again,
-even on a new commit.
+a new commit, at most three times. After `proof_unseen` or `proof_fields`, it never does.
 
-**Every run of the check on the commit must pass**, and each must:
-
-- be a GitHub Actions job from the file in `proofWorkflow`;
-- be started by `pull_request`, on the pull request's own branch.
-
-The pull request must not change that workflow file. Runs from a fork do not count.
+**Every run of the check on the commit must pass**, as a GitHub Actions job from the file in
+`proofWorkflow`, started by `pull_request` on the pull request's own branch. The pull request must not
+change that file. Runs from a fork do not count.
 
 ## What it does not protect against {#limits}
 
-- **Somebody with write access.** They can supply a clean report, through a branch or through a
-  second pull request with another base, and so get the bot's exact update merged without review.
-  They cannot change what the update contains.
-- **What the new version does when it runs.** The report shows manifests, not the code in an image.
-- **What the example does not see and does not refuse.** This includes objects that a chart creates
-  only at install, and what a chart reads from the cluster. The workflow's header has the list.
+- **Somebody with write access.** They can supply a clean report, through a branch or a second pull
+  request with another base, and so get the bot's exact update merged without review.
+- **An image that a chart moves to an older or a major version.** The policy's diff shape bounds only
+  the version written in your repository, not the images a chart picks.
+- **What the new version does when it runs.** The report shows manifests, not code.
+- **What the example does not see and does not refuse.** The list is at the top of
+  `rendered-proof.yaml`. It includes objects that a chart creates only at install.
