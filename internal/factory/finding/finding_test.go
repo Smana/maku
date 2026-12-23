@@ -20,7 +20,7 @@ func TestStubIssue(t *testing.T) {
 		t.Fatalf("%q", title)
 	}
 	want := "RunLore reported **crit_ical** on `apps/web__x__y_` (alert `Kube_b_Pod`, verdict `action_required`, confidence 0.90).\n\n" +
-		"Agent factory task `abcdefgh` investigates it. The finding and the work stay in its room: https://rooms.example/r/abcdefgh (tailnet only).\n\n" +
+		"Agent factory task `abcdefgh` investigates it. The finding and the work stay in its room: https://rooms.example/r/abcdefgh (sign-in required).\n\n" +
 		"Apply `factory/stop` to stop it."
 	if body != want {
 		t.Fatalf("%q", body)

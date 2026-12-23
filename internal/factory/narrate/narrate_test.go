@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -1160,5 +1161,38 @@ func TestBudgetAdviceNeverOffersADeeperRetryThatCannotRun(t *testing.T) {
 				t.Errorf("body has %q:\n%s", c.absent, e.Body)
 			}
 		})
+	}
+}
+
+// specCode is a design document's numbered decision, such as R41: it means nothing on an issue.
+var specCode = regexp.MustCompile(`\([A-Z]{1,2}\d+\)`)
+
+// A merge is decided on the policy its diff matched, which is often not the class triage predicted:
+// what is posted about that merge names the policy.
+func TestPostMergeCommentsNameThePolicyThatMerged(t *testing.T) {
+	tk := &v1alpha1.Task{ObjectMeta: metav1.ObjectMeta{Name: "t1"}, Spec: v1alpha1.TaskSpec{PredictedClass: "review"},
+		Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{Number: 12, Policy: "docs-links"}}}
+	for name, e := range map[string]Event{
+		"revert":     RevertOpened(tk, 13, "main_red", false),
+		"drill":      RevertOpened(tk, 13, "maintainer_revert", true),
+		"drilled":    ClassDrill(tk),
+		"demoted":    ClassDemoted(tk, 10, 1),
+		"monitor":    MonitorVerdict(tk, 12, "regression", []string{"main CI: red"}, false, true),
+		"monitor, 0": MonitorVerdict(tk, 12, "regression", []string{"main CI: red"}, false, false),
+		"follow-up":  FollowUpFound(tk, 12, 14, false),
+	} {
+		if strings.Contains(e.Body, "`review`") {
+			t.Errorf("%s names the predicted class: %s", name, e.Body)
+		}
+		if name != "drill" && !strings.Contains(e.Body, "`docs-links`") {
+			t.Errorf("%s does not name the policy: %s", name, e.Body)
+		}
+		if m := specCode.FindString(e.Body); m != "" || strings.Contains(e.Body, "class") {
+			t.Errorf("%s uses an internal word (%q or class): %s", name, m, e.Body)
+		}
+	}
+	tk.Status.PullRequest.Policy = "" // merged before the policy was recorded
+	if b := ClassDemoted(tk, 10, 1).Body; !strings.Contains(b, "`review`") {
+		t.Errorf("without a recorded policy, the predicted class stands: %s", b)
 	}
 }

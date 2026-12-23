@@ -224,7 +224,7 @@ func Started(t *v1alpha1.Task, s runs.Spec, roomsURL string) Event {
 	}
 	body := fmt.Sprintf("Maku task `%s` started the %s's run `%s` on branch `%s`.\n\n"+
 		"- Budget: %s\n"+
-		"- Watch: %s/r/%s (tailnet only)\n"+
+		"- Watch: %s/r/%s (sign-in required)\n"+
 		"- Stop: apply the label `factory/stop`",
 		t.Name, persona, s.RunID, s.Branch, budget,
 		strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
@@ -248,13 +248,13 @@ func TaskCard(t *v1alpha1.Task, cardText string) Event {
 func ProposalReady(t *v1alpha1.Task, roomsURL string, starts bool) Event {
 	if starts {
 		return Event{Key: "proposal", Class: ClassNeedsYou, Body: fmt.Sprintf("Agent factory task `%s`: the triager proposes a change. Read the "+
-			"proposal in the room, %s/r/%s (tailnet only). If it is safe to publish, label this issue `factory/publish`: "+
+			"proposal in the room, %s/r/%s (sign-in required). If it is safe to publish, label this issue `factory/publish`: "+
 			"the factory files the proposal as a new issue and the fix starts at once, charged to you. "+
 			"Nothing else starts from this finding.",
 			t.Name, strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)}
 	}
 	return Event{Key: "proposal", Class: ClassNeedsYou, Body: fmt.Sprintf("Agent factory task `%s`: the triager proposes a change. Read the "+
-		"proposal in the room, %s/r/%s (tailnet only). If it is safe to publish, label this issue `factory/publish`: "+
+		"proposal in the room, %s/r/%s (sign-in required). If it is safe to publish, label this issue `factory/publish`: "+
 		"the factory files the proposal as a new issue, which you read before you label it `factory/ready`. "+
 		"Nothing else starts from this finding.",
 		t.Name, strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)}
@@ -269,7 +269,7 @@ func ReviewPosted(t *v1alpha1.Task, v rooms.Verdict, roomsURL string) Event {
 	var body string
 	switch {
 	case t.Spec.DataClass != "public":
-		body = fmt.Sprintf("_The review notes stay in the room (%s/r/%s, tailnet only): the task's data class is not public._",
+		body = fmt.Sprintf("_The review notes stay in the room (%s/r/%s, sign-in required): the task's data class is not public._",
 			strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	case strings.TrimSpace(v.Text) == "":
 		body = "_No defects reported._"
@@ -286,7 +286,7 @@ func FindingsPosted(t *v1alpha1.Task, findings, roomsURL string) Event {
 	head := fmt.Sprintf("Agent factory findings (task `%s`):\n\n", t.Name)
 	var body string
 	if t.Spec.DataClass != "public" {
-		body = fmt.Sprintf("_The findings stay in the room (%s/r/%s, tailnet only): the task's data class is not public._",
+		body = fmt.Sprintf("_The findings stay in the room (%s/r/%s, sign-in required): the task's data class is not public._",
 			strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	} else {
 		body = prose(findings, maxBody-len(head)-len(offer))
@@ -521,7 +521,7 @@ const maxRevisedFiles = 20
 // maintainer reviewed: its new head and files, or that it pushed nothing, and, when it took a path the
 // task names out of the pull request, that the scope changed and a maintainer must confirm it.
 func Revised(t *v1alpha1.Task, rv Revision, roomsURL string) Event {
-	room := fmt.Sprintf("%s/r/%s (tailnet only)", strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
+	room := fmt.Sprintf("%s/r/%s (sign-in required)", strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)
 	key := fmt.Sprintf("revised-%d", len(t.Status.Runs))
 	if rv.Head == "" || rv.Head == rv.From {
 		return Event{Key: key, Class: ClassNeedsYou, Body: fmt.Sprintf("Agent factory task `%s`: the revision ended without a new commit; read the room for why: %s. "+
@@ -884,7 +884,7 @@ func Held(t *v1alpha1.Task, reason, roomsURL string) Event {
 		class = ClassNeedsYou
 	}
 	return Event{Key: fmt.Sprintf("hold-%d-%d", len(t.Status.Runs), t.Status.Retries), Class: class,
-		Body: fmt.Sprintf("Agent factory task `%s` waits: %s. Its next run starts once the room is free: %s/r/%s (tailnet only).",
+		Body: fmt.Sprintf("Agent factory task `%s` waits: %s. Its next run starts once the room is free: %s/r/%s (sign-in required).",
 			t.Name, Reason(reason), strings.TrimSuffix(roomsURL, "/"), t.Status.RoomRef)}
 }
 
@@ -911,33 +911,42 @@ func CIExhausted(t *v1alpha1.Task, names []string) Event {
 		Body: fmt.Sprintf("Agent factory task `%s` used its %d CI fix runs; still failing: %s.", t.Name, t.Status.FixRuns, strings.Join(names, ", "))}
 }
 
+// mergedPolicy is the policy t's pull request merged under: the one its diff matched, or the predicted
+// class on a Task merged before the policy was recorded.
+func mergedPolicy(t *v1alpha1.Task) string {
+	if t.Status.PullRequest != nil && t.Status.PullRequest.Policy != "" {
+		return t.Status.PullRequest.Policy
+	}
+	return t.Spec.PredictedClass
+}
+
 // RevertOpened announces the merger-authored revert of an auto-merged pull request (§6.4). A drill's
 // says the breaker does not count it (AM6).
 func RevertOpened(t *v1alpha1.Task, number int, why string, drill bool) Event {
 	if drill { // AM6: the breaker does not count a drill, so the class is not sent back to human review
 		return Event{Key: "revert", Class: ClassChanged, Body: fmt.Sprintf("Agent factory task `%s` opened #%d to revert this pull request: %s. "+
-			"The pull request carries `factory/drill`, so the revert is a drill: the class's breaker does not count it (AM6).",
+			"The pull request carries `factory/drill`, so the revert is a drill: the policy's breaker does not count it.",
 			t.Name, number, Reason(why))}
 	}
 	return Event{Key: "revert", Class: ClassChanged, Body: fmt.Sprintf("Agent factory task `%s` opened #%d to revert this pull request: %s. "+
-		"Auto-merge of the class `%s` goes back to human review until its recent merges pass without a revert (R41).",
-		t.Name, number, Reason(why), t.Spec.PredictedClass)}
+		"Policy `%s` goes back to human review until its recent merges pass without a revert.",
+		t.Name, number, Reason(why), mergedPolicy(t))}
 }
 
 // ClassDrill goes to the control issue in ClassDemoted's place for a drill revert: the breaker does
 // not count it (AM6).
 func ClassDrill(t *v1alpha1.Task) Event {
 	return Event{Key: "drill-" + t.Name, Class: ClassChanged, Body: fmt.Sprintf("Agent factory: an auto-merge of `%s` was reverted as a drill "+
-		"(task `%s`, #%d). The pull request carries `factory/drill`, so the class's breaker does not count the revert (AM6).",
-		t.Spec.PredictedClass, t.Name, t.Status.PullRequest.Number)}
+		"(task `%s`, #%d). The pull request carries `factory/drill`, so the policy's breaker does not count the revert.",
+		mergedPolicy(t), t.Name, t.Status.PullRequest.Number)}
 }
 
 // ClassDemoted goes to the control issue (Task 8.1a): a revert counts toward its class's breaker (R41).
 func ClassDemoted(t *v1alpha1.Task, window, maxReverts int) Event {
 	return Event{Key: "demoted-" + t.Name, Class: ClassChanged, Body: fmt.Sprintf("Agent factory: an auto-merge of `%s` was reverted "+
-		"(task `%s`, #%d). It counts toward the class's breaker: `%s` goes to human review while %d or more of its "+
-		"last %d merges are reverts, and maintainers' merges of the class count toward that window (R41).",
-		t.Spec.PredictedClass, t.Name, t.Status.PullRequest.Number, t.Spec.PredictedClass, maxReverts, window)}
+		"(task `%s`, #%d). It counts toward the policy's breaker: `%s` goes to human review while %d or more of its "+
+		"last %d merges are reverts, and maintainers' merges under the policy count toward that window.",
+		mergedPolicy(t), t.Name, t.Status.PullRequest.Number, mergedPolicy(t), maxReverts, window)}
 }
 
 // RevertStalled announces the disarm of a revert that did not go green. Its key starts with
@@ -959,12 +968,12 @@ func MonitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, contr
 	if verdict == "healthy" {
 		word = "quiet"
 	}
-	body := fmt.Sprintf("Agent factory monitor of #%d (`%s`): **%s**. %s", n, t.Spec.PredictedClass, word, strings.Join(why, " · "))
+	body := fmt.Sprintf("Agent factory monitor of #%d (`%s`): **%s**. %s", n, mergedPolicy(t), word, strings.Join(why, " · "))
 	if verdict == "regression" {
 		if demotes {
-			body += "\n\nThe policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted (MC7)."
+			body += "\n\nThe policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted."
 		} else {
-			body += "\n\nbreaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted (MC7)."
+			body += "\n\nbreaker.maxFollowUps is 0: this regression is recorded but not counted toward the breaker; nothing is reverted."
 		}
 	}
 	return Event{Key: key, Class: ClassChanged, Body: body}
@@ -981,7 +990,7 @@ func FollowUpMarker(task string) string {
 func FollowUpIssue(task string, pr int, alert, originRoom, roomsURL string) (title, body string) {
 	a := finding.LabelSafe(alert)
 	body = fmt.Sprintf("RunLore reports that the fix in #%d did not hold: alert `%s` is still firing after the merge.\n\n"+
-		"The finding and its evidence stay in the room of the task that proposed it: %s/r/%s (tailnet only).",
+		"The finding and its evidence stay in the room of the task that proposed it: %s/r/%s (sign-in required).",
 		pr, a, strings.TrimSuffix(roomsURL, "/"), originRoom) + "\n\n" + FollowUpMarker(task)
 	return fmt.Sprintf("RunLore: the fix in #%d did not hold (%s)", pr, a), body
 }
@@ -993,8 +1002,8 @@ func FollowUpFound(t *v1alpha1.Task, m, later int, control bool) Event {
 	if control {
 		key += " control"
 	}
-	return Event{Key: key, Class: ClassChanged, Body: fmt.Sprintf("#%d changed lines #%d introduced within the monitor's window (`%s`): counted as a follow-up fix (MC8).",
-		later, m, t.Spec.PredictedClass)}
+	return Event{Key: key, Class: ClassChanged, Body: fmt.Sprintf("#%d changed lines #%d introduced within the monitor's window (`%s`): counted as a follow-up fix.",
+		later, m, mergedPolicy(t))}
 }
 
 func headlines() map[string]string {
