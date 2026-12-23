@@ -33,6 +33,9 @@ func Measurements(r decision.Rows) string {
 	if r.Reviewer != "" && r.Reviewer != "none" {
 		parts = append(parts, "reviewer approved")
 	}
+	if r.ProofDetail != "" {
+		parts = append(parts, r.ProofDetail)
+	}
 	return strings.Join(parts, ", ")
 }
 

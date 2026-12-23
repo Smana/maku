@@ -41,6 +41,7 @@ func Conditions() []Condition {
 		{"releaseAgeCheck", func(cl config.Class) bool { return cl.ReleaseAgeCheck != "" }, releaseAge},
 		{"holdoutChecks", func(cl config.Class) bool { return len(cl.HoldoutChecks) > 0 }, holdoutChecks},
 		{"oracle", func(cl config.Class) bool { return cl.Oracle != nil }, oracle},
+		{"proof", func(cl config.Class) bool { return cl.Proof != nil }, proof},
 	}
 }
 
@@ -122,13 +123,24 @@ func releaseAge(cl config.Class, in ArmInputs) (string, bool) {
 // running, waits; any run failed, cancelled, skipped or posted by another App refuses, and so does
 // a rollup read in part (Checks.Truncated): a run of the name may be unseen.
 func holdoutChecks(cl config.Class, in ArmInputs) (string, bool) {
-	if in.Checks.Truncated { // fail closed: a run of the name may sit past the page read
+	switch red, wait := checksPassed(cl.HoldoutChecks, in.Checks); {
+	case red:
 		return "holdout_red", false
+	case wait:
+		return "holdout_pending", true
 	}
-	wait := false
-	for _, name := range cl.HoldoutChecks {
+	return "", false
+}
+
+// checksPassed is the rule a holdout and a rendered proof share: red when a run of one of names
+// did not succeed, or may be unseen; wait when one is still running or not reported.
+func checksPassed(names []string, checks forge.Checks) (red, wait bool) {
+	if checks.Truncated { // fail closed: a run of the name may sit past the page read
+		return true, false
+	}
+	for _, name := range names {
 		seen := false
-		for _, run := range in.Checks.Runs {
+		for _, run := range checks.Runs {
 			if run.Name != name {
 				continue
 			}
@@ -137,15 +149,12 @@ func holdoutChecks(cl config.Class, in ArmInputs) (string, bool) {
 			case run.State == "PENDING":
 				wait = true
 			case run.App != forge.ActionsApp || run.State != "SUCCESS" || run.Conclusion != "SUCCESS":
-				return "holdout_red", false
+				return true, false
 			}
 		}
 		wait = wait || !seen
 	}
-	if wait {
-		return "holdout_pending", true
-	}
-	return "", false
+	return false, wait
 }
 
 // shadowWaitMax is how long a shadow policy's pending check may hold a task, from the moment the
@@ -188,7 +197,7 @@ func (r *Reconciler) shadowWaited(cfg *config.Config, t *v1alpha1.Task, c forge.
 // unreported are the checks not reported as completed, which a wait verdict still waits on (a
 // PENDING one counts: it has not finished): the required checks not yet SUCCESS,
 // then the class's holdouts with no run of the name, or with one that has not succeeded, in config
-// order, each once.
+// order, and its proof's check, each once.
 func unreported(in ArmInputs, cl config.Class) []string {
 	var out []string
 	add := func(n string) {
@@ -222,6 +231,11 @@ func unreported(in ArmInputs, cl config.Class) []string {
 		open := func(c forge.Check) bool { return named(c) && (c.State != "SUCCESS" || c.Conclusion != "SUCCESS") }
 		if !slices.ContainsFunc(in.Checks.Runs, named) || slices.ContainsFunc(in.Checks.Runs, open) {
 			add(n)
+		}
+	}
+	if cl.Proof != nil {
+		if _, wait := checksPassed([]string{cl.Proof.Check}, in.Proof.own(in.Checks)); wait {
+			add(cl.Proof.Check)
 		}
 	}
 	return out
@@ -264,7 +278,7 @@ func oracle(_ config.Class, in ArmInputs) (string, bool) {
 }
 
 // onDiff are the conditions that read the diff, which hold until it is read.
-var onDiff = []string{"allowedFiles", "protectedFiles", "modifyOnly", "maxPatchFiles", "maxModifiedLines", "oracle"}
+var onDiff = []string{"allowedFiles", "protectedFiles", "modifyOnly", "maxPatchFiles", "maxModifiedLines", "oracle", "proof"}
 
 // onDiffFor is whether the condition reads the diff for this class (L8). Every diffShape does:
 // links-only refuses an empty file list, just as the other shapes do.
@@ -279,6 +293,7 @@ var rowOf = map[string]func(*decision.Rows) *string{
 	"releaseAgeCheck": func(r *decision.Rows) *string { return &r.Age },
 	"holdoutChecks":   func(r *decision.Rows) *string { return &r.Holdout },
 	"oracle":          func(r *decision.Rows) *string { return &r.Oracle },
+	"proof":           func(r *decision.Rows) *string { return &r.Proof },
 }
 
 // declared checks the class's declared conditions in order: the first refusal, or "". It fills
@@ -287,7 +302,7 @@ var rowOf = map[string]func(*decision.Rows) *string{
 // for a declared row it did not reach or a diff row while the diff is unread.
 func declared(cl config.Class, in ArmInputs, rows decision.Rows) (decision.Rows, string, bool) {
 	for _, c := range Conditions() {
-		if row, ok := rowOf[c.Key]; ok && !c.Declared(cl) {
+		if row, ok := rowOf[c.Key]; ok && !c.Declared(cl) && c.Key != "proof" { // proof= prints only when declared
 			*row(&rows) = "n/a"
 		}
 	}
@@ -301,6 +316,9 @@ func declared(cl config.Class, in ArmInputs, rows decision.Rows) (decision.Rows,
 			if wait && c.Key == "releaseAgeCheck" {
 				*row(&rows) = "pending"
 			}
+		}
+		if c.Key == "proof" {
+			rows.ProofDetail = proofDetail(cl, in, reason)
 		}
 		if reason != "" {
 			return rows, reason, wait

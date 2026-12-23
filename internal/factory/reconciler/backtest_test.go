@@ -21,6 +21,13 @@ func TestDecideRecordedPolicy(t *testing.T) {
 		Head:  map[string]string{"docs/a.md": "[x](https://example.com/new)"},
 		Files: docDiff.Files,
 	}
+	bumpDiff := forge.Diff{
+		Base:  map[string]string{"a.yaml": "version: 1.0.0\n"},
+		Head:  map[string]string{"a.yaml": "version: 1.0.1\n"},
+		Files: []forge.FileStat{{Path: "a.yaml", Status: "modified", Additions: 1, Deletions: 1}},
+	}
+	provenBump := &config.Class{Live: true, DiffShape: "semver-patch", ModifyOnly: true,
+		Proof: &config.Proof{Kind: "rendered", Check: "p", Workflow: ".github/workflows/p.yaml", Allow: "versions"}}
 	for name, tc := range map[string]struct {
 		rows        decision.Rows
 		diff        forge.Diff
@@ -30,6 +37,19 @@ func TestDecideRecordedPolicy(t *testing.T) {
 		wantVerdict string
 		wantReason  string
 	}{
+		"a recorded proof that held stands": {
+			rows: decision.Rows{Proof: "ok"}, diff: bumpDiff, class: "deps-patch", cl: provenBump,
+			wantVerdict: "arm", wantReason: "",
+		},
+		"a recorded proof that refused stands": {
+			rows: decision.Rows{Proof: "proof_fields"}, diff: bumpDiff, class: "deps-patch", cl: provenBump,
+			wantVerdict: "human", wantReason: "proof_fields",
+		},
+		"a decision made before the proof has none": {
+			diff: bumpDiff, class: "deps-patch", cl: provenBump,
+			checks:      forge.Checks{Runs: []forge.Check{{Name: "p", State: "SUCCESS", Conclusion: "SUCCESS", App: forge.ActionsApp}}},
+			wantVerdict: "human", wantReason: "proof_unreadable",
+		},
 		"nil class is unarmed": {
 			diff: docDiff, class: "docs", cl: nil,
 			wantVerdict: "human", wantReason: "no_policy_matched",

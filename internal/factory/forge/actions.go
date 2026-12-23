@@ -26,6 +26,11 @@ import (
 // for a job no runner ran and for another repository's run.
 var ErrArtifact = errors.New("forge: no readable artifact")
 
+// ErrForkRun is the ErrArtifact of a job whose run is a fork's, which JobRun answers only when GitHub
+// names both repositories and they differ. Anyone can start such a run on a commit of this
+// repository, so its caller may leave it out: it proves nothing, and says nothing against the commit.
+var ErrForkRun = fmt.Errorf("%w: the run is a fork's", ErrArtifact)
+
 // ProofArtifact is the rendered proof's artifact, which holds its one file and nothing else: a
 // second entry, even of the same name, leaves open which one is the report. A detector's artifact
 // may hold more.
@@ -62,7 +67,8 @@ func (g *GitHub) WorkflowRuns(ctx context.Context, workflow string) ([]WorkflowR
 // A job no runner ran is refused: a check run created through the API with a workflow's token
 // answers as a job too, of an unrelated run, with no step and no runner. So is a run whose head is
 // another repository's (a fork's, or one GitHub no longer names): its workflow file is as that
-// repository wrote it.
+// repository wrote it. A fork's is ErrForkRun, whether or not a runner ran the job, since a job
+// that an if: skips for forks has none.
 func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	job, resp, err := g.rest.Actions.GetWorkflowJobByID(ctx, g.owner, g.name, jobID)
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
@@ -72,9 +78,6 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	if err != nil {
 		return WorkflowRun{}, wrap("read an Actions job", err)
 	}
-	if len(job.Steps) == 0 || job.GetRunnerID() == 0 {
-		return WorkflowRun{}, fmt.Errorf("%w: no runner ran job %d", ErrArtifact, jobID)
-	}
 	r, resp, err := g.rest.Actions.GetWorkflowRunByID(ctx, g.owner, g.name, job.GetRunID())
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
 		return WorkflowRun{}, fmt.Errorf("%w: run %d is gone", ErrArtifact, job.GetRunID())
@@ -83,7 +86,14 @@ func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
 	if err != nil {
 		return WorkflowRun{}, wrap("read a workflow run", err)
 	}
-	if repo := r.GetRepository().GetID(); repo == 0 || r.GetHeadRepository().GetID() != repo {
+	repo, head := r.GetRepository().GetID(), r.GetHeadRepository().GetID()
+	if repo != 0 && head != 0 && head != repo {
+		return WorkflowRun{}, fmt.Errorf("%w: run %d", ErrForkRun, job.GetRunID())
+	}
+	if len(job.Steps) == 0 || job.GetRunnerID() == 0 {
+		return WorkflowRun{}, fmt.Errorf("%w: no runner ran job %d", ErrArtifact, jobID)
+	}
+	if repo == 0 || head == 0 {
 		return WorkflowRun{}, fmt.Errorf("%w: run %d is not of a branch of this repository", ErrArtifact, job.GetRunID())
 	}
 	return WorkflowRun{ID: r.GetID(), RunAttempt: r.GetRunAttempt(), Event: r.GetEvent(), Branch: r.GetHeadBranch(),

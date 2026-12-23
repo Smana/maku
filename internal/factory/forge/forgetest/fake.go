@@ -71,6 +71,7 @@ type Fake struct {
 	runs            []forge.WorkflowRun
 	artifacts       map[int64][]byte
 	jobRuns         map[int64]forge.WorkflowRun
+	forkJobs        []int64
 	proofErr        error
 	mainFiles       map[string]string
 	diffErr         error
@@ -1101,12 +1102,22 @@ func (f *Fake) SetJobRuns(runs map[int64]forge.WorkflowRun) {
 	f.jobRuns = maps.Clone(runs)
 }
 
+// SetForkJobs sets the Actions jobs whose run is a fork's.
+func (f *Fake) SetForkJobs(ids ...int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forkJobs = slices.Clone(ids)
+}
+
 // JobRun implements the Merger's JobRun.
 func (f *Fake) JobRun(_ context.Context, id int64) (forge.WorkflowRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.proofErr != nil {
 		return forge.WorkflowRun{}, f.proofErr
+	}
+	if slices.Contains(f.forkJobs, id) {
+		return forge.WorkflowRun{}, fmt.Errorf("forgetest: job %d: %w", id, forge.ErrForkRun)
 	}
 	r, ok := f.jobRuns[id]
 	if !ok {

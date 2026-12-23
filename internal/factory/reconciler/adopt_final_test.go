@@ -44,6 +44,9 @@ func TestAnAdoptedTransientHandOffReturnsOnANewHead(t *testing.T) {
 		{"ci_wait_expired", false, true}, {"auto_merge_cap", true, true}, {"class_paused", true, true},
 		{"auto_merge_cap", false, true}, {"class_paused", false, true}, {"changes_requested", false, false},
 		{"file_not_allowed", false, false},
+		// A render that failed, or a report GitHub no longer holds, is judged again on the next head;
+		// what a render showed is the maintainer's.
+		{"proof_red", false, true}, {"proof_unreadable", false, true}, {"proof_fields", false, false}, {"proof_unseen", false, false},
 	} {
 		t.Run(c.reason, func(t *testing.T) {
 			g := adoptRig(t)

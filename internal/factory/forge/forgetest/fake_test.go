@@ -500,6 +500,10 @@ func TestProofReads(t *testing.T) {
 	if _, err := f.JobRun(t.Context(), 10); !errors.Is(err, forge.ErrArtifact) {
 		t.Errorf("an unknown job: %v", err)
 	}
+	f.SetForkJobs(11)
+	if _, err := f.JobRun(t.Context(), 11); !errors.Is(err, forge.ErrForkRun) {
+		t.Errorf("a fork's job: %v", err)
+	}
 	outage := errors.New("502")
 	f.FailProofReads(outage)
 	if _, err := f.JobRun(t.Context(), 9); !errors.Is(err, outage) || errors.Is(err, forge.ErrArtifact) {

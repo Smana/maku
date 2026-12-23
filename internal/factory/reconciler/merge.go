@@ -195,8 +195,16 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	d := decideUnder(in, policy)
 	evaluated := d // the evaluator's own decision, before the rows read after it, for dual evaluation
-	decideOn := func(diff parsedDiff) {
+	proofRead := false
+	decideOn := func(diff parsedDiff) error {
 		in.setDiff(diff)
+		if p := policy.proofClass(r.repo(cfg, t), t.Spec.PredictedClass); p != nil && !proofRead {
+			read, err := r.readProof(ctx, t, p, checks, pr)
+			if err != nil {
+				return err
+			}
+			in.Proof, proofRead = read, true // once a pass, also when an arm reads its diff again
+		}
 		if r.grantsOn(cfg) && needsGrantsUnder(in, cfg, policy) {
 			// Stages 4 and 5, and B13 under central authority: the grants of the deciding
 			// class(es) are read here, immediately before the decision, under their resolved hashes.
@@ -204,6 +212,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 		d = decideUnder(in, policy)
 		evaluated = d
+		return nil
 	}
 	// The diff is read late, once the rows no policy changes hold: it costs 2N+1 API calls. The first
 	// pass held the policies' conditions on it vacuously, so every decision one of them made, a pause,
@@ -214,7 +223,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	// re-judged on it (AM1).
 	readsDiff, whole := d.Judged || d.Verdict == "arm", false
 	if diff, kept := r.diffs.get(headKey); readsDiff && kept {
-		decideOn(diff)
+		if err := decideOn(diff); err != nil {
+			return err
+		}
 		whole = true
 		readsDiff = d.Verdict == "arm" // an arm decides on a diff read in its own pass, never on a kept one
 	}
@@ -239,7 +250,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			return ferr
 		default:
 			read := parsed(diff)
-			decideOn(read)
+			if err := decideOn(read); err != nil {
+				return err
+			}
 			if whole && d.Verdict == "wait" {
 				r.diffs.put(headKey, read) // the next pass asks again in seconds
 			}
@@ -344,7 +357,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		judged := policy.class(r.repo(cfg, t), waiting)
 		// MS6: a task decided on its one shadow policy has no other to go to. A release age is a
 		// stability window, not a check that never reported: it keeps its own bound.
-		shadowOver := in.ShadowWaitOver && d.Reason == "holdout_pending" && !judged.Live
+		shadowOver := in.ShadowWaitOver && (d.Reason == "holdout_pending" || d.Reason == reasonProofPending) && !judged.Live
 		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonIntegrationPending && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
 			// #182: a check that never reports (a typo in a holdout, a workflow not set up) must not
 			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
@@ -813,7 +826,7 @@ func (r *Reconciler) reenter(ctx context.Context, cfg *config.Config, t *v1alpha
 		// gate decides it again, a veto and the push chain included); a diff, a fork or a veto
 		// never comes back. The cap bounds the returns.
 		switch why {
-		case "human_commit_in_pr", "ci_red", "release_age_red", "push_unrecorded",
+		case "human_commit_in_pr", "ci_red", "release_age_red", "push_unrecorded", reasonProofRed, reasonProofUnreadable,
 			"policy_pending", "policy_absent", "ci_cancelled", "ci_wait_expired",
 			"auto_merge_cap", "class_paused": // a live class's; a shadow decision meets neither (AM4)
 		default:
