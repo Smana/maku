@@ -302,7 +302,7 @@ func TestProfileSpec(t *testing.T) {
 			tk := issueTask("3buqdlot", 7, "fix it")
 			tk.Spec.MaxMicroUSD = c.maxMicroUSD
 			tk.Spec.Budget = triage.Ceiling(triage.BudgetFor(cf, c.tier), c.maxMicroUSD)
-			g.r.profileSpec(g.r.Cfg.Current(), tk, "review-floor", c.p) // a workflow without a loop reads the row named after it
+			profileSpec(g.r.Cfg.Current(), tk, "review-floor", c.p) // a workflow without a loop reads the row named after it
 			if b := tk.Spec.Budget; b.Tier != c.wantTier || b.TaskMicroUSD != c.wantTask {
 				t.Fatalf("budget %+v", b)
 			}
@@ -488,12 +488,12 @@ func TestProfileSpecResolvesTemplateFromReviewRowKey(t *testing.T) {
 	g.r.Cfg = cf
 	tk := issueTask("3buqdlot", 7, "fix it")
 	tk.Spec.Template = "solo"
-	g.r.profileSpec(cf, tk, "judged-pair", config.HarnessProfile{})
+	profileSpec(cf, tk, "judged-pair", config.HarnessProfile{})
 	if tk.Spec.Template != "pair" || tk.Spec.Loop == nil || tk.Spec.Loop.JudgeModel != config.DefaultJudge || tk.Spec.ScopeMode != string(config.ScopeOff) {
 		t.Fatalf("judged-pair: template=%q loop=%+v scope=%q", tk.Spec.Template, tk.Spec.Loop, tk.Spec.ScopeMode)
 	}
 
-	g.r.profileSpec(cf, tk, "judged-solo", config.HarnessProfile{})
+	profileSpec(cf, tk, "judged-solo", config.HarnessProfile{})
 	if tk.Spec.Template != "solo" || tk.Spec.ScopeMode != string(config.ScopeScoper) {
 		t.Fatalf("judged-solo: template=%q scope=%q", tk.Spec.Template, tk.Spec.ScopeMode)
 	}

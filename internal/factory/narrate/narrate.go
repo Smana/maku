@@ -1112,16 +1112,9 @@ func planMissingCause(t *v1alpha1.Task) string {
 	return "the planning agent finished without handing off a plan"
 }
 
-// deeperOffered: the task's workflow offers a deeper one and the task has not stepped up yet, so
-// /factory retry deeper would run (D20.4); on the top of its ladder it is a silent no-op.
-func deeperOffered(t *v1alpha1.Task) bool {
-	p := t.Status.Profile
-	return p != nil && p.Source != "escalation" && p.StepUp != nil && p.StepUp.To != "" && p.StepUp.To != p.Name
-}
-
 // capHeldHint is Escalated's hint at the task cap (F-4), where a plain retry is refused.
-const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it is refused: comment `/factory retry deeper` when a deeper " +
-	"workflow is offered (a maintainer only), or raise the cap on a new task. Without either, it stops when its escalation expires."
+const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it is refused: comment `/factory retry deeper` to run the " +
+	"deeper workflow offered (a maintainer only), or raise the cap on a new task. Without either, it stops when its escalation expires."
 
 // capHeldSplitHint is capHeldHint where no deeper workflow is offered.
 const capHeldSplitHint = "A plain `/factory retry` would stop at the same cap, so it is refused: split the issue into smaller ones, " +
@@ -1142,13 +1135,14 @@ func budgetStops(t *v1alpha1.Task) int {
 // and the run count, so a task that ends, is retried and ends again narrates both. An Escalated
 // ending mentions the maintainers given: §6.3 puts a named human on every escalation.
 func Ended(t *v1alpha1.Task, phase, reason string, maintainers ...string) Event {
-	return EndedFor(t, phase, reason, t.Payer(), maintainers...)
+	return EndedFor(t, phase, reason, t.Payer(), false, maintainers...)
 }
 
 // EndedFor is Ended naming payer as the key whose day a budget-person ending spent: the ledger's
 // over key, which for a linked human's chat task is the human or its chat principal (chat v5 §2.4),
-// where t.Payer() would name the principal either way. An empty payer is t.Payer().
-func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...string) Event {
+// where t.Payer() would name the principal either way. An empty payer is t.Payer(). deeper: a step is offered, and /factory retry deeper
+// would take it (D20.4).
+func EndedFor(t *v1alpha1.Task, phase, reason, payer string, deeper bool, maintainers ...string) Event {
 	if payer == "" {
 		payer = t.Payer()
 	}
@@ -1180,7 +1174,7 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 	if h := hints()[phase]; h != "" && reason != "budget-family" {
 		if phase == v1alpha1.PhaseEscalated && reason == "budget-task" {
 			h = capHeldSplitHint // F-4: a plain retry would stop at the same cap, and is refused
-			if deeperOffered(t) {
+			if deeper {
 				h = capHeldHint
 			}
 		}
@@ -1432,10 +1426,14 @@ const maxBody = 4096
 // fence look-alikes, images and raw HTML, so no marker of ours or the broker's survives), its @
 // made fullwidth, and quoted as a code block it cannot close, where GitHub renders no mention,
 // link or HTML (ruling TE). Only a public task's summary leaves the room (C7). v's verdict, commit
-// and run id are rooms.LastVerdict's, already checked.
-func RoundsExhausted(t *v1alpha1.Task, v rooms.Verdict) Event {
-	head := fmt.Sprintf("Agent factory task `%s` used its %d review rounds. The last verdict of run `%s` was `%s` on `%s`:\n\n",
-		t.Name, t.Status.ReviewRounds, v.RunID, v.Verdict, v.Commit)
+// and run id are rooms.LastVerdict's, already checked. role used its rounds: another reviewer may have some left.
+func RoundsExhausted(t *v1alpha1.Task, v rooms.Verdict, role string, rounds int32) Event {
+	of := ""
+	if role != "reviewer" {
+		of = " of `" + role + "`"
+	}
+	head := fmt.Sprintf("Agent factory task `%s` used its %d review rounds%s. The last verdict of run `%s` was `%s` on `%s`:\n\n",
+		t.Name, rounds, of, v.RunID, v.Verdict, v.Commit)
 	body := "_The summary stays in the room: the task's data class is not public._"
 	if t.Spec.DataClass == "public" {
 		body = summary(v.Text, maxBody-len(head))
@@ -1675,24 +1673,49 @@ func formatMicroUSD(micro int64) string {
 }
 
 // ProfileEscalated announces that Maku stepped a task up once to a deeper workflow, naming what
-// changed, why, the new ceiling (and settled spend when known), and how to stop it (WR4).
-func ProfileEscalated(from, to, trigger string, ceilingMicroUSD int64, run int, spentMicroUSD ...int64) Event {
+// changed, why, the new ceiling (and settled spend when known), and how to stop it (WR4). scoped: a planning
+// run comes next. judged: the new workflow's completion judge reads the work.
+func ProfileEscalated(from, to, trigger string, ceilingMicroUSD int64, run int, spentMicroUSD int64, scoped, judged bool) Event {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Maku stepped this task up from `%s` to `%s`: %s.\n", from, to, stepUpTriggerPhrase(trigger))
-	if to == "careful" {
-		b.WriteString("It runs once more, scoped first and judged before review, on the same branch and pull request.\n")
-	} else {
-		b.WriteString("It runs once more on the same branch and pull request.\n")
+	how := ""
+	switch {
+	case scoped && judged:
+		how = ", scoped first and judged before review,"
+	case scoped:
+		how = ", scoped first,"
+	case judged:
+		how = ", judged before review,"
 	}
+	fmt.Fprintf(&b, "It runs once more%s on the same branch and pull request.\n", how)
 	if ceilingMicroUSD > 0 {
 		fmt.Fprintf(&b, "New ceiling: %s for the task", formatMicroUSD(ceilingMicroUSD))
-		if len(spentMicroUSD) > 0 && spentMicroUSD[0] > 0 {
-			fmt.Fprintf(&b, " (%s spent so far)", formatMicroUSD(spentMicroUSD[0]))
+		if spentMicroUSD > 0 {
+			fmt.Fprintf(&b, " (%s spent so far)", formatMicroUSD(spentMicroUSD))
 		}
 		b.WriteString(". ")
 	}
 	b.WriteString("To stop it, apply the label `factory/stop`.")
 	return Event{Key: fmt.Sprintf("profile-escalated-%d", run), Class: ClassChanged, Body: b.String()}
+}
+
+// StepUpCapped says why a task was neither stepped up nor offered the step: what the deeper workflow's cap leaves
+// is less than one run. byRepository: the cap is the repository's, below the workflow's own. leftMicroUSD is
+// negative when tokens hold the task, not dollars.
+func StepUpCapped(from, to, trigger string, capMicroUSD, leftMicroUSD int64, byRepository bool) Event {
+	limit := "the cap"
+	if byRepository {
+		limit = "this repository's cap"
+	}
+	if capMicroUSD > 0 {
+		limit += " of " + formatMicroUSD(capMicroUSD)
+	}
+	left := "less than one run"
+	if leftMicroUSD >= 0 {
+		left = formatMicroUSD(leftMicroUSD) + ", " + left
+	}
+	return Event{Key: "step-up-capped", Class: ClassChanged, Body: fmt.Sprintf("This task stopped under `%s`: %s. Maku did not step it up to `%s`: "+
+		"%s for a task leaves %s.", from, stepUpTriggerPhrase(trigger), to, limit, left)}
 }
 
 // StepUpOffered tells a maintainer why Maku did not step a failed task up automatically and how to
@@ -1702,12 +1725,6 @@ func StepUpOffered(t *v1alpha1.Task, from, to, trigger string, ceilingMicroUSD i
 	switch why {
 	case "pinned":
 		because = "a maintainer pinned its workflow"
-	case "capped":
-		if ceilingMicroUSD > 0 {
-			because = "its budget is capped below " + formatMicroUSD(ceilingMicroUSD)
-		} else {
-			because = "its budget is capped below the stepped-up ceiling"
-		}
 	case "ask":
 		because = "this repository asks first"
 	case "not_shown":

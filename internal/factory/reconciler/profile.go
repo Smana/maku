@@ -187,7 +187,7 @@ func (r *Reconciler) applyProfile(ctx context.Context, cfg *config.Config, t *v1
 		return fmt.Errorf("workflow %q is not one of the factory's", d.Name)
 	}
 	before := t.Spec.DeepCopy()
-	r.profileSpec(cfg, t, d.Name, p)
+	profileSpec(cfg, t, d.Name, p)
 	// A changed mode would read the finished scoper's run as a triager proposal on replay.
 	t.Spec.ScopeMode = before.ScopeMode
 	raw, err := json.Marshal(d)

@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -390,6 +391,20 @@ func (c *Config) EffectiveBudgetTier(r *Repository, workflow string) string {
 		}
 	}
 	return wfTier
+}
+
+// TaskTier is the budget tier a task now at tier current runs at under workflow on r: the workflow's, and never
+// below current, unless r caps its workflows (workflow.budget): then the capped tier, whatever current is.
+// Every ceiling shown for a step or in the catalogue reads it, so none names more than the task gets.
+func (c *Config) TaskTier(r *Repository, workflow, current string) string {
+	if r != nil && r.Workflow.Budget != "" {
+		return c.EffectiveBudgetTier(r, workflow)
+	}
+	tier := cmp.Or(current, "standard")
+	if p, ok := c.Workflow(workflow); ok && slices.Index(tiers(), p.EffectiveTier()) > slices.Index(tiers(), tier) {
+		return p.EffectiveTier()
+	}
+	return tier
 }
 
 // MaxCandidateDefinitionBytes bounds an unstored candidate workflow YAML sent to dry-run.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/chat"
+	"github.com/Smana/maku/internal/envelope"
 )
 
 func actsRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
@@ -353,7 +354,8 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 }
 
 func TestRetryOnlyOnEscalated(t *testing.T) {
-	rig, _ := actsRig(t, "retry")
+	rig, ab := actsRig(t, "retry")
+	ab.sum.Status.Profile = &envelope.ProfileFact{Name: "standard", StepUp: &envelope.StepUpFact{From: "standard", To: "careful", Mode: "offered"}}
 
 	// Escalated tasks emit room.ended with state "failed" (summary.StateFailed).
 	rig.webhook(`{"type":"room.ended","room":"` + answerRoom + `","state":"failed"}`)
@@ -380,6 +382,35 @@ func TestRetryOnlyOnEscalated(t *testing.T) {
 		if len(p.blocks) != 0 {
 			t.Fatalf("%s carried blocks %s, want no button", ev, p.blocks)
 		}
+	}
+}
+
+// Run again deeper is drawn only where a step is offered, and the factory would take it.
+func TestNoDeeperButtonWithoutAnOffer(t *testing.T) {
+	for name, p := range map[string]*envelope.ProfileFact{
+		"the cap holds the step": {Name: "standard", StepUpTo: "careful", StepUpCeilingMicroUSD: 1_000_000},
+		"the task stepped":       {Name: "careful", Source: "escalation", StepUp: &envelope.StepUpFact{From: "standard", To: "careful", Mode: "auto"}},
+		"the offer is over the confirmed cost": {Name: "standard", ConfirmedMicroUSD: 5_100_000,
+			StepUp: &envelope.StepUpFact{From: "standard", To: "careful", Mode: "offered", CeilingMicroUSD: 13_600_000}},
+		"no workflow": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig, ab := actsRig(t, "retry")
+			ab.sum.Status.Profile = p
+			rig.webhook(`{"type":"room.ended","room":"` + answerRoom + `","state":"failed"}`)
+			btns := blocksOf(t, rig.lastPost().blocks)[1].buttons(t)
+			if len(btns) != 1 || btns[0].ActionID != actionActRetry {
+				t.Fatalf("buttons = %+v, want Retry alone", btns)
+			}
+		})
+	}
+}
+
+// deeper_over_cap answers for the confirmed cost, the repository's cap and the workflow's own: the line blames none.
+func TestTheDeeperRefusalIsTrueOfEveryCap(t *testing.T) {
+	_, line, _ := actResultLine(actRetryDeeper, "deeper_over_cap", "U1", "U1")
+	if strings.Contains(line, "confirmed") || !strings.Contains(line, "task's cap") || !strings.Contains(line, "maku start --workflow") {
+		t.Fatalf("line %q", line)
 	}
 }
 

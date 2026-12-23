@@ -5,7 +5,6 @@ package reconciler
 import (
 	"context"
 	"encoding/json"
-	"slices"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
@@ -54,28 +53,65 @@ func alreadyStepped(p *v1alpha1.ProfileStatus) bool {
 	return p.StepUp != nil && (p.StepUp.Mode == "auto" || p.StepUp.Mode == "manual")
 }
 
-// targetCeilingMicroUSD is the task ceiling of stepping t up to workflow v, ignoring any per-task
-// MaxMicroUSD cap so stepUp can compare the full target ceiling against the task's cap.
-func targetCeilingMicroUSD(cfg *config.Config, t *v1alpha1.Task, v config.HarnessProfile) int64 {
-	tier := t.Spec.Budget.Tier
-	if tier == "" {
-		tier = "standard"
+// deeper is what running t under a deeper workflow comes to. The step up, the command, its API and every text read
+// it, so none quotes another ceiling or names a retry another refuses.
+type deeper struct {
+	// CeilingMicroUSD is the task budget t is held to there; past the confirmed cost, the one it would need.
+	CeilingMicroUSD int64
+	OverConfirmed   bool           // the workflow costs more than the cost confirmed for t
+	Fits            bool           // the step is taken: within the confirmed cost, with a run's budget left
+	trial           *v1alpha1.Task // t with the workflow's spec
+}
+
+// deeperUnder is t stepped to workflow target, which cfg defines.
+func deeperUnder(cfg *config.Config, t *v1alpha1.Task, target string) deeper {
+	v, _ := cfg.Workflow(target)
+	d := deeper{trial: t.DeepCopy()}
+	profileSpec(cfg, d.trial, target, v)
+	d.CeilingMicroUSD = d.trial.Spec.Budget.TaskMicroUSD
+	tier := cfg.TaskTier(cfg.RepositoryFor(t.Spec.Repository), target, t.Spec.Budget.Tier)
+	if full := int64(cfg.Tiers[tier].TaskUSD * 1e6); t.Spec.MaxMicroUSD > 0 && full > t.Spec.MaxMicroUSD {
+		d.CeilingMicroUSD, d.OverConfirmed = full, true
 	}
-	if vt := v.EffectiveTier(); slices.Index(tiers, vt) > slices.Index(tiers, tier) {
-		tier = vt // a list-form workflow's budget: names its tier, not tier:
+	d.Fits = !d.OverConfirmed && runFits(cfg, d.trial)
+	return d
+}
+
+// DeeperRetry is what /factory retry deeper does to t: the workflow it runs, "" when there is none to step to, the
+// task ceiling there, and whether the retry is taken rather than refused at a cap.
+func DeeperRetry(cfg *config.Config, t *v1alpha1.Task) (target string, ceilingMicroUSD int64, taken bool) {
+	p := t.Status.Profile
+	// One that owes a plan has no scope to settle its workflow: the one it was given steps.
+	if p == nil || (!p.Resolved && !planOwed(t)) || alreadyStepped(p) {
+		return "", 0, false
 	}
-	if usd := cfg.Tiers[tier].TaskUSD; usd > 0 {
-		return int64(usd * 1e6)
+	if p.StepUp != nil && p.StepUp.Mode == "offered" && cfg.IsWorkflow(p.StepUp.To) {
+		target = p.StepUp.To // the one every text names
+	} else {
+		target = cfg.StepUpFor(p.Name, "stalled")
 	}
-	return t.Spec.Budget.TaskMicroUSD
+	if target == "" || target == p.Name || !cfg.IsWorkflow(target) {
+		return "", 0, false
+	}
+	d := deeperUnder(cfg, t, target)
+	return target, d.CeilingMicroUSD, d.Fits
+}
+
+// deeperOffered: a step is offered on t, and /factory retry deeper would take it.
+func deeperOffered(cfg *config.Config, t *v1alpha1.Task) bool {
+	if p := t.Status.Profile; p == nil || p.StepUp == nil || p.StepUp.Mode != "offered" {
+		return false
+	}
+	_, _, taken := DeeperRetry(cfg, t)
+	return taken
 }
 
 // stepUp runs t once more under the workflow its own workflow's stepUp (or legacy escalation) names
 // for reason, instead of escalating it (WR4). When auto step-up is held back (a run of a role the
 // reason does not step, a workflow-evaluation arm, pinned workflow, capped below target ceiling,
 // repository stepUp: ask, or a confirmed plan that did not show the stepped-up figure), it records
-// StepUp{Mode: "offered"} and lets the task escalate with the offer and its reason. Only a
-// repository's stepUp: off escalates without one.
+// StepUp{Mode: "offered"} and lets the task escalate with the offer and its reason. Two cases escalate
+// without one: a repository's stepUp: off, and a deeper workflow whose cap leaves less than one run.
 func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) (bool, error) {
 	p := t.Status.Profile
 	if p == nil || !p.Resolved || len(t.Status.Runs) == 0 {
@@ -102,9 +138,20 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if !ok {
 		return false, nil
 	}
-	ceiling := targetCeilingMicroUSD(cfg, t, v)
-	trial := t.DeepCopy()
-	r.profileSpec(cfg, trial, target, v)
+	rc := r.repo(cfg, t)
+	next := deeperUnder(cfg, t, target)
+	ceiling := next.CeilingMicroUSD
+	if !next.OverConfirmed && !next.Fits {
+		// No offer: /factory retry deeper would be refused. The task escalates, and says what stopped the step.
+		byRepository := cfg.TaskTier(rc, target, t.Spec.Budget.Tier) != cfg.TaskTier(nil, target, t.Spec.Budget.Tier)
+		left := int64(-1) // held by its tokens, a run of it being unpriced
+		if usdCapped(next.trial) {
+			left = max(ceiling-chargedMicroUSD(t), 0)
+		}
+		p.StepUp = nil // an offer made while a run still fitted
+		narrateLater(t, narrate.StepUpCapped(p.Name, target, reason, ceiling, left, byRepository))
+		return false, nil
+	}
 
 	offer := func(why string) (bool, error) {
 		p.StepUp = &v1alpha1.StepUpStatus{
@@ -119,14 +166,14 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return false, nil
 	}
 	// A step exists from here on: every path that does not take it offers it, saying why.
+	if next.OverConfirmed {
+		return offer("capped") // first: /factory retry deeper, which every other offer names, would be refused
+	}
 	if !stepUpRoleMatches(reason, current(t).Role) {
 		return offer("role")
 	}
 	if p.Source == "treatment" || p.Cohort == "control" {
 		return offer("measured") // either arm of the workflow evaluation keeps what triage drew (WF8)
-	}
-	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
-		return offer("capped")
 	}
 	if p.Source == "label" {
 		return offer("pinned")
@@ -161,41 +208,18 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 // enforces the target ceiling and remaining budget (WR4).
 func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, by string, handledID int64) error {
 	p := t.Status.Profile
-	// One that owes a plan has no scope to settle its workflow: the one it was given steps.
-	if p == nil || (!p.Resolved && !planOwed(t)) || alreadyStepped(p) {
+	target, ceiling, taken := DeeperRetry(cfg, t)
+	if !taken {
 		if handledID != 0 {
 			markHandled(t, handledID)
+			if target != "" {
+				t.Status.NextTrigger = "" // no run is next (F-4)
+				narrateLater(t, narrate.TaskCapHolds(t, handledID))
+			}
 		}
 		return nil
 	}
-	target := cfg.StepUpFor(p.Name, "stalled")
-	if target == "" && p.StepUp != nil && p.StepUp.Mode == "offered" {
-		target = p.StepUp.To
-	}
-	if target == "" || target == p.Name {
-		if handledID != 0 {
-			markHandled(t, handledID)
-		}
-		return nil
-	}
-	v, ok := cfg.Workflow(target)
-	if !ok {
-		if handledID != 0 {
-			markHandled(t, handledID)
-		}
-		return nil
-	}
-	ceiling := targetCeilingMicroUSD(cfg, t, v)
-	trial := t.DeepCopy()
-	r.profileSpec(cfg, trial, target, v)
-	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
-		if handledID != 0 {
-			markHandled(t, handledID)
-			t.Status.NextTrigger = "" // no run is next (F-4)
-			narrateLater(t, narrate.TaskCapHolds(t, handledID))
-		}
-		return nil
-	}
+	v, _ := cfg.Workflow(target)
 	wasOffered := p.StepUp != nil && p.StepUp.Mode == "offered"
 	su := &v1alpha1.StepUpStatus{
 		From:            p.Name,
@@ -232,7 +256,7 @@ func (r *Reconciler) stepped(t *v1alpha1.Task, d profileDecision) {
 	p := t.Status.Profile
 	from := p.Name
 	d.restore(p)
-	t.Status.ReviewRounds, t.Status.FixRunsBeforeStep = 0, t.Status.FixRuns
+	t.Status.ReviewRounds, t.Status.RunsBeforeStep, t.Status.FixRunsBeforeStep = 0, int32(len(t.Status.Runs)), t.Status.FixRuns //nolint:gosec // runs are bounded far below int32
 	t.Status.NextTrigger = TriggerEscalation
 	r.to(t, retryPhase(t), "")
 	trigger := d.Reason
@@ -245,7 +269,8 @@ func (r *Reconciler) stepped(t *v1alpha1.Task, d profileDecision) {
 			ceiling = d.StepUp.CeilingMicroUSD
 		}
 	}
-	narrateLater(t, narrate.ProfileEscalated(from, d.Name, trigger, ceiling, len(t.Status.Runs), t.Status.Usage.CostMicroUSD))
+	judged := t.Spec.Loop != nil && t.Spec.Loop.JudgeModel != ""
+	narrateLater(t, narrate.ProfileEscalated(from, d.Name, trigger, ceiling, len(t.Status.Runs), t.Status.Usage.CostMicroUSD, scoperDue(t), judged))
 }
 
 // lastJudge is the completion judge's newest verdict text across t's newest implementer run and

@@ -82,8 +82,9 @@ depends on the other. A part that touches a file outside its declared files ends
 Workflows form a ladder: `quick` → `standard` → `careful`. When an implementer run fails in a way a
 deeper workflow can fix (it stalled, spent its budget, or did not meet the acceptance check), the
 task steps up **once** on its own, if the deeper workflow's cost fits the task's cap. The workflow
-card shows that cost in advance: `up to $5.10 · up to $12.40 if it steps up`. A repository can set
-step-ups to ask first, or turn them off; then the task stops and offers the step.
+card shows that cost in advance: `up to $5.10 · up to $12.40 if it steps up`. A repository's own cap
+(`workflow.budget`) beats the deeper workflow's: when it leaves less than one run, the task stops and says so.
+A repository can also set step-ups to ask first, so the task stops and offers the step, or turn them off.
 
 To ask for it yourself, on an escalated or no-op task: **Run again deeper** (room or Slack),
 `/factory retry deeper`, or `maku retry <task> --deeper`. A task steps up once at most.

@@ -143,32 +143,20 @@ func offered(name string, cl config.Class) bool {
 	return name != "revert" && !cl.Adopted() && cl.Oracle == nil
 }
 
-// ceilingOf is what a task may spend: the task cap of the tier the repository's default workflow
-// runs at, else of the standard tier.
+// ceilingOf is what a task may spend: the task cap of the tier the repository's default workflow runs at.
 func ceilingOf(cfg *config.Config, rc *config.Repository) float64 {
-	tier := "standard"
-	if p, ok := cfg.Workflow(rc.DefaultWorkflow()); ok && p.EffectiveTier() != "" {
-		tier = p.EffectiveTier()
-	}
-	return cfg.Tiers[tier].TaskUSD
+	return cfg.Tiers[cfg.TaskTier(rc, rc.DefaultWorkflow(), "standard")].TaskUSD
 }
 
 func profileOf(cfg *config.Config, rc *config.Repository, name string, p config.HarnessProfile) Profile {
-	tier := "standard"
-	if p.EffectiveTier() == "frontier" {
-		tier = "frontier"
-	}
+	tier := cfg.TaskTier(rc, name, "standard")
 	tmplName := cfg.TemplateForProfile(name, p)
 	out := Profile{Template: tmplName, Tier: p.EffectiveTier(), Checks: p.EffectiveChecks(), TestFirst: cfg.TestFirstIn(rc, name),
 		Loop: string(p.Loop), Description: p.Description, CeilingUSD: cfg.Tiers[tier].TaskUSD}
 	if p.StepUp != "" {
 		out.StepUp = p.StepUp
-		if target, ok := cfg.Workflow(p.StepUp); ok {
-			tTier := tier
-			if target.EffectiveTier() == "frontier" {
-				tTier = "frontier"
-			}
-			out.StepUpCeilingUSD = cfg.Tiers[tTier].TaskUSD
+		if cfg.IsWorkflow(p.StepUp) {
+			out.StepUpCeilingUSD = cfg.Tiers[cfg.TaskTier(rc, p.StepUp, tier)].TaskUSD
 		}
 	}
 	if e := p.Escalation; e != nil {

@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -1304,5 +1305,86 @@ func TestTeamExcludesTeamCommentsFromBriefsAndFindings(t *testing.T) {
 	joined := strings.Join(candidates[0].Evidence, "\n")
 	if strings.Contains(joined, secret) || !strings.Contains(joined, "agent progress") {
 		t.Fatalf("overlap readRooms leaked team_comment or lost chat: %q", joined)
+	}
+}
+
+// secRig is a task whose pull request two reviewers read, security-reviewer then the built-in one, each allowed one
+// round. The first run has ended and security-reviewer's is live.
+func secRig(t *testing.T) *rig {
+	t.Helper()
+	g := newRig(t, issueTask("3buqdlot", 7, "# Fix auth\n\n## Acceptance check\n`go test ./...` passes"))
+	cf := g.r.Cfg.Current()
+	cf.Roles = map[string]config.RoleDef{"security-reviewer": {Capability: config.CapabilityRead, Brief: "roles/security-reviewer.md"}}
+	cf.SetRoleBrief("security-reviewer", "Check auth.")
+	cf.HarnessProfiles = map[string]config.HarnessProfile{"secure": {Budget: "standard", Stages: []config.StageDef{
+		{Role: "implementer"}, {Role: "security-reviewer", MaxRounds: 1}, {Role: "reviewer", MaxRounds: 1}}}}
+	cf.Repositories[0].Workflow = config.RepositoryWorkflow{Default: "secure"}
+	g.reconcile(t, "3buqdlot", 3)
+	g.f.SetBranch("agent/3buqdlot", 12)
+	g.f.SetPR(pr12At(head1))
+	g.finish(rid(0), "Succeeded", "agent_finished")
+	g.reconcile(t, "3buqdlot", 2)
+	return g
+}
+
+// One reviewer's change request spends its own rounds only.
+func TestEachReviewerHasItsOwnRounds(t *testing.T) {
+	g := secRig(t)
+	head3 := strings.Repeat("c", 40)
+	verdict := func(i int, role, verdict, head string) *v1alpha1.Task {
+		t.Helper()
+		if s := g.runs.specs[rid(i)]; cmp.Or(s.Persona, s.Role) != role {
+			t.Fatalf("run %d is %s/%s, want %s", i, s.Role, s.Persona, role)
+		}
+		g.log.verdict(rid(i), verdict, head, "Look at the token check.")
+		g.finish(rid(i), "Succeeded", "agent_finished")
+		return g.reconcile(t, "3buqdlot", 2)
+	}
+	fixed := func(i int, head string) {
+		t.Helper()
+		g.f.SetPR(pr12At(head))
+		g.finish(rid(i), "Succeeded", "agent_finished")
+		g.reconcile(t, "3buqdlot", 2)
+	}
+	verdict(1, "security-reviewer", "changes", head1)
+	fixed(2, head2)
+	verdict(3, "security-reviewer", "approve", head2)
+	if tk := verdict(4, "reviewer", "changes", head2); tk.Status.Phase != v1alpha1.PhaseImplementing || tk.Status.ReviewRounds != 2 {
+		t.Fatalf("the reviewer's first change request: %s/%s after %d rounds", tk.Status.Phase, tk.Status.Reason, tk.Status.ReviewRounds)
+	}
+	fixed(5, head3)
+	verdict(6, "security-reviewer", "approve", head3)
+	tk := verdict(7, "reviewer", "changes", head3)
+	if tk.Status.Phase != v1alpha1.PhaseEscalated || tk.Status.Reason != "review_rounds_exhausted" {
+		t.Fatalf("the reviewer's second change request: %s/%s", tk.Status.Phase, tk.Status.Reason)
+	}
+	if said := strings.Join(g.f.Comments(12), "\n"); !strings.Contains(said, "used its 1 review rounds") {
+		t.Fatalf("the pull request says:\n%s", said)
+	}
+}
+
+// Every reviewer starts again after a step-up, and a task that stepped before this count existed does not end early.
+func TestRoundsUsed(t *testing.T) {
+	run := func(role, verdict string) v1alpha1.RunRecord {
+		return v1alpha1.RunRecord{Role: "reviewer", Persona: role, Verdict: verdict}
+	}
+	records := []v1alpha1.RunRecord{run("reviewer", "changes"), run("security-reviewer", "none"), run("reviewer", "none"),
+		run("security-reviewer", "approve"), run("reviewer", "changes"), run("reviewer", "changes")} // the last is the one being decided
+	for name, tc := range map[string]struct {
+		role               string
+		rounds, beforeStep int32
+		want               int32
+	}{
+		"change requests and missing verdicts count": {"reviewer", 4, 0, 3},
+		"another role's do not":                      {"security-reviewer", 4, 0, 1},
+		"a step-up starts the count again":           {"reviewer", 1, 4, 1},
+		"a task stepped up before the upgrade":       {"reviewer", 1, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{Runs: records, ReviewRounds: tc.rounds, RunsBeforeStep: tc.beforeStep}}
+			if got := roundsUsed(tk, tc.role); got != tc.want {
+				t.Fatalf("%d rounds used, want %d", got, tc.want)
+			}
+		})
 	}
 }

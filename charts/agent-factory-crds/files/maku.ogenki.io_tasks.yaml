@@ -3014,6 +3014,9 @@ spec:
                 format: int32
                 type: integer
               reviewRounds:
+                description: |-
+                  Reviews of every role that asked for changes or gave no verdict, since the task last stepped up. Each
+                  role's own maxRounds is counted from runs[].
                 format: int32
                 type: integer
               roomRef:
@@ -3251,6 +3254,11 @@ spec:
                   type: object
                 maxItems: 256
                 type: array
+              runsBeforeStep:
+                description: 'How many runs the task had when it stepped up: a role''s
+                  review rounds are counted after them.'
+                format: int32
+                type: integer
               scope:
                 description: |-
                   The scoper's outcome (scoper design SC12), set once when its run ends and kept when the task

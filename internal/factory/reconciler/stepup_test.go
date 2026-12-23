@@ -81,7 +81,7 @@ func stepRig(t *testing.T, cf *config.Config, edit func(*v1alpha1.Task)) (*rig, 
 	tk.Status = st
 	wfName := tk.Status.Profile.Name
 	p, _ := cf.Workflow(wfName)
-	g.r.profileSpec(g.r.Cfg.Current(), tk, wfName, p)
+	profileSpec(g.r.Cfg.Current(), tk, wfName, p)
 	tk.Spec.ScopeMode = string(config.ScopeOff)
 	tk.Spec.Budget.Tier = "standard"
 	if err := g.c.Update(t.Context(), tk); err != nil {
@@ -128,6 +128,9 @@ func wantStepped(t *testing.T, tk *v1alpha1.Task, name, group string) {
 	}
 	if tk.Status.FixRunsBeforeStep != tk.Status.FixRuns { // R33: the repairs spent so far are the step's baseline
 		t.Fatalf("fix runs %d, baseline %d", tk.Status.FixRuns, tk.Status.FixRunsBeforeStep)
+	}
+	if int(tk.Status.RunsBeforeStep) != len(tk.Status.Runs) {
+		t.Fatalf("%d runs, rounds counted from %d", len(tk.Status.Runs), tk.Status.RunsBeforeStep)
 	}
 	if !outboxHas(tk, "profile-escalated-") || outboxHas(tk, "end-") {
 		t.Fatalf("outbox %+v", tk.Status.Outbox)
@@ -244,7 +247,7 @@ func TestAListFormTargetIsCostedAtItsBudgetTier(t *testing.T) {
 		tk.Status.Profile.Name = "standard"
 		tk.Spec.MaxMicroUSD = confirmed
 	})
-	if got := targetCeilingMicroUSD(cf, tk, cf.HarnessProfiles["careful"]); got != int64(cf.Tiers["frontier"].TaskUSD*1e6) {
+	if got := deeperUnder(cf, tk, "careful").CeilingMicroUSD; got != int64(cf.Tiers["frontier"].TaskUSD*1e6) {
 		t.Fatalf("careful's ceiling %d, want the frontier tier's", got)
 	}
 	got := g.fail(t, tk, "stalled")
@@ -797,4 +800,253 @@ func TestAStepNotTakenIsOfferedWithItsReason(t *testing.T) {
 			}
 		})
 	}
+}
+
+// cappedRig is a standard task on a repository that caps its workflows at the light tier, $1.00 a task and $0.50 a
+// run, with spent micro-dollars used.
+func cappedRig(t *testing.T, spent int64) (*rig, *v1alpha1.Task) {
+	t.Helper()
+	cf := ladderCfg()
+	cf.Budgets.EnforceTask = true
+	cf.Tiers["light"] = config.Tier{Model: "agent-default", RunTokens: 300_000, TaskTokens: 600_000, RunMinutes: 20, RunUSD: 0.5, TaskUSD: 1}
+	cf.Repositories[0].Workflow.Budget = "light"
+	g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) {
+		tk.Status.Profile.Name = config.WorkflowStandard
+		tk.Status.Runs[0].CostMicroUSD, tk.Status.Usage.CostMicroUSD = spent, spent
+	})
+	tk.Spec.Budget = triage.BudgetFor(cf, "light")
+	st := tk.Status
+	if err := g.c.Update(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	tk.Status = st
+	return g, tk
+}
+
+// outbox is every text tk still has to post.
+func outbox(tk *v1alpha1.Task) string {
+	var b strings.Builder
+	for _, o := range tk.Status.Outbox {
+		b.WriteString(o.Body + "\n")
+	}
+	return b.String()
+}
+
+// The repository's cap holds under the deeper workflow too: the step says what the task gets.
+func TestAStepQuotesTheRepositorysCap(t *testing.T) {
+	for how, step := range map[string]func(*testing.T, *rig, *v1alpha1.Task) *v1alpha1.Task{
+		"automatic": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task { return g.fail(t, tk, "stalled") },
+		"asked for": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task {
+			tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, "stalled"
+			if err := g.r.stepUpBy(t.Context(), g.r.Cfg.Current(), tk, "smana", 77); err != nil {
+				t.Fatal(err)
+			}
+			return tk
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			g, tk := cappedRig(t, 100_000)
+			if f := g.r.factsFor(g.r.Cfg.Current(), tk); f.Profile.StepUpCeilingMicroUSD != 1_000_000 {
+				t.Fatalf("the card says a step-up costs %d", f.Profile.StepUpCeilingMicroUSD)
+			}
+			tk = step(t, g, tk)
+			s := tk.Status.Profile.StepUp
+			if tk.Status.Profile.Name != config.WorkflowCareful || s == nil || s.CeilingMicroUSD != 1_000_000 || tk.Spec.Budget.TaskMicroUSD != 1_000_000 {
+				t.Fatalf("%s, step %+v, budget %+v", tk.Status.Profile.Name, s, tk.Spec.Budget)
+			}
+			if said := outbox(tk); !strings.Contains(said, "New ceiling: $1.00") || strings.Contains(said, "$13.60") {
+				t.Fatalf("it says:\n%s", said)
+			}
+		})
+	}
+}
+
+// A step whose first run does not fit under the cap neither runs nor is offered: the command would be refused.
+func TestAStepThatDoesNotFitTheCapIsNotOffered(t *testing.T) {
+	for _, reason := range []string{"budget-task", "stalled"} {
+		t.Run(reason, func(t *testing.T) {
+			g, tk := cappedRig(t, 900_000)
+			tk = g.fail(t, tk, reason)
+			wantEscalated(t, tk, reason)
+			said := outbox(tk)
+			if tk.Status.Profile.StepUp != nil || strings.Contains(said, "$13.60") || strings.Contains(said, "/factory retry deeper") {
+				t.Fatalf("offered %+v:\n%s", tk.Status.Profile.StepUp, said)
+			}
+			if !strings.Contains(said, "this repository's cap of $1.00 for a task leaves $0.10, less than one run") {
+				t.Fatalf("it does not say that the repository's cap stopped the step:\n%s", said)
+			}
+		})
+	}
+	t.Run("the workflow's own cap", func(t *testing.T) {
+		g, tk := stepRig(t, ladderCfg(), func(tk *v1alpha1.Task) {
+			tk.Status.Profile.Name = config.WorkflowStandard
+			tk.Status.Runs[0].CostMicroUSD, tk.Status.Usage.CostMicroUSD = 13_000_000, 13_000_000
+		})
+		tk = g.fail(t, tk, "stalled")
+		if said := outbox(tk); tk.Status.Profile.StepUp != nil || !strings.Contains(said, "the cap of $13.60 for a task leaves $0.60, less than one run") {
+			t.Fatalf("offered %+v:\n%s", tk.Status.Profile.StepUp, said)
+		}
+	})
+}
+
+// An offer made while a run still fitted does not outlive the cap: nothing proposes the retry it would refuse.
+func TestAnEarlierOfferEndsAtTheCap(t *testing.T) {
+	g, tk := cappedRig(t, 100_000)
+	g.r.Cfg.Current().Repositories[0].Workflow.StepUp = "ask"
+	tk = g.fail(t, tk, "stalled")
+	if s := tk.Status.Profile.StepUp; s == nil || s.Mode != "offered" {
+		t.Fatalf("setup: the step is not offered: %+v", s)
+	}
+	tk.Status.Outbox = nil
+	tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseImplementing, ""
+	tk.Status.Runs[0].CostMicroUSD, tk.Status.Usage.CostMicroUSD = 900_000, 900_000
+	tk = g.fail(t, tk, "budget-task")
+	wantEscalated(t, tk, "budget-task")
+	if said := outbox(tk); tk.Status.Profile.StepUp != nil || strings.Contains(said, "/factory retry deeper") {
+		t.Fatalf("offered %+v:\n%s", tk.Status.Profile.StepUp, said)
+	}
+	if f := g.r.factsFor(g.r.Cfg.Current(), tk); f.Profile.StepUp != nil {
+		t.Fatalf("the facts offer %+v", f.Profile.StepUp)
+	}
+}
+
+// Whatever else holds a step back, one over the confirmed cost says how to confirm more, never a refused retry.
+func TestAStepOverTheConfirmedCostNamesNoRefusedRetry(t *testing.T) {
+	for name, edit := range map[string]func(*v1alpha1.Task){
+		"a reviewer's run": func(tk *v1alpha1.Task) {
+			tk.Status.Runs = append(tk.Status.Runs, v1alpha1.RunRecord{ID: rid(1), Role: "reviewer", Trigger: "review", StartSeq: 4})
+		},
+		"the control arm": func(tk *v1alpha1.Task) { tk.Status.Profile.Cohort = "control" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, tk := stepRig(t, ladderCfg(), func(tk *v1alpha1.Task) {
+				tk.Status.Profile.Name = config.WorkflowStandard
+				tk.Spec.MaxMicroUSD = 5_100_000
+				edit(tk)
+			})
+			tk = g.fail(t, tk, "stalled")
+			if said := outbox(tk); strings.Contains(said, "/factory retry deeper") || !strings.Contains(said, "maku start --workflow careful") {
+				t.Fatalf("it says:\n%s", said)
+			}
+		})
+	}
+}
+
+// A tier raised in the config does not raise a running task's budget: the text quotes the budget.
+func TestTheCapQuotedIsTheTasksOwn(t *testing.T) {
+	g, tk := cappedRig(t, 900_000)
+	light := g.r.Cfg.Current().Tiers["light"]
+	light.TaskUSD = 2
+	g.r.Cfg.Current().Tiers["light"] = light
+	tk = g.fail(t, tk, "stalled")
+	if said := outbox(tk); !strings.Contains(said, "this repository's cap of $1.00 for a task leaves $0.10, less than one run") {
+		t.Fatalf("it says:\n%s", said)
+	}
+}
+
+// Every path of a step quotes the budget the task is held to, not a tier's price raised since.
+func TestAStepQuotesTheTasksOwnBudget(t *testing.T) {
+	for how, step := range map[string]func(*testing.T, *rig, *v1alpha1.Task) *v1alpha1.Task{
+		"automatic": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task { return g.fail(t, tk, "stalled") },
+		"asked for": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task {
+			tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, "stalled"
+			if err := g.r.stepUpBy(t.Context(), g.r.Cfg.Current(), tk, "smana", 77); err != nil {
+				t.Fatal(err)
+			}
+			return tk
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			g, tk := cappedRig(t, 100_000)
+			light := g.r.Cfg.Current().Tiers["light"]
+			light.TaskUSD = 2
+			g.r.Cfg.Current().Tiers["light"] = light
+			if f := g.r.factsFor(g.r.Cfg.Current(), tk); f.Profile.StepUpCeilingMicroUSD != 1_000_000 {
+				t.Errorf("the card says a step-up costs %d", f.Profile.StepUpCeilingMicroUSD)
+			}
+			tk = step(t, g, tk)
+			s := tk.Status.Profile.StepUp
+			if s == nil || s.CeilingMicroUSD != tk.Spec.Budget.TaskMicroUSD || !strings.Contains(outbox(tk), "New ceiling: $1.00") {
+				t.Fatalf("step %+v, budget %+v:\n%s", s, tk.Spec.Budget, outbox(tk))
+			}
+		})
+	}
+}
+
+// Every text and the room's facts name /factory retry deeper exactly when the command would be taken.
+func TestTheDeeperRetryIsNamedOnlyWhenItWouldBeTaken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		confirmed int64
+		taken     bool
+	}{
+		"over the confirmed cost":   {5_100_000, false},
+		"within the confirmed cost": {20_000_000, true},
+		"no confirmed cost":         {0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cf := ladderCfg()
+			cf.Repositories[0].Workflow.StepUp = "ask"
+			g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) {
+				tk.Status.Profile.Name = config.WorkflowStandard
+				tk.Spec.MaxMicroUSD = tc.confirmed
+			})
+			tk = g.fail(t, tk, "budget-task")
+			wantEscalated(t, tk, "budget-task")
+			said := outbox(tk)
+			if got := strings.Contains(said, "/factory retry deeper"); got != tc.taken {
+				t.Errorf("the command is named: %v, want %v:\n%s", got, tc.taken, said)
+			}
+			if got := g.r.factsFor(cf, tk).Profile.StepUp != nil; got != tc.taken {
+				t.Errorf("the facts offer the step: %v, want %v", got, tc.taken)
+			}
+			if err := g.r.stepUpBy(t.Context(), cf, tk, "smana", 77); err != nil {
+				t.Fatal(err)
+			}
+			if got := tk.Status.Profile.Source == "escalation"; got != tc.taken {
+				t.Errorf("the command is taken: %v, want %v", got, tc.taken)
+			}
+		})
+	}
+}
+
+// An offer names one workflow: the command runs that one, not another failure's.
+func TestTheDeeperRetryRunsTheWorkflowOffered(t *testing.T) {
+	cf := stepCfg()
+	cf.Repositories[0].Workflow.StepUp = "ask"
+	g, tk := stepRig(t, cf, nil)
+	tk = g.fail(t, tk, "not_met")
+	if s := tk.Status.Profile.StepUp; s == nil || s.To != "review-search" {
+		t.Fatalf("setup: offered %+v", s)
+	}
+	if err := g.r.stepUpBy(t.Context(), cf, tk, "smana", 77); err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status.Profile.Name != "review-search" {
+		t.Fatalf("it runs %s", tk.Status.Profile.Name)
+	}
+}
+
+// The step's text promises a planning run only when one comes next.
+func TestAStepSaysWhichRunComesNext(t *testing.T) {
+	t.Run("the implementer", func(t *testing.T) {
+		g, tk := stepRig(t, ladderCfg(), func(tk *v1alpha1.Task) { tk.Status.Profile.Name = config.WorkflowStandard })
+		tk = g.fail(t, tk, "stalled")
+		if said := outbox(tk); strings.Contains(said, "scoped first") || !strings.Contains(said, "It runs once more, judged before review, on the same branch") {
+			t.Fatalf("it says:\n%s", said)
+		}
+		if tk = g.reconcile(t, tk.Name, 1); current(tk).Role != "implementer" {
+			t.Fatalf("setup: the next run is %+v", current(tk))
+		}
+	})
+	t.Run("the scoper", func(t *testing.T) {
+		g, tk := planGateRig(t, "alice")
+		g.reconcile(t, tk.Name, 3)
+		tk = endRun(t, g, 0, "BudgetExhausted", "budget-run")
+		if err := g.r.stepUpBy(t.Context(), g.r.Cfg.Current(), tk, "smana", 77); err != nil {
+			t.Fatal(err)
+		}
+		if said := outbox(tk); !strings.Contains(said, "It runs once more, scoped first and judged before review") {
+			t.Fatalf("it says:\n%s", said)
+		}
+	})
 }

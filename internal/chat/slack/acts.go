@@ -50,7 +50,7 @@ const (
 	actSteppedUpLine          = "Stepped up and queued."
 	actNoDeeperLine           = "This task has no deeper workflow to step up to."
 	actTaskCapHoldsLine       = "The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task."
-	actDeeperOverCapLine      = "Stepping up costs more than the cost confirmed for this task. To run the deeper workflow, start the task again with it (New task, or `maku start --workflow <name>`), which confirms its higher cost."
+	actDeeperOverCapLine      = "This task's cap leaves no room for the deeper workflow. To run it, start a new task with it (New task, or `maku start --workflow <name>`), which shows its cost before you confirm."
 	actStopNotMaintainerLine  = "Only a maintainer of this repository can stop a task."
 	actRetryNotMaintainerLine = "Only a maintainer of this repository can retry a task."
 	actNotRunningLine         = "This task is not running."
@@ -118,7 +118,7 @@ func parseActValue(v string) (action, room string, ok bool) {
 
 // actLineBlocks attaches modal and action buttons to thread lines: Answer (modal trigger, D10) on
 // needs_author waits when answer is enabled, Stop on waiting-for-human lines when stop is enabled,
-// and Retry / Run again deeper on escalated end lines when retry is enabled.
+// and Retry on escalated end lines when retry is enabled, with Run again deeper where a step is offered.
 func actLineBlocks(e webhook.Event, ch Channel, line string, sums ...summary.Summary) json.RawMessage {
 	return actLineBlocksWith(e, ch.actsOn, line, sums...)
 }
@@ -155,10 +155,7 @@ func actLineBlocksWith(e webhook.Event, actsOn func(string) bool, line string, s
 			ActionID: actionActRetry,
 			Value:    actValue(actRetry, e.Room),
 		}}
-		alreadyStepped := len(sums) > 0 && sums[0].Status.Profile != nil &&
-			(sums[0].Status.Profile.Source == "escalation" ||
-				(sums[0].Status.Profile.StepUp != nil && (sums[0].Status.Profile.StepUp.Mode == "auto" || sums[0].Status.Profile.StepUp.Mode == "manual")))
-		if !alreadyStepped {
+		if len(sums) > 0 && summary.OfferedDeeper(sums[0].Status.Profile) != nil {
 			buttons = append(buttons, slackButton{
 				Type:     "button",
 				Text:     &slackBlockText{Type: "plain_text", Text: actLineRetryDeeperLabel},
