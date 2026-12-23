@@ -23,8 +23,8 @@ manifest and no `.policy.yml` rule is needed (`maku/merge-gate` is the gate stat
    pull request and run `maku policy drill owner/name#PR`: the merger opens a revert labelled
    `factory/drill`, and you review and merge it. (The `factory/revert` label reverts only a pull
    request the factory merged, so it cannot drill a shadow pull request a maintainer merged.) That
-   single drill covers the repository: evidence now accumulates only from maintainer
-   merges at the exact judged head. Once a policy reaches its minimum of agreed decisions (`5` for `evidence: low`,
+   single drill covers the repository: evidence now accumulates from pull requests a
+   maintainer merged, or approved at that exact commit, at the judged head. Once a policy reaches its minimum of agreed decisions (`5` for `evidence: low`,
    `20` for `standard`), [promote it](#promotion-shadow-to-live) with a one-line `mode: live` binding.
 
 A binding overrides the catalog default for that policy: `mode: live` promotes it,

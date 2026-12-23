@@ -2,7 +2,7 @@
 # shadow-merge-tally.sh: the replayable count behind the live auto-merge gate (v2 D3, G4).
 #
 # A shadow decision is "merged unchanged" when the pull request was merged, by anyone but the merger
-# App, at the head its last would-arm comment judged (`event=would-arm-<n> head=<sha>`, D2). Only the factory's
+# App or by the merger App on a maintainer's approval of that commit, at the head its last would-arm comment judged (`event=would-arm-<n> head=<sha>`, D2). Only the factory's
 # own comments count. Comments from before D2 carry no head and never count.
 #
 #   scripts/shadow-merge-tally.sh --class docs-links [--repo Smana/cloud-native-ref]
@@ -34,7 +34,7 @@
 # nobody's judgement. The factory counts toward going live what a maintainer merged, and what the
 # merger App, on that approval, or Renovate merged after a maintainer approved that exact commit.
 # --outcomes reads what became of the merges, which the factory watches only for a policy that
-# declares monitor.
+# declares monitor. A labelled merge no watch finished gets a recovered verdict, which counts the same.
 #
 #   scripts/shadow-merge-tally.sh --class dead-links --outcomes --since 2026-08-01 [--window 168h] [--budget 0.10]
 #

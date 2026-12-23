@@ -311,7 +311,7 @@ func TestPolicyExplainOfAPolicy(t *testing.T) {
 	if err := m.run(t.Context(), []string{"policy", "explain", "Smana/a", "docs"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{fixtureMeanings()["docs"].Plain(), "7 of 20 agreed: you merged 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done.",
+	for _, want := range []string{fixtureMeanings()["docs"].Plain(), "7 of 20 agreed: you merged or approved 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done.",
 		"Blocks promotion: Needs 13 more decisions you agree with.", "Blocks promotion: No rollback drill on this repository yet.",
 		"https://maku.build/docs/use/automation/merge-policies/#holds-agreed-signal-checked"} {
 		if !strings.Contains(out.String(), want) {

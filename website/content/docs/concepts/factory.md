@@ -665,7 +665,7 @@ toward going live what a maintainer merged, and what the merger App, on that app
 merged after a maintainer approved that exact commit. For a policy that
 declares `monitor`, `--outcomes` shows what became of the merges it watched, and a bad one blocks
 promotion, whoever merged. Without `monitor`, as in the shipped `deps-patch`, Renovate's merges are
-not watched.
+not watched. A labelled merge no watch finished gets a recovered verdict, which counts the same.
 
 ### The post-merge monitor
 
@@ -759,7 +759,7 @@ control issue (under their own keys), when it lives on the task's repository.
 **A verdict that no watch gave is recovered.** The watch lives on the `Task`, so a factory that is rebuilt, moved to another
 cluster or down for the window loses it, and a class with no `monitor` never had one. One day after the window
 (`followUpWindow`, 7 days for a class with no monitor), the leader reads what GitHub still shows for each labelled merge of the
-last 180 days: main's `merge.verifyChecks` on the merge commit, and the later fixes. It reads one merge per repository every 10
+last 180 days (reverted merges, drills and Renovate's merges that the gate never judged are skipped): main's `merge.verifyChecks` on the merge commit, and the later fixes. It reads one merge per repository every 10
 minutes, and posts the same comment, marked `verdict=<v> recovered`. The comment names each declared signal that GitHub cannot
 show (Flux, the detector, RunLore), and counts a check GitHub marked `stale` as never concluded. A `Task` whose verdict comment
 is still queued, or whose watch is at most three days past its window, keeps its merge. A merge gets one verdict comment,
