@@ -38,7 +38,7 @@ def actor(name):
 def timeline(p, names):
     """The label events and the dismissals: a label no event of the example added is the merger App's."""
     events = p.get("events") or []
-    first = [{"at": "2026-10-05T00:00:00Z", "label": n, "by": "merger"} for n in names if not any(e["label"] == n for e in events)]
+    first = [{"at": "2026-10-05T00:00:00Z", "label": n, "by": "merger"} for n in names if not any(e["label"].lower() == n.lower() for e in events)]
     nodes = [{"__typename": "UnlabeledEvent" if e.get("removed") else "LabeledEvent", "label": {"name": e["label"]}, "actor": actor(e["by"]), "createdAt": e["at"]}
              for e in first + events]
     nodes += [{"__typename": "ReviewDismissedEvent", "previousReviewState": "CHANGES_REQUESTED", "actor": actor(r["dismissed"]),

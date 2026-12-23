@@ -737,8 +737,9 @@ func (t *ShadowTally) audit(p PR, a *Audit, version policyVersion, rev map[int]t
 	wrong := undone || p.labelled(LabelWrong)
 	if len(a.Records) == 0 {
 		// Somebody deleted Maku's question: it may hide the answer of a merge that would be one. A wrong call,
-		// taken back or not, is said without it, and a question posted late about that very change excuses it.
-		if a.ByMerger && a.Answerable && !wrong && !a.TakenBack && !a.Excused {
+		// taken back or not, is said without it. A later question excuses nothing: after a revision Maku asks about
+		// the new change.
+		if a.ByMerger && a.Answerable && !wrong && !a.TakenBack {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		return

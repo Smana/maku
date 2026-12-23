@@ -1014,8 +1014,8 @@ request by hand, to keep it for a person. Taking it off then does not send the p
 close it yourself. Editing one of Maku's comments changes no
 answer: Maku reads what it wrote itself. If GitHub no longer has what it wrote, a merge is no answer.
 Deleting Maku's question answers nothing either: if the pull request is then merged, the policy
-[blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`. A question Maku
-asked again changes this only when it is about the very change that merged.
+[blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`. A question posted more than
+ten minutes after its label blocks as well.
 
 The [correctness-signals design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-26-merge-policy-correctness-signals-design.md)
 also describes sensitive kinds, and late fixes offered as candidates. The gate enforces neither yet.

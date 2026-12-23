@@ -387,18 +387,11 @@ def audit_of(repo, p, comments, src):
     ended = p["merged_at"] or p.get("closed_at")
     once = any(e["__typename"] == "LabeledEvent" and login(e["actor"]) in trusted(src) and ended and when(e["createdAt"]) >= when(ended)
                for e in events)
-    def excused():  # a surviving question, however late, is about the very change that merged
-        about = [m for _, body, _ in comments for m in AUDITED.finditer(body) if m["policy"] == policy]
-        if any(m["head"] == p["head"]["sha"] for m in about):  # Maku asks again only when the change is the same
-            return True
-        asked = {m["change"] for m in about if m["change"]}
-        return bool(asked) and fingerprint(gh(f"repos/{repo}/pulls/{p['number']}/files?per_page=100")) in asked
-
     return {"policy": policy, "records": records, "changed": result == "changed" and (stands or not once),
             "agreed": result == "agreed", "by_merger": by_merger,
             # Maku's question is gone, and a record could change the answer (evidence.ShadowTally.audit).
             "gone": bool(not records and by_merger and p["merged_at"] and WRONG not in labels(p) and not (once and not stands)
-                         and merged_by(repo, p) in trusted(src) and not excused())}
+                         and merged_by(repo, p) in trusted(src))}
 
 
 def newest_records(bodies):

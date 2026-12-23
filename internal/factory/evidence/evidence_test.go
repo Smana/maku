@@ -898,7 +898,7 @@ func sharedExamples(t *testing.T, folded bool) {
 	labelled := func(names []string, events []event, at time.Time) (ls []Label, evs []LabelEvent) {
 		for _, n := range names {
 			ls = append(ls, Label{Name: n})
-			if !slices.ContainsFunc(events, func(e event) bool { return e.Label == n }) {
+			if !slices.ContainsFunc(events, func(e event) bool { return strings.EqualFold(e.Label, n) }) {
 				evs = append(evs, LabelEvent{Actor: people.Merger, Label: n, At: at})
 			}
 		}
