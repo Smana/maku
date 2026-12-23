@@ -4,8 +4,9 @@
 # only the factory App's comments are read, a bot's own merge or approval and an approval of an older commit
 # are nobody's agreement, a merge Maku made of a commit a person had already approved is not one without a person,
 # a merge GitHub names nobody for stops it unless a person approved it, a drill is
-# never an earned merge, an unpriced task stays unpriced, a workflow with fewer than ten tasks has a count and no figure, a private repository stops it, and a second run in
-# the same month replaces the entry.
+# never an earned merge, an unpriced task stays unpriced, a task counts under the workflow it started in, a workflow
+# with too few tasks has counts and no figure, a private repository stops it, and a second run in the same month
+# replaces the entry.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -191,28 +192,46 @@ jq '[.[] | select(.id != 4 and .id != 5)]' "$tmp/comments.json" > "$tmp/c2.json"
 collect 2026-11-03
 expect "$(get '.months[0].cost | [.median_finished_usd, .spent_usd, .unfinished_share]')" '[null,null,null]' "no price is not zero"
 
-# status WORKFLOW PR: the factory's status comment, the only place that names a task's workflow.
+# status WORKFLOW PR: the factory's status comment, which names the workflow the task runs now.
 # shellcheck disable=SC2016 # the dollars are prices
 status() { printf 'Factory status · done\nWorkflow: %s · up to $5.10\nPR: [#%s](https://github.com/o/r/pull/%s)\n\n<!-- agent-factory issue-status -->' "$1" "$2" "$2"; }
-# shellcheck disable=SC2016 # the dollars are prices
+# stepped SCOPE: the comment that says which workflow a task left
+# shellcheck disable=SC2016 # the backticks are markdown
+stepped() { printf 'Maku stepped this task up from `standard` to `careful`: a failed run.\n\n<!-- agent-factory scope=%s event=profile-escalated-1 -->' "$1"; }
+up='careful · stepped up after a failed run'
+# shellcheck disable=SC2016 # the dollars are prices, the backticks markdown
 {
   cat "$tmp/comments.json"
   for i in 1 2 3 4 5 6 7 8 9 10; do # ten tasks of $1 to $10 in one run or three, six of them on a merged pull request
     comment "3$i" "$((200 + i))" 'factory[bot]' "$(status standard "$((i <= 6 ? 1 : 6))")"
-    comment "4$i" "$((200 + i))" 'factory[bot]' "$(end "\$$i.00 (9 k tokens)" "done-$((i % 2 ? 1 : 3))")"
+    comment "4$i" "$((200 + i))" 'factory[bot]' "$(end "$([ "$i" != 10 ] || echo 'at least ')\$$i.00 (9 k tokens)" "done-$((i % 2 ? 1 : 3))")"
   done
-  comment 50 301 'factory[bot]' "$(status careful 6)"
+  comment 49 301 'factory[bot]' "$(stepped x)"
+  comment 50 301 'factory[bot]' "$(status "$up" 6)"
   comment 51 301 'factory[bot]' "$(end '$2.00 (9 k tokens)' escalated-4-1)"
   comment 52 302 'factory[bot]' "$(status careful 6)" # not ended
   comment 53 303 'factory[bot]' "$(status careful 6)"
   comment 54 303 'factory[bot]' "$(end '$0.00 (0 tokens)' rejected-0)" # no run started
   comment 55 304 'someone' "$(status careful 1)"
-  comment 56 304 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-1)" # its workflow is not known
+  comment 56 304 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-1)" # its workflow is not public
+  comment 57 305 'factory[bot]' "$(status "$up" 1)"
+  comment 58 305 'factory[bot]' "$(stepped x)"
+  comment 59 305 'factory[bot]' "$(end '120k tokens' done-2)"
+  comment 60 306 'factory[bot]' "$(status "$up" 6)" # which workflow it left is not public
+  comment 61 306 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-2)"
+  comment 62 307 'factory[bot]' "$(stepped y)" # an earlier task on the same issue
+  comment 63 307 'factory[bot]' "$(status 'careful · pinned by @someone' 6)"
+  comment 64 307 'factory[bot]' "$(end '$2.00 (9 k tokens)' done-1)"
+  comment 65 308 'factory[bot]' "$(printf 'Agent factory: this task runs the workflow `quick` (default).\n<!-- agent-factory scope=x event=profile-chosen-1 -->')"
+  comment 66 308 'factory[bot]' "$(end '$1.00 (9 k tokens)' done-1)" # before the status comment named a workflow
 } | jq -s 'map(if type == "array" then .[] else . end)' > "$tmp/c3.json" && mv "$tmp/c3.json" "$tmp/comments.json"
 collect 2026-11-04
-expect "$(get '.months[0].workflows')" \
-  '[{"workflow":"careful","tasks":1,"merged":0,"median_usd":null,"runs_after_first":null},{"workflow":"standard","tasks":10,"merged":6,"median_usd":5.5,"runs_after_first":1.0}]' \
-  "the workflows"
+workflow() { get ".months[0].workflows[] | select(.workflow == \"$1\") | [.tasks, .merged, .stepped_up, .stepped_up_merged, .median_usd, .priced, .at_least, .runs_after_first]"; }
+expect "$(get '[.months[0].workflows[].workflow]')" '["careful","quick","standard"]' "the workflows"
+expect "$(workflow standard)" '[12,7,2,1,5.0,11,1,1.2]' "a task that stepped up counts where it started, with its merge and its cost"
+expect "$(workflow careful)" '[1,0,0,0,null,1,0,null]' "only a task that started there, whatever an earlier task on the issue did"
+expect "$(workflow quick)" '[1,0,0,0,null,1,0,null]' "the comment that announced the workflow names it too"
+expect "$(get '.months[0].workflow_unknown')" 2 "a starting workflow that is not public is never guessed"
 
 if PRIVATE=true collect 2026-11-05; then echo "FAIL: a private repository was read" >&2; exit 1; fi
 grep -q 'o/r is private' "$tmp/log" || { echo "FAIL: the refusal does not name the repository" >&2; exit 1; }
