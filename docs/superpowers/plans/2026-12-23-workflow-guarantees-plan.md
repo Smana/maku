@@ -32,7 +32,7 @@
 
 The diffs are made in this order. Taken out of order, 3 and 4 conflict in test files and in the upgrade note, and 3 on one line of `team.go` (the `if` before `roundsExhausted`).
 
-Task 12 changes `scripts/public-record.py` and its page. So do [the record fixes](2026-12-23-record-fixes-and-compare-plan.md), [measured error rates](2026-12-23-measured-error-rates-plan.md) and [the live prose audit](2026-12-23-live-prose-audit-plan.md), merged in #1117 after these diffs were made. Whichever comes second is cut again.
+Task 12 changes `scripts/public-record.py` and its page. So do [the record fixes](2026-12-23-record-fixes-and-compare-plan.md), [measured error rates](2026-12-23-measured-error-rates-plan.md) and [the live prose audit](2026-12-23-live-prose-audit-plan.md), merged in #1117 after these diffs were made. Whichever comes second is cut again. In `scripts/public-record_test.sh`, keep Task 12's block before the shared examples of the evidence plan: those rewrite the fake pull requests.
 
 ## Verified before planning
 

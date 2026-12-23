@@ -18,8 +18,8 @@
 | 4. Promotion and breaker | 9 to 11 | Nothing in behaviour. Its diffs are cut after pull request 3: see its own note |
 | 5. One comment | 12 | Pull request 3 |
 
-**Before pull request 3, cut its diffs again.** They were made on `9fe288c3`, without the plans merged in #1117. Those change the same count, the same record script and the tally script that Task 7 deletes. The contradictions, and what waits
-for the owner, are in the spec's [overlap section](../specs/2026-12-23-evidence-and-promotion-design.md#overlap-with-the-designs-of-the-same-day). Task 12 (pull request 5) follows pull request 3. Tasks 1 to 3 and 9 to 11 share a few files with those plans, and no rule.
+**Before pull request 3, cut its diffs again.** They were made on `9fe288c3`, without the plans merged in #1117. Those change the same count, the same record script and the tally script that Task 7 deletes. What the owner
+settled is in the spec's [overlap section](../specs/2026-12-23-evidence-and-promotion-design.md#overlap-with-the-designs-of-the-same-day). Task 8 (the script's removal) becomes a pull request of its own, last. Task 12 (pull request 5) follows pull request 3. `use/automation/merge-policies.md` has a limit of 1,500 words and is nearly there: this plan and the onboarding one together pass it. Tasks 1 to 3 and 9 to 11 share a few files with those plans, and no rule.
 
 ## Global Constraints
 

@@ -131,16 +131,16 @@ Past 10 versions the oldest is dropped, and its records stop counting: the safe 
 ## Overlap with the designs of the same day
 
 [Measured error rates](2026-12-23-measured-error-rates-design.md) and its sibling plans were decided the same day in another session, and merged first (#1117). Neither set knew of the other.
-**Pull request 3 of this design waits for the owner's answer to the first two rows.** Pull requests 1, 2 and 4 do not depend on it.
+**The owner settled the first two rows on 23 December.** Pull request 3 comes after measured error rates, and the script goes last. Pull requests 1, 2 and 4 depend on neither.
 
 | Subject | Here | There | State |
 |---|---|---|---|
-| A bad outcome and promotion | The count restarts, and `bad_outcome` stops blocking (EP3) | It blocks promotion, "as today" (D2, decision 4) | **Contradiction** |
-| `scripts/shadow-merge-tally.sh` | Deleted (EP12) | Extended by [measured error rates](../plans/2026-12-23-measured-error-rates-plan.md), [the rendered proof](../plans/2026-12-23-rendered-update-proof-plan.md) and [the live prose audit](../plans/2026-12-23-live-prose-audit-plan.md) | **Contradiction** |
+| A bad outcome and promotion | The count restarts, and `bad_outcome` stops blocking (EP3) | It blocks promotion, "as today" (D2, decision 4) | **Settled: the count restarts, and nothing blocks** |
+| `scripts/shadow-merge-tally.sh` | Deleted (EP12) | Extended by [measured error rates](../plans/2026-12-23-measured-error-rates-plan.md), [the rendered proof](../plans/2026-12-23-rendered-update-proof-plan.md) and [the live prose audit](../plans/2026-12-23-live-prose-audit-plan.md) | **Settled: deleted**, after the live prose audit, once its replacement gives the same figures |
 | An approval is agreement | EP1 | D1, the same rule | Agreed, but built twice. The one that merges second drops its version |
 | A pull request changed before its merge | Shown, no effect on the count (EP5) | "Wrong" in the published agreement rate, which gates nothing | Compatible. The page must say which is which |
 | Merges by Renovate itself | Not covered | Never a person's agreement, in the gate or on the page | Theirs applies |
-| `factory/wrong` | Left for later | Built by the live prose audit | It becomes a third kind of wrong call for EP3 |
+| `factory/wrong` | Left for later | Built by the live prose audit | It restarts the count too, as a third kind of wrong call for EP3 |
 
 ## Alternatives refused
 
