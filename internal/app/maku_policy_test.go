@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +74,6 @@ func TestPolicyExportThenCheck(t *testing.T) {
 	}
 }
 
-// A repository served from the per-repository shape is migrated before its file binds policies.
 // validate answers whether the file is one the factory serves; only check also asks that it changes
 // nothing, which is for a migration. An edit is why a person validates.
 func TestPolicyValidateAcceptsAnEdit(t *testing.T) {
@@ -122,6 +122,52 @@ func TestPolicyValidateAcceptsAnEdit(t *testing.T) {
 	}
 }
 
+// validate refuses a file whose binding the factory would refuse, printed as lines or as JSON, so that a
+// script reads the answer from the exit status or from "valid".
+func TestPolicyValidateRefusesARefusedBinding(t *testing.T) {
+	args := boundManifests(t)
+	served, err := os.ReadFile(args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(args[1], append(served, "mergeGuardrails: {maxPerDay: 1}\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for reason, binding := range map[string]string{
+		"MissingRef":        "{name: foo, mode: shadow}",
+		"GuardrailMismatch": "{name: docs-links, mode: shadow, holdoutChecks: ['Check the documentation links 🔗'], maxPerDay: 2}",
+	} {
+		file := filepath.Join(t.TempDir(), "maku.yaml")
+		body := "factory: aws-0\nmergePolicies:\n" +
+			"  - {name: revert, mode: shadow, holdoutChecks: ['Check the documentation links 🔗']}\n  - " + binding + "\n"
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, format := range []string{"text", "json"} {
+			var out bytes.Buffer
+			cmd := append([]string{"policy", "validate"}, args...)
+			if format == "json" {
+				cmd = append(cmd, "--output", "json")
+			}
+			err := Maku{Dir: t.TempDir(), Out: &out, Err: &out}.run(t.Context(), append(cmd, file))
+			if err == nil || !strings.Contains(err.Error(), "1 binding(s) refused") {
+				t.Errorf("%s, %s: got %v", reason, format, err)
+			}
+			if !strings.Contains(out.String(), reason) {
+				t.Errorf("%s, %s: the reason is not printed:\n%s", reason, format, out.String())
+			}
+			if format != "json" {
+				continue
+			}
+			var got struct{ Valid *bool }
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Valid == nil || *got.Valid {
+				t.Errorf("%s: valid is not false (%v):\n%s", reason, err, out.String())
+			}
+		}
+	}
+}
+
+// A repository served from the per-repository shape is migrated before its file binds policies.
 func TestPolicyExportRefusesALegacyServedRepository(t *testing.T) {
 	var out bytes.Buffer
 	err := Maku{Dir: t.TempDir(), Out: &out, Err: &out}.run(t.Context(), []string{"policy", "export", "--config", policyConfig, "--repository", policyRepo(t)})

@@ -90,11 +90,18 @@ func (r Maku) policy(ctx context.Context, args []string) error {
 		if verb == "check" {
 			d = mergepolicy.Compare(rc, f, cfg)
 		}
+		var refused error
+		if n := len(rep.BindingErrors); n > 0 {
+			refused = fmt.Errorf("policy: %d binding(s) refused, listed above", n)
+		}
 		if *output == "json" {
 			if len(d) > 0 {
 				return fmt.Errorf("policy: not equivalent to the central config:\n%s", strings.Join(d, "\n"))
 			}
-			return writePolicyJSON(r.Out, map[string]any{"repository": rc.Name, "valid": len(rep.BindingErrors) == 0, "classes": rep.Classes, "bindingErrors": rep.BindingErrors})
+			if err := writePolicyJSON(r.Out, map[string]any{"repository": rc.Name, "valid": refused == nil, "classes": rep.Classes, "bindingErrors": rep.BindingErrors}); err != nil {
+				return err
+			}
+			return refused
 		}
 		if err := r.printReport(f, rep); err != nil {
 			return err
@@ -103,8 +110,8 @@ func (r Maku) policy(ctx context.Context, args []string) error {
 			return fmt.Errorf("policy: not equivalent to the central config:\n%s", strings.Join(d, "\n"))
 		}
 		if verb == "validate" {
-			if n := len(rep.BindingErrors); n > 0 {
-				return fmt.Errorf("policy: %d binding(s) refused, listed above", n)
+			if refused != nil {
+				return refused
 			}
 			_, err = fmt.Fprintln(r.Out, "valid")
 			return err
