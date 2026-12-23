@@ -903,7 +903,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		}}, Promotions: promotions}
 	}
 	apiSrv.Redact = redactor
-	codifyGit := conns.writeGit
+	codifyGit := func(repo string) (promote.Git, bool) { return conns.writeGit(repo) }
 	apiSrv.Codify = &codify.Service{Git: codifyGit}
 	proposal := func(ctx context.Context, t *factoryv1.Task) (string, error) {
 		text, err := rec.Proposal(ctx, t)

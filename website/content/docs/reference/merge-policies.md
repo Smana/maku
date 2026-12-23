@@ -861,7 +861,7 @@ Where the bindings live decides what **Promote to live** opens:
 
 | Bindings | What promotion opens | What takes the policy live |
 |---|---|---|
-| The `Repository` (central authority) | A pull request on the GitOps repository (`Factory.spec.gitops`), or the `gh pr create` command when it is unset | Flux applying the merged manifest |
+| The `Repository` (central authority) | A pull request on the GitOps repository (`Factory.spec.gitops`), `factory/promote-<owner>-<repository>-<policy>-<base sha7>`: the policy's open one when there is one, a new one after a closed one. The `gh pr create` command when `gitops` is unset | Flux applying the merged manifest |
 | The repository's `.github/maku.yaml` (`classAuthority: repository`) | A pull request on the repository itself, `factory/promote-<policy>-<base sha7>`, as the writer App; never a command | The factory recognising the merge |
 
 On a repository that keeps its own file, a demoted policy is promotable too: its pull request

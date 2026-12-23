@@ -233,12 +233,12 @@ func (c *repoConns) schedule(name string) (intake.ScheduleForge, intake.Schedule
 // requests (codify and policy promotion): the merger connection (contents: write, pull_requests:
 // write) when present, falling back to the factory App connection when no merger is connected
 // (nil or forge.Absent).
-func (c *repoConns) writeGit(name string) (promote.Git, bool) {
+func (c *repoConns) writeGit(name string) (promote.PolicyGit, bool) {
 	rc, ok := c.get(name)
 	if !ok {
 		return nil, false
 	}
-	if g, ok := connectedMerger[promote.Git](rc.merger); ok {
+	if g, ok := connectedMerger[promote.PolicyGit](rc.merger); ok {
 		return g, true
 	}
 	if rc.gh == nil {

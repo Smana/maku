@@ -86,7 +86,7 @@ Two GitHub Apps back the factory: the **factory App** reads and narrates (with t
 
 ## Policy-change pull requests
 
-With `Factory.spec.gitops`, the factory App may open `factory/promote-<repository>-<policy>` PRs (flipping only `mode: shadow` to `mode: live` with an optimistic blob SHA) and `factory/drill` revert PRs. Both broker and factory re-verify maintainer access before writing; `promote` never enables auto-merge or merges, and audit records close only when the binding goes live or the PR closes unmerged.
+With `Factory.spec.gitops`, the factory App may open `factory/promote-<owner>-<repository>-<policy>-<base sha7>` PRs (flipping only `mode: shadow` to `mode: live` with an optimistic blob SHA) and `factory/drill` revert PRs. Both broker and factory re-verify maintainer access before writing; `promote` never enables auto-merge or merges, and audit records close only when the binding goes live or the PR closes unmerged.
 
 ## Authorization
 
