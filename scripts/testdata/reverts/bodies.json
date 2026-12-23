@@ -1,0 +1,11 @@
+[
+  {"name": "as GitHub's Revert button writes it", "body": "Reverts Smana/cloud-native-ref#9", "reverts": [9]},
+  {"name": "the repository in another case", "body": "Reverts smana/Cloud-Native-Ref#9", "reverts": [9]},
+  {"name": "words after the number", "body": "Reverts Smana/cloud-native-ref#9, it broke the build", "reverts": [9]},
+  {"name": "on a later line, after spaces", "body": "It broke the build.\r\n\r\n  Reverts Smana/cloud-native-ref#9\r\n", "reverts": [9]},
+  {"name": "two lines", "body": "Reverts Smana/cloud-native-ref#9\nReverts Smana/cloud-native-ref#91", "reverts": [9, 91]},
+  {"name": "inside a sentence", "body": "this never Reverts Smana/cloud-native-ref#9", "reverts": []},
+  {"name": "quoted", "body": "> Reverts Smana/cloud-native-ref#9", "reverts": []},
+  {"name": "another repository", "body": "Reverts Smana/cloud-native-ref-docs#9\nReverts Smana/other#9", "reverts": []},
+  {"name": "no number", "body": "Reverts Smana/cloud-native-ref#", "reverts": []}
+]

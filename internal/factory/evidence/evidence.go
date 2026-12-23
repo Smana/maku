@@ -64,10 +64,15 @@ type Approval struct {
 // Revert is a pull request titled "Revert", any state: GitHub's revert body or the merger's
 // factory/revert-of:#<n> label names what it reverts.
 type Revert struct {
-	Number int     `json:"number"`
-	Body   string  `json:"body"`
-	Labels []Label `json:"labels"`
-	State  string  `json:"state"`
+	Number   int       `json:"number"`
+	Body     string    `json:"body"`
+	Labels   []Label   `json:"labels"`
+	State    string    `json:"state"`
+	MergedAt time.Time `json:"mergedAt"`
+	// EditedAt and Editor are the last edit of Body: zero when nobody edited it, "" for an account
+	// that is gone.
+	EditedAt time.Time `json:"lastEditedAt"`
+	Editor   string    `json:"editor"`
 }
 
 // Logins are the factory App's full comment author, the merger App's merge actor, and the
@@ -111,25 +116,16 @@ var (
 	record      = regexp.MustCompile(`agent-factory-decision head=([^ ]+) class=([^ ]+) decision=([a-z_]+):([a-z_]+) files=([0-9]+|-)/([0-9]+) lines=([0-9]+|-)/([0-9]+) .*reviewer=([^ ]+) -->`)
 )
 
+// revertLine is the line GitHub's Revert button writes in the body. scripts/public-record.py reads the
+// same one: scripts/testdata/reverts/bodies.json holds the cases of both.
+var revertLine = regexp.MustCompile(`(?m)^ *Reverts ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)`)
+
 // targets are the pull requests r reverts.
 func (r Revert) targets(repo string) []int {
 	var out []int
-	prefix := "Reverts " + repo + "#"
-	for rest := r.Body; ; {
-		i := strings.Index(rest, prefix)
-		if i < 0 {
-			break
-		}
-		rest = rest[i+len(prefix):]
-		end := 0
-		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-			end++
-		}
-		if end > 0 {
-			if n, err := strconv.Atoi(rest[:end]); err == nil {
-				out = append(out, n)
-			}
-			rest = rest[end:]
+	for _, m := range revertLine.FindAllStringSubmatch(r.Body, -1) {
+		if n, err := strconv.Atoi(m[2]); err == nil && strings.EqualFold(m[1], repo) {
+			out = append(out, n)
 		}
 	}
 	for _, l := range r.Labels {

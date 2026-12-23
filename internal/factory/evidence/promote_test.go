@@ -181,3 +181,20 @@ func TestModeLine(t *testing.T) {
 		})
 	}
 }
+
+// YAML ends a line at U+2028, U+2029 and U+0085 too, an edit only at a line feed: a policy past one
+// is refused, and never changed on another line.
+func TestProposeAfterAnotherLineBreak(t *testing.T) {
+	for _, br := range []string{"\u2028", "\u2029", "\u0085"} {
+		for name, tail := range map[string]string{"on the last line": "", "with lines after it": "  - {name: docs, mode: disabled, requiredLabel: a-label}\n  - {name: deps, mode: disabled, requiredLabel: a-label}\n"} {
+			shadow := "# one" + br + "# two" + br + "# three\nfactory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n" + tail
+			if out, _, err := Propose([]byte(shadow), "docs-links"); err == nil {
+				t.Errorf("%q %s: raised:\n%s", br, name, out)
+			}
+			live := strings.Replace(shadow, "mode: shadow", "mode: live", 1)
+			if out, _, err := ProposeLift([]byte(live), "docs-links", "0123456789abcdef"); err == nil {
+				t.Errorf("%q %s: lifted:\n%s", br, name, out)
+			}
+		}
+	}
+}

@@ -197,4 +197,19 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 [ ! -e "$tmp/out.json" ] || { echo "FAIL: a stopped run wrote the record" >&2; exit 1; }
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
+
+# The breaker's reader of the same sentence (internal/factory/evidence) runs these cases too.
+python3 -B - <<'PY'
+import importlib.util
+import json
+
+spec = importlib.util.spec_from_file_location("record", "scripts/public-record.py")
+record = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(record)
+with open("scripts/testdata/reverts/bodies.json") as f:
+    cases = json.load(f)
+wrong = [(c["name"], got) for c in cases if (got := record.reverts(c["body"], "Smana/cloud-native-ref")) != c["reverts"]]
+if wrong:
+    raise SystemExit(f"FAIL: a revert's body is misread: {wrong}")
+PY
 echo "==> public-record_test: ok"

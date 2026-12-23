@@ -116,6 +116,9 @@ func toLive(raw []byte, mode *yaml.Node) ([]byte, error) {
 		return nil, ErrNoClass
 	}
 	lines := bytes.SplitAfter(raw, []byte("\n"))
+	if mode.Line > len(lines) {
+		return nil, errLineBreak
+	}
 	l := lines[mode.Line-1]
 	col := offset(l, mode)
 	token := []byte("shadow")
@@ -128,6 +131,9 @@ func toLive(raw []byte, mode *yaml.Node) ([]byte, error) {
 	lines[mode.Line-1] = slices.Concat(l[:col], []byte("live"), l[col+len(token):])
 	return bytes.Join(lines, nil), nil
 }
+
+// errLineBreak is a line past the file's last: YAML ends one at U+2028, U+2029 and U+0085 too.
+var errLineBreak = fmt.Errorf("%w: it holds a line break other than a line feed", ErrInvalidPolicy)
 
 // offset is where n starts in its line l, in bytes: YAML counts a column in characters.
 func offset(l []byte, n *yaml.Node) int {
@@ -204,6 +210,9 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 		return nil, 0, ErrNoClass
 	}
 	lines := bytes.SplitAfter(file, []byte("\n"))
+	if mode.Line > len(lines) {
+		return nil, 0, errLineBreak
+	}
 	l := lines[mode.Line-1]
 	text := bytes.TrimRight(l, "\r\n")
 	eol := l[len(text):]
@@ -211,7 +220,7 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 	if mode.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		end += 2 // the scalar's column is its opening quote's
 	}
-	if end > len(text) {
+	if end > len(text) || !bytes.HasSuffix(bytes.TrimRight(text[:end], `"'`), []byte("live")) { // another line, see errLineBreak
 		return nil, 0, ErrLiftUnsafe
 	}
 	code := text

@@ -285,7 +285,8 @@ func (r *Reconciler) githubLedger(ctx context.Context, rc *config.Repository) (m
 
 // nativeReverts are the pull requests a merged revert took back, whoever opened it: GitHub's Revert
 // button puts no factory label on it, so it is found as the evidence finds it, by its body. A drill
-// is excluded on the word of a maintainer or the merger only, as the factory's own is.
+// is excluded on the word of a maintainer or the merger only, as the factory's own is. A body edited
+// after the merge counts on the same word only: its author can still write there, and nobody reviewed it.
 func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (map[int]bool, error) {
 	r.ledger.mu.Lock()
 	if rl := r.ledger.byRepo[rc.Name]; rl != nil && !rl.readAt.IsZero() && r.Now().Sub(rl.readAt) < nativeRevertsEvery {
@@ -293,14 +294,23 @@ func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (
 		return rl.native, nil
 	}
 	r.ledger.mu.Unlock()
-	rs, err := r.gh(ctx).RevertRecords(ctx)
-	if errors.Is(err, forge.ErrRecordsTruncated) {
+	rs, err := r.gh(ctx).MergedReverts(ctx)
+	if errors.Is(err, forge.ErrRecordsTruncated) || errors.Is(err, forge.ErrLabelsTruncated) {
 		return nil, fmt.Errorf("%w: %w", errLedgerTruncated, err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the reverts: %w", err)
 	}
 	for i := range rs {
+		if rs[i].EditedAt.After(rs[i].MergedAt) {
+			ok, err := r.trusted(ctx, rc, rs[i].Editor)
+			if err != nil {
+				return nil, fmt.Errorf("read the reverts: %w", err)
+			}
+			if !ok {
+				rs[i].Body = ""
+			}
+		}
 		drill := slices.ContainsFunc(rs[i].Labels, func(l evidence.Label) bool { return l.Name == DrillLabel })
 		if drill {
 			if drill, err = r.drill(ctx, rc, forge.LabelledPull{Number: rs[i].Number, Labels: []string{DrillLabel}}); err != nil {
@@ -374,8 +384,12 @@ func (r *Reconciler) trustedLabel(ctx context.Context, rc *config.Repository, p 
 	if err != nil || len(evs) == 0 {
 		return false, err
 	}
-	by := evs[len(evs)-1].Actor
-	if forge.SameLogin(by, rc.Merge.MergerLogin) {
+	return r.trusted(ctx, rc, evs[len(evs)-1].Actor)
+}
+
+// trusted is whether by is the merger or a maintainer who can write to rc.
+func (r *Reconciler) trusted(ctx context.Context, rc *config.Repository, by string) (bool, error) {
+	if by != "" && forge.SameLogin(by, rc.Merge.MergerLogin) {
 		return true, nil
 	}
 	if !rc.IsMaintainer(by) {

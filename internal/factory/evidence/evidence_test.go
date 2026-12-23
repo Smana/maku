@@ -20,7 +20,12 @@ import (
 // on every one of them (stage 6), so the evidence page and the operator's tally never disagree.
 func fixture[T any](t *testing.T, name string) T {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "testdata", "tally", name))
+	return scriptData[T](t, filepath.Join("tally", name))
+}
+
+func scriptData[T any](t *testing.T, name string) T {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -732,5 +737,28 @@ func TestAnOlderFactorysReportGainsNoRates(t *testing.T) {
 		if strings.Contains(string(out), key) {
 			t.Errorf("%s was not sent and is written out: %s", key, out)
 		}
+	}
+}
+
+// A repository configured in another case than GitHub's is the same one.
+func TestARevertNamesItsRepositoryInAnyCase(t *testing.T) {
+	r := Revert{Body: "Reverts smana/Cloud-Native-Ref#9", State: "MERGED"}
+	if !Reverted([]Revert{r}, "Smana/cloud-native-ref")[9] {
+		t.Fatal("the revert is not read")
+	}
+}
+
+// Only the line GitHub's Revert button writes names a revert. scripts/public-record_test.sh reads
+// the same cases: the two readers of the sentence stay in step.
+func TestARevertIsNamedByItsOwnLine(t *testing.T) {
+	for _, tc := range scriptData[[]struct {
+		Name, Body string
+		Reverts    []int
+	}](t, "reverts/bodies.json") {
+		t.Run(tc.Name, func(t *testing.T) {
+			if got := (Revert{Body: tc.Body}).targets("Smana/cloud-native-ref"); !slices.Equal(got, tc.Reverts) {
+				t.Fatalf("reverts %v, want %v", got, tc.Reverts)
+			}
+		})
 	}
 }

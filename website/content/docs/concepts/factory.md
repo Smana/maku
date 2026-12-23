@@ -232,8 +232,9 @@ reverts goes back to human review, whatever the config. Maintainers' merges of t
 the window, so clean ones lift it. Each revert is announced on the control issue. The gauge
 `maku_factory_class_paused{repository,class}` reads 1 while the class is paused, refreshed at each
 decision and at each monitor pass of one of the class's merges. A revert made with GitHub's
-**Revert** button counts too, once it is merged and while its body still says
-`Reverts <owner>/<repository>#<n>`: the breaker looks for those every five minutes.
+**Revert** button counts too, once it is merged and while a line of its body still starts with
+`Reverts <owner>/<repository>#<n>`: the breaker looks for those every five minutes. If anyone but a
+maintainer or the merger App edits that body after the merge, the revert no longer counts.
 
 **Recovery.** With `merge.breaker.recoverAfter` set (0, the default, keeps the window rule
 alone), "the class resumes if the `recoverAfter` newest merges are all newer than the newest bad

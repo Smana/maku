@@ -97,6 +97,10 @@ func TestADrillRevertDoesNotTripTheBreaker(t *testing.T) {
 // breaker as the factory's own does, found by its body, a maintainer's drill aside.
 func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 	const body = "Reverts Smana/cloud-native-ref#9"
+	merged := now.Add(-47 * time.Hour)
+	edited := func(by string, at time.Time) evidence.Revert {
+		return evidence.Revert{Body: body, State: "MERGED", MergedAt: merged, EditedAt: at, Editor: by}
+	}
 	drill := []evidence.Label{{Name: DrillLabel}}
 	for _, tc := range []struct {
 		name      string
@@ -106,6 +110,13 @@ func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 		paused    bool
 	}{
 		{name: "merged", revert: evidence.Revert{Body: body, State: "MERGED"}, paused: true},
+		{name: "the repository in another case", revert: evidence.Revert{Body: "Reverts smana/Cloud-Native-Ref#9", State: "MERGED"}, paused: true},
+		{name: "a sentence that says it never does", revert: evidence.Revert{Body: "this never " + body, State: "MERGED"}},
+		{name: "edited by its author before the merge", revert: edited("mallory", merged.Add(-time.Minute)), paused: true},
+		{name: "edited by its author after the merge", revert: edited("mallory", merged.Add(time.Minute))},
+		{name: "edited after the merge by a deleted account", revert: edited("", merged.Add(time.Minute))},
+		{name: "edited after the merge by a maintainer", revert: edited("Smana", merged.Add(time.Minute)), paused: true},
+		{name: "edited after the merge by the merger", revert: edited("ogenki-agent-merger[bot]", merged.Add(time.Minute)), paused: true},
 		{name: "still open", revert: evidence.Revert{Body: body, State: "OPEN"}},
 		{name: "closed unmerged", revert: evidence.Revert{Body: body, State: "CLOSED"}},
 		{name: "of another pull request", revert: evidence.Revert{Body: "Reverts Smana/cloud-native-ref#91", State: "MERGED"}},
@@ -613,5 +624,27 @@ func TestLedgerLabelsNeedATrustedLabeller(t *testing.T) {
 				t.Fatalf("trusted = %v, %v; want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// Reverts the breaker cannot read in full hand the task to a person, instead of trying again forever.
+func TestRevertsPastTheirBoundHandTheTaskOff(t *testing.T) {
+	for _, err := range []error{forge.ErrRecordsTruncated, forge.ErrLabelsTruncated} {
+		g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+		g.f.SetChecks(12, green("SUCCESS"))
+		g.f.SetRevertsError(err)
+		if got := g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAwaitingHuman || got.Status.Reason != "ledger_truncated" {
+			t.Errorf("%v: %s %s", err, got.Status.Phase, got.Status.Reason)
+		}
+	}
+}
+
+// A deleted account has no login, and neither has a merger that is not configured: they are not one.
+func TestADeletedAccountIsNotAnUnsetMerger(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	rc := g.r.Cfg.Current().Repositories[0]
+	rc.Merge.MergerLogin = ""
+	if ok, err := g.r.trusted(t.Context(), &rc, ""); ok || err != nil {
+		t.Fatalf("trusted %v %v", ok, err)
 	}
 }

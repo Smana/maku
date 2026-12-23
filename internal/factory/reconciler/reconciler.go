@@ -104,8 +104,8 @@ type TaskForge interface {
 	// (hardening HR1's shadow pass).
 	LabelEventsBy(ctx context.Context, number int, actor string, since time.Time) ([]forge.LabelEvent, error)
 	IssuesByAuthorSince(ctx context.Context, login string, since time.Time) ([]forge.Issue, error)
-	// RevertRecords are the repository's reverts, whoever opened them: the breaker counts GitHub's own.
-	RevertRecords(ctx context.Context) ([]evidence.Revert, error)
+	// MergedReverts are the repository's merged reverts, whoever opened them: the breaker counts GitHub's own.
+	MergedReverts(ctx context.Context) ([]evidence.Revert, error)
 	CreateIssue(ctx context.Context, title, body string, labels []string) (forge.Issue, error)
 	RenderMarkdown(ctx context.Context, text string) (string, error)
 	IssuesLabelled(ctx context.Context, label string) ([]forge.Issue, error)
