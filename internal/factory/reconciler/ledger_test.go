@@ -136,6 +136,8 @@ func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
 		{name: "of another pull request", revert: evidence.Revert{Body: "Reverts Smana/cloud-native-ref#91", State: "MERGED"}},
 		{name: "of another repository's", revert: evidence.Revert{Body: "Reverts Smana/other#9", State: "MERGED"}},
 		{name: "a revert-of label anyone added", revert: evidence.Revert{State: "MERGED", Labels: []evidence.Label{{Name: RevertOfLabel(9)}}}},
+		{name: "a revert-of label anyone added under more label changes than one search reads", revert: evidence.Revert{State: "MERGED", EventsCut: true,
+			Labels: []evidence.Label{{Name: RevertOfLabel(9)}}}},
 		{name: "a maintainer's drill label anyone removed", revert: evidence.Revert{Body: body, State: "MERGED"}, drilledBy: "Smana"},
 		{name: "a maintainer's drill", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana"},
 		{name: "a drill label anyone added", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "mallory", paused: true},

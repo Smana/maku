@@ -27,64 +27,66 @@ var ErrLabelsTruncated = errors.New("forge: a pull request has more labels than 
 const recordPages = 10
 
 type recordNode struct {
-	PullRequest struct {
-		Number      int
-		HeadRefOid  string
-		BaseRefName string
-		MergeCommit *struct{ Oid githubv4.GitObjectID }
-		State       string
-		Body        string
-		MergedAt    *githubv4.DateTime
-		MergedBy    *actor
-		// The last edit of the body: a change of title is no edit.
-		LastEditedAt *githubv4.DateTime
-		Editor       *actor
-		Labels       struct {
-			Nodes    []struct{ Name string }
-			PageInfo struct{ HasNextPage bool }
-		} `graphql:"labels(first: 50)"`
-		Comments struct {
-			Nodes []struct {
-				Author    *actor
-				CreatedAt githubv4.DateTime
-				Body      string
-			}
-		} `graphql:"comments(last: 50)"`
-		Reviews struct {
-			Nodes []struct {
-				Author      *actor
-				Commit      *struct{ Oid githubv4.GitObjectID }
-				SubmittedAt *githubv4.DateTime
-			}
-		} `graphql:"reviews(last: 20, states: [APPROVED])"`
-		// Requests are the reviews still standing: a dismissed one has another state, and is in Timeline.
-		Requests struct {
-			Nodes []struct {
-				Author      *actor
-				Commit      *struct{ Oid githubv4.GitObjectID }
-				SubmittedAt *githubv4.DateTime
-			}
-			PageInfo struct{ HasPreviousPage bool }
-		} `graphql:"requests: reviews(last: 50, states: [CHANGES_REQUESTED])"`
-		// Timeline is who labelled it, and who dismissed a request for changes.
-		Timeline struct {
-			Nodes []struct {
-				Typename  string     `graphql:"__typename"`
-				Labeled   labelEvent `graphql:"... on LabeledEvent"`
-				Unlabeled labelEvent `graphql:"... on UnlabeledEvent"`
-				Dismissed struct {
-					Actor               *actor
-					PreviousReviewState string
-					Review              *struct {
-						Author      *actor
-						Commit      *struct{ Oid githubv4.GitObjectID }
-						SubmittedAt *githubv4.DateTime
-					}
-				} `graphql:"... on ReviewDismissedEvent"`
-			}
-			PageInfo struct{ HasPreviousPage bool }
-		} `graphql:"timeline: timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, REVIEW_DISMISSED_EVENT])"`
-	} `graphql:"... on PullRequest"`
+	PullRequest pullRecord `graphql:"... on PullRequest"`
+}
+
+type pullRecord struct {
+	Number      int
+	HeadRefOid  string
+	BaseRefName string
+	MergeCommit *struct{ Oid githubv4.GitObjectID }
+	State       string
+	Body        string
+	MergedAt    *githubv4.DateTime
+	MergedBy    *actor
+	// The last edit of the body: a change of title is no edit.
+	LastEditedAt *githubv4.DateTime
+	Editor       *actor
+	Labels       struct {
+		Nodes    []struct{ Name string }
+		PageInfo struct{ HasNextPage bool }
+	} `graphql:"labels(first: 50)"`
+	Comments struct {
+		Nodes []struct {
+			Author    *actor
+			CreatedAt githubv4.DateTime
+			Body      string
+		}
+	} `graphql:"comments(last: 50)"`
+	Reviews struct {
+		Nodes []struct {
+			Author      *actor
+			Commit      *struct{ Oid githubv4.GitObjectID }
+			SubmittedAt *githubv4.DateTime
+		}
+	} `graphql:"reviews(last: 20, states: [APPROVED])"`
+	// Requests are the reviews still standing: a dismissed one has another state, and is in Timeline.
+	Requests struct {
+		Nodes []struct {
+			Author      *actor
+			Commit      *struct{ Oid githubv4.GitObjectID }
+			SubmittedAt *githubv4.DateTime
+		}
+		PageInfo struct{ HasPreviousPage bool }
+	} `graphql:"requests: reviews(last: 50, states: [CHANGES_REQUESTED])"`
+	// Timeline is who labelled it, and who dismissed a request for changes.
+	Timeline struct {
+		Nodes []struct {
+			Typename  string     `graphql:"__typename"`
+			Labeled   labelEvent `graphql:"... on LabeledEvent"`
+			Unlabeled labelEvent `graphql:"... on UnlabeledEvent"`
+			Dismissed struct {
+				Actor               *actor
+				PreviousReviewState string
+				Review              *struct {
+					Author      *actor
+					Commit      *struct{ Oid githubv4.GitObjectID }
+					SubmittedAt *githubv4.DateTime
+				}
+			} `graphql:"... on ReviewDismissedEvent"`
+		}
+		PageInfo struct{ HasPreviousPage bool }
+	} `graphql:"timeline: timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, REVIEW_DISMISSED_EVENT])"`
 }
 
 type labelEvent struct {
@@ -111,7 +113,7 @@ func events(n recordNode) ([]evidence.LabelEvent, bool) {
 }
 
 // search runs q over at most recordPages pages and returns every pull request node.
-func (g *GitHub) search(ctx context.Context, q string) ([]recordNode, error) {
+func (g *GitHub) search(ctx context.Context, kind githubv4.SearchType, q string) ([]recordNode, error) {
 	var out []recordNode
 	var after *githubv4.String
 	for range recordPages {
@@ -123,9 +125,9 @@ func (g *GitHub) search(ctx context.Context, q string) ([]recordNode, error) {
 					HasNextPage bool
 					EndCursor   githubv4.String
 				}
-			} `graphql:"search(type: ISSUE, first: 50, after: $after, query: $q)"`
+			} `graphql:"search(type: $type, first: 50, after: $after, query: $q)"`
 		}
-		err := g.v4.Query(ctx, &r, map[string]any{"q": githubv4.String(q), "after": after})
+		err := g.v4.Query(ctx, &r, map[string]any{"type": kind, "q": githubv4.String(q), "after": after})
 		g.mark(err)
 		if err != nil {
 			return nil, wrap("search pull request records", err)
@@ -169,82 +171,117 @@ func (g *GitHub) UnmergedRecords(ctx context.Context, filter string) ([]evidence
 }
 
 func (g *GitHub) records(ctx context.Context, filter string) ([]evidence.PR, error) {
-	nodes, err := g.search(ctx, fmt.Sprintf("repo:%s/%s is:pr %s", g.owner, g.name, filter))
+	nodes, err := g.search(ctx, githubv4.SearchTypeIssue, fmt.Sprintf("repo:%s/%s is:pr %s", g.owner, g.name, filter))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]evidence.PR, 0, len(nodes))
 	for _, n := range nodes {
-		p := n.PullRequest
-		pr := evidence.PR{Number: p.Number, State: p.State, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, Labels: labels(n)}
-		if p.MergeCommit != nil {
-			pr.MergeCommitOid = string(p.MergeCommit.Oid)
-		}
-		if p.MergedAt != nil {
-			pr.MergedAt = p.MergedAt.Time
-		}
-		if p.MergedBy != nil {
-			pr.MergedBy = &evidence.Actor{Login: p.MergedBy.login()}
-		}
-		for _, c := range p.Comments.Nodes {
-			pr.Comments = append(pr.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author.login()}, CreatedAt: c.CreatedAt.Time, Body: c.Body})
-		}
-		for _, r := range p.Reviews.Nodes {
-			if r.Commit == nil {
-				continue
-			}
-			a := evidence.Approval{Login: r.Author.login(), Commit: string(r.Commit.Oid)}
-			if r.SubmittedAt != nil {
-				a.SubmittedAt = r.SubmittedAt.Time
-			}
-			pr.Approvals = append(pr.Approvals, a)
-		}
-		for _, r := range p.Requests.Nodes {
-			if r.Commit == nil {
-				continue
-			}
-			q := evidence.Request{Login: r.Author.login(), Commit: string(r.Commit.Oid)}
-			if r.SubmittedAt != nil {
-				q.SubmittedAt = r.SubmittedAt.Time
-			}
-			pr.Requests = append(pr.Requests, q)
-		}
-		cut := false
-		pr.LabelEvents, cut = events(n)
-		pr.EventsCut = cut || p.Requests.PageInfo.HasPreviousPage
-		for _, e := range p.Timeline.Nodes {
-			d := e.Dismissed
-			if e.Typename != "ReviewDismissedEvent" || d.PreviousReviewState != "CHANGES_REQUESTED" {
-				continue
-			}
-			if d.Review == nil || d.Review.Commit == nil { // whose request, or on what, is unread
-				pr.EventsCut = true
-				continue
-			}
-			q := evidence.Request{Login: d.Review.Author.login(), Commit: string(d.Review.Commit.Oid), Dismissed: true, DismissedBy: d.Actor.login()}
-			if d.Review.SubmittedAt != nil {
-				q.SubmittedAt = d.Review.SubmittedAt.Time
-			}
-			pr.Requests = append(pr.Requests, q)
-		}
-		out = append(out, pr)
+		out = append(out, record(n))
 	}
 	return out, nil
 }
 
-// RevertRecords are the pull requests titled Revert, any state: the script's reverts_of.
+func record(n recordNode) evidence.PR {
+	p := n.PullRequest
+	pr := evidence.PR{Number: p.Number, State: p.State, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, Labels: labels(n)}
+	if p.MergeCommit != nil {
+		pr.MergeCommitOid = string(p.MergeCommit.Oid)
+	}
+	if p.MergedAt != nil {
+		pr.MergedAt = p.MergedAt.Time
+	}
+	if p.MergedBy != nil {
+		pr.MergedBy = &evidence.Actor{Login: p.MergedBy.login()}
+	}
+	for _, c := range p.Comments.Nodes {
+		pr.Comments = append(pr.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author.login()}, CreatedAt: c.CreatedAt.Time, Body: c.Body})
+	}
+	for _, r := range p.Reviews.Nodes {
+		if r.Commit == nil {
+			continue
+		}
+		a := evidence.Approval{Login: r.Author.login(), Commit: string(r.Commit.Oid)}
+		if r.SubmittedAt != nil {
+			a.SubmittedAt = r.SubmittedAt.Time
+		}
+		pr.Approvals = append(pr.Approvals, a)
+	}
+	cut := p.Requests.PageInfo.HasPreviousPage
+	for _, r := range p.Requests.Nodes {
+		if r.Commit == nil { // what it was made on is unread: it may be a wrong call
+			cut = true
+			continue
+		}
+		q := evidence.Request{Login: r.Author.login(), Commit: string(r.Commit.Oid)}
+		if r.SubmittedAt != nil {
+			q.SubmittedAt = r.SubmittedAt.Time
+		}
+		pr.Requests = append(pr.Requests, q)
+	}
+	var older bool
+	pr.LabelEvents, older = events(n)
+	pr.EventsCut = cut || older
+	for _, e := range p.Timeline.Nodes {
+		d := e.Dismissed
+		if e.Typename != "ReviewDismissedEvent" || d.PreviousReviewState != "CHANGES_REQUESTED" {
+			continue
+		}
+		if d.Review == nil || d.Review.Commit == nil { // whose request, or on what, is unread
+			pr.EventsCut = true
+			continue
+		}
+		q := evidence.Request{Login: d.Review.Author.login(), Commit: string(d.Review.Commit.Oid), Dismissed: true, DismissedBy: d.Actor.login()}
+		if d.Review.SubmittedAt != nil {
+			q.SubmittedAt = d.Review.SubmittedAt.Time
+		}
+		pr.Requests = append(pr.Requests, q)
+	}
+	return pr
+}
+
+// Record is pull request number as MergedRecords reads it, for one no search finds any more.
+func (g *GitHub) Record(ctx context.Context, number int) (evidence.PR, error) {
+	vars, err := g.vars(number)
+	if err != nil {
+		return evidence.PR{}, err
+	}
+	var q struct {
+		Repository struct {
+			PullRequest pullRecord `graphql:"pullRequest(number: $number)"`
+		} `graphql:"repository(owner: $owner, name: $name)"`
+	}
+	err = g.v4.Query(ctx, &q, vars)
+	g.mark(err)
+	if err != nil {
+		return evidence.PR{}, wrap("read a pull request's record", err)
+	}
+	n := recordNode{PullRequest: q.Repository.PullRequest}
+	if n.PullRequest.Labels.PageInfo.HasNextPage {
+		return evidence.PR{}, ErrLabelsTruncated
+	}
+	return record(n), nil
+}
+
+// RevertRecords are the pull requests that may be reverts, any state: see reverts.
 func (g *GitHub) RevertRecords(ctx context.Context) ([]evidence.Revert, error) {
 	return g.reverts(ctx, "is:pr")
 }
 
-// MergedReverts are the merged pull requests titled Revert, which the breaker counts. RevertRecords'
+// MergedReverts are the merged ones, which the breaker counts. RevertRecords'
 // bound covers open and closed ones too, and anyone can add those.
 func (g *GitHub) MergedReverts(ctx context.Context) ([]evidence.Revert, error) {
 	return g.reverts(ctx, "is:pr is:merged")
 }
 
+// searchAdvanced is the only search that knows OR. githubv4 has no constant for it yet.
+const searchAdvanced githubv4.SearchType = "ISSUE_ADVANCED"
+
+// reverts are found by any one of title, branch and text: anyone who can write changes the title and the
+// text after the merge, but not the branch, which GitHub's Revert button starts with "revert-".
 func (g *GitHub) reverts(ctx context.Context, state string) ([]evidence.Revert, error) {
-	nodes, err := g.search(ctx, fmt.Sprintf("repo:%s/%s %s Revert in:title", g.owner, g.name, state))
+	nodes, err := g.search(ctx, searchAdvanced, fmt.Sprintf(`repo:%s/%s %s ((Revert in:title) OR head:revert OR ("Reverts %s/%s" in:body))`,
+		g.owner, g.name, state, g.owner, g.name))
 	if err != nil {
 		return nil, err
 	}

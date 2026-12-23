@@ -112,8 +112,13 @@ func TestMergedReverts(t *testing.T) {
 	if err != nil || len(rs) != 2 {
 		t.Fatalf("%+v %v", rs, err)
 	}
-	if want := "repo:Smana/demo is:pr is:merged Revert in:title"; query != want {
+	// Anyone can change a title or a text after the merge. Nobody can change the branch, which GitHub's
+	// Revert button names, so any one of the three finds it.
+	if want := `repo:Smana/demo is:pr is:merged ((Revert in:title) OR head:revert OR ("Reverts Smana/demo" in:body))`; query != want {
 		t.Fatalf("query %q, want %q", query, want)
+	}
+	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], `"ISSUE_ADVANCED"`) { // the only search that knows OR
+		t.Fatalf("the query: %s", b[len(b)-1])
 	}
 	at := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 	if rs[0].Number != 30 || !rs[0].MergedAt.Equal(at) || !rs[0].EditedAt.Equal(at.Add(24*time.Hour)) || rs[0].Editor != "ogenki-agent-merger[bot]" {
@@ -161,17 +166,20 @@ func TestRecordsSayWhoChangedThem(t *testing.T) {
 	for name, tc := range map[string]struct {
 		nodes, more, requests string
 		cut                   bool
+		standing              string // a request for changes nobody dismissed
 	}{
-		"all read":                  {labelled + "," + removed + "," + dismissed + "," + approval, "false", "false", false},
-		"older events unread":       {labelled + "," + removed + "," + dismissed, "true", "false", true},
-		"older requests unread":     {labelled + "," + removed + "," + dismissed, "false", "true", true},
-		"a dismissed review unread": {labelled + "," + removed + "," + dismissed + "," + gone, "false", "false", true},
+		"all read":                  {labelled + "," + removed + "," + dismissed + "," + approval, "false", "false", false, ""},
+		"older events unread":       {labelled + "," + removed + "," + dismissed, "true", "false", true, ""},
+		"older requests unread":     {labelled + "," + removed + "," + dismissed, "false", "true", true, ""},
+		"a dismissed review unread": {labelled + "," + removed + "," + dismissed + "," + gone, "false", "false", true, ""},
+		"a standing request on an unread commit": {labelled + "," + removed + "," + dismissed, "false", "false", true,
+			`{"author":{"__typename":"User","login":"Smana"},"commit":null,"submittedAt":"2026-10-01T00:00:00Z"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
 			r.gh.records = func(string, any) string {
 				return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":31,"state":"MERGED",` +
-					`"requests":{"nodes":[],"pageInfo":{"hasPreviousPage":` + tc.requests + `}},` +
+					`"requests":{"nodes":[` + tc.standing + `],"pageInfo":{"hasPreviousPage":` + tc.requests + `}},` +
 					`"timeline":{"nodes":[` + tc.nodes + `],"pageInfo":{"hasPreviousPage":` + tc.more + `}}}]}}}`
 			}
 			prs, err := r.g.MergedRecords(t.Context(), "")
@@ -185,6 +193,15 @@ func TestRecordsSayWhoChangedThem(t *testing.T) {
 				t.Fatalf("%+v", p)
 			}
 		})
+	}
+}
+
+// One pull request read by its number has the shape of a search's.
+func TestRecord(t *testing.T) {
+	r := newRig(t)
+	p, err := r.g.Record(t.Context(), 40)
+	if err != nil || p.Number != 40 || p.State != "MERGED" || p.MergedAt.IsZero() || len(p.LabelEvents) != 2 || !p.LabelEvents[1].Removed {
+		t.Fatalf("%+v %v", p, err)
 	}
 }
 

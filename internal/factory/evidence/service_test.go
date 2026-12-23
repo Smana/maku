@@ -34,6 +34,7 @@ type fakeSource struct {
 	merged   map[string][]PR // by the filter's first word
 	reverts  []Revert
 	bodies   map[int][]BodyVersion
+	records  map[int]PR      // by number: what no search finds any more
 	unmerged map[string][]PR // the same
 	err      error
 	// gate, when set, holds every search until it is closed or the search's context ends.
@@ -93,6 +94,16 @@ func (f *fakeSource) BodyVersions(_ context.Context, n int) ([]BodyVersion, erro
 		return nil, errors.New("github: 502")
 	}
 	return vs, nil
+}
+
+func (f *fakeSource) Record(_ context.Context, n int) (PR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.records[n]
+	if !ok {
+		return PR{}, fmt.Errorf("github: no pull request %d", n)
+	}
+	return p, nil
 }
 
 // byMerger are evs, or, for a fixture that names none, the merger adding each of ls.
@@ -1055,6 +1066,47 @@ func TestOnlyATrustedActorChangesAWrongCall(t *testing.T) {
 				}
 				if e.Clean != want || !slices.Equal(e.Unread, unread) || slices.Contains(e.Blockers, BlockUnread) != (unread != nil) {
 					t.Fatalf("%d agreed, unread %v, blockers %v: want %d, %v", e.Clean, e.Unread, e.Blockers, want, unread)
+				}
+			})
+		}
+	}
+}
+
+// A search by label finds no pull request whose label somebody removed. The factory's own comment names
+// the follow-up, and the merge is still its author's: an outsider's removal hides neither.
+func TestARemovedLabelHidesNoFollowUp(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	const auto, follow, merger = "factory/auto-merged:docs-links", "factory/follow-up-of:#100", "ogenki-agent-merger[bot]"
+	for by, wrong := range map[string]bool{"someone": true, "Smana": false, merger: false} {
+		for _, removed := range []string{follow, auto} {
+			t.Run(removed+" removed by "+by, func(t *testing.T) {
+				history := func(label string) []LabelEvent {
+					evs := []LabelEvent{{Actor: merger, Label: label, At: now.Add(-3 * time.Hour)}}
+					if label == removed {
+						evs = append(evs, LabelEvent{Actor: by, Label: label, At: now.Add(-time.Hour), Removed: true})
+					}
+					return evs
+				}
+				p := cleanPRs(1)[0]
+				p.MergedAt, p.MergedBy, p.LabelEvents = now.Add(-24*time.Hour), &Actor{Login: merger}, history(auto)
+				p.Comments = append(p.Comments, Comment{Author: Actor{Login: "ogenki-agent-factory[bot]"}, Body: "<!-- agent-factory scope=x event=follow-up-40 -->"})
+				later := PR{Number: 40, State: "MERGED", MergedAt: now.Add(-2 * time.Hour), LabelEvents: history(follow)}
+				src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{}, records: map[int]PR{40: later}}
+				if removed == follow {
+					p.Labels = []Label{{Name: auto}}
+					src.merged[`label:"`+auto+`"`] = []PR{p}
+				} else {
+					later.Labels = []Label{{Name: follow}}
+					src.records[40] = later
+				}
+				src.merged["author:app/ogenki-agents"] = []PR{p}
+				s := service(src, func() time.Time { return now })
+				if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+					t.Fatal(err)
+				}
+				_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+				if e := m["docs-links"]; (e.Wrong != nil) != wrong || (wrong && e.Wrong.Kind != WrongFollowUp) {
+					t.Fatalf("wrong call %+v, want one: %v", e.Wrong, wrong)
 				}
 			})
 		}

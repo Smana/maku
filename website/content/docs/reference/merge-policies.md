@@ -890,7 +890,7 @@ days restarts nothing: Maku no longer reads that merge.
 **Only a maintainer or the merger App adds, removes or excuses a wrong call.** The maintainer must be
 listed for the repository and still have write access to it. A `factory/` label anyone
 else adds or removes changes nothing, nor does a review they dismiss. When they edit a revert's text after
-its merge, Maku reads the text as it was at the merge.
+its merge, Maku reads the text as it was at the merge. A changed title hides no revert.
 
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no

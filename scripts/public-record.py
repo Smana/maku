@@ -147,7 +147,8 @@ def settle(repo, pulls, src):
                 p["dismissed"].append((login(e["review"]["author"]), e["review"]["commit"]["oid"]))
             else:
                 p["unread"] = True
-        if (titled_revert(p) and h["mergedAt"] and h["lastEditedAt"] and h["lastEditedAt"] > h["mergedAt"]
+        p["may_revert"] = may_revert(repo, p)  # before its text is replaced
+        if (p["may_revert"] and h["mergedAt"] and h["lastEditedAt"] and h["lastEditedAt"] > h["mergedAt"]
                 and login(h["editor"]) not in trust):
             late.append(p)
     edits = graphql(repo, [p["number"] for p in late], "mergedAt" + EDITS)
@@ -271,11 +272,15 @@ def read(repo, src):
         reviews = dict(zip([p["number"] for p in judged + asked],
                            pool.map(lambda p: gh(f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100"), judged + asked)))
         people = dict(zip([p["number"] for p in judged], pool.map(lambda p: by_person(repo, p, reviews[p["number"]], src), judged)))
+    for p in judged + asked:  # a request on a commit GitHub no longer names may be a wrong call
+        p["unread"] |= any(r["state"] == "CHANGES_REQUESTED" and not r["commit_id"] for r in reviews[p["number"]])
     return pulls, by_number, people, reviews
 
 
-def titled_revert(p):
-    return "revert" in p.get("title", "").lower()
+def may_revert(repo, p):
+    """Whether p may be a revert: by its title, its branch or its text, as the factory searches (forge.reverts). Anyone
+    who can write changes the title and the text after the merge, but not the branch."""
+    return "revert" in p.get("title", "").lower() or p["head"].get("ref", "").lower().startswith("revert") or bool(reverts(p.get("body"), repo))
 
 
 def reverts(body, repo):
@@ -292,8 +297,7 @@ def summarise(repo, pulls, by_number, people, reviews, src):
         if not (p["merged_at"] or p["state"] == "open"):
             continue
         targets = [int(name[len(REVERT_OF):]) for name in labels(p) if name.startswith(REVERT_OF)]
-        if titled_revert(p):
-            targets += reverts(p.get("body"), repo)
+        targets += reverts(p.get("body"), repo)
         if p["number"] in drills:
             drilled.update(targets)
         elif p["merged_at"]:
@@ -349,7 +353,7 @@ def summarise(repo, pulls, by_number, people, reviews, src):
         for policy in auto_merged(prs[n]) + [policy for body in by_number.get(n, []) for _, policy, kind, reason in RECORD.findall(body)
                                              if (kind, reason) in WOULD_MERGE]:
             row(policy)["wrong"] = None
-    hides_all = any(prs[n]["merged_at"] and (titled_revert(prs[n]) or any(name.startswith(REVERT_OF) for name in labels(prs[n]))) for n in unread)
+    hides_all = any(prs[n]["merged_at"] and (prs[n]["may_revert"] or any(name.startswith(REVERT_OF) for name in labels(prs[n]))) for n in unread)
     for r in policies.values():
         if hides_all:
             r["wrong"] = None

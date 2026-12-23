@@ -33,6 +33,8 @@ type Source interface {
 	MergedRecords(ctx context.Context, filter string) ([]PR, error)
 	UnmergedRecords(ctx context.Context, filter string) ([]PR, error)
 	RevertRecords(ctx context.Context) ([]Revert, error)
+	// Record is one pull request by its number.
+	Record(ctx context.Context, number int) (PR, error)
 	// BodyVersions are the texts of pull request number, one per edit.
 	BodyVersions(ctx context.Context, number int) ([]BodyVersion, error)
 	FenceFile(ctx context.Context) (path string, body []byte, found bool, err error)
@@ -669,7 +671,7 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 			unmerged[a] = prs
 		}
 	}
-	fc := &followUpCache{at: map[int]time.Time{}}
+	fc := &followUpCache{at: map[int]time.Time{}, read: map[int]bool{}}
 	// Each class reads serially, so Parallel classes at once is Parallel searches at once.
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(cmp.Or(s.Parallel, DefaultParallel))
@@ -1070,10 +1072,29 @@ func SearchLogin(l string) string {
 const followUpBatchSize = 6
 
 // followUpCache deduplicates follow-up lookups across classes within one collectAll pass: when each
-// merge's last follow-up merged, zero for none.
+// merge's last follow-up merged, zero for none, and the follow-ups already read.
 type followUpCache struct {
-	mu sync.Mutex
-	at map[int]time.Time
+	mu   sync.Mutex
+	at   map[int]time.Time
+	read map[int]bool
+}
+
+// add counts the merged follow-up p, whatever merge it follows.
+func (c *followUpCache) add(p PR) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.read[p.Number] = true
+	for _, n := range numbered(p.Labels, labelFollowUpOf) {
+		if p.merged() && p.MergedAt.After(c.at[n]) {
+			c.at[n] = p.MergedAt
+		}
+	}
+}
+
+func (c *followUpCache) known(number int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.read[number]
 }
 
 func (c *followUpCache) get(n int) (time.Time, bool) {
@@ -1083,10 +1104,13 @@ func (c *followUpCache) get(n int) (time.Time, bool) {
 	return at, ok
 }
 
-func (c *followUpCache) set(n int, at time.Time) {
+// none marks n read: zero unless add already counted one.
+func (c *followUpCache) none(n int) {
 	c.mu.Lock()
-	c.at[n] = at
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	if _, ok := c.at[n]; !ok {
+		c.at[n] = time.Time{}
+	}
 }
 
 func followUpFilter(nums []int) string {
@@ -1110,16 +1134,11 @@ func followUps(ctx context.Context, src Source, nums []int, cache *followUpCache
 	if err != nil {
 		return err
 	}
-	last := map[int]time.Time{}
 	for _, p := range prs {
-		for _, n := range numbered(p.Labels, labelFollowUpOf) {
-			if p.MergedAt.After(last[n]) {
-				last[n] = p.MergedAt
-			}
-		}
+		cache.add(p)
 	}
 	for _, n := range nums {
-		cache.set(n, last[n])
+		cache.none(n)
 	}
 	return nil
 }
@@ -1152,6 +1171,11 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 		}
 		merges = append(merges, prs...)
 	}
+	for _, p := range judged { // no search finds a merge by a label somebody removed: its author's does
+		if p.merged() && (p.labelled(labelMerged+c.name) || p.labelled(labelAutoMerged+c.name)) {
+			merges = append(merges, p)
+		}
+	}
 	followed := map[int]time.Time{}
 	seen := map[int]bool{}
 	var unread []int
@@ -1164,6 +1188,18 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 	for batch := range slices.Chunk(unread, followUpBatchSize) {
 		if err := followUps(ctx, src, batch, cache); err != nil {
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+	}
+	for _, p := range merges {
+		for _, later := range NarratedFollowUps(p, l.Factory) {
+			if cache.known(later) {
+				continue
+			}
+			f, err := src.Record(ctx, later)
+			if err != nil {
+				return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+			}
+			cache.add(f)
 		}
 	}
 	for n := range seen {

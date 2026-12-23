@@ -50,7 +50,7 @@ def count(ex):
     for p in ex["pulls"]:
         n, names = p["number"], p.get("labels") or []
         pulls.append({"number": n, "user": {"login": "agents[bot]"}, "state": "closed", "title": "x", "body": "", "created_at": "2026-10-05T00:00:00Z",
-                      "merged_at": p.get("merged"), "head": {"sha": p["head"]}, "labels": [{"name": name} for name in names]})
+                      "merged_at": p.get("merged"), "head": {"sha": p["head"], "ref": "x"}, "labels": [{"name": name} for name in names]})
         for at in dict.fromkeys(r["at"] for r in p["records"]):
             by = [r for r in p["records"] if r["at"] == at]
             comments.append({"id": len(comments), "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": at,
@@ -63,8 +63,8 @@ def count(ex):
         history[n] = {"mergedAt": p.get("merged"), "lastEditedAt": None, "editor": None, "timelineItems": timeline(p, names)}
     for r in ex.get("reverts") or []:
         n, names = r["number"], (["factory/drill"] if r.get("drill") else []) + (r.get("labels") or [])
-        pulls.append({"number": n, "user": {"login": "maintainer"}, "state": "open" if r["state"] == "OPEN" else "closed", "title": 'Revert "x"',
-                      "body": text(r.get("of")), "created_at": "2026-10-05T00:00:00Z", "merged_at": r.get("merged"), "head": {"sha": "ffff"},
+        pulls.append({"number": n, "user": {"login": "maintainer"}, "state": "open" if r["state"] == "OPEN" else "closed", "title": "docs: x" if r.get("renamed") else 'Revert "x"',
+                      "body": text(r.get("of")), "created_at": "2026-10-05T00:00:00Z", "merged_at": r.get("merged"), "head": {"sha": "ffff", "ref": "revert-1-x"},
                       "labels": [{"name": name} for name in names]})
         history[n] = {"mergedAt": r.get("merged"), "lastEditedAt": r.get("edited"), "editor": actor(r["editor"]) if r.get("editor") else None,
                       "timelineItems": timeline(r, names), "userContentEdits": {"nodes": [

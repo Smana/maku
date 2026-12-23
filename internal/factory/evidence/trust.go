@@ -4,7 +4,9 @@ package evidence
 
 import (
 	"context"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -192,28 +194,61 @@ func (s settled) UnmergedRecords(ctx context.Context, filter string) ([]PR, erro
 	return s.settle(ctx, prs)
 }
 
+func (s settled) Record(ctx context.Context, number int) (PR, error) {
+	p, err := s.Source.Record(ctx, number)
+	if err != nil {
+		return PR{}, err
+	}
+	return Settle(ctx, s.rc, p, s.canWrite)
+}
+
 func (s settled) settle(ctx context.Context, prs []PR) ([]PR, error) {
-	out := slices.Clone(prs)
-	for i := range out {
-		p := &out[i]
-		var err error
-		if p.Labels, err = settleLabels(ctx, s.rc, p.Labels, p.LabelEvents, p.EventsCut, s.canWrite); err != nil {
+	out := make([]PR, 0, len(prs))
+	for _, p := range prs {
+		p, err := Settle(ctx, s.rc, p, s.canWrite)
+		if err != nil {
 			return nil, err
 		}
-		var standing []Request
-		for _, r := range p.Requests {
-			if r.Dismissed {
-				ok, err := Trusted(ctx, s.rc, r.DismissedBy, s.canWrite)
-				if err != nil {
-					return nil, err
-				}
-				if ok {
-					continue
-				}
-			}
-			standing = append(standing, r)
-		}
-		p.Requests = standing
+		out = append(out, p)
 	}
 	return out, nil
+}
+
+// Settle is p as maintainers and the merger left it: its factory labels, and its requests for changes
+// without those one of them dismissed.
+func Settle(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite) (PR, error) {
+	var err error
+	if p.Labels, err = settleLabels(ctx, rc, p.Labels, p.LabelEvents, p.EventsCut, canWrite); err != nil {
+		return PR{}, err
+	}
+	var standing []Request
+	for _, r := range p.Requests {
+		if r.Dismissed {
+			ok, err := Trusted(ctx, rc, r.DismissedBy, canWrite)
+			if err != nil {
+				return PR{}, err
+			}
+			if ok {
+				continue
+			}
+		}
+		standing = append(standing, r)
+	}
+	p.Requests = standing
+	return p, nil
+}
+
+var narratedFollowUp = regexp.MustCompile(`event=follow-up-([0-9]+) -->`)
+
+// NarratedFollowUps are the pull requests the factory's comments on p call a follow-up of it: a search
+// by label finds none whose label somebody removed.
+func NarratedFollowUps(p PR, factory string) []int {
+	var out []int
+	for _, c := range own(p, factory, narratedFollowUp) {
+		n, err := strconv.Atoi(narratedFollowUp.FindStringSubmatch(c.Body)[1])
+		if err == nil && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }

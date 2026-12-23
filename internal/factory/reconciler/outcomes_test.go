@@ -66,6 +66,34 @@ func TestADemotionOnFollowUpSurvivesEveryTaskDeleted(t *testing.T) {
 	}
 }
 
+// Nobody but a maintainer or the merger takes a label back, whatever a search by label finds: a
+// follow-up the factory's comment names, and a merge's regression, still count.
+func TestAnOutsidersRemovalHidesNothingFromTheBreaker(t *testing.T) {
+	for by, paused := range map[string]bool{"mallory": true, "Smana": false, "ogenki-agent-merger[bot]": false} {
+		for name, removed := range map[string]struct {
+			number int
+			label  string
+		}{"follow-up": {41, FollowUpOfLabel(40)}, "regression": {40, RegressionLabel}} {
+			t.Run(name+" removed by "+by, func(t *testing.T) {
+				g := declaredRig(t)
+				followUpBreaker(g)
+				g.f.SetPR(forge.PR{Number: 40, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{MergedLabel("dead-links")}})
+				g.f.SetPR(forge.PR{Number: 41, State: "MERGED", MergedAt: now.Add(-24 * time.Hour)})
+				g.f.SetComments(40, forge.Comment{Author: g.r.Cfg.Current().FactoryLogin, Body: "<!-- agent-factory scope=x event=follow-up-41 -->"})
+				evs := []forge.LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: removed.label, At: now.Add(-23 * time.Hour)},
+					{Actor: by, Label: removed.label, At: now.Add(-22 * time.Hour), Removed: true}}
+				if removed.number == 40 {
+					evs = append(evs, forge.LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: MergedLabel("dead-links"), At: now.Add(-48 * time.Hour)})
+				}
+				g.f.SetEvents(removed.number, evs...)
+				if tk := g.reconcile(t, "3buqdlot", 1); (tk.Status.Reason == "class_paused") != paused {
+					t.Fatalf("%s %s, want paused %v", tk.Status.Phase, tk.Status.Reason, paused)
+				}
+			})
+		}
+	}
+}
+
 func followUpBreaker(g *rig) {
 	g.r.Cfg.Current().Repositories[0].Merge.Breaker = config.Breaker{Window: 10, MaxReverts: 1, MaxFollowUps: 1}
 }

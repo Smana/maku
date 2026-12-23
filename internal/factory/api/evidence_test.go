@@ -250,6 +250,7 @@ func (hangingSearch) MergedRecords(ctx context.Context, _ string) ([]evidence.PR
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
+func (hangingSearch) Record(context.Context, int) (evidence.PR, error) { return evidence.PR{}, nil }
 func (hangingSearch) BodyVersions(context.Context, int) ([]evidence.BodyVersion, error) {
 	return nil, nil
 }
