@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/go-github/v92/github"
@@ -19,6 +20,17 @@ import (
 	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/httpx"
 )
+
+// ErrArtifact is an artifact that no retry will read: its job or run is gone, the run holds none
+// of the name (or it expired), it is over maxArtifactBytes, it is not a zip, it holds no such
+// file, or it is a proof's with more than that file. JobRun also answers it for another
+// repository's run.
+var ErrArtifact = errors.New("forge: no readable artifact")
+
+// soleFileArtifact is the rendered proof's artifact, which holds its one file and nothing else: a
+// second entry, even of the same name, leaves open which one is the report. A detector's artifact
+// may hold more.
+const soleFileArtifact = "maku-proof"
 
 // maxArtifactBytes bounds an artifact's zip and the file read out of it.
 const maxArtifactBytes = 4 << 20
@@ -42,10 +54,37 @@ func (g *GitHub) WorkflowRuns(ctx context.Context, workflow string) ([]WorkflowR
 	return out, nil
 }
 
+// JobRun implements the Merger's JobRun: the job names its run, and the run names its workflow
+// file and the event that started it. A run whose head is another repository's (a fork's, or one
+// GitHub no longer names) is refused: its workflow file is as that repository wrote it.
+func (g *GitHub) JobRun(ctx context.Context, jobID int64) (WorkflowRun, error) {
+	job, resp, err := g.rest.Actions.GetWorkflowJobByID(ctx, g.owner, g.name, jobID)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return WorkflowRun{}, fmt.Errorf("%w: job %d is gone", ErrArtifact, jobID)
+	}
+	g.mark(err)
+	if err != nil {
+		return WorkflowRun{}, wrap("read an Actions job", err)
+	}
+	r, resp, err := g.rest.Actions.GetWorkflowRunByID(ctx, g.owner, g.name, job.GetRunID())
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return WorkflowRun{}, fmt.Errorf("%w: run %d is gone", ErrArtifact, job.GetRunID())
+	}
+	g.mark(err)
+	if err != nil {
+		return WorkflowRun{}, wrap("read a workflow run", err)
+	}
+	if head := r.GetHeadRepository().GetFullName(); !strings.EqualFold(head, g.owner+"/"+g.name) {
+		return WorkflowRun{}, fmt.Errorf("%w: run %d is not of a branch of this repository", ErrArtifact, job.GetRunID())
+	}
+	return WorkflowRun{ID: r.GetID(), RunAttempt: r.GetRunAttempt(), Event: r.GetEvent(), Branch: r.GetHeadBranch(),
+		Actor: r.GetTriggeringActor().GetLogin(), Conclusion: r.GetConclusion(), Created: r.GetCreatedAt().Time, Path: r.GetPath()}, nil
+}
+
 // RunArtifact is file inside run runID's unexpired artifact name. GitHub's API answers the
 // download with a redirect to its storage (productionresultssa*.blob.core.windows.net); the zip is
 // fetched there through the plain egress client, without the installation token, and read whole
-// within maxArtifactBytes.
+// within maxArtifactBytes. ErrArtifact is an answer no retry changes.
 func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string) ([]byte, error) {
 	list, _, err := g.rest.Actions.ListWorkflowRunArtifacts(ctx, g.owner, g.name, runID, &github.ListOptions{PerPage: 100})
 	g.mark(err)
@@ -60,7 +99,7 @@ func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string
 		}
 	}
 	if i < 0 {
-		return nil, fmt.Errorf("forge: run %d has no artifact %q", runID, name)
+		return nil, fmt.Errorf("%w: run %d holds no %q", ErrArtifact, runID, name)
 	}
 	u, _, err := g.rest.Actions.DownloadArtifact(ctx, g.owner, g.name, list.Artifacts[i].GetID(), 0)
 	g.mark(err)
@@ -80,23 +119,33 @@ func (g *GitHub) RunArtifact(ctx context.Context, runID int64, name, file string
 		return nil, fmt.Errorf("forge: fetch artifact %q: %s", name, resp.Status)
 	}
 	zipped, err := httpx.ReadBody(resp.Body, maxArtifactBytes)
+	if errors.Is(err, httpx.ErrBodyTooLarge) {
+		return nil, fmt.Errorf("%w: %q: %w", ErrArtifact, name, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("forge: fetch artifact %q: %w", name, err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
 	if err != nil {
-		return nil, fmt.Errorf("forge: artifact %q is not a zip: %w", name, err)
+		return nil, fmt.Errorf("%w: %q is not a zip: %w", ErrArtifact, name, err)
+	}
+	if name == soleFileArtifact && len(zr.File) != 1 {
+		return nil, fmt.Errorf("%w: %q holds %d files, not %s alone", ErrArtifact, name, len(zr.File), file)
 	}
 	i = slices.IndexFunc(zr.File, func(f *zip.File) bool { return f.Name == file })
 	if i < 0 {
-		return nil, fmt.Errorf("forge: artifact %q holds no %s", name, file)
+		return nil, fmt.Errorf("%w: %q holds no %s", ErrArtifact, name, file)
 	}
 	rc, err := zr.File[i].Open()
 	if err != nil {
-		return nil, fmt.Errorf("forge: artifact %q: %w", name, err)
+		return nil, fmt.Errorf("%w: %q: %w", ErrArtifact, name, err)
 	}
 	defer func() { _ = rc.Close() }()
-	return httpx.ReadBody(rc, maxArtifactBytes)
+	b, err := httpx.ReadBody(rc, maxArtifactBytes)
+	if err != nil { // the zip is in memory: nothing here is worth a retry
+		return nil, fmt.Errorf("%w: %q: %w", ErrArtifact, name, err)
+	}
+	return b, nil
 }
 
 // maxJobLog bounds what FailedJobLog returns, the log's tail; maxJobLogStream bounds what it reads

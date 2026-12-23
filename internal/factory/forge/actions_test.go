@@ -5,6 +5,8 @@ package forge
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -94,6 +96,89 @@ func TestRunArtifactReadsTheFileFromStorage(t *testing.T) {
 	}
 	if _, err := r.g.RunArtifact(t.Context(), 7, "sarif", "x"); err == nil {
 		t.Error("an artifact the run does not hold is an error")
+	}
+}
+
+// A check run's ID is its job's: the job names the run, and the run the workflow file behind it.
+func TestJobRunNamesTheWorkflowFile(t *testing.T) {
+	r := actionsRig(t)
+	mux := r.gh.srv.Config.Handler.(*http.ServeMux)
+	mux.HandleFunc("GET /repos/Smana/demo/actions/jobs/9", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":9,"run_id":7,"name":"Rendered manifest proof"}`)
+	}))
+	mux.HandleFunc("GET /repos/Smana/demo/actions/runs/7", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":7,"event":"pull_request","path":".github/workflows/rendered-proof.yaml","conclusion":"success","head_repository":{"full_name":"Smana/demo"}}`)
+	}))
+	run, err := r.g.JobRun(t.Context(), 9)
+	if err != nil || run.ID != 7 || run.Path != ".github/workflows/rendered-proof.yaml" || run.Event != "pull_request" {
+		t.Fatalf("%+v %v", run, err)
+	}
+	if _, err := r.g.JobRun(t.Context(), 10); !errors.Is(err, ErrArtifact) {
+		t.Fatalf("a job GitHub no longer has: %v", err)
+	}
+	if _, err := r.g.RunArtifact(t.Context(), 7, "maku-proof", "proof.json"); !errors.Is(err, ErrArtifact) {
+		t.Fatalf("a run without the artifact: %v", err)
+	}
+}
+
+// A fork's pull request runs the workflow file as the fork wrote it: its report is nobody's proof.
+func TestJobRunRefusesARunOfAnotherRepository(t *testing.T) {
+	for name, head := range map[string]string{
+		"a fork":                         `,"head_repository":{"full_name":"mallory/demo"}`,
+		"a head repository GitHub drops": ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := actionsRig(t)
+			mux := r.gh.srv.Config.Handler.(*http.ServeMux)
+			mux.HandleFunc("GET /repos/Smana/demo/actions/jobs/9", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"id":9,"run_id":7}`)
+			}))
+			mux.HandleFunc("GET /repos/Smana/demo/actions/runs/7", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"id":7,"event":"pull_request","path":".github/workflows/rendered-proof.yaml"`+head+`}`)
+			}))
+			if run, err := r.g.JobRun(t.Context(), 9); !errors.Is(err, ErrArtifact) || run.Path != "" {
+				t.Fatalf("%+v %v", run, err)
+			}
+		})
+	}
+}
+
+// What a proof's artifact may hold: its one file, unexpired, within the bound once unpacked.
+func TestRunArtifactRefusesAProofItCannotTrust(t *testing.T) {
+	archive := func(files ...[2]string) []byte {
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		for _, f := range files {
+			w, _ := zw.Create(f[0])
+			_, _ = io.WriteString(w, f[1])
+		}
+		_ = zw.Close()
+		return b.Bytes()
+	}
+	for name, c := range map[string]struct {
+		zipped  []byte
+		expired bool
+	}{
+		"a second file":                {zipped: archive([2]string{"proof.json", "{}"}, [2]string{"other.json", "{}"})},
+		"the file twice":               {zipped: archive([2]string{"proof.json", "{}"}, [2]string{"proof.json", "{}"})},
+		"over the bound once unpacked": {zipped: archive([2]string{"proof.json", strings.Repeat("0", maxArtifactBytes+1)})},
+		"expired":                      {zipped: archive([2]string{"proof.json", "{}"}), expired: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := actionsRig(t)
+			mux := r.gh.srv.Config.Handler.(*http.ServeMux)
+			mux.HandleFunc("GET /repos/Smana/demo/actions/runs/8/artifacts", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"total_count":1,"artifacts":[{"id":81,"name":"maku-proof","expired":%t}]}`, c.expired)
+			}))
+			mux.HandleFunc("GET /repos/Smana/demo/actions/artifacts/81/zip", r.gh.authed(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", r.gh.srv.URL+"/storage/81.zip?sig=x")
+				w.WriteHeader(http.StatusFound)
+			}))
+			mux.HandleFunc("GET /storage/81.zip", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(c.zipped) })
+			if b, err := r.g.RunArtifact(t.Context(), 8, "maku-proof", "proof.json"); !errors.Is(err, ErrArtifact) || len(b) != 0 {
+				t.Fatalf("%d bytes, %v", len(b), err)
+			}
+		})
 	}
 }
 

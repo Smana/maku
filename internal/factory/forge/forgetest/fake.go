@@ -70,6 +70,7 @@ type Fake struct {
 	fileStats       []forge.FileStat
 	runs            []forge.WorkflowRun
 	artifacts       map[int64][]byte
+	jobRuns         map[int64]forge.WorkflowRun
 	mainFiles       map[string]string
 	diffErr         error
 	open            []forge.PRSummary
@@ -1072,9 +1073,27 @@ func (f *Fake) RunArtifact(_ context.Context, id int64, name, _ string) ([]byte,
 	defer f.mu.Unlock()
 	b, ok := f.artifacts[id]
 	if !ok {
-		return nil, fmt.Errorf("forgetest: run %d has no artifact %q", id, name)
+		return nil, fmt.Errorf("forgetest: run %d has no artifact %q: %w", id, name, forge.ErrArtifact)
 	}
 	return b, nil
+}
+
+// SetJobRuns sets the workflow run JobRun returns for each Actions job id.
+func (f *Fake) SetJobRuns(runs map[int64]forge.WorkflowRun) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jobRuns = maps.Clone(runs)
+}
+
+// JobRun implements the Merger's JobRun.
+func (f *Fake) JobRun(_ context.Context, id int64) (forge.WorkflowRun, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.jobRuns[id]
+	if !ok {
+		return forge.WorkflowRun{}, fmt.Errorf("forgetest: no job %d: %w", id, forge.ErrArtifact)
+	}
+	return r, nil
 }
 
 // FileAt implements the Merger's FileAt.

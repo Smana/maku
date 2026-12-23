@@ -437,6 +437,7 @@ type WorkflowRun struct {
 	Actor      string // the login that triggered it
 	Conclusion string // success | failure | cancelled | …
 	Created    time.Time
+	Path       string // the workflow's file, .github/workflows/x.yaml; JobRun alone reads it
 }
 
 // Revert is the pull request RevertPR opened.
@@ -654,6 +655,9 @@ type Merger interface {
 	// the detector's runs on main, their findings, and a finding's file there.
 	WorkflowRuns(ctx context.Context, workflow string) ([]WorkflowRun, error)
 	RunArtifact(ctx context.Context, runID int64, name, file string) ([]byte, error)
+	// JobRun is the workflow run an Actions job belongs to, its file included: a check run's ID is
+	// its job's (Check.ID), and its name alone says nothing about which workflow reported it.
+	JobRun(ctx context.Context, jobID int64) (WorkflowRun, error)
 	FileAt(ctx context.Context, path, ref string) (string, error)
 	// MergedSince, PullFiles and BlameAtParent are the monitor's follow-up reads: the pull
 	// requests merged since a time, one pull request's patches, and who last changed a file's
