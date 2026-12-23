@@ -34,7 +34,7 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
         next: "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens." };
     case "history_unread":
       return { code, says: `Maku cannot read who changed ${e?.unread?.length ? e.unread.map((n) => `#${n}`).join(", ") : "a pull request"}, or what it said when it merged: it may hide a wrong call.`,
-        next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge." };
+        next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`." };
     case "live_refused":
       return e?.refusal ? { code, says: `The factory would refuse it live: ${e.refusal}.` }
         : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };

@@ -359,6 +359,12 @@ def answer_audit(repo, p, records, src):
     return "agreed" if (p["head"]["sha"], change) in records[1:] else None
 
 
+def merged_by(repo, p):
+    """Who merged p, lower-cased, "" when GitHub names nobody."""
+    user = gh(f"repos/{repo}/pulls/{p['number']}")[0].get("merged_by")
+    return user["login"].lower() if user else ""
+
+
 def audit_of(repo, p, comments, src):
     """p's audit, once it ended: None, or its policy, records, answer, and whether a wrong call was taken back."""
     if not (p["merged_at"] or p["state"] == "closed"):
@@ -374,7 +380,10 @@ def audit_of(repo, p, comments, src):
     once = any(e["__typename"] == "LabeledEvent" and login(e["actor"]) in trusted(src) and ended and when(e["createdAt"]) >= when(ended)
                for e in events)
     return {"policy": policy, "records": records, "changed": result == "changed" and (stands or not once),
-            "agreed": result == "agreed", "by_merger": by_merger, "called": WRONG in labels(p)}
+            "agreed": result == "agreed", "by_merger": by_merger, # Maku's question is gone, and a record could change the answer (evidence.ShadowTally.audit).
+            "gone": bool(by_merger and p["merged_at"] and WRONG not in labels(p) and not (once and not stands)
+                         and not any(m["policy"] == policy for _, body, _ in comments for m in AUDITED.finditer(body))
+                         and merged_by(repo, p) in trusted(src))}
 
 
 def newest_records(bodies):
@@ -593,9 +602,9 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
         for policy in auto_merged(prs[n]) + [policy for body in by_number.get(n, []) for _, policy, kind, reason in RECORD.findall(body)
                                              if (kind, reason) in (*WOULD_MERGE, AUDIT_SAMPLE)]:
             row(policy)["wrong"] = None
-    # A question of Maku's that is gone may hide its answer. A close that is a wrong call counts without it.
+    # A question of Maku's that is gone may hide its answer.
     for a in audits.values():
-        if a["by_merger"] and not a["records"] and not a["changed"] and not a["called"]:
+        if a["gone"]:
             row(a["policy"])["wrong"] = None
     # Nor does a follow-up say it is one, when the removal of its label is unread (evidence.hidden).
     for n, p in prs.items():

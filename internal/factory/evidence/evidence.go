@@ -736,9 +736,9 @@ func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev
 	undone = undone && p.merged()
 	wrong := undone || p.labelled(LabelWrong)
 	if len(a.Records) == 0 {
-		// Somebody deleted Maku's question, or it cannot be read: it may hide the answer. A close that is
-		// a wrong call counts without it.
-		if a.ByMerger && !a.changed() && !wrong {
+		// Somebody deleted Maku's question: it may hide the answer of a merge that would be one. A wrong call,
+		// taken back or not, is said without it, and a question posted late is there all the same.
+		if a.ByMerger && a.Answerable && !wrong && !a.TakenBack && !asksAbout(p, a.Class, l) {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		return

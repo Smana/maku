@@ -868,7 +868,7 @@ A policy needs enough agreed decisions since its last wrong call, and one passed
 |---|---|
 | `below_minimum` | The policy has its minimum of agreed decisions, merged after its last wrong call: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
-| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. So does a comment of the factory that somebody else edited, when GitHub no longer has what the factory wrote |
+| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. So does a comment of the factory that somebody else edited, when GitHub no longer has what the factory wrote. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong` |
 | `Unchecked` | The policy has a correctness signal, or admits [prose only](#the-audit). No count and no exception clears it |
 
 A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
@@ -1011,7 +1011,8 @@ one it asked about: merging it counts as a wrong call.
 
 Taking the label `factory/audit:<policy>` off answers nothing. Editing one of Maku's comments changes no
 answer: Maku reads what it wrote itself. If GitHub no longer has what it wrote, a merge is no answer.
-Deleting Maku's question answers nothing either: the policy then [blocks promotion](#promotion-shadow-to-live) as `history_unread`.
+Deleting Maku's question answers nothing either: if the pull request is then merged, the policy
+[blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`.
 
 The [correctness-signals design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-26-merge-policy-correctness-signals-design.md)
 also describes sensitive kinds, and late fixes offered as candidates. The gate enforces neither yet.

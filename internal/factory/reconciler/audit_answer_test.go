@@ -717,3 +717,29 @@ func TestAnAuditsRecordIsFoundBehindManyComments(t *testing.T) {
 		})
 	}
 }
+
+// A label a maintainer put by hand asks while its last adder is one too, as askedUnder reads it.
+func TestAHandPutLabelAsksByItsLastAdder(t *testing.T) {
+	for name, c := range map[string]struct {
+		adders []string
+		asked  bool
+	}{
+		"a maintainer":                  {[]string{"Smana"}, true},
+		"then a stranger":               {[]string{"Smana", "mallory"}, false},
+		"a stranger, then a maintainer": {[]string{"mallory", "Smana"}, true},
+		"the merger, then a stranger":   {[]string{merger, "mallory"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := auditRig(t)
+			var evs []forge.LabelEvent
+			for i, by := range c.adders {
+				evs = append(evs, forge.LabelEvent{Actor: by, Label: AuditLabel("docs"), At: now.Add(time.Duration(i-5) * time.Hour)})
+			}
+			g.f.SetEvents(50, evs...)
+			rc := &g.r.Cfg.Current().Repositories[0]
+			if _, ok, err := g.r.askedAt(t.Context(), rc, 50, AuditLabel("docs")); err != nil || ok != c.asked {
+				t.Fatalf("%v %v", ok, err)
+			}
+		})
+	}
+}

@@ -204,8 +204,10 @@ type Audit struct {
 	At time.Time
 	// Records are what was asked, the first one the judged commit.
 	Records []AuditRecord
-	// ByMerger: Maku asked, so a record was posted, and its absence may hide the answer.
+	// ByMerger: Maku asked, so a record was posted.
 	ByMerger bool
+	// Answerable: merged by somebody whose merge answers, so a record could change what it says.
+	Answerable bool
 	// TakenBack: the merger or a maintainer called it wrong once it had ended, and the call no longer stands.
 	TakenBack bool
 }
@@ -237,6 +239,11 @@ func SettleAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanW
 		}
 	} else if end.By, a.At, err = src.ClosedBy(ctx, p.Number); err != nil {
 		return p, err
+	}
+	if end.Merged {
+		if a.Answerable, err = Trusted(ctx, rc, end.By, canWrite); err != nil {
+			return p, err
+		}
 	}
 	if a.Result, err = AnswerAudit(ctx, rc, canWrite, end); err != nil {
 		return p, err

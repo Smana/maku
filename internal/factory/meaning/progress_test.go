@@ -3,6 +3,7 @@
 package meaning_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -67,7 +68,7 @@ func TestBlocker(t *testing.T) {
 			t.Errorf("%s: %q, want %q", code, says, want)
 		}
 	}
-	if says, next := meaning.Blocker("history_unread", meaning.Counts{Unread: []int{9, 12}}, meaning.Rules{}); next == "" ||
+	if says, next := meaning.Blocker("history_unread", meaning.Counts{Unread: []int{9, 12}}, meaning.Rules{}); !strings.HasSuffix(next, "If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`.") ||
 		says != "Maku cannot read who changed #9, #12, or what it said when it merged: it may hide a wrong call." {
 		t.Errorf("%q %q", says, next)
 	}

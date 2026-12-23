@@ -175,7 +175,7 @@ type auditKey struct {
 }
 
 // askedAt is when the merger or a maintainer first put label, an audit's, on pull request n; false
-// when nobody trusted is known to have. The events come oldest first, so a history cut short still
+// when nobody trusted is known to have, and for a maintainer's whose last adder is not one (askedUnder). The events come oldest first, so a history cut short still
 // shows it.
 func (r *Reconciler) askedAt(ctx context.Context, rc *config.Repository, n int, label string) (time.Time, bool, error) {
 	key := auditKey{repo: rc.Name, label: label, n: n}
@@ -190,6 +190,11 @@ func (r *Reconciler) askedAt(ctx context.Context, rc *config.Repository, n int, 
 		ok, err := evidence.Trusted(ctx, rc, e.Actor, r.CanWrite)
 		if err != nil {
 			return time.Time{}, false, err
+		}
+		if ok && !forge.SameLogin(e.Actor, rc.Merge.MergerLogin) {
+			if ok, err = evidence.Trusted(ctx, rc, evs[len(evs)-1].Actor, r.CanWrite); err != nil || !ok {
+				return time.Time{}, false, err
+			}
 		}
 		if ok {
 			r.audits.Store(key, e.At)
