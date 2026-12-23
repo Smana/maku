@@ -1138,9 +1138,14 @@ func TestTheHandOffTextFollowsTheReason(t *testing.T) {
 					t.Errorf("on=%t adopted=%t %s: %q", on, adopted, reason, body)
 				}
 			}
-			// D20.6: changes_requested says approve the current head again, never bypass rules.
-			if body := g.r.handOff(g.r.Cfg.Current(), &tk, "changes_requested", adopted).Body; !strings.Contains(body, "approves the current head again") || strings.Contains(body, "bypass rules") {
-				t.Errorf("on=%t adopted=%t changes_requested: %q", on, adopted, body)
+			// D20.6: changes_requested says what an approval of the current head does, never bypass rules. It
+			// merges an agent's pull request with approveToMerge alone.
+			want := "if that merges nothing, a maintainer merges it by hand"
+			if on && !adopted {
+				want = "approves the current head again, and the merger merges it"
+			}
+			if body := g.r.handOff(g.r.Cfg.Current(), &tk, "changes_requested", adopted).Body; !strings.Contains(body, want) || strings.Contains(body, "the merger merges it") != (on && !adopted) || strings.Contains(body, "bypass rules") {
+				t.Errorf("on=%t adopted=%t changes_requested: %q, want %q", on, adopted, body, want)
 			}
 		}
 	}
