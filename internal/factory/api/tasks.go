@@ -515,7 +515,7 @@ func (s *Server) admitTask(ctx context.Context, cfg *config.Config, sp *config.S
 	if filer == nil {
 		return http.StatusCreated, body, nil
 	}
-	footer := fmt.Sprintf("\n\n---\nFiled by the agent factory, sponsored by @%s through %s. Its room: %s/r/%s (tailnet only).",
+	footer := fmt.Sprintf("\n\n---\nFiled by the agent factory, sponsored by @%s through %s. Its room: %s/r/%s (sign-in required).",
 		login, sp.Principal(), strings.TrimSuffix(cfg.RoomsURL, "/"), name)
 	// Past the Task, a client that hangs up must not orphan the issue: filing and linking outlive ctx.
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

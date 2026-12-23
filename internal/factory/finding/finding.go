@@ -56,7 +56,7 @@ func Text(title, verdict string, confidence float64, resourceRef, alert, severit
 func StubIssue(alert, resourceRef, severity, verdict string, confidence float64, task, roomsURL string) (title, body string) {
 	a, ref, sev := LabelSafe(alert), LabelSafe(resourceRef), LabelSafe(severity)
 	body = fmt.Sprintf("RunLore reported **%s** on `%s` (alert `%s`, verdict `%s`, confidence %.2f).\n\n"+
-		"Agent factory task `%s` investigates it. The finding and the work stay in its room: %s/r/%s (tailnet only).\n\n"+
+		"Agent factory task `%s` investigates it. The finding and the work stay in its room: %s/r/%s (sign-in required).\n\n"+
 		"Apply `factory/stop` to stop it.", sev, ref, a, verdict, confidence,
 		task, strings.TrimSuffix(roomsURL, "/"), task)
 	return fmt.Sprintf("RunLore: %s on %s", a, ref), body
