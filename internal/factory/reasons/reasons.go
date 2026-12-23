@@ -53,7 +53,7 @@ var table = map[string]Words{
 	"ci_cancelled":                {Short: "a check was cancelled", Long: "a required check was cancelled and re-running it did not settle it", Next: "re-run the cancelled check on the pull request in GitHub"},
 	"ci_pending":                  {Short: "CI is running", Long: "CI has not finished", Next: "nothing to do: the task goes on when CI finishes"},
 	"ci_red":                      {Short: "CI is red", Long: "CI stayed red after the fix runs", Next: "read the failing check on the pull request; if the request was wrong, fix the issue, then a maintainer comments `/factory retry`"},
-	"ci_wait_expired":             {Short: "CI took too long", Long: "a check it waits on never reported within merge.awaitingCIFor", Next: ""},
+	"ci_wait_expired":             {Short: "CI took too long", Long: "a check it waits on never reported in time: within merge.awaitingCIFor, or 30 minutes for a policy in shadow", Next: ""},
 	"class_mismatch":              {Short: "does not match the policy's diff shape", Long: "the diff is not the class the triage predicted", Next: ""},
 	"class_paused":                {Short: "auto-merge of this class is paused afte…", Long: "auto-merge of this class is paused after a revert, a follow-up fix or a regression in its recent merges", Next: ""},
 	"class_unarmed":               {Short: "a maintainer merges this policy", Long: "the factory does not merge this class: a maintainer reviews and merges it", Next: ""},

@@ -36,7 +36,7 @@ export const REASONS: Record<string, { short: string; long: string; next: string
   "ci_cancelled": { short: "a check was cancelled", long: "a required check was cancelled and re-running it did not settle it", next: "re-run the cancelled check on the pull request in GitHub" },
   "ci_pending": { short: "CI is running", long: "CI has not finished", next: "nothing to do: the task goes on when CI finishes" },
   "ci_red": { short: "CI is red", long: "CI stayed red after the fix runs", next: "read the failing check on the pull request; if the request was wrong, fix the issue, then a maintainer comments `/factory retry`" },
-  "ci_wait_expired": { short: "CI took too long", long: "a check it waits on never reported within merge.awaitingCIFor", next: "a maintainer reviews the task and chooses the next step" },
+  "ci_wait_expired": { short: "CI took too long", long: "a check it waits on never reported in time: within merge.awaitingCIFor, or 30 minutes for a policy in shadow", next: "a maintainer reviews the task and chooses the next step" },
   "class_mismatch": { short: "does not match the policy's diff shape", long: "the diff is not the class the triage predicted", next: "a maintainer reviews the task and chooses the next step" },
   "class_paused": { short: "auto-merge of this class is paused afte…", long: "auto-merge of this class is paused after a revert, a follow-up fix or a regression in its recent merges", next: "a maintainer reviews the task and chooses the next step" },
   "class_unarmed": { short: "a maintainer merges this policy", long: "the factory does not merge this class: a maintainer reviews and merges it", next: "a maintainer reviews the task and chooses the next step" },

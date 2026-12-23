@@ -139,8 +139,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	if err != nil {
 		return err
 	}
+	shadowWaited := r.shadowWaited(cfg, t, checks)
 	in := ArmInputs{PR: pr, Checks: checks, Task: t, Cfg: cfg, ArmedToday: today, ClassArmedToday: classToday, Paused: paused,
-		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository), ShadowWaitOver: r.shadowWaitOver(cfg, t, checks)}
+		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository), ShadowWaitOver: shadowWaited >= shadowWaitMax}
 	byDiff := !selectsOne(r.repo(cfg, t).Classes, t)
 	if byDiff { // MR1: every candidate's breaker and day, so the strictest that holds is capped on its own
 		in.PausedByClass, in.ArmedByClass, err = r.candidateCounts(ctx, cfg, r.repo(cfg, t), policy, t)
@@ -349,7 +350,14 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
 			t.Status.PullRequest.HeadSHA = pr.HeadSHA
 			waited := r.Now().Sub(t.Status.PhaseSince.Time) // before to: it restarts PhaseSince
-			ev := narrate.ChecksNeverReported(t, waited, unreported(in, judged))
+			if shadowOver {
+				waited = shadowWaited
+			}
+			var missing []string
+			if d.Reason != reasonPolicyUnavailable { // no policy was read, so none waits on a check
+				missing = unreported(in, judged)
+			}
+			ev := narrate.WaitExpired(t, waited, missing, d.Reason)
 			r.to(t, v1alpha1.PhaseAwaitingHuman, "ci_wait_expired")
 			narrateOn(t, pr.Number, ev)
 			return nil

@@ -171,22 +171,24 @@ func greenAt(c forge.Checks, required []string) time.Time {
 	return last
 }
 
-// shadowWaitOver is whether shadowWaitMax has passed since t's required checks went green, or since t
-// began to wait when that moment is unknown. No policy is judged before they are green.
-func (r *Reconciler) shadowWaitOver(cfg *config.Config, t *v1alpha1.Task, c forge.Checks) bool {
+// shadowWaited is how long a shadow policy's check has held t, against shadowWaitMax: since the required
+// checks went green, or since t began to wait when GitHub did not say when one of them did, which may end
+// the wait early, with a maintainer and no evidence. No policy is judged before they are green.
+func (r *Reconciler) shadowWaited(cfg *config.Config, t *v1alpha1.Task, c forge.Checks) time.Duration {
 	since := greenAt(c, requiredFor(r.repo(cfg, t), t))
 	if since.IsZero() {
 		if t.Status.PhaseSince == nil {
-			return false
+			return 0
 		}
 		since = t.Status.PhaseSince.Time
 	}
-	return r.Now().Sub(since) >= shadowWaitMax
+	return r.Now().Sub(since)
 }
 
 // unreported are the checks not reported as completed, which a wait verdict still waits on (a
 // PENDING one counts: it has not finished): the required checks not yet SUCCESS,
-// then the class's holdouts with no run of the name that succeeded, in config order, each once.
+// then the class's holdouts with no run of the name, or with one that has not succeeded, in config
+// order, each once.
 func unreported(in ArmInputs, cl config.Class) []string {
 	var out []string
 	add := func(n string) {
@@ -216,8 +218,9 @@ func unreported(in ArmInputs, cl config.Class) []string {
 		}
 	}
 	for _, n := range cl.HoldoutChecks {
-		ok := slices.ContainsFunc(in.Checks.Runs, func(c forge.Check) bool { return c.Name == n && c.State == "SUCCESS" && c.Conclusion == "SUCCESS" })
-		if !ok {
+		named := func(c forge.Check) bool { return c.Name == n }
+		open := func(c forge.Check) bool { return named(c) && (c.State != "SUCCESS" || c.Conclusion != "SUCCESS") }
+		if !slices.ContainsFunc(in.Checks.Runs, named) || slices.ContainsFunc(in.Checks.Runs, open) {
 			add(n)
 		}
 	}

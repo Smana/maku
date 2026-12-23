@@ -8,6 +8,9 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/narrate"
 )
 
 // #182: a wait verdict past merge.awaitingCIFor hands the task to a human, naming what never
@@ -147,6 +150,80 @@ func TestAnExpiredShadowWaitNamesItsCheck(t *testing.T) {
 			}
 			if got := g.f.Comments(12); !contains(got, "waited 30m0s for checks that had not reported as completed: Never reported. ") {
 				t.Fatalf("the hand-off names the policy's check: %q", got)
+			}
+		})
+	}
+}
+
+// oneClassRig is a task decided on its one class, cl, under a 24 h bound: it has findings.
+func oneClassRig(t *testing.T, cl config.Class) *rig {
+	t.Helper()
+	g := reviewedRig(t, map[string]config.Class{"docs": cl}, false)
+	g.r.Cfg.Current().Repositories[0].Merge.AwaitingCIFor = &config.Duration{Duration: 24 * time.Hour}
+	g.patch(t, func(tk *v1alpha1.Task) {
+		tk.Spec.PredictedClass, tk.Spec.Findings = "docs", []v1alpha1.Finding{{File: testFile, URL: "gone.md"}}
+	})
+	return g
+}
+
+// A holdout with a green run and one still going has not reported, live or shadow: the hand-off names it.
+func TestAnExpiredWaitNamesAHoldoutStillRunning(t *testing.T) {
+	for name, live := range map[string]bool{"live": true, "shadow": false} {
+		t.Run(name, func(t *testing.T) {
+			g := oneClassRig(t, config.Class{Live: live, Shadow: !live, AllowedFiles: []string{`^.+\.md$`}, HoldoutChecks: []string{"H"}})
+			g.setPhaseSince(t, "3buqdlot", now.Add(-24*time.Hour))
+			checks := green("SUCCESS")
+			checks.Runs = append(checks.Runs, forge.Check{Name: "H", State: "SUCCESS", App: forge.ActionsApp, Conclusion: "SUCCESS"},
+				forge.Check{Name: "H", State: "PENDING", App: forge.ActionsApp})
+			g.f.SetChecks(12, checks)
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if got := g.f.Comments(12); tk.Status.Reason != "ci_wait_expired" || !contains(got, "waited 24h0m0s for checks that had not reported as completed: H. ") {
+				t.Fatalf("%s %s: %q", tk.Status.Phase, tk.Status.Reason, got)
+			}
+		})
+	}
+}
+
+// A shadow policy's limit runs from green, and so does the time the hand-off says it waited.
+func TestAnExpiredShadowWaitSaysHowLongSinceGreen(t *testing.T) {
+	g := oneClassRig(t, config.Class{Shadow: true, AllowedFiles: []string{`^.+\.md$`}, HoldoutChecks: []string{"H"}})
+	g.greenSince(31 * time.Minute)
+	g.setPhaseSince(t, "3buqdlot", now.Add(-time.Minute))
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if got := g.f.Comments(12); tk.Status.Reason != "ci_wait_expired" || !contains(got, "waited 31m0s for checks") {
+		t.Fatalf("%s %s: %q", tk.Status.Phase, tk.Status.Reason, got)
+	}
+}
+
+// A wait that is not on a check says what it was on, never an empty list of checks.
+func TestAnExpiredWaitOnNoCheckSaysWhy(t *testing.T) {
+	for name, c := range map[string]struct {
+		task  string
+		pr    int
+		bound time.Duration
+		rig   func(*testing.T) *rig
+		want  string
+	}{
+		"the policy file unreadable": {"3buqdlot", 12, 24 * time.Hour, func(t *testing.T) *rig {
+			docs := mergepolicy.Resolved{Class: config.Class{Live: true, HoldoutChecks: []string{"H"}}}
+			g := cutOverRig(t, snapshotOf(map[string]mergepolicy.Resolved{"docs-links": docs}), mergepolicy.ErrStale)
+			g.f.SetChecks(12, green("SUCCESS"))
+			return g
+		}, "waited 24h0m0s: the repository's merge policy file could not be read. Nothing was merged"},
+		"a push GitHub has not recorded": {adoptTask, 30, 5 * time.Minute, func(t *testing.T) *rig {
+			g := adoptRig(t)
+			g.editPR(func(pr *forge.PR) { pr.HeadCommittedAt = now })
+			g.f.SetActivity("renovate/kyverno-3.x")
+			return g
+		}, "waited 5m0s: " + narrate.Reason("push_unrecorded") + ". Nothing was merged"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := c.rig(t)
+			g.r.Cfg.Current().Repositories[0].Merge.AwaitingCIFor = &config.Duration{Duration: c.bound}
+			g.setPhaseSince(t, c.task, now.Add(-c.bound))
+			tk := g.reconcile(t, c.task, 1)
+			if got := g.f.Comments(c.pr); tk.Status.Reason != "ci_wait_expired" || !contains(got, c.want) {
+				t.Fatalf("%s %s: %q, want %q", tk.Status.Phase, tk.Status.Reason, got, c.want)
 			}
 		})
 	}

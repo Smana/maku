@@ -886,17 +886,24 @@ func ApprovalShown(t *v1alpha1.Task, review int64, login, commit, stale string) 
 	return Event{Key: key, Class: ClassNeedsYou, Body: body}
 }
 
-// ChecksNeverReported says the wait in AwaitingCI outlasted merge.awaitingCIFor (#182), naming
-// the checks that have not reported as completed; waited is the caller's measure, on its own
-// clock. Nothing was merged.
-func ChecksNeverReported(t *v1alpha1.Task, waited time.Duration, missing []string) Event {
+// WaitExpired says the wait in AwaitingCI outlasted its bound (#182), naming the checks that have not
+// reported as completed, or what the wait was on, reason, when it was on no check; waited is the
+// caller's measure, on its own clock. Nothing was merged.
+func WaitExpired(t *v1alpha1.Task, waited time.Duration, missing []string, reason string) Event {
 	var head string
 	if pr := t.Status.PullRequest; pr != nil {
 		head = pr.HeadSHA
 	}
-	waited = waited.Round(time.Minute)
-	return Event{Key: "ci-wait-expired-" + head, Class: ClassNeedsYou, Body: fmt.Sprintf("Agent factory task `%s` waited %s for checks that had not reported as completed: %s. "+
-		"Nothing was merged; a maintainer decides.", t.Name, waited, strings.Join(missing, ", "))}
+	on := " for checks that had not reported as completed: " + strings.Join(missing, ", ")
+	switch {
+	case len(missing) > 0:
+	case reason == "policy_unavailable":
+		on = ": the repository's merge policy file could not be read"
+	default:
+		on = ": " + Reason(reason)
+	}
+	return Event{Key: "ci-wait-expired-" + head, Class: ClassNeedsYou, Body: fmt.Sprintf("Agent factory task `%s` waited %s%s. "+
+		"Nothing was merged; a maintainer decides.", t.Name, waited.Round(time.Minute), on)}
 }
 
 // BackToGate says a transient hand-off returned to the merge gate (N1), and why. n is the task's
