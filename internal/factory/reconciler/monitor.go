@@ -638,13 +638,13 @@ func (r *Reconciler) followUpsIn(ctx context.Context, cfg *config.Config, t *v1a
 	var mine map[string]bool // m's paths, read once, lazily
 	for _, p := range merged {
 		if p.Number == ref.Number || !p.MergedAt.After(m.Since.Time) || p.MergedAt.After(end) ||
-			slices.Contains(m.FollowUps, p.Number) || slices.Contains(p.Labels, RevertOfLabel(ref.Number)) {
+			slices.Contains(m.FollowUps, p.Number) || config.HasLabel(p.Labels, RevertOfLabel(ref.Number)) {
 			continue
 		}
 		if cl.Adopted() && slices.ContainsFunc(cl.Author.Adopt.Logins, func(l string) bool { return forge.SameLogin(p.Author, l) }) {
 			continue // R35, M3: the lane's own next bump is not a follow-up of the merge it follows
 		}
-		found := slices.Contains(p.Labels, FollowUpOfLabel(ref.Number))
+		found := config.HasLabel(p.Labels, FollowUpOfLabel(ref.Number))
 		if !found {
 			if mine == nil {
 				fs, err := r.pullFiles(ctx, t, ref.Number, m.Since.Time)

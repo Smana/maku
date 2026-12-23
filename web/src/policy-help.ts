@@ -16,7 +16,7 @@ export const FIELD_HELP: Record<string, string> = {
   proof: "The repository renders its manifests before and after the change. The workflow must run on `pull_request`, from the file named, on the pull request's own branch. The pull request must leave that file alone. Every run of the check on the commit must pass. Runs from a fork do not count. Breaking one of these rules is `proof_red`. A missing, expired or unreadable report is `proof_unreadable`. A report that shows more than allowed waits for a maintainer (`proof_fields`). So does one that cannot see everything (`proof_unseen`). This form cannot remove `proof`. To use another diff shape, remove it in the YAML.",
   holdoutChecks: "Each must report success from GitHub Actions on this exact commit. Skipped counts as failed (`holdout_red`). A check says something still works, not that the change is right.",
   requiresApproval: "A matching file asks a maintainer even when the policy is live (`approval_required`).",
-  requires: "Tasks touching these files run these stages. A plan and tests together are what let Maku check the meaning of a configuration change.",
+  requires: "Tasks touching these files run these stages. A plan and tests together are what let Maku check the meaning of a configuration change. An adopted pull request runs neither: add a shape.",
   evidence: "How many decisions a maintainer must agree with before promotion: 5 when a shape or an oracle checks the meaning, else 20.",
   monitor: "What Maku watches after a merge, and for how long. Silence here is quiet, not right.",
   oracle: "A scheduled workflow names the defects. The pull request must fix exactly those (`oracle_unrequested`, `oracle_finding_open`).",

@@ -3,6 +3,7 @@
 package config
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -405,6 +406,21 @@ func (c Class) Bounded(name string) bool {
 	return len(c.AllowedFiles) > 0 || c.DiffShape != "" || BuiltInShape(name) != ""
 }
 
+// MaxLiveName is the longest name of a live policy: GitHub's labels hold 50 characters, and the
+// factory/auto-merged: that counts its merges takes 20.
+const MaxLiveName = 30
+
+// LiveNameRefusal is why a policy called name cannot be live, "" when it can. In shadow it merges
+// nothing, and may keep a longer name.
+func LiveNameRefusal(name string) string {
+	n := utf8.RuneCountInString(name)
+	if n <= MaxLiveName {
+		return ""
+	}
+	return fmt.Sprintf("class %s: the name is %d characters, and a live policy's is at most %d characters: GitHub refuses the longer label that would count its merges; rename it",
+		name, n, MaxLiveName)
+}
+
 // ValidateClass reports one class's problems, for a class read from outside this config.
 func ValidateClass(name string, cl Class, bad func(string, ...any)) { validateClass(name, cl, bad) }
 
@@ -415,6 +431,9 @@ func validateClass(name string, cl Class, bad func(string, ...any)) {
 	}
 	if n := utf8.RuneCountInString(cl.Description); n > 280 {
 		bad("class %s: description is %d characters, at most 280", name, n)
+	}
+	if why := LiveNameRefusal(name); cl.Live && why != "" {
+		bad("%s", why)
 	}
 	if cl.Live && cl.Shadow {
 		bad("class %s: live and shadow never together (R32)", name)

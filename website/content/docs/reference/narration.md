@@ -191,10 +191,12 @@ An approval counts only once the head has stopped moving. GitHub must have recor
 | `foreign_trailer` | The head commit's `Agent-Run` trailer names another task's run |
 | `human_commit_in_pr` | It holds a commit no run of the task pushed, so the factory neither fixes nor merges on top of it |
 | `closes_parent` | A part's pull request body closes its parent issue; the parent closes with its last part, so edit the body and merge it yourself |
-| `class_paused` | The class's breaker tripped: reverts, and with `maxFollowUps` set follow-up fixes and regressions, among its newest merges |
+| `class_paused` | The class's breaker tripped: reverts, and with `maxFollowUps` set follow-up fixes, regressions and [wrong calls]({{< relref "/docs/reference/merge-policies.md#wrong-call" >}}), among its newest merges. A wrong call also counts without it on an audited policy |
 | `ledger_truncated` | A merge-ledger read filled its page of 100 and its oldest pull request is still inside the breaker window or today, so the ledger may under-count; or more than 500 pull requests that look like a revert merged in the last 180 days (longer when a policy's breaker window reaches further back), or one of them has more than 50 labels. Nothing arms. A maintainer decides |
 | `ci_wait_expired` | The pull request waited `merge.awaitingCIFor` in `AwaitingCI` and a required check, or a check of the policy that would decide, never reported. On a task decided on its one class, a shadow class waits 30 minutes for its own check. A release-age status posted as pending waits longer, up to 7 days or the bound if that is larger. The message names the checks, or says what else it waited for, such as a policy file that could not be read. A maintainer decides |
 | `auto_merge_cap` | `merge.maxPerDay` is reached |
+| `audit_sample` | Its live prose policy would have merged it and [asks a maintainer]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) about one merge in five. Next step: merge it unchanged if you agree; a change or a close records a wrong call |
+| `audit_pending` | Its policy waits for the answer on an earlier pull request it asked about. Next step: answer the open pull request labelled `factory/audit:<policy>`, or merge this one yourself. With `merge.approveToMerge`, it can return to the gate [after the answer]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) |
 | `held` | The pull request carries `factory/hold`. Removing the label returns it to the gate |
 | `not_owned` | The repository's `.github/maku.yaml` does not name this factory ([the fence]({{< relref "/docs/reference/config.md#the-ownership-fence" >}})) |
 | `shadow_would_arm` | Every check holds and the class is in shadow. Next step: merge or close it |

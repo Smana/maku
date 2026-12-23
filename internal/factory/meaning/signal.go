@@ -8,8 +8,6 @@ package meaning
 
 import (
 	"cmp"
-	"slices"
-	"strings"
 
 	"github.com/Smana/maku/internal/factory/config"
 )
@@ -46,30 +44,26 @@ func Of(name string, cl config.Class) Signal {
 	case "semver-minor":
 		return SemverMinor
 	}
-	if slices.Contains(cl.Requires, "plan") && slices.Contains(cl.Requires, "tests") {
+	if cl.Contracted() {
 		return Contract
 	}
 	return None
 }
 
-// proseSuffixes is the closed list of CS2: a pattern ending in one of them admits prose only.
-var proseSuffixes = []string{`\.md$`, `\.mdx$`, `\.mdx?$`, `\.rst$`, `\.txt$`, `\.adoc$`}
+// Prose reports whether every file the class admits is prose (config.Class.Prose).
+func Prose(cl config.Class) bool { return cl.Prose() }
 
-func allProse(patterns []string) bool {
-	if len(patterns) == 0 {
-		return false
-	}
-	for _, p := range patterns {
-		if !slices.ContainsFunc(proseSuffixes, func(s string) bool { return strings.HasSuffix(p, s) }) {
-			return false
-		}
-	}
-	return true
+// ProsePath reports whether one changed path is prose (config.ProsePath).
+func ProsePath(p string) bool { return config.ProsePath(p) }
+
+// Unchecked reports whether nothing judges what policy name's changes mean: Of is None, the
+// factory's own reverts aside (config.Unchecked).
+func Unchecked(name string, cl config.Class) bool { return config.Unchecked(name, cl) }
+
+// Serve is the class a resolved binding is served as (config.Serve).
+func Serve(name string, cl config.Class) (config.Class, *config.BindingRefusal) {
+	return config.Serve(name, cl)
 }
-
-// Prose reports whether every file the class admits is prose: a changed path must match both
-// AllowedFiles and a binding's NarrowedFiles, so either list being all prose is enough.
-func Prose(cl config.Class) bool { return allProse(cl.AllowedFiles) || allProse(cl.NarrowedFiles) }
 
 // Record is the decision record's signal= value for a decision that held: "<signal>:ok", or "none"
 // when nothing judged the meaning. A contract policy's decision is contract:ok only when the task

@@ -863,7 +863,7 @@ func holdLabelled(in ArmInputs) (ArmDecision, bool) {
 	if in.PR.LabelsTruncated {
 		return ArmDecision{Verdict: "human", Reason: "labels_truncated"}, true
 	}
-	if slices.Contains(in.PR.Labels, LabelHold) {
+	if config.HasLabel(in.PR.Labels, LabelHold) {
 		return ArmDecision{Verdict: "human", Reason: "held"}, true
 	}
 	return ArmDecision{}, false

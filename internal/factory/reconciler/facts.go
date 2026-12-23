@@ -334,7 +334,7 @@ func (r *Reconciler) factsFor(cfg *config.Config, t *v1alpha1.Task) envelope.Tas
 func (r *Reconciler) factsForCtx(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) envelope.TaskFacts {
 	f := factsOf(t)
 	f.Plan = r.planOf(cfg, t)
-	f.MergeByApproval = t.Status.Phase == v1alpha1.PhaseAwaitingHuman && r.approvalMerges(cfg, t, t.Status.Reason)
+	f.MergeByApproval = t.Status.Phase == v1alpha1.PhaseAwaitingHuman && r.approvalMerges(cfg, t, t.Status.Reason) && !r.auditMoved(cfg, t)
 	f.SpendFinal = r.spendIsFinal(cfg, t)
 	f.Policy = policyOf(cfg, r.repo(cfg, t), t)
 	f.RetryHeld = RetryHeld(cfg, t)

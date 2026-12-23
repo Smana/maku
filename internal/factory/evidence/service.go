@@ -39,6 +39,7 @@ type Source interface {
 	BodyVersions(ctx context.Context, number int) ([]BodyVersion, error)
 	// CommentVersions are the texts of a comment, by its GraphQL id.
 	CommentVersions(ctx context.Context, node string) ([]BodyVersion, error)
+	AuditSource
 	FenceFile(ctx context.Context) (path string, body []byte, found bool, err error)
 	DefaultBranch(ctx context.Context) (string, error)
 }
@@ -85,7 +86,7 @@ type ClassReport struct {
 	// Evidence is nil while it is being read: the class was never read, or was added since.
 	Evidence *Evidence `json:"evidence,omitempty"`
 	Proposal *Proposal `json:"proposal,omitempty"`
-	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy, relaxed,
+	// Unproposed says why a class has no proposal: not_shadow, unchecked, not_in_repository_policy, relaxed,
 	// lift_refused, unsupported_line_break.
 	Unproposed string `json:"unproposed,omitempty"`
 	// Meaning is the sentence of the class as this repository serves it: what it merges, what
@@ -645,7 +646,8 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	if err := SettleReverts(ctx, rc, reverts, src.BodyVersions, s.CanWrite); err != nil {
 		return head{}, nil, fmt.Errorf("evidence: who changed a revert: %w", err)
 	}
-	src = settled{Source: src, rc: rc, canWrite: s.CanWrite, factory: cfg.FactoryLogin}
+	// Every policy that lists a pull request settles it again: its change is read once.
+	src = settled{Source: &changesOnce{Source: src}, rc: rc, canWrite: s.CanWrite, factory: cfg.FactoryLogin, now: s.Now()}
 	drilled := RepoDrilled(reverts, rc.Name)
 	l := Logins{Factory: cfg.FactoryLogin, Merger: rc.Merge.MergerLogin, Maintainers: append([]string{}, rc.Maintainers...)}
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)
@@ -739,15 +741,24 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 		cr.Unproposed = "unsupported_line_break"
 	}
 	for _, c := range s.classes(cfg, rc, file) {
-		cr := ClassReport{Class: c.name, Source: c.source, Mode: c.mode, Meaning: meaning.OfRepository(rc, c.name)}
+		cr := ClassReport{Class: c.name, Source: c.source, Mode: c.mode, Meaning: meaning.OfRepository(rc, c.name, meaning.RulesOf(cfg))}
 		if e, ok := classes[c.name]; ok {
 			cr.Evidence = &e
 		}
 		_, relaxed := demoted[c.name]
-		if relaxed {
+		// Written live and held in shadow for want of a signal (CS2): no lift and no promotion
+		// changes that, so it says so instead of offering one.
+		held := c.written == string(mergepolicy.ModeLive) && c.mode == string(mergepolicy.ModeShadow) &&
+			config.Unchecked(c.name, c.resolved) && !c.resolved.Prose()
+		switch {
+		case held:
+			relaxed, cr.Reason = false, config.ReasonUnchecked
+		case relaxed:
 			cr.Reason = "relaxed"
 		}
 		switch {
+		case held:
+			cr.Unproposed = "unchecked"
 		case c.manifest && c.mode == string(mergepolicy.ModeShadow):
 			// B5, central authority: the binding's mode, in the Repository manifest a GitOps pull
 			// request changes.
@@ -785,9 +796,14 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			}
 			cr.Proposal = &Proposal{Path: h.path, Line: line, File: string(out)}
 		}
-		// A binding is resolved again as live before anyone is asked to merge that mode.
-		if cr.Proposal != nil && cr.Evidence != nil && c.served {
-			if why := mergepolicy.LiveRefusal(cfg, rc, c.name, c.resolved); why != "" {
+		// A binding is resolved again as live before anyone is asked to merge that mode; one of the
+		// repository's own file is not, but its name is held to the same limit.
+		if cr.Proposal != nil && cr.Evidence != nil {
+			why := config.LiveNameRefusal(c.name)
+			if why == "" && c.served {
+				why = mergepolicy.LiveRefusal(cfg, rc, c.name, c.resolved)
+			}
+			if why != "" {
 				cr.Evidence.Refusal, cr.Evidence.Eligible = why, false
 				cr.Evidence.Blockers = append(slices.Clip(cr.Evidence.Blockers), BlockLiveRefused)
 			}
@@ -948,7 +964,8 @@ func (s *Service) Policies(ctx context.Context) []PolicyReport {
 
 // Policy is the served MergePolicy name (B16), ErrUnknownPolicy when the factory serves none.
 func (s *Service) Policy(ctx context.Context, name string) (PolicyReport, error) {
-	p, ok := s.Cfg.Current().Policies[name]
+	cfg := s.Cfg.Current()
+	p, ok := cfg.Policies[name]
 	if !ok {
 		return PolicyReport{}, ErrUnknownPolicy
 	}
@@ -957,7 +974,7 @@ func (s *Service) Policy(ctx context.Context, name string) (PolicyReport, error)
 		return PolicyReport{}, fmt.Errorf("evidence: policy manifest: %w", err)
 	}
 	r := PolicyReport{Name: name, Generation: p.Generation, Spec: *p.Spec.DeepCopy(), Manifest: string(m), ManifestPath: "mergepolicy-" + name + ".yaml",
-		Meaning: meaning.OfPolicy(name, p.Spec)}
+		Meaning: meaning.OfPolicy(name, p.Spec, meaning.RulesOf(cfg))}
 	if s.PolicyStatus != nil {
 		if st, ok := s.PolicyStatus(ctx, name); ok {
 			r.Status = st.Status
@@ -1006,7 +1023,7 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 	authoritative := cfg.RepositoryAuthoritative(rc)
 	if !authoritative && rc.Bindings != nil {
 		for _, b := range slices.SortedFunc(slices.Values(rc.Bindings), func(a, b config.Binding) int { return cmp.Compare(a.Name, b.Name) }) {
-			c := class{name: b.Name, source: sourceCentral, mode: served(b), authors: agents, window: DefaultWindow, manifest: true,
+			c := class{name: b.Name, source: sourceCentral, mode: served(b), written: b.Mode, authors: agents, window: DefaultWindow, manifest: true,
 				minimum: config.DefaultMinPromotionEvidence}
 			policy(&c)
 			out = append(out, c)
@@ -1031,6 +1048,9 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 	for _, name := range slices.Sorted(maps.Keys(rc.Classes)) {
 		cl := rc.Classes[name]
 		c := class{name: name, source: source, mode: classMode(cl), authors: agents, window: DefaultWindow, resolved: cl, served: true, minimum: cl.MinClean(name)}
+		if slices.Contains(rc.Unchecked, name) {
+			c.written = string(mergepolicy.ModeLive)
+		}
 		if cl.Adopted() {
 			c.authors = adopters(cl.Author.Adopt.Logins)
 		}
@@ -1166,6 +1186,19 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 		}
 		judged = append(append(judged, prs...), unmerged[a]...)
 	}
+	if config.Unchecked(c.name, c.resolved) && c.resolved.Prose() {
+		// CS4: an audit whose record somebody deleted is found by its label alone.
+		label := fmt.Sprintf(`label:"factory/audit:%s" `, c.name)
+		merged, err := recordsSince(ctx, src.MergedRecords, func(at string) string { return label + "merged:" + at }, since, now)
+		if err != nil {
+			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+		closed, err := recordsSince(ctx, src.UnmergedRecords, func(at string) string { return label + "updated:" + at }, since, now)
+		if err != nil {
+			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+		}
+		judged = append(append(judged, merged...), closed...)
+	}
 	var merges []PR
 	for _, label := range []string{labelMerged, labelAutoMerged} {
 		prs, err := recordsSince(ctx, src.MergedRecords, func(merged string) string { return fmt.Sprintf(`label:"%s%s" merged:%s`, label, c.name, merged) }, since, now)
@@ -1224,7 +1257,12 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 	if !c.served { // its adopted logins are unknown, so a bot's unjudged merge could be handed over
 		out.Silent = nil
 	}
-	return Evaluate(sh, out, reverts, repo, c.minimum, drilled, now), nil
+	e := Evaluate(sh, out, reverts, repo, c.minimum, drilled, now)
+	// CS2: a policy nothing checks, and not prose, would be served in shadow however it is written.
+	if config.Unchecked(c.name, c.resolved) && !c.resolved.Prose() {
+		e.Blockers, e.Eligible = append(e.Blockers, config.ReasonUnchecked), false
+	}
+	return e, nil
 }
 
 // hidden are the pull requests whose unread label changes or comments may hide a wrong call of class's merge p: p
@@ -1294,4 +1332,15 @@ func liftCause(err error) string {
 		return "invalid_policy"
 	}
 	return "other"
+}
+
+// changesOnce is a Source that reads each pull request's change once: one read of the evidence.
+type changesOnce struct {
+	Source
+	read sync.Map // by number: func() (string, error)
+}
+
+func (s *changesOnce) Change(ctx context.Context, n int) (string, error) {
+	f, _ := s.read.LoadOrStore(n, sync.OnceValues(func() (string, error) { return s.Source.Change(ctx, n) }))
+	return f.(func() (string, error))()
 }

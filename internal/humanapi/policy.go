@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/policyview"
 	promotepkg "github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/runrequest"
@@ -40,6 +41,7 @@ type PolicyGateway interface {
 	PolicyPromote(ctx context.Context, accessToken, repository, class string, minimum int) (promotepkg.Result, error)
 	PolicyPromotionStatus(ctx context.Context, accessToken, repository, class string, number int) (promotepkg.Status, error)
 	PolicyDrill(ctx context.Context, accessToken, repository string, number int) (runrequest.PolicyDrillResult, error)
+	PolicyWrong(ctx context.Context, accessToken, repository string, number int, reason string) (runrequest.PolicyWrongResult, error)
 	// PolicyList, Policy and the two previews are the MergePolicies' pages (B16).
 	PolicyList(ctx context.Context, accessToken string) ([]evidence.PolicyReport, error)
 	Policy(ctx context.Context, accessToken, name string) (evidence.PolicyReport, error)
@@ -104,6 +106,7 @@ func (s *Server) policyRoutes(mux *http.ServeMux, index http.Handler) {
 	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/preview", s.policyPreview)
 	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/backtest", s.policyBacktest)
 	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/drill", s.policyDrill)
+	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/wrong", s.noMCPApproval(s.policyWrong))
 	mux.HandleFunc("GET /api/policy/repositories/{owner}/{name}/decisions", s.policyRecentDecisions)
 	mux.HandleFunc("GET /api/policy/repositories/{owner}/{name}/decisions/{pr}", s.policyDecisions)
 	mux.HandleFunc("GET /api/policy/policies", s.policyList)
@@ -561,6 +564,9 @@ func promotionRefusal(w http.ResponseWriter, ev evidence.Evidence, threshold int
 	if len(ev.Unread) > 0 {
 		blockers = append(blockers, evidence.BlockUnread)
 	}
+	if slices.Contains(ev.Blockers, config.ReasonUnchecked) {
+		blockers = append(blockers, config.ReasonUnchecked)
+	}
 	body := map[string]any{"error": "not_eligible", "blockers": blockers,
 		"counts": map[string]any{"clean": ev.Clean, "minimum": threshold, "bad": ev.Bad, "drill": ev.Drill}}
 	if ev.Refusal != "" {
@@ -628,6 +634,41 @@ func (s *Server) policyDrill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.Policy.Factory.PolicyDrill(r.Context(), p.AccessToken, rep.Repository, in.PullRequest)
+	if !s.forwarded(w, err) {
+		return
+	}
+	writeJSON(w, out)
+}
+
+// policyWrong records a maintainer's wrong call on a merge, with their reason (CS6).
+func (s *Server) policyWrong(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.policyPromotionWriter(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		PullRequest int    `json:"pullRequest"`
+		Reason      string `json:"reason"`
+	}
+	if !decodePolicy(w, r, &in) {
+		return
+	}
+	if in.PullRequest < 1 || strings.TrimSpace(in.Reason) == "" {
+		refuseJSON(w, http.StatusBadRequest, "pr_and_reason_required")
+		return
+	}
+	if refusal := narrate.ReasonRefusal(in.Reason); refusal != "" {
+		refuseJSON(w, http.StatusBadRequest, refusal)
+		return
+	}
+	rep, ok := s.report(w, r, p, r.PathValue("owner")+"/"+r.PathValue("name"))
+	if !ok {
+		return
+	}
+	if _, ok := s.maintainerOf(w, r, p, rep.Repository); !ok {
+		return
+	}
+	out, err := s.Policy.Factory.PolicyWrong(r.Context(), p.AccessToken, rep.Repository, in.PullRequest, in.Reason)
 	if !s.forwarded(w, err) {
 		return
 	}

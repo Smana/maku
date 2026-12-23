@@ -93,6 +93,14 @@ func (Absent) RevertPR(context.Context, RevertOf) (Revert, error) {
 // AddLabels implements the Merger's AddLabels and fails closed.
 func (Absent) AddLabels(context.Context, int, ...string) error { return ErrNoMerger }
 
+// LabelHistory is ErrNoMerger.
+func (Absent) LabelHistory(context.Context, int, string) ([]LabelEvent, error) {
+	return nil, ErrNoMerger
+}
+
+// RemoveLabel is ErrNoMerger.
+func (Absent) RemoveLabel(context.Context, int, string) error { return ErrNoMerger }
+
 // PullsWithLabel implements the Merger's PullsWithLabel and fails closed.
 func (Absent) PullsWithLabel(context.Context, string) ([]LabelledPull, error) {
 	return nil, ErrNoMerger

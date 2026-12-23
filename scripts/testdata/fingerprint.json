@@ -1,0 +1,14 @@
+[
+ {
+  "filename": "b.md",
+  "status": "renamed",
+  "previous_filename": "a \"q\".md",
+  "changes": 2,
+  "patch": "@@ -1 +1 @@\n context\n-caf\u00e9\t\u00a0x\n+\u2014 \ud83d\ude00\u200b\u0007\\\\ end\n\\ No newline at end of file"
+ },
+ {
+  "filename": "a.md",
+  "status": "added",
+  "changes": 0
+ }
+]

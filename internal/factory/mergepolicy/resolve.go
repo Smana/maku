@@ -8,6 +8,7 @@ import (
 
 	"github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/meaning"
 )
 
 // Resolved is a binding's class as the gate would read it, with what the gate does not read yet.
@@ -102,6 +103,10 @@ func ResolveBindings(f *File, rc *config.Repository, c *config.Config) (map[stri
 				"class %s adopts the pull requests class %s adopts: the same diffShape %s, an overlapping login and branch prefix; bind one of them (B6)",
 				b.Name, other, cl.DiffShape)}
 			continue
+		}
+		cl, held := meaning.Serve(b.Name, cl)
+		if held != nil {
+			refused[b.Name] = *held // and served in shadow, below
 		}
 		served[b.Name] = cl
 		classes[b.Name] = resolvedOf(cl)

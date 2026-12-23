@@ -505,7 +505,7 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 		case "43":
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 		case "45":
-			_, _ = io.WriteString(w, `{"number":45,"state":"closed","state_reason":"not_planned"}`)
+			_, _ = io.WriteString(w, `{"number":45,"state":"closed","state_reason":"not_planned","closed_by":{"login":"Smana"}}`)
 		default:
 			http.Error(w, `{"message":"Server Error"}`, http.StatusInternalServerError)
 		}
@@ -576,9 +576,9 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			serveCreated(t, g.srv.URL, w, q)
 			return
 		}
-		if q.Get("labels") == "factory/revert" {
+		if l := q.Get("labels"); l == "factory/revert" || l == "factory/wrong" {
 			if q.Get("state") != "all" {
-				t.Errorf("revert labels must list closed pull requests too: %v", q)
+				t.Errorf("%s must list closed pull requests too: %v", l, q)
 			}
 			_, _ = io.WriteString(w, `[{"number":901,"pull_request":{"url":"x"}}]`)
 			return
@@ -1676,13 +1676,15 @@ func TestMergeRefusalsInGraphQLErrorsAreTheSentinels(t *testing.T) {
 	}
 }
 
-// §6.4: a maintainer's factory/revert lands on merged pull requests, which are closed, so the
-// forge lists that one label in every state.
-func TestRevertLabelListsClosedPullRequests(t *testing.T) {
+// §6.4, CS6: a maintainer's factory/revert and factory/wrong land on merged pull requests, which are
+// closed, so the forge lists those two labels in every state.
+func TestRevertAndWrongLabelsListClosedPullRequests(t *testing.T) {
 	r := newRig(t)
-	items, err := r.g.Labeled(t.Context(), "factory/revert")
-	if err != nil || len(items) != 1 || !items[0].PullRequest || items[0].Number != 901 {
-		t.Fatalf("%+v %v", items, err)
+	for _, l := range []string{"factory/revert", "factory/wrong"} {
+		items, err := r.g.Labeled(t.Context(), l)
+		if err != nil || len(items) != 1 || !items[0].PullRequest || items[0].Number != 901 {
+			t.Fatalf("%s: %+v %v", l, items, err)
+		}
 	}
 }
 
@@ -2954,7 +2956,7 @@ func TestDiscardCalls(t *testing.T) {
 		41: {},
 		42: {Gone: true},
 		43: {Gone: true},
-		45: {Closed: true, Reason: "not_planned"},
+		45: {Closed: true, Reason: "not_planned", ClosedBy: "Smana"},
 	} {
 		if got, err := r.g.IssueState(ctx, n); got != want || err != nil {
 			t.Errorf("issue %d: got %+v err %v, want %+v", n, got, err, want)
@@ -3315,5 +3317,51 @@ func TestCheckSummary(t *testing.T) {
 				t.Fatalf("checkSummary = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// CS6: the wrong calls are read whole, up to ten pages, by both readers; past them it is an error.
+func TestTheWrongCallsAreReadInPages(t *testing.T) {
+	for _, pages := range []int{3, 11} {
+		var url string
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /repos/owner/repo/issues", func(w http.ResponseWriter, r *http.Request) {
+			page := max(1, atoi(r.URL.Query().Get("page")))
+			if page < pages {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/owner/repo/issues?page=%d>; rel="next"`, url, page+1))
+			}
+			_, _ = fmt.Fprintf(w, `[{"number":%d,"pull_request":{"url":"x"}}]`, page)
+		})
+		mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Variables map[string]any `json:"variables"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			after, _ := body.Variables["after"].(string)
+			page := 1 + atoi(after)
+			_, _ = fmt.Fprintf(w, `{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":%t,"endCursor":"%d"},"nodes":[
+				{"number":%d,"state":"MERGED","updatedAt":"2026-09-30T09:00:00Z","labels":{"nodes":[{"name":"factory/wrong"}]}}]}}}}`, page < pages, page, page)
+		})
+		srv := httptest.NewTLSServer(mux)
+		t.Cleanup(srv.Close)
+		url = srv.URL
+		roots := x509.NewCertPool()
+		roots.AddCert(srv.Certificate())
+		g, err := ConnectTokens(t.Context(), Options{Repository: "owner/repo", APIURL: srv.URL + "/", UserAgent: "agent-factory/test",
+			HTTP: httpx.New(5*time.Second, roots), Now: time.Now}, staticToken("ghs_ok"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, ierr := g.Labeled(t.Context(), "factory/wrong")
+		ps, perr := g.PullsWithLabel(t.Context(), "factory/wrong")
+		if pages > 10 {
+			if !errors.Is(ierr, ErrPagesTruncated) || !errors.Is(perr, ErrPagesTruncated) {
+				t.Fatal(ierr, perr)
+			}
+			continue
+		}
+		if ierr != nil || perr != nil || len(items) != pages || len(ps) != pages || ps[0].UpdatedAt.IsZero() {
+			t.Fatal(len(items), len(ps), ierr, perr)
+		}
 	}
 }

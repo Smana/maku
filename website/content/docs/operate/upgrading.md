@@ -43,7 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
-- [On `main`, after v0.66.0-rc.1](#unreleased)
+- [v0.66.0-rc.2](#v0660-rc2)
   - [Before you upgrade](#before-you-upgrade)
 - [v0.66.0-rc.1](#v0660-rc1)
   - [The chart and file rename](#the-chart-and-file-rename)
@@ -114,9 +114,9 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## On `main`, after v0.66.0-rc.1 {#unreleased}
+## v0.66.0-rc.2 {#v0660-rc2}
 
-Not in a tagged release yet. No database migration and no chart value changes.
+No database migration and no chart value changes.
 
 ### Before you upgrade {#before-you-upgrade}
 
@@ -191,6 +191,25 @@ In this order:
   | `{role: tester}` without `when`, on a repository whose default workflow, schedule or routine runs it and that sets no `merge.contractCheck` | Set `merge.contractCheck`, or give the stage `when: repository.testFirst` |
   | A `loops.<name>` row for a workflow written as `stages` | Remove the row's keys: the stages set what runs. `ask` has no stage setting: such a workflow always asks when an issue states no acceptance check. A row that holds only `models` still loads |
 
+- **A live policy that nothing checks is served in shadow.** If a policy admits configuration or code, and has no
+  [correctness signal]({{< relref "/docs/use/automation/merge-policies.md#what-checks-the-meaning" >}}), it stops merging
+  alone after the upgrade: `mode: live` stays in your file, and changes nothing. Its status says `Unchecked`. To let it merge again, require a plan and tests, set a
+  `diffShape` that is a signal, or keep every path to `.md`, `.mdx`, `.rst` or `.adoc`. `.txt` is not prose.
+  The stages count only on pull requests that Maku's agents open. A policy that adopts a bot's pull requests runs neither
+  of them, so with `requires: [plan, tests]` alone it is served in shadow too.
+- **A live prose policy stays live, and is audited.** Maku asks a maintainer about [one merge in
+  five]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}). If nobody answers, the policy merges until the next question is due, then waits.
+  Merges made before the upgrade count. At the default rate, a policy with eight or more of them asks about its first pull request, and the
+  others wait at once, as `audit_pending`, until you answer.
+  `mergeGuardrails.auditEvery` sets the rate, from 2 to 10. No value turns it off.
+- **A live policy's name has at most 30 characters.** GitHub refuses the longer label that counts its merges. After the
+  upgrade, a binding with a longer live name is refused alone, as `Invalid`. A live policy with a longer name in the
+  config file is served in shadow, with a warning.
+  Before the upgrade, rename the policy or set it to `shadow`. A new name starts its evidence again.
+- **Answer the open audits before you change `merge.mergerLogin`.** Maku knows an audit by the label its merger App put on. Under
+  another login it no longer sees the open questions.
+- **A maintainer can call a merge wrong**, with the label `factory/wrong` or `maku policy wrong`. It restarts the policy's
+  promotion count and can pause it ([how]({{< relref "/docs/reference/merge-policies.md#wrong-call" >}})).
 - **A policy's evidence survives a restart.** `Repository.status.classes[].versions` keeps up to 10
   versions of each policy, the newest, so an edit that does not loosen it hides no agreed decision once
   the factory restarts. A version replaced before the upgrade was not kept: the decisions made under it

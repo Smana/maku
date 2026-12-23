@@ -29,6 +29,7 @@ func TestApprovalRoutesRefuseTheMCPClient(t *testing.T) {
 		{http.MethodPost, "/api/policy/promotions/p1"},
 		{http.MethodPost, "/api/policy/exceptions"},
 		{http.MethodPost, "/api/policy/exceptions/x1"},
+		{http.MethodPost, "/api/policy/repositories/Smana/maku/wrong"},
 		{http.MethodPost, "/api/coordinations/" + roomID + "/confirmations"},
 		{http.MethodPost, slackDecidePath},
 		{http.MethodPost, chatDecidePath},
@@ -43,7 +44,7 @@ func TestApprovalRoutesRefuseTheMCPClient(t *testing.T) {
 			}
 		})
 	}
-	if want := `rooms_rejected_actions_total{reason="mcp_no_approval"} 10`; !strings.Contains(scrape(t, e), want) {
+	if want := `rooms_rejected_actions_total{reason="mcp_no_approval"} 11`; !strings.Contains(scrape(t, e), want) {
 		t.Fatalf("refusals uncounted, want %s", want)
 	}
 }

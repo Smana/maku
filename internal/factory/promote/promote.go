@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,6 +25,7 @@ import (
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/meaning"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 )
@@ -54,6 +56,17 @@ type PolicyGit interface {
 type Reverter interface {
 	RevertPR(ctx context.Context, of forge.RevertOf) (forge.Revert, error)
 	AddLabels(ctx context.Context, number int, labels ...string) error
+	LabelHistory(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
+	RemoveLabel(ctx context.Context, number int, label string) error
+}
+
+// ErrReasonNotPosted is a wrong call that stands and whose reason could not be said on it.
+var ErrReasonNotPosted = errors.New("the wrong call's reason was not posted")
+
+// Commenter posts a wrong call's reason once.
+type Commenter interface {
+	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
+	Comment(ctx context.Context, number int, body string) error
 }
 
 // RepoGit is a repository's write connection for a promotion on its own policy file: the writer
@@ -169,6 +182,11 @@ type Service struct {
 	Git     func(repository string) (PolicyGit, bool)
 	// Merger is the repository's merger connection, which opens and labels a drill's revert.
 	Merger func(repository string) (Reverter, bool)
+	// Comments is the repository's factory App connection, whose login a wrong call's reason must
+	// carry to be found again.
+	Comments func(repository string) (Commenter, bool)
+	// CanWrite reports whether a GitHub login may write repository: whose factory/wrong counts.
+	CanWrite func(ctx context.Context, repository, login string) (bool, error)
 	// Watch, Intents and Writer serve a repository-held class (classAuthority: repository): the
 	// fence read it is decided on (RP5), where its intent is kept (RP11), and the repository's
 	// write connection with the login it writes as (RP2.4). Metrics counts opened; Now stamps
@@ -622,6 +640,9 @@ func notEligible(e evidence.Evidence, threshold int) error {
 	if len(e.Unread) > 0 {
 		blockers = append(blockers, evidence.BlockUnread)
 	}
+	if slices.Contains(e.Blockers, config.ReasonUnchecked) {
+		blockers = append(blockers, config.ReasonUnchecked)
+	}
 	if e.Refusal != "" {
 		blockers = append(blockers, evidence.BlockLiveRefused)
 	}
@@ -753,6 +774,86 @@ func (s *Service) Drill(ctx context.Context, repository string, number int) (for
 	return revert, nil
 }
 
+// Wrong labels a merged or audited pull request factory/wrong for a maintainer (correctness signals
+// CS6) through the merger, then says their reason on it. Success means the call counts: a label that
+// does not stand is taken off first, and a standing one is left alone. The reason follows the label:
+// none is said of a call that was not made, a retry says it once, and a failure there is
+// ErrReasonNotPosted. The issue poller announces the call itself.
+func (s *Service) Wrong(ctx context.Context, repository string, number int, reason string) (forge.PR, error) {
+	cfg := s.Cfg.Current()
+	rc := cfg.RepositoryFor(repository)
+	if rc == nil {
+		return forge.PR{}, ErrUnknownRepository
+	}
+	if s.Git == nil || s.Comments == nil {
+		return forge.PR{}, ErrNoConnection
+	}
+	git, ok := s.Git(rc.Name)
+	comments, okc := s.Comments(rc.Name)
+	if !ok || !okc {
+		return forge.PR{}, ErrNoConnection
+	}
+	if s.Merger == nil {
+		return forge.PR{}, ErrNoMerger
+	}
+	merger, ok := s.Merger(rc.Name)
+	if !ok {
+		return forge.PR{}, ErrNoMerger
+	}
+	pr, err := git.PullRequest(ctx, number)
+	if err != nil {
+		return forge.PR{}, fmt.Errorf("read #%d: %w", number, err)
+	}
+	// A label is anybody's text: only the name of a class the repository has shows an audit.
+	var known []string
+	for _, l := range pr.Labels {
+		l = rc.FactoryLabel(l)
+		name, _ := narrate.PolicyOf([]string{l})
+		if _, ok := rc.Classes[name]; ok {
+			known = append(known, l)
+		}
+	}
+	if _, audited := narrate.PolicyOf(known); pr.State != "MERGED" && (!audited || pr.State == "OPEN") {
+		return forge.PR{}, ErrNotMerged
+	}
+	if err := s.dropIdleWrong(ctx, cfg.FactoryLogin, rc, merger, number); err != nil {
+		return forge.PR{}, err
+	}
+	if err := merger.AddLabels(ctx, number, "factory/wrong"); err != nil {
+		return forge.PR{}, fmt.Errorf("label #%d factory/wrong: %w", number, err)
+	}
+	n := narrate.Narrator{Forge: comments, Login: cfg.FactoryLogin}
+	if err := n.PostOnce(ctx, number, fmt.Sprintf("pr-%d", number), narrate.WrongReason(number, reason)); err != nil {
+		return forge.PR{}, fmt.Errorf("%w: comment on #%d: %w", ErrReasonNotPosted, number, err)
+	}
+	return pr, nil
+}
+
+// dropIdleWrong takes off a factory/wrong that is on number and does not count, so that the merger's
+// own addition makes the call. A history or a write check that cannot be read is an error.
+func (s *Service) dropIdleWrong(ctx context.Context, factory string, rc *config.Repository, merger Reverter, number int) error {
+	history, err := merger.LabelHistory(ctx, number, "factory/wrong")
+	if err != nil {
+		return fmt.Errorf("read factory/wrong on #%d: %w", number, err)
+	}
+	if len(history) == 0 || history[len(history)-1].Removed {
+		return nil
+	}
+	_, _, stands, err := evidence.WrongStands(history, func(by string) (bool, error) {
+		return evidence.Trusted(ctx, rc, by, s.CanWrite)
+	}, factory, s.Now())
+	if err != nil {
+		return fmt.Errorf("read factory/wrong on #%d: %w", number, err)
+	}
+	if stands {
+		return nil
+	}
+	if err := merger.RemoveLabel(ctx, number, "factory/wrong"); err != nil {
+		return fmt.Errorf("remove factory/wrong from #%d: %w", number, err)
+	}
+	return nil
+}
+
 func proposalFor(raw, repository, class string) ([]byte, int, error) {
 	data := []byte(raw)
 	var object struct {
@@ -828,9 +929,9 @@ func bodyFor(cfg *config.Config, repository, class string, c evidence.ClassRepor
 	e := c.Evidence
 	var body strings.Builder
 	fmt.Fprintf(&body, "%s.\n\n", titleFor(repository, class))
-	in, ok := meaning.For(cfg.RepositoryFor(repository), class)
+	in, ok := meaning.For(cfg.RepositoryFor(repository), class, meaning.RulesOf(cfg))
 	if !ok {
-		in = meaning.Input{Name: class, Rules: meaning.InForce}
+		in = meaning.Input{Name: class, Rules: meaning.RulesOf(cfg)}
 	}
 	in.Mode = config.ModeLive
 	fmt.Fprintf(&body, "Once merged: %s\n\n", meaning.Build(in).Text)

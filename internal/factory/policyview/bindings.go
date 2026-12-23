@@ -29,6 +29,9 @@ type BindingResult struct {
 	Message  string   `json:"message,omitempty"`
 	Change   string   `json:"change,omitempty"` // a mergepolicy verdict, or "new" for a class not served now
 	Why      []string `json:"why,omitempty"`
+	// ServedMode is the mode a resolving binding's class is served in, which Reason explains when it
+	// is under the written one.
+	ServedMode string `json:"servedMode,omitempty"`
 }
 
 // BindingPreview is a proposed spec.mergePolicies of one Repository (B16): the Repository manifest
@@ -64,6 +67,17 @@ func change(served config.Class, ok bool, next config.Class) (string, []string) 
 	}
 	c := mergepolicy.ClassChange(served, next)
 	return c.Kind, c.Why
+}
+
+// modeOf is the mode a resolved class is served in.
+func modeOf(cl config.Class) string {
+	switch {
+	case cl.Live:
+		return config.ModeLive
+	case cl.Shadow:
+		return config.ModeShadow
+	}
+	return config.ModeDisabled
 }
 
 // CheckBindings previews bindings as rc's spec.mergePolicies (B16), against the policies the
@@ -106,9 +120,13 @@ func CheckBindings(cfg *config.Config, rc *config.Repository, rep evidence.Repor
 		case config.AmbiguousWithAny(cl, served):
 			r.Reason, r.Message = config.ReasonAmbiguousAdoption, "class "+b.Name+" adopts the pull requests another bound class adopts (B6)"
 		default:
+			cl, held := meaning.Serve(b.Name, cl)
+			if held != nil {
+				r.Reason, r.Message = held.Reason, held.Message
+			}
 			served[b.Name] = cl
 			was, ok := rc.Classes[b.Name]
-			r.Resolves = true
+			r.Resolves, r.ServedMode = true, modeOf(cl)
 			r.Change, r.Why = change(was, ok, cl)
 		}
 		pv.Bindings = append(pv.Bindings, r)
@@ -141,7 +159,7 @@ func CheckPolicy(cfg *config.Config, name string, spec config.PolicySpec, ns str
 	if err != nil {
 		return PolicyPreview{Errors: []string{err.Error()}}
 	}
-	words := meaning.OfPolicy(name, spec)
+	words := meaning.OfPolicy(name, spec, meaning.RulesOf(cfg))
 	pv := PolicyPreview{Valid: true, Manifest: string(m), ManifestPath: "mergepolicy-" + name + ".yaml", Meaning: &words}
 	for _, rc := range cfg.Repos() {
 		i := slices.IndexFunc(rc.Bindings, func(b config.Binding) bool { return b.Name == name })
@@ -154,8 +172,12 @@ func CheckPolicy(cfg *config.Config, name string, spec config.PolicySpec, ns str
 		if cl, refused := config.Resolve(name, spec, b, ctx, rc.Merge); refused != nil {
 			ci.Reason = refused.Reason + ": " + refused.Message
 		} else {
+			cl, held := meaning.Serve(name, cl)
+			if held != nil {
+				ci.Reason = held.Reason + ": " + held.Message
+			}
 			was, ok := rc.Classes[name]
-			ci.Resolves = true
+			ci.Resolves, ci.ServedMode = true, modeOf(cl)
 			ci.Change, ci.Why = change(was, ok, cl)
 		}
 		pv.Consumers = append(pv.Consumers, ci)

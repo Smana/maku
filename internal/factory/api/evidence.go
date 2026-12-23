@@ -182,6 +182,8 @@ type PolicyEditor interface {
 	Promote(ctx context.Context, repository, class, requestedBy string, minimum int) (any, error)
 	PromotionStatus(ctx context.Context, repository, class string, number int) (any, error)
 	Drill(ctx context.Context, repository string, number int) (any, error)
+	// Wrong labels a merge a wrong call, with the maintainer's reason (correctness signals CS6).
+	Wrong(ctx context.Context, repository string, number int, reason string) (any, error)
 }
 
 // PolicySource is the class-shape MergePolicies the factory serves (B16); *evidence.Service
@@ -266,7 +268,7 @@ func (s *Server) visibleWithReads(cfg *config.Config, p evidence.PolicyReport, b
 	p.Bindings = nil
 	for _, repo := range slices.Sorted(slices.Values(repos)) {
 		rc := cfg.RepositoryFor(repo)
-		if in, ok := meaning.For(rc, p.Name); ok {
+		if in, ok := meaning.For(rc, p.Name, meaning.RulesOf(cfg)); ok {
 			cl, _ := rc.Class(p.Name)
 			p.Bindings = append(p.Bindings, evidence.BindingMeaning{Repository: rc.Name, Mode: in.Mode, Meaning: meaning.Build(in),
 				HoldoutChecks: cl.HoldoutChecks, ProtectedFiles: cl.ProtectedFiles})
@@ -283,7 +285,9 @@ func (s *Server) visibleWithReads(cfg *config.Config, p evidence.PolicyReport, b
 		if c.Accepted && c.ServedGeneration == p.Status.ObservedGeneration {
 			p.Status.CurrentCount++
 		}
-		if c.Mode == config.ModeLive && c.ServedGeneration > 0 {
+		// Served live, not only written so: a held binding's class runs in shadow (CS2).
+		cl, _ := cfg.RepositoryFor(binders[c.Repository]).Class(p.Name)
+		if c.Mode == config.ModeLive && c.ServedGeneration > 0 && cl.Live {
 			p.Status.LiveCount++
 		}
 	}

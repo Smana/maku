@@ -3,6 +3,7 @@
 package meaning_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -17,10 +18,14 @@ func TestProgress(t *testing.T) {
 			"7 of 20 agreed: you merged or approved 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done."},
 		{meaning.Progress("shadow", prose, meaning.Counts{Agreed: 2, Minimum: 5, RestartedBy: 412, Merged: 14, Changed: 1, Closed: 2, WrongCalls: 1, Drill: "passed"}),
 			"2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done."},
-		{meaning.Progress("live", links, meaning.Counts{Merges: 34, Quiet: 34}),
+		{meaning.Progress("live", links, meaning.Counts{Merges: 34, AloneKnown: true, Alone: 34, Quiet: 34}),
 			"Live. 34 merged alone, all signal-checked by `links-only`. 34 quiet. 0 wrong calls."},
-		{meaning.Progress("live", prose, meaning.Counts{Merges: 20, Quiet: 19, WrongCalls: 1}),
-			"Live. 20 merged alone, unchecked: nothing checks the meaning of prose. 19 quiet. 1 wrong call."},
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 16, AloneKnown: true, Alone: 16, Audited: 4, Quiet: 19, WrongCalls: 1}),
+			"Live. 16 merged alone, unchecked. 4 audited and agreed. 19 quiet. 1 wrong call."},
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 3, AloneKnown: true, Alone: 3, Quiet: 3}),
+			"Live. 3 merged alone, unchecked. 3 quiet. 0 wrong calls."},
+		{meaning.Progress("live", prose, meaning.Counts{Merges: 3, Alone: 3, Quiet: 3}),
+			"Live. 3 merged, unchecked. 3 quiet. 0 wrong calls."},
 	} {
 		if c.got != c.want {
 			t.Errorf("\n got %s\nwant %s", c.got, c.want)
@@ -39,7 +44,7 @@ func TestUncountedBlocker(t *testing.T) {
 		{"bad_outcome", "Wrong calls among its recent merges.", true},
 		{"no_drill", "No rollback drill on this repository yet.", true},
 		{"history_unread", "Maku cannot read who changed a pull request, or what it said when it merged: it may hide a wrong call.", true},
-		{"Unchecked", "Unchecked.", false},
+		{"Unchecked", "Nothing checks what these changes mean, so this policy cannot merge alone.", true},
 		{"x_y", "x y.", false},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
@@ -58,14 +63,14 @@ func TestBlocker(t *testing.T) {
 		"below_minimum": "Needs 13 more decisions you agree with.",
 		"bad_outcome":   "1 wrong call among its recent merges.",
 		"no_drill":      "No rollback drill on this repository yet.",
-		"Unchecked":     "Unchecked.", // plan 1: the factory never emits it, and no word promises the rule
+		"Unchecked":     "Unchecked.", // no word promises a rule that is not in force
 		"x_y":           "x y.",
 	} {
 		if says, _ := meaning.Blocker(code, c, meaning.Rules{}); says != want {
 			t.Errorf("%s: %q, want %q", code, says, want)
 		}
 	}
-	if says, next := meaning.Blocker("history_unread", meaning.Counts{Unread: []int{9, 12}}, meaning.Rules{}); next == "" ||
+	if says, next := meaning.Blocker("history_unread", meaning.Counts{Unread: []int{9, 12}}, meaning.Rules{}); !strings.HasSuffix(next, "If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`.") ||
 		says != "Maku cannot read who changed #9, #12, or what it said when it merged: it may hide a wrong call." {
 		t.Errorf("%q %q", says, next)
 	}
@@ -86,5 +91,13 @@ func TestABlockerSaysWhyTheBindingIsRefusedLive(t *testing.T) {
 	says, next, known := meaning.UncountedBlocker("live_refused", meaning.InForce)
 	if !known || says != "The factory would refuse it live." || next != "Read why with `maku policy explain`." {
 		t.Errorf("%v %q %q", known, says, next)
+	}
+}
+
+// An adopted pull request runs neither a plan nor tests: only a shape is a signal for it.
+func TestAnAdoptedPolicyIsNotToldToRequireAPlan(t *testing.T) {
+	_, next := meaning.Blocker("Unchecked", meaning.Counts{Adopted: true}, meaning.Rules{UncheckedStaysShadow: true})
+	if next != "Add a shape." {
+		t.Fatalf("%q", next)
 	}
 }

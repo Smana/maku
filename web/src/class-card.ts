@@ -29,6 +29,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 // The factory's unproposed codes, in words; an unknown code is shown with spaces.
 const unproposedWords: Record<string, string> = {
   not_shadow: "the class is not in shadow",
+  unchecked: "nothing checks what its changes mean: require a plan and tests, or a diffShape, or keep every path to .md, .mdx, .adoc or .rst",
   not_in_repository_policy: "the class is not declared in the repository's policy file",
   lift_refused: "maku cannot annotate this policy's mode line safely; restore the version last served live in the file instead",
   // The factory's lift_refused, on a policy with no version to restore: neverLive below.
@@ -179,17 +180,24 @@ export function progressWords(c: ClassReport): string {
   if (!e) return "";
   const wrong = plural(e.bad, "wrong call", "wrong calls");
   if (c.mode === "live") {
-    const merges = e.outcomes?.merges ?? 0;
-    const quiet = Math.max(0, (e.outcomes?.conclusive ?? 0) - (e.outcomes?.bad ?? 0));
+    // Maku's own merges and the quiet ones among them. A factory that predates the count does not
+    // say which those are: all that merged, a maintainer's included.
+    const o = e.outcomes, alone = o?.alone;
+    const merged = alone === undefined ? `${o?.merges ?? 0} merged` : `${alone} merged alone`;
+    const quiet = alone === undefined ? Math.max(0, (o?.conclusive ?? 0) - (o?.bad ?? 0)) : o?.unattended?.quiet ?? 0;
     const m = c.meaning;
+    if (m?.prose && m.signal === "none") { // CS4: audited, so the checked and the unchecked are told apart
+      const audited = e.shadow.audited ? ` ${e.shadow.audited} audited and agreed.` : "";
+      return `Live. ${merged}, unchecked.${audited} ${quiet} quiet. ${wrong}.`;
+    }
     const by = !m ? "" : m.signal && m.signal !== "none" ? `, all signal-checked by ${m.signal}`
-      : m.prose ? ", unchecked: nothing checks the meaning of prose" : ", unchecked: nothing checks their meaning";
-    return `Live. ${merges} merged alone${by}. ${quiet} quiet. ${wrong}.`;
+      : ", unchecked: nothing checks their meaning";
+    return `Live. ${merged}${by}. ${quiet} quiet. ${wrong}.`;
   }
   // Past the minimum the count says what was needed: "9 of 5" reads as a fraction (#629).
   const agreed = e.clean > e.minimum ? `${e.clean} agreed (${e.minimum} needed)` : `${e.clean} of ${e.minimum} agreed`;
   const tail = `unchanged, changed ${e.shadow.changed}${e.shadow.closed ? `, closed ${e.shadow.closed}` : ""}. ${wrong}. Rollback drill: ${drillWords(e.drill)}.`;
-  if (e.wrong) return `${agreed} since the wrong call on #${e.wrong.pullRequest}: in all, you merged or approved ${e.shadow.mergedUnchanged + e.shadow.reverted} ${tail}`;
+  if (e.wrong) return `${agreed} since the wrong call on #${e.wrong.pullRequest}: in all, you merged or approved ${e.shadow.mergedUnchanged + e.shadow.reverted + (e.shadow.reported ?? 0)} ${tail}`;
   return `${agreed}: you merged or approved ${e.clean} ${tail}`;
 }
 
@@ -198,6 +206,8 @@ const wrongKinds: Record<string, string> = {
   changes_requested: "a maintainer requested changes on the commit it would have merged",
   regression: "main regressed after it merged",
   follow_up: "a later fix corrected it",
+  reported: "a maintainer reported it as wrong",
+  audit: "a maintainer closed or changed the pull request Maku asked them about",
 };
 
 // wrongLine is the wrong call that restarted the count, linked.
@@ -266,7 +276,9 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     fold.append(el("summary", "How sure is this?"), ladder(e), detail(e), ...extras);
     return fold;
   };
-  const words = (code: string) => unproposedWords[code] ?? code.replaceAll("_", " ");
+  const words = (code: string) => code === "unchecked" && c.meaning?.adopted
+    ? "nothing checks what its changes mean: add a shape, or keep every path to .md, .mdx, .adoc or .rst"
+    : unproposedWords[code] ?? code.replaceAll("_", " ");
   const notPromotable = () => {
     if (c.mode !== "shadow" || !c.unproposed) return;
     act.textContent = `Not promotable here: ${words(c.unproposed === "lift_refused" && neverLive ? "lift_refused_never_live" : c.unproposed)}.`;
@@ -281,7 +293,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     card.append(e.clean === 0 ? el("p", "Off: no decisions recorded.", "evidence-detail") : certainty(e));
   } else {
     const exc = ctx.page.exceptions.find((x) => x.class === c.class && x.state === "approved" && Date.parse(x.expiresAt ?? "") > Date.now());
-    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.unread?.length && !e.refusal);
+    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.unread?.length && !e.refusal && !e.blockers?.includes("Unchecked"));
     const extras: Node[] = [];
     const gens = generationLine(e);
     if (gens) extras.push(el("p", gens, "evidence-generations"));
@@ -290,7 +302,8 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     card.append(evidenceBar(e, eligible), el("p", progressWords(c), "evidence-progress"), certainty(e, extras));
     if (e.wrong) card.append(wrongLine(e.wrong, r.repository));
     // A repository-held class is promoted by maku's pull request: editing mode by hand demotes it (RP7).
-    if (r.repositoryObject && c.reason !== "relaxed" && !intentOpen) {
+    // A held class's file already says live (CS2): notPromotable says what to add instead.
+    if (r.repositoryObject && c.reason !== "relaxed" && c.reason !== "Unchecked" && !intentOpen) {
       card.append(el("p", policyState(r) === "repository"
         ? "Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow."
         : `To promote, set mode: live on the binding in ${r.repositoryManifestPath ?? "the Repository manifest"} and merge the change.`, "promote-where"));
@@ -299,7 +312,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       ? (e.eligible ? "Eligible to promote: enough agreed decisions, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
       : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
     // W6: one line per blocker, each with its next step.
-    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e)));
+    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e, { uncheckedStaysShadow: true, adopted: c.meaning?.adopted })));
     // The broker refuses a second request while one is open (promotion_open), and so does the
     // factory while its pull request is (RP13): offer neither then.
     const open = intentOpen || ctx.page.promotions.some((p) => p.class === c.class && (p.state === "requested" || p.state === "pr_opened"));
@@ -330,10 +343,12 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       off.disabled = true;
       off.title = "Promotion is blocked: see the lines above.";
       act.append(off);
-      const b = el("button", "Ask an operator for an exception");
-      b.type = "button";
-      b.onclick = () => exceptionForm(act, r.repository, c.class, e.minimum, ctx);
-      act.append(b);
+      if (!e.blockers?.includes("Unchecked")) { // an exception lowers the minimum, never this
+        const b = el("button", "Ask an operator for an exception");
+        b.type = "button";
+        b.onclick = () => exceptionForm(act, r.repository, c.class, e.minimum, ctx);
+        act.append(b);
+      }
     } else notPromotable();
   }
   const profiles = profilesRow(ctx.page.catalogue, c.class);
@@ -362,7 +377,7 @@ export function intentLine(i: PromotionIntent | undefined, c: ClassReport, repos
     case "vetoed":
       if (i.reason === "merged_by_other") words = `${n} was merged by someone who is not a maintainer here: the policy runs in shadow.`;
       else {
-        const l = i.reason ? blockerLine(i.reason, c.evidence) : undefined;
+        const l = i.reason ? blockerLine(i.reason, c.evidence, { uncheckedStaysShadow: true, adopted: c.meaning?.adopted }) : undefined;
         words = `${n} merged but did not promote${!l ? "." : l.unknown ? ` (${l.code}).` : `. ${l.says}`}`;
       }
       break;

@@ -138,6 +138,16 @@ func (c Client) PolicyDrill(ctx context.Context, repository string, number int) 
 	return out, c.policyPost(ctx, path, body, &out)
 }
 
+// PolicyWrong records a maintainer's wrong call on a merge through the broker.
+func (c Client) PolicyWrong(ctx context.Context, repository string, number int, reason string) (runrequest.PolicyWrongResult, error) {
+	var out runrequest.PolicyWrongResult
+	body, err := json.Marshal(map[string]any{"pullRequest": number, "reason": reason})
+	if err != nil {
+		return out, err
+	}
+	return out, c.policyPost(ctx, "/api/policy/repositories/"+policyRepositoryPath(repository)+"/wrong", body, &out)
+}
+
 func policyRepositoryPath(repository string) string {
 	parts := strings.Split(repository, "/")
 	for i := range parts {

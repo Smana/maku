@@ -370,6 +370,7 @@ func (w *Watch) evaluate(cfg *config.Config, rc *config.Repository, hash string,
 		refusal, refused := s.Refused[b.Name]
 		prior, ok := last[b.Name]
 		if config.Disabled(b.Mode) || !refused || !ok || refusal.Reason == config.ReasonAmbiguousAdoption ||
+			refusal.Reason == config.ReasonUnchecked || // already served, in shadow (CS2)
 			refusal.Reason == v1alpha1.ReasonMissingRef {
 			continue
 		}

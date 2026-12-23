@@ -9,7 +9,7 @@ import type { Evidence } from "./settings";
 export interface BlockerLine { code: string; says: string; next?: string; unknown?: true }
 
 // The rules of the second plan the words may name: off until the factory enforces them.
-export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean }
+export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean; adopted?: boolean }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -34,13 +34,13 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
         next: "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens." };
     case "history_unread":
       return { code, says: `Maku cannot read who changed ${e?.unread?.length ? e.unread.map((n) => `#${n}`).join(", ") : "a pull request"}, or what it said when it merged: it may hide a wrong call.`,
-        next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge." };
+        next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`." };
     case "live_refused":
       return e?.refusal ? { code, says: `The factory would refuse it live: ${e.refusal}.` }
         : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };
     case "Unchecked":
       if (rules.uncheckedStaysShadow) return { code, says: "Nothing checks what these changes mean, so this policy cannot merge alone.",
-        next: "Add a signal: require a plan and tests, or a shape." };
+        next: rules.adopted ? "Add a shape." : "Add a signal: require a plan and tests, or a shape." };
       break;
     case "candidates_open":
       if (rules.wrongLabel) return { code, says: "Later fixes may have corrected a merge of this policy. Answer them first.", next: "Answer each candidate." };

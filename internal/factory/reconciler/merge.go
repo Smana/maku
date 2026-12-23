@@ -62,6 +62,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			r.diffs.drop(headKey)
 		}
 	}()
+	if err := r.settleEnded(ctx, cfg, t, pr); err != nil {
+		return err
+	}
 	switch pr.State {
 	case "MERGED": // a maintainer merged it through the bypass…
 		if !forge.SameLogin(pr.MergedBy, r.repo(cfg, t).Merge.MergerLogin) {
@@ -308,6 +311,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// here, for the record only.
 		d.Shadows = shadowsOnApproval(in, policy)
 	}
+	if d, err = r.audited(ctx, cfg, r.repo(cfg, t), in, policy, d); err != nil { // CS4: the last row before the merge
+		return err
+	}
 	// D11: an arm's success is posted last, after every check that can still hold it and
 	// immediately before the merge call; every other decision is posted now, on agent pull requests
 	// only (owner ruling). An adopted pull request gets the merger's success alone, just before its
@@ -417,7 +423,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		t.Status.PullRequest.HeadSHA = pr.HeadSHA // what reenter holds the hand-off to
 		r.onSkillRequestPR(ctx, t, false)         // the reference check at the head shown for review (R8)
 		r.to(t, v1alpha1.PhaseAwaitingHuman, d.Reason)
-		narrateOn(t, pr.Number, r.withRecord(cfg, r.handOff(cfg, t, d.Reason, adopted), t, d, pr.HeadSHA))
+		ev := r.handOff(cfg, t, d.Reason, adopted)
+		if d.Reason == reasonAuditSample {
+			ev = narrate.Audit(t, d.Matched, cfg.MergeGuardrails.Audit(), !adopted && r.approvalMerges(cfg, t, d.Reason))
+		}
+		narrateOn(t, pr.Number, r.withRecord(cfg, ev, t, d, pr.HeadSHA))
 		return nil
 	case "shadow": // R32: the decision is recorded and narrated; a maintainer merges or closes
 		d.Rows = r.shadowProgress(ctx, cfg, t, d)
@@ -611,7 +621,7 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	ev.Body = decision.Inert(ev.Body) // what it quotes is no record
 	d.Rows.At = r.Now()
 	reason := cmp.Or(d.Reason, "armed")
-	if held := (d.Verdict == "arm" && reason == "armed") || reason == "shadow_would_arm"; held && class != "" {
+	if held := (d.Verdict == "arm" && reason == "armed") || reason == "shadow_would_arm" || reason == reasonAuditSample; held && class != "" {
 		d.Rows.Signal = signalOf(classes, class, t)
 	}
 	ev.Body += "\n\n" + decision.Marker(head, class, d.Verdict, reason, d.Rows)
@@ -638,10 +648,10 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 // sentence is what the repository serves under policy name, in words (correctness signals CS7): the
 // decision messages print its signal line.
 func (r *Reconciler) sentence(cfg *config.Config, t *v1alpha1.Task, name string) meaning.Sentence {
-	if s := meaning.OfRepository(r.repo(cfg, t), name); s != nil {
+	if s := meaning.OfRepository(r.repo(cfg, t), name, meaning.RulesOf(cfg)); s != nil {
 		return *s
 	}
-	return meaning.Build(meaning.Input{Name: name, Rules: meaning.InForce})
+	return meaning.Build(meaning.Input{Name: name, Rules: meaning.RulesOf(cfg)})
 }
 
 // signalOf is the record's signal= for a decision class held on (correctness signals CS1): what
@@ -794,9 +804,10 @@ func (r *Reconciler) escalatedReturn(ctx context.Context, cfg *config.Config, t 
 }
 
 // reenter returns a transient hand-off to the merge gate (N1). A hand-off is transient when its
-// reason is one the gate's inputs can clear by themselves, and, with approveToMerge, the day's cap
-// and the class's pause (AM5: auto_merge_cap returns on the next UTC day, class_paused once paused
-// reads false; off, both stay with a human as before the switch existed);
+// reason is one the gate's inputs can clear by themselves, and, with approveToMerge, the day's cap,
+// the class's pause and the audit's wait (AM5: auto_merge_cap returns on the next UTC day, class_paused once
+// paused reads false, audit_pending once the audit is answered; off, all stay with a human as before the
+// switch existed);
 // every other one — a verdict of changes, a maintainer's review, a class rule — was a human's to
 // judge, and stays theirs unless that human approves the head (AM2, approvalReturn). Even a
 // transient one returns only on the head it was handed off at, while no maintainer has reviewed or
@@ -818,7 +829,7 @@ func (r *Reconciler) reenter(ctx context.Context, cfg *config.Config, t *v1alpha
 		return true, nil
 	}
 	if why == "held" { // MR10: only a maintainer's removal lets the next pass decide, on the held head
-		if slices.Contains(pr.Labels, LabelHold) || pr.LabelsTruncated || t.Status.GateReentries >= maxGateReentries ||
+		if config.HasLabel(pr.Labels, LabelHold) || pr.LabelsTruncated || t.Status.GateReentries >= maxGateReentries ||
 			pr.HeadSHA == "" || pr.HeadSHA != t.Status.PullRequest.HeadSHA {
 			return false, nil
 		}
@@ -848,6 +859,8 @@ func (r *Reconciler) reenter(ctx context.Context, cfg *config.Config, t *v1alpha
 		// gate decides it again, a veto and the push chain included); a diff, a fork or a veto
 		// never comes back. The cap bounds the returns.
 		switch why {
+		case reasonAuditPending:
+			return r.auditReturn(ctx, cfg, t, pr, true)
 		case "human_commit_in_pr", "ci_red", "release_age_red", "push_unrecorded", reasonProofRed, reasonProofUnreadable,
 			"policy_pending", "policy_absent", "ci_cancelled", "ci_wait_expired",
 			"auto_merge_cap", "class_paused": // a live class's; a shadow decision meets neither (AM4)
@@ -865,6 +878,8 @@ func (r *Reconciler) reenter(ctx context.Context, cfg *config.Config, t *v1alpha
 	}
 	switch why {
 	case "policy_pending", "policy_absent", "head_unreported", "ci_cancelled":
+	case reasonAuditPending:
+		return r.auditReturn(ctx, cfg, t, pr, false)
 	case "auto_merge_cap", "class_paused": // AM5 is the human path's: off by default
 		if !r.repo(cfg, t).Merge.ApproveToMerge {
 			return false, nil
@@ -914,6 +929,26 @@ func (r *Reconciler) reenter(ctx context.Context, cfg *config.Config, t *v1alpha
 		return false, nil
 	}
 	r.backToGate(cfg, t, why, "reentered_policy", pr.HeadSHA)
+	return true, nil
+}
+
+// auditReturn is the return of what waited behind an audit (CS4), once a maintainer answered that one:
+// with approveToMerge, and while no maintainer took the pull request up. It is uncounted, as an approval
+// is: an answer is a human act, and many wait for the same one. Maku's own returns on the head that waited
+// only. An adopted one returns on any head: its author rebases it meanwhile, and the gate decides that head
+// whole.
+func (r *Reconciler) auditReturn(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR, adopted bool) (bool, error) {
+	rc := r.repo(cfg, t)
+	if !rc.Merge.ApproveToMerge || pr.HeadSHA == "" || !adopted && pr.HeadSHA != t.Status.PullRequest.HeadSHA ||
+		r.engagedSince(cfg, t, pr, t.Status.PhaseSince) {
+		return false, nil
+	}
+	answered, err := r.auditAnswered(ctx, cfg, rc, classOf(t), pr.Number)
+	if err != nil || !answered {
+		return false, err
+	}
+	t.Status.GateReentries-- // backToGate counts one
+	r.backToGate(cfg, t, t.Status.Reason, "reentered_audit_answered", pr.HeadSHA)
 	return true, nil
 }
 
@@ -1410,7 +1445,7 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		why = "head_moved"
 	case current.LabelsTruncated:
 		why = "labels_truncated"
-	case slices.Contains(current.Labels, LabelHold):
+	case config.HasLabel(current.Labels, LabelHold):
 		why = "held"
 	case current.BaseRef != "main":
 		why = "base_not_main"
@@ -1424,6 +1459,18 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		in.PR = current
 		if _, state := approval(in, rc); state != "approved" && state != "reused" {
 			why = "approval_stale"
+		}
+	}
+	// CS6: a policy's merge reads its wrong calls fresh, past the minute the breaker's read serves. A
+	// maintainer's approval is no policy's, and the breaker does not hold it.
+	if why == "" && d.Reason != "maintainer_approved" {
+		r.dropWrong(rc)
+		paused, err := r.paused(ctx, cfg, rc, d.Matched)
+		if err != nil {
+			return true, err
+		}
+		if paused {
+			why = "class_paused"
 		}
 	}
 	if why == "" {
@@ -1589,6 +1636,9 @@ func (r *Reconciler) verifying(ctx context.Context, cfg *config.Config, t *v1alp
 		return r.revert(ctx, cfg, t, "main_red")
 	case "SUCCESS":
 		if ref.MergedAt != nil && r.Now().Sub(ref.MergedAt.Time) >= mg.VerifyFor.Duration {
+			if err := r.keepMergeLabel(ctx, cfg, t); err != nil {
+				return err
+			}
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged_verified")
 		}
 	}
@@ -1597,9 +1647,34 @@ func (r *Reconciler) verifying(ctx context.Context, cfg *config.Config, t *v1alp
 		since = t.Status.PhaseSince // a status without MergedAt still has the phase's clock
 	}
 	if since != nil && r.Now().Sub(since.Time) >= 2*mg.VerifyFor.Duration {
+		if err := r.keepMergeLabel(ctx, cfg, t); err != nil {
+			return err
+		}
 		r.finish(ctx, cfg, t, v1alpha1.PhaseDone, "merged_unverified", narrate.MergedUnverified(t, since.Add(mg.RevertWindow.Duration)))
 	}
 	return nil
+}
+
+// keepMergeLabel makes sure AutoMergedLabel is on t's merge before t is done with it, since autoMerging
+// waits for no label. The Task counts the merge while it lives; the breaker and the audit's count
+// (CS4) then have the label alone. A failure is retried by the next pass, which still honours a revert,
+// until twice verifyFor: a label GitHub refuses for good must not hold the task, and its slot, for ever.
+func (r *Reconciler) keepMergeLabel(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
+	ref := t.Status.PullRequest
+	if !ref.AutoMerged {
+		return nil
+	}
+	l := AutoMergedLabel(classOf(t))
+	pr, err := r.gh(ctx).PullRequest(ctx, ref.Number)
+	if err == nil && !config.HasLabel(pr.Labels, l) {
+		err = r.merger(ctx).AddLabels(ctx, ref.Number, l)
+	}
+	since := cmp.Or(ref.MergedAt, t.Status.PhaseSince) // as verifying's
+	if err != nil && since != nil && r.Now().Sub(since.Time) >= 2*r.repo(cfg, t).Merge.VerifyFor.Duration {
+		r.log().Error("merge not labelled: once its task is gone, no count sees it", "task.id", t.Name, "pr", ref.Number, "label", l, "err", err)
+		return nil
+	}
+	return err
 }
 
 // revertable: a Done task the merger merged, on the class's conditions or on a maintainer's
@@ -1832,9 +1907,19 @@ func (r *Reconciler) paused(ctx context.Context, cfg *config.Config, rc *config.
 		}
 	}
 	merges, ripe := uniteMerges(tasks, gh[class]), maturity(rc, class)
+	// CS6: read where it counts, so a repository that sets no maxFollowUps pays no read it did not. A
+	// wrong call always counts for an audited policy (CS4).
+	cl, _ := rc.Class(class)
+	audited := cl.Live && meaning.Unchecked(class, cl)
+	if rc.Merge.Breaker.MaxFollowUps > 0 || audited {
+		if merges, err = r.markWrong(ctx, cfg, rc, class, audited, merges); err != nil {
+			return false, err
+		}
+	}
 	for i := range merges { // on the united view, so GitHub's merge time decides (AM7)
 		merges[i].Mature = r.Now().Sub(merges[i].At) > ripe
 		merges[i].Reverted = merges[i].Reverted || native[merges[i].Number]
+		merges[i].ReportFresh = merges[i].Wrong && r.Now().Sub(merges[i].WrongAt) <= wrongCounts
 	}
 	demoted, _ := Demoted(merges, rc.Merge.Breaker)
 	// AM9: at once, not after the write: a gauge holds the latest verdict, so a retried pass that
@@ -1854,22 +1939,31 @@ func maturity(rc *config.Repository, class string) time.Duration {
 
 // Demoted reports whether the newest b.Window merges hold at least b.MaxReverts reverts, or (when
 // b.MaxFollowUps is set) that many merges with a follow-up or a regression, and how many reverts
-// they hold. A zero-value breaker demotes every class (0 ≥ 0): fail-closed; strict decode
-// and Validate keep it off the production path, so a test rig that builds config.Merge by hand
-// must set a breaker. With b.RecoverAfter set, a demoted class resumes once recovered (AM7).
+// they hold. A wrong call counts beside those, in the window or while its report is fresh (CS6), and
+// for an audited class with MaxFollowUps at 0 too (CS4): paused reads wrong calls only where they
+// count. A zero-value breaker demotes every
+// class (0 ≥ 0): fail-closed; strict decode and Validate keep it off the production path, so a test
+// rig that builds config.Merge by hand must set a breaker. With b.RecoverAfter set, a demoted class
+// resumes once recovered (AM7).
 func Demoted(merges []Merge, b config.Breaker) (bool, int) {
 	newestFirst(merges)
 	reverts, followUps := 0, 0
-	for _, m := range merges[:min(len(merges), b.Window)] {
-		if m.Reverted {
+	var reported time.Time // the newest report that counts
+	for i, m := range merges {
+		inWindow := i < b.Window
+		if inWindow && m.Reverted {
 			reverts++
 		}
-		if m.FollowUp || m.Regression {
+		wrong := m.Wrong && (inWindow || m.ReportFresh)
+		if wrong && m.WrongAt.After(reported) {
+			reported = m.WrongAt
+		}
+		if wrong || (inWindow && b.MaxFollowUps > 0 && (m.FollowUp || m.Regression)) {
 			followUps++
 		}
 	}
-	demoted := reverts >= b.MaxReverts || (b.MaxFollowUps > 0 && followUps >= b.MaxFollowUps)
-	if demoted && b.RecoverAfter > 0 && recovered(merges, b.RecoverAfter) {
+	demoted := reverts >= b.MaxReverts || (followUps > 0 && followUps >= b.MaxFollowUps)
+	if demoted && b.RecoverAfter > 0 && recovered(merges, b.RecoverAfter, reported) {
 		return false, reverts
 	}
 	return demoted, reverts
@@ -1877,14 +1971,15 @@ func Demoted(merges []Merge, b config.Breaker) (bool, int) {
 
 // recovered: at least n mature clean merges are newer than the newest bad merge (of any maturity),
 // and none newer than it is bad (AM7, R-I8). An immature clean merge is unknown: skipped, neither
-// counted nor blocking. merges is sorted newest first.
-func recovered(merges []Merge, n int) bool {
+// counted nor blocking. A clean merge made before a wrong call's report, at reported, proves nothing
+// against it (CS6). merges is sorted newest first.
+func recovered(merges []Merge, n int, reported time.Time) bool {
 	clean := 0
 	for _, m := range merges {
-		if m.Reverted || m.FollowUp || m.Regression {
+		if m.Reverted || m.FollowUp || m.Regression || m.Wrong {
 			return clean >= n
 		}
-		if m.Mature {
+		if m.Mature && m.At.After(reported) {
 			clean++
 		}
 	}

@@ -50,4 +50,13 @@ func TestFactoryResourceCRDsInstall(t *testing.T) {
 	if err := c.Create(ctx, mp); err == nil || !strings.Contains(err.Error(), "review is not a policy") {
 		t.Fatalf("got %v, want the review-is-not-a-policy rule", err)
 	}
+	// CS4: the audit's rate is 2 to 10, and unset is the default; other fields are not this test's.
+	for every, refused := range map[int]bool{0: false, 1: true, 2: false, 10: false, 11: true} {
+		f := &v1alpha1.Factory{ObjectMeta: metav1.ObjectMeta{Name: "rate", Namespace: "default"}}
+		f.Spec.MergeGuardrails.AuditEvery = every
+		err := c.Create(ctx, f, client.DryRunAll)
+		if got := err != nil && strings.Contains(err.Error(), "auditEvery"); got != refused {
+			t.Errorf("auditEvery %d: refused %v (%v), want %v", every, got, err, refused)
+		}
+	}
 }

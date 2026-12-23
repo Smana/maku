@@ -19,7 +19,10 @@ record = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(record)
 
 SRC = {"agents": "agents[bot]", "factory": "factory[bot]", "merger": "merger[bot]", "maintainers": ["maintainer"], "since": "2026-10-01"}
-WHO = {"merger": ("merger", "Bot"), "bot": ("renovate", "Bot"), "maintainer": ("maintainer", "User"), "someone": ("someone", "User")}
+WHO = {"merger": ("merger", "Bot"), "bot": ("renovate", "Bot"), "maintainer": ("maintainer", "User"), "someone": ("someone", "User"),
+       "": ("factory", "Bot"),
+       # Listed without write access: the record reads no permission, so its source list must not name such a person.
+       "lapsed": ("lapsed", "User")}
 
 
 def rest(name):
@@ -35,8 +38,8 @@ def actor(name):
 def timeline(p, names):
     """The label events and the dismissals: a label no event of the example added is the merger App's."""
     events = p.get("events") or []
-    first = [{"at": "", "label": n, "by": "merger"} for n in names if not any(e["label"] == n for e in events)]
-    nodes = [{"__typename": "UnlabeledEvent" if e.get("removed") else "LabeledEvent", "label": {"name": e["label"]}, "actor": actor(e["by"])}
+    first = [{"at": "2026-10-05T00:00:00Z", "label": n, "by": "merger"} for n in names if not any(e["label"].lower() == n.lower() for e in events)]
+    nodes = [{"__typename": "UnlabeledEvent" if e.get("removed") else "LabeledEvent", "label": {"name": e["label"]}, "actor": actor(e["by"]), "createdAt": e["at"]}
              for e in first + events]
     nodes += [{"__typename": "ReviewDismissedEvent", "previousReviewState": "CHANGES_REQUESTED", "actor": actor(r["dismissed"]),
                "review": {"author": actor(r["by"]), "commit": {"oid": r["head"]}}} for r in p.get("requests") or [] if r.get("dismissed")]
@@ -47,24 +50,40 @@ def text(of):
     return f"Reverts o/r#{of}" if of else "x"
 
 
-def marker(r):
+def marker(r, change=""):
+    change = r.get("change") or change
     return "" if not r.get("decision") else (f"<!-- agent-factory-decision head={r['head']} class={r.get('policy') or 'docs'} "
-                                             f"decision={r['decision']} files=1/0 at={r['at']} proof=passed -->")
+                                             f"decision={r['decision']} files=1/0 at={r['at']}{' change=' + change if change else ''} proof=passed reviewer=x -->")
+
+
+def patch(line):
+    return [{"filename": "a.md", "status": "modified", "changes": 2, "patch": f"@@ -1 +1 @@\n-Old.\n+{line}"}]
+
+
+# The change asked about, and another one, as GitHub lists them.
+CHANGES = {"same": patch("New."), "other": patch("Better."), "": [{"filename": "a.md", "status": "modified"}]}
 
 
 def edits(posted, r):
     """A comment's edit history, newest first: r's texts, then what the factory posted."""
     nodes = [{"editedAt": v["at"], "editor": {"login": "factory", "__typename": "Bot"} if v["by"] == "factory" else actor(v["by"]),
-              "diff": None if v.get("gone") else marker(v)} for v in r["texts"]]
+              "diff": None if v.get("gone") else marker(v, r.get("change"))} for v in r["texts"]]
     return {"lastEditedAt": nodes[0]["editedAt"], "editor": nodes[0]["editor"], "userContentEdits": {"nodes": nodes + [
         {"editedAt": r["at"], "editor": {"login": "factory", "__typename": "Bot"}, "diff": None if r.get("gone") else posted}]}}
 
 
 def count(ex, folded):
     pulls, comments, reviews, merged, history, nodes = [], [], {}, {}, {}, {}
+    closers, files = {}, {}
+    fp = {"aaaa": record.fingerprint(CHANGES["same"])}
     for p in ex["pulls"]:
+        for r in p.get("records") or []:
+            r["change"] = fp.get(r.get("change"), r.get("change"))
+        closers[p["number"]] = {"closed_by": rest(p["closer"]) if p.get("closer") else None}
+        files[p["number"]] = CHANGES[p.get("change") or ""]
         n, names = p["number"], p.get("labels") or []
-        pulls.append({"number": n, "user": {"login": "agents[bot]"}, "state": "closed", "title": "x", "body": "", "created_at": "2026-10-05T00:00:00Z",
+        pulls.append({"number": n, "user": {"login": "agents[bot]"}, "state": "open" if p.get("state") == "OPEN" else "closed", "closed_at": p.get("closed") or p.get("merged"),
+                      "title": "x", "body": "", "created_at": "2026-10-05T00:00:00Z",
                       "merged_at": p.get("merged"), "head": {"sha": p["head"], "ref": "x"}, "labels": [{"name": name} for name in names]})
         for at in dict.fromkeys(r["at"] for r in p["records"]):
             by = [r for r in p["records"] if r["at"] == at]
@@ -74,7 +93,7 @@ def count(ex, folded):
                 node = f"IC_{len(nodes)}"
                 nodes[node] = edits(body, by[0])
                 comments.append({"id": len(comments), "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": at, "node_id": node,
-                                 "updated_at": by[0]["texts"][0]["at"], "user": {"login": author}, "body": marker(by[0]["texts"][0])})
+                                 "updated_at": by[0]["texts"][0]["at"], "user": {"login": author}, "body": marker(by[0]["texts"][0], by[0].get("change"))})
                 if by[0].get("unreadable"):
                     del nodes[node]["userContentEdits"]
                 continue
@@ -112,6 +131,10 @@ def count(ex, folded):
         if path == "issues/comments":
             return comments
         n = int(path.split("/")[1])
+        if path.startswith("issues/"):
+            return [closers[n]]
+        if path.endswith("/files"):
+            return files[n]
         return reviews.get(n, []) if path.endswith("/reviews") else [merged.get(n, {"merged_by": rest("maintainer")})]
 
     record.gh, record.graphql = gh, lambda repo, numbers, fields: {n: history[n] for n in numbers}

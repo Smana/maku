@@ -803,9 +803,9 @@ func TestAnInvalidJudgeUsageCostsNothing(t *testing.T) {
 
 // The whole way, with a stage that only the diff shows to be required: a policy in shadow holds no live one up.
 func TestALateStageHoldsOnlyWhatItsPolicyDecides(t *testing.T) {
-	yaml := []string{`^infrastructure/.*$`}
-	strict := config.Class{MaxModifiedLines: 20, AllowedFiles: yaml, Requires: []string{"judge"}}
-	loose := config.Class{Live: true, MaxModifiedLines: 100, AllowedFiles: yaml}
+	prose := []string{`^docs/.+\.md$`} // a live policy that nothing checks is served for prose only
+	strict := config.Class{MaxModifiedLines: 20, AllowedFiles: prose, Requires: []string{"judge"}}
+	loose := config.Class{Live: true, MaxModifiedLines: 100, AllowedFiles: prose}
 	for name, tc := range map[string]struct {
 		live   bool // the strict one
 		loose  bool // beside it
@@ -818,7 +818,7 @@ func TestALateStageHoldsOnlyWhatItsPolicyDecides(t *testing.T) {
 		"shadow alone":       {reason: reasonNoPolicy, says: "`strict` is in shadow, so it holds nothing up"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			g := shippedRig(t, issueTask("3buqdlot", 7, "# Change infra\n\n## Acceptance check\n`task check` passes."))
+			g := shippedRig(t, issueTask("3buqdlot", 7, "# Change the docs\n\n## Acceptance check\n`task check` passes."))
 			c := g.r.Cfg.Current()
 			c.AgentsLogin = agentsApp
 			cl := strict
@@ -832,7 +832,7 @@ func TestALateStageHoldsOnlyWhatItsPolicyDecides(t *testing.T) {
 			pr.NodeID, pr.Author, pr.HeadMessage = "PR_12", agentsApp, "update\n\nAgent-Run: "+rid(0)
 			g.f.SetBranch("agent/3buqdlot", 12)
 			g.f.SetPR(pr)
-			g.f.SetFileStats(forge.FileStat{Path: "infrastructure/app.yaml", Status: "modified", Additions: 2})
+			g.f.SetFileStats(forge.FileStat{Path: "docs/app.md", Status: "modified", Additions: 2})
 			g.f.SetCommits(12, agentCommit(head1))
 			g.f.SetActivity("agent/3buqdlot", appCreated(head1))
 			g.f.SetChecks(12, green("SUCCESS"))

@@ -20,9 +20,18 @@ type Rules struct {
 	WrongLabel           bool
 }
 
-// InForce is the rules this build enforces: none yet, so no surface promises a rule the gate does
-// not apply. Each field turns on in the commit that enforces its rule.
-var InForce = Rules{}
+// InForce is the rules this build enforces, at the default audit rate; RulesOf reads a factory's own.
+// Each field turns on in the commit that enforces its rule.
+var InForce = Rules{UncheckedStaysShadow: true, AuditEvery: config.DefaultAuditEvery}
+
+// RulesOf is InForce at the audit rate cfg sets.
+func RulesOf(cfg *config.Config) Rules {
+	r := InForce
+	if cfg != nil {
+		r.AuditEvery = cfg.MergeGuardrails.Audit()
+	}
+	return r
+}
 
 // Input is one policy, or one repository's binding of it.
 type Input struct {
@@ -51,7 +60,9 @@ type Sentence struct {
 	After      string `json:"after,omitempty"`
 	Undo       string `json:"undo,omitempty"`
 	WayOut     string `json:"wayOut,omitempty"`
-	Text       string `json:"text"`
+	// Adopted: the policy takes another bot's pull requests, so only a shape can check them.
+	Adopted bool   `json:"adopted,omitempty"`
+	Text    string `json:"text"`
 }
 
 var checkedBy = map[Signal]string{
@@ -88,23 +99,29 @@ const (
 	wayOutNow   = "To have its meaning checked,"
 	wayOutLater = "To let it merge alone,"
 	wayOutHow   = "require a plan and tests."
+	// An adopted pull request runs neither.
+	wayOutAdopted = "require a diff shape that checks it."
 )
 
 // Build is the sentence of CS7 for one policy, or one repository's binding of it.
 func Build(in Input) Sentence {
 	cl, s := in.Class, Of(in.Name, in.Class)
-	out := Sentence{Signal: s, Prose: Prose(cl)}
+	out := Sentence{Signal: s, Prose: Prose(cl), Adopted: cl.Adopted()}
 	if in.Mode == config.ModeDisabled {
 		out.Lead, out.CheckedBy = "Merges nothing here:", "nothing"
 		out.Text = "**Merges nothing here:** the policy is off in this repository."
 		return out
 	}
 	files := Files(patternsOf(cl))
+	how := wayOutHow
+	if cl.Adopted() {
+		how = wayOutAdopted
+	}
 	if s == None && !out.Prose && in.Rules.UncheckedStaysShadow {
 		out.Lead, out.CheckedBy = "Never merges without you:", "nothing"
 		out.When = "nothing checks what a change to " + files + " means. Maku records when it would have merged."
-		out.WayOut = wayOutLater + " " + wayOutHow
-		out.Text = "**" + out.Lead + "** " + out.When + " **" + wayOutLater + "** " + wayOutHow
+		out.WayOut = wayOutLater + " " + how
+		out.Text = "**" + out.Lead + "** " + out.When + " **" + wayOutLater + "** " + how
 		return out
 	}
 	verb := "Would merge"
@@ -138,7 +155,7 @@ func Build(in Input) Sentence {
 		out.OnceLive = "Maku asks you about every " + ordinal(in.Rules.AuditEvery) + " one."
 	}
 	if s == None && !out.Prose {
-		out.WayOut = wayOutNow + " " + wayOutHow
+		out.WayOut = wayOutNow + " " + how
 	}
 	if in.VerifyFor > 0 {
 		out.After = after(in, cl)

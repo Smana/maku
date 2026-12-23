@@ -99,6 +99,11 @@ func Marker(scope, key string) string {
 // beside the record of that head, and counts too. A merge decision is written over the newest
 // decision comment when decisionComment allows it, else it is a new comment.
 func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Event) error {
+	return n.PostSince(ctx, number, scope, e, time.Time{})
+}
+
+// PostSince is PostOnce counting only markers made after since: what happens again is said again.
+func (n Narrator) PostSince(ctx context.Context, number int, scope string, e Event, since time.Time) error {
 	if n.Login == "" {
 		return errors.New("narrate: the factory's login is required to trust a marker")
 	}
@@ -116,7 +121,7 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 	byHead = byHead && strings.HasPrefix(base, "human-")
 	posted := func(cs []forge.Comment) bool {
 		return slices.ContainsFunc(cs, func(c forge.Comment) bool {
-			return n.Wrote(ctx, c, func(body string) bool {
+			return (since.IsZero() || c.At.After(since)) && n.Wrote(ctx, c, func(body string) bool {
 				return strings.Contains(body, find) ||
 					byHead && slices.ContainsFunc(decision.Entries(body), func(d decision.Entry) bool {
 						judged, _, _ := recordOf(d.Records[0])
@@ -628,18 +633,94 @@ const remindPrefix = "remind-"
 // broke and that began again earns its own reminder before any stale close. An approved pull
 // request waits for a merge and is never closed, so its reminder says so.
 func Reminder(t *v1alpha1.Task, maintainers []string, quietSince time.Time, approved bool) Event {
-	at := make([]string, 0, len(maintainers))
-	for _, m := range maintainers {
-		at = append(at, "@"+m)
-	}
 	body := fmt.Sprintf("%s: the pull request of agent factory task `%s` has had no maintainer activity for 48 hours. "+
 		"It closes itself after 14 days without any: a review, a comment here or on the pull request, or a push to its branch keeps it open.",
-		strings.Join(at, " "), t.Name)
+		mentions(maintainers), t.Name)
 	if approved {
 		body = fmt.Sprintf("%s: the pull request of agent factory task `%s` is approved and has waited 48 hours for a merge. "+
-			"The factory never closes an approved pull request.", strings.Join(at, " "), t.Name)
+			"The factory never closes an approved pull request.", mentions(maintainers), t.Name)
 	}
 	return Event{Key: fmt.Sprintf("%s%d-%d", remindPrefix, len(t.Status.Runs), quietSince.Unix()), Class: ClassNeedsYou, Body: body}
+}
+
+// Audit asks a maintainer about a merge policy would have made on its own (correctness signals CS4):
+// one in every. approve is whether their approval lets the merger merge it.
+func Audit(t *v1alpha1.Task, policy string, every int, approve bool) Event {
+	how := "approve this pull request (a GitHub review by a maintainer), and the merger merges it"
+	if n := t.Status.PullRequest.Number; !approve {
+		how = summ.MergeHow(t.Spec.Repository, n, false)
+	}
+	return Event{Key: fmt.Sprintf("human-audit_sample-%d", len(t.Status.Runs)), Class: ClassNeedsYou,
+		Body: fmt.Sprintf("Policy `%s` would have merged this. Maku asks you about one in %s: merge it unchanged if you agree.\n\n"+
+			"To merge: %s. Changing it first, or closing it, records a wrong call. It stays open until you answer; meanwhile `%s` "+
+			"merges at most %d more without you.", policy, cardinal(every), how, policy, every-1)}
+}
+
+// AuditReminder is Reminder for a pull request the audit asks about: it waits for its answer, and is
+// never closed without one. moved is whether its head is not the one the gate decided: no approval merges it.
+func AuditReminder(t *v1alpha1.Task, maintainers []string, quietSince time.Time, moved bool) Event {
+	e := Reminder(t, maintainers, quietSince, false)
+	e.Body = fmt.Sprintf("%s: Maku still waits for your answer on #%d. Merge it unchanged if you agree; change it or close it if you do not. "+
+		"Its policy merges only a few more before it waits too. The factory never closes this pull request.",
+		mentions(maintainers), t.Status.PullRequest.Number)
+	if moved {
+		e.Body += " " + mergeItYourself
+	}
+	return e
+}
+
+// AuditPendingReminder is Reminder for a pull request that waits behind policy's question on another one,
+// pull request question when its number is known. returns is whether Maku decides it again after the answer.
+func AuditPendingReminder(t *v1alpha1.Task, maintainers []string, quietSince time.Time, policy string, question int, returns bool) Event {
+	n := t.Status.PullRequest.Number
+	on := fmt.Sprintf("an open pull request labelled `factory/audit:%s`", policy)
+	if question > 0 {
+		on = fmt.Sprintf("#%d", question)
+	}
+	then := fmt.Sprintf("#%d is yours to merge or close", n)
+	if returns {
+		then = fmt.Sprintf("After that, Maku decides #%d again", n)
+	}
+	e := Reminder(t, maintainers, quietSince, false)
+	e.Body = fmt.Sprintf("%s: #%d waits because its policy waits for your answer on %s. Answer that one: merge it unchanged if you agree; "+
+		"change it or close it if you do not. %s. The factory never closes #%d while it waits.", mentions(maintainers), n, on, then, n)
+	return e
+}
+
+// AuditMoved puts the audit's question again at head, a new head of the same change. Its key is the
+// hand-off's own at that head: one question a head, whoever asks it.
+func AuditMoved(t *v1alpha1.Task, head string) Event {
+	return Event{Key: fmt.Sprintf("human-audit_sample-%d", len(t.Status.Runs)), Class: ClassNeedsYou,
+		Body: fmt.Sprintf("This pull request moved to `%.7s` with the change Maku asked you about, so the question stands for this commit: "+
+			"merge it unchanged if you agree. "+mergeItYourself, head)}.AtHead(t, head)
+}
+
+// mergeItYourself is said at a head no run reported and the gate did not decide, which it hands off again
+// whoever approves it.
+const mergeItYourself = "Merge it yourself: an approval does not merge this commit."
+
+// parked is how long a pull request handed off for reason stays open without a maintainer.
+func parked(reason string) string {
+	if reason == "audit_pending" {
+		return " It stays open meanwhile: Maku never closes it."
+	}
+	return " Without maintainer activity, it stays parked and closes after 14 days, unless Maku asked you about it."
+}
+
+func mentions(logins []string) string {
+	at := make([]string, 0, len(logins))
+	for _, l := range logins {
+		at = append(at, "@"+l)
+	}
+	return strings.Join(at, " ")
+}
+
+func cardinal(n int) string {
+	words := []string{2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+	if n >= 2 && n < len(words) {
+		return words[n]
+	}
+	return strconv.Itoa(n)
 }
 
 // RemindedSince is the latest quiet-spell start a reminder of the task's current stay was keyed
@@ -832,7 +913,7 @@ func WaitingForHuman(t *v1alpha1.Task, reason string, policyBot ...bool) Event {
 func waitingForHuman(t *v1alpha1.Task, reason, how string, policyBot ...bool) Event {
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, Reason(reason, policyBot...))
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		body += "\n\nTo merge: " + how + ". Without maintainer activity, it stays parked and closes after 14 days."
+		body += "\n\nTo merge: " + how + "." + parked(reason)
 		if reason == "proof_red" || reason == "proof_unreadable" { // the two a new head brings back
 			body += " Maku decides again on a new commit, such as a Renovate rebase (3 times at most); re-running the job on this commit is not enough."
 		}
@@ -844,11 +925,12 @@ func waitingForHuman(t *v1alpha1.Task, reason, how string, policyBot ...bool) Ev
 	return e
 }
 
-// AtHead names head in the key of an adopted task's hand-off, and leaves every other event alone.
-// Such a task has no run to tell its hand-offs apart and returns to the gate on a new head, so
-// without it the next hand-off and its decision record would read as already posted.
+// AtHead names head in the key of an adopted task's hand-off, and of any task's audit, and leaves every
+// other event alone. An adopted task has no run to tell its hand-offs apart and returns to the gate on a
+// new head, and an audit is asked again at each head of the same change: without it the next hand-off and
+// its decision record would read as already posted.
 func (e Event) AtHead(t *v1alpha1.Task, head string) Event {
-	if t.Spec.Source.Kind == "adopt" && head != "" && strings.HasPrefix(e.Key, "human-") {
+	if head != "" && (t.Spec.Source.Kind == "adopt" && strings.HasPrefix(e.Key, "human-") || strings.HasPrefix(e.Key, "human-audit_sample-")) {
 		base, _, _ := strings.Cut(e.Key, " head=")
 		e.Key = base + " head=" + head
 	}
@@ -882,7 +964,7 @@ func WaitingForApproval(t *v1alpha1.Task, reason string) Event {
 	}
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, why)
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		body += "\n\nTo merge: approve this pull request (a GitHub review by a maintainer). The merger merges the approved head within a minute, or says why not. Without maintainer activity, it stays parked and closes after 14 days."
+		body += "\n\nTo merge: approve this pull request (a GitHub review by a maintainer). The merger merges the approved head within a minute, or says why not." + parked(reason)
 	}
 	return Event{Key: "human-" + reason + "-" + fmt.Sprint(len(t.Status.Runs)), Class: ClassNeedsYou, Body: body}
 }
@@ -1133,6 +1215,9 @@ func monitorVerdict(t *v1alpha1.Task, n int, verdict, word string, why []string,
 	body := fmt.Sprintf("Agent factory monitor of #%d (%s): **%s**. %s", n, mergedUnder(t), word, strings.Join(why, " · "))
 	if tail != "" {
 		body += "\n\n" + tail
+	}
+	if !control {
+		body += "\n\nFound it wrong later? Label this pull request `factory/wrong`."
 	}
 	return Event{Key: key, Class: ClassChanged, Body: body}
 }

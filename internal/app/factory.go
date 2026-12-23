@@ -861,7 +861,10 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				return nil, false
 			}
 			return c.merger, true
-		}, Intents: statusWriter, Writer: conns.promotionWriter(live), Metrics: m, Now: time.Now, Evidence: ev}
+		}, Comments: func(repo string) (promote.Commenter, bool) {
+			c, ok := conns.get(repo)
+			return c.gh, ok && c.gh != nil
+		}, CanWrite: perms.CanWrite, Intents: statusWriter, Writer: conns.promotionWriter(live), Metrics: m, Now: time.Now, Evidence: ev}
 		if policyWatch != nil { // a nil *Watch in the interface would not read as nil
 			promotions.Watch = policyWatch
 			// RP1: the recognizer lifts a verified promotion's demotion. It runs on every replica (the
@@ -1731,6 +1734,14 @@ func (e policyEditor) PromotionStatus(ctx context.Context, repository, class str
 
 func (e policyEditor) Drill(ctx context.Context, repository string, number int) (any, error) {
 	return e.Promotions.Drill(ctx, repository, number)
+}
+
+func (e policyEditor) Wrong(ctx context.Context, repository string, number int, reason string) (any, error) {
+	pr, err := e.Promotions.Wrong(ctx, repository, number, reason)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"number": pr.Number, "url": pr.URL}, nil
 }
 
 // runCost hands the meter's cost report to the metric, key by key.

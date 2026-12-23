@@ -56,6 +56,16 @@ func policyOnlineApp(t *testing.T) (Maku, *strings.Builder, *strings.Builder) {
 			}
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"promotion":{"id":"p1","state":"pr_opened","pullRequest":91,"pullRequestURL":"https://github.com/Smana/a/pull/91","branch":"factory/promote-docs-ba5e000"},"proposal":{"path":".github/agent-factory.yaml","line":6,"file":"factory: aws-0\n"},"kind":"raise","head":"c0ffee0000000000000000000000000000000000"}`))
+		case "/api/policy/repositories/Smana/a/wrong":
+			var in struct {
+				PullRequest int    `json:"pullRequest"`
+				Reason      string `json:"reason"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.PullRequest != 41 || in.Reason != "It names the wrong flag." {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(`{"number":41,"url":"https://github.com/Smana/a/pull/41"}`))
 		case "/api/policy/repositories/Smana/a/drill":
 			_, _ = w.Write([]byte(`{"number":42,"url":"https://github.com/Smana/a/pull/42"}`))
 		default:
@@ -146,11 +156,11 @@ func TestPolicyValidateJSONAndMigrateAliases(t *testing.T) {
 
 func TestPolicyPRValidation(t *testing.T) {
 	for _, value := range []string{"bad", "owner/name#0", "owner/name#x", "owner#1"} {
-		if _, _, err := policyPR(value); err == nil {
+		if _, _, err := policyPR("explain", value); err == nil {
 			t.Errorf("%q accepted", value)
 		}
 	}
-	if repo, pr, err := policyPR("owner/name#42"); err != nil || repo != "owner/name" || pr != 42 {
+	if repo, pr, err := policyPR("explain", "owner/name#42"); err != nil || repo != "owner/name" || pr != 42 {
 		t.Fatalf("%s %d %v", repo, pr, err)
 	}
 }
@@ -197,6 +207,19 @@ func TestPolicyBacktestPromoteAndDrill(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "https://github.com/Smana/a/pull/42") {
 		t.Fatalf("drill: %s", out.String())
+	}
+	out.Reset()
+	if err := m.run(t.Context(), []string{"policy", "wrong", "Smana/a#41", "--reason", "It names the wrong flag."}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "https://github.com/Smana/a/pull/41\n" {
+		t.Fatalf("wrong: %s", out.String())
+	}
+	if err := m.run(t.Context(), []string{"policy", "wrong", "41", "--reason", "r"}); err == nil || !strings.Contains(err.Error(), "policy wrong:") {
+		t.Fatalf("wrong on no pull request: %v", err)
+	}
+	if err := m.run(t.Context(), []string{"policy", "wrong", "Smana/a#41"}); err == nil || !strings.Contains(err.Error(), "--reason") {
+		t.Fatalf("wrong without a reason: %v", err)
 	}
 }
 
@@ -619,7 +642,7 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"CHECKED BY", "WRONG CALLS", "nothing (prose)", "7 of 20 agreed · no agreed merge in 28 days", "8 of 20 agreed · about 8 weeks at the last 28 days' pace", "links-only", "34 merged alone, 34 quiet"} {
+	for _, want := range []string{"CHECKED BY", "WRONG CALLS", "nothing (prose)", "7 of 20 agreed · no agreed merge in 28 days", "8 of 20 agreed · about 8 weeks at the last 28 days' pace", "links-only", "34 merged, 34 quiet"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
@@ -629,6 +652,26 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(got), "clean") || strings.Contains(strings.ToLower(got), "healthy") {
 		t.Errorf("an old word:\n%s", got)
+	}
+}
+
+// Twenty merges a maintainer made in shadow are not Maku's: the live line counts its own alone.
+func TestTheLiveLineCountsOnlyWhatMakuDidAlone(t *testing.T) {
+	links := fixtureMeanings()["docs-links"]
+	alone := 1
+	rows := func(o evidence.OutcomeTally) (string, string) {
+		e := &evidence.Evidence{Outcomes: o}
+		return policyRows(evidence.Report{Classes: []evidence.ClassReport{{Class: "docs-links", Mode: "live", Meaning: &links, Evidence: e}}})[0].Progress,
+			meaning.Progress("live", links, countsOf(e))
+	}
+	row, line := rows(evidence.OutcomeTally{Merges: 21, Alone: &alone, Conclusive: 21, Unattended: evidence.Unattended{Quiet: 1}})
+	if row != "1 merged alone, 1 quiet" || line != "Live. 1 merged alone, all signal-checked by `links-only`. 1 quiet. 0 wrong calls." {
+		t.Errorf("%q, %q", row, line)
+	}
+	// A factory that predates the count does not say which it merged alone.
+	row, line = rows(evidence.OutcomeTally{Merges: 21, Conclusive: 21})
+	if row != "21 merged, 21 quiet" || line != "Live. 21 merged, all signal-checked by `links-only`. 21 quiet. 0 wrong calls." {
+		t.Errorf("%q, %q", row, line)
 	}
 }
 

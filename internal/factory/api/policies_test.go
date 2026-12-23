@@ -47,6 +47,26 @@ func policiesServer(on bool) *Server {
 	return s
 }
 
+// liveCount is what is served live, not what is written: a held binding's class runs in shadow.
+func TestPolicyLiveCountIsWhatIsServedLive(t *testing.T) {
+	for name, tc := range map[string]struct {
+		served config.Class
+		want   int
+	}{"served live": {config.Class{Live: true}, 1}, "held in shadow": {config.Class{Shadow: true}, 0}} {
+		t.Run(name, func(t *testing.T) {
+			s := policiesServer(true)
+			cfg := s.Cfg.Current()
+			cfg.Repositories[0].Classes = map[string]config.Class{"dead-links": tc.served}
+			p, _ := fakePolicies{}.Policy(t.Context(), "dead-links")
+			p.Status.Consumers[0].Mode = config.ModeLive
+			v, ok := s.visibleWithReads(cfg, p, s.bindersOf(cfg, p.Name), map[string]bool{coordPrimary: true})
+			if !ok || v.Status.LiveCount != tc.want {
+				t.Fatalf("%v %+v", ok, v.Status)
+			}
+		})
+	}
+}
+
 // B16: the policies a caller reads a consumer of, each with the consumers they read; another
 // policy, or one none of whose consumers they read, is a 404 alike; off, no route.
 func TestPoliciesForReadersOfAConsumer(t *testing.T) {

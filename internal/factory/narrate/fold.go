@@ -51,7 +51,7 @@ type commentHistory interface {
 // for another reason or before another run: GitHub notifies nobody of an edit.
 func (n Narrator) decisionComment(ctx context.Context, cs []forge.Comment, next string) (*forge.Comment, string) {
 	now := decision.Entries(next)
-	if len(now) == 0 {
+	if len(now) == 0 || audits(now) {
 		return nil, ""
 	}
 	needs := need(now[0].Event)
@@ -75,11 +75,22 @@ func (n Narrator) decisionComment(ctx context.Context, cs []forge.Comment, next 
 	return nil, ""
 }
 
+// audits is whether entries hold an audit's record (CS4). Its comment is how the question is read, so it is
+// never edited, and a new one is always a comment of its own.
+func audits(entries []decision.Entry) bool {
+	return slices.ContainsFunc(entries, func(e decision.Entry) bool {
+		return slices.ContainsFunc(e.Records, func(r string) bool {
+			_, _, d := recordOf(r)
+			return d == "human:audit_sample"
+		})
+	})
+}
+
 // mayEditDecision is the one rule on which decision comment may be edited, and gives its text with next
-// written over it: fewer than nearComments newer ones follow it, the factory edited it last, and it has
-// room for next.
+// written over it: it holds no audit, fewer than nearComments newer ones follow it, the factory edited it
+// last, and it has room for next.
 func (n Narrator) mayEditDecision(ctx context.Context, held forge.Comment, newer int, next string) (string, bool) {
-	if newer >= nearComments || !n.asWritten(ctx, held) {
+	if audits(decision.Entries(held.Body)) || newer >= nearComments || !n.asWritten(ctx, held) {
 		return "", false
 	}
 	return foldDecision(held.Body, next)

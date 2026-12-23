@@ -321,8 +321,11 @@ func blastRadius(out io.Writer, file []byte, objs []resources.Object, next resou
 			if c.Mode == config.ModeLive && c.Change == mergepolicy.KindRelaxation {
 				mark = "LIVE "
 			}
-			if !c.Resolves {
+			switch {
+			case !c.Resolves:
 				result = "refused: " + c.Reason
+			case c.Reason != "":
+				result = "served in " + c.ServedMode + ": " + c.Reason
 			}
 			_, _ = fmt.Fprintf(w, "  %s%s\t%s\t%s\t%s\n", mark, c.Repository, c.Mode, change, result)
 		}

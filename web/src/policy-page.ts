@@ -24,7 +24,7 @@ export interface PolicyReport {
   // The policy's sentence read alone, and each binding the caller reads (correctness signals CS7).
   meaning?: Sentence; bindings?: BindingMeaning[];
 }
-export interface ConsumerImpact { repository: string; mode: string; change: string; why?: string[]; resolves: boolean; reason?: string }
+export interface ConsumerImpact { repository: string; mode: string; change: string; why?: string[]; resolves: boolean; reason?: string; servedMode?: string }
 export interface PolicyPreview { valid: boolean; errors?: string[]; consumers?: ConsumerImpact[]; manifest?: string; manifestPath?: string; meaning?: Sentence }
 type Spec = PolicyReport["spec"];
 
@@ -418,6 +418,7 @@ function previewOf(pv: PolicyPreview): Node[] {
   out.push(actions);
   const cs = [...(pv.consumers ?? [])].sort((a, b) => Number(b.mode === "live") - Number(a.mode === "live"));
   if (cs.length) out.push(table(["Repository", "Mode", "Change", "Why"], cs.map((c) => [c.repository, c.mode === "live" ? "LIVE" : c.mode,
-    c.resolves ? c.change : `does not resolve: ${c.reason ?? ""}`, (c.why ?? []).join("; ")]), "impact"));
+    !c.resolves ? `does not resolve: ${c.reason ?? ""}` : c.reason ? `${c.change}, served in ${c.servedMode}: ${c.reason}` : c.change,
+    (c.why ?? []).join("; ")]), "impact"));
   return out;
 }

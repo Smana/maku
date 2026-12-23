@@ -16,8 +16,16 @@ type Counts struct {
 	Agreed, Minimum, RestartedBy        int
 	Merged, Changed, Closed, WrongCalls int
 	Merges, Quiet                       int
-	Drill                               string
-	Unread                              []int // pull requests that may hide a wrong call
+	// Alone are the merges nobody decided, Audited the ones a maintainer was asked about and agreed
+	// with: both of a live policy that nothing checks (CS4).
+	Alone, Audited int
+	// AloneKnown: the factory says which Merges were Maku's alone. An older one does not, and then
+	// Merges may include a maintainer's.
+	AloneKnown bool
+	// Adopted: the policy takes another bot's pull requests, which run no plan and no tests stage.
+	Adopted bool
+	Drill   string
+	Unread  []int // pull requests that may hide a wrong call
 }
 
 // WrongKind is how a decision was found wrong (evidence.WrongCall's Kind), in words.
@@ -31,6 +39,10 @@ func WrongKind(kind string) string {
 		return "main regressed after it merged"
 	case "follow_up":
 		return "a later fix corrected it"
+	case "audit":
+		return "a maintainer closed or changed the pull request Maku asked them about"
+	case "reported":
+		return "a maintainer reported it as wrong"
 	}
 	return strings.ReplaceAll(kind, "_", " ")
 }
@@ -59,12 +71,13 @@ func DrillWords(drill string) string {
 func Progress(mode string, s Sentence, c Counts) string {
 	wrong := plural(c.WrongCalls, "wrong call", "wrong calls")
 	if mode == "live" {
-		line := "Live. " + plural(c.Merges, "merged alone", "merged alone")
+		if s.Signal == None && s.Prose { // CS4: audited, so the checked and the unchecked are told apart
+			return fmt.Sprintf("Live. %s. %d quiet. %s.", Audit(c), c.Quiet, wrong)
+		}
+		line := "Live. " + c.live()
 		switch {
 		case s.Signal != None && s.Signal != "":
 			line += ", all signal-checked by `" + string(s.Signal) + "`"
-		case s.Prose:
-			line += ", unchecked: nothing checks the meaning of prose"
 		default:
 			line += ", unchecked: nothing checks their meaning"
 		}
@@ -79,6 +92,25 @@ func Progress(mode string, s Sentence, c Counts) string {
 		return fmt.Sprintf("%s: in all, you merged or approved %d %s", c.since(), c.Merged, tail)
 	}
 	return fmt.Sprintf("%s: you merged or approved %d %s", c.since(), c.Agreed, tail)
+}
+
+// live is what a live line counts: the merges Maku made alone, or, when the factory does not say
+// which those are, all that merged.
+func (c Counts) live() string {
+	if c.AloneKnown {
+		return fmt.Sprintf("%d merged alone", c.Alone)
+	}
+	return fmt.Sprintf("%d merged", c.Merges)
+}
+
+// Audit is what an audited policy merged unchecked, and what a maintainer was asked about and agreed
+// with (CS4): two sets, the second merged by the maintainer.
+func Audit(c Counts) string {
+	s := c.live() + ", unchecked"
+	if c.Audited > 0 {
+		s += fmt.Sprintf(". %d audited and agreed", c.Audited)
+	}
+	return s
 }
 
 // since is the count toward the minimum, and what restarted it.
@@ -133,11 +165,14 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 			of = "#" + of
 		}
 		return "Maku cannot read who changed " + of + ", or what it said when it merged: it may hide a wrong call.",
-			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge.", true
+			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`.", true
 	case "Unchecked":
 		if r.UncheckedStaysShadow {
-			return "Nothing checks what these changes mean, so this policy cannot merge alone.",
-				"Add a signal: require a plan and tests, or a shape.", true
+			next = "Add a signal: require a plan and tests, or a shape."
+			if c != nil && c.Adopted {
+				next = "Add a shape."
+			}
+			return "Nothing checks what these changes mean, so this policy cannot merge alone.", next, true
 		}
 	case "live_refused":
 		if c != nil && c.Refusal != "" { // config's own words, which name what to change

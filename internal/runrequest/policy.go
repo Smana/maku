@@ -164,6 +164,23 @@ func (f Factory) PolicyDrill(ctx context.Context, accessToken, repository string
 	return out, err
 }
 
+// PolicyWrongResult is the pull request a maintainer called wrong.
+type PolicyWrongResult struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
+// PolicyWrong records a maintainer's wrong call on a merge, with their reason (correctness signals CS6).
+func (f Factory) PolicyWrong(ctx context.Context, accessToken, repository string, number int, reason string) (PolicyWrongResult, error) {
+	var out PolicyWrongResult
+	body, err := json.Marshal(map[string]any{"repository": repository, "pullRequest": number, "reason": reason})
+	if err != nil {
+		return out, err
+	}
+	err = f.call(ctx, http.MethodPost, accessToken, "/v1/policy/wrong", bytes.NewReader(body), &out)
+	return out, err
+}
+
 // InstallInfo is the factory's GET /v1/install answer: its banner codes and bounded non-sensitive
 // environment metadata (never a repository name).
 type InstallInfo struct {

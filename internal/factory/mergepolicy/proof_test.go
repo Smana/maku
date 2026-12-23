@@ -184,8 +184,8 @@ func TestAnAbsentFileDeclaresNothing(t *testing.T) {
 // MergePolicy deleted and created again is no edit of the file. The file's edits meanwhile count.
 func TestAnUnresolvedBindingKeepsItsProof(t *testing.T) {
 	const loose, tight, shadow = "  - {name: paths, mode: live, maxModifiedLines: 9}\n", "  - {name: paths, mode: live, maxModifiedLines: 3}\n", "  - {name: paths, mode: shadow, maxModifiedLines: 9}\n"
-	spec := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}}}
-	wider := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$", "^b/.+$"}}}
+	spec := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`}}}
+	wider := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`, `^b/.+\.md$`}}}
 	for name, tc := range map[string]struct {
 		before    string   // what was served live before this process, "" for nothing
 		promotion bool     // before is a recorded promotion, not a version the status keeps
@@ -250,7 +250,7 @@ func unpublish(w *Watch, src *swapSource, hash, name string) {
 // demoted then says nothing of another demoted later.
 func TestFirstFileIsPerClass(t *testing.T) {
 	w, _, src := boundAuthorityRig()
-	spec := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}, MaxModifiedLines: 10}}
+	spec := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`}, MaxModifiedLines: 10}}
 	republish(w, src, "one", "early", spec)
 	republish(w, src, "one-b", "late", spec)
 	body := []byte("factory: aws-0\nmergePolicies:\n  - {name: early, mode: live}\n  - {name: late, mode: live}\n")
@@ -258,7 +258,7 @@ func TestFirstFileIsPerClass(t *testing.T) {
 	delete(served, "early")
 	w.SeedLive("o/r", served, nil)
 	w.Observe(t.Context(), "o/r", body)
-	looser := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{"^a/.+$"}, MaxModifiedLines: 20}}
+	looser := config.PolicySpec{MergeClass: config.MergeClass{AllowedFiles: []string{`^a/.+\.md$`}, MaxModifiedLines: 20}}
 	republish(w, src, "two", "early", looser)
 	republish(w, src, "two-b", "late", looser)
 	w.Observe(t.Context(), "o/r", body)
@@ -303,7 +303,7 @@ func TestAClassTooLongForTheStatusIsLogged(t *testing.T) {
 	w, _, src := boundAuthorityRig()
 	spec := config.PolicySpec{}
 	for i := range 60 {
-		spec.AllowedFiles = append(spec.AllowedFiles, fmt.Sprintf("^docs/%d/%s$", i, strings.Repeat("a", 400)))
+		spec.AllowedFiles = append(spec.AllowedFiles, fmt.Sprintf(`^docs/%d/%s\.md$`, i, strings.Repeat("a", 400)))
 	}
 	republish(w, src, "one", "long", spec)
 	body := []byte("factory: aws-0\nmergePolicies: [{name: long, mode: live}]\n")

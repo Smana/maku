@@ -29,7 +29,9 @@ type ConsumerImpact struct {
 	Change     string   `json:"change"`
 	Why        []string `json:"why,omitempty"`
 	Resolves   bool     `json:"resolves"`
-	Reason     string   `json:"reason,omitempty"` // "Reason: message", when !Resolves
+	// Reason is "Reason: message": why it does not resolve, or why it is served under its mode.
+	Reason     string `json:"reason,omitempty"`
+	ServedMode string `json:"servedMode,omitempty"`
 }
 
 // Impact compares two assemblies, a base and a proposal, policy by policy: every class policy
@@ -58,16 +60,23 @@ func Impact(base, next resources.Result) []PolicyImpact {
 			if o.Name != name {
 				continue
 			}
-			ci := ConsumerImpact{Repository: o.Repository, Mode: o.Mode, Change: "-", Resolves: o.Accepted}
-			key := resources.BindingKey{Repository: o.Repository, Name: name}
-			switch was, ok := base.Resolved[key]; {
-			case !o.Accepted:
+			// A held binding is not Accepted and resolves all the same, served in shadow (CS2).
+			held := o.Reason == config.ReasonUnchecked
+			ci := ConsumerImpact{Repository: o.Repository, Mode: o.Mode, Change: "-", Resolves: o.Accepted || held}
+			if !o.Accepted {
 				ci.Reason = o.Reason + ": " + o.Message
-			case !ok:
-				ci.Change = "new"
-			default:
-				c := mergepolicy.ClassChange(was.Class, next.Resolved[key].Class)
-				ci.Change, ci.Why = c.Kind, c.Why
+			}
+			if ci.Resolves {
+				key := resources.BindingKey{Repository: o.Repository, Name: name}
+				if cl, ok := next.Resolved[key]; ok {
+					ci.ServedMode = modeOf(cl.Class)
+				}
+				if was, ok := base.Resolved[key]; !ok {
+					ci.Change = "new"
+				} else {
+					c := mergepolicy.ClassChange(was.Class, next.Resolved[key].Class)
+					ci.Change, ci.Why = c.Kind, c.Why
+				}
 			}
 			pi.Consumers = append(pi.Consumers, ci)
 		}

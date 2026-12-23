@@ -217,6 +217,8 @@ const makuUsage = `usage: maku <command>
                                   re-decide past pull requests under an edited policy file
   policy drill owner/name#PR       open a rollback drill: a revert of a merged pull request, which a
                                   maintainer merges; a promotion needs one per repository
+  policy wrong owner/name#PR --reason TEXT
+                                  call a merge wrong: label it factory/wrong and post the reason
   policy promote POLICY --repository owner/name [--exception ID]
                                   re-check eligibility and open the one-line promotion PR; prints its URL
   policy pause --repository owner/name --reason TEXT

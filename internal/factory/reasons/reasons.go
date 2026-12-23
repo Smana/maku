@@ -35,6 +35,8 @@ var table = map[string]Words{
 	"approval_required":           {Short: "a maintainer approves this change", Long: "it changes a file its policy asks a maintainer to approve", Next: ""},
 	"approval_stale":              {Short: "the approval is of an older head", Long: "a maintainer's approval is of an older head: approve the current one", Next: ""},
 	"approved_early":              {Short: "a maintainer approved before the review ended", Long: "a maintainer approved the head under review, so the reviewer was stopped to save its spend", Next: ""},
+	"audit_pending":               {Short: "an audit of this policy waits for you", Long: "its policy waits for a maintainer's answer on an earlier pull request it asked about", Next: ""},
+	"audit_sample":                {Short: "one in a few is yours to judge", Long: "its policy would have merged it, and Maku asks a maintainer about one in a few", Next: ""},
 	"auto_merge_cap":              {Short: "today's auto-merge cap is reached", Long: "today's auto-merge cap is reached", Next: ""},
 	"base_not_main":               {Short: "the pull request does not target main, …", Long: "the pull request does not target main, so the factory does not gate or merge it", Next: ""},
 	"branch_not_allowed":          {Short: "the branch is not allowed", Long: "its branch is not one the class adopts", Next: ""},
@@ -193,6 +195,7 @@ var table = map[string]Words{
 	"pushed_no_pr":                  {Short: "pushed, but no pull request opened", Long: "the agent pushed its branch but opened no pull request", Next: ""},
 	"redacted":                      {Short: "the proposal holds something that looks…", Long: "the proposal holds something that looks like a secret, so it stays in the room", Next: ""},
 	"reentered_approved":            {Short: "approved, decided again", Long: "a maintainer approved the head it was handed off at, so the gate decides it again", Next: ""},
+	"reentered_audit_answered":      {Short: "the audit was answered, decided again", Long: "a maintainer answered the audit its policy waited for, so the gate decides it again", Next: ""},
 	"reentered_day_turned":          {Short: "a new day, decided again", Long: "the UTC day turned, so the cap is counted again", Next: ""},
 	"reentered_head_reported":       {Short: "the room now reports its head as a comm…", Long: "the room now reports its head as a commit of the task's run", Next: ""},
 	"reentered_new_head":            {Short: "its author pushed a new head, which is …", Long: "its author pushed a new head, which is decided from the start", Next: ""},
@@ -245,6 +248,7 @@ var table = map[string]Words{
 	"skill_path":                    {Short: "changes a run skill", Long: "it changes a skill under .agents/skills/, which only a maintainer on the default branch may do", Next: ""},
 	"skill_security":                {Short: "a skill security finding", Long: "the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head> <reason>", Next: "read the scan comment, then override with /factory skill-override <head> <reason> or push a fix"},
 	"verdict_missing":               {Short: "it recorded no verdict", Long: "it recorded no verdict", Next: ""},
+	"unchecked_change":              {Short: "a changed file is not prose", Long: "it changes a file that is not prose, and nothing checks what the change means", Next: ""},
 	"verdict_stale":                 {Short: "the review verdict is for an older head", Long: "the reviewer's approval was not for the pull request's current head", Next: "a maintainer reviews the current head, or the factory asks for a new review"},
 	"waiting_active_tasks":          {Short: "waiting for other tasks to finish", Long: "the factory's cap on active tasks is reached", Next: ""},
 	"waiting_broker_permission":     {Short: "waiting for the broker's permission", Long: "the broker does not let the factory write to rooms yet", Next: ""},
@@ -289,6 +293,8 @@ const reviewAndMerge = "a maintainer reviews it and merges it by hand; " + appro
 var policySteps = map[string]string{
 	"approval_required":             "a maintainer reads the files that need approval and merges it by hand; " + approvalMerges,
 	"approval_stale":                "a maintainer approves the current head",
+	"audit_pending":                 "a maintainer answers the open pull requests labelled `factory/audit:` and this policy's name, or merges this one by hand",
+	"audit_sample":                  "a maintainer merges it unchanged if they agree; changing it first, or closing it, records a wrong call",
 	"auto_merge_cap":                "a maintainer merges it by hand; where `approveToMerge` is on, an agent's pull request also merges on approval or after midnight UTC",
 	"class_mismatch":                reviewAndMerge,
 	"class_paused":                  "a maintainer reviews and merges it; merges without a revert lift the pause",
@@ -312,6 +318,7 @@ var policySteps = map[string]string{
 	"reviewer_verdict_missing":      reviewAndMerge,
 	"shadow_would_arm":              "merge it unchanged if you agree, which counts toward promotion; request changes if you do not",
 	"shadow_would_require_approval": "a maintainer reads the files that need approval and merges it by hand; this does not count as an agreed decision",
+	"unchecked_change":              reviewAndMerge,
 	"skill_path":                    "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
 }
 
@@ -325,7 +332,7 @@ var PolicyReasons = []string{
 	"proof_unseen", "proof_red", "proof_unreadable", "proof_pending", "release_age_red",
 	"release_age_pending", "label_missing", "label_not_adopted", "approval_stale",
 	"head_unreported", "changes_requested", "policy_pending", "policy_absent", "gate_path",
-	"class_paused", "auto_merge_cap", "skill_path", "skill_security",
+	"class_paused", "auto_merge_cap", "audit_sample", "audit_pending", "unchecked_change", "skill_path", "skill_security",
 }
 
 // For returns a reason's words. policyBot enables legacy policy-bot wording; it is off by default.

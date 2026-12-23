@@ -168,6 +168,18 @@ func TestDesiredPolicyLiveCountNeedsServed(t *testing.T) {
 	}
 }
 
+// A held binding is served, in shadow: the policy's liveCount counts what is served live.
+func TestDesiredPolicyLiveCountLeavesOutAHeldPolicy(t *testing.T) {
+	in, repos, policies := bindingsWorld()
+	in.Outcomes[2].Consumers = []resources.BindingOutcome{
+		{Repository: "a", Name: "dead-links", Mode: "live", PolicyGeneration: 4, Served: true, Reason: config.ReasonUnchecked},
+		{Repository: "b", Name: "dead-links", Mode: "live", PolicyGeneration: 4, Accepted: true, Served: true},
+	}
+	if p := Desired(in, nil, repos, policies, nil, now).MergePolicies["dead-links"]; p.LiveCount != 1 {
+		t.Fatalf("liveCount %d, want 1", p.LiveCount)
+	}
+}
+
 // D10: a cut-over repository's demoted live class is written to Repository.status.classes[] with
 // servedMode=shadow, reason=relaxed and demotedHash so restarts keep the demotion.
 func TestDesiredPersistsDemotedClass(t *testing.T) {

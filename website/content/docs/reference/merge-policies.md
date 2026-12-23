@@ -96,7 +96,8 @@ naming it, until it is listed there or deleted.
 
 Each example uses the repository's defaults: `verifyFor` 30 minutes, `revertWindow` 7 days,
 `autoRevert` off. A merge found wrong is reported by reverting it with `factory/revert` inside
-the window, or by a follow-up fix the monitor reads. Either is a wrong call against a policy that merged it alone.
+the window, by labelling it `factory/wrong` ([at any time](#wrong-call)), or by a follow-up fix the
+monitor reads. Each is a wrong call against a policy that merged it alone.
 
 **`docs-links`.** A pull request that changes `[guide](https://example.com/old)` to
 `[guide](https://example.com/new)` in `docs/setup.md` holds once a reviewer approved it
@@ -129,8 +130,8 @@ approves. Six changed files do not: `patch_too_large`, "6 files changed, limit 5
 > **Would merge without you when** an agent changes Markdown files, at most 5 files and 100 lines,
 > 2 a day, and a reviewer approves. **Meaning checked by** nothing: this is prose.
 
-The record reads `… signal=none`: nothing judged the meaning. Twenty agreed decisions promote it,
-and every merge of it is unchecked.
+The record reads `… signal=none`: nothing judged the meaning. Twenty agreed decisions promote it.
+Once it is live, Maku still [asks a maintainer about one merge in five](#the-audit).
 
 #### Which link moves need a reviewer {#link-moves}
 
@@ -443,6 +444,7 @@ All three blocks live at the top level of the factory's config (or `Factory.spec
 | `mergeGuardrails.protectedFiles` | list of regexp | `^\.github/`, `^\.policy\.yml$`, `^CODEOWNERS$`, always first | Appended to every bound policy's `protectedFiles` |
 | `mergeGuardrails.mandatoryChecks` | list of check names | none | Appended to every bound policy's `holdoutChecks` |
 | `mergeGuardrails.maxPatchFiles`, `maxModifiedLines`, `maxPerDay` | int | 0, read as `10`, `300` and `5` | A policy cap above it is clamped; an explicit binding cap above it is `GuardrailMismatch`; one without it inherits it |
+| `mergeGuardrails.auditEvery` | int | 0, read as `5` | `2` to `10`: a live prose policy [asks a maintainer](#the-audit) about one merge in that many. No value turns it off |
 | `mergeGuardrails.maxGrantLifetime` | duration | 0, read as `2160h` (90 days) | `0` to `8760h`. Every lookup expires a grant older than this since its creation or last renewal |
 | `policyManagement.stage` | `read` \| `simulate` \| `manage` | `manage` | See [the stages]({{< relref "/docs/operate/upgrading.md#repository-file-authority" >}}) |
 | `policyManagement.operators` | list of GitHub logins | none: no exception can be approved | Read by the broker |
@@ -866,7 +868,8 @@ A policy needs enough agreed decisions since its last wrong call, and one passed
 |---|---|
 | `below_minimum` | The policy has its minimum of agreed decisions, merged after its last wrong call: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
-| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. So does a comment of the factory that somebody else edited, when GitHub no longer has what the factory wrote |
+| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. So does a comment of the factory that somebody else edited, when GitHub no longer has what the factory wrote. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong` |
+| `Unchecked` | The policy has a correctness signal, or admits [prose only](#the-audit). No count and no exception clears it |
 
 A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
 `semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
@@ -878,9 +881,10 @@ where `merge.fluxSource` is set, for example.
 | Its merge was reverted later, by Maku or with GitHub's **Revert** button | A **wrong call**, from when the revert merged. A drill is none |
 | The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict, the regression label or the fix's merge |
 | A person or a bot merged it, and the merge broke the main branch or needed a follow-up fix | No wrong call. A maintainer's merge stays agreed: revert it to say the policy was wrong |
-| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
+| A maintainer [reported it](#wrong-call) with `factory/wrong`, or answered [the audit](#the-audit) by changing or closing it | A **wrong call**: a report from when `factory/wrong` was put on, an audit's answer from when the pull request ended |
+| A maintainer requested changes on it, [an audited one](#the-audit) aside | A **wrong call**, from when they asked. A later approval does not erase it, and merging that same commit is then no agreement. Dismissing the review erases it, when a maintainer does it |
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
-| Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
+| Maku merged it alone, under another policy | Nothing, unless that merge was reverted or reported wrong |
 
 An approval given before the gate's first decision counts too: Maku judges each shadow policy in the
 same pass as the merge, for the record only. The merge waits for none of them, so a policy whose own
@@ -889,7 +893,7 @@ maintainer, since no policy could have merged it.
 
 **A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
 it count, and no exception is needed to recover. A merge the policy made alone while it was live follows
-the same rule, at once: `followUpWindow` delays only the outcome figures. Reverting a merge older than 180
+the same rule, at once: `followUpWindow` delays only the outcome figures. Reverting or reporting a merge older than 180
 days restarts nothing: Maku no longer reads that merge.
 
 **Only a maintainer or the merger App adds, removes or excuses a wrong call.** The maintainer must be
@@ -949,6 +953,98 @@ whoever merged it.
 Below the minimum, a maintainer may request an exception (a lower minimum and a justification of 20
 to 2,000 characters); one of `policyManagement.operators` approves or refuses it once. An approved
 exception lasts 14 days; a missing drill still blocks.
+
+### Live prose is audited {#the-audit}
+
+Nothing checks what a change to prose means. So a live policy that admits only prose asks a maintainer
+about one merge in five before it makes it (`mergeGuardrails.auditEvery`). A policy with a
+[correctness signal]({{< relref "/docs/use/automation/merge-policies.md#what-checks-the-meaning" >}}) is
+never audited.
+
+**Prose** means that every path the policy can admit ends in `.md`, `.mdx`, `.rst` or `.adoc`. `.txt` does
+not count: `requirements.txt` is configuration. A policy that admits configuration or code nothing checks
+stays in shadow, even with `mode: live`.
+
+The pull request Maku asks about has passed the whole gate. It waits as `audit_sample`, labelled
+`factory/audit:<policy>`, with a comment that asks a maintainer to merge it unchanged if they agree.
+
+```mermaid
+flowchart TB
+  A["A question is due:<br/>Maku asks a maintainer"] --> B{"What happens to<br/>that pull request?"}
+  B -->|"a maintainer merges it unchanged"| C["Agreed"]
+  B -->|"a maintainer closes it,<br/>or merges it changed"| D["Wrong call"]
+  B -->|"a bot or somebody else ends it"| E["No answer:<br/>Maku asks again later"]
+  B -->|"it stays open"| F["The policy merges up to<br/>four more, then waits"]
+  F -.->|"the question stays open"| B
+```
+
+Only a maintainer answers: somebody listed for the repository who can write to it. With `merge.approveToMerge`, on
+a pull request Maku's agents opened, their approval of the commit Maku asked about merges it too, and is an
+agreement.
+
+| What happens to the pull request | Counts as |
+|---|---|
+| A maintainer merges it unchanged | An agreed decision |
+| Its change differs when a maintainer merges it, whoever changed it and however little | A **wrong call** |
+| A maintainer closes it, for any reason: a duplicate too | A **wrong call**. If it was not one, [take the report back](#wrong-call) |
+| A bot or somebody else closes or merges it, or `maku cancel --discard` closes it | No answer: Maku asks again, on a later pull request |
+| It stays open | No answer yet. There is no deadline, and Maku never closes it for its age |
+
+A request for changes is not an answer: what is merged or closed in the end is.
+
+With the default rate, Maku merges four, asks about the fifth, and merges four more while it waits. Then
+every pull request the policy would merge waits as `audit_pending`. So at most eight merge between two
+answers. A pull request that a maintainer approves merges as usual, audit or not. Maku reminds you after 48
+quiet hours, on a pull request its agents opened.
+
+**After the answer.** Maku decides a waiting pull request again by itself only when all of these hold.
+Otherwise, merge or close it yourself.
+
+- `merge.approveToMerge` is on.
+- No maintainer has reviewed or commented on it since it began to wait.
+- Its branch has not moved, if Maku's agents opened it.
+
+**An updated branch.** When the branch is updated or rebased with the same changes, wait for Maku to ask
+again, then merge by hand: that is an agreement. An approval may not merge that commit, and a merge before Maku
+asks again is no answer. When Maku's own rebase had to resolve a conflict, the change is no longer the
+one it asked about: merging it counts as a wrong call.
+
+Taking the label `factory/audit:<policy>` off answers nothing. A maintainer can also put that label on a pull
+request by hand, to keep it for a person. Taking it off then does not send the pull request back to Maku: merge or
+close it yourself. Editing one of Maku's comments changes no
+answer: Maku reads what it wrote itself. If GitHub no longer has what it wrote, a merge is no answer.
+Deleting Maku's question answers nothing either: if the pull request is then merged, the policy
+[blocks promotion](#promotion-shadow-to-live) as `history_unread`, until you label it `factory/wrong`. A question posted more than
+ten minutes after its label blocks as well.
+
+The [correctness-signals design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-26-merge-policy-correctness-signals-design.md)
+also describes sensitive kinds, and late fixes offered as candidates. The gate enforces neither yet.
+
+### Report a wrong call {#wrong-call}
+
+You can call a merge wrong at any time after it. Label the merged pull request `factory/wrong`, or give
+the reason too:
+
+```bash
+maku policy wrong owner/name#398 --reason "It documents a flag that was removed."
+```
+
+The command labels the pull request, then posts the reason as a comment: at most 300 characters. If only
+the comment fails, the call still counts, and running the command again posts it. Maku says the call once
+on the pull request, and once on the control issue when one of the repository's current policies made or
+judged the merge.
+
+| Question | Answer |
+|---|---|
+| Who may report? | A maintainer listed for the repository who can write to it. Maku removes anybody else's label |
+| What does it change? | If the policy would have merged it, its promotion count restarts. It can also [pause the policy]({{< relref "/docs/operate/merge-policies.md#wrong-calls" >}}) |
+| What if the merge is old? | More than 180 days after the merge, a report restarts no count |
+| How do I take it back? | As a maintainer, remove the label |
+| What if somebody else removes it? | Maku normally puts it back within the hour. A removal that stands for two hours ends the call, whoever made it |
+
+The label also works on an audited pull request that was closed. The command takes one only while it still
+carries the `factory/audit:` label of a policy the repository has: otherwise, label it on GitHub. On one that is still open, Maku removes the
+label and says to wait for the merge.
 
 ### Approval memory
 
@@ -1065,6 +1161,9 @@ The gate's policy-related reasons. Every other reason is in [the factory]({{< re
 | `gate_path` | it touches a gate path, so an agent can never merge it | a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it |
 | `class_paused` | auto-merge under this policy is paused after a revert, a follow-up fix or a regression in its recent merges | a maintainer reviews and merges it; merges without a revert lift the pause |
 | `auto_merge_cap` | today's auto-merge cap is reached | a maintainer merges it by hand; where `approveToMerge` is on, an agent's pull request also merges on approval or after midnight UTC |
+| `audit_sample` | its policy would have merged it, and Maku asks a maintainer about one in a few | a maintainer merges it unchanged if they agree; changing it first, or closing it, records a wrong call |
+| `audit_pending` | its policy waits for a maintainer's answer on an earlier pull request it asked about | a maintainer answers the open pull requests labelled `factory/audit:` and this policy's name, or merges this one by hand |
+| `unchecked_change` | it changes a file that is not prose, and nothing checks what the change means | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `skill_path` | it changes a skill under .agents/skills/, which only a maintainer on the default branch may do | a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it |
 | `skill_security` | the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head> <reason> | read the scan comment, then override with /factory skill-override <head> <reason> or push a fix |
 <!-- reasons:table:end -->
@@ -1075,7 +1174,7 @@ Other policy vocabularies:
 |---|---|
 | `maku_factory_policy_load_errors_total{reason}` | `invalid`, counted at every read; `unreadable`, `stale`, counted per gate pass of a cut-over repository. A binding over a guardrail is refused alone (`GuardrailMismatch`), never the file |
 | `policy diff` | `unchanged`, `tightening`, `relaxation` |
-| Promotion blockers | `below_minimum`, `no_drill`, `history_unread`, `live_refused`; `bad_outcome` only as the reason of a `vetoed` promotion |
+| Promotion blockers | `below_minimum`, `no_drill`, `history_unread`, `live_refused`, `Unchecked`; `bad_outcome` only as the reason of a `vetoed` promotion |
 | Settings API refusals | `not_a_maintainer`, `not_an_operator`, `no_such_class`, `not_promotable`, `evidence_pending`, `not_eligible`, `exception_unusable`, `minimum_not_below`, `justification_length`, `bad_state`, `records_unavailable` |
 | Grant API refusals | `bad_predicate`, `repository_permission`, `grant_state` (status or version moved: reload), `grants_unavailable` |
 
@@ -1306,9 +1405,10 @@ after a restart no refused binding serves a last resolved policy. A repository's
 | `ParameterTwice` | a binding | A fill-once parameter (`companionFiles`, `requiredLabel`, `oracleWorkflow`, `proofCheck`, `proofWorkflow`) set on the policy and the binding | Remove one |
 | `OverPolicy` | a binding | A cap above the policy's | Lower it |
 | `GuardrailMismatch` | a binding | A cap above `mergeGuardrails` | Lower it |
+| `Unchecked` | a binding | Bound `live`, the policy admits configuration or code and nothing checks what a change means. It is served in `shadow`, not dropped | Add a [correctness signal]({{< relref "/docs/use/automation/merge-policies.md#what-checks-the-meaning" >}}), or keep every path to prose |
 | `Unbounded` | a binding | Bound `live` or `shadow`, the policy resolved with it has neither `allowedFiles` nor a `diffShape` (`docs-links` has its shape built in) | Set `allowedFiles` on the policy or the binding, or a `diffShape` |
 | `AmbiguousAdoption` | a binding | Two adopted bindings of one shape share a login and an overlapping branch prefix; the later in the list is refused and keeps no last policy | Narrow or unbind one |
-| `Invalid` | a binding, a policy | The resolved policy, or the policy alone, fails the class rules | The message names the rule |
+| `Invalid` | a binding, a policy | The resolved policy, or the policy alone, fails the class rules. One of them: a `live` policy's name has at most 30 characters | The message names the rule |
 | `DefinedTwice` | a `Repository` | The config file also defines the repository | Remove it from one of the two |
 
 The per-repository shape (`spec.repositoryRef`, `classes` and `merge` on one `MergePolicy` per

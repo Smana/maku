@@ -267,15 +267,25 @@ func (s *Server) routineReader(w http.ResponseWriter, r *http.Request) (authn.Pr
 }
 
 func (s *Server) callerCanWrite(ctx context.Context, p authn.Principal, rc *config.Repository) bool {
+	can, err := s.callerWrites(ctx, p, rc)
+	return err == nil && can
+}
+
+// callerWrites is callerCanWrite for a caller that tells a failed read from a no. It is never true
+// with an error.
+func (s *Server) callerWrites(ctx context.Context, p authn.Principal, rc *config.Repository) (bool, error) {
 	if s.Logins == nil {
-		return false
+		return false, nil
 	}
 	login, err := s.Logins.Login(ctx, p.Sub, rc.Name)
-	if err != nil || login == "" || !rc.IsMaintainer(login) {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if login == "" || !rc.IsMaintainer(login) {
+		return false, nil
 	}
 	can, err := s.actLoginWrites(ctx, rc.Name, login)
-	return err == nil && can
+	return err == nil && can, err
 }
 
 func (s *Server) listRoutines(w http.ResponseWriter, r *http.Request) {

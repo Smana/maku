@@ -94,6 +94,16 @@ func TestBindingPreview(t *testing.T) {
 		t.Fatalf("docs promoted: %+v", b)
 	}
 
+	// Correctness signals CS2: raised live, a policy nothing checks that is not prose stays in shadow.
+	docs := cfg.Policies["docs"]
+	code := docs
+	code.Spec.AllowedFiles = []string{`^observability/.+\.yaml$`}
+	cfg.Policies["docs"] = code
+	if b := CheckBindings(cfg, rc, rep, live).Bindings[2]; !b.Resolves || b.Reason != config.ReasonUnchecked || b.ServedMode != config.ModeShadow {
+		t.Fatalf("an unchecked policy raised live: %+v", b)
+	}
+	cfg.Policies["docs"] = docs
+
 	dropped := []config.Binding{rc.Bindings[0], rc.Bindings[2]}
 	if pv := CheckBindings(cfg, rc, rep, dropped); !pv.Valid || len(pv.Errors) != 0 {
 		t.Fatalf("an optional policy can be dropped: %+v", pv)

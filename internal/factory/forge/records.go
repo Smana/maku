@@ -445,3 +445,21 @@ func (es bodyEdits) versions() []evidence.BodyVersion {
 	}
 	return out
 }
+
+// ClosedBy is who closed pull request number, and when: what an ended audit needs (evidence.AuditSource).
+func (g *GitHub) ClosedBy(ctx context.Context, number int) (string, time.Time, error) {
+	st, err := g.IssueState(ctx, number)
+	return st.ClosedBy, st.ClosedAt, err
+}
+
+// Change is the fingerprint of pull request number's change, "" when GitHub will never show it whole.
+func (g *GitHub) Change(ctx context.Context, number int) (string, error) {
+	fs, err := g.PullFiles(ctx, number)
+	if errors.Is(err, ErrDiffTooLarge) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return Fingerprint(fs), nil
+}

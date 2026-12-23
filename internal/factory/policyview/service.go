@@ -117,7 +117,7 @@ func (s *Service) Timeline(ctx context.Context, repository string, pr int) (Time
 	}
 	tl := Decisions(rc.Name, pr, cfg.FactoryLogin, cs)
 	for _, d := range tl.Decisions {
-		if s := meaning.OfRepository(rc, d.Class); s != nil {
+		if s := meaning.OfRepository(rc, d.Class, meaning.RulesOf(cfg)); s != nil {
 			if tl.Meanings == nil {
 				tl.Meanings = map[string]meaning.Sentence{}
 			}

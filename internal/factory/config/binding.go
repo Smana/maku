@@ -45,6 +45,9 @@ const (
 	ReasonAmbiguousAdoption = "AmbiguousAdoption"
 	// ReasonUnbounded is an evaluated class with neither allowedFiles nor a diff shape (MR6).
 	ReasonUnbounded = "Unbounded"
+	// ReasonUnchecked is a live binding of a policy that nothing checks for meaning and that is not
+	// prose: it is served in shadow (correctness signals CS2, meaning.Serve).
+	ReasonUnchecked = "Unchecked"
 	ReasonInvalid   = "Invalid"
 )
 
@@ -383,7 +386,7 @@ func fluxUnproven(cl Class, m Merge) bool {
 }
 
 // holdUnprovenClasses serves in shadow, with a warning, each class the config file declares that
-// the proof rules would refuse live. A class it declares never passes finish, and a factory that
+// the proof rules, or the limit on a live policy's name, would refuse live. A class it declares never passes finish, and a factory that
 // cannot start would stop every other repository too.
 func (c *Config) holdUnprovenClasses() {
 	for _, r := range c.Repositories {
@@ -395,6 +398,11 @@ func (c *Config) holdUnprovenClasses() {
 				why = "Flux delivers this repository (merge.fluxSource), so a live semver-patch class needs a rendered proof"
 			case cl.Live && cl.DiffShape == "semver-minor" && cl.Proof == nil:
 				why = "a live semver-minor class needs a rendered proof"
+			case cl.Live && LiveNameRefusal(name) != "":
+				cl.Live, cl.Shadow = false, true
+				r.Classes[name] = cl
+				c.Warnings = append(c.Warnings, r.Name+": runs in shadow: "+LiveNameRefusal(name))
+				continue
 			default:
 				continue
 			}

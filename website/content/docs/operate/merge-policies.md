@@ -226,11 +226,31 @@ request and in the room before the merge.
 |---|---|
 | `maxPerDay` | Auto-merges per repository per day, every live policy together; past it, pull requests wait for a person |
 | `verifyFor`, `revertWindow` | How long the default branch's CI is watched after an auto-merge (30m), and how long a maintainer's `factory/revert` still applies (7 days) |
-| `breaker: {window, maxReverts, maxFollowUps, recoverAfter}` | Over the last `window` merges of a policy, `maxReverts` reverts (or `maxFollowUps` follow-up fixes) send it to human review; `recoverAfter` clean, mature merges bring it back |
+| `breaker: {window, maxReverts, maxFollowUps, recoverAfter}` | Over the last `window` merges of a policy, `maxReverts` reverts (or `maxFollowUps` follow-up fixes and [wrong calls](#wrong-calls)) send it to human review; `recoverAfter` clean, mature merges bring it back |
 | `paused: {reason}` | Every factory merge on the repository stops; `maku policy pause` and `maku policy resume` print the edit or open its GitOps pull request |
 
 `AgentFactoryAutoMergeReverted`, `AgentFactoryMergeRegression`, `AgentFactoryClassPausedLong` and
 `AgentFactoryPolicyPausedLong` are the matching alerts.
+
+### Wrong calls and the audit {#wrong-calls}
+
+A maintainer can [call a merge wrong]({{< relref "/docs/reference/merge-policies.md#wrong-call" >}}), and a live prose policy [asks about one merge in
+five]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) (`mergeGuardrails.auditEvery`, 2 to 10).
+
+- **What pauses.** A wrong call counts toward `maxFollowUps`, while the merge is in the window and for 30
+  days after the report. With `maxFollowUps` at 0 it pauses nothing, except on an audited policy: there one
+  call is enough.
+- **What lifts the pause.** With `recoverAfter` set, that many quiet merges made after the report. Without it, the
+  call counts until 30 days have passed and newer merges have pushed it out of the window.
+- **A policy that stopped as `audit_pending`** waits for one answer. Find the open pull request labelled
+  `factory/audit:<policy>`: merge it unchanged, or close it. The pull requests that waited do not all return
+  by themselves: see [after the answer]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}).
+- **A report on a pull request with more than 1,000 events.** Maku reads no further, so it cannot
+  tell who put the label on. While the label is on, the policy it concerns stops merging, and so can others that
+  judge the same pull requests. The log says
+  `wrong calls not read`, and `maku_factory_label_events_truncated_total{label="factory/wrong"}` rises. Take
+  the label off: they merge again, and the report no longer counts. To stop the policy it was about, set its
+  binding to `shadow`.
 
 ## How each pull request merged {#merge-paths}
 

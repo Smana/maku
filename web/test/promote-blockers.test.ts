@@ -11,7 +11,7 @@ describe("why Promote is disabled (correctness signals W6)", () => {
     expect(blockerLine("no_drill", e).next).toContain("maku policy drill");
     expect(blockerLine("history_unread", { ...e, unread: [9, 12] })).toEqual({ code: "history_unread",
       says: "Maku cannot read who changed #9, #12, or what it said when it merged: it may hide a wrong call.",
-      next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge." });
+      next: expect.stringContaining("If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`.") });
     expect(blockerLine("drill_not_passed", e).says).toBe("No rollback drill on this repository yet.");
   });
   it("names the second plan's blockers only under the rules that emit them", () => {

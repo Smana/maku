@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { blockerLine } from "../src/promote-blockers";
 import { describe, expect, it, vi } from "vitest";
 import { classCard, evidenceBar, READING, showProposal } from "../src/class-card";
+import { boundPage } from "./bound-fixture";
 import type { Evidence, RepositoryPage } from "../src/settings";
 
 const ev = (over: Partial<Evidence> = {}): Evidence => ({
@@ -167,7 +169,7 @@ describe("a class card", () => {
     expect(c.querySelector(":scope > .evidence-ladder")).toBeNull();
     expect(c.querySelector("details.policy-certainty .evidence-ladder")).not.toBeNull();
     expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Promote to live")).toBe(false);
-    expect(c.textContent).toContain("Live. 0 merged alone. 0 quiet. 0 wrong calls.");
+    expect(c.textContent).toContain("Live. 0 merged. 0 quiet. 0 wrong calls.");
     expect(c.querySelector(".evidence-detail")).not.toBeNull();
     expect(c.textContent).not.toContain("Not promotable");
     expect(c.querySelector(".class-actions")?.textContent).toBe("");
@@ -194,6 +196,16 @@ describe("a class card", () => {
     // A binding refused live is promoted under no exception.
     expect(say({ clean: 14, refusal: "why", blockers: ["live_refused"] }, { exceptions })).toBe("Blocks promotion:");
     expect(say({ clean: 14, unread: [9], blockers: ["history_unread"] }, { exceptions })).toBe("Blocks promotion:");
+  });
+  // CS2: the blocker says what to add, and no exception lifts it.
+  it("says what an unchecked policy needs, and keeps it blocked under an exception", () => {
+    const p = page();
+    p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", evidence: ev({ clean: 14, blockers: ["Unchecked"] }) };
+    p.exceptions = [{ id: "e1", repository: "o/r", class: "docs", minimum: 12, justification: "x", requestedBy: "me", requestedAt: "", state: "approved", expiresAt: "2999-01-01T00:00:00Z" }] as RepositoryPage["exceptions"];
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".evidence-eligibility")?.textContent).toBe("Blocks promotion:");
+    expect(c.querySelector(".promote-blockers li")?.textContent)
+      .toBe("Nothing checks what these changes mean, so this policy cannot merge alone. Add a signal: require a plan and tests, or a shape.");
   });
   it("writes the track record in words, each part with its hover explanation", () => {
     const p = page();
@@ -304,6 +316,7 @@ describe("a class card", () => {
     ["class_changed", undefined, "#93 merged, but the policy changed on the default branch since: it runs in shadow. Promote again."],
     ["vetoed", "merged_by_other", "#93 was merged by someone who is not a maintainer here: the policy runs in shadow."],
     ["vetoed", "no_drill", "#93 merged but did not promote. No rollback drill on this repository yet."],
+    ["vetoed", "Unchecked", "#93 merged but did not promote. Nothing checks what these changes mean, so this policy cannot merge alone."],
     ["vetoed", undefined, "#93 merged but did not promote."],
     ["vetoed", "brand_new_reason", "#93 merged but did not promote (brand_new_reason)."],
     ["recognized", undefined, "Live since #93."],
@@ -418,11 +431,20 @@ describe("a class card", () => {
       evidence: ev({ clean: 5, minimum: 5, eligible: true, blockers: [], outcomes: { merges: 34, conclusive: 34, bad: 0 } }),
       meaning: { signal: "links-only", prose: false, lead: "", checkedBy: "", text: "x" } };
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
-      .toBe("Live. 34 merged alone, all signal-checked by links-only. 34 quiet. 0 wrong calls.");
+      .toBe("Live. 34 merged, all signal-checked by links-only. 34 quiet. 0 wrong calls.");
+    // Twenty merges a maintainer made in shadow are not Maku's.
+    p.report.classes[0].evidence = ev({ clean: 5, minimum: 5, outcomes: { merges: 21, conclusive: 21, bad: 0, alone: 1, unattended: { quiet: 1 } } });
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
+      .toBe("Live. 1 merged alone, all signal-checked by links-only. 1 quiet. 0 wrong calls.");
     p.report.classes[0].meaning = { signal: "none", prose: true, lead: "", checkedBy: "", text: "x" };
+    p.report.classes[0].evidence = ev({ shadow: { mergedUnchanged: 4, changed: 0, reverted: 0, audited: 4, autoMerged: 0, drill: 0, reviewers: [] },
+      outcomes: { merges: 20, conclusive: 19, bad: 1, alone: 16, unattended: { quiet: 15 } }, bad: 1 });
+    expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
+      .toBe("Live. 16 merged alone, unchecked. 4 audited and agreed. 15 quiet. 1 wrong call.");
+    // A factory that predates the two counts: what it merged, not "0 merged alone".
     p.report.classes[0].evidence = ev({ outcomes: { merges: 20, conclusive: 19, bad: 1 }, bad: 1 });
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-live")?.textContent)
-      .toBe("Live. 20 merged alone, unchecked: nothing checks the meaning of prose. 18 quiet. 1 wrong call.");
+      .toBe("Live. 20 merged, unchecked. 18 quiet. 1 wrong call.");
   });
 
   // A wrong call restarts the count: the card names it, links it, and shows the whole record beside.
@@ -439,6 +461,25 @@ describe("a class card", () => {
       .toBe("Needs 3 more decisions you agree with: 2 of 5 agreed since the wrong call on #412. Merge unchanged the pull requests it would have merged.");
   });
 
+  // CS6: a maintainer's factory/wrong restarts the count, and the merge is no longer one that was agreed to.
+  it("says a maintainer reported the merge", () => {
+    const p = page();
+    p.report.classes[0].evidence = ev({ clean: 0, minimum: 5, bad: 1, wrong: { pullRequest: 7, kind: "reported", at: "2026-10-10T00:00:00Z" },
+      shadow: { ...ev().shadow, mergedUnchanged: 13, reported: 1 } });
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".evidence-progress")?.textContent).toContain("you merged or approved 14 unchanged");
+    expect(c.querySelector(".evidence-wrong")?.textContent).toBe("Last wrong call: #7, a maintainer reported it as wrong.");
+  });
+
+  // CS2: a held policy's file already says live, so the card says what to add instead.
+  it("says what a held policy needs, and not to set mode: live", () => {
+    const p = boundPage();
+    p.report.classes[0] = { ...p.report.classes[0], mode: "shadow", reason: "Unchecked", unproposed: "unchecked", proposal: undefined };
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".promote-where")).toBeNull();
+    expect(c.textContent).toContain("Not promotable here: nothing checks what its changes mean: require a plan and tests, or a diffShape, or keep every path to .md, .mdx, .adoc or .rst.");
+  });
+
   // W6: a maintainer sees Promote disabled, one line per blocker with its next step.
   it("keeps Promote visible and disabled, and says why with the next step", () => {
     const p = page();
@@ -452,9 +493,13 @@ describe("a class card", () => {
       "Needs 13 more decisions you agree with. Merge unchanged the pull requests it would have merged.",
       "1 wrong call among its recent merges. The count restarted after the last one: promote again once enough decisions agree.",
       "No rollback drill on this repository yet. Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.",
-      "Unchecked.",
+      "Nothing checks what these changes mean, so this policy cannot merge alone. Add a signal: require a plan and tests, or a shape.",
     ]);
-    expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Ask an operator for an exception")).toBe(true);
+    // No exception lifts Unchecked; without it one is offered.
+    const asks = (card: Element) => [...card.querySelectorAll("button")].some((b) => b.textContent === "Ask an operator for an exception");
+    expect(asks(c)).toBe(false);
+    p.report.classes[0].evidence = ev({ clean: 7, blockers: ["below_minimum"] });
+    expect(asks(classCard(p.report.classes[0], ctx(p)))).toBe(true);
   });
 
   it("gives Copy visible feedback with live status, names exception inputs, and shows Requesting… in flight", async () => {
@@ -506,5 +551,11 @@ describe("a class card", () => {
     expect(box.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
     expect(box.querySelector("button")).toBeNull();
     expect(box.querySelector("pre")).toBeNull();
+  });
+});
+
+describe("an adopted policy nothing checks", () => {
+  it("is told to add a shape, having no plan or tests stage", () => {
+    expect(blockerLine("Unchecked", undefined, { uncheckedStaysShadow: true, adopted: true }).next).toBe("Add a shape.");
   });
 });

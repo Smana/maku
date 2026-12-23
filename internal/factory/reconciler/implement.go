@@ -1520,6 +1520,9 @@ func (r *Reconciler) awaitingHuman(ctx context.Context, cfg *config.Config, t *v
 		return err
 	}
 	r.countApproves(ctx, cfg, t, pr)
+	if err := r.askAgain(ctx, cfg, t, pr); err != nil { // the next pass tries again; nothing else waits for it
+		r.log().Warn("audit not asked again at its new head", "task.id", t.Name, "pr", pr.Number, "err", err)
+	}
 	if adoptedTask(t) {
 		return r.awaitingHumanAdopted(ctx, cfg, t, pr)
 	}
@@ -1587,6 +1590,9 @@ func (r *Reconciler) countApproves(ctx context.Context, cfg *config.Config, t *v
 // factory/stale was the stale close's (remind): its replay after a lost status write still says so.
 func (r *Reconciler) prEnded(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) (bool, error) {
 	class := t.Spec.PredictedClass
+	if err := r.settleEnded(ctx, cfg, t, pr); err != nil { // CS4: at once, while the task still watches it
+		return false, err
+	}
 	switch pr.State {
 	case "MERGED":
 		if err := r.mergedHumanCommits(ctx, cfg, t, pr); err != nil {
@@ -1605,7 +1611,7 @@ func (r *Reconciler) prEnded(ctx context.Context, cfg *config.Config, t *v1alpha
 		return true, r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 	case "CLOSED":
 		reason := "pr_closed"
-		if slices.Contains(pr.Labels, labelStale) {
+		if config.HasLabel(pr.Labels, labelStale) {
 			reason = "stale"
 		}
 		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "closed") })

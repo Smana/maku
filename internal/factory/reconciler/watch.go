@@ -740,10 +740,17 @@ func (r *Reconciler) postedAt(ctx context.Context, cfg *config.Config, t *v1alph
 	return time.Time{}, false
 }
 
+// remindedKey names, in Reconciler.audits, a pull request known to have been asked about.
+type remindedKey struct {
+	repo string
+	n    int
+}
+
 // remind nudges the maintainers once a pull request has had no maintainer activity for
 // RemindAfter, and closes it with factory/stale after StaleAfter (§6.3). Every close is:
 //   - on the task's own branch, and never of a pull request a maintainer approved;
 //   - after StaleAfter of maintainer silence (quietSince), the reply to a reminder included;
+//   - never of a pull request the audit asked a maintainer about, or that waits behind one (CS4);
 //   - at least reminderNotice after that spell's reminder was posted, as found in the thread.
 //
 // The reminder goes through the outbox, written before it is posted, so a replay posts it once.
@@ -770,6 +777,40 @@ func (r *Reconciler) remind(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return nil
 	}
 	approved := r.approved(cfg, t, pr)
+	rc := r.repo(cfg, t)
+	// CS4: only its answer ends an audit, whatever the task waits for since, and nothing is wrong with what
+	// waits behind one. A close for want of a review would read as no answer.
+	audit, pending := t.Status.Reason == reasonAuditSample, t.Status.Reason == reasonAuditPending
+	if !audit && !pending && !approved {
+		_, reminded := r.postedAt(ctx, cfg, t, thread, narrate.Reminder(t, rc.Maintainers, since, false).Key)
+		if !reminded || waited >= StaleAfter { // else nothing is said or done now
+			key := remindedKey{repo: rc.Name, n: pr.Number}
+			if _, audit = r.audits.Load(key); !audit { // a yes is kept: this is asked at every pass, for weeks
+				asked, err := r.askedUnder(ctx, rc, pr, classOf(t))
+				if err != nil {
+					return err
+				}
+				if audit = asked != ""; audit {
+					r.audits.Store(key, true)
+				}
+			}
+		}
+	}
+	moved := audit && pr.HeadSHA != t.Status.PullRequest.HeadSHA
+	if audit && (!approved || moved) || pending && !approved {
+		if pr.Draft {
+			return nil
+		}
+		reminder := narrate.AuditReminder(t, rc.Maintainers, since, moved)
+		if pending {
+			class := classOf(t)
+			returns := rc.Merge.ApproveToMerge && pr.HeadSHA == t.Status.PullRequest.HeadSHA && // auditReturn's
+				!r.engagedSince(cfg, t, pr, t.Status.PhaseSince)
+			reminder = narrate.AuditPendingReminder(t, rc.Maintainers, since, class, r.openQuestion(rc, class), returns)
+		}
+		narrateLater(t, reminder)
+		return nil
+	}
 	if pr.Draft {
 		if approved || waited < StaleAfter {
 			return nil
