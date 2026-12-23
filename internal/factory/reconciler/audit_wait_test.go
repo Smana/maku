@@ -525,3 +525,81 @@ func TestALateFirstRecordIsNotTheQuestions(t *testing.T) {
 		}
 	}
 }
+
+// A branch whose question stands at no new head is asked for no approval either, and put back to the head
+// asked about it is again.
+func TestAMovedBranchIsOfferedAgainOnceItIsBack(t *testing.T) {
+	g := waiting(t, reasonAuditSample)
+	g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+	g.f.SetPullFiles(12, otherChange)
+	for _, c := range []struct {
+		head    string
+		offered bool
+	}{{"other", false}, {"abc", true}, {"up1", false}} {
+		setPR(g, 12, func(pr *forge.PR) { pr.HeadSHA = c.head })
+		tk := g.reconcile(t, "3buqdlot", 3)
+		if f := g.r.factsFor(g.r.Cfg.Current(), tk); f.MergeByApproval != c.offered {
+			t.Fatalf("%s: the facts say %v", c.head, f.MergeByApproval)
+		}
+		if status := tk.Status.StatusComment.Body; strings.Contains(status, "approves") != c.offered {
+			t.Fatalf("%s: %s", c.head, status)
+		}
+	}
+}
+
+// Maku decides what waited again only when it can: with approveToMerge, at the head that waited, and while
+// no maintainer took the pull request up.
+func TestAPendingReminderPromisesOnlyWhatMakuDoes(t *testing.T) {
+	for name, c := range map[string]struct {
+		approve, returns bool
+		set              func(*forge.PR)
+	}{
+		"approveToMerge": {approve: true, returns: true},
+		"without it":     {},
+		"the head moved": {approve: true, set: func(pr *forge.PR) { pr.HeadSHA = "up1" }},
+		"a maintainer commented": {approve: true, set: func(pr *forge.PR) {
+			pr.Comments = []forge.Comment{{Author: "Smana", At: now.Add(time.Minute), Body: "looking"}}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := waiting(t, reasonAuditPending)
+			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = c.approve
+			if c.set != nil {
+				setPR(g, 12, c.set)
+			}
+			at := now.Add(60 * time.Hour)
+			g.r.Now = func() time.Time { return at }
+			g.reconcile(t, "3buqdlot", 2)
+			said := strings.Join(g.f.Comments(7), "\n")
+			if !strings.Contains(said, "waits for your answer on") || strings.Contains(said, "decides #12 again") != c.returns ||
+				strings.Contains(said, "#12 is yours to merge or close") == c.returns {
+				t.Fatalf("%s", said)
+			}
+		})
+	}
+}
+
+// countedAsks counts the reads of who asked about a pull request.
+type countedAsks struct {
+	TaskForge
+	reads *int
+}
+
+func (f countedAsks) LabelEventsBy(ctx context.Context, n int, actor string, since time.Time) ([]forge.LabelEvent, error) {
+	*f.reads++
+	return f.TaskForge.LabelEventsBy(ctx, n, actor, since)
+}
+
+// An audit that waits for something else is looked at every pass for weeks: that it was asked is read once.
+func TestThatItWasAskedIsReadOnce(t *testing.T) {
+	g := waiting(t, reasonAuditSample)
+	setTask(t, g, func(tk *v1alpha1.Task) { tk.Status.Reason = "ci_red" })
+	at := now.Add(15 * 24 * time.Hour)
+	g.r.Now = func() time.Time { return at }
+	reads := 0
+	g.r.Forge = countedAsks{g.r.Forge, &reads}
+	g.reconcile(t, "3buqdlot", 6)
+	if reads != 1 || g.f.Closed(12) {
+		t.Fatalf("%d reads, closed %v", reads, g.f.Closed(12))
+	}
+}

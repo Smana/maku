@@ -295,11 +295,21 @@ func (r *Reconciler) openQuestion(rc *config.Repository, class string) int {
 	return 0
 }
 
-// auditMoved is whether t's audit was asked again at a head the gate has not decided (askAgain): the gate
-// refuses that head, which no run reported, so no approval merges it.
-func auditMoved(t *v1alpha1.Task) bool {
+// seenKey names, in Reconciler.audits, the head an audited pull request was last seen at.
+type seenKey struct {
+	repo string
+	n    int
+}
+
+// auditMoved is whether t's audited pull request is at a head the gate has not decided: the gate refuses
+// it, which no run reported, so no approval merges it. The head is the one askAgain last saw; before its
+// first look after a restart, the one Maku asked again at.
+func (r *Reconciler) auditMoved(cfg *config.Config, t *v1alpha1.Task) bool {
 	if t.Status.Reason != reasonAuditSample || t.Status.PullRequest == nil {
 		return false
+	}
+	if head, ok := r.audits.Load(seenKey{repo: r.repo(cfg, t).Name, n: t.Status.PullRequest.Number}); ok {
+		return head.(string) != t.Status.PullRequest.HeadSHA
 	}
 	keys := slices.Clone(t.Status.Narrated)
 	for _, o := range t.Status.Outbox {
@@ -325,7 +335,11 @@ type movedKey struct {
 // decides nothing: the gate is not asked. Another change gets no record, and its merge is a wrong call.
 func (r *Reconciler) askAgain(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) error {
 	ref := t.Status.PullRequest
-	if t.Status.Reason != reasonAuditSample || ref == nil || pr.State != "OPEN" || pr.HeadSHA == "" || pr.HeadSHA == ref.HeadSHA {
+	if t.Status.Reason != reasonAuditSample || ref == nil || pr.State != "OPEN" || pr.HeadSHA == "" {
+		return nil
+	}
+	r.audits.Store(seenKey{repo: r.repo(cfg, t).Name, n: pr.Number}, pr.HeadSHA)
+	if pr.HeadSHA == ref.HeadSHA {
 		return nil
 	}
 	ev := narrate.AuditMoved(t, pr.HeadSHA)

@@ -740,6 +740,12 @@ func (r *Reconciler) postedAt(ctx context.Context, cfg *config.Config, t *v1alph
 	return time.Time{}, false
 }
 
+// remindedKey names, in Reconciler.audits, a pull request known to have been asked about.
+type remindedKey struct {
+	repo string
+	n    int
+}
+
 // remind nudges the maintainers once a pull request has had no maintainer activity for
 // RemindAfter, and closes it with factory/stale after StaleAfter (§6.3). Every close is:
 //   - on the task's own branch, and never of a pull request a maintainer approved;
@@ -778,11 +784,16 @@ func (r *Reconciler) remind(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if !audit && !pending && !approved {
 		_, reminded := r.postedAt(ctx, cfg, t, thread, narrate.Reminder(t, rc.Maintainers, since, false).Key)
 		if !reminded || waited >= StaleAfter { // else nothing is said or done now
-			asked, err := r.askedUnder(ctx, rc, pr, classOf(t))
-			if err != nil {
-				return err
+			key := remindedKey{repo: rc.Name, n: pr.Number}
+			if _, audit = r.audits.Load(key); !audit { // a yes is kept: this is asked at every pass, for weeks
+				asked, err := r.askedUnder(ctx, rc, pr, classOf(t))
+				if err != nil {
+					return err
+				}
+				if audit = asked != ""; audit {
+					r.audits.Store(key, true)
+				}
 			}
-			audit = asked != ""
 		}
 	}
 	moved := audit && pr.HeadSHA != t.Status.PullRequest.HeadSHA
@@ -793,7 +804,9 @@ func (r *Reconciler) remind(ctx context.Context, cfg *config.Config, t *v1alpha1
 		reminder := narrate.AuditReminder(t, rc.Maintainers, since, moved)
 		if pending {
 			class := classOf(t)
-			reminder = narrate.AuditPendingReminder(t, rc.Maintainers, since, class, r.openQuestion(rc, class), rc.Merge.ApproveToMerge)
+			returns := rc.Merge.ApproveToMerge && pr.HeadSHA == t.Status.PullRequest.HeadSHA && // auditReturn's
+				!r.engagedSince(cfg, t, pr, t.Status.PhaseSince)
+			reminder = narrate.AuditPendingReminder(t, rc.Maintainers, since, class, r.openQuestion(rc, class), returns)
 		}
 		narrateLater(t, reminder)
 		return nil

@@ -67,5 +67,5 @@ func (r *Reconciler) syncStatusComment(ctx context.Context, cfg *config.Config, 
 // statusByApproval is whether the status comment asks for an approval: with approveToMerge, but at no head
 // the gate has not decided.
 func (r *Reconciler) statusByApproval(cfg *config.Config, t *v1alpha1.Task) bool {
-	return r.repo(cfg, t).Merge.ApproveToMerge && !auditMoved(t)
+	return r.repo(cfg, t).Merge.ApproveToMerge && !r.auditMoved(cfg, t)
 }
