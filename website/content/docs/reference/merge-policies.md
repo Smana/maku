@@ -1002,7 +1002,7 @@ The gate's policy-related reasons. Every other reason is in [the factory]({{< re
 | `label_not_adopted` | its required label was not applied by a login the policy adopts | a maintainer reviews it and merges it by hand |
 | `approval_stale` | a maintainer's approval is of an older head: approve the current one | a maintainer approves the current head |
 | `head_unreported` | the task's implementer never reported its current head in the room: no handoff of its runs names that commit | a maintainer reviews the current head and merges it by hand |
-| `changes_requested` | a reviewer requested changes, and the factory does not merge over them | the agent revises after a Request changes review; to merge as it stands, the reviewer approves |
+| `changes_requested` | a reviewer requested changes, and the factory does not merge over them | the agent revises after a Request changes review; to merge it as it stands, the reviewer approves; if that merges nothing, a maintainer merges it by hand |
 | `policy_pending` | the merge policy is not ready | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `policy_absent` | the merge policy has not evaluated the pull request | get policy-bot to pass this head, or a maintainer merges it by hand; an adopted pull request also needs a new head |
 | `gate_path` | it touches a gate path, so an agent can never merge it | a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it |

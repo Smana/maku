@@ -1119,10 +1119,10 @@ func TestAPausedTaskReturnsWhenThePauseLifts(t *testing.T) {
 // request's hand-off says "approve this pull request" unless its reason is one a human fixes by
 // hand; off, or adopted, every hand-off keeps the bypass instructions.
 func TestTheHandOffTextFollowsTheReason(t *testing.T) {
-	approvable := []string{"no_policy_matched", "patch_too_large", "policy_pending", "policy_absent", "no_approving_verdict",
-		"maintainer_approved", "approval_stale", "closes_parent", "auto_merge_cap", "class_paused", "file_not_allowed"}
+	approvable := []string{"no_policy_matched", "patch_too_large", "policy_pending", "no_approving_verdict",
+		"maintainer_approved", "approval_stale", "auto_merge_cap", "class_paused", "file_not_allowed"}
 	byHand := []string{"not_agent_authored", "gate_path", "contract_modified", "not_owned", "steering_path", "upkeep_path", "foreign_trailer",
-		"not_mergeable", "human_commit_in_pr", "head_unreported", "draft_pr", "draft_mode_mismatch"}
+		"not_mergeable", "human_commit_in_pr", "head_unreported", "draft_pr", "draft_mode_mismatch", "policy_absent", "policy_invalid", "closes_parent"}
 	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 	var tk v1alpha1.Task
 	if err := g.c.Get(t.Context(), client.ObjectKey{Namespace: "agent-system", Name: "3buqdlot"}, &tk); err != nil {

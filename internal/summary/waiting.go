@@ -354,6 +354,12 @@ func nextStep(f *envelope.TaskFacts) string {
 		if byApproval {
 			return "the agent revises it; to merge it as it stands, the reviewer approves the current head again: the merger merges it"
 		}
+	case "policy_absent", "policy_invalid", "closes_parent": // an approval alone merges none of them
+		return reasonwords.For(reason).Next
+	case "file_protected":
+		if !byApproval { // with policy-bot, an approval merges it
+			return reasonwords.For(reason).Next
+		}
 	case "contract_unread", "contract_push_unrecorded":
 		return "nothing to do: the task goes on when GitHub answers"
 	case "contract_modified":
