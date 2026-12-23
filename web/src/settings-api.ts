@@ -96,7 +96,7 @@ export function cleanCount(e: Pick<Evidence, "clean" | "minimum">, short = false
 export function worstCase(r: Rate, word: string): string {
   const n = r.right + r.wrong;
   if (n === 0) return "none yet";
-  if (r.worst === undefined) return `too few to say (${plural(n, "merge", "merges")})`;
+  if (r.worst == null) return `too few to say (${plural(n, "merge", "merges")})`;
   return `${r.right} of ${n} ${word}, at worst ${Math.round(r.worst * 100)} % wrong`;
 }
 

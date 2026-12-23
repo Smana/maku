@@ -98,6 +98,7 @@ describe("evidence", () => {
     expect(rates({ right: 9, wrong: 0, worst: 0.283 }, { right: 4, wrong: 1, worst: 0.657 }))
       .toBe("20 agreed (20 needed) · 0 wrong calls · 2 awaiting outcome · 1 awaiting a verdict · people's decisions: 9 of 9 agreed, at worst 28 % wrong · without a person: 4 of 5 quiet, at worst 66 % wrong · rollback drill done");
     expect(rates({ right: 1, wrong: 0 }, { right: 0, wrong: 0 })).toContain("people's decisions: too few to say (1 merge) · without a person: none yet");
+    expect(rates({ right: 1, wrong: 0, worst: null as unknown as number }, { right: 0, wrong: 0 })).toContain("people's decisions: too few to say (1 merge)");
   });
   it("explains a refusal by its code, and names an unknown one", () => {
     expect(explain("not_eligible")).toMatch(/minimum/);
