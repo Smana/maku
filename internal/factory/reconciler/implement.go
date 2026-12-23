@@ -1136,7 +1136,7 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 			end = "finished"
 		}
 		if t.Spec.Loop.JudgeModel != "" && r.Rooms != nil {
-			if err := r.noteJudgeResult(ctx, t, reason); err != nil {
+			if err := r.noteJudgeResult(ctx, cfg, t, reason); err != nil {
 				return err // before the run is counted: the pass is retried
 			}
 		}

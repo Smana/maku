@@ -487,7 +487,7 @@ class DriveContractTest(unittest.TestCase):
         holds = iter(holds)
         polls = iter(polls or [0] * 10)
 
-        def judge(env, model, message):
+        def judge(env, model, message, used):
             self.judged.append(message)
             return next(answers_it)
 

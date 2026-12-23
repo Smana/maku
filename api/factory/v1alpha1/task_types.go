@@ -1144,6 +1144,11 @@ type RunRecord struct {
 	// The run's cost in micro-dollars, cache reads at their own rate, as the meter priced it.
 	// +optional
 	CostMicroUSD int64 `json:"costMicroUSD,omitempty"`
+	// The completion judge's part of costMicroUSD, priced from the tokens the harness reported: a split
+	// for people, which no cap reads.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	JudgeMicroUSD int64 `json:"judgeMicroUSD,omitempty"`
 	// Why the meter could not price the run: its task is then held to TaskTokens.
 	// +kubebuilder:validation:Enum=unpriced;untyped
 	// +optional

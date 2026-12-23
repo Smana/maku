@@ -4,6 +4,7 @@ package reconciler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -135,6 +136,79 @@ func TestAJudgesResult(t *testing.T) {
 			g.log.handoff(rid(2), head2)
 			g.finish(rid(2), "Succeeded", "agent_finished")
 			wantResult(t, g.reconcile(t, "3buqdlot", 1), "judge", ResultSkipped, rid(2), "")
+		})
+	}
+}
+
+// The harness reports what its judge used, so the judge has its own line and the implementer's is without it.
+// Only the split moves: the stages still add up to what the gateway metered.
+func TestTheJudgesCostIsItsOwnLine(t *testing.T) {
+	flash := config.Price{Input: 0.07, CacheRead: 0.01, Output: 0.4}
+	served, alias := map[string]config.Price{"glm-5.3-flash": flash}, map[string]config.Price{config.DefaultJudge: flash}
+	used := func(in int64) *envelope.JudgeUsage {
+		return &envelope.JudgeUsage{Model: "glm-5.3-flash", InputTokens: in, CachedTokens: 1000, OutputTokens: 200}
+	}
+	for name, tc := range map[string]struct {
+		prices map[string]config.Price
+		used   *envelope.JudgeUsage
+		judge  int64
+	}{
+		"priced by the model that served it": {served, used(9000), 650},
+		"priced by its alias":                {alias, used(9000), 650},
+		"never more than the run cost":       {served, used(90_000_000), 400_000},
+		"no price for its model":             {map[string]config.Price{"glm-5.3": flash}, used(9000), 0},
+		"an older harness reports none":      {served, nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t, issueTask("3buqdlot", 7, "x"))
+			g.r.Triage = staticWith("pair")
+			g.r.Cfg.Current().Loops = map[string]config.Loop{"default": {Judge: config.DefaultJudge}}
+			g.r.Cfg.Current().Meter.Prices = tc.prices
+			g.r.Costs = fakeCosts{rid(0): {MicroUSD: 400_000}}
+			g.reconcile(t, "3buqdlot", 3)
+			g.f.SetBranch("agent/3buqdlot", 12)
+			g.f.SetPR(pr12At(head1))
+			g.log.handoff(rid(0), head1)
+			for i, word := range []string{"not_yet", "met"} { // each verdict carries the run's total so far
+				ev := judgeEvent(int64(len(g.log.evs)+1), rid(0), word, "because")
+				if tc.used != nil {
+					so := *tc.used
+					if i == 0 {
+						so.InputTokens, so.OutputTokens = so.InputTokens/2, so.OutputTokens/2
+					}
+					var p envelope.MessagePayload
+					_ = json.Unmarshal(ev.Payload, &p)
+					p.JudgeUsage = &so
+					ev.Payload, _ = json.Marshal(p)
+				}
+				g.log.evs = append(g.log.evs, ev)
+			}
+			g.finish(rid(0), "Succeeded", "agent_finished")
+			tk := g.reconcile(t, "3buqdlot", 2)
+			judge, implement := stageRecord(tk, "judge"), stageRecord(tk, "implement")
+			if judge.MicroUSD != tc.judge || implement.MicroUSD != 400_000-tc.judge || judge.Result != ResultPassed {
+				t.Errorf("judge %+v, implement %+v: want %d µ$ on the judge's line and the rest of 400000 on the implementer's", judge, implement, tc.judge)
+			}
+			var sum int64
+			for _, st := range tk.Status.Stages {
+				sum += st.MicroUSD
+			}
+			if sum != 400_000 || tk.Status.Usage.CostMicroUSD != 400_000 {
+				t.Errorf("the stages add up to %d µ$ and the task to %d, want the metered 400000", sum, tk.Status.Usage.CostMicroUSD)
+			}
+
+			// A revision with no verdict of its own keeps the first run's split, and adds nothing to it.
+			g.r.Costs = fakeCosts{rid(0): {MicroUSD: 400_000}, rid(2): {MicroUSD: 100_000}}
+			g.log.verdict(rid(1), "changes", head1, "Add a test.")
+			g.finish(rid(1), "Succeeded", "agent_finished")
+			g.reconcile(t, "3buqdlot", 2)
+			g.f.SetPR(pr12At(head2))
+			g.log.handoff(rid(2), head2)
+			g.finish(rid(2), "Succeeded", "agent_finished")
+			tk = g.reconcile(t, "3buqdlot", 1)
+			if judge, implement := stageRecord(tk, "judge"), stageRecord(tk, "implement"); judge.MicroUSD != tc.judge || implement.MicroUSD != 500_000-tc.judge {
+				t.Errorf("after a second run: judge %+v, implement %+v, want %d and %d µ$", judge, implement, tc.judge, 500_000-tc.judge)
+			}
 		})
 	}
 }
@@ -598,4 +672,93 @@ func TestARunThatVanishesLeavesNoResult(t *testing.T) {
 		tk = g.reconcile(t, "3buqdlot", 1)
 		wantMaintainer(t, tk, g.decide(t, tk, head1), "`review` has no recorded result")
 	})
+}
+
+// judgeUsed is a verdict that carries the run's judge usage so far, in input tokens.
+func (g *rig) judgeUsed(run, verdict string, in int64) {
+	g.log.evs = append(g.log.evs, judgeEvent(int64(len(g.log.evs)+1), run, verdict, "because"))
+	ev := &g.log.evs[len(g.log.evs)-1]
+	var p envelope.MessagePayload
+	_ = json.Unmarshal(ev.Payload, &p)
+	p.JudgeUsage = &envelope.JudgeUsage{Model: "glm-5.3-flash", InputTokens: in}
+	ev.Payload = envelope.Must(p)
+}
+
+// wantCosts fails unless each run's judge cost is as given and the stages add up to the metered runs.
+func wantCosts(t *testing.T, tk *v1alpha1.Task, judge ...int64) {
+	t.Helper()
+	var line, metered, stages int64
+	for i, want := range judge {
+		if got := tk.Status.Runs[i].JudgeMicroUSD; got != want {
+			t.Fatalf("run %d: judge %d µ$, want %d", i, got, want)
+		}
+		line += want
+	}
+	for _, rec := range tk.Status.Runs {
+		metered += rec.CostMicroUSD
+	}
+	for _, st := range tk.Status.Stages {
+		stages += st.MicroUSD
+	}
+	if got := stageRecord(tk, "judge").MicroUSD; got != line || stages != metered || metered == 0 {
+		t.Fatalf("the judge's line is %d µ$, want %d; the stages add up to %d, want the metered %d", got, line, stages, metered)
+	}
+}
+
+func costRig(t *testing.T) *rig {
+	t.Helper()
+	g := judgedRig(t)
+	g.r.Cfg.Current().Meter.Prices = map[string]config.Price{"glm-5.3-flash": {Input: 0.1}}
+	g.r.Costs = fakeCosts{rid(0): {MicroUSD: 400_000}, rid(1): {MicroUSD: 100_000}}
+	return g
+}
+
+// A lost run's judge is charged to that run, and the run that resumes it to its own words only.
+func TestALostRunKeepsItsJudgesCost(t *testing.T) {
+	for name, used := range map[string]int64{"the resumed run has a judge too": 20_000, "the resumed run has none": 0} {
+		t.Run(name, func(t *testing.T) {
+			g := costRig(t)
+			g.judgeUsed(rid(0), "not_yet", 90_000)
+			g.lose(rid(0), runs.ReasonPodLost)
+			g.reconcile(t, "3buqdlot", 2)
+			g.log.handoff(rid(1), head1)
+			if used > 0 {
+				g.judgeUsed(rid(1), "met", used)
+			}
+			g.finish(rid(1), "Succeeded", "agent_finished")
+			wantCosts(t, g.reconcile(t, "3buqdlot", 2), 9_000, used/10) // the pass after the end adds the stages up
+		})
+	}
+}
+
+// A pass retried after a failed read charges the judge once; a log that cannot be read charges it nothing.
+func TestAnUnreadJudgeCostsNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		head, cut bool
+		fails     int
+		judge     int64
+	}{
+		"one failed read of the verdict":    {fails: 1, judge: 9_000},
+		"one failed read of the commit":     {head: true, fails: 1, judge: 9_000},
+		"a room that stays unreadable":      {fails: 1000},
+		"a log too long to read to its end": {fails: 1, cut: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := costRig(t)
+			g.log.handoff(rid(0), head1)
+			g.judgeUsed(rid(0), "not_yet", 40_000)
+			g.judgeUsed(rid(0), "met", 90_000)
+			g.finish(rid(0), "Succeeded", "agent_finished")
+			l := g.unread(rid(0), tc.head, tc.fails)
+			l.cut = tc.cut
+			g.r.Rooms = l
+			_, _ = g.r.Reconcile(t.Context(), reqFor("3buqdlot"))
+			g.r.Now = func() time.Time { return now.Add(roomLogPatience) }
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Phase == v1alpha1.PhaseImplementing {
+				t.Fatalf("setup: still %s %q", tk.Status.Phase, tk.Status.Reason)
+			}
+			wantCosts(t, g.reconcile(t, "3buqdlot", 1), tc.judge)
+		})
+	}
 }

@@ -74,7 +74,8 @@ func (r *Reconciler) noteStage(t *v1alpha1.Task, stage, effect string) {
 	t.Status.Stages = append(t.Status.Stages, v1alpha1.StageRecord{Stage: stage, Effect: effect})
 }
 
-// syncStageCosts updates runs, microUSD, and seconds on t.Status.Stages from t.Status.Runs.
+// syncStageCosts updates runs, microUSD, and seconds on t.Status.Stages from t.Status.Runs. The judge works inside
+// an implementer run: its part of that run's cost goes to its own stage, so the stages still add up to the runs.
 func syncStageCosts(t *v1alpha1.Task) {
 	if len(t.Status.Runs) == 0 {
 		return
@@ -86,19 +87,26 @@ func syncStageCosts(t *v1alpha1.Task) {
 	}
 	var order []string
 	by := map[string]*agg{}
-	for _, rec := range t.Status.Runs {
-		s := stageOfTaskRun(t, rec)
-		if s == "" {
-			continue
-		}
+	stage := func(s string) *agg {
 		a, ok := by[s]
 		if !ok {
 			a = &agg{}
 			by[s] = a
 			order = append(order, s)
 		}
+		return a
+	}
+	for _, rec := range t.Status.Runs {
+		s := stageOfTaskRun(t, rec)
+		if s == "" {
+			continue
+		}
+		a, judge := stage(s), min(rec.JudgeMicroUSD, rec.CostMicroUSD)
 		a.runs++
-		a.micro += rec.CostMicroUSD
+		a.micro += rec.CostMicroUSD - judge
+		if judge > 0 {
+			stage("judge").micro += judge
+		}
 		if rec.Started != nil && rec.Finished != nil {
 			a.seconds += max(0, int64(rec.Finished.Sub(rec.Started.Time).Round(time.Second)/time.Second))
 		}

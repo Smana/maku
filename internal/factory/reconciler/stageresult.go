@@ -9,6 +9,8 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/meter"
 	"github.com/Smana/maku/internal/factory/rooms"
 )
 
@@ -61,7 +63,7 @@ func clearResult(t *v1alpha1.Task) {
 // commit that run leaves. Only a verdict of that run passes: one of a run it resumed was about other work. A room
 // that cannot be read is retried for roomLogPatience, as a reviewer's verdict is; past it, and for a log too long
 // to read, which only grows, no result is recorded and a maintainer decides.
-func (r *Reconciler) noteJudgeResult(ctx context.Context, t *v1alpha1.Task, reason string) error {
+func (r *Reconciler) noteJudgeResult(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) error {
 	cur := current(t)
 	said, complete, err := r.judgeMessages(ctx, t)
 	head := ""
@@ -80,6 +82,7 @@ func (r *Reconciler) noteJudgeResult(ctx context.Context, t *v1alpha1.Task, reas
 		if eff := judgeEffect(said[len(said)-1].Verdict, false); eff != "" {
 			r.noteStage(t, "judge", eff)
 		}
+		noteJudgeCosts(cfg, t, said)
 	}
 	verdict := ""
 	for _, m := range said {
@@ -100,6 +103,20 @@ func (r *Reconciler) noteJudgeResult(ctx context.Context, t *v1alpha1.Task, reas
 		r.noteResult(t, "judge", ResultFailed, cur.ID, head)
 	}
 	return nil
+}
+
+// noteJudgeCosts prices what the harness says the judge used, on the run that posted it: a lost run keeps its own
+// share, and the run that resumed it does not take it. Each report is its run's total so far, so the last one
+// counts, and a retried pass writes the same figure. The price is the model's that answered, else the alias's. With
+// no report or no price, the implement stage keeps the cost.
+func noteJudgeCosts(cfg *config.Config, t *v1alpha1.Task, said []judgeMessage) {
+	for _, m := range said {
+		i := slices.IndexFunc(t.Status.Runs, func(rec v1alpha1.RunRecord) bool { return rec.ID == m.run })
+		if u := m.JudgeUsage; u != nil && i >= 0 {
+			t.Status.Runs[i].JudgeMicroUSD, _ = meter.PriceOf(cfg.Meter.Prices,
+				meter.ModelUsage{Input: u.InputTokens, CacheRead: u.CachedTokens, Output: u.OutputTokens}, u.Model, t.Spec.Loop.JudgeModel)
+		}
+	}
 }
 
 // stageRecord is t's record of stage, zero when it has none.

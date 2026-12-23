@@ -216,12 +216,15 @@ class PathFactsTest(Clone, unittest.TestCase):
 
 class FakeLLM(http.server.BaseHTTPRequestHandler):
     """The identity proxy's chat completions route as the judge's call reaches it."""
-    requests, status, content = [], 200, ""
+    requests, status, content, usage = [], 200, "", None
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         FakeLLM.requests.append((self.path, dict(self.headers), body))
-        out = json.dumps({"model": "glm-5.3-flash", "choices": [{"message": {"role": "assistant", "content": FakeLLM.content}}]}).encode()
+        reply = {"model": "glm-5.3-flash", "choices": [{"message": {"role": "assistant", "content": FakeLLM.content}}]}
+        if FakeLLM.usage is not None:
+            reply["usage"] = FakeLLM.usage
+        out = json.dumps(reply).encode()
         self.send_response(FakeLLM.status)
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
@@ -233,7 +236,7 @@ class FakeLLM(http.server.BaseHTTPRequestHandler):
 
 class FakeProxy:
     def setUp(self):
-        FakeLLM.requests, FakeLLM.status, FakeLLM.content = [], 200, '{"verdict": "met"}'
+        FakeLLM.requests, FakeLLM.status, FakeLLM.content, FakeLLM.usage = [], 200, '{"verdict": "met"}', None
         server = http.server.HTTPServer(("127.0.0.1", 0), FakeLLM)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -285,6 +288,21 @@ class AskJudgeTest(FakeProxy, unittest.TestCase):
             self.assertEqual(agent_run._api_key(env), "run-token", "the run's own calls keep LLM_API_KEY_FILE")
         self.assertEqual([h["Authorization"] for _, h, _ in FakeLLM.requests], ["Bearer judge-token-1", "Bearer judge-token-2"])
         self.assertEqual(FakeLLM.requests[0][0], "/m/tier-light/v1/chat/completions")
+
+    def test_the_judges_tokens_add_up_over_a_run(self):
+        env, used = {"LLM_BASE_URL": self.url + "/v1"}, {}
+        FakeLLM.usage = {"prompt_tokens": 9000, "completion_tokens": 200, "prompt_tokens_details": {"cached_tokens": 1000}}
+        agent_run.ask_judge(env, "tier-light", "evidence", used)
+        FakeLLM.content = ""  # an empty answer was paid for too
+        FakeLLM.usage = {"prompt_tokens": 1000, "completion_tokens": 50}
+        agent_run.ask_judge(env, "tier-light", "evidence", used)
+        want = {"model": "glm-5.3-flash", "inputTokens": 10000, "cachedTokens": 1000, "outputTokens": 250}
+        self.assertEqual(used, want)
+        for usage in (None, "many", {"prompt_tokens": None}, {"prompt_tokens": -5, "completion_tokens": True}):
+            with self.subTest(usage=usage):  # an endpoint that reports none, or nonsense: nothing is added
+                FakeLLM.usage = usage
+                self.assertIsNotNone(agent_run.ask_judge(env, "tier-light", "evidence", used))
+                self.assertEqual(used, want)
 
     def test_judge_base_url_without_judge_model_is_no_answer(self):
         with mock.patch("sys.stderr", new=io.StringIO()) as err:
@@ -466,7 +484,7 @@ class DriveTest(unittest.TestCase):
         posted = []
 
         class Notes:
-            def judge(self, kind, reason, evidence):
+            def judge(self, kind, reason, evidence, used):
                 posted.append((kind, evidence))
 
         self.drive([0, 0], [met, self.answer("met")], offered=offered, notes=Notes(), policy=lp.Policy(80, 1, "tier-light"))
@@ -474,6 +492,22 @@ class DriveTest(unittest.TestCase):
         posted.clear()
         self.drive([0], [self.answer("met")], notes=Notes())  # no failing check: met stands, and is posted
         self.assertEqual(posted, [("met", ("diff",))])
+
+    def test_each_verdict_reports_the_judges_tokens_so_far(self):
+        posted = []
+
+        class Notes:
+            def judge(self, kind, reason, evidence, used):
+                posted.append((kind, dict(used)))
+
+        answers = iter([self.answer("not_yet", "lint fails"), self.answer("met")])
+
+        def ask(env, model, message, used):
+            used["inputTokens"] = used.get("inputTokens", 0) + 9000
+            return next(answers)
+
+        self.drive([0, 0], ask, notes=Notes())
+        self.assertEqual(posted, [("not_yet", {"inputTokens": 9000}), ("met", {"inputTokens": 18000})])
 
     def test_no_verdict_with_a_known_failing_check_is_not_met(self):
         # The run must not end 0 on a failing check just because the judge gave no answer or its round failed.

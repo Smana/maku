@@ -250,7 +250,7 @@ went. `maku stages` reads the same records from the `Task` objects.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `maku_factory_stage_cost_usd` | histogram | `repository`, `class`, `stage` | USD one stage of an ended task spent |
+| `maku_factory_stage_cost_usd` | histogram | `repository`, `class`, `stage` | USD one stage of an ended task spent. `judge` is the part the harness reported, taken out of the implementer's |
 | `maku_factory_stage_effects_total` | counter | `repository`, `class`, `stage`, `effect`, `outcome` | What each stage of an ended task changed, by the task's outcome |
 | `maku_factory_ceiling_use_ratio` | histogram | `repository`, `class`, `stage_count` | An ended task's USD over the ceiling its workflow card showed |
 | `maku_factory_workflow_choices_total` | counter | `repository`, `class`, `choice` | Ended tasks by whether the automatic workflow choice was kept, overridden by a pin, or stepped up |
