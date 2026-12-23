@@ -120,9 +120,10 @@ The targets are judgement; no benchmark exists for this niche. Traffic figures c
 GitHub data and never enter this public repository.
 
 **Decide the same day: keep, change or remove the judge.** It runs in `careful` only. Read the public record's table by
-workflow, and the `judge` line of `maku stages` for what it cost and changed. On 23 December, `careful` had 41 ended tasks,
-21 merged, at a median of $2.26; `standard` had 93, 57 and $0.63. People choose the workflow and a failed task steps up to
-`careful`, so read the difference as a question, not a result.
+workflow, and the `judge` line of `maku stages` for what it cost and changed. The table counts a task under
+the workflow it started in. On 23 December, 145 ended tasks had started in `standard`: 87 merged, and 36 stepped up to
+`careful` after a failure, 21 of those merged. Only 6 had started in `careful`, and none merged. That is far too few to
+compare the two, and a step-up is not a fair test of `careful` either, so the table cannot say what the judge is worth.
 
 **If it does not work:** fewer than three outsiders finishing the demo by the end of February, with the
 page live, means the entry cost is the problem. The next bet is then the merge gate alone, judging

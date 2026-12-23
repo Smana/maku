@@ -42,11 +42,13 @@ A **drill** is a merge made to prove that the revert works. It never counts as e
 
 ## By workflow
 
-A [workflow]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}) decides which agents work on a task: `careful` adds a plan and a judge to what `standard` does. This table shows whether they pay for themselves.
+A [workflow]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}) decides which agents work on a task: `careful` adds a plan and a judge to what `standard` does. This table shows what happened to the tasks that started in each. It cannot say which workflow is better.
 
 {{< record "workflows" >}}
 
-It counts ended tasks that ran at least once and whose status comment names their workflow, under the workflow they ended with. Planning and review runs count as runs. A figure needs at least ten tasks. People choose the workflow, and harder tasks may get the careful one, so a difference between two rows does not show its cause.
+It counts ended tasks that ran at least once, under the workflow they **started** in. A task that failed or spent its budget in `standard` can step up to `careful`: it stays in the `standard` row, with its whole cost and its merge, and the "stepped up" column shows it apart. The workflow of a task is unknown when its public comments do not name the one it started in: those are older tasks, and nobody guesses for them.
+
+The median cost covers only the tasks that carry a price, and some prices are a minimum because part of the spend was not measured, so the true median can be higher. It needs at least ten priced tasks, and the average number of runs at least ten tasks. Planning and review runs count as runs.
 
 ## What it cost
 
