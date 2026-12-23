@@ -659,9 +659,10 @@ a maintainer and never stale-closes Renovate's pull request, which would fight R
 **The tally.** `scripts/shadow-merge-tally.sh --class deps-patch --author app/renovate` counts, as
 for any class, the pull requests merged at the head a would-arm comment judged
 (`merged_unchanged`) against those merged after a push (`changed`). `--author` is who opened the
-pull requests and defaults to `app/ogenki-agents`. For an adopted class `merged_unchanged` is
-Renovate's own automerge of the judged head, not a maintainer's judgement, so what the tally shows
-is how often the gate agreed with Renovate; the evidence for going live is `--outcomes`.
+pull requests and defaults to `app/ogenki-agents`. For an adopted class, `merged_unchanged`
+includes Renovate's own automerge of the judged head, which is nobody's judgement. The factory does
+not count those toward going live: it counts only what a maintainer merged. `--outcomes` shows what
+became of the merges, and a bad one blocks promotion, whoever merged.
 
 ### The post-merge monitor
 
@@ -817,8 +818,8 @@ Each class's evidence:
 | reviewers | Per reviewer model, merged unchanged against changed |
 | drill | `passed` when a `factory/drill` revert of one of the class's pull requests merged; `open`; `none` |
 
-A class is eligible with at least `mergeGuardrails.minPromotionEvidence` agreed decisions (20, the `clean` count), no
-bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
+A class is eligible with enough agreed decisions (the `clean` count: 20, or 5 for a policy with
+`evidence: low`), no bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
 and records the request in `policy_promotions` with that evidence, its threshold and the requester.
 Where the bindings live decides the rest:
 
