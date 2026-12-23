@@ -192,7 +192,7 @@ func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
 		merge(9, "m[bot]", "healthy"), // reverted as a drill
 		merge(10, "Smana", ""),
 		moved, unjudged,
-	}, []Revert{{State: "MERGED", Labels: []Label{{Name: "factory/drill"}, {Name: "factory/revert-of:#9"}}}}, nil, repo, l, now, 168*time.Hour)
+	}, []Revert{{State: "MERGED", Labels: []Label{{Name: "factory/drill"}, {Name: "factory/revert-of:#9"}}}}, map[int]bool{10: true}, repo, l, now, 168*time.Hour)
 	if want := (Unattended{Quiet: 2, Bad: 1, Waiting: 3}); got.Unattended != want {
 		t.Fatalf("unattended %+v, want %+v", got.Unattended, want)
 	}
@@ -200,8 +200,9 @@ func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
 	for _, s := range got.Silent {
 		silent = append(silent, s.Number)
 	}
-	if !slices.Equal(silent, []int{6, 10}) || got.Silent[0].MergeCommitOid != "c6" {
-		t.Fatalf("silent %+v: want 6 and 10, whoever merged, never an inconclusive or immature one", got.Silent)
+	// 3 is labelled a regression and 10 has a follow-up: bad already, and still owed their comment.
+	if !slices.Equal(silent, []int{3, 6, 10}) || got.Silent[0].MergeCommitOid != "c3" || !got.Silent[0].Regressed || got.Silent[1].Regressed {
+		t.Fatalf("silent %+v: want 3, 6 and 10, whoever merged, never an inconclusive or immature one", got.Silent)
 	}
 }
 

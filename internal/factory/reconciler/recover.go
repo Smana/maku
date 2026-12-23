@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,6 +17,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
+	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
 )
@@ -27,10 +30,22 @@ const recoverGrace = 24 * time.Hour
 // inconclusive rather than read for ever.
 const maxUnread = 3
 
-// recovery is when a merge was last read, and how often its follow-ups came back incomplete.
+// watchLate is how long past its window a Task's watch that has not posted still keeps its merge.
+const watchLate = 72 * time.Hour
+
+// recoverTimeout bounds one Recover: it runs on the evidence refresher's tick, which a slow GitHub
+// must not hold.
+const recoverTimeout = 3 * time.Minute
+
+// forgetAfter is how long what was tried for a merge is kept once it is no longer handed over.
+const forgetAfter = 7 * 24 * time.Hour
+
+// recovery is when a merge was last read, how often its follow-ups came back incomplete, and
+// whether leaving it to its Task was logged.
 type recovery struct {
-	at     time.Time
-	unread int
+	at       time.Time
+	unread   int
+	deferred bool
 }
 
 // Recover posts the verdict of one of repository's merges of class that no watch finished: the class
@@ -38,6 +53,7 @@ type recovery struct {
 // main's CI and the later fixes, not Flux's health, a detector's runs or RunLore's word, which the
 // comment names. It reads at most one merge per repository every monitorEvery, the oldest of merges
 // first, and posts nothing it could not read. A Task whose watch can still post keeps its merge.
+// The verdict has its own counter and no follow_up outcome: those are the live watch's.
 // The comment is the only one: no follow-up comment, and no copy on the control issue.
 // The caller owns the repository and leads.
 func (r *Reconciler) Recover(ctx context.Context, repository, class string, merges []evidence.SilentMerge) error {
@@ -63,9 +79,18 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	if !ok {
 		return nil
 	}
-	if watched, err := r.watchCanPost(ctx, cfg, repository, s.Number); err != nil || watched {
+	ctx, cancel := context.WithTimeout(fmetrics.WithRepository(ctx, rc.Name), recoverTimeout)
+	defer cancel()
+	// What followUpsIn defers to a status write is the live watch's follow_up outcome: dropped.
+	ctx = context.WithValue(ctx, effectsKey{}, &effects{})
+	if task, err := r.watchThatCanPost(ctx, cfg, rc, s.Number, window); err != nil || task != "" {
+		if task != "" && r.mon.firstDeferral(repository, s.Number) {
+			r.log().Info("monitor verdict recovery left to its task", "repository", repository, "pr", s.Number, "task.id", task)
+		}
 		return err
 	}
+	// The pull requests read for an old merge go with the pass, as the cache's own rule says.
+	defer func() { r.mon.prune(r.Now().Add(-r.longestWindow(cfg) - searchLag)) }()
 	t := &v1alpha1.Task{}
 	t.Name = fmt.Sprintf("recover-%d", s.Number)
 	t.Spec.Repository, t.Spec.PredictedClass = repository, class
@@ -82,6 +107,11 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	if err != nil {
 		return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
 	}
+	for i := range runs { // GitHub gave up on a stale check: it never concluded, which is not a failure
+		if runs[i].Conclusion == "STALE" {
+			runs[i].State = "PENDING"
+		}
+	}
 	// verifyState, not MainState: a watched check absent this long after the merge said nothing.
 	switch verifyState(runs, rc.Merge.VerifyChecks) {
 	case "FAILURE":
@@ -97,12 +127,15 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 	}
 	r.followUpsIn(ctx, cfg, t, cl, later, true)
 	// A follow-up found is labelled by now, which takes the merge off the list: post at once.
-	if m.FollowUpsUnread && m.Main != "regression" && len(m.FollowUps) == 0 && r.mon.unreadAgain(repository, s.Number) < maxUnread {
+	if m.FollowUpsUnread && m.Main != "regression" && !s.Regressed && len(m.FollowUps) == 0 && r.mon.unreadAgain(repository, s.Number) < maxUnread {
 		return nil // read again tomorrow: one failed read must not cost the merge its verdict
 	}
 	m.Verdict = m.Main
 	if m.Verdict == "healthy" && m.FollowUpsUnread {
 		m.Verdict = "inconclusive"
+	}
+	if s.Regressed {
+		m.Verdict = "regression"
 	}
 	// The labels before the comment, and none swallowed: once the comment exists nothing reads the
 	// merge again, and a follow-up without its label would leave it counted quiet.
@@ -115,6 +148,21 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 		if err := r.merger(ctx).AddLabels(ctx, s.Number, RegressionLabel); err != nil {
 			return fmt.Errorf("recover the verdict of %s#%d: %w", repository, s.Number, err)
 		}
+	}
+	if len(m.FollowUps) > 0 || m.Verdict == "regression" {
+		r.ledger.drop(rc.Name)
+	}
+	why := monitorWhy(m, "", cfg.RoomsURL)
+	if i := slices.IndexFunc(why, func(w string) bool { return strings.HasPrefix(w, "follow-up fixes:") }); i >= 0 {
+		// What was seen, not a judgement of this merge: nobody read either change.
+		why[i] = fmt.Sprintf("a later pull request changed the same lines, or is labelled a follow-up: %v, not part of this verdict", m.FollowUps)
+	}
+	if s.Regressed {
+		why = append(why, "labelled "+RegressionLabel)
+	}
+	counted := 0
+	if rc.Merge.Breaker.MaxFollowUps > 0 {
+		counted = rc.Merge.Breaker.Window
 	}
 	var unseen []string
 	for _, x := range []struct {
@@ -129,28 +177,36 @@ func (r *Reconciler) Recover(ctx context.Context, repository, class string, merg
 			unseen = append(unseen, x.name)
 		}
 	}
-	e := narrate.RecoveredVerdict(t, s.Number, m.Verdict, monitorWhy(m, "", cfg.RoomsURL), unseen, rc.Merge.Breaker.MaxFollowUps > 0)
+	e := narrate.RecoveredVerdict(t, s.Number, m.Verdict, why, unseen, counted)
 	if err := r.narrator(ctx, cfg).PostOnce(ctx, s.Number, t.Name, e); err != nil {
 		return err
 	}
-	record(ctx, func(ctx context.Context) { r.Metrics.MonitorVerdict(ctx, class, m.Verdict) })
+	r.Metrics.RecoveredVerdict(ctx, class, m.Verdict)
 	r.log().Info("monitor verdict recovered", "repository", repository, "pr", s.Number, "class", class, "verdict", m.Verdict)
 	return nil
 }
 
-// watchCanPost reports whether a Task still holds the watch of pull request n: its verdict is due,
-// or posted to its outbox, which retries the comment.
-func (r *Reconciler) watchCanPost(ctx context.Context, cfg *config.Config, repository string, n int) (bool, error) {
+// watchThatCanPost is the Task that will still post pull request n's verdict, "" when none will: its
+// comment is queued, or its watch is due and at most watchLate past window. Posted alone says
+// nothing, since a refused comment is dropped from the outbox.
+func (r *Reconciler) watchThatCanPost(ctx context.Context, cfg *config.Config, rc *config.Repository, n int, window time.Duration) (string, error) {
 	var tasks v1alpha1.TaskList
 	if err := r.Client.List(ctx, &tasks, client.InNamespace(r.Namespace)); err != nil {
-		return false, fmt.Errorf("recover the verdict of %s#%d: %w", repository, n, err)
+		return "", fmt.Errorf("recover the verdict of %s#%d: %w", rc.Name, n, err)
 	}
-	rc := cfg.RepositoryFor(repository)
-	return slices.ContainsFunc(tasks.Items, func(t v1alpha1.Task) bool {
+	queued := fmt.Sprintf("monitor-%d verdict=", n)
+	for i := range tasks.Items {
+		t := &tasks.Items[i]
 		ref := t.Status.PullRequest
-		return r.onRepo(cfg, &t, rc) && ref != nil && ref.Number == n &&
-			(r.monitorDue(cfg, &t) || (t.Status.Monitor != nil && t.Status.Monitor.Posted))
-	}), nil
+		if !r.onRepo(cfg, t, rc) || ref == nil || ref.Number != n {
+			continue
+		}
+		if slices.ContainsFunc(t.Status.Outbox, func(o v1alpha1.Narration) bool { return strings.HasPrefix(o.Key, queued) }) ||
+			(r.monitorDue(cfg, t) && r.Now().Sub(ref.MergedAt.Time) <= window+watchLate) {
+			return t.Name, nil
+		}
+	}
+	return "", nil
 }
 
 // mergedBetween is every pull request merged in the window, split in two while one search cannot
@@ -180,6 +236,8 @@ func (c *monitorCache) claimRecovery(repository string, merges []evidence.Silent
 	if last, ok := c.swept[repository]; ok && now.Sub(last) < monitorEvery {
 		return evidence.SilentMerge{}, false
 	}
+	// A merge not tried for a week is no longer handed over: every one that is gets tried daily.
+	maps.DeleteFunc(c.recovered, func(_ string, v recovery) bool { return now.Sub(v.at) > forgetAfter })
 	due := slices.DeleteFunc(slices.Clone(merges), func(s evidence.SilentMerge) bool {
 		tried, ok := c.recovered[recoveryKey(repository, s.Number)]
 		return s.MergeCommitOid == "" || now.Sub(s.MergedAt) < age || (ok && now.Sub(tried.at) < recoverGrace)
@@ -192,9 +250,23 @@ func (c *monitorCache) claimRecovery(repository string, merges []evidence.Silent
 		c.recovered, c.swept = map[string]recovery{}, map[string]time.Time{}
 	}
 	k := recoveryKey(repository, s.Number)
-	c.recovered[k] = recovery{at: now, unread: c.recovered[k].unread}
+	v := c.recovered[k]
+	v.at = now
+	c.recovered[k] = v
 	c.swept[repository] = now
 	return s, true
+}
+
+// firstDeferral is true once per claimed merge: the first time it is left to its Task.
+func (c *monitorCache) firstDeferral(repository string, n int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := recoveryKey(repository, n)
+	v := c.recovered[k]
+	first := !v.deferred
+	v.deferred = true
+	c.recovered[k] = v
+	return first
 }
 
 // unreadAgain counts one more incomplete read of n's follow-ups, and is their number.

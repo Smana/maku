@@ -103,11 +103,25 @@ type repoLedger struct {
 }
 
 // mergeLedger is GitHub's labelled merges per class, read once per class per process: everything
-// the factory merges or reverts after the read is on its Tasks, which the breaker unites with it.
+// the factory merges or reverts after the read is on its Tasks, which the breaker unites with it. A
+// recovered verdict is on no Task, so it drops its repository's ledger (recover.go).
 // An unread ledger is an error, so no decision is made on a breaker that might be tripped.
 type mergeLedger struct {
 	mu     sync.Mutex
 	byRepo map[string]*repoLedger // by repository; a repository absent until read
+	drops  map[string]int         // by repository, so a read that overlaps a drop is not kept
+}
+
+// drop forgets repository's ledger: a label written for a merge no Task holds is read at the next
+// decision.
+func (l *mergeLedger) drop(repository string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.byRepo, repository)
+	if l.drops == nil {
+		l.drops = map[string]int{}
+	}
+	l.drops[repository]++
 }
 
 // githubLedger reads the ledger at the first decision (and for any newly added classes) and keeps
@@ -122,7 +136,7 @@ func (r *Reconciler) githubLedger(ctx context.Context, rc *config.Repository) (m
 	want := slices.Sorted(maps.Keys(rc.Classes))
 
 	r.ledger.mu.Lock()
-	rl := r.ledger.byRepo[rc.Name]
+	rl, drops := r.ledger.byRepo[rc.Name], r.ledger.drops[rc.Name]
 	var missing []string
 	if rl == nil || (ext && !rl.ext) {
 		missing = want
@@ -241,6 +255,10 @@ func (r *Reconciler) githubLedger(ctx context.Context, rc *config.Repository) (m
 		fetched[class] = ms
 	}
 	r.ledger.mu.Lock()
+	if r.ledger.drops[rc.Name] != drops { // what was just read may lack the new label
+		r.ledger.mu.Unlock()
+		return r.githubLedger(ctx, rc)
+	}
 	if r.ledger.byRepo == nil {
 		r.ledger.byRepo = map[string]*repoLedger{}
 	}

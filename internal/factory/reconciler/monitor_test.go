@@ -17,6 +17,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -25,6 +26,11 @@ const mSHA = "aaaa000000000000000000000000000000000001"
 // MonitorVerdict records a verdict the reconciler measured.
 func (m *fakeMetrics) MonitorVerdict(_ context.Context, class, verdict string) {
 	m.add("monitor " + class + " " + verdict)
+}
+
+// RecoveredVerdict records a verdict read after its window.
+func (m *fakeMetrics) RecoveredVerdict(ctx context.Context, class, verdict string) {
+	m.add("recovered " + class + " " + verdict + " " + fmetrics.RepositoryFrom(ctx))
 }
 
 // setDone ends the rig's task merged at PR n as sha, by who, at the given time: phase Done, reason

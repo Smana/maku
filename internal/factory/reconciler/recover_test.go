@@ -3,8 +3,10 @@
 package reconciler
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -51,6 +53,7 @@ func TestAMissingVerdictIsRecoveredFromGitHub(t *testing.T) {
 		"main went red":                     {"FAILURE", nil, "regression"},
 		"main's checks said nothing":        {"", nil, "inconclusive"},
 		"a later fix changed the same line": {"SUCCESS", []forge.MergedPull{within(20)}, "healthy"},
+		"GitHub gave up on a check":         {"STALE", nil, "inconclusive"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g, merges := recoverRig(t)
@@ -58,6 +61,9 @@ func TestAMissingVerdictIsRecoveredFromGitHub(t *testing.T) {
 			if c.main != "" {
 				runs := green("SUCCESS").Runs
 				runs[0].State, runs[0].Conclusion = c.main, c.main
+				if c.main == "STALE" {
+					runs[0].State = "FAILURE" // what the forge makes of it
+				}
 				g.f.SetCommitChecks(mSHA, runs...)
 			}
 			g.f.SetMerged(c.later...)
@@ -192,18 +198,210 @@ func TestRecoveryAddsNoSecondVerdict(t *testing.T) {
 	}
 }
 
-// A Task whose watch has started still posts, however late: recovery leaves it the merge.
-func TestRecoveryLeavesAStartedWatchToPost(t *testing.T) {
-	for name, posted := range map[string]bool{"still watching": false, "its comment queued": true} {
+// A Task whose watch can still post keeps its merge: its comment is queued, or its watch is due
+// and at most three days late. Anything else would leave the merge without a verdict for ever.
+func TestRecoveryDefersOnlyToAWatchThatCanStillPost(t *testing.T) {
+	queued := []v1alpha1.Narration{{Key: "monitor-12 verdict=healthy", Number: 12}}
+	for name, c := range map[string]struct {
+		posted bool
+		outbox []v1alpha1.Narration
+		late   time.Duration
+		defers bool
+	}{
+		"still watching":                  {defers: true},
+		"its comment queued":              {posted: true, outbox: queued, late: 30 * 24 * time.Hour, defers: true},
+		"its comment dropped":             {posted: true},
+		"watching for more than 3 days":   {late: time.Hour},
+		"only the control copy is queued": {posted: true, outbox: []v1alpha1.Narration{{Key: "monitor-12 control verdict=regression", Number: 3}}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			g, merges := recoverRig(t)
 			g.patch(t, func(tk *v1alpha1.Task) {
-				tk.Status.Monitor = &v1alpha1.MonitorStatus{Since: metav1.NewTime(merges[0].MergedAt), Posted: posted}
+				tk.Status.Monitor = &v1alpha1.MonitorStatus{Since: metav1.NewTime(merges[0].MergedAt), Posted: c.posted}
+				tk.Status.Outbox = c.outbox
 			})
-			if got := g.recover(t, merges); contains(got, "event=monitor-12") {
-				t.Fatalf("%q", got)
+			g.r.Now = func() time.Time { return now.Add(c.late) }
+			if got := g.recover(t, merges); contains(got, "event=monitor-12") == c.defers {
+				t.Fatalf("deferred %v, want %v: %q", !c.defers, c.defers, got)
 			}
 		})
+	}
+}
+
+func TestADeferredMergeIsLoggedOnce(t *testing.T) {
+	g, merges := recoverRig(t)
+	var log bytes.Buffer
+	g.r.Log = slog.New(slog.NewTextHandler(&log, nil))
+	g.patch(t, func(tk *v1alpha1.Task) {
+		tk.Status.Outbox = []v1alpha1.Narration{{Key: "monitor-12 verdict=healthy", Number: 12}}
+	})
+	for day := range 3 {
+		g.r.Now = func() time.Time { return now.Add(time.Duration(day) * 25 * time.Hour) }
+		g.recover(t, merges)
+	}
+	if n := strings.Count(log.String(), "left to its task"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, log.String())
+	}
+}
+
+// ledgered labels PR 12 as the class's merge and lets the breaker trust the merger's labels on it.
+func (g *rig) ledgered(t *testing.T) *config.Repository {
+	t.Helper()
+	rc := g.r.Cfg.Current().RepositoryFor("Smana/cloud-native-ref")
+	if err := g.f.AddLabels(t.Context(), 12, MergedLabel("dead-links")); err != nil {
+		t.Fatal(err)
+	}
+	g.f.SetEvents(12, forge.LabelEvent{Label: MergedLabel("dead-links"), Actor: rc.Merge.MergerLogin},
+		forge.LabelEvent{Label: RegressionLabel, Actor: rc.Merge.MergerLogin})
+	return rc
+}
+
+func (g *rig) paused(t *testing.T, rc *config.Repository) bool {
+	t.Helper()
+	p, err := g.r.paused(t.Context(), g.r.Cfg.Current(), rc, "dead-links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The ledger is read once per process, and a recovered merge has no Task that tells the breaker.
+func TestARecoveredRegressionReachesTheBreakerAtOnce(t *testing.T) {
+	g, merges := recoverRig(t)
+	rc := g.ledgered(t)
+	if g.paused(t, rc) {
+		t.Fatal("paused before any bad outcome")
+	}
+	g.f.SetCommitChecks(mSHA, forge.Check{Name: green("SUCCESS").Runs[0].Name, State: "FAILURE", Conclusion: "FAILURE"})
+	got := g.recover(t, merges)
+	if !contains(got, "It counts toward the breaker while this merge is among the policy's last 10; nothing is reverted.") {
+		t.Fatalf("%q", got)
+	}
+	if !g.paused(t, rc) {
+		t.Fatal("the breaker did not read the ledger again")
+	}
+}
+
+// droppedOnce drops the ledger while a read of it is under way.
+type droppedOnce struct {
+	forge.Merger
+	drop func()
+	done *bool
+}
+
+func (d droppedOnce) PullsWithLabel(ctx context.Context, label string) ([]forge.LabelledPull, error) {
+	out, err := d.Merger.PullsWithLabel(ctx, label)
+	if !*d.done {
+		*d.done = true
+		d.drop()
+	}
+	return out, err
+}
+
+func TestALedgerReadOverlappingADropIsNotKept(t *testing.T) {
+	g := monitorRig(t)
+	rc := g.ledgered(t)
+	g.r.Merger = droppedOnce{g.r.Merger, func() { g.r.ledger.drop(rc.Name) }, new(bool)}
+	g.paused(t, rc)
+	n := 0
+	for _, l := range g.f.LabelReads() {
+		if l == RegressionLabel {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d reads of the regression label, want the stale one and another", n)
+	}
+}
+
+// A recovered verdict is history: it has its own counter, on its repository, and leaves the live
+// verdict counter, which alerts, and the follow_up outcome alone.
+func TestARecoveredVerdictIsCountedApart(t *testing.T) {
+	g, merges := recoverRig(t)
+	p := later(20, "Smana", "fix")
+	p.MergedAt = now.Add(-8 * 24 * time.Hour)
+	g.f.SetMerged(p)
+	g.f.SetPullFiles(20, overlapping)
+	g.f.SetBlame(p.MergeCommitSHA, testFile, mBlame...)
+	got := g.recover(t, merges)
+	if !contains(got, "a later pull request changed the same lines") || contains(got, "follow-up fixes") {
+		t.Fatalf("%q", got)
+	}
+	if !g.metrics.has("recovered dead-links healthy Smana/cloud-native-ref") || g.metrics.has("monitor dead-links healthy") ||
+		g.metrics.has("pr dead-links follow_up") {
+		t.Fatalf("%v", g.metrics.recorded)
+	}
+}
+
+// uncommented refuses every comment.
+type uncommented struct{ TaskForge }
+
+func (uncommented) Comment(context.Context, int, string) error { return errors.New("502") }
+
+// The labels are written before the comment, so the merge is then known bad, and still owed it. The
+// next pass posts once, and says regression even if main's checks now read green.
+func TestAFailedCommentIsPostedByTheNextPass(t *testing.T) {
+	g, merges := recoverRig(t)
+	runs := green("SUCCESS").Runs
+	g.f.SetCommitChecks(mSHA, forge.Check{Name: runs[0].Name, State: "FAILURE", Conclusion: "FAILURE"})
+	forgeWas := g.r.Forge
+	g.r.Forge = uncommented{forgeWas}
+	if err := g.r.Recover(t.Context(), "Smana/cloud-native-ref", "dead-links", merges); err == nil {
+		t.Fatal("a failed comment was swallowed")
+	}
+	g.r.Forge = forgeWas
+	g.f.SetCommitChecks(mSHA, runs...)
+	merges[0].Regressed = slices.Contains(g.f.Added(12), RegressionLabel) // what the evidence now reads
+	for day := 1; day < 3; day++ {
+		g.r.Now = func() time.Time { return now.Add(time.Duration(day) * 25 * time.Hour) }
+		g.recover(t, merges)
+	}
+	got := g.f.Comments(12)
+	if len(got) != 1 || !strings.Contains(got[0], "verdict=regression recovered") || !strings.Contains(got[0], "labelled "+RegressionLabel) {
+		t.Fatalf("%q", got)
+	}
+}
+
+// deadlined notes whether a read had a deadline.
+type deadlined struct {
+	forge.Merger
+	had *bool
+}
+
+func (d deadlined) CommitChecks(ctx context.Context, sha string) ([]forge.Check, error) {
+	_, *d.had = ctx.Deadline()
+	return d.Merger.CommitChecks(ctx, sha)
+}
+
+// A slow GitHub must not delay the other repositories' evidence, and nothing read for an old merge
+// outlives the longest window.
+func TestARecoveryIsBoundedInTimeAndCache(t *testing.T) {
+	g, merges := recoverRig(t)
+	had := false
+	g.r.Merger = deadlined{g.r.Merger, &had}
+	p := later(20, "Smana", "fix")
+	p.MergedAt = now.Add(-8 * 24 * time.Hour)
+	g.f.SetMerged(p)
+	g.f.SetPullFiles(20, overlapping)
+	g.f.SetBlame(p.MergeCommitSHA, testFile, mBlame...)
+	g.recover(t, merges)
+	if !had {
+		t.Fatal("no deadline")
+	}
+	if len(g.r.mon.files) != 0 || len(g.r.mon.blame) != 0 {
+		t.Fatalf("kept %d files and %d blames of pull requests older than the window", len(g.r.mon.files), len(g.r.mon.blame))
+	}
+}
+
+// What was tried for a merge no longer handed over is forgotten.
+func TestForgottenRecoveries(t *testing.T) {
+	var c monitorCache
+	age := 192 * time.Hour
+	old := []evidence.SilentMerge{{Number: 1, MergeCommitOid: "a", MergedAt: now.Add(-20 * 24 * time.Hour)}}
+	c.claimRecovery("o/r", old, now, age)
+	c.claimRecovery("o/r", nil, now.Add(8*24*time.Hour), age)
+	if len(c.recovered) != 0 {
+		t.Fatalf("%+v", c.recovered)
 	}
 }
 

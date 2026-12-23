@@ -245,6 +245,7 @@ type Set struct {
 	timeToPR               metric.Float64Histogram
 	prOutcomes             metric.Int64Counter
 	monitorVerdicts        metric.Int64Counter
+	recoveredVerdicts      metric.Int64Counter
 	monitorVerifications   metric.Int64Counter
 	taskTokens             metric.Int64Histogram
 	budgetCap              metric.Float64Gauge
@@ -468,6 +469,12 @@ func WithRepository(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, repositoryKey{}, name)
 }
 
+// RepositoryFrom is the name WithRepository put on ctx, "" when none.
+func RepositoryFrom(ctx context.Context) string {
+	name, _ := ctx.Value(repositoryKey{}).(string)
+	return name
+}
+
 func (s *Set) repoOf(ctx context.Context) attribute.KeyValue {
 	name, _ := ctx.Value(repositoryKey{}).(string)
 	return attribute.String("repository", s.repository(name))
@@ -533,6 +540,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.monitorVerdicts, err = meter.Int64Counter("agent_factory_monitor_verdicts_total",
 		metric.WithDescription("Post-merge monitor verdicts (merge gate classes MC7), by class and verdict."))
+	check(err)
+	s.recoveredVerdicts, err = meter.Int64Counter("agent_factory_monitor_recovered_verdicts_total",
+		metric.WithDescription("Verdicts read from GitHub after the window, for merges no watch finished, by class and verdict. Not in monitor_verdicts_total."))
 	check(err)
 	s.monitorVerifications, err = meter.Int64Counter("agent_factory_monitor_verifications_total",
 		metric.WithDescription("RunLore's verdict on a merged fix, as the monitor read it (RA11), by class and verdict: resolved, persisting or none."))
@@ -1204,6 +1214,13 @@ func (s *Set) PROutcome(ctx context.Context, class, outcome string) {
 // MonitorVerdict counts a merge's final monitor verdict (MC7): healthy, regression or inconclusive.
 func (s *Set) MonitorVerdict(ctx context.Context, class, verdict string) {
 	s.monitorVerdicts.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
+		attribute.String("verdict", oneOf(verdict, []string{"healthy", "regression", "inconclusive"})), s.repoOf(ctx)))
+}
+
+// RecoveredVerdict counts a verdict read from GitHub after its window. It has its own counter: the
+// live one is about now, and alerts.
+func (s *Set) RecoveredVerdict(ctx context.Context, class, verdict string) {
+	s.recoveredVerdicts.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
 		attribute.String("verdict", oneOf(verdict, []string{"healthy", "regression", "inconclusive"})), s.repoOf(ctx)))
 }
 

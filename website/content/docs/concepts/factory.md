@@ -761,9 +761,12 @@ cluster or down for the window loses it, and a class with no `monitor` never had
 (`followUpWindow`, 7 days for a class with no monitor), the leader reads what GitHub still shows for each labelled merge of the
 last 180 days: main's `merge.verifyChecks` on the merge commit, and the later fixes. It reads one merge per repository every 10
 minutes, and posts the same comment, marked `verdict=<v> recovered`. The comment names each declared signal that GitHub cannot
-show (Flux, the detector, RunLore). A merge whose `Task` can still post keeps its watch. A merge gets one verdict comment,
-watched or recovered, and a recovery adds none on the control issue. A failed read or label write posts nothing and is tried
-again the next day; follow-ups still unreadable on the third day, with none found, make it `inconclusive`. A recovered regression counts like a watched one: it blocks promotion and the breaker reads it.
+show (Flux, the detector, RunLore), and counts a check GitHub marked `stale` as never concluded. A `Task` whose verdict comment
+is still queued, or whose watch is at most three days past its window, keeps its merge. A merge gets one verdict comment,
+watched or recovered, and a recovery adds none on the control issue. A failed read, label write or comment is tried again the
+next day; follow-ups still unreadable on the third day, with none found, make it `inconclusive`. A recovered regression or
+follow-up counts like a watched one: it blocks promotion, and the breaker reads it at its next decision. It is history, so it is
+counted in `maku_factory_monitor_recovered_verdicts_total` and raises no alert.
 It runs with `policyManagement.stage: manage`, whose evidence read finds the merges, and the kill switch stops it.
 
 **An origin task's verdict reaches the room.** For a task with `spec.origin`, the verdict is in the task facts (`monitor`) and
@@ -800,7 +803,9 @@ every task of it). Each later pull request is read once per process (`PullFiles`
 per file both changed), so a steady state costs about 2 GitHub calls per watched task per
 10 minutes. A restart forgets the throttle and the caches and re-reads up to 100 pull requests and
 their blames in one burst per repository. The caches hold derived line sets, never patches, and
-drop an entry when the pull request it describes leaves the longest window.
+drop an entry when the pull request it describes leaves the longest window. A recovery reads through
+the same caches and drops the entries older than that window as it ends, so it reads them again for
+the next merge.
 
 ### Promotion
 

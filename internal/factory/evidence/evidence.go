@@ -503,9 +503,10 @@ type OutcomeTally struct {
 	// Numbers and Drilled are the merges' numbers, for the drill check.
 	Numbers []int `json:"-"`
 	Drilled []int `json:"-"`
-	// Silent are the mature merges with no verdict comment and nothing bad known: no watch finished,
-	// and the reconciler recovers their verdict from GitHub. An adopted author's merge of a commit the
-	// gate never judged is not the class's, so it is not one.
+	// Silent are the mature merges with no verdict comment, not reverted and not drilled: no watch
+	// finished, and the reconciler recovers their verdict from GitHub. A follow-up or regression label
+	// keeps a merge here: it is bad already and still owed its comment. An adopted author's merge of a
+	// commit the gate never judged is not the class's, so it is not one.
 	Silent []SilentMerge `json:"-"`
 }
 
@@ -522,6 +523,8 @@ type SilentMerge struct {
 	Number         int
 	MergeCommitOid string
 	MergedAt       time.Time
+	// Regressed: it carries the regression label already, so its verdict can be no other.
+	Regressed bool
 }
 
 // Outcomes counts the class's merges (labelled factory/merged:<class> or factory/auto-merged:<class>,
@@ -556,12 +559,13 @@ func Outcomes(merges []PR, reverts []Revert, followed map[int]bool, repo string,
 			continue // immature: neither counts nor blocks
 		}
 		t.Mature++
+		if verdict == "none" && !isRev && !drilled[p.Number] && (!botMerged(p, l) || judgedReady(p, l)) {
+			t.Silent = append(t.Silent, SilentMerge{Number: p.Number, MergeCommitOid: p.MergeCommitOid, MergedAt: p.MergedAt,
+				Regressed: p.labelled(labelRegression)})
+		}
 		if verdict != verdictHealthy && verdict != verdictRegressed && !bad {
 			t.Inconclusive++
 			t.Unattended.Waiting += b2i(alone)
-			if verdict == "none" && !drilled[p.Number] && (!botMerged(p, l) || judgedReady(p, l)) {
-				t.Silent = append(t.Silent, SilentMerge{Number: p.Number, MergeCommitOid: p.MergeCommitOid, MergedAt: p.MergedAt})
-			}
 			continue
 		}
 		t.Conclusive++

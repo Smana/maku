@@ -119,6 +119,7 @@ type metrics interface {
 	PROpened(ctx context.Context)
 	PROutcome(ctx context.Context, class, outcome string)
 	MonitorVerdict(ctx context.Context, class, verdict string)
+	RecoveredVerdict(ctx context.Context, class, verdict string)
 	MonitorVerification(ctx context.Context, class, verdict string)
 	HumanWait(ctx context.Context, phase, reason, class string, d time.Duration)
 	RunWait(ctx context.Context, role string, d time.Duration)

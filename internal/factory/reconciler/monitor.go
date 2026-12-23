@@ -43,7 +43,9 @@ const maxFollowUps = 16
 // task (the throttle), GitHub's merged window, and what it derived from the files and blame of
 // the pull requests it compares. Every entry carries the merge time of the pull request it
 // describes and is pruned once that is older than the longest follow-up window plus searchLag; a
-// task's throttle entry goes when its verdict is posted. Raw patches are never kept.
+// task's throttle entry goes when its verdict is posted. Raw patches are never kept. A recovery
+// reads through the same caches and prunes them as it ends; recovered and swept are its own
+// (recover.go).
 type monitorCache struct {
 	mu     sync.Mutex
 	last   map[string]time.Time // task -> its last completed pass
