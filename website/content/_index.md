@@ -1,4 +1,4 @@
 ---
 title: "Maku: the open-source software factory for Kubernetes"
-description: "The open-source software factory for Kubernetes, where agents earn the right to merge."
+description: "Let agents ship code. Keep the controls. Open-source software factory for Kubernetes."
 ---

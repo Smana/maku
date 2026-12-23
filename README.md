@@ -5,7 +5,7 @@
   <img src="docs/assets/brand/png/maku-lockup-horizontal-light.png" alt="Maku" width="300">
 </picture>
 
-**The open-source software factory for Kubernetes, where agents earn the right to merge.**
+**Let agents ship code. Keep the controls.** Open-source software factory for Kubernetes.
 
 Hand Maku an issue. Agents work in sandboxes on your cluster, on a dollar budget, and open a
 reviewed pull request. Each type of change starts in shadow: Maku records what it would have merged

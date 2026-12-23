@@ -77,7 +77,7 @@ menu:
         icon: github
 
 params:
-  description: "The open-source software factory for Kubernetes, where agents earn the right to merge."
+  description: "Let agents ship code. Keep the controls. Open-source software factory for Kubernetes."
   # Page counts (layouts/_partials/components/analytics/goat-counter.html). Without a code nothing is sent:
   # analytics:
   #   goatCounter:
