@@ -9,9 +9,9 @@ aliases:
   - /docs/guide/merge-policies/
 ---
 
-By the end of this page you will know how to inspect a repository's merge policies, adjust a policy safely in Git, and promote a `shadow` policy to `live`.
+This page shows how to inspect a repository's merge policies, adjust one safely in Git, and promote it from `shadow` to `live`.
 
-A `MergePolicy` defines a class of change the factory's merge gate can evaluate, and each `Repository` binds the policies it uses with a mode (`live`, `shadow`, or `disabled`). Every served repository starts with Maku's shipped catalog (`docs-links`, `deps-patch`, and `docs`) in `shadow` mode, so humans review every pull request until a maintainer explicitly promotes a policy.
+A `MergePolicy` defines a class of change the factory's merge gate can evaluate, and each `Repository` binds the policies it uses with a mode (`live`, `shadow`, or `disabled`). Every served repository starts with Maku's shipped catalog (`docs-links`, `deps-patch`, and `docs`) in `shadow` mode, so humans review every pull request until a maintainer promotes a policy.
 
 Full field schemas, guardrails, and worked YAML recipes live in [Merge policies reference]({{< relref "/docs/reference/merge-policies.md" >}}). The pages that show them: [The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}}).
 
@@ -21,7 +21,7 @@ Full field schemas, guardrails, and worked YAML recipes live in [Merge policies 
 
 Open **Policies** (`/policies`) in the rooms web UI to see every policy bound to your repositories, its current mode, its conditions, and the shadow evidence it has collected. From a terminal, `maku policy list --repository owner/name` prints the same.
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before promoting a policy." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
 
 The **Evidence** tab lists every policy's track record and what blocks its promotion; **Approval memory** saves rules for files that always need approval ([how]({{< relref "/docs/use/automation/policies-pages.md#approval-memory" >}})).
 
@@ -30,8 +30,8 @@ The **Evidence** tab lists every policy's track record and what blocks its promo
 Policies are managed as code — either in your cluster's `Repository` / `MergePolicy` manifests or, once `policyManagement.stage: manage` is active, in `.github/maku.yaml` inside the target repository:
 
 1. **Edit the binding or policy.** Narrow `allowedFiles`, tighten line/file caps, or disable a catalog policy (`mode: disabled`). Central `mergeGuardrails` always cap what a repository binding can ask for.
-2. **Validate before pushing.** Use the Policies editor's check button or run `maku config validate --config FILE MANIFEST...` or `maku policy validate` locally so typos or guardrail violations fail fast before review. `maku policy explain owner/name POLICY` then shows what a live policy merges and what blocks its promotion.
-3. **Simulate against past pull requests.** Check how the edited policy would have classified recent pull requests before switching it on.
+2. **Validate before pushing.** Use the Policies editor's check button or run `maku config validate --config FILE MANIFEST...` or `maku policy validate` locally so typos or guardrail violations fail fast. `maku policy explain owner/name POLICY` then shows what a live policy merges and what blocks its promotion.
+3. **Simulate against past pull requests.** Check how the edited policy would have classified recent ones.
 4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths. In a repository that keeps its policies in its own file, a change that relaxes a live policy runs it in shadow until a later edit restores the version last served live, or maku's promotion pull request is merged ([demotion]({{< relref "/docs/use/automation/policies-pages.md#demoted" >}})).
 
 ## Promote a policy {#promote-a-policy}
@@ -44,13 +44,13 @@ maku policy drill acme/my-service#42                                 # once per 
 maku policy promote docs-links --repository acme/my-service          # opens the one-line pull request
 ```
 
-You merge the drill's revert and the promotion's pull request yourself.
+You merge both the drill's revert and the promotion yourself.
 
 A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, editing by hand demotes it at once; promote it instead ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
-1. **Check evidence on the Policies page.** A policy is eligible with enough [**agreed**](#holds-agreed-signal-checked) shadow decisions since its last wrong call, and the repository has passed a rollback drill.
-2. **Use Promote to live.** When eligible, the **Policies** page offers **Promote to live**, opening the one-line PR on the repository when its own file holds the policies, else on its manifest (`Factory.spec.gitops`).
-3. **Review and merge the pull request.** Nothing merges a promotion automatically. Once merged, unattended merges under that policy are guarded by the daily cap, required CI checks, the post-merge monitor, and the regression breaker.
+1. **Check evidence on the Policies page.** It needs enough [**agreed**](#holds-agreed-signal-checked) shadow decisions since its last wrong call, and a passed rollback drill.
+2. **Use Promote to live.** The page offers it once the policy is eligible. It opens the one-line PR on the repository when its own file holds the policies, else on its manifest (`Factory.spec.gitops`).
+3. **Review and merge it.** Nothing merges a promotion automatically. Then unattended merges under that policy are guarded by the daily cap, required CI checks, the post-merge monitor, and the regression breaker.
 
 See [Merge policies reference › Promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}) for every threshold and rollback step.
 
@@ -73,7 +73,7 @@ pages, in `maku policy` and in the comments names who judged it: a signal, a mai
 | **agreed** | A maintainer merged a shadow decision unchanged, at the judged head, or approved that exact commit before Maku or a bot merged it | The maintainer read every line | `clean`, `mergedUnchanged` |
 | **quiet** | The monitor's window ended with no revert, no regression, no follow-up | Right | `verdict=healthy` |
 | **regression** | A monitor signal turned bad inside the window | Every bad merge | `verdict=regression` |
-| **wrong call** | A decision found wrong: its merge was reverted, a maintainer requested changes on the judged head, or a merge it made alone regressed or needed a fix. The agreed count restarts | A drill, a closed pull request | `wrong`, `bad` |
+| **wrong call** | A merge reverted, a judged head a maintainer requested changes on, or a merge made alone that regressed or needed a fix. The agreed count restarts | A drill, a closed pull request | `wrong`, `bad` |
 
 "Verified" is never shown alone: `merged_verified` reads "main stayed green", and the monitor's
 `verified` reads "RunLore: resolved".

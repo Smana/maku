@@ -238,7 +238,7 @@ func Settle(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite)
 	return p, nil
 }
 
-var narratedFollowUp = regexp.MustCompile(`event=follow-up-([0-9]+) -->`)
+var narratedFollowUp = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=follow-up-([0-9]+) -->`)
 
 // NarratedFollowUps are the pull requests the factory's comments on p call a follow-up of it: a search
 // by label finds none whose label somebody removed.

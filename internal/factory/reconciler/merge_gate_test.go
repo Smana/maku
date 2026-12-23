@@ -188,8 +188,9 @@ func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
 	for name, tc := range map[string]struct {
 		classes map[string]config.Class
 		diffErr error
-		want    []string // the shadow records beside the approval's
-		policy  string   // the one the merge counts for
+		want    []string      // the shadow records beside the approval's
+		policy  string        // the one the merge counts for
+		green   time.Duration // since the required checks went green
 	}{
 		"two hold": {classes: map[string]config.Class{
 			"docs-links": {Shadow: true, DiffShape: "links-only", MaxModifiedLines: 20},
@@ -203,6 +204,9 @@ func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
 		"the only one waits on its own check": {classes: map[string]config.Class{
 			"docs-links": {Shadow: true, DiffShape: "links-only", HoldoutChecks: []string{"Never reported"}},
 		}, policy: "docs-links"},
+		"the only one waited longer than a shadow policy may": {classes: map[string]config.Class{ // the decision goes on without it
+			"docs-links": {Shadow: true, DiffShape: "links-only", HoldoutChecks: []string{"Never reported"}},
+		}, policy: v1alpha1.PolicyNone, green: shadowWaitMax},
 		"beside a live one that holds": {classes: map[string]config.Class{
 			"docs-links": {Live: true, DiffShape: "links-only", MaxModifiedLines: 20},
 			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
@@ -228,7 +232,11 @@ func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
 			g.r.Merger = diffReads{Merger: g.f, n: &reads}
 			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
 			g.r.Cfg.Current().Repositories[0].Classes = tc.classes
-			g.f.SetChecks(12, green("SUCCESS"))
+			checks := green("SUCCESS")
+			for i := range checks.Runs {
+				checks.Runs[i].CompletedAt = now.Add(-tc.green)
+			}
+			g.f.SetChecks(12, checks)
 			g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 			if tc.diffErr != nil {
 				g.f.SetDiffError(tc.diffErr)

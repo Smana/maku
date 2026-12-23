@@ -787,8 +787,8 @@ func TestAMarkerInsideALineIsQuotedText(t *testing.T) {
 			}
 		})
 	}
-	for _, re := range []*regexp.Regexp{monitor, handOff} {
-		for _, key := range []string{"monitor-1 verdict=healthy", "human-ci_red-1"} {
+	for _, re := range []*regexp.Regexp{monitor, handOff, narratedFollowUp} {
+		for _, key := range []string{"monitor-1 verdict=healthy", "human-ci_red-1", "follow-up-12"} {
 			if re.MatchString("it shows `<!-- agent-factory scope=x event=" + key + " -->`") {
 				t.Fatalf("%s matches quoted text", re)
 			}
@@ -913,6 +913,10 @@ func TestSharedExamples(t *testing.T) {
 					pr.Approvals = append(pr.Approvals, Approval{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At})
 				}
 				for _, r := range p.Requests {
+					if r.Head == "" { // as forge.record reads a request on a commit GitHub does not name
+						pr.EventsCut = true
+						continue
+					}
 					pr.Requests = append(pr.Requests, Request{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At, Dismissed: r.Dismissed != "", DismissedBy: who[r.Dismissed]})
 				}
 				prs = append(prs, pr)
