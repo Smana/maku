@@ -7,10 +7,10 @@ A null figure prints as "not measured", never as 0. */ -}}
 {{- else if eq $part "policies" -}}
 <div class="maku-table" role="region" aria-label="Merge decisions by type of change" tabindex="0">
 <table class="maku-record maku-record-rates">
-<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">People agreed with Maku</th><th scope="col">Merged without a person, and stayed quiet</th><th scope="col">Known-bad changes refused</th><th scope="col">Drills</th></tr></thead>
+<thead><tr><th scope="col">Type of change</th><th scope="col">Repository</th><th scope="col">People agreed with Maku</th><th scope="col">Merged without a person, and stayed quiet</th><th scope="col">Wrong calls</th><th scope="col">Known-bad changes refused</th><th scope="col">Drills</th></tr></thead>
 <tbody>
 {{- range $m.policies }}
-<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ partial "record-rate.html" (dict "right" .agreed "wrong" .changed "worst" .agreed_worst) }}</td><td>{{ if or .quiet .bad }}{{ partial "record-rate.html" (dict "right" .quiet "wrong" .bad "worst" .quiet_worst) }}{{ with .waiting }}<br>{{ . }} more waiting for a verdict{{ end }}{{ else if .waiting }}{{ .waiting }} waiting for a verdict{{ else }}none yet{{ end }}</td><td>{{ with index (index hugo.Data "known-bad").policies .policy }}{{ .refused }} of {{ .cases }}{{ with .through }}<br>{{ len . }} got through, see below{{ end }}{{ else }}not tested{{ end }}</td><td>{{ .drills }}</td></tr>
+<tr><th scope="row"><code>{{ .policy }}</code></th><td>{{ path.Base .repository }}</td><td>{{ partial "record-rate.html" (dict "right" .agreed "wrong" (add .changed (.undone | default 0)) "worst" .agreed_worst) }}</td><td>{{ if or .quiet .bad }}{{ partial "record-rate.html" (dict "right" .quiet "wrong" .bad "worst" .quiet_worst) }}{{ with .waiting }}<br>{{ . }} more waiting for a verdict{{ end }}{{ else if .waiting }}{{ .waiting }} waiting for a verdict{{ else }}none yet{{ end }}</td><td>{{ if isset . "wrong" }}{{ .wrong }}{{ else }}not measured{{ end }}</td><td>{{ with index (index hugo.Data "known-bad").policies .policy }}{{ .refused }} of {{ .cases }}{{ with .through }}<br>{{ len . }} got through, see below{{ end }}{{ else }}not tested{{ end }}</td><td>{{ .drills }}</td></tr>
 {{- end }}
 </tbody></table></div>
 {{- $types := slice }}{{ range $m.policies }}{{ $types = $types | append .policy }}{{ end }}

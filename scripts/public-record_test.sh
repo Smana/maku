@@ -6,14 +6,14 @@
 # a merge GitHub names nobody for stops it unless a person approved it, a drill is
 # never an earned merge, an unpriced task stays unpriced, a task counts under the workflow it started in, a workflow
 # with too few tasks has counts and no figure, a private repository stops it, and a second run in the same month
-# replaces the entry.
+# replaces the entry. It counts every example of internal/factory/evidence/testdata as the factory does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 expect() { [ "$1" = "$2" ] || { echo "FAIL: $3: got $1, want $2" >&2; exit 1; }; }
 
 cat > "$tmp/sources.json" <<'JSON'
-{"agents": "agents[bot]", "factory": "factory[bot]", "since": "2026-10-01", "repositories": ["o/r"]}
+{"agents": "agents[bot]", "factory": "factory[bot]", "merger": "merger[bot]", "maintainers": ["Maintainer"], "since": "2026-10-01", "repositories": ["o/r"]}
 JSON
 # pr NUMBER AUTHOR MERGED_AT HEAD LABEL...
 pr() {
@@ -126,6 +126,7 @@ early=2026-10-05T23:59:00Z
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
 case "\$3" in
+  -f) cat "$tmp/edits.json" ;;
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
   repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
   repos/o/r/pulls/8/reviews*) echo '$(review ab8 User $early)' ;;
@@ -149,6 +150,7 @@ case "\$3" in
 esac
 EOF2
 chmod +x "$tmp/gh"
+echo '{"data": {"repository": {"p37": {"mergedAt": "2026-10-08T00:00:00Z", "lastEditedAt": null, "editor": null}}}}' > "$tmp/edits.json"
 collect() { GH="$tmp/gh" TODAY=$1 python3 -I scripts/public-record.py --sources "$tmp/sources.json" --out "$tmp/out.json" 2>"$tmp/log"; }
 get() { jq -c "$1" "$tmp/out.json"; }
 
@@ -158,7 +160,7 @@ row() { get ".months[0].policies[] | select(.policy == \"$1\") | [.agreed, .chan
 expect "$(row docs)" '[2,1,null,0,1,0,0,1,null,1,0]' "one type of change: three decisions are too few for a worst case"
 expect "$(row deps)" '[0,0,null,1,0,0,0,1,null,0,0]' "a bot's own merge without a verdict is waiting, never quiet"
 expect "$(row images)" '[0,0,null,5,0,4,1,0,0.657408,0,0]' "a later fix makes a quiet merge a wrong one, and five give a worst case"
-expect "$(row docs-links)" '[0,1,null,0,0,0,0,0,null,0,0]' "a merge that a person agreed with and that was reverted is not an agreement"
+expect "$(row docs-links)" '[0,0,null,0,0,0,0,0,null,0,0]' "a merge that a person agreed with and that was reverted is not an agreement"
 expect "$(row w-bot)" '[0,0,null,1,0,1,0,0,null,0,0]' "a merge judged only by the older would-arm comment is judged"
 expect "$(row w-person)" '[1,0,null,0,0,0,0,0,null,0,0]' "a person's merge judged only by the older comment is an agreement"
 policies() { get "[.months[0].policies[] | select(.policy == \"$1\")]"; }
@@ -166,7 +168,14 @@ expect "$(policies w-refused)" '[]' "a decision record says more than the older 
 expect "$(policies w-newest)" '[]' "the newest decision record is the gate's judgement"
 expect "$(row w-skipped)" '[1,0,null,0,0,0,0,0,null,0,0]' "a record that a person approved hides no judgement"
 expect "$(policies t-moved)" '[]' "a person approved another commit than the one judged, and a bot merged it"
-expect "$(row t-rev)" '[0,1,null,0,0,0,0,0,null,0,0]' "an approved merge that was reverted is a wrong agreement"
+expect "$(row t-rev)" '[0,0,null,0,0,0,0,0,null,0,0]' "an approved merge that was reverted is no agreement"
+wrong() { get ".months[0].policies[] | select(.policy == \"$1\") | [.undone, .wrong]"; }
+expect "$(wrong docs-links)" '[1,1]' "a merge a person made and that was reverted is a wrong call"
+expect "$(wrong t-rev)" '[1,1]' "a merge a person approved and that was reverted is a wrong call"
+expect "$(wrong t-drilled)" '[0,0]' "a drill is no wrong call"
+expect "$(wrong regressed)" '[0,2]' "a merge that broke the main branch is a wrong call"
+expect "$(wrong images)" '[0,1]' "a merge a later fix corrected is a wrong call"
+expect "$(wrong docs)" '[0,0]' "a changed pull request is no wrong call"
 expect "$(row t-drilled)" '[1,0,null,0,0,0,0,0,null,0,0]' "a drill's revert keeps the agreement"
 expect "$(row later)" '[0,0,null,1,0,0,0,1,null,0,0]' "an inconclusive verdict and an unmerged fix are waiting"
 expect "$(row regressed)" '[0,0,null,2,0,0,2,0,null,0,0]' "the newest verdict and the regression label are wrong outcomes"
@@ -251,6 +260,42 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 [ ! -e "$tmp/out.json" ] || { echo "FAIL: a stopped run wrote the record" >&2; exit 1; }
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
+
+# The shared examples, in GitHub's shapes: the same pull requests give the same counts in Go.
+examples=internal/factory/evidence/testdata/examples.json
+cat > "$tmp/gh" <<EOF2
+#!/usr/bin/env bash
+case "\$3" in
+  -f) cat "$tmp/edits.json" ;;
+  repos/o/r) echo '{"private": false}' ;;
+  repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
+  repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
+  repos/o/r/pulls/*/reviews*) n=\${3#repos/o/r/pulls/}; jq --arg n "\${n%%/*}" '.[\$n] // []' "$tmp/reviews.json" ;;
+  repos/o/r/pulls/*) jq --arg n "\${3##*/}" '.[\$n]' "$tmp/merged.json" ;;
+  *) echo "unexpected call: \$*" >&2; exit 1 ;;
+esac
+EOF2
+ex() { jq --argjson i "$1" --argjson who '{"merger": {"login": "merger[bot]", "type": "Bot"}, "someone": {"login": "someone", "type": "User"},
+  "maintainer": {"login": "maintainer", "type": "User"}}' ".[\$i] | $2" "$examples"; }
+for i in $(jq 'keys[]' "$examples"); do
+  ex "$i" '(.pulls | map({number, user: {login: "agents[bot]"}, state: "closed", title: "x", body: "", created_at: "2026-10-05T00:00:00Z",
+      merged_at: .merged, head: {sha: .head}, labels: ((.labels // []) | map({name: .}))})) +
+    ((.reverts // []) | map({number, user: {login: "maintainer"}, state: (if .state == "OPEN" then "open" else "closed" end),
+      title: "Revert \"x\"", body: "Reverts o/r#\(.of)", created_at: "2026-10-05T00:00:00Z", merged_at: .merged, head: {sha: "ffff"},
+      labels: (if .drill then [{name: "factory/drill"}] else [] end)}))' > "$tmp/pulls.json"
+  ex "$i" '[.pulls[] | .number as $n | .records | group_by(.at)[] | {issue_url: "https://api.github.com/repos/o/r/issues/\($n)",
+    user: {login: (.[0].by // "factory[bot]")}, created_at: .[0].at,
+    body: (map("<!-- agent-factory-decision head=\(.head) class=\(.policy // "docs") decision=\(.decision) files=1/0 at=\(.at) -->") | join("\n\n"))}]
+    | to_entries | map(.value + {id: .key})' > "$tmp/comments.json"
+  ex "$i" '[.pulls[] | {key: (.number | tostring), value: (((.requests // []) | map({user: $who[.by], state: "CHANGES_REQUESTED", commit_id: .head, submitted_at: .at})) +
+    ((.approvals // []) | map({user: $who[.by], state: "APPROVED", commit_id: .head, submitted_at: .at})))}] | from_entries' > "$tmp/reviews.json"
+  ex "$i" '[.pulls[] | select(.by) | {key: (.number | tostring), value: {merged_by: $who[.by]}}] | from_entries' > "$tmp/merged.json"
+  ex "$i" '{data: {repository: ([(.reverts // [])[] | {key: "p\(.number)", value: {mergedAt: .merged, lastEditedAt: .edited,
+    editor: (if .editor then {__typename: "User", login: .editor} else null end)}}] | from_entries)}}' > "$tmp/edits.json"
+  collect 2026-11-03
+  expect "$(get '.months[0].policies | map(select(.policy == "docs")) | .[0] // {} | [.agreed // 0, .changed // 0, .wrong // 0]')" \
+    "$(ex "$i" '.want | [.agreed // 0, .changed // 0, .wrong // 0]' | jq -c .)" "$(jq -r --argjson i "$i" '.[$i].name' "$examples")"
+done
 
 # The breaker's reader of the same sentence (internal/factory/evidence) runs these cases too.
 python3 -B - <<'PY'

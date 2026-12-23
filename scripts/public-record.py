@@ -7,7 +7,9 @@
 Reads each public repository's pull requests and the factory's own comments through `gh api`, and
 writes one entry per month: the newest replaces the entry of the same month, older ones stay. A
 figure that cannot be read is null, which the page prints as "not measured", never 0.
-What counts as an agreement or an outcome follows internal/factory/evidence.
+What counts as an agreement, a wrong call or an outcome follows internal/factory/evidence: a new counting
+rule starts with an example in internal/factory/evidence/testdata/examples.json, which the tests of both
+read. This script sees no policy versions and restarts no count: its numbers are about people, not promotion.
 GH names another gh; TODAY (YYYY-MM-DD) overrides the clock.
 """
 import argparse
@@ -34,6 +36,8 @@ MIN_TASKS = 10  # a median needs as many priced tasks, an average of runs as man
 SPENT = re.compile(r"^Spent: (at least )?\$([0-9]+(?:\.[0-9]+)?) \(", re.M)
 UNPRICED = re.compile(r"^Spent: [0-9.]+ ?[kM]? tokens", re.M)
 RECORD = re.compile(r"^<!-- agent-factory-decision head=([0-9a-f]+) class=([a-z0-9-]+) decision=([a-z_]+):([a-z_]+)", re.M)
+# The decisions of a policy that would have merged the commit: in shadow, or live.
+WOULD_MERGE = (("shadow", "shadow_would_arm"), ("arm", "armed"))
 # The comment that judged a pull request before the decision records.
 WOULD_ARM = re.compile(r"^<!-- agent-factory scope=[^ ]* event=would-arm-[0-9]+ head=([0-9a-f]+)", re.M)
 WOULD_CLASS = re.compile(r"would auto-merge: `([a-z0-9-]+)`")
@@ -78,6 +82,29 @@ def gh(path):
     return items
 
 
+def late_edits(repo, numbers, src):
+    """The merged pull requests among numbers whose body somebody other than a maintainer or the merger App
+    edited after the merge (evidence.DropLateEdits, without its check that a maintainer can still write, which
+    only a writer may ask). A list of pull requests does not date an edit, so GraphQL does."""
+    late = set()
+    for i in range(0, len(numbers), 50):
+        fields = " ".join(f"p{n}: pullRequest(number: {n}) {{ mergedAt lastEditedAt editor {{ __typename login }} }}"
+                          for n in numbers[i:i + 50])
+        owner, name = repo.split("/")
+        cmd = [os.environ.get("GH", "gh"), "api", "graphql", "-f",
+               f'query=query {{ repository(owner: "{owner}", name: "{name}") {{ {fields} }} }}']
+        out = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if out.returncode != 0:
+            raise SystemExit(f"gh api graphql, the edits of {repo}: {out.stderr.strip()}")
+        for key, p in json.loads(out.stdout)["data"]["repository"].items():
+            editor = p["editor"] or {"__typename": "", "login": ""}
+            login = editor["login"] + ("[bot]" if editor["__typename"] == "Bot" else "")
+            trusted = {name.lower() for name in [src["merger"], *src["maintainers"]]}
+            if p["lastEditedAt"] and p["lastEditedAt"] > p["mergedAt"] and login.lower() not in trusted:
+                late.add(int(key[1:]))
+    return late
+
+
 def labels(pr):
     return [label["name"] for label in pr["labels"]]
 
@@ -87,35 +114,57 @@ def auto_merged(p):
     return [name[len(AUTO):] for name in labels(p) if name.startswith(AUTO)]
 
 
-def judgements(p, bodies):
-    """The judged head by policy, for a merged pull request: the newest decision record of each policy (one that says
-    a person approved is not the gate's), else the newest would-arm comment (evidence.Shadow). Not the policies
-    under which Maku merged p itself."""
+def newest_records(bodies):
+    """The judged head and the decision by policy: the newest decision record of each policy, the last of several in
+    one comment (one that says a person approved is not the gate's), else the newest would-arm comment."""
     newest = {}
     for body in reversed(bodies):
-        for head, policy, kind, reason in RECORD.findall(body):
+        for head, policy, kind, reason in reversed(RECORD.findall(body)):
             if reason != "maintainer_approved":
-                newest.setdefault(policy, (head, kind == "shadow" and reason == "shadow_would_arm"))
+                newest.setdefault(policy, (head, (kind, reason)))
     for body in reversed(bodies):
         would = WOULD_ARM.search(body)
         if would:
             policy = WOULD_CLASS.search(body)
             if policy:
-                newest.setdefault(policy[1], (would[1], True))
+                newest.setdefault(policy[1], (would[1], WOULD_MERGE[0]))
             break
+    return newest
+
+
+def judgements(p, bodies):
+    """The judged head by policy, for a merged pull request (evidence.Shadow). Not the policies under which Maku
+    merged p itself."""
     auto = auto_merged(p)
-    return {policy: head for policy, (head, ready) in newest.items() if ready and policy not in auto}
+    return {policy: head for policy, (head, decision) in newest_records(bodies).items()
+            if decision == WOULD_MERGE[0] and policy not in auto}
+
+
+def wrong_calls(p, bodies, reviews, went_wrong, src):
+    """The policies whose decision on p was a wrong call (evidence.wrongCalls, the one place with the rule): a
+    maintainer requested changes on a commit the policy would have merged, or the merge of that commit, or the one
+    it made alone, went wrong."""
+    maintainers = {name.lower() for name in src["maintainers"]}
+    asked = {r["commit_id"] for r in reviews if r["state"] == "CHANGES_REQUESTED" and r["user"]
+             and r["user"].get("login", "").lower() in maintainers}
+    wrong = {policy for body in bodies for head, policy, kind, reason in RECORD.findall(body)
+             if (kind, reason) in WOULD_MERGE and head in asked}
+    if p["merged_at"] and went_wrong:
+        wrong.update(auto_merged(p))
+        wrong.update(policy for policy, (head, decision) in newest_records(bodies).items()
+                     if decision in WOULD_MERGE and head == p["head"]["sha"])
+    return wrong
 
 
 def judged_ready(p, bodies):
     """Whether Maku would have merged the very commit that was merged (evidence.judgedReady)."""
     body = "\n".join(bodies)
     heads = [head for head, _, kind, reason in RECORD.findall(body)
-             if (kind, reason) in (("shadow", "shadow_would_arm"), ("arm", "armed"))]
+             if (kind, reason) in WOULD_MERGE]
     return p["head"]["sha"] in heads + WOULD_ARM.findall(body)
 
 
-def by_person(repo, p):
+def by_person(repo, p, reviews):
     """Who decided the merge of p: "person", a person merged it; "approved", Maku merged the very commit a person had
     approved; "bot-approved", a bot merged its own and a person had approved that commit before; None, nobody. A list
     of pull requests does not say who merged, so each one is read. Stops the run when GitHub names nobody and no
@@ -123,7 +172,7 @@ def by_person(repo, p):
     def approved():
         return any(r["state"] == "APPROVED" and r["user"] and r["user"]["type"] == "User" and r["commit_id"] == p["head"]["sha"]
                    and r["submitted_at"] <= p["merged_at"]
-                   for r in gh(f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100"))
+                   for r in reviews)
 
     if APPROVED in labels(p) or auto_merged(p):  # Maku merged it, so only an approval is a person's
         return "approved" if approved() else None
@@ -150,14 +199,23 @@ def read(repo, src):
     by_number = {}
     for c in sorted(own, key=lambda c: (c["created_at"], c["id"])):
         by_number.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c["body"])
-    judged = []
+    judged, asked = [], []  # merged, and the ones a request for changes can judge, merged or not
     for p in pulls:
         bodies = by_number.get(p["number"], [])
         if p["merged_at"] and (auto_merged(p) or judgements(p, bodies) or judged_ready(p, bodies)):
             judged.append(p)
+        elif any((kind, reason) in WOULD_MERGE for body in bodies for _, _, kind, reason in RECORD.findall(body)):
+            asked.append(p)
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        people = dict(zip([p["number"] for p in judged], pool.map(lambda p: by_person(repo, p), judged)))
-    return pulls, by_number, people
+        reviews = dict(zip([p["number"] for p in judged + asked],
+                           pool.map(lambda p: gh(f"repos/{repo}/pulls/{p['number']}/reviews?per_page=100"), judged + asked)))
+        people = dict(zip([p["number"] for p in judged], pool.map(lambda p: by_person(repo, p, reviews[p["number"]]), judged)))
+    late = late_edits(repo, [p["number"] for p in pulls if p["merged_at"] and titled_revert(p) and reverts(p.get("body"), repo)], src)
+    return pulls, by_number, people, reviews, late
+
+
+def titled_revert(p):
+    return "revert" in p.get("title", "").lower()
 
 
 def reverts(body, repo):
@@ -165,38 +223,43 @@ def reverts(body, repo):
     return [int(n) for name, n in REVERT_LINE.findall(body or "") if name.lower() == repo.lower()]
 
 
-def summarise(repo, pulls, by_number, people, src):
+def summarise(repo, pulls, by_number, people, reviews, late, src):
     prs = {p["number"]: p for p in pulls}
     written = [p for p in pulls if p["user"]["login"] == src["agents"]]
     drills = {n for n, p in prs.items() if "factory/drill" in labels(p)}
-    reverted, drilled = set(), set()  # by an open or merged revert, and by a drill's
+    reverted, drilled = set(), set()  # by a merged revert, and by an open or merged drill
     for p in pulls:
         if not (p["merged_at"] or p["state"] == "open"):
             continue
         targets = [int(name[len(REVERT_OF):]) for name in labels(p) if name.startswith(REVERT_OF)]
-        if "revert" in p.get("title", "").lower():
+        if titled_revert(p) and p["number"] not in late:
             targets += reverts(p.get("body"), repo)
-        (drilled if p["number"] in drills else reverted).update(targets)
+        if p["number"] in drills:
+            drilled.update(targets)
+        elif p["merged_at"]:
+            reverted.update(targets)
     followed = {int(name[len(FOLLOW_UP_OF):]) for p in pulls if p["merged_at"]
                 for name in labels(p) if name.startswith(FOLLOW_UP_OF)}
     policies = {}
 
     def row(policy):
         return policies.setdefault(policy, {"repository": repo, "policy": policy, "agreed": 0, "changed": 0,
-                                            "by_bot": 0, "unattended": 0, "quiet": 0, "bad": 0, "waiting": 0,
+                                            "undone": 0, "wrong": 0, "by_bot": 0, "unattended": 0, "quiet": 0, "bad": 0, "waiting": 0,
                                             "drills": 0, "reverted": 0})
 
     def outcome(n, p):
-        """What became of a merge nobody decided. healthy is posted when the watch ends; without it, nothing is quiet."""
+        """What became of a merge. healthy is posted when the watch ends; without it, nothing is quiet."""
         verdict = (VERDICT.findall("\n".join(by_number.get(n, []))) or [""])[-1]
         if n in reverted or n in followed or REGRESSION in labels(p) or verdict == "regression":
             return "bad"
         return "quiet" if verdict == "healthy" else "waiting"
 
     for n, p in prs.items():
+        bodies, who = by_number.get(n, []), people.get(n)
+        for policy in wrong_calls(p, bodies, reviews.get(n, []), outcome(n, p) == "bad", src):
+            row(policy)["wrong"] += 1
         if not p["merged_at"]:
             continue
-        bodies, who = by_number.get(n, []), people.get(n)
         for policy in auto_merged(p):
             r = row(policy)
             if n in drills or n in drilled:
@@ -206,11 +269,11 @@ def summarise(repo, pulls, by_number, people, src):
                 r["reverted"] += n in reverted
                 r[outcome(n, p)] += 1
             elif n in reverted:
-                r["changed"] += 1
+                r["undone"] += 1
         for policy, head in judgements(p, bodies).items():
             same = p["head"]["sha"] == head
             if who and (same or who != "bot-approved"):
-                row(policy)["agreed" if same and n not in reverted else "changed"] += 1
+                row(policy)["changed" if not same else "undone" if n in reverted else "agreed"] += 1
         # A bot's own merge, which nobody approved, of a commit Maku would have merged.
         if not who and not auto_merged(p) and APPROVED not in labels(p) and n not in drilled and judged_ready(p, bodies):
             for name in labels(p):
@@ -219,7 +282,8 @@ def summarise(repo, pulls, by_number, people, src):
                     r["by_bot"] += 1
                     r[outcome(n, p)] += 1
     for r in policies.values():
-        r["agreed_worst"] = worst_case(r["changed"], r["agreed"] + r["changed"])
+        against = r["changed"] + r["undone"]
+        r["agreed_worst"] = worst_case(against, r["agreed"] + against)
         r["quiet_worst"] = worst_case(r["bad"], r["quiet"] + r["bad"])
     ends = []
     for n, bodies in by_number.items():

@@ -14,19 +14,20 @@ Maku's claim is that agents earn the right to merge, one type of change at a tim
 
 A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
 
-The table answers three different questions. They are never added up.
+The table answers four different questions. They are never added up.
 
 | Column | Question |
 |---|---|
 | People agreed with Maku | When a person decided, did they merge exactly what Maku would have merged? A person agrees by merging that exact commit, or by approving it before Maku or Renovate merges it. Merging any later commit counts against, even when the update was only rebased, and so does reverting it afterwards. |
 | Merged without a person, and stayed quiet | When nobody decided, because Maku merged alone or Renovate merged its own update that Maku had judged ready, did the merge stay quiet: no failed check, no revert and no later fix? |
+| Wrong calls | On how many pull requests was Maku found wrong? The commit it would have merged was merged, by anyone, and was then reverted, broke the main branch or needed a later fix. Or a maintainer asked for changes on it. |
 | Known-bad changes refused | Does Maku's gate refuse changes we know are bad? [The set](https://github.com/Smana/maku/tree/main/internal/factory/reconciler/testdata/knownbad) is public, and runs on every change to Maku |
 
 {{< record "policies" >}}
 
 **At worst** is the highest error rate that these numbers still allow, with 95% confidence. Nine agreements out of nine sound perfect, yet the true rate could be as high as 28%. The figure falls as good merges add up. Under five, the page gives the counts and no percentage.
 
-A policy's own card can show fewer agreements than this table: the factory counts only decisions made under the policy as it is now or a tighter one, merged within 180 days, and only its configured maintainers' merges and approvals.
+A policy's own card can show fewer agreements than this table: the factory starts its count again after each wrong call ([what counts]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}})). It counts only decisions made under the policy as it is now or a tighter one, merged within 180 days, and only its configured maintainers' merges and approvals.
 
 **Waiting for a verdict** means that Maku has not yet said what became of the merge, or could not tell. Such a merge is not counted as quiet, and is not part of the rate. A revert, or a later fix once merged, counts against it without waiting for the verdict.
 
@@ -57,6 +58,8 @@ The median cost covers only the tasks that carry a price, and some prices are a 
 The factory writes the price on the issue when a task ends. Early tasks were closed before it did, so their cost is unknown, not zero.
 
 ## What went wrong
+
+**23 December 2026: wrong calls are now counted**, for past pull requests too. There is one: [a documentation link](https://github.com/Smana/ai-native-ref/pull/252) that Maku would have merged and a maintainer merged. Maku's monitor marked it as a regression, though its last verdict is healthy, and a second pull request then changed another link on the same line, which the rule counts as a later fix. A revert's text that somebody else edited after its merge is no longer read.
 
 **23 December 2026: this page overstated agreement.** It counted 39 decisions as a person's: 34 changes "merged as judged" and 5 "changed first". Renovate had merged 17 of them itself.
 
