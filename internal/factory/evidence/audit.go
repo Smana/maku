@@ -150,7 +150,8 @@ func CalledWrong(evs []LabelEvent, ended time.Time, trusted func(string) (bool, 
 // AskedAudit is the policy whose question p carries and when it was asked, "" when p was never asked
 // about: the first such label the merger put, whether it is still on or not, else one a maintainer put by
 // hand that is still on. byMerger: it is Maku's own question, so a record of it was posted. p's labels are
-// GitHub's, not Settle's. Events cut short may show none: the count then reads p as unread.
+// GitHub's, not Settle's. Events cut short may hide Maku's: while the audit label is on, or a record is
+// there, the count then reads p as unread.
 func AskedAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanWrite) (class string, at time.Time, byMerger bool, err error) {
 	last := map[string]string{} // who added each label last
 	for _, e := range p.LabelEvents {
@@ -196,6 +197,23 @@ func allTrusted(ctx context.Context, rc *config.Repository, logins []string, can
 	return true, nil
 }
 
+// askedChanges are the changes the factory's surviving questions about class were asked about, however
+// late they were posted. One that records no change is none.
+func askedChanges(p PR, class, factory string) []string {
+	var out []string
+	for _, c := range p.Comments {
+		if !by(c.Author.Login, factory) {
+			continue
+		}
+		for _, m := range record.FindAllStringSubmatch(c.Body, -1) {
+			if f := recordChange.FindStringSubmatch(m[0]); f != nil && m[2] == class && m[3] == "human" && m[4] == auditReason {
+				out = append(out, f[1])
+			}
+		}
+	}
+	return out
+}
+
 // Audit is what became of the question p was asked (PR.Audit).
 type Audit struct {
 	Class  string
@@ -208,6 +226,8 @@ type Audit struct {
 	ByMerger bool
 	// Answerable: merged by somebody whose merge answers, so a record could change what it says.
 	Answerable bool
+	// Excused: Records is empty, and a question that survives is about the very change that merged.
+	Excused bool
 	// TakenBack: the merger or a maintainer called it wrong once it had ended, and the call no longer stands.
 	TakenBack bool
 }
@@ -244,6 +264,13 @@ func SettleAudit(ctx context.Context, rc *config.Repository, p PR, canWrite CanW
 		if a.Answerable, err = Trusted(ctx, rc, end.By, canWrite); err != nil {
 			return p, err
 		}
+	}
+	if asked := askedChanges(p, class, factory); a.ByMerger && a.Answerable && len(a.Records) == 0 && len(asked) > 0 {
+		change, err := end.Change()
+		if err != nil {
+			return p, err
+		}
+		a.Excused = slices.Contains(asked, change)
 	}
 	if a.Result, err = AnswerAudit(ctx, rc, canWrite, end); err != nil {
 		return p, err

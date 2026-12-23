@@ -614,7 +614,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		}
 		seen[p.Number] = true
 		t.Wrong = append(t.Wrong, wrongCalls(p, class, l, rev, nil)...)
-		if p.CommentsCut || p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0 || asksAbout(p, class, l)) {
+		if p.CommentsCut || p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0 || asksAbout(p, class, l) || p.labelled(auditLabelPrefix+class)) {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		if p.CommentsCut { // its newest decision may be the one missing: no agreement
@@ -737,8 +737,8 @@ func (t *ShadowTally) audit(p PR, a *Audit, l Logins, version policyVersion, rev
 	wrong := undone || p.labelled(LabelWrong)
 	if len(a.Records) == 0 {
 		// Somebody deleted Maku's question: it may hide the answer of a merge that would be one. A wrong call,
-		// taken back or not, is said without it, and a question posted late is there all the same.
-		if a.ByMerger && a.Answerable && !wrong && !a.TakenBack && !asksAbout(p, a.Class, l) {
+		// taken back or not, is said without it, and a question posted late about that very change excuses it.
+		if a.ByMerger && a.Answerable && !wrong && !a.TakenBack && !a.Excused {
 			t.Unread = append(t.Unread, p.Number)
 		}
 		return

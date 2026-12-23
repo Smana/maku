@@ -379,11 +379,15 @@ def audit_of(repo, p, comments, src):
     ended = p["merged_at"] or p.get("closed_at")
     once = any(e["__typename"] == "LabeledEvent" and login(e["actor"]) in trusted(src) and ended and when(e["createdAt"]) >= when(ended)
                for e in events)
+    def excused():  # a surviving question, however late, is about the very change that merged
+        asked = {m["change"] for _, body, _ in comments for m in AUDITED.finditer(body) if m["policy"] == policy and m["change"]}
+        return bool(asked) and fingerprint(gh(f"repos/{repo}/pulls/{p['number']}/files?per_page=100")) in asked
+
     return {"policy": policy, "records": records, "changed": result == "changed" and (stands or not once),
-            "agreed": result == "agreed", "by_merger": by_merger, # Maku's question is gone, and a record could change the answer (evidence.ShadowTally.audit).
-            "gone": bool(by_merger and p["merged_at"] and WRONG not in labels(p) and not (once and not stands)
-                         and not any(m["policy"] == policy for _, body, _ in comments for m in AUDITED.finditer(body))
-                         and merged_by(repo, p) in trusted(src))}
+            "agreed": result == "agreed", "by_merger": by_merger,
+            # Maku's question is gone, and a record could change the answer (evidence.ShadowTally.audit).
+            "gone": bool(not records and by_merger and p["merged_at"] and WRONG not in labels(p) and not (once and not stands)
+                         and merged_by(repo, p) in trusted(src) and not excused())}
 
 
 def newest_records(bodies):
@@ -599,8 +603,9 @@ def summarise(repo, pulls, by_number, people, reviews, audits, src):
               "the wrong calls it may hide are not measured", file=sys.stderr)
     # A merged revert may hide any policy's wrong call, another pull request only those of a policy that judged it.
     for n in unread:
-        for policy in auto_merged(prs[n]) + [policy for body in by_number.get(n, []) for _, policy, kind, reason in RECORD.findall(body)
-                                             if (kind, reason) in (*WOULD_MERGE, AUDIT_SAMPLE)]:
+        asked = [name[len(AUDIT):] for name in labels(prs[n]) if name.startswith(AUDIT)]  # its question may be unread too
+        for policy in auto_merged(prs[n]) + asked + [policy for body in by_number.get(n, []) for _, policy, kind, reason in RECORD.findall(body)
+                                                     if (kind, reason) in (*WOULD_MERGE, AUDIT_SAMPLE)]:
             row(policy)["wrong"] = None
     # A question of Maku's that is gone may hide its answer.
     for a in audits.values():
