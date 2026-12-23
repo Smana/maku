@@ -11,6 +11,8 @@ export const BINDING_FIELDS: BindingField[] = [
   { key: "maxPerDay", label: "Most merges a day (at most the policy's)", kind: "number", group: "essential" },
   { key: "companionFiles", label: "Files that may change with the entry", kind: "list", group: "shape" },
   { key: "oracleWorkflow", label: "Workflow reporting the oracle's findings", kind: "text", group: "shape" },
+  { key: "proofCheck", label: "Check that renders the manifests", kind: "text", group: "shape" },
+  { key: "proofWorkflow", label: "Workflow file of that check", kind: "text", group: "shape" },
   { key: "holdoutChecks", label: "Checks that must pass (added to the policy's)", kind: "list", group: "shape" },
   { key: "protectedFiles", label: "Files it must never touch (added to the policy's)", kind: "list", group: "expert" },
   { key: "requiresApproval", label: "Changes that need a maintainer's approval (one block of patterns per rule, a blank line between)", kind: "approval", group: "expert" },
@@ -25,10 +27,14 @@ export function bindingFieldValid(key: string, meaning: Record<string, unknown> 
   };
   if (key === "companionFiles") return meaning?.diffShape === "added-entry" && !set(key);
   if (key === "oracleWorkflow") return set("oracle");
+  if (key === "proofCheck" || key === "proofWorkflow") {
+    const proof = meaning?.proof as { check?: string; workflow?: string } | undefined;
+    return proof !== undefined && !(key === "proofCheck" ? proof.check : proof.workflow);
+  }
   if (key === "requiredLabel") return !set(key) && (set("author") || meaning?.diffShape === "added-entry");
   return true;
 }
 
 export const MEANING_KEYS = ["description", "allowedFiles", "companionFiles", "requiredLabel", "protectedFiles", "requiresApproval",
-  "modifyOnly", "maxPatchFiles", "maxModifiedLines", "maxPerDay", "evidence", "diffShape", "holdoutChecks", "oracle", "monitor",
+  "modifyOnly", "maxPatchFiles", "maxModifiedLines", "maxPerDay", "evidence", "diffShape", "proof", "holdoutChecks", "oracle", "monitor",
   "author", "releaseAgeCheck"];

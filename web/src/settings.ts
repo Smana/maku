@@ -52,6 +52,7 @@ export interface Condition { type: string; status: "True" | "False" | "Unknown" 
 // A binding's parameters, as Repository.spec.mergePolicies holds them (B4).
 export interface Binding {
   name: string; mode: string; allowedFiles?: string[]; companionFiles?: string[]; requiredLabel?: string; oracleWorkflow?: string;
+  proofCheck?: string; proofWorkflow?: string;
   holdoutChecks?: string[]; protectedFiles?: string[]; requiresApproval?: { changedFiles: string[] }[];
   maxPatchFiles?: number; maxModifiedLines?: number; maxPerDay?: number;
 }

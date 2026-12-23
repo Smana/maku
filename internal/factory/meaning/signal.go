@@ -18,7 +18,8 @@ import (
 // the author checks what a change means.
 type Signal string
 
-// The signals (CS1). An equivalence proof joins them when MT2's proofs ship.
+// The signals (CS1). A rendered proof is no signal of its own: it strengthens a semver shape, which
+// stays the signal, and the record says proof= beside it.
 const (
 	LinksOnly   Signal = "links-only"
 	SemverPatch Signal = "semver-patch"
