@@ -76,7 +76,7 @@ type Logins struct {
 	Factory, Merger string
 	Maintainers     []string
 	// Bots are the logins an adopted class adopts (Renovate): a merge one of them makes itself is
-	// nobody's decision.
+	// nobody's decision, unless a maintainer had approved it.
 	Bots []string
 }
 
@@ -225,7 +225,8 @@ type ShadowTally struct {
 	AutoMerged      int        `json:"autoMerged"`
 	Drill           int        `json:"drill"`
 	Reviewers       []Reviewer `json:"reviewers"`
-	// Refused and RefusedMergedUnchanged are --strictness: the newest decisions a class row refused,
+	// Refused and RefusedMergedUnchanged are --strictness: the newest decisions a class row refused
+	// (approval records skipped, as newestRecord does),
 	// and those a human then merged unchanged at that head (the gate's too-strict side).
 	Refused                int `json:"refused"`
 	RefusedMergedUnchanged int `json:"refusedMergedUnchanged"`
@@ -324,8 +325,8 @@ func maintainerApproved(p PR, l Logins) bool {
 }
 
 // unattended: nobody decided p's merge. The merger made it with no maintainer's approval, or an
-// adopted author merged its own pull request at a commit the gate would have merged. Merged at
-// another commit, it says nothing about the gate.
+// adopted author merged its own pull request, with no maintainer's approval, at a commit the gate
+// would have merged. Merged at another commit, it says nothing about the gate.
 func unattended(p PR, l Logins) bool {
 	if p.MergedBy == nil || p.labelled(labelApproved) {
 		return false
@@ -333,7 +334,7 @@ func unattended(p PR, l Logins) bool {
 	if login(p.MergedBy.Login) == login(l.Merger) {
 		return !maintainerApproved(p, l)
 	}
-	return botMerged(p, l) && judgedReady(p, l)
+	return botMerged(p, l) && judgedReady(p, l) && !maintainerApproved(p, l)
 }
 
 // botMerged: an adopted author merged its own pull request.
@@ -394,7 +395,9 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 			by = login(p.MergedBy.Login)
 		}
 		auto := by == login(l.Merger) && !approvedMerge(p, l)
-		if by != login(l.Merger) && l.Maintainers != nil && !maintainerMerge(p, l) {
+		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
+		approvedBot := botMerged(p, l) && maintainerApproved(p, l) && p.HeadRefOid == head
+		if by != login(l.Merger) && l.Maintainers != nil && !maintainerMerge(p, l) && !approvedBot {
 			continue
 		}
 		t.Judged = append(t.Judged, p.Number)
@@ -460,7 +463,8 @@ var strictRows = []string{"patch_too_large", "file_not_allowed", "file_protected
 
 var handOff = regexp.MustCompile(`event=human-([a-z_]+)-[0-9]+`)
 
-// strictness counts p as --strictness does: its newest factory decision record, when it is
+// strictness counts p as --strictness does: its newest factory decision record, maintainer_approved
+// ones skipped (a person decided there, not the gate; the script's --replay skips them too), when it is
 // class's, refused by a class row (a hand-off takes the reason its event names).
 func (t *ShadowTally) strictness(p PR, class string, l Logins) {
 	r := newestRecord(p, class, l.Factory)

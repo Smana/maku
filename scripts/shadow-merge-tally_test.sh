@@ -77,6 +77,14 @@ reviewer none: merged_unchanged=1 changed=0
 strictness: refused=1 refused_merged_unchanged=1'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 
+# Renovate's own merge of a judged commit a maintainer had approved is an agreement (the script also
+# counts its unapproved ones, which the factory does not: see the --author paragraph).
+printf '[{"number":1,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"renovate[bot]"},"reviews":[{"state":"APPROVED","authorAssociation":"OWNER","submittedAt":"2026-10-01T23:00:00Z","commit":{"oid":"eee"}}],"comments":[%s]}]' \
+  "$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links eee)" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --author app/renovate | tail -1)
+want='merged_unchanged=1 changed=0 reverted=0 auto_merged=0 drill=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
 # --author reads another opener's pull requests: Renovate's, judged by WouldArmAdopted comments.
 cat > "$tmp/gh-adopted" <<EOF3
 #!/usr/bin/env bash

@@ -16,7 +16,8 @@
 #   scripts/shadow-merge-tally.sh --class docs-links [--replay lines=40 | --replay files=3] [--strictness]
 #
 # Both read each merged pull request's newest decision record (AM8, `agent-factory-decision ...
-# class=<class>`, the factory's own comments only) whose class= is --class. A hand-off's record
+# class=<class>`, the factory's own comments only) whose class= is --class. A maintainer_approved
+# record is skipped by both: a person decided there, not the gate. A hand-off's record
 # is a hand-off whatever its decision= says: a not_mergeable hand-off after an arm reads arm:armed.
 # --replay recounts the would-arm and armed decisions and those refused patch_too_large on their
 # recorded lines (or files) against N, the other count against its recorded cap (0 = none). A

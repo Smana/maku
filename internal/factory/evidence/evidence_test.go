@@ -318,6 +318,39 @@ func TestTheGatesEarlierWaysOfSayingReadyCount(t *testing.T) {
 	}
 }
 
+// An adopted author's merge that a maintainer approved first is their decision: agreement when the gate
+// judged that commit, and never an outcome. No label: the merger App made no merge.
+func TestAnApprovedBotMergeIsAgreement(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}, Bots: []string{"renovate[bot]"}}
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	at := now.Add(-10 * 24 * time.Hour)
+	approval := func(commit string, d time.Duration) []Approval {
+		return []Approval{{Login: "Smana", Commit: commit, SubmittedAt: at.Add(d)}}
+	}
+	for name, c := range map[string]struct {
+		judged        string
+		approvals     []Approval
+		agreed, alone int
+	}{
+		"approved at the judged commit": {"a1", approval("a1", -time.Minute), 1, 0},
+		"approved, another judged":      {"b1", approval("a1", -time.Minute), 0, 0},
+		"approved after the merge":      {"a1", approval("a1", time.Minute), 0, 1},
+		"approved an earlier commit":    {"a1", approval("0ld", -time.Minute), 0, 1},
+		"not approved":                  {"a1", nil, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "renovate[bot]"}, MergedAt: at, Approvals: c.approvals,
+				Comments: []Comment{factoryComment(1, recordLine(c.judged, "docs", "shadow:shadow_would_arm")),
+					factoryComment(2, "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->")}}
+			sh := Shadow([]PR{p}, nil, "docs", repo, l)
+			out := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour)
+			if sh.MergedUnchanged != c.agreed || sh.Changed != 0 || out.Unattended.Quiet != c.alone {
+				t.Fatalf("agreed %d, changed %d, unattended %+v: want %d agreed, %d alone", sh.MergedUnchanged, sh.Changed, out.Unattended, c.agreed, c.alone)
+			}
+		})
+	}
+}
+
 // Agreement is what a person decided and outcome what nobody did: one merge is never in both.
 func TestNoMergeIsInBothRates(t *testing.T) {
 	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}, Bots: []string{"renovate[bot]"}}
