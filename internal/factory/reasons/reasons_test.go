@@ -58,6 +58,21 @@ func TestTheProofReasonsSayWhatAPersonCanDo(t *testing.T) {
 	}
 }
 
+// proof_red covers every way the run is not the policy's: its conclusion, its workflow file, what
+// started it, its branch and a pull request that rewrites it. A return is capped.
+func TestTheRedProofNamesEveryCause(t *testing.T) {
+	for _, cause := range []string{"did not succeed", "workflow", "pull_request event", "branch", "changes that workflow"} {
+		if w := For("proof_red"); !strings.Contains(w.Long, cause) {
+			t.Errorf("proof_red does not say %q: %q", cause, w.Long)
+		}
+	}
+	for _, code := range []string{"proof_red", "proof_unreadable"} {
+		if next := For(code).Next; !strings.Contains(next, "3 times at most") {
+			t.Errorf("%s does not say the returns are capped: %q", code, next)
+		}
+	}
+}
+
 func TestPolicyBotWordsRequireTheSwitch(t *testing.T) {
 	if got := For("policy_absent").Long; strings.Contains(got, "policy-bot") {
 		t.Fatalf("default wording names policy-bot: %q", got)

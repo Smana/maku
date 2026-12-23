@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -68,7 +69,7 @@ type replayRecord struct {
 }
 
 // Replay re-decides recent recorded diffs under an edited policy. Missing immutable references,
-// unreadable diffs, and oracle findings are unknown rather than unchanged.
+// unreadable diffs, oracle findings and a proof the record cannot answer for are unknown rather than unchanged.
 func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep evidence.Report, req BacktestRequest, recent Recent, source BacktestSource) Backtest {
 	out := Backtest{Repository: rc.Name, Since: recent.Since, Rows: []BacktestRow{}}
 	classes, errs := replayClasses(cfg, rc, rep, req)
@@ -106,6 +107,9 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 		if err == nil && cl != nil && cl.Oracle != nil {
 			err = errors.New("oracle findings were not recorded")
 		}
+		if err == nil && cl != nil && !replaysProof(d.Rows.Proof, rc.Classes[d.Policy].Proof, cl.Proof) {
+			err = errors.New("the render was not recorded for this proof")
+		}
 		if err != nil {
 			row.After = reconciler.Outcome{Verdict: "unknown", Reason: "diff_unrecorded"}
 			out.Counts.Unknown++
@@ -126,6 +130,18 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 		out.Rows = append(out.Rows, row)
 	}
 	return out
+}
+
+// replaysProof reports whether the record's proof= says what the proposed proof would find. An ok
+// is a reading under the proof in force, and no proof= is no reading at all.
+func replaysProof(recorded string, inForce, proposed *config.Proof) bool {
+	switch recorded {
+	case "ok":
+		return reflect.DeepEqual(inForce, proposed)
+	case "", "-":
+		return proposed == nil
+	}
+	return true
 }
 
 // reachedJudge reports whether d got past front checks and evidence to the policy's own rows.

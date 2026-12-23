@@ -3,7 +3,9 @@
 package policyview
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -86,5 +88,70 @@ func TestAReplayCarriesTheRecordedProof(t *testing.T) {
 func TestAProofRowAloneReachedTheJudge(t *testing.T) {
 	if !reachedJudge(RecentDecision{Rows: DecisionRows{Proof: "proof_red"}}) {
 		t.Fatal("not replayed")
+	}
+}
+
+// bumpSource is a diff the semver-patch shape holds.
+type bumpSource struct{ fakeBacktestSource }
+
+func (bumpSource) Diff(context.Context, string, string) (forge.Diff, error) {
+	return forge.Diff{Base: map[string]string{"docs/a.md": "version: 1.0.0\n"}, Head: map[string]string{"docs/a.md": "version: 1.0.1\n"},
+		Files: []forge.FileStat{{Path: "docs/a.md", Status: "modified", Additions: 1, Deletions: 1}}}, nil
+}
+
+// The record holds what the render showed under the policy of its day. A replay under another proof,
+// or of a record with none, cannot say what that proof would have shown.
+func TestABacktestNeverPassesAnUnreplayableProof(t *testing.T) {
+	const factory = "ogenki-agent-factory[bot]"
+	proof := func(check, allow string) *config.Proof {
+		return &config.Proof{Kind: "rendered", Check: check, Workflow: ".github/workflows/rendered.yaml", Allow: allow}
+	}
+	inForce := proof("rendered", config.ProofAllowVersions)
+	for name, tc := range map[string]struct {
+		record   string
+		inForce  *config.Proof
+		proposed *config.Proof
+		unknown  bool
+	}{
+		"an unedited proof that held":    {record: "ok", inForce: inForce, proposed: proof("rendered", config.ProofAllowVersions)},
+		"an unedited proof that refused": {record: "proof_fields", inForce: inForce, proposed: inForce},
+		"a tightened proof":              {record: "ok", inForce: inForce, proposed: proof("rendered", config.ProofAllowNone), unknown: true},
+		"another check":                  {record: "ok", inForce: inForce, proposed: proof("other", config.ProofAllowVersions), unknown: true},
+		"a new proof":                    {record: "ok", proposed: inForce, unknown: true},
+		"no record, a proof proposed":    {inForce: inForce, proposed: inForce, unknown: true},
+		"no record, no proof":            {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := boundRig(t)
+			rc := &cfg.Repositories[0]
+			// Only an adopted semver policy may declare a proof.
+			spec := cfg.Policies["docs"].Spec
+			spec.DiffShape, spec.ModifyOnly = "semver-patch", true
+			spec.Author = &config.Author{Adopt: &config.Adopt{Logins: []string{"renovate[bot]"}, Branches: []string{"^renovate/"}}}
+			cl, refused := config.Resolve("docs", spec, config.Binding{Name: "docs", Mode: "shadow"}, config.PolicyContext{}, rc.Merge)
+			if refused != nil {
+				t.Fatal(refused)
+			}
+			cl.Proof = tc.inForce
+			rc.Classes["docs"] = cl
+			spec.Proof = tc.proposed
+			record := "shadow_would_arm"
+			verdict := "shadow"
+			if strings.HasPrefix(tc.record, "proof_") {
+				verdict, record = "human", tc.record
+			}
+			recent := ReadRecent(rc.Name, "2026-10-01", factory, []evidence.PR{{Number: 1, HeadRefOid: "a1", MergeCommitOid: "f1",
+				Comments: []evidence.Comment{{Author: evidence.Actor{Login: factory}, Body: proofRecord(verdict, record, tc.record)}}}})
+			got := Replay(t.Context(), cfg, rc, evidence.Report{}, BacktestRequest{Kind: "policy", Policy: "docs", Spec: &spec}, recent, bumpSource{})
+			if !got.Valid {
+				t.Fatal(got.Errors)
+			}
+			if (got.Counts.Unknown == 1) != tc.unknown {
+				t.Fatalf("%+v %+v", got.Counts, got.Rows)
+			}
+			if !tc.unknown && got.Counts.Unchanged != 1 {
+				t.Fatalf("%+v %+v", got.Counts, got.Rows)
+			}
+		})
 	}
 }

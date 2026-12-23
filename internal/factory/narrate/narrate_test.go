@@ -645,6 +645,23 @@ func TestTheHandOffNamesTheOneAction(t *testing.T) {
 	}
 }
 
+// A refused proof's check or report is replaced by a new commit, which the comment says; every other
+// hand-off reads as it did, byte for byte.
+func TestAProofHandOffSaysANewCommitBringsMakuBack(t *testing.T) {
+	tk := &v1alpha1.Task{ObjectMeta: metav1.ObjectMeta{Name: "3buqdlot"}, Spec: v1alpha1.TaskSpec{Repository: "Smana/x"},
+		Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{Number: 12}}}
+	const back = " Maku decides again on a new commit, such as a Renovate rebase (3 times at most); re-running the job on this commit is not enough."
+	for reason, want := range map[string]string{
+		"proof_red": back, "proof_unreadable": back, "proof_fields": "", "proof_unseen": "", "gate_path": "",
+	} {
+		plain := "Agent factory task `3buqdlot` waits for a maintainer's review: " + Reason(reason) + ".\n\nTo merge: " +
+			howAMaintainerMerges(tk, reason, 12) + ". Without maintainer activity, it stays parked and closes after 14 days."
+		if got := WaitingForHuman(tk, reason).Body; got != plain+want {
+			t.Errorf("%s:\n got %q\nwant %q", reason, got, plain+want)
+		}
+	}
+}
+
 // The hand-back comment never shows a raw reason: every return and stale reason has prose.
 func TestTheNewReturnReasonsReadAsProse(t *testing.T) {
 	for _, r := range []string{"approval_stale", "reentered_approved", "reentered_day_turned", "reentered_unpaused"} {

@@ -3,6 +3,7 @@
 package summary_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -114,5 +115,26 @@ func TestViewCarriesThePolicy(t *testing.T) {
 	}
 	if s := view(summary.State{Facts: &envelope.TaskFacts{Phase: "Implementing"}}, "3kq7x2ma", "u", owner(), 0, now); s.Status.Policy != nil {
 		t.Fatalf("status.policy without a policy fact = %+v", s.Status.Policy)
+	}
+}
+
+// A gate refusal reads in words in the inbox and on the policy line, never as its code.
+func TestAGateRefusalHasWordsInTheInbox(t *testing.T) {
+	pr := &envelope.PRFact{Number: 3, URL: "https://github.com/o/r/pull/3"}
+	for reason, words := range map[string]string{
+		"holdout_red":      "a holdout check its class requires did not succeed",
+		"proof_red":        "the check that renders the manifests did not succeed",
+		"proof_unreadable": "the report of the rendered manifests is missing",
+		"proof_unseen":     "the version of a source moved",
+		"proof_fields":     "the rendered manifests change more than the policy allows",
+	} {
+		f := envelope.TaskFacts{Phase: "AwaitingHuman", Reason: reason, PR: pr, Policy: &envelope.PolicyFact{Mode: envelope.PolicyLive}}
+		if got := summary.PolicyDecision(&f); !strings.HasPrefix(got, "Waits for a human: "+words) {
+			t.Errorf("%s: policy line %q", reason, got)
+		}
+		needs := summary.Items(summary.NeedsIn{Room: "r", FactsRead: true, Facts: &f, GitHub: summary.GitHubStanding{MayWrite: true}})
+		if len(needs) != 1 || !strings.HasPrefix(needs[0].Why, words) {
+			t.Errorf("%s: needs %+v", reason, needs)
+		}
 	}
 }

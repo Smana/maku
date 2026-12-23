@@ -793,6 +793,9 @@ func WaitingForHuman(t *v1alpha1.Task, reason string, policyBot ...bool) Event {
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, Reason(reason, policyBot...))
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
 		body += "\n\nTo merge: " + howAMaintainerMerges(t, reason, pr.Number) + ". Without maintainer activity, it stays parked and closes after 14 days."
+		if reason == "proof_red" || reason == "proof_unreadable" { // the two a new head brings back
+			body += " Maku decides again on a new commit, such as a Renovate rebase (3 times at most); re-running the job on this commit is not enough."
+		}
 	}
 	return Event{Key: "human-" + reason + "-" + fmt.Sprint(len(t.Status.Runs)), Class: ClassNeedsYou, Body: body}
 }
