@@ -139,6 +139,7 @@ version its promotion took live.
 - **A step-up never quotes more than the repository allows.** With `workflow.budget` set, the workflow card, New task and the
   step-up's comment named the deeper workflow's own ceiling. They now name the repository's cap. A step whose first run does
   not fit under the cap is no longer offered: the task stops, and a `step-up-capped` comment gives the amounts.
+  Slack shows **Run again deeper** only where a step is offered.
 - **Each reviewer role has its own rounds.** A change request from a custom role such as `security-reviewer` used to spend the
   built-in reviewer's `maxRounds` too, so the reviewer's first request could end the task as `review_rounds_exhausted`. A
   workflow with several reviewers can now run more reviews; the task's budget still bounds them all.

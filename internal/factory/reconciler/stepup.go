@@ -102,11 +102,13 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if !overConfirmed && !runFits(cfg, trial) {
 		// No offer: /factory retry deeper would be refused. The task escalates, and says what stopped the step.
 		byRepository := cfg.TaskTier(rc, target, t.Spec.Budget.Tier) != cfg.TaskTier(nil, target, t.Spec.Budget.Tier)
-		left := int64(-1) // held by its tokens, a run of it being unpriced
+		capped := trial.Spec.Budget.TaskMicroUSD // the budget the task keeps, not the tier's price today
+		left := int64(-1)                        // held by its tokens, a run of it being unpriced
 		if usdCapped(trial) {
-			left = max(ceiling-chargedMicroUSD(t), 0)
+			left = max(capped-chargedMicroUSD(t), 0)
 		}
-		narrateLater(t, narrate.StepUpCapped(p.Name, target, reason, ceiling, left, byRepository))
+		p.StepUp = nil // an offer made while a run still fitted
+		narrateLater(t, narrate.StepUpCapped(p.Name, target, reason, capped, left, byRepository))
 		return false, nil
 	}
 
@@ -123,14 +125,14 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return false, nil
 	}
 	// A step exists from here on: every path that does not take it offers it, saying why.
+	if overConfirmed {
+		return offer("capped") // first: /factory retry deeper, which every other offer names, would be refused
+	}
 	if !stepUpRoleMatches(reason, current(t).Role) {
 		return offer("role")
 	}
 	if p.Source == "treatment" || p.Cohort == "control" {
 		return offer("measured") // either arm of the workflow evaluation keeps what triage drew (WF8)
-	}
-	if overConfirmed {
-		return offer("capped")
 	}
 	if p.Source == "label" {
 		return offer("pinned")

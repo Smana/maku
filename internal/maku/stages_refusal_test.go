@@ -117,3 +117,10 @@ func TestANotLinkedRefusalNamesTheBrokersLinkPage(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// deeper_over_cap answers for the confirmed cost, the repository's cap and the workflow's own: the text blames none.
+func TestTheDeeperRefusalIsTrueOfEveryCap(t *testing.T) {
+	if text := reasons["deeper_over_cap"]; strings.Contains(text, "confirmed") || !strings.Contains(text, "task's cap") || !strings.Contains(text, "maku start --workflow") {
+		t.Fatalf("text %q", text)
+	}
+}

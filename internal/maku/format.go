@@ -125,7 +125,7 @@ var reasons = map[string]string{
 	"tasks_unavailable":      "the factory could not update the task right now; retry",
 	"forge_unavailable":      "GitHub could not be reached right now; retry",
 	"no_deeper_workflow":     "this task has no deeper workflow to step up to (or has already stepped up once)",
-	"deeper_over_cap":        "stepping up costs more than the cost confirmed for this task: to run the deeper workflow, start the task again with it (New task, or maku start --workflow <name>), which confirms its higher cost",
+	"deeper_over_cap":        "this task's cap leaves no room for the deeper workflow: to run it, start a new task with it (New task, or maku start --workflow <name>), which shows its cost before you confirm",
 	"task_cap_holds":         "the task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task",
 	"unknown_task":           "the factory has no task of that id",
 	"drill_not_merged":       "a rollback drill reverts a merged pull request: this one is not merged",

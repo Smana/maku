@@ -30,7 +30,7 @@ const rejections: Record<string, string> = {
   not_running: "The task has already ended.",
   not_escalated: "The task is not waiting for a retry.",
   no_deeper_workflow: "This task has no deeper workflow to step up to.",
-  deeper_over_cap: "Stepping up costs more than the cost confirmed for this task. To run the deeper workflow, start the task again with it (New task, or maku start --workflow <name>), which confirms its higher cost.",
+  deeper_over_cap: "This task's cap leaves no room for the deeper workflow. To run it, start a new task with it (New task, or maku start --workflow <name>), which shows its cost before you confirm.",
   task_cap_holds: "The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task.",
   unknown_task: "The factory has no task for this room.",
   act_not_enabled: "This action is not enabled on this broker.",

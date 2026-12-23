@@ -320,15 +320,23 @@ func failedCheckNeed(in NeedsIn, f *envelope.TaskFacts) Need {
 }
 
 func offeredStepUp(f *envelope.TaskFacts) *DeeperOffer {
-	if f == nil || f.Phase != "Escalated" || f.Profile == nil || f.Profile.StepUp == nil {
+	if f == nil || f.Phase != "Escalated" {
 		return nil
 	}
-	su := f.Profile.StepUp
+	return OfferedDeeper(f.Profile)
+}
+
+// OfferedDeeper is the step-up offered on an escalated task's profile p, nil when there is none the factory would take.
+func OfferedDeeper(p *envelope.ProfileFact) *DeeperOffer {
+	if p == nil || p.StepUp == nil {
+		return nil
+	}
+	su := p.StepUp
 	if su.Mode != "offered" || su.To == "" {
 		return nil
 	}
 	// A step-up above the cost confirmed for the task is refused (deeper_over_cap): no button for it.
-	if c := f.Profile.ConfirmedMicroUSD; c > 0 && su.CeilingMicroUSD > c {
+	if c := p.ConfirmedMicroUSD; c > 0 && su.CeilingMicroUSD > c {
 		return nil
 	}
 	return &DeeperOffer{Workflow: su.To, CeilingMicroUSD: su.CeilingMicroUSD}

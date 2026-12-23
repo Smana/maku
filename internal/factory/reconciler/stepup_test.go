@@ -889,6 +889,61 @@ func TestAStepThatDoesNotFitTheCapIsNotOffered(t *testing.T) {
 	})
 }
 
+// An offer made while a run still fitted does not outlive the cap: nothing proposes the retry it would refuse.
+func TestAnEarlierOfferEndsAtTheCap(t *testing.T) {
+	g, tk := cappedRig(t, 100_000)
+	g.r.Cfg.Current().Repositories[0].Workflow.StepUp = "ask"
+	tk = g.fail(t, tk, "stalled")
+	if s := tk.Status.Profile.StepUp; s == nil || s.Mode != "offered" {
+		t.Fatalf("setup: the step is not offered: %+v", s)
+	}
+	tk.Status.Outbox = nil
+	tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseImplementing, ""
+	tk.Status.Runs[0].CostMicroUSD, tk.Status.Usage.CostMicroUSD = 900_000, 900_000
+	tk = g.fail(t, tk, "budget-task")
+	wantEscalated(t, tk, "budget-task")
+	if said := outbox(tk); tk.Status.Profile.StepUp != nil || strings.Contains(said, "/factory retry deeper") {
+		t.Fatalf("offered %+v:\n%s", tk.Status.Profile.StepUp, said)
+	}
+	if f := g.r.factsFor(g.r.Cfg.Current(), tk); f.Profile.StepUp != nil {
+		t.Fatalf("the facts offer %+v", f.Profile.StepUp)
+	}
+}
+
+// Whatever else holds a step back, one over the confirmed cost says how to confirm more, never a refused retry.
+func TestAStepOverTheConfirmedCostNamesNoRefusedRetry(t *testing.T) {
+	for name, edit := range map[string]func(*v1alpha1.Task){
+		"a reviewer's run": func(tk *v1alpha1.Task) {
+			tk.Status.Runs = append(tk.Status.Runs, v1alpha1.RunRecord{ID: rid(1), Role: "reviewer", Trigger: "review", StartSeq: 4})
+		},
+		"the control arm": func(tk *v1alpha1.Task) { tk.Status.Profile.Cohort = "control" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, tk := stepRig(t, ladderCfg(), func(tk *v1alpha1.Task) {
+				tk.Status.Profile.Name = config.WorkflowStandard
+				tk.Spec.MaxMicroUSD = 5_100_000
+				edit(tk)
+			})
+			tk = g.fail(t, tk, "stalled")
+			if said := outbox(tk); strings.Contains(said, "/factory retry deeper") || !strings.Contains(said, "maku start --workflow careful") {
+				t.Fatalf("it says:\n%s", said)
+			}
+		})
+	}
+}
+
+// A tier raised in the config does not raise a running task's budget: the text quotes the budget.
+func TestTheCapQuotedIsTheTasksOwn(t *testing.T) {
+	g, tk := cappedRig(t, 900_000)
+	light := g.r.Cfg.Current().Tiers["light"]
+	light.TaskUSD = 2
+	g.r.Cfg.Current().Tiers["light"] = light
+	tk = g.fail(t, tk, "stalled")
+	if said := outbox(tk); !strings.Contains(said, "this repository's cap of $1.00 for a task leaves $0.10, less than one run") {
+		t.Fatalf("it says:\n%s", said)
+	}
+}
+
 // The step's text promises a planning run only when one comes next.
 func TestAStepSaysWhichRunComesNext(t *testing.T) {
 	t.Run("the implementer", func(t *testing.T) {

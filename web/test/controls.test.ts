@@ -60,6 +60,12 @@ describe("mountControls", () => {
     expect(c.field<HTMLInputElement>("invitee").value).toBe("");
   });
 
+  it("blames no one cap when a deeper run does not fit", () => {
+    expect(rejection("deeper_over_cap")).toContain("task's cap");
+    expect(rejection("deeper_over_cap")).toContain("maku start --workflow");
+    expect(rejection("deeper_over_cap")).not.toContain("confirmed");
+  });
+
   it("hints @github-login on the invite field and accepts @github-login alongside human:<sub>", () => {
     const c = setup(you("human:o", "owner"));
     const input = c.field<HTMLInputElement>("invitee");
