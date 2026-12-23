@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # scripts/public-record.py against a fake gh: only the agents App's pull requests are counted as written,
-# only the factory App's comments are read, a drill is never an earned merge, an unpriced task stays
-# unpriced, a private repository stops it, and a second run in the same month replaces the entry.
+# only the factory App's comments are read, a bot's own merge or an approval of an older commit is nobody's
+# agreement, a drill is never an earned merge, an unpriced task stays unpriced, a private repository stops
+# it, and a second run in the same month replaces the entry.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -34,6 +35,9 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 6 'agents[bot]' '' fff
   pr 7 'someone' 2026-10-06T00:00:00Z abc
   pr 8 'agents[bot]' 2026-10-06T00:00:00Z ab8 factory/approved-merge
+  pr 9 'renovate[bot]' 2026-10-06T00:00:00Z ab9
+  pr 10 'renovate[bot]' 2026-10-06T00:00:00Z ac0
+  pr 11 'agents[bot]' 2026-10-06T00:00:00Z ac1 factory/approved-merge
 } | jq -s . > "$tmp/pulls.json"
 # shellcheck disable=SC2016 # the dollars are prices
 {
@@ -44,12 +48,20 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 5 102 'factory[bot]' "$(end 'at least $3.00 (9 calls)' escalated)"
   comment 6 103 'factory[bot]' "$(end '120k tokens' 'done')"
   comment 7 104 'someone' "$(end '$99.00 (1 call)' 'done')"
+  comment 8 8 'factory[bot]' "$(shadow ab8 docs)"
+  comment 9 9 'factory[bot]' "$(shadow ab9 deps)"
+  comment 10 10 'factory[bot]' "$(shadow b10 deps)"
+  comment 11 11 'factory[bot]' "$(shadow ac1 docs)"
 } | jq -s . > "$tmp/comments.json"
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
 case "\$3" in
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
-  repos/o/r/pulls*) cat "$tmp/pulls.json" ;;
+  repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
+  repos/o/r/pulls/8/reviews*) echo '[{"state": "APPROVED", "commit_id": "ab8", "user": {"type": "User"}}]' ;;
+  repos/o/r/pulls/11/reviews*) echo '[{"state": "APPROVED", "commit_id": "old", "user": {"type": "User"}}]' ;;
+  repos/o/r/pulls/9 | repos/o/r/pulls/10) echo '{"merged_by": {"type": "Bot"}}' ;;
+  repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"type": "User"}}' ;;
   repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
   *) echo "unexpected call: \$*" >&2; exit 1 ;;
 esac
@@ -59,9 +71,11 @@ collect() { GH="$tmp/gh" TODAY=$1 python3 -I scripts/public-record.py --sources 
 get() { jq -c "$1" "$tmp/out.json"; }
 
 collect 2026-10-20
-expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":5,"closed":1,"approved":1}' "the agents App's pull requests"
+expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":6,"closed":1,"approved":2}' "the agents App's pull requests"
+expect "$(get '.months[0].policies[1]')" \
+  '{"repository":"o/r","policy":"docs","agreed":2,"changed":1,"by_bot":0,"unattended":1,"drills":1,"reverted":0}' "one type of change"
 expect "$(get '.months[0].policies[0]')" \
-  '{"repository":"o/r","policy":"docs","agreed":1,"changed":1,"unattended":1,"drills":1,"reverted":0}' "one type of change"
+  '{"repository":"o/r","policy":"deps","agreed":0,"changed":0,"by_bot":1,"unattended":0,"drills":0,"reverted":0}' "a bot's own merges"
 expect "$(get '.months[0].cost')" \
   '{"tasks":3,"unpriced":1,"at_least":1,"median_finished_usd":1.0,"spent_usd":4.0,"unfinished_share":0.75}' "the cost"
 

@@ -2,7 +2,7 @@
   "months": [
     {
       "month": "2026-12",
-      "collected": "2026-12-22",
+      "collected": "2026-12-23",
       "since": "2026-09-26",
       "repositories": [
         {
@@ -36,6 +36,7 @@
           "policy": "docs",
           "agreed": 9,
           "changed": 0,
+          "by_bot": 0,
           "unattended": 1,
           "drills": 0,
           "reverted": 0
@@ -45,6 +46,7 @@
           "policy": "docs-links",
           "agreed": 4,
           "changed": 0,
+          "by_bot": 0,
           "unattended": 0,
           "drills": 0,
           "reverted": 0
@@ -54,6 +56,7 @@
           "policy": "dead-links",
           "agreed": 0,
           "changed": 0,
+          "by_bot": 0,
           "unattended": 0,
           "drills": 1,
           "reverted": 0
@@ -61,8 +64,9 @@
         {
           "repository": "Smana/cloud-native-ref",
           "policy": "deps-minor",
-          "agreed": 8,
-          "changed": 3,
+          "agreed": 3,
+          "changed": 0,
+          "by_bot": 5,
           "unattended": 0,
           "drills": 0,
           "reverted": 0
@@ -70,8 +74,9 @@
         {
           "repository": "Smana/cloud-native-ref",
           "policy": "deps-patch",
-          "agreed": 9,
-          "changed": 2,
+          "agreed": 1,
+          "changed": 1,
+          "by_bot": 8,
           "unattended": 0,
           "drills": 0,
           "reverted": 0
@@ -81,6 +86,7 @@
           "policy": "docs-links",
           "agreed": 0,
           "changed": 0,
+          "by_bot": 0,
           "unattended": 0,
           "drills": 1,
           "reverted": 0
@@ -90,6 +96,7 @@
           "policy": "docs",
           "agreed": 4,
           "changed": 0,
+          "by_bot": 0,
           "unattended": 0,
           "drills": 0,
           "reverted": 0

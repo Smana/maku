@@ -12,7 +12,7 @@ Maku's claim is that agents earn the right to merge, one type of change at a tim
 
 ## By type of change
 
-A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. "Merged as judged" means the person merged that exact commit. "Changed first" means they did not. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
+A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. "Merged as judged" means a person merged that exact commit, or approved it and let Maku merge. "Changed first" means they merged something else. "Merged by a bot" means that nobody decided: Renovate merged its own update, which Maku had also judged ready. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
 
 {{< record "policies" >}}
 
@@ -29,6 +29,8 @@ A **drill** is a merge made to prove that the revert works. It never counts as e
 The factory writes the price on the issue when a task ends. Early tasks were closed before it did, so their cost is unknown, not zero.
 
 ## What went wrong
+
+**23 December 2026: this page overstated agreement.** It counted 34 changes as "merged as judged" by a person. Renovate had merged 13 of them itself: 8 of the 9 `deps-patch` and 5 of the 8 `deps-minor`. Four of the five "changed first" were also Renovate's. The script now reads who merged each pull request, and those merges have their own column. Promotions were not affected: the factory reads who merged on its own.
 
 **December 2026.** Under a recent version of GitHub's command line, the script that maintainers read before a promotion counted none of Maku's decisions: the factory's name comes back in a form it did not expect. It now counts them. The table above is collected separately and was not affected.
 
