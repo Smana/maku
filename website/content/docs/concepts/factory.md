@@ -755,6 +755,16 @@ what it read, with `follow_ups=N`. A regression, and each follow-up found, are a
 control issue (under their own keys), when it lives on the task's repository.
 `maku_factory_monitor_verdicts_total{class,verdict,repository}` counts each verdict once.
 
+**A verdict that no watch gave is recovered.** The watch lives on the `Task`, so a factory that is rebuilt, moved to another
+cluster or down for the window loses it, and a class with no `monitor` never had one. One day after the window
+(`followUpWindow`, 7 days for a class with no monitor), the leader reads what GitHub still shows for each labelled merge of the
+last 180 days: main's `merge.verifyChecks` on the merge commit, and the later fixes. It reads one merge per repository every 10
+minutes, and posts the same comment, marked `verdict=<v> recovered`. The comment names each declared signal that GitHub cannot
+show (Flux, the detector, RunLore). A merge whose `Task` can still post keeps its watch. A merge gets one verdict comment,
+watched or recovered, and a recovery adds none on the control issue. A failed read or label write posts nothing and is tried
+again the next day; follow-ups still unreadable on the third day, with none found, make it `inconclusive`. A recovered regression counts like a watched one: it blocks promotion and the breaker reads it.
+It runs with `policyManagement.stage: manage`, whose evidence read finds the merges, and the kill switch stops it.
+
 **An origin task's verdict reaches the room.** For a task with `spec.origin`, the verdict is in the task facts (`monitor`) and
 the broker sends it as [`room.monitor_verdict`]({{< relref "/docs/reference/api.md#webhooks" >}}). A sealed log takes no facts, so the room stays open while
 the task's monitor is due and has no verdict; the reconciler looks again after `monitorEvery`. A task without an origin closes its room

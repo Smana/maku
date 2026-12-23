@@ -940,6 +940,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"ClassDemoted":             {ClassDemoted(tk, 10, 1), ClassChanged},
 		"RevertStalled":            {RevertStalled(tk, 13), ClassNeedsYou},
 		"MonitorVerdict":           {MonitorVerdict(tk, 12, "healthy", []string{"main CI: green"}, false, false), ClassChanged},
+		"RecoveredVerdict":         {RecoveredVerdict(tk, 12, "healthy", []string{"main CI: green"}, []string{"Flux"}, false), ClassChanged},
 		"FollowUpFound":            {FollowUpFound(tk, 12, 14, false), ClassChanged},
 		"Ended":                    {Ended(tk, v1alpha1.PhaseDone, "merged"), ClassDone},
 		"EndedFor":                 {EndedFor(tk, v1alpha1.PhaseDone, "merged", "", false), ClassDone},

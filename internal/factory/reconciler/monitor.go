@@ -50,6 +50,10 @@ type monitorCache struct {
 	merged map[string]mergedRead
 	files  map[string]derivedFiles
 	blame  map[string]derivedBlame
+	// recovered is each merge read again for its missing verdict, by repository#number, and swept
+	// each repository's last such read (recover.go).
+	recovered map[string]recovery
+	swept     map[string]time.Time
 }
 
 // mergedRead is one MergedSince answer: from is where it starts, narrowed when the search
@@ -93,7 +97,7 @@ func (r *Reconciler) monitorDue(cfg *config.Config, t *v1alpha1.Task) bool {
 		return false
 	}
 	// Declaring a monitor never back-fills history: a merge whose window is already over, counted
-	// from GitHub's merge time, starts no watch.
+	// from GitHub's merge time, starts no watch. Recover reads those from GitHub instead.
 	return t.Status.Monitor != nil || r.Now().Sub(ref.MergedAt.Time) <= cl.Monitor.FollowUpWindow.Duration+searchLag
 }
 
@@ -610,7 +614,7 @@ func (r *Reconciler) blameAt(ctx context.Context, t *v1alpha1.Task, sha, path st
 // cannot say (no blame, an omitted patch, a truncated search) is never "no follow-up": it sets
 // FollowUpsUnread, which keeps the watch from ending healthy.
 func (r *Reconciler) followUps(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, cl config.Class) {
-	ref, m := t.Status.PullRequest, t.Status.Monitor
+	m := t.Status.Monitor
 	// L6, search lag: every read starts before the merge, so a pull request the index was slow to
 	// show is found by the next one.
 	// The final pass reads fresh: the cache's 10 minutes would otherwise hide the window's last.
@@ -620,6 +624,13 @@ func (r *Reconciler) followUps(ctx context.Context, cfg *config.Config, t *v1alp
 		m.FollowUpsUnread = true
 		return
 	}
+	r.followUpsIn(ctx, cfg, t, cl, merged, complete)
+}
+
+// followUpsIn is followUps over the merged pull requests already read; complete is false when some
+// of the window's are missing from them.
+func (r *Reconciler) followUpsIn(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, cl config.Class, merged []forge.MergedPull, complete bool) {
+	ref, m := t.Status.PullRequest, t.Status.Monitor
 	unread := !complete
 	end := m.Since.Add(cl.Monitor.FollowUpWindow.Duration)
 	var mine map[string]bool // m's paths, read once, lazily

@@ -873,7 +873,15 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				return err
 			}
 		}
-		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally, OnPromotionETA: m.PolicyPromotionETA}
+		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally, OnPromotionETA: m.PolicyPromotionETA,
+			OnSilent: func(ctx context.Context, repository, class string, merges []evidence.SilentMerge) {
+				if stopped(ctx) {
+					return
+				}
+				if err := rec.Recover(ctx, repository, class, merges); err != nil {
+					log.Warn("monitor verdict not recovered", "repository", repository, "class", class, "err", err)
+				}
+			}}
 		apiSrv.Editor = policyEditor{Service: &policyview.Service{Cfg: live, Reports: ev, Namespace: ns, Comments: func(repo string) (policyview.CommentReader, bool) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {

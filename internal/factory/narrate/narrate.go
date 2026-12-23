@@ -87,7 +87,9 @@ func Marker(scope, key string) string {
 }
 
 // PostOnce posts e on issue or PR number unless one of its recent comments (the forge's last 50)
-// by the factory already carries e's marker.
+// by the factory already carries e's marker. A merge has one monitor verdict: for one, any comment
+// with a verdict on that merge counts, whatever its scope and value, so a live watch and a recovery
+// never both post.
 func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Event) error {
 	if n.Login == "" {
 		return errors.New("narrate: the factory's login is required to trust a marker")
@@ -97,8 +99,13 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 	if err != nil {
 		return fmt.Errorf("narrate: %w", err)
 	}
+	find := marker
+	// The control issue's copy has "monitor-<n> control verdict=" and keeps the exact match.
+	if merge, _, ok := strings.Cut(e.Key, " verdict="); ok && strings.HasPrefix(merge, "monitor-") && !strings.Contains(merge, " ") {
+		find = "event=" + merge + " verdict="
+	}
 	for _, c := range cs {
-		if strings.EqualFold(c.Author, n.Login) && strings.Contains(c.Body, marker) {
+		if strings.EqualFold(c.Author, n.Login) && strings.Contains(c.Body, find) {
 			return nil
 		}
 	}
@@ -1048,6 +1055,18 @@ func MonitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, contr
 		}
 	}
 	return Event{Key: key, Class: ClassChanged, Body: body}
+}
+
+// RecoveredVerdict is MonitorVerdict for a merge whose watch never finished: read from GitHub after
+// its window, with what GitHub cannot show named. Its key is a verdict's, so the evidence reads it.
+func RecoveredVerdict(t *v1alpha1.Task, n int, verdict string, why, unseen []string, demotes bool) Event {
+	note := "recovered from GitHub after the window"
+	if len(unseen) > 0 {
+		note += "; not seen: " + strings.Join(unseen, ", ")
+	}
+	e := MonitorVerdict(t, n, verdict, append(slices.Clone(why), note), false, demotes)
+	e.Key += " recovered"
+	return e
 }
 
 // FollowUpMarker is the hidden line that lets the factory find the follow-up issue it filed for
