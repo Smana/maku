@@ -112,15 +112,23 @@ Everything else refuses: any other field, any object added or removed, any sourc
 
 - A file that is not YAML by its name, a YAML document without `kind` and a symbolic link (by its target) are compared whole, and listed as `file/File/-/<path>`: the path only, never the content.
 - A changed file the render does not hold, such as one outside the rendered directories, is unseen.
-- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen. That includes one whose deployed values may not be the ones in its file: it is encrypted with SOPS, its spec or its repository's URL holds `${`, something in a Kustomize or Flux Kustomization under the rendered directories may change it, or a namesake that is not understood may be the same release.
-- For a Kustomization, this is an allow-list compared without regard to case: the keys known to leave a spec alone, and patches whose target or body names something else. Every other key, `images` and `postBuild` among them, leaves every release out. `images` is not harmless: Kustomize rewrites every `containers[]` of a spec, chart values included.
-- A mapping with one key twice fails the job.
+- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen. That includes one whose deployed values may not be the ones in its file: it is encrypted with SOPS, its spec or its repository's URL holds `${`, two repositories of the name it uses have different URLs in any two namespaces, or a namesake that is not understood may be the same release.
+- One key outside a short allow-list, in any Kustomize or Flux Kustomization under the rendered directories, leaves **every** release out. Keys are compared as spelled: another case is outside the list. `images`, `postBuild`, `namePrefix` and `nameSuffix` are outside it too. `images` rewrites every `containers[]` of a spec, chart values included. A linked Kustomization, a `.json` file that is not YAML and a list other than a v1 `List` count as outside the list.
+- A patch is on the list only when its target names a kind, as a plain word, other than `HelmRelease`, `HelmRepository` and `Kustomization`. The last one because a patched Flux Kustomization may itself patch releases. The body of a patch is never read: three reviews each found a spelling that Kustomize applies and the example did not understand.
+- A `components` entry is on the list only when it is found under the rendered directories.
+- A file named `kustomization.yaml`, `kustomization.yml` or `Kustomization` is Kustomize's, whatever its `apiVersion` says.
+- A mapping with one key twice fails the job, in a `.yaml`, `.yml`, `.json` or `Kustomization` file and in a chart's output.
+
+So a repository whose Kustomize or Flux files use anything outside the list gets no passing proof for its chart updates from the example. Any other renderer can feed `rendered_proof.py`.
 
 **Not seen, and not refused:**
 
 - Objects a chart creates only at install: the chart is rendered as an upgrade, which is what Flux does with a version update.
-- Objects a chart creates only for an API missing from the `API_VERSIONS` setting, or for another Kubernetes version than helm's own, or from what its `lookup` finds in the cluster.
-- Patches and substitutions declared outside the rendered directories, such as in a Flux `Kustomization` elsewhere in the repository.
+- What a chart takes from the cluster: an API missing from the `API_VERSIONS` setting, another Kubernetes version than helm's own, what its `lookup` finds, the values that `upgrade.preserveValues` keeps.
+- What a version range picks after the job ran.
+- A chart that creates something only in a given namespace, when Kustomize or Flux sets that namespace. `namespace` and `targetNamespace` stay on the list: refusing them would refuse almost every repository.
+- What is outside the rendered directories, or in a file not named `*.yaml`, `*.yml`, `*.json` or `Kustomization`: a Kustomization that changes a release, and a `HelmRepository` of the same name in the namespace that Kustomize or Flux sets.
+- A change made to a release in the cluster, by the Flux Operator or an admission webhook.
 
 **Sensitive kinds** ([CS5](2026-11-26-merge-policy-correctness-signals-design.md), approved, not built) says that any change to a `ClusterRole` refuses. Under `versions`, a changed version label on a `ClusterRole` passes and any other change to it refuses. When CS5 is built, its rule on rendered output applies to what `versions` does not allow, or it would refuse almost every chart update for a label.
 
@@ -171,7 +179,7 @@ One difference matters: that comment job is **best effort** and passes when a re
 | A chart generates random values at each render (certificates, checksums, dates) | A chart whose inputs did not change is rendered **once**, for both sides, so its random values cannot differ. Found while prototyping: without this, every update of cloud-native-ref would refuse, because of certificates in charts the update does not touch. An update **of** such a chart always waits for a person |
 | A `caBundle`, a `checksum/` annotation or a render timestamp (amended 2026-12-23) | Blanked only where it is generated: the bundle of a webhook configuration, an `APIService` or a CRD's conversion webhook; the annotation under `metadata.annotations`; the timestamp in `metadata.name`. The same text anywhere else is a change |
 | Something the example cannot compare (amended 2026-12-23) | Listed, as above, and the job stays green |
-| A `.yaml` file that is not YAML or has a key twice (amended 2026-12-23), or malformed metadata | The job is red: `proof_red` |
+| A `.yaml` file or a chart's output that is not YAML, a key twice in one of them or in a `.json` file (amended 2026-12-23), or malformed metadata | The job is red: `proof_red` |
 | The chart cannot be fetched | The job is red: `proof_red` |
 | The pull request is updated after the proof ran | The proof names another commit: `proof_unreadable` until the new run reports |
 | The job is re-run | The newest unexpired artifact of the run counts, as for the detector |
