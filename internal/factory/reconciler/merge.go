@@ -1802,7 +1802,7 @@ func (r *Reconciler) paused(ctx context.Context, cfg *config.Config, rc *config.
 	if err != nil {
 		return false, err
 	}
-	native, err := r.nativeReverts(ctx, rc)
+	native, err := r.nativeReverts(ctx, rc, gh)
 	if err != nil {
 		return false, err
 	}

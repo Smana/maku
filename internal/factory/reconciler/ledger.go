@@ -335,15 +335,16 @@ func (r *Reconciler) unlabelled(ctx context.Context, rc *config.Repository, m *M
 // nativeReverts are the pull requests a merged revert took back, whoever opened it: GitHub's Revert
 // button puts no factory label on it, so it is found as the evidence finds it, by its body. A drill
 // is excluded on the word of a maintainer or the merger only, as the factory's own is, and a body edited
-// after the merge by anybody else reads as it was merged (evidence.SettleReverts).
-func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (map[int]bool, error) {
+// after the merge by anybody else reads as it was merged (evidence.SettleReverts). merges is the ledger,
+// which says how far back a revert counts.
+func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository, merges map[string][]Merge) (map[int]bool, error) {
 	r.ledger.mu.Lock()
 	if rl := r.ledger.byRepo[rc.Name]; rl != nil && !rl.readAt.IsZero() && r.Now().Sub(rl.readAt) < nativeRevertsEvery {
 		defer r.ledger.mu.Unlock()
 		return rl.native, nil
 	}
 	r.ledger.mu.Unlock()
-	rs, err := r.gh(ctx).MergedReverts(ctx)
+	rs, err := r.gh(ctx).MergedReverts(ctx, revertsSince(r.Now(), merges, rc.Merge.Breaker.Window))
 	if errors.Is(err, forge.ErrRecordsTruncated) || errors.Is(err, forge.ErrLabelsTruncated) {
 		return nil, fmt.Errorf("%w: %w", errLedgerTruncated, err)
 	}
@@ -373,6 +374,18 @@ func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (
 		rl.native, rl.readAt = native, r.Now()
 	}
 	return native, nil
+}
+
+// revertsSince is how far back the breaker looks for a revert: the evidence's look-back, or the oldest merge
+// that a class's window still holds. A revert merges after what it takes back.
+func revertsSince(now time.Time, merges map[string][]Merge, window int) time.Time {
+	since := now.Add(-evidence.Lookback)
+	for _, ms := range merges { // each newest first
+		if n := min(len(ms), window); n > 0 && ms[n-1].At.Before(since) {
+			since = ms[n-1].At
+		}
+	}
+	return since
 }
 
 // wholeHistory reads who added each label rv carries, past what its search read, so that an outsider's

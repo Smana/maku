@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/shurcooL/githubv4"
 
@@ -296,10 +297,10 @@ func (g *GitHub) RevertRecords(ctx context.Context) ([]evidence.Revert, error) {
 	return g.reverts(ctx, "is:pr")
 }
 
-// MergedReverts are the merged ones, which the breaker counts. RevertRecords'
+// MergedReverts are the ones merged on since's day or later, which the breaker counts. RevertRecords'
 // bound covers open and closed ones too, and anyone can add those.
-func (g *GitHub) MergedReverts(ctx context.Context) ([]evidence.Revert, error) {
-	return g.reverts(ctx, "is:pr is:merged")
+func (g *GitHub) MergedReverts(ctx context.Context, since time.Time) ([]evidence.Revert, error) {
+	return g.reverts(ctx, "is:pr is:merged merged:>="+since.UTC().Format(time.DateOnly))
 }
 
 // searchAdvanced is the only search that knows OR. githubv4 has no constant for it yet.

@@ -109,13 +109,13 @@ func TestMergedReverts(t *testing.T) {
 			`{"number":30,"state":"MERGED","body":"Reverts Smana/demo#21","mergedAt":"2026-10-02T00:00:00Z","lastEditedAt":"2026-10-03T00:00:00Z","editor":{"__typename":"Bot","login":"ogenki-agent-merger"}},` +
 			`{"number":31,"state":"MERGED","body":"Reverts Smana/demo#22","mergedAt":"2026-10-02T00:00:00Z","lastEditedAt":null,"editor":null}]}}}`
 	}
-	rs, err := r.g.MergedReverts(t.Context())
+	rs, err := r.g.MergedReverts(t.Context(), time.Date(2026, 4, 5, 23, 0, 0, 0, time.UTC))
 	if err != nil || len(rs) != 2 {
 		t.Fatalf("%+v %v", rs, err)
 	}
 	// Anyone can change a title or a text after the merge. Nobody can change the branch, which GitHub's
 	// Revert button names, so any one of the three finds it.
-	if want := `repo:Smana/demo is:pr is:merged ((Revert in:title) OR head:revert OR ("Reverts Smana/demo" in:body))`; query != want {
+	if want := `repo:Smana/demo is:pr is:merged merged:>=2026-04-05 ((Revert in:title) OR head:revert OR ("Reverts Smana/demo" in:body))`; query != want {
 		t.Fatalf("query %q, want %q", query, want)
 	}
 	if b := r.gh.graphqlBodies(); !strings.Contains(b[len(b)-1], `"ISSUE_ADVANCED"`) { // the only search that knows OR
