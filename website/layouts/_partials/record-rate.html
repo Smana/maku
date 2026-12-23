@@ -2,6 +2,6 @@
 percentage is shown (scripts/public-record.py leaves it null). */ -}}
 {{- $n := add .right .wrong -}}
 {{- if eq $n 0 -}}none yet
-{{- else if eq .worst nil -}}{{ .right }} of {{ $n }} · too few to say ({{ $n }} {{ cond (eq $n 1) "merge" "merges" }})
+{{- else if eq .worst nil -}}{{ .right }} of {{ $n }} · too few to say
 {{- else -}}{{ .right }} of {{ $n }} · at worst {{ lang.FormatNumber 0 (mul .worst 100) }}% wrong
 {{- end -}}

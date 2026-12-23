@@ -3,7 +3,7 @@ title: The public record
 linkTitle: Public record
 weight: 86
 diataxis: explanation
-description: "What Maku's agents wrote, what merged without a person, what was reverted and what it cost, collected each month from public GitHub data."
+description: "What Maku's agents wrote, how often its merge policies were right, and what it cost, collected each month from public GitHub data."
 ---
 
 {{< record "headline" >}}
@@ -18,17 +18,17 @@ The table answers three different questions. They are never added up.
 
 | Column | Question |
 |---|---|
-| People agreed | When a person decided, did they merge exactly what Maku would have merged? A person agrees by merging that exact commit, or by approving it before Maku or Renovate merges it. Changing it first, or reverting it afterwards, counts against |
-| Merged without a person, and stayed quiet | When nobody decided, because Maku merged alone or Renovate merged its own update that Maku had judged ready, did the main branch stay healthy, with no revert and no later fix? |
+| People agreed with Maku | When a person decided, did they merge exactly what Maku would have merged? A person agrees by merging that exact commit, or by approving it before Maku or Renovate merges it. Merging any later commit counts against, even when the update was only rebased, and so does reverting it afterwards. |
+| Merged without a person, and stayed quiet | When nobody decided, because Maku merged alone or Renovate merged its own update that Maku had judged ready, did the merge stay quiet: no failed check, no revert and no later fix? |
 | Known-bad changes refused | Does Maku's gate refuse changes we know are bad? [The set](https://github.com/Smana/maku/tree/main/internal/factory/reconciler/testdata/knownbad) is public, and runs on every change to Maku |
 
 {{< record "policies" >}}
 
-**At worst** is the highest error rate that these numbers still allow, with 95% confidence. Nine agreements out of nine sound perfect, yet the true rate could be as high as 28%. The figure falls as good merges add up. Under five merges the page gives no rate.
+**At worst** is the highest error rate that these numbers still allow, with 95% confidence. Nine agreements out of nine sound perfect, yet the true rate could be as high as 28%. The figure falls as good merges add up. Under five, the page gives the counts and no percentage.
 
-**Waiting for a verdict** means that Maku has not yet said what became of the merge, or could not tell. Such a merge is not counted as quiet, and is not part of the rate. A revert or a later fix counts against it at once.
+**Waiting for a verdict** means that Maku has not yet said what became of the merge, or could not tell. Such a merge is not counted as quiet, and is not part of the rate. A revert, or a later fix once merged, counts against it without waiting for the verdict.
 
-A verdict marked "recovered" on a pull request was read from GitHub after the fact, because no watch had given one. It covers the checks on the main branch and later fixes, not what only the cluster could see.
+A verdict marked "recovered" on a pull request was read from GitHub after the fact, because no watch had given one. It covers the checks on the main branch and later fixes, and the comment names each other signal that it could not read.
 
 **What this does not prove.** "Agreed" means a person merged or approved that exact commit. It does not prove they read it, and Maku's own verdict was visible to them. A mistake that nobody noticed is not counted.
 
@@ -54,7 +54,7 @@ So of the 39, the table showed on that day 21 merged as judged, 1 changed first 
 
 The page also counted one merge as made without a person, though a maintainer had approved that very commit. It is no longer counted there.
 
-**23 December 2026: merges were missing.** Before Maku kept a record of each decision, it wrote what it would have merged in a comment, and this page did not read those comments. Reading them adds two `deps-minor` merges to "changed first", where a maintainer merged a later commit than the one Maku had judged, and four `deps-patch` merges that Renovate made alone. The factory does not count these older comments toward a promotion.
+**23 December 2026: merges were missing.** Before Maku kept a record of each decision, it wrote what it would have merged in a comment, and this page did not read those comments. Reading them adds two `deps-minor` decisions that count against agreement, so that row reads 3 of 5 instead of 3 of 3. In both, a maintainer merged a later commit than the one Maku had judged: Renovate had rebased the update, and its changes were the same. It also adds four `deps-patch` merges that Renovate made alone. The factory does not count a decision found only in such a comment toward a promotion.
 
 **December 2026.** Under a recent version of GitHub's command line, the script that maintainers read before a promotion counted none of Maku's decisions: the factory's name comes back in a form it did not expect. It now counts them. The table above is collected separately and was not affected.
 
