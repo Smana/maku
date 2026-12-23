@@ -65,6 +65,9 @@ var repoCheckFixes = map[string]string{
 	"checks_missing":          "write .github/agent-checks.yaml: docs/make-a-repository-ready.md says how, and examples/agent-ready/ has one per stack.",
 	"toolchain_missing":       "pin the checks' tools in mise.toml: the sandbox installs them from it.",
 	"agents_missing":          "add AGENTS.md: how to build, test and lint this repository, in a few lines.",
+	"branch_not_main":         "rename the default branch to main (GitHub redirects the old name), or merge this repository's pull requests by hand.",
+	"checks_not_actions":      "require a check that a GitHub Actions workflow posts, or merge this repository's pull requests by hand.",
+	"merge_target_unread":     "run gh auth login with an account that can read the repository's checks, then run again.",
 	"readiness_unread":        "run gh auth login with an account that can read the repository, then run again.",
 
 	"private_code_unacknowledged": "set spec.privateCode.acknowledged: true on the Repository once its owner agrees its code goes to the model provider (maku repo add --acknowledge-private-code).",
@@ -121,7 +124,7 @@ func (r Maku) repoCheck(ctx context.Context, args []string) error {
 	if capLine, ok := capabilitiesLine(fenceName, fenceRaw); ok {
 		lines = append(lines, capLine)
 	}
-	lines = append(lines, r.readinessLine(ctx, repo), line)
+	lines = append(lines, r.readinessLine(ctx, repo), r.mergeTargetLine(ctx, repo, repoObj), line)
 	lines = append(lines, factoryLines(ctx, c, *ns, repo)...)
 
 	failed := false

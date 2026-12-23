@@ -30,6 +30,7 @@ var (
 type fakeGH struct {
 	repo, rules, protection, fence, newFence ghReply
 	checks, mise, agents                     ghReply // the readiness files: present unless set
+	runs, statuses                           ghReply // what CI posted on main's head: ci from GitHub Actions unless set
 	calls                                    *[]string
 }
 
@@ -50,6 +51,10 @@ func (f fakeGH) api(_ context.Context, path string) (int, []byte, error) {
 		return or(f.rules, ghReply{200, `[]`})
 	case "repos/acme/my-service/branches/main/protection/required_status_checks":
 		return or(f.protection, notProtected)
+	case "repos/acme/my-service/commits/main/check-runs?per_page=100":
+		return or(f.runs, ghReply{200, `{"check_runs":[{"name":"ci","app":{"slug":"github-actions"}}]}`})
+	case "repos/acme/my-service/commits/main/status?per_page=100":
+		return or(f.statuses, ghReply{200, `{"statuses":[]}`})
 	case "repos/acme/my-service/contents/.github/agent-factory.yaml?ref=main":
 		return or(f.fence, ghReply{200, `{"encoding":"base64","content":"ZmFjdG9yeTogYWdlbnQtZmFjdG9yeQo="}`})
 	case "repos/acme/my-service/contents/.github/maku.yaml?ref=main":
@@ -127,6 +132,48 @@ func TestRepoAddUnreadableChecksFails(t *testing.T) {
 		err := runRepoAdd(t, gh, "acme/my-service", "--out", dir)
 		if err == nil || !strings.Contains(err.Error(), "cannot read the required checks of acme/my-service: pass --check") {
 			t.Errorf("%s: got %v", name, err)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) > 0 {
+			t.Errorf("%s: wrote %d files", name, len(entries))
+		}
+	}
+}
+
+// circleRuns and circleStatus are ci posted by CircleCI, as a check run and as a commit status.
+var (
+	circleRuns   = ghReply{200, `{"check_runs":[{"name":"ci","app":{"slug":"circleci-checks"}}]}`}
+	circleStatus = ghReply{200, `{"statuses":[{"context":"ci"}]}`}
+	noRuns       = ghReply{200, `{"check_runs":[]}`}
+)
+
+// Maku merges into main only, on checks GitHub Actions posted: repo add refuses the rest by name,
+// before it writes a file. A check nothing on main's head shows is not refused: it may run on pull
+// requests only.
+func TestRepoAddRefusesWhatMakuCannotMerge(t *testing.T) {
+	const branch = "acme/my-service: its default branch is master: Maku merges into main only"
+	const foreign = "acme/my-service: ci is not posted by GitHub Actions: Maku merges on GitHub Actions checks only"
+	for name, c := range map[string]struct {
+		gh   fakeGH
+		want string // "" accepts
+	}{
+		"a master branch":              {fakeGH{repo: ghReply{200, `{"default_branch":"master","visibility":"public"}`}}, branch},
+		"a check run of another App":   {fakeGH{runs: circleRuns}, foreign},
+		"a commit status":              {fakeGH{runs: noRuns, statuses: circleStatus}, foreign},
+		"GitHub Actions":               {fakeGH{}, ""},
+		"both post the same name":      {fakeGH{statuses: circleStatus}, ""},
+		"a check main's head lacks":    {fakeGH{runs: noRuns}, ""},
+		"main's checks are unreadable": {fakeGH{runs: forbidden}, ""},
+	} {
+		dir := t.TempDir()
+		err := runRepoAdd(t, c.gh, "acme/my-service", "--out", dir, "--check", "ci")
+		if c.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
 		}
 		if entries, _ := os.ReadDir(dir); len(entries) > 0 {
 			t.Errorf("%s: wrote %d files", name, len(entries))
