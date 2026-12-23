@@ -252,7 +252,7 @@ func TestTheDecisionCommentCarriesItsRecord(t *testing.T) {
 			g := declaredRig(t)
 			g.f.SetDiffError(forge.ErrDiffTooLarge)
 			return g
-		}, "\n\n<!-- agent-factory-decision head=abc class=dead-links decision=human:patch_too_large files=-/3 lines=-/20 ", ""},
+		}, "\n\n<!-- agent-factory-decision head=abc class=- decision=human:patch_too_large files=-/0 lines=-/0 ", ""},
 		{"armed", func(t *testing.T) *rig {
 			g := greenRig(t)
 			classes(g, config.Class{Live: true})

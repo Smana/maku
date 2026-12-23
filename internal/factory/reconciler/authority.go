@@ -109,13 +109,3 @@ func noAuthority(in ArmInputs, p gatePolicy) ArmDecision {
 	d.Rows = rows
 	return withIntegrationHold(in.Integration, d)
 }
-
-// readsDiff is whether deciding the task's class reads the diff: the central class's, or every
-// variant and the approval subset of the repository's.
-func (p gatePolicy) readsDiff(rc *config.Repository, class string) bool {
-	if !p.on {
-		return rc.Classes[class].ReadsDiff(class) || len(rc.Classes[class].RequiresApproval) > 0
-	}
-	r, ok := p.snap.Classes[class]
-	return ok && readsDiff(r, class)
-}

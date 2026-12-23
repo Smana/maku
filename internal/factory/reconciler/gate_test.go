@@ -113,7 +113,7 @@ func TestADecisionParsesItsDiffOnce(t *testing.T) {
 }
 
 // The conditions on the diff hold until it is read: the first pass of awaitingCI decides
-// without it, and only a decision that would arm or shadow reads it.
+// without it, and the caller reads it once a policy is judged.
 func TestDiffConditionsWaitForTheDiff(t *testing.T) {
 	in := gateInputs()
 	in.Stats, in.DiffRead = []forge.FileStat{{Path: "README.md", Status: "added", Additions: 99}}, false

@@ -212,7 +212,8 @@ arms nothing, so a blocker that only decides whether to arm has nothing to block
 is the one breaker input that still stops a shadow record: an unread ledger decides nothing.
 
 A condition on the diff (row 8's file conditions and shape) is decided on GitHub's own file list,
-read only when every other row would merge or post a shadow decision. Two rules are stricter than
+read once the rows before the policies' own hold, so no policy decides on a diff the gate has not
+read. While a task waits on a check, its head's diff is kept in memory, not read on every pass. Two rules are stricter than
 policy-bot's own matching. `allowedFiles` patterns must start with `^` and end with `$`
 (the config refuses others) and are matched against the whole path, as `^(?:pattern)$`;
 `protectedFiles` patterns are unanchored, so one matches anywhere in a path. A `holdoutChecks`

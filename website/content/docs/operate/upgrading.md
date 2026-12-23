@@ -220,6 +220,10 @@ version its promotion took live.
 - **`requiresApproval` always holds.** A live policy that is paused, at its cap, or lacks a reviewer's
   verdict or a required stage now still sends the paths it guards to a maintainer (`approval_required`).
   Before, another live policy could merge them.
+- **Every policy is judged on the diff.** A live policy that is paused or at its cap no longer holds a pull
+  request whose files it does not admit: another policy merges it, or the record says
+  `no_policy_matched`, and merging that pull request no longer counts for the paused policy's breaker.
+  Shadow records written before this release without their diff (`files=-`) were never read against it.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 

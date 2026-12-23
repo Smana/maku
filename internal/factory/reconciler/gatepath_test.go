@@ -116,7 +116,7 @@ func TestAGatePathIsSaidBeforeAnyApprovalIsAskedFor(t *testing.T) {
 	rc := &g.r.Cfg.Current().Repositories[0]
 	rc.Merge.ApproveToMerge, rc.Merge.PolicyBot, rc.Merge.GateStatus = true, &off, new(true)
 	rc.Classes = map[string]config.Class{"docs-links": {}, "workflows": {Shadow: true, ProtectedFiles: []string{`^\.github/`}}}
-	g.f.SetPullFiles(12, forge.FilePatch{Path: ".github/workflows/ci.yaml", Status: "modified"})
+	g.changes(".github/workflows/ci.yaml", "on: push\n", "on: [push]\n")
 	g.f.SetChecks(12, green("SUCCESS"))
 	tk := g.reconcile(t, "3buqdlot", 1)
 	if tk.Status.Phase != v1alpha1.PhaseAwaitingHuman || tk.Status.Reason != "gate_path" {

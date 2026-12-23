@@ -252,14 +252,14 @@ The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.g
 | Candidates | Every policy the repository evaluates in `live` or `shadow`, the catalog's included, except adopted ones and those with an `oracle`. A task with findings (a schedule's probe) or an adopted pull request is decided on its one class instead |
 | A policy holds | Every condition it declares holds on the diff. A policy with no `diffShape` and no `oracle` also needs a reviewer's approve: without a reviewer in the workflow it refuses `reviewer_verdict_missing` (MR12). So does a `links-only` policy when a link moves to another page of an external host: see [which link moves need a reviewer](#link-moves) |
 | Strictest | A `diffShape` first; then the lower `maxModifiedLines`; then the lower `maxPatchFiles` (0, no cap, sorts last in both); then the name |
-| No fall-through | When the strictest live policy that holds is paused or at its `maxPerDay`, a human merges: a looser policy never takes over |
+| No fall-through | When the strictest live policy that holds is paused or at its `maxPerDay`, a human merges: a looser policy never takes over. A policy whose conditions refuse the diff does not hold, paused or not |
 | Shadow | Each shadow policy that holds records its own `shadow_would_arm` line, whether or not a live policy merged |
 | Pending | A pending holdout waits only when its policy would decide: stricter than every policy of its tier that holds |
 | No match | `no_policy_matched`; the record's `considered=` names each policy's refusal |
 
 | Rule | Detail |
 |---|---|
-| The diff | Conditions on the diff hold until it is read: the first pass decides without it, and only a decision that would arm or shadow reads it and decides again |
+| The diff | No policy decides on a diff the gate has not read. Once the rows before the policies hold, the diff is read, then every candidate is judged on it, a paused, capped or waiting one included. A diff that cannot be read whole (`patch_too_large`, `diff_unreadable`) names no policy |
 | The approval subset | Applies to a policy's own arm or shadow, never to a maintainer's approval, which is already a human's. It is decided as soon as the policy's conditions hold, before its reviewer's verdict, its required stages, its breaker and its caps: a live policy that could not merge anyway still sends the paths it guards to a maintainer, and no other policy merges them |
 | Deny | `protectedFiles` is the second condition checked, after `allowedFiles`: a file both outside the allow list and protected reports `file_not_allowed`. Either way a human merges |
 | Built-in shape | `docs-links` is held to `diffShape: links-only` when it declares none, and may declare no other. `links-only` reads `.md` files only; any other changed path, `.mdx` included, refuses `class_mismatch` even when `allowedFiles` admits it |

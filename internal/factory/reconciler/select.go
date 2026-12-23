@@ -136,11 +136,13 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	}
 	var live, shadow, liveWait, shadowWait, liveGuards []held
 	var considered []string
-	for _, name := range candidates(classes, in.Task) {
+	names := candidates(classes, in.Task)
+	for _, name := range names {
 		cl := withShape(classes[name], name)
 		r := recordOf(in, cl)
 		r.Evidence = "ok"
 		d, holds := judge(in, cfg, rc, name, cl, approvals[name], r)
+		d.Judged = true
 		h := held{Name: name, Class: cl, Rows: d.Rows, Reason: d.Reason, D: d}
 		guard := cl.Live && d.Verdict == "human" && slices.Contains([]string{"file_protected", reasonApprovalRequired, "holdout_red"}, d.Reason)
 		switch {
@@ -187,7 +189,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	case len(shadow) > 0:
 		d, shadow = shadow[0].D, shadow[1:]
 	default:
-		d = ArmDecision{Verdict: "human", Reason: reasonNoPolicy, Rows: rows}
+		d = ArmDecision{Verdict: "human", Reason: reasonNoPolicy, Judged: len(names) > 0, Rows: rows}
 	}
 	d.Rows.Considered = strings.Join(considered, ",")
 	for _, h := range shadow {

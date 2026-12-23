@@ -134,6 +134,9 @@ type ArmDecision struct {
 	ReuseRule, ReuseOutcome string
 	// Paused and Capped say what a shadow decision would have met as a live one (AM4).
 	Paused, Capped bool
+	// Judged is whether a policy's own rows were read. On an unread diff such a decision is
+	// provisional, whatever its verdict: the caller reads the diff and decides again (MS3).
+	Judged bool
 	// Rows are what the decision read, row by row (AM8): its record, on every decision.
 	Rows decision.Rows
 	// Shadows are the shadow policies that held beside the one that decided (MR1): each records
@@ -282,6 +285,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 		return human("upkeep_path", class) // no agent pull request changes a routine prompt or bound skill
 	}
 	d, _ := judge(in, cfg, rc, class, cl, approval, rows)
+	d.Judged = true
 	return withIntegrationHold(in.Integration, d)
 }
 
@@ -460,6 +464,17 @@ func byHandUpFront(d ArmDecision, in ArmInputs, rc *config.Repository, extra []s
 		return probe
 	}
 	return d
+}
+
+// undecided is the hand-off of a diff that could not be read whole. A task decided on its one class
+// keeps it; where the diff picks the policy, none is named, since none was judged on it (MS3).
+func undecided(in ArmInputs, d ArmDecision, reason string, byDiff bool) ArmDecision {
+	if byDiff && d.Matched != "review" {
+		rows := recordOf(in, config.Class{})
+		rows.Evidence, rows.Policy = d.Rows.Evidence, d.Rows.Policy
+		return ArmDecision{Verdict: "human", Reason: reason, Rows: rows}
+	}
+	return ArmDecision{Verdict: "human", Reason: reason, Matched: d.Matched, Rows: d.Rows}
 }
 
 // recordOf is the record's start (AM8), known before any row is read: the class's caps, the

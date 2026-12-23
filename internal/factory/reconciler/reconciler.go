@@ -328,6 +328,7 @@ type Reconciler struct {
 	held          heldScans
 	lessonScans   lessonScans
 	prEvidence    prEvidenceCache
+	diffs         diffCache // the diffs of the heads whose tasks wait on a check
 	recallTimeout time.Duration
 }
 

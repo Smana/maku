@@ -188,17 +188,31 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	d := decideUnder(in, policy)
 	evaluated := d // the evaluator's own decision, before the rows read after it, for dual evaluation
-	// Every arm reads the diff, whatever the class declares: no head that touches .agents/skills/
-	// merges on any path (D22), a maintainer's approval with policy-bot on and a class with no
-	// condition on its diff (the unbounded revert class MR6 exempts) included. On an approval the
-	// diff decides the paths no approval covers only (skill, upkeep, and without policy-bot a gate
-	// path: S9, D11); the approval itself is never re-judged on it (AM1).
-	if d.Verdict == "arm" || d.Verdict == "shadow" && (byDiff || policy.readsDiff(r.repo(cfg, t), t.Spec.PredictedClass) ||
-		cfg.SteeringOn() || upkeepPathProtected(r.repo(cfg, t))) {
-		// The diff is read late (steering on: always, to refuse a changed note): only a decision that
-		// would arm, or shadow a class with a condition on its diff, pays its 2N+1 API calls. The
-		// first pass held those conditions vacuously; this second pass decides on the real diff.
+	decideOn := func(diff forge.Diff) {
+		in.setDiff(diff)
+		if r.grantsOn(cfg) && needsGrantsUnder(in, cfg, policy) {
+			// Stages 4 and 5, and B13 under central authority: the grants of the deciding
+			// class(es) are read here, immediately before the decision, under their resolved hashes.
+			r.readGrantsUnder(ctx, cfg, t, &in, policy)
+		}
+		d = decideUnder(in, policy)
+		evaluated = d
+	}
+	// The diff is read late, once the rows no policy changes hold: it costs 2N+1 API calls. The first
+	// pass held the policies' conditions on it vacuously, so every decision one of them made, a pause,
+	// a cap or a wait included, is made again on the diff itself (MS3). Every arm reads it too, whatever
+	// the class declares: no head that touches .agents/skills/ merges on any path (D22), a maintainer's
+	// approval with policy-bot on included. On an approval the diff decides the paths no approval covers
+	// only (skill, upkeep, and without policy-bot a gate path: S9, D11); the approval itself is never
+	// re-judged on it (AM1).
+	readsDiff, headKey := d.Judged || d.Verdict == "arm", t.Spec.Repository+"@"+pr.HeadSHA
+	if diff, kept := r.diffs.get(headKey); readsDiff && kept {
+		decideOn(diff)
+		readsDiff = d.Verdict == "arm" // an arm decides on a diff read in its own pass, never on a kept one
+	}
+	if readsDiff {
 		diff, ferr := r.merger(ctx).Diff(ctx, "main", pr.HeadSHA)
+		whole := ferr == nil
 		if (errors.Is(ferr, forge.ErrDiffTooLarge) || errors.Is(ferr, forge.ErrNotAFile)) && d.Verdict == "arm" && d.Reason == "maintainer_approved" {
 			// Final review I1: an approval arms on the human's judgement of a diff too large to
 			// compare, or holding a file the contents API cannot inline (over 1 MB, a symlink, a
@@ -210,29 +224,28 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		switch {
 		case errors.Is(ferr, forge.ErrDiffTooLarge):
 			// A compare at GitHub's 300-file cap may hide files: hand it off, as the gate does.
-			d = ArmDecision{Verdict: "human", Reason: "patch_too_large", Matched: d.Matched, Rows: d.Rows}
+			d = undecided(in, d, "patch_too_large", byDiff)
 		case errors.Is(ferr, forge.ErrNotAFile):
-			d = ArmDecision{Verdict: "human", Reason: "diff_unreadable", Matched: d.Matched, Rows: d.Rows}
+			d = undecided(in, d, "diff_unreadable", byDiff)
 		case ferr != nil:
 			return ferr
 		default:
-			in.setDiff(diff)
-			if r.grantsOn(cfg) && needsGrantsUnder(in, cfg, policy) {
-				// Stages 4 and 5, and B13 under central authority: the grants of the deciding
-				// class(es) are read here, immediately before the decision, under their resolved hashes.
-				r.readGrantsUnder(ctx, cfg, t, &in, policy)
+			decideOn(diff)
+			if whole && d.Verdict == "wait" {
+				r.diffs.put(headKey, diff) // the next pass asks again in seconds
 			}
-			d = decideUnder(in, policy)
-			evaluated = d
 		}
 	}
 	// D18: before asking for an approval, the paths no approval covers decide; the list of the
 	// pull request's files is enough (renames' old paths included). Unreadable, the approval-time
 	// check still holds.
-	if d.Verdict == "human" && !in.DiffRead && r.approvalReturns(cfg, t, d.Reason) {
-		if files, ferr := r.listedFiles(ctx, pr.Number); ferr == nil {
-			probe := in
-			probe.Stats, probe.DiffRead = files, true
+	if d.Verdict == "human" && r.approvalReturns(cfg, t, d.Reason) {
+		probe, ferr := in, error(nil)
+		if !in.DiffRead {
+			probe.Stats, ferr = r.listedFiles(ctx, pr.Number)
+			probe.DiffRead = true
+		}
+		if ferr == nil {
 			d = byHandUpFront(d, probe, r.repo(cfg, t), gateOf(r.repo(cfg, t), t.Spec.PredictedClass).ProtectedFiles)
 		} else {
 			r.log().Warn("pull request files unreadable: the by-hand paths are read at approval", "task.id", t.Name, "pr", pr.Number, "err", ferr)
