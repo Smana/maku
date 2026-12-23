@@ -337,7 +337,7 @@ func recordHas(c, tail string) bool {
 }
 
 // AM8: the comment a decision posts carries its record on a line of its own (R-m11), the would-arm,
-// the hand-off and the arm alike, and leaves the event's marker as the tally reads it. Counts of a
+// the hand-off and the arm alike, and leaves the event's marker as the evidence reads it. Counts of a
 // diff the decision did not read print "-" (R-m7); a diff read keeps them, steering_path's included.
 func TestTheDecisionCommentCarriesItsRecord(t *testing.T) {
 	greenRig := func(t *testing.T) *rig {

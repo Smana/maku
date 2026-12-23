@@ -168,7 +168,7 @@ func TestTheAdoptedLifecycle(t *testing.T) {
 	})
 }
 
-// R46: a shadow decision on an adopted PR posts the marker the tally reads, and no verdict claim.
+// R46: a shadow decision on an adopted PR posts the marker the evidence reads, and no verdict claim.
 func TestWouldArmAdopted(t *testing.T) {
 	g := adoptRig(t)
 	if tk := g.reconcile(t, adoptTask, 1); tk.Status.Reason != "shadow_would_arm" {

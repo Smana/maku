@@ -108,7 +108,7 @@ func TestPausedIgnoresAnUndecidedAdoptedMerge(t *testing.T) {
 
 // R35 amended: an adopted merge is watched only at a head the gate decided (shadow_would_arm or
 // arm). Renovate's automerge of a PR the gate refused, or never decided, is not labelled
-// factory/merged:<class>, so it feeds neither the breaker nor the tally.
+// factory/merged:<class>, so it feeds neither the breaker nor the evidence.
 func TestAnAdoptedMergeIsWatchedOnlyAtADecidedHead(t *testing.T) {
 	merge := func(g *rig) *v1alpha1.Task {
 		g.editPR(func(p *forge.PR) {
