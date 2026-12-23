@@ -771,7 +771,7 @@ func TestProfileChosen(t *testing.T) {
 }
 
 func TestProfileEscalated(t *testing.T) {
-	ev := ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2)
+	ev := ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2, 0, false, true)
 	for _, want := range []string{"from `standard` to `careful`", "a run that made no new commit", "New ceiling: $13.60", "`factory/stop`"} {
 		if !strings.Contains(ev.Body, want) {
 			t.Errorf("missing %q in:\n%s", want, ev.Body)
@@ -780,7 +780,7 @@ func TestProfileEscalated(t *testing.T) {
 	if ev.Key != "profile-escalated-2" {
 		t.Fatalf("key %q", ev.Key)
 	}
-	withSpent := ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2, 1_840_000)
+	withSpent := ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2, 1_840_000, false, true)
 	if !strings.Contains(withSpent.Body, "$1.84 spent so far") {
 		t.Errorf("missing spent so far in:\n%s", withSpent.Body)
 	}
@@ -789,13 +789,28 @@ func TestProfileEscalated(t *testing.T) {
 func TestAnOfferSaysWhyItDidNotStep(t *testing.T) {
 	for why, want := range map[string]string{
 		"pinned":    "a maintainer pinned its workflow",
-		"capped":    "its budget is capped below $13.60",
 		"ask":       "this repository asks first",
 		"not_shown": "the plan you confirmed did not show the stepped-up cost",
 	} {
 		ev := StepUpOffered(task(), "standard", "careful", "budget-run", 13_600_000, why)
 		if ev.Key != "step-up-offered" || !strings.Contains(ev.Body, want) || !strings.Contains(ev.Body, "`/factory retry deeper`") {
 			t.Errorf("%s: got key=%q body:\n%s", why, ev.Key, ev.Body)
+		}
+	}
+}
+
+func TestAStepTheCapStoppedSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		limit, left  int64
+		byRepository bool
+		want         string
+	}{
+		{1_000_000, 100_000, true, "Maku did not step it up to `careful`: this repository's cap of $1.00 for a task leaves $0.10, less than one run."},
+		{13_600_000, 0, false, "the cap of $13.60 for a task leaves $0.00, less than one run."},
+		{13_600_000, -1, false, "the cap of $13.60 for a task leaves less than one run."},
+	} {
+		if e := StepUpCapped("standard", "careful", "stalled", tc.limit, tc.left, tc.byRepository); e.Class != ClassChanged || !strings.Contains(e.Body, tc.want) {
+			t.Errorf("got %+v, want %q", e, tc.want)
 		}
 	}
 }
@@ -944,7 +959,8 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"HarnessForModel":          {HarnessForModel("opencode", "openhands", "gemini-standard"), ClassChanged},
 		"ModelRefused":             {ModelRefused("gemini-standard", "model_public_only"), ClassChanged},
 		"TriageNote":               {TriageNote(0, "note"), ClassChanged},
-		"ProfileEscalated":         {ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2), ClassChanged},
+		"ProfileEscalated":         {ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2, 0, false, true), ClassChanged},
+		"StepUpCapped":             {StepUpCapped("standard", "careful", "stalled", 1_000_000, 100_000, true), ClassChanged},
 		"StepUpOffered":            {StepUpOffered(tk, "standard", "careful", "budget-run", 13_600_000, "pinned"), ClassNeedsYou},
 		"CoordinationIncident":     {CoordinationIncident("parent01", "child-a", 19), ClassChanged},
 		"RoleFindings":             {RoleFindings(tk, "security-reviewer", "r2", "comment", "no findings"), ClassChanged},

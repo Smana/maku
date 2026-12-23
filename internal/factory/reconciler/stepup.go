@@ -5,7 +5,6 @@ package reconciler
 import (
 	"context"
 	"encoding/json"
-	"slices"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
@@ -54,17 +53,10 @@ func alreadyStepped(p *v1alpha1.ProfileStatus) bool {
 	return p.StepUp != nil && (p.StepUp.Mode == "auto" || p.StepUp.Mode == "manual")
 }
 
-// targetCeilingMicroUSD is the task ceiling of stepping t up to workflow v, ignoring any per-task
+// targetCeilingMicroUSD is the task ceiling of stepping t up to workflow target on rc, ignoring any per-task
 // MaxMicroUSD cap so stepUp can compare the full target ceiling against the task's cap.
-func targetCeilingMicroUSD(cfg *config.Config, t *v1alpha1.Task, v config.HarnessProfile) int64 {
-	tier := t.Spec.Budget.Tier
-	if tier == "" {
-		tier = "standard"
-	}
-	if vt := v.EffectiveTier(); slices.Index(tiers, vt) > slices.Index(tiers, tier) {
-		tier = vt // a list-form workflow's budget: names its tier, not tier:
-	}
-	if usd := cfg.Tiers[tier].TaskUSD; usd > 0 {
+func targetCeilingMicroUSD(cfg *config.Config, rc *config.Repository, t *v1alpha1.Task, target string) int64 {
+	if usd := cfg.Tiers[cfg.TaskTier(rc, target, t.Spec.Budget.Tier)].TaskUSD; usd > 0 {
 		return int64(usd * 1e6)
 	}
 	return t.Spec.Budget.TaskMicroUSD
@@ -74,8 +66,8 @@ func targetCeilingMicroUSD(cfg *config.Config, t *v1alpha1.Task, v config.Harnes
 // for reason, instead of escalating it (WR4). When auto step-up is held back (a run of a role the
 // reason does not step, a workflow-evaluation arm, pinned workflow, capped below target ceiling,
 // repository stepUp: ask, or a confirmed plan that did not show the stepped-up figure), it records
-// StepUp{Mode: "offered"} and lets the task escalate with the offer and its reason. Only a
-// repository's stepUp: off escalates without one.
+// StepUp{Mode: "offered"} and lets the task escalate with the offer and its reason. Two cases escalate
+// without one: a repository's stepUp: off, and a deeper workflow whose cap leaves less than one run.
 func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) (bool, error) {
 	p := t.Status.Profile
 	if p == nil || !p.Resolved || len(t.Status.Runs) == 0 {
@@ -102,9 +94,21 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if !ok {
 		return false, nil
 	}
-	ceiling := targetCeilingMicroUSD(cfg, t, v)
+	rc := r.repo(cfg, t)
+	ceiling := targetCeilingMicroUSD(cfg, rc, t, target)
 	trial := t.DeepCopy()
 	r.profileSpec(cfg, trial, target, v)
+	overConfirmed := t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD
+	if !overConfirmed && !runFits(cfg, trial) {
+		// No offer: /factory retry deeper would be refused. The task escalates, and says what stopped the step.
+		byRepository := cfg.TaskTier(rc, target, t.Spec.Budget.Tier) != cfg.TaskTier(nil, target, t.Spec.Budget.Tier)
+		left := int64(-1) // held by its tokens, a run of it being unpriced
+		if usdCapped(trial) {
+			left = max(ceiling-chargedMicroUSD(t), 0)
+		}
+		narrateLater(t, narrate.StepUpCapped(p.Name, target, reason, ceiling, left, byRepository))
+		return false, nil
+	}
 
 	offer := func(why string) (bool, error) {
 		p.StepUp = &v1alpha1.StepUpStatus{
@@ -125,7 +129,7 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if p.Source == "treatment" || p.Cohort == "control" {
 		return offer("measured") // either arm of the workflow evaluation keeps what triage drew (WF8)
 	}
-	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
+	if overConfirmed {
 		return offer("capped")
 	}
 	if p.Source == "label" {
@@ -185,7 +189,7 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 		}
 		return nil
 	}
-	ceiling := targetCeilingMicroUSD(cfg, t, v)
+	ceiling := targetCeilingMicroUSD(cfg, r.repo(cfg, t), t, target)
 	trial := t.DeepCopy()
 	r.profileSpec(cfg, trial, target, v)
 	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
@@ -245,7 +249,8 @@ func (r *Reconciler) stepped(t *v1alpha1.Task, d profileDecision) {
 			ceiling = d.StepUp.CeilingMicroUSD
 		}
 	}
-	narrateLater(t, narrate.ProfileEscalated(from, d.Name, trigger, ceiling, len(t.Status.Runs), t.Status.Usage.CostMicroUSD))
+	judged := t.Spec.Loop != nil && t.Spec.Loop.JudgeModel != ""
+	narrateLater(t, narrate.ProfileEscalated(from, d.Name, trigger, ceiling, len(t.Status.Runs), t.Status.Usage.CostMicroUSD, scoperDue(t), judged))
 }
 
 // lastJudge is the completion judge's newest verdict text across t's newest implementer run and

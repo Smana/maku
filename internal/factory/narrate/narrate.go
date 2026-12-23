@@ -1675,24 +1675,49 @@ func formatMicroUSD(micro int64) string {
 }
 
 // ProfileEscalated announces that Maku stepped a task up once to a deeper workflow, naming what
-// changed, why, the new ceiling (and settled spend when known), and how to stop it (WR4).
-func ProfileEscalated(from, to, trigger string, ceilingMicroUSD int64, run int, spentMicroUSD ...int64) Event {
+// changed, why, the new ceiling (and settled spend when known), and how to stop it (WR4). scoped: a planning
+// run comes next. judged: the new workflow's completion judge reads the work.
+func ProfileEscalated(from, to, trigger string, ceilingMicroUSD int64, run int, spentMicroUSD int64, scoped, judged bool) Event {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Maku stepped this task up from `%s` to `%s`: %s.\n", from, to, stepUpTriggerPhrase(trigger))
-	if to == "careful" {
-		b.WriteString("It runs once more, scoped first and judged before review, on the same branch and pull request.\n")
-	} else {
-		b.WriteString("It runs once more on the same branch and pull request.\n")
+	how := ""
+	switch {
+	case scoped && judged:
+		how = ", scoped first and judged before review,"
+	case scoped:
+		how = ", scoped first,"
+	case judged:
+		how = ", judged before review,"
 	}
+	fmt.Fprintf(&b, "It runs once more%s on the same branch and pull request.\n", how)
 	if ceilingMicroUSD > 0 {
 		fmt.Fprintf(&b, "New ceiling: %s for the task", formatMicroUSD(ceilingMicroUSD))
-		if len(spentMicroUSD) > 0 && spentMicroUSD[0] > 0 {
-			fmt.Fprintf(&b, " (%s spent so far)", formatMicroUSD(spentMicroUSD[0]))
+		if spentMicroUSD > 0 {
+			fmt.Fprintf(&b, " (%s spent so far)", formatMicroUSD(spentMicroUSD))
 		}
 		b.WriteString(". ")
 	}
 	b.WriteString("To stop it, apply the label `factory/stop`.")
 	return Event{Key: fmt.Sprintf("profile-escalated-%d", run), Class: ClassChanged, Body: b.String()}
+}
+
+// StepUpCapped says why a task was neither stepped up nor offered the step: what the deeper workflow's cap leaves
+// is less than one run. byRepository: the cap is the repository's, below the workflow's own. leftMicroUSD is
+// negative when tokens hold the task, not dollars.
+func StepUpCapped(from, to, trigger string, capMicroUSD, leftMicroUSD int64, byRepository bool) Event {
+	limit := "the cap"
+	if byRepository {
+		limit = "this repository's cap"
+	}
+	if capMicroUSD > 0 {
+		limit += " of " + formatMicroUSD(capMicroUSD)
+	}
+	left := "less than one run"
+	if leftMicroUSD >= 0 {
+		left = formatMicroUSD(leftMicroUSD) + ", " + left
+	}
+	return Event{Key: "step-up-capped", Class: ClassChanged, Body: fmt.Sprintf("This task stopped under `%s`: %s. Maku did not step it up to `%s`: "+
+		"%s for a task leaves %s.", from, stepUpTriggerPhrase(trigger), to, limit, left)}
 }
 
 // StepUpOffered tells a maintainer why Maku did not step a failed task up automatically and how to
@@ -1702,12 +1727,6 @@ func StepUpOffered(t *v1alpha1.Task, from, to, trigger string, ceilingMicroUSD i
 	switch why {
 	case "pinned":
 		because = "a maintainer pinned its workflow"
-	case "capped":
-		if ceilingMicroUSD > 0 {
-			because = "its budget is capped below " + formatMicroUSD(ceilingMicroUSD)
-		} else {
-			because = "its budget is capped below the stepped-up ceiling"
-		}
 	case "ask":
 		because = "this repository asks first"
 	case "not_shown":

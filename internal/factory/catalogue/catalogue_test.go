@@ -333,3 +333,23 @@ func TestProfilePathListFormWithCustomRole(t *testing.T) {
 		t.Fatalf("thorough: roles %v, want the template's", p.Roles)
 	}
 }
+
+// Every ceiling the catalogue shows is the one a task gets: the repository's cap beats the workflow's budget.
+func TestACatalogueShowsTheCapATaskGets(t *testing.T) {
+	cfg := live()
+	cfg.Tiers["light"] = config.Tier{TaskUSD: 1}
+	standard := cfg.HarnessProfiles["standard"]
+	standard.StepUp = "careful"
+	cfg.HarnessProfiles["standard"] = standard
+	for budget, want := range map[string][3]float64{"": {4, 8, 8}, "light": {1, 1, 1}} { // the workflow, its step, the class
+		cfg.Repositories[0].Workflow.Budget = budget
+		c, ok := Build(cfg, "Smana/cloud-native-ref", true)
+		if !ok {
+			t.Fatal("not built")
+		}
+		p := c.Profiles["standard"]
+		if got := [3]float64{p.CeilingUSD, p.StepUpCeilingUSD, c.Classes[0].CeilingUSD}; got != want {
+			t.Errorf("workflow.budget %q: ceilings %v, want %v", budget, got, want)
+		}
+	}
+}

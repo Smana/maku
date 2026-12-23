@@ -441,3 +441,20 @@ func TestRepositoryWorkflowSmall(t *testing.T) {
 		})
 	}
 }
+
+// A step never lowers a task's tier, except to the cap its repository set.
+func TestATasksTierUnderAWorkflow(t *testing.T) {
+	c := &Config{HarnessProfiles: map[string]HarnessProfile{"quick": {Budget: "light"}, "careful": {Budget: "frontier"}}}
+	for _, tc := range []struct{ cap, workflow, current, want string }{
+		{"", "careful", "standard", "frontier"},
+		{"", "careful", "", "frontier"},
+		{"", "quick", "standard", "standard"},
+		{"light", "careful", "standard", "light"},
+		{"standard", "careful", "light", "standard"},
+	} {
+		r := &Repository{Workflow: RepositoryWorkflow{Budget: tc.cap}}
+		if got := c.TaskTier(r, tc.workflow, tc.current); got != tc.want {
+			t.Errorf("cap %q, %s from %q: %q, want %q", tc.cap, tc.workflow, tc.current, got, tc.want)
+		}
+	}
+}

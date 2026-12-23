@@ -515,6 +515,30 @@ func TestRetryDeeperAnswersItsOwnCodes(t *testing.T) {
 	}
 }
 
+// Under a repository's cap, a deeper retry costs the cap, and is refused when one run no longer fits.
+func TestRetryDeeperCostsTheRepositorysCap(t *testing.T) {
+	fits := makeActTask("3buqdlot", factoryv1.PhaseEscalated, "stalled")
+	fits.Status.Profile = &factoryv1.ProfileStatus{Name: "standard", Source: "repository", Cohort: "treatment", Resolved: true}
+	fits.Status.Usage.CostMicroUSD = 100_000
+	spent := makeActTask("4buqdlot", factoryv1.PhaseEscalated, "stalled")
+	spent.Status.Profile = fits.Status.Profile.DeepCopy()
+	spent.Status.Usage.CostMicroUSD = 900_000
+	env := newActEnv(t, fits, spent)
+	cfg := env.srv.Cfg.Current()
+	cfg.HarnessProfiles = map[string]config.HarnessProfile{"standard": {Template: "pair", StepUp: "careful"}, "careful": {Template: "pair", Tier: "frontier"}}
+	cfg.Tiers["light"] = config.Tier{Model: "agent-default", TaskUSD: 1, RunUSD: 0.5}
+	cfg.Tiers["frontier"] = config.Tier{Model: "tier-frontier", TaskUSD: 13.60, RunUSD: 6.80}
+	cfg.Repositories[0].Workflow.Budget = "light"
+	var res api.ActResult
+	rec := postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/retries", `{"onBehalfOf":"slack:T01ABC/UMAINT","deeper":true}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.Result != api.ActSteppedUp || res.CeilingMicroUSD != 1_000_000 {
+		t.Fatalf("deeper under the cap: %+v err=%v", res, err)
+	}
+	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/4buqdlot/retries", `{"onBehalfOf":"slack:T01ABC/UMAINT","deeper":true}`)); got != api.ActDeeperOverCap {
+		t.Fatalf("deeper past the cap: got %q, want %q", got, api.ActDeeperOverCap)
+	}
+}
+
 // gcp-0, 2026-11-25: a list-form target (budget: frontier) is costed at its own tier, so a deeper
 // retry above the confirmed cost is refused, not run capped.
 func TestRetryDeeperCostsAListFormTargetAtItsBudget(t *testing.T) {

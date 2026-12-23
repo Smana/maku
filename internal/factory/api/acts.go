@@ -657,18 +657,10 @@ func planDeeperRetry(cfg *config.Config, t *factoryv1.Task) (target string, ceil
 	if target == "" || target == p.Name {
 		return "", 0, ActNoDeeperWorkflow
 	}
-	v, ok := cfg.Workflow(target)
-	if !ok {
+	if _, ok := cfg.Workflow(target); !ok {
 		return "", 0, ActNoDeeperWorkflow
 	}
-	tiers := []string{"light", "standard", "frontier"}
-	tier := t.Spec.Budget.Tier
-	if tier == "" {
-		tier = "standard"
-	}
-	if vt := v.EffectiveTier(); slices.Index(tiers, vt) > slices.Index(tiers, tier) {
-		tier = vt // a list-form workflow's budget: names its tier, not tier:
-	}
+	tier := cfg.TaskTier(cfg.RepositoryFor(t.Spec.Repository), target, t.Spec.Budget.Tier)
 	if usd := cfg.Tiers[tier].TaskUSD; usd > 0 {
 		ceiling = int64(usd * 1e6)
 	} else {
