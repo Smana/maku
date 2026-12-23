@@ -31,10 +31,10 @@ Helm renders before any subchart's template (it is deeper). The defaults are pro
   - Without it, afumbrella.seamGate checks the seams of each enabled component and fails once, naming every missing one. */}}
 {{- define "afumbrella.gate" -}}
 {{- if hasKey .Values "profile" -}}
-{{- fail "profile was removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (docs/upgrading.md#the-chart-contract)" -}}
+{{- fail "profile was removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (https://maku.build/docs/operate/upgrading/#the-chart-contract)" -}}
 {{- end -}}
 {{- if hasKey (.Values.networkPolicies | default dict) "plain" -}}
-{{- fail "networkPolicies.plain was removed in v4 step 8: replaced by the default-deny policies of each component (networkPolicies.factory, maku.networkPolicies.mode; the bundled Postgres keeps its own); docs/upgrading.md#the-chart-contract" -}}
+{{- fail "networkPolicies.plain was removed in v4 step 8: replaced by the default-deny policies of each component (networkPolicies.factory, maku.networkPolicies.mode; the bundled Postgres keeps its own); https://maku.build/docs/operate/upgrading/#the-chart-contract" -}}
 {{- end -}}
 {{- if not .Values.demoValues -}}
 {{- include "afumbrella.seamGate" . -}}
@@ -80,15 +80,15 @@ install banner (PR9); sandbox.unsafeAllowRunc does not (D18: the demo and kind o
 three Secret names are its schema's (minLength 1). */}}
 {{- define "afumbrella.seamGate" -}}
 {{- $errs := list -}}
-{{- $up := "docs/upgrading.md#from-the-demo-to-production" -}}
+{{- $up := "https://maku.build/docs/operate/upgrading/#from-the-demo-to-production" -}}
 {{- $pg := .Values.postgres | default dict -}}
 {{- if dig "enabled" false $pg -}}
 {{- if not (dig "acknowledgeSingleReplica" false $pg) -}}
-{{- $errs = append $errs "postgres.enabled: the bundled Postgres is single-replica (D9, v5 DB2); for Tier-1 Pilot set postgres.acknowledgeSingleReplica: true with TLS (postgres.tls.mode), or use values-demo.yaml for the laptop demo, or bring your own HA Postgres (docs/database.md)" -}}
+{{- $errs = append $errs "postgres.enabled: the bundled Postgres is single-replica (D9, v5 DB2); for Tier-1 Pilot set postgres.acknowledgeSingleReplica: true with TLS (postgres.tls.mode), or use values-demo.yaml for the laptop demo, or bring your own HA Postgres (https://maku.build/docs/install/database/)" -}}
 {{- else -}}
 {{- $tlsMode := dig "tls" "mode" "disabled" $pg -}}
 {{- if eq $tlsMode "disabled" -}}
-{{- $errs = append $errs "postgres.tls.mode: TLS is required for bundled Postgres outside values-demo.yaml (set helm, cert-manager or existing; docs/database.md)" -}}
+{{- $errs = append $errs "postgres.tls.mode: TLS is required for bundled Postgres outside values-demo.yaml (set helm, cert-manager or existing; https://maku.build/docs/install/database/)" -}}
 {{- end -}}
 {{- if and (eq $tlsMode "cert-manager") (not (dig "tls" "issuerRef" "name" "" $pg)) -}}
 {{- $errs = append $errs "postgres.tls.issuerRef.name: required when postgres.tls.mode is cert-manager" -}}
@@ -137,7 +137,7 @@ three Secret names are its schema's (minLength 1). */}}
 {{- end -}}
 {{- end -}}
 {{- if dig "metrics" "enabled" false (.Values.demo | default dict) -}}
-{{- $errs = append $errs "demo.metrics.enabled: the laptop demo's one-day usage store, admitted by values-demo.yaml alone; point maku-factory.config.meter at your own metrics backend (docs/observability.md)" -}}
+{{- $errs = append $errs "demo.metrics.enabled: the laptop demo's one-day usage store, admitted by values-demo.yaml alone; point maku-factory.config.meter at your own metrics backend (https://maku.build/docs/install/observability/)" -}}
 {{- end -}}
 {{- $pin := "^[A-Za-z0-9_.-]+@sha256:[0-9a-f]+$" -}}
 {{- $maku := .Values.maku | default dict -}}
@@ -155,33 +155,33 @@ three Secret names are its schema's (minLength 1). */}}
 {{- end -}}
 {{- range $images -}}
 {{- if not (regexMatch $pin (toString (index . 1))) -}}
-{{- $errs = append $errs (printf "%s: <version>@sha256:<digest>, never a bare tag (got %q; docs/reference/security-controls.md#supply-chain)" (index . 0) (index . 1)) -}}
+{{- $errs = append $errs (printf "%s: <version>@sha256:<digest>, never a bare tag (got %q; https://maku.build/docs/reference/security-controls/#supply-chain)" (index . 0) (index . 1)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if eq ($h.mode | default "oidc") "local" -}}
-{{- $errs = append $errs "maku.broker.human.mode: oidc (got local, one loopback user behind a port-forward; docs/identity.md)" -}}
+{{- $errs = append $errs "maku.broker.human.mode: oidc (got local, one loopback user behind a port-forward; https://maku.build/docs/install/identity/)" -}}
 {{- else if not $h.issuer -}}
-{{- $errs = append $errs "maku.broker.human.issuer: the OIDC issuer humans sign in at (docs/identity.md#the-keys)" -}}
+{{- $errs = append $errs "maku.broker.human.issuer: the OIDC issuer humans sign in at (https://maku.build/docs/install/identity/#the-keys)" -}}
 {{- end -}}
 {{- if and (eq (dig "runIssuer" "mode" "jwks" $b) "jwks") (not (dig "runIssuer" "issuer" "" $b)) -}}
 {{- $errs = append $errs "maku.broker.runIssuer.issuer: the cluster's ServiceAccount issuer the runs' tokens are verified against, or runIssuer.mode tokenreview (charts/maku-core/README.md)" -}}
 {{- end -}}
 {{- if not (dig "database" "brokerSecret" "" $b) -}}
-{{- $errs = append $errs "maku.broker.database.brokerSecret: the broker's DSN Secret, rooms_broker (docs/database.md)" -}}
+{{- $errs = append $errs "maku.broker.database.brokerSecret: the broker's DSN Secret, rooms_broker (https://maku.build/docs/install/database/)" -}}
 {{- end -}}
 {{- if not (hasPrefix "https://" ($b.publicURL | default "")) -}}
-{{- $errs = append $errs (printf "maku.broker.publicURL: the https URL humans reach the rooms at (got %q; docs/identity.md#the-keys)" ($b.publicURL | default "")) -}}
+{{- $errs = append $errs (printf "maku.broker.publicURL: the https URL humans reach the rooms at (got %q; https://maku.build/docs/install/identity/#the-keys)" ($b.publicURL | default "")) -}}
 {{- end -}}
 {{- if ne (toString $rc.enabled) "false" -}}
 {{- if eq (dig "model" "mode" "gateway" $rc) "secret" -}}
-{{- $errs = append $errs "maku.runController.model.mode: secret is demo-only (D7), admitted by values-demo.yaml alone: the provider key would sit in the sandbox; set gateway, with maku-gateway or an external gateway (docs/upgrading.md#the-gateway-is-the-model-path)" -}}
+{{- $errs = append $errs "maku.runController.model.mode: secret is demo-only (D7), admitted by values-demo.yaml alone: the provider key would sit in the sandbox; set gateway, with maku-gateway or an external gateway (https://maku.build/docs/operate/upgrading/#the-gateway-is-the-model-path)" -}}
 {{- end -}}
 {{- $sb := $maku.sandbox | default dict -}}
 {{- if $sb.unsafeAllowRunc -}}
-{{- $errs = append $errs "maku.sandbox.unsafeAllowRunc: runs on the node's own runtime are for the demo and kind only (D18), admitted by values-demo.yaml alone; name the sandbox in maku.sandbox.runtimeClassName (docs/reference/security-controls.md#the-run-pods-admission)" -}}
+{{- $errs = append $errs "maku.sandbox.unsafeAllowRunc: runs on the node's own runtime are for the demo and kind only (D18), admitted by values-demo.yaml alone; name the sandbox in maku.sandbox.runtimeClassName (https://maku.build/docs/reference/security-controls/#the-run-pods-admission)" -}}
 {{- else if not $sb.runtimeClassName -}}
-{{- $errs = append $errs "maku.sandbox.runtimeClassName: the RuntimeClass every run pod runs under, e.g. gvisor (docs/reference/security-controls.md#the-run-pods-admission)" -}}
+{{- $errs = append $errs "maku.sandbox.runtimeClassName: the RuntimeClass every run pod runs under, e.g. gvisor (https://maku.build/docs/reference/security-controls/#the-run-pods-admission)" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -190,24 +190,24 @@ three Secret names are its schema's (minLength 1). */}}
 {{- if not (dig "e2e" "unpinnedImages" false $f) -}}
 {{- $t := dig "image" "tag" "" $f -}}
 {{- if not (regexMatch $pin (toString $t)) -}}
-{{- $errs = append $errs (printf "maku-factory.image.tag: <version>@sha256:<digest>, never a bare tag (got %q; docs/reference/security-controls.md#supply-chain)" $t) -}}
+{{- $errs = append $errs (printf "maku-factory.image.tag: <version>@sha256:<digest>, never a bare tag (got %q; https://maku.build/docs/reference/security-controls/#supply-chain)" $t) -}}
 {{- end -}}
 {{- end -}}
 {{- if or $f.demo (dig "config" "demo" false $f) -}}
 {{- $errs = append $errs (printf "maku-factory.demo, maku-factory.config.demo: the factory's laptop demo mode, admitted by values-demo.yaml alone (%s)" $up) -}}
 {{- end -}}
 {{- if not (dig "apps" "factory" "existingSecret" "" $f) -}}
-{{- $errs = append $errs "maku-factory.apps.factory.existingSecret: the factory App's Secret, keys app_id and private_key (docs/github-apps.md#the-factory-app)" -}}
+{{- $errs = append $errs "maku-factory.apps.factory.existingSecret: the factory App's Secret, keys app_id and private_key (https://maku.build/docs/install/github-apps/#the-factory-app)" -}}
 {{- end -}}
 {{- if and $maku.enabled (not (dig "config" "api" "humanIssuer" "" $f)) -}}
-{{- $errs = append $errs "maku-factory.config.api.humanIssuer: the factory verifies again each human token the broker forwards, against maku.broker.human's issuer (docs/identity.md#the-keys)" -}}
+{{- $errs = append $errs "maku-factory.config.api.humanIssuer: the factory verifies again each human token the broker forwards, against maku.broker.human's issuer (https://maku.build/docs/install/identity/#the-keys)" -}}
 {{- end -}}
 {{- end -}}
 {{- range $e := concat (include "afumbrella.identityErrors" . | fromJsonArray) (include "afumbrella.exposeErrors" . | fromJsonArray) (include "afumbrella.webProxyErrors" . | fromJsonArray) (include "afumbrella.slackErrors" . | fromJsonArray) -}}
 {{- $errs = append $errs $e -}}
 {{- end -}}
 {{- if $errs -}}
-{{- fail (printf "%d missing or refused seams (docs/upgrading.md#from-the-demo-to-production; the demo is -f values-demo.yaml):\n  - %s" (len $errs) (join "\n  - " $errs)) -}}
+{{- fail (printf "%d missing or refused seams (https://maku.build/docs/operate/upgrading/#from-the-demo-to-production; the demo is -f values-demo.yaml):\n  - %s" (len $errs) (join "\n  - " $errs)) -}}
 {{- end -}}
 {{- end }}
 
@@ -605,7 +605,7 @@ flags. */ -}}
   "trusted-ip" "skip-auth-regex" "skip-auth-preflight" "whitelist-domain" "config" "alpha-config" "reverse-proxy"
   "pass-user-headers" "skip-auth-strip-headers" -}}
 {{- if or (hasKey $derived $k) (has $k $forbidden) -}}
-{{- $errs = append $errs (printf "webProxy.extraArgs.%s: the chart derives it or forbids it (docs/exposure.md#the-web-front-door); it may not be set" $k) -}}
+{{- $errs = append $errs (printf "webProxy.extraArgs.%s: the chart derives it or forbids it (https://maku.build/docs/install/exposure/#the-web-front-door); it may not be set" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -832,7 +832,7 @@ a key the App never reads, and every delivery is refused. */ -}}
 default-deny to join. */}}
 {{- define "afumbrella.factoryPolicy" -}}
 {{- if hasKey (dig "factory" dict (.Values.networkPolicies | default dict)) "octoSTS" -}}
-{{- fail "networkPolicies.factory.octoSTS was removed in v4 step 8: octo-sts is gone, the factory mints the publisher's token from the agents App (docs/upgrading.md#the-xr-run-kind-and-octo-sts)" -}}
+{{- fail "networkPolicies.factory.octoSTS was removed in v4 step 8: octo-sts is gone, the factory mints the publisher's token from the agents App (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)" -}}
 {{- end -}}
 {{- if dig "factory" "enabled" false (.Values.networkPolicies | default dict) -}}
 {{- if eq (include "afumbrella.makuNetMode" .) "none" -}}

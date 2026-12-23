@@ -399,7 +399,7 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 // order: its declared conditions; the paths it asks a maintainer to approve; the stages and the verdict
 // it needs; its breaker and its day. A live policy asks for the approval first, so a policy that could
 // not merge for one of the later rows still holds the paths it guards (MS4), and so does one still
-// waiting on a check: another policy could merge them meanwhile. A saved grant that covers
+// waiting on a check: another policy could merge them meanwhile. A stage it lacks is read before its checks too. A saved grant that covers
 // them answers for the maintainer, and the record of the arm names it (merge policy stage 5, MP9); a
 // shadow policy never consults one. holds is true when every row before the breaker and the day held.
 // A nil cfg replays a recorded decision, whose stages the record already holds; it names no workflow, so
@@ -435,7 +435,7 @@ func judge(in ArmInputs, cfg *config.Config, rc *config.Repository, name string,
 		granted = g.Ref()
 	}
 	switch {
-	case wait:
+	case wait && missing != reasonRequiredStageMissing: // a check can still pass, a stage that is over cannot
 		return ArmDecision{Verdict: "wait", Reason: reason, Matched: name, Rows: rows}, false
 	case missing != "":
 		return ArmDecision{Verdict: "human", Reason: missing, Matched: name, Rows: rows}, false

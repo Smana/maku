@@ -944,6 +944,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"WouldArm":                 {WouldArm(tk, meaning.Sentence{}, "docs-links", "abcdef1", false, false), ClassNeedsYou},
 		"WouldArmAdopted":          {WouldArmAdopted(tk, config.Class{}, meaning.Sentence{}, "renovate", "abcdef1", false, false), ClassNeedsYou},
 		"WaitingForHuman":          {WaitingForHuman(tk, "file_protected"), ClassNeedsYou},
+		"ChangesRequested":         {ChangesRequested(tk), ClassNeedsYou},
 		"WaitingForApproval":       {WaitingForApproval(tk, "class_unarmed"), ClassNeedsYou},
 		"ArmedByApproval":          {ArmedByApproval(tk, "smana"), ClassChanged},
 		"ApprovalShown":            {ApprovalShown(tk, 77, "smana", "abcdef1", ""), ClassNeedsYou},

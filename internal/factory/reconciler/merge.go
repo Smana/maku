@@ -682,6 +682,9 @@ func (r *Reconciler) handOff(cfg *config.Config, t *v1alpha1.Task, reason string
 	if !adopted && r.approvalMerges(cfg, t, reason) {
 		return narrate.WaitingForApproval(t, reason)
 	}
+	if reason == "changes_requested" && !adopted && r.repo(cfg, t).Merge.ApproveToMerge {
+		return narrate.ChangesRequested(t)
+	}
 	return narrate.WaitingForHuman(t, reason, r.repo(cfg, t).Merge.UsesPolicyBot())
 }
 
@@ -1802,7 +1805,7 @@ func (r *Reconciler) paused(ctx context.Context, cfg *config.Config, rc *config.
 	if err != nil {
 		return false, err
 	}
-	native, err := r.nativeReverts(ctx, rc)
+	native, err := r.nativeReverts(ctx, rc, gh)
 	if err != nil {
 		return false, err
 	}

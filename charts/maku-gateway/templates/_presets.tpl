@@ -1,5 +1,5 @@
 {{/*
-The provider presets (plan v4 step 4, GW7; docs/gateway.md, "Presets"): what each provider needs on
+The provider presets (plan v4 step 4, GW7; https://maku.build/docs/install/gateway/, "Presets"): what each provider needs on
 the wire, held here so a values file cannot silently undo it. Each preset is
   provider       the AgentgatewayBackend's ai.provider kind: openai, anthropic, vertexai (native) or custom
   host/port/path the custom provider's Chat Completions endpoint, over TLS

@@ -183,6 +183,38 @@ func TestGitHubsOwnRevertIsSeenWhileTheFactoryRuns(t *testing.T) {
 	}
 }
 
+// The search for reverts is bounded, or a repository's old ones would fill it for good. The bound is the
+// evidence's look-back, or the oldest merge a policy's breaker still counts when that is older.
+func TestTheRevertSearchReachesWhatTheBreakerCounts(t *testing.T) {
+	const day = 24 * time.Hour
+	for name, tc := range map[string]struct {
+		merged []time.Duration // ago
+		since  time.Duration
+	}{
+		"no merge":                        {nil, evidence.Lookback},
+		"recent merges":                   {[]time.Duration{2 * day}, evidence.Lookback},
+		"a merge older than the evidence": {[]time.Duration{2 * day, 300 * day}, 300 * day},
+		"one past the breaker's window":   {[]time.Duration{1 * day, 2 * day, 300 * day}, evidence.Lookback},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			cfg := g.r.Cfg.Current()
+			cfg.Repositories[0].Merge.Breaker.Window = 2
+			for i, ago := range tc.merged {
+				g.f.SetPR(forge.PR{Number: 9 - i, State: "MERGED", MergedAt: now.Add(-ago), Labels: []string{AutoMergedLabel("docs-links")}})
+			}
+			g.f.SetReverts(evidence.Revert{Number: 30, Body: "Reverts Smana/cloud-native-ref#8", State: "MERGED", MergedAt: now.Add(-299 * day)})
+			got, err := g.r.paused(t.Context(), cfg, &cfg.Repositories[0], "docs-links")
+			if want := tc.since == 300*day; err != nil || got != want {
+				t.Fatalf("paused %v %v, want %v", got, err, want)
+			}
+			if got := g.f.RevertsSince(); !got.Equal(now.Add(-tc.since)) {
+				t.Fatalf("searched since %s, want %s", got, now.Add(-tc.since))
+			}
+		})
+	}
+}
+
 // Nobody can say who added a label last once its history is past the page cap: the revert it marks
 // counts, since a revert dropped is a breaker that does not trip.
 func TestATruncatedLabelHistoryHidesNoRevert(t *testing.T) {

@@ -80,7 +80,7 @@
         }
       }
     },
-    "profile": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (docs/upgrading.md#the-chart-contract)"]},
+    "profile": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: the defaults are production; the demo is -f values-demo.yaml (https://maku.build/docs/operate/upgrading/#the-chart-contract)"]},
     "demoValues": {
       "description": "Set only by values-demo.yaml: the one switch that admits the demo-only settings (the bundled Postgres, sandbox.unsafeAllowRunc, model.mode secret, the factory's demo mode). Without it, every render checks the seams of each enabled component.",
       "type": "boolean"
@@ -135,7 +135,7 @@
       }
     },
     "externalSecrets": {
-      "description": "v4 D14: an ExternalSecret per listed seam, against a store the values name (docs/install-secrets.md#externalsecrets).",
+      "description": "v4 D14: an ExternalSecret per listed seam, against a store the values name (https://maku.build/docs/install/install-secrets/#externalsecrets).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -166,7 +166,7 @@
       }
     },
     "mergePolicies": {
-      "description": "The merge policy catalog the chart ships with the factory (docs/merge-policies.md#start-here).",
+      "description": "The merge policy catalog the chart ships with the factory (https://maku.build/docs/reference/merge-policies/#start-here).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -274,7 +274,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "plain": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: replaced by the default-deny policies of each component (networkPolicies.factory, maku.networkPolicies.mode); docs/upgrading.md#the-chart-contract"]},
+        "plain": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: replaced by the default-deny policies of each component (networkPolicies.factory, maku.networkPolicies.mode); https://maku.build/docs/operate/upgrading/#the-chart-contract"]},
         "factory": {
           "description": "The factory's default-deny (D6), in maku's networkPolicies mode.",
           "type": "object",
@@ -290,7 +290,7 @@
             "otlp": {"type": "object", "additionalProperties": false, "properties": {"to": {"type": "array", "items": {"type": "object"}}, "port": {"type": "integer", "minimum": 0, "maximum": 65535}}},
             "agentGuard": {"type": "object", "additionalProperties": false, "properties": {"to": {"type": "array", "items": {"type": "object"}}, "port": {"type": "integer", "minimum": 0, "maximum": 65535}}},
             "gatewayLog": {"type": "object", "additionalProperties": false, "properties": {"to": {"type": "array", "items": {"type": "object"}}, "port": {"type": "integer", "minimum": 0, "maximum": 65535}}},
-            "octoSTS": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: octo-sts is gone, the factory mints the publisher's token from the agents App (docs/upgrading.md#the-xr-run-kind-and-octo-sts)"]},
+            "octoSTS": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: octo-sts is gone, the factory mints the publisher's token from the agents App (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)"]},
             "extraEgress": {"type": "array", "items": {"type": "object"}}
           }
         }

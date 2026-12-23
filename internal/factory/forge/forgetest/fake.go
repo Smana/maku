@@ -50,6 +50,7 @@ type Fake struct {
 	nativeReverts   []evidence.Revert
 	bodies          map[int][]evidence.BodyVersion
 	revertsErr      error
+	revertsSince    time.Time
 	closed          map[int]bool
 	agentPulls      []forge.AgentPull
 	checks          map[int]forge.Checks
@@ -1477,6 +1478,13 @@ func (f *Fake) SetReverts(rs ...evidence.Revert) {
 	f.nativeReverts = rs
 }
 
+// RevertsSince is the bound MergedReverts was last asked for.
+func (f *Fake) RevertsSince() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.revertsSince
+}
+
 // SetRevertsError makes MergedReverts fail with err.
 func (f *Fake) SetRevertsError(err error) {
 	f.mu.Lock()
@@ -1524,13 +1532,16 @@ func (f *Fake) BodyVersions(_ context.Context, n int) ([]evidence.BodyVersion, e
 }
 
 // MergedReverts implements the forge's MergedReverts.
-func (f *Fake) MergedReverts(context.Context) ([]evidence.Revert, error) {
+func (f *Fake) MergedReverts(_ context.Context, since time.Time) ([]evidence.Revert, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.revertsSince = since
 	if f.revertsErr != nil {
 		return nil, f.revertsErr
 	}
-	out := slices.DeleteFunc(slices.Clone(f.nativeReverts), func(r evidence.Revert) bool { return r.State != "MERGED" })
+	out := slices.DeleteFunc(slices.Clone(f.nativeReverts), func(r evidence.Revert) bool {
+		return r.State != "MERGED" || !r.MergedAt.IsZero() && r.MergedAt.Before(since)
+	})
 	for i := range out {
 		out[i].Labels = slices.Clone(out[i].Labels)
 		out[i].LabelEvents, out[i].EventsCut = slices.Clone(f.events[out[i].Number]), out[i].EventsCut || f.cut[out[i].Number]

@@ -29,7 +29,7 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 {{- if (index .Values "maku-factory").enabled -}}
 {{- $on = append $on "factory" -}}
 {{- /* The Repository condition rules read the condition gauge the host's kube-state-metrics must be
-configured to emit (docs/observability.md#repository-conditions): without it they never fire. */ -}}
+configured to emit (https://maku.build/docs/install/observability/#repository-conditions): without it they never fire. */ -}}
 {{- if not $r.kubeStateMetrics }}{{ $drop = concat $drop (list "AgentFactoryBindingRefused" "AgentFactoryPolicyPausedLong") }}{{ end -}}
 {{- end -}}
 {{- if or (include "afumbrella.slackState" . | fromJson).enabled (has "slack" $cover) }}{{ $on = append $on "slack" }}{{ end -}}

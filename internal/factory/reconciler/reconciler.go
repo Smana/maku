@@ -104,8 +104,8 @@ type TaskForge interface {
 	// (hardening HR1's shadow pass).
 	LabelEventsBy(ctx context.Context, number int, actor string, since time.Time) ([]forge.LabelEvent, error)
 	IssuesByAuthorSince(ctx context.Context, login string, since time.Time) ([]forge.Issue, error)
-	// MergedReverts are the repository's merged reverts, whoever opened them: the breaker counts GitHub's own.
-	MergedReverts(ctx context.Context) ([]evidence.Revert, error)
+	// MergedReverts are the repository's merged reverts, merged on since's day or later, whoever opened them: the breaker counts GitHub's own.
+	MergedReverts(ctx context.Context, since time.Time) ([]evidence.Revert, error)
 	// Record is a pull request with its label events and comments.
 	Record(ctx context.Context, number int) (evidence.PR, error)
 	// BodyVersions are a pull request's texts, one per edit: what a revert said when it merged.

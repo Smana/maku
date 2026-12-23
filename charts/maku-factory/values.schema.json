@@ -37,7 +37,7 @@
       "type": "boolean"
     },
     "apps": {
-      "description": "The GitHub Apps (v4 D12). docs/github-apps.md.",
+      "description": "The GitHub Apps (v4 D12). https://maku.build/docs/install/github-apps/.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -71,15 +71,15 @@
         }
       }
     },
-    "githubSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set apps.factory.existingSecret (docs/upgrading.md#the-old-app-keys)"]},
-    "mergerSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set apps.merger.existingSecret (docs/upgrading.md#the-old-app-keys)"]},
-    "zitadelReaderSecret": {"description": "Removed in v4 step 8 (D8). The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set config.api.access.links: broker, the broker's GitHub account links (docs/upgrading.md#the-zitadel-reader)"]},
+    "githubSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set apps.factory.existingSecret (https://maku.build/docs/operate/upgrading/#the-old-app-keys)"]},
+    "mergerSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set apps.merger.existingSecret (https://maku.build/docs/operate/upgrading/#the-old-app-keys)"]},
+    "zitadelReaderSecret": {"description": "Removed in v4 step 8 (D8). The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set config.api.access.links: broker, the broker's GitHub account links (https://maku.build/docs/operate/upgrading/#the-zitadel-reader)"]},
     "runTokens": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": {"type": "boolean"},
-        "appSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set apps.agents.existingSecret (docs/upgrading.md#the-old-app-keys)"]},
+        "appSecret": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set apps.agents.existingSecret (https://maku.build/docs/operate/upgrading/#the-old-app-keys)"]},
         "perRun": {"type": "boolean"}
       }
     },
@@ -92,7 +92,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "publisher": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set config.hardening.publisher.minter (docs/upgrading.md#the-xr-run-kind-and-octo-sts)"]},
+        "publisher": {"description": "Removed in v4 step 8. The one value it allows is the message a render shows.", "enum": ["removed in v4 step 8: set config.hardening.publisher.minter (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)"]},
         "gitCache": {
           "type": "object",
           "additionalProperties": false,

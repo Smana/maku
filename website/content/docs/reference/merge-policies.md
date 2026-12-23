@@ -152,10 +152,15 @@ issue's `## Files` section, so a required `plan` runs before implementation and 
 gate for `/factory plan approve` unless `workflow.planGate` is `auto`. Late evaluation still runs
 against the scoper's `touches` list before implementation, and against the first pull request diff.
 A `review` required only by the diff still runs. A `plan`, `tests` or `judge` required only by the
-diff is too late: it is recorded unmet, the issue and the room say so, and the merge gate hands the
-pull request to a maintainer with `required_stage_missing`. `tests` is added at triage or from the scoper's plan only when the
-repository configures both `tests.paths` and `merge.contractCheck`; otherwise it is recorded unmet
-and handed off with `required_stage_missing`.
+diff is too late: it is recorded unmet, and the issue and the room say so. `tests` is added at triage or from the scoper's plan only when the
+repository configures both `tests.paths` and `merge.contractCheck`; otherwise it is recorded unmet too.
+
+A missing stage stops the policies as follows:
+
+| The policy that requires it | When its other conditions admit the diff |
+|---|---|
+| Live | The pull request goes to a maintainer with `required_stage_missing`, even when another live policy would merge it |
+| In shadow | It holds nothing up. The decision record names it in `considered=` with `required_stage_missing`, and the other policies decide |
 
 The gate counts a required stage only when the stage recorded that it passed
 ([`status.stages[]`]({{< relref "/docs/reference/task-crd.md" >}})):
@@ -167,7 +172,7 @@ The gate counts a required stage only when the stage recorded that it passed
 | `judge` | The judge found the work done, on the commit to merge |
 | `review` | The built-in reviewer approved the commit to merge |
 
-Anything else is `required_stage_missing`, and the hand-off names each stage and what is recorded: a
+Anything else is a missing stage, and the hand-off names each stage and what is recorded: a
 judge that failed, a judge that passed on an earlier commit, or no result at all. The last run of the judge
 and of the reviewer decides: one that ends without a verdict replaces an earlier pass, and so does a verdict
 that the factory could not read from the room for 30 minutes.

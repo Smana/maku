@@ -795,11 +795,26 @@ func WouldArmAdopted(t *v1alpha1.Task, cl config.Class, s meaning.Sentence, clas
 	return e
 }
 
+// ChangesRequested is WaitingForHuman for an agent's pull request on a repository with approveToMerge: the
+// reviewer's approval lifts the request, and the merger merges on it.
+func ChangesRequested(t *v1alpha1.Task) Event {
+	return waitingForHuman(t, "changes_requested", "the agent revises after a Request changes review; to merge it as it stands, "+
+		"the reviewer who asked for changes approves the current head again, and the merger merges it")
+}
+
 // WaitingForHuman says the gate stopped deciding and a maintainer's review is what remains.
 func WaitingForHuman(t *v1alpha1.Task, reason string, policyBot ...bool) Event {
+	number := 0
+	if pr := t.Status.PullRequest; pr != nil {
+		number = pr.Number
+	}
+	return waitingForHuman(t, reason, howAMaintainerMerges(t, reason, number), policyBot...)
+}
+
+func waitingForHuman(t *v1alpha1.Task, reason, how string, policyBot ...bool) Event {
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, Reason(reason, policyBot...))
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		body += "\n\nTo merge: " + howAMaintainerMerges(t, reason, pr.Number) + ". Without maintainer activity, it stays parked and closes after 14 days."
+		body += "\n\nTo merge: " + how + ". Without maintainer activity, it stays parked and closes after 14 days."
 		if reason == "proof_red" || reason == "proof_unreadable" { // the two a new head brings back
 			body += " Maku decides again on a new commit, such as a Renovate rebase (3 times at most); re-running the job on this commit is not enough."
 		}
@@ -829,8 +844,8 @@ func (e Event) AtHead(t *v1alpha1.Task, head string) Event {
 // cannot say two things (CD21, fast-follow 1). The other by-hand reasons keep the ruleset's bypass
 // sentence, which no approval returns (#51).
 func howAMaintainerMerges(t *v1alpha1.Task, reason string, n int) string {
-	if reason == "changes_requested" {
-		return "the agent revises after a Request changes review; to merge it as it stands, the reviewer who asked for changes approves the current head again, and the merger merges it"
+	if reason == "changes_requested" { // the ruleset's bypass is no way around a request for changes
+		return reasonwords.For(reason).Next
 	}
 	if reason == "human_commit_in_pr" || reason == "head_unreported" {
 		if _, next := summ.Waiting(&envelope.TaskFacts{Phase: v1alpha1.PhaseAwaitingHuman, Reason: reason}); next != "" {

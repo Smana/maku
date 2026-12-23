@@ -2632,7 +2632,7 @@ spec:
                       unmet:
                         description: |-
                           Unmet are stages required by a class that this repository could not run (e.g. tests
-                          without tests.paths or merge.contractCheck); the merge gate hands off as required_stage_missing.
+                          without tests.paths or merge.contractCheck); a policy that requires one does not merge (required_stage_missing).
                         items:
                           maxLength: 16
                           type: string

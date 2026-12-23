@@ -43,8 +43,11 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
-- [On `main`, after v0.64.1](#unreleased)
-- [The chart and file rename](#the-chart-and-file-rename)
+- [On `main`, after v0.66.0-rc.1](#unreleased)
+  - [Before you upgrade](#before-you-upgrade)
+- [v0.66.0-rc.1](#v0660-rc1)
+  - [The chart and file rename](#the-chart-and-file-rename)
+- [v0.65.0](#v0650)
 - [v0.64.1](#v0641)
 - [v0.64.0](#v0640)
 - [v0.63.1](#v0631)
@@ -111,22 +114,37 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## On `main`, after v0.64.1 {#unreleased}
+## On `main`, after v0.66.0-rc.1 {#unreleased}
 
-Not in a tagged release yet. Upgrade `agent-factory-crds` first, then the broker, then
-`maku-factory`, then each developer's `maku`. No migration and no chart value changes.
-`Repository.status.promotions[]` is new, with each promotion's `decidedAt` and `demotedHash`, and so is
-`Repository.status.classes[].liveClass`: status fields only, but an older CRD drops what the factory
-writes there. The factory then has no proof that a policy in a repository's own file was live, and
-serves it in shadow after every restart.
+Not in a tagged release yet. No database migration and no chart value changes.
+
+### Before you upgrade {#before-you-upgrade}
+
+In this order:
+
+1. Install the new release's `maku` on the machine you upgrade from.
+2. Run `maku config validate --config FILE MANIFEST...`, where FILE is the factory's config file and the manifests are
+   your `Factory`, `Repository` and `MergePolicy` objects. Fix what it refuses: a refused `Factory` stops every repository.
+3. Where Flux delivers a repository (`merge.fluxSource`), set each `live` `semver-patch` binding that has no `proof` to
+   `mode: shadow`.
+4. If you wrote the factory's Role yourself, add `list` on `repositories` in the API group `maku.ogenki.io`.
+5. Upgrade `agent-factory-crds`. An older CRD drops what the factory now writes in the status: the version of each
+   policy served live (`Repository.status.classes[].liveClass`), its earlier versions, and the result of each stage. Without
+   the first, a live policy in a repository's own file serves in shadow after every restart.
+6. Upgrade the broker, `maku-factory` and the harness images together, then each developer's `maku`.
+7. If the factory's config file declares a repository, move it to a `Repository` object. The factory keeps the proof of a
+   live policy only there: without one, the policies of the repository's own file return to shadow at every restart.
+8. Promote again the policies of a repository's own file that now serve in shadow.
+
+### What changes {#unreleased-changes}
 
 - **A merge with no monitor verdict gets one, read from GitHub.** With `policyManagement.stage: manage`, the factory takes
   each labelled merge of the last 180 days that has no verdict comment, once its window (`followUpWindow`, 7 days for a
   policy with no monitor) and one more day have passed, and posts one comment on it: at most one merge per repository every
   10 minutes, so old pull requests get comments for a while. It skips reverted merges, drills and a bot's merges that the gate
   never judged. It can add `factory/follow-up-of:#<n>` to a later pull request and `factory/monitor:regression` to the merge.
-  Either makes the merge a wrong call, which blocks the policy's promotion, and counts toward `merge.breaker.maxFollowUps`,
-  which can send a live policy back to a maintainer. The kill switch stops the recovery. A maintainer's approval of the exact
+  For a merge the policy made alone, either is a wrong call and restarts its promotion count. Both count toward
+  `merge.breaker.maxFollowUps`, which can send a live policy back to a maintainer. The kill switch stops the recovery. A maintainer's approval of the exact
   merged commit, given before the merger App or the bot that opened it merged it, now counts toward promotion. Recovered
   verdicts have their own metric, `maku_factory_monitor_recovered_verdicts_total`, and raise no alert. A downgrade leaves the
   comments and labels, and the older version counts them the same way.
@@ -139,7 +157,9 @@ serves it in shadow after every restart.
   rejected plan. A maintainer's new `/factory plan skip` starts the code without a plan. `planGate: auto` approves a plan the scoper is sure of, never one that rests on an unanswered question.
 - **A repository's own file never goes live by a hand edit.** A policy written `mode: live` in
   `.github/maku.yaml` now serves live only when `Repository.status` says that version was served live,
-  or records its promotion. After the upgrade, one that was raised by hand serves in shadow: promote it
+  or records its promotion. No release before this one records the version served live, and v0.64.1 records no promotion.
+  So from v0.64.1, **every** live policy in a repository's own file serves in shadow after the upgrade, however it went
+  live. From v0.65.0 or v0.66.0-rc.1, one whose promotion is recorded stays live. Promote each of the others
   ([demotions]({{< relref "/docs/operate/merge-policies.md#demotions" >}})). A repository declared in the
   factory's config file has no status to keep that in, so its live policies serve in shadow after every
   restart: move it to a `Repository` object. The `revert` binding follows the same rule: set
@@ -187,44 +207,20 @@ serves it in shadow after every restart.
   cannot say what a revert said when it merged, `history_unread` blocks promotion until a maintainer edits its text.
 - **GitHub's own reverts count for the breaker.** A merged revert that a person opened with the
   **Revert** button now demotes the policy whose merge it took back, as the factory's own does, past
-  ones in the window included. A repository with more than 500 merged pull requests titled "Revert" decides
-  `ledger_truncated`: a person merges there.
+  ones in the window included. It looks 180 days back, or as far as the oldest merge a policy's window holds. More than
+  500 merged pull requests that look like a revert in that time decide `ledger_truncated`: a person merges there.
 - **A required stage counts only when it passed.** For `requires: [plan, tests, judge, review]`, the gate now reads the
   result each stage recorded, and the judge's and the reviewer's must be about the commit to merge. A plan that failed
   and a judge that gave no verdict used to count. A judge required only by the diff no longer says it is running: a
   maintainer decides. A task in flight at the upgrade has no recorded result, so under a policy with `requires` it goes to a
   maintainer as `required_stage_missing`. Upgrade `agent-factory-crds` first: an older CRD drops the results.
+- **A missing stage stops only what its policy decides.** A live policy that lacks a stage it requires keeps the pull
+  request for a maintainer, even when a looser live policy would merge it. A policy in shadow no longer holds a live one up.
 - **A step-up keeps the review and the judge a policy required.** The next workflow used to drop them, and the pull request
   then waited as `required_stage_missing`.
 - **The judge's cost has its own line.** It was part of `implement`. The new harness images report the tokens the judge
   used, and the factory prices them, so a task's `judge` stage now carries a cost and its total does not change. Upgrade
   the broker, the factory and the harness images together. With any of them older, the cost stays in `implement`.
-- **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
-  allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
-  `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
-  a `CODEOWNERS` that lists `.github/agent-factory.yaml` or `.github/agent-factory/`, add
-  `.github/maku.yaml` and `.github/maku/` beside them now: a later release reads those names.
-- **Codex, an opt-in harness.** Nothing changes until you configure it
-  ([Codex harness]({{< relref "/docs/use/repositories/codex-harness.md" >}})). An alias of the gateway's
-  `openai` preset now also serves `/v1/responses`, for runs only.
-- **A harness without its image is refused at install.** `defaults.harness` or
-  `evaluation.treatmentHarness` naming a harness whose `runController.images` tag is empty now fails
-  `helm upgrade` with the value to set. Before, the first run failed.
-- **Promotion under repository authority.** On a repository under `classAuthority: repository`, a
-  shadow policy is now promoted, and a demoted one lifted, through a one-line pull request maku opens
-  and a maintainer merges unchanged
-  ([Merge policies]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})). Optionally, a
-  branch ruleset on `factory/promote-*` lets only the writer App push promotion branches.
-- **The merger App must not be the agents App.** Outside the demo, the factory refuses to start when
-  a repository's `merge.mergerLogin` names the same App as `agentsLogin`, compared without regard to
-  case: `<owner/name>: merge.mergerLogin must not be agentsLogin: "<login>" is the agents App, which
-  never writes a promotion (RP3)`. Set `merge.mergerLogin` to the merger App's own bot login, or to
-  `factoryLogin` when the merger signs with the factory App.
-- **Promotion refusals on the central path.** When the factory re-reads a promotion request, it
-  answers evidence still being read with `409 evidence_pending`, where it answered
-  `503 promotion_unavailable`. A policy no longer eligible answers `409 not_eligible` with its
-  `blockers`, where it also answered `503 promotion_unavailable`. A script that retried on `503`
-  should read the code: retry `evidence_pending` later, and clear each blocker before promoting again.
 - **`maku install --print` keeps the shipped `docs-links` policy.** It used to write its own, without the
   shipped line cap and with 20 agreed decisions to promote instead of 5. An existing install keeps what
   it has. To move to the shipped one: delete the `MergePolicy` `docs-links` first, then remove
@@ -300,7 +296,24 @@ serves it in shadow after every restart.
   made before the upgrade, without a decision record, may be repeated once. The ones already missed are
   not repaired.
 
-## The chart and file rename {#the-chart-and-file-rename}
+## v0.66.0-rc.1
+
+A release candidate. Upgrade `agent-factory-crds` first, then the broker, whose `migrate` init container applies two
+additive migrations, then `maku-factory`, the harness images and each developer's `maku`.
+
+- **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
+  allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
+  `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
+  a `CODEOWNERS` that lists `.github/agent-factory.yaml` or `.github/agent-factory/`, add
+  `.github/maku.yaml` and `.github/maku/` beside them now: this release reads those names.
+- **Codex, an opt-in harness.** Nothing changes until you configure it
+  ([Codex harness]({{< relref "/docs/use/repositories/codex-harness.md" >}})). An alias of the gateway's
+  `openai` preset now also serves `/v1/responses`, for runs only.
+- **A harness without its image is refused at install.** `defaults.harness` or
+  `evaluation.treatmentHarness` naming a harness whose `runController.images` tag is empty now fails
+  `helm upgrade` with the value to set. Before, the first run failed.
+
+### The chart and file rename {#the-chart-and-file-rename}
 
 | Before | Now | The old name |
 |---|---|---|
@@ -324,6 +337,28 @@ repository, a live policy stays live, and an approved capability stays approved.
 `maku repo migrate owner/name` opens the pull request that moves the file and the directory in one
 commit; you merge it. If `CODEOWNERS` or `.policy.yml` names the old paths, the pull request lists
 those lines: add the new paths to them first, or the moved file is no longer covered.
+
+## v0.65.0
+
+Upgrade `agent-factory-crds` first, then the broker, whose `migrate` init container applies three additive migrations, then
+`maku-factory`, the harness images and each developer's `maku`. `Repository.status.promotions[]` is new, with each
+promotion's `decidedAt` and `demotedHash`: a status field only, but an older CRD drops what the factory writes there.
+
+- **Promotion under repository authority.** On a repository under `classAuthority: repository`, a
+  shadow policy is now promoted, and a demoted one lifted, through a one-line pull request maku opens
+  and a maintainer merges unchanged
+  ([Merge policies]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})). Optionally, a
+  branch ruleset on `factory/promote-*` lets only the writer App push promotion branches.
+- **The merger App must not be the agents App.** Outside the demo, the factory refuses to start when
+  a repository's `merge.mergerLogin` names the same App as `agentsLogin`, compared without regard to
+  case: `<owner/name>: merge.mergerLogin must not be agentsLogin: "<login>" is the agents App, which
+  never writes a promotion (RP3)`. Set `merge.mergerLogin` to the merger App's own bot login, or to
+  `factoryLogin` when the merger signs with the factory App.
+- **Promotion refusals on the central path.** When the factory re-reads a promotion request, it
+  answers evidence still being read with `409 evidence_pending`, where it answered
+  `503 promotion_unavailable`. A policy no longer eligible answers `409 not_eligible` with its
+  `blockers`, where it also answered `503 promotion_unavailable`. A script that retried on `503`
+  should read the code: retry `evidence_pending` later, and clear each blocker before promoting again.
 
 ## v0.64.1
 

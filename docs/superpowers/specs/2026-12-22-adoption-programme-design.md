@@ -115,11 +115,12 @@ on, all public:
 | OpenSSF Scorecard | 6.1 | 8 or more |
 | Merged pull requests written by Maku in its own repository | 0 | 20 |
 | Public record | none | updated monthly |
+| The judge, reviewed from real use (WG10 of the [workflow guarantees](2026-12-23-workflow-guarantees-design.md)) | On 23 December: 6 tasks started in `careful`, none merged | A decision that day: keep, change or remove it |
 
 The targets are judgement; no benchmark exists for this niche. Traffic figures come from owner-only
 GitHub data and never enter this public repository.
 
-**Decide the same day: keep, change or remove the judge.** It runs in `careful` only. Read the public record's table by
+**The review of the judge, on 31 March 2027: keep, change or remove it.** It runs in `careful` only. Read the public record's table by
 workflow, and the `judge` line of `maku stages` for what it cost and changed. The table counts a task under
 the workflow it started in. On 23 December, 145 ended tasks had started in `standard`: 87 merged, and 36 stepped up to
 `careful` after a failure, 21 of those merged. Only 6 had started in `careful`, and none merged. That is far too few to

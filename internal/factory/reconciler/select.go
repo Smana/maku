@@ -101,7 +101,9 @@ func (in ArmInputs) armedOf(name string) int {
 // decideAmong is the diff-chosen gate (MR1): the rows no policy changes once, then each candidate
 // of classes judged on the diff. A pending check waits where it could decide, a shadow policy's for
 // shadowWaitMax only (MS6). Otherwise the strictest live
-// policy that holds decides, its breaker and its day included, and no looser one takes over; with
+// policy that holds decides, its breaker and its day included, and no looser one takes over. A live policy
+// that keeps the diff for a maintainer (a protected file, an approval, a stage it lacks, a red holdout)
+// stops every other one; a shadow policy stops none. With
 // none, the strictest shadow one that holds; with none, no_policy_matched. Every other shadow
 // policy that holds is in Shadows, and every candidate that did not hold is in Rows.Considered.
 func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classes map[string]config.Class,
@@ -117,10 +119,6 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	}
 	if rows.Evidence = runEvidence(in, cfg); rows.Evidence != "" {
 		return human(rows.Evidence)
-	}
-	if in.Task != nil && in.Task.Status.Profile != nil && in.Task.Status.Profile.Requires != nil && len(in.Task.Status.Profile.Requires.Unmet) > 0 {
-		rows.Evidence = reasonRequiredStageMissing
-		return human(reasonRequiredStageMissing)
 	}
 	rows.Evidence = "ok"
 	if in.DiffRead && touchesPolicyFile(in.Stats) {
@@ -145,7 +143,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 		d, holds := judge(in, cfg, rc, name, cl, approvals[name], r)
 		d.Judged = true
 		h := held{Name: name, Class: cl, Rows: d.Rows, Reason: d.Reason, D: d}
-		guard := cl.Live && d.Verdict == "human" && slices.Contains([]string{"file_protected", reasonApprovalRequired, "holdout_red"}, d.Reason)
+		guard := cl.Live && d.Verdict == "human" && slices.Contains([]string{"file_protected", reasonApprovalRequired, reasonRequiredStageMissing, "holdout_red"}, d.Reason)
 		switch {
 		case guard:
 			liveGuards = append(liveGuards, h)

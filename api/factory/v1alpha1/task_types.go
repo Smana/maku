@@ -623,7 +623,7 @@ type ClassRequiresStatus struct {
 	// +optional
 	Stages []string `json:"stages,omitempty"`
 	// Unmet are stages required by a class that this repository could not run (e.g. tests
-	// without tests.paths or merge.contractCheck); the merge gate hands off as required_stage_missing.
+	// without tests.paths or merge.contractCheck); a policy that requires one does not merge (required_stage_missing).
 	// +kubebuilder:validation:MaxItems=4
 	// +kubebuilder:validation:items:MaxLength=16
 	// +optional

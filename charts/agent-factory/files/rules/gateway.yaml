@@ -19,7 +19,7 @@ rules:
       severity: warning
     annotations:
       summary: "The model gateway serves model calls the meter's token contract does not see"
-      description: "An agentgateway upgrade renamed a token metric or a token type the factory's meter.query reads. The run meter, the budgets and the run page read zero or misprice until meter.query follows. Compare the gateway's /metrics on :15020 with docs/gateway.md, metering the runs."
+      description: "An agentgateway upgrade renamed a token metric or a token type the factory's meter.query reads. The run meter, the budgets and the run page read zero or misprice until meter.query follows. Compare the gateway's /metrics on :15020 with __DOCS__/install/gateway/#metering-the-runs."
       runbook_url: "__DOCS__/operate/failures/#gateway-alerts"
       dashboard: "/d/agent-gateway?viewPanel=23"
   - alert: AgentGateway5xxRatioHigh
