@@ -281,7 +281,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     card.append(e.clean === 0 ? el("p", "Off: no decisions recorded.", "evidence-detail") : certainty(e));
   } else {
     const exc = ctx.page.exceptions.find((x) => x.class === c.class && x.state === "approved" && Date.parse(x.expiresAt ?? "") > Date.now());
-    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.refusal);
+    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.unread?.length && !e.refusal);
     const extras: Node[] = [];
     const gens = generationLine(e);
     if (gens) extras.push(el("p", gens, "evidence-generations"));

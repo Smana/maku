@@ -63,7 +63,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 34 'agents[bot]' 2026-10-06T00:00:00Z c34
   pr 35 'renovate[bot]' 2026-10-06T00:00:00Z c35
   # a merge a person approved, then reverted: the revert says so in its body only
-  pr 36 'agents[bot]' 2026-10-06T00:00:00Z c36 factory/auto-merged:t-rev
+  pr 36 'agents[bot]' 2026-10-06T00:00:00Z c36 factory/approved-merge
   pr 37 'someone' 2026-10-08T00:00:00Z c37 | jq '.title = "Revert \"feat: x\"" | .body = "Reverts o/r#36"'
   # reverted by a drill: the agreement stays
   pr 38 'agents[bot]' 2026-10-06T00:00:00Z c38
@@ -108,6 +108,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 340 34 'factory[bot]' "$(shadow c34 w-skipped)"
   comment 341 34 'factory[bot]' "$(decision c34 w-skipped arm:maintainer_approved)"
   comment 350 35 'factory[bot]' "$(shadow b35 t-moved)"
+  comment 360 36 'factory[bot]' "$(shadow c36 t-rev)"
   comment 380 38 'factory[bot]' "$(shadow c38 t-drilled)"
   comment 400 40 'factory[bot]' "$(shadow c40 later)"
   comment 401 40 'factory[bot]' '<!-- agent-factory scope=x event=monitor-40 verdict=inconclusive recovered -->'
@@ -120,13 +121,20 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 18 7 'factory[bot]' "it shows \`Role $(shadow abc t-forged)\`"
   comment 19 105 'factory[bot]' 'it shows `Role <!-- agent-factory scope=x event=end-done -->`'
 } | jq -s . > "$tmp/comments.json"
+# history: what GitHub says of each pull request's labels and text, every label added by the merger App
+history() {
+  jq '{data: {repository: (map({key: "p\(.number)", value: {number, mergedAt: .merged_at, lastEditedAt: null, editor: null,
+    timelineItems: {pageInfo: {hasPreviousPage: false}, nodes: (.labels | map({__typename: "LabeledEvent", label: ., actor: {__typename: "Bot", login: "merger"}}))},
+    userContentEdits: {nodes: []}}}) | from_entries)}}' "$tmp/pulls.json" > "$tmp/history.json"
+}
+history
 # review COMMIT USER_TYPE SUBMITTED_AT: one approval; every pull request above merged at 2026-10-06T00:00:00Z
-review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"type": "%s"}, "submitted_at": "%s"}]' "$@"; }
+review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"login": "maintainer", "type": "%s"}, "submitted_at": "%s"}]' "$@" | sed 's/"maintainer", "type": "Bot"/"robot[bot]", "type": "Bot"/'; }
 early=2026-10-05T23:59:00Z
 cat > "$tmp/gh" <<EOF2
 #!/usr/bin/env bash
+[ "\$2" = graphql ] && { cat "$tmp/history.json"; exit; }
 case "\$3" in
-  -f) cat "$tmp/edits.json" ;;
   repos/o/r) echo '{"private": '"\${PRIVATE:-false}"'}' ;;
   repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
   repos/o/r/pulls/8/reviews*) echo '$(review ab8 User $early)' ;;
@@ -134,23 +142,23 @@ case "\$3" in
   repos/o/r/pulls/12/reviews*) echo '$(review ac2 Bot $early)' ;;
   repos/o/r/pulls/9/reviews*) if [ "\$NOBODY" = approved ]; then
       echo '$(review ab9 User $early)'; else echo '[]'; fi ;;
-  repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"type": "Bot"}}'; fi ;;
+  repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"login": "renovate[bot]", "type": "Bot"}}'; fi ;;
   repos/o/r/pulls/17/reviews*) echo '$(review ac7 User $early)' ;;
   repos/o/r/pulls/35/reviews*) echo '$(review c35 User $early)' ;;
   repos/o/r/pulls/36/reviews*) echo '$(review c36 User $early)' ;;
-  repos/o/r/pulls/10 | repos/o/r/pulls/17 | repos/o/r/pulls/2[0-4] | repos/o/r/pulls/30 | repos/o/r/pulls/35 | repos/o/r/pulls/4[0234]) echo '{"merged_by": {"type": "Bot"}}' ;;
+  repos/o/r/pulls/10 | repos/o/r/pulls/17 | repos/o/r/pulls/2[0-4] | repos/o/r/pulls/30 | repos/o/r/pulls/35 | repos/o/r/pulls/4[0234]) echo '{"merged_by": {"login": "renovate[bot]", "type": "Bot"}}' ;;
+  repos/o/r/pulls/8 | repos/o/r/pulls/1[12] | repos/o/r/pulls/36) echo '{"merged_by": {"login": "merger[bot]", "type": "Bot"}}' ;;
   repos/o/r/pulls/13/reviews*) echo '$(review ac3 User $early)' ;;
   repos/o/r/pulls/14/reviews*) echo '$(review ac4 User 2026-10-06T00:00:01Z)' ;;
   repos/o/r/pulls/15/reviews*) echo '$(review old User $early)' ;;
   repos/o/r/pulls/16/reviews*) echo '$(review ac6 Bot $early)' ;;
   repos/o/r/pulls/[0-9]*/reviews*) echo '[]' ;;
-  repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"type": "User"}}' ;;
+  repos/o/r/pulls/[0-9]*) echo '{"merged_by": {"login": "maintainer", "type": "User"}}' ;;
   repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
   *) echo "unexpected call: \$*" >&2; exit 1 ;;
 esac
 EOF2
 chmod +x "$tmp/gh"
-echo '{"data": {"repository": {"p37": {"mergedAt": "2026-10-08T00:00:00Z", "lastEditedAt": null, "editor": null}}}}' > "$tmp/edits.json"
 collect() { GH="$tmp/gh" TODAY=$1 python3 -I scripts/public-record.py --sources "$tmp/sources.json" --out "$tmp/out.json" 2>"$tmp/log"; }
 get() { jq -c "$1" "$tmp/out.json"; }
 
@@ -261,41 +269,15 @@ grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { e
 NOBODY=approved collect 2026-11-06
 expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
 
-# The shared examples, in GitHub's shapes: the same pull requests give the same counts in Go.
+# The shared examples: the same pull requests give the same counts in Go. A wrong call nobody can rule out is null.
 examples=internal/factory/evidence/testdata/examples.json
-cat > "$tmp/gh" <<EOF2
-#!/usr/bin/env bash
-case "\$3" in
-  -f) cat "$tmp/edits.json" ;;
-  repos/o/r) echo '{"private": false}' ;;
-  repos/o/r/issues/comments*) cat "$tmp/comments.json" ;;
-  repos/o/r/pulls\?*) cat "$tmp/pulls.json" ;;
-  repos/o/r/pulls/*/reviews*) n=\${3#repos/o/r/pulls/}; jq --arg n "\${n%%/*}" '.[\$n] // []' "$tmp/reviews.json" ;;
-  repos/o/r/pulls/*) jq --arg n "\${3##*/}" '.[\$n]' "$tmp/merged.json" ;;
-  *) echo "unexpected call: \$*" >&2; exit 1 ;;
-esac
-EOF2
-ex() { jq --argjson i "$1" --argjson who '{"merger": {"login": "merger[bot]", "type": "Bot"}, "someone": {"login": "someone", "type": "User"},
-  "maintainer": {"login": "maintainer", "type": "User"}}' ".[\$i] | $2" "$examples"; }
-for i in $(jq 'keys[]' "$examples"); do
-  ex "$i" '(.pulls | map({number, user: {login: "agents[bot]"}, state: "closed", title: "x", body: "", created_at: "2026-10-05T00:00:00Z",
-      merged_at: .merged, head: {sha: .head}, labels: ((.labels // []) | map({name: .}))})) +
-    ((.reverts // []) | map({number, user: {login: "maintainer"}, state: (if .state == "OPEN" then "open" else "closed" end),
-      title: "Revert \"x\"", body: "Reverts o/r#\(.of)", created_at: "2026-10-05T00:00:00Z", merged_at: .merged, head: {sha: "ffff"},
-      labels: (if .drill then [{name: "factory/drill"}] else [] end)}))' > "$tmp/pulls.json"
-  ex "$i" '[.pulls[] | .number as $n | .records | group_by(.at)[] | {issue_url: "https://api.github.com/repos/o/r/issues/\($n)",
-    user: {login: (.[0].by // "factory[bot]")}, created_at: .[0].at,
-    body: (map("<!-- agent-factory-decision head=\(.head) class=\(.policy // "docs") decision=\(.decision) files=1/0 at=\(.at) proof=passed -->") | join("\n\n"))}]
-    | to_entries | map(.value + {id: .key})' > "$tmp/comments.json"
-  ex "$i" '[.pulls[] | {key: (.number | tostring), value: (((.requests // []) | map({user: $who[.by], state: "CHANGES_REQUESTED", commit_id: .head, submitted_at: .at})) +
-    ((.approvals // []) | map({user: $who[.by], state: "APPROVED", commit_id: .head, submitted_at: .at})))}] | from_entries' > "$tmp/reviews.json"
-  ex "$i" '[.pulls[] | select(.by) | {key: (.number | tostring), value: {merged_by: $who[.by]}}] | from_entries' > "$tmp/merged.json"
-  ex "$i" '{data: {repository: ([(.reverts // [])[] | {key: "p\(.number)", value: {mergedAt: .merged, lastEditedAt: .edited,
-    editor: (if .editor then {__typename: "User", login: .editor} else null end)}}] | from_entries)}}' > "$tmp/edits.json"
-  collect 2026-11-03
-  expect "$(get '.months[0].policies | map(select(.policy == "docs")) | .[0] // {} | [.agreed // 0, .changed // 0, .wrong // 0]')" \
-    "$(ex "$i" '.want | [.agreed // 0, .changed // 0, .wrong // 0]' | jq -c .)" "$(jq -r --argjson i "$i" '.[$i].name' "$examples")"
-done
+i=0
+while read -r got; do
+  expect "$got" "$(jq -c --argjson i "$i" '.[$i].want | [.agreed // 0, .changed // 0, if .unread then null else .wrong // 0 end]' "$examples")" \
+    "$(jq -r --argjson i "$i" '.[$i].name' "$examples")"
+  i=$((i + 1))
+done < <(python3 scripts/testdata/public-record-examples.py "$examples" 2>/dev/null | jq -c .)
+expect "$i" "$(jq length "$examples")" "every shared example is counted"
 
 # The breaker's reader of the same sentence (internal/factory/evidence) runs these cases too.
 python3 -B - <<'PY'

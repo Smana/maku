@@ -381,6 +381,11 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: veto, Outcome: OutcomeVetoed}, pr)
 		return err
 	}
+	if len(ev.Unread) > 0 { // it may hide a veto: neither lifted nor refused until it can be read
+		r.count(ctx, repository, in, OutcomeUnreadable, pr)
+		stuck = OutcomeUnreadable
+		return nil
+	}
 	// RP2.6: the class as the watcher serves it hashes to want. Decided on reads alone: nothing is
 	// lifted before recognized is written, so a lost or failed write leaves the demotion in place
 	// and the next pass decides again with the same hash.
@@ -575,7 +580,7 @@ func classEvidence(rep evidence.Report, class string) (evidence.Evidence, bool) 
 }
 
 // vetoOf is the veto e carries (RP6), "" when none: a wrong call that took the count below the
-// threshold the promotion was opened at, or a drill not passed. A count below it with no wrong call
+// threshold the promotion was opened at, a drill not passed. A count below it with no wrong call
 // is none: records age out of the lookback.
 func vetoOf(e evidence.Evidence, threshold int) string {
 	switch {

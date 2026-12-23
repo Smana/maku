@@ -10,7 +10,6 @@ package evidence
 
 import (
 	"cmp"
-	"context"
 	"maps"
 	"math"
 	"regexp"
@@ -32,6 +31,8 @@ type Actor struct {
 // Label is a label as gh prints it.
 type Label struct {
 	Name string `json:"name"`
+	// At is when it was added, zero when not read.
+	At time.Time `json:"-"`
 }
 
 // Comment is one issue comment of a pull request.
@@ -56,9 +57,13 @@ type PR struct {
 	Comments       []Comment `json:"comments"`
 	// Approvals are the approving reviews, each on the commit it approved.
 	Approvals []Approval `json:"approvals,omitempty"`
-	// Requests are the reviews that request changes, each on the commit it was made on; a dismissed
-	// one is not among them.
+	// Requests are the reviews that request changes, each on the commit it was made on; the settled
+	// Source leaves out those a maintainer dismissed.
 	Requests []Request `json:"requests,omitempty"`
+	// LabelEvents are who added and removed its labels, oldest first. EventsCut: older events, or some
+	// requests for changes, are unread.
+	LabelEvents []LabelEvent `json:"-"`
+	EventsCut   bool         `json:"-"`
 }
 
 func (p PR) merged() bool { return p.State == "" || p.State == stateMerged }
@@ -70,8 +75,15 @@ type Approval struct {
 	SubmittedAt time.Time `json:"submittedAt"`
 }
 
-// Request is one review of a pull request that requests changes.
-type Request Approval
+// Request is one review of a pull request that requests changes, and who dismissed it, "" for an
+// account that is gone.
+type Request struct {
+	Login       string    `json:"login"`
+	Commit      string    `json:"commit"`
+	SubmittedAt time.Time `json:"submittedAt"`
+	Dismissed   bool      `json:"dismissed,omitempty"`
+	DismissedBy string    `json:"dismissedBy,omitempty"`
+}
 
 // Revert is a pull request titled "Revert", any state: GitHub's revert body or the merger's
 // factory/revert-of:#<n> label names what it reverts.
@@ -85,6 +97,11 @@ type Revert struct {
 	// that is gone.
 	EditedAt time.Time `json:"lastEditedAt"`
 	Editor   string    `json:"editor"`
+	// LabelEvents and EventsCut are a PR's. Unread is SettleReverts': who changed it, or its text as it
+	// was merged, cannot be read, so it may hide a wrong call.
+	LabelEvents []LabelEvent `json:"-"`
+	EventsCut   bool         `json:"-"`
+	Unread      bool         `json:"-"`
 }
 
 // Logins are the factory App's full comment author, the merger App's merge actor, and the
@@ -161,41 +178,6 @@ func numbered(ls []Label, prefix string) []int {
 
 func (r Revert) drill() bool {
 	return slices.ContainsFunc(r.Labels, func(l Label) bool { return l.Name == labelDrill })
-}
-
-// Trusted is whether by is rc's merger or a maintainer who can write to rc; a nil canWrite asks
-// nobody and takes the maintainer's word.
-func Trusted(ctx context.Context, rc *config.Repository, by string, canWrite func(ctx context.Context, repository, login string) (bool, error)) (bool, error) {
-	if by != "" && strings.EqualFold(by, rc.Merge.MergerLogin) {
-		return true, nil
-	}
-	if !rc.IsMaintainer(by) {
-		return false, nil
-	}
-	if canWrite == nil {
-		return true, nil
-	}
-	return canWrite(ctx, rc.Name, by)
-}
-
-// DropLateEdits empties, in place, the body of each revert edited after its merge by anyone not
-// Trusted: its author can still write there, and nobody reviewed it. The breaker and the promotion
-// count both read reverts through it, so writing in an old pull request can neither pause a policy
-// nor restart its count.
-func DropLateEdits(ctx context.Context, rc *config.Repository, reverts []Revert, canWrite func(ctx context.Context, repository, login string) (bool, error)) error {
-	for i, r := range reverts {
-		if r.State != stateMerged || !r.EditedAt.After(r.MergedAt) {
-			continue
-		}
-		ok, err := Trusted(ctx, rc, r.Editor, canWrite)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			reverts[i].Body = ""
-		}
-	}
-	return nil
 }
 
 // Reverted are the pull requests of repo a merged revert took back, drills aside, and when: the
@@ -322,18 +304,8 @@ func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Ti
 	wrong := func(kind string, at time.Time) {
 		out = append(out, WrongCall{PullRequest: p.Number, Kind: kind, At: at})
 	}
-	judged := map[string]bool{}
-	for _, c := range own(p, l.Factory, record) {
-		for _, m := range record.FindAllStringSubmatch(c.Body, -1) {
-			if m[2] == class && (&classRecord{match: m}).wouldMerge() {
-				judged[m[1]] = true
-			}
-		}
-	}
-	for _, r := range p.Requests {
-		if judged[r.Commit] && l.maintainer(r.Login) {
-			wrong(WrongRequested, r.SubmittedAt)
-		}
+	for _, r := range requested(p, class, l) {
+		wrong(WrongRequested, r.SubmittedAt)
 	}
 	rec := newestRecord(p, class, l.Factory)
 	alone := p.labelled(labelAutoMerged + class)
@@ -350,8 +322,38 @@ func wrongCalls(p PR, class string, l Logins, reverted, followed map[int]time.Ti
 	if at, ok := followed[p.Number]; ok {
 		wrong(WrongFollowUp, at)
 	}
-	if verdict, at := verdictOf(p, l); p.labelled(labelRegression) || verdict == verdictRegressed {
+	verdict, at := verdictOf(p, l)
+	i := slices.IndexFunc(p.Labels, func(l Label) bool { return l.Name == labelRegression })
+	if verdict != verdictRegressed && i >= 0 && !p.Labels[i].At.IsZero() {
+		at = p.Labels[i].At // no verdict says when: the label does
+	}
+	if i >= 0 || verdict == verdictRegressed {
 		wrong(WrongRegressed, at)
+	}
+	return out
+}
+
+// judged are the commits of p class would have merged, in any of its records.
+func judged(p PR, class string, l Logins) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range own(p, l.Factory, record) {
+		for _, m := range record.FindAllStringSubmatch(c.Body, -1) {
+			if m[2] == class && (&classRecord{match: m}).wouldMerge() {
+				out[m[1]] = true
+			}
+		}
+	}
+	return out
+}
+
+// requested are the maintainers' requests for changes on a commit of p class would have merged.
+func requested(p PR, class string, l Logins) []Request {
+	var out []Request
+	commits := judged(p, class, l)
+	for _, r := range p.Requests {
+		if commits[r.Commit] && l.maintainer(r.Login) {
+			out = append(out, r)
+		}
 	}
 	return out
 }
@@ -403,6 +405,8 @@ type ShadowTally struct {
 	// Agreed are the MergedUnchanged pull requests, Wrong the wrong calls on the ones read here.
 	Agreed []Agreement `json:"-"`
 	Wrong  []WrongCall `json:"-"`
+	// Unread are the pull requests this policy judged whose events are not all read.
+	Unread []int `json:"-"`
 }
 
 // GenerationCount is one policy generation's share of the shadow decisions, or, Before, the share
@@ -537,6 +541,9 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 		}
 		seen[p.Number] = true
 		t.Wrong = append(t.Wrong, wrongCalls(p, class, l, rev, nil)...)
+		if p.EventsCut && (p.labelled(labelAutoMerged+class) || len(judged(p, class, l)) > 0) {
+			t.Unread = append(t.Unread, p.Number)
+		}
 		if !p.merged() {
 			if rec := newestRecord(p, class, l.Factory); p.State == stateClosed && rec.wouldMerge() {
 				ok, _ := version.allows(rec)
@@ -856,6 +863,9 @@ const (
 	BlockNoDrill    = "no_drill"
 	// BlockLiveRefused is a binding the factory would refuse once its mode is live; Refusal says why.
 	BlockLiveRefused = "live_refused"
+	// BlockUnread: who changed a pull request, or its text as it was merged, cannot be read, so it may
+	// hide a wrong call. Evidence.Unread names it.
+	BlockUnread = "history_unread"
 )
 
 // Step is one rung of the widening ladder (MP7): Merges mature, conclusive merges with at most
@@ -896,6 +906,8 @@ type Evidence struct {
 	ETAWeeks int `json:"etaWeeks,omitempty"`
 	// Wrong is the last wrong call, from which the count restarted; nil when there is none.
 	Wrong *WrongCall `json:"wrong,omitempty"`
+	// Unread are the pull requests that may hide a wrong call (BlockUnread).
+	Unread []int `json:"unread,omitempty"`
 	// Counted are the pull requests Clean counts.
 	Counted []int `json:"-"`
 	// Agreement and Outcome are the two measured error rates, beside Bound, which mixes every
@@ -913,8 +925,8 @@ func RepoDrilled(reverts []Revert, repo string) bool {
 }
 
 // Evaluate is MP7 on one class: eligible with at least minimum agreed decisions merged after its last
-// wrong call, and a passed drill: on one of its pull requests, or, repoDrilled, on any of the
-// repository's (RepoDrilled). now is the clock for the 28-day promotion pace and ETA.
+// wrong call, every history read, and a passed drill: on one of its pull requests, or, repoDrilled, on
+// any of the repository's (RepoDrilled). now is the clock for the 28-day promotion pace and ETA.
 func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, minimum int, repoDrilled bool, now time.Time) Evidence {
 	agreement, outcome := NewRate(sh.MergedUnchanged, sh.Changed+sh.Reverted), NewRate(out.Unattended.Quiet, out.Unattended.Bad)
 	e := Evidence{Shadow: sh, Outcomes: out,
@@ -969,6 +981,16 @@ func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, m
 	}
 	if e.Drill != DrillPassed {
 		e.Blockers = append(e.Blockers, BlockNoDrill)
+	}
+	e.Unread = slices.Clone(sh.Unread)
+	for _, r := range reverts {
+		if r.Unread && r.MergedAt.After(now.Add(-Lookback)) { // an older one took back no merge read here
+			e.Unread = append(e.Unread, r.Number)
+		}
+	}
+	slices.Sort(e.Unread)
+	if e.Unread = slices.Compact(e.Unread); len(e.Unread) > 0 {
+		e.Blockers = append(e.Blockers, BlockUnread)
 	}
 	e.Eligible = len(e.Blockers) == 0
 	return e

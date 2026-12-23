@@ -340,6 +340,11 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			return
 		}
 		switch {
+		case strings.Contains(string(b), "userContentEdits(first: 100){"):
+			_, _ = io.WriteString(w, `{"data":{"repository":{"pullRequest":{"userContentEdits":{"nodes":[`+
+				`{"editedAt":"2026-10-03T00:00:00Z","editor":{"__typename":"Bot","login":"ogenki-agents"},"diff":""},`+
+				`{"editedAt":"2026-10-02T00:00:00Z","editor":null,"diff":null},`+
+				`{"editedAt":"2026-10-01T00:00:00Z","editor":{"__typename":"User","login":"Smana"},"diff":"Reverts Smana/demo#21"}]}}}}}`)
 		case strings.Contains(string(b), "... on Comment"):
 			var in struct{ Variables map[string]any }
 			_ = json.Unmarshal(b, &in)

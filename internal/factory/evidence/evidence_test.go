@@ -839,8 +839,10 @@ func TestSharedExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	type event struct {
-		At                         time.Time
-		Head, Decision, Policy, By string
+		At                                           time.Time
+		Head, Decision, Policy, By, Label, Dismissed string
+		Of                                           int
+		Removed, Gone                                bool
 	}
 	var examples []struct {
 		Name  string
@@ -850,14 +852,18 @@ func TestSharedExamples(t *testing.T) {
 			Merged                       time.Time
 			Labels                       []string
 			Records, Requests, Approvals []event
+			Events                       []event
+			Cut                          bool
 		}
 		Reverts []struct {
-			Of             int
+			Number, Of     int
 			State, Editor  string
 			Merged, Edited time.Time
 			Drill          bool
+			Labels         []string
+			Events, Texts  []event // one text per edit
 		}
-		Want struct{ Agreed, Changed, Closed, Wrong, Toward int }
+		Want struct{ Agreed, Changed, Closed, Wrong, Toward, Unread int }
 	}
 	if err := json.Unmarshal(b, &examples); err != nil {
 		t.Fatal(err)
@@ -866,17 +872,35 @@ func TestSharedExamples(t *testing.T) {
 	rc := &config.Repository{Name: repo, Maintainers: people.Maintainers, Merge: config.Merge{MergerLogin: people.Merger}}
 	cl := config.Class{Shadow: true, MaxModifiedLines: 40}
 	hash := config.ShortHash(config.ResolvedHash(cl))
+	writes := func(context.Context, string, string) (bool, error) { return true, nil }
+	// A label no event of the example added is the merger's.
+	labelled := func(names []string, events []event, at time.Time) (ls []Label, evs []LabelEvent) {
+		for _, n := range names {
+			ls = append(ls, Label{Name: n})
+			if !slices.ContainsFunc(events, func(e event) bool { return e.Label == n }) {
+				evs = append(evs, LabelEvent{Actor: people.Merger, Label: n, At: at})
+			}
+		}
+		for _, e := range events {
+			evs = append(evs, LabelEvent{Actor: who[e.By], Label: e.Label, At: e.At, Removed: e.Removed})
+		}
+		return ls, evs
+	}
+	reverts := func(of int) string {
+		if of == 0 {
+			return "x"
+		}
+		return fmt.Sprintf("Reverts %s#%d", repo, of)
+	}
 	for _, ex := range examples {
 		t.Run(ex.Name, func(t *testing.T) {
 			var prs []PR
 			for _, p := range ex.Pulls {
-				pr := PR{Number: p.Number, State: p.State, HeadRefOid: p.Head, MergedAt: p.Merged}
+				pr := PR{Number: p.Number, State: p.State, HeadRefOid: p.Head, MergedAt: p.Merged, EventsCut: p.Cut}
 				if p.By != "" {
 					pr.MergedBy = &Actor{Login: who[p.By]}
 				}
-				for _, l := range p.Labels {
-					pr.Labels = append(pr.Labels, Label{Name: l})
-				}
+				pr.Labels, pr.LabelEvents = labelled(p.Labels, p.Events, p.Merged)
 				for _, r := range p.Records {
 					c := Comment{Author: Actor{Login: who[r.By]}, CreatedAt: r.At, Body: marker(cmp.Or(r.Policy, "docs"), r.Head, r.Decision, hash)}
 					if n := len(pr.Comments); n > 0 && pr.Comments[n-1].CreatedAt.Equal(r.At) { // one comment
@@ -889,19 +913,30 @@ func TestSharedExamples(t *testing.T) {
 					pr.Approvals = append(pr.Approvals, Approval{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At})
 				}
 				for _, r := range p.Requests {
-					pr.Requests = append(pr.Requests, Request{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At})
+					pr.Requests = append(pr.Requests, Request{Login: who[r.By], Commit: r.Head, SubmittedAt: r.At, Dismissed: r.Dismissed != "", DismissedBy: who[r.Dismissed]})
 				}
 				prs = append(prs, pr)
 			}
-			var reverts []Revert
+			var rs []Revert
+			texts := map[int][]BodyVersion{}
 			for _, r := range ex.Reverts {
-				rv := Revert{Body: fmt.Sprintf("Reverts %s#%d", repo, r.Of), State: r.State, MergedAt: r.Merged, EditedAt: r.Edited, Editor: who[r.Editor]}
+				names := r.Labels
 				if r.Drill {
-					rv.Labels = []Label{{Name: "factory/drill"}}
+					names = append(names, "factory/drill")
 				}
-				reverts = append(reverts, rv)
+				rv := Revert{Number: r.Number, Body: reverts(r.Of), State: r.State, MergedAt: r.Merged, EditedAt: r.Edited, Editor: who[r.Editor]}
+				rv.Labels, rv.LabelEvents = labelled(names, r.Events, r.Merged)
+				rs = append(rs, rv)
+				for _, v := range r.Texts {
+					texts[r.Number] = append(texts[r.Number], BodyVersion{At: v.At, Editor: who[v.By], Text: reverts(v.Of), Gone: v.Gone})
+				}
 			}
-			if err := DropLateEdits(t.Context(), rc, reverts, nil); err != nil {
+			versions := func(_ context.Context, n int) ([]BodyVersion, error) { return texts[n], nil }
+			if err := SettleReverts(t.Context(), rc, rs, versions, writes); err != nil {
+				t.Fatal(err)
+			}
+			prs, err := settled{rc: rc, canWrite: writes}.settle(t.Context(), prs)
+			if err != nil {
 				t.Fatal(err)
 			}
 			var merges []PR // the policy's, as the service lists them
@@ -917,10 +952,10 @@ func TestSharedExamples(t *testing.T) {
 					}
 				}
 			}
-			sh := ShadowUnder(prs, reverts, "docs", repo, cl, nil, people)
-			e := Evaluate(sh, Outcomes(merges, reverts, followed, "docs", repo, people, at(30, 0), 168*time.Hour), reverts, repo, 5, true, time.Time{})
-			got := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d", sh.MergedUnchanged, sh.Changed, sh.Closed, e.Bad, e.Clean)
-			want := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d", ex.Want.Agreed, ex.Want.Changed, ex.Want.Closed, ex.Want.Wrong, ex.Want.Toward)
+			sh := ShadowUnder(prs, rs, "docs", repo, cl, nil, people)
+			e := Evaluate(sh, Outcomes(merges, rs, followed, "docs", repo, people, at(30, 0), 168*time.Hour), rs, repo, 5, true, time.Time{})
+			got := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d unread %d", sh.MergedUnchanged, sh.Changed, sh.Closed, e.Bad, e.Clean, len(e.Unread))
+			want := fmt.Sprintf("agreed %d changed %d closed %d wrong %d toward %d unread %d", ex.Want.Agreed, ex.Want.Changed, ex.Want.Closed, ex.Want.Wrong, ex.Want.Toward, ex.Want.Unread)
 			if got != want {
 				t.Fatalf("got  %s\nwant %s", got, want)
 			}
@@ -928,47 +963,92 @@ func TestSharedExamples(t *testing.T) {
 	}
 }
 
-// A body edited after the merge counts on the word of the merger or of a maintainer who can still
-// write; an unread permission stops the read. A label is no text: it stays.
-func TestDropLateEdits(t *testing.T) {
-	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana", "gone"}, Merge: config.Merge{MergerLogin: "merger[bot]"}}
-	canWrite := func(_ context.Context, _, login string) (bool, error) {
-		if login == "gone" {
-			return false, nil
-		}
-		return true, nil
+// The rule's two conditions: listed as a maintainer, and able to write now. The merger needs neither.
+func TestTrusted(t *testing.T) {
+	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana"}, Merge: config.Merge{MergerLogin: "merger[bot]"}}
+	unread := errors.New("github: 502")
+	says := func(ok bool, err error) CanWrite {
+		return func(context.Context, string, string) (bool, error) { return ok, err }
 	}
+	for name, tc := range map[string]struct {
+		by       string
+		canWrite CanWrite
+		want     bool
+		err      error
+	}{
+		"listed, with write access":           {"smana", says(true, nil), true, nil},
+		"write access, not listed":            {"someone", says(true, nil), false, nil},
+		"listed, no longer has write access":  {"Smana", says(false, nil), false, nil},
+		"the merger App":                      {"merger[bot]", says(false, nil), true, nil},
+		"an account that is gone":             {"", says(true, nil), false, nil},
+		"listed, write access cannot be read": {"Smana", says(false, unread), false, unread},
+		"listed, nothing to read access with": {"Smana", nil, false, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if ok, err := Trusted(t.Context(), rc, tc.by, tc.canWrite); ok != tc.want || !errors.Is(err, tc.err) {
+				t.Fatalf("%v %v, want %v %v", ok, err, tc.want, tc.err)
+			}
+		})
+	}
+}
+
+// A body edited after its merge reads as the newest text the merger, a maintainer who can still write, or
+// the merge itself left. When nobody can say, it is empty and unread.
+func TestSettleReverts(t *testing.T) {
+	rc := &config.Repository{Name: repo, Maintainers: []string{"Smana", "gone"}, Merge: config.Merge{MergerLogin: "merger[bot]"}}
+	canWrite := func(_ context.Context, _, login string) (bool, error) { return login != "gone", nil }
+	const now, was = 1, 2 // the pull request the last text reverts, and the merged one
 	for name, tc := range map[string]struct {
 		state, editor string
 		edited        time.Time
-		kept          bool
+		fail          error
+		want          int
+		reads         int
 	}{
-		"never edited":                       {"MERGED", "", time.Time{}, true},
-		"by its author before the merge":     {"MERGED", "someone", at(4, 0), true},
-		"by an outsider after the merge":     {"MERGED", "someone", at(6, 0), false},
-		"by a deleted account":               {"MERGED", "", at(6, 0), false},
-		"by a maintainer":                    {"MERGED", "smana", at(6, 0), true},
-		"by the merger":                      {"MERGED", "merger[bot]", at(6, 0), true},
-		"by a maintainer who lost the write": {"MERGED", "gone", at(6, 0), false},
-		"not merged yet":                     {"OPEN", "someone", at(6, 0), true},
+		"never edited":                       {state: "MERGED", want: now},
+		"by its author before the merge":     {state: "MERGED", editor: "someone", edited: at(4, 0), want: now},
+		"by an outsider after the merge":     {state: "MERGED", editor: "someone", edited: at(6, 0), want: was, reads: 1},
+		"by a deleted account":               {state: "MERGED", edited: at(6, 0), want: was, reads: 1},
+		"by a maintainer":                    {state: "MERGED", editor: "smana", edited: at(6, 0), want: now},
+		"by the merger":                      {state: "MERGED", editor: "merger[bot]", edited: at(6, 0), want: now},
+		"by a maintainer who lost the write": {state: "MERGED", editor: "gone", edited: at(6, 0), want: was, reads: 1},
+		"not merged yet":                     {state: "OPEN", editor: "someone", edited: at(6, 0), want: now},
+		"a history that cannot be read":      {state: "MERGED", editor: "someone", edited: at(6, 0), fail: errors.New("github: 502"), reads: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := Revert{Body: "Reverts " + repo + "#1", State: tc.state, EditedAt: tc.edited, Editor: tc.editor, Labels: []Label{{Name: "factory/revert-of:#2"}}}
+			r := Revert{Number: 9, Body: fmt.Sprintf("Reverts %s#%d", repo, now), State: tc.state, EditedAt: tc.edited, Editor: tc.editor}
 			if tc.state == "MERGED" {
 				r.MergedAt = at(5, 0)
 			}
+			reads := 0
+			versions := func(context.Context, int) ([]BodyVersion, error) {
+				reads++
+				return []BodyVersion{{At: at(3, 0), Editor: "someone", Text: fmt.Sprintf("Reverts %s#%d", repo, was)}, {At: tc.edited, Editor: tc.editor, Text: r.Body}}, tc.fail
+			}
 			rs := []Revert{r}
-			if err := DropLateEdits(t.Context(), rc, rs, canWrite); err != nil {
+			if err := SettleReverts(t.Context(), rc, rs, versions, canWrite); err != nil {
 				t.Fatal(err)
 			}
-			if got := slices.Contains(rs[0].targets(repo), 1); got != tc.kept || !slices.Contains(rs[0].targets(repo), 2) {
-				t.Fatalf("reverts %v, want #1 kept=%t and #2", rs[0].targets(repo), tc.kept)
+			var want []int
+			if tc.want != 0 {
+				want = []int{tc.want}
+			}
+			if got := rs[0].targets(repo); !slices.Equal(got, want) || rs[0].Unread != (tc.fail != nil) || reads != tc.reads {
+				t.Fatalf("reverts %v unread %v after %d reads, want %v after %d", got, rs[0].Unread, reads, want, tc.reads)
 			}
 		})
 	}
 	unread := errors.New("github: 502")
+	// A maintainer's text under somebody else's: whether it stands cannot be said, so it is no "no revert".
+	under := []Revert{{State: "MERGED", MergedAt: at(5, 0), EditedAt: at(7, 0), Editor: "someone"}}
+	texts := func(context.Context, int) ([]BodyVersion, error) {
+		return []BodyVersion{{At: at(7, 0), Editor: "someone"}, {At: at(6, 0), Editor: "Smana"}, {At: at(3, 0)}}, nil
+	}
+	if err := SettleReverts(t.Context(), rc, under, texts, func(context.Context, string, string) (bool, error) { return false, unread }); !errors.Is(err, unread) {
+		t.Fatalf("%v, want the permission's error", err)
+	}
 	rs := []Revert{{State: "MERGED", MergedAt: at(5, 0), EditedAt: at(6, 0), Editor: "Smana"}}
-	if err := DropLateEdits(t.Context(), rc, rs, func(context.Context, string, string) (bool, error) { return false, unread }); !errors.Is(err, unread) {
+	if err := SettleReverts(t.Context(), rc, rs, nil, func(context.Context, string, string) (bool, error) { return false, unread }); !errors.Is(err, unread) {
 		t.Fatalf("%v, want the permission's error", err)
 	}
 }

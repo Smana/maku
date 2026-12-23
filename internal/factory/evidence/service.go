@@ -33,6 +33,8 @@ type Source interface {
 	MergedRecords(ctx context.Context, filter string) ([]PR, error)
 	UnmergedRecords(ctx context.Context, filter string) ([]PR, error)
 	RevertRecords(ctx context.Context) ([]Revert, error)
+	// BodyVersions are the texts of pull request number, one per edit.
+	BodyVersions(ctx context.Context, number int) ([]BodyVersion, error)
 	FenceFile(ctx context.Context) (path string, body []byte, found bool, err error)
 	DefaultBranch(ctx context.Context) (string, error)
 }
@@ -249,9 +251,9 @@ type Service struct {
 	// Demoted are a cut-over repository's live classes a relaxation runs in shadow
 	// (mergepolicy.Watch.Demotions); nil reports none.
 	Demoted func(repository string) map[string]mergepolicy.Demotion
-	// CanWrite is whether login can write to repository (Trusted), as the breaker asks it; nil takes
-	// a maintainer's word.
-	CanWrite func(ctx context.Context, repository, login string) (bool, error)
+	// CanWrite is whether login can write to repository (Trusted), as the breaker asks it; nil trusts
+	// no maintainer.
+	CanWrite CanWrite
 	Log      *slog.Logger
 	// OnRead, optional, hears of each good read of a repository's evidence, by its configured name,
 	// once the read has released its claim and with no lock held; it must not block (the promotion
@@ -636,9 +638,10 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	if err != nil {
 		return head{}, nil, fmt.Errorf("evidence: %w", err)
 	}
-	if err := DropLateEdits(ctx, rc, reverts, s.CanWrite); err != nil {
-		return head{}, nil, fmt.Errorf("evidence: who edited a revert: %w", err)
+	if err := SettleReverts(ctx, rc, reverts, src.BodyVersions, s.CanWrite); err != nil {
+		return head{}, nil, fmt.Errorf("evidence: who changed a revert: %w", err)
 	}
+	src = settled{Source: src, rc: rc, canWrite: s.CanWrite}
 	drilled := RepoDrilled(reverts, rc.Name)
 	l := Logins{Factory: cfg.FactoryLogin, Merger: rc.Merge.MergerLogin, Maintainers: append([]string{}, rc.Maintainers...)}
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)

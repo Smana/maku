@@ -17,6 +17,7 @@ type Counts struct {
 	Merged, Changed, Closed, WrongCalls int
 	Merges, Quiet                       int
 	Drill                               string
+	Unread                              []int // pull requests that may hide a wrong call
 }
 
 // WrongKind is how a decision was found wrong (evidence.WrongCall's Kind), in words.
@@ -125,6 +126,14 @@ func blocker(code string, c *Counts, r Rules) (says, next string, known bool) {
 	case "no_drill", "drill_not_passed":
 		return "No rollback drill on this repository yet.",
 			"Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.", true
+	case "history_unread":
+		of := "a pull request"
+		if c != nil && len(c.Unread) > 0 {
+			of = strings.ReplaceAll(strings.Trim(fmt.Sprint(c.Unread), "[]"), " ", ", #")
+			of = "#" + of
+		}
+		return "Maku cannot read who changed " + of + ", or what it said when it merged: it may hide a wrong call.",
+			"As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes blocks until 180 days after its merge.", true
 	case "Unchecked":
 		if r.UncheckedStaysShadow {
 			return "Nothing checks what these changes mean, so this policy cannot merge alone.",

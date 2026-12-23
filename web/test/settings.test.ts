@@ -92,6 +92,7 @@ describe("evidence", () => {
     expect(trackRecord(ev({ shadow: { ...ev().shadow, unknownVersion: 3 } })).textContent).toContain("0 wrong calls · 3 under an unknown version · ");
     expect(blockerActions(ev({ clean: 19, bad: 2, blockers: ["below_minimum", "bad_outcome", "no_drill"] })))
       .toEqual(["needs 1 more decision you agree with", "2 wrong calls to explain", "run a rollback drill (factory/drill)"]);
+    expect(blockerActions(ev({ unread: [9], blockers: ["history_unread"] }))).toEqual(["edit the text of #9: it may hide a wrong call"]);
     expect(blockerActions(ev({ blockers: [] }))).toEqual([]);
   });
   it("shows the two rates apart, with no percentage under five decisions", () => {

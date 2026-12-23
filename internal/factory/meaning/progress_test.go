@@ -38,6 +38,7 @@ func TestUncountedBlocker(t *testing.T) {
 		{"below_minimum", "Needs more decisions you agree with.", true},
 		{"bad_outcome", "Wrong calls among its recent merges.", true},
 		{"no_drill", "No rollback drill on this repository yet.", true},
+		{"history_unread", "Maku cannot read who changed a pull request, or what it said when it merged: it may hide a wrong call.", true},
 		{"Unchecked", "Unchecked.", false},
 		{"x_y", "x y.", false},
 	} {
@@ -63,6 +64,10 @@ func TestBlocker(t *testing.T) {
 		if says, _ := meaning.Blocker(code, c, meaning.Rules{}); says != want {
 			t.Errorf("%s: %q, want %q", code, says, want)
 		}
+	}
+	if says, next := meaning.Blocker("history_unread", meaning.Counts{Unread: []int{9, 12}}, meaning.Rules{}); next == "" ||
+		says != "Maku cannot read who changed #9, #12, or what it said when it merged: it may hide a wrong call." {
+		t.Errorf("%q %q", says, next)
 	}
 	if says, _ := meaning.Blocker("below_minimum", meaning.Counts{Agreed: 2, Minimum: 5, RestartedBy: 412}, meaning.Rules{}); says != "Needs 3 more decisions you agree with: 2 of 5 agreed since the wrong call on #412." {
 		t.Error(says)

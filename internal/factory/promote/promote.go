@@ -608,9 +608,9 @@ func thresholdOf(minimum int, c evidence.ClassReport, rep evidence.Report) (int,
 	return minimum, nil
 }
 
-// notEligible is RP5's gate: agreed decisions at the threshold, a passed drill and a binding the
-// factory would serve live; nil when every one holds, else a *NotEligibleError naming each that does
-// not, as the broker does.
+// notEligible is RP5's gate: agreed decisions at the threshold, a passed drill, every history read and
+// a binding the factory would serve live; nil when every one holds, else a *NotEligibleError naming
+// each that does not, as the broker does.
 func notEligible(e evidence.Evidence, threshold int) error {
 	var blockers []string
 	if e.Clean < threshold {
@@ -618,6 +618,9 @@ func notEligible(e evidence.Evidence, threshold int) error {
 	}
 	if e.Drill != evidence.DrillPassed {
 		blockers = append(blockers, evidence.BlockNoDrill)
+	}
+	if len(e.Unread) > 0 {
+		blockers = append(blockers, evidence.BlockUnread)
 	}
 	if e.Refusal != "" {
 		blockers = append(blockers, evidence.BlockLiveRefused)

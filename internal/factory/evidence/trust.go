@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package evidence
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Smana/maku/internal/factory/config"
+)
+
+// Only a maintainer or the merger App can add, remove or excuse a wrong call. Anyone else with write
+// access, an agent's run included, can label a merged pull request, rewrite its text or dismiss a
+// review: none of it changes anything, in either direction. This file is the one place with that rule;
+// the breaker and the promotion count both read GitHub through it.
+
+// LabelEvent is one time a label was added or removed, and by whom.
+type LabelEvent struct {
+	Actor   string
+	Label   string
+	At      time.Time
+	Removed bool
+}
+
+// BodyVersion is a pull request's text as one edit left it. Gone: GitHub no longer has the text.
+type BodyVersion struct {
+	At     time.Time
+	Editor string
+	Text   string
+	Gone   bool
+}
+
+// CanWrite is whether login can write to repository.
+type CanWrite func(ctx context.Context, repository, login string) (bool, error)
+
+// Trusted is whether by may add, remove or excuse a wrong call on rc: the merger App, or a login that is
+// both in rc's maintainers list and able to write to rc now. Either alone is not enough. An error is a
+// permission that could not be read: the caller must then decide nothing, never that there is no wrong
+// call. A nil canWrite can verify no maintainer, so it trusts none.
+func Trusted(ctx context.Context, rc *config.Repository, by string, canWrite CanWrite) (bool, error) {
+	if by != "" && strings.EqualFold(by, rc.Merge.MergerLogin) {
+		return true, nil
+	}
+	if !rc.IsMaintainer(by) || canWrite == nil {
+		return false, nil
+	}
+	return canWrite(ctx, rc.Name, by)
+}
+
+// TrustedLabel is what the newest Trusted event of label says: held, it is on, since at. decided is
+// false when evs, oldest first, has no such event: then only others touched it.
+func TrustedLabel(ctx context.Context, rc *config.Repository, evs []LabelEvent, label string, canWrite CanWrite) (held, decided bool, at time.Time, err error) {
+	for _, e := range slices.Backward(evs) {
+		if e.Label != label {
+			continue
+		}
+		ok, err := Trusted(ctx, rc, e.Actor, canWrite)
+		if err != nil {
+			return false, false, time.Time{}, err
+		}
+		if ok {
+			return !e.Removed, true, e.At, nil
+		}
+	}
+	return false, false, time.Time{}, nil
+}
+
+// factoryLabels are the labels the evidence reads: every one starts so.
+const factoryLabels = "factory/"
+
+// settleLabels are now with each factory label as its Trusted events leave it, whoever touched it
+// since. cut: older events are unread, so a label they may have decided keeps what counts against a
+// policy and loses what excuses it.
+func settleLabels(ctx context.Context, rc *config.Repository, now []Label, evs []LabelEvent, cut bool, canWrite CanWrite) ([]Label, error) {
+	var out []Label
+	var names []string
+	for _, l := range now {
+		if strings.HasPrefix(l.Name, factoryLabels) {
+			names = append(names, l.Name)
+		} else {
+			out = append(out, l)
+		}
+	}
+	for _, e := range evs {
+		if strings.HasPrefix(e.Label, factoryLabels) {
+			names = append(names, e.Label)
+		}
+	}
+	on := len(now) - len(out) // names[:on] are on it now
+	seen := map[string]bool{}
+	for i, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		held, decided, at, err := TrustedLabel(ctx, rc, evs, name, canWrite)
+		if err != nil {
+			return nil, err
+		}
+		if !decided && cut {
+			held = i < on && name != labelDrill && name != labelApproved
+		}
+		if held {
+			out = append(out, Label{Name: name, At: at})
+		}
+	}
+	return out, nil
+}
+
+// SettleReverts makes each of reverts read as maintainers and the merger left it: its labels, and for
+// one edited after its merge by anybody else, the newest text they wrote or that was merged, from
+// versions. When that text cannot be read the body is empty and Unread is set: the breaker then counts
+// no revert, and the count is not eligible. A permission that cannot be read is an error.
+func SettleReverts(ctx context.Context, rc *config.Repository, reverts []Revert, versions func(ctx context.Context, number int) ([]BodyVersion, error), canWrite CanWrite) error {
+	for i := range reverts {
+		r := &reverts[i]
+		ls, err := settleLabels(ctx, rc, r.Labels, r.LabelEvents, r.EventsCut, canWrite)
+		if err != nil {
+			return err
+		}
+		r.Labels, r.Unread = ls, r.EventsCut && r.State == stateMerged
+		if r.State != stateMerged || !r.EditedAt.After(r.MergedAt) {
+			continue
+		}
+		ok, err := Trusted(ctx, rc, r.Editor, canWrite)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		vs, err := versions(ctx, r.Number)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		text, found := "", false
+		if err == nil {
+			if text, found, err = trustedText(ctx, rc, r, vs, canWrite); err != nil {
+				return err
+			}
+		}
+		r.Body, r.Unread = text, r.Unread || !found
+	}
+	return nil
+}
+
+// trustedText is the newest text of r that was merged, or written since by someone Trusted; false when
+// vs no longer holds it.
+func trustedText(ctx context.Context, rc *config.Repository, r *Revert, vs []BodyVersion, canWrite CanWrite) (string, bool, error) {
+	slices.SortStableFunc(vs, func(a, b BodyVersion) int { return b.At.Compare(a.At) }) // newest first
+	for _, v := range vs {
+		ok := !v.At.After(r.MergedAt)
+		if !ok {
+			var err error
+			if ok, err = Trusted(ctx, rc, v.Editor, canWrite); err != nil {
+				return "", false, err
+			}
+		}
+		if ok && v.Gone {
+			return "", false, nil
+		}
+		if ok {
+			return v.Text, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// settled is a Source whose pull requests read as maintainers and the merger left them: their labels,
+// and their requests for changes, which only such a dismissal withdraws.
+type settled struct {
+	Source
+	rc       *config.Repository
+	canWrite CanWrite
+}
+
+func (s settled) MergedRecords(ctx context.Context, filter string) ([]PR, error) {
+	prs, err := s.Source.MergedRecords(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return s.settle(ctx, prs)
+}
+
+func (s settled) UnmergedRecords(ctx context.Context, filter string) ([]PR, error) {
+	prs, err := s.Source.UnmergedRecords(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return s.settle(ctx, prs)
+}
+
+func (s settled) settle(ctx context.Context, prs []PR) ([]PR, error) {
+	out := slices.Clone(prs)
+	for i := range out {
+		p := &out[i]
+		var err error
+		if p.Labels, err = settleLabels(ctx, s.rc, p.Labels, p.LabelEvents, p.EventsCut, s.canWrite); err != nil {
+			return nil, err
+		}
+		var standing []Request
+		for _, r := range p.Requests {
+			if r.Dismissed {
+				ok, err := Trusted(ctx, s.rc, r.DismissedBy, s.canWrite)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					continue
+				}
+			}
+			standing = append(standing, r)
+		}
+		p.Requests = standing
+	}
+	return out, nil
+}

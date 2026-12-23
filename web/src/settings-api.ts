@@ -140,6 +140,7 @@ export function blockerActions(e: Evidence): string[] {
     if (k === "below_minimum") return `needs ${plural(Math.max(1, e.minimum - e.clean), "more decision you agree with", "more decisions you agree with")}`;
     if (k === "bad_outcome") return `${plural(Math.max(1, e.bad), "wrong call", "wrong calls")} to explain`;
     if (k === "no_drill" || k === "drill_not_passed") return "run a rollback drill (factory/drill)";
+    if (k === "history_unread") return `edit the text of ${(e.unread ?? []).map((n) => `#${n}`).join(", ")}: it may hide a wrong call`;
     if (k === "live_refused") return "fix what the factory would refuse live";
     return k.replaceAll("_", " ");
   });

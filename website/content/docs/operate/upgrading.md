@@ -181,6 +181,9 @@ serves it in shadow after every restart.
   So does a regression or a follow-up fix, for a merge the policy made alone. Every approved merge now records what each shadow policy would have done, so approving early earns
   evidence too. The `bad_outcome` blocker is gone: `below_minimum` names the wrong call. Counts move on the first read after the upgrade
   ([what counts]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}})).
+- **Only a maintainer or the merger App adds, removes or excuses a wrong call**, for the promotion count and
+  the breaker. Anyone else's `factory/` label, dismissed review or late edit of a revert changes nothing. When GitHub
+  cannot say what a revert said when it merged, `history_unread` blocks promotion until a maintainer edits its text.
 - **GitHub's own reverts count for the breaker.** A merged revert that a person opened with the
   **Revert** button now demotes the policy whose merge it took back, as the factory's own does, past
   ones in the window included. A repository with more than 500 merged pull requests titled "Revert" decides

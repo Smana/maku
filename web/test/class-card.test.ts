@@ -193,6 +193,7 @@ describe("a class card", () => {
     expect(say({ clean: 14 }, { exceptions })).toBe("Eligible to promote under exception e1 (12 agreed decisions required).");
     // A binding refused live is promoted under no exception.
     expect(say({ clean: 14, refusal: "why", blockers: ["live_refused"] }, { exceptions })).toBe("Blocks promotion:");
+    expect(say({ clean: 14, unread: [9], blockers: ["history_unread"] }, { exceptions })).toBe("Blocks promotion:");
   });
   it("writes the track record in words, each part with its hover explanation", () => {
     const p = page();

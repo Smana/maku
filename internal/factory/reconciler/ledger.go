@@ -285,8 +285,8 @@ func (r *Reconciler) githubLedger(ctx context.Context, rc *config.Repository) (m
 
 // nativeReverts are the pull requests a merged revert took back, whoever opened it: GitHub's Revert
 // button puts no factory label on it, so it is found as the evidence finds it, by its body. A drill
-// is excluded on the word of a maintainer or the merger only, as the factory's own is. A body edited
-// after the merge counts on the same word only: its author can still write there, and nobody reviewed it.
+// is excluded on the word of a maintainer or the merger only, as the factory's own is, and a body edited
+// after the merge by anybody else reads as it was merged (evidence.SettleReverts).
 func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (map[int]bool, error) {
 	r.ledger.mu.Lock()
 	if rl := r.ledger.byRepo[rc.Name]; rl != nil && !rl.readAt.IsZero() && r.Now().Sub(rl.readAt) < nativeRevertsEvery {
@@ -301,19 +301,12 @@ func (r *Reconciler) nativeReverts(ctx context.Context, rc *config.Repository) (
 	if err != nil {
 		return nil, fmt.Errorf("read the reverts: %w", err)
 	}
-	if err := evidence.DropLateEdits(ctx, rc, rs, r.CanWrite); err != nil {
+	if err := evidence.SettleReverts(ctx, rc, rs, r.gh(ctx).BodyVersions, r.CanWrite); err != nil {
 		return nil, fmt.Errorf("read the reverts: %w", err)
 	}
-	for i := range rs {
-		drill := slices.ContainsFunc(rs[i].Labels, func(l evidence.Label) bool { return l.Name == DrillLabel })
-		if drill {
-			if drill, err = r.drill(ctx, rc, forge.LabelledPull{Number: rs[i].Number, Labels: []string{DrillLabel}}); err != nil {
-				return nil, fmt.Errorf("read the reverts: %w", err)
-			}
-		}
-		rs[i].Labels = nil // a factory/revert-of label is the labelled read's to verify
-		if drill {
-			rs[i].Labels = []evidence.Label{{Name: DrillLabel}}
+	for _, rv := range rs {
+		if rv.Unread {
+			r.log().Warn("a revert's history is unread: the promotion waits for a maintainer to edit it", "repository", rc.Name, "pr", rv.Number)
 		}
 	}
 	native := map[int]bool{}
@@ -367,23 +360,17 @@ func (r *Reconciler) label(ctx context.Context, pr forge.PR, l string) {
 	}
 }
 
-// trustedLabel reports whether the newest event adding label was by the merger or a maintainer.
-// Missing history, and a maintainer whose write access cannot be verified, fail closed. A history
-// past the page cap is forge.ErrEventsTruncated: who added the label last is unread.
+// trustedLabel reports whether the merger or a maintainer added label and did not remove it, whoever
+// touched it since (evidence.TrustedLabel). Missing history, and a maintainer whose write access cannot
+// be verified, fail closed. A history past the page cap is forge.ErrEventsTruncated: who added the label
+// last is unread.
 func (r *Reconciler) trustedLabel(ctx context.Context, rc *config.Repository, p forge.LabelledPull, label string) (bool, error) {
-	if !slices.Contains(p.Labels, label) {
-		return false, nil
-	}
-	evs, err := r.gh(ctx).LabelEvents(ctx, p.Number, label)
-	if err != nil || len(evs) == 0 {
+	evs, err := r.gh(ctx).LabelHistory(ctx, p.Number, label)
+	if err != nil {
 		return false, err
 	}
-	return r.trusted(ctx, rc, evs[len(evs)-1].Actor)
-}
-
-// trusted is whether by is the merger or a maintainer who can write to rc.
-func (r *Reconciler) trusted(ctx context.Context, rc *config.Repository, by string) (bool, error) {
-	return evidence.Trusted(ctx, rc, by, r.CanWrite)
+	held, _, _, err := evidence.TrustedLabel(ctx, rc, evs, label, r.CanWrite)
+	return held, err
 }
 
 // trustedLabels are the pulls whose label is trusted, and those whose history cannot say: dropped,

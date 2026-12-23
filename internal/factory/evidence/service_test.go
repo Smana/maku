@@ -33,6 +33,7 @@ type fakeSource struct {
 	found    bool
 	merged   map[string][]PR // by the filter's first word
 	reverts  []Revert
+	bodies   map[int][]BodyVersion
 	unmerged map[string][]PR // the same
 	err      error
 	// gate, when set, holds every search until it is closed or the search's context ends.
@@ -72,9 +73,38 @@ func (f *fakeSource) MergedRecords(ctx context.Context, filter string) ([]PR, er
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.merged[strings.Fields(filter)[0]], f.err
+	out := slices.Clone(f.merged[strings.Fields(filter)[0]])
+	for i, p := range out {
+		out[i].LabelEvents = byMerger(p.Labels, p.LabelEvents)
+	}
+	return out, f.err
 }
-func (f *fakeSource) RevertRecords(context.Context) ([]Revert, error) { return f.reverts, nil }
+func (f *fakeSource) RevertRecords(context.Context) ([]Revert, error) {
+	out := slices.Clone(f.reverts)
+	for i, r := range out {
+		out[i].LabelEvents = byMerger(r.Labels, r.LabelEvents)
+	}
+	return out, nil
+}
+
+func (f *fakeSource) BodyVersions(_ context.Context, n int) ([]BodyVersion, error) {
+	vs, ok := f.bodies[n]
+	if !ok {
+		return nil, errors.New("github: 502")
+	}
+	return vs, nil
+}
+
+// byMerger are evs, or, for a fixture that names none, the merger adding each of ls.
+func byMerger(ls []Label, evs []LabelEvent) []LabelEvent {
+	if evs != nil {
+		return evs
+	}
+	for _, l := range ls {
+		evs = append(evs, LabelEvent{Actor: "ogenki-agent-merger[bot]", Label: l.Name})
+	}
+	return evs
+}
 
 // UnmergedRecords never waits on the gate: it is read before the classes, once per author.
 func (f *fakeSource) UnmergedRecords(_ context.Context, filter string) ([]PR, error) {
@@ -114,7 +144,8 @@ func serviceCfg() *config.Config {
 }
 
 func service(src Source, now func() time.Time) *Service {
-	return &Service{Cfg: serviceCfg(), Sources: func(string) (Source, bool) { return src, true }, Now: now}
+	return &Service{Cfg: serviceCfg(), Sources: func(string) (Source, bool) { return src, true }, Now: now,
+		CanWrite: func(context.Context, string, string) (bool, error) { return true, nil }}
 }
 
 // cutOver is a service whose repository is cut over to its own file (stage 4): the file's bindings
@@ -930,7 +961,9 @@ func (b *batchFollowUpSource) MergedRecords(ctx context.Context, filter string) 
 	}
 	b.searches++
 	if strings.Contains(filter, `"`+b.followUp.Labels[0].Name+`"`) {
-		return []PR{b.followUp}, nil
+		p := b.followUp
+		p.LabelEvents = byMerger(p.Labels, p.LabelEvents)
+		return []PR{p}, nil
 	}
 	return nil, nil
 }
@@ -961,30 +994,96 @@ func TestAnOpenPullRequestsRequestForChangesCounts(t *testing.T) {
 	}
 }
 
-// Writing in an old pull request that merged restarts no count: the evidence takes a revert's text
-// on the breaker's terms, the permission check included.
-func TestALateEditByAnOutsiderRestartsNoCount(t *testing.T) {
+// Only a maintainer who can write, or the merger, adds, removes or excuses a wrong call, whatever anyone
+// else with write access does to the pull requests: the evidence reads them on the breaker's terms.
+func TestOnlyATrustedActorChangesAWrongCall(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	agreed := cleanPRs(3)
-	for i := range agreed {
-		agreed[i].MergedAt = now.Add(-24 * time.Hour)
-	}
+	merged, later := now.Add(-time.Hour), now.Add(-time.Minute)
+	const reverts, merger = "Reverts Smana/cloud-native-ref#101", "ogenki-agent-merger[bot]"
+	drilled := []Label{{Name: labelDrill}}
 	for name, tc := range map[string]struct {
-		editor string
-		writes bool
-		clean  int
-	}{"an outsider": {"someone", true, 3}, "a maintainer": {"Smana", true, 0}, "a maintainer who lost the write": {"Smana", false, 3}} {
+		change  func(by string, r *Revert, last *PR, bodies map[int][]BodyVersion)
+		trusted int // agreed decisions once a trusted actor did it
+		others  int
+		unread  bool // when anyone else did it
+	}{
+		"a drill label": {func(by string, r *Revert, _ *PR, _ map[int][]BodyVersion) {
+			r.Body, r.Labels, r.LabelEvents = reverts, drilled, []LabelEvent{{Actor: by, Label: labelDrill, At: later}}
+		}, 3, 0, false},
+		"a revert-of label": {func(by string, r *Revert, _ *PR, _ map[int][]BodyVersion) {
+			l := labelRevertOf + "101"
+			r.Labels, r.LabelEvents = []Label{{Name: l}}, []LabelEvent{{Actor: by, Label: l, At: later}}
+		}, 0, 3, false},
+		"an emptied text": {func(by string, r *Revert, _ *PR, bodies map[int][]BodyVersion) {
+			r.EditedAt, r.Editor = later, by
+			bodies[9] = []BodyVersion{{At: later, Editor: by}, {At: merged.Add(-time.Hour), Editor: "someone", Text: reverts}}
+		}, 3, 0, false},
+		"an emptied text whose history is gone": {func(by string, r *Revert, _ *PR, _ map[int][]BodyVersion) {
+			r.EditedAt, r.Editor = later, by
+		}, 3, 3, true},
+		"a dismissed request for changes": {func(by string, _ *Revert, last *PR, _ map[int][]BodyVersion) {
+			last.Requests = []Request{{Login: "Smana", Commit: last.HeadRefOid, SubmittedAt: later, Dismissed: true, DismissedBy: by}}
+		}, 3, 0, false},
+	} {
+		for actor, who := range map[string]struct {
+			login   string
+			writes  bool
+			trusted bool
+		}{"a maintainer": {"Smana", true, true}, "the merger": {merger, false, true}, "someone with write access who is not listed": {"someone", true, false},
+			"a listed maintainer who no longer has write access": {"Smana", false, false}} {
+			t.Run(name+" by "+actor, func(t *testing.T) {
+				agreed := cleanPRs(3)
+				for i := range agreed {
+					agreed[i].MergedAt = now.Add(-24 * time.Hour)
+				}
+				r := Revert{Number: 9, State: "MERGED", MergedAt: merged}
+				src := &fakeSource{file: "factory: aws-0\n", found: true, bodies: map[int][]BodyVersion{}}
+				tc.change(who.login, &r, &agreed[2], src.bodies)
+				src.merged, src.reverts = map[string][]PR{"author:app/ogenki-agents": agreed}, []Revert{r}
+				s := service(src, func() time.Time { return now })
+				s.CanWrite = func(context.Context, string, string) (bool, error) { return who.writes, nil }
+				if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+					t.Fatal(err)
+				}
+				_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+				e, want, unread := m["docs-links"], tc.trusted, []int(nil)
+				if !who.trusted {
+					want = tc.others
+					if tc.unread {
+						unread = []int{9}
+					}
+				}
+				if e.Clean != want || !slices.Equal(e.Unread, unread) || slices.Contains(e.Blockers, BlockUnread) != (unread != nil) {
+					t.Fatalf("%d agreed, unread %v, blockers %v: want %d, %v", e.Clean, e.Unread, e.Blockers, want, unread)
+				}
+			})
+		}
+	}
+}
+
+// A permission that cannot be read excuses nothing: the read fails, and no evidence is served from it.
+func TestAnUnreadPermissionExcusesNoWrongCall(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	agreed := cleanPRs(1)
+	agreed[0].Requests = []Request{{Login: "Smana", Commit: agreed[0].HeadRefOid, Dismissed: true, DismissedBy: "Smana"}}
+	drill := Revert{Number: 9, State: "MERGED", Body: "Reverts Smana/cloud-native-ref#100", MergedAt: now.Add(-time.Hour),
+		Labels: []Label{{Name: labelDrill}}, LabelEvents: []LabelEvent{{Actor: "Smana", Label: labelDrill}}}
+	edited := Revert{Number: 9, State: "MERGED", MergedAt: now.Add(-time.Hour), EditedAt: now, Editor: "Smana"}
+	for name, src := range map[string]*fakeSource{
+		"a drill label":       {reverts: []Revert{drill}},
+		"an edited text":      {reverts: []Revert{edited}},
+		"a dismissed request": {merged: map[string][]PR{"author:app/ogenki-agents": agreed}},
+	} {
 		t.Run(name, func(t *testing.T) {
-			src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{"author:app/ogenki-agents": agreed},
-				reverts: []Revert{{Number: 9, State: "MERGED", Body: "Reverts Smana/cloud-native-ref#101", MergedAt: now.Add(-time.Hour), EditedAt: now.Add(-time.Minute), Editor: tc.editor}}}
+			src.file, src.found = "factory: aws-0\n", true
 			s := service(src, func() time.Time { return now })
-			s.CanWrite = func(context.Context, string, string) (bool, error) { return tc.writes, nil }
-			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
-				t.Fatal(err)
+			unread := errors.New("github: 502")
+			s.CanWrite = func(context.Context, string, string) (bool, error) { return false, unread }
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); !errors.Is(err, unread) {
+				t.Fatalf("%v, want the permission's error", err)
 			}
-			_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
-			if e := m["docs-links"]; e.Clean != tc.clean {
-				t.Fatalf("%d agreed, want %d: %+v", e.Clean, tc.clean, e.Wrong)
+			if _, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref"); len(m) != 0 {
+				t.Fatalf("served %+v", m)
 			}
 		})
 	}

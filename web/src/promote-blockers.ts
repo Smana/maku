@@ -20,7 +20,7 @@ export function sinceWords(e: Pick<Evidence, "clean" | "minimum" | "wrong">): st
 
 // Without the evidence (e undefined), a blocker that counts is said with no count: a made-up one
 // would be wrong.
-export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong" | "refusal"> | undefined, rules: BlockerRules = {}): BlockerLine {
+export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong" | "unread" | "refusal"> | undefined, rules: BlockerRules = {}): BlockerLine {
   switch (code) {
     case "below_minimum":
       return { code, says: e ? `Needs ${plural(Math.max(1, e.minimum - e.clean), "more decision", "more decisions")} you agree with${e.wrong ? `: ${sinceWords(e)}` : ""}.` : "Needs more decisions you agree with.",
@@ -32,6 +32,9 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
     case "drill_not_passed":
       return { code, says: "No rollback drill on this repository yet.",
         next: "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens." };
+    case "history_unread":
+      return { code, says: `Maku cannot read who changed ${e?.unread?.length ? e.unread.map((n) => `#${n}`).join(", ") : "a pull request"}, or what it said when it merged: it may hide a wrong call.`,
+        next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes blocks until 180 days after its merge." };
     case "live_refused":
       return e?.refusal ? { code, says: `The factory would refuse it live: ${e.refusal}.` }
         : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };

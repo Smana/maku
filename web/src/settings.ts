@@ -46,6 +46,8 @@ export interface Evidence {
   agreement?: Rate; outcome?: Rate;
   // The last wrong call: clean counts the agreed decisions merged since.
   wrong?: WrongCall;
+  // The pull requests that may hide a wrong call, since who changed them is unread.
+  unread?: number[];
   // The live merges: all of them, those whose monitor window closed (conclusive), and the wrong calls.
   outcomes?: { merges: number; mature?: number; conclusive: number; bad: number };
 }

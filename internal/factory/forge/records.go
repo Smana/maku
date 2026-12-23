@@ -57,15 +57,57 @@ type recordNode struct {
 				SubmittedAt *githubv4.DateTime
 			}
 		} `graphql:"reviews(last: 20, states: [APPROVED])"`
-		// Requests are the reviews still standing: a dismissed one has another state.
+		// Requests are the reviews still standing: a dismissed one has another state, and is in Timeline.
 		Requests struct {
 			Nodes []struct {
 				Author      *actor
 				Commit      *struct{ Oid githubv4.GitObjectID }
 				SubmittedAt *githubv4.DateTime
 			}
+			PageInfo struct{ HasPreviousPage bool }
 		} `graphql:"requests: reviews(last: 50, states: [CHANGES_REQUESTED])"`
+		// Timeline is who labelled it, and who dismissed a request for changes.
+		Timeline struct {
+			Nodes []struct {
+				Typename  string     `graphql:"__typename"`
+				Labeled   labelEvent `graphql:"... on LabeledEvent"`
+				Unlabeled labelEvent `graphql:"... on UnlabeledEvent"`
+				Dismissed struct {
+					Actor               *actor
+					PreviousReviewState string
+					Review              *struct {
+						Author      *actor
+						Commit      *struct{ Oid githubv4.GitObjectID }
+						SubmittedAt *githubv4.DateTime
+					}
+				} `graphql:"... on ReviewDismissedEvent"`
+			}
+			PageInfo struct{ HasPreviousPage bool }
+		} `graphql:"timeline: timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, REVIEW_DISMISSED_EVENT])"`
 	} `graphql:"... on PullRequest"`
+}
+
+type labelEvent struct {
+	CreatedAt githubv4.DateTime
+	Actor     *actor
+	Label     struct{ Name string }
+}
+
+// events are n's label events, oldest first, and whether older ones are unread.
+func events(n recordNode) ([]evidence.LabelEvent, bool) {
+	var out []evidence.LabelEvent
+	add := func(e labelEvent, removed bool) {
+		out = append(out, evidence.LabelEvent{Actor: e.Actor.login(), Label: e.Label.Name, At: e.CreatedAt.Time, Removed: removed})
+	}
+	for _, e := range n.PullRequest.Timeline.Nodes {
+		switch e.Typename {
+		case "LabeledEvent":
+			add(e.Labeled, false)
+		case "UnlabeledEvent":
+			add(e.Unlabeled, true)
+		}
+	}
+	return out, n.PullRequest.Timeline.PageInfo.HasPreviousPage
 }
 
 // search runs q over at most recordPages pages and returns every pull request node.
@@ -167,6 +209,24 @@ func (g *GitHub) records(ctx context.Context, filter string) ([]evidence.PR, err
 			}
 			pr.Requests = append(pr.Requests, q)
 		}
+		cut := false
+		pr.LabelEvents, cut = events(n)
+		pr.EventsCut = cut || p.Requests.PageInfo.HasPreviousPage
+		for _, e := range p.Timeline.Nodes {
+			d := e.Dismissed
+			if e.Typename != "ReviewDismissedEvent" || d.PreviousReviewState != "CHANGES_REQUESTED" {
+				continue
+			}
+			if d.Review == nil || d.Review.Commit == nil { // whose request, or on what, is unread
+				pr.EventsCut = true
+				continue
+			}
+			q := evidence.Request{Login: d.Review.Author.login(), Commit: string(d.Review.Commit.Oid), Dismissed: true, DismissedBy: d.Actor.login()}
+			if d.Review.SubmittedAt != nil {
+				q.SubmittedAt = d.Review.SubmittedAt.Time
+			}
+			pr.Requests = append(pr.Requests, q)
+		}
 		out = append(out, pr)
 	}
 	return out, nil
@@ -195,10 +255,47 @@ func (g *GitHub) reverts(ctx context.Context, state string) ([]evidence.Revert, 
 		if p.MergedAt != nil {
 			r.MergedAt = p.MergedAt.Time
 		}
+		r.LabelEvents, r.EventsCut = events(n)
 		if p.LastEditedAt != nil {
 			r.EditedAt = p.LastEditedAt.Time
 		}
 		out = append(out, r)
+	}
+	return out, nil
+}
+
+// BodyVersions are the newest 100 texts of pull request number, one per edit. GitHub calls each whole
+// text a diff, and forgets it when somebody deletes that edit.
+func (g *GitHub) BodyVersions(ctx context.Context, number int) ([]evidence.BodyVersion, error) {
+	vars, err := g.vars(number)
+	if err != nil {
+		return nil, err
+	}
+	var q struct {
+		Repository struct {
+			PullRequest struct {
+				UserContentEdits struct {
+					Nodes []struct {
+						EditedAt githubv4.DateTime
+						Editor   *actor
+						Diff     *string
+					}
+				} `graphql:"userContentEdits(first: 100)"`
+			} `graphql:"pullRequest(number: $number)"`
+		} `graphql:"repository(owner: $owner, name: $name)"`
+	}
+	err = g.v4.Query(ctx, &q, vars)
+	g.mark(err)
+	if err != nil {
+		return nil, wrap("read a pull request's edits", err)
+	}
+	var out []evidence.BodyVersion
+	for _, e := range q.Repository.PullRequest.UserContentEdits.Nodes {
+		v := evidence.BodyVersion{At: e.EditedAt.Time, Editor: e.Editor.login(), Gone: e.Diff == nil}
+		if e.Diff != nil {
+			v.Text = *e.Diff
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

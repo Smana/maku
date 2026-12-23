@@ -48,6 +48,7 @@ type Fake struct {
 	removed         map[int][]string
 	cut             map[int]bool
 	nativeReverts   []evidence.Revert
+	bodies          map[int][]evidence.BodyVersion
 	revertsErr      error
 	closed          map[int]bool
 	agentPulls      []forge.AgentPull
@@ -1483,6 +1484,27 @@ func (f *Fake) SetRevertsError(err error) {
 	f.revertsErr = err
 }
 
+// SetBodyVersions sets the texts of pull request n, one per edit; unset, reading them fails.
+func (f *Fake) SetBodyVersions(n int, vs ...evidence.BodyVersion) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.bodies == nil {
+		f.bodies = map[int][]evidence.BodyVersion{}
+	}
+	f.bodies[n] = vs
+}
+
+// BodyVersions implements the forge's BodyVersions.
+func (f *Fake) BodyVersions(_ context.Context, n int) ([]evidence.BodyVersion, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	vs, ok := f.bodies[n]
+	if !ok {
+		return nil, errors.New("forge: fake: the edit history is unread")
+	}
+	return slices.Clone(vs), nil
+}
+
 // MergedReverts implements the forge's MergedReverts.
 func (f *Fake) MergedReverts(context.Context) ([]evidence.Revert, error) {
 	f.mu.Lock()
@@ -1493,6 +1515,7 @@ func (f *Fake) MergedReverts(context.Context) ([]evidence.Revert, error) {
 	out := slices.DeleteFunc(slices.Clone(f.nativeReverts), func(r evidence.Revert) bool { return r.State != "MERGED" })
 	for i := range out {
 		out[i].Labels = slices.Clone(out[i].Labels)
+		out[i].LabelEvents, out[i].EventsCut = slices.Clone(f.events[out[i].Number]), f.cut[out[i].Number]
 	}
 	return out, nil
 }

@@ -245,7 +245,7 @@ func countsOf(e *evidence.Evidence) meaning.Counts {
 	c := meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
 		Merged: e.Shadow.MergedUnchanged + e.Shadow.Reverted, Closed: e.Shadow.Closed,
 		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill,
-		Refusal: oneLine(e.Refusal)}
+		Unread: e.Unread, Refusal: oneLine(e.Refusal)}
 	if e.Wrong != nil {
 		c.RestartedBy = e.Wrong.PullRequest
 	}
@@ -356,7 +356,7 @@ func promoteLine(class, repository, exception string) string {
 // usableException is the approved, unexpired exception of class whose minimum e meets, as the class
 // card reads it: under it an ineligible policy may be promoted.
 func usableException(es []makucli.Exception, class string, e *evidence.Evidence, now time.Time) (makucli.Exception, bool) {
-	if e == nil || e.Drill != evidence.DrillPassed || e.Refusal != "" {
+	if e == nil || e.Drill != evidence.DrillPassed || len(e.Unread) > 0 || e.Refusal != "" {
 		return makucli.Exception{}, false
 	}
 	for _, x := range es {

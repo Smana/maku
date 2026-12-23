@@ -148,3 +148,53 @@ func TestUnmergedRecords(t *testing.T) {
 		t.Fatalf("the query: %s", b[len(b)-1])
 	}
 }
+
+// Who labelled a pull request and who dismissed a request for changes come with the record itself. What
+// is past the page, or is a review GitHub no longer names, is said to be unread.
+func TestRecordsSayWhoChangedThem(t *testing.T) {
+	const labelled = `{"__typename":"LabeledEvent","createdAt":"2026-10-02T00:00:00Z","actor":{"__typename":"Bot","login":"ogenki-agent-merger"},"label":{"name":"factory/drill"}}`
+	const removed = `{"__typename":"UnlabeledEvent","createdAt":"2026-10-03T00:00:00Z","actor":null,"label":{"name":"factory/drill"}}`
+	const dismissed = `{"__typename":"ReviewDismissedEvent","actor":{"__typename":"User","login":"someone"},"previousReviewState":"CHANGES_REQUESTED",` +
+		`"review":{"author":{"__typename":"User","login":"Smana"},"commit":{"oid":"a31"},"submittedAt":"2026-10-01T00:00:00Z"}}`
+	const approval = `{"__typename":"ReviewDismissedEvent","actor":{"__typename":"User","login":"someone"},"previousReviewState":"APPROVED","review":null}`
+	const gone = `{"__typename":"ReviewDismissedEvent","actor":null,"previousReviewState":"CHANGES_REQUESTED","review":null}`
+	for name, tc := range map[string]struct {
+		nodes, more, requests string
+		cut                   bool
+	}{
+		"all read":                  {labelled + "," + removed + "," + dismissed + "," + approval, "false", "false", false},
+		"older events unread":       {labelled + "," + removed + "," + dismissed, "true", "false", true},
+		"older requests unread":     {labelled + "," + removed + "," + dismissed, "false", "true", true},
+		"a dismissed review unread": {labelled + "," + removed + "," + dismissed + "," + gone, "false", "false", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.records = func(string, any) string {
+				return `{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":31,"state":"MERGED",` +
+					`"requests":{"nodes":[],"pageInfo":{"hasPreviousPage":` + tc.requests + `}},` +
+					`"timeline":{"nodes":[` + tc.nodes + `],"pageInfo":{"hasPreviousPage":` + tc.more + `}}}]}}}`
+			}
+			prs, err := r.g.MergedRecords(t.Context(), "")
+			if err != nil || len(prs) != 1 {
+				t.Fatalf("%+v %v", prs, err)
+			}
+			day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+			evs := []LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: "factory/drill", At: day(2)}, {Label: "factory/drill", At: day(3), Removed: true}}
+			reqs := []evidence.Request{{Login: "Smana", Commit: "a31", SubmittedAt: day(1), Dismissed: true, DismissedBy: "someone"}}
+			if p := prs[0]; !slices.Equal(p.LabelEvents, evs) || !slices.Equal(p.Requests, reqs) || p.EventsCut != tc.cut {
+				t.Fatalf("%+v", p)
+			}
+		})
+	}
+}
+
+// Each edit comes with the whole text it left; an empty text is one, a deleted edit's is gone.
+func TestBodyVersions(t *testing.T) {
+	r := newRig(t)
+	got, err := r.g.BodyVersions(t.Context(), 30)
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+	want := []evidence.BodyVersion{{At: day(3), Editor: "ogenki-agents[bot]"}, {At: day(2), Gone: true}, {At: day(1), Editor: "Smana", Text: "Reverts Smana/demo#21"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%+v %v, want %+v", got, err, want)
+	}
+}

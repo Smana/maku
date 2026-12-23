@@ -648,6 +648,7 @@ func TestOpenRefusalsCarryTheirReasons(t *testing.T) {
 			},
 			blockers: []string{evidence.BlockBelowMinimum, evidence.BlockNoDrill},
 		},
+		"a history that may hide a wrong call": {mutate: func(r *heldRig) { r.report.Classes[0].Evidence.Unread = []int{9} }, blockers: []string{evidence.BlockUnread}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newHeldRig(t, heldFile)

@@ -343,6 +343,10 @@ func TestAWrongCallIsNamed(t *testing.T) {
 	if _, ok := usableException([]makucli.Exception{{Class: "docs", State: "approved", ExpiresAt: &later, Minimum: 2}}, "docs", e, time.Now()); !ok {
 		t.Error("an exception the count meets is usable after a wrong call")
 	}
+	e.Unread = []int{9}
+	if _, ok := usableException([]makucli.Exception{{Class: "docs", State: "approved", ExpiresAt: &later, Minimum: 2}}, "docs", e, time.Now()); ok {
+		t.Error("an exception does not excuse a history that may hide a wrong call")
+	}
 }
 
 // D10, RP7: a demoted policy reads as served, shadow, says why, offers its promotion and what

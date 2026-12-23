@@ -861,6 +861,7 @@ A policy needs enough agreed decisions since its last wrong call, and one passed
 |---|---|
 | `below_minimum` | The policy has its minimum of agreed decisions, merged after its last wrong call: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
+| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes blocks until 180 days after its merge |
 
 A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
 `semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})
@@ -870,9 +871,9 @@ where `merge.fluxSource` is set, for example.
 |---|---|
 | A maintainer merged it, or approved it before Maku or a bot merged it | **Agreed** |
 | Its merge was reverted later, by Maku or with GitHub's **Revert** button | A **wrong call**, from when the revert merged. A drill is none |
-| The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict or the fix's merge |
+| The policy merged it alone, and the merge broke the main branch or needed a follow-up fix | A **wrong call**, from the monitor's verdict, the regression label or the fix's merge |
 | A person or a bot merged it, and the merge broke the main branch or needed a follow-up fix | No wrong call. A maintainer's merge stays agreed: revert it to say the policy was wrong |
-| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it; dismissing the review does |
+| A maintainer requested changes on it | A **wrong call**, from when they asked. A later approval does not erase it. Dismissing the review erases it, when a maintainer does it |
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
 | Maku merged it alone, under another policy | Nothing, unless that merge was reverted |
 
@@ -883,8 +884,12 @@ maintainer, since no policy could have merged it.
 
 **A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
 it count, and no exception is needed to recover. A merge the policy made alone while it was live follows
-the same rule, at once: `followUpWindow` delays only the outcome figures. A revert's text that somebody
-other than a maintainer or the merger App edited after its merge is not read.
+the same rule, at once: `followUpWindow` delays only the outcome figures. 
+
+**Only a maintainer or the merger App adds, removes or excuses a wrong call.** The maintainer must be
+listed for the repository and still have write access to it. A `factory/` label anyone
+else adds or removes changes nothing, nor does a review they dismiss. When they edit a revert's text after
+its merge, Maku reads the text as it was at the merge.
 
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
@@ -1064,7 +1069,7 @@ Other policy vocabularies:
 |---|---|
 | `maku_factory_policy_load_errors_total{reason}` | `invalid`, counted at every read; `unreadable`, `stale`, counted per gate pass of a cut-over repository. A binding over a guardrail is refused alone (`GuardrailMismatch`), never the file |
 | `policy diff` | `unchanged`, `tightening`, `relaxation` |
-| Promotion blockers | `below_minimum`, `no_drill`, `live_refused`; `bad_outcome` only as the reason of a `vetoed` promotion |
+| Promotion blockers | `below_minimum`, `no_drill`, `history_unread`, `live_refused`; `bad_outcome` only as the reason of a `vetoed` promotion |
 | Settings API refusals | `not_a_maintainer`, `not_an_operator`, `no_such_class`, `not_promotable`, `evidence_pending`, `not_eligible`, `exception_unusable`, `minimum_not_below`, `justification_length`, `bad_state`, `records_unavailable` |
 | Grant API refusals | `bad_predicate`, `repository_permission`, `grant_state` (status or version moved: reload), `grants_unavailable` |
 

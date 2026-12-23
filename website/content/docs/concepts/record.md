@@ -59,7 +59,7 @@ The factory writes the price on the issue when a task ends. Early tasks were clo
 
 ## What went wrong
 
-**23 December 2026: wrong calls are now counted**, for past pull requests too. There is none yet. A merge that a person decided is a wrong call only when it is reverted, or when a maintainer asked for changes. So [a documentation link](https://github.com/Smana/ai-native-ref/pull/252) that a maintainer merged stays an agreement, though Maku's monitor marked it as a regression and a second pull request changed the same line later. A revert's text that somebody else edited after its merge is no longer read.
+**23 December 2026: wrong calls are now counted**, for past pull requests too. There is none yet. A merge that a person decided is a wrong call only when it is reverted, or when a maintainer asked for changes. So [a documentation link](https://github.com/Smana/ai-native-ref/pull/252) that a maintainer merged stays an agreement, though Maku's monitor marked it as a regression and a second pull request changed the same line later. Only a maintainer or Maku's merger App can add or remove a wrong call: when somebody else edits a revert after its merge, the text it was merged with counts.
 
 **23 December 2026: this page overstated agreement.** It counted 39 decisions as a person's: 34 changes "merged as judged" and 5 "changed first". Renovate had merged 17 of them itself.
 

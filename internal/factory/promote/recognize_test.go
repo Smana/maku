@@ -155,6 +155,9 @@ func TestRecognize(t *testing.T) {
 				r.report.Classes[0].Evidence.Blockers = []string{evidence.BlockNoDrill}
 			},
 			state: factoryv1.PromotionVetoed, reason: evidence.BlockNoDrill, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:vetoed"}},
+		"a history that may hide a wrong call retries and never lifts": {read: []string{liveFile},
+			before: func(_ *testing.T, r *heldRig) { r.report.Classes[0].Evidence.Unread = []int{9} },
+			state:  factoryv1.PromotionOpen, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:unreadable"}},
 		"a drill that is not passed still vetoes": {read: []string{liveFile},
 			before: func(_ *testing.T, r *heldRig) { r.report.Classes[0].Evidence.Drill = evidence.DrillOpen },
 			state:  factoryv1.PromotionVetoed, reason: evidence.BlockNoDrill, demoted: []string{"docs-links"}, outcomes: []string{"docs-links:vetoed"}},
