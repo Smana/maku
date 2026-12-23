@@ -216,7 +216,7 @@ func TestAMarkerInsideALineIsQuotedText(t *testing.T) {
 	if len(tl.Decisions) != 1 || tl.Decisions[0].Head != "b2" || tl.Decisions[0].Verdict != "shadow" {
 		t.Fatalf("%+v", tl.Decisions)
 	}
-	rec := ReadRecent("o/r", "2026-10-01", "f[bot]", []evidence.PR{{Number: 1, Comments: []evidence.Comment{{Author: evidence.Actor{Login: "f[bot]"}, Body: quoted+posted}}}})
+	rec := ReadRecent("o/r", "2026-10-01", "f[bot]", []evidence.PR{{Number: 1, Comments: []evidence.Comment{{Author: evidence.Actor{Login: "f[bot]"}, Body: quoted + posted}}}})
 	if len(rec.Decisions) != 1 || rec.Decisions[0].Head != "b2" {
 		t.Fatalf("%+v", rec.Decisions)
 	}

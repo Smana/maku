@@ -122,7 +122,7 @@ func TestViewCarriesThePolicy(t *testing.T) {
 func TestAGateRefusalHasWordsInTheInbox(t *testing.T) {
 	pr := &envelope.PRFact{Number: 3, URL: "https://github.com/o/r/pull/3"}
 	for reason, words := range map[string]string{
-		"holdout_red":      "a holdout check its class requires did not succeed",
+		"holdout_red":      "a holdout check its policy requires did not succeed",
 		"proof_red":        "the check that renders the manifests did not succeed",
 		"proof_unreadable": "the report of the rendered manifests is missing",
 		"proof_unseen":     "the version of a source moved",
