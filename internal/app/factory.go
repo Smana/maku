@@ -887,13 +887,17 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			if !ok || c.gh == nil {
 				return nil, false
 			}
-			return commentReader(c.gh), true
+			return commentReader(c.gh, live.Current().FactoryLogin), true
 		}, RecentReader: func(ctx context.Context, repo, filter string) ([]evidence.PR, error) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {
 				return nil, evidence.ErrUnknownRepository
 			}
-			return evidenceSource{c.gh}.MergedRecords(ctx, filter)
+			prs, err := c.gh.MergedRecords(ctx, filter)
+			for i := 0; i < len(prs) && err == nil; i++ {
+				prs[i], err = evidence.SettleComments(ctx, prs[i], live.Current().FactoryLogin, c.gh.CommentVersions)
+			}
+			return prs, err
 		}, BacktestReader: func(repo string) (policyview.BacktestSource, bool) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {
@@ -1652,15 +1656,38 @@ func (e evidenceSource) DefaultBranch(ctx context.Context) (string, error) {
 	return info.DefaultBranch, err
 }
 
-// commentReader is a pull request's 50 newest comments as the decision timeline reads them.
-func commentReader(gh *forge.GitHub) policyview.CommentReader {
-	return func(ctx context.Context, pr int) ([]policyview.Comment, error) {
-		cs, err := gh.RecentComments(ctx, pr)
-		out := make([]policyview.Comment, 0, len(cs))
-		for _, c := range cs {
-			out = append(out, policyview.Comment{ID: c.ID, Author: c.Author, Body: c.Body, At: c.At})
+type timelineForge interface {
+	RecentComments(ctx context.Context, number int) ([]forge.Comment, error)
+	CommentEditor(ctx context.Context, node string) (login string, at time.Time, err error)
+	CommentVersions(ctx context.Context, node string) ([]evidence.BodyVersion, error)
+}
+
+// commentReader is a pull request's 50 newest comments as the decision timeline reads them, the factory's
+// as it last wrote them. An editor that cannot be read is somebody else.
+func commentReader(gh timelineForge, factory string) policyview.CommentReader {
+	return func(ctx context.Context, number int) ([]policyview.Comment, error) {
+		cs, err := gh.RecentComments(ctx, number)
+		if err != nil {
+			return nil, err
 		}
-		return out, err
+		var pr evidence.PR
+		for _, c := range cs {
+			e := evidence.Comment{Node: c.NodeID, Author: evidence.Actor{Login: c.Author}, Body: c.Body}
+			if c.Edited && forge.SameLogin(c.Author, factory) {
+				if e.Editor, e.EditedAt, err = gh.CommentEditor(ctx, c.NodeID); err != nil {
+					e.EditedAt = c.At
+				}
+			}
+			pr.Comments = append(pr.Comments, e)
+		}
+		if pr, err = evidence.SettleComments(ctx, pr, factory, gh.CommentVersions); err != nil {
+			return nil, err
+		}
+		out := make([]policyview.Comment, 0, len(cs))
+		for i, c := range cs {
+			out = append(out, policyview.Comment{ID: c.ID, Author: c.Author, Body: pr.Comments[i].Body, At: c.At, Unread: pr.Comments[i].Unread})
+		}
+		return out, nil
 	}
 }
 

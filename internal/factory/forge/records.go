@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/shurcooL/githubv4"
@@ -48,15 +47,8 @@ type pullRecord struct {
 		Nodes    []struct{ Name string }
 		PageInfo struct{ HasNextPage bool }
 	} `graphql:"labels(first: 50)"`
-	Comments struct {
-		Nodes []struct {
-			Author    *actor
-			CreatedAt githubv4.DateTime
-			Body      string
-		}
-		PageInfo struct{ HasPreviousPage bool }
-	} `graphql:"comments(last: 50)"`
-	Reviews struct {
+	Comments commentPage `graphql:"comments(last: 50)"`
+	Reviews  struct {
 		Nodes []struct {
 			Author      *actor
 			Commit      *struct{ Oid githubv4.GitObjectID }
@@ -90,6 +82,34 @@ type pullRecord struct {
 		}
 		PageInfo struct{ HasPreviousPage bool }
 	} `graphql:"timeline: timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, REVIEW_DISMISSED_EVENT])"`
+}
+
+type commentPage struct {
+	Nodes []struct {
+		ID        string
+		Author    *actor
+		CreatedAt githubv4.DateTime
+		Body      string
+		// The last edit, nil when nobody edited it.
+		LastEditedAt *githubv4.DateTime
+		Editor       *actor
+	}
+	PageInfo struct {
+		HasPreviousPage bool
+		StartCursor     githubv4.String
+	}
+}
+
+func (p commentPage) comments() []evidence.Comment {
+	var out []evidence.Comment
+	for _, c := range p.Nodes {
+		e := evidence.Comment{Node: c.ID, Author: evidence.Actor{Login: c.Author.login()}, CreatedAt: c.CreatedAt.Time, Body: c.Body}
+		if c.LastEditedAt != nil {
+			e.EditedAt, e.Editor = c.LastEditedAt.Time, c.Editor.login()
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 type labelEvent struct {
@@ -190,24 +210,40 @@ func (g *GitHub) records(ctx context.Context, filter string) ([]evidence.PR, err
 }
 
 // whole is n's record with every comment: anyone can write enough of them to push the factory's own past
-// the 50 a search returns. Past AllComments' bound it keeps those 50, and CommentsCut.
+// the 50 a search returns. Past maxCommentPages more pages it keeps those 50, and CommentsCut. Each page
+// starts at a comment, not at a count: one deleted meanwhile hides no other.
 func (g *GitHub) whole(ctx context.Context, n recordNode) (evidence.PR, error) {
 	pr := record(n)
-	if !n.PullRequest.Comments.PageInfo.HasPreviousPage {
-		return pr, nil
+	page, all := n.PullRequest.Comments.PageInfo, pr.Comments
+	for range maxCommentPages {
+		if !page.HasPreviousPage {
+			break
+		}
+		vars, err := g.vars(pr.Number)
+		if err != nil {
+			return evidence.PR{}, err
+		}
+		vars["before"] = page.StartCursor
+		var q struct {
+			Repository struct {
+				PullRequest struct {
+					Comments commentPage `graphql:"comments(last: 100, before: $before)"`
+				} `graphql:"pullRequest(number: $number)"`
+			} `graphql:"repository(owner: $owner, name: $name)"`
+		}
+		err = g.v4.Query(ctx, &q, vars)
+		g.mark(err)
+		if err != nil {
+			return evidence.PR{}, wrap("read a pull request's comments", err)
+		}
+		older := q.Repository.PullRequest.Comments
+		all, page = append(older.comments(), all...), older.PageInfo
 	}
-	cs, err := g.AllComments(ctx, pr.Number)
-	if err != nil {
-		return evidence.PR{}, err
-	}
-	if len(cs) >= maxCommentPages*100 {
+	if page.HasPreviousPage {
 		pr.CommentsCut = true
 		return pr, nil
 	}
-	pr.Comments = nil
-	for _, c := range slices.Backward(cs) {
-		pr.Comments = append(pr.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body})
-	}
+	pr.Comments = all
 	return pr, nil
 }
 
@@ -223,9 +259,7 @@ func record(n recordNode) evidence.PR {
 	if p.MergedBy != nil {
 		pr.MergedBy = &evidence.Actor{Login: p.MergedBy.login()}
 	}
-	for _, c := range p.Comments.Nodes {
-		pr.Comments = append(pr.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author.login()}, CreatedAt: c.CreatedAt.Time, Body: c.Body})
-	}
+	pr.Comments = p.Comments.comments()
 	for _, r := range p.Reviews.Nodes {
 		if r.Commit == nil {
 			continue
@@ -340,13 +374,7 @@ func (g *GitHub) BodyVersions(ctx context.Context, number int) ([]evidence.BodyV
 	var q struct {
 		Repository struct {
 			PullRequest struct {
-				UserContentEdits struct {
-					Nodes []struct {
-						EditedAt githubv4.DateTime
-						Editor   *actor
-						Diff     *string
-					}
-				} `graphql:"userContentEdits(first: 100)"`
+				UserContentEdits bodyEdits `graphql:"userContentEdits(first: 100)"`
 			} `graphql:"pullRequest(number: $number)"`
 		} `graphql:"repository(owner: $owner, name: $name)"`
 	}
@@ -355,13 +383,65 @@ func (g *GitHub) BodyVersions(ctx context.Context, number int) ([]evidence.BodyV
 	if err != nil {
 		return nil, wrap("read a pull request's edits", err)
 	}
+	return q.Repository.PullRequest.UserContentEdits.versions(), nil
+}
+
+// CommentVersions are a comment's newest 100 texts by its GraphQL id, as BodyVersions; the first is what
+// its author posted.
+func (g *GitHub) CommentVersions(ctx context.Context, node string) ([]evidence.BodyVersion, error) {
+	var q struct {
+		Node struct {
+			Comment struct {
+				UserContentEdits bodyEdits `graphql:"userContentEdits(first: 100)"`
+			} `graphql:"... on IssueComment"`
+		} `graphql:"node(id: $id)"`
+	}
+	err := g.v4.Query(ctx, &q, map[string]any{"id": githubv4.ID(node)})
+	g.mark(err)
+	if err != nil {
+		return nil, wrap("read a comment's edits", err)
+	}
+	return q.Node.Comment.UserContentEdits.versions(), nil
+}
+
+// CommentEditor is who edited a comment last and when, by its GraphQL id: a zero time when nobody did, and
+// "" for an account that is gone.
+func (g *GitHub) CommentEditor(ctx context.Context, node string) (login string, at time.Time, err error) {
+	var q struct {
+		Node struct {
+			Comment struct {
+				LastEditedAt *githubv4.DateTime
+				Editor       *actor
+			} `graphql:"... on IssueComment"`
+		} `graphql:"node(id: $id)"`
+	}
+	err = g.v4.Query(ctx, &q, map[string]any{"id": githubv4.ID(node)})
+	g.mark(err)
+	if err != nil {
+		return "", time.Time{}, wrap("read a comment's editor", err)
+	}
+	if c := q.Node.Comment; c.LastEditedAt != nil {
+		return c.Editor.login(), c.LastEditedAt.Time, nil
+	}
+	return "", time.Time{}, nil
+}
+
+type bodyEdits struct {
+	Nodes []struct {
+		EditedAt githubv4.DateTime
+		Editor   *actor
+		Diff     *string
+	}
+}
+
+func (es bodyEdits) versions() []evidence.BodyVersion {
 	var out []evidence.BodyVersion
-	for _, e := range q.Repository.PullRequest.UserContentEdits.Nodes {
+	for _, e := range es.Nodes {
 		v := evidence.BodyVersion{At: e.EditedAt.Time, Editor: e.Editor.login(), Gone: e.Diff == nil}
 		if e.Diff != nil {
 			v.Text = *e.Diff
 		}
 		out = append(out, v)
 	}
-	return out, nil
+	return out
 }

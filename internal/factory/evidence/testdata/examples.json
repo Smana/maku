@@ -489,5 +489,63 @@
       {"number": 2, "merged": "2026-10-07T10:00:00Z", "by": "maintainer", "head": "b1", "records": [], "events": [{"at": "2026-10-07T11:00:00Z", "label": "factory/follow-up-of:#1", "by": "merger"}, {"at": "2026-10-08T10:00:00Z", "label": "factory/follow-up-of:#1", "by": "someone", "removed": true}]}
     ],
     "want": {"wrong": 1}
+  },
+  {
+    "name": "someone writes a decision into the factory's comment",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "human:file_protected", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "someone", "head": "a1", "decision": "shadow:shadow_would_arm"}]}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "a maintainer writes a decision into the factory's comment",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "human:file_protected", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "maintainer", "head": "a1", "decision": "shadow:shadow_would_arm"}]}]}
+    ],
+    "want": {}
+  },
+  {
+    "name": "the factory brings its own comment up to date",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "human:file_protected", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "factory", "head": "a1", "decision": "shadow:shadow_would_arm"}]}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "someone takes the decision out of the factory's comment",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "someone"}]}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "someone edits the factory's comment, then the factory does",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "human:file_protected", "texts": [{"at": "2026-10-05T09:40:00Z", "by": "factory", "head": "a1", "decision": "shadow:shadow_would_arm"}, {"at": "2026-10-05T09:30:00Z", "by": "someone"}]}]}
+    ],
+    "want": {"agreed": 1, "toward": 1}
+  },
+  {
+    "name": "someone edits the factory's comment and its history cannot be read",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "someone", "head": "a1", "decision": "shadow:shadow_would_arm"}], "unreadable": true}]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [{"at": "2026-10-06T09:00:00Z", "head": "b1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1, "unread": 1}
+  },
+  {
+    "name": "what the factory wrote in an edited comment is gone",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "someone", "head": "a1", "decision": "shadow:shadow_would_arm"}], "gone": true}]},
+      {"number": 2, "merged": "2026-10-06T10:00:00Z", "by": "maintainer", "head": "b1", "records": [{"at": "2026-10-06T09:00:00Z", "head": "b1", "decision": "shadow:shadow_would_arm"}]}
+    ],
+    "want": {"agreed": 1, "toward": 1, "unread": 1}
+  },
+  {
+    "name": "someone takes a wrong call out of the factory's comment",
+    "pulls": [
+      {"number": 1, "merged": "2026-10-05T10:00:00Z", "by": "maintainer", "head": "a1", "records": [{"at": "2026-10-05T09:00:00Z", "head": "a1", "decision": "shadow:shadow_would_arm", "texts": [{"at": "2026-10-05T09:30:00Z", "by": "someone"}]}], "requests": [{"at": "2026-10-05T09:20:00Z", "head": "a1", "by": "maintainer"}]}
+    ],
+    "want": {"wrong": 1}
   }
 ]

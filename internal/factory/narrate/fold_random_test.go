@@ -73,10 +73,10 @@ func (f *unreliable) Comment(ctx context.Context, n int, body string) error {
 	return f.Fake.Comment(ctx, n, body)
 }
 
-// Whatever fails, and wherever the factory restarts, the decisions kept in one comment give the
+// Whatever fails, whoever edits a comment, and wherever the factory restarts, the decisions kept in one comment give the
 // counts, the timeline and the dates that a comment per decision gives.
 func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
-	edited, dropped := 0, 0
+	edited, dropped, forged := 0, 0, 0
 	for seed := range uint64(60) {
 		r := rand.New(rand.NewPCG(seed, 5))
 		now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
@@ -88,7 +88,7 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 		var apart []evidence.Comment
 		var heads []string
 		seen := map[string]bool{} // a key is narrated once
-		long := seed%5 == 0 // fills a comment
+		long := seed%5 == 0       // fills a comment
 		for i := range 3 + r.IntN(20) {
 			now = now.Add(time.Duration(1+r.IntN(90)) * time.Minute)
 			head := fmt.Sprintf("%07x", i)
@@ -103,6 +103,14 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 			seen[e.Key] = true
 			apart = append(apart, evidence.Comment{Author: evidence.Actor{Login: theFactory}, CreatedAt: now,
 				Body: e.Body + "\n\n" + narrate.Marker(task.Name, e.Key)})
+			if cs := oldestFirst(t, fake); len(cs) > 0 && r.IntN(12) == 0 { // someone forges a record, or takes some out
+				if c := cs[r.IntN(len(cs))]; c.Author == theFactory {
+					if err := fake.EditCommentAs("mallory", c.ID, []string{"x", e.Body}[r.IntN(2)]); err != nil {
+						t.Fatal(err)
+					}
+					forged++
+				}
+			}
 			if r.IntN(4) == 0 { // someone else's comment, a record in it
 				fake.SetComments(12, append(oldestFirst(t, fake), forge.Comment{ID: int64(100000 + i), Author: "someone", Body: e.Body, At: now})...)
 			}
@@ -130,11 +138,19 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 				}
 			}
 		}
-		var folded []evidence.Comment
-		mine, records := 0, 0
+		var thread evidence.PR
 		for _, c := range oldestFirst(t, fake) {
-			folded = append(folded, evidence.Comment{Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body})
-			if n := len(decision.Entries(c.Body)); c.Author == theFactory && n > 0 {
+			editor, at, _ := fake.CommentEditor(t.Context(), c.NodeID)
+			thread.Comments = append(thread.Comments, evidence.Comment{Node: c.NodeID, Author: evidence.Actor{Login: c.Author}, CreatedAt: c.At, Body: c.Body, Editor: editor, EditedAt: at})
+		}
+		thread, err := evidence.SettleComments(t.Context(), thread, theFactory, fake.CommentVersions)
+		if err != nil || thread.CommentsCut {
+			t.Fatalf("seed %d: unread %v, %v", seed, thread.CommentsCut, err)
+		}
+		folded := thread.Comments
+		mine, records := 0, 0
+		for _, c := range folded {
+			if n := len(decision.Entries(c.Body)); c.Author.Login == theFactory && n > 0 {
 				mine, records = mine+1, records+n
 			}
 			if len(c.Body) > 60000 {
@@ -156,8 +172,8 @@ func TestAFoldedCommentCountsAsSeparateOnes(t *testing.T) {
 			t.Fatalf("seed %d, %d decisions, %d kept in %d comments:\n got %+v\nwant %+v", seed, len(apart), records, mine, got, want)
 		}
 	}
-	if edited < 100 || dropped < 10 {
-		t.Fatalf("too tame: %d edits, %d decisions dropped", edited, dropped)
+	if edited < 80 || dropped < 10 || forged < 20 {
+		t.Fatalf("too tame: %d edits, %d decisions dropped, %d edits by someone else", edited, dropped, forged)
 	}
 }
 

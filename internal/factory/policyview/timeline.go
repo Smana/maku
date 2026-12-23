@@ -21,6 +21,8 @@ type Comment struct {
 	Author string
 	Body   string
 	At     time.Time
+	// Unread: somebody else edited it, and what the factory wrote cannot be read (evidence.SettleComments).
+	Unread bool
 }
 
 // Step is one row of a decision's timeline: passed, refused (the row that decided), not_reached
@@ -60,6 +62,8 @@ type Timeline struct {
 	// Meanings is the sentence of each policy the decisions name, as the repository serves it now
 	// (correctness signals CS7).
 	Meanings map[string]meaning.Sentence `json:"meanings,omitempty"`
+	// Unread links the comments whose decisions, if any, are missing here (Comment.Unread).
+	Unread []string `json:"unread,omitempty"`
 }
 
 // A marker counts only at the start of its line, as in evidence.
@@ -113,6 +117,10 @@ func Decisions(repository string, pr int, factory string, comments []Comment) Ti
 		if !mine(c.Author) {
 			continue
 		}
+		url := fmt.Sprintf("https://github.com/%s/pull/%d#issuecomment-%d", repository, pr, c.ID)
+		if c.Unread {
+			t.Unread = append(t.Unread, url)
+		}
 		for _, e := range decision.Entries(c.Body) {
 			m := record.FindStringSubmatch(e.Records[0]) // the deciding policy's
 			if m == nil {
@@ -120,7 +128,7 @@ func Decisions(repository string, pr int, factory string, comments []Comment) Ti
 			}
 			rows := fields(m[5])
 			d := Decision{At: decidedAt(rows, c.At), Head: m[1], Class: m[2], Verdict: m[3], Reason: m[4],
-				CommentURL: fmt.Sprintf("https://github.com/%s/pull/%d#issuecomment-%d", repository, pr, c.ID),
+				CommentURL: url,
 				PolicyURL:  "https://github.com/" + repository + "/commits/HEAD/.github"}
 			if h := event.FindStringSubmatch(e.Event); h != nil {
 				d.Verdict, d.Reason = "human", h[1]

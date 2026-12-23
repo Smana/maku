@@ -308,7 +308,7 @@ not. Comments from before the head was recorded never count.
 on the pull request: the text is the current decision, and the ones before it are listed under
 **Earlier decisions**, each with its hidden record. GitHub notifies nobody of an edit, so a decision
 that starts to need a person, needs one for another reason, or needs one again after another run, is a new comment, and that one is then
-kept up to date. A failed edit, or 25 newer comments, also give a new comment. The last record of a
+kept up to date. A failed edit, 25 newer comments, or an edit by anybody but the factory also give a new comment. The last record of a
 policy in the thread is the current one.
 
 A comment holds 60,000 characters at most. Past that, the factory drops the oldest decisions that the
@@ -316,8 +316,9 @@ promotion count does not read: refusals that a newer decision of the same policy
 decision timeline too. It never drops a merge a policy would have made, nor a policy's newest decision:
 when only those are left, the next decision is a new comment.
 
-GitHub cannot refuse an edit made on an old text. If two factories write different decisions on one pull
-request at the same moment, as they may when the leader changes, one of the two records can be lost.
+Anyone with write access can edit the factory's comments. So each counts as the factory last wrote it, whoever
+edited it since, a maintainer included. When GitHub no longer has that text, `history_unread` blocks the
+promotion of every policy that reads the pull request, and the decision timeline links the comment.
 
 **The decision record.** Every non-wait decision the gate's rows reach (arm, shadow, human,
 escalate, and an adopted task's `ci_red` or `ci_cancelled`) also appends one hidden line to its

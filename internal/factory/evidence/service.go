@@ -37,6 +37,8 @@ type Source interface {
 	Record(ctx context.Context, number int) (PR, error)
 	// BodyVersions are the texts of pull request number, one per edit.
 	BodyVersions(ctx context.Context, number int) ([]BodyVersion, error)
+	// CommentVersions are the texts of a comment, by its GraphQL id.
+	CommentVersions(ctx context.Context, node string) ([]BodyVersion, error)
 	FenceFile(ctx context.Context) (path string, body []byte, found bool, err error)
 	DefaultBranch(ctx context.Context) (string, error)
 }
@@ -643,7 +645,7 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 	if err := SettleReverts(ctx, rc, reverts, src.BodyVersions, s.CanWrite); err != nil {
 		return head{}, nil, fmt.Errorf("evidence: who changed a revert: %w", err)
 	}
-	src = settled{Source: src, rc: rc, canWrite: s.CanWrite}
+	src = settled{Source: src, rc: rc, canWrite: s.CanWrite, factory: cfg.FactoryLogin}
 	drilled := RepoDrilled(reverts, rc.Name)
 	l := Logins{Factory: cfg.FactoryLogin, Merger: rc.Merge.MergerLogin, Maintainers: append([]string{}, rc.Maintainers...)}
 	since := now.Add(-Lookback).UTC().Truncate(24 * time.Hour)

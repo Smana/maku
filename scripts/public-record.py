@@ -100,6 +100,7 @@ timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, REVIEW_DISM
   ... on UnlabeledEvent { label { name } actor { __typename login } }
   ... on ReviewDismissedEvent { previousReviewState actor { __typename login } review { author { __typename login } commit { oid } } } } }"""
 EDITS = " userContentEdits(first: 100) { nodes { editedAt diff editor { __typename login } } }"
+EDITOR = "lastEditedAt editor { __typename login }"
 
 
 def graphql(repo, numbers, fields):
@@ -114,6 +115,45 @@ def graphql(repo, numbers, fields):
             raise SystemExit(f"gh api graphql, the history of {repo}: {run.stderr.strip()}")
         out.update({int(key[1:]): p for key, p in json.loads(run.stdout)["data"]["repository"].items()})
     return out
+
+
+def graphql_nodes(ids, fields):
+    """The comments of these GraphQL ids; None for one GitHub cannot say anything about."""
+    out = {}
+    for i in range(0, len(ids), 50):
+        batch = ids[i:i + 50]
+        query = " ".join(f"c{k}: node(id: {json.dumps(node)}) {{ ... on IssueComment {{ {fields} }} }}" for k, node in enumerate(batch))
+        run = subprocess.run([os.environ.get("GH", "gh"), "api", "graphql", "-f", f"query=query {{ {query} }}"],
+                             capture_output=True, text=True, check=False)
+        try:
+            data = json.loads(run.stdout).get("data") or {}
+        except ValueError:
+            data = {}
+        out.update({node: data.get(f"c{k}") for k, node in enumerate(batch)})
+    return out
+
+
+def settle_comments(own, src):
+    """Makes each of the factory's comments read as the factory last wrote it (evidence.SettleComments): anyone who
+    can write can edit one. Returns the numbers of the issues and pull requests with one that cannot be read; its text
+    is then empty. Only a comment edited by somebody else has its edits read."""
+    factory, unread = src["factory"].lower(), set()
+    edited = [c for c in own if c.get("updated_at", c["created_at"]) > c["created_at"]]
+    editors = graphql_nodes([c["node_id"] for c in edited], EDITOR)
+    others = []
+    for c in edited:
+        last = editors[c["node_id"]]
+        if last is None or last["lastEditedAt"] and login(last["editor"]) != factory:
+            others.append(c)
+    edits = graphql_nodes([c["node_id"] for c in others], EDITS)
+    for c in others:
+        texts = sorted((edits[c["node_id"]] or {"userContentEdits": {"nodes": []}})["userContentEdits"]["nodes"],
+                       key=lambda e: e["editedAt"], reverse=True)
+        text = next((e["diff"] for e in texts if login(e["editor"]) == factory), None)
+        c["body"] = text or ""
+        if text is None:
+            unread.add(int(c["issue_url"].rsplit("/", 1)[1]))
+    return unread
 
 
 def settle_labels(now, events, cut, trust):
@@ -260,6 +300,13 @@ def read(repo, src):
         pulls = [p for p in pulls.result() if p["created_at"][:10] >= since]
         own = [c for c in comments.result() if c["user"] and c["user"]["login"] == src["factory"]]
     settle(repo, pulls, src)
+    unread = settle_comments(own, src)
+    for p in pulls:
+        p["unread_comment"] = p["number"] in unread
+        p["unread"] |= p["unread_comment"]
+    if unread:
+        print(f"{repo}: somebody edited a comment of the factory on {', '.join(f'#{n}' for n in sorted(unread))}, and what the "
+              "factory wrote is unread", file=sys.stderr)
     by_number = {}
     for c in sorted(own, key=lambda c: (c["created_at"], c["id"])):
         by_number.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c["body"])
@@ -361,7 +408,8 @@ def summarise(repo, pulls, by_number, people, reviews, src):
             if p["merged_at"] and prs[later]["merged_at"] and f"{FOLLOW_UP_OF}{n}" not in labels(prs[later]):
                 for policy in auto_merged(p):
                     row(policy)["wrong"] = None
-    hides_all = any(prs[n]["merged_at"] and (prs[n]["may_revert"] or any(name.startswith(REVERT_OF) for name in labels(prs[n]))) for n in unread)
+    # An unread comment does not say which policy it is about.
+    hides_all = any(prs[n]["unread_comment"] or prs[n]["merged_at"] and (prs[n]["may_revert"] or any(name.startswith(REVERT_OF) for name in labels(prs[n]))) for n in unread)
     for r in policies.values():
         if hides_all:
             r["wrong"] = None

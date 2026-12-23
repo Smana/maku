@@ -50,9 +50,12 @@ type RecentDecision struct {
 
 // Recent is a repository's recorded decisions, newest first.
 type Recent struct {
-	Repository   string           `json:"repository"`
-	Since        string           `json:"since"`
-	Decisions    []RecentDecision `json:"decisions"`
+	Repository string           `json:"repository"`
+	Since      string           `json:"since"`
+	Decisions  []RecentDecision `json:"decisions"`
+	// Unread are the pull requests with a comment that cannot be read (evidence.PR's CommentsCut): a
+	// decision of theirs may be missing.
+	Unread       []int `json:"unread,omitempty"`
 	pullRequests []evidence.PR
 }
 
@@ -61,6 +64,9 @@ type Recent struct {
 func ReadRecent(repository, since, factory string, prs []evidence.PR) Recent {
 	out := Recent{Repository: repository, Since: since, Decisions: []RecentDecision{}, pullRequests: prs}
 	for _, pr := range prs {
+		if pr.CommentsCut {
+			out.Unread = append(out.Unread, pr.Number)
+		}
 		for _, comment := range pr.Comments {
 			if !sameFactory(comment.Author.Login, factory) {
 				continue

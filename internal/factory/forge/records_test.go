@@ -211,18 +211,42 @@ func TestRecordsReadEveryComment(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
+			r.gh.older = tc.comments - 1
+			if tc.cut {
+				r.gh.older = 100*maxCommentPages + 1
+			}
 			r.gh.records = func(string, any) string {
 				return fmt.Sprintf(`{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":%d,"state":"MERGED",`+
-					`"comments":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"createdAt":"2026-10-02T00:00:00Z","body":"new"}],"pageInfo":{"hasPreviousPage":%s}}}]}}}`, tc.number, tc.more)
+					`"comments":{"nodes":[{"author":{"__typename":"User","login":"Smana"},"createdAt":"2026-10-02T00:00:00Z","body":"new"}],"pageInfo":{"hasPreviousPage":%s,"startCursor":"%d"}}}]}}}`, tc.number, tc.more, r.gh.older)
 			}
 			prs, err := r.g.MergedRecords(t.Context(), "")
 			if err != nil || len(prs) != 1 || len(prs[0].Comments) != tc.comments || prs[0].CommentsCut != tc.cut {
 				t.Fatalf("%+v %v", prs, err)
 			}
-			if cs := prs[0].Comments; tc.comments > 1 && (cs[0].Body != "c1" || cs[129].Body != "c130") {
+			if cs := prs[0].Comments; tc.comments > 1 && (cs[0].Body != "c1" || cs[128].Body != "c129" || cs[129].Body != "new" || cs[0].Node != "IC_1" || cs[0].Editor != "Smana" || cs[0].EditedAt.IsZero()) {
 				t.Fatalf("first %q, last %q", cs[0].Body, cs[129].Body)
 			}
 		})
+	}
+}
+
+// A comment's texts are read as a pull request's, and its last editor by its id.
+func TestCommentVersionsAndEditor(t *testing.T) {
+	r := newRig(t)
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+	vs, err := r.g.CommentVersions(t.Context(), "IC_forged")
+	want := []evidence.BodyVersion{{At: day(2), Editor: "mallory", Text: "forged"}, {At: day(1), Editor: "ogenki-agent-factory[bot]", Text: "posted"}}
+	if err != nil || !slices.Equal(vs, want) {
+		t.Fatalf("%+v %v", vs, err)
+	}
+	if by, at, err := r.g.CommentEditor(t.Context(), "IC_forged"); err != nil || by != "mallory" || !at.Equal(day(2)) {
+		t.Fatalf("%s %s %v", by, at, err)
+	}
+	if by, at, err := r.g.CommentEditor(t.Context(), "IC_never"); err != nil || by != "" || !at.IsZero() {
+		t.Fatalf("%s %s %v", by, at, err)
+	}
+	if _, err := r.g.CommentVersions(t.Context(), "IC_unknown"); err == nil {
+		t.Fatal("an unknown comment has no history")
 	}
 }
 

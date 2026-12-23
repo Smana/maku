@@ -47,18 +47,38 @@ def text(of):
     return f"Reverts o/r#{of}" if of else "x"
 
 
+def marker(r):
+    return "" if not r.get("decision") else (f"<!-- agent-factory-decision head={r['head']} class={r.get('policy') or 'docs'} "
+                                             f"decision={r['decision']} files=1/0 at={r['at']} proof=passed -->")
+
+
+def edits(posted, r):
+    """A comment's edit history, newest first: r's texts, then what the factory posted."""
+    nodes = [{"editedAt": v["at"], "editor": {"login": "factory", "__typename": "Bot"} if v["by"] == "factory" else actor(v["by"]),
+              "diff": None if v.get("gone") else marker(v)} for v in r["texts"]]
+    return {"lastEditedAt": nodes[0]["editedAt"], "editor": nodes[0]["editor"], "userContentEdits": {"nodes": nodes + [
+        {"editedAt": r["at"], "editor": {"login": "factory", "__typename": "Bot"}, "diff": None if r.get("gone") else posted}]}}
+
+
 def count(ex, folded):
-    pulls, comments, reviews, merged, history = [], [], {}, {}, {}
+    pulls, comments, reviews, merged, history, nodes = [], [], {}, {}, {}, {}
     for p in ex["pulls"]:
         n, names = p["number"], p.get("labels") or []
         pulls.append({"number": n, "user": {"login": "agents[bot]"}, "state": "closed", "title": "x", "body": "", "created_at": "2026-10-05T00:00:00Z",
                       "merged_at": p.get("merged"), "head": {"sha": p["head"], "ref": "x"}, "labels": [{"name": name} for name in names]})
         for at in dict.fromkeys(r["at"] for r in p["records"]):
             by = [r for r in p["records"] if r["at"] == at]
-            body = "\n\n".join(f"<!-- agent-factory-decision head={r['head']} class={r.get('policy') or 'docs'} decision={r['decision']} "
-                               f"files=1/0 at={r['at']} proof=passed -->" for r in by)
+            body = "\n\n".join(marker(r) for r in by)
             author = by[0].get("by") or "factory[bot]"
-            if folded and comments and comments[-1]["issue_url"].endswith(f"/{n}") and comments[-1]["user"]["login"] == author:
+            if by[0].get("texts"):  # somebody edited it: a comment of its own, which nothing is folded into
+                node = f"IC_{len(nodes)}"
+                nodes[node] = edits(body, by[0])
+                comments.append({"id": len(comments), "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": at, "node_id": node,
+                                 "updated_at": by[0]["texts"][0]["at"], "user": {"login": author}, "body": marker(by[0]["texts"][0])})
+                if by[0].get("unreadable"):
+                    del nodes[node]["userContentEdits"]
+                continue
+            if folded and comments and "node_id" not in comments[-1] and comments[-1]["issue_url"].endswith(f"/{n}") and comments[-1]["user"]["login"] == author:
                 comments[-1]["body"] += "\n<!-- agent-factory scope=task event=decided-1 -->\n- next\n" + body
                 continue
             comments.append({"id": len(comments), "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "created_at": at,
@@ -91,6 +111,7 @@ def count(ex, folded):
         return reviews.get(n, []) if path.endswith("/reviews") else [merged.get(n, {"merged_by": rest("maintainer")})]
 
     record.gh, record.graphql = gh, lambda repo, numbers, fields: {n: history[n] for n in numbers}
+    record.graphql_nodes = lambda ids, fields: {i: nodes[i] if "userContentEdits" in nodes[i] or fields == record.EDITOR else None for i in ids}
     policies = record.summarise("o/r", *record.read("o/r", SRC), SRC)["policies"]
     row = next((r for r in policies if r["policy"] == "docs"), {"agreed": 0, "changed": 0, "wrong": 0})
     return [row["agreed"], row["changed"], row["wrong"]]

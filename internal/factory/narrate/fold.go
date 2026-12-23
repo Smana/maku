@@ -18,8 +18,8 @@ import (
 // maxDecisionComment bounds a decision comment under GitHub's 65,536 characters.
 const maxDecisionComment = 60000
 
-// nearComments is how far back a decision comment is still written over. The readers take the 50
-// newest comments of a thread: a decision written further back would soon leave them.
+// nearComments is how far back a decision comment is still written over. The narration and the decision
+// timeline read the 50 newest comments of a thread: a decision written further back would soon leave them.
 const nearComments = 25
 
 var (
@@ -38,46 +38,78 @@ func need(s string) string {
 	return ""
 }
 
-// decisionComment is the factory's newest decision comment among cs, which are newest first, when
-// next may be written over it. It is nil when next holds no decision, when there is no such comment,
-// when nearComments newer ones follow it, and when next needs a person who was last asked for nothing,
+// decisionEditor is a forge that can bring a comment up to date and say who edited it last.
+type decisionEditor interface {
+	commentEditor
+	CommentEditor(ctx context.Context, node string) (login string, at time.Time, err error)
+}
+
+// decisionComment is the factory's newest decision comment among cs, which are newest first, and its text
+// once next, a decision, is written over it. It is nil when next holds no decision, when there is no such
+// comment, when mayEditDecision refuses it, and when next needs a person who was last asked for nothing,
 // for another reason or before another run: GitHub notifies nobody of an edit.
-func decisionComment(cs []forge.Comment, login, next string) *forge.Comment {
+func (n Narrator) decisionComment(ctx context.Context, cs []forge.Comment, next string) (*forge.Comment, string) {
 	now := decision.Entries(next)
 	if len(now) == 0 {
-		return nil
+		return nil, ""
 	}
 	needs := need(now[0].Event)
-	for i, c := range cs[:min(len(cs), nearComments)] {
-		if !strings.EqualFold(c.Author, login) {
+	for i, c := range cs {
+		if !strings.EqualFold(c.Author, n.Login) {
 			continue
 		}
 		held := decision.Entries(c.Body)
 		switch {
 		case len(held) > 0 && (needs == "" || needs == need(held[len(held)-1].Event)):
-			return &cs[i]
+			if folded, ok := n.mayEditDecision(ctx, c, i, next); ok {
+				return &cs[i], folded
+			}
+			return nil, ""
 		case len(held) > 0, needs != "" && need(c.Body) != "": // asked since, in a comment with no decision
-			return nil
+			return nil, ""
+		case i >= nearComments, !n.asWritten(ctx, c): // somebody may have taken a decision out of it
+			return nil, ""
 		}
 	}
-	return nil
+	return nil, ""
 }
 
-// updateDecision writes body, a decision, over held, and reports whether the thread now holds it:
-// posted reads that. False with no error asks for a new comment: the edit failed, or held is full.
+// mayEditDecision is the one rule on which decision comment may be edited, and gives its text with next
+// written over it: fewer than nearComments newer ones follow it, the factory edited it last, and it has
+// room for next.
+func (n Narrator) mayEditDecision(ctx context.Context, held forge.Comment, newer int, next string) (string, bool) {
+	if newer >= nearComments || !n.asWritten(ctx, held) {
+		return "", false
+	}
+	return foldDecision(held.Body, next)
+}
+
+// asWritten is whether c, a comment of the factory, is as the factory last wrote it: anyone with write
+// access can edit it, and a fold would carry their words on in the factory's name. An editor that cannot
+// be read is somebody else.
+func (n Narrator) asWritten(ctx context.Context, c forge.Comment) bool {
+	if !c.Edited {
+		return true
+	}
+	f, ok := n.Forge.(decisionEditor)
+	if !ok {
+		return false
+	}
+	editor, at, err := f.CommentEditor(ctx, c.NodeID)
+	return err == nil && (at.IsZero() || strings.EqualFold(editor, n.Login))
+}
+
+// updateDecision writes folded over the comment id, and reports whether the thread now holds the
+// decision: posted reads that. False with no error asks for a new comment: the edit failed.
 // The comment is read back after the edit. So an edit that landed and still failed is not posted
 // twice, and one that another write replaced, or that GitHub does not show yet, is an error: the
 // next pass tries again before anything else is written over it.
-func (n Narrator) updateDecision(ctx context.Context, number int, held *forge.Comment, body string, posted func([]forge.Comment) bool) (bool, error) {
+func (n Narrator) updateDecision(ctx context.Context, number int, id int64, folded string, posted func([]forge.Comment) bool) (bool, error) {
 	f, ok := n.Forge.(commentEditor)
 	if !ok {
 		return false, nil
 	}
-	folded, ok := foldDecision(held.Body, body)
-	if !ok {
-		return false, nil
-	}
-	editErr := f.EditComment(ctx, held.ID, folded)
+	editErr := f.EditComment(ctx, id, folded)
 	cs, err := n.Forge.RecentComments(ctx, number)
 	switch {
 	case err != nil:

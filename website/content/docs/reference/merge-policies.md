@@ -866,7 +866,7 @@ A policy needs enough agreed decisions since its last wrong call, and one passed
 |---|---|
 | `below_minimum` | The policy has its minimum of agreed decisions, merged after its last wrong call: `5` at `evidence: low`, `20` at `standard` (the default) |
 | `no_drill` | A `factory/drill` revert of one of the repository's pull requests merged: the drill is per repository, so one clears it for every policy |
-| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge |
+| `history_unread` | Maku can read who changed the pull requests it names, and what each said when it merged. A maintainer edits the text on GitHub and saves it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. So does a comment of the factory that somebody else edited, when GitHub no longer has what the factory wrote |
 
 A binding the factory would refuse once `live` is blocked too (`live_refused`), with the reason: a
 `semver-patch` policy without a [rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}})

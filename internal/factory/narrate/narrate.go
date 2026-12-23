@@ -127,8 +127,8 @@ func (n Narrator) PostOnce(ctx context.Context, number int, scope string, e Even
 		return nil
 	}
 	body := e.Body + "\n\n" + marker
-	if held := decisionComment(cs, n.Login, body); held != nil {
-		if done, err := n.updateDecision(ctx, number, held, body, posted); done || err != nil {
+	if held, folded := n.decisionComment(ctx, cs, body); held != nil {
+		if done, err := n.updateDecision(ctx, number, held.ID, folded, posted); done || err != nil {
 			return err
 		}
 	}

@@ -34,8 +34,9 @@ type fakeSource struct {
 	merged   map[string][]PR // by the filter's first word
 	reverts  []Revert
 	bodies   map[int][]BodyVersion
-	records  map[int]PR      // by number: what no search finds any more
-	unmerged map[string][]PR // the same
+	texts    map[string][]BodyVersion // a comment's, by node
+	records  map[int]PR               // by number: what no search finds any more
+	unmerged map[string][]PR          // the same
 	err      error
 	// gate, when set, holds every search until it is closed or the search's context ends.
 	gate chan struct{}
@@ -90,6 +91,14 @@ func (f *fakeSource) RevertRecords(context.Context) ([]Revert, error) {
 
 func (f *fakeSource) BodyVersions(_ context.Context, n int) ([]BodyVersion, error) {
 	vs, ok := f.bodies[n]
+	if !ok {
+		return nil, errors.New("github: 502")
+	}
+	return vs, nil
+}
+
+func (f *fakeSource) CommentVersions(_ context.Context, node string) ([]BodyVersion, error) {
+	vs, ok := f.texts[node]
 	if !ok {
 		return nil, errors.New("github: 502")
 	}

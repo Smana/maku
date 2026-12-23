@@ -107,7 +107,7 @@ export interface Decision {
   at: string; head: string; class: string; verdict: string; reason: string; steps: Step2[]; revisions: Step2[];
   commentURL: string; policyURL: string;
 }
-export interface Timeline { repository: string; pullRequest: number; decisions: Decision[] }
+export interface Timeline { repository: string; pullRequest: number; decisions: Decision[]; unread?: string[] }
 export interface Promotion {
   id: string; repository: string; class: string; threshold: number; exceptionId?: string;
   requestedBy: string; requestedAt: string; state: string; pullRequest?: number; pullRequestURL?: string; branch?: string; closedBy?: string;
@@ -1095,7 +1095,12 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
   try {
     const t = await read<Timeline>(`/api/policy/repositories/${repository}/decisions/${pr}`, get);
     main.replaceChildren(crumb);
-    if (t.decisions.length === 0) main.append(el("p", "The factory recorded no decision on this pull request."));
+    for (const url of t.unread ?? []) {
+      const note = el("p", "Somebody edited a comment of the factory, and what the factory wrote cannot be read. A decision may be missing here: ");
+      note.append(link(url, "the comment"));
+      main.append(note);
+    }
+    if (t.decisions.length === 0 && !t.unread?.length) main.append(el("p", "The factory recorded no decision on this pull request."));
     for (const d of t.decisions) {
       const sec = el("section", undefined, "timeline");
       const h2 = el("h2", undefined, "timeline-heading");

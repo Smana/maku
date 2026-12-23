@@ -131,6 +131,8 @@ type fakeGitHub struct {
 	bodies    []string // the POST /graphql bodies, in order
 	// records answers the promotion-evidence searches (records.go) by query and cursor.
 	records func(q string, after any) string
+	// older is how many comments a pull request has before the ones a search returns.
+	older int
 	// mergeReply: every mergePullRequest answers 200 with it (F-1).
 	mergeReply string
 	open       []string                         // the open pull requests GET /pulls lists (state=open, no head filter)
@@ -344,6 +346,36 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			_, _ = io.WriteString(w, `{"data":{"repository":{"pullRequest":{"number":40,"state":"MERGED","mergedAt":"2026-10-04T00:00:00Z","timeline":{"nodes":[`+
 				`{"__typename":"LabeledEvent","createdAt":"2026-10-04T00:00:00Z","actor":{"__typename":"Bot","login":"ogenki-agent-merger"},"label":{"name":"factory/follow-up-of:#9"}},`+
 				`{"__typename":"UnlabeledEvent","createdAt":"2026-10-05T00:00:00Z","actor":{"__typename":"User","login":"someone"},"label":{"name":"factory/follow-up-of:#9"}}]}}}}}`)
+		case strings.Contains(string(b), "comments(last: 100, before: $before)"):
+			var in struct{ Variables map[string]any }
+			_ = json.Unmarshal(b, &in)
+			cursor, _ := in.Variables["before"].(string)
+			end, _ := strconv.Atoi(cursor) // the comments up to end
+			var cs []string
+			first := max(end-99, 1)
+			for id := first; id <= end; id++ {
+				cs = append(cs, fmt.Sprintf(`{"id":"IC_%d","author":{"__typename":"User","login":"Smana"},"createdAt":"2026-10-01T00:00:00Z","body":"c%d",`+
+					`"lastEditedAt":"2026-10-02T00:00:00Z","editor":{"__typename":"User","login":"Smana"}}`, id, id))
+			}
+			_, _ = fmt.Fprintf(w, `{"data":{"repository":{"pullRequest":{"comments":{"nodes":[%s],"pageInfo":{"hasPreviousPage":%t,"startCursor":"%d"}}}}}}`,
+				strings.Join(cs, ","), first > 1, first-1)
+		case strings.Contains(string(b), "... on IssueComment"):
+			var in struct{ Variables map[string]any }
+			_ = json.Unmarshal(b, &in)
+			switch in.Variables["id"] {
+			case "IC_forged":
+				if !strings.Contains(string(b), "userContentEdits") {
+					_, _ = io.WriteString(w, `{"data":{"node":{"lastEditedAt":"2026-10-02T00:00:00Z","editor":{"__typename":"User","login":"mallory"}}}}`)
+					return
+				}
+				_, _ = io.WriteString(w, `{"data":{"node":{"userContentEdits":{"nodes":[`+
+					`{"editedAt":"2026-10-02T00:00:00Z","editor":{"__typename":"User","login":"mallory"},"diff":"forged"},`+
+					`{"editedAt":"2026-10-01T00:00:00Z","editor":{"__typename":"Bot","login":"ogenki-agent-factory"},"diff":"posted"}]}}}}`)
+			case "IC_never":
+				_, _ = io.WriteString(w, `{"data":{"node":{"lastEditedAt":null,"editor":null}}}`)
+			default:
+				_, _ = io.WriteString(w, `{"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a node"}]}`)
+			}
 		case strings.Contains(string(b), "userContentEdits(first: 100){"):
 			_, _ = io.WriteString(w, `{"data":{"repository":{"pullRequest":{"userContentEdits":{"nodes":[`+
 				`{"editedAt":"2026-10-03T00:00:00Z","editor":{"__typename":"Bot","login":"ogenki-agents"},"diff":""},`+

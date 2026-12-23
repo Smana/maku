@@ -851,6 +851,12 @@ func sharedExamples(t *testing.T, folded bool) {
 		Head, Decision, Policy, By, Label, Dismissed string
 		Of                                           int
 		Removed, Gone                                bool
+		// A record's: each edit of its comment, newest first, and whether that history cannot be read.
+		Texts []struct {
+			At                 time.Time
+			By, Head, Decision string
+		}
+		Unreadable bool
 	}
 	var examples []struct {
 		Name  string
@@ -904,6 +910,7 @@ func sharedExamples(t *testing.T, folded bool) {
 	for _, ex := range examples {
 		t.Run(ex.Name, func(t *testing.T) {
 			var prs []PR
+			posts := map[string][]BodyVersion{} // by comment
 			for _, p := range ex.Pulls {
 				pr := PR{Number: p.Number, State: p.State, HeadRefOid: p.Head, MergedAt: p.Merged, EventsCut: p.Cut}
 				if p.By != "" {
@@ -912,7 +919,24 @@ func sharedExamples(t *testing.T, folded bool) {
 				pr.Labels, pr.LabelEvents = labelled(p.Labels, p.Events, p.Merged)
 				for _, r := range p.Records {
 					c := Comment{Author: Actor{Login: who[r.By]}, CreatedAt: r.At, Body: marker(cmp.Or(r.Policy, "docs"), r.Head, r.Decision, hash)}
-					if n := len(pr.Comments); n > 0 {
+					if len(r.Texts) > 0 { // somebody edited it: a comment of its own, which nothing is folded into
+						c.Node = fmt.Sprintf("%d-%d", p.Number, len(pr.Comments))
+						vs := []BodyVersion{{At: r.At, Editor: c.Author.Login, Text: c.Body, Gone: r.Gone}}
+						for _, v := range slices.Backward(r.Texts) {
+							c.Body = ""
+							if v.Decision != "" {
+								c.Body = marker("docs", v.Head, v.Decision, hash)
+							}
+							c.EditedAt, c.Editor = v.At, cmp.Or(who[v.By], people.Factory)
+							vs = append(vs, BodyVersion{At: v.At, Editor: c.Editor, Text: c.Body})
+						}
+						if !r.Unreadable {
+							posts[c.Node] = vs
+						}
+						pr.Comments = append(pr.Comments, c)
+						continue
+					}
+					if n := len(pr.Comments); n > 0 && pr.Comments[n-1].Node == "" {
 						last := &pr.Comments[n-1]
 						if last.CreatedAt.Equal(r.At) { // one comment
 							last.Body += "\n\n" + c.Body
@@ -959,7 +983,7 @@ func sharedExamples(t *testing.T, folded bool) {
 			if err := SettleReverts(t.Context(), rc, rs, versions, writes); err != nil {
 				t.Fatal(err)
 			}
-			prs, err := settled{rc: rc, canWrite: writes}.settle(t.Context(), prs)
+			prs, err := settled{Source: &fakeSource{texts: posts}, rc: rc, canWrite: writes, factory: people.Factory}.settle(t.Context(), prs)
 			if err != nil {
 				t.Fatal(err)
 			}

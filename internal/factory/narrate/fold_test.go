@@ -281,3 +281,64 @@ func TestEveryMarkerStartsItsLine(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// Only a comment the factory edited last is written over: a fold carries the text on in the factory's
+// name. An edited one stays as it is, and the next decisions are kept up to date in a new one.
+func TestACommentSomebodyElseEditedIsNotWrittenOver(t *testing.T) {
+	forged := "<!-- agent-factory-decision head=f0f0 class=docs decision=shadow:shadow_would_arm files=1/0 -->\n<!-- agent-factory scope=x event=would-arm-0 head=f0f0 -->"
+	for name, tc := range map[string]struct {
+		edits []string // each an edit of the first comment by this login
+		text  string
+		lose  bool
+		want  int // comments, after two more decisions
+	}{
+		"never edited":                                 {want: 1},
+		"edited by the factory":                        {edits: []string{bot}, want: 1},
+		"edited by an outsider":                        {edits: []string{"mallory"}, text: forged, want: 2},
+		"its decision taken out by an outsider":        {edits: []string{"mallory"}, text: "nothing here", want: 2},
+		"edited by a maintainer":                       {edits: []string{"Smana"}, text: forged, want: 2},
+		"edited by an outsider, then by the factory":   {edits: []string{"mallory", bot}, want: 1},
+		"edited by the factory, its editor unreadable": {edits: []string{bot}, lose: true, want: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &blindForge{Fake: forgetest.NewFake()}
+			post(t, f, wouldMerge("aaa"))
+			first := f.Comments(12)[0]
+			cs, _ := f.RecentComments(t.Context(), 12)
+			for _, by := range tc.edits {
+				text := first
+				if by != bot {
+					text = tc.text
+				}
+				if err := f.EditCommentAs(by, cs[0].ID, text); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := f.Comments(12)[0]
+			f.blind = tc.lose
+			post(t, f, wouldMerge("bbb"))
+			f.blind = false
+			post(t, f, wouldMerge("ccc"))
+			got := f.Comments(12)
+			if len(got) != tc.want || tc.want == 2 && got[0] != before {
+				t.Fatalf("%d comments, want %d: %q", len(got), tc.want, got)
+			}
+			if last := got[len(got)-1]; strings.Contains(last, "f0f0") || !strings.Contains(last, "head=bbb ") || !strings.Contains(last, "head=ccc ") {
+				t.Fatalf("the newest comment: %s", last)
+			}
+		})
+	}
+}
+
+// blindForge cannot say who edited a comment.
+type blindForge struct {
+	*forgetest.Fake
+	blind bool
+}
+
+func (f *blindForge) CommentEditor(ctx context.Context, node string) (string, time.Time, error) {
+	if f.blind {
+		return "", time.Time{}, errors.New("502")
+	}
+	return f.Fake.CommentEditor(ctx, node)
+}
