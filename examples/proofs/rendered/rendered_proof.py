@@ -36,7 +36,7 @@ import sys
 
 import yaml
 
-MAX_BYTES, MAX_CHANGES, MAX_TEXT = 1 << 20, 2000, 1024
+MAX_BYTES, MAX_CHANGES, MAX_UNSEEN, MAX_TEXT = 1 << 20, 2000, 200, 1024  # Maku's own bounds
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}")
 VERSION_LABELS = {"app.kubernetes.io/version", "helm.sh/chart", "chart", "version"}
 VERSION_LABEL = re.compile(
@@ -96,21 +96,24 @@ def scrub(doc):
 
 def escape(name):
     """name as one segment of an identity: Maku reads the kind by counting "/" from the end."""
-    return name.replace("%", "%25").replace("/", "%2F").encode("utf-8", "backslashreplace").decode()
+    for char, code in (("%", "%25"), ("/", "%2F"), ("\\", "%5C")):
+        name = name.replace(char, code)
+    return name.encode("utf-8", "backslashreplace").decode()
 
 
 def file_id(path):
     return "file/File/-/" + escape(path)
 
 
-def identity(doc):
-    """doc's <apiVersion>/<Kind>/<namespace or ->/<name>; Unproven when its metadata is malformed."""
+def identity(doc, path):
+    """doc's <apiVersion>/<Kind>/<namespace or ->/<name>, where an object without a name takes path, its
+    file's; Unproven when its metadata is malformed."""
     meta = doc.get("metadata")
     meta = {} if meta is None else meta
     version, kind = doc.get("apiVersion", "?"), doc["kind"]
     if not isinstance(meta, dict):
         raise Unproven("metadata is not a mapping")
-    namespace, name = meta.get("namespace") or "-", meta.get("name", "?")
+    namespace, name = meta.get("namespace") or "-", meta.get("name") or path
     if not all(isinstance(v, str) for v in (version, kind, namespace, name)):
         raise Unproven("apiVersion, kind, namespace or name is not text")
     return "/".join([version, escape(kind), escape(namespace), escape(name)])
@@ -178,7 +181,10 @@ def load(directory):
                 if is_object(doc):
                     doc = scrub(doc)
                     text(doc)  # a recursive alias fails here
-                    objects.setdefault(identity(doc), []).append(doc)
+                    key = identity(doc, relative)
+                    if key.startswith(file_id("")):
+                        raise Unproven("an object reads as a file")
+                    objects.setdefault(key, []).append(doc)
                     found = True
                 else:
                     whole.append(text(doc))
@@ -301,6 +307,8 @@ def proof(base_dir, head_dir, base_sha, head_sha, changed=()):
         changes = list(compare(base, head))
         hidden = unseen(changes, base, head, rendered(base_dir) & rendered(head_dir))
         hidden += [file_id(p) for p in changed if not (covered(base_dir, p) or covered(head_dir, p))]
+        if len(hidden) > MAX_UNSEEN:  # past it Maku reads no report, and nobody sees why
+            hidden[MAX_UNSEEN - 1:] = [f"and {len(hidden) - MAX_UNSEEN + 1} more"]
         report = {"version": 1, "head": head_sha, "base": base_sha, "truncated": False, "changes": changes,
                   "unseen": hidden}
         long = any(len(str(v).encode("utf-8", "surrogatepass")) > MAX_TEXT

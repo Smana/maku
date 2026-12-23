@@ -41,7 +41,7 @@ spec:
 
 
 class Render(unittest.TestCase):
-    def render(self, files, dirs=("apps",), links=()):
+    def render(self, files, dirs=("apps",), links=(), apis=""):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         tmp = pathlib.Path(self.tmp.name)
@@ -56,7 +56,7 @@ class Render(unittest.TestCase):
             (tmp / "tree" / path).symlink_to(target)
         self.out, self.log = tmp / "out", tmp / "helm.log"
         env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "HELM_LOG": str(self.log),
-               "PYTHONDONTWRITEBYTECODE": "1"}
+               "PYTHONDONTWRITEBYTECODE": "1", "API_VERSIONS": apis}
         return subprocess.run([sys.executable, str(HERE / "render.py"), str(tmp / "tree"), str(self.out), str(tmp / "cache"), *dirs],
                               env=env, capture_output=True, text=True, check=False)
 
@@ -115,6 +115,90 @@ class Render(unittest.TestCase):
         self.assertEqual(sorted(str(p.relative_to(self.out)) for p in self.out.rglob("*") if p.is_file()),
                          ["apps/a.yml", "apps/b.json", "apps/c", "apps/d.symlink", "apps/kustomization.yaml", "rendered.txt"])
         self.assertEqual((self.out / "apps/d.symlink").read_text(), "../outside")
+
+    def alone(self, extra, app=release()):
+        """The names vouched for when extra files lie beside one release, a/app."""
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app, **extra})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((self.out / "apps/r.yaml.helm-1.yaml").exists(), "a/app" in self.seen())
+        return self.seen()
+
+    def test_a_substitution_leaves_the_release_out(self):
+        self.assertEqual(self.alone({}, release(spec='values: {mode: "${mode}"}')), [])
+        self.assertEqual(self.alone({}, release(spec='values: {"${k}": 1}')), [])
+        self.assertEqual(self.alone({"apps/repo.yaml": REPO.replace("example", "${domain}")}), [])
+
+    def test_a_patch_that_can_reach_a_release_leaves_it_out(self):
+        patch = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: other, namespace: a}\nspec: {values: {admin: true}}"
+        inline = "patches: [{target: {kind: HelmRelease, name: app}, patch: '[{op: add, path: /spec/values, value: {}}]'}]"
+        reaching = {
+            "an inline patch": {"apps/kustomization.yaml": inline},
+            "a target and a file": {"apps/kustomization.yaml": "patches: [{path: v.yaml, target: {kind: HelmRelease, name: app}}]",
+                                    "apps/v.yaml": patch},
+            "a name that matches": {"apps/kustomization.yaml": "patches: [{target: {name: 'a.*'}, patch: x}]"},
+            "a name it cannot read": {"apps/kustomization.yaml": "patches: [{target: {name: '[[:alpha:]]+'}, patch: x}]"},
+            "a selector alone": {"apps/kustomization.yaml": "patches: [{target: {labelSelector: a=b}, patch: x}]"},
+            "names that are prefixed": {"apps/kustomization.yaml": "namePrefix: p-\npatches: [{target: {name: p-app}, patch: x}]"},
+            "a file that is missing": {"apps/kustomization.yaml": "patches: [{path: ../outside.yaml}]"},
+            "a body without a target": {"apps/kustomization.yaml": "patchesStrategicMerge: [p.yaml]",
+                                        "apps/p.yaml": "kind: HelmRelease\nmetadata: {name: app}"},
+            "an inline merge": {"apps/kustomization.yaml": "patchesStrategicMerge: ['{kind: HelmRelease, metadata: {name: app}}']"},
+            "json6902": {"apps/kustomization.yaml": "patchesJson6902: [{target: {kind: HelmRelease, name: app}, path: p.json}]"},
+            "replacements": {"apps/kustomization.yaml": "replacements: [{path: r.yaml}]"},
+            "transformers": {"apps/kustomization.yaml": "transformers: [t.yaml]"},
+            "vars": {"apps/c/kustomization.yml": "vars: [{name: X}]"},
+            "a component": {"apps/c.yaml": "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\n" + inline},
+            "a file named Kustomization": {"apps/c/Kustomization": inline},
+            "a Flux patch": {"apps/f.yaml": "apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: f}\nspec: {" + inline + "}"},
+            "a patched repository": {"apps/kustomization.yaml": "patches: [{target: {kind: HelmRepository}, patch: x}]"},
+        }
+        for why, files in reaching.items():
+            with self.subTest(why):
+                self.assertEqual(self.alone(files), [])
+
+    def test_a_linked_kustomization_may_patch_anything(self):
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release()}, links=[("apps/kustomization.yaml", "../k.yaml")])
+        self.assertEqual((run.returncode, self.seen()), (0, []), run.stderr)
+
+    def test_a_patch_of_something_else_does_not(self):
+        for body in ("patches: [{target: {kind: Deployment}, patch: x}]",
+                     "patches: [{target: {kind: HelmRelease, name: ap}, patch: x}, {target: {kind: HelmRepository, name: other}, patch: x}]",
+                     "patches: [{patch: '{kind: Deployment, metadata: {name: app}}'}]",
+                     "patches: [{patch: '{kind: HelmRelease, metadata: {name: other}}'}]",
+                     "patches: []\nresources: [r.yaml]"):
+            with self.subTest(body):
+                self.assertEqual(self.alone({"apps/kustomization.yaml": body}), ["a/app"])
+
+    def test_a_patch_in_an_overlay_reaches_a_release_without_a_namespace(self):
+        base = release().replace(", namespace: a", "").replace("name: demo}", "name: demo, namespace: a}")
+        overlay = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: app, namespace: a}\nspec: {values: {admin: true}}"
+        run = self.render({"apps/repo.yaml": REPO, "apps/base/r.yaml": base, "apps/base/kustomization.yaml": "namespace: a\nresources: [r.yaml]",
+                           "apps/prod/patch.yaml": overlay, "apps/prod/kustomization.yaml": "patches: [{path: patch.yaml}]"})
+        self.assertEqual((run.returncode, self.seen(), self.helm_calls()), (0, [], []), run.stderr)
+
+    def test_a_namesake_without_a_namespace_that_is_not_understood(self):
+        bare = release().replace(", namespace: a", "").replace("name: demo}", "name: demo, namespace: a}")
+        partial = "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: app%s}\nspec: {interval: 1m}"
+        for app, other in ((bare, partial % ", namespace: a"), (release(), partial % "")):
+            run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": app, "apps/o.yaml": other})
+            self.assertEqual((run.returncode, self.seen(), self.helm_calls()), (0, [], []), run.stderr)
+        run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(), "apps/o.yaml": partial % ", namespace: b"})
+        self.assertEqual(self.seen(), ["a/app"])
+
+    def test_only_v2_and_no_values_file(self):
+        for app in (release().replace("fluxcd.io/v2", "fluxcd.io/v2beta2"), release(of=", valuesFile: v.yaml")):
+            self.assertEqual(self.alone({}, app), [])
+
+    def test_two_files_of_one_path_fail(self):
+        run = self.render({"apps/l.symlink": "x"}, links=[("apps/l", "y")])
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("apps/l", run.stderr)
+        run = self.render({"apps/x/a.yaml": "a: 1"}, dirs=("apps", "apps/x"))  # one file, named twice
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_api_versions_reach_helm(self):
+        self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release()}, apis="a.io/v1 b.io/v1/Kind")
+        self.assertIn('"--api-versions", "a.io/v1", "--api-versions", "b.io/v1/Kind"', self.helm_calls()[0])
 
     def test_a_helm_failure_fails_and_prints_no_value(self):
         run = self.render({"apps/repo.yaml": REPO, "apps/r.yaml": release(chart="broken", spec="values: {password: hunter2}")})

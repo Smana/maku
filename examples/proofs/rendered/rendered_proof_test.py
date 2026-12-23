@@ -203,6 +203,22 @@ class RenderedProof(unittest.TestCase):
         report = self.sides(files, files, changed=["apps/a.yaml", "apps/l", "apps/sub", "rendered.txt", "docs/ClusterRole/a b.md"])
         self.assertEqual(report["unseen"], ["file/File/-/apps%2Fsub", "file/File/-/rendered.txt", "file/File/-/docs%2FClusterRole%2Fa b.md"])
 
+    def test_names_that_are_not_utf8_stay_apart(self):
+        self.assertNotEqual(rendered_proof.file_id("a/\udcff"), rendered_proof.file_id("a/\\udcff"))
+
+    def test_an_object_cannot_pass_for_a_file(self):
+        self.assertEqual(self.run_on(deployment(), "apiVersion: file\nkind: File\nmetadata: {namespace: '-', name: x}")[0], 1)
+
+    def test_an_object_without_a_name_takes_its_files(self):
+        doc = "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [%s]"
+        report = self.sides({"apps/kustomization.yaml": doc % "a"}, {"apps/kustomization.yaml": doc % "b"})
+        self.assertEqual(report["changes"][0]["object"], "kustomize.config.k8s.io/v1beta1/Kustomization/-/apps%2Fkustomization.yaml")
+
+    def test_unseen_stays_under_what_maku_reads(self):
+        report = self.sides({}, {}, changed=[f"docs/{i}" for i in range(300)])
+        self.assertEqual((len(report["unseen"]), report["unseen"][-1], report["truncated"]), (200, "and 101 more", False))
+        self.assertEqual(len(self.sides({}, {}, changed=[f"docs/{i}" for i in range(200)])["unseen"]), 200)
+
     def test_the_command_reads_the_changed_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("base", "head"):

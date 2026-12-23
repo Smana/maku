@@ -7,14 +7,21 @@
 # differs as the artifact maku-proof, which Maku reads. It holds no secret and reaches no cluster.
 # Both renders must succeed: a render that fails must fail the job, or nothing is proven.
 #
-# Limits. What is listed below is refused by Maku's gate, never passed over:
-#  - only a HelmRelease whose chart comes from one http(s) HelmRepository under DIRS is rendered.
-#    With chartRef, valuesFrom, postRenderers, valuesFiles, an OCI or Git source, or a partial
-#    patch of a release, it is not, and any change of its spec is listed as unseen;
+# What the example cannot compare or render, it lists, and Maku's gate refuses it:
+#  - a HelmRelease is rendered only when its file says what is deployed: a chart from one http(s)
+#    HelmRepository under DIRS, and no chartRef, valuesFrom, postRenderers, valuesFile(s), OCI or Git
+#    source, "${" substitution, or Kustomize or Flux patch under DIRS that can reach it. Any change
+#    of the spec of another is listed as unseen (render.py has the exact rules);
 #  - a changed file outside DIRS is listed as unseen;
-#  - manifests are read as written: Kustomize patches and Flux substitutions are not applied. A
-#    repository that relies on them must render with its own tool;
+#  - manifests are compared as written: patches and substitutions are not applied to them. A
+#    repository that relies on them for releases must render with its own tool;
 #  - a file under DIRS that is named .yaml or .yml and is not YAML fails the job.
+#
+# Not seen, and not refused:
+#  - objects a chart creates only for an API missing from API_VERSIONS, or for another Kubernetes
+#    version than helm's own, or from what its `lookup` finds in the cluster;
+#  - patches and substitutions declared outside DIRS.
+
 name: Rendered manifest proof
 
 on:
@@ -40,6 +47,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           DIRS: apps infrastructure # the directories your policy's allowedFiles admits
+          API_VERSIONS: "" # APIs your cluster has, e.g. monitoring.coreos.com/v1
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check pyyaml==6.0.3
