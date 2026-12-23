@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 
 import yaml
 
@@ -245,12 +246,12 @@ class Helm:
     def kube_version(self):
         """The Kubernetes version helm renders for when told none, "" when it does not say."""
         probe = self.charts.parent / "probe"
-        (probe / "templates").mkdir(parents=True, exist_ok=True)
-        (probe / "Chart.yaml").write_text("apiVersion: v2\nname: probe\nversion: 0.1.0\n", encoding="utf-8")
-        (probe / "templates/v.yaml").write_text("kubeVersion: {{ .Capabilities.KubeVersion.Version }}\n", encoding="utf-8")
-        try:
+        try:  # whatever fails here costs the page a version, never the run its updates
+            (probe / "templates").mkdir(parents=True, exist_ok=True)
+            (probe / "Chart.yaml").write_text("apiVersion: v2\nname: probe\nversion: 0.1.0\n", encoding="utf-8")
+            (probe / "templates/v.yaml").write_text("kubeVersion: {{ .Capabilities.KubeVersion.Version }}\n", encoding="utf-8")
             said = re.search(r"^kubeVersion: (v\d+\.\d+\.\d+)$", self.call("template", "probe", str(probe)), re.M)
-        except NotRendered:
+        except (NotRendered, OSError):
             return ""
         return said[1] if said else ""
 
@@ -266,7 +267,10 @@ class Helm:
     def reads(self, release, flux):
         """What the release's chart, subcharts included, takes from the cluster and no render knows."""
         data = pathlib.Path(self.pull(*chart_of(release, flux))).read_bytes()
-        files = [*proof_render.texts(data), (proof_render.VALUES, values_of(release))]
+        try:
+            files = [*proof_render.texts(data), (proof_render.VALUES, values_of(release))]
+        except tarfile.TarError:  # helm renders a chart that holds one, so a change seen still counts
+            return ["a chart holds an archive this script cannot read, so what it reads is not known"]
         return [read_words(found) for found in proof_render.cluster_reads(files, ())]  # no API is declared
 
     def template(self, release, flux, again=False, crds=False):
@@ -334,20 +338,22 @@ def read_words(found):
     else:
         # An API's name is the chart's own text: only a plain one reaches the page.
         api = found.removeprefix("the API ")
-        plain = api != found and re.fullmatch(r"[A-Za-z0-9./-]{1,60}", api)
-        said = f"whether the cluster offers the API {api}" if plain else "whether it offers an API it does not name"
-    return "a chart depends on the cluster: " + said
+        # GitHub makes a link of "www." wherever it stands.
+        plain = api != found and re.fullmatch(r"[A-Za-z0-9./-]{1,58}", api) and "www." not in api.lower()
+        said = f"whether it has the API {api}" if plain else "whether it has an API it does not name"
+    return "a chart's files can read the cluster: " + said
 
 
 def touched(changed, flux):
     """The HelmReleases an update touches: those of its files, and those of a source it moves.
-    Two releases of one name are two releases."""
+    Two releases of one name are two releases. flux holds the releases of the other files only: one that
+    reads like a changed one is still its own."""
     sources = {(d["kind"], meta(d)[1]) for d in changed if d["kind"] in ("HelmRepository", "OCIRepository")}
     out = [d for d in changed if d["kind"] == "HelmRelease"]
     for release in flux["HelmRelease"]:
         spec = mapping(release.get("spec"))
         ref = mapping(spec.get("chartRef") or mapping(mapping(spec.get("chart")).get("spec")).get("sourceRef"))
-        if (ref.get("kind"), ref.get("name")) in sources and release not in out:
+        if (ref.get("kind"), ref.get("name")) in sources:
             out.append(release)
     return out
 
@@ -448,7 +454,7 @@ def blanked(base, head):
 def render(tree, paths, helm, out):
     """One side of an update: its changed manifests as written, and the charts it touches."""
     (out / "_helm").mkdir(parents=True)
-    changed = []
+    changed, copied = [], set()
     for name in paths:
         path = tree / name
         # A link, or a file behind one, is not read: the proof lists it as not compared.
@@ -458,20 +464,21 @@ def render(tree, paths, helm, out):
             raise NotRendered("it changes a kustomization, which this script does not build")
         (out / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, out / name)
+        copied.add(name)
         changed += documents(path)
     if any(d["kind"] == "Kustomization" and d["apiVersion"].startswith("kustomize.config.k8s.io") for d in changed):
         raise NotRendered("it changes a kustomization, which this script does not build")
     objects, unreadable = scan(tree)
     flux = flux_objects(objects)
-    releases = touched(changed, flux)
-    crds, namesakes = {}, {}
+    releases = touched(changed, flux_objects([(path, doc) for path, doc in objects if path not in copied]))
+    crds = {}
     for release in releases:
         text = helm.template(release, flux)
-        # The comparison reads an object that changes file as removed and added, so a render is named
-        # for its release, never for its place among those of one side.
+        # The comparison reads an object that changes file as removed and added, so a render goes to the
+        # file of its release's name, whatever its place among those of one side. Namesakes share it.
         named = hashlib.sha256(json.dumps(meta(release), default=str).encode()).hexdigest()[:16]
-        namesakes[named] = namesakes.get(named, -1) + 1
-        (out / "_helm" / f"{named}-{namesakes[named]}.yaml").write_text(text, encoding="utf-8")
+        with (out / "_helm" / f"{named}.yaml").open("a", encoding="utf-8") as f:
+            f.write("\n---\n" + text)
         # What --include-crds adds is the chart's crds/ folder, which update() writes as Flux applies it.
         plain_render = objects_of(text, out / "_helm")
         policy = mapping(mapping(release.get("spec")).get("upgrade")).get("crds")
@@ -482,7 +489,7 @@ def render(tree, paths, helm, out):
             if key not in crds or strength(policy) > strength(crds[key][0]):
                 crds[key] = (policy, doc)
     # The comparison reads which release takes which source from the releases themselves.
-    unchanged = [r for r in releases if r not in changed]
+    unchanged = releases[sum(d["kind"] == "HelmRelease" for d in changed):]  # those of no copied file
     (out / "_helm" / "releases.yaml").write_text(yaml.safe_dump_all(unchanged, sort_keys=False), encoding="utf-8")
     (out / "rendered.txt").write_text("".join(f"{ns or '-'}/{name}\n" for ns, name in map(meta, releases)), encoding="utf-8")
     plain = [d for d in changed if d["kind"] != "HelmRelease"]

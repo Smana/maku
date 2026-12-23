@@ -60,6 +60,7 @@ const howToRead = "\n## How to read this\n\n" +
 	"anything a chart creates only when the cluster offers a certain API is not compared.\n" +
 	"- A chart's `crds/` folder is compared as Flux applies it on upgrade: new definitions by default, changes to existing ones only with `upgrade.crds: CreateReplace`.\n" +
 	"- A release may be suspended, or used by no cluster: a change here does not show that anything was deployed.\n" +
+	"- This page assumes the cluster is not OpenShift: what a chart does only there is not compared.\n" +
 	"- **Changed only versions**: the only differences are image tags or digests (same image name), version labels and the chart's version. " +
 	"Any such change counts, including a downgrade or a major version. " +
 	"A version written anywhere else, such as an environment variable, an annotation or a separate `tag` field, counts as \"something else\".\n" +

@@ -83,7 +83,7 @@ class Test(unittest.TestCase):
             out = "---\n# Source: probe/templates/v.yaml\nkubeVersion: v1.34.0\n"
             with mock.patch.object(render, "run", return_value=out):
                 self.assertEqual(helm.kube_version(), "v1.34.0")
-            for said in ({"return_value": "nothing"}, {"side_effect": subprocess.CalledProcessError(1, "helm", stderr="x")}):
+            for said in ({"return_value": "nothing"}, {"side_effect": subprocess.CalledProcessError(1, "helm", stderr="x")}, {"side_effect": OSError("x")}):
                 with self.subTest(said), mock.patch.object(render, "run", **said):
                     self.assertEqual(helm.kube_version(), "")
 
@@ -374,11 +374,18 @@ class Test(unittest.TestCase):
                 ("an API not written out", of(".Capabilities.APIVersions.Has .Values.api"), "an API it does not name"),
                 ("an API", of('.Capabilities.APIVersions.Has "monitoring.coreos.com/v1"'), "the API monitoring.coreos.com/v1"),
                 ("an API that would be markdown", of('.Capabilities.APIVersions.Has "[x](https://e) @all"'), "an API it does not name"),
+                ("an API GitHub would link", of('.Capabilities.APIVersions.Has "www.evil.example/phish"'), "an API it does not name"),
+                ("the same in capitals", of('.Capabilities.APIVersions.Has "a.WwW.example/v1"'), "an API it does not name"),
+                ("the longest name said", of('.Capabilities.APIVersions.Has "%s"' % ("a" * 58)), "a" * 58),
+                ("a longer one", of('.Capabilities.APIVersions.Has "%s"' % ("a" * 59)), "an API it does not name"),
+                ("no archive", {"c/files/x.tgz": "not an archive"}, "an archive this script cannot read"),
         ):
             with self.subTest(why):
                 found = self.chart_reads(files)
                 self.assertEqual(len(found), 1, found)
                 self.assertIn(said, found[0])
+                self.assertTrue(found[0].startswith("a chart"), found[0])
+                self.assertNotIn("www.", found[0].lower())
                 self.assertNotIn("@", found[0])
                 self.assertLess(len(found[0]), 120)  # a page cuts what is longer
 
@@ -425,6 +432,46 @@ class Test(unittest.TestCase):
                 render.render(tree, ["source.yaml"], Fake(), tmp / side)
             changes = render.rendered_proof.proof(tmp / "base", tmp / "head", "a" * 40, "b" * 40)["changes"]
             self.assertEqual([c["object"].rsplit("/", 1)[-1] for c in changes if "/ClusterRole/" in c["object"]], ["a"])
+
+    def namesakes(self, base, head, paths):
+        """The objects that come or go when two releases share a namespace and a name. A release is
+        its file's chart values: a release with a role renders a ClusterRole, any other a ConfigMap."""
+        class Fake:
+            def template(self, release, flux, again=False, crds=False):
+                if release["spec"]["values"].get("role"):
+                    return "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata: {name: x}\nrules: []\n"
+                return "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c}\n"
+
+            generates = render.Helm.generates
+
+            def reads(self, *_):
+                return []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            for side, files in (("base", base), ("head", head)):
+                tree = tmp / "tree" / side
+                tree.mkdir(parents=True)
+                url = "https://" + side
+                (tree / "source.yaml").write_text(render.yaml.safe_dump({**repo(url), "apiVersion": "source.toolkit.fluxcd.io/v1"}))
+                for name, values in files.items():
+                    doc = chart()
+                    doc["spec"]["values"] = values
+                    (tree / name).write_text(render.yaml.safe_dump(doc))
+                render.render(tree, paths, Fake(), tmp / side)
+            changes = render.rendered_proof.proof(tmp / "base", tmp / "head", "a" * 40, "b" * 40)["changes"]
+            return [(c["op"], c["object"].split("/")[-3]) for c in changes if c["op"] != "changed"]
+
+    def test_removing_one_of_two_namesakes_moves_nothing_of_the_other(self):
+        a, b = {"n": 1}, {"role": True}
+        changes = self.namesakes({"a.yaml": a, "b.yaml": b}, {"b.yaml": b}, ["a.yaml", "source.yaml"])
+        self.assertEqual([c for c in changes if c[1] == "ClusterRole"], [])
+
+    def test_a_namesake_that_reads_like_a_changed_release_is_not_dropped_from_one_side(self):
+        same = {"role": True}
+        changes = self.namesakes({"a.yaml": same, "b.yaml": same}, {"a.yaml": {"role": True, "n": 2}, "b.yaml": same},
+                                 ["a.yaml", "source.yaml"])
+        self.assertEqual(changes, [])
 
     def test_a_plain_manifest_an_overlay_edits_is_not_fully_known(self):
         plain = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "d"}}
