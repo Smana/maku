@@ -36,6 +36,16 @@ Policies are managed as code — either in your cluster's `Repository` / `MergeP
 
 ## Promote a policy {#promote-a-policy}
 
+Your first promotion, with `docs-links` as the example:
+
+```bash
+maku policy explain acme/my-service docs-links                       # 5 of 5 agreed, and what still blocks it
+maku policy drill acme/my-service#42                                 # once per repository: a revert to merge
+maku policy promote docs-links --repository acme/my-service          # opens the one-line pull request
+```
+
+You merge the drill's revert and the promotion's pull request yourself.
+
 A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, editing by hand demotes it at once; promote it instead ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
 1. **Check evidence on the Policies page.** A policy is eligible with enough [**agreed**](#holds-agreed-signal-checked) shadow decisions and the repository has passed a rollback drill.

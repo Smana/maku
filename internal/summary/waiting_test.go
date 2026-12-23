@@ -194,7 +194,7 @@ func TestTheNextStepUnderApproveToMergeSaysApprove(t *testing.T) {
 	}
 	f.MergeByApproval = false
 	st = taskView(f, owner()).Status
-	if st.Reason != "the factory does not merge this class: a maintainer reviews and merges it" ||
+	if st.Reason != "the factory does not merge under this policy: a maintainer reviews and merges it" ||
 		st.Next != "a maintainer reviews and merges or closes the pull request on GitHub" {
 		t.Fatalf("without approveToMerge: reason %q next %q", st.Reason, st.Next)
 	}

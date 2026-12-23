@@ -178,7 +178,7 @@ func TestTokensAndReasons(t *testing.T) {
 			t.Errorf("Tokens(%d) = %q, want %q", n, got, want)
 		}
 	}
-	if got := Reason("class_unarmed"); got != "the factory does not merge this class: a maintainer reviews and merges it" ||
+	if got := Reason("class_unarmed"); got != "the factory does not merge under this policy: a maintainer reviews and merges it" ||
 		strings.Contains(got, "predicted") {
 		t.Fatalf("class_unarmed is not a mismatch: %q", got)
 	}

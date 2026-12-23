@@ -263,7 +263,7 @@ var summaryReasonCodes = []string{
 // returns the hand-off (TaskFacts.MergeByApproval): no one merges by hand, the merger App does.
 func approvalReasons() map[string]string {
 	return map[string]string{
-		"class_unarmed":            "the factory does not merge this class on its own: it merges once a maintainer approves the current commit",
+		"class_unarmed":            "the factory does not merge under this policy on its own: it merges once a maintainer approves the current commit",
 		"no_policy_matched":        "no merge policy of the repository holds on this diff: it merges once a maintainer approves the current commit",
 		"reviewer_verdict_missing": "no reviewer read this change, and the checks of its policy do not judge it",
 		"diff_unreadable":          "a changed file could not be read, so the gate cannot prove the diff: it merges once a maintainer inspects that file and approves the current commit",

@@ -849,8 +849,8 @@ Each class's evidence:
 | reviewers | Per reviewer model, merged unchanged against changed |
 | drill | `passed` when a `factory/drill` revert of any pull request of the repository merged, so one drill covers every class; `open` while one of the class's own is open; `none` |
 
-A class is eligible with enough agreed decisions (the `clean` count: 20, or 5 for a policy with
-`evidence: low`), no bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
+A policy is eligible with enough agreed decisions (the `clean` count: 5 with `evidence: low`, else 20), no
+bad mature outcome, and a passed drill. **Promote to live** reads the evidence again server side
 and records the request in `policy_promotions` with that evidence, its threshold and the requester.
 Where the bindings live decides the rest:
 

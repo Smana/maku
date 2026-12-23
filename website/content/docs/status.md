@@ -42,7 +42,7 @@ Sandboxed runs receive short-lived per-run model and GitHub tokens, default-deny
 {{< /status-row >}}
 
 {{< status-row title="OpenHands & OpenCode harnesses and stage-list workflows" state="live" >}}
-OpenHands runs by default and OpenCode is opt-in (`defaults.harness: opencode` or `harness:opencode`). Workflows execute ordered stage lists (`scoper`, `tester`, `implementer`, `judge`, `reviewer`) with step-up retries, `report`, `plan-first`, `factory/review`, and splitting.
+OpenHands runs by default and OpenCode is opt-in (`defaults.harness: opencode` or `harness:opencode`). Workflows execute ordered stage lists (`scoper`, `tester`, `implementer`, `judge`, `reviewer`) with step-up retries and splitting. `report`, `plan-first` and `factory/review` tasks need their outcome in the factory's `outcomes`, which holds `change` alone by default.
 {{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
