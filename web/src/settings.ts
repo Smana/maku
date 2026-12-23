@@ -29,12 +29,17 @@ export interface Reviewer { model: string; mergedUnchanged: number; changed: num
 // GenerationCount is one policy generation's share of the shadow decisions, or, before, the share
 // decided before the class was bound (Q6).
 export interface GenerationCount { generation?: number; before?: boolean; mergedUnchanged: number; changed: number }
+// Rate is one measured error rate: worst is its upper bound, absent under five decisions.
+export interface Rate { right: number; wrong: number; worst?: number }
 export interface Evidence {
   shadow: { mergedUnchanged: number; changed: number; reverted: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[] };
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];
   pace?: number; etaWeeks?: number;
+  // The two measured rates, never added up: what maintainers decided, and what became of the merges
+  // nobody decided. Absent from a factory that predates them.
+  agreement?: Rate; outcome?: Rate;
   // The live merges: all of them, those whose monitor window closed (conclusive), and the wrong calls.
   outcomes?: { merges: number; mature?: number; conclusive: number; bad: number };
 }
