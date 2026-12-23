@@ -5,6 +5,7 @@ package evidence
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,10 +113,102 @@ func TestOutcomesAgreeWithTheTally(t *testing.T) {
 		t.Run(fx, func(t *testing.T) {
 			got := outcomes(t, fx)
 			got.Numbers, got.Drilled = nil, nil
+			got.Unattended, got.Silent = Unattended{}, nil // not the script's: TestTheOutcomeRateCountsOnlyWhatNobodyDecided
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("got  %+v\nwant %+v", got, want)
 			}
 		})
+	}
+}
+
+// A merge the merger made on a maintainer's approval of that commit is the maintainer's agreement; an
+// approval of an earlier commit, a stranger's, or none is nobody's.
+func TestAnApprovedMergeIsTheMaintainersAgreement(t *testing.T) {
+	cl := config.Class{Shadow: true, AllowedFiles: []string{`^docs/`}}
+	h := config.ShortHash(config.ResolvedHash(cl))
+	l := Logins{Factory: "ogenki-agent-factory[bot]", Merger: "ogenki-agent-merger[bot]", Maintainers: []string{"Smana"}}
+	merged := func(n int, as ...Approval) PR {
+		p := decisionPR(n, l.Merger, l.Factory, h, "shadow_would_arm", "")
+		p.Labels, p.Approvals = []Label{{Name: "factory/approved-merge"}}, as
+		return p
+	}
+	head := merged(1).HeadRefOid
+	for name, c := range map[string]struct {
+		p             PR
+		agreed, alone int
+	}{
+		"approved at the merged head": {merged(1, Approval{Login: "smana", Commit: head}), 1, 0},
+		"approved before a push":      {merged(1, Approval{Login: "Smana", Commit: "0ld"}), 0, 1},
+		"approved by a stranger":      {merged(1, Approval{Login: "someone", Commit: head}), 0, 1},
+		"no approval read":            {merged(1), 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ShadowUnder([]PR{c.p}, nil, "docs", repo, cl, nil, l)
+			if got.MergedUnchanged != c.agreed || got.AutoMerged != c.alone {
+				t.Fatalf("agreed %d, auto %d: want %d and %d", got.MergedUnchanged, got.AutoMerged, c.agreed, c.alone)
+			}
+		})
+	}
+}
+
+// The outcome rate counts only the merges nobody decided: the merger's own and an adopted author's.
+// A maintainer's merge, an approved one and a drill are in neither its right nor its wrong.
+func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}, Bots: []string{"renovate[bot]"}}
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	at := now.Add(-10 * 24 * time.Hour)
+	merge := func(n int, by, verdict string, labels ...string) PR {
+		p := PR{Number: n, HeadRefOid: fmt.Sprintf("a%d", n), MergedBy: &Actor{Login: by}, MergedAt: at, MergeCommitOid: fmt.Sprint("c", n)}
+		p.Comments = []Comment{{Author: Actor{Login: "f[bot]"}, Body: fmt.Sprintf("<!-- agent-factory-decision head=a%d class=docs decision=shadow:shadow_would_arm -->", n)}}
+		for _, name := range labels {
+			p.Labels = append(p.Labels, Label{Name: name})
+		}
+		if verdict != "" {
+			p.Comments = append(p.Comments, Comment{Author: Actor{Login: "f[bot]"}, Body: fmt.Sprintf("<!-- agent-factory scope=x event=monitor-%d verdict=%s -->", n, verdict)})
+		}
+		return p
+	}
+	young := merge(8, "renovate[bot]", "")
+	young.MergedAt = now.Add(-time.Hour)
+	moved := merge(11, "renovate[bot]", "healthy") // merged at a commit the gate never judged
+	moved.HeadRefOid = "b11"
+	unjudged := merge(12, "renovate[bot]", "")
+	unjudged.HeadRefOid = "b12"
+	got := Outcomes([]PR{
+		merge(1, "renovate[bot]", "healthy"),
+		merge(2, "m[bot]", "healthy recovered"),
+		merge(3, "renovate[bot]", "", "factory/monitor:regression"),
+		merge(4, "Smana", "healthy"),
+		merge(5, "m[bot]", "healthy", "factory/approved-merge"),
+		merge(6, "renovate[bot]", ""),
+		merge(7, "renovate[bot]", "inconclusive"),
+		young,
+		merge(9, "m[bot]", "healthy"), // reverted as a drill
+		merge(10, "Smana", ""),
+		moved, unjudged,
+	}, []Revert{{State: "MERGED", Labels: []Label{{Name: "factory/drill"}, {Name: "factory/revert-of:#9"}}}}, nil, repo, l, now, 168*time.Hour)
+	if want := (Unattended{Quiet: 2, Bad: 1, Waiting: 3}); got.Unattended != want {
+		t.Fatalf("unattended %+v, want %+v", got.Unattended, want)
+	}
+	var silent []int
+	for _, s := range got.Silent {
+		silent = append(silent, s.Number)
+	}
+	if !slices.Equal(silent, []int{6, 10}) || got.Silent[0].MergeCommitOid != "c6" {
+		t.Fatalf("silent %+v: want 6 and 10, whoever merged, never an inconclusive or immature one", got.Silent)
+	}
+}
+
+// Five decisions are needed before a worst case is a number.
+func TestARateNeedsFiveDecisions(t *testing.T) {
+	if r := NewRate(4, 0); r.Worst != nil {
+		t.Fatalf("4 decisions gave a worst case: %v", *r.Worst)
+	}
+	if r := NewRate(9, 0); r.Worst == nil || math.Abs(*r.Worst-0.283) > 0.001 {
+		t.Fatalf("9 of 9: %+v, want 28.3%%", r)
+	}
+	if r := NewRate(4, 1); r.Worst == nil || *r.Worst < 0.5 {
+		t.Fatalf("4 of 5: %+v", r)
 	}
 }
 

@@ -42,6 +42,19 @@ merged_unchanged=3 changed=1 reverted=1 auto_merged=1 drill=0'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 if scripts/shadow-merge-tally.sh 2>/dev/null; then echo "--class is required"; exit 1; fi
 
+# The merger's merge on a maintainer's approval of that commit is an agreement; on an approval of an
+# earlier commit, or a stranger's, it is not.
+approved() { printf '{"number":%s,"headRefOid":"%s","mergedBy":{"login":"ogenki-agent-merger"},"labels":[{"name":"factory/approved-merge"}],"reviews":[{"state":"APPROVED","authorAssociation":"%s","commit":{"oid":"%s"}}],"comments":[%s]}' "$1" "$2" "$4" "$3" "$(wa ogenki-agent-factory 2026-10-01T00:00:00Z docs-links "$2")"; }
+printf '[%s,%s,%s]' "$(approved 1 aaa aaa OWNER)" "$(approved 2 bbb aaa OWNER)" "$(approved 3 ccc ccc NONE)" > "$tmp/approved.json"
+printf '#!/usr/bin/env bash\ncase "$*" in *"Revert in:title"*) echo "[]" ;; *) cat "%s/approved.json" ;; esac\n' "$tmp" > "$tmp/gh-approved"
+chmod +x "$tmp/gh-approved"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links)
+want='#1 merged_unchanged
+#2 auto_merged
+#3 auto_merged
+merged_unchanged=1 changed=0 reverted=0 auto_merged=2 drill=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
 # --author reads another opener's pull requests: Renovate's, judged by WouldArmAdopted comments.
 cat > "$tmp/gh-adopted" <<EOF3
 #!/usr/bin/env bash

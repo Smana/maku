@@ -157,7 +157,7 @@ if [ -n "$outcomes" ]; then
 fi
 
 prs=$("$gh" pr list -R "$repo" --state merged --author "$author" --limit "$limit" \
-  --json number,headRefOid,mergedBy,comments)
+  --json number,headRefOid,mergedBy,labels,reviews,comments)
 prs=$(full_logins <<<"$prs")
 
 jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg merger "$merger" \
@@ -172,6 +172,12 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
     or ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | length > 0);
   def judgedhead: ([capture("event=would-arm-[0-9]+ head=(?<h>[0-9a-f]+)")] | first | .h)
     // ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | first | .head);
+  # The merger made this merge alone: not on an approval of the very commit merged, which is the
+  # approver'"'"'s decision (evidence.approvedMerge).
+  def alone: .headRefOid as $h
+    | ((.mergedBy.login // "") | login) == $merger
+      and ((any(.labels[]?; .name == "factory/approved-merge")
+        and any(.reviews[]?; .state == "APPROVED" and .commit.oid == $h and (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")))) | not);
   # The class rows whose refusal --strictness counts.
   ["patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
    "holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red"] as $rows
@@ -183,7 +189,7 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
       | { n: .number,
           judged: (if $last != null then
               ($last.body | judgedhead) as $head
-              | { verdict: (if ((.mergedBy.login // "") | login) == $merger then "auto_merged"
+              | { verdict: (if alone then "auto_merged"
                             elif ($reverted | index($pr.number)) != null then "reverted"
                             elif .headRefOid == $head then "merged_unchanged"
                             else "changed" end),
@@ -198,7 +204,7 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
                   (if ($dc.body | records | first | .class) == $class then
                      [$dc.body | capture("event=human-(?<r>[a-z_]+)-[0-9]+")] | first else null end) as $ho
                   | $d + (if $ho != null then {v: "human", r: $ho.r} else {} end)
-                       + {unchanged: ($pr.headRefOid == $d.head and ((($pr.mergedBy.login // "") | login) != $merger))}
+                       + {unchanged: ($pr.headRefOid == $d.head and ($pr | alone | not))}
                 end
             end) } ]
   | [ .[] | select(.judged != null) | {n} + .judged ] as $j

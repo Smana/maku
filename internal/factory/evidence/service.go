@@ -43,7 +43,7 @@ type Source interface {
 const (
 	Lookback      = 180 * 24 * time.Hour
 	TTL           = 10 * time.Minute
-	defaultWindow = 168 * time.Hour
+	DefaultWindow = 168 * time.Hour
 	// DefaultParallel bounds the searches one read runs at once; DefaultDeadline bounds the read.
 	DefaultParallel = 4
 	DefaultDeadline = 3 * time.Minute
@@ -919,7 +919,7 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 	authoritative := cfg.RepositoryAuthoritative(rc)
 	if !authoritative && rc.Bindings != nil {
 		for _, b := range slices.SortedFunc(slices.Values(rc.Bindings), func(a, b config.Binding) int { return cmp.Compare(a.Name, b.Name) }) {
-			c := class{name: b.Name, source: sourceCentral, mode: served(b), authors: agents, window: defaultWindow, manifest: true,
+			c := class{name: b.Name, source: sourceCentral, mode: served(b), authors: agents, window: DefaultWindow, manifest: true,
 				minimum: config.DefaultMinPromotionEvidence}
 			policy(&c)
 			out = append(out, c)
@@ -930,7 +930,7 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 		// B5, B15: a binding's mode is promoted in the file; what it adopts and how long its merges
 		// are watched are the policy's, as the factory serves it.
 		for _, b := range slices.SortedFunc(slices.Values(f.MergePolicies), func(a, b config.Binding) int { return cmp.Compare(a.Name, b.Name) }) {
-			c := class{name: b.Name, source: sourceRepository, mode: served(b), written: b.Mode, inFile: true, authors: agents, window: defaultWindow,
+			c := class{name: b.Name, source: sourceRepository, mode: served(b), written: b.Mode, inFile: true, authors: agents, window: DefaultWindow,
 				minimum: config.DefaultMinPromotionEvidence}
 			policy(&c)
 			out = append(out, c)
@@ -943,7 +943,7 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 	}
 	for _, name := range slices.Sorted(maps.Keys(rc.Classes)) {
 		cl := rc.Classes[name]
-		c := class{name: name, source: source, mode: classMode(cl), authors: agents, window: defaultWindow, resolved: cl, minimum: cl.MinClean(name)}
+		c := class{name: name, source: source, mode: classMode(cl), authors: agents, window: DefaultWindow, resolved: cl, minimum: cl.MinClean(name)}
 		if cl.Adopted() {
 			c.authors = adopters(cl.Author.Adopt.Logins)
 		}
@@ -1096,6 +1096,9 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 		if err := resolveFollowUps(ctx, src, pending[i:end], followed, cache); err != nil {
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
 		}
+	}
+	if c.resolved.Adopted() {
+		l.Bots = c.resolved.Author.Adopt.Logins
 	}
 	sh := ShadowUnder(judged, reverts, c.name, repo, c.resolved, known, l)
 	out := Outcomes(merges, reverts, followed, repo, l, now, c.window)
