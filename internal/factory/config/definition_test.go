@@ -213,17 +213,17 @@ func TestStagesCarriesChecksStallAndGate(t *testing.T) {
   gated:
     budget: standard
     stages:
-      - {role: scoper, gate: {when: always}}
+      - {role: scoper, gate: {when: plan-first}}
       - {role: implementer, checks: true, stall: true}
       - {role: reviewer, maxRounds: 3}
 `
 	c := mustParse(t, raw)
 	st := c.StagesFor(nil, "gated", "")
-	if !st.Plan || !st.Checks || !st.Stall || st.Gate != GateWhenAlways || !st.Review {
+	if !st.Plan || !st.Checks || !st.Stall || st.Gate != GateWhenPlanFirst || !st.Review {
 		t.Fatalf("gated stages = %+v", st)
 	}
-	if got := c.MaxReviewRoundsFor("gated", "pair"); got != 3 {
-		t.Fatalf("MaxReviewRoundsFor = %d, want 3", got)
+	if got := c.StageMaxRoundsFor("gated", "reviewer", "pair"); got != 3 {
+		t.Fatalf("StageMaxRoundsFor = %d, want 3", got)
 	}
 	if !c.HarnessProfiles["gated"].EffectiveChecks() {
 		t.Fatal("EffectiveChecks() = false, want true")

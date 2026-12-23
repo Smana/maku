@@ -36,9 +36,8 @@ const roomLogPatience = 30 * time.Minute
 // adding any stage forced on this task outside the workflow definition (such as plan-first outcome,
 // class requires, or legacy template-only tests).
 func (r *Reconciler) compiledStagesForTask(cfg *config.Config, t *v1alpha1.Task) []config.StageDef {
-	rc := r.repo(cfg, t)
 	wf := r.workflow(cfg, t)
-	list := slices.Clone(cfg.CompiledStages(rc, wf))
+	list := slices.Clone(cfg.CompiledStages(wf))
 	hasRole := func(role string) bool {
 		return slices.ContainsFunc(list, func(s config.StageDef) bool { return s.Role == role })
 	}
@@ -268,7 +267,7 @@ func (r *Reconciler) stageMaxRounds(cfg *config.Config, t *v1alpha1.Task, role s
 	if role == "reviewer" {
 		fallback = t.Spec.Template
 	}
-	return cfg.StageMaxRoundsFor(r.repo(cfg, t), r.workflow(cfg, t), role, fallback)
+	return cfg.StageMaxRoundsFor(r.workflow(cfg, t), role, fallback)
 }
 
 // roundsUsed is how many review rounds verifier role has used on t: its runs before the current one, since the task

@@ -10,7 +10,7 @@ type Stages struct {
 	Checks, Stall                    bool
 	Judge                            string       // "" is no judge
 	Split                            *SplitPolicy // nil is no split
-	Gate                             string       // "" | "plan-first" | "always"
+	Gate                             string       // "" | "plan-first"
 	// ExtraRoles lists active custom read roles after implementer, in compiled stage order.
 	ExtraRoles []string
 }
@@ -49,7 +49,7 @@ func (s Stages) Names() []string {
 // set, else pair when its row sets review: true, solo when review: false, else "".
 func (c *Config) TemplateForProfile(name string, p HarnessProfile) string {
 	if len(p.Stages) > 0 {
-		if _, hasReviewer := activeStageByRole(p, "reviewer", nil); hasReviewer {
+		if _, hasReviewer := stageByRole(p, "reviewer"); hasReviewer {
 			return "pair"
 		}
 		return "solo"
@@ -87,15 +87,11 @@ func (c *Config) StagesFor(r *Repository, workflow, class string) Stages {
 		return Stages{}
 	}
 	if len(p.Stages) > 0 {
-		var addStages []string
-		if r != nil {
-			addStages = r.Workflow.AddStages
-		}
-		st, _, err := c.compileFor(workflow, p, addStages)
+		st, _, err := c.compile(workflow, p)
 		if err != nil {
 			return Stages{}
 		}
-		if ts, hasTester := activeStageByRole(p, "tester", addStages); hasTester && ts.When == TestWhenRepositoryTestFirst {
+		if ts, hasTester := stageByRole(p, "tester"); hasTester && ts.When == TestWhenRepositoryTestFirst {
 			st.Tests = r != nil && r.Workflow.TestFirst
 		}
 		c.applyClassRequires(r, class, &st)

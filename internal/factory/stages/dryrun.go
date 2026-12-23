@@ -290,7 +290,7 @@ func simulatedTaskStages(cfg *config.Config, workflowName string, p config.Harne
 	if cfg != nil {
 		rc = cfg.RepositoryFor(t.Spec.Repository)
 	}
-	compiled := cfg.CompiledStagesForProfile(rc, workflowName, p)
+	compiled := cfg.CompiledStagesForProfile(workflowName, p)
 
 	var keys []string
 	has := func(k string) bool { return slices.Contains(keys, k) }

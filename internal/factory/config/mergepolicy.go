@@ -61,7 +61,8 @@ type StageDef struct {
 	MaxRounds int32     `json:"maxRounds,omitempty"`
 	Split     *SplitDef `json:"split,omitempty"`
 	Gate      *GateDef  `json:"gate,omitempty"`
-	// Allowed marks this stage optional for repositories to opt into via Repository.spec.workflow.addStages (WR12).
+	// Allowed would mark this stage optional for repositories to opt into via Repository.spec.workflow.addStages
+	// (WR12). Not supported yet: true is refused at load.
 	Allowed bool `json:"allowed,omitempty"`
 }
 
@@ -77,7 +78,7 @@ type SplitDef struct {
 // GateDef configures an approval gate on a stage (WR11).
 // +kubebuilder:object:generate=true
 type GateDef struct {
-	// When is plan-first or always.
+	// When is plan-first. always is not supported yet: it is refused at load.
 	// +kubebuilder:validation:Enum=plan-first;always
 	// +kubebuilder:validation:MaxLength=16
 	When string `json:"when"`

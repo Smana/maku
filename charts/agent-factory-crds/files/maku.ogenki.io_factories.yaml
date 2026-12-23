@@ -853,8 +853,9 @@ spec:
                           list (WR11).
                         properties:
                           allowed:
-                            description: Allowed marks this stage optional for repositories
-                              to opt into via Repository.spec.workflow.addStages (WR12).
+                            description: |-
+                              Allowed would mark this stage optional for repositories to opt into via Repository.spec.workflow.addStages
+                              (WR12). Not supported yet: true is refused at load.
                             type: boolean
                           checks:
                             type: boolean
@@ -863,7 +864,8 @@ spec:
                               stage (WR11).
                             properties:
                               when:
-                                description: When is plan-first or always.
+                                description: 'When is plan-first. always is not supported
+                                  yet: it is refused at load.'
                                 enum:
                                 - plan-first
                                 - always

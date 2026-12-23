@@ -697,7 +697,7 @@
           "description": "Workflow is the workflow a task of the repository runs when no label and no source names one,\nstandard by default, and whether its careful tasks start with the tester (WF3, WF7). See https://maku.build/docs/reference/config/#loops.",
           "properties": {
             "addStages": {
-              "description": "AddStages enables optional stages marked allowed on the repository's default workflow (WR12).\nRemoving, reordering, or naming a stage not marked allowed is refused at admission.",
+              "description": "AddStages would enable optional stages marked allowed on the repository's default workflow (WR12). Not\nsupported yet: any entry is refused at load.",
               "items": {
                 "maxLength": 63,
                 "type": "string"
@@ -736,7 +736,7 @@
             },
             "small": {
               "additionalProperties": false,
-              "description": "Small configures the size-aware small lane (D4, D5, D6): mode (off, shadow, live; default shadow),\nmaxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).",
+              "description": "Small configures the size-aware small lane (D4, D5, D6): mode (off or shadow; default shadow),\nmaxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).",
               "properties": {
                 "budget": {
                   "description": "Budget narrows quick's tier for small-lane tasks: light (default) or standard.",
@@ -760,7 +760,7 @@
                   "type": "integer"
                 },
                 "mode": {
-                  "description": "Mode controls whether the size rule is off, shadow (default) or live.",
+                  "description": "Mode controls whether the size rule is off or shadow (default). live is not supported yet: it is refused at load.",
                   "enum": [
                     "off",
                     "shadow",

@@ -4,11 +4,11 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -18,12 +18,13 @@ const (
 	minPlanGateHours     = 1
 	maxPlanGateHours     = 720
 
-	// SmallModeOff, SmallModeShadow and SmallModeLive are the valid values for workflow.small.mode (D6).
+	// SmallModeOff and SmallModeShadow are the values workflow.small.mode takes (D6). SmallModeLive is refused:
+	// the CRD keeps it, so an object already stored still reads.
 	SmallModeOff    = "off"
 	SmallModeShadow = "shadow"
 	SmallModeLive   = "live"
 
-	// DefaultSmallMaxFiles, DefaultSmallMaxLines and DefaultSmallBudget are the defaults for workflow.small (D4, A1).
+	// DefaultSmallMaxFiles and DefaultSmallMaxLines are the defaults for workflow.small (D4, A1).
 	DefaultSmallMaxFiles = 3
 	minSmallMaxFiles     = 1
 	maxSmallMaxFiles     = 10
@@ -31,8 +32,6 @@ const (
 	DefaultSmallMaxLines = 50
 	minSmallMaxLines     = 1
 	maxSmallMaxLines     = 500
-
-	DefaultSmallBudget = "light"
 )
 
 // The shipped workflows' names (workflows WF2): a Factory that names none of them still offers all
@@ -198,12 +197,12 @@ type RepositoryWorkflow struct {
 	// +kubebuilder:validation:Enum=light;standard;frontier
 	// +kubebuilder:validation:MaxLength=8
 	Budget string `json:"budget,omitempty"`
-	// AddStages enables optional stages marked allowed on the repository's default workflow (WR12).
-	// Removing, reordering, or naming a stage not marked allowed is refused at admission.
+	// AddStages would enable optional stages marked allowed on the repository's default workflow (WR12). Not
+	// supported yet: any entry is refused at load.
 	// +kubebuilder:validation:MaxItems=8
 	// +kubebuilder:validation:items:MaxLength=63
 	AddStages []string `json:"addStages,omitempty"`
-	// Small configures the size-aware small lane (D4, D5, D6): mode (off, shadow, live; default shadow),
+	// Small configures the size-aware small lane (D4, D5, D6): mode (off or shadow; default shadow),
 	// maxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).
 	// +optional
 	Small *RepositoryWorkflowSmall `json:"small,omitempty"`
@@ -212,7 +211,7 @@ type RepositoryWorkflow struct {
 // RepositoryWorkflowSmall configures the size-aware small lane for a repository (D4, D5, D6).
 // +kubebuilder:object:generate=true
 type RepositoryWorkflowSmall struct {
-	// Mode controls whether the size rule is off, shadow (default) or live.
+	// Mode controls whether the size rule is off or shadow (default). live is not supported yet: it is refused at load.
 	// +kubebuilder:validation:Enum=off;shadow;live
 	// +kubebuilder:validation:MaxLength=6
 	Mode string `json:"mode,omitempty"`
@@ -256,14 +255,14 @@ func (s *RepositoryWorkflowSmall) UnmarshalJSON(b []byte) error {
 	default:
 		var v string
 		if err := json.Unmarshal(raw.Mode, &v); err != nil {
-			return fmt.Errorf("workflow.small.mode is off, shadow or live: %s", m)
+			return fmt.Errorf("workflow.small.mode is off or shadow: %s", m)
 		}
 		s.Mode = v
 	}
 	return nil
 }
 
-// SmallMode is the repository's small-lane mode: off, shadow (default) or live.
+// SmallMode is the repository's small-lane mode: off or shadow (the default).
 func (r *Repository) SmallMode() string {
 	if r != nil && r.Workflow.Small != nil && r.Workflow.Small.Mode != "" {
 		return r.Workflow.Small.Mode
@@ -285,14 +284,6 @@ func (r *Repository) SmallMaxLines() int {
 		return r.Workflow.Small.MaxLines
 	}
 	return DefaultSmallMaxLines
-}
-
-// SmallBudget returns the small-lane budget tier, defaulting to DefaultSmallBudget.
-func (r *Repository) SmallBudget() string {
-	if r != nil && r.Workflow.Small != nil && r.Workflow.Small.Budget != "" {
-		return r.Workflow.Small.Budget
-	}
-	return DefaultSmallBudget
 }
 
 // StepUpMode is the repository's step-up policy: auto (default), ask, or off.
@@ -331,7 +322,7 @@ func (w *RepositoryWorkflow) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &keys); err == nil {
 		for _, forbidden := range []string{"stages", "removeStages", "skipStages", "dropStages"} {
 			if _, ok := keys[forbidden]; ok {
-				return fmt.Errorf("workflow.%s: a repository may not remove or reorder workflow stages; use addStages for stages the workflow marks allowed (WR12)", forbidden)
+				return fmt.Errorf("workflow.%s: a repository may not remove or reorder workflow stages: define a workflow and choose it with workflow.default (WR12)", forbidden)
 			}
 		}
 	}
@@ -461,7 +452,7 @@ func (c *Config) TestFirstIn(r *Repository, workflow string) bool {
 		return false
 	}
 	if len(p.Stages) > 0 {
-		ts, has := activeStageByRole(p, "tester", r.Workflow.AddStages)
+		ts, has := stageByRole(p, "tester")
 		if !has {
 			return false
 		}
@@ -482,6 +473,27 @@ func (s Schedule) WorkflowOr() string {
 		return s.Workflow
 	}
 	return WorkflowQuick
+}
+
+// testerNeedsCheck names the workflows of r's own tasks that always run the tester while r names no
+// merge.contractCheck: its default's, and its schedules'. Only a public task runs a tester.
+func (c *Config) testerNeedsCheck(r *Repository) []string {
+	if r.Merge.ContractCheck != "" {
+		return nil
+	}
+	var out []string
+	add := func(workflow, dataClass string) {
+		if p, ok := c.Workflow(workflow); ok && dataClass == "public" && !slices.Contains(out, workflow) {
+			if s, has := stageByRole(p, "tester"); has && s.When == "" {
+				out = append(out, workflow)
+			}
+		}
+	}
+	add(r.DefaultWorkflow(), c.Defaults.DataClass)
+	for _, s := range r.Schedules {
+		add(s.WorkflowOr(), cmp.Or(s.DataClass, c.Defaults.DataClass))
+	}
+	return out
 }
 
 // validateWorkflow is a repository's workflow block and its schedules' workflows (WF3, WF7).
@@ -505,8 +517,12 @@ func (c *Config) validateWorkflow(r *Repository, bad func(string, ...any)) {
 		bad("workflow.planGateHours %d must be %d..%d", h, minPlanGateHours, maxPlanGateHours)
 	}
 	if sm := r.Workflow.Small; sm != nil {
-		if sm.Mode != "" && sm.Mode != SmallModeOff && sm.Mode != SmallModeShadow && sm.Mode != SmallModeLive {
-			bad("workflow.small.mode %q is not one of off, shadow, live", sm.Mode)
+		switch sm.Mode {
+		case "", SmallModeOff, SmallModeShadow:
+		case SmallModeLive:
+			bad("workflow.small.mode live is not supported yet: use shadow or off")
+		default:
+			bad("workflow.small.mode %q is not one of off, shadow", sm.Mode)
 		}
 		if sm.MaxFiles != 0 && (sm.MaxFiles < minSmallMaxFiles || sm.MaxFiles > maxSmallMaxFiles) {
 			bad("workflow.small.maxFiles %d must be %d..%d", sm.MaxFiles, minSmallMaxFiles, maxSmallMaxFiles)
@@ -531,44 +547,13 @@ func (c *Config) validateWorkflow(r *Repository, bad func(string, ...any)) {
 				bad("workflow.budget %q exceeds workflow %s budget %q: a repository may only lower the budget (WR12)", b, wfName, wfBudget)
 			}
 		}
-		if len(r.Workflow.AddStages) > 0 {
-			var allowedRoles []string
-			stagePos := map[string]int{}
-			allowedSet := map[string]bool{}
-			var orderNames []string
-			for i, s := range wf.Stages {
-				stagePos[s.Role] = i
-				orderNames = append(orderNames, s.Role)
-				if s.Allowed {
-					allowedRoles = append(allowedRoles, s.Role)
-					allowedSet[s.Role] = true
-				}
-			}
-			seen := map[string]bool{}
-			lastPos := -1
-			for _, role := range r.Workflow.AddStages {
-				if seen[role] {
-					bad("workflow.addStages: duplicate stage %q", role)
-					continue
-				}
-				seen[role] = true
-				if !allowedSet[role] {
-					allowedDesc := "none"
-					if len(allowedRoles) > 0 {
-						allowedDesc = strings.Join(allowedRoles, ", ")
-					}
-					bad("workflow.addStages: stage %q is not marked allowed in workflow %s (allowed: %s) (WR12)", role, wfName, allowedDesc)
-					continue
-				}
-				pos := stagePos[role]
-				if pos < lastPos {
-					bad("workflow.addStages: stage %q is out of order for workflow %s (stages: %s) (WR12)", role, wfName, strings.Join(orderNames, " -> "))
-				}
-				if pos > lastPos {
-					lastPos = pos
-				}
-			}
-		}
+	}
+	if len(r.Workflow.AddStages) > 0 {
+		bad("workflow.addStages is not supported yet: define a workflow with the stages and choose it with workflow.default")
+	}
+	for _, name := range c.testerNeedsCheck(r) {
+		bad("workflow %s always runs the tester: set merge.contractCheck, or every task would end contract_check_unset; or give the tester when: %s",
+			name, TestWhenRepositoryTestFirst)
 	}
 	for _, s := range r.Schedules {
 		if s.Workflow != "" && !c.IsWorkflow(s.Workflow) {

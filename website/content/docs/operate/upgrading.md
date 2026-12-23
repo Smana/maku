@@ -143,6 +143,18 @@ version its promotion took live.
 - **Each reviewer role has its own rounds.** A change request from a custom role such as `security-reviewer` used to spend the
   built-in reviewer's `maxRounds` too, so the reviewer's first request could end the task as `review_rounds_exhausted`. A
   workflow with several reviewers can now run more reviews; the task's budget still bounds them all.
+- **Settings that did nothing are now refused.** Check your `Factory` and `Repository` objects before the upgrade, with the
+  new release's `maku config validate`: after a restart, the factory does not serve a refused object. The message says what
+  to use instead, there and in the object's `Accepted` condition.
+
+  | Setting | Use instead |
+  |---|---|
+  | `gate: {when: always}` on a scoper stage | The `plan-first` label, or `gate: {when: plan-first}` |
+  | `workflow.small.mode: live` | `shadow` or `off` |
+  | `allowed: true` on a stage, and `workflow.addStages` | A workflow with the stage, chosen with `workflow.default` |
+  | `{role: tester}` without `when`, on a repository whose default workflow or schedule runs it and that sets no `merge.contractCheck` | Set `merge.contractCheck`, or give the stage `when: repository.testFirst` |
+  | A `loops.<name>` row for a workflow written as `stages` | Move its settings to the stages. A row that holds only `models` still loads |
+
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
