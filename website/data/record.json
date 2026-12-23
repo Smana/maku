@@ -38,8 +38,13 @@
           "changed": 0,
           "by_bot": 0,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 0,
           "drills": 0,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": 0.283,
+          "quiet_worst": null
         },
         {
           "repository": "Smana/ai-native-ref",
@@ -48,8 +53,13 @@
           "changed": 0,
           "by_bot": 0,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 0,
           "drills": 0,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": null,
+          "quiet_worst": null
         },
         {
           "repository": "Smana/cloud-native-ref",
@@ -58,28 +68,43 @@
           "changed": 0,
           "by_bot": 0,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 0,
           "drills": 1,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": null,
+          "quiet_worst": null
         },
         {
           "repository": "Smana/cloud-native-ref",
           "policy": "deps-minor",
           "agreed": 3,
-          "changed": 0,
+          "changed": 2,
           "by_bot": 5,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 5,
           "drills": 0,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": 0.811,
+          "quiet_worst": null
         },
         {
           "repository": "Smana/cloud-native-ref",
           "policy": "deps-patch",
           "agreed": 1,
           "changed": 1,
-          "by_bot": 8,
+          "by_bot": 12,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 12,
           "drills": 0,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": null,
+          "quiet_worst": null
         },
         {
           "repository": "Smana/cloud-native-ref",
@@ -88,8 +113,13 @@
           "changed": 0,
           "by_bot": 0,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 0,
           "drills": 1,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": null,
+          "quiet_worst": null
         },
         {
           "repository": "Smana/headlamp-crossplane-trace",
@@ -98,8 +128,13 @@
           "changed": 0,
           "by_bot": 0,
           "unattended": 0,
+          "quiet": 0,
+          "bad": 0,
+          "waiting": 0,
           "drills": 0,
-          "reverted": 0
+          "reverted": 0,
+          "agreed_worst": null,
+          "quiet_worst": null
         }
       ],
       "cost": {

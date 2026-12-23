@@ -26,7 +26,11 @@ comment() {
   jq -n --argjson id "$1" --arg i "https://api.github.com/repos/o/r/issues/$2" --arg u "$3" --arg b "$4" \
     '{id: $id, issue_url: $i, user: {login: $u}, created_at: "2026-10-06T00:00:00Z", body: $b}'
 }
-shadow() { printf 'agent-factory-decision head=%s class=%s decision=shadow:shadow_would_arm' "$1" "$2"; }
+decision() { printf 'agent-factory-decision head=%s class=%s decision=%s' "$@"; }
+shadow() { decision "$1" "$2" shadow:shadow_would_arm; }
+# would HEAD CLASS: the comment that judged a pull request before the decision records
+# shellcheck disable=SC2016 # the backticks are markdown
+would() { printf 'would auto-merge: `%s`\n<!-- agent-factory scope=x event=would-arm-1 head=%s -->' "$2" "$1"; }
 end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2"; }
 {
   pr 1 'agents[bot]' 2026-10-06T00:00:00Z aaa
@@ -37,7 +41,7 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 6 'agents[bot]' '' fff
   pr 7 'someone' 2026-10-06T00:00:00Z abc
   pr 8 'agents[bot]' 2026-10-06T00:00:00Z ab8 factory/approved-merge
-  pr 9 'renovate[bot]' 2026-10-06T00:00:00Z ab9
+  pr 9 'renovate[bot]' 2026-10-06T00:00:00Z ab9 factory/merged:deps
   pr 10 'renovate[bot]' 2026-10-06T00:00:00Z ac0
   pr 11 'agents[bot]' 2026-10-06T00:00:00Z ac1 factory/approved-merge
   pr 12 'agents[bot]' 2026-10-06T00:00:00Z ac2 factory/approved-merge
@@ -46,6 +50,31 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   pr 15 'agents[bot]' 2026-10-06T00:00:00Z ac5 factory/auto-merged:t-older
   pr 16 'agents[bot]' 2026-10-06T00:00:00Z ac6 factory/auto-merged:t-bot
   pr 17 'renovate[bot]' 2026-10-06T00:00:00Z ac7
+  for n in 20 21 22 23 24; do pr $n 'renovate[bot]' 2026-10-06T00:00:00Z "b$n" factory/merged:images; done
+  pr 25 'someone' 2026-10-08T00:00:00Z b25 'factory/follow-up-of:#24'
+  pr 26 'agents[bot]' 2026-10-06T00:00:00Z b26
+  pr 27 'someone' 2026-10-08T00:00:00Z b27 'factory/revert-of:#26'
+  # judged only by the older would-arm comment
+  pr 30 'renovate[bot]' 2026-10-06T00:00:00Z c30 factory/merged:w-bot
+  pr 31 'renovate[bot]' 2026-10-06T00:00:00Z c31 factory/merged:w-person
+  pr 32 'agents[bot]' 2026-10-06T00:00:00Z c32
+  pr 33 'agents[bot]' 2026-10-06T00:00:00Z c33
+  pr 34 'agents[bot]' 2026-10-06T00:00:00Z c34
+  pr 35 'renovate[bot]' 2026-10-06T00:00:00Z c35
+  # a merge a person approved, then reverted: the revert says so in its body only
+  pr 36 'agents[bot]' 2026-10-06T00:00:00Z c36 factory/auto-merged:t-rev
+  pr 37 'someone' 2026-10-08T00:00:00Z c37 | jq '.title = "Revert \"feat: x\"" | .body = "Reverts o/r#36"'
+  # reverted by a drill: the agreement stays
+  pr 38 'agents[bot]' 2026-10-06T00:00:00Z c38
+  pr 39 'factory[bot]' 2026-10-07T00:00:00Z c39 'factory/revert-of:#38' factory/drill
+  # an inconclusive verdict and a follow-up fix nobody merged: still waiting
+  pr 40 'renovate[bot]' 2026-10-06T00:00:00Z c40 factory/merged:later
+  pr 41 'someone' '' c41 'factory/follow-up-of:#40'
+  # the newest verdict counts, and the regression label beats a healthy one
+  pr 42 'renovate[bot]' 2026-10-06T00:00:00Z c42 factory/merged:regressed
+  pr 43 'renovate[bot]' 2026-10-06T00:00:00Z c43 factory/merged:regressed factory/monitor:regression
+  # a bot's merge not labelled as a merge of the type has no outcome
+  pr 44 'renovate[bot]' 2026-10-06T00:00:00Z c44
 } | jq -s . > "$tmp/pulls.json"
 # shellcheck disable=SC2016 # the dollars are prices
 {
@@ -63,6 +92,30 @@ end() { printf 'Spent: %s\n<!-- agent-factory scope=x event=end-%s -->' "$1" "$2
   comment 12 12 'factory[bot]' "$(shadow ac2 docs)"
   comment 14 14 'factory[bot]' "$(shadow ac4 t-other)"
   comment 17 17 'factory[bot]' "$(shadow ac7 t-botok)"
+  for n in 20 21 22 23 24; do
+    comment $((n * 10)) $n 'factory[bot]' "$(shadow "b$n" images)"
+    comment $((n * 10 + 1)) $n 'factory[bot]' "<!-- agent-factory scope=x event=monitor-$n verdict=healthy recovered -->"
+  done
+  comment 260 26 'factory[bot]' "$(shadow b26 docs-links)"
+  comment 300 30 'factory[bot]' "$(would c30 w-bot)"
+  comment 301 30 'factory[bot]' '<!-- agent-factory scope=x event=monitor-30 verdict=healthy -->'
+  comment 310 31 'factory[bot]' "$(would c31 w-person)"
+  comment 320 32 'factory[bot]' "$(decision c32 w-refused human:file_protected)"
+  comment 321 32 'factory[bot]' "$(would c32 w-refused)"
+  comment 330 33 'factory[bot]' "$(shadow c33 w-newest)"
+  comment 331 33 'factory[bot]' "$(decision c33 w-newest human:file_protected)"
+  comment 340 34 'factory[bot]' "$(shadow c34 w-skipped)"
+  comment 341 34 'factory[bot]' "$(decision c34 w-skipped arm:maintainer_approved)"
+  comment 350 35 'factory[bot]' "$(shadow b35 t-moved)"
+  comment 380 38 'factory[bot]' "$(shadow c38 t-drilled)"
+  comment 400 40 'factory[bot]' "$(shadow c40 later)"
+  comment 401 40 'factory[bot]' '<!-- agent-factory scope=x event=monitor-40 verdict=inconclusive recovered -->'
+  comment 420 42 'factory[bot]' "$(shadow c42 regressed)"
+  comment 421 42 'factory[bot]' '<!-- agent-factory scope=x event=monitor-42 verdict=healthy -->'
+  comment 422 42 'factory[bot]' '<!-- agent-factory scope=x event=monitor-42 verdict=regression -->'
+  comment 430 43 'factory[bot]' "$(shadow c43 regressed)"
+  comment 431 43 'factory[bot]' '<!-- agent-factory scope=x event=monitor-43 verdict=healthy -->'
+  comment 440 44 'factory[bot]' "$(shadow c44 unlabelled)"
 } | jq -s . > "$tmp/comments.json"
 # review COMMIT USER_TYPE SUBMITTED_AT: one approval; every pull request above merged at 2026-10-06T00:00:00Z
 review() { printf '[{"state": "APPROVED", "commit_id": "%s", "user": {"type": "%s"}, "submitted_at": "%s"}]' "$@"; }
@@ -79,7 +132,9 @@ case "\$3" in
       echo '$(review ab9 User $early)'; else echo '[]'; fi ;;
   repos/o/r/pulls/9) if [ -n "\${NOBODY:-}" ]; then echo '{"merged_by": null}'; else echo '{"merged_by": {"type": "Bot"}}'; fi ;;
   repos/o/r/pulls/17/reviews*) echo '$(review ac7 User $early)' ;;
-  repos/o/r/pulls/10 | repos/o/r/pulls/17) echo '{"merged_by": {"type": "Bot"}}' ;;
+  repos/o/r/pulls/35/reviews*) echo '$(review c35 User $early)' ;;
+  repos/o/r/pulls/36/reviews*) echo '$(review c36 User $early)' ;;
+  repos/o/r/pulls/10 | repos/o/r/pulls/17 | repos/o/r/pulls/2[0-4] | repos/o/r/pulls/30 | repos/o/r/pulls/35 | repos/o/r/pulls/4[0234]) echo '{"merged_by": {"type": "Bot"}}' ;;
   repos/o/r/pulls/13/reviews*) echo '$(review ac3 User $early)' ;;
   repos/o/r/pulls/14/reviews*) echo '$(review ac4 User 2026-10-06T00:00:01Z)' ;;
   repos/o/r/pulls/15/reviews*) echo '$(review old User $early)' ;;
@@ -95,11 +150,24 @@ collect() { GH="$tmp/gh" TODAY=$1 python3 -I scripts/public-record.py --sources 
 get() { jq -c "$1" "$tmp/out.json"; }
 
 collect 2026-10-20
-expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":11,"closed":1,"approved":4}' "the agents App's pull requests"
-expect "$(get '.months[0].policies[1]')" \
-  '{"repository":"o/r","policy":"docs","agreed":2,"changed":1,"by_bot":0,"unattended":1,"drills":1,"reverted":0}' "one type of change"
-expect "$(get '.months[0].policies[0]')" \
-  '{"repository":"o/r","policy":"deps","agreed":0,"changed":0,"by_bot":1,"unattended":0,"drills":0,"reverted":0}' "a bot's own merges"
+expect "$(get '.months[0].repositories[0]')" '{"name":"o/r","merged":17,"closed":1,"approved":5}' "the agents App's pull requests"
+row() { get ".months[0].policies[] | select(.policy == \"$1\") | [.agreed, .changed, .agreed_worst, .by_bot, .unattended, .quiet, .bad, .waiting, .quiet_worst, .drills, .reverted]"; }
+expect "$(row docs)" '[2,1,null,0,1,0,0,1,null,1,0]' "one type of change: three decisions are too few for a worst case"
+expect "$(row deps)" '[0,0,null,1,0,0,0,1,null,0,0]' "a bot's own merge without a verdict is waiting, never quiet"
+expect "$(row images)" '[0,0,null,5,0,4,1,0,0.657,0,0]' "a later fix makes a quiet merge a wrong one, and five give a worst case"
+expect "$(row docs-links)" '[0,1,null,0,0,0,0,0,null,0,0]' "a merge that a person agreed with and that was reverted is not an agreement"
+expect "$(row w-bot)" '[0,0,null,1,0,1,0,0,null,0,0]' "a merge judged only by the older would-arm comment is judged"
+expect "$(row w-person)" '[1,0,null,0,0,0,0,0,null,0,0]' "a person's merge judged only by the older comment is an agreement"
+policies() { get "[.months[0].policies[] | select(.policy == \"$1\")]"; }
+expect "$(policies w-refused)" '[]' "a decision record says more than the older comment"
+expect "$(policies w-newest)" '[]' "the newest decision record is the gate's judgement"
+expect "$(row w-skipped)" '[1,0,null,0,0,0,0,0,null,0,0]' "a record that a person approved hides no judgement"
+expect "$(policies t-moved)" '[]' "a person approved another commit than the one judged, and a bot merged it"
+expect "$(row t-rev)" '[0,1,null,0,0,0,0,0,null,0,0]' "an approved merge that was reverted is a wrong agreement"
+expect "$(row t-drilled)" '[1,0,null,0,0,0,0,0,null,0,0]' "a drill's revert keeps the agreement"
+expect "$(row later)" '[0,0,null,1,0,0,0,1,null,0,0]' "an inconclusive verdict and an unmerged fix are waiting"
+expect "$(row regressed)" '[0,0,null,2,0,0,2,0,null,0,0]' "the newest verdict and the regression label are wrong outcomes"
+expect "$(policies unlabelled)" '[]' "a bot's merge not labelled with the type has no outcome"
 alone() { get ".months[0].policies[] | select(.policy == \"$1\") | [.unattended, .agreed, .changed, .by_bot]"; }
 expect "$(alone t-before)" '[0,0,0,0]' "a person approved the merged commit before Maku merged it"
 expect "$(alone t-after)" '[1,0,0,0]' "an approval after the merge decided nothing"
@@ -128,5 +196,5 @@ if NOBODY=unknown collect 2026-11-05; then echo "FAIL: a merge by nobody was cou
 grep -q 'repos/o/r/pulls/9: GitHub does not say who merged it' "$tmp/log" || { echo "FAIL: the refusal does not name the pull request: $(cat "$tmp/log")" >&2; exit 1; }
 [ ! -e "$tmp/out.json" ] || { echo "FAIL: a stopped run wrote the record" >&2; exit 1; }
 NOBODY=approved collect 2026-11-06
-expect "$(get '.months[0].policies[0] | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
+expect "$(get '.months[0].policies[] | select(.policy == "deps") | [.agreed, .by_bot]')" '[1,0]' "a person's approval says who decided"
 echo "==> public-record_test: ok"
