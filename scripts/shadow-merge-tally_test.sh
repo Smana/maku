@@ -77,6 +77,13 @@ reviewer none: merged_unchanged=1 changed=0
 strictness: refused=1 refused_merged_unchanged=1'
 if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
 
+# A rendered proof's refusal is a class row's: --strictness counts it, a wait it does not.
+printf '[%s,%s]' "$(refused 1 "$(rec 2026-10-01T00:00:00Z human:proof_fields)")" \
+  "$(refused 2 "$(rec 2026-10-01T00:00:00Z wait:proof_pending)")" > "$tmp/approved.json"
+out=$(GH="$tmp/gh-approved" scripts/shadow-merge-tally.sh --class docs-links --strictness | tail -1)
+want='strictness: refused=1 refused_merged_unchanged=0'
+if [ "$out" != "$want" ]; then printf 'got:\n%s\nwant:\n%s\n' "$out" "$want"; exit 1; fi
+
 # Renovate's own merge of a judged commit a maintainer had approved is an agreement (the script also
 # counts its unapproved ones, which the factory does not: see the --author paragraph).
 printf '[{"number":1,"headRefOid":"eee","mergedAt":"2026-10-02T00:00:00Z","mergedBy":{"login":"renovate[bot]"},"reviews":[{"state":"APPROVED","authorAssociation":"OWNER","submittedAt":"2026-10-01T23:00:00Z","commit":{"oid":"eee"}}],"comments":[%s]}]' \

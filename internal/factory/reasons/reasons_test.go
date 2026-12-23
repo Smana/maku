@@ -27,6 +27,37 @@ func TestEveryReasonHasShortLongAndNextWords(t *testing.T) {
 	}
 }
 
+// A reason the table does not hold is printed as its code, so a missing one shows only here.
+func TestTheProofReasonsHaveTheirOwnWords(t *testing.T) {
+	for _, code := range []string{"proof_fields", "proof_unseen", "proof_red", "proof_unreadable", "proof_pending"} {
+		if w := For(code); w.Short == code || w.Long == code {
+			t.Errorf("%s has no words: %+v", code, w)
+		}
+	}
+}
+
+// An update comes back only on a new head or by a hand merge, so no words may offer a re-run of the
+// job as a way back.
+func TestTheProofReasonsSayWhatAPersonCanDo(t *testing.T) {
+	for code, ways := range map[string][]string{
+		"proof_fields":     {"merges it by hand"},
+		"proof_unseen":     {"merges it by hand"},
+		"proof_red":        {"merges it by hand", "new commit", "re-running the job on this commit is not enough"},
+		"proof_unreadable": {"merges it by hand", "new commit", "re-running the job on this commit is not enough"},
+		"proof_pending":    {"nothing to do"},
+	} {
+		next, ok := Next(code)
+		if !ok {
+			t.Errorf("%s has no next step of its own", code)
+		}
+		for _, way := range ways {
+			if !strings.Contains(next, way) {
+				t.Errorf("%s: next step %q does not say %q", code, next, way)
+			}
+		}
+	}
+}
+
 func TestPolicyBotWordsRequireTheSwitch(t *testing.T) {
 	if got := For("policy_absent").Long; strings.Contains(got, "policy-bot") {
 		t.Fatalf("default wording names policy-bot: %q", got)

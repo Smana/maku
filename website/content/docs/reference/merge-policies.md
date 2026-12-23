@@ -996,6 +996,11 @@ The gate's policy-related reasons. Every other reason is in [the factory]({{< re
 | `class_mismatch` | the diff is not the class the triage predicted | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `holdout_red` | a holdout check its policy requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read | run the failed check again, then a maintainer merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `holdout_pending` | a holdout check has not passed yet | nothing to do: the task goes on when the holdout checks report |
+| `proof_fields` | the rendered manifests change more than the policy allows | a maintainer reviews the change and merges it by hand |
+| `proof_unseen` | the version of a source moved and the rendered manifests do not show what is behind it | a maintainer reviews the change and merges it by hand |
+| `proof_red` | the check that renders the manifests did not succeed, did not come from the policy's workflow, or the pull request changes that workflow | a maintainer reads the workflow run and merges it by hand, or a new commit, such as a Renovate rebase, is judged again; re-running the job is not enough |
+| `proof_unreadable` | the report of the rendered manifests is missing, expired, truncated or about another commit | a maintainer reads the workflow run and merges it by hand, or a new commit, such as a Renovate rebase, is judged again; re-running the job is not enough |
+| `proof_pending` | the check that renders the manifests has not passed yet | nothing to do: the task goes on when the check reports |
 | `release_age_red` | the release age check failed, or was not posted by the adopted login | a maintainer merges it by hand once the release is old enough, or the bot's next push brings it back to the gate |
 | `release_age_pending` | the release age check has not passed yet | nothing to do: the task goes on when the release age check passes |
 | `label_missing` | it does not carry the label its policy requires | a maintainer reviews it and merges it by hand |

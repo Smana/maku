@@ -188,7 +188,8 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
           and (.submittedAt // "") != "" and .submittedAt <= $at)) | not);
   # The class rows whose refusal --strictness counts.
   ["patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
-   "holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red"] as $rows
+   "holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red",
+   "proof_red", "proof_unreadable", "proof_unseen", "proof_fields"] as $rows
   | [ .[]
       | . as $pr
       | [ .comments[] | select(if ($factory | endswith("[bot]")) then .author.login == $factory else ((.author.login | login) == $factory) end) ] as $own

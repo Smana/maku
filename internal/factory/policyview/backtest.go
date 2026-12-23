@@ -141,7 +141,7 @@ func reachedJudge(d RecentDecision) bool {
 	if d.Rows.Evidence == "ok" || d.Rows.Gated {
 		return true
 	}
-	for _, v := range []string{d.Rows.Shape, d.Rows.Holdout, d.Rows.Oracle, d.Rows.Age} {
+	for _, v := range []string{d.Rows.Shape, d.Rows.Holdout, d.Rows.Oracle, d.Rows.Age, d.Rows.Proof} {
 		if v != "" && v != "-" {
 			return true
 		}
@@ -160,6 +160,7 @@ func toDecisionRows(r DecisionRows) decision.Rows {
 		Holdout:  r.Holdout,
 		Oracle:   r.Oracle,
 		Age:      r.Age,
+		Proof:    r.Proof,
 		Evidence: r.Evidence,
 		Paused:   r.Paused,
 		Capped:   r.Capped,

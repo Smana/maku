@@ -24,6 +24,7 @@ type DecisionRows struct {
 	Holdout  string `json:"holdout,omitempty"`
 	Oracle   string `json:"oracle,omitempty"`
 	Age      string `json:"age,omitempty"`
+	Proof    string `json:"proof,omitempty"`
 	Evidence string `json:"evidence,omitempty"`
 	Paused   bool   `json:"paused,omitempty"`
 	Capped   bool   `json:"capped,omitempty"`
@@ -101,6 +102,7 @@ func recentRows(fields map[string]string) DecisionRows {
 		Holdout:  fields["holdout"],
 		Oracle:   fields["oracle"],
 		Age:      fields["age"],
+		Proof:    fields["proof"],
 		Evidence: fields["evidence"],
 		Reviewer: fields["reviewer"],
 	}

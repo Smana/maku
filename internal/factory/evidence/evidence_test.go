@@ -793,3 +793,16 @@ func TestAMarkerInsideALineIsQuotedText(t *testing.T) {
 		}
 	}
 }
+
+// A proof's refusal is the class's own, so --strictness counts it. One still waiting is none.
+func TestStrictnessCountsAProofRefusal(t *testing.T) {
+	for reason, want := range map[string]int{"proof_red": 1, "proof_unreadable": 1, "proof_unseen": 1, "proof_fields": 1, "proof_pending": 0} {
+		body := "<!-- agent-factory-decision head=a1 class=docs decision=human:" + reason +
+			" files=1/3 lines=1/9 proof=" + reason + " reviewer=x -->"
+		tally := &ShadowTally{}
+		tally.strictness(PR{Number: 1, HeadRefOid: "a1", Comments: []Comment{{Author: Actor{Login: logins.Factory}, Body: body}}}, "docs", logins)
+		if tally.Refused != want {
+			t.Errorf("%s: refused %d, want %d", reason, tally.Refused, want)
+		}
+	}
+}

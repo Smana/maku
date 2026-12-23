@@ -478,7 +478,8 @@ func bucket(gens map[GenerationCount]*GenerationCount, body string) *GenerationC
 
 // strictRows are the class rows whose refusal --strictness counts.
 var strictRows = []string{"patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
-	"holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red"}
+	"holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red",
+	"proof_red", "proof_unreadable", "proof_unseen", "proof_fields"}
 
 var handOff = regexp.MustCompile(`(?m)^<!-- agent-factory scope=[^ ]* event=human-([a-z_]+)-[0-9]+`)
 
