@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for render.py, offline: no GitHub, no registry, no helm."""
 import contextlib
+import hashlib
 import io
 import pathlib
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -117,6 +119,7 @@ class Test(unittest.TestCase):
         aimed = lambda **target: [{"target": target, "patch": "[]"}]
         cases = (
             (plain, [], [], None),
+            (release(upgrade={"preserveValues": True}), [], [], "keeps values"),
             (release(valuesFrom=[{"kind": "Secret"}]), [], [], "ConfigMap or a Secret"),
             (release(postRenderers=[{}]), [], [], "edits the chart's output"),
             (release(chart={"spec": {"valuesFiles": ["a.yaml"]}}), [], [], "another settings file"),
@@ -167,8 +170,10 @@ class Test(unittest.TestCase):
                                 f"metadata: {{name: {name}}}\nspec: {{v: '{tag}'}}\n")
                 return out
 
-            def generates(self, *_):
-                return False
+            generates = render.Helm.generates
+
+            def reads(self, *_):
+                return []
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
@@ -283,8 +288,8 @@ class Test(unittest.TestCase):
                 after = {"changed": (policy, new), "added": (policy, added)}
                 self.assertEqual(render.applied(before, after), (base, head))
 
-    def crds_of(self, *policies):
-        """What render() takes for the crds/ folders of one release per upgrade.crds policy."""
+    def rendered(self, *policies):
+        """What render() finds for one release per upgrade.crds policy."""
         calls = []
 
         class Fake:
@@ -298,6 +303,9 @@ class Test(unittest.TestCase):
             def generates(self, *_):
                 return False
 
+            def reads(self, release, flux):
+                return ["read of " + release["metadata"]["name"]]
+
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             (tmp / "tree").mkdir()
@@ -307,10 +315,10 @@ class Test(unittest.TestCase):
                 doc["metadata"]["name"] = f"r{number}"
                 names.append(f"{number}.yaml")
                 (tmp / "tree" / names[-1]).write_text(render.yaml.safe_dump(doc))
-            return render.render(tmp / "tree", names, Fake(), tmp / "out")["crds"]
+            return render.render(tmp / "tree", names, Fake(), tmp / "out")
 
     def test_only_a_definition_comes_from_a_crds_folder(self):
-        self.assertEqual([doc["kind"] for _, doc in self.crds_of(None).values()], ["CustomResourceDefinition"])
+        self.assertEqual([doc["kind"] for _, doc in self.rendered(None)["crds"].values()], ["CustomResourceDefinition"])
 
     def test_the_strongest_policy_of_the_releases_that_ship_a_crd_wins(self):
         for policies, strongest in (((None, "Skip"), None), (("Skip", None), None), (("Create", "Skip"), "Create"),
@@ -318,7 +326,95 @@ class Test(unittest.TestCase):
                                     (("Skip", "CreateReplace"), "CreateReplace"), (("Create", "CreateReplace"), "CreateReplace"),
                                     (("CreateReplace", None), "CreateReplace"), (("Skip", "Skip"), "Skip")):
             with self.subTest(policies):
-                self.assertEqual([policy for policy, _ in self.crds_of(*policies).values()], [strongest])
+                self.assertEqual([policy for policy, _ in self.rendered(*policies)["crds"].values()], [strongest])
+
+    def chart_reads(self, files, **spec):
+        """What Helm says a chart of these files reads, and the arguments it then renders it with."""
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as archive:
+            for name, body in files.items():
+                entry = tarfile.TarInfo(name)
+                body = body.encode() if isinstance(body, str) else body
+                entry.size = len(body)
+                archive.addfile(entry, io.BytesIO(body))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(render, "run", return_value="") as run:
+            helm = render.Helm(pathlib.Path(tmp))
+            folder = helm.charts / hashlib.sha256(b"https://x c 1.2.3").hexdigest()[:16]
+            folder.mkdir(parents=True)
+            (folder / "c-1.2.3.tgz").write_bytes(data.getvalue())
+            doc = chart()
+            doc["spec"].update(spec)
+            flux = {"HelmRepository": [repo("https://x")]}
+            found = helm.reads(doc, flux)
+            helm.template(doc, flux)
+            # The archive that is scanned is the one that is rendered, and nothing is pulled for either.
+            self.assertEqual(run.call_args.args[3], str(folder / "c-1.2.3.tgz"))
+            self.assertEqual(run.call_count, 1)
+        return found
+
+    def test_what_a_chart_reads_of_the_cluster_is_a_doubt(self):
+        of = lambda action: {"c/templates/a.yaml": "a: {{ %s }}\n" % action}
+        for why, files, said in (
+                ("lookup", of('lookup "v1" "Secret" "a" "b"'), "objects already in the cluster"),
+                ("revision", of(".Release.Revision"), "revision number"),
+                ("the version's text", of('contains "-eks" .Capabilities.KubeVersion.Version'), "text of the Kubernetes version"),
+                ("helm's version", of(".Capabilities.HelmVersion.Version"), "version of Helm"),
+                ("all of it", of(".Capabilities | toYaml"), "everything about the release or the cluster"),
+                ("unreadable", {"c/templates/a.yaml": "a: {{ \"x }}\n"}, "a template this script cannot read"),
+                ("an API not written out", of(".Capabilities.APIVersions.Has .Values.api"), "an API it does not name"),
+                ("an API", of('.Capabilities.APIVersions.Has "monitoring.coreos.com/v1"'), "the API monitoring.coreos.com/v1"),
+                ("an API that would be markdown", of('.Capabilities.APIVersions.Has "[x](https://e) @all"'), "an API it does not name"),
+        ):
+            with self.subTest(why):
+                found = self.chart_reads(files)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(said, found[0])
+                self.assertNotIn("@", found[0])
+                self.assertLess(len(found[0]), 120)  # a page cuts what is longer
+
+    def test_a_subchart_and_the_values_are_read_too(self):
+        inner = io.BytesIO()
+        with tarfile.open(fileobj=inner, mode="w:gz") as archive:
+            entry = tarfile.TarInfo("sub/templates/a.yaml")
+            entry.size = len(b"{{ .Release.Revision }}")
+            archive.addfile(entry, io.BytesIO(b"{{ .Release.Revision }}"))
+        self.assertTrue(self.chart_reads({"c/charts/sub-1.tgz": inner.getvalue()}))
+        self.assertTrue(self.chart_reads({}, values={"a": '{{ lookup "v1" "Secret" "a" "b" }}'}))
+
+    def test_an_ordinary_chart_stays_clean(self):
+        self.assertEqual(self.chart_reads({
+            "c/templates/a.yaml": '{{- /* lookup */ -}}\nname: {{ .Release.Name }}\nv: {{ .Chart.Version }}\n'
+                                  '{{ if semverCompare ">=1.25" .Capabilities.KubeVersion.Version }}x: 1{{ end }}\n'
+                                  '{{ if .Capabilities.APIVersions.Has "policy/v1" }}y: 1{{ end }}\n',
+            "c/README.md": "Run lookup, then look at the Revision.\n"}, values={"a": "b"}), [])
+
+    def test_what_a_chart_reads_is_among_the_doubts_of_its_update(self):
+        self.assertIn("read of r0", self.rendered(None)["doubts"])
+
+    def test_a_release_that_comes_or_goes_moves_no_other_releases_objects(self):
+        class Fake:
+            def template(self, release, flux, again=False, crds=False):
+                return ("apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                        f"metadata: {{name: {release['metadata']['name']}}}\nrules: []\n")
+
+            generates = render.Helm.generates
+
+            def reads(self, *_):
+                return []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            for side, names in (("base", ["a", "b"]), ("head", ["b"])):
+                tree = tmp / "tree" / side
+                tree.mkdir(parents=True)
+                (tree / "source.yaml").write_text(render.yaml.safe_dump({**repo("https://x"), "apiVersion": "source.toolkit.fluxcd.io/v1"}))
+                for name in names:
+                    doc = chart()
+                    doc["metadata"]["name"] = name
+                    (tree / f"{name}.yaml").write_text(render.yaml.safe_dump(doc))
+                render.render(tree, ["source.yaml"], Fake(), tmp / side)
+            changes = render.rendered_proof.proof(tmp / "base", tmp / "head", "a" * 40, "b" * 40)["changes"]
+            self.assertEqual([c["object"].rsplit("/", 1)[-1] for c in changes if "/ClusterRole/" in c["object"]], ["a"])
 
     def test_a_plain_manifest_an_overlay_edits_is_not_fully_known(self):
         plain = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "d"}}

@@ -13,6 +13,7 @@ Needs git, gh (signed in), helm and PyYAML. A second run reuses DIR's clone and 
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -24,8 +25,23 @@ import sys
 import yaml
 
 # Appended: that directory holds a render.py of its own.
-sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "examples/proofs/rendered"))
+PROOFS = pathlib.Path(__file__).resolve().parents[2] / "examples/proofs/rendered"
+sys.path.append(str(PROOFS))
 import rendered_proof  # noqa: E402  (the proof's own comparison)
+
+# Its renderer has this file's name, so it is imported by path, for what it says a chart reads.
+_spec = importlib.util.spec_from_file_location("proof_render", PROOFS / "render.py")
+proof_render = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(proof_render)
+# What cluster_reads finds, as a page says it: what the chart depends on.
+READS = {
+    "lookup": "objects already in the cluster",
+    ".Release.Revision": "the release's revision number",
+    "the text of the Kubernetes version": "the text of the Kubernetes version",
+    "the version of helm": "the version of Helm",
+    ".Release or .Capabilities as a whole": "everything about the release or the cluster",
+    "a template that cannot be read": "a template this script cannot read",
+}
 
 FLUX = re.compile(r"^ *(- *)?kind: *[\"']?(HelmRelease|HelmRepository|OCIRepository|Kustomization)\b", re.M)
 KUSTOMIZATIONS = ("kustomization.yaml", "kustomization.yml", "Kustomization")
@@ -197,6 +213,10 @@ def chart_of(release, flux):
     return url, name, version
 
 
+def values_of(release):
+    return yaml.safe_dump(mapping(release.get("spec")).get("values") or {}, sort_keys=True)
+
+
 class Helm:
     def __init__(self, work):
         self.charts, self.log, self.done = work / "charts", work / "helm.log", {}
@@ -231,6 +251,12 @@ class Helm:
             self.call("pull", *([url] if name is None else [name, "--repo", url]), "--version", version, "--destination", str(folder))
         return str(next(folder.glob("*.tgz")))
 
+    def reads(self, release, flux):
+        """What the release's chart, subcharts included, takes from the cluster and no render knows."""
+        data = pathlib.Path(self.pull(*chart_of(release, flux))).read_bytes()
+        files = [*proof_render.texts(data), (proof_render.VALUES, values_of(release))]
+        return [read_words(found) for found in proof_render.cluster_reads(files, ())]  # no API is declared
+
     def template(self, release, flux, again=False, crds=False):
         """One release rendered. The same inputs are rendered once, as the proof does, unless again."""
         spec = mapping(release.get("spec"))
@@ -242,7 +268,7 @@ class Helm:
             raise NotRendered("its release has no plain name")
         chart = self.pull(*chart_of(release, flux))
         flags = ["--include-crds"] if crds else []
-        values = yaml.safe_dump(spec.get("values") or {}, sort_keys=True)
+        values = values_of(release)
         key = (full, namespace, chart, values, crds)
         if again or key not in self.done:
             self.done[key] = self.call("template", full, chart, "--namespace", namespace, *flags,
@@ -254,7 +280,8 @@ class Helm:
         for side in ("one", "two"):
             (folder / side).mkdir(parents=True)
             (folder / side / "helm.yaml").write_text(self.template(release, flux, again=side == "two"), encoding="utf-8")
-        return any(True for _ in rendered_proof.compare(*(rendered_proof.load(folder / side) for side in ("one", "two"))))
+        (one, first), (two, second) = (rendered_proof.load(folder / side) for side in ("one", "two"))
+        return any(True for _ in rendered_proof.compare(one, two, (first, second)))
 
 
 def objects_of(text, folder):
@@ -286,6 +313,18 @@ def applied(base, head):
             before.append(base[key][1])
             after.append(doc)
     return before, after
+
+
+def read_words(found):
+    """One of cluster_reads' findings, as a doubt."""
+    if found in READS:
+        said = READS[found]
+    else:
+        # An API's name is the chart's own text: only a plain one reaches the page.
+        api = found.removeprefix("the API ")
+        plain = api != found and re.fullmatch(r"[A-Za-z0-9./-]{1,60}", api)
+        said = f"whether the cluster offers the API {api}" if plain else "whether it offers an API it does not name"
+    return "a chart depends on the cluster: " + said
 
 
 def touched(changed, flux):
@@ -339,6 +378,8 @@ def doubts(tree, releases, objects, unreadable, flux, plain=()):
         targets |= {("HelmRelease", name), (ref.get("kind"), ref.get("name"))}
         if spec.get("valuesFrom"):
             out.add("a release reads values from a ConfigMap or a Secret")
+        if mapping(spec.get("upgrade")).get("preserveValues"):
+            out.add("a release keeps values from its last install, which this page cannot know")
         if spec.get("postRenderers"):
             out.add("a release edits the chart's output in a way this script does not apply")
         if chart.get("valuesFile") or chart.get("valuesFiles"):
@@ -411,10 +452,14 @@ def render(tree, paths, helm, out):
     objects, unreadable = scan(tree)
     flux = flux_objects(objects)
     releases = touched(changed, flux)
-    crds = {}
-    for number, release in enumerate(releases):
+    crds, namesakes = {}, {}
+    for release in releases:
         text = helm.template(release, flux)
-        (out / "_helm" / f"{number}.yaml").write_text(text, encoding="utf-8")
+        # The comparison reads an object that changes file as removed and added, so a render is named
+        # for its release, never for its place among those of one side.
+        named = hashlib.sha256(json.dumps(meta(release), default=str).encode()).hexdigest()[:16]
+        namesakes[named] = namesakes.get(named, -1) + 1
+        (out / "_helm" / f"{named}-{namesakes[named]}.yaml").write_text(text, encoding="utf-8")
         # What --include-crds adds is the chart's crds/ folder, which update() writes as Flux applies it.
         plain_render = objects_of(text, out / "_helm")
         policy = mapping(mapping(release.get("spec")).get("upgrade")).get("crds")
@@ -430,7 +475,7 @@ def render(tree, paths, helm, out):
     (out / "rendered.txt").write_text("".join(f"{ns or '-'}/{name}\n" for ns, name in map(meta, releases)), encoding="utf-8")
     plain = [d for d in changed if d["kind"] != "HelmRelease"]
     return {"crds": crds, "clusterValues": any(mapping(r.get("spec")).get("valuesFrom") for r in releases),
-            "doubts": doubts(tree, releases, objects, unreadable, flux, plain),
+            "doubts": doubts(tree, releases, objects, unreadable, flux, plain).union(*(helm.reads(r, flux) for r in releases)),
             "generated": any([helm.generates(r, flux, out.parent / f"{out.name}-twice-{n}") for n, r in enumerate(releases)])}
 
 
