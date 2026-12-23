@@ -71,10 +71,11 @@ func TestPolicyInitFromCatalog(t *testing.T) {
 			if f.Factory != "aws-0" || len(f.MergePolicies) != 1 || f.MergePolicies[0].Name != cat || f.MergePolicies[0].Mode != config.ModeShadow {
 				t.Fatalf("parsed file = %+v", f)
 			}
-			for _, want := range []string{"would have held on 3 of 10 recent pull requests", "maku policy check --committed"} {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("missing %q in:\n%s", want, out.String())
-				}
+			if want := "would have held on 3 of 10 recent pull requests"; !strings.Contains(out.String(), want) {
+				t.Errorf("missing %q in:\n%s", want, out.String())
+			}
+			if strings.Contains(out.String(), "--committed") {
+				t.Errorf("init advises a flag that policy check does not have:\n%s", out.String())
 			}
 			if len(*calls) != 1 {
 				t.Fatalf("backtest calls = %d, want 1", len(*calls))
@@ -94,13 +95,12 @@ func TestPolicyInitCustomFilesAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	var res struct {
-		Repository  string               `json:"repository"`
-		Factory     string               `json:"factory"`
-		Binding     config.Binding       `json:"binding"`
-		YAML        string               `json:"yaml"`
-		Backtest    *policyview.Backtest `json:"backtest"`
-		Summary     string               `json:"summary"`
-		PrePushHook string               `json:"prePushHook"`
+		Repository string               `json:"repository"`
+		Factory    string               `json:"factory"`
+		Binding    config.Binding       `json:"binding"`
+		YAML       string               `json:"yaml"`
+		Backtest   *policyview.Backtest `json:"backtest"`
+		Summary    string               `json:"summary"`
 	}
 	if err := json.Unmarshal([]byte(out.String()), &res); err != nil {
 		t.Fatalf("json decode: %v\n%s", err, out.String())
@@ -117,8 +117,8 @@ func TestPolicyInitCustomFilesAndJSON(t *testing.T) {
 	if res.Summary != "would have held on 3 of 10 recent pull requests" {
 		t.Errorf("summary = %q", res.Summary)
 	}
-	if res.PrePushHook != "maku policy check --committed" {
-		t.Errorf("prePushHook = %q", res.PrePushHook)
+	if strings.Contains(out.String(), "--committed") {
+		t.Errorf("init advises a flag that policy check does not have:\n%s", out.String())
 	}
 	if res.Backtest == nil || res.Backtest.Counts.Matched != 3 || res.Backtest.Counts.Considered != 10 {
 		t.Errorf("backtest = %+v", res.Backtest)
@@ -140,9 +140,6 @@ func TestPolicyInitOfflineEmitsValidFile(t *testing.T) {
 	}
 	if len(f.MergePolicies) != 1 || f.MergePolicies[0].Name != "docs" || f.MergePolicies[0].Mode != config.ModeShadow {
 		t.Fatalf("parsed = %+v", f)
-	}
-	if !strings.Contains(out.String(), "maku policy check --committed") {
-		t.Errorf("missing pre-push hook line in:\n%s", out.String())
 	}
 }
 
