@@ -49,8 +49,9 @@ type recordNode struct {
 		} `graphql:"comments(last: 50)"`
 		Reviews struct {
 			Nodes []struct {
-				Author *actor
-				Commit *struct{ Oid githubv4.GitObjectID }
+				Author      *actor
+				Commit      *struct{ Oid githubv4.GitObjectID }
+				SubmittedAt *githubv4.DateTime
 			}
 		} `graphql:"reviews(last: 20, states: [APPROVED])"`
 	} `graphql:"... on PullRequest"`
@@ -126,9 +127,14 @@ func (g *GitHub) MergedRecords(ctx context.Context, filter string) ([]evidence.P
 			pr.Comments = append(pr.Comments, evidence.Comment{Author: evidence.Actor{Login: c.Author.login()}, CreatedAt: c.CreatedAt.Time, Body: c.Body})
 		}
 		for _, r := range p.Reviews.Nodes {
-			if r.Commit != nil {
-				pr.Approvals = append(pr.Approvals, evidence.Approval{Login: r.Author.login(), Commit: string(r.Commit.Oid)})
+			if r.Commit == nil {
+				continue
 			}
+			a := evidence.Approval{Login: r.Author.login(), Commit: string(r.Commit.Oid)}
+			if r.SubmittedAt != nil {
+				a.SubmittedAt = r.SubmittedAt.Time
+			}
+			pr.Approvals = append(pr.Approvals, a)
 		}
 		out = append(out, pr)
 	}

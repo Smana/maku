@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,15 +122,18 @@ func TestOutcomesAgreeWithTheTally(t *testing.T) {
 	}
 }
 
-// A merge the merger made on a maintainer's approval of that commit is the maintainer's agreement; an
-// approval of an earlier commit, a stranger's, or none is nobody's.
+// A merge the merger made on a maintainer's approval of that commit, given before the merge, is the
+// maintainer's agreement; an approval of an earlier commit or after the merge, a stranger's, or none
+// is nobody's.
 func TestAnApprovedMergeIsTheMaintainersAgreement(t *testing.T) {
 	cl := config.Class{Shadow: true, AllowedFiles: []string{`^docs/`}}
 	h := config.ShortHash(config.ResolvedHash(cl))
 	l := Logins{Factory: "ogenki-agent-factory[bot]", Merger: "ogenki-agent-merger[bot]", Maintainers: []string{"Smana"}}
+	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	before, after := at.Add(-time.Minute), at.Add(time.Minute)
 	merged := func(n int, as ...Approval) PR {
 		p := decisionPR(n, l.Merger, l.Factory, h, "shadow_would_arm", "")
-		p.Labels, p.Approvals = []Label{{Name: "factory/approved-merge"}}, as
+		p.Labels, p.Approvals, p.MergedAt = []Label{{Name: "factory/approved-merge"}}, as, at
 		return p
 	}
 	head := merged(1).HeadRefOid
@@ -137,9 +141,11 @@ func TestAnApprovedMergeIsTheMaintainersAgreement(t *testing.T) {
 		p             PR
 		agreed, alone int
 	}{
-		"approved at the merged head": {merged(1, Approval{Login: "smana", Commit: head}), 1, 0},
-		"approved before a push":      {merged(1, Approval{Login: "Smana", Commit: "0ld"}), 0, 1},
-		"approved by a stranger":      {merged(1, Approval{Login: "someone", Commit: head}), 0, 1},
+		"approved at the merged head": {merged(1, Approval{Login: "smana", Commit: head, SubmittedAt: before}), 1, 0},
+		"approved before a push":      {merged(1, Approval{Login: "Smana", Commit: "0ld", SubmittedAt: before}), 0, 1},
+		"approved after the merge":    {merged(1, Approval{Login: "Smana", Commit: head, SubmittedAt: after}), 0, 1},
+		"approval time not read":      {merged(1, Approval{Login: "Smana", Commit: head}), 0, 1},
+		"approved by a stranger":      {merged(1, Approval{Login: "someone", Commit: head, SubmittedAt: before}), 0, 1},
 		"no approval read":            {merged(1), 0, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -196,6 +202,125 @@ func TestTheOutcomeRateCountsOnlyWhatNobodyDecided(t *testing.T) {
 	}
 	if !slices.Equal(silent, []int{6, 10}) || got.Silent[0].MergeCommitOid != "c6" {
 		t.Fatalf("silent %+v: want 6 and 10, whoever merged, never an inconclusive or immature one", got.Silent)
+	}
+}
+
+// A merger's merge a maintainer approved before it happened was decided by someone, labelled or
+// not: it is not unattended, and without the label it is no agreement either.
+func TestAnApprovalBeforeTheMergeIsNotUnattended(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}}
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	at := now.Add(-10 * 24 * time.Hour)
+	for name, c := range map[string]struct {
+		a     Approval
+		alone int
+	}{
+		"on the merged commit, before": {Approval{Login: "smana", Commit: "a1", SubmittedAt: at.Add(-time.Minute)}, 0},
+		"after the merge":              {Approval{Login: "Smana", Commit: "a1", SubmittedAt: at.Add(time.Minute)}, 1},
+		"on an earlier commit":         {Approval{Login: "Smana", Commit: "0ld", SubmittedAt: at.Add(-time.Minute)}, 1},
+		"by a stranger":                {Approval{Login: "someone", Commit: "a1", SubmittedAt: at.Add(-time.Minute)}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "m[bot]"}, MergedAt: at, Approvals: []Approval{c.a},
+				Comments: []Comment{{Author: Actor{Login: "f[bot]"}, Body: "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->"}}}
+			if got := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour); got.Unattended.Quiet != c.alone {
+				t.Fatalf("unattended %+v, want quiet %d", got.Unattended, c.alone)
+			}
+			if got := approvedMerge(p, l); got {
+				t.Fatal("no factory/approved-merge label: no agreement")
+			}
+		})
+	}
+}
+
+// recordLine is one decision record line, as the factory's comments carry it.
+func recordLine(head, class, decision string) string {
+	return "<!-- agent-factory-decision head=" + head + " class=" + class + " decision=" + decision +
+		" files=1/3 lines=2/40 shape=ok holdout=n/a oracle=n/a age=n/a evidence=ok paused=false capped=false reviewer=glm-5.3 -->"
+}
+
+func factoryComment(minute int, body string) Comment {
+	return Comment{Author: Actor{Login: "f[bot]"}, CreatedAt: time.Date(2026, 11, 1, 0, minute, 0, 0, time.UTC), Body: body}
+}
+
+// approvedByMaintainer is a merge of head a1 the merger made on Smana's approval of it.
+func approvedByMaintainer(n int, comments ...Comment) PR {
+	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	return PR{Number: n, HeadRefOid: "a1", MergedBy: &Actor{Login: "m[bot]"}, MergedAt: at, Comments: comments,
+		Labels:    []Label{{Name: "factory/approved-merge"}},
+		Approvals: []Approval{{Login: "Smana", Commit: "a1", SubmittedAt: at.Add(-time.Minute)}}}
+}
+
+// The record of the merge a maintainer approved is not the gate's judgement: it hides neither the
+// would-merge before it nor a refusal.
+func TestAnApprovedMergesOwnRecordHidesNoJudgement(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}}
+	approved := factoryComment(2, recordLine("a1", "docs", "arm:maintainer_approved"))
+	held := approvedByMaintainer(1, factoryComment(1, recordLine("a1", "docs", "shadow:shadow_would_arm")), approved)
+	if got := Shadow([]PR{held}, nil, "docs", repo, l); got.MergedUnchanged != 1 || got.AutoMerged != 0 {
+		t.Fatalf("would-merge then approved: %+v, want 1 agreement", got)
+	}
+	refused := approvedByMaintainer(2, factoryComment(1, recordLine("a1", "docs", "human:patch_too_large")), approved)
+	if got := Shadow([]PR{refused}, nil, "docs", repo, l); got.MergedUnchanged != 0 || got.Refused != 1 || got.RefusedMergedUnchanged != 0 {
+		t.Fatalf("refused then approved: %+v, want refused=1 and no agreement", got)
+	}
+}
+
+// The gate would have merged the commit Renovate merged, whichever way it said so: the older
+// would-arm comment with no record, or a live policy's arm:armed record.
+func TestTheGatesEarlierWaysOfSayingReadyCount(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Bots: []string{"renovate[bot]"}}
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	older := func(head string) string {
+		return "Agent factory: would auto-merge: `deps-patch`, checks green. <!-- agent-factory scope=x event=would-arm-0 head=" + head + " -->"
+	}
+	for name, c := range map[string]struct {
+		body  string
+		ready bool
+	}{
+		"the older would-arm marker":      {older("a1"), true},
+		"an older marker at another head": {older("b1"), false},
+		"a live policy armed":             {recordLine("a1", "deps-patch", "arm:armed"), true},
+		"armed at another head":           {recordLine("b1", "deps-patch", "arm:armed"), false},
+		"a refusal":                       {recordLine("a1", "deps-patch", "human:patch_too_large"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := PR{Number: 1, HeadRefOid: "a1", MergedBy: &Actor{Login: "renovate[bot]"}, MergedAt: now.Add(-10 * 24 * time.Hour),
+				Comments: []Comment{factoryComment(1, c.body)}}
+			got := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour)
+			if (got.Unattended.Waiting == 1) != c.ready || (len(got.Silent) == 1) != c.ready {
+				t.Fatalf("unattended %+v, silent %+v, want ready=%t", got.Unattended, got.Silent, c.ready)
+			}
+		})
+	}
+}
+
+// Agreement is what a person decided and outcome what nobody did: one merge is never in both.
+func TestNoMergeIsInBothRates(t *testing.T) {
+	l := Logins{Factory: "f[bot]", Merger: "m[bot]", Maintainers: []string{"Smana"}, Bots: []string{"renovate[bot]"}}
+	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	would := factoryComment(1, recordLine("a1", "docs", "shadow:shadow_would_arm"))
+	healthy := factoryComment(3, "<!-- agent-factory scope=x event=monitor-1 verdict=healthy -->")
+	merge := func(n int, by string) PR {
+		return PR{Number: n, HeadRefOid: "a1", MergedBy: &Actor{Login: by}, MergedAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC),
+			Comments: []Comment{would, healthy}}
+	}
+	unlabelled := approvedByMaintainer(4, would, healthy)
+	unlabelled.Labels = nil
+	prs := []PR{merge(1, "Smana"), merge(2, "m[bot]"), approvedByMaintainer(3, would, healthy), unlabelled, merge(5, "renovate[bot]")}
+	var agreed, alone []int
+	for _, p := range prs {
+		sh := Shadow([]PR{p}, nil, "docs", repo, l)
+		out := Outcomes([]PR{p}, nil, nil, repo, l, now, 168*time.Hour)
+		if sh.MergedUnchanged+sh.Changed+sh.Reverted > 0 {
+			agreed = append(agreed, p.Number)
+		}
+		if out.Unattended.Quiet+out.Unattended.Bad+out.Unattended.Waiting > 0 {
+			alone = append(alone, p.Number)
+		}
+	}
+	if !slices.Equal(agreed, []int{1, 3}) || !slices.Equal(alone, []int{2, 5}) {
+		t.Fatalf("agreement %v, unattended %v: want [1 3] and [2 5]", agreed, alone)
 	}
 }
 
@@ -515,6 +640,25 @@ func TestShadowAgreesWithTheTallyOnTwoPoliciesInOneComment(t *testing.T) {
 	for _, class := range []string{"docs-links", "docs"} {
 		if got := Shadow(prs, nil, class, repo, l); got.MergedUnchanged != 1 || len(got.Judged) != 1 {
 			t.Fatalf("%s: %+v, want one clean decision and no approval wait", class, got)
+		}
+	}
+}
+
+// The broker decodes a factory's report and writes it out again. A factory too old to measure the two
+// rates sends neither, and neither may appear as a measured 0 of 0.
+func TestAnOlderFactorysReportGainsNoRates(t *testing.T) {
+	old := `{"repository":"o/r","classes":[{"name":"docs","evidence":{"clean":3,"bound":0.5}}]}`
+	var rep Report
+	if err := json.Unmarshal([]byte(old), &rep); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"agreement"`, `"outcome"`} {
+		if strings.Contains(string(out), key) {
+			t.Errorf("%s was not sent and is written out: %s", key, out)
 		}
 	}
 }

@@ -157,14 +157,16 @@ if [ -n "$outcomes" ]; then
 fi
 
 prs=$("$gh" pr list -R "$repo" --state merged --author "$author" --limit "$limit" \
-  --json number,headRefOid,mergedBy,labels,reviews,comments)
+  --json number,headRefOid,mergedAt,mergedBy,labels,reviews,comments)
 prs=$(full_logins <<<"$prs")
 
 jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg merger "$merger" \
   --arg replay "$replay" --arg strictness "$strictness" --argjson reverts "$(reverts_of)" "$revert_defs"'
   # The decision record (AM8) of --class, or null. Unread counts are "-". A comment holds one
   # marker line per policy (MR1): the decision'"'"'s, then each shadow policy that held.
-  def records: [capture("agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")];
+  # The record of a merge a maintainer approved is their decision, not the gate'"'"'s: it is left out.
+  def records: [capture("agent-factory-decision head=(?<head>[^ ]+) class=(?<class>[^ ]+) decision=(?<v>[a-z_]+):(?<r>[a-z_]+) files=(?<f>[0-9]+|-)/(?<fm>[0-9]+) lines=(?<l>[0-9]+|-)/(?<lm>[0-9]+) [^>]*?reviewer=(?<m>[^ ]+) -->"; "g")
+    | select(.v != "arm" or .r != "maintainer_approved")];
   def record: [records[] | select(.class == $class)] | first;
   # A would-merge of --class: a would-arm comment naming it, or its shadow line beside another
   # policy'"'"'s decision (MR1).
@@ -172,12 +174,13 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
     or ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | length > 0);
   def judgedhead: ([capture("event=would-arm-[0-9]+ head=(?<h>[0-9a-f]+)")] | first | .h)
     // ([records[] | select(.class == $class and .v == "shadow" and .r == "shadow_would_arm")] | first | .head);
-  # The merger made this merge alone: not on an approval of the very commit merged, which is the
-  # approver'"'"'s decision (evidence.approvedMerge).
-  def alone: .headRefOid as $h
+  # The merger made this merge alone: not on an approval of the very commit merged, given before the
+  # merge, which is the approver'"'"'s decision (evidence.approvedMerge).
+  def alone: .headRefOid as $h | (.mergedAt // "") as $at
     | ((.mergedBy.login // "") | login) == $merger
       and ((any(.labels[]?; .name == "factory/approved-merge")
-        and any(.reviews[]?; .state == "APPROVED" and .commit.oid == $h and (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")))) | not);
+        and any(.reviews[]?; .state == "APPROVED" and .commit.oid == $h and (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))
+          and (.submittedAt // "") != "" and .submittedAt <= $at)) | not);
   # The class rows whose refusal --strictness counts.
   ["patch_too_large", "file_not_allowed", "file_protected", "file_added_or_deleted", "class_mismatch",
    "holdout_red", "oracle_finding_open", "oracle_unrequested", "release_age_red"] as $rows
@@ -204,7 +207,7 @@ jq -r --arg class "$class" --arg repo "$repo" --arg factory "$factory" --arg mer
                   (if ($dc.body | records | first | .class) == $class then
                      [$dc.body | capture("event=human-(?<r>[a-z_]+)-[0-9]+")] | first else null end) as $ho
                   | $d + (if $ho != null then {v: "human", r: $ho.r} else {} end)
-                       + {unchanged: ($pr.headRefOid == $d.head and ($pr | alone | not))}
+                       + {unchanged: ($pr.headRefOid == $d.head and ((($pr.mergedBy.login // "") | login) != $merger))}
                 end
             end) } ]
   | [ .[] | select(.judged != null) | {n} + .judged ] as $j
