@@ -106,16 +106,19 @@ Everything else refuses: any other field, any object added or removed, any sourc
 
 **Unseen** means the version of a source moved and the render does not show what is behind it: a `GitRepository`, or an `OCIRepository` or `HelmRepository` that no rendered `HelmRelease` uses. Guessing "nothing changed" there would be the exact mistake this proof exists to prevent.
 
-**Amendment, 2026-12-23: the proof lists what it cannot see.** What the example cannot compare or render is listed, as a change or in `unseen`, so that the gate refuses it.
+**Amendment, 2026-12-23: the proof lists what it cannot see.** A change the example cannot compare, or a change of a release it does not render, is listed, as a change or in `unseen`, so that the gate refuses it.
 
 - A file that is not YAML by its name, a YAML document without `kind` and a symbolic link (by its target) are compared whole, and listed as `file/File/-/<path>`: the path only, never the content.
 - A changed file the render does not hold, such as one outside the rendered directories, is unseen.
-- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen. That includes one whose deployed values are not the ones in its file: its spec or its repository's URL holds `${`, a Kustomize or Flux patch under the rendered directories can reach it, or a namesake that is not understood may be the same release.
+- A `HelmRelease` the render does not fully understand is not rendered, and any change of its spec is unseen. That includes one whose deployed values may not be the ones in its file: it is encrypted with SOPS, its spec or its repository's URL holds `${`, something in a Kustomize or Flux Kustomization under the rendered directories may change it, or a namesake that is not understood may be the same release.
+- For a Kustomization, this is an allow-list compared without regard to case: the keys known to leave a spec alone, and patches whose target or body names something else. Every other key, `images` and `postBuild` among them, leaves every release out. `images` is not harmless: Kustomize rewrites every `containers[]` of a spec, chart values included.
+- A mapping with one key twice fails the job.
 
 **Not seen, and not refused:**
 
+- Objects a chart creates only at install: the chart is rendered as an upgrade, which is what Flux does with a version update.
 - Objects a chart creates only for an API missing from the `API_VERSIONS` setting, or for another Kubernetes version than helm's own, or from what its `lookup` finds in the cluster.
-- Patches and substitutions declared outside the rendered directories.
+- Patches and substitutions declared outside the rendered directories, such as in a Flux `Kustomization` elsewhere in the repository.
 
 **Sensitive kinds** ([CS5](2026-11-26-merge-policy-correctness-signals-design.md), approved, not built) says that any change to a `ClusterRole` refuses. Under `versions`, a changed version label on a `ClusterRole` passes and any other change to it refuses. When CS5 is built, its rule on rendered output applies to what `versions` does not allow, or it would refuse almost every chart update for a label.
 
@@ -166,7 +169,7 @@ One difference matters: that comment job is **best effort** and passes when a re
 | A chart generates random values at each render (certificates, checksums, dates) | A chart whose inputs did not change is rendered **once**, for both sides, so its random values cannot differ. Found while prototyping: without this, every update of cloud-native-ref would refuse, because of certificates in charts the update does not touch. An update **of** such a chart always waits for a person |
 | A `caBundle`, a `checksum/` annotation or a render timestamp (amended 2026-12-23) | Blanked only where it is generated: the bundle of a webhook configuration, an `APIService` or a CRD's conversion webhook; the annotation under `metadata.annotations`; the timestamp in `metadata.name`. The same text anywhere else is a change |
 | Something the example cannot compare (amended 2026-12-23) | Listed, as above, and the job stays green |
-| A `.yaml` file that is not YAML, or malformed metadata | The job is red: `proof_red` |
+| A `.yaml` file that is not YAML or has a key twice (amended 2026-12-23), or malformed metadata | The job is red: `proof_red` |
 | The chart cannot be fetched | The job is red: `proof_red` |
 | The pull request is updated after the proof ran | The proof names another commit: `proof_unreadable` until the new run reports |
 | The job is re-run | The newest unexpired artifact of the run counts, as for the detector |
