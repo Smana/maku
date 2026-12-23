@@ -461,10 +461,11 @@ describe("a class card", () => {
 
     const p = page();
     p.report.classes[0] = { ...p.report.classes[0], proposal: { path: "f.yaml", line: 3, file: "", editURL: "" },
-      evidence: ev({ clean: 7, blockers: ["below_minimum"] }) };
+      evidence: ev({ clean: 2, minimum: 5, blockers: ["below_minimum"] }) };
     const card = classCard(p.report.classes[0], ctx(p));
     [...card.querySelectorAll("button")].find((b) => b.textContent === "Ask an operator for an exception")!.click();
-    expect(card.querySelector<HTMLInputElement>('input[name="minimum"]')).not.toBeNull();
+    // Below the policy's own minimum, not the repository's 20: the broker refuses 5 and above.
+    expect(card.querySelector<HTMLInputElement>('input[name="minimum"]')?.max).toBe("4");
     expect(card.querySelector<HTMLTextAreaElement>('textarea[name="justification"]')).not.toBeNull();
 
     let resolvePromote!: (r: Response) => void;

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -116,7 +117,7 @@ func toLive(raw []byte, mode *yaml.Node) ([]byte, error) {
 	}
 	lines := bytes.SplitAfter(raw, []byte("\n"))
 	l := lines[mode.Line-1]
-	col := mode.Column - 1
+	col := offset(l, mode)
 	token := []byte("shadow")
 	if mode.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		col++ // the scalar's column is its opening quote's
@@ -126,6 +127,16 @@ func toLive(raw []byte, mode *yaml.Node) ([]byte, error) {
 	}
 	lines[mode.Line-1] = slices.Concat(l[:col], []byte("live"), l[col+len(token):])
 	return bytes.Join(lines, nil), nil
+}
+
+// offset is where n starts in its line l, in bytes: YAML counts a column in characters.
+func offset(l []byte, n *yaml.Node) int {
+	at := 0
+	for range n.Column - 1 {
+		_, size := utf8.DecodeRune(l[at:])
+		at += size
+	}
+	return at
 }
 
 // modeOf is class's binding mode in f, and whether f binds it.
@@ -196,7 +207,7 @@ func ProposeLift(file []byte, class, demotedHash string) (out []byte, line int, 
 	l := lines[mode.Line-1]
 	text := bytes.TrimRight(l, "\r\n")
 	eol := l[len(text):]
-	end := mode.Column - 1 + len("live")
+	end := offset(l, mode) + len("live")
 	if mode.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		end += 2 // the scalar's column is its opening quote's
 	}

@@ -86,6 +86,21 @@ func TestProposeEditsABindingsMode(t *testing.T) {
 	}
 }
 
+// YAML counts a column in characters, a file is edited in bytes: accents and emoji before the mode
+// move neither edit. One policy written so once failed its whole repository's report.
+func TestProposeAfterNonASCII(t *testing.T) {
+	const shadow = "factory: aws-0\nmergePolicies:\n  - {name: docs-links, holdoutChecks: ['Vérifier les liens 🔗'], mode: shadow}\n"
+	live := strings.Replace(shadow, "mode: shadow", "mode: live", 1)
+	got, line, err := Propose([]byte(shadow), "docs-links")
+	if err != nil || string(got) != live || line != 3 {
+		t.Fatalf("raise: line %d %v:\n%s", line, err, got)
+	}
+	got, _, err = ProposeLift([]byte(live), "docs-links", "0123456789abcdef")
+	if want := strings.TrimSuffix(live, "\n") + "  # maku: live over relaxation 0123456789ab\n"; err != nil || string(got) != want {
+		t.Fatalf("lift: %v:\n%s", err, got)
+	}
+}
+
 // RP7: a lift changes only the trailing comment of the class's mode: live line, to the maku
 // annotation; anything that would change more is refused.
 func TestProposeLift(t *testing.T) {
