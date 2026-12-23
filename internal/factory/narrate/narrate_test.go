@@ -942,7 +942,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"MonitorVerdict":           {MonitorVerdict(tk, 12, "healthy", []string{"main CI: green"}, false, false), ClassChanged},
 		"FollowUpFound":            {FollowUpFound(tk, 12, 14, false), ClassChanged},
 		"Ended":                    {Ended(tk, v1alpha1.PhaseDone, "merged"), ClassDone},
-		"EndedFor":                 {EndedFor(tk, v1alpha1.PhaseDone, "merged", ""), ClassDone},
+		"EndedFor":                 {EndedFor(tk, v1alpha1.PhaseDone, "merged", "", false), ClassDone},
 		"MergedUnverified":         {MergedUnverified(tk, now.Add(time.Hour)), ClassDone},
 		"StopIgnored":              {StopIgnored(7, "unauthorised_labeller", now), ClassChanged},
 		"Refused":                  {Refused(7, "edited_after_label", now), ClassChanged},
@@ -1155,25 +1155,24 @@ func TestSkillReferencesIsKeyedByTheHead(t *testing.T) {
 
 func TestBudgetAdviceNeverOffersADeeperRetryThatCannotRun(t *testing.T) {
 	for name, c := range map[string]struct {
-		profile *v1alpha1.ProfileStatus
-		want    string
-		absent  string
+		deeper bool
+		want   string
+		absent string
 	}{
 		"no step-up offered": {
-			profile: &v1alpha1.ProfileStatus{Name: "careful", StepUp: nil},
-			want:    "split the issue",
-			absent:  "retry deeper",
+			want:   "split the issue",
+			absent: "retry deeper",
 		},
 		"step-up offered": {
-			profile: &v1alpha1.ProfileStatus{Name: "standard", StepUp: &v1alpha1.StepUpStatus{Mode: "offered", To: "careful"}},
-			want:    "retry deeper",
-			absent:  "split the issue",
+			deeper: true,
+			want:   "retry deeper",
+			absent: "split the issue",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{Profile: c.profile}}
+			tk := &v1alpha1.Task{}
 			tk.Name = "3buqdlot"
-			e := EndedFor(tk, v1alpha1.PhaseEscalated, "budget-task", "")
+			e := EndedFor(tk, v1alpha1.PhaseEscalated, "budget-task", "", c.deeper)
 			if !strings.Contains(e.Body, c.want) {
 				t.Errorf("body lacks %q:\n%s", c.want, e.Body)
 			}

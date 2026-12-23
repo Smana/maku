@@ -21,7 +21,7 @@ func TestEndedFor_NamesTheCapThatFired(t *testing.T) {
 		"the principal's cap": {"system:slack-intake", "the principal its next run is charged to", "the person"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := EndedFor(tk, v1alpha1.PhaseEscalated, "budget-person", c.payer).Body
+			b := EndedFor(tk, v1alpha1.PhaseEscalated, "budget-person", c.payer, false).Body
 			if !strings.Contains(b, c.want) || strings.Contains(b, c.not) || !strings.Contains(b, "`"+c.payer+"`; it resets at 00:00 UTC") {
 				t.Fatal(b)
 			}

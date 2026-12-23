@@ -1112,16 +1112,9 @@ func planMissingCause(t *v1alpha1.Task) string {
 	return "the planning agent finished without handing off a plan"
 }
 
-// deeperOffered: the task's workflow offers a deeper one and the task has not stepped up yet, so
-// /factory retry deeper would run (D20.4); on the top of its ladder it is a silent no-op.
-func deeperOffered(t *v1alpha1.Task) bool {
-	p := t.Status.Profile
-	return p != nil && p.Source != "escalation" && p.StepUp != nil && p.StepUp.To != "" && p.StepUp.To != p.Name
-}
-
 // capHeldHint is Escalated's hint at the task cap (F-4), where a plain retry is refused.
-const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it is refused: comment `/factory retry deeper` when a deeper " +
-	"workflow is offered (a maintainer only), or raise the cap on a new task. Without either, it stops when its escalation expires."
+const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it is refused: comment `/factory retry deeper` to run the " +
+	"deeper workflow offered (a maintainer only), or raise the cap on a new task. Without either, it stops when its escalation expires."
 
 // capHeldSplitHint is capHeldHint where no deeper workflow is offered.
 const capHeldSplitHint = "A plain `/factory retry` would stop at the same cap, so it is refused: split the issue into smaller ones, " +
@@ -1142,13 +1135,14 @@ func budgetStops(t *v1alpha1.Task) int {
 // and the run count, so a task that ends, is retried and ends again narrates both. An Escalated
 // ending mentions the maintainers given: §6.3 puts a named human on every escalation.
 func Ended(t *v1alpha1.Task, phase, reason string, maintainers ...string) Event {
-	return EndedFor(t, phase, reason, t.Payer(), maintainers...)
+	return EndedFor(t, phase, reason, t.Payer(), false, maintainers...)
 }
 
 // EndedFor is Ended naming payer as the key whose day a budget-person ending spent: the ledger's
 // over key, which for a linked human's chat task is the human or its chat principal (chat v5 §2.4),
-// where t.Payer() would name the principal either way. An empty payer is t.Payer().
-func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...string) Event {
+// where t.Payer() would name the principal either way. An empty payer is t.Payer(). deeper: a step is offered, and /factory retry deeper
+// would take it (D20.4).
+func EndedFor(t *v1alpha1.Task, phase, reason, payer string, deeper bool, maintainers ...string) Event {
 	if payer == "" {
 		payer = t.Payer()
 	}
@@ -1180,7 +1174,7 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 	if h := hints()[phase]; h != "" && reason != "budget-family" {
 		if phase == v1alpha1.PhaseEscalated && reason == "budget-task" {
 			h = capHeldSplitHint // F-4: a plain retry would stop at the same cap, and is refused
-			if deeperOffered(t) {
+			if deeper {
 				h = capHeldHint
 			}
 		}

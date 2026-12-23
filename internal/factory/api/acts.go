@@ -593,7 +593,7 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 					reply(w, http.StatusOK, ActResult{Result: ActNotEscalated})
 					return
 				}
-				target, ceiling, failCode := planDeeperRetry(cfg, t)
+				target, ceiling, failCode := s.planDeeperRetry(cfg, t)
 				if failCode != "" {
 					reply(w, http.StatusOK, ActResult{Result: failCode})
 					return
@@ -643,33 +643,16 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 	}
 }
 
-func planDeeperRetry(cfg *config.Config, t *factoryv1.Task) (target string, ceiling int64, fail string) {
-	p := t.Status.Profile
-	if p == nil || p.Source == "escalation" ||
-		(p.StepUp != nil && (p.StepUp.Mode == "auto" || p.StepUp.Mode == "manual")) ||
-		strings.HasSuffix(t.Annotations[factoryv1.AnnotationRetry], ":deeper") {
+// planDeeperRetry is s.DeeperRetry's answer as this route's: one deeper retry already asked for is the task's one step.
+func (s *Server) planDeeperRetry(cfg *config.Config, t *factoryv1.Task) (target string, ceiling int64, fail string) {
+	if s.DeeperRetry == nil || strings.HasSuffix(t.Annotations[factoryv1.AnnotationRetry], ":deeper") {
 		return "", 0, ActNoDeeperWorkflow
 	}
-	target = cfg.StepUpFor(p.Name, "stalled")
-	if target == "" && p.StepUp != nil && p.StepUp.Mode == "offered" {
-		target = p.StepUp.To
-	}
-	if target == "" || target == p.Name {
+	target, ceiling, taken := s.DeeperRetry(cfg, t)
+	switch {
+	case target == "":
 		return "", 0, ActNoDeeperWorkflow
-	}
-	if _, ok := cfg.Workflow(target); !ok {
-		return "", 0, ActNoDeeperWorkflow
-	}
-	tier := cfg.TaskTier(cfg.RepositoryFor(t.Spec.Repository), target, t.Spec.Budget.Tier)
-	if usd := cfg.Tiers[tier].TaskUSD; usd > 0 {
-		ceiling = int64(usd * 1e6)
-	} else {
-		ceiling = t.Spec.Budget.TaskMicroUSD
-	}
-	if t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD {
-		return "", 0, ActDeeperOverCap
-	}
-	if runUSD := cfg.Tiers[tier].RunUSD; runUSD > 0 && ceiling > 0 && t.Status.Usage.CostMicroUSD+int64(runUSD*1e6) > ceiling {
+	case !taken:
 		return "", 0, ActDeeperOverCap
 	}
 	return target, ceiling, ""

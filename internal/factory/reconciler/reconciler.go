@@ -1032,7 +1032,7 @@ func (r *Reconciler) endFor(ctx context.Context, cfg *config.Config, t *v1alpha1
 			return err
 		}
 	}
-	r.finish(ctx, cfg, t, phase, reason, narrate.EndedFor(t, phase, reason, payer, r.repo(cfg, t).Maintainers...))
+	r.finish(ctx, cfg, t, phase, reason, narrate.EndedFor(t, phase, reason, payer, deeperOffered(cfg, t), r.repo(cfg, t).Maintainers...))
 	if ref := t.Status.PullRequest; phase == v1alpha1.PhaseEscalated && ref != nil && ref.MergedAt == nil &&
 		r.approvalReturns(cfg, t, reason) && reason != ReasonSplitProposed && reason != ReasonNeedsAuthor {
 		narrateOn(t, ref.Number, narrate.EscalatedApprovalReturns(t))
@@ -1355,7 +1355,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 		name = profile.Name
 		w, _ = cfg.Workflow(name)
 	}
-	r.profileSpec(cfg, t, name, w)
+	profileSpec(cfg, t, name, w)
 	if _, err := r.applyClassRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
 		return err
 	}
@@ -1414,7 +1414,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 // loop, search and scope of its row (RowFor: its loop, else its own name's, else default's), and its
 // tier only when above t's, through the same ceiling as triage so a sponsored task's cap holds. An
 // empty name is default's row. A skill request keeps its own shape (skillRequestShape).
-func (r *Reconciler) profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.HarnessProfile) {
+func profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.HarnessProfile) {
 	if !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		if tmpl := cfg.TemplateForProfile(name, p); tmpl != "" {
 			t.Spec.Template = tmpl
@@ -1438,7 +1438,7 @@ func (r *Reconciler) profileSpec(cfg *config.Config, t *v1alpha1.Task, name stri
 	}
 	t.Spec.ScopeMode = string(mode)
 	skillRequestShape(t)
-	rc := r.repo(cfg, t)
+	rc := cfg.RepositoryFor(t.Spec.Repository)
 	tier := p.EffectiveTier()
 	if rc != nil && rc.Workflow.Budget != "" {
 		// WR12: a repository may lower its workflow's budget; never raise it.

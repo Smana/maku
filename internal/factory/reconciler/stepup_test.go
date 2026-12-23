@@ -81,7 +81,7 @@ func stepRig(t *testing.T, cf *config.Config, edit func(*v1alpha1.Task)) (*rig, 
 	tk.Status = st
 	wfName := tk.Status.Profile.Name
 	p, _ := cf.Workflow(wfName)
-	g.r.profileSpec(g.r.Cfg.Current(), tk, wfName, p)
+	profileSpec(g.r.Cfg.Current(), tk, wfName, p)
 	tk.Spec.ScopeMode = string(config.ScopeOff)
 	tk.Spec.Budget.Tier = "standard"
 	if err := g.c.Update(t.Context(), tk); err != nil {
@@ -247,7 +247,7 @@ func TestAListFormTargetIsCostedAtItsBudgetTier(t *testing.T) {
 		tk.Status.Profile.Name = "standard"
 		tk.Spec.MaxMicroUSD = confirmed
 	})
-	if got := targetCeilingMicroUSD(cf, &cf.Repositories[0], tk, "careful"); got != int64(cf.Tiers["frontier"].TaskUSD*1e6) {
+	if got := deeperUnder(cf, tk, "careful").CeilingMicroUSD; got != int64(cf.Tiers["frontier"].TaskUSD*1e6) {
 		t.Fatalf("careful's ceiling %d, want the frontier tier's", got)
 	}
 	got := g.fail(t, tk, "stalled")
@@ -941,6 +941,88 @@ func TestTheCapQuotedIsTheTasksOwn(t *testing.T) {
 	tk = g.fail(t, tk, "stalled")
 	if said := outbox(tk); !strings.Contains(said, "this repository's cap of $1.00 for a task leaves $0.10, less than one run") {
 		t.Fatalf("it says:\n%s", said)
+	}
+}
+
+// Every path of a step quotes the budget the task is held to, not a tier's price raised since.
+func TestAStepQuotesTheTasksOwnBudget(t *testing.T) {
+	for how, step := range map[string]func(*testing.T, *rig, *v1alpha1.Task) *v1alpha1.Task{
+		"automatic": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task { return g.fail(t, tk, "stalled") },
+		"asked for": func(t *testing.T, g *rig, tk *v1alpha1.Task) *v1alpha1.Task {
+			tk.Status.Phase, tk.Status.Reason = v1alpha1.PhaseEscalated, "stalled"
+			if err := g.r.stepUpBy(t.Context(), g.r.Cfg.Current(), tk, "smana", 77); err != nil {
+				t.Fatal(err)
+			}
+			return tk
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			g, tk := cappedRig(t, 100_000)
+			light := g.r.Cfg.Current().Tiers["light"]
+			light.TaskUSD = 2
+			g.r.Cfg.Current().Tiers["light"] = light
+			if f := g.r.factsFor(g.r.Cfg.Current(), tk); f.Profile.StepUpCeilingMicroUSD != 1_000_000 {
+				t.Errorf("the card says a step-up costs %d", f.Profile.StepUpCeilingMicroUSD)
+			}
+			tk = step(t, g, tk)
+			s := tk.Status.Profile.StepUp
+			if s == nil || s.CeilingMicroUSD != tk.Spec.Budget.TaskMicroUSD || !strings.Contains(outbox(tk), "New ceiling: $1.00") {
+				t.Fatalf("step %+v, budget %+v:\n%s", s, tk.Spec.Budget, outbox(tk))
+			}
+		})
+	}
+}
+
+// Every text and the room's facts name /factory retry deeper exactly when the command would be taken.
+func TestTheDeeperRetryIsNamedOnlyWhenItWouldBeTaken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		confirmed int64
+		taken     bool
+	}{
+		"over the confirmed cost":   {5_100_000, false},
+		"within the confirmed cost": {20_000_000, true},
+		"no confirmed cost":         {0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cf := ladderCfg()
+			cf.Repositories[0].Workflow.StepUp = "ask"
+			g, tk := stepRig(t, cf, func(tk *v1alpha1.Task) {
+				tk.Status.Profile.Name = config.WorkflowStandard
+				tk.Spec.MaxMicroUSD = tc.confirmed
+			})
+			tk = g.fail(t, tk, "budget-task")
+			wantEscalated(t, tk, "budget-task")
+			said := outbox(tk)
+			if got := strings.Contains(said, "/factory retry deeper"); got != tc.taken {
+				t.Errorf("the command is named: %v, want %v:\n%s", got, tc.taken, said)
+			}
+			if got := g.r.factsFor(cf, tk).Profile.StepUp != nil; got != tc.taken {
+				t.Errorf("the facts offer the step: %v, want %v", got, tc.taken)
+			}
+			if err := g.r.stepUpBy(t.Context(), cf, tk, "smana", 77); err != nil {
+				t.Fatal(err)
+			}
+			if got := tk.Status.Profile.Source == "escalation"; got != tc.taken {
+				t.Errorf("the command is taken: %v, want %v", got, tc.taken)
+			}
+		})
+	}
+}
+
+// An offer names one workflow: the command runs that one, not another failure's.
+func TestTheDeeperRetryRunsTheWorkflowOffered(t *testing.T) {
+	cf := stepCfg()
+	cf.Repositories[0].Workflow.StepUp = "ask"
+	g, tk := stepRig(t, cf, nil)
+	tk = g.fail(t, tk, "not_met")
+	if s := tk.Status.Profile.StepUp; s == nil || s.To != "review-search" {
+		t.Fatalf("setup: offered %+v", s)
+	}
+	if err := g.r.stepUpBy(t.Context(), cf, tk, "smana", 77); err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status.Profile.Name != "review-search" {
+		t.Fatalf("it runs %s", tk.Status.Profile.Name)
 	}
 }
 

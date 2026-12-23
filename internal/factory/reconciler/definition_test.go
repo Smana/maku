@@ -304,7 +304,7 @@ func TestTheHardCodedOrderAndTheCompiledListAgreeOnThePresets(t *testing.T) {
 					},
 				},
 			}
-			r.profileSpec(cfg, tk, tc.workflow, p)
+			profileSpec(cfg, tk, tc.workflow, p)
 
 			// Simulate the hard-coded pre-I4 order: scoperDue -> testerDue -> implementer -> reviewer.
 			var hardCoded []string

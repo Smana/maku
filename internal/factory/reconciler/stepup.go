@@ -53,13 +53,57 @@ func alreadyStepped(p *v1alpha1.ProfileStatus) bool {
 	return p.StepUp != nil && (p.StepUp.Mode == "auto" || p.StepUp.Mode == "manual")
 }
 
-// targetCeilingMicroUSD is the task ceiling of stepping t up to workflow target on rc, ignoring any per-task
-// MaxMicroUSD cap so stepUp can compare the full target ceiling against the task's cap.
-func targetCeilingMicroUSD(cfg *config.Config, rc *config.Repository, t *v1alpha1.Task, target string) int64 {
-	if usd := cfg.Tiers[cfg.TaskTier(rc, target, t.Spec.Budget.Tier)].TaskUSD; usd > 0 {
-		return int64(usd * 1e6)
+// deeper is what running t under a deeper workflow comes to. The step up, the command, its API and every text read
+// it, so none quotes another ceiling or names a retry another refuses.
+type deeper struct {
+	// CeilingMicroUSD is the task budget t is held to there; past the confirmed cost, the one it would need.
+	CeilingMicroUSD int64
+	OverConfirmed   bool           // the workflow costs more than the cost confirmed for t
+	Fits            bool           // the step is taken: within the confirmed cost, with a run's budget left
+	trial           *v1alpha1.Task // t with the workflow's spec
+}
+
+// deeperUnder is t stepped to workflow target, which cfg defines.
+func deeperUnder(cfg *config.Config, t *v1alpha1.Task, target string) deeper {
+	v, _ := cfg.Workflow(target)
+	d := deeper{trial: t.DeepCopy()}
+	profileSpec(cfg, d.trial, target, v)
+	d.CeilingMicroUSD = d.trial.Spec.Budget.TaskMicroUSD
+	tier := cfg.TaskTier(cfg.RepositoryFor(t.Spec.Repository), target, t.Spec.Budget.Tier)
+	if full := int64(cfg.Tiers[tier].TaskUSD * 1e6); t.Spec.MaxMicroUSD > 0 && full > t.Spec.MaxMicroUSD {
+		d.CeilingMicroUSD, d.OverConfirmed = full, true
 	}
-	return t.Spec.Budget.TaskMicroUSD
+	d.Fits = !d.OverConfirmed && runFits(cfg, d.trial)
+	return d
+}
+
+// DeeperRetry is what /factory retry deeper does to t: the workflow it runs, "" when there is none to step to, the
+// task ceiling there, and whether the retry is taken rather than refused at a cap.
+func DeeperRetry(cfg *config.Config, t *v1alpha1.Task) (target string, ceilingMicroUSD int64, taken bool) {
+	p := t.Status.Profile
+	// One that owes a plan has no scope to settle its workflow: the one it was given steps.
+	if p == nil || (!p.Resolved && !planOwed(t)) || alreadyStepped(p) {
+		return "", 0, false
+	}
+	if p.StepUp != nil && p.StepUp.Mode == "offered" && cfg.IsWorkflow(p.StepUp.To) {
+		target = p.StepUp.To // the one every text names
+	} else {
+		target = cfg.StepUpFor(p.Name, "stalled")
+	}
+	if target == "" || target == p.Name || !cfg.IsWorkflow(target) {
+		return "", 0, false
+	}
+	d := deeperUnder(cfg, t, target)
+	return target, d.CeilingMicroUSD, d.Fits
+}
+
+// deeperOffered: a step is offered on t, and /factory retry deeper would take it.
+func deeperOffered(cfg *config.Config, t *v1alpha1.Task) bool {
+	if p := t.Status.Profile; p == nil || p.StepUp == nil || p.StepUp.Mode != "offered" {
+		return false
+	}
+	_, _, taken := DeeperRetry(cfg, t)
+	return taken
 }
 
 // stepUp runs t once more under the workflow its own workflow's stepUp (or legacy escalation) names
@@ -95,20 +139,17 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return false, nil
 	}
 	rc := r.repo(cfg, t)
-	ceiling := targetCeilingMicroUSD(cfg, rc, t, target)
-	trial := t.DeepCopy()
-	r.profileSpec(cfg, trial, target, v)
-	overConfirmed := t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD
-	if !overConfirmed && !runFits(cfg, trial) {
+	next := deeperUnder(cfg, t, target)
+	ceiling := next.CeilingMicroUSD
+	if !next.OverConfirmed && !next.Fits {
 		// No offer: /factory retry deeper would be refused. The task escalates, and says what stopped the step.
 		byRepository := cfg.TaskTier(rc, target, t.Spec.Budget.Tier) != cfg.TaskTier(nil, target, t.Spec.Budget.Tier)
-		capped := trial.Spec.Budget.TaskMicroUSD // the budget the task keeps, not the tier's price today
-		left := int64(-1)                        // held by its tokens, a run of it being unpriced
-		if usdCapped(trial) {
-			left = max(capped-chargedMicroUSD(t), 0)
+		left := int64(-1) // held by its tokens, a run of it being unpriced
+		if usdCapped(next.trial) {
+			left = max(ceiling-chargedMicroUSD(t), 0)
 		}
 		p.StepUp = nil // an offer made while a run still fitted
-		narrateLater(t, narrate.StepUpCapped(p.Name, target, reason, capped, left, byRepository))
+		narrateLater(t, narrate.StepUpCapped(p.Name, target, reason, ceiling, left, byRepository))
 		return false, nil
 	}
 
@@ -125,7 +166,7 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 		return false, nil
 	}
 	// A step exists from here on: every path that does not take it offers it, saying why.
-	if overConfirmed {
+	if next.OverConfirmed {
 		return offer("capped") // first: /factory retry deeper, which every other offer names, would be refused
 	}
 	if !stepUpRoleMatches(reason, current(t).Role) {
@@ -167,41 +208,18 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 // enforces the target ceiling and remaining budget (WR4).
 func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, by string, handledID int64) error {
 	p := t.Status.Profile
-	// One that owes a plan has no scope to settle its workflow: the one it was given steps.
-	if p == nil || (!p.Resolved && !planOwed(t)) || alreadyStepped(p) {
+	target, ceiling, taken := DeeperRetry(cfg, t)
+	if !taken {
 		if handledID != 0 {
 			markHandled(t, handledID)
+			if target != "" {
+				t.Status.NextTrigger = "" // no run is next (F-4)
+				narrateLater(t, narrate.TaskCapHolds(t, handledID))
+			}
 		}
 		return nil
 	}
-	target := cfg.StepUpFor(p.Name, "stalled")
-	if target == "" && p.StepUp != nil && p.StepUp.Mode == "offered" {
-		target = p.StepUp.To
-	}
-	if target == "" || target == p.Name {
-		if handledID != 0 {
-			markHandled(t, handledID)
-		}
-		return nil
-	}
-	v, ok := cfg.Workflow(target)
-	if !ok {
-		if handledID != 0 {
-			markHandled(t, handledID)
-		}
-		return nil
-	}
-	ceiling := targetCeilingMicroUSD(cfg, r.repo(cfg, t), t, target)
-	trial := t.DeepCopy()
-	r.profileSpec(cfg, trial, target, v)
-	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
-		if handledID != 0 {
-			markHandled(t, handledID)
-			t.Status.NextTrigger = "" // no run is next (F-4)
-			narrateLater(t, narrate.TaskCapHolds(t, handledID))
-		}
-		return nil
-	}
+	v, _ := cfg.Workflow(target)
 	wasOffered := p.StepUp != nil && p.StepUp.Mode == "offered"
 	su := &v1alpha1.StepUpStatus{
 		From:            p.Name,

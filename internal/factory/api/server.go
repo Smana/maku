@@ -98,9 +98,12 @@ type Server struct {
 	// RetryHeld is the reconciler's F-4 predicate (reconciler.RetryHeld): a plain retry it would
 	// refuse is refused here, as task_cap_holds, instead of acknowledged. Nil holds none.
 	RetryHeld func(*config.Config, *factoryv1.Task) bool
-	NewRunID  func() string
-	Now       func() time.Time
-	Metrics   *fmetrics.Set
+	// DeeperRetry is the reconciler's own answer to /factory retry deeper (reconciler.DeeperRetry): the workflow, ""
+	// when there is none, its ceiling, and whether the retry is taken. nil answers no_deeper_workflow.
+	DeeperRetry func(*config.Config, *factoryv1.Task) (target string, ceilingMicroUSD int64, taken bool)
+	NewRunID    func() string
+	Now         func() time.Time
+	Metrics     *fmetrics.Set
 	// Owned is v2 D7's fence: whether the repository's default branch names this factory. nil owns
 	// nothing.
 	Owned func(repository string) bool
