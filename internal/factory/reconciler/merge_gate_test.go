@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +176,61 @@ func TestShadowRecordedForEachHoldingPolicy(t *testing.T) {
 	latest := g.r.Decisions.Latest(tk.Spec.Repository)
 	if latest["docs-links"].Verdict != "arm" || latest["docs"].Verdict != "shadow" {
 		t.Fatalf("%+v", latest)
+	}
+}
+
+// An approval arms the merge before any policy decides, so most approved merges left no policy
+// record. Each shadow policy that holds is judged beside the approval, in the same reconcile, and the
+// merge is what it was: on a check still running, or a diff that cannot be read, it neither waits nor
+// changes.
+func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
+	md := []string{`^.+\.md$`}
+	for name, tc := range map[string]struct {
+		classes map[string]config.Class
+		diffErr error
+		want    []string // the shadow records beside the approval's
+	}{
+		"two hold": {classes: map[string]config.Class{
+			"docs-links": {Shadow: true, DiffShape: "links-only", MaxModifiedLines: 20},
+			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
+			"yaml":       {Shadow: true, DiffShape: "links-only", AllowedFiles: []string{`^.+\.yaml$`}},
+		}, want: []string{"docs-links shadow:shadow_would_arm", "docs shadow:shadow_would_arm"}},
+		"one still waits on its own check": {classes: map[string]config.Class{
+			"docs-links": {Shadow: true, DiffShape: "links-only", HoldoutChecks: []string{"Never reported"}},
+			"docs":       {Shadow: true, DiffShape: "links-only", AllowedFiles: md},
+		}, want: []string{"docs shadow:shadow_would_arm"}},
+		"one asks for an approval on this path": {classes: map[string]config.Class{
+			"docs-links": {Shadow: true, DiffShape: "links-only", MaxModifiedLines: 20},
+			"docs":       {Shadow: true, DiffShape: "links-only", RequiresApproval: []config.ApprovalLeaf{{ChangedFiles: md}}},
+		}, want: []string{"docs-links shadow:shadow_would_arm", "docs shadow:shadow_would_require_approval"}},
+		"the diff is too large to read": {classes: map[string]config.Class{"docs-links": {Shadow: true, DiffShape: "links-only"}},
+			diffErr: forge.ErrDiffTooLarge},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+			g.r.Cfg.Current().Repositories[0].Classes = tc.classes
+			g.f.SetChecks(12, green("SUCCESS"))
+			g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
+			if tc.diffErr != nil {
+				g.f.SetDiffError(tc.diffErr)
+				g.f.SetPullFiles(12, forge.FilePatch{Path: testFile, Status: "modified"})
+			}
+			pr, _ := g.f.PullRequest(t.Context(), 12)
+			pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
+			g.f.SetPR(pr)
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Phase != v1alpha1.PhaseAutoMerging || tk.Status.PullRequest.MergedHow != "approved" || !slices.Equal(g.f.Armed(), []string{"PR_12 abc"}) {
+				t.Fatalf("the approval merges it: %s %s, merged %q", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
+			}
+			var got []string
+			for _, m := range regexp.MustCompile(`agent-factory-decision head=abc class=(\S+) decision=(\S+)`).FindAllStringSubmatch(strings.Join(g.f.Comments(12), "\n"), -1) {
+				got = append(got, m[1]+" "+m[2])
+			}
+			if len(got) == 0 || got[0] != "- arm:maintainer_approved" || !slices.Equal(got[1:], tc.want) {
+				t.Fatalf("records %q, want the approval's, then %q", got, tc.want)
+			}
+		})
 	}
 }
 

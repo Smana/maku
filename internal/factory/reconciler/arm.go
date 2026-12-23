@@ -87,6 +87,9 @@ type ArmInputs struct {
 	GrantsByClass map[string]GrantRead `json:"-"`
 	// Reuse holds the A..B delta and main..A paths for deterministic approval reuse (D4, D5).
 	Reuse ReuseRead `json:"-"`
+	// RecordOnly judges the policies as if no maintainer had approved, on a pull request an approval
+	// already merges: for their records, so it reads no approval and waits for nothing.
+	RecordOnly bool `json:",omitempty"`
 }
 
 // grantsOf returns the grant read for class: GrantsByClass[class] when present, else Grants.
@@ -156,6 +159,17 @@ type ShadowHold struct {
 	Name   string
 	Reason string
 	Rows   decision.Rows
+}
+
+// shadowsOnApproval are the shadow policies that hold on a pull request an approval merges, judged on
+// the same inputs without the approval.
+func shadowsOnApproval(in ArmInputs, p gatePolicy) []ShadowHold {
+	in.RecordOnly = true
+	d := decideUnder(in, p)
+	if d.Verdict != "shadow" {
+		return d.Shadows
+	}
+	return append([]ShadowHold{{Name: d.Matched, Reason: d.Reason, Rows: d.Rows}}, d.Shadows...)
 }
 
 // CIState over the required checks: FAILURE if any Actions-backed run of a required check failed
@@ -316,6 +330,9 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 		}
 	} else if !forge.SameLogin(in.PR.Author, cfg.AgentsLogin) {
 		return human("not_agent_authored", "")
+	}
+	if in.RecordOnly {
+		return ArmDecision{}, false // the approval has decided: only the policies' own rows are left
 	}
 	if !cl.Adopted() && rc.Merge.ApproveToMerge { // R-B1: adopted classes keep today's path (AM1)
 		ar := evalApproval(in, rc)

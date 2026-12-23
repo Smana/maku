@@ -875,6 +875,10 @@ where `merge.fluxSource` is set, for example.
 | Another commit was merged, or the pull request was closed | Nothing: both are shown |
 | Maku merged it alone, under another policy | Nothing, unless that merge went wrong |
 
+An approval given before the gate's first decision counts too: Maku judges each shadow policy in the
+same pass as the merge, for the record only. The merge waits for none of them, so a policy whose own
+check is still running leaves no record.
+
 **A wrong call restarts the count**, whatever version of the policy made it. Only decisions merged after
 it count, and no exception is needed to recover. A merge the policy made alone while it was live follows
 the same rule, at once: `followUpWindow` delays only the outcome figures. A revert's text that somebody

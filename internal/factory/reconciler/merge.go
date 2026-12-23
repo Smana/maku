@@ -194,6 +194,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 	}
 	d := decideUnder(in, policy)
+	whole := false // the diff was read, contents included
 	evaluated := d // the evaluator's own decision, before the rows read after it, for dual evaluation
 	proofRead := false
 	decideOn := func(diff parsedDiff) error {
@@ -302,6 +303,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	if d.Verdict == "arm" && closesParent(t, pr.Body) { // a part closes its own issue only: the parent closes with the last part
 		d = ArmDecision{Verdict: "human", Reason: "closes_parent", Matched: d.Matched, Rows: d.Rows}
+	}
+	if d.Verdict == "arm" && d.Reason == "maintainer_approved" && whole {
+		// The approval has decided. What each shadow policy would have done is its evidence: judged
+		// here, for the record only.
+		d.Shadows = shadowsOnApproval(in, policy)
 	}
 	// D11: an arm's success is posted last, after every check that can still hold it and
 	// immediately before the merge call; every other decision is posted now, on agent pull requests
