@@ -14,7 +14,7 @@ describe("the guided new-policy flow (correctness signals W7)", () => {
       expect(g.querySelector("h3")?.textContent).toBe("What kind of change?");
       click(g, k.kind);
       expect(g.querySelector("h3")?.textContent).toBe("What can check its meaning?");
-      expect(g.querySelector(".guide-says")?.textContent).toBe(k.says);
+      expect(g.querySelector(".guide-says")?.textContent).toBe(k.says.replaceAll("`", ""));
       const next = [...g.querySelectorAll("button")].find((b) => b.textContent === "Next: where, and how much");
       if (!k.preset) {
         expect(next, k.kind).toBeUndefined();

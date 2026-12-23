@@ -11,8 +11,8 @@ export const BINDING_FIELDS: BindingField[] = [
   { key: "maxPerDay", label: "Most merges a day (at most the policy's)", kind: "number", group: "essential" },
   { key: "companionFiles", label: "Files that may change with the entry", kind: "list", group: "shape" },
   { key: "oracleWorkflow", label: "Workflow reporting the oracle's findings", kind: "text", group: "shape" },
-  { key: "proofCheck", label: "Check that renders the manifests", kind: "text", group: "shape" },
-  { key: "proofWorkflow", label: "Workflow file of that check", kind: "text", group: "shape" },
+  { key: "proofCheck", label: "Name of the CI job that renders the manifests", kind: "text", group: "shape" },
+  { key: "proofWorkflow", label: "Workflow file of that check (.github/workflows/…)", kind: "text", group: "shape" },
   { key: "holdoutChecks", label: "Checks that must pass (added to the policy's)", kind: "list", group: "shape" },
   { key: "protectedFiles", label: "Files it must never touch (added to the policy's)", kind: "list", group: "expert" },
   { key: "requiresApproval", label: "Changes that need a maintainer's approval (one block of patterns per rule, a blank line between)", kind: "approval", group: "expert" },
@@ -20,7 +20,8 @@ export const BINDING_FIELDS: BindingField[] = [
   { key: "maxModifiedLines", label: "Most lines changed (at most the policy's)", kind: "number", group: "expert" },
 ];
 
-export function bindingFieldValid(key: string, meaning: Record<string, unknown> | undefined): boolean {
+export function bindingFieldValid(key: string, meaning: Record<string, unknown> | undefined,
+  binding?: { proofCheck?: string; proofWorkflow?: string }): boolean {
   const set = (k: string) => {
     const v = meaning?.[k];
     return v !== undefined && v !== "" && v !== false && (!Array.isArray(v) || v.length > 0);
@@ -28,6 +29,7 @@ export function bindingFieldValid(key: string, meaning: Record<string, unknown> 
   if (key === "companionFiles") return meaning?.diffShape === "added-entry" && !set(key);
   if (key === "oracleWorkflow") return set("oracle");
   if (key === "proofCheck" || key === "proofWorkflow") {
+    if (binding?.[key]) return true; // a leftover the policy no longer leaves open must be clearable
     const proof = meaning?.proof as { check?: string; workflow?: string } | undefined;
     return proof !== undefined && !(key === "proofCheck" ? proof.check : proof.workflow);
   }
