@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -136,6 +137,66 @@ func TestAPendingProofWaits(t *testing.T) {
 		if got := unreported(in, g.r.Cfg.Current().Repositories[0].Classes["deps-patch"]); len(got) != 1 || got[0] != proofName {
 			t.Fatalf("state %q: unreported %v", state, got)
 		}
+	}
+}
+
+// A proof that never reports holds a shadow policy's task for half an hour, as a holdout does: the
+// policy merges nothing. A live one keeps merge.awaitingCIFor.
+func TestAPendingProofHoldsAShadowPolicyHalfAnHour(t *testing.T) {
+	for name, c := range map[string]struct {
+		live  bool
+		green time.Duration
+		want  string
+	}{
+		"shadow, past it":   {false, shadowWaitMax, "ci_wait_expired"},
+		"shadow, before it": {false, shadowWaitMax - time.Minute, "proof_pending"},
+		"live":              {true, shadowWaitMax, "proof_pending"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := proofRig(t)
+			rc := &g.r.Cfg.Current().Repositories[0]
+			cl := rc.Classes["deps-patch"]
+			cl.Live, cl.Shadow = c.live, !c.live
+			rc.Classes["deps-patch"] = cl
+			rc.Merge.AwaitingCIFor = &config.Duration{Duration: 24 * time.Hour}
+			g.setProofCheck("PENDING")
+			checks, _ := g.f.PullRequestChecks(t.Context(), 30)
+			for i := range checks.Runs {
+				if checks.Runs[i].State == "SUCCESS" {
+					checks.Runs[i].CompletedAt = now.Add(-c.green)
+				}
+			}
+			g.f.SetChecks(30, checks)
+			g.setPhaseSince(t, adoptTask, now.Add(-c.green))
+			if tk := g.reconcile(t, adoptTask, 1); tk.Status.Reason != c.want {
+				t.Fatalf("%s %s, want %s", tk.Status.Phase, tk.Status.Reason, c.want)
+			}
+			if named := contains(g.f.Comments(30), "had not reported as completed: "+proofName+". "); named != (c.want == "ci_wait_expired") {
+				t.Fatalf("the hand-off names the check: %v\n%s", named, strings.Join(g.f.Comments(30), "\n"))
+			}
+		})
+	}
+}
+
+// While the proof runs, the head's diff is kept for the next pass, which reads the report beside it:
+// once, though an arm reads its diff again.
+func TestAProofThatReportsLateIsReadWithTheKeptDiff(t *testing.T) {
+	for reason, changes := range map[string]string{"": imageMoved, "proof_fields": verbAdded} {
+		t.Run(cmp.Or(reason, "merges"), func(t *testing.T) {
+			g := proofRig(t)
+			g.setReport(report(changes, ""))
+			g.setProofCheck("PENDING")
+			if tk := g.reconcile(t, adoptTask, 1); tk.Status.Reason != "proof_pending" || len(g.r.diffs.items) != 1 {
+				t.Fatalf("setup: %s %s, %d diffs kept", tk.Status.Phase, tk.Status.Reason, len(g.r.diffs.items))
+			}
+			m := &downloadCounter{Fake: g.f}
+			g.r.Merger = m
+			g.setProofCheck("SUCCESS")
+			tk := g.reconcile(t, adoptTask, 1)
+			if merged := len(g.f.Armed()) == 1; merged != (reason == "") || (reason != "" && tk.Status.Reason != reason) || m.artifacts != 1 {
+				t.Fatalf("%s %q, armed %v, %d downloads", tk.Status.Phase, tk.Status.Reason, g.f.Armed(), m.artifacts)
+			}
+		})
 	}
 }
 
@@ -278,7 +339,7 @@ func TestNoProofNoRecord(t *testing.T) {
 	}{
 		"shadow":                  {func(*rig) {}, "shadow:shadow_would_arm files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=ok evidence=ok paused=false capped=false resolved=576d94a9c472 signal=semver-patch:ok reviewer=none", "1 of 3 files, 2 of 10 lines"},
 		"live":                    {liveClass, "arm:armed files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=ok evidence=ok paused=false capped=false resolved=576d94a9c472 signal=semver-patch:ok reviewer=none", "1 of 3 files, 2 of 10 lines"},
-		"refused by a condition":  {func(g *rig) { g.setStatus(30, ageCheck, "FAILURE", bot) }, "human:release_age_red files=-/3 lines=-/10 shape=- holdout=n/a oracle=n/a age=release_age_red evidence=ok paused=- capped=- resolved=576d94a9c472 reviewer=none", ""},
+		"refused by a condition":  {func(g *rig) { g.setStatus(30, ageCheck, "FAILURE", bot) }, "human:release_age_red files=1/3 lines=2/10 shape=ok holdout=n/a oracle=n/a age=release_age_red evidence=ok paused=- capped=- resolved=576d94a9c472 reviewer=none", ""},
 		"refused before the diff": {func(g *rig) { g.setHeadRef(30, "feature/x") }, "human:branch_not_allowed files=-/3 lines=-/10 shape=- holdout=- oracle=- age=- evidence=- paused=- capped=- resolved=576d94a9c472 reviewer=none", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
