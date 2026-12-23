@@ -278,8 +278,8 @@ func Shadow(prs []PR, reverts []Revert, class, repo string, l Logins) ShadowTall
 	return shadow(prs, reverts, class, repo, l, policyVersion{})
 }
 
-// ShadowUnder counts only evidence earned under current or a tighter policy. known maps previously
-// observed resolved hashes to their classes; an unknown hash fails closed.
+// ShadowUnder counts only evidence earned under current or a version at least as loose. known maps
+// previously observed resolved hashes to their classes; an unknown hash fails closed.
 func ShadowUnder(prs []PR, reverts []Revert, class, repo string, current config.Class, known map[string]config.Class, l Logins) ShadowTally {
 	return shadow(prs, reverts, class, repo, l, policyVersion{current: current, known: known, check: true})
 }
@@ -290,8 +290,8 @@ type policyVersion struct {
 	check   bool
 }
 
-// allows is whether r was made under the current policy or one no looser; unknown, that the
-// version it was made under is not known.
+// allows is whether r was made under the current policy or a version at least as loose; unknown,
+// that the version it was made under is not known.
 func (v policyVersion) allows(r *classRecord) (ok, unknown bool) {
 	if !v.check {
 		return true, false
@@ -370,6 +370,16 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 	gens := map[GenerationCount]*GenerationCount{}
 	for _, p := range prs {
 		t.strictness(p, class, l)
+		by := ""
+		if p.MergedBy != nil {
+			by = login(p.MergedBy.Login)
+		}
+		auto := by == login(l.Merger) && !approvedMerge(p, l)
+		theirs := by == login(l.Merger) || l.Maintainers == nil || maintainerMerge(p, l)
+		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
+		if !theirs && !(botMerged(p, l) && maintainerApproved(p, l)) {
+			continue
+		}
 		rec := newestRecord(p, class, l.Factory)
 		var last Comment
 		var head, model, marker string
@@ -400,14 +410,7 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 				model = m[9]
 			}
 		}
-		by := ""
-		if p.MergedBy != nil {
-			by = login(p.MergedBy.Login)
-		}
-		auto := by == login(l.Merger) && !approvedMerge(p, l)
-		// An adopted author's merge a maintainer approved is their decision too, on the commit judged.
-		approvedBot := botMerged(p, l) && maintainerApproved(p, l) && p.HeadRefOid == head
-		if by != login(l.Merger) && l.Maintainers != nil && !maintainerMerge(p, l) && !approvedBot {
+		if !theirs && p.HeadRefOid != head {
 			continue
 		}
 		t.Judged = append(t.Judged, p.Number)

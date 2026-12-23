@@ -762,8 +762,10 @@ func objectName(cfg *config.Config, rc *config.Repository) string {
 	return resources.ObjectName(rc.Name, names)
 }
 
-// versions are the policy versions rc's Repository status keeps, by policy and short hash. One that
-// does not parse is left out: its decisions do not count.
+// versions are the policy versions rc's Repository status keeps, by policy and short hash. One whose
+// class does not parse, or is not the class its hash names, is left out and its decisions do not
+// count: read as it stands, it could be looser than the version they were made under. So a release
+// that changes the hash of an unchanged class hides the evidence made before it: that fails closed.
 func (s *Service) versions(ctx context.Context, cfg *config.Config, rc *config.Repository) map[string]map[string]config.Class {
 	if s.RepositoryStatus == nil {
 		return nil
@@ -775,13 +777,17 @@ func (s *Service) versions(ctx context.Context, cfg *config.Config, rc *config.R
 	out := map[string]map[string]config.Class{}
 	for _, b := range st.Status.Classes {
 		out[b.Name] = map[string]config.Class{}
+		skipped := 0
 		for _, v := range b.Versions {
 			cl, err := mergepolicy.ParseClass(v.Class)
-			if err != nil {
-				s.log().WarnContext(ctx, "policy version unread", "repository", rc.Name, "class", b.Name, "resolved", v.Hash, "error", err)
+			if err != nil || v.Hash != config.ShortHash(config.ResolvedHash(cl)) {
+				skipped++
 				continue
 			}
 			out[b.Name][v.Hash] = cl
+		}
+		if skipped > 0 {
+			s.log().WarnContext(ctx, "policy versions skipped: the class does not match its hash", "repository", rc.Name, "class", b.Name, "skipped", skipped)
 		}
 	}
 	return out

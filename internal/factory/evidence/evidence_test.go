@@ -701,6 +701,9 @@ func TestShadowUnderRequiresAMaintainerAndATightEnoughPolicy(t *testing.T) {
 	if got := ShadowUnder([]PR{bot}, nil, "docs", repo, old, known, l); got.MergedUnchanged != 0 {
 		t.Fatalf("a bot's merge is not clean evidence: %+v", got)
 	}
+	if got := ShadowUnder([]PR{prs[0], bot}, nil, "docs", repo, tighter, nil, l); got.UnknownVersion != 1 {
+		t.Fatalf("%d under an unknown version, want the maintainer's merge only", got.UnknownVersion)
+	}
 }
 
 func TestShadowAgreesWithTheTallyOnTwoPoliciesInOneComment(t *testing.T) {

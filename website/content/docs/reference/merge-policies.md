@@ -848,7 +848,7 @@ A policy is eligible when all three hold (`evidence.Evaluate`):
 Shadow evidence is keyed by `class=<policy>` in the gate's decision marker, so agreed decisions
 recorded under earlier label-chosen decisions and under diff-chosen decisions count together with no
 migration. A decision counts while the policy is no looser than the version it was made under
-(`resolved=`); `Repository.status.classes[].versions` keeps the last 10, and the page says how many
+(`resolved=`); `Repository.status.classes[].versions` keeps up to 10, the newest, and the page says how many
 decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
 its own file. The factory re-reads the GitOps file and changes only its `mode: shadow` line to
 `mode: live`; the pull request body carries the agreed, wrong-call and drill counts and the

@@ -171,9 +171,10 @@ version its promotion took live.
   | `{role: tester}` without `when`, on a repository whose default workflow, schedule or routine runs it and that sets no `merge.contractCheck` | Set `merge.contractCheck`, or give the stage `when: repository.testFirst` |
   | A `loops.<name>` row for a workflow written as `stages` | Remove the row's keys: the stages set what runs. `ask` has no stage setting: such a workflow always asks when an issue states no acceptance check. A row that holds only `models` still loads |
 
-- **A policy's evidence survives a restart.** `Repository.status.classes[].versions` keeps the last 10
-  versions of each policy, so an edit that does not loosen it hides no agreed decision once the
-  factory restarts. Upgrade `agent-factory-crds` first: an older CRD drops the field.
+- **A policy's evidence survives a restart.** `Repository.status.classes[].versions` keeps up to 10
+  versions of each policy, the newest, so an edit that does not loosen it hides no agreed decision once
+  the factory restarts. A version replaced before the upgrade was not kept: the decisions made under it
+  stay unknown and do not count. Upgrade `agent-factory-crds` first: an older CRD drops the field.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or
