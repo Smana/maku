@@ -323,6 +323,28 @@ func TestPolicyExplainOfAPolicy(t *testing.T) {
 	}
 }
 
+// A wrong call restarts the count: the progress names it, and so do its own line, with a link, and the
+// blocker.
+func TestAWrongCallIsNamed(t *testing.T) {
+	e := &evidence.Evidence{Clean: 2, Minimum: 5, Bad: 1, Drill: evidence.DrillPassed, ETAWeeks: 3,
+		Shadow: evidence.ShadowTally{MergedUnchanged: 13, Reverted: 1, Changed: 1, Closed: 2},
+		Wrong:  &evidence.WrongCall{PullRequest: 412, Kind: evidence.WrongRequested}}
+	for got, want := range map[string]string{
+		meaning.Progress("shadow", meaning.Sentence{}, countsOf(e)): "2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done.",
+		wrongLine(e.Wrong, "Smana/a"):                               "Last wrong call: a maintainer requested changes on the commit it would have merged. https://github.com/Smana/a/pull/412",
+		shadowProgress(e):                                           "2 of 5 agreed since the wrong call on #412 · about 3 weeks at the last 28 days' pace",
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+	// An exception carries its own minimum: the wrong call has already restarted the count.
+	later := time.Now().Add(time.Hour)
+	if _, ok := usableException([]makucli.Exception{{Class: "docs", State: "approved", ExpiresAt: &later, Minimum: 2}}, "docs", e, time.Now()); !ok {
+		t.Error("an exception the count meets is usable after a wrong call")
+	}
+}
+
 // D10, RP7: a demoted policy reads as served, shadow, says why, offers its promotion and what
 // blocks it.
 func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {

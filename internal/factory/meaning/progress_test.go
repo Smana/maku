@@ -15,6 +15,8 @@ func TestProgress(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{meaning.Progress("shadow", prose, meaning.Counts{Agreed: 7, Minimum: 20, Changed: 1, Drill: "none"}),
 			"7 of 20 agreed: you merged or approved 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done."},
+		{meaning.Progress("shadow", prose, meaning.Counts{Agreed: 2, Minimum: 5, RestartedBy: 412, Merged: 14, Changed: 1, Closed: 2, WrongCalls: 1, Drill: "passed"}),
+			"2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done."},
 		{meaning.Progress("live", links, meaning.Counts{Merges: 34, Quiet: 34}),
 			"Live. 34 merged alone, all signal-checked by `links-only`. 34 quiet. 0 wrong calls."},
 		{meaning.Progress("live", prose, meaning.Counts{Merges: 20, Quiet: 19, WrongCalls: 1}),
@@ -61,6 +63,9 @@ func TestBlocker(t *testing.T) {
 		if says, _ := meaning.Blocker(code, c, meaning.Rules{}); says != want {
 			t.Errorf("%s: %q, want %q", code, says, want)
 		}
+	}
+	if says, _ := meaning.Blocker("below_minimum", meaning.Counts{Agreed: 2, Minimum: 5, RestartedBy: 412}, meaning.Rules{}); says != "Needs 3 more decisions you agree with: 2 of 5 agreed since the wrong call on #412." {
+		t.Error(says)
 	}
 	if says, next := meaning.Blocker("Unchecked", c, meaning.Rules{UncheckedStaysShadow: true}); says != "Nothing checks what these changes mean, so this policy cannot merge alone." || next == "" {
 		t.Errorf("%q %q", says, next)

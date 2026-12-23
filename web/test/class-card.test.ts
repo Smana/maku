@@ -187,7 +187,7 @@ describe("a class card", () => {
       p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", evidence: ev(e) };
       return classCard(p.report.classes[0], ctx(p)).querySelector(".evidence-eligibility")?.textContent;
     };
-    expect(say({ eligible: true, blockers: [] })).toBe("Eligible to promote: enough agreed decisions, no wrong call, rollback drill done.");
+    expect(say({ eligible: true, blockers: [] })).toBe("Eligible to promote: enough agreed decisions, rollback drill done.");
     expect(say({ clean: 4, bad: 1, blockers: ["below_minimum", "bad_outcome", "no_drill", "odd_one"] })).toBe("Blocks promotion:");
     const exceptions = [{ id: "e1", repository: "o/r", class: "docs", minimum: 12, justification: "x", requestedBy: "me", requestedAt: "", state: "approved", expiresAt: "2999-01-01T00:00:00Z" }] as RepositoryPage["exceptions"];
     expect(say({ clean: 14 }, { exceptions })).toBe("Eligible to promote under exception e1 (12 agreed decisions required).");
@@ -424,6 +424,20 @@ describe("a class card", () => {
       .toBe("Live. 20 merged alone, unchecked: nothing checks the meaning of prose. 18 quiet. 1 wrong call.");
   });
 
+  // A wrong call restarts the count: the card names it, links it, and shows the whole record beside.
+  it("names and links the wrong call that restarted the count", () => {
+    const p = page();
+    p.report.classes[0].evidence = ev({ clean: 2, minimum: 5, bad: 1, wrong: { pullRequest: 412, kind: "changes_requested", at: "2026-10-10T00:00:00Z" },
+      shadow: { ...ev().shadow, mergedUnchanged: 13, reverted: 1, closed: 2 } });
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".evidence-progress")?.textContent)
+      .toBe("2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done.");
+    expect(c.querySelector(".evidence-wrong")?.textContent).toBe("Last wrong call: #412, a maintainer requested changes on the commit it would have merged.");
+    expect(c.querySelector(".evidence-wrong a")?.getAttribute("href")).toBe("https://github.com/o/r/pull/412");
+    expect(c.querySelector(".promote-blockers li")?.textContent)
+      .toBe("Needs 3 more decisions you agree with: 2 of 5 agreed since the wrong call on #412. Merge unchanged the pull requests it would have merged.");
+  });
+
   // W6: a maintainer sees Promote disabled, one line per blocker with its next step.
   it("keeps Promote visible and disabled, and says why with the next step", () => {
     const p = page();
@@ -435,7 +449,7 @@ describe("a class card", () => {
     const lines = [...c.querySelectorAll(".promote-blockers li")].map((li) => li.textContent);
     expect(lines).toEqual([
       "Needs 13 more decisions you agree with. Merge unchanged the pull requests it would have merged.",
-      "1 wrong call among its recent merges. Read each one in the decisions list: a wrong call blocks promotion.",
+      "1 wrong call among its recent merges. The count restarted after the last one: promote again once enough decisions agree.",
       "No rollback drill on this repository yet. Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.",
       "Unchecked.",
     ]);

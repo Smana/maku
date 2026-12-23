@@ -3,12 +3,14 @@
 package promote
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -375,7 +377,7 @@ func (r *Recognizer) recognize(ctx context.Context, rc *config.Repository, in fa
 		stuck = "awaits_evidence"
 		return errAwaitsEvidence
 	}
-	if veto := vetoOf(ev); veto != "" { // RP6: the vetoes again, not the count
+	if veto := vetoOf(ev, in.Threshold); veto != "" { // RP6: the vetoes again, not the count
 		_, _, err := r.finish(ctx, repository, in, verdict{State: factoryv1.PromotionVetoed, Reason: veto, Outcome: OutcomeVetoed}, pr)
 		return err
 	}
@@ -572,18 +574,14 @@ func classEvidence(rep evidence.Report, class string) (evidence.Evidence, bool) 
 	return evidence.Evidence{}, false
 }
 
-// vetoOf is the veto e carries (RP6), "" when none: a wrong call or a drill not passed, read from
-// the blockers and from the counts they come from, so neither alone can let a promotion through.
-func vetoOf(e evidence.Evidence) string {
-	for _, b := range e.Blockers {
-		if b == evidence.BlockBadOutcome || b == evidence.BlockNoDrill {
-			return b
-		}
-	}
+// vetoOf is the veto e carries (RP6), "" when none: a wrong call that took the count below the
+// threshold the promotion was opened at, or a drill not passed. A count below it with no wrong call
+// is none: records age out of the lookback.
+func vetoOf(e evidence.Evidence, threshold int) string {
 	switch {
-	case e.Bad > 0:
+	case e.Wrong != nil && e.Clean < cmp.Or(threshold, e.Minimum):
 		return evidence.BlockBadOutcome
-	case e.Drill != evidence.DrillPassed:
+	case e.Drill != evidence.DrillPassed || slices.Contains(e.Blockers, evidence.BlockNoDrill):
 		return evidence.BlockNoDrill
 	}
 	return ""

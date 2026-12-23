@@ -886,8 +886,8 @@ migration. A decision counts while the policy is no looser than the version it w
 (`resolved=`); `Repository.status.classes[].versions` keeps up to 10, the newest, and the page says how many
 agreed decisions an unknown version hides. Only a served `shadow` policy is promotable, or a demoted one on a repository that keeps
 its own file. The factory re-reads the GitOps file and changes only its `mode: shadow` line to
-`mode: live`; the pull request body carries the agreed, wrong-call and drill counts and the
-supporting pull requests. `Factory.spec.gitops` names the repository, path and base branch. A
+`mode: live`; the pull request body carries the agreed count, the wrong call it restarted from, the
+drill and the pull requests counted. `Factory.spec.gitops` names the repository, path and base branch. A
 `requested` record resumes after a failed open; a second request is refused once the PR is open.
 There are no **Merged** or **Abandon** buttons: served live closes the record `merged`, and an
 unmerged close closes it `abandoned`, allowing another request.
@@ -919,7 +919,7 @@ with the factory's status:
 | `no_repository_object` | No `Repository` object records the promotion | Serve the repository from a `Repository` |
 | `requester_too_long` | Your principal is longer than the 64 characters a promotion records | Promote from an account with a shorter principal |
 | `promotion_unavailable` | The factory could not be reached, or refused for a reason that is not about the promotion | Retry later; if it persists, check the factory's logs and its connection to the broker |
-| `not_eligible` | A blocker holds: fewer agreed decisions than the minimum, a wrong call, or no rollback drill; the refusal lists each | The blocker's next step, as `maku policy explain` prints it |
+| `not_eligible` | A blocker holds: fewer agreed decisions than the minimum since the last wrong call, or no rollback drill; the refusal lists each | The blocker's next step, as `maku policy explain` prints it |
 | `not_promotable` | The policy is neither served `shadow` nor demoted on a repository that keeps its own file | Read the policy with `maku policy explain` |
 
 With `gitops` unset, the response instead carries the one-line proposal and its `gh pr create`
@@ -1058,7 +1058,7 @@ Other policy vocabularies:
 |---|---|
 | `maku_factory_policy_load_errors_total{reason}` | `invalid`, counted at every read; `unreadable`, `stale`, counted per gate pass of a cut-over repository. A binding over a guardrail is refused alone (`GuardrailMismatch`), never the file |
 | `policy diff` | `unchanged`, `tightening`, `relaxation` |
-| Promotion blockers | `below_minimum`, `bad_outcome`, `no_drill`, `live_refused` |
+| Promotion blockers | `below_minimum`, `no_drill`, `live_refused`; `bad_outcome` only as the reason of a `vetoed` promotion |
 | Settings API refusals | `not_a_maintainer`, `not_an_operator`, `no_such_class`, `not_promotable`, `evidence_pending`, `not_eligible`, `exception_unusable`, `minimum_not_below`, `justification_length`, `bad_state`, `records_unavailable` |
 | Grant API refusals | `bad_predicate`, `repository_permission`, `grant_state` (status or version moved: reload), `grants_unavailable` |
 

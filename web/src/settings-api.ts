@@ -32,7 +32,7 @@ async function refusal(r: Response): Promise<Refusal> {
 const reasons: Record<string, string> = {
   not_a_maintainer: "Only a maintainer of the repository (write on GitHub) may do this.",
   not_an_operator: "Only a platform operator may decide an exception.",
-  not_eligible: "The evidence does not meet the minimum, has a bad outcome, or has no passed drill: the lines under the policy say what to do next.",
+  not_eligible: "Fewer agreed decisions than the minimum since the last wrong call, or no passed drill: the lines under the policy say what to do next.",
   not_promotable: "The class is neither a shadow class nor a demoted one of the repository's own policy file, or is not served from a Repository.",
   promotion_open: "The policy already has an open promotion. Merge or close it first.",
   // The factory's promotion refusals the broker forwards (RP5, RP12, RP13), as the reference's refusal table says them.
@@ -58,7 +58,7 @@ export function explain(code: string): string {
 
 // explainRefusal is a refused call in words: a not_eligible that names its blockers says each one
 // with its next step, counted from the class's evidence when given; any other refusal is explain's.
-export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad">): string {
+export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong">): string {
   if (err instanceof Refusal && err.message === "not_eligible" && err.blockers.length) {
     const lines = err.blockers.map((b) => blockerLine(b, e));
     return `Not eligible to promote: ${lines.map((l) => l.next ? `${l.says} ${l.next}` : l.says).join(" ")}`;
@@ -104,10 +104,10 @@ export function worstCase(r: Rate, word: string): string {
 // trackRecordParts is a class's evidence in words, each with the explanation shown on hover.
 export function trackRecordParts(e: Evidence): { text: string; title: string }[] {
   const parts = [
-    { text: cleanCount(e), title: "Agreed decisions: shadow decisions merged unchanged, by a maintainer or after one approved that exact commit, toward the minimum needed to promote." },
-    { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges of this policy that were reverted, followed up or regressed. One blocks promotion until a maintainer explains it." },
+    { text: cleanCount(e), title: "Agreed decisions: shadow decisions merged unchanged since the last wrong call, by a maintainer or after one approved that exact commit, toward the minimum needed to promote." },
+    { text: plural(e.bad, "wrong call", "wrong calls"), title: "Merges reverted, regressed or followed up, and requests for changes on a commit the policy would have merged. The count of agreed decisions restarts after each." },
   ];
-  if (e.shadow.unknownVersion) parts.push({ text: `${e.shadow.unknownVersion} under an unknown version`, title: "Decisions that do not count: maku keeps up to 10 versions of a policy, and these were made under another." });
+  if (e.shadow.unknownVersion) parts.push({ text: `${e.shadow.unknownVersion} under an unknown version`, title: "Agreed decisions that do not count: maku keeps up to 10 versions of a policy, and these were made under another." });
   if (e.immature > 0) parts.push({ text: `${e.immature} awaiting outcome`, title: "Merged, but still inside the monitor window: they neither count nor block yet." });
   if (e.pending > 0) parts.push({ text: `${e.pending} awaiting a verdict`, title: "Past the monitor window, with no verdict recorded yet." });
   if (e.agreement && e.outcome) {

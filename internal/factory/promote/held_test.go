@@ -642,11 +642,11 @@ func TestOpenRefusalsCarryTheirReasons(t *testing.T) {
 		blockers []string
 	}{
 		"below the minimum": {mutate: func(r *heldRig) { r.report.Classes[0].Evidence.Clean = 12 }, blockers: []string{evidence.BlockBelowMinimum}},
-		"a wrong call and no drill": {
+		"a restarted count and no drill": {
 			mutate: func(r *heldRig) {
-				r.report.Classes[0].Evidence.Bad, r.report.Classes[0].Evidence.Drill = 1, evidence.DrillNone
+				r.report.Classes[0].Evidence.Clean, r.report.Classes[0].Evidence.Drill = 0, evidence.DrillNone
 			},
-			blockers: []string{evidence.BlockBadOutcome, evidence.BlockNoDrill},
+			blockers: []string{evidence.BlockBelowMinimum, evidence.BlockNoDrill},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -464,7 +464,7 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 		threshold = e.Minimum
 	}
 	ev := *c.Evidence
-	if ev.Clean < threshold || ev.Bad > 0 || ev.Drill != evidence.DrillPassed || ev.Refusal != "" {
+	if ev.Clean < threshold || ev.Drill != evidence.DrillPassed || ev.Refusal != "" {
 		promotionRefusal(w, ev, threshold)
 		return
 	}
@@ -554,9 +554,6 @@ func promotionRefusal(w http.ResponseWriter, ev evidence.Evidence, threshold int
 	var blockers []string
 	if ev.Clean < threshold {
 		blockers = append(blockers, "below_minimum")
-	}
-	if ev.Bad > 0 {
-		blockers = append(blockers, "bad_outcome")
 	}
 	if ev.Drill != evidence.DrillPassed {
 		blockers = append(blockers, "no_drill")

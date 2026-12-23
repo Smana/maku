@@ -242,9 +242,19 @@ func countsOf(e *evidence.Evidence) meaning.Counts {
 	if e == nil {
 		return meaning.Counts{}
 	}
-	return meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
+	c := meaning.Counts{Agreed: e.Clean, Minimum: e.Minimum, Changed: e.Shadow.Changed, WrongCalls: e.Bad,
+		Merged: e.Shadow.MergedUnchanged + e.Shadow.Reverted, Closed: e.Shadow.Closed,
 		Merges: e.Outcomes.Merges, Quiet: max(0, e.Outcomes.Conclusive-e.Outcomes.Bad), Drill: e.Drill,
 		Refusal: oneLine(e.Refusal)}
+	if e.Wrong != nil {
+		c.RestartedBy = e.Wrong.PullRequest
+	}
+	return c
+}
+
+// wrongLine is the wrong call that restarted a policy's count, with its link.
+func wrongLine(w *evidence.WrongCall, repository string) string {
+	return fmt.Sprintf("Last wrong call: %s. https://github.com/%s/pull/%d", oneLine(meaning.WrongKind(w.Kind)), oneLine(repository), w.PullRequest)
 }
 
 func checkedByWord(m *meaning.Sentence) string {
@@ -283,6 +293,9 @@ func policyRows(rep evidence.Report) []policyRow {
 
 func shadowProgress(e *evidence.Evidence) string {
 	base := fmt.Sprintf("%d of %d agreed", e.Clean, e.Minimum)
+	if e.Wrong != nil {
+		base += fmt.Sprintf(" since the wrong call on #%d", e.Wrong.PullRequest)
+	}
 	if e.Clean >= e.Minimum {
 		return base
 	}
@@ -343,7 +356,7 @@ func promoteLine(class, repository, exception string) string {
 // usableException is the approved, unexpired exception of class whose minimum e meets, as the class
 // card reads it: under it an ineligible policy may be promoted.
 func usableException(es []makucli.Exception, class string, e *evidence.Evidence, now time.Time) (makucli.Exception, bool) {
-	if e == nil || e.Bad > 0 || e.Drill != evidence.DrillPassed || e.Refusal != "" {
+	if e == nil || e.Drill != evidence.DrillPassed || e.Refusal != "" {
 		return makucli.Exception{}, false
 	}
 	for _, x := range es {
@@ -524,6 +537,9 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	}
 	if e := c.Evidence; e != nil && c.Meaning != nil {
 		lines = append(lines, meaning.Progress(c.Mode, *c.Meaning, countsOf(e)))
+		if e.Wrong != nil {
+			lines = append(lines, wrongLine(e.Wrong, repository))
+		}
 		if underException {
 			lines = append(lines, fmt.Sprintf("Eligible to promote under exception %s (%d agreed decisions required).", oneLine(exc.ID), exc.Minimum))
 		}

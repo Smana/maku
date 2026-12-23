@@ -159,7 +159,7 @@ the factory's sentence and the backtest is.
 | Application code | none | none | No policy covers it. A maintainer merges |
 
 A card whose promotion is blocked keeps **Promote to live** visible and disabled, with one line per
-blocker and its next step: decisions still needed, wrong calls to read, the rollback drill to run.
+blocker and its next step: decisions still needed since the last wrong call, the rollback drill to run.
 
 ## Routines
 

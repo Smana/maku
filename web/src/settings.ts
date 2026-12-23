@@ -31,8 +31,10 @@ export interface Reviewer { model: string; mergedUnchanged: number; changed: num
 export interface GenerationCount { generation?: number; before?: boolean; mergedUnchanged: number; changed: number }
 // Rate is one measured error rate: worst is its upper bound, absent under five decisions.
 export interface Rate { right: number; wrong: number; worst?: number }
+// WrongCall is a decision found wrong: how, and when.
+export interface WrongCall { pullRequest: number; kind: string; at: string }
 export interface Evidence {
-  shadow: { mergedUnchanged: number; changed: number; reverted: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[]; unknownVersion?: number };
+  shadow: { mergedUnchanged: number; changed: number; reverted: number; autoMerged: number; drill: number; reviewers: Reviewer[] | null; byGeneration?: GenerationCount[]; unknownVersion?: number; closed?: number };
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];
@@ -42,6 +44,8 @@ export interface Evidence {
   // The two measured rates, never added up: what maintainers decided, and what became of the merges
   // nobody decided. Absent from a factory that predates them.
   agreement?: Rate; outcome?: Rate;
+  // The last wrong call: clean counts the agreed decisions merged since.
+  wrong?: WrongCall;
   // The live merges: all of them, those whose monitor window closed (conclusive), and the wrong calls.
   outcomes?: { merges: number; mature?: number; conclusive: number; bad: number };
 }

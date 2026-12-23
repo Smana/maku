@@ -392,11 +392,11 @@ func TestPromotionRequest(t *testing.T) {
 	}{
 		"a maintainer, eligible": {"maint", 20, 0, evidence.DrillPassed, req, http.StatusCreated, ""},
 		// MR4: a class at evidence low needs its own 5, not the report's 20.
-		"low evidence, five":  {"maint", 5, 0, evidence.DrillPassed, req, http.StatusCreated, ""},
-		"low evidence, four":  {"maint", 4, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
-		"a reader":            {"anyone", 20, 0, evidence.DrillPassed, req, http.StatusForbidden, "not_a_maintainer"},
-		"nineteen":            {"maint", 19, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
-		"a bad outcome":       {"maint", 30, 1, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
+		"low evidence, five": {"maint", 5, 0, evidence.DrillPassed, req, http.StatusCreated, ""},
+		"low evidence, four": {"maint", 4, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
+		"a reader":           {"anyone", 20, 0, evidence.DrillPassed, req, http.StatusForbidden, "not_a_maintainer"},
+		"nineteen":           {"maint", 19, 0, evidence.DrillPassed, req, http.StatusConflict, "not_eligible"},
+		"a wrong call before the count restarted": {"maint", 30, 1, evidence.DrillPassed, req, http.StatusCreated, ""},
 		"no drill":            {"maint", 30, 0, evidence.DrillOpen, req, http.StatusConflict, "not_eligible"},
 		"refused once live":   {"maint", 30, 0, evidence.DrillPassed, req, http.StatusConflict, "needs a rendered proof"},
 		"evidence being read": {"maint", 30, 0, "", req, http.StatusConflict, "evidence_pending"},
