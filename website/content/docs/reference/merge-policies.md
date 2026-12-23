@@ -983,31 +983,31 @@ The gate's policy-related reasons. Every other reason is in [the factory]({{< re
 |---|---|---|
 | `held` | a maintainer put this pull request on hold (factory/hold) | a maintainer removes the `factory/hold` label, and the gate decides again |
 | `policy_unavailable` | the repository's merge policy could not be read recently, so auto-merge waits | nothing at first: the factory reads it again; if it lasts, run `maku repo check owner/name` |
-| `policy_invalid` | the repository's merge policy is invalid, so auto-merge is paused | fix the policy file on the default branch: `maku repo lint` names the error |
-| `approval_required` | it changes a file its policy asks a maintainer to approve | a maintainer reads the files that need approval, then approves the current head |
-| `shadow_would_require_approval` | a shadow policy would merge, except a path needs a maintainer approval | a maintainer approves the current head; this does not count as an agreed decision |
+| `policy_invalid` | the repository's merge policy is invalid, so auto-merge is paused | fix the policy file (`maku repo lint`), then a maintainer merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `approval_required` | it changes a file its policy asks a maintainer to approve | a maintainer reads the files that need approval and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `shadow_would_require_approval` | a shadow policy would merge, except a path needs a maintainer approval | a maintainer reads the files that need approval and merges it by hand; this does not count as an agreed decision |
 | `shadow_would_arm` | it would auto-merge, and the merge gate is in shadow | merge it unchanged if you agree, which counts toward promotion; request changes if you do not |
-| `no_policy_matched` | no merge policy of the repository holds on this diff: a maintainer reviews and merges it | a maintainer reviews it, then approves or merges it |
-| `reviewer_verdict_missing` | no reviewer read this change, and the checks of its policy do not judge it | a maintainer reviews it, then approves or merges it |
-| `file_not_allowed` | it changes a file outside its policy's allowed files | a maintainer reviews it, then approves or merges it |
-| `file_protected` | it changes a file its policy protects | a maintainer reviews it, then approves or merges it |
-| `file_added_or_deleted` | it changes a file in a way other than editing its content (an add, delete, rename, copy or mode change), which its policy does not allow | a maintainer reviews it, then approves or merges it |
-| `patch_too_large` | it changes more files or lines than its policy allows | a maintainer reviews it, then approves or merges it |
-| `class_mismatch` | the diff is not the class the triage predicted | a maintainer reviews it, then approves or merges it |
-| `holdout_red` | a holdout check its policy requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read | read the failed check, then push a fix or run it again; a maintainer may also approve or merge it |
+| `no_policy_matched` | no merge policy of the repository holds on this diff: a maintainer reviews and merges it | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `reviewer_verdict_missing` | no reviewer read this change, and the checks of its policy do not judge it | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `file_not_allowed` | it changes a file outside its policy's allowed files | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `file_protected` | it changes a file its policy protects | a maintainer with the ruleset bypass reviews it and merges it by hand |
+| `file_added_or_deleted` | it changes a file in a way other than editing its content (an add, delete, rename, copy or mode change), which its policy does not allow | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `patch_too_large` | it changes more files or lines than its policy allows | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `class_mismatch` | the diff is not the class the triage predicted | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `holdout_red` | a holdout check its policy requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read | run the failed check again, then a maintainer merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
 | `holdout_pending` | a holdout check has not passed yet | nothing to do: the task goes on when the holdout checks report |
-| `release_age_red` | the release age check failed, or was not posted by the adopted login | read the failed check and run it again once the release is old enough, or a maintainer merges it |
+| `release_age_red` | the release age check failed, or was not posted by the adopted login | a maintainer merges it by hand once the release is old enough, or the bot's next push brings it back to the gate |
 | `release_age_pending` | the release age check has not passed yet | nothing to do: the task goes on when the release age check passes |
-| `label_missing` | it does not carry the label its policy requires | the bot that opened it adds the label, or a maintainer merges it by hand |
+| `label_missing` | it does not carry the label its policy requires | a maintainer reviews it and merges it by hand |
 | `label_not_adopted` | its required label was not applied by a login the policy adopts | a maintainer reviews it and merges it by hand |
 | `approval_stale` | a maintainer's approval is of an older head: approve the current one | a maintainer approves the current head |
 | `head_unreported` | the task's implementer never reported its current head in the room: no handoff of its runs names that commit | a maintainer reviews the current head and merges it by hand |
 | `changes_requested` | a reviewer requested changes, and the factory does not merge over them | the agent revises after a Request changes review; to merge as it stands, the reviewer approves |
-| `policy_pending` | the merge policy is not ready | a maintainer approves the current head |
-| `policy_absent` | the merge policy has not evaluated the pull request | a maintainer reviews it, then approves or merges it |
+| `policy_pending` | the merge policy is not ready | a maintainer reviews it and merges it by hand; where `approveToMerge` is on, approving an agent's pull request merges it |
+| `policy_absent` | the merge policy has not evaluated the pull request | get policy-bot to pass this head, or a maintainer merges it by hand; an adopted pull request also needs a new head |
 | `gate_path` | it touches a gate path, so an agent can never merge it | a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it |
 | `class_paused` | auto-merge under this policy is paused after a revert, a follow-up fix or a regression in its recent merges | a maintainer reviews and merges it; merges without a revert lift the pause |
-| `auto_merge_cap` | today's auto-merge cap is reached | a maintainer approves or merges it, or waits: the cap starts again at midnight UTC |
+| `auto_merge_cap` | today's auto-merge cap is reached | a maintainer merges it by hand; where `approveToMerge` is on, an agent's pull request also merges on approval or after midnight UTC |
 | `skill_path` | it changes a skill under .agents/skills/, which only a maintainer on the default branch may do | a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it |
 | `skill_security` | the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head> <reason> | read the scan comment, then override with /factory skill-override <head> <reason> or push a fix |
 <!-- reasons:table:end -->

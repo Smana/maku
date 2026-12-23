@@ -172,7 +172,7 @@ var table = map[string]Words{
 	"pod_lost":                      {Short: "the sandbox was lost", Long: "the sandbox was lost (spot reclaim or eviction)", Next: ""},
 	"policy_absent":                 {Short: "no merge policy evaluation reported", Long: "policy-bot has not evaluated the pull request", Next: ""},
 	"policy_invalid":                {Short: "the merge policy is invalid", Long: "the repository's merge policy is invalid, so auto-merge is paused", Next: ""},
-	"policy_pending":                {Short: "the merge policy is not ready", Long: "the policy needs a maintainer's approval", Next: "a maintainer approves the current head"},
+	"policy_pending":                {Short: "the merge policy is not ready", Long: "the policy needs a maintainer's approval", Next: ""},
 	"policy_unavailable":            {Short: "waiting to read the merge policy", Long: "the repository's merge policy could not be read recently, so auto-merge waits", Next: ""},
 	"pr_closed":                     {Short: "the pull request was closed", Long: "the pull request was closed", Next: ""},
 	"principal_unknown":             {Short: "the API principal that requested it is …", Long: "the API principal that requested it is no longer in the factory's configuration", Next: ""},
@@ -217,7 +217,7 @@ var table = map[string]Words{
 	"scoper_failed":                 {Short: "the scope was not checked", Long: "the scoper failed before it checked the scope (scope not checked), so the implementer was not started", Next: ""},
 	"secret_scan_red":               {Short: "the secret scan found a credential", Long: "the secret scan found a live credential in the pull request", Next: "a maintainer revokes the leaked key and closes the pull request; the factory does not retry"},
 	"shadow_would_arm":              {Short: "it would merge, the gate is in shadow", Long: "it would auto-merge, and the merge gate is in shadow", Next: ""},
-	"shadow_would_require_approval": {Short: "a shadow policy would merge, except a p…", Long: "a shadow policy would merge, except a path needs a maintainer approval", Next: "a maintainer approves the current head; this does not count as an agreed decision"},
+	"shadow_would_require_approval": {Short: "a shadow policy would merge, except a p…", Long: "a shadow policy would merge, except a path needs a maintainer approval", Next: ""},
 	"skill_invalid":                 {Short: "the bound Agent Skill failed validation", Long: "the bound Agent Skill file failed validation or could not be read as a regular file", Next: "a maintainer fixes the skill file on the default branch and retries"},
 	"skill_missing":                 {Short: "the bound Agent Skill was not found", Long: "the bound Agent Skill file is missing from the default branch", Next: "a maintainer restores the skill file on the default branch and retries"},
 	"split_proposed":                {Short: "a split is proposed", Long: "the scoper proposes to split the task into parts, and a maintainer decides", Next: "a maintainer comments `/factory split` to approve the parts, or `/factory retry` to run the task whole"},
@@ -270,33 +270,43 @@ var DeveloperReasons = []string{"ci_red", "not_mergeable", "budget-person", "bud
 	"changes_requested", "review_rounds_exhausted", "stale", "split_proposed", "ci_cancelled", "policy_pending",
 	"head_moved"}
 
+// approvalMerges is when a maintainer's approval merges a refused pull request: merge.approveToMerge
+// on, and never one the factory adopted.
+const approvalMerges = "where `approveToMerge` is on, approving an agent's pull request merges it"
+
+// reviewAndMerge is the step that holds in every repository.
+const reviewAndMerge = "a maintainer reviews it and merges it by hand; " + approvalMerges
+
 // policySteps are the next steps the reference and the web reasons list give for a merge hand-off. They
 // are not the table's own Next: a live task's step is worded for its pull request (summary.Waiting),
-// and a sentence in the table would replace it.
+// and a sentence in the table would replace it. Each step clears its reason
+// (TestTheNextStepOfARefusalClearsIt in the reconciler).
 var policySteps = map[string]string{
-	"approval_required":        "a maintainer reads the files that need approval, then approves the current head",
-	"approval_stale":           "a maintainer approves the current head",
-	"auto_merge_cap":           "a maintainer approves or merges it, or waits: the cap starts again at midnight UTC",
-	"class_mismatch":           "a maintainer reviews it, then approves or merges it",
-	"class_paused":             "a maintainer reviews and merges it; merges without a revert lift the pause",
-	"class_unarmed":            "a maintainer reviews it, then approves or merges it",
-	"file_added_or_deleted":    "a maintainer reviews it, then approves or merges it",
-	"file_not_allowed":         "a maintainer reviews it, then approves or merges it",
-	"file_protected":           "a maintainer reviews it, then approves or merges it",
-	"gate_path":                "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
-	"head_unreported":          "a maintainer reviews the current head and merges it by hand",
-	"holdout_red":              "read the failed check, then push a fix or run it again; a maintainer may also approve or merge it",
-	"label_missing":            "the bot that opened it adds the label, or a maintainer merges it by hand",
-	"label_not_adopted":        "a maintainer reviews it and merges it by hand",
-	"no_policy_matched":        "a maintainer reviews it, then approves or merges it",
-	"patch_too_large":          "a maintainer reviews it, then approves or merges it",
-	"policy_absent":            "a maintainer reviews it, then approves or merges it",
-	"policy_invalid":           "fix the policy file on the default branch: `maku repo lint` names the error",
-	"policy_unavailable":       "nothing at first: the factory reads it again; if it lasts, run `maku repo check owner/name`",
-	"release_age_red":          "read the failed check and run it again once the release is old enough, or a maintainer merges it",
-	"reviewer_verdict_missing": "a maintainer reviews it, then approves or merges it",
-	"shadow_would_arm":         "merge it unchanged if you agree, which counts toward promotion; request changes if you do not",
-	"skill_path":               "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
+	"approval_required":             "a maintainer reads the files that need approval and merges it by hand; " + approvalMerges,
+	"approval_stale":                "a maintainer approves the current head",
+	"auto_merge_cap":                "a maintainer merges it by hand; where `approveToMerge` is on, an agent's pull request also merges on approval or after midnight UTC",
+	"class_mismatch":                reviewAndMerge,
+	"class_paused":                  "a maintainer reviews and merges it; merges without a revert lift the pause",
+	"class_unarmed":                 reviewAndMerge,
+	"file_added_or_deleted":         reviewAndMerge,
+	"file_not_allowed":              reviewAndMerge,
+	"file_protected":                "a maintainer with the ruleset bypass reviews it and merges it by hand",
+	"gate_path":                     "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
+	"head_unreported":               "a maintainer reviews the current head and merges it by hand",
+	"holdout_red":                   "run the failed check again, then a maintainer merges it by hand; " + approvalMerges,
+	"label_missing":                 "a maintainer reviews it and merges it by hand",
+	"label_not_adopted":             "a maintainer reviews it and merges it by hand",
+	"no_policy_matched":             reviewAndMerge,
+	"patch_too_large":               reviewAndMerge,
+	"policy_absent":                 "get policy-bot to pass this head, or a maintainer merges it by hand; an adopted pull request also needs a new head",
+	"policy_invalid":                "fix the policy file (`maku repo lint`), then a maintainer merges it by hand; " + approvalMerges,
+	"policy_pending":                reviewAndMerge,
+	"policy_unavailable":            "nothing at first: the factory reads it again; if it lasts, run `maku repo check owner/name`",
+	"release_age_red":               "a maintainer merges it by hand once the release is old enough, or the bot's next push brings it back to the gate",
+	"reviewer_verdict_missing":      reviewAndMerge,
+	"shadow_would_arm":              "merge it unchanged if you agree, which counts toward promotion; request changes if you do not",
+	"shadow_would_require_approval": "a maintainer reads the files that need approval and merges it by hand; this does not count as an agreed decision",
+	"skill_path":                    "a maintainer with the ruleset bypass reviews it and merges it by hand; an approval does not merge it",
 }
 
 // PolicyReasons are the merge gate's policy reasons, in the order the reference lists them

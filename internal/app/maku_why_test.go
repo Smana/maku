@@ -56,3 +56,17 @@ func TestWhyOfAMergedTaskHasNothingToDo(t *testing.T) {
 		t.Fatalf("a closed room still says what to do:\n%s", got)
 	}
 }
+
+// The room's step is worded for its pull request; the reference's sentence for the same reason is not.
+func TestWhySaysTheRoomsOwnStep(t *testing.T) {
+	r, out := makuRig(t)
+	r.broker.summary = `{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm",` +
+		`"status":{"phase":"AwaitingHuman","task":"3buqdlot","reason":"no merge policy holds","reasonCode":"no_policy_matched","next":"approve the current commit"},` +
+		`"runs":[],"needsYou":[],"actions":[],"notes":{"untrusted":true,"items":[]},"cursor":"seq:9"}`
+	if err := r.Run(t.Context(), []string{"why", "26zfnuxm"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "What to do: approve the current commit\n") {
+		t.Fatalf("not the room's step:\n%s", got)
+	}
+}
