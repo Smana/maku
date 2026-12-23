@@ -81,7 +81,7 @@ func judgeRoutines(routines []Object, cfg *config.Config, res *resolution) {
 // opts.UIWrite is true) in isolation so an invalid binding never causes parseMap to refuse the
 // whole Repository. It returns the valid/restored bindings to pass to parseMap and ok=false only
 // when spec.routines fails to decode as a slice (left raw for parseMap to refuse the Repository).
-func resolveRoutines(r Object, cfgCtx *config.Config, classes map[string]config.Class, bound []string,
+func resolveRoutines(r Object, cfgCtx *config.Config, merge config.Merge, classes map[string]config.Class, bound []string,
 	opts Options, res *resolution) ([]config.RoutineBinding, bool) {
 	repoName := str(r.Spec, "repository")
 	var uiBindings []config.RoutineBinding
@@ -110,6 +110,7 @@ func resolveRoutines(r Object, cfgCtx *config.Config, classes map[string]config.
 		Name:           repoName,
 		ClassAuthority: str(r.Spec, "classAuthority"),
 		Checks:         checks,
+		Merge:          merge,
 		Classes:        classes,
 		Bound:          bound,
 	}
@@ -264,7 +265,7 @@ func recheckRestoredRoutine(last config.ResolvedRoutine, rc *config.Repository, 
 			return fmt.Sprintf("oracleClass %q no longer declares oracle.probe %s", last.OracleClass, config.ProbeDeadLinks)
 		}
 	}
-	return ""
+	return cfg.RoutineProblem(rc, last)
 }
 
 func toRoutineAnySlice(bindings []config.RoutineBinding) ([]any, error) {

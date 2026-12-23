@@ -777,7 +777,7 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 		dataClass = c.Defaults.DataClass
 	}
 
-	return ResolvedRoutine{
+	res := ResolvedRoutine{
 		Name:             name,
 		Description:      rt.Description,
 		Mode:             b.Mode,
@@ -802,7 +802,11 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 		Breaker:          breaker,
 		RepoPrompt:       b.RepoPrompt == nil || *b.RepoPrompt,
 		Skill:            b.Skill,
-	}, "", nil
+	}
+	if problem := c.RoutineProblem(rc, res); problem != "" {
+		return refuse(ReasonInvalid, "routine %s: %s", name, problem)
+	}
+	return res, "", nil
 }
 
 // ValidateDisabledRoutineBinding validates a mode: disabled routine binding's workflow and egress

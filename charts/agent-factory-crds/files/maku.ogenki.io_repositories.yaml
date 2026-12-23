@@ -720,11 +720,11 @@ spec:
                   small:
                     description: |-
                       Small configures the size-aware small lane (D4, D5, D6): mode (off or shadow; default shadow),
-                      maxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).
+                      maxFiles (1..10; default 3) and maxLines (1..500; default 50).
                     properties:
                       budget:
-                        description: 'Budget narrows quick''s tier for small-lane
-                          tasks: light (default) or standard.'
+                        description: 'Budget would narrow quick''s tier for small-lane
+                          tasks. Not supported yet: any value is refused at load.'
                         enum:
                         - light
                         - standard

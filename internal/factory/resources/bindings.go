@@ -153,9 +153,7 @@ func resolveBindings(r Object, mergeDefaults map[string]any, ctx config.PolicyCo
 			rm["autoRevert"] = true // deprecated binding: keep its rollback behavior under the new key
 		}
 	}
-	full, _ := config.ApplyMergeDefaults(mergeDefaults, rm)
-	var merge config.Merge
-	_ = json.Unmarshal(mustJSON(full), &merge) // a merge that does not decode is Parse's to refuse
+	merge := mergeOf(r, mergeDefaults)
 
 	type entry struct {
 		out      config.BindingRefusal
@@ -244,6 +242,15 @@ func resolveBindings(r Object, mergeDefaults map[string]any, ctx config.PolicyCo
 		res.bindings = append(res.bindings, o)
 	}
 	return classes, implied
+}
+
+// mergeOf is r's merge block over mergeDefaults.
+func mergeOf(r Object, mergeDefaults map[string]any) config.Merge {
+	rm, _ := r.Spec["merge"].(map[string]any)
+	full, _ := config.ApplyMergeDefaults(mergeDefaults, rm)
+	var merge config.Merge
+	_ = json.Unmarshal(mustJSON(full), &merge) // a merge that does not decode is Parse's to refuse
+	return merge
 }
 
 func mustJSON(v any) []byte {

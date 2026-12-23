@@ -395,6 +395,10 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		Runs:            c.Runs,
 		HarnessProfiles: maps.Clone(c.HarnessProfiles),
 		Roles:           maps.Clone(c.Roles),
+		Repositories:    c.Repositories,
+	}
+	if tmp.HarnessProfiles == nil {
+		tmp.HarnessProfiles = map[string]HarnessProfile{}
 	}
 	if tmp.Roles == nil {
 		tmp.Roles = map[string]RoleDef{}
@@ -455,6 +459,16 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 		if err != nil {
 			return HarnessProfile{}, Stages{}, err
 		}
+		tmp.HarnessProfiles[name] = p
+		if problem := tmp.ignoredRow(name); problem != "" {
+			return HarnessProfile{}, Stages{}, errors.New(problem)
+		}
+		for i := range tmp.Repositories {
+			// The repository is not named: the caller may not read it.
+			if slices.Contains(tmp.testerNeedsCheck(&tmp.Repositories[i]), name) {
+				return HarnessProfile{}, Stages{}, fmt.Errorf("%s (a repository's default workflow or schedule is %s)", noContractCheck(name), name)
+			}
+		}
 		return p, st, nil
 	}
 	if p.Template == "" {
@@ -468,9 +482,6 @@ func (c *Config) CompileCandidate(name string, rawYAML []byte) (HarnessProfile, 
 	}
 	if p.Tier != "" && !slices.Contains(tiers(), p.Tier) {
 		return HarnessProfile{}, Stages{}, fmt.Errorf("workflows.%s: tier %q is not one of %v", name, p.Tier, tiers())
-	}
-	if tmp.HarnessProfiles == nil {
-		tmp.HarnessProfiles = map[string]HarnessProfile{}
 	}
 	tmp.HarnessProfiles[name] = p
 	return p, tmp.StagesFor(nil, name, ""), nil

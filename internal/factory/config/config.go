@@ -3268,8 +3268,8 @@ func (c *Config) validateLoops(bad func(string, ...any)) {
 		if _, ok := c.HarnessProfiles[name]; name != "default" && !ok {
 			bad("loops.%s: a row is named default or a workflow: rename it after a workflow and set that workflow's loop (%s)", name, upgradeNotes)
 		}
-		if keys := c.ignoredKeys(name); len(keys) > 0 {
-			bad("loops.%s: workflow %s is written as stages, so the row's %s are ignored: move them to its stages", name, name, strings.Join(keys, ", "))
+		if problem := c.ignoredRow(name); problem != "" {
+			bad("%s", problem)
 		}
 		if s := row.StallSteps; s != nil && (*s < 1 || *s > MaxStallSteps) {
 			bad("loops.%s.stallSteps must be 1..%d", name, MaxStallSteps)

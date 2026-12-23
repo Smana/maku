@@ -203,7 +203,7 @@ type RepositoryWorkflow struct {
 	// +kubebuilder:validation:items:MaxLength=63
 	AddStages []string `json:"addStages,omitempty"`
 	// Small configures the size-aware small lane (D4, D5, D6): mode (off or shadow; default shadow),
-	// maxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).
+	// maxFiles (1..10; default 3) and maxLines (1..500; default 50).
 	// +optional
 	Small *RepositoryWorkflowSmall `json:"small,omitempty"`
 }
@@ -223,7 +223,7 @@ type RepositoryWorkflowSmall struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=500
 	MaxLines int `json:"maxLines,omitempty"`
-	// Budget narrows quick's tier for small-lane tasks: light (default) or standard.
+	// Budget would narrow quick's tier for small-lane tasks. Not supported yet: any value is refused at load.
 	// +kubebuilder:validation:Enum=light;standard
 	// +kubebuilder:validation:MaxLength=8
 	Budget string `json:"budget,omitempty"`
@@ -475,6 +475,32 @@ func (s Schedule) WorkflowOr() string {
 	return WorkflowQuick
 }
 
+// alwaysTests: workflow's stages run the tester on every public task, whatever the repository sets.
+func (c *Config) alwaysTests(workflow string) bool {
+	p, ok := c.Workflow(workflow)
+	if !ok {
+		return false
+	}
+	s, has := stageByRole(p, "tester")
+	return has && s.When == ""
+}
+
+// noContractCheck refuses workflow, which always runs the tester, where merge.contractCheck is not set.
+func noContractCheck(workflow string) string {
+	return fmt.Sprintf("workflow %s always runs the tester: set merge.contractCheck, or every task would end contract_check_unset; or give the tester when: %s",
+		workflow, TestWhenRepositoryTestFirst)
+}
+
+// RoutineProblem is why routine rr's tasks could not end on r: its workflow always runs the tester, and r names no
+// merge.contractCheck. "" when they can: a proposal writes nothing, and a dead link's fix runs quick.
+func (c *Config) RoutineProblem(r *Repository, rr ResolvedRoutine) string {
+	if r == nil || c == nil || r.Merge.ContractCheck != "" || rr.DataClass != "public" || rr.Mode == RoutineModePropose ||
+		rr.Probe.Kind == ProbeDeadLinks || !c.alwaysTests(rr.Workflow) {
+		return ""
+	}
+	return noContractCheck(rr.Workflow)
+}
+
 // testerNeedsCheck names the workflows of r's own tasks that always run the tester while r names no
 // merge.contractCheck: its default's, and its schedules'. Only a public task runs a tester.
 func (c *Config) testerNeedsCheck(r *Repository) []string {
@@ -483,10 +509,8 @@ func (c *Config) testerNeedsCheck(r *Repository) []string {
 	}
 	var out []string
 	add := func(workflow, dataClass string) {
-		if p, ok := c.Workflow(workflow); ok && dataClass == "public" && !slices.Contains(out, workflow) {
-			if s, has := stageByRole(p, "tester"); has && s.When == "" {
-				out = append(out, workflow)
-			}
+		if dataClass == "public" && c.alwaysTests(workflow) && !slices.Contains(out, workflow) {
+			out = append(out, workflow)
 		}
 	}
 	add(r.DefaultWorkflow(), c.Defaults.DataClass)
@@ -530,8 +554,8 @@ func (c *Config) validateWorkflow(r *Repository, bad func(string, ...any)) {
 		if sm.MaxLines != 0 && (sm.MaxLines < minSmallMaxLines || sm.MaxLines > maxSmallMaxLines) {
 			bad("workflow.small.maxLines %d must be %d..%d", sm.MaxLines, minSmallMaxLines, maxSmallMaxLines)
 		}
-		if sm.Budget != "" && sm.Budget != "light" && sm.Budget != "standard" {
-			bad("workflow.small.budget %q is not one of light, standard", sm.Budget)
+		if sm.Budget != "" {
+			bad("workflow.small.budget is not supported yet: remove it, or cap every task of the repository with workflow.budget")
 		}
 	}
 	wfName := r.DefaultWorkflow()
@@ -552,8 +576,7 @@ func (c *Config) validateWorkflow(r *Repository, bad func(string, ...any)) {
 		bad("workflow.addStages is not supported yet: define a workflow with the stages and choose it with workflow.default")
 	}
 	for _, name := range c.testerNeedsCheck(r) {
-		bad("workflow %s always runs the tester: set merge.contractCheck, or every task would end contract_check_unset; or give the tester when: %s",
-			name, TestWhenRepositoryTestFirst)
+		bad("%s", noContractCheck(name))
 	}
 	for _, s := range r.Schedules {
 		if s.Workflow != "" && !c.IsWorkflow(s.Workflow) {

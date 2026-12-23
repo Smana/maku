@@ -200,9 +200,9 @@ func (c *Config) inheritedKeys(name string) []string {
 }
 
 // ignoredKeys are the keys of name's row that nothing reads: workflow name is written as stages, which set them, and
-// no other workflow names the row. models is read either way.
+// no other workflow names the row. models is read either way, and default's row is every other workflow's base.
 func (c *Config) ignoredKeys(name string) []string {
-	if len(c.HarnessProfiles[name].Stages) == 0 {
+	if name == "default" || len(c.HarnessProfiles[name].Stages) == 0 {
 		return nil
 	}
 	for _, p := range c.HarnessProfiles {
@@ -218,13 +218,22 @@ func (c *Config) ignoredKeys(name string) []string {
 	}{
 		{"ask", row.Ask != nil}, {"plan", row.Plan != nil}, {"review", row.Review != nil}, {"stallSteps", row.StallSteps != nil},
 		{"continuations", row.Continuations != nil}, {"judge", row.Judge != ""}, {"scope", row.Scope != ""},
-		{"search", row.searchSet || row.Search}, {"tests", row.testsSet || row.Tests}, {"split", row.Split != nil},
+		{"search", row.searchSet || row.Search}, {"tests", row.testsSet}, {"split", row.Split != nil}, // Parse may turn an unset tests on (WF13)
 	} {
 		if k.set {
 			keys = append(keys, k.key)
 		}
 	}
 	return keys
+}
+
+// ignoredRow says which keys of name's row are refused as ignored; "" when none is.
+func (c *Config) ignoredRow(name string) string {
+	keys := c.ignoredKeys(name)
+	if len(keys) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("loops.%s: workflow %s is written as stages, so the row's %s are ignored: remove them", name, name, strings.Join(keys, ", "))
 }
 
 // inheritanceWarnings name, for each row but default's, the keys it now inherits from default's
