@@ -11,7 +11,7 @@ was rendered into it, with - for a manifest that names no namespace.
 What it cannot fully compare is listed, so that Maku's gate refuses it:
   - a file that is not .yaml or .yml, a document without a kind and a symbolic link (by its target)
     are compared whole, and listed as file/File/-/<path, with %2F for />;
-  - unseen holds every GitRepository that moves, an OCIRepository whose tag moves without being
+  - unseen holds every GitRepository whose ref changes, an OCIRepository whose tag moves without being
     rendered on both sides, a HelmRelease whose spec changes without being rendered on both sides, and
     every file of --changed (NUL-separated paths) that neither directory holds.
 
@@ -24,8 +24,9 @@ inputs did not move once, and give both sides that output: render.py does.
 
 A change is a path, never its value, but for the few fields Maku can allow. Of a Secret, those are
 its version labels only, and of a SecretList none.
-Exit 0: proof.json is written. Exit 1: a side is missing, empty, not YAML or has a key twice in one
-mapping, so nothing is proven.
+Exit 0: proof.json is written. Exit 1: nothing is proven, because a side holds no object, or a .yaml or
+.yml file of it is not YAML, has a key twice in one mapping, or holds an object without readable
+metadata or one that reads as a file.
 """
 import argparse
 import hashlib

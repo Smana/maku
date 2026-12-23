@@ -2,38 +2,42 @@
 # SPDX-License-Identifier: Apache-2.0
 """Render one side of a proof. Usage: render.py TREE OUT CACHE DIR...
 
-Copy it to .github/scripts/ beside rendered_proof.py. Every file under each DIR of TREE is copied
-to OUT as written, and a symbolic link as its target text in <path>.symlink: none is followed.
-Each HelmRelease it fully understands is rendered into <its file>.helm-<its position>.yaml, and
-OUT/rendered.txt lists the <namespace>/<name> whose every release was rendered. CACHE is shared by
-both sides: the same inputs are rendered once.
+Copy it to .github/scripts/ beside rendered_proof.py. Every file under each DIR of TREE, but for
+.git, is copied to OUT as written, and a symbolic link as its target text in <path>.symlink: none is
+followed. Each HelmRelease that is not left out is rendered into <its file>.helm-<its position in
+it>.yaml, and OUT/rendered.txt lists each <namespace>/<name> whose every release was rendered, with -
+for no namespace. CACHE is shared by both sides: the same inputs are rendered once.
 
-A release is fully understood, and so rendered, when all of this holds:
+Every release is left out when something under the DIRs may change what one deploys. The files read
+for that are *.yaml, *.yml, *.json and those named Kustomization. One named kustomization.yaml,
+kustomization.yml or Kustomization is read as Kustomize's, whatever its apiVersion. Any other
+document is read as Kustomize's or as Flux's when its apiVersion, a key in any case, is of the group
+kustomize.config.k8s.io or kustomize.toolkit.fluxcd.io. Harmless are only these keys, spelled exactly
+so: those of KUSTOMIZE_HARMLESS; those of OBJECT_KEYS in Flux's, and of FLUX_HARMLESS in its spec; and
+  - components, when each is a directory with a Kustomization under the DIRs;
+  - labels of Kustomize's, when they hold only pairs and include flags;
+  - patches, patchesStrategicMerge and patchesJson6902, when each entry holds only path, patch and
+    target, and the target only Kustomize's own keys and a kind of plain letters that is not
+    HelmRelease, HelmRepository or Kustomization in any case. What a patch says is never read.
+Any other key may change every release, and so may a linked Kustomization, a .json file that is not
+YAML, and a document with items, but for a v1 List, whose items are read one by one.
+
+One release is left out unless all of this holds:
   - it is a helm.toolkit.fluxcd.io/v2 HelmRelease whose spec.chart.spec names a chart, a version and
-    a HelmRepository, and exactly one such repository with an http(s) URL is under the DIRs;
+    a HelmRepository;
   - it has no chartRef, valuesFrom, postRenderers, chart.spec.valuesFile or chart.spec.valuesFiles;
-  - neither it nor its repository is encrypted with SOPS;
-  - neither its spec nor that URL holds "${", a Flux substitution;
-  - nothing in a Kustomize or Flux Kustomization under the DIRs may change it or its repository (see
-    below);
-  - no release of the same name is left out, when either of the two names no namespace.
-Any other is left out, not rendered.
-
-Of a Kustomize Kustomization or Component, only the keys of KUSTOMIZE_HARMLESS, and labels that hold
-pairs and include flags, are known to leave a spec alone. Of the spec of a Flux Kustomization, only
-those of FLUX_HARMLESS, and components that are found under the DIRs. patches,
-patchesStrategicMerge and patchesJson6902 are read: a patch leaves a release alone when its target,
-or without one its body, names another kind or name. Every other key, and whatever cannot be read,
-may change every release: a key of a patch entry or of its target, a body that is a list of objects
-or of no known shape, a file that is missing. With a namePrefix or nameSuffix anywhere, a name no
-longer tells releases apart. A linked Kustomization may change anything. Keys are compared without
-regard to case, as Kustomize reads them. An empty value is ignored.
+  - a HelmRepository of that name is under the DIRs in the namespace the release looks in, or one of
+    the two names no namespace; and all of that name, in any namespace, have one http(s) URL;
+  - neither it nor one of these is encrypted with SOPS, or holds "${", a Flux substitution, in its
+    spec or its URL;
+  - its names are plain names, and its values a mapping;
+  - no release of its name is left out while one of that name gives no namespace.
 
 API_VERSIONS, in the environment, lists the APIs the cluster has, for charts that ask.
 helm renders an upgrade, as Flux does for a release that already runs.
-Exit 1: a .yaml, .yml or Kustomization file is not YAML, something read as YAML has a key twice in
-one mapping, two files would land on one, or helm failed. The message holds no value
-of the repository's.
+Exit 1: a DIR is not a path inside TREE; a .yaml, .yml or Kustomization file cannot be read as YAML;
+one of those or a .json file has a key twice in one mapping; two files would land on one; OUT is
+there already; or helm failed. The message names files, and no value they hold.
 """
 import hashlib
 import json
@@ -49,21 +53,22 @@ import yaml
 import rendered_proof
 
 NAME = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?")
-# The patterns that Python and Kustomize (RE2) read alike; any other may match anything.
-PLAIN_PATTERN = re.compile(r"[A-Za-z0-9._*+?|()^$-]*")
 KUSTOMIZATIONS = ("kustomization.yaml", "kustomization.yml", "Kustomization")
-# Keys that leave the spec of a HelmRelease and of a HelmRepository as written, lower case. Not
-# images, which rewrites every containers[] and initContainers[] of a spec, values included.
+KUSTOMIZE_GROUP, FLUX_GROUP = "kustomize.config.k8s.io", "kustomize.toolkit.fluxcd.io"
+# The keys that leave the spec of a HelmRelease and of a HelmRepository as written. Not images, which
+# rewrites every containers[] and initContainers[] of a spec, values included.
 KUSTOMIZE_HARMLESS = {
-    "apiversion", "kind", "metadata", "resources", "bases", "components", "namespace", "nameprefix", "namesuffix",
-    "configmapgenerator", "secretgenerator", "generatoroptions", "commonlabels", "commonannotations", "sortoptions",
-    "buildmetadata"}
+    "apiVersion", "kind", "metadata", "resources", "bases", "namespace", "configMapGenerator", "secretGenerator",
+    "generatorOptions", "commonLabels", "commonAnnotations", "sortOptions", "buildMetadata"}
 FLUX_HARMLESS = {
-    "interval", "retryinterval", "timeout", "path", "sourceref", "prune", "deletionpolicy", "wait", "healthchecks",
-    "healthcheckexprs", "dependson", "serviceaccountname", "kubeconfig", "suspend", "force", "targetnamespace",
-    "nameprefix", "namesuffix", "commonmetadata", "decryption", "ignoremissingcomponents"}
-PATCH_FIELDS = ("patches", "patchesstrategicmerge", "patchesjson6902")
-TARGET_KEYS = {"group", "version", "kind", "name", "namespace", "labelselector", "annotationselector"}
+    "interval", "retryInterval", "timeout", "path", "sourceRef", "prune", "deletionPolicy", "wait", "healthChecks",
+    "healthCheckExprs", "dependsOn", "serviceAccountName", "kubeConfig", "suspend", "force", "targetNamespace",
+    "commonMetadata", "decryption", "ignoreMissingComponents"}
+OBJECT_KEYS = {"apiVersion", "kind", "metadata", "spec", "status"}
+PATCH_KEYS = {"path", "patch", "target"}  # not options, which may let a patch change the kind
+TARGET_KEYS = {"group", "version", "kind", "name", "namespace", "labelSelector", "annotationSelector"}
+LABEL_KEYS = {"pairs", "includeSelectors", "includeTemplates"}
+DEPLOYING = {"helmrelease", "helmrepository", "kustomization"}  # a patched Flux Kustomization may patch
 
 
 class Failed(Exception):
@@ -110,107 +115,16 @@ def argument(value):
     return isinstance(value, str) and value != "" and not value.startswith("-")
 
 
-def matches(pattern, value):
-    """Whether Kustomize's anchored pattern may match value."""
-    if not (isinstance(pattern, str) and PLAIN_PATTERN.fullmatch(pattern)):
-        return True
-    try:
-        return re.fullmatch(pattern, value) is not None
-    except re.error:
-        return True
+def harmless_patch(entry):
+    """Whether a patch names the kind it changes, and that kind deploys no release. Its body is not read."""
+    target = mapping(mapping(entry).get("target"))
+    kind = target.get("kind")
+    return (isinstance(kind, str) and re.fullmatch("[A-Za-z]+", kind) is not None and kind.lower() not in DEPLOYING
+            and not set(entry) - PATCH_KEYS and not set(target) - TARGET_KEYS)
 
 
-def lowered(value):
-    """A mapping with its keys in lower case, or None when it is none, or one key is there in two
-    spellings."""
-    if not isinstance(value, dict):
-        return None
-    low = {str(key).lower(): item for key, item in value.items()}
-    return low if len(low) == len(value) else None
-
-
-def parsed(text):
-    """The documents of an inline or a file's patch, or None when they cannot be read."""
-    try:
-        return [doc for doc in yaml.load_all(text, Loader=rendered_proof.Loader) if doc is not None]
-    except rendered_proof.DuplicateKey:
-        raise
-    except Exception:  # unreadable means that it may reach anything
-        return None
-
-
-def read(out, directory, name):
-    """The text of the file a Kustomization names, or None when it was not copied."""
-    if not isinstance(name, str):
-        return None
-    path = pathlib.Path(os.path.normpath(directory / name))
-    if not (path.is_relative_to(out) and path.is_file()):
-        return None
-    return path.read_text(encoding="utf-8", errors="replace")
-
-
-def everything(kind, name):
-    return True
-
-
-def operations(body):
-    return isinstance(body, list) and all(isinstance(op, dict) and "op" in op and "path" in op for op in body)
-
-
-def manifest(body):
-    """Whether body is one object, and not a list of them, which Kustomize unwraps."""
-    stated = mapping(body).get("kind")
-    return isinstance(stated, str) and not stated.lower().endswith("list")
-
-
-def patch(bodies, target, renamed):
-    """A test of whether a patch can change the object of a kind and a name. target is None for a
-    patch without one, which changes what its bodies name."""
-    if not bodies:
-        return everything
-    if target is None:
-        if not all(manifest(b) and isinstance(mapping(b.get("metadata")).get("name"), str) for b in bodies):
-            return everything
-
-        def named_by_body(kind, name):
-            return any(b["kind"].lower() == kind.lower() and (renamed or b["metadata"]["name"] == name) for b in bodies)
-        return named_by_body
-    wanted = lowered(target)
-    if wanted is None or set(wanted) - TARGET_KEYS or not all(manifest(b) or operations(b) for b in bodies):
-        return everything
-
-    def named_by_target(kind, name):
-        return not (wanted.get("kind") and not matches(wanted["kind"], kind)
-                    or wanted.get("name") and not renamed and not matches(wanted["name"], name))
-    return named_by_target
-
-
-def patch_of(out, directory, field, entry, renamed):
-    """The test of one entry of patches, patchesStrategicMerge or patchesJson6902."""
-    if field == "patchesstrategicmerge":
-        if not isinstance(entry, str):
-            return patch([entry], None, renamed)
-        text = None if "\n" in entry else read(out, directory, entry)  # a file's name, or the patch
-        return patch(parsed(entry if text is None else text), None, renamed)
-    low = lowered(entry)
-    if low is None or set(low) - {"path", "patch", "target", "options"}:
-        return everything
-    texts = [low["patch"]] if low.get("patch") else []
-    if low.get("path"):
-        texts.append(read(out, directory, low["path"]))
-    bodies = []
-    for text in texts:
-        found = parsed(text) if isinstance(text, str) else None
-        if not found:
-            return everything
-        bodies += found
-    return patch(bodies, low.get("target"), renamed)
-
-
-def plain_labels(value):
-    return isinstance(value, list) and all(
-        (low := lowered(entry)) is not None and not set(low) - {"pairs", "includeselectors", "includetemplates"}
-        for entry in value)
+def plain_label(entry):
+    return isinstance(entry, dict) and not set(entry) - LABEL_KEYS
 
 
 def found_component(out, root, component):
@@ -221,51 +135,33 @@ def found_component(out, root, component):
     return path.is_relative_to(out) and any((path / name).is_file() for name in KUSTOMIZATIONS)
 
 
-def layers(found):
-    """(file, is it Flux's, its keys) for each Kustomization or Component of found."""
-    for path, doc in found:
-        api, kind = str(mapping(doc).get("apiVersion", "")), mapping(doc).get("kind")
-        if api.startswith("kustomize.toolkit.fluxcd.io/"):
-            for key, spec in doc.items():
-                if str(key).lower() == "spec":
-                    yield path, True, mapping(spec)
-        elif path.name in KUSTOMIZATIONS or (
-                kind in ("Kustomization", "Component") and (not api or api.startswith("kustomize.config.k8s.io/"))):
-            yield path, False, mapping(doc)
+def may_change_releases(out, path, doc):
+    """Whether doc may be a Kustomization that changes what a release deploys. None is a document that
+    cannot be read, and items a list that Kustomize unwraps and rendered_proof.py does not."""
+    if doc is None or "items" in mapping(doc):
+        return True
+    groups = {str(value).split("/")[0] for key, value in mapping(doc).items() if str(key).lower() == "apiversion"}
+    checks = dict.fromkeys(("patches", "patchesStrategicMerge", "patchesJson6902"), harmless_patch)
+    if path.name in KUSTOMIZATIONS or KUSTOMIZE_GROUP in groups:
+        layer, harmless, root = mapping(doc), KUSTOMIZE_HARMLESS, path.parent
+        checks["labels"] = plain_label
+    elif FLUX_GROUP in groups:
+        if set(doc) - OBJECT_KEYS:
+            return True
+        layer, harmless = mapping(doc.get("spec")), FLUX_HARMLESS
+        root = out / str(layer.get("path") or ".")  # relative to the repository's root
+    else:
+        return False
+    checks["components"] = lambda component: found_component(out, root, component)
+    for key, value in layer.items():
+        entries = value or []
+        if key not in harmless and not (
+                key in checks and isinstance(entries, list) and all(map(checks[key], entries))):
+            return True
+    return False
 
 
-def patchers(out, found):
-    """found is (path, document) for every object or Kustomization file under out. Returns, for
-    each thing among them that may change an object, a test of whether it can change the object of
-    a kind and a name."""
-    every_layer = list(layers(found))
-    renamed = any(str(key).lower() in ("nameprefix", "namesuffix") and value
-                  for _, _, layer in every_layer for key, value in layer.items())
-    tests = [everything for path, _ in found if path.name.endswith(".symlink")
-             and path.name.removesuffix(".symlink") in KUSTOMIZATIONS]
-    for path, flux, layer in every_layer:
-        harmless = FLUX_HARMLESS if flux else KUSTOMIZE_HARMLESS
-        for key, value in layer.items():
-            field = str(key).lower()
-            if field in harmless:
-                continue
-            if field in PATCH_FIELDS and isinstance(value, list):
-                try:
-                    tests += [patch_of(out, path.parent, field, entry, renamed) for entry in value]
-                except rendered_proof.DuplicateKey:
-                    raise Failed(f"{path.relative_to(out)}: a patch it holds or names has a key twice") from None
-            elif not flux and field == "labels" and plain_labels(value):
-                continue
-            elif flux and field == "components" and isinstance(value, list):
-                root = out / str(layer.get("path") or ".")  # relative to the repository's root
-                if not all(found_component(out, root, component) for component in value):
-                    tests.append(everything)
-            elif value not in (None, [], {}):
-                tests.append(everything)
-    return tests
-
-
-def understood(doc, repositories, patched, apis):
+def understood(doc, repositories, apis):
     """What helm needs to render the release doc, or None when it is not fully understood."""
     meta, spec = mapping(doc.get("metadata")), mapping(doc.get("spec"))
     chart = mapping(mapping(spec.get("chart")).get("spec"))
@@ -277,15 +173,17 @@ def understood(doc, repositories, patched, apis):
             or "${" in rendered_proof.text(spec)
             or not named(name) or not (namespace is None or named(namespace)) or not isinstance(values, dict)
             or not (argument(chart.get("chart")) and argument(chart.get("version")))
-            or source.get("kind") != "HelmRepository" or patched("HelmRelease", name)):
+            or source.get("kind") != "HelmRepository"):
         return None
+    # Kustomize or Flux may set the namespace, so the URL must be the same in every one.
+    same_name = [r for r in repositories if mapping(r.get("metadata")).get("name") == source.get("name")]
+    urls = [None if "sops" in r else mapping(r.get("spec")).get("url") for r in same_name]
     wanted = source.get("namespace") or namespace
-    matching = [r for r in repositories if mapping(r.get("metadata")).get("name") == source.get("name")
-                and (not wanted or not mapping(r.get("metadata")).get("namespace")
-                     or r["metadata"]["namespace"] == wanted)]
-    url = mapping(matching[0].get("spec")).get("url") if len(matching) == 1 else None
+    if not any(not wanted or mapping(r.get("metadata")).get("namespace") in (None, wanted) for r in same_name):
+        return None
+    url = urls[0]
     if (not isinstance(url, str) or not url.startswith(("http://", "https://")) or "${" in url
-            or "sops" in matching[0] or patched("HelmRepository", source.get("name"))):
+            or any(other != url for other in urls)):
         return None
     target = spec.get("targetNamespace")
     release = spec.get("releaseName") or (f"{target}-{name}" if target else name)
@@ -313,50 +211,40 @@ def template(inputs, cache):
 
 
 def documents(out):
-    """(path, position, document) for every object and Kustomization file under out. A .json file
-    that cannot be read is left to the comparison, which sees its bytes."""
+    """(path, position, document) for every document of the files that may hold an object or a
+    Kustomization. The document is None when it cannot be read: a linked Kustomization, or a .json file
+    that is not YAML, which the comparison sees as bytes."""
+    links = {f"{name}.symlink" for name in KUSTOMIZATIONS}
     for path in sorted(rendered_proof.files(out)):
-        if path.name.endswith(".symlink") and path.name.removesuffix(".symlink") in KUSTOMIZATIONS:
-            yield path, "1", {}
+        if path.name in links:
+            yield path, "1", None
         if path.suffix not in (".yaml", ".yml", ".json") and path.name not in KUSTOMIZATIONS:
             continue
         try:
             found = list(rendered_proof.documents(path))
         except Exception as err:  # never the text: it may be a Secret's
-            if path.suffix == ".json" and not isinstance(err, rendered_proof.DuplicateKey):
-                continue
-            raise Failed(f"{path.relative_to(out)}: {type(err).__name__}") from None
+            if path.suffix != ".json" or isinstance(err, rendered_proof.DuplicateKey):
+                raise Failed(f"{path.relative_to(out)}: {type(err).__name__}") from None
+            found = [("1", None)]
         for position, doc in found:
-            if rendered_proof.is_object(doc) or path.name in KUSTOMIZATIONS:
-                yield path, position, doc
+            yield path, position, doc
 
 
 def inputs_of(found, out, apis):
     """(path, position, key, inputs) for every release document; inputs is None for one that is
     left out."""
-    patches = patchers(out, [(path, doc) for path, _, doc in found])
-
-    def patched(kind, name):
-        return any(reaches(kind, str(name)) for reaches in patches)
-
+    reached = any(may_change_releases(out, path, doc) for path, _, doc in found)
     repositories = [doc for _, _, doc in found if mapping(doc).get("kind") == "HelmRepository"]
     releases = []
     for path, position, doc in found:
         if mapping(doc).get("kind") == "HelmRelease":
             meta = mapping(doc.get("metadata"))
-            releases.append([path, position, meta.get("namespace"), meta.get("name"),
-                             understood(doc, repositories, patched, apis)])
-    # A namesake that is left out may be this release under another spelling, when either names no
-    # namespace: it then changes what is deployed. One left out this way can leave another out.
-    while True:
-        out_ = [(namespace, name) for _, _, namespace, name, inputs in releases if inputs is None]
-        more = [r for r in releases if r[4] is not None
-                and any(r[3] == name and not (r[2] and namespace) for namespace, name in out_)]
-        if not more:
-            break
-        for release in more:
-            release[4] = None
-    return [(path, position, f"{namespace or '-'}/{name}", inputs)
+            releases.append((path, position, meta.get("namespace"), meta.get("name"),
+                             None if reached else understood(doc, repositories, apis)))
+    # One that is left out may be any other of its name, when one of them names no namespace.
+    doubtful = ({str(name) for _, _, _, name, inputs in releases if inputs is None}
+                & {str(name) for _, _, namespace, name, _ in releases if not namespace})
+    return [(path, position, f"{namespace or '-'}/{name}", None if str(name) in doubtful else inputs)
             for path, position, namespace, name, inputs in releases]
 
 
