@@ -88,3 +88,24 @@ func TestWouldArmAdoptedNamesTheShape(t *testing.T) {
 		}
 	}
 }
+
+// A hold protects something: the comment says to clear it before it says how to merge past the ruleset.
+func TestTheHandOffCommentClearsTheHoldFirst(t *testing.T) {
+	const merge = "a maintainer with admin on Smana/maku merges PR #12: the ruleset blocks a plain merge, so tick \"bypass rules\" on the PR page, or run `gh pr merge 12 --squash --admin --repo Smana/maku`"
+	tk := task()
+	tk.Spec.Repository = "Smana/maku"
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 12, URL: "https://github.com/Smana/maku/pull/12"}
+	for reason, want := range map[string]string{
+		"closes_parent":        "first remove the parent issue's closing word from the pull request, or the merge closes the parent; then " + merge,
+		"held":                 "first a maintainer removes the `factory/hold` label, and the gate decides again; if it still waits after that, " + merge,
+		"labels_truncated":     "first check that the pull request does not carry the `factory/hold` label; then " + merge,
+		"contract_check_unset": "first check that the task's contract tests pass on this head; then " + merge,
+		"ci_cancelled":         "first re-run the cancelled check and see it pass; then " + merge,
+		"policy_absent":        merge, "policy_invalid": merge, "merge_gate_off": merge, "ledger_truncated": merge, "file_protected": merge,
+	} {
+		_, got, _ := strings.Cut(WaitingForHuman(tk, reason).Body, "\n\nTo merge: ")
+		if got != want+". Without maintainer activity, it stays parked and closes after 14 days." {
+			t.Errorf("%s: %q, want %q", reason, got, want)
+		}
+	}
+}

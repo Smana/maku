@@ -72,6 +72,26 @@ func MergeHow(repo string, n int, byApproval bool, head ...string) string {
 		repo, n, n, repo)
 }
 
+// MergeHowAfter is MergeHow for a hand-off with reason: a hold that protects something is cleared
+// before the merge, so the sentence never sends an admin past it. The hand-off comment and the merge
+// need both read it.
+func MergeHowAfter(reason, repo string, n int, byApproval bool, head ...string) string {
+	first := ""
+	switch reason {
+	case "closes_parent":
+		first = "first remove the parent issue's closing word from the pull request, or the merge closes the parent; then "
+	case "held":
+		first = "first a maintainer removes the `factory/hold` label, and the gate decides again; if it still waits after that, "
+	case "labels_truncated":
+		first = "first check that the pull request does not carry the `factory/hold` label; then "
+	case "contract_check_unset":
+		first = "first check that the task's contract tests pass on this head; then "
+	case "ci_cancelled":
+		first = "first re-run the cancelled check and see it pass; then "
+	}
+	return first + MergeHow(repo, n, byApproval, head...)
+}
+
 // ApproveHow is how pull request n is merged when a maintainer's approval returns it to the gate
 // (human path AM3): approve the head read, by its commit, since an approval sent without one binds
 // to whatever the head is when it arrives (#301). The merger merges that head.
@@ -96,7 +116,7 @@ func MergeNeed(f *envelope.TaskFacts) (Need, bool) {
 	}
 	n := Need{Kind: NeedMerge, Type: TypeReview, ID: fmt.Sprint(f.PR.Number), URL: f.PR.URL,
 		Head: f.PR.Head,
-		What: MergeHow(repoOf(f), f.PR.Number, f.MergeByApproval, f.PR.Head)}
+		What: MergeHowAfter(f.Reason, repoOf(f), f.PR.Number, f.MergeByApproval, f.PR.Head)}
 	if f.MergeByApproval {
 		n.Approve = true
 	}

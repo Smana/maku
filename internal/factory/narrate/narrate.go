@@ -812,7 +812,7 @@ func howAMaintainerMerges(t *v1alpha1.Task, reason string, n int) string {
 			return next
 		}
 	}
-	return summ.MergeHow(t.Spec.Repository, n, false)
+	return summ.MergeHowAfter(reason, t.Spec.Repository, n, false)
 }
 
 // WaitingForApproval is WaitingForHuman on a repository with approveToMerge (human path AM3): the
