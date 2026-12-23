@@ -118,7 +118,7 @@ def summarise(repo, pulls, by_number, people, src):
             r = row(policy)
             if n in drills or reverts.get(n) is True:
                 r["drills"] += 1
-            elif not people[n]:
+            elif not people[n]:  # an approved one is in no column, not even "reverted"
                 r["unattended"] += 1
                 r["reverted"] += n in reverts
         for policy, head in decided(p, "\n".join(by_number.get(n, []))).items():

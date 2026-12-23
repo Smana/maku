@@ -797,8 +797,9 @@ The workflow end to end, with approval memory, is in [merge policies]({{< relref
 With `policyManagement.stage: manage` (the default; merge policy stage 6), the **Policies** pages show each
 class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
 [tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
-on the script's fixtures) with one difference: a decision is clean only when a maintainer merged the
-pull request, where the script counts every merge at the judged head but the merger App's. It is
+on the script's fixtures) with two differences: a decision is clean only when a maintainer merged the
+pull request themselves, where the script counts every merge at the judged head but the merger App's,
+and it counts only when it was recorded under the class as it is now or a tighter one. It is
 read through the repository's App connection over the last 180 days and
 cached 10 minutes. The page never waits on it: the policy file and the default branch are read on
 the request, the evidence off it.

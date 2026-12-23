@@ -12,7 +12,7 @@ Maku's claim is that agents earn the right to merge, one type of change at a tim
 
 ## By type of change
 
-A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. "Merged as judged" means a person merged that exact commit, or approved it and let Maku merge. "Changed first" means they merged something else. "Merged alone" means Maku merged it, and no person had approved that commit. "Merged by a bot" means that nobody decided: Renovate merged its own update, which Maku had also judged ready. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
+A type of change starts **in shadow**: Maku writes down what it would have merged, and a person merges. "Merged as judged" means a person merged that exact commit, or approved it before Maku or Renovate merged it. "Changed first" means they merged something else. "Merged alone" means Maku merged it, and no person had approved that commit. "Merged by a bot" means that nobody decided: Renovate merged its own update, which Maku had also judged ready. Only after enough agreement does a maintainer promote the type, and only then can Maku merge it alone.
 
 {{< record "policies" >}}
 
