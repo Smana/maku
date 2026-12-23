@@ -287,7 +287,8 @@ func (r *Reconciler) githubLedger(ctx context.Context, rc *config.Repository) (m
 }
 
 // unlabelled marks what the searches by label miss of m once an outsider removed the label: its
-// regression, and the follow-ups the factory's comments name. One read of m, and one of each follow-up.
+// regression, and the follow-ups the factory's comments name. One read of m, and one of each follow-up;
+// one more of each whose label changes are too many for it.
 func (r *Reconciler) unlabelled(ctx context.Context, rc *config.Repository, m *Merge) error {
 	if m.FollowUp && m.Regression {
 		return nil
@@ -296,8 +297,21 @@ func (r *Reconciler) unlabelled(ctx context.Context, rc *config.Repository, m *M
 		if p, err = r.gh(ctx).Record(ctx, n); err != nil {
 			return p, false, err
 		}
-		p, err = evidence.Settle(ctx, rc, p, r.CanWrite)
-		return p, slices.ContainsFunc(p.Labels, func(l evidence.Label) bool { return l.Name == label }), err
+		held, decided, _, err := evidence.TrustedLabel(ctx, rc, p.LabelEvents, label, r.CanWrite)
+		if err != nil || decided || !p.EventsCut {
+			return p, held, err
+		}
+		// Older label events are unread: label's own history decides. One past its cap counts against
+		// the policy, as in trustedLabels.
+		h, err := r.gh(ctx).LabelHistory(ctx, n, label)
+		if errors.Is(err, forge.ErrEventsTruncated) {
+			return p, true, nil
+		}
+		if err != nil {
+			return p, false, err
+		}
+		held, _, _, err = evidence.TrustedLabel(ctx, rc, h, label, r.CanWrite)
+		return p, held, err
 	}
 	p, held, err := read(m.Number, RegressionLabel)
 	if err != nil {

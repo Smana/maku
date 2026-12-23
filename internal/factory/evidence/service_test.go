@@ -1113,6 +1113,59 @@ func TestARemovedLabelHidesNoFollowUp(t *testing.T) {
 	}
 }
 
+// A removal buried under more label changes than are read is unread: the count names the pull request and
+// waits. It matters only to a policy that merged alone, whose wrong call it may hide.
+func TestABuriedRemovalBlocksThePromotion(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	const auto, merged, follow = "factory/auto-merged:docs-links", "factory/merged:docs-links", "factory/follow-up-of:#"
+	for name, tc := range map[string]struct {
+		label, state string // of the merge, and of its follow-up #40
+		held         string // a label #40 still has
+		whole        bool   // every label change of #40 was read
+		cut          bool   // the merge's own were not, and its author is not the policy's any more
+		want         []int
+	}{
+		"its follow-up's":                           {label: auto, state: "MERGED", want: []int{40}},
+		"of one that also follows another merge":    {label: auto, state: "MERGED", held: follow + "101", want: []int{40}},
+		"all read":                                  {label: auto, state: "MERGED", whole: true},
+		"the label is still there":                  {label: auto, state: "MERGED", held: follow + "100"},
+		"a follow-up nobody merged":                 {label: auto, state: "OPEN"},
+		"a person's merge, which it makes no wrong": {label: merged, state: "MERGED"},
+		"its own, by an author no longer adopted":   {label: auto, state: "OPEN", cut: true, want: []int{100}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ps := cleanPRs(2)
+			for i := range ps {
+				ps[i].MergedAt, ps[i].Labels = now.Add(-24*time.Hour), []Label{{Name: tc.label}}
+				ps[i].LabelEvents = []LabelEvent{{Actor: "ogenki-agent-merger[bot]", Label: tc.label, At: now.Add(-24 * time.Hour)}}
+			}
+			ps[0].EventsCut = tc.cut
+			ps[0].Comments = append(ps[0].Comments, Comment{Author: Actor{Login: "ogenki-agent-factory[bot]"}, Body: "<!-- agent-factory scope=x event=follow-up-40 -->"})
+			later := PR{Number: 40, State: tc.state, EventsCut: !tc.whole}
+			if tc.state == "MERGED" {
+				later.MergedAt = now.Add(-2 * time.Hour)
+			}
+			src := &fakeSource{file: "factory: aws-0\n", found: true, merged: map[string][]PR{`label:"` + tc.label + `"`: ps}}
+			if tc.held != "" {
+				later.Labels = []Label{{Name: tc.held}}
+				src.merged[followUpFilter([]int{100, 101})] = []PR{later}
+			}
+			src.records = map[int]PR{40: later}
+			if !tc.cut {
+				src.merged["author:app/ogenki-agents"] = ps
+			}
+			s := service(src, func() time.Time { return now })
+			if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+				t.Fatal(err)
+			}
+			_, m, _ := s.evidenceSnapshot("Smana/cloud-native-ref")
+			if e := m["docs-links"]; !slices.Equal(e.Unread, tc.want) || slices.Contains(e.Blockers, BlockUnread) != (tc.want != nil) {
+				t.Fatalf("unread %v, blockers %v, want %v", e.Unread, e.Blockers, tc.want)
+			}
+		})
+	}
+}
+
 // A permission that cannot be read excuses nothing: the read fails, and no evidence is served from it.
 func TestAnUnreadPermissionExcusesNoWrongCall(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)

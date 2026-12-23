@@ -408,7 +408,8 @@ type ShadowTally struct {
 	// Agreed are the MergedUnchanged pull requests, Wrong the wrong calls on the ones read here.
 	Agreed []Agreement `json:"-"`
 	Wrong  []WrongCall `json:"-"`
-	// Unread are the pull requests this policy judged whose events are not all read.
+	// Unread are the pull requests this policy judged or merged, and the follow-ups of its merges, whose
+	// events are not all read.
 	Unread []int `json:"-"`
 }
 

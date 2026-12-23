@@ -671,7 +671,7 @@ func (s *Service) collectAll(ctx context.Context, cfg *config.Config, rc *config
 			unmerged[a] = prs
 		}
 	}
-	fc := &followUpCache{at: map[int]time.Time{}, read: map[int]bool{}}
+	fc := &followUpCache{at: map[int]time.Time{}, read: map[int]PR{}}
 	// Each class reads serially, so Parallel classes at once is Parallel searches at once.
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(cmp.Or(s.Parallel, DefaultParallel))
@@ -1072,18 +1072,18 @@ func SearchLogin(l string) string {
 const followUpBatchSize = 6
 
 // followUpCache deduplicates follow-up lookups across classes within one collectAll pass: when each
-// merge's last follow-up merged, zero for none, and the follow-ups already read.
+// merge's last follow-up merged, zero for none, and the follow-ups already read, by number.
 type followUpCache struct {
 	mu   sync.Mutex
 	at   map[int]time.Time
-	read map[int]bool
+	read map[int]PR
 }
 
 // add counts the merged follow-up p, whatever merge it follows.
 func (c *followUpCache) add(p PR) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.read[p.Number] = true
+	c.read[p.Number] = p
 	for _, n := range numbered(p.Labels, labelFollowUpOf) {
 		if p.merged() && p.MergedAt.After(c.at[n]) {
 			c.at[n] = p.MergedAt
@@ -1091,10 +1091,11 @@ func (c *followUpCache) add(p PR) {
 	}
 }
 
-func (c *followUpCache) known(number int) bool {
+func (c *followUpCache) known(number int) (PR, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.read[number]
+	p, ok := c.read[number]
+	return p, ok
 }
 
 func (c *followUpCache) get(n int) (time.Time, bool) {
@@ -1190,16 +1191,24 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 			return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
 		}
 	}
+	var hidden []int // whose unread label changes may hide a wrong call of a merge the policy made alone
 	for _, p := range merges {
+		alone := p.labelled(labelAutoMerged + c.name)
+		if alone && p.EventsCut {
+			hidden = append(hidden, p.Number)
+		}
 		for _, later := range NarratedFollowUps(p, l.Factory) {
-			if cache.known(later) {
-				continue
+			f, ok := cache.known(later)
+			if !ok {
+				var err error
+				if f, err = src.Record(ctx, later); err != nil {
+					return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+				}
+				cache.add(f)
 			}
-			f, err := src.Record(ctx, later)
-			if err != nil {
-				return Evidence{}, fmt.Errorf("evidence: %s: %w", c.name, err)
+			if alone && f.merged() && f.EventsCut && !f.labelled(fmt.Sprintf("%s%d", labelFollowUpOf, p.Number)) {
+				hidden = append(hidden, later)
 			}
-			cache.add(f)
 		}
 	}
 	for n := range seen {
@@ -1211,6 +1220,7 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 		l.Bots = c.resolved.Author.Adopt.Logins
 	}
 	sh := ShadowUnder(judged, reverts, c.name, repo, c.resolved, known, l)
+	sh.Unread = append(sh.Unread, hidden...)
 	out := Outcomes(merges, reverts, followed, c.name, repo, l, now, c.window)
 	if !c.served { // its adopted logins are unknown, so a bot's unjudged merge could be handed over
 		out.Silent = nil
