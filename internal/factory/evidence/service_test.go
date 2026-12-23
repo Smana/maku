@@ -1295,10 +1295,12 @@ func TestABindingRefusedLiveBlocksItsPromotion(t *testing.T) {
 		flux    string
 		proof   *config.Proof
 		refused bool
+		file    bool // the binding is the repository's own file's, not its object's
 	}{
-		"Flux, no proof": {flux: "flux-system/flux-system", refused: true},
-		"Flux, a proof":  {flux: "flux-system/flux-system", proof: &config.Proof{Kind: config.ProofRendered, Check: "p", Workflow: ".github/workflows/p.yaml", Allow: config.ProofAllowVersions}},
-		"no Flux":        {},
+		"Flux, no proof":                        {flux: "flux-system/flux-system", refused: true},
+		"Flux, no proof, the repository's file": {flux: "flux-system/flux-system", refused: true, file: true},
+		"Flux, a proof":                         {flux: "flux-system/flux-system", proof: &config.Proof{Kind: config.ProofRendered, Check: "p", Workflow: ".github/workflows/p.yaml", Allow: config.ProofAllowVersions}},
+		"no Flux":                               {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := boundCfg()
@@ -1308,9 +1310,15 @@ func TestABindingRefusedLiveBlocksItsPromotion(t *testing.T) {
 			rc.Bindings = append(rc.Bindings, config.Binding{Name: "deps-patch", Mode: "shadow"})
 			rc.Classes["deps-patch"] = config.Class{Shadow: true, Author: &config.Author{Adopt: &config.Adopt{Logins: []string{"renovate[bot]"}, Branches: []string{"^renovate/"}}},
 				DiffShape: "semver-patch", ModifyOnly: true, AllowedFiles: []string{`^apps/.+\.yaml$`}, MaxPatchFiles: 3, Proof: c.proof}
+			var h head
+			if c.file {
+				cfg.PolicyManagement.Stage = config.StageManage
+				rc.ClassAuthority, rc.Bound, rc.Bindings = config.ClassAuthorityRepository, nil, nil
+				h = head{found: true, body: []byte("factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow}\n  - {name: deps-patch, mode: shadow}\n")}
+			}
 			s := &Service{Cfg: cfg, Namespace: "factory", Now: time.Now}
 			read := Evidence{Clean: 20, Minimum: 20, Drill: DrillPassed, Eligible: true}
-			r, err := s.build(t.Context(), cfg.Current(), &cfg.Current().Repositories[0], head{}, map[string]Evidence{"deps-patch": read, "docs-links": read}, time.Now(), "")
+			r, err := s.build(t.Context(), cfg.Current(), &cfg.Current().Repositories[0], h, map[string]Evidence{"deps-patch": read, "docs-links": read}, time.Now(), "")
 			if err != nil {
 				t.Fatal(err)
 			}

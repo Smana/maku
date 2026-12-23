@@ -71,7 +71,7 @@ full list.
 5. **Let the merger read Actions.** The [App that merges]({{< relref "/docs/install/github-apps.md" >}}) needs
    `actions: read`, but its token asks for `actions` only when a repository sets `merge.checkReruns`
    to 1 or more, and then for `write`. On a private repository, set `checkReruns` and grant
-   `actions: write`. A read GitHub keeps refusing ends as `proof_unreadable`.
+   `actions: write`. After `merge.awaitingCIFor`, a read GitHub still refuses ends as `proof_unreadable`.
 6. **Create a policy with the proof**, and bind it. The shipped `deps-patch` has no proof, a binding
    cannot add one, and a chart upgrade can overwrite your edit. So use a new name and disable the
    shipped one:

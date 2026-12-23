@@ -63,7 +63,7 @@ var (
 	causeBranch   = proofCause{reasonProofRed, "the rendered proof ran on another branch than the pull request's"}
 	causeUnread   = proofCause{reasonProofUnreadable, "the rendered proof was not read for this policy"}
 	causeGone     = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: the job or its report is gone, no runner of this repository ran it, or its artifact cannot be opened"}
-	causeFailed   = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: GitHub kept refusing the read, likely because the merger App lacks the actions: read permission"}
+	causeFailed   = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: GitHub did not answer the read; if this repeats, check that the merger App has the actions: read permission"}
 	causeInvalid  = proofCause{reasonProofUnreadable, "the rendered proof cannot be read: its report is not valid for this commit"}
 )
 
