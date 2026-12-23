@@ -102,6 +102,8 @@ An **empty** list refuses too, with `proof_unseen`: the update moved something, 
 
 Everything else refuses: any other field, any object added or removed, any source listed as unseen.
 
+*Amended 2026-12-23:* on a pod template, the bare `chart` and `version` labels are no longer versions, since a Service or a mesh subset may select them; and an image must keep a well-formed tag or digest on both sides, never losing a digest it had.
+
 **Unseen** means the version of a source moved and the render does not show what is behind it: a `GitRepository`, or an `OCIRepository` or `HelmRepository` that no rendered `HelmRelease` uses. Guessing "nothing changed" there would be the exact mistake this proof exists to prevent.
 
 **Sensitive kinds** ([CS5](2026-11-26-merge-policy-correctness-signals-design.md), approved, not built) says that any change to a `ClusterRole` refuses. Under `versions`, a changed version label on a `ClusterRole` passes and any other change to it refuses. When CS5 is built, its rule on rendered output applies to what `versions` does not allow, or it would refuse almost every chart update for a label.
