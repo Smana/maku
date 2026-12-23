@@ -64,6 +64,7 @@ type Approval struct {
 // Revert is a pull request titled "Revert", any state: GitHub's revert body or the merger's
 // factory/revert-of:#<n> label names what it reverts.
 type Revert struct {
+	Number int     `json:"number"`
 	Body   string  `json:"body"`
 	Labels []Label `json:"labels"`
 	State  string  `json:"state"`
@@ -141,6 +142,13 @@ func (r Revert) targets(repo string) []int {
 
 func (r Revert) drill() bool {
 	return slices.ContainsFunc(r.Labels, func(l Label) bool { return l.Name == labelDrill })
+}
+
+// Reverted are the pull requests of repo a merged revert took back, drills aside: the breaker reads
+// GitHub's own reverts by the evidence's rule.
+func Reverted(reverts []Revert, repo string) map[int]bool {
+	merged := slices.DeleteFunc(slices.Clone(reverts), func(r Revert) bool { return r.State != "MERGED" })
+	return reverted(merged, repo, false)
 }
 
 // reverted are the pull requests an open or merged revert reverts, drills apart (AM6).

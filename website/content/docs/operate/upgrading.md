@@ -175,6 +175,10 @@ version its promotion took live.
   versions of each policy, the newest, so an edit that does not loosen it hides no agreed decision once
   the factory restarts. A version replaced before the upgrade was not kept: the decisions made under it
   stay unknown and do not count. Upgrade `agent-factory-crds` first: an older CRD drops the field.
+- **GitHub's own reverts count for the breaker.** A merged revert that a person opened with the
+  **Revert** button now demotes the policy whose merge it took back, as the factory's own does, past
+  ones in the window included. A repository with more than 500 pull requests titled "Revert" decides
+  `ledger_truncated`: a person merges there.
 - **An agent's pull request never merges a change to the policy file by itself.** Whatever a class
   allows, a pull request that adds, edits, moves or removes `.github/agent-factory.yaml` or
   `.github/maku.yaml` waits for a person with the reason `gate_path`. If you keep a `.policy.yml` or

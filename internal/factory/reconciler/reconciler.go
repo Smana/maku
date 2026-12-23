@@ -29,6 +29,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/factory/decision"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/fluxwatch"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -103,6 +104,8 @@ type TaskForge interface {
 	// (hardening HR1's shadow pass).
 	LabelEventsBy(ctx context.Context, number int, actor string, since time.Time) ([]forge.LabelEvent, error)
 	IssuesByAuthorSince(ctx context.Context, login string, since time.Time) ([]forge.Issue, error)
+	// RevertRecords are the repository's reverts, whoever opened them: the breaker counts GitHub's own.
+	RevertRecords(ctx context.Context) ([]evidence.Revert, error)
 	CreateIssue(ctx context.Context, title, body string, labels []string) (forge.Issue, error)
 	RenderMarkdown(ctx context.Context, text string) (string, error)
 	IssuesLabelled(ctx context.Context, label string) ([]forge.Issue, error)

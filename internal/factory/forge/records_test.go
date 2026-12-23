@@ -95,7 +95,7 @@ func TestRevertRecordsAndAnyMerged(t *testing.T) {
 			`"labels":{"nodes":[{"name":"factory/drill"}],"pageInfo":{"hasNextPage":false}}}]}}}`
 	}
 	rs, err := r.g.RevertRecords(t.Context())
-	if err != nil || len(rs) != 1 || rs[0].State != "MERGED" || rs[0].Body != "Reverts Smana/demo#21" || rs[0].Labels[0].Name != "factory/drill" {
+	if err != nil || len(rs) != 1 || rs[0].Number != 30 || rs[0].State != "MERGED" || rs[0].Body != "Reverts Smana/demo#21" || rs[0].Labels[0].Name != "factory/drill" {
 		t.Fatalf("%+v %v", rs, err)
 	}
 	if ok, err := r.g.AnyMerged(t.Context(), `label:"factory/follow-up-of:#21"`); err != nil || !ok {

@@ -149,7 +149,7 @@ func (g *GitHub) RevertRecords(ctx context.Context) ([]evidence.Revert, error) {
 	}
 	out := make([]evidence.Revert, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, evidence.Revert{Body: n.PullRequest.Body, State: n.PullRequest.State, Labels: labels(n)})
+		out = append(out, evidence.Revert{Number: n.PullRequest.Number, Body: n.PullRequest.Body, State: n.PullRequest.State, Labels: labels(n)})
 	}
 	return out, nil
 }

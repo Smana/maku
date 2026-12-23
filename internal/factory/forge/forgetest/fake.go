@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -46,6 +47,7 @@ type Fake struct {
 	added           map[int][]string
 	removed         map[int][]string
 	cut             map[int]bool
+	nativeReverts   []evidence.Revert
 	closed          map[int]bool
 	agentPulls      []forge.AgentPull
 	checks          map[int]forge.Checks
@@ -1414,6 +1416,24 @@ func (f *Fake) PullsWithLabel(_ context.Context, label string) ([]forge.Labelled
 		}
 	}
 	slices.Reverse(out)
+	return out, nil
+}
+
+// SetReverts sets what RevertRecords returns.
+func (f *Fake) SetReverts(rs ...evidence.Revert) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nativeReverts = rs
+}
+
+// RevertRecords implements the forge's RevertRecords.
+func (f *Fake) RevertRecords(context.Context) ([]evidence.Revert, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := slices.Clone(f.nativeReverts)
+	for i := range out {
+		out[i].Labels = slices.Clone(out[i].Labels)
+	}
 	return out, nil
 }
 

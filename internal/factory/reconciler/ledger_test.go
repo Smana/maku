@@ -20,6 +20,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -89,6 +90,78 @@ func TestADrillRevertDoesNotTripTheBreaker(t *testing.T) {
 				t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
 			}
 		})
+	}
+}
+
+// GitHub's Revert button puts no factory label on its pull request: merged, it counts for the
+// breaker as the factory's own does, found by its body, a maintainer's drill aside.
+func TestGitHubsOwnRevertTripsTheBreaker(t *testing.T) {
+	const body = "Reverts Smana/cloud-native-ref#9"
+	drill := []evidence.Label{{Name: DrillLabel}}
+	for _, tc := range []struct {
+		name      string
+		revert    evidence.Revert
+		drilledBy string // who added factory/drill to it
+		truncated bool
+		paused    bool
+	}{
+		{name: "merged", revert: evidence.Revert{Body: body, State: "MERGED"}, paused: true},
+		{name: "still open", revert: evidence.Revert{Body: body, State: "OPEN"}},
+		{name: "closed unmerged", revert: evidence.Revert{Body: body, State: "CLOSED"}},
+		{name: "of another pull request", revert: evidence.Revert{Body: "Reverts Smana/cloud-native-ref#91", State: "MERGED"}},
+		{name: "of another repository's", revert: evidence.Revert{Body: "Reverts Smana/other#9", State: "MERGED"}},
+		{name: "a revert-of label anyone added", revert: evidence.Revert{State: "MERGED", Labels: []evidence.Label{{Name: RevertOfLabel(9)}}}},
+		{name: "a maintainer's drill", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana"},
+		{name: "a drill label anyone added", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "mallory", paused: true},
+		{name: "a drill label whose history is too long", revert: evidence.Revert{Body: body, State: "MERGED", Labels: drill}, drilledBy: "Smana", truncated: true, paused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			g.f.SetChecks(12, green("SUCCESS"))
+			g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
+			tc.revert.Number = 30
+			g.f.SetReverts(tc.revert)
+			g.f.SetEvents(30, forge.LabelEvent{Actor: tc.drilledBy, Label: DrillLabel, At: now.Add(-47 * time.Hour)})
+			if tc.truncated {
+				g.f.SetEventsTruncated(30)
+			}
+			got := g.reconcile(t, "3buqdlot", 1)
+			if paused := got.Status.Reason == "class_paused"; paused != tc.paused || (!paused && got.Status.Phase != v1alpha1.PhaseAutoMerging) {
+				t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
+			}
+		})
+	}
+}
+
+// The labelled ledger is read once per process; a revert made since is on no Task, so the breaker
+// reads GitHub's own again.
+func TestGitHubsOwnRevertIsSeenWhileTheFactoryRuns(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
+	cfg := g.r.Cfg.Current()
+	for _, step := range []struct {
+		at     time.Duration
+		paused bool
+	}{{0, false}, {4 * time.Minute, false}, {5 * time.Minute, true}} {
+		g.r.Now = func() time.Time { return now.Add(step.at) }
+		got, err := g.r.paused(t.Context(), cfg, &cfg.Repositories[0], "docs-links")
+		if err != nil || got != step.paused {
+			t.Fatalf("after %s: paused %v %v", step.at, got, err)
+		}
+		g.f.SetReverts(evidence.Revert{Number: 30, Body: "Reverts Smana/cloud-native-ref#9", State: "MERGED"})
+	}
+}
+
+// Nobody can say who added a label last once its history is past the page cap: the revert it marks
+// counts, since a revert dropped is a breaker that does not trip.
+func TestATruncatedLabelHistoryHidesNoRevert(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	g.f.SetChecks(12, green("SUCCESS"))
+	g.f.SetPR(forge.PR{Number: 9, State: "MERGED", MergedAt: now.Add(-48 * time.Hour), Labels: []string{AutoMergedLabel("docs-links")}})
+	g.f.SetPR(forge.PR{Number: 30, State: "MERGED", MergedAt: now.Add(-47 * time.Hour), Labels: []string{RevertOfLabel(9)}})
+	g.f.SetEventsTruncated(30)
+	if got := g.reconcile(t, "3buqdlot", 1); got.Status.Reason != "class_paused" {
+		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
 	}
 }
 
