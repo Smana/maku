@@ -31,7 +31,7 @@ func deadLinksScheduler(t *testing.T, cl config.Class, objs ...v1alpha1.Task) *S
 	}
 	now := time.Date(2026, 10, 22, 5, 0, 0, 0, time.UTC)
 	f := forgetest.NewFake()
-	art := []byte(`[{"file":"docs/a.md","line":1,"url":"https://example.com/gone","status":"404","archive":"https://web.archive.org/web/1/https://example.com/gone"}]`)
+	art := []byte(`[{"file":"docs/a.md","line":1,"url":"https://example.com/gone","status":"404","archive":"https://web.archive.org/web/2026/https://example.com/gone"}]`)
 	f.SetRuns([]forge.WorkflowRun{{ID: 2, Event: "schedule", Branch: "main", Conclusion: "success"},
 		{ID: 1, Event: "schedule", Branch: "main", Conclusion: "success"}}, map[int64][]byte{1: art, 2: art})
 	f.SetMainFiles(map[string]string{"docs/a.md": "[a](https://example.com/gone)"})
@@ -161,7 +161,7 @@ func TestTheStoredTextStaysWithinTheTextCap(t *testing.T) {
 	body := ""
 	for i := range 16 {
 		u := fmt.Sprintf("https://example.com/gone%02d", i)
-		fs = append(fs, fmt.Sprintf(`{"file":"docs/a.md","line":%d,"url":%q,"status":"404","archive":"https://web.archive.org/web/1/%s"}`, i+1, u, u))
+		fs = append(fs, fmt.Sprintf(`{"file":"docs/a.md","line":%d,"url":%q,"status":"404","archive":"https://web.archive.org/web/2026/%s"}`, i+1, u, u))
 		body += "[l](" + u + ") "
 	}
 	art := []byte("[" + strings.Join(fs, ",") + "]")
@@ -241,7 +241,7 @@ func TestDeadLinksProbeChecksRepositoryMatch(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(&openRepoA)
 	now := time.Date(2026, 10, 22, 5, 0, 0, 0, time.UTC)
-	art := []byte(`[{"file":"docs/a.md","line":1,"url":"https://example.com/gone","status":"404","archive":"https://web.archive.org/web/1/https://example.com/gone"}]`)
+	art := []byte(`[{"file":"docs/a.md","line":1,"url":"https://example.com/gone","status":"404","archive":"https://web.archive.org/web/2026/https://example.com/gone"}]`)
 	f := forgetest.NewFake()
 	f.SetRuns([]forge.WorkflowRun{{ID: 2, Event: "schedule", Branch: "main", Conclusion: "success"},
 		{ID: 1, Event: "schedule", Branch: "main", Conclusion: "success"}}, map[int64][]byte{1: art, 2: art})

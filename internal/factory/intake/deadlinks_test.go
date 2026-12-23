@@ -3,16 +3,19 @@
 package intake
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/mdlinks"
 )
 
 type linksMerger struct {
@@ -115,7 +118,7 @@ func TestAnUntrustworthyRunFindsNothing(t *testing.T) {
 		"no line":         {good, {File: "docs/a.md", URL: "https://example.com/x", Status: "404"}},
 		"foreign archive": {{File: "docs/a.md", Line: 3, URL: "https://example.com/three", Status: "404", Archive: "https://evil.example/web/1/https://example.com/three"}},
 		"archive of another page": {{File: "docs/a.md", Line: 3, URL: "https://example.com/three", Status: "404",
-			Archive: "https://web.archive.org/web/1/https://example.com/other"}},
+			Archive: "https://web.archive.org/web/2026/https://example.com/other"}},
 		"space in URL": {{File: "docs/a.md", Line: 3, URL: "https://example.com/a b", Status: "404"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -137,7 +140,7 @@ func TestAnUntrustworthyRunFindsNothing(t *testing.T) {
 
 // The same finding repeated is one; a run of another workflow's actor or a pull request is ignored.
 func TestDeadLinksDedupes(t *testing.T) {
-	f := LinkFinding{File: "docs/a.md", Line: 3, URL: goneURL, Status: "404", Archive: "https://web.archive.org/web/1/" + goneURL}
+	f := LinkFinding{File: "docs/a.md", Line: 3, URL: goneURL, Status: "404", Archive: "https://web.archive.org/web/2026/" + goneURL}
 	m := &linksMerger{
 		runs:      []forge.WorkflowRun{{ID: 2, Event: "schedule", Branch: "main", Conclusion: "success"}, {ID: 1, Event: "schedule", Branch: "main", Conclusion: "success"}},
 		artifacts: map[int64][]LinkFinding{2: {f, f, f}, 1: {f}},
@@ -165,7 +168,7 @@ func TestDeadLinksTruncatesAtTheCap(t *testing.T) {
 	body := ""
 	for _, n := range []string{"c", "a", "b"} {
 		u := "https://example.com/" + n
-		fs = append(fs, LinkFinding{File: "docs/a.md", Line: 1, URL: u, Status: "404", Archive: "https://web.archive.org/web/1/" + u})
+		fs = append(fs, LinkFinding{File: "docs/a.md", Line: 1, URL: u, Status: "404", Archive: "https://web.archive.org/web/2026/" + u})
 		body += "[" + n + "](" + u + ") "
 	}
 	cl := linksClass()
@@ -179,7 +182,7 @@ func TestDeadLinksTruncatesAtTheCap(t *testing.T) {
 // MC5: both runs must say gone; a 429 in either run, or a 429 then a 404 in one, decides it.
 func TestAFindingIsGoneInBothRuns(t *testing.T) {
 	at := func(s string) LinkFinding {
-		return LinkFinding{File: "docs/a.md", Line: 1, URL: goneURL, Status: s, Archive: "https://web.archive.org/web/1/" + goneURL}
+		return LinkFinding{File: "docs/a.md", Line: 1, URL: goneURL, Status: s, Archive: "https://web.archive.org/web/2026/" + goneURL}
 	}
 	for name, c := range map[string]struct {
 		newest, prev []LinkFinding
@@ -202,7 +205,7 @@ func TestAFindingIsGoneInBothRuns(t *testing.T) {
 
 // A malformed finding refuses the run wherever it sorts: past the cap too.
 func TestAMalformedFindingPastTheCapStillRefusesTheRun(t *testing.T) {
-	good := LinkFinding{File: "docs/a.md", Line: 3, URL: goneURL, Status: "404", Archive: "https://web.archive.org/web/1/" + goneURL}
+	good := LinkFinding{File: "docs/a.md", Line: 3, URL: goneURL, Status: "404", Archive: "https://web.archive.org/web/2026/" + goneURL}
 	bad := LinkFinding{File: "docs/z.md", Line: 1, URL: "https://example.com/zzz b", Status: "404"}
 	m := runPair([]LinkFinding{good, bad}, []LinkFinding{good, bad}, "[a]("+goneURL+")")
 	cl := linksClass()
@@ -216,7 +219,7 @@ func TestAMalformedFindingPastTheCapStillRefusesTheRun(t *testing.T) {
 // A finding with no snapshot can never pass the oracle: the probe drops it, and a run whose
 // findings all lack one is the no-findings outcome.
 func TestAFindingWithNoSnapshotIsDropped(t *testing.T) {
-	with := LinkFinding{File: "docs/a.md", Line: 3, URL: goneURL, Status: "404", Archive: "https://web.archive.org/web/1/" + goneURL}
+	with := LinkFinding{File: "docs/a.md", Line: 3, URL: goneURL, Status: "404", Archive: "https://web.archive.org/web/2026/" + goneURL}
 	without := LinkFinding{File: "docs/a.md", Line: 4, URL: "https://example.com/two", Status: "404"}
 	file := "[a](" + goneURL + ") [b](https://example.com/two)"
 	cl := linksClass()
@@ -230,12 +233,43 @@ func TestAFindingWithNoSnapshotIsDropped(t *testing.T) {
 	}
 }
 
+// The gate's links-only shape refuses some repairs. The probe asks for none of them: a run could only fail.
+func TestAFindingTheGateWouldRefuseIsDropped(t *testing.T) {
+	const day = "https://web.archive.org/web/20261011195309/"
+	for name, c := range map[string]struct {
+		url, archive string // archive is day's copy of url unless set
+		page         string // links url once unless set
+		keep         bool
+	}{
+		"a plain URL":                   {url: goneURL, keep: true},
+		"a character that is not plain": {url: "https://example.com/a,b"},
+		"a port":                        {url: "https://example.com:8080/a"},
+		"a path that leaves its owner":  {url: "https://example.com/a/../b"},
+		"a snapshot with no full year":  {url: goneURL, archive: "https://web.archive.org/web/1/" + goneURL},
+		"written with an entity":        {url: "https://example.com/?a=1&b=2", page: "[a](https://example.com/?a=1&amp;b=2)"},
+		"written both ways":             {url: "https://example.com/?a=1&b=2", page: "[a](https://example.com/?a=1&amp;b=2) [b](https://example.com/?a=1&b=2)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := LinkFinding{File: "docs/a.md", Line: 1, URL: c.url, Status: "404", Archive: cmp.Or(c.archive, day+c.url)}
+			page := cmp.Or(c.page, "[a]("+c.url+")")
+			got, err := deadLinks(t.Context(), runPair([]LinkFinding{f}, []LinkFinding{f}, page), &config.Repository{Name: "r"}, linksClass())
+			if err != nil || (len(got) == 1) != c.keep {
+				t.Fatalf("kept %+v %v, want kept %v", got, err, c.keep)
+			}
+			fixed := strings.ReplaceAll(strings.ReplaceAll(page, "&amp;", "&"), c.url, f.Archive)
+			if m := mdlinks.Judge(map[string]string{f.File: page}, map[string]string{f.File: fixed}); (m.Violation == "" && !m.External) != c.keep {
+				t.Fatalf("the gate says %q of the repair", m.Violation)
+			}
+		})
+	}
+}
+
 // The task text stays under caps.maxTextBytes: findings that would pass it are left out whole.
 func TestTheTaskTextStopsAtTheTextCap(t *testing.T) {
 	var fs []LinkFinding
 	for _, n := range []string{"a", "b", "c"} {
 		u := "https://example.com/" + n
-		fs = append(fs, LinkFinding{File: "docs/a.md", Line: 1, URL: u, Status: "404", Archive: "https://web.archive.org/web/1/" + u})
+		fs = append(fs, LinkFinding{File: "docs/a.md", Line: 1, URL: u, Status: "404", Archive: "https://web.archive.org/web/2026/" + u})
 	}
 	full, _, _ := deadLinksTask(fs, 0)
 	text, spec, left := deadLinksTask(fs, len(full)-1)

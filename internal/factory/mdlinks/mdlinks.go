@@ -38,6 +38,7 @@ type page struct {
 	// text is the file with each target replaced by the placeholder, front matter included.
 	text    string
 	targets []string // decoded, in the file's order
+	fixed   []string // those of targets that stay in text: a diff may not move them
 	doc     ast.Node // the parsed body, its targets emptied
 	body    []byte
 }
@@ -104,8 +105,10 @@ func read(s string) page {
 	b.WriteString(front)
 	last := 0
 	for _, l := range links {
-		p.targets = append(p.targets, decode(l.raw))
+		target := decode(l.raw)
+		p.targets = append(p.targets, target)
 		if l.at < 0 || !plainTarget.Match(l.raw) || l.open >= 0 && inURL[l.open] {
+			p.fixed = append(p.fixed, target)
 			continue
 		}
 		start, end := l.at, l.at+len(l.raw)
@@ -114,6 +117,7 @@ func read(s string) page {
 		}
 		// At the start of its own line, --- makes a heading for GitHub and is a target for Hugo.
 		if before := bytes.TrimRight(p.body[:start], " \t"); !bytes.HasSuffix(before, []byte("(")) && !bytes.HasSuffix(before, []byte(":")) {
+			p.fixed = append(p.fixed, target)
 			continue
 		}
 		b.Write(p.body[last:start])
@@ -218,12 +222,22 @@ func decode(raw []byte) string {
 	})))
 }
 
-// Targets is the text with every link target replaced by a placeholder, and those targets, decoded,
-// in order of appearance. Code, raw HTML, front matter, autolinks and a definition no link uses hold
-// none. It reads a page of any cost: a pull request's go through Judge.
-func Targets(s string) (string, []string) {
+// Movable are the link targets of s, decoded, each with whether a links-only diff may move every link to it.
+// Code, raw HTML, front matter, autolinks and a definition no link uses hold none. It reads a page of any
+// cost: a pull request's go through Judge.
+func Movable(s string) map[string]bool {
 	p := read(s)
-	return p.text, p.targets
+	out := make(map[string]bool, len(p.targets))
+	for _, t := range p.targets {
+		out[t] = !slices.Contains(p.fixed, t)
+	}
+	return out
+}
+
+// Archives is whether a links-only diff may replace the target from by its archive to.
+func Archives(from, to string) bool {
+	copied := archiveCopy.FindStringSubmatch(to)
+	return copied != nil && copied[1] == from && plainTarget.MatchString(to) && retarget("", from, to) == mechanical
 }
 
 // targetKind is a plain target's scheme and host, with ("", "") only for a target relative to the current

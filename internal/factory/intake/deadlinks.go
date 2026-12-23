@@ -196,7 +196,7 @@ func deadLinks(ctx context.Context, m DeadLinksMerger, rc *config.Repository, cl
 }
 
 // evaluateRuns keeps what both runs report as gone, the class may fix, and is still a link target
-// at its file on main: the first oracle.maxFindings in file-then-URL order. Malformed or
+// at its file on main that the gate's links-only shape lets move to its snapshot: the first oracle.maxFindings in file-then-URL order. Malformed or
 // out-of-shape findings refuse the run (ErrFindingsRefused). It logs one line with what it dropped.
 func evaluateRuns(ctx context.Context, m DeadLinksMerger, two []forge.WorkflowRun, cl config.Class, log *slog.Logger) ([]LinkFinding, error) {
 	var sets [2][]LinkFinding
@@ -210,7 +210,7 @@ func evaluateRuns(ctx context.Context, m DeadLinksMerger, two []forge.WorkflowRu
 		}
 	}
 	var out []LinkFinding
-	files := map[string][]string{}
+	files := map[string]map[string]bool{}
 	drops := map[string]int{}
 	for _, f := range sets[0] {
 		if !Gone(f.Status) {
@@ -234,6 +234,10 @@ func evaluateRuns(ctx context.Context, m DeadLinksMerger, two []forge.WorkflowRu
 			drops["no_archive"]++
 			continue
 		}
+		if !mdlinks.Archives(k.URL, k.Archive) {
+			drops["gate_refuses"]++
+			continue
+		}
 		if len(out) == cl.Oracle.MaxFindings {
 			drops["over_cap"]++
 			continue
@@ -244,11 +248,16 @@ func evaluateRuns(ctx context.Context, m DeadLinksMerger, two []forge.WorkflowRu
 			if err != nil {
 				return nil, err
 			}
-			_, ts = mdlinks.Targets(text)
+			ts = mdlinks.Movable(text)
 			files[k.File] = ts
 		}
-		if !slices.Contains(ts, k.URL) {
+		movable, target := ts[k.URL]
+		if !target {
 			drops["not_a_link_target"]++
+			continue
+		}
+		if !movable {
+			drops["gate_refuses"]++
 			continue
 		}
 		out = append(out, k)

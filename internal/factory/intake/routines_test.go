@@ -479,8 +479,8 @@ func TestRoutineProbesAndTaskFields(t *testing.T) {
 		}
 		f := forgetest.NewFake()
 		art := []byte(`[
-			{"file":"docs/a.md","line":1,"url":"https://example.com/1","status":"404","archive":"https://web.archive.org/web/1/https://example.com/1"},
-			{"file":"docs/a.md","line":2,"url":"https://example.com/2","status":"404","archive":"https://web.archive.org/web/1/https://example.com/2"}
+			{"file":"docs/a.md","line":1,"url":"https://example.com/1","status":"404","archive":"https://web.archive.org/web/2026/https://example.com/1"},
+			{"file":"docs/a.md","line":2,"url":"https://example.com/2","status":"404","archive":"https://web.archive.org/web/2026/https://example.com/2"}
 		]`)
 		f.SetRuns([]forge.WorkflowRun{
 			{ID: 2, Event: "schedule", Branch: "main", Conclusion: "success"},
