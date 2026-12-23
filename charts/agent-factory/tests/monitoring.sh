@@ -45,6 +45,19 @@ n_models=$(grep -vcE "^(${sel})$" <<<"$routes" || true)
 n_lists=$(grep -cE "^(${sel})$" <<<"$routes" || true)
 [[ $n_models -ge 2 && $n_lists -ge 1 ]] || { echo "FAIL: the contract alert's route selector does not split the gateway's routes into model and list routes ($n_models, $n_lists): $routes" >&2; fail=1; }
 grep -E "^(${sel})$" <<<"$routes" | grep -qvE -- '-list$' && { echo "FAIL: the contract alert leaves out a route that is not a list route" >&2; fail=1; }
+# Each runbook_url names a page of the documentation site and a heading on it: a renamed page or
+# section fails here, not under an alert at night.
+docs=../../website/content/docs
+slugs() { # the headings of a page, as the site ids them: {#id}, else the lowercased text with dashes
+  sed -nE 's/^#{1,6} +(.*)$/\1/p' "$1" |
+    sed -E 's/.*\{#([A-Za-z0-9_-]+)\}[[:space:]]*$/\1/; t; s/[^A-Za-z0-9 _-]//g; s/ /-/g' | tr '[:upper:]' '[:lower:]'
+}
+while IFS= read -r u; do
+  path="${u#https://docs.example.test/}" page="${u#https://docs.example.test/}"
+  page="${page%%#*}" page="${page%/}"
+  file="$docs/$page.md"; [[ -f $file ]] || file="$docs/$page/_index.md"
+  [[ $path == */#* && -f $file ]] && slugs "$file" | grep -qxF "${path#*#}" || { echo "FAIL: runbook_url $path is no heading of the site" >&2; fail=1; }
+done < <(yq '.groups[].rules[] | .annotations.runbook_url // ""' "$tmp/rules-annotated.yaml" | grep . | sort -u)
 yq 'del(.groups[].rules[].annotations)' "$tmp/rules-annotated.yaml" >"$tmp/rules.yaml"
 for a in $(yq '.groups[].rules[] | .alert // ""' "$tmp/rules.yaml"); do
   grep -qE "alertname: $a\b" tests/monitoring/*.test.yaml || { echo "FAIL: no promtool test evaluates $a" >&2; fail=1; }

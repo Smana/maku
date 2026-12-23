@@ -62,7 +62,7 @@ var repoCheckFixes = map[string]string{
 	"app_permission_missing":  "accept the App's requested permissions in its installation's settings on GitHub.",
 	"merge_gate_not_required": "run github/apply-ruleset.sh (written by maku repo add), or require the maku/merge-gate status on the default branch.",
 	"merge_gate_rules_unread": "let the factory App read the default branch's rules (its installation's permissions), then run again.",
-	"checks_missing":          "write .github/agent-checks.yaml: docs/make-a-repository-ready.md says how, and examples/agent-ready/ has one per stack.",
+	"checks_missing":          "write .github/agent-checks.yaml: https://maku.build/docs/use/repositories/make-a-repository-ready/ says how, and examples/agent-ready/ has one per stack.",
 	"toolchain_missing":       "pin the checks' tools in mise.toml: the sandbox installs them from it.",
 	"agents_missing":          "add AGENTS.md: how to build, test and lint this repository, in a few lines.",
 	"branch_not_main":         "rename the default branch to main (GitHub redirects the old name), or merge this repository's pull requests by hand.",

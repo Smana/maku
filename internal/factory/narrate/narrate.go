@@ -728,7 +728,7 @@ func PROpened(t *v1alpha1.Task, number int, url, runID string) Event {
 
 // DocsLink is where every decision message sends a reader for the words it uses (correctness
 // signals, guidance surface 6).
-const DocsLink = "[How merge policies decide](https://github.com/Smana/maku/blob/main/docs/merge-policies.md#holds-agreed-signal-checked)"
+const DocsLink = "[How merge policies decide](https://maku.build/docs/use/automation/merge-policies/#holds-agreed-signal-checked)"
 
 // signalLine is the one line a decision message carries: what checked the meaning, or that nothing
 // did, and where the words are explained.

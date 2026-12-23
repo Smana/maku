@@ -548,7 +548,7 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 		}
 		lines = append(lines, promoteLine(c.Class, repository, id))
 	}
-	lines = append(lines, "The words: https://github.com/Smana/maku/blob/main/docs/merge-policies.md#holds-agreed-signal-checked")
+	lines = append(lines, "The words: https://maku.build/docs/use/automation/merge-policies/#holds-agreed-signal-checked")
 	_, err = fmt.Fprintln(r.Out, strings.Join(lines, "\n"))
 	return err
 }

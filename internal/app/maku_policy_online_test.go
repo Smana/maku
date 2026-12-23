@@ -313,7 +313,7 @@ func TestPolicyExplainOfAPolicy(t *testing.T) {
 	}
 	for _, want := range []string{fixtureMeanings()["docs"].Plain(), "7 of 20 agreed: you merged 7 unchanged, changed 1. 0 wrong calls. Rollback drill: not done.",
 		"Blocks promotion: Needs 13 more decisions you agree with.", "Blocks promotion: No rollback drill on this repository yet.",
-		"docs/merge-policies.md#holds-agreed-signal-checked"} {
+		"https://maku.build/docs/use/automation/merge-policies/#holds-agreed-signal-checked"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in\n%s", want, out.String())
 		}

@@ -9,7 +9,7 @@ import (
 )
 
 // ReadyGuide is the how-to a developer follows to declare a repository's agent checks.
-const ReadyGuide = "https://github.com/Smana/maku/blob/main/docs/make-a-repository-ready.md"
+const ReadyGuide = "https://maku.build/docs/use/repositories/make-a-repository-ready/"
 
 // SkippedCheck is one ciOnly entry of a repository's .github/agent-checks.yaml: a part of a CI check
 // the sandbox cannot run, and why. Every field is the repository's text.
