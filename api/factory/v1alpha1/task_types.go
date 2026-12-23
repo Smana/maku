@@ -729,8 +729,13 @@ type TaskStatus struct {
 	// (R39), never for the parent.
 	// +optional
 	Evaluated bool `json:"evaluated,omitempty"`
+	// Reviews of every role that asked for changes or gave no verdict, since the task last stepped up. Each
+	// role's own maxRounds is counted from runs[].
 	// +optional
 	ReviewRounds int32 `json:"reviewRounds,omitempty"`
+	// How many runs the task had when it stepped up: a role's review rounds are counted after them.
+	// +optional
+	RunsBeforeStep int32 `json:"runsBeforeStep,omitempty"`
 	// +optional
 	FixRuns int32 `json:"fixRuns,omitempty"`
 	// FixRuns when the escalation step queued the task's run under its richer profile: the step

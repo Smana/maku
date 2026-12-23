@@ -129,6 +129,9 @@ func wantStepped(t *testing.T, tk *v1alpha1.Task, name, group string) {
 	if tk.Status.FixRunsBeforeStep != tk.Status.FixRuns { // R33: the repairs spent so far are the step's baseline
 		t.Fatalf("fix runs %d, baseline %d", tk.Status.FixRuns, tk.Status.FixRunsBeforeStep)
 	}
+	if int(tk.Status.RunsBeforeStep) != len(tk.Status.Runs) {
+		t.Fatalf("%d runs, rounds counted from %d", len(tk.Status.Runs), tk.Status.RunsBeforeStep)
+	}
 	if !outboxHas(tk, "profile-escalated-") || outboxHas(tk, "end-") {
 		t.Fatalf("outbox %+v", tk.Status.Outbox)
 	}

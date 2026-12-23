@@ -236,7 +236,7 @@ func (r *Reconciler) stepped(t *v1alpha1.Task, d profileDecision) {
 	p := t.Status.Profile
 	from := p.Name
 	d.restore(p)
-	t.Status.ReviewRounds, t.Status.FixRunsBeforeStep = 0, t.Status.FixRuns
+	t.Status.ReviewRounds, t.Status.RunsBeforeStep, t.Status.FixRunsBeforeStep = 0, int32(len(t.Status.Runs)), t.Status.FixRuns //nolint:gosec // runs are bounded far below int32
 	t.Status.NextTrigger = TriggerEscalation
 	r.to(t, retryPhase(t), "")
 	trigger := d.Reason

@@ -271,16 +271,18 @@ func (r *Reconciler) stageMaxRounds(cfg *config.Config, t *v1alpha1.Task, role s
 	return cfg.StageMaxRoundsFor(r.repo(cfg, t), r.workflow(cfg, t), role, fallback)
 }
 
-// priorRoleChanges counts how many earlier runs of custom read role on t already asked for changes.
-func priorRoleChanges(t *v1alpha1.Task, role string) int32 {
+// roundsUsed is how many review rounds verifier role has used on t: its runs before the current one, since the task
+// last stepped up, that asked for changes or gave no verdict. Another role's rounds never count.
+func roundsUsed(t *v1alpha1.Task, role string) int32 {
 	var n int32
-	for i := 0; i < len(t.Status.Runs)-1; i++ {
+	for i := int(t.Status.RunsBeforeStep); i < len(t.Status.Runs)-1; i++ {
 		rec := t.Status.Runs[i]
-		if cmp.Or(rec.Persona, rec.Role) == role && rec.Verdict == "changes" {
+		if cmp.Or(rec.Persona, rec.Role) == role && (rec.Verdict == "changes" || rec.Verdict == "none") {
 			n++
 		}
 	}
-	return n
+	// A task that stepped up before runsBeforeStep existed: no role used more than all of them did since.
+	return min(n, t.Status.ReviewRounds)
 }
 
 // roleFindingsText extracts the final message or handoff text from the current custom role run
@@ -453,7 +455,7 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 			}
 			return r.ready(ctx, t)
 		}
-		if priorRoleChanges(t, stageRole) >= maxR {
+		if roundsUsed(t, stageRole) >= maxR {
 			return r.roundsExhausted(ctx, cfg, t, v)
 		}
 		t.Status.ReviewRounds++
@@ -463,7 +465,7 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 	}
 	t.Status.Verdict = v.Verdict
 	r.noteReviewStage(t, false)
-	if t.Status.ReviewRounds >= maxR {
+	if roundsUsed(t, stageRole) >= maxR {
 		return r.roundsExhausted(ctx, cfg, t, v)
 	}
 	t.Status.ReviewRounds++
@@ -507,7 +509,7 @@ func (r *Reconciler) verdict(ctx context.Context, t *v1alpha1.Task) (rooms.Verdi
 }
 
 // noVerdict fails closed: a review run that ended without a verdict the factory can act on is never
-// an approve. A new run of the same role is queued while review rounds remain; then the task
+// an approve. A new run of the same role is queued while that role has review rounds left; then the task
 // escalates.
 func (r *Reconciler) noVerdict(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, why string) error {
 	cur := current(t)
@@ -520,7 +522,7 @@ func (r *Reconciler) noVerdict(ctx context.Context, cfg *config.Config, t *v1alp
 	} else {
 		r.noteStage(t, stageRole, "no_verdict")
 	}
-	if t.Status.ReviewRounds >= r.stageMaxRounds(cfg, t, stageRole) {
+	if roundsUsed(t, stageRole) >= r.stageMaxRounds(cfg, t, stageRole) {
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "no_verdict")
 	}
 	t.Status.ReviewRounds++
@@ -539,7 +541,9 @@ func (r *Reconciler) roundsExhausted(ctx context.Context, cfg *config.Config, t 
 	if stepped, err := r.stepUp(ctx, cfg, t, reason); stepped || err != nil {
 		return err
 	}
-	narrateOn(t, t.Status.PullRequest.Number, narrate.RoundsExhausted(t, v))
+	cur := current(t)
+	role := cmp.Or(cur.Persona, cur.Role)
+	narrateOn(t, t.Status.PullRequest.Number, narrate.RoundsExhausted(t, v, role, roundsUsed(t, role)))
 	r.ended(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
 	return nil
 }

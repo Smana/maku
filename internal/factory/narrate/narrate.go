@@ -1432,10 +1432,14 @@ const maxBody = 4096
 // fence look-alikes, images and raw HTML, so no marker of ours or the broker's survives), its @
 // made fullwidth, and quoted as a code block it cannot close, where GitHub renders no mention,
 // link or HTML (ruling TE). Only a public task's summary leaves the room (C7). v's verdict, commit
-// and run id are rooms.LastVerdict's, already checked.
-func RoundsExhausted(t *v1alpha1.Task, v rooms.Verdict) Event {
-	head := fmt.Sprintf("Agent factory task `%s` used its %d review rounds. The last verdict of run `%s` was `%s` on `%s`:\n\n",
-		t.Name, t.Status.ReviewRounds, v.RunID, v.Verdict, v.Commit)
+// and run id are rooms.LastVerdict's, already checked. role used its rounds: another reviewer may have some left.
+func RoundsExhausted(t *v1alpha1.Task, v rooms.Verdict, role string, rounds int32) Event {
+	of := ""
+	if role != "reviewer" {
+		of = " of `" + role + "`"
+	}
+	head := fmt.Sprintf("Agent factory task `%s` used its %d review rounds%s. The last verdict of run `%s` was `%s` on `%s`:\n\n",
+		t.Name, rounds, of, v.RunID, v.Verdict, v.Commit)
 	body := "_The summary stays in the room: the task's data class is not public._"
 	if t.Spec.DataClass == "public" {
 		body = summary(v.Text, maxBody-len(head))
