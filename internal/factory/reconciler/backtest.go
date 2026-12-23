@@ -32,9 +32,6 @@ func DecideRecordedPolicy(rows decision.Rows, diff forge.Diff, checks forge.Chec
 	if rows.Capped {
 		in.ArmedToday = rc.Merge.PerDay()
 	}
-	d, holds := judge(in, rc, class, resolved, rows)
-	if holds && rows.Reviewer == noReviewer && !checksJudge(in, resolved) {
-		d = ArmDecision{Verdict: "human", Reason: reasonVerdictMissing, Matched: class, Rows: d.Rows}
-	}
-	return withApproval(d, in, approvalPaths(resolved))
+	d, _ := judge(in, nil, rc, class, resolved, approvalPaths(resolved), rows)
+	return d
 }

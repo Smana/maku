@@ -140,16 +140,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 		cl := withShape(classes[name], name)
 		r := recordOf(in, cl)
 		r.Evidence = "ok"
-		d, holds := judge(in, rc, name, cl, r)
-		if e := missingRequiredStage(in, cfg, cl); holds && e != "" { // WR6/E7: a policy that holds needs its required stages
-			r.Evidence = e
-			d, holds = ArmDecision{Verdict: "human", Reason: e, Matched: name, Rows: r}, false
-		}
-		if e := verdictEvidence(in, cfg, cl); holds && e != "" { // MR12: a policy that holds needs a reviewer's verdict
-			r.Evidence = e
-			d, holds = ArmDecision{Verdict: "human", Reason: e, Matched: name, Rows: r}, false
-		}
-		d = withApproval(d, in, approvals[name])
+		d, holds := judge(in, cfg, rc, name, cl, approvals[name], r)
 		h := held{Name: name, Class: cl, Rows: d.Rows, Reason: d.Reason, D: d}
 		guard := cl.Live && d.Verdict == "human" && slices.Contains([]string{"file_protected", reasonApprovalRequired, "holdout_red"}, d.Reason)
 		switch {

@@ -241,9 +241,9 @@ decides on. Each binding resolves on its own: one that does not drops its policy
 ### Resolution order
 
 The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.go`, the selection in
-`select.go`, then `withApproval` in `evaluate.go`). The first row that refuses names the reason.
+`select.go`, each policy's own rows in `judge`). The first row that refuses names the reason.
 
-![Resolution order. Pull request, exact head; Fixed base, leak scan, required CI, contract, ownership fence, policy-bot, factory/hold; human / escalate / wait; Author mode, agents login, or adopted login + branch;, a maintainer's approval; human; arm: maintainer_approved; Findings, or adopted?; Its one class, as below; Evidence, verdict, reported head, trailer; and 34 more](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
+![Resolution order. Pull request, exact head; Fixed base, leak scan, required CI, contract, ownership fence, policy-bot, factory/hold; human / escalate / wait; Author mode, agents login, or adopted login + branch;, a maintainer's approval; human; arm: maintainer_approved; Findings, or adopted?; Its one class, as below; Evidence, verdict, reported head, trailer; and 33 more](/images/diagrams/docs-reference-merge-policies-resolution-order.svg)
 
 ### Selection from the diff
 
@@ -260,7 +260,7 @@ The order the code decides in (`DecideArm` in `internal/factory/reconciler/arm.g
 | Rule | Detail |
 |---|---|
 | The diff | Conditions on the diff hold until it is read: the first pass decides without it, and only a decision that would arm or shadow reads it and decides again |
-| The approval subset | Applies to a policy's own arm or shadow, never to a maintainer's approval, which is already a human's. It is decided after the caps: a capped pull request says `auto_merge_cap`, not `approval_required` |
+| The approval subset | Applies to a policy's own arm or shadow, never to a maintainer's approval, which is already a human's. It is decided as soon as the policy's conditions hold, before its reviewer's verdict, its required stages, its breaker and its caps: a live policy that could not merge anyway still sends the paths it guards to a maintainer, and no other policy merges them |
 | Deny | `protectedFiles` is the second condition checked, after `allowedFiles`: a file both outside the allow list and protected reports `file_not_allowed`. Either way a human merges |
 | Built-in shape | `docs-links` is held to `diffShape: links-only` when it declares none, and may declare no other. `links-only` reads `.md` files only; any other changed path, `.mdx` included, refuses `class_mismatch` even when `allowedFiles` admits it |
 | What `links-only` compares | Both versions of the page, parsed as GitHub parses them. Every byte outside a link, image or definition target must be the same, and so must the rendered page. A target is read with its entities and escapes decoded. A target may move only when both its old and its new form are plain: ASCII letters, digits, `-._~/%#?=&+`, one level of `( )`, and `:` in `https://` alone. A relative target may not hold a `//`, a `www.` or an HTML attribute such as `href=`; a target that starts its own line, or whose link touches a bare URL, may not move. Changed pages that are too costly to parse also refuse `class_mismatch`: about 1 MB in all, before and after together, or one block of about 40 KB with no blank line. Front matter, HTML, code, `<https://…>` links and Hugo's `relref` shortcode are text: changing one refuses `class_mismatch` |

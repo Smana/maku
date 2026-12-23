@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -315,7 +316,7 @@ func TestAMaintainersApprovalArmsWhenTheSwitchIsOn(t *testing.T) {
 //   - an approval of the head no run reported (gmmrmund): head_unreported, which the report returns.
 //
 // The unreported head is not redundant with row 2's head_unreported: row 3 decides before
-// agentEvidence is read, so without approvesHead's own check that approval arms (RED on fc87471f).
+// runEvidence is read, so without approvesHead's own check that approval arms (RED on fc87471f).
 func TestAnApprovalBindsToTheHeadsPush(t *testing.T) {
 	ended := now
 	for name, c := range map[string]struct {
@@ -595,7 +596,7 @@ func TestVerdictRequiredWithoutShape(t *testing.T) {
 		t.Run(c.workflow+"/"+c.policy, func(t *testing.T) {
 			in := ArmInputs{PR: agentPR(), Task: armTask(c.policy, cfg.TemplateForProfile(c.workflow, workflows[c.workflow]), c.verdict), ReportedHead: head}
 			cl := withShape(policies[c.policy], c.policy)
-			if got := agentEvidence(in, cfg, cl); got != c.want {
+			if got := cmp.Or(runEvidence(in, cfg), verdictEvidence(in, cfg, cl)); got != c.want {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})

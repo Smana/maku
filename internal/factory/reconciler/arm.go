@@ -74,7 +74,7 @@ type ArmInputs struct {
 	// decision DecideArm returns.
 	Integration IntegrationGate
 	// Grants are the saved approval grants of the task's repository and class, read immediately
-	// before the decision (merge policy stage 5): withApproval consults them in a live class only.
+	// before the decision (merge policy stage 5): judge consults them in a live class only.
 	// Never part of a fixture: a replay reads the subset as a human's, as the gate did without them.
 	Grants GrantRead `json:"-"`
 	// GrantsByClass holds per-class grant lookups when the policy is chosen from the diff (MR1).
@@ -226,10 +226,10 @@ func DecideArm(in ArmInputs) ArmDecision {
 	}
 	cl := gateOf(rc, in.Task.Spec.PredictedClass)
 	// B13, PR12: a central class's requiresApproval asks as a repository policy's does.
-	return withGatePath(withApproval(decide(in, cfg, rc, cl), in, approvalPaths(cl)), in, rc, cl.ProtectedFiles)
+	return withGatePath(decide(in, cfg, rc, cl, approvalPaths(cl)), in, rc, cl.ProtectedFiles)
 }
 
-// approvalPaths flattens a class's requiresApproval into the subset withApproval reads.
+// approvalPaths flattens a class's requiresApproval into the subset judge reads.
 func approvalPaths(cl config.Class) []string {
 	var out []string
 	for _, a := range cl.RequiresApproval {
@@ -238,10 +238,11 @@ func approvalPaths(cl config.Class) []string {
 	return out
 }
 
-// decide is DecideArm's rule on the class cl, wherever it was read: the central config, or a
-// repository's policy (DecideArmUnder). Everything else is read from the central config. It is
-// the one-policy path (MR1): a task with findings, an adopted pull request, or DecideArmUnder.
-func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Class) ArmDecision {
+// decide is DecideArm's rule on the class cl and its approval subset, wherever they were read: the
+// central config, or a repository's policy (DecideArmUnder). Everything else is read from the central
+// config. It is the one-policy path (MR1): a task with findings, an adopted pull request, or
+// DecideArmUnder.
+func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Class, approval []string) ArmDecision {
 	class := in.Task.Spec.PredictedClass
 	rows := recordOf(in, cl)
 	if d, done := front(in, cfg, rc, cl, class); done {
@@ -268,7 +269,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	if cl.Adopted() {
 		rows.Evidence = adoptEvidence(in, cl)
 	} else {
-		rows.Evidence = agentEvidence(in, cfg, cl)
+		rows.Evidence = runEvidence(in, cfg)
 	}
 	if rows.Evidence != "" {
 		return human(rows.Evidence, class)
@@ -280,7 +281,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	if in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return human("upkeep_path", class) // no agent pull request changes a routine prompt or bound skill
 	}
-	d, _ := judge(in, rc, class, cl, rows)
+	d, _ := judge(in, cfg, rc, class, cl, approval, rows)
 	return withIntegrationHold(in.Integration, d)
 }
 
@@ -365,27 +366,58 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 	return ArmDecision{}, false
 }
 
-// judge is one policy's own rows, on a pull request whose base, author and evidence hold: its
-// declared conditions, then its breaker and its day. holds is true when every declared condition
-// held, whatever the breaker and the day then say.
-func judge(in ArmInputs, rc *config.Repository, name string, cl config.Class, rows decision.Rows) (ArmDecision, bool) {
+// judge is one policy's own rows, on a pull request whose base, author and run evidence hold, in
+// order: its declared conditions; the paths it asks a maintainer to approve; the stages and the verdict
+// it needs; its breaker and its day. A live policy asks for the approval first, so a policy that could
+// not merge for one of the later rows still holds the paths it guards (MS4). A saved grant that covers
+// them answers for the maintainer, and the record of the arm names it (merge policy stage 5, MP9); a
+// shadow policy never consults one. holds is true when every row before the breaker and the day held.
+// A nil cfg replays a recorded decision, whose stages the record already holds; it names no workflow, so
+// no reviewer run stands for a workflow with no reviewer.
+func judge(in ArmInputs, cfg *config.Config, rc *config.Repository, name string, cl config.Class, approval []string,
+	rows decision.Rows) (ArmDecision, bool) {
 	rows, reason, wait := declared(cl, in, rows)
 	if wait {
 		return ArmDecision{Verdict: "wait", Reason: reason, Matched: name, Rows: rows}, false
 	} else if reason != "" {
 		return ArmDecision{Verdict: "human", Reason: reason, Matched: name, Rows: rows}, false
 	}
+	missing := ""
+	if cfg != nil {
+		missing = cmp.Or(missingRequiredStage(in, cfg, cl), verdictEvidence(in, cfg, cl)) // WR6, E7, MR12
+	} else if rows.Reviewer == noReviewer && !checksJudge(in, cl) {
+		missing = reasonVerdictMissing
+	}
 	paused := in.pausedOf(name)
 	capped := in.ArmedToday >= rc.Merge.PerDay() || (cl.MaxPerDay > 0 && in.armedOf(name) >= cl.MaxPerDay)
-	rows.Paused, rows.Capped, rows.Gated = paused, capped, true
+	if missing != "" {
+		rows.Evidence = missing
+	} else {
+		rows.Paused, rows.Capped, rows.Gated = paused, capped, true
+	}
+	asks, granted := asksApproval(in, approval), ""
+	if asks && cl.Live {
+		g, ok := grantFor(in, name, approval)
+		if !ok {
+			return ArmDecision{Verdict: "human", Reason: reasonApprovalRequired, Matched: name, Rows: rows}, false
+		}
+		granted = g.Ref()
+	}
 	switch {
+	case missing != "":
+		return ArmDecision{Verdict: "human", Reason: missing, Matched: name, Rows: rows}, false
 	case !cl.Live: // R32, AM4: every condition holds; the gate is in shadow, which nothing blocks
-		return ArmDecision{Verdict: "shadow", Reason: "shadow_would_arm", Matched: name, Paused: paused, Capped: capped, Rows: rows}, true
+		reason = "shadow_would_arm"
+		if asks {
+			reason = reasonShadowApproval
+		}
+		return ArmDecision{Verdict: "shadow", Reason: reason, Matched: name, Paused: paused, Capped: capped, Rows: rows}, true
 	case paused:
 		return ArmDecision{Verdict: "human", Reason: "class_paused", Matched: name, Rows: rows}, true
 	case capped:
 		return ArmDecision{Verdict: "human", Reason: "auto_merge_cap", Matched: name, Rows: rows}, true
 	}
+	rows.Grant = granted
 	return ArmDecision{Verdict: "arm", Matched: name, Rows: rows}, true
 }
 
@@ -791,19 +823,6 @@ func holdLabelled(in ArmInputs) (ArmDecision, bool) {
 		return ArmDecision{Verdict: "human", Reason: "held"}, true
 	}
 	return ArmDecision{}, false
-}
-
-// agentEvidence is the agents author mode's evidence for the policy cl (R02, R03, SC-14, MR12):
-// "" when the room reported this head, the verifiers approved it, its trailer names one of the
-// task's runs and, for a policy with no diff shape and no oracle, a reviewer read it.
-func agentEvidence(in ArmInputs, cfg *config.Config, cl config.Class) string {
-	if e := runEvidence(in, cfg); e != "" {
-		return e
-	}
-	if e := missingRequiredStage(in, cfg, cl); e != "" {
-		return e
-	}
-	return verdictEvidence(in, cfg, cl)
 }
 
 // verdictEvidence is MR12: a policy whose own checks do not judge the diff merges only on a reviewer's

@@ -24,34 +24,15 @@ func DecideArmUnder(in ArmInputs, cl *config.Class, approval []string) ArmDecisi
 		return notServedDecision(in)
 	}
 	if cl == nil {
-		return withGatePath(decide(in, cfg, rc, config.Class{}), in, rc, nil)
+		return withGatePath(decide(in, cfg, rc, config.Class{}, nil), in, rc, nil)
 	}
-	d := decide(in, cfg, rc, withShape(*cl, in.Task.Spec.PredictedClass))
-	return withGatePath(withApproval(d, in, approval), in, rc, cl.ProtectedFiles)
+	d := decide(in, cfg, rc, withShape(*cl, in.Task.Spec.PredictedClass), approval)
+	return withGatePath(d, in, rc, cl.ProtectedFiles)
 }
 
-// withApproval applies the approval subset to a class decision: an arm or a shadow of the class,
-// not a maintainer's approval, which is a human's judgement already (AM1). The subset reads the
-// diff and holds until it is read. In a live class, a saved grant that covers what the subset
-// caught keeps the arm, and the record names it (merge policy stage 5, MP9); a shadow class never
-// consults one.
-func withApproval(d ArmDecision, in ArmInputs, approval []string) ArmDecision {
-	classArm := d.Verdict == "arm" && d.Reason == ""
-	if len(approval) == 0 || !in.DiffRead || (!classArm && d.Verdict != "shadow") {
-		return d
-	}
-	if filefence.ProtectedFiles(config.Class{ProtectedFiles: approval}, in.Stats) == "" {
-		return d
-	}
-	if d.Verdict == "shadow" {
-		d.Reason = reasonShadowApproval
-		return d
-	}
-	if g, ok := grantFor(in, d.Matched, approval); ok {
-		d.Rows.Grant = g.Ref()
-		return d
-	}
-	return ArmDecision{Verdict: "human", Reason: reasonApprovalRequired, Matched: d.Matched, Rows: d.Rows}
+// asksApproval is whether the diff, once read, changes a path of the approval subset.
+func asksApproval(in ArmInputs, approval []string) bool {
+	return len(approval) > 0 && in.DiffRead && filefence.ProtectedFiles(config.Class{ProtectedFiles: approval}, in.Stats) != ""
 }
 
 // grantFor is the grant that covers what the approval subset caught (MP10): active, of the task's

@@ -217,6 +217,9 @@ version its promotion took live.
   of the same external host now merges only when a reviewer approved it, so not in the `quick` workflow
   ([which moves]({{< relref "/docs/reference/merge-policies.md#link-moves" >}})). Relative links inside the
   repository, and a `web.archive.org` copy of the old page, still merge on the check alone.
+- **`requiresApproval` always holds.** A live policy that is paused, at its cap, or lacks a reviewer's
+  verdict or a required stage now still sends the paths it guards to a maintainer (`approval_required`).
+  Before, another live policy could merge them.
 
 ## The chart and file rename {#the-chart-and-file-rename}
 
