@@ -31,6 +31,8 @@ const unproposedWords: Record<string, string> = {
   not_shadow: "the class is not in shadow",
   not_in_repository_policy: "the class is not declared in the repository's policy file",
   lift_refused: "maku cannot annotate this policy's mode line safely; restore the version last served live in the file instead",
+  // The factory's lift_refused, on a policy with no version to restore: neverLive below.
+  lift_refused_never_live: "maku cannot annotate this policy's mode line safely; set it back to mode: shadow in the file, then promote it",
 };
 
 // evidenceBar is a class's agreed decisions (the wire's clean) toward the minimum; eligible says whether it may promote
@@ -217,19 +219,22 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   // the card says how to promote nowhere (R11): the pull request is the way.
   const intent = r.repositoryStatus?.status.promotions?.find((x) => x.class === c.class);
   const intentOpen = intent?.state === "open";
+  const last = r.repositoryStatus?.status.classes?.find((x) => x.name === c.class);
   // D10, RP7: the file says live and the factory serves shadow until maku's promotion merges, or an
   // edit restores the version last served live; where maku cannot annotate the mode line (lift_refused), only that.
+  // A policy raised by hand has no such version: only a promotion takes it live.
+  const neverLive = !last?.liveClass;
   if (c.reason === "relaxed") {
-    const why = r.repositoryStatus?.status.classes?.find((x) => x.name === c.class)?.message;
+    const why = last?.message;
     const next = intentOpen ? "It runs in shadow until maku's promotion pull request is merged unchanged."
-      : c.unproposed === "lift_refused" ? "Restore the version last served live in the file."
+      : c.unproposed === "lift_refused" ? (neverLive ? "Set it back to mode: shadow in the file, then promote it." : "Restore the version last served live in the file.")
+      : neverLive ? "Promote it to serve it live as written."
       : "Promote it to serve it live as written, or restore the version last served live in the file.";
     card.append(el("p", `Demoted: no promotion covers this live policy as written${why ? ` (${why})` : ""}. ${next}`, "class-demoted"));
   }
   const patterns = binding?.allowedFiles?.length ? binding.allowedFiles : (Array.isArray(spec.allowedFiles) ? spec.allowedFiles as string[] : []);
   if (patterns.length) card.append(patternDetails(patterns));
   bindingRows(card, c, ctx);
-  const last = r.repositoryStatus?.status.classes?.find((x) => x.name === c.class);
   if (last?.lastDecision) {
     const p = el("p", `Last decision: ${lastDecisionWords(last.lastDecision)}`, "class-last");
     if (last.lastDecisionAt) p.append(", ", timeText(last.lastDecisionAt, now()));
@@ -246,7 +251,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const words = (code: string) => unproposedWords[code] ?? code.replaceAll("_", " ");
   const notPromotable = () => {
     if (c.mode !== "shadow" || !c.unproposed) return;
-    act.textContent = `Not promotable here: ${words(c.unproposed)}.`;
+    act.textContent = `Not promotable here: ${words(c.unproposed === "lift_refused" && neverLive ? "lift_refused_never_live" : c.unproposed)}.`;
   };
   if (!e) {
     if (r.evidenceAt) card.append(el("p", "Evidence for this class is still being read.", "evidence-reading"));

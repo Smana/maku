@@ -52,7 +52,7 @@ export interface Binding {
 }
 // One binding of a bound repository, as the report gives it (B16).
 export interface BindingView { name: string; mode: string; policyGeneration?: number; parameters: Binding; accepted: boolean; reason?: string }
-export interface BindingStatus { name: string; mode?: string; policyGeneration?: number; accepted: boolean; reason?: string; message?: string; lastDecision?: string; lastDecisionAt?: string }
+export interface BindingStatus { name: string; mode?: string; policyGeneration?: number; accepted: boolean; reason?: string; message?: string; liveClass?: string; lastDecision?: string; lastDecisionAt?: string }
 // A promotion pull request the factory opened on the repository's own file (RP11): its state is the factory's.
 export interface PromotionIntent {
   class: string; kind: string; pullRequest?: number; branch: string; head: string; want: string;

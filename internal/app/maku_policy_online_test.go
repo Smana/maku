@@ -262,9 +262,9 @@ func policyReportJSON(t *testing.T) []byte {
 		{"id": "p-primer", "class": "primer", "state": "abandoned", "pullRequest": 94},
 	}
 	rep.RepositoryStatus = &evidence.RepositoryStatusView{Namespace: "agent-system", Generation: 3, Status: factoryv1.RepositoryStatus{Authority: "repository",
-		Classes: []factoryv1.BindingStatus{{Name: "readme", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"},
+		Classes: []factoryv1.BindingStatus{{Name: "readme", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed", LiveClass: "{}"},
 			{Name: "changelog", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "allowedFiles widened"},
-			{Name: "notes", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed"}},
+			{Name: "notes", Mode: "live", ServedMode: "shadow", Reason: "relaxed", Message: "maxModifiedLines raised or removed", LiveClass: "{}"}},
 		Promotions: []factoryv1.PromotionIntent{{Class: "alert-rules", Kind: "raise", PullRequest: 91, State: "open"},
 			{Class: "changelog", Kind: "lift", PullRequest: 92, State: "open"}}}}
 	raw, err := json.Marshal(map[string]any{"report": rep, "promotions": promotions, "exceptions": exceptions})
@@ -347,6 +347,22 @@ func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "Promote: ") {
 		t.Errorf("a blocked policy offers a promote command:\n%s", out.String())
+	}
+}
+
+// A policy raised by hand was never served live: it is told to be promoted, not to restore a version
+// that does not exist.
+func TestDemotedLineOfAPolicyNeverServedLive(t *testing.T) {
+	row := factoryv1.BindingStatus{Name: "docs", Mode: "live", Message: "never served live: promote it"}
+	for next, tc := range map[string]struct{ open, refused bool }{
+		"Promote it to serve it live as written.":                                    {},
+		"Set it back to mode: shadow in the file, then promote it.":                  {refused: true},
+		"It runs in shadow until maku's promotion pull request is merged unchanged.": {open: true},
+	} {
+		want := "Demoted: no promotion covers this live policy as written (never served live: promote it). " + next
+		if got := demotedLine(row, tc.open, tc.refused); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 
