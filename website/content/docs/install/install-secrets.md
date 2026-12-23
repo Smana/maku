@@ -18,7 +18,7 @@ and three things read it:
 A component whose Secret or key is missing refuses to start, and names the seam:
 
 ```
-brokerOIDC: Secret broker.oidc.existingSecret key web-client-id is missing or empty (docs/install-secrets.md)
+brokerOIDC: Secret broker.oidc.existingSecret key web-client-id is missing or empty (https://maku.build/docs/install/install-secrets/)
 ```
 
 The message names the Secret by its default name, or by the value that names it when there is no

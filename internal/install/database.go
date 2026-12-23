@@ -62,7 +62,7 @@ func cnpgFiles(in Inputs) ([]byte, error) {
 	}
 	head := "# Written by maku install --print (database.mode: cnpg): CloudNativePG Cluster and Database.\n" +
 		"# Create the three role password Secrets (type kubernetes.io/basic-auth, keys username and password)\n" +
-		"# before applying, or build the DSN Secrets from them with ExternalSecrets (docs/database.md).\n" +
+		"# before applying, or build the DSN Secrets from them with ExternalSecrets (https://maku.build/docs/install/database/).\n" +
 		"# CNPG writes the cluster CA into Secret " + cnpgCASecret + " (key ca.crt) automatically.\n"
 	return append([]byte(head), b...), nil
 }

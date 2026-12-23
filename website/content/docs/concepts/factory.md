@@ -962,7 +962,9 @@ report the same file and URL with a gone status. It must also be allowed (`allow
 not refused, for: a path the class may not change, an `http` URL, a URL no longer a link target
 on `main`, or no `archive` (the oracle allows a move only to the finding's exact snapshot, so a
 finding without one can never pass and is not given to an agent; when none is left there is no task
-and the run pair is saved). Findings past `oracle.maxFindings` are dropped, keeping the first in file-then-URL
+and the run pair is saved). So is a finding whose move to the snapshot the merge gate would refuse, such as a URL
+with a comma or a port: no task repairs it, and the factory's log names its file and URL in a warning, for you to
+fix by hand. Findings past `oracle.maxFindings` are dropped, keeping the first in file-then-URL
 order; once the task is closed, a later run pair picks up what remains. A malformed entry anywhere in a run, even one
 past the cap, refuses the whole run: it starts no task, is logged and counted as an intake error.
 A run pair is weighed once; a maintainer's re-run of a run (a new attempt) is weighed again.

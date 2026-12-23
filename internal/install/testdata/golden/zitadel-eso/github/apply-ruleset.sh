@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The merge gate's ruleset on each repository (docs/factory.md#branch-protection-for-the-merge-gate).
+# The merge gate's ruleset on each repository (https://maku.build/docs/concepts/factory/#branch-protection-for-the-merge-gate).
 # Review it, then run it with a token that administers the repositories. maku never runs it.
 set -euo pipefail
 cd "$(dirname "$0")"

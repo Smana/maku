@@ -138,7 +138,7 @@ func Check(ctx context.Context, q querier, role Role) (Server, error) {
 			s.User, strings.Join(why, "; "))))
 	}
 	if role == RoleOwner && (!broker || !retainer) {
-		errs = append(errs, tag(ErrMissingRoles, errors.New("create the login roles rooms_broker and rooms_retention first (docs/database.md)")))
+		errs = append(errs, tag(ErrMissingRoles, errors.New("create the login roles rooms_broker and rooms_retention first (https://maku.build/docs/install/database/)")))
 	}
 	return s, errors.Join(errs...)
 }
@@ -187,7 +187,7 @@ func wrongRole(user string, role Role) error {
 // cannot read it. The broker refuses to serve it, as it refuses a schema behind or ahead (v4 D9):
 // migrate, with broker.database.ownerSecret, adopts an Atlas operator's ledger and grants the read.
 var ErrLedgerUnreadable = errors.New("rooms_broker cannot read the migration ledger: set broker.database.ownerSecret, " +
-	"whose migrate grants SELECT (version) ON public.room_broker_revisions TO rooms_broker (docs/database.md)")
+	"whose migrate grants SELECT (version) ON public.room_broker_revisions TO rooms_broker (https://maku.build/docs/install/database/)")
 
 // newestVersionSQL reads the ledger's newest version, granted to rooms_broker on its version
 // column alone (Migrate): the broker reads which files ran, never writes the ledger.

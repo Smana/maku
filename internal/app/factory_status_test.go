@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +120,60 @@ func TestAStartReadsWhatWasServedLive(t *testing.T) {
 			w.Observe(t.Context(), "o/r", []byte(file))
 			if s, err := w.Authority("o/r"); err != nil || s.Classes["docs-links"].Class.Live != tc.live {
 				t.Fatalf("%v %+v, want live %v", err, s.Classes["docs-links"], tc.live)
+			}
+		})
+	}
+}
+
+// Two Repository objects for one repository: the status read is that of the object the config serves, the first
+// one's when it serves neither, and the log names both.
+func TestAStartReadsTheRepositoryObjectTheConfigServes(t *testing.T) {
+	const file = "factory: aws-0\nmergePolicies: [{name: docs-links, mode: live, maxModifiedLines: 10}]\n"
+	c := &config.Config{Factory: "aws-0", PolicyManagement: config.PolicyManagement{Stage: config.StageManage},
+		Policies:     map[string]config.ServedPolicy{"docs-links": {Spec: config.PolicySpec{MergeClass: config.MergeClass{MaxModifiedLines: 10}}, Generation: 1}},
+		Repositories: []config.Repository{{Name: "o/r", ClassAuthority: config.ClassAuthorityRepository}}}
+	probe := &mergepolicy.Watch{Cfg: c, Metrics: quietRecorder{}}
+	want, err := probe.DigestOf("o/r", []byte(file), "docs-links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch, err := factoryScheme(runwatch.DefaultKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := func(name, repository string, promotions ...factoryv1.PromotionIntent) *factoryv1.Repository {
+		return &factoryv1.Repository{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns"}, Spec: factoryv1.RepositorySpec{Repository: repository},
+			Status: factoryv1.RepositoryStatus{Promotions: promotions}}
+	}
+	recognized := factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionRecognized, Want: want}
+	for name, tc := range map[string]struct {
+		first, second *factoryv1.Repository
+		serves        string // the object the config is built from
+		live          bool
+		logs          string
+	}{
+		"neither served, the first holds the promotion":  {object("a", "o/r", recognized), object("b", "O/r"), "", true, `served="" read=a ignored=b`},
+		"neither served, the second holds the promotion": {object("a", "o/r"), object("b", "O/r", recognized), "", false, `served="" read=a ignored=b`},
+		"the first served":                      {object("a", "o/r", recognized), object("b", "O/r"), "a", true, "served=a read=a ignored=b"},
+		"the second served, and promoted":       {object("a", "o/r"), object("b", "O/r", recognized), "b", true, "served=b read=b ignored=a"},
+		"the second served, the first promoted": {object("a", "o/r", recognized), object("b", "O/r"), "b", false, "served=b read=b ignored=a"},
+		"the served one is gone":                {object("a", "o/r", recognized), object("b", "O/r"), "c", true, "served=c read=a ignored=b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged strings.Builder
+			c := *c
+			c.Generations.Repos = map[string]config.RepoGenerations{"o/r": {RepositoryName: tc.serves}}
+			w := &mergepolicy.Watch{Cfg: &c, Metrics: quietRecorder{}}
+			kube := fake.NewClientBuilder().WithScheme(sch).WithObjects(tc.first, tc.second).Build()
+			if err := seedPolicyWatch(t.Context(), kube, "ns", w, time.Millisecond, slog.New(slog.NewTextHandler(&logged, nil))); err != nil {
+				t.Fatal(err)
+			}
+			w.Observe(t.Context(), "o/r", []byte(file))
+			if s, err := w.Authority("o/r"); err != nil || s.Classes["docs-links"].Class.Live != tc.live {
+				t.Errorf("%v %+v, want live %v", err, s.Classes["docs-links"], tc.live)
+			}
+			if !strings.Contains(logged.String(), tc.logs) {
+				t.Errorf("the log does not say what was read:\n%s", logged.String())
 			}
 		})
 	}

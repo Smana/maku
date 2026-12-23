@@ -113,7 +113,7 @@ func TestTrioIsOptional(t *testing.T) {
 
 // removedIn reports whether err refuses path as removed and points to the upgrade notes.
 func removedIn(err error, want string) bool {
-	return err != nil && strings.Contains(err.Error(), want) && strings.Contains(err.Error(), "docs/upgrading.md")
+	return err != nil && strings.Contains(err.Error(), want) && strings.Contains(err.Error(), "https://maku.build/docs/operate/upgrading/")
 }
 
 // WF9, WF13: each setting release N warned about is refused, naming what to write instead.

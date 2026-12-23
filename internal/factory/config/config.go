@@ -417,7 +417,7 @@ func (c *Config) validateRunTokens(bad func(string, ...any)) {
 		return
 	}
 	if !t.PerRun {
-		bad("runTokens.enabled needs runTokens.perRun: the shared agent-git writer was removed in v4 step 8 (docs/upgrading.md#the-shared-git-token)")
+		bad("runTokens.enabled needs runTokens.perRun: the shared agent-git writer was removed in v4 step 8 (https://maku.build/docs/operate/upgrading/#the-shared-git-token)")
 	}
 	if g.AgentsAppIDFile == "" || g.AgentsKeyFile == "" {
 		bad("runTokens.enabled needs github.agentsAppIDFile and github.agentsKeyFile")
@@ -2221,7 +2221,7 @@ func refuseLegacy(j []byte) error {
 	for _, k := range legacyKeys {
 		if _, ok := top[k]; ok {
 			errs = append(errs, fmt.Errorf("%s is the single-repository shape, removed (v2 D1): serve the repository from a Repository object, "+
-				"which maku config migrate writes from this file (docs/upgrading.md#the-single-repository-config)", k))
+				"which maku config migrate writes from this file (https://maku.build/docs/operate/upgrading/#the-single-repository-config)", k))
 		}
 	}
 	var api struct {
@@ -2230,14 +2230,14 @@ func refuseLegacy(j []byte) error {
 	if raw, ok := top["api"]; ok && json.Unmarshal(raw, &api) == nil {
 		if _, ok := api.Access["readerFile"]; ok {
 			errs = append(errs, errors.New("api.access.readerFile was removed in v4 step 8 (D8): the broker's GitHub account links are the only identity source; "+
-				"set api.access.links: broker and remove readerFile (docs/upgrading.md#the-zitadel-reader)"))
+				"set api.access.links: broker and remove readerFile (https://maku.build/docs/operate/upgrading/#the-zitadel-reader)"))
 		}
 	}
 	var rt map[string]json.RawMessage
 	if raw, ok := top["runTokens"]; ok && json.Unmarshal(raw, &rt) == nil {
 		for _, k := range removedRunTokenKeys {
 			if _, ok := rt[k[0]]; ok {
-				errs = append(errs, fmt.Errorf("runTokens.%s was removed in v4 step 8: set %s (docs/upgrading.md#the-old-app-keys)", k[0], k[1]))
+				errs = append(errs, fmt.Errorf("runTokens.%s was removed in v4 step 8: set %s (https://maku.build/docs/operate/upgrading/#the-old-app-keys)", k[0], k[1]))
 			}
 		}
 	}

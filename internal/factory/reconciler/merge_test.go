@@ -461,7 +461,7 @@ func TestAMaintainersRevertAfterDone(t *testing.T) {
 			}
 			pr, ctl := strings.Join(g.f.Comments(12), "\n"), strings.Join(g.f.Comments(1), "\n")
 			const drillPR, drillCtl = "a drill: the policy's breaker does not count it", "reverted as a drill"
-			if strings.Contains(pr, drillPR) != drill || strings.Contains(pr, "goes back to human review") == drill {
+			if strings.Contains(pr, drillPR) != drill || strings.Contains(pr, "The revert counts toward the breaker of policy `docs-links`.") == drill {
 				t.Fatalf("pull request (drill %v): %q", drill, pr)
 			}
 			if strings.Contains(ctl, drillCtl) != drill || strings.Contains(ctl, "counts toward the policy's breaker") == drill {

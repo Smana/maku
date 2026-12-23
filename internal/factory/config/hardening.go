@@ -211,7 +211,7 @@ func (h *Hardening) UnmarshalJSON(b []byte) error {
 	}
 	if f.Publisher.OctoSTS != nil {
 		return errors.New("hardening: publisher.octoSTS was removed in v4 step 8 (D10, R3): set hardening.publisher.minter, " +
-			"and the factory mints the publisher's token from the agents App (docs/upgrading.md#the-xr-run-kind-and-octo-sts)")
+			"and the factory mints the publisher's token from the agents App (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)")
 	}
 	*h = Hardening{Mode: hardening.ModeOff, MinAuthorTrust: f.MinAuthorTrust, BlockedUsers: f.BlockedUsers,
 		LabelAllowlist: f.LabelAllowlist, AgentGuard: AgentGuard{URL: f.AgentGuard.URL}, EnforceOutputs: f.EnforceOutputs,

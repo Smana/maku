@@ -272,7 +272,7 @@ func warnPlainDB(log *slog.Logger, s store.Server, gauge func(role string, tls b
 		gauge(s.User, s.TLS)
 	}
 	if !s.TLS {
-		log.Warn("the database connection is not encrypted: set sslmode=verify-full and broker.database.caSecret (docs/database.md)", "role", s.User)
+		log.Warn("the database connection is not encrypted: set sslmode=verify-full and broker.database.caSecret (https://maku.build/docs/install/database/)", "role", s.User)
 	}
 }
 

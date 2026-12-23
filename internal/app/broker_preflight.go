@@ -101,17 +101,17 @@ func (b brokerChecks) database(ctx context.Context) preflight.Result {
 		case errors.Is(err, store.ErrServerTooOld):
 			return failed("db_too_old", "the server is below Postgres 16 (D26)")
 		case errors.Is(err, store.ErrBypassesRLS):
-			return failed("db_role_bypasses_rls", "rooms_broker bypasses row-level security: the room log would be writable (docs/database.md)")
+			return failed("db_role_bypasses_rls", "rooms_broker bypasses row-level security: the room log would be writable (https://maku.build/docs/install/database/)")
 		case errors.Is(err, store.ErrWrongRole):
-			return failed("db_wrong_role", "the broker's DSN connects as another role than rooms_broker (docs/database.md)")
+			return failed("db_wrong_role", "the broker's DSN connects as another role than rooms_broker (https://maku.build/docs/install/database/)")
 		case errors.Is(err, store.ErrUnavailable):
 			return failed("db_unreachable", "the database does not answer the broker")
 		}
-		return failed("db_unreachable", "the database refused the broker's connection check (docs/database.md)")
+		return failed("db_unreachable", "the database refused the broker's connection check (https://maku.build/docs/install/database/)")
 	}
 	switch err := b.DB.SchemaCurrent(ctx); {
 	case errors.Is(err, store.ErrLedgerUnreadable):
-		return failed("db_ledger_unreadable", "rooms_broker cannot read the migration ledger: set broker.database.ownerSecret (docs/database.md)")
+		return failed("db_ledger_unreadable", "rooms_broker cannot read the migration ledger: set broker.database.ownerSecret (https://maku.build/docs/install/database/)")
 	case errors.Is(err, store.ErrSchemaBehind):
 		return failed("db_schema_behind", "the schema is behind this broker: run migrate (broker.database.ownerSecret)")
 	case errors.Is(err, store.ErrSchemaAhead):
@@ -167,7 +167,7 @@ func (b brokerChecks) githubLink(ctx context.Context) preflight.Result {
 	}
 	id, secret := fileValue(l.ClientIDFile), fileValue(l.ClientSecretFile)
 	if id == "" || secret == "" {
-		return failed("link_client", "the link's client id or secret file is empty (githubLink: docs/install-secrets.md)")
+		return failed("link_client", "the link's client id or secret file is empty (githubLink: https://maku.build/docs/install/install-secrets/)")
 	}
 	web := strings.TrimSuffix(l.WebURL, "/")
 	if web == "" {

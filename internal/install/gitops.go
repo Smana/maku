@@ -131,11 +131,11 @@ func readme(in Inputs, t Tree) []byte {
 	b.WriteString("## Before\n\n")
 	switch dbMode {
 	case "bundled":
-		fmt.Fprintf(&b, "- The RuntimeClass `%s` on the nodes. The chart bundles a single-replica PostgreSQL 16+ instance with TLS 1.3 (Tier-1 Pilot; graduate to Tier-2 HA Postgres via `pg_dump`/`pg_restore`, docs/database.md).\n", defaultStr(a, "sandbox.runtimeClassName", "gvisor"))
+		fmt.Fprintf(&b, "- The RuntimeClass `%s` on the nodes. The chart bundles a single-replica PostgreSQL 16+ instance with TLS 1.3 (Tier-1 Pilot; graduate to Tier-2 HA Postgres via `pg_dump`/`pg_restore`, https://maku.build/docs/install/database/).\n", defaultStr(a, "sandbox.runtimeClassName", "gvisor"))
 	case "cnpg":
 		fmt.Fprintf(&b, "- The CloudNativePG operator installed in the cluster, and the RuntimeClass `%s` on the nodes.\n", defaultStr(a, "sandbox.runtimeClassName", "gvisor"))
 	default:
-		fmt.Fprintf(&b, "- Postgres 16 or later with the three roles of docs/database.md, and the RuntimeClass `%s` on the nodes.\n", defaultStr(a, "sandbox.runtimeClassName", "gvisor"))
+		fmt.Fprintf(&b, "- Postgres 16 or later with the three roles of https://maku.build/docs/install/database/, and the RuntimeClass `%s` on the nodes.\n", defaultStr(a, "sandbox.runtimeClassName", "gvisor"))
 	}
 	b.WriteString("- Gateway API's standard CRDs (v1.2 or later)")
 	if a.Bool("monitoring.enabled") {
@@ -143,7 +143,7 @@ func readme(in Inputs, t Tree) []byte {
 	}
 	b.WriteString(".\n")
 	if InClusterIssuer(a.String("cluster.issuer")) {
-		b.WriteString("- An API server that admits anonymous requests, for the ServiceAccount issuer's JWKS (the chart binds `system:service-account-issuer-discovery` to `system:unauthenticated`, docs/gateway.md). On k3s, start it with `--kube-apiserver-arg=anonymous-auth=true`.\n")
+		b.WriteString("- An API server that admits anonymous requests, for the ServiceAccount issuer's JWKS (the chart binds `system:service-account-issuer-discovery` to `system:unauthenticated`, https://maku.build/docs/install/gateway/). On k3s, start it with `--kube-apiserver-arg=anonymous-auth=true`.\n")
 	}
 	if !in.Factory.Created() || !in.Agents.Created() {
 		b.WriteString("- The two Apps installed on the repositories, and their Secrets in the namespace.\n")
@@ -152,11 +152,11 @@ func readme(in Inputs, t Tree) []byte {
 	}
 	switch {
 	case a.String("tls.issuer") == "":
-		b.WriteString("- The broker's TLS Secrets `room-broker-tls` and `room-broker-ca`, and the factory's `openbao-ca` (docs/install-secrets.md).\n")
+		b.WriteString("- The broker's TLS Secrets `room-broker-tls` and `room-broker-ca`, and the factory's `openbao-ca` (https://maku.build/docs/install/install-secrets/).\n")
 	case dbMode == "bundled":
-		fmt.Fprintf(&b, "- The CA of the ClusterIssuer `%s`, as key `ca.crt`, in the Secrets `room-broker-ca` (the run-controller's), `openbao-ca` (the factory's, for the broker), `%s` (the broker's, for the factory) and `rooms-db-ca` (the bundled Postgres's): cert-manager writes only the leaf Secrets `room-broker-tls`, `agent-factory-api-tls` and `rooms-db-tls` (trust-manager or an ExternalSecret can fill them; docs/install-secrets.md).\n", a.String("tls.issuer"), secretFactoryCA)
+		fmt.Fprintf(&b, "- The CA of the ClusterIssuer `%s`, as key `ca.crt`, in the Secrets `room-broker-ca` (the run-controller's), `openbao-ca` (the factory's, for the broker), `%s` (the broker's, for the factory) and `rooms-db-ca` (the bundled Postgres's): cert-manager writes only the leaf Secrets `room-broker-tls`, `agent-factory-api-tls` and `rooms-db-tls` (trust-manager or an ExternalSecret can fill them; https://maku.build/docs/install/install-secrets/).\n", a.String("tls.issuer"), secretFactoryCA)
 	default:
-		fmt.Fprintf(&b, "- The CA of the ClusterIssuer `%s`, as key `ca.crt`, in the Secrets `room-broker-ca` (the run-controller's), `openbao-ca` (the factory's, for the broker) and `%s` (the broker's, for the factory): cert-manager writes only the leaf Secrets `room-broker-tls` and `agent-factory-api-tls` (trust-manager or an ExternalSecret can fill them; docs/install-secrets.md).\n", a.String("tls.issuer"), secretFactoryCA)
+		fmt.Fprintf(&b, "- The CA of the ClusterIssuer `%s`, as key `ca.crt`, in the Secrets `room-broker-ca` (the run-controller's), `openbao-ca` (the factory's, for the broker) and `%s` (the broker's, for the factory): cert-manager writes only the leaf Secrets `room-broker-tls` and `agent-factory-api-tls` (trust-manager or an ExternalSecret can fill them; https://maku.build/docs/install/install-secrets/).\n", a.String("tls.issuer"), secretFactoryCA)
 	}
 	b.WriteString("\n## Then, in order\n\n```bash\n")
 	fmt.Fprintf(&b, "helm install %s-crds %s/agent-factory-crds --version %s -n %s --create-namespace -f crds/values.yaml\n", rel, chartRegistry, chartVersion(ver), ns)

@@ -331,8 +331,12 @@ func (r *Reconciler) factsForCtx(ctx context.Context, cfg *config.Config, t *v1a
 	f.Policy = policyOf(cfg, r.repo(cfg, t), t)
 	f.RetryHeld = RetryHeld(cfg, t)
 	if f.Profile != nil {
-		if su := f.Profile.StepUp; su != nil && su.Mode == "offered" && !deeperOffered(cfg, t) {
-			f.Profile.StepUp = nil // no page shows a deeper retry the command would refuse
+		if su := f.Profile.StepUp; su != nil && su.Mode == "offered" {
+			_, ceiling, taken := DeeperRetry(cfg, t)
+			su.CeilingMicroUSD = dollars(ceiling) // what the command gives now, not when it was offered
+			if !taken {
+				f.Profile.StepUp = nil // no page shows a deeper retry the command would refuse
+			}
 		}
 		if wf, ok := cfg.Workflow(f.Profile.Name); ok {
 			if wf.Description != "" {

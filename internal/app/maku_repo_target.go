@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -30,10 +31,12 @@ func branchRefusal(branch string) string {
 // checksRefusal reads what CI posted on main's head under each of checks. why names those the merge
 // gate would never count: a check run of another App and none of Actions, or a commit status alone; ""
 // when there is none. unseen are the checks main's head does not show: not refused, since they may run
-// on pull requests only. err is a head that cannot be read.
+// on pull requests only. A read that fails takes back no refusal: why then says what was not read. err
+// is a failed read when nothing is refused.
 func (r Maku) checksRefusal(ctx context.Context, repo string, checks []string) (why string, unseen []string, err error) {
 	head := "repos/" + repo + "/commits/" + mergeBranch
 	var foreign, noRun, refused []string
+	var unread error // the first read that failed
 	for _, name := range checks {
 		var runs struct {
 			CheckRuns []struct {
@@ -45,7 +48,8 @@ func (r Maku) checksRefusal(ctx context.Context, repo string, checks []string) (
 		// By name: a head can hold more runs than one page.
 		q := url.Values{"check_name": {name}, "per_page": {strconv.Itoa(ghPage)}}
 		if err := r.ghJSON(ctx, head+"/check-runs?"+q.Encode(), &runs); err != nil {
-			return "", nil, err
+			unread = cmp.Or(unread, err)
+			continue
 		}
 		actions := false
 		for _, c := range runs.CheckRuns {
@@ -63,9 +67,7 @@ func (r Maku) checksRefusal(ctx context.Context, repo string, checks []string) (
 	}
 	if len(noRun) > 0 {
 		statuses, err := r.commitStatuses(ctx, head)
-		if err != nil {
-			return "", nil, err
-		}
+		unread = cmp.Or(unread, err)
 		for _, name := range noRun {
 			if statuses[name] {
 				refused = append(refused, fmt.Sprintf("on main's head, `%s` is a commit status", name))
@@ -74,8 +76,15 @@ func (r Maku) checksRefusal(ctx context.Context, repo string, checks []string) (
 			}
 		}
 	}
-	if len(refused) > 0 {
-		why = strings.Join(refused, "; ") + ": Maku merges on GitHub Actions checks only"
+	if len(refused) == 0 {
+		if unread != nil {
+			return "", nil, unread
+		}
+		return "", unseen, nil
+	}
+	why = strings.Join(refused, "; ") + ": Maku merges on GitHub Actions checks only"
+	if unread != nil {
+		why += fmt.Sprintf(" (not read: %v)", unread)
 	}
 	return why, unseen, nil
 }
@@ -83,7 +92,8 @@ func (r Maku) checksRefusal(ctx context.Context, repo string, checks []string) (
 // ghPage is the size of a GitHub page, the largest it serves.
 const ghPage = 100
 
-// commitStatuses are the contexts of the commit statuses on head, every page read.
+// commitStatuses are the contexts of the commit statuses on head, every page read. With an
+// error, those of the pages read before it.
 func (r Maku) commitStatuses(ctx context.Context, head string) (map[string]bool, error) {
 	contexts := map[string]bool{}
 	for page := 1; ; page++ {
@@ -93,7 +103,7 @@ func (r Maku) commitStatuses(ctx context.Context, head string) (map[string]bool,
 			} `json:"statuses"`
 		}
 		if err := r.ghJSON(ctx, fmt.Sprintf("%s/status?per_page=%d&page=%d", head, ghPage, page), &status); err != nil {
-			return nil, err
+			return contexts, err
 		}
 		for _, s := range status.Statuses {
 			contexts[s.Context] = true

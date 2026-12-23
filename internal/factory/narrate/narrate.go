@@ -996,14 +996,14 @@ func RevertOpened(t *v1alpha1.Task, number int, why string, drill bool) Event {
 	switch {
 	case drill && onApproval(t):
 		then = "It merged on a maintainer's approval. It carries `factory/drill`, so the revert is a drill: no policy's breaker counts it."
-	case drill: // AM6: the breaker does not count a drill, so the class is not sent back to human review
+	case drill: // AM6
 		then = "The pull request carries `factory/drill`, so the revert is a drill: the policy's breaker does not count it."
 	case onApproval(t) && policy == "":
 		then = "It merged on a maintainer's approval, so no policy's breaker counts the revert."
 	case onApproval(t):
 		then = fmt.Sprintf("It merged on a maintainer's approval, and the revert counts toward the breaker of policy `%s`.", policy)
 	default:
-		then = fmt.Sprintf("Policy `%s` goes back to human review until its recent merges pass without a revert.", policy)
+		then = fmt.Sprintf("The revert counts toward the breaker of policy `%s`.", policy)
 	}
 	return Event{Key: "revert", Class: ClassChanged, Body: fmt.Sprintf("Agent factory task `%s` opened #%d to revert this pull request: %s. %s",
 		t.Name, number, Reason(why), then)}
@@ -1052,7 +1052,7 @@ func MonitorVerdict(t *v1alpha1.Task, n int, verdict string, why []string, contr
 	case mergedPolicy(t) == "":
 		tail = "No policy's breaker counts it; nothing is reverted."
 	case demotes:
-		tail = "The policy goes back to a maintainer at its next decision (breaker.maxFollowUps); nothing is reverted."
+		tail = "It counts toward the policy's breaker (breaker.maxFollowUps); nothing is reverted."
 	}
 	// The wire value healthy reads quiet: the window ended with nothing loud, which is not "right".
 	word := verdict

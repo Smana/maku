@@ -113,7 +113,7 @@ func (k Kind) Validate() error {
 	case DefaultKind.Group:
 	case removedXRGroup:
 		errs = append(errs, fmt.Errorf("group %s, cloud-native-ref's Crossplane AgentRun, was removed in v4 step 8 (D5): "+
-			"runs are the run-controller's, group %s (docs/upgrading.md#the-xr-run-kind-and-octo-sts)", removedXRGroup, DefaultKind.Group))
+			"runs are the run-controller's, group %s (https://maku.build/docs/operate/upgrading/#the-xr-run-kind-and-octo-sts)", removedXRGroup, DefaultKind.Group))
 	default:
 		errs = append(errs, fmt.Errorf("group %q: runs are the run-controller's AgentRuns, group %s (D5)", k.Group, DefaultKind.Group))
 	}

@@ -343,7 +343,7 @@ func CheckFiles(read func(string) ([]byte, error), files ...string) error {
 		if name == "" {
 			name = s.Value
 		}
-		errs = append(errs, fmt.Errorf("%s: Secret %s key %s is missing or empty (docs/install-secrets.md)", s.ID, name, key))
+		errs = append(errs, fmt.Errorf("%s: Secret %s key %s is missing or empty (https://maku.build/docs/install/install-secrets/)", s.ID, name, key))
 	}
 	return errors.Join(errs...)
 }

@@ -46,9 +46,9 @@ func TestAgentsAppRefusals(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
 		// v4 step 8: runTokens' aliases of the pair are removed, each refused naming its replacement.
 		"the removed appIDFile alias": {withAgentsApp(good, agentsID, agentsKey) + portable + "runTokens: {enabled: true, appIDFile: " + agentsID + "}\n",
-			"runTokens.appIDFile was removed in v4 step 8: set github.agentsAppIDFile (docs/upgrading.md#the-old-app-keys)"},
+			"runTokens.appIDFile was removed in v4 step 8: set github.agentsAppIDFile (https://maku.build/docs/operate/upgrading/#the-old-app-keys)"},
 		"the removed privateKeyFile alias": {withAgentsApp(good, agentsID, agentsKey) + portable + "runTokens: {enabled: true, privateKeyFile: " + agentsKey + "}\n",
-			"runTokens.privateKeyFile was removed in v4 step 8: set github.agentsKeyFile (docs/upgrading.md#the-old-app-keys)"},
+			"runTokens.privateKeyFile was removed in v4 step 8: set github.agentsKeyFile (https://maku.build/docs/operate/upgrading/#the-old-app-keys)"},
 		"half a pair": {withAgentsApp(good, agentsID, "''"),
 			"github.agentsAppIDFile and github.agentsKeyFile are both set or both empty"},
 		"no App at all": {good + portable + "runTokens: {enabled: true}\n",

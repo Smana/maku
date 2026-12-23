@@ -34,7 +34,7 @@ func TestBrokerSecretSeams(t *testing.T) {
 	}
 	all["/etc/room-broker/oidc/cli-client-id"] = "\n"
 	err := checkBrokerSecrets(cfg, fakeFiles(all))
-	want := "brokerOIDC: Secret broker.oidc.existingSecret key cli-client-id is missing or empty (docs/install-secrets.md)"
+	want := "brokerOIDC: Secret broker.oidc.existingSecret key cli-client-id is missing or empty (https://maku.build/docs/install/install-secrets/)"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got %v, want %q", err, want)
 	}
@@ -44,7 +44,7 @@ func TestBrokerSecretSeams(t *testing.T) {
 	all["/etc/room-broker/oidc/cli-client-id"] = "maku-cli"
 	all["/etc/room-broker/github-link/client_id"], all["/etc/room-broker/github-link/client_secret"] = "Iv1.abc", ""
 	err = checkBrokerSecrets(cfg, fakeFiles(all))
-	want = "githubLink: Secret broker.githubLink.existingSecret key client_secret is missing or empty (docs/install-secrets.md)"
+	want = "githubLink: Secret broker.githubLink.existingSecret key client_secret is missing or empty (https://maku.build/docs/install/install-secrets/)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %q", err, want)
 	}
@@ -63,7 +63,7 @@ func TestFactorySecretSeams(t *testing.T) {
 	cfg.API.ClientIDFiles = []string{"/etc/agent-factory-oidc/rooms-proxy-client-id"}
 	files := map[string]string{"/etc/agent-factory-github/app_id": "1", "/etc/agent-factory-oidc/rooms-proxy-client-id": "web"}
 	err := checkFactorySecrets(cfg, fakeFiles(files))
-	want := "factoryApp: Secret agent-factory-github key private_key is missing or empty (docs/install-secrets.md)"
+	want := "factoryApp: Secret agent-factory-github key private_key is missing or empty (https://maku.build/docs/install/install-secrets/)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %q", err, want)
 	}

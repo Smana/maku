@@ -421,11 +421,11 @@ func TestTargetsAreDecodedInOrder(t *testing.T) {
 	page := "---\nx: \"[f](front.md)\"\n---\n[a](one.md) and [d]\n\n[d]: two.md?a=1&amp;b=2\n[u]: unused.md\n\n" +
 		"```\n[c](code.md)\n```\n![i](three\\_x.png) <https://auto.example> [^n]\n\n[^n]: [n](four.md)\n\n[z](five.md)\n"
 	want := []string{"one.md", "two.md?a=1&b=2", "three_x.png", "four.md", "five.md"}
-	if _, got := Targets(page); !slices.Equal(got, want) {
+	if got := read(page).targets; !slices.Equal(got, want) {
 		t.Fatalf("targets = %q, want %q", got, want)
 	}
-	if text, got := Targets("no link"); text != "no link" || got != nil {
-		t.Fatalf("%q %q", text, got)
+	if p := read("no link"); p.text != "no link" || p.targets != nil {
+		t.Fatalf("%q %q", p.text, p.targets)
 	}
 }
 

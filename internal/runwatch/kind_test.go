@@ -86,7 +86,7 @@ func TestTheXRGroupIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("the XR's group was accepted")
 	}
-	for _, want := range []string{"cloud.ogenki.io", "removed in v4 step 8 (D5)", "maku.ogenki.io", "upgrading.md#the-xr-run-kind-and-octo-sts"} {
+	for _, want := range []string{"cloud.ogenki.io", "removed in v4 step 8 (D5)", "maku.ogenki.io", "upgrading/#the-xr-run-kind-and-octo-sts"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q does not name %q", err, want)
 		}
