@@ -167,3 +167,69 @@ func TestChatLinkRefusalsAreFullPages(t *testing.T) {
 		})
 	}
 }
+
+// A post that changed a link answers 303 to the broker's own page, so a reload repeats nothing. What
+// the page then says comes from the stored link and a closed list of codes, never from the address.
+func TestAccountPostsRedirectToTheirOwnPage(t *testing.T) {
+	e, _, gh, _, _ := ghEnv(t)
+	get := func(path string) string {
+		_, page, _ := ghReq(t, e, http.MethodGet, path, header("dana"), nil)
+		return page
+	}
+	post := func(path, cookie string, form url.Values, want string) {
+		t.Helper()
+		status, page, h := ghPost(t, e, path, "dana", cookie, form)
+		if status != http.StatusSeeOther || h.Get("Location") != want {
+			t.Fatalf("%s: %d to %q, want 303 to %q\n%s", path, status, h.Get("Location"), want, page)
+		}
+	}
+	link := func(id int64, want string) {
+		t.Helper()
+		f := ghStart(t, e, "dana")
+		ghCallback(t, e, gh.authorize(f.challenge, id), f.state, f.cookie)
+		// Nothing the request holds chooses where the answer goes.
+		post("/link/github/confirm?next=https://evil.example.test", f.cookie, url.Values{"state": {f.state}, "next": {"//evil.example.test"}}, want)
+	}
+	const linked, unlinked = "Linked: rooms and the factory now know you as @gh.", "Unlinked: rooms and the factory no longer know you on GitHub."
+	link(4242, "/link/github?done=linked")
+	if page := get("/link/github?done=linked"); !strings.Contains(page, linked) {
+		t.Fatalf("linked:\n%s", page)
+	}
+	link(7777, "/link/github?done=relinked")
+	if page := get("/link/github?done=relinked"); !strings.Contains(page, "Relinked: rooms and the factory now know you as @ghx.") {
+		t.Fatalf("relinked:\n%s", page)
+	}
+	// An address someone else made says nothing that is not so.
+	for _, q := range []string{"unlinked", "nothing", "<b>hi", "Linked"} {
+		if page := get("/link/github?" + url.Values{"done": {q}}.Encode()); strings.Contains(page, `class="notice"`) || strings.Contains(page, "b&gt;hi") {
+			t.Fatalf("done=%s on a linked account:\n%s", q, page)
+		}
+	}
+	post("/link/github/unlink", "", url.Values{}, "/link/github?done=unlinked")
+	if page := get("/link/github?done=unlinked"); !strings.Contains(page, unlinked) {
+		t.Fatalf("unlinked:\n%s", page)
+	}
+	if page := get("/link/github?done=linked"); strings.Contains(page, `class="notice"`) {
+		t.Fatalf("done=linked with no link:\n%s", page)
+	}
+	post("/link/github/unlink", "", url.Values{}, "/link/github?done=nothing")
+
+	links := newMemLinks()
+	e = setup(t, mcpOn, withSponsored(sponsoredP), chatLinkOn(links))
+	for _, base := range []string{"/link/slack", "/link/chat/slack"} {
+		code := mint(t, e, "U02DEF", "dana")
+		post(base, "", url.Values{"code": {code}}, base+"?done=linked")
+		if page := get(base + "?done=linked"); !strings.Contains(page, "Linked: Slack user @h-dana (U02DEF) now files tasks sponsored by your GitHub account") {
+			t.Fatalf("%s linked:\n%s", base, page)
+		}
+		user := url.Values{"workspace": {"T01ABC"}, "user": {"U02DEF"}}
+		post(base+"/unlink", "", user, base+"?done=unlinked")
+		if page := get(base + "?done=unlinked"); !strings.Contains(page, "Unlinked: that Slack user no longer files as you.") {
+			t.Fatalf("%s unlinked:\n%s", base, page)
+		}
+		post(base+"/unlink", "", user, base+"?done=nothing")
+		if page := get(base + "?done=linked"); strings.Contains(page, `class="notice"`) {
+			t.Fatalf("%s done=linked with no link:\n%s", base, page)
+		}
+	}
+}

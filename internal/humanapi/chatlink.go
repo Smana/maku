@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -290,6 +291,27 @@ type linkPage struct {
 	Login           string
 	Provider, Label string // the provider and how the page names it
 	Base            string // the page's own path, where its forms post
+	done            string // the address's ?done=, worded by chatNotice
+}
+
+// chatNotice is what done says about an account's links to a provider named label. A link is the
+// newest one stored; with none, "linked" says nothing.
+func chatNotice(done, label string, links []store.ChatLink) string {
+	switch {
+	case done == doneLinked && len(links) > 0:
+		l := slices.MaxFunc(links, func(a, b store.ChatLink) int { return a.LinkedAt.Compare(b.LinkedAt) })
+		who := l.User
+		if l.Handle != "" {
+			who = "@" + l.Handle + " (" + l.User + ")"
+		}
+		return "Linked: " + label + " user " + who + " now files tasks sponsored by your GitHub account, on the repositories it maintains."
+	case done == doneUnlinked:
+		return "Unlinked: that " + label + " user no longer files as you."
+	case done == doneNothing:
+		return "Nothing to unlink: that " + label + " user is not linked to your account."
+	default:
+		return ""
+	}
 }
 
 type linkConfirm struct {
@@ -583,6 +605,7 @@ func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Prin
 			page.Links = append(page.Links, l)
 		}
 	}
+	page.Notice = chatNotice(page.done, page.Label, page.Links)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store") // a code rides the URL and the form
 	if err := linkTemplate.Execute(w, page); err != nil {
@@ -659,7 +682,7 @@ func (s *Server) linkGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page := linkPage{}
+	page := linkPage{done: r.URL.Query().Get("done")}
 	if code := r.URL.Query().Get("code"); code != "" {
 		c, login, refusal, ok := s.linkCode(w, r, p, provider, code)
 		if !ok {
@@ -695,7 +718,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	code := r.PostForm.Get("code")
-	_, login, refusal, ok := s.linkCode(w, r, p, provider, code)
+	_, _, refusal, ok := s.linkCode(w, r, p, provider, code)
 	if !ok {
 		return
 	}
@@ -703,7 +726,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 		s.renderLink(w, r, p, provider, base, linkPage{Refusal: refusal})
 		return
 	}
-	c, err := s.SlackLink.Store.LinkChat(ctx, codeSHA256(code), provider, s.SlackLink.workspace(provider), p.Sub, s.now())
+	_, err := s.SlackLink.Store.LinkChat(ctx, codeSHA256(code), provider, s.SlackLink.workspace(provider), p.Sub, s.now())
 	switch {
 	case errors.Is(err, store.ErrCodeInvalid): // used by a racing confirm
 		s.linkCounted(ctx, linkCodeInvalid)
@@ -724,12 +747,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.linkCounted(ctx, linkLinked)
-	who := c.User
-	if c.Handle != "" {
-		who = "@" + c.Handle + " (" + c.User + ")"
-	}
-	s.renderLink(w, r, p, provider, base, linkPage{Notice: "Linked: " + providerLabel(provider) + " user " + who + " now files tasks sponsored by @" + login +
-		", on the repositories @" + login + " maintains."})
+	seeDone(w, r, base, doneLinked)
 }
 
 // linkUnlink is POST /link/slack/unlink: one of p's own links goes.
@@ -757,10 +775,10 @@ func (s *Server) linkUnlink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return
 	}
-	page := linkPage{Notice: "Nothing to unlink: that " + providerLabel(provider) + " user is not linked to your account."}
+	done := doneNothing
 	if gone {
 		s.linkCounted(r.Context(), linkUnlinked)
-		page.Notice = "Unlinked: " + providerLabel(provider) + " user " + user + " no longer files as you."
+		done = doneUnlinked
 	}
-	s.renderLink(w, r, p, provider, base, page)
+	seeDone(w, r, base, done)
 }

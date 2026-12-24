@@ -135,6 +135,24 @@ type githubPage struct {
 	Confirm         *githubConfirm
 	Link            *store.GitHubLink
 	SignedIn        bool
+	done            string // the address's ?done=, worded by githubNotice
+}
+
+// githubNotice is what done says about an account whose stored link is l: nothing when the two
+// disagree, so an address cannot claim a link that is not there.
+func githubNotice(done string, l *store.GitHubLink) string {
+	switch {
+	case done == doneLinked && l != nil:
+		return "Linked: rooms and the factory now know you as @" + l.Login + "."
+	case done == doneRelinked && l != nil:
+		return "Relinked: rooms and the factory now know you as @" + l.Login + "."
+	case done == doneUnlinked && l == nil:
+		return "Unlinked: rooms and the factory no longer know you on GitHub."
+	case done == doneNothing && l == nil:
+		return "Nothing to unlink: your account has no GitHub link."
+	default:
+		return ""
+	}
 }
 
 type githubConfirm struct {
@@ -239,6 +257,7 @@ func (s *Server) renderGitHub(w http.ResponseWriter, r *http.Request, sub string
 		if found {
 			page.Link = &l
 		}
+		page.Notice = githubNotice(page.done, page.Link)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := githubTemplate.Execute(w, page); err != nil {
@@ -252,7 +271,7 @@ func (s *Server) githubGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderGitHub(w, r, p.Sub, githubPage{})
+	s.renderGitHub(w, r, p.Sub, githubPage{done: r.URL.Query().Get("done")})
 }
 
 func (s *Server) random() (string, error) {
@@ -474,12 +493,12 @@ func (s *Server) githubConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: githubCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	s.githubChanged(p.Sub)
-	outcome, notice := ghLinked, "Linked: rooms and the factory now know you as @"+st.Login+"."
+	outcome, done := ghLinked, doneLinked
 	if act == store.GitHubRelinked {
-		outcome, notice = ghRelinked, "Relinked: rooms and the factory now know you as @"+st.Login+"."
+		outcome, done = ghRelinked, doneRelinked
 	}
 	s.ghCounted(ctx, outcome)
-	s.renderGitHub(w, r, p.Sub, githubPage{Notice: notice})
+	seeDone(w, r, GitHubLinkPath, done)
 }
 
 func (s *Server) githubChanged(sub string) {
@@ -504,13 +523,13 @@ func (s *Server) githubUnlink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return
 	}
-	page := githubPage{Notice: "Nothing to unlink: your account has no GitHub link."}
+	done := doneNothing
 	if gone {
 		s.githubChanged(p.Sub)
 		s.ghCounted(r.Context(), ghUnlinked)
-		page.Notice = "Unlinked: rooms and the factory no longer know you on GitHub."
+		done = doneUnlinked
 	}
-	s.renderGitHub(w, r, p.Sub, page)
+	seeDone(w, r, GitHubLinkPath, done)
 }
 
 // githubAdminUnlink is DELETE /api/links/github/{sub}: an admin's web session removes another

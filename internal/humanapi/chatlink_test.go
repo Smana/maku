@@ -220,7 +220,7 @@ func TestSlackLinkConfirmAndUnlink(t *testing.T) {
 	}
 	h := header("dana", "Origin", linkOrigin+":443") // a default port is the same origin
 	status, page = linkReq(t, e, http.MethodPost, "/link/slack", h, form)
-	if status != http.StatusOK || !strings.Contains(page, "Linked: Slack user @h-dana&lt;b&gt; (U02DEF) now files tasks sponsored by @dana") ||
+	if status != http.StatusOK || !strings.Contains(page, "Linked: Slack user @h-dana&lt;b&gt; (U02DEF) now files tasks sponsored by your GitHub account") ||
 		links.linkedTo("T01ABC", "U02DEF") != "dana" {
 		t.Fatalf("confirm: %d %q\n%s", status, links.linkedTo("T01ABC", "U02DEF"), page)
 	}

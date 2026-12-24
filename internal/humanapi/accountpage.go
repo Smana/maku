@@ -67,6 +67,23 @@ const pageOpenHTML = `<!doctype html>
 {{end}}<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
 `
 
+// The codes a finished post leaves in its page's address, ?done=: a closed list. The page words them
+// from the stored link; any other value says nothing.
+const (
+	doneLinked   = "linked"
+	doneRelinked = "relinked"
+	doneUnlinked = "unlinked"
+	doneNothing  = "nothing"
+)
+
+// seeDone answers a finished post with a 303 to page, so a reload repeats the page and not the post.
+// page is one of this broker's own paths and done one of the codes above, never a value from the
+// request.
+func seeDone(w http.ResponseWriter, r *http.Request, page, done string) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, page+"?done="+done, http.StatusSeeOther)
+}
+
 // nextStep is the button a refusal offers. Href is one of this broker's own paths, never a value from
 // the request.
 type nextStep struct{ Href, Label string }
