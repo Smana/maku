@@ -12,7 +12,7 @@ export interface DecisionRows {
 }
 export interface RecentDecision {
   at: string; pullRequest: number; head: string; outcome: string; policy: string; reason: string;
-  rows: DecisionRows; considered?: string; commentURL: string;
+  rows: DecisionRows; considered?: string; resolved?: string; commentURL: string;
 }
 export interface Recent { repository: string; since: string; decisions: RecentDecision[] }
 export interface DecisionCounts { automatic: number; afterApproval: number }
@@ -57,10 +57,10 @@ export function decisionCriterion(d: RecentDecision): string {
 }
 
 // ruleOffered is whether a decision may lead to an approval rule: a rule lets a live policy merge what it
-// held, so the policy has a name ("-" is the record of none) and is live now, and the decision still
+// held for its files alone, so the policy has a name ("-" is the record of none) and is live now, and the decision still
 // stands. The decisions carry no open or merged state, so "stands" is the pull request's latest.
-export function ruleOffered(d: { policy: string; outcome: string }, latest: boolean, live: ReadonlySet<string>): boolean {
-  return latest && d.outcome === "human" && d.policy !== "" && d.policy !== "-" && live.has(d.policy);
+export function ruleOffered(d: { policy: string; outcome: string; reason: string }, latest: boolean, live: ReadonlySet<string>): boolean {
+  return latest && d.outcome === "human" && d.reason === "approval_required" && d.policy !== "" && d.policy !== "-" && live.has(d.policy);
 }
 
 // weight settles two decisions of the same moment, several policies answering one pull request: what
@@ -79,6 +79,13 @@ export function byPullRequest(decisions: RecentDecision[]): PullRequestDecisions
     const [latest, ...others] = all.sort((a, b) => time(b) - time(a) || weight(b) - weight(a));
     return { latest, others };
   }).sort((a, b) => time(b.latest) - time(a.latest));
+}
+
+// ruleStart is the decision of a pull request that a rule can start from: one that waited for an approval
+// of its files under a policy live now, still its latest or approved since.
+export function ruleStart(g: PullRequestDecisions, live: ReadonlySet<string>): RecentDecision | undefined {
+  const d = [g.latest, ...g.others].find((x) => ruleOffered(x, true, live));
+  return d && (d === g.latest || approved(g.latest)) ? d : undefined;
 }
 
 const PAGE = 10;

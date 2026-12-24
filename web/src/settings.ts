@@ -103,7 +103,7 @@ export interface Readiness { repository: string; hardened: boolean; missing?: st
 export interface Step2 { row: string; status: string; detail?: string }
 export interface Decision {
   at: string; head: string; class: string; verdict: string; reason: string; steps: Step2[]; revisions: Step2[];
-  commentURL: string; policyURL: string;
+  commentURL: string; policyURL: string; resolved?: string; approvalFiles?: string[];
 }
 export interface Timeline { repository: string; pullRequest: number; decisions: Decision[]; unread?: string[] }
 export interface Promotion {
@@ -554,7 +554,7 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       if (d === latest && d.verdict === "human") {
         // The timeline does not say which policies are live: the repository's report does. Unread, no link.
         void read<{ report: Report }>(`/api/policy/repositories/${repository}?summary=1`, get).then(({ report }) => {
-          if (!ruleOffered({ policy: d.class, outcome: d.verdict }, true, livePolicies(report))) return;
+          if (!ruleOffered({ policy: d.class, outcome: d.verdict, reason: d.reason }, true, livePolicies(report))) return;
           const ruleLink = link(approvalRuleHref(repository, d.class, pr), "Create approval rule");
           ruleLink.className = "decision-rule-link";
           links.append(" · ", ruleLink);

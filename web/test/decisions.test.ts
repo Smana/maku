@@ -103,7 +103,7 @@ describe("recent decisions", () => {
 
   it("links the policy class and wires Create approval rule for human-held decisions matching ruleFromQuery", () => {
     const table = recentDecisions(recent([
-      decision({ pullRequest: 42, outcome: "human", policy: "docs" }),
+      decision({ pullRequest: 42, outcome: "human", policy: "docs", reason: "approval_required" }),
       decision({ pullRequest: 43, outcome: "arm", policy: "docs", reason: "clean" }),
     ]), undefined, new Set(["docs"]));
     const rows = [...table.querySelectorAll("tbody tr")];
@@ -121,13 +121,14 @@ describe("recent decisions", () => {
     const at = (hour: number) => `2026-11-20T${hour}:00:00Z`;
     const table = recentDecisions(recent([
       decision({ pullRequest: 1, at: at(12), outcome: "arm", reason: "maintainer_approved" }), // decided since
-      decision({ pullRequest: 1, at: at(11) }),
-      decision({ pullRequest: 2, at: at(12), policy: "deps" }), // in shadow now
-      decision({ pullRequest: 3, at: at(12), policy: "-" }), // no policy matched
-      decision({ pullRequest: 4, at: at(10) }), // an older one listed first
-      decision({ pullRequest: 4, at: at(12) }),
+      decision({ pullRequest: 1, at: at(11), reason: "approval_required" }),
+      decision({ pullRequest: 2, at: at(12), policy: "deps", reason: "approval_required" }), // in shadow now
+      decision({ pullRequest: 3, at: at(12), policy: "-", reason: "approval_required" }), // no policy matched
+      decision({ pullRequest: 4, at: at(10), reason: "approval_required" }), // an older one listed first
+      decision({ pullRequest: 4, at: at(12), reason: "approval_required" }),
+      decision({ pullRequest: 5, at: at(12) }), // held for its size: no rule would let it through
     ]), undefined, new Set(["docs"]));
-    expect(ruled(table)).toEqual([false, false, false, true]);
+    expect(ruled(table)).toEqual([false, false, false, true, false]);
     expect(table.querySelectorAll("tbody tr")[2].children[2].querySelector("a")).toBeNull(); // "-" is no policy's page
   });
   it("offers no rule while which policies are live is unknown", () => {

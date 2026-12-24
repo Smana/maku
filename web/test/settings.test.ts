@@ -381,8 +381,8 @@ describe("the decision timeline", () => {
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref/decisions/24", fakeFetch({
       "/api/policy/repositories/Smana/cloud-native-ref?summary=1": live,
       "/api/policy/repositories/Smana/cloud-native-ref/decisions/24": { repository: "Smana/cloud-native-ref", pullRequest: 24, decisions: [{
-        at: "2026-10-01T00:00:00Z", head: "a24bcdef0123", class: "docs-links", verdict: "human", reason: "patch_too_large",
-        steps: [{ row: "fixed_base", status: "passed" }, { row: "class", status: "refused", detail: "patch_too_large" }, { row: "grant", status: "recorded", detail: "no grant used" }],
+        at: "2026-10-01T00:00:00Z", head: "a24bcdef0123", class: "docs-links", verdict: "human", reason: "approval_required",
+        steps: [{ row: "fixed_base", status: "passed" }, { row: "class", status: "refused", detail: "approval_required" }, { row: "grant", status: "recorded", detail: "no grant used" }],
         revisions: [{ row: "repository policy", status: "recorded", detail: "sha256 0123456789ab, dual=agree" }],
         commentURL: "https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1", policyURL: "https://github.com/Smana/cloud-native-ref/commits/HEAD/.github/maku.yaml" }] } }));
     const crumb = app.querySelector('nav.breadcrumb[aria-label="Breadcrumb"]');
@@ -391,7 +391,7 @@ describe("the decision timeline", () => {
     const h2 = app.querySelector("section.timeline h2")!;
     expect(h2.textContent).toContain("Waited for a maintainer");
     expect(h2.textContent).toContain("docs-links");
-    expect(h2.textContent).toContain("it changes more files or lines than its policy allows");
+    expect(h2.textContent).toContain("it changes a file its policy asks a maintainer to approve");
     expect(h2.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-01T00:00:00Z");
     expect(h2.querySelector("code")?.textContent).toBe("head a24bcde");
     expect(app.querySelectorAll("tr.timeline-row-fail")).toHaveLength(1);

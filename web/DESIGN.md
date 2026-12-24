@@ -382,6 +382,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
   always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
   beneath `maku | Title`.
+- **Filled-in form:** a form opened from a decision (Approval memory) shows what the decision said in
+  read-only fields on the page's surface. Only what could not be read can be typed, and a notice says so.
 - **Policy row:** a policy on its repository's page is one row (`.class-card-head`, the summary of a fold):
   name, mode, what it merges on two lines at most, progress, next step. The whole row opens it; no link or
   button sits in it.

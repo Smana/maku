@@ -100,12 +100,16 @@ request there. Either way the policy's row links it; with neither, the row shows
 When a live policy sends a pull request to you only because it touched files that need approval
 (`approval_required`), you can teach the gate to accept that kind of change next time:
 
-1. Open **Create approval rule** on the decision, on the repository's **Decisions** tab.
+1. Open **Create approval rule** on the decision: the **Approval memory** tab lists those of the last 30
+   days, and the repository's **Decisions** tab has the same link. The form arrives filled in with the
+   policy and the files that waited.
 2. Press **Preview rule**: it shows the exact files it would accept, the future pull requests it would
    match, what stays outside it, its expiry and how to revoke it.
-3. Press **Merge and create rule**. It saves the rule and merges *nothing*: approve this pull request's
+3. Press **Save rule**. It saves the rule and merges *nothing*: approve this pull request's
    head as usual. Later pull requests that touch only those files, under the same policy, merge
    without asking.
+
+Without a live policy there is nothing to remember: the tab names the policy closest to going live.
 
 A rule never bypasses CI, the policy's limits, its daily cap, its breaker, a policy in shadow, or a
 change to the policy, which suspends it until a maintainer **reconfirms** it. It lasts 90 days by

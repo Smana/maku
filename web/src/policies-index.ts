@@ -8,6 +8,7 @@ import { modeBadge, statePill } from "./badges";
 import { evidenceBar } from "./class-card";
 import { decisionCounts, type DecisionCounts } from "./decisions";
 import { grouped, plural } from "./format";
+import { limiter } from "./limiter";
 import { policiesTable, type PolicyReport } from "./policy-page";
 import { closest, closestFirst, compareRepositories, nextStep, nothingCounted, refusedBinding, stepNode } from "./policy-progress";
 import { readQuery, syncQuery } from "./query";
@@ -130,22 +131,6 @@ function policiesOf(r: Report, show: (c: ClassReport) => boolean, foldOpen: bool
   }
   if (!all.length) out.push(el("p", r.classes.length ? "No policy here matches the filter." : "No policy here."));
   return out;
-}
-
-// limiter runs what it is given, at most max at a time, in the order it came.
-function limiter(max: number): <T>(run: () => Promise<T>) => Promise<T> {
-  let busy = 0;
-  const waiting: (() => void)[] = [];
-  return async (run) => {
-    if (busy >= max) await new Promise<void>((go) => waiting.push(go));
-    else busy++;
-    try { return await run(); }
-    finally {
-      const next = waiting.shift();
-      if (next) next(); // the place goes to it
-      else busy--;
-    }
-  };
 }
 
 let ids = 0;

@@ -1797,7 +1797,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .page-tabs a[aria-current="page"] { color: var(--foreground); box-shadow: inset 0 -2px 0 var(--primary); }
 .policy-allwell, .policy-header > .repository-health { margin: 0; }
 .edit-outcome { max-width: 64ch; }
-main.settings.approval-memory { margin: 0 16px; padding: 0; max-width: none; }
+main.settings.approval-memory { margin: 0 16px; padding: 0 16px; max-width: none; }
 main.settings.approval-memory > h1:first-child { display: none; }
 main.settings.approval-memory > p { max-width: 56ch; }
 .settings { margin: 0 16px; }
@@ -2059,11 +2059,16 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 .grant { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); }
 .grant-predicate { font-family: var(--font-mono); font-size: var(--text-small); overflow-wrap: anywhere; margin: 6px 0; }
 .grant-facts, .grants-note { color: var(--muted-foreground); font-size: var(--text-small); }
-.grant-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.grant-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
 .grant-actions button { min-height: var(--hit); }
 .grant-history h3, .rule-preview h3 { font-size: var(--text-small); margin: 8px 0 4px; }
 .rule-preview h4 { font-size: var(--text-small); margin: 8px 0 2px; }
 .grant-history ul, .rule-preview ul { margin: 0; padding-left: 18px; font-size: var(--text-small); }
+.rule-form input[readonly], .rule-form textarea[readonly] { background: var(--muted); color: var(--foreground); }
+.rule-files { grid-column: 1 / -1; }
+.rule > p, .rule-starts > p, .nearest-policy { max-width: 64ch; }
+.rule-start-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rule-start { overflow-wrap: anywhere; }
 .rule-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .rule-form input, .rule-form select, .rule-form button { min-height: var(--hit); box-sizing: border-box; }
 .rule-field { display: grid; gap: 2px; font-size: var(--text-small); }
