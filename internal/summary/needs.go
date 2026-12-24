@@ -359,7 +359,7 @@ func recoveryNeed(in NeedsIn, f *envelope.TaskFacts) Need {
 		n.What = clipWhat(fmt.Sprintf("a maintainer comments `/factory retry` on issue #%d to run it again, or closes the room", n.Issue))
 	}
 	n.Action = NeedAction{Kind: "retry", Label: "retry the task or close the room", URL: in.URL}
-	if do := notRetried()[f.Reason]; do != "" {
+	if do := notRetried(f.Reason); do != "" {
 		n.RetryHeld, n.Act, n.Deeper = true, "", nil
 		n.What = clipWhat(do)
 		n.Action = NeedAction{Kind: "close", Label: "close the room once that is done", URL: in.URL}
@@ -495,15 +495,19 @@ func failedChecks() map[string]bool {
 	}
 }
 
-// notRetried are the escalations no retry answers, with what a person does instead: the parent of an
-// approved split only waits for its expiry once the family's cap is spent, an integration check gets one
-// attempt per manifest, and a leaked key is revoked, never run again.
-func notRetried() map[string]string {
-	return map[string]string{ //nolint:gosec // words about a leaked key, not a key
-		"budget-family":       "the parts that merged stay merged: open the rest of the work as a new issue, then close the room",
-		"integration_pending": "this check runs once: a maintainer confirms the coordination's recovery in its parent room",
-		"secret_scan_red":     "a maintainer revokes the leaked key and closes the pull request; the factory does not retry",
+// notRetried is what a person does about an escalation no retry answers, or "" for a reason a retry does:
+// the parent of an approved split only waits for its expiry once the family's cap is spent, an integration
+// check gets one attempt per manifest, and a leaked key is revoked, never run again.
+func notRetried(reason string) string {
+	switch reason {
+	case "budget-family":
+		return "the parts that merged stay merged: open the rest of the work as a new issue, then close the room"
+	case "integration_pending":
+		return "this check runs once: a maintainer confirms the coordination's recovery in its parent room"
+	case "secret_scan_red":
+		return "a maintainer revokes the leaked key and closes the pull request; the factory does not retry"
 	}
+	return ""
 }
 
 // stamp is what every item carries whatever its clause: the room it belongs to, when its cause landed,
