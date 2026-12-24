@@ -255,6 +255,7 @@ export interface CapabilityGrantView {
   rejectPreview?: CapabilityAction;
   latestStatus?: string;
   latestReason?: string;
+  actionLabel?: string; // the check in words; absent from an older factory
 }
 
 export interface CapabilityReceipt {
@@ -269,6 +270,11 @@ export interface CapabilityView {
   grants: CapabilityGrantView[];
   receipt?: CapabilityReceipt;
   message?: string;
+}
+
+// A refused or failed capability call: message, the broker's reason code, or "HTTP <status>".
+export class CapabilityError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
 }
 
 // capability submits one same-origin human-web capability action for room id.
@@ -291,7 +297,7 @@ export async function capability(
       const body = (await r.json()) as { error?: unknown };
       if (typeof body.error === "string" && body.error) code = body.error;
     } catch { /* non-JSON error */ }
-    throw new Error(code);
+    throw new CapabilityError(code, r.status);
   }
   const body = (await r.json()) as Partial<CapabilityView>;
   return {

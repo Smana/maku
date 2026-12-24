@@ -575,6 +575,19 @@ field (a radio or a button is not one), the new view announced politely.
 - On touch each message has one "⋯" button that opens its acts ("fork here", "Remember this"); with a
   mouse they show on hover and focus. A touch screen shows no keyboard hints.
 
+### Cloud checks
+
+- One row per check (what it reads, its target and environment), never one card per result: the latest
+  result in words and its hour, its button, and the earlier results behind "1 earlier result".
+- The panel stands under the decision cards, on the log's edges. It is one closed line ("Cloud checks ·
+  2 checks, nothing abnormal · last 17:14") and opens by itself only when a request waits for the
+  viewer, a check is running, or a latest result is abnormal: every status but normal, passed, no
+  changes and no data. Rows stand in that order.
+- Only a request that waits for the viewer has a primary button. "Check again" and "Request a check"
+  are secondary, and "Stop this check" ends one.
+- Progress and refusals are said in the row that was pressed. Identifiers and digests stay in Details.
+- A list that cannot be read says so with Retry; a refused one shows nothing at all.
+
 ### Keyboard
 The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
 typed), none while focus is in a text field, a select or an editable element, none inside an open

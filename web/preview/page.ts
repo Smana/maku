@@ -23,6 +23,7 @@ import { renderProfile } from "../src/profile";
 import { mountRailPane } from "../src/railpane";
 import { mountTranscriptView } from "../src/transcript-view";
 import { mountRoomLessons } from "../src/room-lessons";
+import { mountCapabilities } from "../src/room-capabilities";
 import { mountRoomSkills } from "../src/room-skills";
 import { trackPinned } from "../src/pinned";
 import { mountRunSetup } from "../src/run-setup";
@@ -63,6 +64,8 @@ export interface PreviewOptions {
   dashboards?: Dashboard[]; // the strip's link templates; none by default
   now?: () => number; // the rail's clock; Date.now unless the fixture's events are not recent
   needs?: () => Promise<NeedsPage>; // the needs route's answer; none: the summary's needs, as before a read
+  checks?: typeof fetch; // answers the cloud checks' route; none: no panel
+  nameOf?: (sub: string) => string; // the name a cloud check's requester reads by
   get?: typeof fetch; // answers the room's skills and lessons reads; none: the rail shows neither
 }
 
@@ -89,6 +92,9 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   session.className = "session";
   session.open = o.sessionOpen;
   session.append(Object.assign(document.createElement("summary"), { textContent: o.sessionLabel ?? "Session · you drive · a run is on" }), section);
+  // The cloud checks, as room.ts mounts them; a page whose fixture has none shows no panel.
+  const checksRegion = document.createElement("section");
+  const checks = mountCapabilities(checksRegion, o.summary.room, { get: o.checks ?? ((() => Promise.resolve(new Response("", { status: 404 }))) as typeof fetch), name: o.nameOf });
   const forkPanel = document.createElement("section");
   const footer = document.createElement("footer");
   footer.className = "page-dock";
@@ -105,7 +111,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   meta.append(status);
   footer.append(session, composerEl, meta);
   const transcriptHead = document.createElement("div");
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, transcriptHead, main, forkPanel);
+  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, checksRegion, transcriptHead, main, forkPanel);
   const { rail } = pane;
   const viewToggle = mountTranscriptView(pane.body);
   transcriptHead.replaceWith(viewToggle.el);
@@ -211,7 +217,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     pane.sync();
   };
   let settled = false;
-  const ticker = setInterval(() => { rail.tick(now()); if (settled) refresh(); }, 1000);
+  const ticker = setInterval(() => { rail.tick(now()); checks.tick(Date.now()); if (settled) refresh(); }, 1000);
   return {
     apply(e) {
       log.push(e);
@@ -239,6 +245,8 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       renderPolicy(setup.policy, summary);
       renderProfile(setup.profile, summary);
       if (o.get) { void skills.refresh(); void lessons.refresh(); }
+      checks.setFindings(summary.capabilities, state.running());
+      void checks.refresh("preview");
       stop.setSummary(summary);
       stop.refresh();
       refresh();
@@ -262,6 +270,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
+      checks.dispose();
       ended.dispose();
       runView.dispose();
       place.dispose();

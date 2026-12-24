@@ -15,7 +15,7 @@ import { hasControls, mountControls, mountGuideComposer, mountStop, drives, reje
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
-import { namePeople } from "./person";
+import { namePeople, personName } from "./person";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
 import { pulse } from "./liveness";
@@ -136,6 +136,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       loadSummary();
       void needsPanelView.refresh(true);
     },
+    name: (sub) => {
+      const principal = `human:${sub}`;
+      return personName({ principal, login: state.login(principal) }, you?.principal);
+    },
   });
   const state = new RoomState();
   let snap: Snapshot | undefined;
@@ -179,7 +183,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         },
       },
     },
-    needsPanel, lead, coordinationRegion, capabilitiesRegion, transcriptHead, skeleton, main, forkPanel,
+    needsPanel, capabilitiesRegion, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
   );
   const { rail, body: roomBody } = pane;
   const viewToggle = mountTranscriptView(roomBody);
@@ -452,7 +456,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
     if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); place.dispose(); runView.dispose(); }
-    else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
+    else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); roomCapabilities.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
   // (R27). A failed fetch shows its text on the error line and leaves the stream alone.

@@ -25,6 +25,7 @@ export interface CapabilityFinding {
   environment: string;
   status: string;
   sentence: string;
+  actionLabel?: string; // the check in words; absent from an older broker
 }
 
 export interface FlowNode {

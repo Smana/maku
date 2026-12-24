@@ -1100,6 +1100,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
   .row-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -12px 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted-foreground); }
   .row-tools:not([data-open]) > :not(.row-more) { display: none; }
   .row-tools[data-open] > :not(.row-more) { order: -1; min-height: var(--hit); padding: 0 12px; }
+  .cap-panel > summary, .room-capabilities :is(.cap-details, .cap-earlier) > summary { padding: 10px 0; }
   /* No keyboard to hint at. */
   .view-key, .composer .keys, .page-dock[data-rest] .composer-slash, .keys-button { display: none; }
 }
@@ -2741,32 +2742,28 @@ button.secondary:hover { color: var(--foreground); }
   background: color-mix(in srgb, var(--warning) 12%, var(--card)); color: var(--warning-foreground);
 }
 /* Isolated cloud capability checks and findings in the room view. */
+/* One card under the decision cards, on the log's own edges; its rows are parted by hairlines. */
 .room-capabilities {
-  display: grid; gap: 10px; margin: 12px 0; padding: 12px 14px;
-  border: 1px solid var(--border); border-radius: var(--radius-card);
-  background: var(--card); color: var(--card-foreground); max-width: var(--log-w);
+  margin: 0 16px 8px; padding: 0 var(--space-4); max-width: var(--log-w); min-width: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--card-foreground);
 }
 .room-capabilities[hidden] { display: none; }
-.cap-title { margin: 0; font-size: var(--text-body); }
-.cap-notice { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
-.cap-notice:empty { display: none; }
-.cap-actions, .cap-grants, .cap-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.cap-actions[hidden], .cap-grants[hidden], .cap-findings[hidden] { display: none; }
-.cap-card {
-  display: grid; gap: 6px; padding: 10px 12px;
-  border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--muted);
-}
-.cap-card-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
-.cap-target { font-family: var(--font-mono); font-size: var(--text-small); }
-.cap-summary { margin: 0; font-size: var(--text-small); color: var(--foreground); }
-.cap-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cap-panel > summary { padding: 8px 0; color: var(--muted-foreground); }
+.cap-panel > summary > strong { color: var(--foreground); }
+.cap-rows { list-style: none; margin: 0; padding: 0; }
+.cap-row { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--border); }
+.cap-row p, .room-capabilities > .cap-notice { margin: 0; }
+.cap-name:focus { outline: none; }
+.cap-name:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.cap-block { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.cap-text { flex: 1 1 280px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.cap-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .cap-controls button { min-height: var(--hit); }
-.cap-disabled-reason { font-size: var(--text-small); color: var(--muted-foreground); }
-.cap-details { font-size: var(--text-small); color: var(--muted-foreground); }
+.cap-sub, .cap-notice, .cap-details, .cap-earlier { font-size: var(--text-small); color: var(--muted-foreground); }
+.cap-notice[data-refused] { color: var(--destructive-text); }
+.room-capabilities > .cap-notice, .room-capabilities > .fetch-error { padding: 10px 0; }
+.cap-earlier > ol { list-style: none; margin: 0; padding: 0; }
+.cap-earlier li { padding: 4px 0; }
 .cap-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; }
 .cap-meta dt { font-weight: 500; }
 .cap-meta dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
-.cap-finding-status.st-normal, .cap-finding-status.st-passed, .cap-finding-status.st-no_changes { color: var(--success-text); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
-.cap-finding-status.st-above_threshold, .cap-finding-status.st-errors_detected, .cap-finding-status.st-changes_planned { color: var(--warning-foreground); border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
-.cap-finding-status.st-failed, .cap-finding-status.st-errored, .cap-finding-status.st-error { color: var(--destructive-text); border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }
-.cap-finding-status.st-no_data { color: var(--muted-foreground); }
