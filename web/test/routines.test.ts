@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { dayAgo } from "../src/format";
+import { checkWords, lastCheckNode } from "../src/routine-words";
 import {
   formatCooldown,
   isRoutines,
@@ -148,6 +152,7 @@ describe("routine routes", () => {
     expect(popCTA).not.toBeNull();
     expect(popCTA?.textContent).toContain("Browse catalog");
     expect(popApp.querySelector(".routines-toolbar")).toBeNull();
+    expect(popApp.querySelector<HTMLDetailsElement>("details.routine-menu")?.open).toBe(false);
     const cfgLink = popApp.querySelector<HTMLAnchorElement>('a.routine-configure-link[href="/routines/Smana/cloud-native-ref/dead-links/edit"]');
     expect(cfgLink).not.toBeNull();
     expect(cfgLink?.textContent).toContain("Configure");
@@ -199,198 +204,191 @@ describe("sparkline outcome precedence", () => {
   });
 });
 
+const row = (app: ParentNode, routine: string) => app.querySelector<HTMLElement>(`tbody[data-routine="${routine}"]`)!;
+const cellOf = (r: Element, label: string) => r.querySelector<HTMLElement>(`td[data-label="${label}"]`)!;
+const press = (host: ParentNode, act: string) => host.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`)!.click();
+const detailPath = "/api/routines/Smana/cloud-native-ref/dead-links";
+
 describe("routines overview", () => {
-  it("renders 14-day sparklines, rolling merge rate, $/merged PR, open PRs, nextRunAt, breaker badge, and filters", async () => {
-    const r1 = overview();
-    const r2 = overview({
-      repository: "Smana/ai-native-ref",
-      routine: "doc-drift",
-      mode: "disabled",
-      paused: true,
-      pausedReason: "manual",
-      openCount: 0,
-      maxOpenPRs: 2,
-      mergeRate: null,
-      usdPerMerged: null,
-      nextRunAt: null,
-      breakerState: "half_open",
-      canWrite: false,
-    });
-    const calls: RecordedCall[] = [];
+  it("is one table: name, mode, last check, next check, 14 days and a menu, what needs a look first", async () => {
     const app = document.createElement("div");
-    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [r1, r2] } }, calls));
-
-    expect(calls.some((c) => c.path === "/api/routines" && c.credentials === "same-origin")).toBe(true);
-    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
-    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Routines");
-    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
-
-    const cards = [...app.querySelectorAll<HTMLElement>(".routine-card")];
-    expect(cards).toHaveLength(2);
-    // Attention-first sorting places paused/breaker-attention cards before active cards.
-    const docCard = cards[0];
-    const deadCard = cards[1];
-    expect(docCard.dataset.routine).toBe("doc-drift");
-    expect(deadCard.dataset.routine).toBe("dead-links");
-    expect(deadCard.querySelector("h2 a.routine-title")?.textContent).toBe("dead-links");
-    expect(app.querySelector(".routine-spark-legend")).not.toBeNull();
-
-    expect(deadCard.querySelectorAll(".spark-day")).toHaveLength(14);
-    expect(deadCard.querySelectorAll('.spark-day[data-outcome="escalated"]')).toHaveLength(1);
-    expect(deadCard.querySelectorAll('.spark-day[data-outcome="closed"]')).toHaveLength(1);
-    expect(deadCard.querySelectorAll('.spark-day[data-outcome="merged"]')).toHaveLength(1);
-    expect(deadCard.querySelectorAll('.spark-day[data-outcome="no-op"]')).toHaveLength(1);
-    expect(deadCard.querySelector(".spark-day")?.getAttribute("aria-label")).toContain("2026-11-");
-    expect(deadCard.querySelector(".routine-spark-summary")?.textContent).toContain("merged");
-
-    expect(deadCard.textContent).toContain("60% · 6/10");
-    expect(deadCard.textContent).toContain("$1.50");
-    expect(deadCard.textContent).toContain("0/1");
-    expect(deadCard.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-27T07:00:00Z");
-    expect([...deadCard.querySelectorAll(".routine-badges > span")].map((b) => b.textContent)).not.toContain("Breaker: ok"); // closed: nothing to say
-
-    // Non-maintainer / disabled controls.
-    expect(docCard.querySelector<HTMLButtonElement>('button[data-act="run-now"]')?.disabled).toBe(true);
-    expect(docCard.querySelector<HTMLButtonElement>('button[data-act="resume"]')?.disabled).toBe(true);
-    expect(docCard.textContent).toContain("—");
-
-    // Filters by repository, state, mode, and search + Clear filters.
-    const repoSelect = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
-    repoSelect.value = "Smana/ai-native-ref";
-    repoSelect.dispatchEvent(new Event("change"));
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(1);
-    expect(cards.find((c) => !c.hidden)?.textContent).toContain("doc-drift");
-
-    repoSelect.value = "";
-    repoSelect.dispatchEvent(new Event("change"));
-    const stateSelect = app.querySelector<HTMLSelectElement>('select[name="state"]')!;
-    stateSelect.value = "active";
-    stateSelect.dispatchEvent(new Event("change"));
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(1);
-    expect(cards.find((c) => !c.hidden)?.textContent).toContain("dead-links");
-
-    stateSelect.value = "";
-    stateSelect.dispatchEvent(new Event("change"));
-    const modeSelect = app.querySelector<HTMLSelectElement>('select[name="mode"]')!;
-    modeSelect.value = "disabled";
-    modeSelect.dispatchEvent(new Event("change"));
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(1);
-    expect(cards.find((c) => !c.hidden)?.textContent).toContain("doc-drift");
-
-    const searchInput = app.querySelector<HTMLInputElement>('input[name="search"]')!;
-    searchInput.value = "no-such-routine";
-    searchInput.dispatchEvent(new Event("input"));
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(0);
-    app.querySelector<HTMLButtonElement>('button[data-act="clear-filters"]')!.click();
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(2);
+    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [
+      overview({ lastCheck: { at: new Date().toISOString(), reason: "no_op", roomRef: "3kq7x2ma" } }),
+      overview({ repository: "acme/docs", routine: "doc-drift", mode: "draft", paused: true, pausedReason: "release freeze", nextRunAt: null, lastCheck: null }),
+    ] } }));
+    expect([...app.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Routine", "Mode", "Last check", "Next check", "14 days", "Actions"]);
+    expect([...app.querySelectorAll<HTMLElement>("tbody")].map((r) => r.dataset.routine)).toEqual(["doc-drift", "dead-links"]);
+    const dead = row(app, "dead-links");
+    expect(dead.querySelector("a.routine-title")?.getAttribute("href")).toBe("/routines/Smana/cloud-native-ref/dead-links");
+    expect(cellOf(dead, "Mode").textContent).toBe("Pull request");
+    expect(cellOf(dead, "Last check").textContent).toBe("Today, nothing to do");
+    expect(cellOf(dead, "Next check").querySelector("time")?.dateTime).toBe("2026-11-27T07:00:00Z");
+    expect(cellOf(dead, "14 days").querySelectorAll(".spark-day")).toHaveLength(14);
+    expect(cellOf(dead, "14 days").textContent).toContain("2\u00a0merged");
+    expect(dead.querySelector(".state-pill")).toBeNull(); // it runs as usual: nothing to say
+    const drift = row(app, "doc-drift");
+    expect(drift.querySelector(".state-pill")?.textContent).toBe("Paused");
+    expect(drift.textContent).toContain("release freeze");
+    expect(cellOf(drift, "Last check").textContent).toBe("No check yet");
+    expect(cellOf(drift, "Next check").textContent).toBe("None while paused");
+    expect(app.querySelector("article")).toBeNull();
+    expect(app.querySelector("summary")?.getAttribute("aria-label")).toBe("Actions for doc-drift in acme/docs");
   });
 
-  it("gates Run now and Pause/Resume with inline confirmation, pause reason, declarative pause guard, and non-widening modes", async () => {
-    const calls: RecordedCall[] = [];
-    const routes: Record<string, Response | unknown> = {
-      "/api/routines": { routines: [overview({ canWrite: true, paused: false })] },
-      "/api/routines/Smana/cloud-native-ref/dead-links/runs": new Response(
-        JSON.stringify({ task: "rt-1", room: "3kq7x2ma", repository: "Smana/cloud-native-ref", routine: "dead-links", mode: "pr", requestedBy: "github:Smana" }),
-        { status: 201 },
-      ),
-      "/api/routines/Smana/cloud-native-ref/dead-links/pause": {
-        repository: "Smana/cloud-native-ref",
-        routine: "dead-links",
-        paused: true,
-        declarativePaused: false,
-        pausedReason: "release freeze",
-        pausedBy: "github:smana",
-      },
-      "/api/routines/Smana/cloud-native-ref/dead-links/resume": {
-        repository: "Smana/cloud-native-ref",
-        routine: "dead-links",
-        paused: false,
-        declarativePaused: false,
-      },
-    };
-
+  it.each([
+    [{ mode: "disabled", nextRunAt: null }, "None while disabled"],
+    [{ nextRunAt: null, cron: "", on: [{ event: "push" }] }, "When its event happens"],
+    [{ nextRunAt: null, cron: "" }, "No schedule"],
+  ])("says why there is no next check: %j", async (over, want) => {
     const app = document.createElement("div");
+    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [overview(over)] } }));
+    expect(cellOf(app, "Next check").textContent).toBe(want);
+  });
+
+  it("filters rows, counts them, and clears the filters", async () => {
+    const app = document.createElement("div");
+    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [
+      overview(), overview({ repository: "acme/docs", routine: "doc-drift", mode: "disabled", breakerState: "tripped" }),
+    ] } }));
+    const shown = () => [...app.querySelectorAll<HTMLElement>("tbody")].filter((r) => !r.hidden).map((r) => r.dataset.routine);
+    for (const [name, value, want] of [
+      ["repository", "acme/docs", ["doc-drift"]], ["state", "active", ["dead-links"]], ["state", "breaker_paused", ["doc-drift"]],
+      ["mode", "disabled", ["doc-drift"]], ["search", "nothing-like-it", []],
+    ] as const) {
+      const field = app.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+      field.value = value;
+      field.dispatchEvent(new Event(name === "search" ? "input" : "change"));
+      expect(shown()).toEqual(want);
+      expect(app.querySelector(".routines-filter-count")?.textContent).toBe(`${want.length} of 2 routines`);
+      press(app, "clear-filters");
+      expect(shown()).toHaveLength(2);
+    }
+  });
+
+  it("runs from the row: mode, ceiling, Confirm; only that row is read again, and the keyboard returns to it", async () => {
+    const calls: RecordedCall[] = [];
+    const routes: Record<string, unknown> = {
+      "/api/routines": { routines: [overview(), overview({ routine: "doc-drift" })] },
+      [`${detailPath}/runs`]: new Response(JSON.stringify({ error: "open_cap" }), { status: 409 }),
+      [detailPath]: detail({ lastCheck: { at: new Date().toISOString(), reason: "started", roomRef: "3kq7x2ma" } }),
+    };
+    const app = document.createElement("div");
+    document.body.replaceChildren(app);
     await mountRoutines(app, "/routines", fakeFetch(routes, calls));
+    const mine = row(app, "dead-links");
+    const other = row(app, "doc-drift").firstElementChild;
+    expect(app.querySelector("select[name=mode] option[value=propose]")).not.toBeNull(); // the filter's; no row has one
+    expect(mine.querySelector("select")).toBeNull();
+    press(mine, "run-now");
+    const box = mine.querySelector<HTMLElement>(".confirm-box")!;
+    expect(box.textContent).toContain("up to $2.00");
+    expect(box.querySelector("label")?.textContent).toContain("Run as");
+    const mode = box.querySelector("select")!;
+    expect(document.activeElement).toBe(mode);
+    expect([...mode.options].map((o) => [o.value, o.textContent])).toEqual([["", "Pull request"], ["draft", "Draft PR"], ["propose", "Propose"]]);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
 
-    // Trigger Run now -> inline confirm -> POST /runs.
-    app.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
-    expect(calls.some((c) => c.path.endsWith("/runs"))).toBe(false);
-    app.querySelector<HTMLButtonElement>('button[data-act="confirm-run"]')!.click();
-    await settle();
-    const runCall = calls.find((c) => c.path.endsWith("/runs"));
-    expect(runCall?.method).toBe("POST");
-    expect(runCall?.credentials).toBe("same-origin");
-    expect(runCall?.headers?.["Content-Type"]).toBe("application/json");
-    const runBody = JSON.parse(runCall!.body!) as { idempotencyKey?: string };
-    expect(runBody.idempotencyKey).toBeTruthy();
-    expect(app.querySelector('a[href="/r/3kq7x2ma"]')).not.toBeNull();
+    mode.value = "propose";
+    press(box, "confirm-box-confirm");
+    await settle(); await settle();
+    expect(box.querySelector('[role="alert"]')?.textContent).toBe("Open PR limit reached for this routine.");
+    routes[`${detailPath}/runs`] = new Response(JSON.stringify({ task: "rt-1", room: "3kq7x2ma" }), { status: 201 });
+    press(box, "confirm-box-confirm");
+    await settle(); await settle();
+    const sent = calls.filter((c) => c.path.endsWith("/runs")).map((c) => JSON.parse(c.body!) as { mode: string; idempotencyKey: string });
+    expect(sent.map((s) => s.mode)).toEqual(["propose", "propose"]);
+    expect(sent[0].idempotencyKey).toBe(sent[1].idempotencyKey); // pressed again after a lost answer, it starts one task
+    expect(calls.filter((c) => c.path === "/api/routines")).toHaveLength(1);
+    expect(mine.querySelector(".confirm-box")).toBeNull();
+    expect(mine.querySelector('[role="status"] a')?.getAttribute("href")).toBe("/r/3kq7x2ma");
+    expect(cellOf(mine, "Last check").textContent).toBe("Today, started a task");
+    expect(document.activeElement).toBe(mine.querySelector("summary"));
+    expect(row(app, "doc-drift").firstElementChild).toBe(other);
+  });
 
-    // Select propose mode -> surfaces mode_requires_phase2 cleanly.
-    routes["/api/routines/Smana/cloud-native-ref/dead-links/runs"] = new Response(
-      JSON.stringify({ error: "mode_requires_phase2" }),
-      { status: 400 },
-    );
-    const modeSel = app.querySelector<HTMLSelectElement>(".routine-actions select.routine-mode-select")!;
-    modeSel.value = "propose";
-    app.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
-    app.querySelector<HTMLButtonElement>('button[data-act="confirm-run"]')!.click();
-    await settle();
-    expect(app.querySelector(".routine-notice")?.textContent).toContain("Selected mode is not enabled on this factory.");
+  it("offers no wider mode than the routine's, and says a paused or tripped one runs anyway", async () => {
+    const app = document.createElement("div");
+    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [
+      overview({ mode: "propose", paused: true }), overview({ routine: "doc-drift", paused: true, breakerState: "tripped" }),
+    ] } }));
+    press(row(app, "dead-links"), "run-now");
+    expect([...row(app, "dead-links").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Propose"]);
+    expect(row(app, "dead-links").querySelector(".confirm-box")?.textContent).toContain("It stays paused afterwards.");
+    press(row(app, "doc-drift"), "run-now");
+    expect(row(app, "doc-drift").querySelector(".confirm-box")?.textContent).toContain("this run starts anyway");
+  });
 
-    // Pause -> inline reason input -> sends reason JSON.
-    routes["/api/routines"] = { routines: [overview({ canWrite: true, paused: true, pausedReason: "release freeze" })] };
-    app.querySelector<HTMLButtonElement>('button[data-act="pause"]')!.click();
-    const reasonInput = app.querySelector<HTMLInputElement>('input[name="pauseReason"]')!;
-    reasonInput.value = "release freeze";
-    app.querySelector<HTMLButtonElement>('button[data-act="confirm-pause"]')!.click();
-    await settle();
-    const pauseCall = calls.find((c) => c.path.endsWith("/pause"));
-    expect(pauseCall?.body).toBe(JSON.stringify({ reason: "release freeze" }));
-    expect(pauseCall?.headers?.["Content-Type"]).toBe("application/json");
+  it("pauses with a reason and resumes, in the row; a failed read after it still shows the new state", async () => {
+    const calls: RecordedCall[] = [];
+    const app = document.createElement("div");
+    document.body.replaceChildren(app);
+    await mountRoutines(app, "/routines", fakeFetch({
+      "/api/routines": { routines: [overview()] },
+      [`${detailPath}/pause`]: { paused: true, declarativePaused: false, pausedReason: "release freeze" },
+      [`${detailPath}/resume`]: { paused: false },
+    }, calls));
+    const mine = row(app, "dead-links");
+    press(mine, "pause");
+    const reason = mine.querySelector<HTMLInputElement>('input[name="pauseReason"]')!;
+    expect(document.activeElement).toBe(reason);
+    expect(reason.closest("label")?.textContent).toBe("Reason (optional)");
+    reason.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(mine.querySelector(".confirm-box")).toBeNull();
+    expect(document.activeElement).toBe(mine.querySelector("summary"));
+    press(mine, "pause");
+    mine.querySelector<HTMLInputElement>('input[name="pauseReason"]')!.value = "release freeze";
+    press(mine, "confirm-box-confirm");
+    await settle(); await settle();
+    expect(calls.find((c) => c.path.endsWith("/pause"))?.body).toBe(JSON.stringify({ reason: "release freeze" }));
+    expect(mine.querySelector(".state-pill")?.textContent).toBe("Paused");
+    expect(mine.querySelector(".routine-paused-reason")?.textContent).toBe("release freeze");
+    press(mine, "resume");
+    await settle(); await settle();
+    expect(calls.find((c) => c.path.endsWith("/resume"))?.body).toBe("{}");
+    expect(mine.querySelector(".state-pill")).toBeNull();
+    expect(mine.querySelector('[role="status"]')?.textContent).toBe("Resumed dead-links.");
+    expect(document.activeElement).toBe(mine.querySelector("summary"));
+  });
 
-    // Resume sends {} JSON object.
-    routes["/api/routines"] = { routines: [overview({ canWrite: true, paused: false })] };
-    app.querySelector<HTMLButtonElement>('button[data-act="resume"]')!.click();
-    await settle();
-    const resumeCall = calls.find((c) => c.path.endsWith("/resume"));
-    expect(resumeCall?.body).toBe("{}");
-    expect(resumeCall?.headers?.["Content-Type"]).toBe("application/json");
+  it("says why a routine cannot be resumed or run where its configuration decides", async () => {
+    const app = document.createElement("div");
+    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [
+      overview({ paused: true, declarativePaused: true, pausedReason: "declarative" }), overview({ routine: "doc-drift", mode: "disabled" }),
+    ] } }));
+    expect(row(app, "dead-links").querySelector('[data-act="resume"]')).toBeNull();
+    expect(row(app, "dead-links").querySelector(".routine-menu")?.textContent).toContain("Paused in its configuration: resume it there.");
+    expect(row(app, "doc-drift").querySelector('[data-act="run-now"]')).toBeNull();
+    expect(row(app, "doc-drift").querySelector(".routine-menu")?.textContent).toContain("Disabled in its configuration");
+  });
 
-    // Declaratively paused routine disables Resume and prevents widening mode selection on propose.
-    const declApp = document.createElement("div");
-    await mountRoutines(
-      declApp,
-      "/routines",
-      fakeFetch({
-        "/api/routines": {
-          routines: [overview({ canWrite: true, mode: "propose", paused: true, declarativePaused: true, pausedReason: "declarative" })],
-        },
-      }),
-    );
-    expect(declApp.querySelector<HTMLButtonElement>('button[data-act="resume"]')?.disabled).toBe(true);
-    expect(declApp.textContent).toContain("Paused in config");
-    // Paused badge + reason does not repeat "Paused:" when the state badge already says "paused".
-    expect(declApp.querySelector(".routine-paused-reason")?.textContent).toBe("declarative");
-    const propSel = declApp.querySelector<HTMLSelectElement>("select.routine-mode-select")!;
-    expect([...propSel.options].find((o) => o.value === "pr")?.disabled).toBe(true);
-    expect([...propSel.options].find((o) => o.value === "draft")?.disabled).toBe(true);
+  it("tells a reader once who can run or pause, and gives them no such button", async () => {
+    const app = document.createElement("div");
+    await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [overview({ canWrite: false }), overview({ routine: "doc-drift", canWrite: false })] } }));
+    expect([...app.querySelectorAll(".routine-readers")].map((p) => p.textContent)).toEqual([
+      "You can look, not run or pause, in Smana/cloud-native-ref: that takes a maintainer with write access."]);
+    expect(app.querySelector('[data-act="run-now"], [data-act="pause"]')).toBeNull();
+    expect(app.querySelector(".routine-configure-link")?.textContent).toBe("View configuration");
+    const mine = document.createElement("div");
+    await mountRoutines(mine, "/routines", fakeFetch({ "/api/routines": { routines: [overview()] } }));
+    expect(mine.querySelector(".routine-readers")).toBeNull();
+  });
 
-    // Inline Confirm run warns explicitly when paused or yield breaker is tripped.
-    declApp.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
-    expect(declApp.querySelector(".routine-inline-confirm")?.textContent).toContain("Routine is paused; this runs once immediately.");
+  it.each([{ repository: "acme/docs", routine: "bare" }, { repository: "acme/docs", routine: "bare", sparkline: null, mode: null }, {}])(
+    "shows a routine with missing fields and the others around it: %j", async (bare) => {
+      const app = document.createElement("div");
+      await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [bare, overview()] } }));
+      expect(app.querySelectorAll("tbody")).toHaveLength(2);
+      expect(row(app, "dead-links")).not.toBeNull();
+      const odd = row(app, bare.routine ?? "");
+      expect(["Mode", "Last check", "14 days"].map((l) => cellOf(odd, l).textContent)).toEqual(["—", "—", "—"]);
+      expect(odd.textContent).not.toMatch(/undefined|NaN|null/);
+    });
 
-    const trippedApp = document.createElement("div");
-    await mountRoutines(
-      trippedApp,
-      "/routines",
-      fakeFetch({
-        "/api/routines": {
-          routines: [overview({ canWrite: true, paused: true, breakerState: "tripped" })],
-        },
-      }),
-    );
-    trippedApp.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
-    expect(trippedApp.querySelector(".routine-inline-confirm")?.textContent).toContain("Warning: yield breaker is tripped");
+  it("draws the routine's own page from a factory that leaves fields out", async () => {
+    const app = document.createElement("div");
+    await mountRoutines(app, "/routines/acme/docs/bare", fakeFetch({ "/api/routines/acme/docs/bare": { repository: "acme/docs", routine: "bare" } }));
+    expect(app.textContent).toContain("No runs recorded yet.");
+    expect(app.querySelector("main")?.textContent).not.toMatch(/undefined|NaN/);
   });
 
   it("renders Retry button on overview fetch error and reloads cleanly", async () => {
@@ -408,11 +406,58 @@ describe("routines overview", () => {
     expect(retry).not.toBeNull();
     retry.click();
     await settle();
-    expect(app.querySelectorAll(".routine-card")).toHaveLength(1);
+    expect(app.querySelectorAll("tbody.routine-row")).toHaveLength(1);
+  });
+});
+
+describe("a check in words", () => {
+  const intake = join(__dirname, "../../internal/factory/intake");
+  const skips = readdirSync(intake).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go"))
+    .flatMap((f) => [...readFileSync(join(intake, f), "utf8").matchAll(/^(?:const |\t)Skip\w+\s*= "(\w+)"/gm)].map((m) => m[1]));
+
+  it("has words for every reason the scheduler skips a check", () => {
+    expect(skips.length).toBeGreaterThan(12);
+    for (const s of skips) expect(checkWords(s), s).not.toContain("does not know");
+    expect(checkWords("brand_new")).toBe("skipped: a reason this page does not know (brand_new)");
+  });
+
+  it("names the pull request it opened and the task it started", () => {
+    const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const say = (c: Parameters<typeof lastCheckNode>[0]) => { const d = document.createElement("div"); d.append(lastCheckNode(c)); return d; };
+    const opened = say({ at, reason: "opened", prNumber: 41, prURL: "https://github.com/acme/docs/pull/41" });
+    expect(opened.textContent).toMatch(/^2 days ago, opened #41/);
+    expect(opened.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/docs/pull/41");
+    expect(say({ at, reason: "opened", prURL: "javascript:alert(1)" }).querySelector("a")).toBeNull();
+    expect(say({ at, reason: "escalated", roomRef: "3kq7x2ma" }).querySelector("a")?.textContent).toBe("a person is needed");
+    expect(say({ at, reason: "open_cap" }).textContent).toBe("2 days ago, skipped: a pull request is still open");
+    expect(say(undefined).textContent).toBe("—");
+  });
+
+  it("counts calendar days, not hours", () => {
+    const now = new Date(2026, 11, 24, 0, 10).getTime();
+    const day = (y: number, m: number, d: number, h: number) => dayAgo(new Date(y, m, d, h).toISOString(), now).textContent;
+    expect([day(2026, 11, 24, 0), day(2026, 11, 23, 23), day(2026, 11, 18, 1), day(2026, 11, 17, 1)]).toEqual(["Today", "Yesterday", "6 days ago", "17 Dec"]);
   });
 });
 
 describe("routine detail and security", () => {
+  it("runs and pauses with the same questions as the list, and draws itself again in place", async () => {
+    const calls: RecordedCall[] = [];
+    const app = document.createElement("div");
+    document.body.replaceChildren(app);
+    await mountRoutines(app, "/routines/Smana/cloud-native-ref/dead-links", fakeFetch({
+      [detailPath]: detail(), [`${detailPath}/runs`]: new Response(JSON.stringify({ task: "rt-3", room: "3kq7x2ma" }), { status: 201 }),
+    }, calls));
+    expect(app.querySelector("main select")).toBeNull();
+    press(app, "run-now");
+    expect(app.querySelector(".confirm-box")?.textContent).toContain("up to $2.00");
+    press(app, "confirm-box-confirm");
+    await settle(); await settle();
+    expect(calls.filter((c) => c.path === detailPath)).toHaveLength(2);
+    expect(app.querySelector(".routine-notice")?.textContent).toBe("Started: open the task.");
+    expect(document.activeElement).toBe(app.querySelector('[data-act="run-now"]'));
+  });
+
   it("renders runs with Room/PR links, prompt SHA change badge, skips, and neutralizes XSS + non-https URLs", async () => {
     const xssDetail = detail({
       description: `<img src=x onerror="alert(1)">`,

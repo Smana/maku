@@ -251,8 +251,8 @@ link reaches lands under them. A page that is still
 loading holds the places it knows (the navigation, the repository select, the closed-rooms line, the
 header of a room), and a room appears once, when its first state, summary and needs are in: layout
 shift stays under 0.1. No table column is ever
-unreachable: Rooms stacks each room into a short block under 960 px, Projects under 600 px, and a
-long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
+unreachable: Rooms stacks each room into a short block under 960 px, Routines under 900 px, Projects under
+600 px, and a long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
 Off, Shadow and Live; Off serializes as `disabled`.
@@ -350,6 +350,12 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Selected:** the 1 px border turns `--primary`. Today only the policy a link points at
   (`.class-card:target`, or `data-linked` once the page drew it) is selectable.
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
+
+### A row with acts
+A Routines row (`routine-table.ts`) keeps its acts in one **Actions** fold, all the same size, and is a
+`<tbody>` of two lines: the facts, then the line where its question (`confirmBox`) and the answer open.
+Acting reads and redraws that row alone, and the keyboard goes back to its **Actions**. A reader who may
+not act gets no button to press: one line above the table says who may.
 
 ### Inputs / Fields
 - **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an
@@ -635,7 +641,8 @@ a cut one for assistive technology. A login can arrive after the row: `namePeopl
 A date has one absolute form, in the reader's zone: `25 Dec, 08:15`, with the year when it is not this
 one (`absoluteTime`, `web/src/format.ts`). `timeText` is what a page shows: a past instant is relative
 with the absolute form on hover, a future one absolute. A message shows its clock time, and the first
-message of a day names that day above it (`setDay`). A schedule written in UTC also says the reader's
+message of a day names that day above it (`setDay`). Where the hour is noise, a routine's last check, `dayAgo`
+counts calendar days: `Today`, `Yesterday`, `3 days ago`, then the date. A schedule written in UTC also says the reader's
 time. No other file formats a date
 (`web/test/one-form.test.ts`). Money is `usd(microUSD)`: `$1,234.57`, and `under $0.01` for a smaller
 amount that is not zero. A count and its noun go through `plural`: `1 file`, `17,976 files`.

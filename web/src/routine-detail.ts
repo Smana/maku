@@ -16,7 +16,6 @@ import {
   formatCooldown,
   formatUSD,
   link,
-  renderRoutineActions,
   renderRoutineBadges,
   renderRoutineMetrics,
   renderSparkline,
@@ -27,22 +26,11 @@ import {
   type RoutineTaskRun,
   type SkipRecord,
 } from "./routines";
+import { keepPlace } from "./keep";
+import { readersNote, routineActs } from "./routine-actions";
+import { checkWords, lastCheckNode } from "./routine-words";
 import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
-
-const skipExplanations: Record<string, string> = {
-  open_cap: "Open PR cap reached for this routine.",
-  upkeep_budget: "Daily upkeep budget exhausted.",
-  breaker_paused: "Yield breaker paused this routine.",
-  probe_empty: "Probe found no actionable work.",
-  probe_refused: "Probe findings were refused by strict validation.",
-  prompt_invalid: "Prompt validation refused the routine prompt.",
-  cooldown: "Routine is inside its cooldown window after a closed or reverted PR.",
-  paused_manual: "Routine is operationally paused.",
-  kill_switch: "Factory kill switch is active.",
-  not_owned: "Repository is not owned by this factory.",
-  disabled: "Routine mode is disabled.",
-};
 
 const outcomeLabels: Record<string, string> = {
   accepted: "merged",
@@ -238,15 +226,12 @@ function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined):
 function renderSkipRow(sk: SkipRecord): HTMLElement {
   const row = el("li", undefined, "routine-skip-row");
   const head = el("div", undefined, "routine-skip-head");
-  head.append(timeElement(sk.at), el("code", sk.reason, "routine-skip-code"));
+  const words = checkWords(sk.reason).replace(/^skipped: /, "");
+  head.append(timeElement(sk.at), el("span", words.charAt(0).toUpperCase() + words.slice(1)), el("code", sk.reason, "routine-skip-code"));
   if (sk.slotKey) {
     head.append(el("span", `slot ${sk.slotKey}`, "routine-skip-slot"));
   }
   row.append(head);
-  const desc = skipExplanations[sk.reason];
-  if (desc) {
-    row.append(el("p", desc, "routine-skip-desc"));
-  }
   return row;
 }
 
@@ -265,11 +250,15 @@ export async function mountRoutineDetail(
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   notice.tabIndex = -1;
+  const ask = el("div", undefined, "routine-ask");
   const body = el("div", undefined, "routine-detail-body");
-  main.append(notice, body);
+  main.append(body);
 
-  const load = async () => {
-    body.replaceChildren(loadingSkeleton("Loading the routine"));
+  // patch: after an act, the page is redrawn from the routine as it now is, without passing by a skeleton;
+  // it stands in when that read fails, since the act is done either way.
+  let shown: RoutineDetail | undefined;
+  const load = async (patch?: Partial<RoutineDetail>) => {
+    if (!patch) body.replaceChildren(loadingSkeleton("Loading the routine"));
     let d: RoutineDetail;
     try {
       d = await fetchRoutineDetail(owner, name, routine, get);
@@ -278,9 +267,13 @@ export async function mountRoutineDetail(
         body.replaceChildren(el("p", "Signed out.", "notice"));
         return;
       }
-      body.replaceChildren(renderFetchError(explainRoutineError(e instanceof Error ? e.message : String(e)), () => void load()));
-      return;
+      if (patch && shown) d = { ...shown, ...patch };
+      else {
+        body.replaceChildren(renderFetchError(explainRoutineError(e instanceof Error ? e.message : String(e)), () => void load()));
+        return;
+      }
     }
+    shown = d;
 
     const summary = el("section", undefined, "routine-card routine-detail-summary");
     if (d.breakerState === "paused" || d.breakerState === "tripped") {
@@ -312,6 +305,9 @@ export async function mountRoutineDetail(
       if (d.pausedAt) pauseSpan.append(" · ", timeElement(d.pausedAt));
       facts.append(pauseSpan);
     }
+    const last = el("span", undefined, "routine-fact");
+    last.append("last check: ", lastCheckNode(d.lastCheck));
+    facts.prepend(last);
     if (d.promptSHA) {
       const sha = el("code", `prompt ${shortSHA(d.promptSHA)}`, "prompt-sha-badge");
       sha.title = d.promptSHA;
@@ -325,21 +321,23 @@ export async function mountRoutineDetail(
       renderSparkline(d.sparkline),
       el("span", sparklineSummaryText(d.sparkline), "routine-spark-summary"),
     );
-    summary.append(
-      sparkWrap,
-      renderSparklineLegend(),
-      renderRoutineMetrics(d),
-      renderRoutineActions(d, get, notice, load, {
-        showGitHubLink: false,
-        onFocusRestore: () => notice.focus(),
-      }),
-    );
+    const acts = el("div", undefined, "routine-actions");
+    acts.append(...routineActs(d, get, {
+      ask,
+      say: notice,
+      changed: load,
+      back: () => (body.querySelector<HTMLElement>(".routine-actions button") ?? notice).focus(),
+    }));
+    summary.append(sparkWrap, renderSparklineLegend(), renderRoutineMetrics(d));
+    const who = readersNote([d]);
+    if (who) summary.append(el("p", who, "routine-readers"));
+    summary.append(acts, ask, notice);
 
     const editPromptLink = externalLink(
       d.promptEditURL,
       "Edit prompt on GitHub",
       "routine-github-prompt-link",
-      `Edit prompt for ${d.repository} ${d.routine} on GitHub`,
+      `Edit prompt on GitHub for ${d.routine} in ${d.repository}`,
     );
     const hasRepoPrompt = Boolean(d.promptExists && d.repoPromptText);
     const hasDefaultPrompt = Boolean(d.defaultPrompt);
@@ -379,9 +377,9 @@ export async function mountRoutineDetail(
     }
 
     const skipsSection = el("section", undefined, "routine-skips");
-    skipsSection.append(el("h2", "Skip & refusal diagnostics"));
+    skipsSection.append(el("h2", "Checks that started nothing"));
     if (d.skips.length === 0) {
-      skipsSection.append(el("p", "No recent skips recorded."));
+      skipsSection.append(el("p", "None in the last 14 days."));
     } else {
       const list = el("ul", undefined, "routine-skips-list");
       for (const sk of d.skips) {
@@ -390,7 +388,7 @@ export async function mountRoutineDetail(
       skipsSection.append(list);
     }
 
-    body.replaceChildren(summary, runsSection, skipsSection);
+    keepPlace(body, () => body.replaceChildren(summary, runsSection, skipsSection));
   };
 
   await load();
