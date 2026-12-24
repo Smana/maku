@@ -13,8 +13,9 @@ import (
 	"github.com/Smana/maku/internal/factory/reconciler"
 )
 
-// approvalTimeout bounds what approvalFiles reads on GitHub.
-const approvalTimeout = 10 * time.Second
+// approvalTimeout bounds what approvalFiles reads on GitHub: well under the 15 s the broker gives the
+// whole timeline (runrequest's factoryTimeout), so a slow GitHub costs the files and not the page.
+const approvalTimeout = 4 * time.Second
 
 // approvalFiles fills in the files the newest decision that waited for an approval waited on, so that a
 // rule can start from it. It only reads: whether a rule is saved, and what it lets merge, is decided
