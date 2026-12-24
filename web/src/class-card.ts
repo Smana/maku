@@ -12,6 +12,7 @@ import { labelled } from "./controls";
 import { askInPlace } from "./confirm-box";
 import { reasonText } from "./reasons";
 import { bindingAnchor } from "./binding-editor";
+import { repositoryHref } from "./repository-page";
 import { modeBadge } from "./badges";
 import { copyButton } from "./copy";
 import { plural, usd } from "./format";
@@ -229,15 +230,15 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const m = modeMeaning(c.mode);
   // The badge is the word; what it means is the page's legend, and this tooltip.
   const r = ctx.page.report;
-  // A class bound in the page's Bindings editor: its pill is the way to change its mode there.
+  // A class bound on the Edit tab: its pill is the way to change its mode there.
   const editable = policyState(r) === "central" && !!r.bindings?.some((x) => x.name === c.class);
   const badge = editable ? el("a", m.label, "mode-badge") : modeBadge(c.mode);
   if (badge instanceof HTMLAnchorElement) {
-    badge.href = `#${bindingAnchor(c.class)}`;
-    badge.setAttribute("aria-label", `${m.label}: change ${c.class}'s mode in the Bindings editor`);
+    badge.href = `${repositoryHref(r.repository, "edit")}#${bindingAnchor(c.class)}`;
+    badge.setAttribute("aria-label", `${m.label}: change ${c.class}'s mode on the Edit tab`);
   }
   badge.dataset.mode = c.mode;
-  badge.title = editable ? `${m.meaning} Change it in the Bindings editor.` : m.meaning;
+  badge.title = editable ? `${m.meaning} Change it on the Edit tab.` : m.meaning;
   head.append(el("h3", c.class), badge);
   card.append(head);
 

@@ -347,8 +347,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   them. An expired approval (`data-state="expired"`) greys that bar to `--border` and sets
   `Expired` in bold `--warning-foreground`: a word plus a tone, never the tone alone.
 - **Hover:** a link card (settings home) fades a raised layer in behind its text and lifts 1 px.
-- **Selected:** the 1 px border turns `--primary`. Today only the class a link points at
-  (`.class-card:target`) is selectable.
+- **Selected:** the 1 px border turns `--primary`. Today only the policy a link points at
+  (`.class-card:target`, or `data-linked` once the page drew it) is selectable.
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
 
 ### Inputs / Fields
@@ -382,6 +382,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
   always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
   beneath `maku | Title`.
+- **Page tabs:** a page below a section may have tabs of its own (`.page-tabs`: one repository's
+  `Policies`, `Decisions`, `Edit`), inside `main`, each a real address (`?tab=`), switched in place with
+  `aria-current="page"` and the same 2 px blue bar.
 - **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Policies`:
   `Repositories`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
   `Skills`), small 500 text in

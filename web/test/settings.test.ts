@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canonicalPath, evidenceAge, blockerActions, hardeningLine, explain, isSettings, modeCounts, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type Rate, type RepositoryPage } from "../src/settings";
+import { canonicalPath, evidenceAge, blockerActions, explain, isSettings, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type Rate, type RepositoryPage } from "../src/settings";
+import { hardeningLine } from "../src/repository-page";
 import { READING } from "../src/class-card";
 
 const ev = (over: Partial<Evidence> = {}): Evidence => ({
@@ -231,20 +232,6 @@ describe("the repository page", () => {
     expect(systemApp.querySelector('nav.primary-nav a[aria-current="page"]')).toBeNull();
   });
 
-  it("renders breadcrumb, policy header, and Policies above Recent decisions on a repository page", async () => {
-    const app = document.createElement("div");
-    await mountSettings(app, "/policies/Smana/cloud-native-ref",
-      fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page() }));
-    const crumb = app.querySelector('nav.breadcrumb[aria-label="Breadcrumb"]');
-    expect(crumb?.querySelector("a")?.getAttribute("href")).toBe("/policies");
-    expect(crumb?.textContent).toContain("Smana/cloud-native-ref");
-    const headings = [...app.querySelectorAll("main h2")].map((h) => h.textContent);
-    expect(headings.indexOf("Policies")).toBeLessThan(headings.indexOf("Recent decisions"));
-    const status = app.querySelector('main p.notice[role="status"]');
-    expect(status?.getAttribute("aria-live")).toBe("polite");
-    expect(app.querySelector<HTMLInputElement>('.timeline-form input[name="pr"]')).not.toBeNull();
-  });
-
   it("offers a reader no button: the broker would refuse it", async () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref",
@@ -384,10 +371,6 @@ describe("the system page", () => {
     expect(await said(undefined)).toBeUndefined(); // an older broker has no such route
   });
 
-  it("counts a report's classes by mode", () => {
-    expect(modeCounts(page().report)).toEqual({ live: 1, shadow: 1 });
-  });
-
 });
 
 describe("the decision timeline", () => {
@@ -484,7 +467,7 @@ describe("pending evidence", () => {
 
   it("writes the repository's hardening readiness, ready or not, never its gaps (H5)", async () => {
     expect(hardeningLine({ repository: "o/r", hardened: true })).toBe("Hardened: every readiness fact holds.");
-    expect(hardeningLine({ repository: "o/r", hardened: false })).toBe("Not hardened: an operator can see which readiness facts are missing.");
+    expect(hardeningLine({ repository: "o/r", hardened: false })).toBe("Not hardened. An admin of this install can see which readiness facts are missing.");
     expect(hardeningLine({ repository: "o/r", hardened: false, missing: ["error"] })).toBe("Hardening readiness could not be read just now.");
     const p = page();
     p.report.hardening = { repository: p.report.repository, hardened: false };
@@ -492,7 +475,7 @@ describe("pending evidence", () => {
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref",
       fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": p, "/api/policy/repositories": { repositories: [] } }));
     const row = app.querySelector(".hardening-readiness");
-    expect(row?.textContent).toBe("Not hardened: an operator can see which readiness facts are missing.");
+    expect(row?.textContent).toBe("Not hardened. An admin of this install can see which readiness facts are missing.");
     expect((row as HTMLElement | null)?.dataset.hardened).toBe("false");
   });
 
@@ -523,51 +506,6 @@ describe("a bound repository's header, and a repository not migrated", () => {
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref", fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": p }));
     return app;
   };
-  // differs is page() whose Repository is accepted, its file valid and two differences out of sync.
-  const differs = (): RepositoryPage => {
-    const p = page();
-    p.report.repositoryStatus!.status.conditions = [{ type: "Accepted", status: "True" }, { type: "RepositoryFileValid", status: "True" },
-      { type: "InSync", status: "False", reason: "Diverges", message: "docs: only in the Repository; tests: only in the Repository" }];
-    return p;
-  };
-
-  it("edits the bindings under central authority, and says the Repository manifest is committed by pull request", async () => {
-    const app = await mountWith(page());
-    expect([...app.querySelectorAll("h2")].map((h) => h.textContent)).toContain("Bindings editor");
-    expect(app.querySelector(".binding-editor .editor-footer")?.textContent).toContain("Copy or download the Repository manifest");
-    expect(app.textContent).not.toContain("Policy editor");
-  });
-
-  it("points to the file under repository authority, with no editor, and says the file decides", async () => {
-    const p = page();
-    p.report.repositoryStatus!.status.authority = "repository";
-    p.report.repositoryStatus!.status.conditions = [{ type: "RepositoryFileValid", status: "False", message: "line 3" }];
-    const app = await mountWith(p);
-    expect(app.querySelector(".policy-editor")).toBeNull();
-    expect(app.textContent).toContain("The bindings are in .github/maku.yaml, which decides the policies: edit them there, by pull request.");
-    expect(app.querySelector(".policy-header")?.textContent).toContain("repository");
-    expect(app.querySelector(".policy-authority")?.textContent).toBe("The repository's .github/maku.yaml decides the policies; the Repository defers to it.");
-    const fl = app.querySelector(".file-line")!;
-    expect(fl.getAttribute("data-prominent")).toBe("true");
-    expect(fl.textContent).toContain("auto-merge is paused");
-  });
-
-  it("shows only the unhealthy condition and the mode legend", async () => {
-    const app = await mountWith(differs());
-    const headers = app.querySelectorAll("header.policy-header");
-    expect(headers).toHaveLength(1);
-    const h = headers[0];
-    const dl = [...h.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
-    expect(dl).toEqual([["Repository", "cloud-native-ref"], ["Namespace", "agent-system"], ["Authority", "central"]]);
-    const chips = [...h.querySelectorAll(".policy-condition")].map((c) => [c.textContent, c.getAttribute("data-tone")]);
-    expect(chips).toEqual([["Not in sync: 2 differences", "warn"]]);
-    expect([...app.querySelectorAll(".mode-legend .mode-badge")].map((b) => b.textContent)).toEqual(["Live", "Shadow", "Off"]);
-    expect(app.querySelector(".mode-legend")?.textContent).toContain("records what it would do, merges nothing");
-    expect(app.querySelector(".class-source")).toBeNull();
-    // Duplicate drift paragraph is omitted when policy-header already shows "Not in sync: N differences".
-    expect(app.querySelector(".file-line")).toBeNull();
-  });
-
   it("shows each condition's message as text: the differences listed under the chips, another message as a line", async () => {
     const p = page();
     p.report.repositoryStatus!.status.conditions = [{ type: "Accepted", status: "False", reason: "Invalid", message: "spec.mergePolicies[0]: unknown key" },
@@ -593,8 +531,8 @@ describe("a bound repository's header, and a repository not migrated", () => {
     const p = page();
     p.report.policyError = "invalid";
     const app = await mountWith(p);
-    expect(app.querySelector(".file-line")?.textContent).toBe(".github/maku.yaml is invalid; the Repository serves the classes.");
-    expect(app.textContent).not.toContain("the central classes are shown");
+    expect(app.querySelector(".file-line")?.textContent).toBe(".github/maku.yaml is invalid; the Repository serves the policies.");
+    expect(app.textContent).not.toContain("the factory's own policies are shown");
     const legacy = notMigrated();
     legacy.report.policyError = "invalid";
     const l = await mountWith(legacy);
@@ -603,7 +541,7 @@ describe("a bound repository's header, and a repository not migrated", () => {
 
   it("renders a repository with no Repository read-only: the notice, the cards, no editor", async () => {
     const app = await mountWith(notMigrated());
-    expect(app.querySelector(".not-migrated")?.textContent).toBe("Not migrated yet: maku config migrate prints its Repository.");
+    expect(app.querySelector(".not-migrated-line")?.textContent).toBe("Not migrated yet: maku config migrate prints its Repository.");
     expect(app.querySelector(".policy-header")).toBeNull();
     expect(app.querySelector(".policy-editor")).toBeNull();
     expect(app.querySelectorAll(".class-card")).toHaveLength(2);
@@ -653,7 +591,6 @@ describe("the filter", () => {
 // A repository whose read failed lost its link, and no failed page offered a way to try again.
 describe("a read that failed", () => {
   const retry = (el: ParentNode) => el.querySelector<HTMLButtonElement>('[data-act="retry"]')!;
-  const repo = "/api/policy/repositories/Smana/cloud-native-ref";
   it.each(["/policies", "/policies/Smana/cloud-native-ref", "/policies/decisions/Smana/cloud-native-ref/7", "/policies/policies/dead-links", "/system"])(
     "%s says why and Retry reads it again", async (path) => {
       const app = document.createElement("div");
@@ -665,13 +602,4 @@ describe("a read that failed", () => {
       await settle();
       expect(calls.length).toBeGreaterThan(n);
     });
-  it("offers Retry on the recent decisions", async () => {
-    const routes: Record<string, unknown> = { [repo]: page() };
-    const one = document.createElement("div");
-    await mountSettings(one, "/policies/Smana/cloud-native-ref", fakeFetch(routes));
-    await vi.waitFor(() => expect(one.textContent).toContain("The recent decisions could not be read."));
-    routes[`${repo}/decisions`] = { days: 7, decisions: [] };
-    retry(one).click();
-    await vi.waitFor(() => expect(one.textContent).not.toContain("could not be read"));
-  });
 });

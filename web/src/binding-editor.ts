@@ -184,7 +184,7 @@ export function bindingEditor(r: Report, meaning: Record<string, Record<string, 
   actions.append(check, backtest);
   box.append(actions);
   if (!maintainer) box.append(el("p", "Only a maintainer of the repository may check its bindings.", "notice"));
-  box.append(out, el("p", "Copy or download the Repository manifest and commit it by pull request; Flux applies it. Maku never edits the cluster or the repository.", "editor-footer"));
+  box.append(out);
   return box;
 }
 

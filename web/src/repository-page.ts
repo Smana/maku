@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// One repository's page, /policies/<owner>/<name>, in three tabs with an address each: its policies,
+// what they decided lately, and the bindings to edit. A tab is switched in place, so an edit not
+// checked yet survives a look at another one.
+
+import { bindingEditor } from "./binding-editor";
+import { classCard } from "./class-card";
+import { recentDecisions } from "./decisions";
+import { filterField } from "./filter";
+import { INTROS } from "./intros";
+import { outLink } from "./links";
+import { modeBadge } from "./badges";
+import { describeGuardrails, modeMeaning } from "./policy-describe";
+import { livePolicies } from "./policy-progress";
+import { sentenceNode } from "./sentence";
+import type { PolicyReport } from "./policy-page";
+import { bindingHealth, evidenceAge, failed, pending, poll, readRecent, settingsFrame, type Readiness, type Report, type RepositoryPage } from "./settings";
+import { conditionWords, fileLine, moveLine, policyFile, policyState, read, servingStatus, timeText } from "./settings-api";
+import { loadingSkeleton, renderFetchError } from "./states";
+import { repoPath } from "./summary";
+import type { ThemeController } from "./theme";
+
+type Tab = "policies" | "decisions" | "edit";
+const TABS: [Tab, string][] = [["policies", "Policies"], ["decisions", "Decisions"], ["edit", "Edit"]];
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+// repositoryHref is a tab's address; Policies is the page's own.
+export const repositoryHref = (repository: string, tab: Tab = "policies") => `/policies/${repoPath(repository)}${tab === "policies" ? "" : `?tab=${tab}`}`;
+
+// tabOf is the tab an address opens. A link to a policy or to a binding opens the tab that holds it,
+// whatever else the address says: such links are older than the tabs.
+export function tabOf(search: string, hash: string): Tab {
+  if (hash.startsWith("#class-")) return "policies";
+  if (hash.startsWith("#binding-")) return "edit";
+  const asked = new URLSearchParams(search).get("tab");
+  return asked === "decisions" || asked === "edit" ? asked : "policies";
+}
+
+// hardeningLine is the repository's readiness as one sentence (H5). A reader is told ready, not ready
+// or unread only, and who can see more: which facts are missing is the admins' to read.
+export function hardeningLine(h: Readiness): string {
+  if (h.missing?.includes("error")) return "Hardening readiness could not be read just now.";
+  if (h.hardened) return "Hardened: every readiness fact holds.";
+  return "Not hardened. An admin of this install can see which readiness facts are missing.";
+}
+
+export async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController): Promise<void> {
+  const main = settingsFrame(app, repository, "/policies", theme, get,
+    { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
+  main.replaceChildren(loadingSkeleton("Loading repository policies"));
+  let page: RepositoryPage;
+  try {
+    const [body, policySpecs] = await Promise.all([
+      read<RepositoryPage>(`/api/policy/repositories/${repository}`, get),
+      read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
+        .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({})),
+    ]);
+    page = { ...body, policySpecs };
+  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); return; }
+
+  const panels = new Map<Tab, HTMLElement>();
+  const links = new Map<Tab, HTMLAnchorElement>();
+  const nav = el("nav", undefined, "page-tabs");
+  nav.setAttribute("aria-label", repository);
+  for (const [tab, label] of TABS) {
+    const a = el("a", label);
+    a.href = repositoryHref(repository, tab);
+    links.set(tab, a);
+    nav.append(a);
+    const panel = el("section", undefined, `repository-${tab}`);
+    panel.setAttribute("aria-label", label);
+    panels.set(tab, panel);
+  }
+  main.replaceChildren(nav, ...panels.values());
+  const policies = policiesPanel(app, panels.get("policies")!, page, repository, get, () => void repositoryPage(app, repository, get, theme));
+  panels.get("edit")!.append(...editPanel(page, get));
+  const openDecisions = decisionsPanel(panels.get("decisions")!, page, repository, get);
+
+  // route shows what the address asks for; focus takes the reader to what a link names.
+  const route = (focus: boolean) => {
+    const { search, hash } = location;
+    const tab = tabOf(search, hash);
+    for (const [t, panel] of panels) {
+      panel.hidden = t !== tab;
+      if (t === tab) links.get(t)!.setAttribute("aria-current", "page");
+      else links.get(t)!.removeAttribute("aria-current");
+    }
+    if (tab === "decisions") openDecisions();
+    if (tab === "policies") policies.shown();
+    if (hash.startsWith("#class-")) policies.open(named(hash));
+    else if (hash.startsWith("#binding-")) reveal(document.getElementById(named(hash)));
+    else if (focus) links.get(tab)!.focus();
+  };
+  // A link inside the page changes its address, not the page.
+  main.addEventListener("click", (e) => {
+    const a = e.target instanceof Element ? e.target.closest("a") : null;
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || u.pathname !== new URL(repositoryHref(repository), location.href).pathname) return;
+    e.preventDefault();
+    if (u.href !== location.href) history.pushState(null, "", u);
+    route(true);
+  });
+  const back = () => {
+    if (main.isConnected) route(false);
+    else window.removeEventListener("popstate", back);
+  };
+  window.addEventListener("popstate", back);
+  route(false);
+}
+
+// named is the id a fragment names; one that is not valid encoding is taken as written.
+function named(hash: string): string {
+  try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
+}
+
+// reveal brings e into view and gives it the keyboard.
+function reveal(e: HTMLElement | null) {
+  if (!e) return;
+  const target = e.querySelector<HTMLElement>("summary, input, a, button") ?? e;
+  e.scrollIntoView?.({ block: "start" });
+  target.focus({ preventScroll: true });
+}
+
+function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPage, repository: string, get: typeof fetch, reload: () => void) {
+  const r = page.report;
+  const say = el("p", "", "notice");
+  say.setAttribute("role", "status");
+  say.setAttribute("aria-live", "polite");
+  panel.append(repositoryHeader(r), modeLegend(), say);
+  if (r.hardening) {
+    const h = el("p", hardeningLine(r.hardening), "hardening-readiness");
+    h.dataset.hardened = String(r.hardening.hardened);
+    panel.append(h);
+  }
+  const guardrails = el("details", undefined, "factory-guardrails");
+  const guard = el("ul", undefined, "guardrails");
+  for (const g of describeGuardrails(r.guardrails)) guard.append(el("li", g));
+  guardrails.append(el("summary", "Factory guardrails"), guard);
+  const classes = el("section", undefined, "policy-classes");
+  const age = (p: RepositoryPage) => { const e = el("p", undefined, "evidence-age"); e.append(...evidenceAge(p.report)); return e; };
+  const draw = (p: RepositoryPage) => classes.replaceChildren(age(p),
+    ...p.report.classes.map((c) => classCard(c, { page: p, get, say, reload, main: panel })));
+  draw(page);
+  const filter = filterField({ label: "Filter policies", noun: ["policy", "policies"],
+    items: () => [...classes.querySelectorAll<HTMLElement>("article.class-card")],
+    text: (c) => ["h3", ".mode-badge"].map((q) => c.querySelector(q)?.textContent ?? "").join(" ") });
+  const input = filter.box.querySelector<HTMLInputElement>('input[type="search"]');
+  if (input) {
+    input.name = "q";
+    input.placeholder = "Filter by name or mode\u2026";
+    input.spellcheck = false;
+  }
+  panel.append(guardrails, filter.box, classes);
+  void (async () => {
+    let cur = page;
+    for (let n = 0; n < poll.times && pending(cur.report); n++) {
+      await new Promise((res) => setTimeout(res, poll.every));
+      if (!app.contains(classes)) return;
+      try { cur = { ...await read<RepositoryPage>(`/api/policy/repositories/${repository}`, get), policySpecs: page.policySpecs }; }
+      catch { continue; }
+      draw(cur);
+      filter.apply();
+    }
+  })();
+  return {
+    // shown puts the filter back in the address, which a look at another tab dropped.
+    shown: () => filter.apply(),
+    // open takes the reader to one policy's card, past a filter that hides it.
+    open: (id: string) => {
+      const card = [...classes.querySelectorAll<HTMLElement>("article.class-card")].find((c) => c.id === id);
+      if (!card) return;
+      if (card.hidden && input) {
+        input.value = "";
+        filter.apply();
+      }
+      for (const c of classes.querySelectorAll<HTMLElement>("[data-linked]")) delete c.dataset.linked;
+      card.dataset.linked = "true";
+      reveal(card);
+    },
+  };
+}
+
+// decisionsPanel reads the recent decisions, a GitHub search of seconds, the first time it is opened.
+function decisionsPanel(panel: HTMLElement, page: RepositoryPage, repository: string, get: typeof fetch): () => void {
+  const list = el("div", undefined, "recent-decisions");
+  const wait = () => list.replaceChildren(el("p", "Reading recent decisions\u2026", "reading"));
+  const load = async () => {
+    wait();
+    const recent = await readRecent(repository, get);
+    list.replaceChildren(!recent ? renderFetchError("The recent decisions could not be read. The policies on this page still work.", () => void load())
+      : recent.decisions.length ? recentDecisions(recent, undefined, livePolicies(page.report))
+        : el("p", "No decision was recorded in the last 30 days."));
+  };
+  const form = el("form", undefined, "timeline-form");
+  const pr = el("input");
+  pr.type = "number";
+  pr.name = "pr";
+  pr.min = "1";
+  pr.placeholder = "PR #";
+  pr.setAttribute("aria-label", "pull request number");
+  const go = el("button", "Open its decisions");
+  go.type = "submit";
+  form.append(pr, go);
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    if (Number(pr.value) > 0) location.assign(`/policies/${repoPath(repository)}/decisions/${Number(pr.value)}`);
+  };
+  panel.append(list, el("h2", "Look up one pull request"), form);
+  let opened = false;
+  return () => {
+    if (opened) return;
+    opened = true;
+    void load();
+  };
+}
+
+// editPanel says first what saving does here, which is never a change to the repository.
+function editPanel(page: RepositoryPage, get: typeof fetch): HTMLElement[] {
+  const r = page.report;
+  const file = policyFile(r);
+  if (policyState(r) === "central") {
+    return [sentenceNode("**Saving gives you YAML to commit.** Maku opens no pull request and changes nothing here: copy or download the Repository manifest, commit it with a pull request, and Flux applies it.", "edit-outcome"),
+      bindingEditor(r, page.policySpecs ?? {}, page.you.maintainer, get)];
+  }
+  const say = sentenceNode(`**Nothing is saved here.** ${policyState(r) === "repository"
+    ? `The policies are in \`${file}\`, which decides them. Change that file with a pull request.`
+    : `This repository is not migrated yet, so its policies come from \`${file}\` or the factory's own configuration.`}`, "edit-outcome");
+  if (policyState(r) === "repository") {
+    const where = el("p");
+    where.append(outLink(`Open ${file} on GitHub`, `https://github.com/${r.repository}/edit/${r.defaultBranch}/${file}`));
+    return [say, where];
+  }
+  return [say];
+}
+
+// repositoryHeader says one line when all is well, and otherwise each problem in words.
+function repositoryHeader(r: Report): HTMLElement {
+  if (policyState(r) === "not-migrated") {
+    const box = el("section", undefined, "not-migrated");
+    box.append(sentenceNode("Not migrated yet: `maku config migrate` prints its Repository.", "not-migrated-line"), ...fileLines(r));
+    return box;
+  }
+  const st = servingStatus(r);
+  const head = el("header", undefined, "policy-header");
+  const health = bindingHealth(r);
+  const words = conditionWords(st);
+  const problems = words.filter((c) => (c.tone === "bad" || c.tone === "warn") && !(health && c.word === "Bindings refused"));
+  // Not ready only repeats a problem that has its own words.
+  const shown = problems.filter((c) => c.type !== "Ready" || (problems.length === 1 && !health));
+  if (health) head.append(el("p", health, "repository-health"));
+  if (shown.length) {
+    const chips = el("ul", undefined, "policy-conditions");
+    for (const c of shown) {
+      const li = el("li", c.word, "policy-condition");
+      li.dataset.tone = c.tone;
+      chips.append(li);
+    }
+    head.append(chips);
+  }
+  for (const c of shown) {
+    if (!c.message) continue;
+    const parts = c.message.split(";").map((x) => x.trim()).filter(Boolean);
+    if (c.word.startsWith("Not in sync:") && parts.length > 1) {
+      const d = el("details", undefined, "policy-differences");
+      const ul = el("ul");
+      for (const x of parts) ul.append(el("li", x));
+      d.append(el("summary", "What differs"), ul);
+      head.append(d);
+    } else head.append(el("p", `${c.word}: ${c.message}`, "policy-condition-message"));
+  }
+  if (!shown.length && !health) {
+    const unread = words.filter((c) => c.tone === "unknown").map((c) => c.word);
+    head.append(el("p", !words.length ? "The factory has not reported on this repository yet." : unread.length ? `No problem found. ${unread.join(". ")}.` : "Connected and valid", "policy-healthy"));
+  }
+  const drift = shown.some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
+  head.append(...fileLines(r, drift), repositoryDetails(r));
+  return head;
+}
+
+// fileLines say what the repository's policy file is to its policies; drift is said by a chip already.
+function fileLines(r: Report, drift = false): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const file = fileLine(r);
+  if (!(drift && !file.prominent)) {
+    const p = el("p", file.text, "file-line");
+    p.dataset.prominent = String(file.prominent);
+    out.push(p);
+  }
+  const move = moveLine(r);
+  if (move) out.push(el("p", move, "file-line"));
+  return out;
+}
+
+// repositoryDetails folds what serves the repository, and its merge settings as resolved (Q8), each one
+// the Factory's mergeDefaults filled marked so.
+function repositoryDetails(r: Report): HTMLElement {
+  const st = servingStatus(r);
+  const d = el("details", undefined, "repository-merge");
+  const dl = el("dl");
+  const row = (k: string, v: string) => dl.append(el("dt", k), el("dd", v));
+  row("Repository", r.repositoryObject!);
+  if (st) row("Namespace", st.namespace);
+  row("Policies decided by", policyState(r) === "repository" ? policyFile(r) : "the Repository object");
+  d.append(el("summary", "Repository and merge settings"), dl);
+  const m = st?.status.merge;
+  if (m) {
+    const from = new Set(st?.status.mergeDefaulted ?? []);
+    const ul = el("ul");
+    for (const k of Object.keys(m).sort()) {
+      const v = m[k];
+      ul.append(el("li", `${k}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}${from.has(k) ? " (from the Factory)" : ""}`));
+    }
+    d.append(ul);
+  }
+  const at = el("p", "Policy read ", "policy-read");
+  at.append(timeText(r.readAt), ".");
+  d.append(at);
+  return d;
+}
+
+// modeLegend says once what the three modes mean; a card's badge is only the word.
+function modeLegend(): HTMLElement {
+  const ul = el("ul", undefined, "mode-legend");
+  for (const m of ["live", "shadow", "off"]) {
+    const li = el("li");
+    li.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
+    ul.append(li);
+  }
+  return ul;
+}

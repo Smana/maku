@@ -16,7 +16,7 @@ policy is: [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" 
 | Tab | Page | Use it to |
 |---|---|---|
 | **Repositories** | `/policies` | See, per repository, what merged, how close each policy is to going live, and what comes next |
-| | `/policies/<owner>/<name>` | Read one repository's policies and decisions; check and backtest a change |
+| | `/policies/<owner>/<name>` | Read one repository's policies and decisions; check and backtest a change (three tabs) |
 | | `/policies/policies/<name>` | Read one reusable policy and who uses it |
 | **Approval memory** | `/policies/approval-memory` | Save, preview, renew and revoke approval rules |
 
@@ -55,20 +55,24 @@ and how many repositories use it.
 
 {{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="1400" alt="One repository's Policies page: each policy card in plain words with its mode, then the recent decisions with the criterion that decided each." >}}
 
-1. **Policies.** One card per policy, in words: what it merges without you, what checks the meaning
-   of a change, what is left open. Raw patterns sit behind **Show raw file patterns**, statistics
-   under **How sure is this?**, and the **Workflows** row says which workflow the repository runs.
-2. **Recent decisions.** Each pull request, its outcome, the policy, the deciding criterion with the
-   files and lines it measured, and its age. A decision that waited for a person offers **Create
-   approval rule**. Open one for its timeline.
-3. **Change a binding** (maintainers, where bindings live in the cluster). The editor sets each
-   binding **Off**, **Shadow** or **Live** and its fields. **Check** resolves each binding, or names
-   the field and reason it is refused, and gives the `repository-<name>.yaml` to commit. **Backtest
-   the last 30 days** lists each pull request whose decision would change, before and after.
+The page opens on one line, **Connected and valid**, or on each problem in words. Then three tabs, each
+with its own address:
 
-Where the repository keeps its policies in `.github/maku.yaml`, the page shows each
-binding with no editor: change the file by pull request and check it with `maku repo lint --base main`
-or `maku policy diff`. The page reads well at 390 px, tables becoming labelled rows.
+| Tab | Address | Shows |
+|---|---|---|
+| **Policies** | `/policies/<owner>/<name>` | One card per policy, in words: what it merges without you, what checks the meaning of a change, what is left open. Raw patterns sit behind **Show raw file patterns**, statistics under **How sure is this?** |
+| **Decisions** | `?tab=decisions` | Each recent pull request, its outcome, the policy, the deciding criterion with the files and lines it measured, and its age. A decision that waited for a person offers **Create approval rule** |
+| **Edit** | `?tab=edit` | First, what saving does here; then the bindings editor |
+
+A link to one policy, `#class-<policy>`, opens its card.
+
+Where bindings live in the cluster, saving gives you YAML to commit: Maku opens no pull request. A
+maintainer sets each binding **Off**, **Shadow** or **Live** and its fields. **Check** resolves each
+binding, or names the field and reason it is refused, and gives the `repository-<name>.yaml` to commit.
+**Backtest the last 30 days** lists each pull request whose decision would change, before and after.
+
+Where the repository keeps its policies in `.github/maku.yaml`, there is no editor: change the file by
+pull request and check it with `maku repo lint --base main` or `maku policy diff`.
 
 ## One policy {#policy}
 
@@ -95,7 +99,7 @@ request there. Either way the page links it; with neither, the page shows the ch
 When a live policy sends a pull request to you only because it touched files that need approval
 (`approval_required`), you can teach the gate to accept that kind of change next time:
 
-1. Open **Create approval rule** on the decision, in the repository's **Recent decisions**.
+1. Open **Create approval rule** on the decision, on the repository's **Decisions** tab.
 2. Press **Preview rule**: it shows the exact files it would accept, the future pull requests it would
    match, what stays outside it, its expiry and how to revoke it.
 3. Press **Merge and create rule**. It saves the rule and merges *nothing*: approve this pull request's

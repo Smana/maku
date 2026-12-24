@@ -53,7 +53,7 @@ describe("a class card", () => {
     p.report.bindings = [{ name: "docs", parameters: { name: "docs", mode: "shadow" } }] as typeof p.report.bindings;
     const badge = classCard(p.report.classes[0], ctx(p)).querySelector(".mode-badge")!;
     expect(badge.tagName).toBe("A");
-    expect(badge.getAttribute("href")).toBe("#binding-docs");
+    expect(badge.getAttribute("href")).toBe("/policies/o/r?tab=edit#binding-docs");
     expect(badge.textContent).toBe("Shadow");
     // Bound in the repository's own file, or not migrated: no editor row to go to.
     p.report.repositoryStatus = { status: { authority: "repository" } } as typeof p.report.repositoryStatus;
