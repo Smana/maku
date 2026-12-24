@@ -89,7 +89,7 @@ func (s *Server) policyRoutes(mux *http.ServeMux, index http.Handler) {
 		"GET /policies/{owner}/{name}",
 		"GET /policies/{owner}/{name}/decisions/{pr}",
 		// PR15: more specific than {owner}/{name}, so it wins; an owner named policies is reached
-		// from the Evidence page's link only.
+		// from its repository's row on /policies only.
 		"GET /policies/policies/{name}",
 		"GET /policies/evidence",
 		// Legacy /settings/* bookmarks redirect client-side to /policies/*.

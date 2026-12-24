@@ -76,10 +76,11 @@ func needsGrantsUnder(in ArmInputs, cfg *config.Config, p gatePolicy) bool {
 	return false
 }
 
-// snapshotHash is a repository policy's class as a grant binds to it (B13): its resolved hash, the requiresApproval leaves included as written, as config.ResolvedHash reads a
-// central class's, so a class and its in-sync file hash alike and an edit to the subset suspends
+// SnapshotHash is a repository policy's class as a grant binds to it (B13): its
+// resolved hash, the requiresApproval leaves included as written, as config.ResolvedHash reads a central
+// class's, so a class and its in-sync file hash alike and an edit to the subset suspends
 // grants. A Resolved that keeps only the flattened subset hashes it as one leaf.
-func snapshotHash(res mergepolicy.Resolved) string {
+func SnapshotHash(res mergepolicy.Resolved) string {
 	leaves := res.Approvals
 	if len(leaves) == 0 && len(res.Approval) > 0 {
 		leaves = []config.ApprovalLeaf{{ChangedFiles: res.Approval}}
@@ -103,7 +104,7 @@ func (r *Reconciler) policyHash(cfg *config.Config, t *v1alpha1.Task, p gatePoli
 		if p.err != nil || !ok {
 			return "", false
 		}
-		return snapshotHash(res), true
+		return SnapshotHash(res), true
 	}
 	cl, ok := r.repo(cfg, t).Class(class)
 	if !ok {
@@ -161,14 +162,14 @@ func (r *Reconciler) readGrantsSnap(ctx context.Context, cfg *config.Config, t *
 	cs := snapClasses(snap.Classes)
 	if selectsOne(cs, t) {
 		if res, ok := snap.Classes[t.Spec.PredictedClass]; ok && res.Class.Live && len(res.Approval) > 0 {
-			in.Grants = r.grantRead(ctx, cfg, t, t.Spec.PredictedClass, snapshotHash(res))
+			in.Grants = r.grantRead(ctx, cfg, t, t.Spec.PredictedClass, SnapshotHash(res))
 		}
 		return
 	}
 	in.GrantsByClass = map[string]GrantRead{}
 	for _, name := range candidates(cs, t) {
 		if res := snap.Classes[name]; res.Class.Live && len(res.Approval) > 0 {
-			in.GrantsByClass[name] = r.grantRead(ctx, cfg, t, name, snapshotHash(res))
+			in.GrantsByClass[name] = r.grantRead(ctx, cfg, t, name, SnapshotHash(res))
 		}
 	}
 }

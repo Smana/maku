@@ -44,7 +44,9 @@ type RecentDecision struct {
 	Considered  string       `json:"considered,omitempty"`
 	// Signal is the record's signal=: what judged the meaning of a decision that held
 	// (correctness signals CS1), "" on a refusal or a record from before it.
-	Signal     string `json:"signal,omitempty"`
+	Signal string `json:"signal,omitempty"`
+	// Resolved is the record's resolved=: the hash of the policy that decided (B13).
+	Resolved   string `json:"resolved,omitempty"`
 	CommentURL string `json:"commentURL"`
 }
 
@@ -78,6 +80,7 @@ func ReadRecent(repository, since, factory string, prs []evidence.PR) Recent {
 				d.Rows = recentRows(rows)
 				d.Considered = rows["considered"]
 				d.Signal = rows["signal"]
+				d.Resolved = rows["resolved"]
 				out.Decisions = append(out.Decisions, d)
 			}
 		}
