@@ -207,7 +207,7 @@ describe("the room table", () => {
     expect(root.querySelectorAll(".brand")).toHaveLength(1);
     expect(root.querySelector("header.page-header")?.firstElementChild?.classList.contains("brand")).toBe(true);
     expect(root.querySelector("h1")?.textContent).toBe("Rooms");
-    expect(document.title).toBe("Maku rooms");
+    expect(document.title).toBe("Rooms · Maku");
   });
   it("renders one row per room with the task first and a needs pill", async () => {
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("needs_me=1") ? [rows[1]] : rows), { status: 200 }));
@@ -688,10 +688,10 @@ describe("the room list's auto-refresh", () => {
   });
   it("counts the rooms that need you in the tab title, and drops the count at none", async () => {
     const { roomCalls, fire } = await mount([[a, { ...b, needsYou: 3 }], [b]]);
-    expect(document.title).toBe("(2) Maku rooms");
+    expect(document.title).toBe("(2) Rooms · Maku");
     fire();
     await vi.waitFor(() => expect(roomCalls).toHaveLength(2));
-    await vi.waitFor(() => expect(document.title).toBe("Maku rooms"));
+    await vi.waitFor(() => expect(document.title).toBe("Rooms · Maku"));
   });
 });
 

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The page shell the Rooms list and the project pages share: the skip link, the header (brand,
-// title, primary navigation, System link, theme button), an optional breadcrumb and an empty main.
-// Routines, Policies, Learning, System and the room page build their own headers.
+// The page shell every page but the room has: the skip link, the header (brand, title, primary
+// navigation, System link, theme button), an optional breadcrumb, a section's tabs, the page's one
+// sentence with its docs link, and an empty main.
 
 import { mountBrand } from "./brand";
 import { trackPinned } from "./pinned";
-import { breadcrumb } from "./settings";
+import type { Intro } from "./intros";
+import { outLink } from "./links";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink, type NavSection } from "./settingslink";
 import { mountThemeButton, type ThemeController } from "./theme";
 
@@ -19,7 +20,36 @@ export interface ShellOptions {
   crumbs?: Crumb[];           // breadcrumb above the title; the last crumb has no href
   get?: typeof fetch;         // passed to mountPrimaryNav
   theme?: ThemeController;
+  tabs?: HTMLElement;         // the section's tabs, on the header band
+  intro?: Intro;              // the sentence under the title, and its docs link
 }
+
+// breadcrumb is the trail above a title; its last step is the current page.
+export function breadcrumb(items: [label: string, href?: string][]): HTMLElement {
+  const nav = document.createElement("nav");
+  nav.className = "breadcrumb";
+  nav.setAttribute("aria-label", "Breadcrumb");
+  items.forEach(([label, href], i) => {
+    const step = document.createElement(href ? "a" : "span");
+    step.textContent = label;
+    if (step instanceof HTMLAnchorElement) step.href = href!;
+    else step.setAttribute("aria-current", "page");
+    if (i === items.length - 1) { nav.append(step); return; }
+    // A step and its slash wrap together: no line ends or starts with a lone "/".
+    const pair = document.createElement("span");
+    pair.className = "breadcrumb-step";
+    const sep = document.createElement("span");
+    sep.className = "breadcrumb-sep";
+    sep.textContent = "/";
+    sep.setAttribute("aria-hidden", "true");
+    pair.append(step, sep);
+    nav.append(pair);
+  });
+  return nav;
+}
+
+// tabTitle is a page's browser tab: the page, then Maku, and first how many things need you.
+export const tabTitle = (page: string, needs = 0): string => `${needs > 0 ? `(${needs}) ` : ""}${page} \u00b7 Maku`;
 
 // What a page fills in: main is empty and the page's own, to class and to fill.
 export interface Shell { header: HTMLElement; main: HTMLElement }
@@ -28,8 +58,9 @@ export interface Shell { header: HTMLElement; main: HTMLElement }
 // the brand, the h1, the primary nav, the System link, the theme button) and an empty main
 // element, makes sure the page has its skip link to main, and returns both. The breadcrumb is the
 // header's first child, so that it reads above the title and survives whatever the page does to
-// main. The tab's title is the page's to set.
+// main. The tab's title is the page's; a page that counts what needs you sets it again (tabTitle).
 export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
+  document.title = tabTitle(opts.title);
   ensureSkipLink("main");
   const header = document.createElement("header");
   header.className = "page-header";
@@ -47,7 +78,14 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   header.append(headerActions);
   const main = document.createElement("main");
   main.id = "main";
-  app.replaceChildren(header, main);
+  const above: HTMLElement[] = opts.tabs ? [header, opts.tabs] : [header];
+  if (opts.intro) {
+    const p = document.createElement("p");
+    p.className = "page-intro";
+    p.append(`${opts.intro.text} `, outLink("Docs", opts.intro.docs));
+    above.push(p);
+  }
+  app.replaceChildren(...above, main);
   trackPinned({ header });
   return { header, main };
 }

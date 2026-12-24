@@ -49,7 +49,7 @@ describe("static assets", () => {
   });
 
   const entries: { file: string; base: string; title: string; css: string }[] = [
-    { file: "src/index.html", base: "/assets/", title: "Maku rooms", css: "/assets/app.css" },
+    { file: "src/index.html", base: "/assets/", title: "Maku", css: "/assets/app.css" },
     { file: "preview/preview.html", base: "/assets/", title: "Maku: room log preview (offline fixture)", css: "/src/app.css" },
     { file: "preview/full.html", base: "/assets/", title: "Maku: room page preview (offline fixture)", css: "/src/app.css" },
     { file: "preview/list.html", base: "/assets/", title: "Maku: room list preview (offline fixture)", css: "/src/app.css" },

@@ -77,7 +77,7 @@ describe("mountProjects", () => {
     await mountProjects(app, fake({ "/api/projects": () => json(rows) }, seen));
     expect(app.querySelector("h1")?.textContent).toBe("Projects");
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.textContent).toBe("Projects");
-    expect(document.title).toBe("Maku projects");
+    expect(document.title).toBe("Projects · Maku");
     const table = app.querySelector("table.project-index")!;
     expect(table.getAttribute("aria-label")).toBe("Projects");
     expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Project", "Repositories", "Progress", "Needs you", "Open"]);
@@ -181,7 +181,7 @@ describe("mountProject", () => {
     const crumb = app.querySelector(".page-header > .breadcrumb")!;
     expect(crumb.querySelector("a")?.getAttribute("href")).toBe("/projects");
     expect(crumb.querySelector('[aria-current="page"]')?.textContent).toBe("SSO for tenants");
-    expect(document.title).toBe("SSO for tenants · Maku projects");
+    expect(document.title).toBe("SSO for tenants · Maku");
   });
 
   it("heads the page with progress, what needs you, the cost and the umbrella issue", async () => {

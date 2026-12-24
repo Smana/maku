@@ -5,7 +5,6 @@
 // Every untrusted string enters the DOM via textContent only.
 
 import { SignInRequired } from "./api";
-import { mountBrand } from "./brand";
 import { button, el, labelled, named } from "./controls";
 import {
   actOnLesson,
@@ -23,11 +22,11 @@ import { timeText } from "./format";
 import { outLink } from "./links";
 import { personOf } from "./person";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
-import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
-import { trackPinned } from "./pinned";
+import { INTROS } from "./intros";
+import { mountShell } from "./shell";
 import { loadingSkeleton } from "./states";
 import { learningErrorCard, renderSkillsTab } from "./skills";
-import { mountThemeButton, type ThemeController } from "./theme";
+import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
 
 const LESSON_STATES = ["all", "active", "stopped", "suspended", "dormant", "codified", "dismissed"];
@@ -99,22 +98,6 @@ export async function mountLessonsPage(
   search: string = location.search,
   theme?: ThemeController,
 ): Promise<void> {
-  document.title = "Learning · Maku";
-  ensureSkipLink("main");
-
-  const header = el("header", { className: "page-header" });
-  mountBrand(header);
-  header.append(el("h1", { className: "page-title", textContent: "Learning" }));
-  const headerActions = el("div", { className: "header-actions" });
-  mountPrimaryNav(headerActions, "learning", get);
-  mountSystemLink(headerActions, "/system", false);
-  if (theme) mountThemeButton(headerActions, theme);
-  header.append(headerActions);
-
-  trackPinned({ header });
-
-  const main = el("main", { className: "settings lessons-page", id: "main" });
-
   const params = new URLSearchParams(search);
   let currentRepo = canonicalRepository(params.get("repo"));
   let currentState = (params.get("state") ?? "all").trim() || "all";
@@ -159,8 +142,9 @@ export async function mountLessonsPage(
   notice.setAttribute("role", "status");
 
   const content = el("div", { className: "lessons-content" });
+  const { main } = mountShell(app, { section: "learning", title: "Learning", intro: INTROS.learning, tabs, get, theme });
+  main.className = "settings lessons-page";
   main.append(controls, notice, content);
-  app.replaceChildren(header, tabs, main);
 
   let inFlight = false;
   let loadSeq = 0;

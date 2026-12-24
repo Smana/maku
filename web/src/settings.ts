@@ -16,16 +16,16 @@ import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
 import { grouped, plural } from "./format";
 import { filterField } from "./filter";
-import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
 import { reasonText } from "./reasons";
+import { INTROS, type Intro } from "./intros";
+import { type Crumb, mountShell } from "./shell";
 import { loadingSkeleton } from "./states";
 import { modeBadge, type StateTone, statePill, toneOf } from "./badges";
-import { mountBrand } from "./brand";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
-import { ensureSkipLink, mountPrimaryNav, mountSystemLink, type NavSection } from "./settingslink";
+import type { NavSection } from "./settingslink";
 import { approvalRuleHref, repoPath } from "./summary";
-import { mountThemeButton, type ThemeController } from "./theme";
+import type { ThemeController } from "./theme";
 
 export type { InstallBrokerEnv, InstallFactoryEnv, InstallInfo };
 
@@ -176,27 +176,6 @@ function link(href: string, text: string): HTMLAnchorElement {
   return a;
 }
 
-// breadcrumb renders a shared <nav class="breadcrumb" aria-label="Breadcrumb"> trail.
-export function breadcrumb(items: [label: string, href?: string][]): HTMLElement {
-  const nav = el("nav", undefined, "breadcrumb");
-  nav.setAttribute("aria-label", "Breadcrumb");
-  items.forEach(([label, href], i) => {
-    if (i > 0) {
-      const sep = el("span", "/", "breadcrumb-sep");
-      sep.setAttribute("aria-hidden", "true");
-      nav.append(sep);
-    }
-    if (href) {
-      nav.append(link(href, label));
-    } else {
-      const cur = el("span", label);
-      cur.setAttribute("aria-current", "page");
-      nav.append(cur);
-    }
-  });
-  return nav;
-}
-
 // Sub-section tabs shared across Policies and Routines pages.
 const POLICY_TABS: [href: string, label: string][] = [
   ["/policies", "Repositories"],
@@ -255,32 +234,26 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
   return nav;
 }
 
-// settingsFrame is a section page's chrome (Policies, Routines, System): the header (brand, title,
-// primary nav, System gear icon, theme button), the section sub-tabs when applicable, then main.
-export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController, get: typeof fetch = fetch): HTMLElement {
-  document.title = `${title} \u00b7 Maku`;
-  ensureSkipLink("main");
-  const primary = primarySectionOf(section);
-  const header = el("header", undefined, "page-header");
-  mountBrand(header);
-  header.append(el("h1", title, "page-title"));
-  const headerActions = el("div", undefined, "header-actions");
-  mountPrimaryNav(headerActions, primary, get);
-  mountSystemLink(headerActions, "/system", primary === "system");
-  if (theme) mountThemeButton(headerActions, theme);
-  header.append(headerActions);
-  const main = el("main", undefined, "settings");
-  main.id = "main";
-  trackPinned({ header });
+// The sentence of each section's first page; a page below it names its own.
+const SECTION_INTROS: Record<Section, Intro> = {
+  "/policies": INTROS.policies,
+  "/policies/evidence": INTROS.evidence,
+  "/policies/approval-memory": INTROS.approvalMemory,
+  "/routines": INTROS.routines,
+  "/routines/catalog": INTROS.catalog,
+  "/system": INTROS.system,
+};
+
+// settingsFrame is a section page's shell (Policies, Routines, System) with the section's tabs. crumbs
+// lead to a page below the section's first; it returns the empty main.
+export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController, get: typeof fetch = fetch,
+  opts: { crumbs?: Crumb[]; intro?: Intro } = {}): HTMLElement {
   const nav = sectionNav(section, get);
-  if (!nav) {
-    app.replaceChildren(header, main);
-    return main;
-  }
-  app.replaceChildren(header, nav, main);
+  const { main } = mountShell(app, { section: primarySectionOf(section), title, theme, get, crumbs: opts.crumbs, intro: opts.intro ?? SECTION_INTROS[section], tabs: nav ?? undefined });
+  main.className = "settings";
   // A phone's row scrolls sideways: the current tab starts in view, never past the edge.
-  const cur = nav.querySelector<HTMLElement>('[aria-current="page"]');
-  if (cur && cur.offsetLeft + cur.offsetWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 24; // clear of the fade
+  const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+  if (nav && cur && cur.offsetLeft + cur.offsetWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 24; // clear of the fade
   return main;
 }
 
@@ -852,9 +825,9 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
 }
 
 async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, repository, "/policies", theme, get);
-  const crumb = breadcrumb([["Policies", "/policies"], [repository]]);
-  main.replaceChildren(crumb, loadingSkeleton("Loading repository policies"));
+  const main = settingsFrame(app, repository, "/policies", theme, get,
+    { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
+  main.replaceChildren(loadingSkeleton("Loading repository policies"));
   let page: RepositoryPage;
   try {
     const [pages, policySpecs] = await Promise.all([
@@ -865,7 +838,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
     if (pages[0] instanceof Error) throw pages[0];
     page = pages[0];
     page.policySpecs = policySpecs;
-  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); main.prepend(crumb); return; }
+  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); return; }
   // The recent decisions, a GitHub search of seconds, fill their section once the page is drawn.
   const recent = readRecent(page, repository, get);
   const reload = () => void repositoryPage(app, repository, get, theme);
@@ -874,7 +847,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   say.setAttribute("aria-live", "polite");
   const r = page.report;
   const state = policyState(r);
-  main.replaceChildren(crumb, policyHeader(r), modeLegend(), say);
+  main.replaceChildren(policyHeader(r), modeLegend(), say);
   const file = fileLine(r);
   const headerShowsDrift = state === "central" && !file.prominent && file.text.includes("differs from")
     && conditionWords(servingStatus(r)).some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
@@ -1081,16 +1054,12 @@ function livePolicies(r: Report): ReadonlySet<string> {
 }
 
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get);
-  const crumb = breadcrumb([
-    ["Policies", "/policies"],
-    [repository, `/policies/${repoPath(repository)}`],
-    [`PR #${pr}`],
-  ]);
-  main.replaceChildren(crumb, loadingSkeleton("Loading decision timeline", 2));
+  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get, { intro: INTROS.decisions,
+    crumbs: [{ label: "Policies", href: "/policies" }, { label: repository, href: `/policies/${repoPath(repository)}` }, { label: `PR #${pr}` }] });
+  main.replaceChildren(loadingSkeleton("Loading decision timeline", 2));
   try {
     const t = await read<Timeline>(`/api/policy/repositories/${repository}/decisions/${pr}`, get);
-    main.replaceChildren(crumb);
+    main.replaceChildren();
     for (const url of t.unread ?? []) {
       const note = el("p", "Somebody edited a comment of the factory, and what the factory wrote cannot be read. A decision may be missing here: ");
       note.append(link(url, "the comment"));
@@ -1138,5 +1107,5 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       sec.append(links, stepsTable, el("h3", "Bound to"), revTable);
       main.append(sec);
     }
-  } catch (e) { failed(main, e, () => void timelinePage(app, repository, pr, get, theme)); main.prepend(crumb); }
+  } catch (e) { failed(main, e, () => void timelinePage(app, repository, pr, get, theme)); }
 }

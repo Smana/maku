@@ -10,9 +10,10 @@ import { plural, usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
 import { el } from "./controls";
+import { INTROS } from "./intros";
 import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { authorChip, cell, statusCell, type RowStatus } from "./rooms-table";
-import { mountShell } from "./shell";
+import { mountShell, tabTitle } from "./shell";
 import { mountFollowButton } from "./subscription";
 import { ago } from "./summary";
 import type { ThemeController } from "./theme";
@@ -97,8 +98,7 @@ function indexRow(row: ProjectRow): HTMLTableRowElement {
 // cannot be read says why beside the toggle and keeps the last rows.
 export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch, theme?: ThemeController,
   refresh: AutoRefreshOptions = {}): Promise<void> {
-  const shell = mountShell(app, { section: "projects", title: "Projects", get, theme });
-  document.title = "Maku projects";
+  const shell = mountShell(app, { section: "projects", title: "Projects", intro: INTROS.projects, get, theme });
   const closed = el("input", { type: "checkbox", name: "closed", checked: new URLSearchParams(location.search).get("closed") === "1" });
   const closedLabel = el("label");
   closedLabel.append(closed, " Closed");
@@ -280,8 +280,7 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
     }
   };
   // The shell first: the header and the way back are there while the project is read.
-  const shell = mountShell(app, { section: "projects", title: "Project", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Project" }], get, theme });
-  document.title = "Maku projects";
+  const shell = mountShell(app, { section: "projects", title: "Project", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Project" }], intro: INTROS.projects, get, theme });
   shell.main.append(loadingSkeleton("Loading the project"));
   const first = await read();
   if (!shell.main.isConnected && app.isConnected) return; // another page took its place
@@ -318,7 +317,7 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   // paint leaves the DOM, and so the focus, alone when a refresh changes nothing.
   let shown = "";
   const paint = (v: ProjectView, followEpoch?: number) => {
-    document.title = `${v.title} · Maku projects`;
+    document.title = tabTitle(v.title);
     if (h1) h1.textContent = v.title;
     if (crumb) crumb.textContent = v.title;
     newTask.hidden = v.state !== "open"; // a closed project takes no new work

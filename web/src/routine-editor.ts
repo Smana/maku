@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { INTROS } from "./intros";
 import { loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
 import { copyButton } from "./copy";
@@ -27,7 +28,6 @@ import {
   formatUSD,
   link,
   refusalCode,
-  renderBreadcrumb,
   safeHTTPSURL,
   type RoutineDetail,
 } from "./routines";
@@ -294,29 +294,19 @@ export async function mountRoutineEditor(
 ): Promise<void> {
   const repo = `${owner}/${name}`;
   const fromCatalog = new URLSearchParams(search).get("from") === "catalog";
-  const main = settingsFrame(app, `Configure · ${repo} · ${routine}`, fromCatalog ? "/routines/catalog" : "/routines", theme, get);
-  document.title = `Maku · Configure ${repo} · ${routine}`;
-
+  const here = `${repo} · ${routine}`;
   const crumbs = fromCatalog
-    ? renderBreadcrumb([
-        { label: "Routines", href: "/routines" },
-        { label: "Catalog", href: "/routines/catalog" },
-        { label: `${repo} · ${routine}` },
-      ])
-    : renderBreadcrumb([
-        { label: "Routines", href: "/routines" },
-        {
-          label: `${repo} · ${routine}`,
-          href: `/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}`,
-        },
-        { label: "Configure" },
-      ]);
+    ? [{ label: "Routines", href: "/routines" }, { label: "Catalog", href: "/routines/catalog" }, { label: here }]
+    : [{ label: "Routines", href: "/routines" },
+        { label: here, href: `/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}` },
+        { label: "Configure" }];
+  const main = settingsFrame(app, `Configure · ${here}`, fromCatalog ? "/routines/catalog" : "/routines", theme, get, { crumbs, intro: INTROS.routineEditor });
 
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   const body = el("div", undefined, "routine-editor-body");
-  main.append(crumbs, notice, body);
+  main.append(notice, body);
 
   const load = async () => {
     body.replaceChildren(loadingSkeleton("Loading the routine", 4));

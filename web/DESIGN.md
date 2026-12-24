@@ -555,6 +555,11 @@ tick.
 `copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
 failed: select the text". One polite live region says the same.
 
+### Page shell
+Every page but the room is `mountShell` (`web/src/shell.ts`): the breadcrumb in the header, the title, the
+section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab reads "Page · Maku", with
+"(2) " first when something needs you; a room's says its status in words.
+
 ### Loading, empty, failed
 The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
 says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.

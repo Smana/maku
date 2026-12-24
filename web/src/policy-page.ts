@@ -13,9 +13,10 @@ import { FIELD_HELP, READ_ONLY, readOnlyWords } from "./policy-help";
 import { checkedByLine, meaningNode, sentenceNode, type Sentence } from "./sentence";
 import { policyExplainer } from "./policy-explainer";
 import { policyGuide } from "./policy-guide";
+import { INTROS } from "./intros";
 import { loadingSkeleton } from "./states";
 import { modeBadge, statePill } from "./badges";
-import { breadcrumb, settingsFrame } from "./settings";
+import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
 
 export interface ConsumerStatus { repository: string; mode?: string; servedGeneration?: number; accepted: boolean; reason?: string }
@@ -79,9 +80,9 @@ export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
 }
 
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, name, "/policies", theme, get);
-  const crumb = breadcrumb([["Policies", "/policies"], [`Policy: ${name}`]]);
-  main.replaceChildren(crumb, loadingSkeleton("Loading the policy"));
+  const main = settingsFrame(app, name, "/policies", theme, get,
+    { crumbs: [{ label: "Policies", href: "/policies" }, { label: `Policy: ${name}` }], intro: INTROS.policy });
+  main.replaceChildren(loadingSkeleton("Loading the policy"));
   let p: PolicyReport;
   let catalog: PolicyReport[];
   let repositories: string[];
@@ -94,8 +95,8 @@ export async function policyPage(app: HTMLElement, name: string, get: typeof fet
     p = policyRes;
     catalog = catalogRes ?? [p];
     repositories = reposRes;
-  } catch (e) { main.replaceChildren(crumb, renderFetchError(explain(e instanceof Error ? e.message : String(e)), () => void policyPage(app, name, get, theme))); return; }
-  main.replaceChildren(crumb);
+  } catch (e) { main.replaceChildren(renderFetchError(explain(e instanceof Error ? e.message : String(e)), () => void policyPage(app, name, get, theme))); return; }
+  main.replaceChildren();
   // The sentence the factory built, what checks the meaning, and the fields the form cannot edit.
   main.append(meaningNode(p.meaning));
   const checked = checkedByLine(p.meaning);

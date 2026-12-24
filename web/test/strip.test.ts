@@ -199,7 +199,11 @@ describe("the title strip", () => {
     const { h, strip } = mount();
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary(), needs: 0 });
     expect(h.querySelector("h1")?.textContent).toBe("#74 Chat view: pair tool calls ↗");
-    expect(document.title).toBe("#74 Chat view: pair tool calls · Implementing · Maku");
+    expect(document.title).toMatch(/^#74 Chat view: pair tool calls · .+ · Maku$/);
+    const said = h.querySelector(".run-status-words")!.textContent!;
+    expect(document.title).toBe(`#74 Chat view: pair tool calls · ${said} · Maku`);
+    strip.update(input({ needs: 1 }));
+    expect(document.title).toMatch(/^\(1\) #74 /);
   });
   it("keeps the product name when there is no phase", () => {
     const { strip } = mount();

@@ -2,6 +2,7 @@
 
 import { busy } from "./busy";
 import { renderFetchError } from "./controls";
+import { INTROS } from "./intros";
 import { copyButton } from "./copy";
 import { plural } from "./format";
 import { api, nav, SignInRequired } from "./api";
@@ -13,7 +14,7 @@ import {
   cell, matchesQuery, readSort, renderRoomsTable, rowCells, rowNeedType, sortRooms, storeSort,
   type RoomRow, type RoomSort,
 } from "./rooms-table";
-import { mountShell } from "./shell";
+import { mountShell, tabTitle } from "./shell";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
 import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan } from "./newtask";
@@ -122,7 +123,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
   let closedN = 0;
 
-  const { main } = mountShell(app, { section: "rooms", title: "Rooms", get, theme });
+  const { main } = mountShell(app, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get, theme });
   main.className = "rooms-main";
 
   const check = (name: string, label: string, on?: boolean) => {
@@ -309,7 +310,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     showProject(rows);
     showHint();
     const needing = rows.filter((r) => (r.needsYou ?? 0) > 0).length;
-    document.title = needing > 0 ? `(${needing}) Maku rooms` : "Maku rooms";
+    document.title = tabTitle("Rooms", needing);
     const now = new Date();
     const chosenType = !needTypeFilter.hidden ? needTypeFilter.value : "";
     const visible = chosenType ? rows.filter((r) => rowNeedType(r) === chosenType) : rows;

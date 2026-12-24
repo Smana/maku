@@ -184,7 +184,7 @@ describe("routine routes", () => {
   it("renders a safe error message on malformed percent-encoded detail URLs", async () => {
     const app = document.createElement("div");
     await expect(mountRoutines(app, "/routines/o/r/%ZZ", fakeFetch({}))).resolves.toBeUndefined();
-    expect(app.querySelector(".notice")?.textContent).toContain("Invalid routine URL");
+    expect(app.querySelector(".empty-state h2")?.textContent).toBe("No such routine");
     expect(app.querySelector('a[href="/routines"]')).not.toBeNull();
   });
 });

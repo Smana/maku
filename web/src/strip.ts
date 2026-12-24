@@ -11,6 +11,7 @@
 // be agent- or human-written: all of it enters the DOM as text.
 
 import { outLink } from "./links";
+import { tabTitle } from "./shell";
 import type { Snapshot, Viewer } from "./conn";
 import { el } from "./controls";
 import { copyButton } from "./copy";
@@ -410,9 +411,10 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         trail.hidden = trailList.childElementCount === 0;
         shown.crumbs = crumbsKey;
       }
-      document.title = phase ? `${text} · ${phase} · Maku` : `${text} · Maku`;
       const { now: latest, sealedBy, needs, approvals: _pend, pulse: beat, ...rest } = i;
       const status = statusOf(i, t);
+      const tabWords = status.words || phase;
+      document.title = tabTitle(tabWords ? `${text} · ${tabWords}` : text, i.needs);
       const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
         rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.summary?.status.issue?.labelledBy,
         rest.summary?.status.issue?.author, rest.snap?.you, rest.snap?.author, rest.presence]);

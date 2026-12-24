@@ -20,7 +20,7 @@ You do not have to watch. Each place you started from tells you when a task need
 | Slack | A few lines in the thread: started, needs you, pull request opened, and one end line edited in place | Reply `status`, `needs me`, `what changed`, `the pull request` |
 | Your coding agent | `wait`, in the background, speaks up when the task needs you, opens a pull request or ends | `/maku task`, `/maku inbox` |
 | The web UI or GitHub | Comments on the issue, and GitHub's own notifications | The room link in the first comment |
-| Anywhere | The room list's tab title counts the rooms that need you: `(2) Maku rooms` | `maku needs` in a terminal |
+| Anywhere | The room list's tab title counts the rooms that need you: `(2) Rooms · Maku` | `maku needs` in a terminal |
 
 ## The room list {#the-room-list}
 

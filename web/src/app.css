@@ -1786,11 +1786,15 @@ main.settings.approval-memory > p { max-width: 56ch; }
   display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 8px;
   font-size: var(--text-small); color: var(--muted-foreground);
 }
+.breadcrumb-step { display: inline-flex; gap: 8px; align-items: center; }
 .breadcrumb a { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--link); text-decoration: none; }
 .breadcrumb a:hover { text-decoration: underline; }
 /* The shared shell's breadcrumb (shell.ts) is the header's first child: a row of its own across the
    three columns, above "maku | Title". Without this it would take the brand's cell. */
 .page-header > .breadcrumb { grid-column: 1 / -1; margin-bottom: 0; }
+.page-intro { margin: 12px 16px; max-width: 72ch; color: var(--muted-foreground); font-size: var(--text-small); }
+.page-intro a { color: var(--link); }
+.section-nav + .page-intro { margin-top: 0; }
 .state-pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px;
   border-radius: var(--radius-pill); font-size: var(--text-small); font-weight: 500; white-space: nowrap;
@@ -2102,13 +2106,6 @@ a.mode-badge:hover { text-decoration: underline; }
 .routines-filters select:focus-visible, .routines-filters input:focus-visible, .routine-actions select:focus-visible, .routine-back:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
-.routine-breadcrumb {
-  display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 8px;
-  font-size: var(--text-small); color: var(--muted-foreground);
-}
-.routine-breadcrumb a { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--link); text-decoration: none; }
-.routine-breadcrumb a:hover { text-decoration: underline; }
-.routine-breadcrumb-sep { color: var(--muted-foreground); }
 .routines-empty-card {
   display: grid; gap: 8px; max-width: 64ch; padding: var(--space-4);
   border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card);

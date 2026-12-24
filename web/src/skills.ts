@@ -7,6 +7,7 @@
 
 import { SignInRequired } from "./api";
 import { el, labelled } from "./controls";
+import { breadcrumb } from "./shell";
 import { renderFetchError } from "./states";
 import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
@@ -14,7 +15,6 @@ import { statePill } from "./badges";
 import { outLink } from "./links";
 import { personOf } from "./person";
 import { markdown } from "./render";
-import { breadcrumb } from "./settings";
 import { renderRecommended } from "./skill-recs";
 import { actOnSkill, fetchRecommendations, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
 

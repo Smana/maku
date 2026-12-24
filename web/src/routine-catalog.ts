@@ -8,7 +8,6 @@ import {
   formatCooldown,
   formatUSD,
   refusalCode,
-  renderBreadcrumb,
 } from "./routines";
 import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
@@ -257,17 +256,11 @@ export async function mountRoutineCatalog(
   theme?: ThemeController,
 ): Promise<void> {
   const main = settingsFrame(app, "Routine catalog", "/routines/catalog", theme, get);
-  document.title = "Maku · Routine catalog";
-
-  const crumbs = renderBreadcrumb([
-    { label: "Routines", href: "/routines" },
-    { label: "Catalog" },
-  ]);
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   const body = el("div", undefined, "routine-catalog-body");
-  main.append(crumbs, notice, body);
+  main.append(notice, body);
 
   const load = async () => {
     body.replaceChildren(loadingSkeleton("Loading the catalog"));

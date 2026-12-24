@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { INTROS } from "./intros";
 import { loadingSkeleton, renderFetchError } from "./states";
 import { reasonText } from "./reasons";
 import { statePill, toneOf } from "./badges";
@@ -15,7 +16,6 @@ import {
   formatCooldown,
   formatUSD,
   link,
-  renderBreadcrumb,
   renderRoutineActions,
   renderRoutineBadges,
   renderRoutineMetrics,
@@ -259,19 +259,14 @@ export async function mountRoutineDetail(
   theme?: ThemeController,
 ): Promise<void> {
   const repo = `${owner}/${name}`;
-  const main = settingsFrame(app, `${repo} · ${routine}`, "/routines", theme, get);
-  document.title = `Maku · ${repo} · ${routine}`;
-
-  const crumbs = renderBreadcrumb([
-    { label: "Routines", href: "/routines" },
-    { label: `${repo} · ${routine}` },
-  ]);
+  const main = settingsFrame(app, `${repo} · ${routine}`, "/routines", theme, get,
+    { crumbs: [{ label: "Routines", href: "/routines" }, { label: `${repo} · ${routine}` }], intro: INTROS.routine });
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   notice.tabIndex = -1;
   const body = el("div", undefined, "routine-detail-body");
-  main.append(crumbs, notice, body);
+  main.append(notice, body);
 
   const load = async () => {
     body.replaceChildren(loadingSkeleton("Loading the routine"));

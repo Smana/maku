@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { api, SignInRequired } from "./api";
-import { loadingSkeleton, renderFetchError } from "./states";
+import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { span } from "./duration";
 import { plural, timeText, usd } from "./format";
 import { modeBadge, statePill, toneOf } from "./badges";
@@ -183,27 +183,6 @@ export function externalLink(rawURL: string | undefined, text: string, cls?: str
   const a = outLink(text, safe, cls) as HTMLAnchorElement;
   if (ariaLabel) a.setAttribute("aria-label", `${ariaLabel} (opens in a new tab)`);
   return a;
-}
-
-export function renderBreadcrumb(crumbs: { label: string; href?: string }[]): HTMLElement {
-  const nav = el("nav", undefined, "routine-breadcrumb");
-  nav.setAttribute("aria-label", "Breadcrumb");
-  crumbs.forEach((c, idx) => {
-    const node = c.href ? link(c.href, c.label) : el("span", c.label);
-    if (!c.href) {
-      node.setAttribute("aria-current", "page");
-    }
-    if (idx < crumbs.length - 1) {
-      const item = el("span", undefined, "routine-breadcrumb-item");
-      const sep = el("span", "\u00A0/", "routine-breadcrumb-sep");
-      sep.setAttribute("aria-hidden", "true");
-      item.append(node, sep);
-      nav.append(item);
-    } else {
-      nav.append(node);
-    }
-  });
-  return nav;
 }
 
 export async function refusalCode(r: Response): Promise<string> {
@@ -776,9 +755,13 @@ function syncOverviewQuery(params: { repo: string; state: string; mode: string; 
   } catch { /* non-URL environment */ }
 }
 
+function noRoutine(app: HTMLElement, get: typeof fetch, theme?: ThemeController): void {
+  settingsFrame(app, "Routine not found", "/routines", theme, get, { crumbs: [{ label: "Routines", href: "/routines" }, { label: "Not found" }] })
+    .append(emptyState({ title: "No such routine", body: "The address names no routine." }));
+}
+
 async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeController, search = ""): Promise<void> {
   const main = settingsFrame(app, "Routines", "/routines", theme, get);
-  document.title = "Maku routines";
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
@@ -998,13 +981,7 @@ export async function mountRoutines(
       name = decodeURIComponent(editMatch[2]);
       routine = decodeURIComponent(editMatch[3]);
     } catch {
-      const main = settingsFrame(app, "Routines", "/routines", theme, get);
-      document.title = "Maku · Routine not found";
-      main.append(
-        renderBreadcrumb([{ label: "Routines", href: "/routines" }, { label: "Not found" }]),
-        el("p", "Invalid routine URL.", "notice"),
-      );
-      return;
+      return noRoutine(app, get, theme);
     }
     return mountRoutineEditor(app, owner, name, routine, get, theme, search);
   }
@@ -1018,13 +995,7 @@ export async function mountRoutines(
       name = decodeURIComponent(m[2]);
       routine = decodeURIComponent(m[3]);
     } catch {
-      const main = settingsFrame(app, "Routines", "/routines", theme, get);
-      document.title = "Maku · Routine not found";
-      main.append(
-        renderBreadcrumb([{ label: "Routines", href: "/routines" }, { label: "Not found" }]),
-        el("p", "Invalid routine URL.", "notice"),
-      );
-      return;
+      return noRoutine(app, get, theme);
     }
     return mountRoutineDetail(app, owner, name, routine, get, theme);
   }
