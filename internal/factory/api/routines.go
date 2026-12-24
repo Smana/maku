@@ -162,6 +162,17 @@ type RoutinePreviewResponse struct {
 	ManifestPath string   `json:"manifestPath,omitempty"`
 }
 
+// RoutineCheck is a routine's latest check: when it ran, and why it did or did not start work. Reason is
+// a skip reason, or for a check that made a Task: opened (it has a pull request), no_op, escalated,
+// stopped, rejected, or started for one still at work.
+type RoutineCheck struct {
+	At       time.Time `json:"at"`
+	Reason   string    `json:"reason"`
+	PRNumber int       `json:"prNumber,omitempty"`
+	PRURL    string    `json:"prURL,omitempty"`
+	RoomRef  string    `json:"roomRef,omitempty"`
+}
+
 // RoutineOverview summarizes one configured routine binding for GET /v1/routines.
 type RoutineOverview struct {
 	Repository        string                     `json:"repository"`
@@ -188,6 +199,7 @@ type RoutineOverview struct {
 	DefinedIn         string                     `json:"definedIn,omitempty"`
 	OpenCount         int                        `json:"openCount"`
 	NextRunAt         *time.Time                 `json:"nextRunAt"`
+	LastCheck         *RoutineCheck              `json:"lastCheck"`
 	Sparkline         []RoutineSparklineDay      `json:"sparkline"`
 	RollingMerged     int                        `json:"rollingMerged"`
 	RollingClosed     int                        `json:"rollingClosed"`
@@ -1526,6 +1538,7 @@ func buildRoutineOverview(cfg *config.Config, rc *config.Repository, rr config.R
 		DefinedIn:         definedIn,
 		OpenCount:         openCount,
 		NextRunAt:         nextRunAt,
+		LastCheck:         lastRoutineCheck(st.Skips, sorted),
 		Sparkline:         sparkline,
 		RollingMerged:     rollingMerged,
 		RollingClosed:     rollingClosed,
@@ -1539,6 +1552,35 @@ func buildRoutineOverview(cfg *config.Config, rc *config.Repository, rr config.R
 		CanWrite:          canWrite,
 	}
 	return ov, sorted
+}
+
+// lastRoutineCheck is the newest of the recorded skips (oldest first, as the state keeps them) and the
+// routine's Tasks (newest first), or nil when neither exists.
+func lastRoutineCheck(skips []upkeep.SkipRecord, tasks []*factoryv1.Task) *RoutineCheck {
+	var last *RoutineCheck
+	if n := len(skips); n > 0 {
+		last = &RoutineCheck{At: skips[n-1].At.UTC(), Reason: skips[n-1].Reason}
+	}
+	if len(tasks) == 0 || last != nil && last.At.After(tasks[0].CreationTimestamp.Time) {
+		return last
+	}
+	t := tasks[0]
+	c := &RoutineCheck{At: t.CreationTimestamp.UTC(), Reason: "started", RoomRef: t.Status.RoomRef}
+	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
+		c.Reason, c.PRNumber, c.PRURL = "opened", pr.Number, pr.URL
+		return c
+	}
+	switch t.Status.Phase {
+	case factoryv1.PhaseNoOp:
+		c.Reason = "no_op"
+	case factoryv1.PhaseEscalated:
+		c.Reason = "escalated"
+	case factoryv1.PhaseStopped:
+		c.Reason = "stopped"
+	case factoryv1.PhaseRejected:
+		c.Reason = "rejected"
+	}
+	return c
 }
 
 // promptEditURL is GitHub's edit page of routine's prompt in repo, unread: beside the ownership file.
