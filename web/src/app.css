@@ -222,6 +222,9 @@ summary::before {
   border: solid var(--placeholder); border-width: 0 1.5px 1.5px 0; rotate: -45deg;
 }
 details[open] > summary::before { rotate: 45deg; }
+/* Every fold is a full target. The lines of a room's log stay dense above a phone (their own padding). */
+summary { padding-block: max(0px, (var(--hit) - 1lh) / 2); }
+:is(.fold, .tool-result, .raw-events) > summary { padding-block: 4px; }
 :is(.brief-summary, .tool summary, .step-calls > summary, .run-setup > summary)::before { margin: 0 0 0 2px; align-self: center; }
 /* What the browser scrolls to (a link's target, the focus moved by Tab) lands clear of the pinned header
    and dock. The measured heights are on the root (pinned.ts), so one rule covers every element. */
@@ -434,8 +437,9 @@ button.send[aria-busy="true"] .icon { display: none; }
   .page-dock .status { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .composer-head .keys { display: none; }
   .seg input { inset: -8px 0; }
-  /* Touch: every form control is a full target, not only the dock's. */
-  .controls button, .controls select, .controls input:not([type="checkbox"]), .needs button, .approval-decide input, .fork button, .fork input, .new-room button, .new-room input { min-height: var(--hit); box-sizing: border-box; }
+  /* Touch: a line of the log is a full target too. */
+  .tool summary { min-height: var(--hit); box-sizing: border-box; }
+  details:is(.fold, .tool-result, .raw-events, .step-calls) > summary { padding-block: max(4px, (var(--hit) - 1lh) / 2); }
 }
 /* Not live: under the strip, why and when the page retries. The unsandboxed banner sits above the strip. */
 .banner, .banner-unsandboxed { background: color-mix(in srgb, var(--warning) 18%, var(--card)); color: var(--warning-foreground); padding: 6px 16px; }
@@ -469,13 +473,18 @@ button:hover { box-shadow: var(--shadow-border-hover); }
   summary::before { transition: rotate 150ms ease-out; }
 }
 button:disabled { opacity: .55; cursor: not-allowed; }
-/* The acts a reader comes to do get a full target: Send, approve, deny. */
-.composer button, .needs button { min-height: var(--hit); }
+/* Every form control is a full target; the header's and the log's small ones extend theirs below. */
+:is(.settings, .controls, .needs, .composer, .fork, .new-room) :is(button, select, textarea, input:not([type="checkbox"], [type="radio"])) { min-height: var(--hit); box-sizing: border-box; }
+/* So is a link that stands alone, in a cell or a row; one inside a sentence is as tall as its line. */
+.settings td > a:only-child, .settings td > div > a:first-child, .settings p > a:only-child, .room-lessons-manage, .rail-links li > a, .approval > a.approval-call, .grants-filter > a {
+  display: inline-flex; align-items: center; min-height: var(--hit); }
 .icon { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
+a.mode-badge, a.state-pill { position: relative; }
+.invite label:has(input[type="checkbox"]) { display: inline-flex; gap: 6px; align-items: center; min-height: var(--hit); }
 /* The small standalone controls reach --hit through a centred ::after: it only grows, never
    shrinks a control already larger. Each has 8 px or more of inert space around it. */
 .theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary { position: relative; }
-.theme-toggle::after, .fork-here::after, .clip-toggle::after, .t-more::after, .cli-setup > summary::after {
+.theme-toggle::after, .fork-here::after, .clip-toggle::after, .t-more::after, .cli-setup > summary::after, a.mode-badge::after, a.state-pill::after {
   content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2);
 }
 /* The muted fold toggles darken on hover: a colour, the cheapest cue for a frequent act. */
@@ -967,7 +976,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .confirm-box-fields .field { display: grid; gap: 8px; }
 .confirm-box-fields textarea { width: 100%; box-sizing: border-box; }
 .confirm-box-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.confirm-box-actions button { min-height: var(--hit); }
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .stop-discard { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-small); color: var(--brand-header-foreground); }
 button.destructive { color: var(--destructive-text); border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }
@@ -1118,7 +1126,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .evidence-steps th { color: var(--muted-foreground); font-weight: 500; }
 .evidence-stale { color: var(--warning-foreground); }
 .raw-events { margin-top: 8px; }
-.raw-events > summary { cursor: pointer; padding: 4px 0; }
+.raw-events > summary { cursor: pointer; }
 /* A room before its first state and summary (room.ts settled): the grey shapes alone, under a header
    already as tall as it will be, so nothing the reader sees moves when the room appears. */
 [data-loading] > :is(.room-body, .page-dock) { visibility: hidden; }

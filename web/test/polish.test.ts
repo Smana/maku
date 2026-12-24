@@ -99,7 +99,7 @@ describe("hit areas", () => {
   it("extends the small standalone controls with a centred pseudo-element of --hit", () => {
     const small = ".theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary";
     expect(decl(outside, small)).toMatch(/position:\s*relative/);
-    const after = decl(outside, small.split(", ").map((s) => `${s}::after`).join(", "));
+    const after = decl(outside, `${small}, a.mode-badge, a.state-pill`.split(", ").map((s) => `${s}::after`).join(", "));
     expect(after).toMatch(/content:\s*""/);
     expect(after).toMatch(/position:\s*absolute/);
     expect(after).toMatch(/inset:\s*min\(0px,\s*\(100% - var\(--hit\)\) \/ 2\)/);
@@ -123,11 +123,19 @@ describe("hit areas", () => {
   it("sizes the room list's filters to the target", () => {
     expect(decl(outside, ".list-tools label, .list-tools select, .list-tools button")).toMatch(/min-height:\s*var\(--hit\)/);
   });
-  it("gives every form control on a phone a 44 px target", () => {
-    const sel = ".controls button, .controls select, .controls input:not([type=\"checkbox\"]), .needs button, .approval-decide input, .fork button, .fork input, .new-room button, .new-room input";
-    expect(decl(phone, sel)).toMatch(/min-height:\s*var\(--hit\)/);
-    expect(decl(phone, sel)).toMatch(/box-sizing:\s*border-box/);
-    expect(decl(outside, ".composer button, .needs button")).toMatch(/min-height:\s*var\(--hit\)/);
+  // jsdom has no layout: these hold the rules; the heights are read in a browser on the preview pages.
+  it("gives every form control and every fold a full target, at every width", () => {
+    const controls = ':is(.settings, .controls, .needs, .composer, .fork, .new-room) :is(button, select, textarea, input:not([type="checkbox"], [type="radio"]))';
+    expect(decl(outside, controls)).toMatch(/min-height:\s*var\(--hit\);\s*box-sizing:\s*border-box/);
+    expect(css).toContain("\nsummary { padding-block: max(0px, (var(--hit) - 1lh) / 2); }\n");
+  });
+  it("gives a link alone in a cell a full target", () => {
+    expect(css).toMatch(/\n\.settings td > a:only-child,[^{]*{\s*display: inline-flex; align-items: center; min-height: var\(--hit\);/);
+  });
+  it("grows the lines of a room's log on a phone, and only there", () => {
+    expect(decl(phone, ".tool summary")).toMatch(/min-height:\s*var\(--hit\)/);
+    expect(decl(phone, "details:is(.fold, .tool-result, .raw-events, .step-calls) > summary")).toMatch(/padding-block:\s*max\(4px/);
+    expect(decl(outside, ".tool summary")).not.toMatch(/min-height/);
   });
 });
 

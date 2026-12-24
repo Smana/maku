@@ -265,7 +265,9 @@ names. Page
 gutters are 16 px at every width; the settings pages inset their content 16 px more. Group tightly, separate generously.
 
 Every interactive target reaches `--hit`: 40 px on a dense desktop, 44 px at 640 px and below. A
-control drawn smaller extends with a pseudo-element, never over a neighbour's.
+control drawn smaller extends with a pseudo-element, never over a neighbour's. That holds for a fold's
+`summary`, a form's controls and a link alone in a cell or a row. Two exceptions: a link inside a
+sentence, and the lines of a room's log above 640 px, which stay dense.
 
 ## Elevation & Depth
 
