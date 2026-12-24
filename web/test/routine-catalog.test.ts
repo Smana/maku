@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mountRoutineCatalog, type RoutineCatalogResponse } from "../src/routine-catalog";
+import { differences, mountRoutineCatalog, type RoutineCatalogResponse } from "../src/routine-catalog";
+import { ROUTINE_DEFAULTS } from "../src/routine-defaults";
 import { mountRoutines } from "../src/routines";
 
 function catalogFixture(over: Partial<RoutineCatalogResponse> = {}): RoutineCatalogResponse {
@@ -112,95 +115,76 @@ function fakeFetch(routes: Record<string, Response | unknown>, calls: { path: st
 }
 
 describe("routine catalog (/routines/catalog)", () => {
-  it("renders catalog and custom routine cards with specs, ceilings, consumers, upkeep budget, and uiWrite status", async () => {
+  const rows = (app: ParentNode) => [...app.querySelectorAll<HTMLElement>("li.routine-catalog-row")];
+  const words = (e: Element) => [...e.children].filter((c) => c.localName !== "details").map((c) => c.textContent).join(" ");
+
+  it("lists name, what it does, what it needs, the cost limit and Enable; the rest folds in place", async () => {
     const calls: { path: string; credentials?: RequestCredentials }[] = [];
     const app = document.createElement("div");
-    await mountRoutines(app, "/routines/catalog", fakeFetch({ "/api/routines/catalog": catalogFixture({ uiWrite: true }) }, calls));
-
+    await mountRoutines(app, "/routines/catalog", fakeFetch({ "/api/routines/catalog": catalogFixture() }, calls));
     expect(calls.some((c) => c.path === "/api/routines/catalog" && c.credentials === "same-origin")).toBe(true);
-    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
-    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Routines");
     expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines/catalog");
-    expect(app.querySelector('a[href="/routines"]')).not.toBeNull();
-
-    expect(app.textContent).toContain("$20.00");
-    expect(app.textContent).toContain("Cluster-managed saves enabled");
-    expect(app.textContent).not.toContain("uiWrite");
-
-    const cards = [...app.querySelectorAll<HTMLElement>(".routine-catalog-card")];
-    expect(cards).toHaveLength(3);
-
-    // At most 2 header pills (catalog/custom + bound on repository); probe/workflow/data class are structured facts.
-    for (const card of cards) {
-      expect(card.querySelectorAll(".routine-card-head .routine-badges > span").length).toBeLessThanOrEqual(2);
-      expect(card.querySelector(".routine-card-head .routine-fact-badge")).toBeNull();
-    }
-
-    expect(cards[0].textContent).toContain("dead-links");
-    expect(cards[0].textContent).toContain("catalog");
-    expect(cards[0].textContent).toContain("Probe: dead-links");
-    expect(cards[0].textContent).toContain("Merge policy class");
-    expect(cards[0].textContent).toContain("$2.00");
-    expect(cards[0].textContent).toContain("1 d");
-    expect(cards[0].textContent).not.toContain("24h0m0s");
-    expect(cards[0].textContent).toContain("Smana/cloud-native-ref");
-
-    expect(cards[1].textContent).toContain("renovate-red");
-    expect(cards[1].textContent).toContain("$3.50");
-    expect(cards[1].textContent).toContain("PR author: renovate[bot]");
-
-    expect(cards[2].textContent).toContain("custom-audit");
-    expect(cards[2].textContent).toContain("custom");
-    expect(cards[2].textContent).toContain("CI workflow");
+    const [links, renovate, audit] = rows(app);
+    expect(words(links)).toMatch(/^dead-linksFix dead external links in docs NeedsMerge policyCost limit per run\$2\.00/);
+    expect(words(renovate)).toContain("NeedsNothingCost limit per run$3.50");
+    expect(words(audit)).toContain("Written for this install");
+    expect(words(audit)).toContain("NeedsCI workflow");
+    const fold = links.querySelector("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")?.getAttribute("aria-label")).toBe("Details of dead-links");
+    expect(fold.textContent).toContain("Fix dead links.");
+    expect(fold.textContent).toContain("Already onSmana/cloud-native-ref (Propose)");
+    expect(app.textContent).toContain("All routines together may spend $20.00 a day.");
+    expect(app.textContent).not.toMatch(/oracleClass|class\b.*policy|24h0m0s/);
   });
 
-  it("populates target repository picker including repos with 0 routines and updates Enable/Configure links", async () => {
+  it("shows in the details only what differs from the defaults", () => {
+    const [links, renovate, audit] = catalogFixture().routines;
+    expect(differences({ ...links, workflow: undefined, dataClass: undefined, cooldown: undefined, egress: [], maxFindings: 1, probeArtifact: "findings", probeFile: "findings.json" })).toEqual([]);
+    expect(differences(links)).toContainEqual(["Wait after a closed pull request", "1 d"]);
+    expect(differences(renovate)).toContainEqual(["Open pull requests at once", "2"]);
+    expect(differences(audit)).toEqual([
+      ["Workflow", "quick"], ["Pauses when fewer merge than", "50%"], ["Counted over", "the last 8 pull requests, from 4 on"],
+      ["Pauses after closed in a row", "2"], ["Pauses after failed in a row", "2"]]);
+  });
+
+  it("holds the factory's own defaults", () => {
+    const go = readFileSync(join(__dirname, "../../internal/factory/config/routines.go"), "utf8");
+    const of = (name: string) => JSON.parse(go.match(new RegExp(`\\b${name}\\s*= (.+)`))![1]) as unknown;
+    const d = ROUTINE_DEFAULTS;
+    expect([d.maxCostUSD, d.probeArtifact, d.probeFile, d.breaker.window, d.breaker.minSamples, d.breaker.minMergeRate, d.breaker.maxConsecutiveClosed, d.breaker.maxConsecutiveFailures]).toEqual(
+      ["RoutineMaxCostUSD", "ProbeArtifact", "ProbeFile", "BreakerWindow", "BreakerMinSamples", "BreakerMinMergeRate", "BreakerMaxConsecutiveClosed", "BreakerMaxConsecutiveFailures"].map((n) => of(`Default${n}`)));
+    expect(go).toContain("cmp.Or(b.MaxFindings, rt.Probe.MaxFindings, 1)");
+    expect(go).toContain("cmp.Or(b.MaxOpenPRs, rt.MaxOpenPRs, 1)");
+  });
+
+  it("offers Enable, Configure or View by the repository picked, and keeps an open fold", async () => {
     const app = document.createElement("div");
     await mountRoutineCatalog(app, fakeFetch({ "/api/routines/catalog": catalogFixture() }));
-
     const select = app.querySelector<HTMLSelectElement>('select[name="targetRepository"]')!;
-    expect(select).not.toBeNull();
-    expect([...select.options].map((o) => o.value)).toEqual([
-      "Smana/ai-native-ref",
-      "Smana/cloud-native-ref",
-      "Smana/empty-repo",
-    ]);
-
-    // Default first repo: Smana/ai-native-ref (0 bound routines, read-only -> secondary "View configuration").
-    const links = () => [...app.querySelectorAll<HTMLAnchorElement>(".routine-catalog-enable")];
-    expect(links()[0].getAttribute("href")).toBe("/routines/Smana/ai-native-ref/dead-links/edit?from=catalog");
-    expect(links()[0].textContent).toContain("View configuration");
-    expect(links()[0].dataset.readonly).toBe("true");
-    expect(links()[0].classList.contains("primary")).toBe(false);
-    expect(app.textContent).toContain("Read-only");
-
-    // Switch to Smana/cloud-native-ref (dead-links already bound -> secondary; renovate-red unbound -> primary).
+    expect([...select.options].map((o) => o.value)).toEqual(["Smana/ai-native-ref", "Smana/cloud-native-ref", "Smana/empty-repo"]);
+    const acts = () => [...app.querySelectorAll<HTMLAnchorElement>('a[data-act="enable"]')];
+    expect(acts().map((a) => a.textContent)).toEqual(["View", "View", "View"]);
+    expect(app.querySelector(".routine-catalog-repo-status")?.textContent).toContain("You can look, not enable, here");
+    const fold = rows(app)[0].querySelector("details")!;
+    fold.open = true;
     select.value = "Smana/cloud-native-ref";
     select.dispatchEvent(new Event("change"));
-    expect(links()[0].getAttribute("href")).toBe("/routines/Smana/cloud-native-ref/dead-links/edit?from=catalog");
-    expect(links()[0].textContent).toContain("Configure on repository");
-    expect(links()[0].dataset.readonly).toBe("false");
-    expect(links()[0].classList.contains("primary")).toBe(false);
-    expect(links()[1].getAttribute("href")).toBe("/routines/Smana/cloud-native-ref/renovate-red/edit?from=catalog");
-    expect(links()[1].textContent).toContain("Enable on repository");
-    expect(links()[1].classList.contains("primary")).toBe(true);
+    expect(acts().map((a) => a.textContent)).toEqual(["Configure", "Enable", "Enable"]);
+    expect(acts()[0].getAttribute("href")).toBe("/routines/Smana/cloud-native-ref/dead-links/edit?from=catalog");
+    expect(acts()[1].getAttribute("aria-label")).toBe("Enable renovate-red on Smana/cloud-native-ref");
+    expect(rows(app)[0].querySelector(".state-pill")?.textContent).toBe("On");
+    expect(app.querySelector(".routine-catalog-repo-status")?.textContent).toContain("a YAML change to commit");
+    expect(rows(app)[0].querySelector("details")).toBe(fold);
+    expect(fold.open).toBe(true);
 
-    // Switch to Smana/empty-repo (0 bound routines, writable -> primary).
-    select.value = "Smana/empty-repo";
-    select.dispatchEvent(new Event("change"));
-    expect(links()[0].getAttribute("href")).toBe("/routines/Smana/empty-repo/dead-links/edit?from=catalog");
-    expect(links()[0].textContent).toContain("Enable on repository");
-    expect(links()[0].classList.contains("primary")).toBe(true);
-
-    // Catalog search filters cards and restores cleanly.
     const search = app.querySelector<HTMLInputElement>('input[name="catalogSearch"]')!;
     search.value = "renovate";
     search.dispatchEvent(new Event("input"));
-    const cards = [...app.querySelectorAll<HTMLElement>(".routine-catalog-card")];
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(1);
+    expect(rows(app).filter((c) => !c.hidden).map((c) => c.dataset.routine)).toEqual(["renovate-red"]);
     search.value = "";
     search.dispatchEvent(new Event("input"));
-    expect(cards.filter((c) => !c.hidden)).toHaveLength(3);
+    expect(rows(app).filter((c) => !c.hidden)).toHaveLength(3);
   });
 
   it("neutralizes untrusted HTML/script payloads via textContent (zero innerHTML)", async () => {
@@ -250,7 +234,7 @@ describe("routine catalog (/routines/catalog)", () => {
       }),
     );
     expect(emptyApp.textContent).toContain("No readable repositories");
-    expect(emptyApp.querySelectorAll<HTMLAnchorElement>(".routine-catalog-enable")).toHaveLength(0);
+    expect(emptyApp.querySelectorAll('a[data-act="enable"]')).toHaveLength(0);
 
     const errApp = document.createElement("div");
     await mountRoutineCatalog(
@@ -280,10 +264,10 @@ describe("routine catalog (/routines/catalog)", () => {
       consumers: [],
     };
     await mountRoutineCatalog(app, fakeFetch({ "/api/routines/catalog": catalogFixture({ routines: [kbGaps] }) }));
-    const card = app.querySelector<HTMLElement>(".routine-catalog-card")!;
-    expect(card.textContent).toContain("Probe: issues");
-    expect(card.textContent).toContain("Issue author: runlore[bot]");
-    expect(card.textContent).toContain("Issue title prefix: knowledge-gap:");
-    expect(card.textContent).not.toContain("PR author");
+    const card = rows(app)[0];
+    expect(card.textContent).toContain("Looks atopen issues");
+    expect(card.textContent).toContain("Issue authorrunlore[bot]");
+    expect(card.textContent).toContain("Issue title starts withknowledge-gap:");
+    expect(card.textContent).not.toContain("Pull request author");
   });
 });
