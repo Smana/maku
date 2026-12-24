@@ -425,7 +425,8 @@ change during a run or decide an intervention:
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
-At 640 px and below the Now line, Next and its why each clamp at two lines.
+At 640 px and below the title and the Now line clamp at two lines. Next and its why are never cut:
+they say what the reader has to do.
 
 ### Rail: path, Run setup, Links
 The rail (`rail.ts`, `run-setup.ts`) is the home of the run's shape and configuration, top to

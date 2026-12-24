@@ -383,7 +383,7 @@ describe("the rail at full size", () => {
   it.each([
     '.rail-node[data-state="done"] > .rail-button', '.rail-node[data-state="ghost"] > .rail-button',
     '.rail-node[data-state="ghost"] .rail-button', '.rail-milestone[data-state="ghost"]',
-    '.rail-dot[data-state="done"]', '.rail-edge[data-state="ghost"] .rail-stroke',
+    '.rail-dot[data-state="done"]', ".rail-asked", '.rail-edge[data-state="ghost"] .rail-stroke',
   ])("%s keeps full opacity", (sel) => {
     for (const body of rules(sel)) expect(body).not.toMatch(/opacity:\s*0?\.\d/);
   });

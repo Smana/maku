@@ -607,8 +607,12 @@ describe("the strip on a phone", () => {
     const beside = [...css.matchAll(/@media \(min-width: 960px\)\s*{([\s\S]*?)\n}\n/g)].map((m) => m[1]).join("\n");
     expect(decl(beside, ".page-header:has(> .strip) > .header-actions")).toMatch(/grid-column:\s*3;\s*grid-row:\s*1/);
   });
-  it("clamps the title, what comes next, its why and the Now line to two lines each", () => {
-    for (const sel of [".strip-title", ".page-header .next-what, .page-header .next-why", ".page-header .now-link"]) expect(decl(phone, sel), sel).toMatch(clamp2);
+  it("clamps the title and the Now line to two lines each", () => {
+    for (const sel of [".strip-title", ".page-header .now-link"]) expect(decl(phone, sel), sel).toMatch(clamp2);
+    expect(decl(phone, ".strip-title")).toMatch(/white-space:\s*normal/); // the desktop's nowrap would keep it to one
+  });
+  it("never cuts what comes next", () => {
+    expect(css).not.toMatch(/\.next-(what|why)[^{]*{[^}]*(line-clamp|overflow:\s*hidden)/);
   });
   it("leaves the desktop strip as it was", () => {
     expect(desktop).not.toMatch(/line-clamp|scrollbar-width/);
