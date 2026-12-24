@@ -75,7 +75,7 @@ Skills offered to runs have their own tab: choose **Skills** on `/learning` to s
 
   Pull requests opened from runs that recalled lessons carry `Agent-Lessons: L-12, L-15` in the provenance footer. When active lessons exceed the 8-lesson / 2 KiB cap, `/learning` and `maku learning list` report `<N> active lessons did not fit in the last run. Stop or codify some.`
 - **Room summary:** Open **N lessons** on the room page to see every recalled lesson, its scope, who taught it, and its source link. When recall was skipped or timed out, the room shows `Lessons skipped for this task` or `Lessons unavailable when this run started`. Anyone who can read the room can click **Not relevant here** to record a vote; maintainers with write access also see **Stop**.
-- **Web UI and CLI:** Open `/learning` to browse and filter lessons by state, or list and inspect them from the terminal:
+- **Web UI and CLI:** Open `/learning` to read the suspended, proposed and active lessons; the others sit in one fold per state, such as **Stopped (9)**. Or list and inspect them from the terminal:
 
   ```bash
   maku learning list --state active
@@ -86,14 +86,14 @@ Skills offered to runs have their own tab: choose **Skills** on `/learning` to s
 
 ## Edit, vote, stop, resume, and dormancy
 
-Maintainers with repository `write` access can update a lesson's text, task class, or path globs on `/learning` (**Edit** › **Save**) or via `maku learning edit`. Edits write a new `lesson_versions` row (`v2`, `v3`, …) and reject concurrent changes (`409` `L-12 changed since you opened it; reload.`):
+Maintainers with repository `write` access can update a lesson's text, task class, or path globs on `/learning` (**Edit** › **Save**) or via `maku learning edit`. Edits write a new `lesson_versions` row (`v2`, `v3`, …) and reject concurrent changes (`409` `L-12 changed since you opened it; reload.`). On `/learning` your text stays in the form, the other person's version shows above it, and the next **Save** replaces it:
 
 ```bash
 maku learning edit L-12 --text "Run task chart:check and helm lint before handoff." --class docs --paths 'charts/**'
 # L-12 (v2): Run task chart:check and helm lint before handoff.
 ```
 
-- **Three-vote suspension:** When three distinct readers click **Not relevant here** on an `active` lesson, it transitions to `suspended`. `/learning` lists suspended lessons first (`Suspended: 3 people marked it not relevant`) with voter details and **Resume** for writers. Resuming clears the current vote epoch and restarts voting from zero.
+- **Three-vote suspension:** When three distinct readers click **Not relevant here** on an `active` lesson, it transitions to `suspended`. `/learning` lists suspended lessons first (**Suspended**, `3 people marked it not relevant`) with voter details and **Resume** for writers. Resuming clears the current vote epoch and restarts voting from zero.
 - **Dormancy:** The broker's retention job marks `active` lessons unused for `90 days` as `dormant`. Resuming a dormant lesson returns it to `active` and resets the 90-day clock.
 - **Stopping:** Stopping prevents future runs from recalling a lesson; runs already in progress keep the brief they started with.
   - On a pull request or issue: comment `/factory forget L-12` (the factory replies `Stopped **L-12**: "…". It will no longer be used in runs.`).
@@ -102,7 +102,7 @@ maku learning edit L-12 --text "Run task chart:check and helm lint before handof
 
 ## Codify a lesson into a steering note
 
-An `active` lesson used in at least `10` runs over at least `21 days` with `0` not-relevant votes displays the **ready to codify** badge on `/learning` (`Ready to codify: yes` in `maku learning show L-12`). Any active lesson with a task class can be codified from `/learning` (**Codify**) or the CLI:
+An `active` lesson used in at least `10` runs over at least `21 days` with `0` not-relevant votes displays the **Ready to codify** badge on `/learning` (`Ready to codify: yes` in `maku learning show L-12`). Any active lesson with a task class can be codified from `/learning` (**Codify**) or the CLI:
 
 ```bash
 maku learning codify L-12

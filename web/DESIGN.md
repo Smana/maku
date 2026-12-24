@@ -373,6 +373,10 @@ not act gets no button to press: one line above the table says who may.
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
   `role="status"` beside that button, never only at the top of the page.
+- **Lessons (`/learning`, `lesson-rows.ts`):** the teach form first; then what is suspended, proposed
+  or active, openly; then one closed fold per other state with its count, `Stopped (9)`. A lesson is
+  its rule, one line of facts and its acts. An act or a Save changes that row alone: another row's
+  open form, and what is typed in it, stays. Only Save and Cancel close a form.
 - **The session ended:** one line over the page, "Signed out." beside **Sign in again** (`signIn`,
   `api.ts`). The page never leaves on its own: only that press navigates, and it comes back to the
   same address, hash included.

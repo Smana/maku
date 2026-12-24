@@ -1,28 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The /learning page: lists repository lessons, lets maintainers teach, stop,
-// and resume lessons, and explains how to enable learning when it is off.
+// The /learning page: teach a lesson, then the repository's lessons (lesson-rows.ts), and how to turn
+// learning on when it is off.
 // Every untrusted string enters the DOM via textContent only.
 
-import { askInPlace, stopLessonAsk } from "./confirm-box";
 import { syncQuery } from "./query";
 import { SignInRequired } from "./api";
-import { button, el, labelled, named } from "./controls";
-import {
-  actOnLesson,
-  codifyLesson,
-  editLesson,
-  fetchLessonRepositories,
-  fetchLessons,
-  teachLesson,
-  type Lesson,
-  type LessonsResponse,
-} from "./lessons-api";
-import { statePill, toneOf } from "./badges";
+import { el, labelled, named } from "./controls";
+import { LESSON_STATES, LessonList, rightsOf, teachForm } from "./lesson-rows";
+import { fetchLessonRepositories, fetchLessons, type Lesson, type LessonsResponse } from "./lessons-api";
 import { copyButton } from "./copy";
-import { timeText } from "./format";
-import { outLink } from "./links";
-import { personOf } from "./person";
+import { plural } from "./format";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { INTROS } from "./intros";
 import { mountShell } from "./shell";
@@ -30,32 +18,6 @@ import { loadingSkeleton } from "./states";
 import { learningErrorCard, renderSkillsTab } from "./skills";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
-
-const LESSON_STATES = ["all", "active", "stopped", "suspended", "dormant", "codified", "dismissed"];
-
-function safeSourceNode(source: string): Node {
-  if (!source) return document.createTextNode("Web UI or CLI");
-  if (source.startsWith("/r/")) {
-    return el("a", { href: source, textContent: source });
-  }
-  try {
-    const u = new URL(source);
-    if (u.protocol === "https:") return outLink(source, u.href);
-  } catch {
-    // Fall back to plain text.
-  }
-  return document.createTextNode(source);
-}
-
-function metaItem(label: string, value: Node | string): HTMLElement {
-  const wrap = el("div", { className: "lesson-meta-item" });
-  wrap.append(
-    el("dt", { textContent: label }),
-    el("dd", {}),
-  );
-  wrap.querySelector("dd")!.append(value);
-  return wrap;
-}
 
 function copyableExample(title: string, text: string): HTMLElement {
   const box = el("div", { className: "lesson-example" });
@@ -69,29 +31,6 @@ function copyableExample(title: string, text: string): HTMLElement {
   code.append(el("code", { textContent: text }));
   box.append(head, code);
   return box;
-}
-
-function sortAttentionFirst(items: Lesson[]): Lesson[] {
-  const attention = (s: string) => (s === "suspended" ? 0 : s === "proposed" ? 1 : 2);
-  return [...items].sort((a, b) => attention(a.state) - attention(b.state));
-}
-
-function safePullRequestLink(repo: string, prNumber: number, explicitURL?: string): Node | null {
-  let href = "";
-  if (explicitURL) {
-    try {
-      const u = new URL(explicitURL);
-      if (u.protocol === "https:" || u.protocol === "http:") href = u.href;
-    } catch {
-      // Fall back below.
-    }
-  }
-  if (!href && /^[^/\s]+\/[^/\s]+$/.test(repo)) {
-    const [owner, name] = repo.split("/");
-    href = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pull/${prNumber}`;
-  }
-  if (!href) return null;
-  return outLink(`PR #${prNumber}`, href, "lesson-pr-link");
 }
 
 export async function mountLessonsPage(
@@ -126,8 +65,8 @@ export async function mountLessonsPage(
   const controls = el("div", { className: "lessons-controls" });
   const repoSelect = named(el("select", { name: "repository" }), "Repository");
   const stateSelect = named(el("select", { name: "state" }), "State");
-  for (const st of LESSON_STATES) {
-    stateSelect.append(el("option", { value: st, textContent: st === "all" ? "All states" : st }));
+  for (const st of ["all", ...LESSON_STATES]) {
+    stateSelect.append(el("option", { value: st, textContent: st === "all" ? "All states" : st.charAt(0).toUpperCase() + st.slice(1) }));
   }
   stateSelect.value = LESSON_STATES.includes(currentState) ? currentState : "all";
 
@@ -148,9 +87,7 @@ export async function mountLessonsPage(
   main.className = "settings lessons-page";
   main.append(controls, notice, content);
 
-  let inFlight = false;
   let loadSeq = 0;
-  const codifyPRUrls = new Map<number, string>();
 
   const setNotice = (msg: string, tone: "ok" | "bad" | "" = "") => {
     notice.textContent = msg;
@@ -192,13 +129,6 @@ export async function mountLessonsPage(
     );
     return card;
   };
-  const setActionButtonsDisabled = (disabled: boolean) => {
-    for (const btn of content.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-      "button, input, textarea, select",
-    )) {
-      btn.disabled = disabled;
-    }
-  };
 
   const renderDisabled = () => {
     controls.hidden = true;
@@ -229,351 +159,48 @@ export async function mountLessonsPage(
     content.replaceChildren(card);
   };
 
-  const renderTeachForm = (repo: string): HTMLFormElement => {
-    const form = el("form", { className: "lessons-teach-form" });
-    form.dataset.act = "teach-lesson";
-    form.append(el("h2", { textContent: "Teach a lesson" }));
+  // The teach form outlives a change of filter, with what is typed in it.
+  let teach: { repo: string; form: HTMLFormElement } | undefined;
+  let taught: (l: Lesson) => void = () => {};
 
-    const textField = el("textarea", {
-      name: "text",
-      rows: 2,
-      maxLength: 500,
-      required: true,
-      placeholder: "Run task chart:check before handoff when a chart changes.",
-    });
-    const classField = named(
-      el("input", { type: "text", name: "class", placeholder: "All tasks (optional)" }),
-      "Task class",
+  const noLessons = (repo: string): HTMLElement => {
+    const empty = el("section", { className: "lessons-empty" });
+    if (currentState !== "all") {
+      empty.append(el("h2", { textContent: `No ${currentState} lessons` }), el("p", { textContent: `${repo} has none. Pick All states to see the others.` }));
+      return empty;
+    }
+    empty.append(
+      el("h2", { textContent: "No lessons yet" }),
+      el("p", { textContent: `Teach ${repo} a rule here, or in any of these three ways:` }),
+      copyableExample("Pull request or issue comment", "/factory remember Run `task chart:check` before handoff when a chart changes."),
+      copyableExample("Room steering message", 'Click "Remember this" on any human steering message in a room.'),
+      copyableExample("CLI", `maku learning teach --repo ${repo} "Run task chart:check before handoff when a chart changes."`),
     );
-    const pathsField = el("input", { type: "text", name: "paths", placeholder: "charts/**, docs/** (optional)" });
-    const dataClassField = named(el("select", { name: "dataClass" }), "Data class");
-    dataClassField.append(
-      el("option", { value: "public", textContent: "public" }),
-      el("option", { value: "internal", textContent: "internal" }),
-    );
-    const submitBtn = el("button", { type: "submit", className: "primary", textContent: "Teach a lesson" });
-
-    const fields = el("div", { className: "lessons-teach-grid" });
-    fields.append(
-      labelled("Rule", textField),
-      labelled("Task class", classField),
-      labelled("Paths", pathsField),
-      labelled("Data class", dataClassField),
-    );
-    form.append(fields, submitBtn);
-
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      if (inFlight) return;
-      const text = textField.value.trim();
-      if (!text) {
-        setNotice("Write the lesson text before saving it.", "bad");
-        return;
-      }
-      const paths = pathsField.value
-        .split(",")
-        .map((p) => p.trim())
-        .filter(Boolean);
-      inFlight = true;
-      setActionButtonsDisabled(true);
-      setNotice("");
-      void teachLesson(
-        {
-          repository: repo,
-          text,
-          class: classField.value.trim(),
-          paths,
-          dataClass: dataClassField.value,
-        },
-        get,
-      )
-        .then(async () => {
-          await load({ msg: "Lesson saved.", tone: "ok" });
-        })
-        .catch((err) => {
-          if (!(err instanceof SignInRequired)) {
-            setNotice(err instanceof Error ? err.message : String(err), "bad");
-          }
-        })
-        .finally(() => {
-          inFlight = false;
-          setActionButtonsDisabled(false);
-        });
-    };
-    return form;
-  };
-
-  const renderEditForm = (repo: string, lesson: Lesson, onCancel: () => void): HTMLFormElement => {
-    const form = el("form", { className: "lesson-edit-form" });
-    form.dataset.act = "edit-lesson-form";
-
-    const textField = el("textarea", {
-      name: "text",
-      rows: 2,
-      maxLength: 500,
-      required: true,
-      value: lesson.text,
-    });
-    const classField = named(
-      el("input", { type: "text", name: "class", value: lesson.class, placeholder: "All tasks (optional)" }),
-      "Task class",
-    );
-    const pathsField = el("input", {
-      type: "text",
-      name: "paths",
-      value: (lesson.paths ?? []).join(", "),
-      placeholder: "charts/**, docs/** (optional)",
-    });
-    const fields = el("div", { className: "lessons-teach-grid" });
-    fields.append(
-      labelled("Rule", textField),
-      labelled("Task class", classField),
-      labelled("Paths", pathsField),
-    );
-
-    const formActions = el("div", { className: "lesson-actions" });
-    const saveBtn = el("button", { type: "submit", className: "primary", textContent: "Save" });
-    const cancelBtn = button("Cancel", "cancel-edit-lesson", onCancel);
-    formActions.append(saveBtn, cancelBtn);
-    form.append(fields, formActions);
-
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      if (inFlight) return;
-      const text = textField.value.trim();
-      if (!text) {
-        setNotice("Write the lesson text before saving it.", "bad");
-        return;
-      }
-      const paths = pathsField.value
-        .split(",")
-        .map((p) => p.trim())
-        .filter(Boolean);
-      inFlight = true;
-      setActionButtonsDisabled(true);
-      setNotice("");
-      void editLesson(
-        repo,
-        lesson.number,
-        {
-          version: lesson.version,
-          text,
-          class: classField.value.trim(),
-          paths,
-        },
-        get,
-      )
-        .then(async () => {
-          await load({ msg: "Lesson updated.", tone: "ok" });
-        })
-        .catch((err) => {
-          if (!(err instanceof SignInRequired)) {
-            setNotice(err instanceof Error ? err.message : String(err), "bad");
-          }
-        })
-        .finally(() => {
-          inFlight = false;
-          setActionButtonsDisabled(false);
-        });
-    };
-    return form;
-  };
-
-  // runAsked runs an act its box confirmed, one at a time on the page; the box says a refusal.
-  const runAsked = async (act: () => Promise<void>): Promise<void> => {
-    if (inFlight) throw new Error("Another change is still being saved. Try again in a moment.");
-    inFlight = true;
-    setNotice("");
-    try { await act(); } finally { inFlight = false; }
-  };
-
-  const renderLessonCard = (
-    repo: string,
-    lesson: Lesson,
-    canStop: boolean,
-    canResume: boolean,
-    canEdit: boolean,
-    canCodify: boolean,
-  ): HTMLElement => {
-    const card = el("article", { className: "lesson-card" });
-    if (lesson.id) card.id = lesson.id;
-    if (lesson.state === "suspended" || lesson.state === "proposed") {
-      card.dataset.attention = lesson.state;
-    }
-
-    const head = el("div", { className: "lesson-card-head" });
-    head.append(
-      el("span", { className: "lesson-id", textContent: lesson.id }),
-      statePill(lesson.state, toneOf(lesson.state)),
-    );
-    if (lesson.state === "suspended") {
-      const count = lesson.notRelevantCount > 0 ? lesson.notRelevantCount : 3;
-      const people = count === 1 ? "person" : "people";
-      head.append(
-        el("span", {
-          className: "lesson-attention",
-          textContent: `Suspended: ${count} ${people} marked it not relevant`,
-        }),
-      );
-    } else if (lesson.state === "proposed") {
-      head.append(el("span", { className: "lesson-attention", textContent: "Proposed" }));
-    }
-    if (lesson.readyToCodify) {
-      head.append(el("span", { className: "lesson-ready", textContent: "ready to codify" }));
-    }
-
-    const body = el("p", { className: "lesson-text", textContent: lesson.text });
-
-    const meta = el("dl", { className: "lesson-meta" });
-    const scopeParts = [lesson.class || "All tasks"];
-    if (lesson.paths?.length) scopeParts.push(`paths: ${lesson.paths.join(", ")}`);
-    meta.append(
-      metaItem("Scope", scopeParts.join(" · ")),
-      metaItem("Taught by", personOf(lesson.taughtBy)),
-      metaItem("Source", safeSourceNode(lesson.source)),
-      metaItem("Times used", String(lesson.recallCount)),
-      metaItem("Last used", lesson.lastRecalledAt ? timeText(lesson.lastRecalledAt) : "Never"),
-      metaItem("Not relevant votes", String(lesson.notRelevantCount)),
-      metaItem("Taught", timeText(lesson.createdAt)),
-      metaItem("Updated", timeText(lesson.updatedAt)),
-    );
-
-    card.append(head, body, meta);
-
-    if (canEdit && lesson.votes?.length) {
-      const summary = lesson.votes
-        .map((v) => (v.roomID ? `${v.actor} (${v.roomID})` : v.actor))
-        .join(", ");
-      card.append(
-        el("p", {
-          className: "lesson-votes",
-          textContent: `Marked not relevant by: ${summary}`,
-        }),
-      );
-    }
-
-    const editHost = el("div", { className: "lesson-edit-host" });
-    card.append(editHost);
-
-    const actions = el("div", { className: "lesson-actions" });
-    if (canEdit && lesson.state !== "codified" && lesson.state !== "dismissed") {
-      const editBtn = button("Edit", "edit-lesson", () => {
-        if (editHost.childElementCount > 0) {
-          editHost.replaceChildren();
-          return;
-        }
-        editHost.replaceChildren(
-          renderEditForm(repo, lesson, () => {
-            editHost.replaceChildren();
-          }),
-        );
-      });
-      actions.append(named(editBtn, `Edit ${lesson.id}`));
-    }
-    if (canStop && lesson.state === "active") {
-      const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
-        ...stopLessonAsk(lesson.id),
-        onConfirm: () => runAsked(async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await load(); }),
-      }));
-      actions.append(named(stopBtn, `Stop ${lesson.id}`));
-    }
-    if (canResume && (lesson.state === "stopped" || lesson.state === "suspended" || lesson.state === "dormant")) {
-      const resumeBtn = button("Resume", "resume-lesson", () => {
-        if (inFlight) return;
-        inFlight = true;
-        setActionButtonsDisabled(true);
-        setNotice("");
-        void actOnLesson(repo, lesson.number, { action: "resume" }, get)
-          .then(async () => {
-            await load();
-          })
-          .catch((err) => {
-            if (!(err instanceof SignInRequired)) {
-              setNotice(err instanceof Error ? err.message : String(err), "bad");
-            }
-          })
-          .finally(() => {
-            inFlight = false;
-            setActionButtonsDisabled(false);
-          });
-      });
-      actions.append(named(resumeBtn, `Resume ${lesson.id}`));
-    }
-    if (lesson.codifyPR) {
-      const prLink = safePullRequestLink(repo, lesson.codifyPR, codifyPRUrls.get(lesson.number));
-      if (prLink) actions.append(prLink);
-      else actions.append(el("span", { className: "lesson-pr-link", textContent: `PR #${lesson.codifyPR}` }));
-    } else if (canCodify && lesson.state === "active") {
-      const codifyBtn = button("Codify", "codify-lesson", () => askInPlace(codifyBtn, {
-        title: `Codify ${lesson.id}?`,
-        consequence: `Opens a pull request in ${repo} that adds this lesson to the steering note of ${lesson.class || "its task class"}. A person merges it.`,
-        cost: "Costs nothing: no agent runs.",
-        confirmLabel: "Open the pull request",
-        onConfirm: () => runAsked(async () => {
-          const { pullRequest } = await codifyLesson(repo, lesson.number, get);
-          if (pullRequest.url) codifyPRUrls.set(lesson.number, pullRequest.url);
-          await load({ msg: pullRequest.created ? `Opened pull request #${pullRequest.number}.` : `Pull request #${pullRequest.number} is already open.`, tone: "ok" });
-        }),
-      }));
-      actions.append(named(codifyBtn, `Codify ${lesson.id}`));
-    }
-    if (actions.childElementCount > 0) card.append(actions);
-    return card;
+    return empty;
   };
 
   const renderEnabled = (data: LessonsResponse) => {
     controls.hidden = false;
     const repo = data.repository || currentRepo;
-    const viewer = data.viewer ?? { canTeach: false, canStop: false, canResume: false };
-    const canEdit = viewer.canEdit ?? viewer.canTeach;
-    const canCodify = viewer.canCodify ?? viewer.canStop;
-    const lessons = sortAttentionFirst(data.lessons ?? []);
     const nodes: HTMLElement[] = [];
-
+    const list = new LessonList(repo, rightsOf(data.viewer), get, currentState !== "all");
+    list.show(data.lessons ?? []);
+    const empty = noLessons(repo);
+    empty.hidden = list.size > 0;
+    if (data.viewer?.canTeach && repo) {
+      taught = (l) => {
+        if (currentState !== "all" && currentState !== l.state) return; // the form says it is saved; this list is of another state
+        empty.hidden = true;
+        list.add(l);
+      };
+      if (teach?.repo !== repo) teach = { repo, form: teachForm(repo, get, (l) => taught(l)) };
+      nodes.push(teach.form);
+    }
     if ((data.omittedLastRun ?? 0) > 0) {
-      nodes.push(
-        el("p", {
-          className: "lessons-cap-notice",
-          textContent: `${data.omittedLastRun} active lessons did not fit in the last run. Stop or codify some.`,
-        }),
-      );
+      nodes.push(el("p", { className: "lessons-cap-notice",
+        textContent: `${plural(data.omittedLastRun!, "active lesson")} did not fit in the last run. Stop or codify some.` }));
     }
-
-    if (lessons.length === 0) {
-      const empty = el("section", { className: "lessons-empty" });
-      empty.append(el("h2", { textContent: "No lessons yet" }));
-      if (currentState !== "all") {
-        empty.append(el("p", { textContent: `No ${currentState} lessons in ${repo}.` }));
-      } else {
-        empty.append(
-          el("p", { textContent: `Teach ${repo} a rule using any of these three ways:` }),
-          copyableExample(
-            "Pull request or issue comment",
-            "/factory remember Run `task chart:check` before handoff when a chart changes.",
-          ),
-          copyableExample(
-            "Room steering message",
-            'Click "Remember this" on any human steering message in a room.',
-          ),
-          copyableExample(
-            "CLI",
-            `maku learning teach --repo ${repo} "Run task chart:check before handoff when a chart changes."`,
-          ),
-        );
-      }
-      nodes.push(empty);
-    } else {
-      const list = el("div", { className: "lessons-list" });
-      for (const l of lessons) {
-        list.append(renderLessonCard(repo, l, viewer.canStop, viewer.canResume, canEdit, canCodify));
-      }
-      nodes.push(list);
-    }
-
-    if (viewer.canTeach && repo) {
-      nodes.push(renderTeachForm(repo));
-    }
-    content.replaceChildren(...nodes);
+    content.replaceChildren(...nodes, empty, list.host);
   };
 
   const showTab = (tab: "lessons" | "skills") => {
@@ -582,7 +209,7 @@ export async function mountLessonsPage(
     renderTabs();
   };
 
-  const applyLoaded = (data: LessonsResponse, preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
+  const applyLoaded = (data: LessonsResponse) => {
     if (!data.enabled) {
       renderDisabled();
       // The capability probe can land after the first paint: once it says lessons are off but
@@ -600,7 +227,6 @@ export async function mountLessonsPage(
     }
     renderEnabled(data);
     keepRepoOption(currentRepo);
-    if (preserveNotice) setNotice(preserveNotice.msg, preserveNotice.tone);
   };
 
   // After a failed load of a repository the select does not list, the select shows none rather
@@ -626,9 +252,9 @@ export async function mountLessonsPage(
     content.replaceChildren(learningErrorCard(title, err instanceof Error ? err.message : String(err), () => void load()));
   };
 
-  const load = async (preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
+  const load = async () => {
     const seq = ++loadSeq;
-    if (!preserveNotice) setNotice("");
+    setNotice("");
     if (currentTab === "skills") {
       if (!currentRepo) {
         content.replaceChildren(pickRepoCard("skills"));
@@ -651,7 +277,7 @@ export async function mountLessonsPage(
     try {
       const data = await fetchLessons(currentRepo, currentState, get);
       if (seq !== loadSeq) return;
-      applyLoaded(data, preserveNotice);
+      applyLoaded(data);
     } catch (err) {
       if (seq !== loadSeq) return;
       renderLoadError(err);
@@ -661,7 +287,6 @@ export async function mountLessonsPage(
   const sync = () => syncQuery({ repo: currentRepo, state: currentState === "all" ? "" : currentState, skill: currentSkill });
   repoSelect.onchange = () => {
     currentRepo = repoSelect.value;
-    codifyPRUrls.clear();
     currentSkill = ""; sync(); renderTabs();
     void load();
   };
@@ -675,7 +300,6 @@ export async function mountLessonsPage(
     const val = canonicalRepository(manualInput.value);
     if (!val) return;
     currentRepo = val;
-    codifyPRUrls.clear();
     manualInput.value = "";
     currentSkill = ""; sync(); renderTabs();
     void load();

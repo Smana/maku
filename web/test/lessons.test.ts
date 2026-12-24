@@ -205,7 +205,7 @@ describe("mountLessonsPage", () => {
     expect(app.textContent).toContain(xss);
 
     // Every lesson shows taught and last-used times (via <time> elements with datetime).
-    const times = [...app.querySelectorAll(".lesson-card time")].map((t) => t.getAttribute("datetime"));
+    const times = [...app.querySelectorAll(".lesson-row time")].map((t) => t.getAttribute("datetime"));
     expect(times).toContain("2026-12-01T08:00:00Z");
     expect(times).toContain("2026-12-01T12:00:00Z");
 
@@ -214,7 +214,7 @@ describe("mountLessonsPage", () => {
     input.value = "Always run checks.";
     app.querySelector<HTMLFormElement>('form[data-act="teach-lesson"]')!.dispatchEvent(new Event("submit", { cancelable: true }));
 
-    await vi.waitFor(() => expect(app.querySelector('[role="alert"], .lessons-notice')?.textContent).toContain(refusalMsg));
+    await vi.waitFor(() => expect(app.querySelector('.lessons-teach-form [role="alert"]')?.textContent).toContain(refusalMsg));
     expect(postCount).toBe(1);
   });
 
@@ -269,11 +269,11 @@ describe("mountLessonsPage", () => {
     expect(app.querySelector(".lessons-error")?.textContent).toContain("You need read access to Smana/other to view its lessons.");
     expect(app.querySelector('.lessons-error button[data-act="retry"]')).not.toBeNull();
     expect(app.textContent).not.toContain("Lesson from maku.");
-    expect(app.querySelectorAll(".lesson-card")).toHaveLength(0);
+    expect(app.querySelectorAll(".lesson-row")).toHaveLength(0);
     expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
   });
 
-  it("disables action buttons while in flight and refetches after stopping", async () => {
+  it("takes one press while a stop is in flight, then folds the lesson without reading the list again", async () => {
     let state = "active";
     let resolveStop!: (r: Response) => void;
     const stopPromise = new Promise<Response>((res) => {
@@ -346,11 +346,15 @@ describe("mountLessonsPage", () => {
       },
     }));
 
-    await vi.waitFor(() => expect(listCalls).toBe(2));
-    expect(app.querySelector('button[data-act="resume-lesson"]')).not.toBeNull();
+    await vi.waitFor(() => expect(app.querySelector('[data-state="stopped"] button[data-act="resume-lesson"]')).not.toBeNull());
+    expect(listCalls).toBe(1);
+    const fold = app.querySelector<HTMLDetailsElement>(".lessons-fold:not([hidden])")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")!.textContent).toBe("Stopped (1)");
+    expect(app.querySelector(".lessons-groups > .lesson-said")!.textContent).toBe("L-1 is now stopped.");
   });
 
-  it("keeps the Lesson saved notice visible after reloading the list", async () => {
+  it("adds a taught lesson to the list and says so beside the button", async () => {
     const lessons: Record<string, unknown>[] = [];
     const get = vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST" && url === "/api/lessons") {
@@ -394,7 +398,7 @@ describe("mountLessonsPage", () => {
     app.querySelector<HTMLFormElement>('form[data-act="teach-lesson"]')!.dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() => expect(app.textContent).toContain("Always run checks."));
-    expect(app.querySelector(".lessons-notice")?.textContent).toBe("Lesson saved.");
+    expect(app.querySelector(".lessons-teach-form .lesson-said")?.textContent).toBe("Lesson saved as L-1.");
   });
 
   it("lets writers edit inline sending the loaded version and surfaces 409 conflicts", async () => {
@@ -459,7 +463,7 @@ describe("mountLessonsPage", () => {
 
     await vi.waitFor(() => expect(app.textContent).toContain("New rule."));
     expect(patches[0]).toEqual({ version: 3, text: "New rule.", class: "helm", paths: ["charts/**", "docs/**"] });
-    expect(app.querySelector(".lessons-notice")?.textContent).toBe("Lesson updated.");
+    expect(app.querySelector(".lesson-row > .lesson-said")?.textContent).toBe("Saved L-1.");
 
     failConflict = true;
     app.querySelector<HTMLButtonElement>('button[data-act="edit-lesson"]')!.click();
@@ -468,8 +472,9 @@ describe("mountLessonsPage", () => {
     form2.dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() =>
-      expect(app.querySelector(".lessons-notice")?.textContent).toBe("L-1 changed since you opened it; reload."),
+      expect(form2.querySelector('[role="alert"]')?.textContent).toBe("Someone else changed L-1 while you were writing. Theirs is shown above; Save replaces it with yours."),
     );
+    expect(form2.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value).toBe("Stale edit.");
   });
 
   it("lists suspended lessons first with vote details, cap report, ready-to-codify badge, and Codify PR link", async () => {
@@ -559,17 +564,17 @@ describe("mountLessonsPage", () => {
       "3 active lessons did not fit in the last run. Stop or codify some.",
     );
 
-    const cards = app.querySelectorAll(".lesson-card");
+    const cards = app.querySelectorAll(".lesson-row");
     expect(cards).toHaveLength(2);
     expect(cards[0].id).toBe("L-2");
     expect(cards[0].querySelector(".lesson-id")?.textContent).toBe("L-2");
-    expect(cards[0].textContent).toContain("Suspended: 3 people marked it not relevant");
+    expect(cards[0].textContent).toContain("3 people marked it not relevant");
     expect(cards[0].querySelector(".lesson-votes")?.textContent).toContain("alice (r1)");
     expect(cards[0].querySelector('button[data-act="resume-lesson"]')).not.toBeNull();
 
     expect(cards[1].id).toBe("L-1");
     expect(cards[1].querySelector(".lesson-id")?.textContent).toBe("L-1");
-    expect(cards[1].querySelector(".lesson-ready")?.textContent).toBe("ready to codify");
+    expect(cards[1].querySelector(".lesson-head")?.textContent).toContain("Ready to codify");
 
     const codifyBtn = cards[1].querySelector<HTMLButtonElement>('button[data-act="codify-lesson"]')!;
     expect(codifyBtn).not.toBeNull();
