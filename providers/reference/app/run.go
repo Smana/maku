@@ -107,6 +107,14 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	serverTLS.ClientCAs = clientCA
 	serverTLS.ClientAuth = tls.RequireAndVerifyClientCert
+	if wantPeer := strings.TrimSpace(cfg.FactoryPeer); wantPeer != "" {
+		serverTLS.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 || !service.CertMatchesPeer(cs.PeerCertificates[0], wantPeer) {
+				return fmt.Errorf("provider: client peer lacks %q", wantPeer)
+			}
+			return nil
+		}
+	}
 
 	factoryCA, err := loadCertPool(cfg.FactoryCAFile)
 	if err != nil {

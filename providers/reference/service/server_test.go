@@ -5,10 +5,14 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -185,4 +189,45 @@ func TestPrivateLeaseAndEvidenceExpiry(t *testing.T) {
 			t.Fatal("evidence survived past TTL")
 		}
 	})
+}
+
+func TestFactoryPeerEnforcement(t *testing.T) {
+	const wantPeer = "spiffe://cluster.local/ns/agent-system/sa/agent-factory"
+	cfg := testProviderCfg(t)
+	cfg.FactoryPeer = wantPeer
+	srv := &Server{Config: cfg}
+	h := srv.Handler()
+
+	uriCert := func(raw string) *x509.Certificate {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &x509.Certificate{URIs: []*url.URL{u}}
+	}
+
+	cases := []struct {
+		name     string
+		tlsState *tls.ConnectionState
+		wantCode int
+	}{
+		{name: "missing TLS", tlsState: nil, wantCode: http.StatusForbidden},
+		{name: "no peer cert", tlsState: &tls.ConnectionState{}, wantCode: http.StatusForbidden},
+		{name: "wrong URI SAN", tlsState: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{uriCert("spiffe://cluster.local/ns/other/sa/intruder")}}, wantCode: http.StatusForbidden},
+		{name: "matching URI SAN", tlsState: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{uriCert(wantPeer)}}, wantCode: http.StatusOK},
+		{name: "matching DNS SAN", tlsState: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{DNSNames: []string{wantPeer}}}}, wantCode: http.StatusOK},
+		{name: "matching CN", tlsState: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{Subject: pkix.Name{CommonName: wantPeer}}}}, wantCode: http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/grants/cap-1/cancel", nil)
+			req.TLS = tc.tlsState
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != tc.wantCode {
+				t.Fatalf("status = %d (%s), want %d", w.Code, w.Body.String(), tc.wantCode)
+			}
+		})
+	}
 }

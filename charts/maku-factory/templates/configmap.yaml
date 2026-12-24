@@ -104,6 +104,36 @@ it is this factory's projects.label. The chart's own config.projects.label wins 
 {{- end -}}
 {{- $_ := set $cfg "credProvider" $cp -}}
 {{- end -}}
+{{- if .Values.capabilityServer.enabled -}}
+{{- $cs := deepCopy (get $cfg "capabilityServer" | default dict) -}}
+{{- if not (hasKey $cs "listen") -}}
+{{- $_ := set $cs "listen" (printf ":%d" (int .Values.capabilityServer.port)) -}}
+{{- end -}}
+{{- if and .Values.capabilityServer.tls.secretName (not (hasKey $cs "tls")) -}}
+{{- $_ := set $cs "tls" (dict "certFile" "/etc/agent-factory-cap-tls/tls.crt" "keyFile" "/etc/agent-factory-cap-tls/tls.key") -}}
+{{- end -}}
+{{- if .Values.capabilityServer.clientCA.configMapName -}}
+{{- $capCA := printf "/etc/agent-factory-cap-ca/%s" (.Values.capabilityServer.clientCA.key | default "ca.crt") -}}
+{{- if not (hasKey $cs "clientCAFile") -}}
+{{- $_ := set $cs "clientCAFile" $capCA -}}
+{{- end -}}
+{{- if not (hasKey $cs "providerCAFile") -}}
+{{- $_ := set $cs "providerCAFile" $capCA -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.capabilityServer.clientCert.secretName -}}
+{{- if not (hasKey $cs "clientCertFile") -}}
+{{- $_ := set $cs "clientCertFile" "/etc/agent-factory-cap-client/tls.crt" -}}
+{{- end -}}
+{{- if not (hasKey $cs "clientKeyFile") -}}
+{{- $_ := set $cs "clientKeyFile" "/etc/agent-factory-cap-client/tls.key" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.capabilityServer.previewKey.secretName (not (hasKey $cs "previewKeyFile")) -}}
+{{- $_ := set $cs "previewKeyFile" "/etc/agent-factory-cap-preview/hmac.key" -}}
+{{- end -}}
+{{- $_ := set $cfg "capabilityServer" $cs -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
