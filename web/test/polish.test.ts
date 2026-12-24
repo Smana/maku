@@ -304,6 +304,14 @@ describe("layout", () => {
     expect(room).toMatch(/--header-h",\s*`\$\{banner \+ header\.offsetHeight\}px`/);
     expect(room).toMatch(/ro\.observe\(sandbox\)/);
   });
+  it("rests the dock on one 40 px line: no words, no choice, no Send", () => {
+    expect(decl(outside, ".page-dock[data-rest] :is(.composer-head, .composer-row, button.send)")).toMatch(/display:\s*none/);
+    const field = decl(outside, ".page-dock[data-rest] .composer-write textarea");
+    expect(field).toMatch(/min-height:\s*var\(--hit\)/);
+    expect(field).toMatch(/max-height:\s*var\(--hit\)/);
+    // A phone's resting dock hides the closed session; one a card opened stays.
+    expect(decl(phone, ".page-dock[data-rest] > .session:not([open])")).toMatch(/display:\s*none/);
+  });
   it("shares the conversation's grid with the composer on a wide screen", () => {
     const d = decl(wide, ".page-dock");
     // The composer is the transcript's text width (the measure less main's 2 x 16 px of padding)...

@@ -235,7 +235,12 @@ page's right margin, never 2000 px cards or a rail at the far edge. The transcri
 composer start at the header strip's left edge (`--strip-x`, measured by `room.ts`), so the title,
 the Now band and the conversation share one left edge, and the title and the band end where the
 rail does (the nav alone stays at the window's right); the composer takes the transcript's text
-width, the dock's notice and connection the rail's column. Below 1100 px the rail folds into a
+width, the session line and the connection the rail's column. **At rest the dock is one 40 px line**
+(`data-rest`, `dock.ts`): the field and the connection. It opens on focus, `/`, a draft or a note put
+in the field, stays open while it holds text, a send in progress, an error or a receipt, and folds on
+Escape or on a press elsewhere once that press has landed. It is the same field in both, and a page
+that follows its tail returns to its end when the dock's height changes. On a phone the resting dock
+drops the session line: Stop stays in the Now band, and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
 opens it as a drawer, Run setup and Links with it. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
@@ -301,7 +306,7 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 ### Buttons
 - **Shape:** gently rounded (6 px), 1 px hairline, card fill.
 - **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
-  Send keeps the composer field's resting height (two lines) and sits at its bottom edge: a field
+  Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
 - **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
 - **Secondary** (`button.secondary`): an act beside a fact, small muted text, no fill and no

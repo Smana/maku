@@ -378,3 +378,27 @@ describe("Now (next step) under a system holder", () => {
     expect(receipt.textContent).toMatch(/expired after 10 minutes/);
   });
 });
+
+describe("the composer's one line of words", () => {
+  it("puts the label, what the message will do and the key above the field, on one line", () => {
+    const c = setup();
+    const head = c.q("footer > .composer-head");
+    expect([...head.children].map((e) => e.className)).toEqual(["composer-label", "hint", "hint keys"]);
+    expect(head.nextElementSibling!.contains(c.text)).toBe(true);
+    expect(c.dock.querySelector(".composer-row .hint:not(.steer-cue, .four-eyes-notice)")).toBeNull();
+  });
+
+  it("offers where to deliver only when there is a choice", () => {
+    const c = setup();
+    expect(shown(c.q("fieldset.delivery"))).toBe(false); // no run: Next run is the only one
+    c.state.apply(event(1, "participant", "system:room-broker", { principal: "agent:r1", change: "joined" }));
+    c.composer.refresh();
+    expect(shown(c.q("fieldset.delivery"))).toBe(true);
+    c.state.apply(event(2, "participant", "system:room-broker", { principal: "agent:r1", change: "left" }));
+    c.composer.refresh();
+    expect(shown(c.q("fieldset.delivery"))).toBe(false);
+    c.type("for the next run");
+    c.send.click();
+    expect(c.sent[0].action).toMatchObject({ kind: "message", delivery: "queued" });
+  });
+});

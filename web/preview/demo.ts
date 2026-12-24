@@ -79,7 +79,7 @@ async function run() {
       count: 0,
       nothingSent: "Room Replay: nothing is sent.",
       sessionOpen: false,
-      sessionLabel: "Session · driver: the factory",
+      sessionLabel: "Session · the factory drives",
       assetBase: "assets",
       homeHref: "./",
       theme,
