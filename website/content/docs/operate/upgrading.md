@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [v0.66.0](#v0660)
 - [v0.66.0-rc.4](#v0660-rc4)
 - [v0.66.0-rc.3](#v0660-rc3)
 - [v0.66.0-rc.2](#v0660-rc2)
@@ -115,6 +116,12 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## v0.66.0 {#v0660}
+
+Promotes `v0.66.0-rc.1` through `v0.66.0-rc.4` with no extra database migration, CRD change, or chart value change beyond
+`rc.4`. Upgrading from `v0.65.0` or earlier: read [rc.1](#v0660-rc1) through [rc.4](#v0660-rc4) and follow
+[rc.2's upgrade order](#before-you-upgrade) (upgrade the broker before the factory).
 
 ## v0.66.0-rc.4 {#v0660-rc4}
 
