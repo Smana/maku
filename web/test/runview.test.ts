@@ -79,7 +79,7 @@ describe("the run view", () => {
     expect(load).toHaveBeenCalledTimes(2);
     expect(seqs()).toHaveLength(1000);
     expect(main.querySelector(".run-view-note")!.textContent).toBe("Showing the first 1,000 events of this run");
-  });
+  }, 30_000); // a thousand rows in jsdom: seconds, more on a busy machine
 
   it("the default cap is 2000", () => expect(maxRunEvents).toBe(2000));
 

@@ -579,9 +579,11 @@ describe("the control groups", () => {
     const stop = mountStop(host, { send: (f) => { sent.push(f); return true; } }, state, () => viewer, () => stopEnabled);
     const stopBtn = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-act="stop_task"]')].find(shown) ?? null;
     expect(stopBtn()).toBeNull(); // no summary yet
-    // An escalated task runs nothing: its card closes the room or runs it again.
-    stop.setSummary({ status: { phase: "Escalated", issue: null } } as never);
+    stop.setSummary({ status: { phase: "Done", issue: null } } as never);
     expect(stopBtn()).toBeNull();
+    // The factory stops an escalated task too, and only Stop can discard its pull request.
+    stop.setSummary({ status: { phase: "Escalated", issue: null } } as never);
+    expect(stopBtn()!.textContent).toBe("Stop");
     stop.setSummary({ status: { phase: "Implementing", issue: null } } as never);
     expect(stopBtn()!.textContent).toBe("Stop");
     expect(host.querySelector('input[name="stopDiscard"]')).toBeNull();
