@@ -103,12 +103,11 @@ press **Run now**, **Pause**, **Resume** or **Configure**:
 
 ## Policies {#policies}
 
-Three tabs, for repository maintainers and reviewers:
+Two tabs, for repository maintainers and reviewers:
 
 | Tab | Shows |
 |---|---|
-| **Repositories** | Per repository: pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live. A repository's page lists its policies in plain words and its recent decisions |
-| **Evidence** | Every policy of every repository in one table: its mode, its track record (agreed, wrong calls, awaiting outcome, drill) and what blocks its promotion |
+| **Repositories** | One row per repository, the policy nearest to live first: live and shadow policies, pull requests merged on their own and after approval, the next step. A row opens to each policy's evidence. A repository's own page has three tabs: its policies in plain words, its recent decisions, and edits |
 | **Approval memory** | Saved approval rules: preview, create, renew, revoke, export |
 
 {{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="1400" alt="One repository's Policies page: its policies in plain words, then its recent decisions." >}}
