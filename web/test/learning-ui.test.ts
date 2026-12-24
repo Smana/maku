@@ -59,14 +59,14 @@ describe("the Skills tab", () => {
     });
     const app = document.createElement("div");
     const mounted = mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/a&tab=skills");
-    await vi.waitFor(() => expect(pending["Smana/a"]).toBeDefined());
+    await vi.waitFor(() => expect(pending["smana/a"]).toBeDefined());
     const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
-    select.value = "Smana/b";
+    select.value = "smana/b";
     select.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(pending["Smana/b"]).toBeDefined());
-    pending["Smana/b"](jsonResp(list("Smana/b", [skill({ name: "from-b" })])));
+    await vi.waitFor(() => expect(pending["smana/b"]).toBeDefined());
+    pending["smana/b"](jsonResp(list("Smana/b", [skill({ name: "from-b" })])));
     await vi.waitFor(() => expect(app.querySelector(".skill-row h3")?.textContent).toBe("from-b"));
-    pending["Smana/a"](jsonResp(list("Smana/a", [skill({ name: "from-a" })])));
+    pending["smana/a"](jsonResp(list("Smana/a", [skill({ name: "from-a" })])));
     await mounted;
     await new Promise((r) => setTimeout(r, 0));
     expect([...app.querySelectorAll(".skill-row h3")].map((h) => h.textContent)).toEqual(["from-b"]);
@@ -76,7 +76,7 @@ describe("the Skills tab", () => {
     let fail = true;
     const get = vi.fn(async (url: string) => {
       if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
-      if (url.startsWith("/api/skills?repo=Smana%2Fnope")) {
+      if (url.startsWith("/api/skills?repo=smana%2Fnope")) {
         return fail ? jsonResp({ code: "unknown_repository", message: "Smana/nope is not a repository this broker knows." }, 404)
           : jsonResp(list("Smana/nope", [skill()]));
       }
@@ -89,11 +89,11 @@ describe("the Skills tab", () => {
     input.value = "Smana/nope";
     app.querySelector<HTMLFormElement>("form.lessons-repo-manual")!.dispatchEvent(new Event("submit", { cancelable: true }));
 
-    await vi.waitFor(() => expect(app.querySelector(".lessons-error h2")?.textContent).toBe("Couldn't load skills for Smana/nope"));
+    await vi.waitFor(() => expect(app.querySelector(".lessons-error h2")?.textContent).toBe("Couldn't load skills for smana/nope"));
     expect(app.querySelector(".lessons-error")?.textContent).toContain("Smana/nope is not a repository this broker knows.");
     const options = () => [...app.querySelectorAll<HTMLOptionElement>('select[name="repository"] option')].map((o) => o.value);
     // The mistyped repository stays out; the select falls back to its disabled placeholder.
-    expect(options()).toEqual(["", "Smana/maku"]);
+    expect(options()).toEqual(["", "smana/maku"]);
     expect(app.querySelector<HTMLSelectElement>('select[name="repository"]')!.value).toBe("");
 
     fail = false;
@@ -112,8 +112,8 @@ describe("the Skills tab", () => {
     app.querySelector<HTMLInputElement>('input[name="repoManual"]')!.value = "Smana/other";
     app.querySelector<HTMLFormElement>("form.lessons-repo-manual")!.dispatchEvent(new Event("submit", { cancelable: true }));
     const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
-    await vi.waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(["Smana/maku", "Smana/other"]));
-    expect(select.value).toBe("Smana/other");
+    await vi.waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(["smana/maku", "smana/other"]));
+    expect(select.value).toBe("smana/other");
   });
 
   it("labels the typed repository field and asks to pick a repository when none is known", async () => {
@@ -182,7 +182,8 @@ describe("the Skills tab", () => {
 
   it("names a skill's SKILL.md as a document, not a scroller the keyboard must reach", async () => {
     const get = vi.fn(async (url: string) => {
-      if (url.startsWith("/api/skills/Smana/maku/chart-check")) {
+      // The page asks for the repository as the picker spells it, lower case (repository.ts).
+      if (url.startsWith("/api/skills/smana/maku/chart-check")) {
         return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456", viewer: { canStop: false, canResume: false },
           skill: skill(), text: "Run it.", runs: [], history: [], links: { history: "https://github.com/Smana/maku/commits/HEAD" } });
       }

@@ -244,7 +244,7 @@ describe("Skills tab", () => {
 
   function detailFetcher(over: Record<string, unknown> = {}, text = SKILL_MD, history: unknown[] = []) {
     return vi.fn(async (url: string) => {
-      if (url.startsWith("/api/skills/Smana/maku/module-interface")) {
+      if (url.startsWith("/api/skills/smana/maku/module-interface")) {
         return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456789abcdef", viewer: { canStop: true, canResume: true },
           skill: skill({ name: "module-interface", roles: ["implementer", "tester"], ...over }), text,
           runs: [{ runID: "aaaaaaaa", roomID: "4qfrg7kc", role: "implementer", commit: "0123456", at: "2026-12-20T10:00:00Z" }],

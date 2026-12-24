@@ -9,6 +9,7 @@
 import { api, SignInRequired } from "./api";
 import { button, el, labelled, named } from "./controls";
 import { fetchLessons } from "./lessons-api";
+import { uniqueRepositories } from "./repository";
 import { safeLink } from "./summary";
 
 interface HandoffQuestion {
@@ -306,16 +307,11 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
   );
   const repository = named(el("select", { name: "repository" }), "repository");
   const offer = (names: string[]): void => {
-    // GitHub names are case-insensitive: a room's spelling wins over the served list's lower case.
-    const byKey = new Map<string, string>();
-    for (const o of [...repository.options].slice(1)) byKey.set(o.value.toLowerCase(), o.value);
-    for (const r of names) if (r && !byKey.has(r.toLowerCase())) byKey.set(r.toLowerCase(), r);
+    // One spelling per repository, lower case, whatever case a room or the served list used (#877).
     const keep = repository.value;
+    const merged = uniqueRepositories([...repository.options].map((o) => o.value).concat(names));
     repository.replaceChildren(el("option", { value: "", textContent: "Auto (let Maku choose)" }));
-    for (const key of [...byKey.keys()].sort()) {
-      const r = byKey.get(key) as string;
-      repository.append(el("option", { value: r, textContent: r }));
-    }
+    for (const r of merged) repository.append(el("option", { value: r, textContent: r }));
     repository.value = keep;
   };
   offer(repos);

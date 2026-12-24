@@ -302,7 +302,7 @@ describe("the room table", () => {
     });
   });
   it("filters by repository with the API's repo param", async () => {
-    const get = vi.fn(async () => new Response(JSON.stringify(rows), { status: 200 }));
+    const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     const sel = root.querySelector('select[name="repo"]') as HTMLSelectElement;
@@ -310,6 +310,36 @@ describe("the room table", () => {
     sel.value = "o/a";
     sel.dispatchEvent(new Event("change"));
     await vi.waitFor(() => expect(lastRoomCall(get)).toBe("/api/rooms?closed_count=1&repo=o%2Fa"));
+  });
+  // #877: rooms spell an owner as their Room does, so one repository could appear twice, in two
+  // spellings. The filter and the New task picker beside it show one, lower case.
+  it("lists each repository once, in lower case, when rooms spell it differently", async () => {
+    const mixed = [
+      { ...rows[0], repository: "Smana/image-gallery" },
+      { ...rows[1], repository: "smana/image-gallery" },
+      { ...rows[2], repository: "Smana/runlore" },
+    ];
+    const get = vi.fn(async () => new Response(JSON.stringify(mixed), { status: 200 }));
+    const root = app();
+    await listRooms(root, get as unknown as typeof fetch);
+    const sel = root.querySelector('select[name="repo"]') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toEqual(["", "smana/image-gallery", "smana/runlore"]);
+    const picker = [...root.querySelectorAll<HTMLOptionElement>('select[name="repository"] option')].map((o) => o.value);
+    expect(picker).toEqual(["", "smana/image-gallery", "smana/runlore"]);
+  });
+  it("selects the repository ?repo= names whatever its case, and asks for it in lower case", async () => {
+    const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
+    const root = app();
+    history.replaceState(null, "", "/?repo=Smana/O/A");
+    try {
+      await listRooms(root, get as unknown as typeof fetch);
+      const sel = root.querySelector('select[name="repo"]') as HTMLSelectElement;
+      expect(sel.value).toBe("smana/o/a");
+      expect(get.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/rooms"))[0])
+        .toBe("/api/rooms?closed_count=1&repo=smana%2Fo%2Fa");
+    } finally {
+      history.replaceState(null, "", "/");
+    }
   });
   it("opens the new-room form above the table, which has a name", async () => {
     const root = app();
@@ -644,7 +674,7 @@ describe("the five inbox types in the room list (phase G5)", () => {
       mk("plan0001", "plan_confirmation", "plan"),
       mk("review01", "merge", "review"),
     ];
-    const get = vi.fn(async () => new Response(JSON.stringify(rows), { status: 200 }));
+    const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
     const root = document.createElement("div");
     await listRooms(root, get as unknown as typeof fetch);
     const pills = [...root.querySelectorAll<HTMLElement>("tbody .needs-pill")];
