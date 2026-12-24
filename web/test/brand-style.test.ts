@@ -92,7 +92,7 @@ describe("Maku brand header", () => {
   });
 
   it("lays the header out as brand, content and actions, with a phone adjustment", () => {
-    expect(rule(".page-header")).toMatch(/grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/);
+    expect(rule(".page-header")).toMatch(/grid-template-columns:\s*auto minmax\(200px,\s*1fr\) auto/);
     const phone = css.match(/@media \(max-width: 640px\)\s*{([\s\S]*?)\n}\n/g)?.join("\n") ?? "";
     expect(phone).toMatch(/\.brand\s*{[^}]*gap:\s*14px/);
     expect(phone).toMatch(/\.brand img\s*{[^}]*width:\s*28px/);

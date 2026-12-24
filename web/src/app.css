@@ -261,7 +261,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-ra
 }
 .page-header {
   top: var(--banner-h, 0px); z-index: 2;
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: start;
+  display: grid; grid-template-columns: auto minmax(200px, 1fr) auto; gap: 4px 16px; align-items: start;
   padding: 16px;
   background: var(--brand-header); color: var(--brand-header-foreground);
 }
@@ -387,18 +387,38 @@ button.send[aria-busy="true"] .icon { display: none; }
 /* An act notice with nothing to say takes no place: as a third, empty item it pushed the phone's
    theme button off the edge toward the middle of a space-between row. */
 .dock-meta .act-notice:empty { display: none; }
+/* Under 960 px the lockup, a title and the navigation do not fit one row: beside the navigation the
+   title fell to 17 px, one letter a line, under a pinned header taller than the window. The
+   navigation takes a row of its own and the header scrolls away; the dock stays. */
+@media (max-width: 959.98px) {
+  .page-header { position: static; grid-template-columns: auto minmax(0, 1fr); }
+  .page-header > .header-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+/* On the narrowest phones the title takes a row too: beside the lockup it had under 200 px. */
+@media (max-width: 380px) {
+  .page-header > .page-title { grid-column: 1 / -1; border-left: 0; padding-left: 0; }
+}
+/* Just above 960 px the navigation's icons step aside, so the title keeps its 200 px on one row. */
+@media (min-width: 960px) and (max-width: 1059.98px) {
+  .primary-nav .icon { display: none; }
+  .page-header .primary-nav a { padding-inline: 10px; }
+}
+/* A short window (a laptop at 200 % zoom, a phone on its side) pins nothing: the header and the dock
+   together took more than its whole height. */
+@media (max-height: 599.98px) {
+  .page-header, .page-dock, .banner-unsandboxed { position: static; }
+}
 @media (max-width: 640px) {
   :root { --hit: 44px; }
-  /* The header is static here (pinned, it took a third of an 844 px screen); the dock stays sticky and
-     the room body and the needs cards reserve its height (--dock-h), so it never covers a decision. */
-  .page-header { position: static; padding: 14px; row-gap: 14px; }
+  /* The header is static from 960 px down; the dock stays sticky and the room body reserves its
+     height (--dock-h), so it never covers a decision. */
+  .page-header { padding: 14px; row-gap: 14px; }
   /* Only here: on a wider screen the dock sits after the body at the end of the scroll, and the
      padding would be a blank band; the scroll margins below hold at every width. */
   .room-body { padding-bottom: var(--dock-h, 0px); }
   .brand { gap: 14px; }
   .brand img { width: 28px; height: 28px; }
   .page-header .strip { grid-column: 1 / -1; }
-  .page-header .header-actions { grid-column: 1 / -1; justify-content: flex-start; }
   /* Rest: the field, then the connection. Open: the composer's full width, the session and the
      connection on the line under it. Stop is in the Now band, so the resting dock needs no session. */
   .page-dock { grid-template-columns: minmax(0, 1fr) auto; }
@@ -478,7 +498,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .page-header > .strip { grid-column: 2 / -1; grid-row: 1; grid-template-columns: subgrid; }
   .page-header > .strip > * { grid-column: 1 / -1; }
   .page-header > .strip > .strip-head { grid-column: 1; }
+}
+@media (min-width: 960px) {
   .page-header:has(> .strip) > .header-actions { grid-column: 3; grid-row: 1; position: relative; z-index: 1; }
+}
+/* With the navigation under it, the strip spans both columns: the title beside the lockup, which
+   paints over the strip's empty corner, and the band on the header's whole width. */
+@media (min-width: 641px) and (max-width: 959.98px) {
+  .page-header > .strip { grid-column: 1 / -1; }
+  .page-header > .strip > .strip-head { grid-column: 2; }
+  .page-header:has(> .strip) > .brand { grid-column: 1; grid-row: 1; position: relative; z-index: 1; }
 }
 /* The breadcrumb over the title: project › repository › issue, receding at 68 %. The separator is
    generated, with empty alt text, so a screen reader reads the links alone. */

@@ -14,6 +14,7 @@ import { bindingEditor } from "./binding-editor";
 import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
 import { filterField } from "./filter";
+import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, type Recent } from "./decisions";
 import { REASONS } from "./reasons";
 import { mountBrand } from "./brand";
@@ -276,6 +277,7 @@ export function settingsFrame(app: HTMLElement, title: string, section: Section,
   header.append(headerActions);
   const main = el("main", undefined, "settings");
   main.id = "main";
+  trackPinned({ header });
   const nav = sectionNav(section, get);
   if (!nav) {
     app.replaceChildren(header, main);

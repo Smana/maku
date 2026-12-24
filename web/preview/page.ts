@@ -23,6 +23,7 @@ import { mountRailPane } from "../src/railpane";
 import { mountTranscriptView } from "../src/transcript-view";
 import { mountRoomLessons } from "../src/room-lessons";
 import { mountRoomSkills } from "../src/room-skills";
+import { trackPinned } from "../src/pinned";
 import { mountRunSetup } from "../src/run-setup";
 import { RoomState } from "../src/room-state";
 import { mountViews } from "../src/roomview";
@@ -115,26 +116,9 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   sandbox.textContent = "Not sandboxed: run ikely2yk runs without gVisor (ALLOW_UNSANDBOXED=1). Use only on a machine you trust.";
   app.replaceChildren(sandbox, header, pane.body, footer);
   // The sticky rail sits between the header and the dock, as room.ts measures them.
-  let ro: ResizeObserver | undefined;
-  if (typeof ResizeObserver !== "undefined") {
-    const size = () => {
-      const banner = sandbox.hidden ? 0 : sandbox.offsetHeight;
-      app.style.setProperty("--banner-h", `${banner}px`);
-      app.style.setProperty("--header-h", `${banner + header.offsetHeight}px`);
-      app.style.setProperty("--dock-h", `${footer.offsetHeight}px`);
-      // The header strip's left edge, past the lockup: on a wide screen the conversation and the
-      // composer start there (app.css), one left edge from the title down.
-      app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`);
-    };
-    ro = new ResizeObserver(size);
-    ro.observe(header);
-    // The lockup's width moves the strip when the display face loads; the header's size may not.
-    const lockup = header.querySelector(".brand");
-    if (lockup) ro.observe(lockup);
-    ro.observe(sandbox);
-    ro.observe(footer);
-    size();
-  }
+  const lockup = header.querySelector<HTMLElement>(".brand");
+  const untrack = trackPinned({ header, banner: sandbox, dock: footer, also: lockup ? [lockup] : [],
+    onSize: () => app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`) });
   const now = o.now ?? Date.now;
 
   const say = (text: string) => { notice.textContent = text; };
@@ -249,7 +233,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     setStatus(text, title = "") { status.textContent = text; status.title = title; },
     dispose() {
       clearInterval(ticker);
-      ro?.disconnect();
+      untrack();
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();

@@ -20,6 +20,7 @@ import { mergeMode, renderPolicy } from "./policy";
 import { renderProfile } from "./profile";
 import { changesSummary, fetchSummary, focusApproval, type Summary } from "./summary";
 import { PendingActs } from "./pending";
+import { trackPinned } from "./pinned";
 import { RoomState } from "./room-state";
 import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
@@ -182,27 +183,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const showRail = (sum: Summary) =>
     pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0,
       sum.status.policy ? mergeMode(sum.status.policy) : undefined);
-  // The pinned block (the unsandboxed banner, then the header) and the dock place the sticky rail between them.
-  let ro: ResizeObserver | undefined;
-  if (typeof ResizeObserver !== "undefined") {
-    const size = () => {
-      const banner = sandbox.hidden ? 0 : sandbox.offsetHeight;
-      app.style.setProperty("--banner-h", `${banner}px`);
-      app.style.setProperty("--header-h", `${banner + header.offsetHeight}px`);
-      app.style.setProperty("--dock-h", `${footer.offsetHeight}px`);
-      // The header strip's left edge, past the lockup: on a wide screen the conversation and the
-      // composer start there (app.css), one left edge from the title down.
-      app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`);
-    };
-    ro = new ResizeObserver(size);
-    ro.observe(header);
-    // The lockup's width moves the strip when the display face loads; the header's size may not.
-    const lockup = header.querySelector(".brand");
-    if (lockup) ro.observe(lockup);
-    ro.observe(sandbox);
-    ro.observe(footer);
-    size();
-  }
+  // The pinned block (the unsandboxed banner, then the header) and the dock place the sticky rail between
+  // them. The header strip's left edge, past the lockup: on a wide screen the conversation and the composer
+  // start there (app.css), one left edge from the title down. The lockup's width moves it when the display
+  // face loads; the header's size may not.
+  const lockup = header.querySelector<HTMLElement>(".brand");
+  const untrack = trackPinned({ header, banner: sandbox, dock: footer, also: lockup ? [lockup] : [],
+    onSize: () => app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`) });
   const views = mountViews(main, (seq) => fork.open(seq), () => snap?.you.principal);
   // The live tail: the transcript's last line while an agent runs (chat.ts liveTail).
   const tail = liveTail();
@@ -396,7 +383,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -643,7 +630,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       removeEventListener("hashchange", onHash);
       clearTimeout(refreshTimer);
       clearInterval(ticker);
-      ro?.disconnect();
+      untrack();
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();

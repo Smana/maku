@@ -604,7 +604,8 @@ describe("the strip on a phone", () => {
     expect(decl(wide, ".page-header > .strip")).toMatch(/grid-column:\s*2 \/ -1;[^}]*grid-template-columns:\s*subgrid/);
     expect(decl(wide, ".page-header > .strip > *")).toMatch(/grid-column:\s*1 \/ -1/);
     expect(decl(wide, ".page-header > .strip > .strip-head")).toMatch(/grid-column:\s*1;/);
-    expect(decl(wide, ".page-header:has(> .strip) > .header-actions")).toMatch(/grid-column:\s*3;\s*grid-row:\s*1/);
+    const beside = [...css.matchAll(/@media \(min-width: 960px\)\s*{([\s\S]*?)\n}\n/g)].map((m) => m[1]).join("\n");
+    expect(decl(beside, ".page-header:has(> .strip) > .header-actions")).toMatch(/grid-column:\s*3;\s*grid-row:\s*1/);
   });
   it("clamps the title, what comes next, its why and the Now line to two lines each", () => {
     for (const sel of [".strip-title", ".page-header .next-what, .page-header .next-why", ".page-header .now-link"]) expect(decl(phone, sel), sel).toMatch(clamp2);

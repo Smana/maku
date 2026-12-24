@@ -242,7 +242,11 @@ Escape or on a press elsewhere once that press has landed. It is the same field 
 that follows its tail returns to its end when the dock's height changes. On a phone the resting dock
 drops the session line: Stop stays in the Now band, and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
-opens it as a drawer, Run setup and Links with it. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
+opens it as a drawer, Run setup and Links with it. The header is pinned from 960 px up, the
+title keeping at least 200 px beside the navigation. Under 960 px the navigation takes a row of its
+own and the header scrolls away; under 600 px of height (200 % zoom on a laptop) the dock is not
+pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
+that scrolls away. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
 Off, Shadow and Live; Off serializes as `disabled`.
