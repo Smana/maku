@@ -500,6 +500,10 @@ change during a run or decide an intervention:
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
+- **On a phone** the facts fold under **Details** (`.band-details`), which still names a budget close to
+  its limit or over it. Needs you and Stop stay out of the fold. While something waits for the reader the
+  Now line steps aside, the cards come before the Runs & Team strip, and the page opens at its top, not at
+  the log's tail: status, card, then content.
 At 640 px and below the title and the Now line clamp at two lines. Next and its why are never cut:
 they say what the reader has to do.
 - **Stop when the header scrolls away** (`pin.ts`): under 960 px of width or 600 px of height, while a

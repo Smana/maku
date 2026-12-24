@@ -35,6 +35,7 @@ export interface RailTeam {
 }
 
 export interface RailPaneHandlers extends RailHandlers {
+  stripBefore?: HTMLElement; // the region the narrow layout's strip stands before; absent, the first
   team?: RailTeam;
 }
 
@@ -304,6 +305,7 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   const body = document.createElement("div");
   body.className = "room-body";
   body.append(dots, ...regions, backdrop, rail.el);
+  h.stripBefore?.before(dots);
   // The rail is on while it has a path, a run setup, or a Team tab to show.
   const sync = () => {
     rail.sync();

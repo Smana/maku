@@ -8,7 +8,7 @@ import { noRoom } from "./open-room";
 import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountEarlier } from "./earlier";
-import { mountRoomBack } from "./bottombar";
+import { mountRoomBack, onPhone } from "./bottombar";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
@@ -179,6 +179,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     {
       select: (run) => { void runView.select(run); },
       you: () => snap?.you.principal,
+      stripBefore: lead, // what waits for the reader comes first, then what the room holds
       team: {
         el: team.el,
         onOpen: () => {
@@ -211,6 +212,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const settled = (late = false) => {
     if (app.dataset.loading === undefined || !snap || !summaryIn || !needsIn || (roomBody.dataset.show === "wait" && !late)) return;
     clearTimeout(patience);
+    // On a phone what waits for the reader is one screen, the log's tail another: the page opens on the first.
+    if (needsPanelView.count() > 0 && onPhone()) {
+      const followed = follow.on();
+      follow.hold();
+      if (followed) window.scrollTo(0, 0); // the page had gone to the tail; a reader who scrolled had let go of it
+    }
     refreshStrip(); // the band drops the next step a card holds: now, not at the next second
     delete app.dataset.loading;
     showSkeleton();

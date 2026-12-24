@@ -31,6 +31,9 @@ The band is tinted in the colour of the task's state, and holds what decides whe
 | **Next** | What waits, who acts, and `Why: …`, for items outside Needs-you cards |
 | **Facts** | Budget meter (dollars and tokens), merge mode (`shadow — a maintainer merges`), `Needs you · N`, `View only`, and **Stop** |
 
+On a phone the budget, the merge mode and the pull request fold under **Details**, and a room that
+needs you opens on its card.
+
 The band pulses only while a run is live and recent. **Stop** takes two presses (tick **Discard PR,
 branch and issue** to also close the PR, delete `agent/`, and close the issue as not planned; owner
 or repository maintainer only).

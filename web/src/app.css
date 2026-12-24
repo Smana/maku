@@ -625,6 +625,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* The band's two facts wrap inside themselves on a narrow screen, never past the band's edge. */
 .page-header .band-info .chip { white-space: normal; }
 .band-info:empty { display: none; }
+/* The facts' fold: a line to press on a phone, no line at all wider, where it is always open (strip.ts). */
+.band-details { flex: 1 1 auto; min-width: 0; }
+.band-details > summary { font-size: var(--text-small); width: fit-content; cursor: pointer; }
+@media (min-width: 641px) { .band-details > summary { display: none; } }
 .band-acts, .band-stop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 /* Where the header scrolls away, the row that holds Stop stays while a run is live (pin.ts): one line,
    Needs you at the left and Stop at the right. A Stop being confirmed may take more lines. */
@@ -688,6 +692,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   /* The Now line's parts run on as one text, clamped with the button. */
   .page-header .now-link > * { display: inline; white-space: normal; }
   .page-header .band-facts { flex-wrap: wrap; }
+  /* What waits for the reader comes right after the status: the agent's last words are the log's, below. */
+  .strip-band[data-needs] .strip-now { display: none; }
   .page-header .now-link {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: 12px; margin-block: -12px;
     -webkit-mask: linear-gradient(#000, #000) top / 100% calc(100% - 12px) no-repeat;

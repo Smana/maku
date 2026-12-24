@@ -880,3 +880,45 @@ describe("room header author fallback and presence solo-viewer guard", () => {
     expect(h.querySelector(".chip-presence")?.textContent).toBe("Watching now: @alice, @bob");
   });
 });
+
+describe("the band's facts fold on a phone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const on = (matches: boolean) => {
+    let turn = () => {};
+    const q = { matches, addEventListener: (_: string, f: () => void) => { turn = f; }, removeEventListener: vi.fn() };
+    vi.stubGlobal("matchMedia", () => q);
+    return { q, resize(m: boolean) { q.matches = m; turn(); } };
+  };
+  const fold = (h: HTMLElement) => h.querySelector<HTMLDetailsElement>(".band-facts > .band-details")!;
+  it("is closed on a phone, open on a wider window, and follows the window", () => {
+    const w = on(true);
+    const { h, strip } = mount();
+    strip.update(input());
+    expect([fold(h).open, fold(h).hidden, fold(h).querySelector("summary")!.textContent]).toEqual([false, false, "Details"]);
+    expect(fold(h).querySelector(".chip-budget")).not.toBeNull();
+    expect(fold(h).contains(h.querySelector(".band-stop"))).toBe(false);
+    w.resize(false);
+    expect(fold(h).open).toBe(true);
+    strip.dispose();
+    expect(w.q.removeEventListener).toHaveBeenCalled();
+  });
+  it("keeps what the reader opened through an update", () => {
+    on(true);
+    const { h, strip } = mount();
+    strip.update(input());
+    fold(h).open = true;
+    strip.update(input({ summary: summary({ budget: { usedTokens: 2e5, limitTokens: 1.5e6 } }) }));
+    expect(fold(h).open).toBe(true);
+  });
+  it("says on its line that the budget is close to its limit or over it", () => {
+    on(true);
+    const { h, strip } = mount();
+    const line = (used: number) => { strip.update(input({ summary: summary({ budget: { usedTokens: used, limitTokens: 1e6 } }) })); return fold(h).querySelector("summary")!.textContent; };
+    expect([line(5e5), line(9e5), line(12e5)]).toEqual(["Details", "Details · budget close to its limit", "Details · budget over its limit by 200 k tokens"]);
+  });
+  it("is not there with no fact to hold", () => {
+    const { h, strip } = mount();
+    strip.update({ roomId: "3kq7x2ma", snap, phase: "Open", driver: snap.driver, needs: 0 });
+    expect(fold(h).hidden).toBe(true);
+  });
+});

@@ -58,6 +58,9 @@ describe("a phone's bars", () => {
     expect(decl(phone(), ".page-header:has(> .room-back)")).toMatch(/env\(safe-area-inset-top\)/);
     expect(decl(phone(), ".page-header > .room-back")).toMatch(/min-height:\s*var\(--hit\)/);
   });
+  it("puts what waits right after the status in a room: the agent's last words step aside", () => {
+    expect(decl(phone(), ".strip-band[data-needs] .strip-now")).toMatch(/display:\s*none/);
+  });
   it("clears the screen's own edges, and ends the page above the bottom bar", () => {
     expect(readFileSync(join(__dirname, "../src/index.html"), "utf8")).toContain("viewport-fit=cover");
     expect(decl(phone(), ".page-header[data-bar]")).toMatch(/env\(safe-area-inset-top\)/);

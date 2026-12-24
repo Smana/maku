@@ -1058,6 +1058,24 @@ describe("the room page", () => {
     });
   });
 
+  it("opens on a phone at what waits for the reader, and otherwise follows the log's tail", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const pressed = async (needs: boolean) => {
+        const p = page((async () => new Response("{}", { status: 404 })) as unknown as typeof fetch);
+        document.body.append(p.app);
+        p.join(live({ role: "owner", approver: true }), 0, ...(needs ? [event(1, "approval_requested", { approvalId: "01M4A", callId: "c1", class: "forge.pr", action: {}, expiresAt: "2099-01-01T00:00:00Z" })] : []));
+        await vi.advanceTimersByTimeAsync(6000);
+        const on = p.app.querySelector(".follow-toggle")!.getAttribute("aria-pressed");
+        const strip = [...p.app.querySelector(".room-body")!.children].findIndex((e) => e.className === "rail-dots");
+        expect(strip).toBeGreaterThan([...p.app.querySelector(".room-body")!.children].findIndex((e) => e.classList.contains("needs")));
+        p.app.remove();
+        return on;
+      };
+      expect([await pressed(true), await pressed(false)]).toEqual(["false", "true"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("offers the next waiting room once an act here is accepted, and not when it is refused", async () => {
     const get = (async (url: string) => new Response(JSON.stringify({ apiVersion: "needs/v1", items: url.includes("room=") ? [] : [{ kind: "merge", id: "n", what: "", room: "bbbbbbbb", issue: 949 }] }),
       { status: url.startsWith("/api/needs") ? 200 : 404 })) as unknown as typeof fetch;
