@@ -69,6 +69,9 @@ func TestCapabilityFindingFoldBrokerOnly(t *testing.T) {
 		},
 	})
 
+	if got := st.Capabilities[0].ActionLabel; got != "Investigate database health" {
+		t.Fatalf("action label %q: the page names the check, never its operation code", got)
+	}
 	cloned := st.Clone()
 	if len(cloned.Capabilities) != 1 {
 		t.Fatalf("folded capabilities = %d, want 1 (agent forgery must be ignored)", len(cloned.Capabilities))

@@ -613,7 +613,9 @@ func (s *Server) buildCapabilityView(
 		if !canReq && !canRev && !isOwn {
 			continue
 		}
+		opSpec, _ := capwire.LookupOperation(rec.Grant.Scope.Operation)
 		gv := capwire.GrantView{
+			ActionLabel: opSpec.ActionLabel,
 			GrantID:     rec.Receipt.ID,
 			BindingID:   rec.Grant.Scope.BindingID,
 			Operation:   rec.Grant.Scope.Operation,

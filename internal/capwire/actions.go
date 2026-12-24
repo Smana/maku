@@ -66,6 +66,8 @@ type GrantView struct {
 	RejectPreview  *Action   `json:"rejectPreview,omitempty"`
 	LatestStatus   string    `json:"latestStatus,omitempty"`
 	LatestReason   string    `json:"latestReason,omitempty"`
+	// ActionLabel names the check in words (LookupOperation), as ActionItem's does.
+	ActionLabel string `json:"actionLabel,omitempty"`
 }
 
 // View is the server-computed capability view returned to the room UI.
