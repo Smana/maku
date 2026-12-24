@@ -299,7 +299,7 @@ record. From the top:
 
 ![Room page components. Transcript, Narrative or Activity · Follow · N new below; Rail (Runs | Team), Path · Evidence · Run setup · Links · Team chat; Breadcrumb and title, project › owner/repo › #N; Now band, state · what the agent does now · Next · budget · merge mode · Needs you · Stop; Needs you cards, (only when something waits); Raw events (fold); and 1 more](/images/diagrams/docs-reference-web-ui-settings-room-page-components.svg)
 
-{{< themed-img light="/images/web-ui/room-run-view-light.png" dark="/images/web-ui/room-run-view-dark.png" width="1280" height="800" alt="A room narrowed to one run: the All runs bar above the transcript, the run's own events and screenshots, the rail with the run's node selected" >}}
+{{< themed-img light="/images/web-ui/room-run-view-light.png" dark="/images/web-ui/room-run-view-dark.png" width="1280" height="800" alt="A merged room narrowed to its implementer run: the All runs button above the run's own steps, and its node selected on the rail." >}}
 
 | Part | Shows |
 |---|---|

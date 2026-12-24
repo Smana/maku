@@ -57,7 +57,7 @@ maku learning teach "Run task chart:check before handoff when a chart changes." 
 
 Skills offered to runs have their own tab: choose **Skills** on `/learning` to see what each skill was offered and loaded, and to stop one ([See and stop run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}})).
 
-{{< themed-img light="/images/web-ui/learning-1280-light.png" dark="/images/web-ui/learning-1280-dark.png" width="1280" height="1916" alt="Learning Lessons tab listing active repository lessons with ready-to-codify badge, scope, recalls, edit, stop, and codify controls, and the Teach a lesson form" >}}
+{{< themed-img light="/images/web-ui/learning-1280-light.png" dark="/images/web-ui/learning-1280-dark.png" width="1280" height="1219" alt="The Lessons tab for one repository: each lesson in plain words with its scope, who taught it and how often runs used it, and Edit, Stop and Codify buttons." >}}
 
 ## Check what was recalled
 

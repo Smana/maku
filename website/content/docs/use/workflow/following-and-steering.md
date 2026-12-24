@@ -28,7 +28,7 @@ Every task has a room, and the room list shows them all, the ones that need you 
 **Mine**, or **Needs me** under **Options**, pick a repository, or search by issue, title or room id
 ([Web UI › Rooms]({{< relref "/docs/use/interfaces/web-ui.md#the-room-list" >}})).
 
-{{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list: filters and search above one row per task with its repository, status, pull request and last activity." >}}
+{{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list, grouped: rooms that need you first, each with its reason and a Review or Retry button, then finished rooms, under search, a repository filter and the New task button." >}}
 
 A room you expect but cannot see is almost always a missing GitHub link
 ([chapter 2]({{< relref "/docs/use/workflow/before-your-first-task.md#five-things" >}})).

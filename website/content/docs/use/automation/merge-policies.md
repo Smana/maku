@@ -21,7 +21,7 @@ Field schemas, guardrails and worked recipes are in [Merge policies reference]({
 
 Open **Policies** (`/policies`) in the rooms web UI to see every bound policy, its mode, its conditions and its shadow evidence. From a terminal, `maku policy list --repository owner/name` prints the same.
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1672" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
 
 Open a repository for each policy's track record and what blocks promotion; **Approval memory** saves rules for files that always need approval ([how]({{< relref "/docs/use/automation/policies-pages.md#approval-memory" >}})).
 

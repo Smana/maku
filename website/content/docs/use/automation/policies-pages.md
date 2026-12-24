@@ -25,7 +25,7 @@ need write access to it.
 
 ## All repositories {#repositories}
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1672" alt="The Policies page: per repository, its live and shadow policies, pull requests merged on their own and after approval, and the next step, above the policy catalog." >}}
 
 One row per repository: its live and shadow policies, the pull requests merged on their own and after
 a maintainer approved over the last 30 days, and the next step of the policy closest to going live.
@@ -53,7 +53,7 @@ and how many repositories use it.
 
 ## One repository {#repository}
 
-{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="1400" alt="One repository's Policies page: each policy card in plain words with its mode, then the recent decisions with the criterion that decided each." >}}
+{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions and Edit: each policy in plain words with its mode, progress and next step." >}}
 
 The page opens on one line, **Connected and valid**, or on each problem in words. Then three tabs, each
 with its own address:
@@ -95,7 +95,7 @@ request there. Either way the policy's row links it; with neither, the row shows
 
 ## Approval memory {#approval-memory}
 
-{{< themed-img light="/images/web-ui/approval-memory-1280-light.png" dark="/images/web-ui/approval-memory-1280-dark.png" width="1280" height="800" alt="The Approval memory tab: saved approval rules with their repository, policy, file patterns, status and expiry, searchable, with export." >}}
+{{< themed-img light="/images/web-ui/approval-memory-1280-light.png" dark="/images/web-ui/approval-memory-1280-dark.png" width="1280" height="800" alt="The Approval memory tab before any rule is saved: what a rule covers, and where to start one from a decision." >}}
 
 When a live policy sends a pull request to you only because it touched files that need approval
 (`approval_required`), you can teach the gate to accept that kind of change next time:

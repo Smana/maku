@@ -46,7 +46,7 @@ Night and your system's setting.
 
 ## Rooms {#the-room-list}
 
-{{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list: filters and search above one row per task with its repository, status, pull request and last activity." >}}
+{{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list, grouped: rooms that need you first, each with its reason and a Review or Retry button, then finished rooms, under search, a repository filter and the New task button." >}}
 
 The list has four groups: **Needs you**, **Running**, **Waiting** (on someone or something else)
 and **Finished**. A group with no room is hidden, and shows 50 rooms at a time. Click a row to open
@@ -73,7 +73,7 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
 **New task** is the page's main button. Describe what should change, pick a repository (or **Auto
 (let Maku choose)**), and press **Plan**:
 
-{{< themed-img light="/images/web-ui/new-task-light.png" dark="/images/web-ui/new-task-dark.png" width="1280" height="800" alt="The New task form: the request, the repository picker, Plan first, and the planned issue with its workflow, Will run and cost." >}}
+{{< themed-img light="/images/web-ui/new-task-light.png" dark="/images/web-ui/new-task-dark.png" width="1280" height="800" alt="The New task form above the room list: what should change, the repository picker and the Plan button." >}}
 
 1. The planner drafts the issue and shows the **Outcome**, **Workflow**, **Will run** and cost
    (`up to $5.10`, plus what a step-up would cost). If it asks a question, answer it or press
@@ -124,7 +124,7 @@ Two tabs, for repository maintainers and reviewers:
 | **Repositories** | One row per repository, the policy nearest to live first: live and shadow policies, pull requests merged on their own and after approval, the next step. A row opens to each policy's evidence. A repository's own page has three tabs: its policies in plain words, its recent decisions, and edits |
 | **Approval memory** | Saved approval rules: preview, create, renew, revoke, export |
 
-{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="1400" alt="One repository's Policies page: its policies in plain words, then its recent decisions." >}}
+{{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions and Edit: each policy in plain words with its mode, progress and next step." >}}
 
 How to read and act on them: [The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}}).
 
@@ -145,7 +145,7 @@ the factory's name and namespace, the sign-in mode, the default harness, the mer
 the hardening mode, whether routines can be saved from the UI, and install notices. **Accounts**
 links `/link/github` and `/link/slack`.
 
-{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="800" alt="The System page: broker and factory versions and the install's environment." >}}
+{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="800" alt="The System page: broker and factory versions, the install's environment and the linked accounts." >}}
 
 ## When something fails {#when-something-fails}
 

@@ -15,7 +15,7 @@ the foot to instruct the agent, and use the **Team** tab in the rail to talk wit
 
 ![The page at a glance. Breadcrumb, project › repo › #issue; Now band, status · now · next · facts; Needs you, cards; Transcript, Narrative or Activity; Rail (Runs | Team), path · evidence · setup · team chat; Guide agent, Now (next step) · Next run; Session, run · driver · queue · room](/images/diagrams/docs-use-interfaces-room-page-the-page-at-a-glance.svg)
 
-{{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room waiting on a maintainer: the Now band names the saved branch and the retry, beside the transcript and the rail." >}}
+{{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room that needs you: the status band says why the run stopped, a card offers Retry, and Cloud checks and the outcome follow, beside the run rail." >}}
 
 From 1100 px wide the rail sits beside the transcript. Narrower, it folds into a labelled strip
 that opens it as a drawer.
@@ -99,7 +99,7 @@ run briefs or agent room reads:
 - **Use as agent note:** collaborators and owners can pre-fill **Guide agent** from a comment to
   edit before sending; it never auto-sends.
 
-{{< themed-img light="/images/web-ui/room-run-view-light.png" dark="/images/web-ui/room-run-view-dark.png" width="1280" height="800" alt="A merged room narrowed to its implementer run, the All runs bar under the header." caption="A run's own view, opened from its node on the rail." >}}
+{{< themed-img light="/images/web-ui/room-run-view-light.png" dark="/images/web-ui/room-run-view-dark.png" width="1280" height="800" alt="A merged room narrowed to its implementer run: the All runs button above the run's own steps, and its node selected on the rail." caption="A run's own view, opened from its node on the rail." >}}
 
 ## Keyboard shortcuts {#keys}
 
@@ -149,7 +149,7 @@ opens the room with **Guide agent** pre-filled for you to read and **Send**
 
 ## On a phone {#phone}
 
-{{< themed-img light="/images/web-ui/room-phone-light.png" dark="/images/web-ui/room-phone-dark.png" width="780" height="1688" class="maku-shot-phone" alt="The same room on a phone: the Now band first, its lines clamped." >}}
+{{< themed-img light="/images/web-ui/room-phone-light.png" dark="/images/web-ui/room-phone-dark.png" width="780" height="1688" class="maku-shot-phone" alt="The same room on a phone: the status band first, then what needs you." >}}
 
 Below 640 px the header and dock reflow, and Now and Next clamp at two lines.
 
