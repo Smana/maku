@@ -381,6 +381,11 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     diffShape: shape.value || undefined, lifetimeDays: Number(days.value) || undefined });
   let previewed: RuleRequest | undefined;
   let edits = 0; // a preview answered after an edit is of an older form
+  const stale = () => {
+    previewed = undefined;
+    create.hidden = true;
+    out.replaceChildren(el("p", { className: "grants-note", textContent: "The form changed: preview the rule again to save it." }));
+  };
   const create = button("Save rule", "create", async () => {
     const rule = previewed;
     if (!rule) return;
@@ -409,7 +414,7 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     try {
       const [rule, at] = [req(), edits];
       const p = await previewRule(rule, get);
-      if (at !== edits) return;
+      if (at !== edits) return stale();
       out.replaceChildren(proposalView(p));
       previewed = rule;
       create.hidden = false;
@@ -424,10 +429,7 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
   const form = el("form");
   form.oninput = form.onchange = () => {
     edits++;
-    if (!previewed) return;
-    previewed = undefined;
-    create.hidden = true;
-    out.replaceChildren(el("p", { className: "grants-note", textContent: "The form changed: preview the rule again to save it." }));
+    if (previewed) stale();
   };
   form.onsubmit = (e) => {
     e.preventDefault();
