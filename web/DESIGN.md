@@ -555,6 +555,12 @@ tick.
 `copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
 failed: select the text". One polite live region says the same.
 
+### Reasons and refusals
+A code never reaches the reader alone: `reasonText` (`web/src/reasons.ts`, generated) says it, from the
+factory's table or from `refusals.ts`; one it has no words for reads "Something this page does not know
+(code)". `test/refusals.test.ts` reads the Go that sends the codes and fails on one without words. A model
+provider's error is a sentence, with its own text folded under "What it said".
+
 ### Links out
 `outLink` (`web/src/links.ts`): a new tab, `↗` after the label, "(opens in a new tab)" in its name. A URL
 that is not https stays text.

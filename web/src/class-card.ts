@@ -7,6 +7,7 @@
 // imports this module.
 
 import { busy } from "./busy";
+import { reasonText } from "./reasons";
 import { bindingAnchor } from "./binding-editor";
 import { modeBadge } from "./badges";
 import { copyButton } from "./copy";
@@ -115,10 +116,10 @@ const ladder = (e: Evidence) => {
   return ol;
 };
 
-// lastDecisionWords reads the factory's "shadow:shadow_would_arm" as "shadow (shadow would arm)".
+// lastDecisionWords reads the factory's "shadow:shadow_would_arm": the outcome, and the reason in words.
 function lastDecisionWords(code: string): string {
   const [what, why] = code.split(":", 2);
-  return `${what.replaceAll("_", " ")}${why ? ` (${why.replaceAll("_", " ")})` : ""}`;
+  return `${what.replaceAll("_", " ")}${why ? ` (${reasonText(why)})` : ""}`;
 }
 
 // rolesOf is the roles a workflow runs, in run order: its resolved path (a scoper, a tester, custom
@@ -274,7 +275,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   };
   const words = (code: string) => code === "unchecked" && c.meaning?.adopted
     ? "nothing checks what its changes mean: add a shape, or keep every path to .md, .mdx, .adoc or .rst"
-    : unproposedWords[code] ?? code.replaceAll("_", " ");
+    : unproposedWords[code] ?? reasonText(code);
   const notPromotable = () => {
     if (c.mode !== "shadow" || !c.unproposed) return;
     act.textContent = `Not promotable here: ${words(c.unproposed === "lift_refused" && neverLive ? "lift_refused_never_live" : c.unproposed)}.`;

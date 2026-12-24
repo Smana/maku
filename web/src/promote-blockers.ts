@@ -3,6 +3,7 @@
 // Why a policy cannot be promoted yet, one line per blocker the evidence names, each with its next
 // step (correctness signals W6). The words are internal/factory/meaning's Blocker, said the same way.
 
+import { reasonText } from "./reasons";
 import { plural } from "./format";
 import type { Evidence } from "./settings";
 
@@ -46,7 +47,7 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
       if (rules.wrongLabel) return { code, says: "Later fixes may have corrected a merge of this policy. Answer them first.", next: "Answer each candidate." };
       break;
   }
-  return { code, says: `${code.replaceAll("_", " ")}.`, unknown: true };
+  return { code, says: `${reasonText(code)}.`, unknown: true };
 }
 
 export function blockerLines(e: Evidence, rules: BlockerRules = {}): BlockerLine[] {

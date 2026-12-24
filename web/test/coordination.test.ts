@@ -136,7 +136,7 @@ describe("coordination controls", () => {
     panel.set(planned, view());
     root.querySelector<HTMLButtonElement>('button[data-act="coordination-confirm"]')!.click();
     await Promise.resolve(); await Promise.resolve();
-    expect(root.querySelector(".rail-coordination-status")?.textContent).toContain("stale_plan");
+    expect(root.querySelector(".rail-coordination-status")?.textContent).toBe("Not recorded. The plan changed since you read it. Read the new version, then confirm.");
     expect(refreshed).toBe(1);
   });
 });
@@ -160,7 +160,7 @@ describe("coordination recovery", () => {
     const panel = mountCoordinationPanel(root, { confirm: () => Promise.resolve(), recover: (r) => { sent.push(r); return Promise.resolve(); }, refresh: () => {} });
     panel.set(filed, view);
     const b = root.querySelector<HTMLButtonElement>('button[data-act="coordination-recover"]')!;
-    expect(b.textContent).toBe("Recover: retry_integration");
+    expect(b.textContent).toBe("Try the tests together again");
     b.click();
     expect(sent).toEqual([{ code: "retry_integration", planVersion: 3 }]);
   });

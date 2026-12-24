@@ -3,43 +3,13 @@
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { copyButton } from "./copy";
 import { absoluteTime, clockTime } from "./format";
+import { reasonText } from "./reasons";
 import { icon } from "./icons";
 import { personEl, personName } from "./person";
 import type { RoomState } from "./room-state";
 import type { Summary } from "./summary";
 
 // Human copy for an ack's rejected reason (docs/reference/api.md, Actions).
-const rejections: Record<string, string> = {
-  not_permitted: "Not allowed: your role in this room, or this client, does not permit it; or the factory refused you a run.",
-  stale_epoch: "Someone else holds the driver token now. The page shows the new holder; try again if it still applies.",
-  rate_limited: "Too many actions at once (10 a second), or forks (3, then one a minute). Wait and retry.",
-  no_running_run: "No run is running, so there is nothing to steer or interrupt. Queue it for the next run instead.",
-  room_busy: "A run is already running here, or one was just requested and has not joined yet.",
-  reviewer_needs_pr: "A reviewer needs a pull request: give its URL, since no agent handoff or verdict names one.",
-  over_budget: "The factory refused the run: you are over your budget.",
-  factory_unavailable: "The run could not be requested right now. Retry.",
-  bad_action: "The broker refused the request as malformed. Check its fields, then retry.",
-  not_queued: "That message was already delivered or removed.",
-  sealed: "This room is sealed: it takes no more actions, and only its owner or an admin may fork it.",
-  conflict: "The room changed at the same moment. Retry.",
-  log_unavailable: "The room's log is unavailable right now. Retry.",
-  already_decided: "Another approver decided first.",
-  approval_expired: "The request expired before your decision reached the broker. The agent was told no.",
-  four_eyes: "This room needs an approver who did not prompt the turn.",
-  access_unverified: "GitHub could not confirm you write to this room's repository, which a protected-path push needs. Retry.",
-  too_large: "Forking here copies over 5,000 events or 32 MiB. Fork from an earlier message.",
-  not_maintainer: "Only the task's owner or a maintainer of its repository, with write on it, cancels it.",
-  not_linked: "Your account is not linked to GitHub: link it, then retry.",
-  not_running: "The task has already ended.",
-  not_escalated: "The task is not waiting for a retry.",
-  no_deeper_workflow: "This task has no deeper workflow to step up to.",
-  deeper_over_cap: "This task's cap leaves no room for the deeper workflow. To run it, start a new task with it (New task, or maku start --workflow <name>), which shows its cost before you confirm.",
-  task_cap_holds: "The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task.",
-  unknown_task: "The factory has no task for this room.",
-  act_not_enabled: "This action is not enabled on this broker.",
-  steer_cap: "You have reached the steer limit for this run (10). Your note was queued for the next run instead.",
-  unsigned_steer_disabled: "Live steering from chat requires a signed transport.",
-};
 
 // The element id of an approval's card in the needs-you panel: the broker's
 // <room>#<approvalId> link lands here.
@@ -61,7 +31,7 @@ const actRejections: Record<string, string> = {
 
 // rejection is a refused act's copy; kind, the act's own (PendingActs.ack), picks its narrower words.
 export function rejection(reason: string, kind = ""): string {
-  return actRejections[`${kind}:${reason}`] ?? rejections[reason] ?? `Refused: ${reason}`;
+  return actRejections[`${kind}:${reason}`] ?? reasonText(reason);
 }
 
 // The part of a RoomConnection the controls use.

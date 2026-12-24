@@ -800,6 +800,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .mark, .sys { color: var(--muted-foreground); font-size: var(--text-small); margin: 6px 0; display: flex; gap: 8px; align-items: baseline; }
 .mark .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--placeholder); align-self: center; flex: none; }
 .mark-text { overflow-wrap: anywhere; }
+.mark-raw { min-width: 0; }
+.mark-raw[open] { flex-basis: 100%; }
+.mark-raw code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mark:has(> .mark-raw) { flex-wrap: wrap; }
 .sys { font-style: italic; }
 .sys::before { content: "·"; }
 .sys > span { min-width: 0; overflow-wrap: anywhere; }

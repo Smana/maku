@@ -104,7 +104,9 @@ describe("evidence", () => {
   });
   it("explains a refusal by its code, and names an unknown one", () => {
     expect(explain("not_eligible")).toMatch(/minimum/);
-    expect(explain("brand_new")).toBe("Refused: brand_new");
+    expect(explain("brand_new")).toBe("Something this page does not know (brand_new)");
+    expect(explain("HTTP 500")).toBe("The broker did not answer as expected (HTTP 500). Retry.");
+    expect(explain("Failed to fetch")).toBe("Failed to fetch");
   });
   it.each<[string, RegExp]>([
     ["not_eligible", /minimum.*lines under the policy/],
@@ -638,8 +640,8 @@ describe("pending evidence", () => {
     const text = (xs: (string | Node)[]) => { const p = document.createElement("p"); p.append(...xs); return p.textContent; };
     const now = Date.parse("2026-11-08T02:00:00Z");
     expect(text(evidenceAge({ ...r, evidenceAt: "2026-11-08T00:00:00Z", evidenceError: "rate_limited" }, now)))
-      .toBe("Evidence read 2 h ago (the newest read failed: rate limited).");
-    expect(text(evidenceAge({ ...r, evidenceAt: undefined, evidenceError: "deadline_exceeded" }, now))).toBe(`${READING} (the last read failed: deadline exceeded)`);
+      .toBe("Evidence read 2 h ago (the newest read failed: GitHub refused more reads for now).");
+    expect(text(evidenceAge({ ...r, evidenceAt: undefined, evidenceError: "deadline_exceeded" }, now))).toBe(`${READING} (the last read failed: GitHub took too long to answer)`);
   });
 
   it("writes a pending class on the evidence page", async () => {
@@ -705,7 +707,7 @@ describe("the evidence page polls", () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/evidence", fakeFetch({ "/api/policy/repositories": { repositories: ["Smana/cloud-native-ref"] },
       "/api/policy/repositories/Smana/cloud-native-ref": p }));
-    expect(app.querySelector(".evidence-error")?.textContent).toBe("Smana/cloud-native-ref: the last evidence read failed: rate limited.");
+    expect(app.querySelector(".evidence-error")?.textContent).toBe("Smana/cloud-native-ref: the last evidence read failed: GitHub refused more reads for now");
   });
 
   it("writes agreed decisions past the minimum as a count, not N of M", () => {

@@ -335,7 +335,7 @@ describe("routines overview", () => {
     app.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
     app.querySelector<HTMLButtonElement>('button[data-act="confirm-run"]')!.click();
     await settle();
-    expect(app.querySelector(".routine-notice")?.textContent).toMatch(/mode_requires_phase2/i);
+    expect(app.querySelector(".routine-notice")?.textContent).toContain("Selected mode is not enabled on this factory.");
 
     // Pause -> inline reason input -> sends reason JSON.
     routes["/api/routines"] = { routines: [overview({ canWrite: true, paused: true, pausedReason: "release freeze" })] };

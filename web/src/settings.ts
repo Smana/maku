@@ -18,7 +18,7 @@ import { grouped, plural } from "./format";
 import { filterField } from "./filter";
 import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
-import { REASONS } from "./reasons";
+import { reasonText } from "./reasons";
 import { modeBadge, type StateTone, statePill, toneOf } from "./badges";
 import { mountBrand } from "./brand";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
@@ -315,8 +315,8 @@ export { READING } from "./class-card";
 // evidenceAge is when the shown evidence was read, as a sentence, and why it is older when the
 // newest read failed.
 export function evidenceAge(r: Report, now: number = Date.now()): (string | Node)[] {
-  if (!r.evidenceAt) return [r.evidenceError ? `${READING} (the last read failed: ${r.evidenceError.replaceAll("_", " ")})` : READING];
-  return ["Evidence read ", timeText(r.evidenceAt, now), (r.evidenceError ? ` (the newest read failed: ${r.evidenceError.replaceAll("_", " ")})` : "") + "."];
+  if (!r.evidenceAt) return [r.evidenceError ? `${READING} (the last read failed: ${evidenceErrorText(r.evidenceError)})` : READING];
+  return ["Evidence read ", timeText(r.evidenceAt, now), (r.evidenceError ? ` (the newest read failed: ${evidenceErrorText(r.evidenceError)})` : "") + "."];
 }
 
 // poll is how often, and how many times, a page with pending evidence asks again; a test shortens it.
@@ -435,8 +435,17 @@ const INSTALL_NOTICE_LABELS: Record<string, string> = {
   substrate_s3_shared_snapshot_role: "Substrate S3 shared snapshot role",
 };
 
+// Why GitHub's evidence could not be read, as internal/factory/evidence names it.
+const EVIDENCE_ERRORS: Record<string, string> = {
+  rate_limited: "GitHub refused more reads for now",
+  deadline_exceeded: "GitHub took too long to answer",
+  cancelled: "the read was stopped",
+  unreadable: "GitHub's answer could not be read",
+};
+const evidenceErrorText = (code: string): string => EVIDENCE_ERRORS[code] ?? reasonText(code);
+
 function installNoticeLabel(code: string): string {
-  return INSTALL_NOTICE_LABELS[code] ?? code.replaceAll("_", " ");
+  return INSTALL_NOTICE_LABELS[code] ?? reasonText(code);
 }
 
 function authModeText(mode: string): string {
@@ -778,7 +787,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
         meta.push({ mode: "error", eligible: false, search: r });
         continue;
       }
-      if (page.report.evidenceError) errors.push(el("p", `${r}: the last evidence read failed: ${page.report.evidenceError.replaceAll("_", " ")}.`, "evidence-error"));
+      if (page.report.evidenceError) errors.push(el("p", `${r}: the last evidence read failed: ${evidenceErrorText(page.report.evidenceError)}`, "evidence-error"));
       for (const c of page.report.classes) {
         const e = c.evidence;
         const refused = refusedBinding(page.report, c.class);
@@ -1068,7 +1077,7 @@ function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: 
     tone = "muted";
   }
   const reason = d.reason && d.reason !== "clean" && d.reason !== "armed"
-    ? (REASONS[d.reason]?.long ?? d.reason.replaceAll("_", " "))
+    ? reasonText(d.reason)
     : "";
   return { label, tone, reason };
 }

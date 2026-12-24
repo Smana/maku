@@ -228,7 +228,7 @@ export async function refusalCode(r: Response): Promise<string> {
 }
 
 const routineReasons: Record<string, string> = {
-  mode_requires_phase2: "Selected mode is not enabled on this factory (mode_requires_phase2).",
+  mode_requires_phase2: "Selected mode is not enabled on this factory.",
   mode_widening: "Requested mode cannot widen the routine's configured mode.",
   invalid_mode: "Invalid run mode.",
   bad_idempotency_key: "Invalid idempotency key.",

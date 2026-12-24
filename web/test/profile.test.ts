@@ -29,7 +29,7 @@ test("a refused pin is named on the card, not only in the details", () => {
     refused: "profile_conflict",
   }, { nodes: [] });
   expect(card.querySelector(":scope > .workflow-head")!.textContent).toContain("quick was not applied");
-  expect(card.querySelector(":scope > .workflow-head")!.textContent).toContain("workflow_conflict");
+  expect(card.querySelector(":scope > .workflow-head")!.textContent).toContain("Two labels ask for different workflows. Keep one.");
   expect(card.querySelector("details.workflow-details")?.textContent).not.toContain("Cohort:");
 });
 

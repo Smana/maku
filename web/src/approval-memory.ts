@@ -6,6 +6,7 @@
 // broker decides who may do what (MP17): a refused action comes back as its bounded code, shown
 // as is. Every string is a maintainer's or the broker's, so all of it enters the DOM as text.
 
+import { explain } from "./settings-api";
 import { type StateTone, statePill } from "./badges";
 import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
@@ -69,7 +70,7 @@ const grantErrorMessages: Record<string, string> = {
 
 // explainGrantError maps bounded broker refusal codes to plain English.
 export function explainGrantError(code: string): string {
-  return grantErrorMessages[code] ?? code;
+  return grantErrorMessages[code] ?? explain(code);
 }
 
 const codeRE = /^[a-z][a-z_]{0,47}$/;

@@ -249,7 +249,8 @@ describe("ChatView noise rules (U7)", () => {
     view.apply(ev(1, "turn", { turnId: "t1", phase: "started" })); // a clamped resume resends seq 1
     expect([...el.children].map((r) => r.className.split(" ")[0])).toEqual(["mark", "mark"]);
     expect(el.querySelectorAll('[data-seq="1"]').length).toBe(1);
-    expect(el.querySelector(".mk-harness_error")?.textContent).toContain("harness error E1: boom");
+    expect(el.querySelector(".mk-harness_error")?.textContent).toContain("The agent's harness reported an error");
+    expect(el.querySelector(".mk-harness_error .mark-raw code")?.textContent).toBe("E1: boom");
   });
   it("hides the policy chip on an allowed call and the chat chip on a room message", () => {
     const { el, view } = mount();
@@ -900,7 +901,7 @@ describe("a message with no text", () => {
     expect(line(row)).toBe("The run wrote this comment itself. The factory's check, on trial, would have let it through");
     expect(row.querySelector("a")!.getAttribute("href")).toBe(output.object);
     expect(line(message({ kind: "output_shadowed", output: { ...output, reason: "some_new_reason" } })))
-      .toBe("The run wrote this comment itself. The factory's check, on trial, would have stopped it: some new reason");
+      .toBe("The run wrote this comment itself. The factory's check, on trial, would have stopped it: Something this page does not know (some_new_reason)");
   });
   it.each([
     [{ kind: "chat" }, "message from implementer · ikely2yk, with no text"],

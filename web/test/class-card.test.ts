@@ -405,7 +405,7 @@ describe("a class card", () => {
     p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { classes: [{ name: "docs", mode: "shadow", accepted: true, lastDecision: "would_merge:clean", lastDecisionAt: "2026-11-10T00:00:00Z" }] } };
     const now = () => Date.parse("2026-11-10T03:00:00Z");
     const last = classCard(p.report.classes[0], { ...ctx(p), now }).querySelector(".class-last")!;
-    expect(last.textContent).toBe("Last decision: would merge (clean), 3 h ago");
+    expect(last.textContent).toBe("Last decision: would merge (nothing held it), 3 h ago");
     expect(last.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-10T00:00:00Z");
     expect(last.querySelector("time")?.title).toBe(absoluteTime("2026-11-10T00:00:00Z"));
     for (const [at, words] of [["2026-11-10T02:59:30Z", "just now"], ["2026-11-10T02:15:00Z", "45 min ago"], ["2026-11-09T03:00:00Z", "1 d ago"], ["2026-11-01T00:00:00Z", "9 d ago"], ["not a time", "not a time"]]) {

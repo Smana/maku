@@ -4,6 +4,7 @@
 // a class's evidence in one line. Kept apart from settings.ts so a card can use them without
 // importing the page that draws it.
 
+import { reasonText } from "./reasons";
 import { api } from "./api";
 import { plural } from "./format";
 import { blockerLine } from "./promote-blockers";
@@ -32,31 +33,10 @@ async function refusal(r: Response): Promise<Refusal> {
   return new Refusal(`HTTP ${r.status}`);
 }
 
-const reasons: Record<string, string> = {
-  not_a_maintainer: "Only a maintainer of the repository (write on GitHub) may do this.",
-  not_an_operator: "Only a platform operator may decide an exception.",
-  not_eligible: "Fewer agreed decisions than the minimum since the last wrong call, or no passed drill: the lines under the policy say what to do next.",
-  not_promotable: "The class is neither a shadow class nor a demoted one of the repository's own policy file, or is not served from a Repository.",
-  promotion_open: "The policy already has an open promotion. Merge or close it first.",
-  // The factory's promotion refusals the broker forwards (RP5, RP12, RP13), as the reference's refusal table says them.
-  policy_moving: "The factory has not read the latest policy file yet. Try again after its next read, within five minutes.",
-  no_write_connection: "The factory has no connection that can write to this repository, so it cannot open the promotion pull request. Connect a merger App and set its login (merge.mergerLogin), or connect the factory App.",
-  promotion_superseded: "Another request or the factory moved this promotion on while it was opening, or its pull request was closed or pushed to. Read the policy's promotion with maku policy explain, then promote again once none is open.",
-  promotion_branch_exists: "A promotion branch for this policy is left on the repository. Delete it, then promote again.",
-  no_repository_object: "This repository has no Repository object to record the promotion on. Serve the repository from a Repository.",
-  requester_too_long: "Your principal is longer than the 64 characters a promotion records. Promote from an account with a shorter principal.",
-  promotion_unavailable: "The factory could not be reached, or refused for a reason that is not about the promotion. Retry later; if it persists, check the factory's logs and its connection to the broker.",
-  exception_unusable: "The exception is not an approved, unexpired one of this class.",
-  minimum_not_below: "An exception's minimum is below the configured one, and at least 1.",
-  justification_length: "A justification is 20 to 2,000 characters.",
-  already_moved: "That record has already moved.",
-  evidence_unavailable: "The evidence could not be read from GitHub. Retry.",
-  evidence_pending: "The evidence is still being read from GitHub. Wait for it, then retry.",
-  not_found: "Not found, or not readable with your GitHub access.",
-};
-
+// explain is a refused read or act in words. A status with no code says so, and what to do.
 export function explain(code: string): string {
-  return reasons[code] ?? `Refused: ${code}`;
+  if (/^HTTP \d+$/.test(code)) return `The broker did not answer as expected (${code}). Retry.`;
+  return /^[A-Za-z][\w-]*$/.test(code) ? reasonText(code) : code; // a sentence already: a failed fetch's
 }
 
 // explainRefusal is a refused call in words: a not_eligible that names its blockers says each one

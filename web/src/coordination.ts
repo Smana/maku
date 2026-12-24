@@ -5,6 +5,8 @@
 // labels and tones but none of the splitter's part vocabulary: a family is not a split. Every
 // string goes in as text; only a C2 room id or a GitHub issue/PR URL becomes a link.
 
+import { reasonText } from "./reasons";
+import { explain } from "./settings-api";
 import { plural } from "./format";
 import { outLink } from "./links";
 import { el } from "./controls";
@@ -42,7 +44,7 @@ export function renderCoordinationNode(n: CoordinationNode): HTMLLIElement {
   li.append(b);
   const meta = el("div", { className: "rail-coordination-meta" });
   if (n.repository) meta.append(el("span", { className: "rail-coordination-repo", textContent: n.repository }));
-  meta.append(el("span", { className: "rail-coordination-state", textContent: [state(n), n.reason].filter(Boolean).join(" · ") }));
+  meta.append(el("span", { className: "rail-coordination-state", textContent: [state(n), n.reason && reasonText(n.reason)].filter(Boolean).join(" · ") }));
   meta.append(el("span", { className: "rail-coordination-roles", textContent: n.roles.map(personaLabel).join(" → ") }));
   li.append(meta);
   const links = el("div", { className: "rail-coordination-links" });
@@ -99,7 +101,7 @@ export function mountCoordinationPanel(root: HTMLElement, controls?: Coordinatio
         b.onclick = () => {
           b.disabled = true;
           status.textContent = "";
-          run().catch((e: unknown) => { status.textContent = `Not recorded: ${e instanceof Error ? e.message : String(e)}`; })
+          run().catch((e: unknown) => { status.textContent = `Not recorded. ${explain(e instanceof Error ? e.message : String(e))}`; })
             .finally(() => decide!.refresh());
         };
         return b;
@@ -126,7 +128,7 @@ export function mountCoordinationPanel(root: HTMLElement, controls?: Coordinatio
       const rec = v?.recovery;
       if (decide?.recover && rec && /^[a-z][a-z_]{0,47}$/.test(rec.code)) {
         const r = { code: rec.code, planVersion: rec.planVersion };
-        section.append(press(`Recover: ${rec.code}`, "coordination-recover", () => decide.recover!(r)));
+        section.append(press(reasonText(rec.code).replace(/\.$/, ""), "coordination-recover", () => decide.recover!(r)));
       }
       section.append(nodes, status);
       if (f.edges.length) section.append(edges);

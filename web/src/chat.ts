@@ -9,6 +9,8 @@
 // turn named when the run holds one), open on click.
 // The same untrusted-text rules as render.ts hold: DOM nodes and textContent only.
 
+import { reasonText } from "./reasons";
+import { providerText } from "./refusals";
 import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
 import { teachLesson } from "./lessons-api";
@@ -23,7 +25,6 @@ import { personName, personNodes } from "./person";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
-import { REASONS } from "./reasons";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
@@ -387,6 +388,7 @@ function marker(ev: RoomEvent): HTMLElement {
   const row = el("div", `mark mk-${cls(kind)}`);
   row.dataset.seq = String(ev.seq);
   if (ev.type === "turn" && p.turnId) row.dataset.turn = String(p.turnId); // names its fold
+  let raw = ""; // a provider's own text: folded, never the sentence
   let text: string;
   switch (ev.type === "turn" ? "turn" : p.kind) {
     case "turn":
@@ -396,7 +398,7 @@ function marker(ev: RoomEvent): HTMLElement {
       text = `harness ${p.previous ? p.previous + " → " : ""}${p.status ?? "?"}`;
       break;
     case "run_phase":
-      text = `run ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + p.reason : ""}`;
+      text = `run ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + reasonText(String(p.reason)) : ""}`;
       break;
     case "room_phase":
       text = `room ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + p.reason : ""}`;
@@ -420,7 +422,8 @@ function marker(ev: RoomEvent): HTMLElement {
       text = `room sealed${p.events ? `: ${p.events} events` : p.reason ? ": " + p.reason : ""}`;
       break;
     case "harness_error":
-      text = `harness error ${p.code ?? ""}${p.detail ? ": " + p.detail : ""}`;
+      text = providerText(String(p.code ?? ""));
+      raw = [p.code, p.detail].filter(Boolean).join(": ");
       break;
     case "delivered":
     case "undeliverable":
@@ -437,7 +440,13 @@ function marker(ev: RoomEvent): HTMLElement {
     default:
       text = [kind, ...Object.entries(p).filter(([k]) => k !== "kind").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`)].join(" · ");
   }
-  row.append(el("span", "dot"), el("span", "mark-text", text), clockEl(ev.ts));
+  row.append(el("span", "dot"), el("span", "mark-text", text));
+  if (raw) {
+    const d = el("details", "mark-raw");
+    d.append(el("summary", "", "What it said"), el("code", "", raw));
+    row.append(d);
+  }
+  row.append(clockEl(ev.ts));
   return row;
 }
 
@@ -515,7 +524,7 @@ export function textless(ev: RoomEvent): string {
     const o = p.output;
     const refused = typeof o.reason === "string" && o.reason;
     return `The run wrote this ${o.type.replaceAll("_", " ")} itself. The factory's check, on trial, would have ` +
-      (refused ? `stopped it: ${REASONS[o.reason]?.long ?? o.reason.replaceAll("_", " ")}` : "let it through");
+      (refused ? `stopped it: ${reasonText(o.reason)}` : "let it through");
   }
   const kind = typeof p.kind === "string" && p.kind !== "chat" ? p.kind.replaceAll("_", " ") : "message";
   return `${kind}${p.verdict ? `: ${String(p.verdict).replaceAll("_", " ")}` : ""} from ${whoText(ev)}, with no text`;

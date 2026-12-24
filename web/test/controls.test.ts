@@ -637,7 +637,7 @@ describe("the control groups", () => {
     expect(stopBtn()).toBeNull();
 
     expect(rejection("not_maintainer")).toContain("owner or a maintainer");
-    expect(rejection("act_not_enabled")).not.toBe("Refused: act_not_enabled");
+    expect(rejection("act_not_enabled")).not.toContain("does not know");
   });
 });
 
@@ -877,8 +877,8 @@ describe("rejection", () => {
     const table = api.slice(api.indexOf("\n", head) + 1);
     const reasons = [...table.slice(0, table.indexOf("\n\n")).matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
     expect(reasons.length).toBeGreaterThanOrEqual(15);
-    for (const r of reasons) expect(rejection(r), r).not.toBe(`Refused: ${r}`);
-    expect(rejection("something_new")).toBe("Refused: something_new");
+    for (const r of reasons) expect(rejection(r), r).not.toContain("does not know");
+    expect(rejection("something_new")).toBe("Something this page does not know (something_new)");
   });
 
   // The broker answers bad_action to a message over 16 KiB of UTF-8, or empty: not a give's copy.

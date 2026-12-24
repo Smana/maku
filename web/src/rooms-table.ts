@@ -3,6 +3,7 @@
 // The rooms table: one row of GET /api/rooms as data, its order and search, and its cells. The
 // Rooms list (view.ts) renders it, and view.ts re-exports the names it exported before the move.
 
+import { reasonText } from "./reasons";
 import { plural, timeEl } from "./format";
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
@@ -30,7 +31,7 @@ export interface RoomRow {
 function familyLine(c: NonNullable<RoomRow["coordination"]>): string {
   let s = `family v${c.planVersion}: ${c.children.map((ch) => [ch.id, ch.phase].filter(Boolean).join(" ")).join(", ")}`;
   if (c.restrictedChildren > 0) s += ` (+${c.restrictedChildren} restricted)`;
-  if (c.recoveryCode) s += `, recovery ${c.recoveryCode}`;
+  if (c.recoveryCode) s += `. Next: ${reasonText(c.recoveryCode)}`;
   return s;
 }
 
