@@ -42,6 +42,43 @@ describe("the header leaves room for the page", () => {
   });
 });
 
+describe("every column can be reached", () => {
+  it("stacks a room's row under 960 px and keeps the sort buttons", () => {
+    const narrow = media("(max-width: 959.98px)");
+    expect(decl(narrow, ".room-list tr")).toMatch(/display:\s*flex;\s*flex-wrap:\s*wrap/);
+    expect(decl(narrow, ".room-list th:not(:has(.sort))")).toMatch(/display:\s*none/);
+    expect(css).not.toMatch(/table\.rooms:not\(\.settings-table\)[^{]*td:nth-child[^{]*{\s*display:\s*none/);
+  });
+  it("stacks a project's row on a phone and hides none of its cells", () => {
+    const phone = media("(max-width: 600px)");
+    expect(decl(phone, ".project-table tr")).toMatch(/display:\s*flex;\s*flex-wrap:\s*wrap/);
+    expect(phone).not.toMatch(/\.project-(index|members) td[^{]*{\s*display:\s*none/);
+  });
+  it("wraps a repository's name and a table's words instead of pushing columns out", () => {
+    expect(decl(css, ".rooms td.repo")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(decl(css, ".project-index .project-issue")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(decl(css, ".project-index .project-issue")).not.toMatch(/nowrap/);
+    expect(decl(css, ".settings .settings-table td")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+  it("keeps a select inside its row, whatever its longest option", () => {
+    expect(decl(css, "select")).toMatch(/max-width:\s*100%/);
+    expect(decl(css, "label:has(> select)")).toMatch(/max-width:\s*100%/);
+  });
+});
+
+describe("a stacked repository row", () => {
+  it("leaves its cells the grid's width: a 1 % column belongs to the wide table alone", () => {
+    expect(css).toMatch(/@media \(min-width: 720\.02px\) \{[^@]*\.repo-table[^@]*width: 1%/);
+    expect(css.match(/\.repo-table[^{}]*\{ width: 1%/g)).toHaveLength(1);
+  });
+});
+
+describe("a badge in a table", () => {
+  it("is never broken inside its word", () => {
+    expect(decl(css, ".settings .settings-table .mode-badge")).toMatch(/white-space:\s*nowrap/);
+  });
+});
+
 describe("a focused or linked element clears what is pinned", () => {
   it("pads the root's scroll by the header and the dock", () => {
     expect(css).toMatch(/:root \{ scroll-padding-block:\s*calc\(var\(--header-h, 72px\) \+ 8px\) calc\(var\(--dock-h, 0px\) \+ 8px\)/);

@@ -247,7 +247,9 @@ title keeping at least 200 px beside the navigation. Under 960 px the navigation
 own and the header scrolls away; under 600 px of height (200 % zoom on a laptop) the dock is not
 pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
 that scrolls away, and the root's `scroll-padding-block` reads both, so nothing the keyboard or a
-link reaches lands under them. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
+link reaches lands under them. No table column is ever
+unreachable: Rooms stacks each room into a short block under 960 px, Projects under 600 px, and a
+long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
 Off, Shadow and Live; Off serializes as `disabled`.

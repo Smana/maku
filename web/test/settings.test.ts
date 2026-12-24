@@ -380,6 +380,11 @@ describe("the system, index and evidence pages", () => {
     expect(ths.every((th) => th.scope === "col")).toBe(true);
     expect(rows[1][0]).toBe("Smana/broken");
     expect(rows[1][1]).toMatch(/^Not readable: /);
+    // One message across the row, never beside numbers it has nothing to do with.
+    expect(rows[1]).toHaveLength(2);
+    const message = app.querySelectorAll<HTMLTableRowElement>("table.repo-table tbody tr")[1].cells[1];
+    expect(message.colSpan).toBe(4);
+    expect(message.dataset.label).toBeUndefined();
     expect(app.querySelector('table.repo-table a[href="/policies/Smana/cloud-native-ref"]')).not.toBeNull();
   });
 

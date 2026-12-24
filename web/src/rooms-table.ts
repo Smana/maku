@@ -306,7 +306,7 @@ const mounted = new WeakMap<HTMLElement, Mounted>();
 
 function build(opts: RoomsTableOptions): Mounted {
   const table = document.createElement("table");
-  table.className = "rooms";
+  table.className = "rooms room-list";
   const m: Mounted = { table, tbody: document.createElement("tbody"), heads: new Map(), opts };
   const head = document.createElement("tr");
   for (const h of COLUMNS) {

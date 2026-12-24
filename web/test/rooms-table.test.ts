@@ -59,7 +59,7 @@ describe("renderRoomsTable", () => {
     const host = document.createElement("div");
     const t = renderRoomsTable(host, { ...quiet, rows, sort: DEFAULT_SORT });
     expect(host.firstElementChild).toBe(t);
-    expect(t.className).toBe("rooms");
+    expect(t.className).toBe("rooms room-list");
     expect(t.getAttribute("aria-label")).toBe("Rooms");
     const ths = [...t.querySelectorAll("thead th")];
     expect(ths.map((th) => th.textContent)).toEqual(["Needs you", "Task", "Repository", "Status", "PR", "Last activity↓", "Room"]);

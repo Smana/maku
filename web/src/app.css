@@ -675,7 +675,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* Chat view */
 .msg { margin: 14px 0; max-width: var(--log-w); }
-.msg-head { color: var(--muted-foreground); font-size: var(--text-small); display: flex; gap: 8px; align-items: baseline; margin-bottom: 3px; }
+.msg-head { color: var(--muted-foreground); font-size: var(--text-small); display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; margin-bottom: 3px; }
 .msg-head time, .t-time { margin-left: auto; color: var(--placeholder); white-space: nowrap; }
 /* --bubble-bg is the bubble's own surface: a long message's fade (below) ends in it. */
 .bubble {
@@ -1145,6 +1145,9 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .closed-hint button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--link); font: inherit; font-weight: 700; }
 .closed-hint button:hover { box-shadow: none; text-decoration: underline; }
 .list-tools label, .list-tools select, .list-tools button { min-height: var(--hit); }
+/* A select is as wide as its longest option, which a repository's name sets: never past its row. */
+select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+label:has(> select) { min-width: 0; max-width: 100%; }
 /* More holds the secondary acts (Investigate with an agent) beside New task, the one primary. */
 .list-tools .more-menu { position: relative; margin-left: auto; }
 .list-tools [data-act="more"] { padding: 0 14px; font-weight: 400; }
@@ -1234,20 +1237,36 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms .row-status[data-kind="finished"] .row-status-icon, .rooms .row-status[data-kind="done"] .row-status-icon { color: var(--success); }
 .rooms .row-status[data-kind="failed"] .row-status-icon { color: var(--destructive); }
 .rooms .repo, .rooms .room-id { color: var(--muted-foreground); }
-.rooms td.repo { white-space: nowrap; } /* an owner/name reads whole; the task and the status wrap */
+/* An ordinary owner/name reads on one or two lines; one as long as GitHub allows breaks anywhere, so it
+   never pushes the columns after it out of the window. */
+.rooms td.repo { min-width: 14ch; overflow-wrap: anywhere; }
+/* Under 960 px seven columns do not fit: a room is a short block, the task and its needs first, the
+   status under them, then the repository, the PR, the last activity and the room id on quiet lines. The
+   header row stays as the sort buttons. */
+@media (max-width: 959.98px) {
+  .room-list, .room-list thead, .room-list tbody { display: block; }
+  .room-list tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .room-list tbody tr:last-child { border-bottom: 0; }
+  .room-list thead tr { padding-block: 0; }
+  .room-list :is(th, td), .room-list .room-row td:first-child { width: auto; min-width: 0; padding: 0; border: 0; }
+  .room-list th:not(:has(.sort)) { display: none; }
+  .room-list th .sort { margin: 0; }
+  .room-list td:empty { display: none; }
+  .room-list .room-row td:nth-child(2) { flex: 1 1 60%; overflow-wrap: anywhere; }
+  .room-list .room-row td.status { flex: 1 0 100%; }
+  .room-list .room-row td:is(.repo, :nth-child(n+5)) { font-size: var(--text-small); color: var(--muted-foreground); }
+  .room-list .room-row td:nth-child(5)::before { content: "PR "; }
+  .room-list tr:not(.room-row) td { flex: 1 0 100%; }
+}
 @media (max-width: 600px) {
-  /* A phone keeps what needs you, the task and its status on the room list; settings tables stack via the 720px rules. */
-  table.rooms:not(.settings-table):not(.project-table) th:nth-child(3), table.rooms:not(.settings-table):not(.project-table) td:nth-child(3),
-  table.rooms:not(.settings-table):not(.project-table) th:nth-child(n+5), table.rooms:not(.settings-table):not(.project-table) td:nth-child(n+5) { display: none; }
+  .room-list th:is(:nth-child(3), :nth-child(5)) { display: none; } /* one row of sort buttons */
   .rooms .row-status { font-size: var(--text-small); }
-  .rooms th:first-child { white-space: normal; } /* "Needs / you" on two lines, not a wide column */
-  .rooms th, .rooms td { padding: 8px 10px; }
 }
 
 /* Projects (projects.ts). The index and a project's member tables are rooms tables: the same
    card, the same stretched row link, the same status line. Their first column is the name. */
 .rooms.project-table th:first-child, .rooms.project-table .room-row td:first-child { width: auto; white-space: normal; }
-.project-index .project-issue { color: var(--muted-foreground); font-size: var(--text-small); white-space: nowrap; }
+.project-index .project-issue { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .project { padding-bottom: var(--space-8); }
 .project-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 0; padding: 0 16px; font-variant-numeric: tabular-nums; }
 .project-summary .project-progress { font-weight: 700; }
@@ -1261,11 +1280,15 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-footer, .project-empty { margin: 0; padding: 12px 16px 0; color: var(--muted-foreground); font-size: var(--text-small); }
 .project-empty a { color: var(--link); }
 @media (max-width: 600px) {
-  /* A phone keeps the project, its progress and what needs you. */
-  .project-index th:nth-child(2), .project-index td:nth-child(2),
-  .project-index th:nth-child(5), .project-index td:nth-child(5) { display: none; }
-  /* A member keeps its issue, its status and its pull requests. */
-  .project-members th:nth-child(4), .project-members td:nth-child(4) { display: none; }
+  /* A phone stacks a project's cells under its name, each with its column's word. */
+  .project-table, .project-table tbody { display: block; }
+  .project-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .project-table tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .project-table tbody tr:last-child { border-bottom: 0; }
+  .rooms.project-table td, .rooms.project-table .room-row td:first-child { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .project-table td:is(:first-child, .status) { flex: 1 0 100%; }
+  .project-table td:empty { display: none; }
+  .project-table td[data-label]::before { content: attr(data-label) " "; color: var(--muted-foreground); font-size: var(--text-small); }
 }
 
 /* Approval card: the plain-words block leads, the raw command folds under details. */
@@ -1722,9 +1745,18 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .settings { margin: 0 16px; }
 .settings .settings-table { width: 100%; margin: 0 0 16px; }
 .settings .repo-table th:first-child, .settings .repo-table td:first-child { min-width: 24ch; }
-.settings .repo-table th:nth-child(n+2):nth-child(-n+4), .settings .repo-table td:nth-child(n+2):nth-child(-n+4) { width: 1%; white-space: nowrap; }
-/* A policy's repositories: the name stays on one line, and the other columns take the rest. */
-.settings .consumers td:first-child, .settings .impact td:first-child, .settings .policy-table td:first-child, .settings .policy-table td:last-child { white-space: nowrap; }
+@media (min-width: 720.02px) { /* a phone stacks the cells: their width is the grid's there */
+  .settings .repo-table th:nth-child(n+2):nth-child(-n+4), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+4) { width: 1%; }
+}
+.settings .settings-table th { white-space: normal; }
+.settings .settings-table td { overflow-wrap: anywhere; }
+.settings .settings-table .mode-badge { display: inline-block; white-space: nowrap; } /* one word: never broken */
+.settings .evidence-table td:first-child { min-width: 16ch; }
+/* A policy's name and its count stay on one line, and what it allows takes the rest. */
+.settings .policy-table td:first-child, .settings .policy-table td:last-child { white-space: nowrap; }
+.settings .consumers td:first-child, .settings .impact td:first-child { min-width: 24ch; }
+/* A repository the factory could not read says why across the whole row. */
+.settings .repo-table td[colspan] { color: var(--muted-foreground); }
 .breadcrumb {
   display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 8px;
   font-size: var(--text-small); color: var(--muted-foreground);
@@ -1899,7 +1931,7 @@ a.mode-badge:hover { text-decoration: underline; }
   .settings .repo-table tr + tr, .settings .decisions-table tr + tr, .settings .backtest-table tr + tr, .settings .timeline table tr + tr, .settings .bindings tr + tr, .settings .consumers tr + tr, .settings .policy-table tr + tr, .settings .evidence-table tr + tr { border-top: 1px solid var(--border); }
   .settings .repo-table td, .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { padding: 0; border: 0; overflow-wrap: anywhere; }
   .settings .repo-table td { display: block; }
-  .settings .repo-table td:first-child { grid-column: 1 / -1; }
+  .settings .repo-table td:is(:first-child, [colspan]) { grid-column: 1 / -1; }
   .settings .repo-table td:nth-child(n + 2) { font-size: var(--text-small); color: var(--muted-foreground); }
   .settings .repo-table td:nth-child(n + 2)[data-label]::before { content: attr(data-label) ": "; }
   .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 8px; font-size: var(--text-small); align-items: baseline; }
@@ -2259,13 +2291,13 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-configure-link:focus-visible, .routine-github-prompt-link:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
-.routine-editor { display: grid; gap: 16px; margin-bottom: 24px; }
+.routine-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 24px; }
 .routine-editor-section {
-  display: grid; gap: 10px; margin: 0; padding: var(--space-4) 0;
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: var(--space-4) 0;
   border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent;
 }
 .routine-editor-section:first-of-type { border-top: 0; padding-top: 0; }
-.routine-editor-section legend { font-family: var(--font-display); font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; padding: 0; margin-bottom: 4px; }
+.routine-editor-section legend { max-width: 100%; overflow-wrap: anywhere; font-family: var(--font-display); font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; padding: 0; margin-bottom: 4px; }
 .routine-editor .editor-field :is(input, select) {
   min-height: var(--hit); padding: 6px 10px; background: var(--card); color: var(--foreground);
 }
