@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [v0.66.0-rc.4](#v0660-rc4)
 - [v0.66.0-rc.3](#v0660-rc3)
 - [v0.66.0-rc.2](#v0660-rc2)
   - [Before you upgrade](#before-you-upgrade)
@@ -114,6 +115,22 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## v0.66.0-rc.4 {#v0660-rc4}
+
+No database migration, no CRD change and no chart value changes. From an older release, follow
+[rc.2's steps](#before-you-upgrade) too.
+
+- **Upgrade the broker first, then the factory.** A task's facts now name who merged its pull request, and an older broker
+  refuses facts that do.
+- **The web UI is reorganised.** The Evidence page is part of Policies, and its old address redirects there. A repository's
+  policies have three tabs: Policies, Decisions and Edit. An ended room opens on its outcome, the log one press away.
+- **Some acts ask first.** Confirming a coordination plan, deciding a policy exception, stopping a lesson from a room and
+  starting a recommended skill each say what will happen before they do it.
+- **After linking a chat or GitHub account, the page redirects.** A script that posts to `/link/github/confirm` or to an
+  unlink route now gets a `303` to the page, not a `200`.
+- **`capabilityServer.enabled: true` fills in what it can.** The chart now sets the listener, TLS, CA, client certificate and
+  preview key paths from its own values, and a path you wrote in the config stays as it is.
 
 ## v0.66.0-rc.3 {#v0660-rc3}
 
