@@ -181,7 +181,7 @@ func (r Revert) targets(repo string) []int {
 func numbered(ls []Label, prefix string) []int {
 	var out []int
 	for _, l := range ls {
-		if n, err := strconv.Atoi(strings.TrimPrefix(l.Name, prefix)); strings.HasPrefix(l.Name, prefix) && err == nil {
+		if n, err := strconv.Atoi(strings.TrimPrefix(strings.ToLower(l.Name), prefix)); strings.HasPrefix(strings.ToLower(l.Name), prefix) && err == nil {
 			out = append(out, n)
 		}
 	}
@@ -189,7 +189,7 @@ func numbered(ls []Label, prefix string) []int {
 }
 
 func (r Revert) drill() bool {
-	return slices.ContainsFunc(r.Labels, func(l Label) bool { return l.Name == labelDrill })
+	return slices.ContainsFunc(r.Labels, func(l Label) bool { return strings.EqualFold(l.Name, labelDrill) })
 }
 
 // Reverted are the pull requests of repo a merged revert took back, drills aside, and when: the

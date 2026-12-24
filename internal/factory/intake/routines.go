@@ -1274,15 +1274,15 @@ func (s *Scheduler) syncProposedIssuesBreaker(ctx context.Context, rc *config.Re
 	now := s.Now().UTC()
 	var candidates []proposalCandidate
 	for _, iss := range issues {
-		if !slices.Contains(iss.Labels, "factory/proposed") || !strings.EqualFold(iss.State, "CLOSED") {
+		if !config.HasLabel(iss.Labels, "factory/proposed") || !strings.EqualFold(iss.State, "CLOSED") {
 			continue
 		}
 		tk := taskByIssue[iss.Number]
 		outcome := upkeep.OutcomeProposalRejected
 		switch {
-		case (tk != nil && tk.Status.Published != nil) || slices.Contains(iss.Labels, LabelPublish) || strings.EqualFold(iss.StateReason, "completed"):
+		case (tk != nil && tk.Status.Published != nil) || config.HasLabel(iss.Labels, LabelPublish) || strings.EqualFold(iss.StateReason, "completed"):
 			outcome = upkeep.OutcomeProposalAccepted
-		case slices.Contains(iss.Labels, "factory/stale"):
+		case config.HasLabel(iss.Labels, "factory/stale"):
 			outcome = upkeep.OutcomeStale
 		}
 		var promptSHA string

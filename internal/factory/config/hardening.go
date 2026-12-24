@@ -468,6 +468,44 @@ func (c *Config) validateModeEnforce(bad func(string, ...any)) {
 	}
 }
 
+// reservedLabels are the labels an agent must not choose beside the factory's own: those that start a
+// task, set its outcome or name a class.
+func (c *Config) reservedLabels() map[string]bool {
+	out := map[string]bool{OutcomePlanFirst: true, OutcomeReport: true}
+	for _, r := range c.Repos() {
+		out[r.TriggerLabel] = true
+		for cl := range r.Classes {
+			out[cl] = true
+		}
+		for _, cl := range r.Bound {
+			out[cl] = true
+		}
+	}
+	return out
+}
+
+// dropReservedLabels takes out of the label allowlist, with a warning, what validateHardening would refuse
+// but for its case: GitHub compares labels without it. Refusing it too would stop a factory that started.
+func (c *Config) dropReservedLabels() {
+	reserved := c.reservedLabels()
+	c.Hardening.LabelAllowlist = slices.DeleteFunc(c.Hardening.LabelAllowlist, func(l string) bool {
+		low := strings.ToLower(l)
+		if strings.HasPrefix(l, factoryPrefix) || reserved[l] {
+			return false // refused as written
+		}
+		for r := range reserved {
+			if strings.EqualFold(r, l) {
+				low = factoryPrefix
+			}
+		}
+		if !strings.HasPrefix(low, factoryPrefix) {
+			return false
+		}
+		c.Warnings = append(c.Warnings, fmt.Sprintf("hardening.labelAllowlist: %q is left out: it is a factory/ label, a trigger label, an outcome label or a class in another case", l))
+		return true
+	})
+}
+
 func (c *Config) validateHardening(bad func(string, ...any)) {
 	h := c.Hardening
 	if _, err := hardening.ParseMode(string(h.Mode)); err != nil {
@@ -491,19 +529,9 @@ func (c *Config) validateHardening(bad func(string, ...any)) {
 	}
 	h.AgentGuard.validate(bad)
 	repos := c.Repos()
-	reserved := map[string]bool{
-		OutcomePlanFirst: true,
-		OutcomeReport:    true,
-	}
+	reserved := c.reservedLabels()
 	maintainers := []string{}
 	for _, r := range repos {
-		reserved[r.TriggerLabel] = true
-		for cl := range r.Classes {
-			reserved[cl] = true
-		}
-		for _, cl := range r.Bound {
-			reserved[cl] = true
-		}
 		maintainers = append(maintainers, r.Maintainers...)
 	}
 	for _, l := range h.LabelAllowlist {

@@ -4,6 +4,7 @@ package narrate
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
@@ -78,6 +79,17 @@ func TestAHandOffPostedUnderTheOldKeyIsNotPostedAgain(t *testing.T) {
 		}
 		if len(got) != 1 || !slices.Equal(heads, tc.want) {
 			t.Errorf("head %s: %d comments, records of %v", tc.head[:4], len(got), heads)
+		}
+	}
+}
+
+// Only the factory's own pull requests are closed for age (remind): an adopted one is its author's.
+func TestAnAdoptedHandOffPromisesNoClose(t *testing.T) {
+	for source, closes := range map[string]bool{"adopt": false, "issue": true} {
+		for how, e := range map[string]Event{"by hand": WaitingForHuman(handOffTask(source, headOne), "proof_red"), "by approval": WaitingForApproval(handOffTask(source, headOne), "auto_merge_cap")} {
+			if got := strings.Contains(e.Body, "closes after 14 days"); got != closes {
+				t.Errorf("%s, %s: %q", source, how, e.Body)
+			}
 		}
 	}
 }

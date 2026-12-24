@@ -58,7 +58,7 @@ func (p *IssuePoller) orphans(ctx context.Context, cfg *config.Config) error {
 			errs = append(errs, fmt.Errorf("get task %s: %w", m[1], err))
 			continue
 		}
-		if !slices.Contains(pr.Labels, LabelOrphaned) {
+		if !config.HasLabel(pr.Labels, LabelOrphaned) {
 			if err := p.Forge.AddLabels(ctx, pr.Number, LabelOrphaned); err != nil {
 				errs = append(errs, fmt.Errorf("label #%d: %w", pr.Number, err))
 				continue // the narration waits for the label it announces
@@ -73,5 +73,5 @@ func (p *IssuePoller) orphans(ctx context.Context, cfg *config.Config) error {
 
 // classLabel: the pull request carries the predicted class the factory stamped on it.
 func classLabel(labels []string) bool {
-	return slices.ContainsFunc(labels, func(l string) bool { return strings.HasPrefix(l, "factory/class:") })
+	return slices.ContainsFunc(labels, func(l string) bool { return strings.HasPrefix(strings.ToLower(l), "factory/class:") })
 }

@@ -43,7 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
-- [On `main`, after v0.66.0-rc.2](#unreleased)
+- [v0.66.0-rc.3](#v0660-rc3)
 - [v0.66.0-rc.2](#v0660-rc2)
   - [Before you upgrade](#before-you-upgrade)
 - [v0.66.0-rc.1](#v0660-rc1)
@@ -115,12 +115,23 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## On `main`, after v0.66.0-rc.2 {#unreleased}
+## v0.66.0-rc.3 {#v0660-rc3}
 
-Not in a tagged release yet. No database migration and no chart value changes.
+No database migration and no chart value changes. From an older release, follow [rc.2's steps](#before-you-upgrade) too.
 
 - **`scripts/shadow-merge-tally.sh` is gone.** Run `maku policy explain owner/name <policy>` instead: with `--output json` it prints [every count]({{< relref "/docs/concepts/factory.md#calibration" >}}).
   A merge that a bot such as Renovate made itself, with no approval, no longer counts as a person agreeing with the policy.
+- **`maku policy drill` asks for a listed maintainer**, one of the repository's `maintainers` who can write to it, as
+  `maku policy wrong` does. The MCP client and pages of another site can no longer start a drill.
+- **The merge guardrails now reach the policies written in the factory's config file.** Their paths and checks are added, and
+  a cap over the guardrail is lowered, with a warning in the factory's log. By default a policy merges 10 files and 300
+  lines at most, and nothing under `.github/`. Such a policy's `monitor.flux` takes `merge.fluxSource` when it names no source.
+  A pull request that changes a protected path of any such policy, even one that is off, now waits for a person, and an
+  approval you saved for one of these policies must be given again, since the policy changed.
+- **`merge.awaitingCIFor: 0s` no longer means no bound.** It is the default, 24 hours, with a warning in the factory's log.
+- **An open audit survives a change of `merge.mergerLogin`**: its pull request still waits for a maintainer while the audit
+  label is on. The new merger does not count the answer, so answer the open audits first all the same.
+- **The factory's labels are read whatever their case**, such as `Factory/Skip`.
 
 ## v0.66.0-rc.2 {#v0660-rc2}
 

@@ -77,6 +77,9 @@ func TestDrillRefusalNamesAndLogsItsCause(t *testing.T) {
 		{errors.New("open the revert of #505: Resource not accessible by integration"), http.StatusBadGateway, "drill_revert_failed"},
 	} {
 		s := policiesServer(true)
+		s.Cfg.Current().Repositories[0].Maintainers = []string{"Smana"}
+		s.Logins = coordLogins{"291": "Smana"}
+		s.Writers = func(context.Context, string, string) (bool, error) { return true, nil }
 		s.Editor.(*fakeEditor).drillErr = tc.err
 		var logs bytes.Buffer
 		s.Log = slog.New(slog.NewTextHandler(&logs, nil))
@@ -273,5 +276,34 @@ func TestAWrongCallOverAnUnreadWriteCheckIsUnverified(t *testing.T) {
 	s.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "access_unverified") || s.Editor.(*fakeEditor).wrongs != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// A drill opens a pull request as the merger, so only a listed maintainer who can write asks for one.
+func TestADrillIsAListedMaintainers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		maintainers []string
+		err         error
+		code        int
+		says        string
+	}{
+		"listed":            {[]string{"Smana"}, nil, http.StatusOK, `"pullRequest":41`},
+		"write, not listed": {[]string{"other"}, nil, http.StatusForbidden, "not_a_maintainer"},
+		"the check failed":  {[]string{"Smana"}, errors.New("github is down"), http.StatusServiceUnavailable, "access_unverified"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := policiesServer(true)
+			s.Cfg.Current().Repositories[0].Maintainers = tc.maintainers
+			s.Logins = coordLogins{"291": "Smana"}
+			s.Writers = func(context.Context, string, string) (bool, error) { return true, tc.err }
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/policy/drill",
+				strings.NewReader(`{"repository":"`+coordPrimary+`","pullRequest":41}`))
+			req.Header.Set("Authorization", "Bearer human")
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, req)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.says) {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
 	}
 }

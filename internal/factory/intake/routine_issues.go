@@ -38,7 +38,7 @@ func gapCandidates(issues []forge.Issue, author, prefix string, skip map[string]
 		if iss.State != "" && !strings.EqualFold(iss.State, "OPEN") {
 			continue
 		}
-		if slices.Contains(iss.Labels, LabelSkip) || (author != "" && !forge.SameLogin(iss.Author, author)) {
+		if config.HasLabel(iss.Labels, LabelSkip) || (author != "" && !forge.SameLogin(iss.Author, author)) {
 			continue
 		}
 		res, ok := upkeep.GapResource(iss.Title, prefix)

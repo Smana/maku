@@ -34,8 +34,10 @@ func (r *rec) PolicyDemoted(_ context.Context, _, class string, demoted bool) {
 
 func watchRig() (*Watch, *rec) {
 	c := central()
+	links := config.Class{Live: true}
+	config.ApplyGuardrails(&links, c.MergeGuardrails.WithDefaults()) // as config.Parse leaves it
 	c.Repositories = []config.Repository{{Name: "o/r", Merge: config.Merge{PolicyBot: new(true)}, Classes: map[string]config.Class{
-		"docs-links": {Live: true}, "revert": {Live: true},
+		"docs-links": links, "revert": {Live: true},
 	}}}
 	r := &rec{}
 	return &Watch{Cfg: c, Metrics: r}, r

@@ -209,7 +209,7 @@ func candidates(rc *config.Repository, p forge.PRSummary) map[string]string {
 		if p.CrossRepository || p.BaseRef != adoptBase { // a fork's names are its own; the diff is read against main
 			continue
 		}
-		if cl.RequiredLabel != "" && !slices.Contains(p.Labels, cl.RequiredLabel) { // never diffed nor judged: a label added later is seen at the same head
+		if cl.RequiredLabel != "" && !config.HasLabel(p.Labels, cl.RequiredLabel) { // never diffed nor judged: a label added later is seen at the same head
 			continue
 		}
 		if !slices.ContainsFunc(ad.Logins, func(l string) bool { return forge.SameLogin(p.Author, l) }) || !branchAdopted(ad, p.HeadRef) {

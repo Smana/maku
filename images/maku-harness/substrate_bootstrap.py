@@ -506,6 +506,20 @@ class ControlServer:
                 else:
                     self._send_json(404, {"error": "not_found"})
 
+            def _discard(self, length: int) -> None:
+                """Read a refused body, up to a bound: closing on unread bytes resets the connection,
+                and the sender then sees a broken pipe instead of the answer."""
+                left = min(length, 4 * MAX_START_BODY_BYTES)
+                deadline = time.monotonic() + REQUEST_TIMEOUT_S
+                try:
+                    while left > 0 and time.monotonic() < deadline:
+                        got = self.rfile.read1(min(left, 65536))
+                        if not got:
+                            return
+                        left -= len(got)
+                except OSError:
+                    return
+
             def do_POST(self) -> None:  # noqa: N802
                 if self.path == "/maku/start":
                     try:
@@ -514,6 +528,7 @@ class ControlServer:
                         self._send_json(400, {"error": "invalid content-length"})
                         return
                     if length < 0 or length > MAX_START_BODY_BYTES:
+                        self._discard(length)
                         self._send_json(413, {"error": "body_too_large"})
                         return
                     raw = self.rfile.read(length) if length > 0 else b""

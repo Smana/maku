@@ -74,7 +74,7 @@ func ResolveBindings(f *File, rc *config.Repository, c *config.Config) (map[stri
 	if rc != nil {
 		merge = rc.Merge
 	}
-	ctx := policyContext(c, rc)
+	ctx := policyContext(c)
 	if merge.MaxPerDay == 0 {
 		merge.MaxPerDay = ctx.Guardrails.MaxPerDay
 	}
@@ -142,19 +142,14 @@ func resolvedOf(cl config.Class) Resolved {
 // binding's mode is live, and "" when it would not: a promotion asks before it proposes the change.
 func LiveRefusal(c *config.Config, rc *config.Repository, name string, cl config.Class) string {
 	cl.Live, cl.Shadow = true, false
-	if _, refusal := config.Recheck(name, cl, policyContext(c, rc), rc.Merge); refusal != nil {
+	if _, refusal := config.Recheck(name, cl, policyContext(c), rc.Merge); refusal != nil {
 		return refusal.Message
 	}
 	return ""
 }
 
 // policyContext is what resolving a binding reads from the factory (B14). A file is held to the
-// guardrails its repository's central classes are: with their defaults (MR7) when they come from
-// Repository bindings, as written when the config file declares them, so the two compare alike.
-func policyContext(c *config.Config, rc *config.Repository) config.PolicyContext {
-	g := c.MergeGuardrails
-	if rc != nil && (rc.Bound != nil || rc.ClassAuthority == config.ClassAuthorityRepository || len(rc.Classes) == 0) {
-		g = g.WithDefaults()
-	}
-	return config.PolicyContext{HarnessProfiles: c.HarnessProfiles, Guardrails: g, Templates: c.Templates, Loops: c.Loops}
+// guardrails every central class is, a bound one or the config file's: with their defaults (MR7).
+func policyContext(c *config.Config) config.PolicyContext {
+	return config.PolicyContext{HarnessProfiles: c.HarnessProfiles, Guardrails: c.MergeGuardrails.WithDefaults(), Templates: c.Templates, Loops: c.Loops}
 }

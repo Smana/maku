@@ -535,8 +535,7 @@ func compareSchedulesAndRoutines(repoName, defaultDataClass string, rb, ra confi
 }
 
 // underDefaults is cl as the default guardrails leave it (MR7): every bound class carries them,
-// so a class the config file declares is compared as its binding will serve it. A cap over a
-// default stays as written, and so differs from the binding, which is refused GuardrailMismatch.
+// so a class the config file declares is compared as its binding will serve it, a cap over a default lowered.
 func underDefaults(_ string, cl config.Class) config.Class {
 	out := *cl.DeepCopy()
 	if config.ApplyGuardrails(&out, config.MergeGuardrails{}.WithDefaults()) != "" {

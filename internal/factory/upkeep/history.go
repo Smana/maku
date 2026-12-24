@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/sanitize"
 )
@@ -389,7 +390,7 @@ func classifyTaskPR(t *v1alpha1.Task, pr forge.PR, hasPR bool, endedAt time.Time
 		return HistoryOutcomeReverted, date, time.Time{}, true
 	case v1alpha1.PhaseClosed:
 		closeAt = cmpTime(pr.ClosedAt, endedAt)
-		if t.Status.Reason == "stale" || (hasPR && slices.Contains(pr.Labels, "factory/stale")) {
+		if t.Status.Reason == "stale" || (hasPR && config.HasLabel(pr.Labels, "factory/stale")) {
 			return HistoryOutcomeStale, closeAt, closeAt, true
 		}
 		return HistoryOutcomeClosedUnmerged, closeAt, closeAt, true
@@ -405,7 +406,7 @@ func classifyTaskPR(t *v1alpha1.Task, pr forge.PR, hasPR bool, endedAt time.Time
 			return HistoryOutcomeMerged, cmpTime(pr.MergedAt, endedAt), time.Time{}, true
 		case "CLOSED":
 			closeAt = cmpTime(pr.ClosedAt, endedAt)
-			if slices.Contains(pr.Labels, "factory/stale") {
+			if config.HasLabel(pr.Labels, "factory/stale") {
 				return HistoryOutcomeStale, closeAt, closeAt, true
 			}
 			return HistoryOutcomeClosedUnmerged, closeAt, closeAt, true
@@ -418,14 +419,14 @@ func classifyTaskPR(t *v1alpha1.Task, pr forge.PR, hasPR bool, endedAt time.Time
 }
 
 func classifyProposeIssue(t *v1alpha1.Task, iss forge.Issue, endedAt time.Time) (outcome string, date, closeAt time.Time, ok bool) {
-	if t.Status.Published != nil || slices.Contains(iss.Labels, "factory/publish") || strings.EqualFold(iss.StateReason, "completed") {
+	if t.Status.Published != nil || config.HasLabel(iss.Labels, "factory/publish") || strings.EqualFold(iss.StateReason, "completed") {
 		date = cmpTime(iss.ClosedAt, iss.LastEditedAt, endedAt, iss.CreatedAt)
 		return HistoryOutcomeMerged, date, time.Time{}, true
 	}
 	if strings.EqualFold(iss.State, "CLOSED") {
 		date = cmpTime(iss.ClosedAt, iss.LastEditedAt, endedAt, iss.CreatedAt)
 		closeAt = cmpTime(iss.ClosedAt, iss.LastEditedAt)
-		if slices.Contains(iss.Labels, "factory/stale") {
+		if config.HasLabel(iss.Labels, "factory/stale") {
 			return HistoryOutcomeStale, date, closeAt, true
 		}
 		return HistoryOutcomeClosedUnmerged, date, closeAt, true
@@ -457,7 +458,7 @@ func classifyColdStartPR(ctx context.Context, src HistorySource, pr forge.PR, lp
 		if date.IsZero() {
 			date = latestPRTimestamp(pr)
 		}
-		if slices.Contains(pr.Labels, "factory/stale") || slices.Contains(lpLabels, "factory/stale") {
+		if config.HasLabel(pr.Labels, "factory/stale") || config.HasLabel(lpLabels, "factory/stale") {
 			return HistoryOutcomeStale, date, closeAt, true
 		}
 		return HistoryOutcomeClosedUnmerged, date, closeAt, true
@@ -475,7 +476,7 @@ func isRevertedPR(ctx context.Context, m HistoryMerger, prNum int) bool {
 		return false
 	}
 	for _, r := range revs {
-		if !slices.Contains(r.Labels, "factory/drill") {
+		if !config.HasLabel(r.Labels, "factory/drill") {
 			return true
 		}
 	}

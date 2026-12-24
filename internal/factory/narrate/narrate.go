@@ -699,9 +699,10 @@ func AuditMoved(t *v1alpha1.Task, head string) Event {
 // whoever approves it.
 const mergeItYourself = "Merge it yourself: an approval does not merge this commit."
 
-// parked is how long a pull request handed off for reason stays open without a maintainer.
-func parked(reason string) string {
-	if reason == "audit_pending" {
+// parked is how long t's pull request, handed off for reason, stays open without a maintainer. Maku closes
+// only its own for age: an adopted one is its author's.
+func parked(t *v1alpha1.Task, reason string) string {
+	if reason == "audit_pending" || t.Spec.Source.Kind == "adopt" {
 		return " It stays open meanwhile: Maku never closes it."
 	}
 	return " Without maintainer activity, it stays parked and closes after 14 days, unless Maku asked you about it."
@@ -913,7 +914,7 @@ func WaitingForHuman(t *v1alpha1.Task, reason string, policyBot ...bool) Event {
 func waitingForHuman(t *v1alpha1.Task, reason, how string, policyBot ...bool) Event {
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, Reason(reason, policyBot...))
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		body += "\n\nTo merge: " + how + "." + parked(reason)
+		body += "\n\nTo merge: " + how + "." + parked(t, reason)
 		if reason == "proof_red" || reason == "proof_unreadable" { // the two a new head brings back
 			body += " Maku decides again on a new commit, such as a Renovate rebase (3 times at most); re-running the job on this commit is not enough."
 		}
@@ -964,7 +965,7 @@ func WaitingForApproval(t *v1alpha1.Task, reason string) Event {
 	}
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, why)
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		body += "\n\nTo merge: approve this pull request (a GitHub review by a maintainer). The merger merges the approved head within a minute, or says why not." + parked(reason)
+		body += "\n\nTo merge: approve this pull request (a GitHub review by a maintainer). The merger merges the approved head within a minute, or says why not." + parked(t, reason)
 	}
 	return Event{Key: "human-" + reason + "-" + fmt.Sprint(len(t.Status.Runs)), Class: ClassNeedsYou, Body: body}
 }

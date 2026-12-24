@@ -1004,7 +1004,7 @@ func adoptEvidence(in ArmInputs, cl config.Class) string {
 	}
 	if l := cl.RequiredLabel; l != "" {
 		switch {
-		case !slices.Contains(in.PR.Labels, l):
+		case !config.HasLabel(in.PR.Labels, l):
 			return "label_missing"
 		case !slices.ContainsFunc(logins, func(a string) bool { return in.Adoption.LabelledBy != "" && forge.SameLogin(in.Adoption.LabelledBy, a) }):
 			return "label_not_adopted" // RK3: machine evidence; a maintainer who judges it merges it

@@ -18,6 +18,12 @@ func conformanceCfg() *config.Config {
 	c.Factory = "aws-0"
 	c.HarnessProfiles = map[string]config.HarnessProfile{"plain": {}}
 	c.Repositories[0].Classes["docs-links"], c.Repositories[0].Classes["revert"] = config.Class{}, config.Class{} // unarmed (OD-8)
+	for name, cl := range c.Repositories[0].Classes {                                                             // as Parse leaves the config file's classes
+		if name != "revert" {
+			config.ApplyGuardrails(&cl, c.MergeGuardrails.WithDefaults())
+			c.Repositories[0].Classes[name] = cl
+		}
+	}
 	return c
 }
 

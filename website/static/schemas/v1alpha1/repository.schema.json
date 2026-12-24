@@ -116,7 +116,7 @@
               "type": "boolean"
             },
             "awaitingCIFor": {
-              "description": "AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,\na human is told which checks never reported. Omitted, Parse sets 24h (D2); 0s is no bound.\nRead it through AwaitingCIBound.",
+              "description": "AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,\na human is told which checks never reported. Omitted or 0s, Parse sets 24h (D2).\nRead it through AwaitingCIBound.",
               "maxLength": 32,
               "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
               "type": "string"
@@ -1072,7 +1072,7 @@
               "type": "boolean"
             },
             "awaitingCIFor": {
-              "description": "AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,\na human is told which checks never reported. Omitted, Parse sets 24h (D2); 0s is no bound.\nRead it through AwaitingCIBound.",
+              "description": "AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,\na human is told which checks never reported. Omitted or 0s, Parse sets 24h (D2).\nRead it through AwaitingCIBound.",
               "maxLength": 32,
               "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
               "type": "string"

@@ -36,6 +36,30 @@ func (s *Server) policyMaintainer(w http.ResponseWriter, r *http.Request, p auth
 	return repo
 }
 
+// listedMaintainer is policyMaintainer for what the merger writes at once on the caller's word: a label
+// that counts as its own, a revert it opens. Only a login in the repository's maintainers list that can
+// write to it may ask.
+func (s *Server) listedMaintainer(w http.ResponseWriter, r *http.Request, p authn.Principal, repository string) string {
+	repo := s.policyMaintainer(w, r, p, repository)
+	if repo == "" {
+		return ""
+	}
+	rc := s.Cfg.Current().RepositoryFor(repo)
+	if rc == nil {
+		refuse(w, http.StatusForbidden, "not_a_maintainer")
+		return ""
+	}
+	switch can, err := s.callerWrites(r.Context(), p, rc); {
+	case err != nil:
+		refuse(w, http.StatusServiceUnavailable, "access_unverified")
+		return ""
+	case !can:
+		refuse(w, http.StatusForbidden, "not_a_maintainer")
+		return ""
+	}
+	return repo
+}
+
 func decodePromotion(w http.ResponseWriter, r *http.Request, in any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
@@ -107,7 +131,7 @@ func (s *Server) policyDrill(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "pr_required")
 		return
 	}
-	repo := s.policyMaintainer(w, r, p, in.Repository)
+	repo := s.listedMaintainer(w, r, p, in.Repository)
 	if repo == "" {
 		return
 	}
@@ -145,22 +169,8 @@ func (s *Server) policyWrong(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, refusal)
 		return
 	}
-	repo := s.policyMaintainer(w, r, p, in.Repository)
+	repo := s.listedMaintainer(w, r, p, in.Repository)
 	if repo == "" {
-		return
-	}
-	// The merger puts the label, so the call counts whoever asked: only who may label it may ask.
-	rc := s.Cfg.Current().RepositoryFor(repo)
-	if rc == nil {
-		refuse(w, http.StatusForbidden, "not_a_maintainer")
-		return
-	}
-	switch can, err := s.callerWrites(r.Context(), p, rc); {
-	case err != nil:
-		refuse(w, http.StatusServiceUnavailable, "access_unverified")
-		return
-	case !can:
-		refuse(w, http.StatusForbidden, "not_a_maintainer")
 		return
 	}
 	out, err := s.Editor.Wrong(r.Context(), repo, in.PullRequest, in.Reason)

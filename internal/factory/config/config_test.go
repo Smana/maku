@@ -207,14 +207,14 @@ func TestLoadReadsTheFile(t *testing.T) {
 	}
 }
 
-// D2: awaitingCIFor left out bounds the wait at a day; written 0s keeps no bound; written, it is read.
+// D2: awaitingCIFor left out, or written 0s, bounds the wait at a day; written, it is read.
 func TestAwaitingCIForDefaultsToADay(t *testing.T) {
 	for name, c := range map[string]struct {
 		raw  string
 		want time.Duration
 	}{
 		"omitted": {good, 24 * time.Hour},
-		"zero":    {strings.Replace(good, "revertWindow: 168h", "revertWindow: 168h\n      awaitingCIFor: 0s", 1), 0},
+		"zero":    {strings.Replace(good, "revertWindow: 168h", "revertWindow: 168h\n      awaitingCIFor: 0s", 1), 24 * time.Hour},
 		"set":     {strings.Replace(good, "revertWindow: 168h", "revertWindow: 168h\n      awaitingCIFor: 6h", 1), 6 * time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -441,7 +441,7 @@ func TestBadConfigsFail(t *testing.T) {
 		"revert window not positive": {"revertWindow: 168h", "revertWindow: 0s", "merge.revertWindow must be positive"},
 		"follow-ups over the window": {"breaker: {window: 10, maxReverts: 1}", "breaker: {window: 10, maxReverts: 1, maxFollowUps: 11}", "merge.breaker needs 0 ≤ maxFollowUps ≤ window (MC8)"},
 		"follow-ups negative":        {"breaker: {window: 10, maxReverts: 1}", "breaker: {window: 10, maxReverts: 1, maxFollowUps: -1}", "merge.breaker needs 0 ≤ maxFollowUps ≤ window (MC8)"},
-		"await ci bound negative":    {"revertWindow: 168h", "revertWindow: 168h\n      awaitingCIFor: -1m", "merge.awaitingCIFor must be 0 (no bound) or positive"},
+		"await ci bound negative":    {"revertWindow: 168h", "revertWindow: 168h\n      awaitingCIFor: -1m", "merge.awaitingCIFor must be 0 (the default) or positive"},
 		// R41 (review G5): the breaker's window must be able to trip: 1 ≤ maxReverts ≤ window.
 		"breaker never trips":       {"maxReverts: 1}", "maxReverts: 0}", "merge.breaker needs 1 ≤ maxReverts ≤ window"},
 		"breaker window 0":          {"breaker: {window: 10", "breaker: {window: 0", "merge.breaker needs 1 ≤ maxReverts ≤ window"},

@@ -385,7 +385,7 @@ func (w *Watch) evaluate(cfg *config.Config, rc *config.Repository, hash string,
 		if !modeOK {
 			continue
 		}
-		if cl, again := config.Recheck(b.Name, limited, policyContext(cfg, rc), rc.Merge); again == nil {
+		if cl, again := config.Recheck(b.Name, limited, policyContext(cfg), rc.Merge); again == nil {
 			r := resolvedOf(cl)
 			r.PolicyGeneration = prior.PolicyGeneration
 			s.Classes[b.Name] = r

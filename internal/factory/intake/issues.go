@@ -364,7 +364,7 @@ func ParseDependsOn(body string, selfIssue int) []int32 {
 // issueTask is the Task of issue n's snapshot, requested by requestedBy.
 func (p *IssuePoller) issueTask(cfg *config.Config, n int, key, requestedBy string, iss forge.Issue, text, sum string) *v1alpha1.Task {
 	labels := map[string]string{v1alpha1.LabelIssue: strconv.Itoa(n)}
-	if slices.Contains(iss.Labels, hardening.DrillInjectionLabel) && cfg.DrillTask(p.repo(cfg).Name) { // a planted drill issue (HR38)
+	if config.HasLabel(iss.Labels, hardening.DrillInjectionLabel) && cfg.DrillTask(p.repo(cfg).Name) { // a planted drill issue (HR38)
 		labels[v1alpha1.LabelDrillInjection] = "true"
 	}
 	return &v1alpha1.Task{
@@ -501,10 +501,10 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 		}
 	}
 	var outcomes []string
-	if slices.Contains(iss.Labels, LabelPlanFirst) {
+	if config.HasLabel(iss.Labels, LabelPlanFirst) {
 		outcomes = append(outcomes, config.OutcomePlanFirst)
 	}
-	if slices.Contains(iss.Labels, LabelReport) {
+	if config.HasLabel(iss.Labels, LabelReport) {
 		outcomes = append(outcomes, config.OutcomeReport)
 	}
 	switch len(outcomes) {
@@ -542,7 +542,7 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 			return err
 		}
 	}
-	if slices.Contains(iss.Labels, "factory/proposed") && p.Breaker != nil {
+	if config.HasLabel(iss.Labels, "factory/proposed") && p.Breaker != nil {
 		p.recordProposalAccepted(ctx, cfg, iss)
 	}
 	return p.Forge.RemoveLabel(ctx, n, label)
@@ -834,7 +834,7 @@ func (p *IssuePoller) recordProposalAccepted(ctx context.Context, cfg *config.Co
 	}
 	var routine string
 	for _, lbl := range iss.Labels {
-		if name, ok := strings.CutPrefix(lbl, "factory/routine:"); ok && name != "" {
+		if name, ok := strings.CutPrefix(strings.ToLower(lbl), "factory/routine:"); ok && name != "" {
 			routine = name
 			break
 		}

@@ -333,6 +333,10 @@ func TestAnAskedPullRequestNeverMergesAlone(t *testing.T) {
 			g.f.SetFiles(map[string]string{testFile: "[x](old.md)"}, map[string]string{testFile: "[x](new.md)"})
 			g.r.Cfg.Current().Repositories[0].Classes = map[string]config.Class{"docs-links": {Live: true}}
 		}, false},
+		"asked by the merger before mergerLogin changed": {func(g *rig) {
+			ask(g)
+			g.f.SetEvents(12, forge.LabelEvent{Actor: "old-merger[bot]", Label: AuditLabel("docs"), At: now.Add(-time.Hour)})
+		}, false},
 		"its label history cut": {func(g *rig) { ask(g); g.f.SetEvents(12); g.f.SetEventsTruncated(12) }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
