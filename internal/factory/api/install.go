@@ -29,6 +29,8 @@ type installResponse struct {
 	Hardening       string   `json:"hardening,omitempty"`
 	RoutinesUIWrite *bool    `json:"routinesUIWrite,omitempty"`
 	Demo            bool     `json:"demo,omitempty"`
+	// ProjectsLabel is the GitHub label that makes an issue a project; empty while projects are off.
+	ProjectsLabel string `json:"projectsLabel,omitempty"`
 }
 
 // install is GET /v1/install for any signed-in human: the factory's banner codes and bounded
@@ -55,6 +57,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 			uiWrite := cfg.Routines.UIWrite
 			resp.RoutinesUIWrite = &uiWrite
 			resp.Demo = cfg.Demo
+			resp.ProjectsLabel = cfg.Projects.Label
 		}
 	}
 	reply(w, http.StatusOK, resp)

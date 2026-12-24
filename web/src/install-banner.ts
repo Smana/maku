@@ -32,6 +32,7 @@ export interface InstallFactoryEnv {
   hardening?: string;
   routinesUIWrite?: boolean;
   demo?: boolean;
+  projectsLabel?: string; // the GitHub label that makes an issue a project; absent from an older factory
 }
 
 export interface InstallInfo {

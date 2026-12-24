@@ -74,6 +74,7 @@ type factoryEnvironment struct {
 	Hardening       string `json:"hardening,omitempty"`
 	RoutinesUIWrite *bool  `json:"routinesUIWrite,omitempty"`
 	Demo            bool   `json:"demo,omitempty"`
+	ProjectsLabel   string `json:"projectsLabel,omitempty"`
 }
 
 // factoryInstallInfo is the factory's install state, at most installTTL old, read with token when stale.
@@ -145,6 +146,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 				Hardening:       info.Hardening,
 				RoutinesUIWrite: info.RoutinesUIWrite,
 				Demo:            info.Demo,
+				ProjectsLabel:   info.ProjectsLabel,
 			}
 		} else {
 			env.Factory = &factoryEnvironment{Reachable: false}

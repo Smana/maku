@@ -36,6 +36,7 @@ type decodedInstall struct {
 			Hardening       string `json:"hardening"`
 			RoutinesUIWrite *bool  `json:"routinesUIWrite"`
 			Demo            bool   `json:"demo"`
+			ProjectsLabel   string `json:"projectsLabel"`
 		} `json:"factory"`
 	} `json:"environment"`
 	Capabilities *struct {
@@ -185,6 +186,7 @@ func TestInstallJoinsTheFactorysCodes(t *testing.T) {
 				PolicyStage:     "manage",
 				Hardening:       "enforce",
 				RoutinesUIWrite: &uiWrite,
+				ProjectsLabel:   "maku:project",
 			},
 			wantCodes:     []string{"unsafe_allow_runc", "private_code_unacknowledged"},
 			wantReachable: true,
@@ -222,7 +224,7 @@ func TestInstallJoinsTheFactorysCodes(t *testing.T) {
 				f := got.Environment.Factory
 				if f.Version != "v0.58.0" || f.Name != "gcp-0" || f.Namespace != "agent-system" ||
 					f.DefaultHarness != "opencode" || f.PolicyStage != "manage" || f.Hardening != "enforce" ||
-					f.RoutinesUIWrite == nil || !*f.RoutinesUIWrite {
+					f.RoutinesUIWrite == nil || !*f.RoutinesUIWrite || f.ProjectsLabel != "maku:project" {
 					t.Fatalf("factory env %+v", f)
 				}
 			}
