@@ -626,7 +626,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .page-header .band-info .chip { white-space: normal; }
 .band-info:empty { display: none; }
 .band-acts, .band-stop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.band-acts { margin-left: auto; flex: none; }
+/* Where the header scrolls away, the row that holds Stop stays while a run is live (pin.ts): one line,
+   Needs you at the left and Stop at the right. A Stop being confirmed may take more lines. */
+.band-acts[data-pinned] {
+  position: fixed; top: var(--banner-h, 0px); left: 0; right: 0; z-index: 4; box-sizing: border-box; min-height: 57px;
+  padding: calc(6px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+  background: var(--brand-header); color: var(--brand-header-foreground); border-bottom: 1px solid var(--border);
+}
+.band-acts[data-pinned] > :not(.needs-pill, .band-stop, :focus) { display: none; }
+.band-acts[data-pinned] > .band-stop { margin-left: auto; }
+.band-pin { margin-left: auto; flex: none; max-width: 100%; box-sizing: border-box; }
 /* The merge mode: a mode badge in its state's border and colour (Chips), the gloss after it. */
 .page-header .chip-merge .merge-mode {
   padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill); font-weight: 500;

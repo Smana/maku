@@ -24,6 +24,7 @@ import { renderProfile } from "./profile";
 import { changesSummary, fetchSummary, focusApproval, type Summary } from "./summary";
 import { PendingActs } from "./pending";
 import { trackPinned } from "./pinned";
+import { mountPin } from "./pin";
 import { RoomState } from "./room-state";
 import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
@@ -271,6 +272,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       stopControl.refresh();
     });
   }
+  const pin = mountPin(header, strip.pinSlot, () => state.running());
   const needsPanelView = mountNeeds(needsPanel, sender, state, () => snap?.you, { rowFor: views.rowFor, reveal: () => runView.leave() }, () => snap?.fourEyes,
     // The panel's list is this room's from the route the CLI and the tools read (CD21), through the
     // page's own fetch so a test drives it as it drives the summary.
@@ -391,6 +393,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     skipToNeeds.hidden = needsPanelView.count() === 0;
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
     follow.running(state.running());
+    pin.refresh();
     const on = beat.on ? "on" : "off";
     if (roomBody.dataset.pulse !== on) roomBody.dataset.pulse = on;
   };
@@ -411,7 +414,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -670,6 +673,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      pin.dispose();
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();

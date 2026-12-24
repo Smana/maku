@@ -240,7 +240,7 @@ width, the session line and the connection the rail's column. **At rest the dock
 in the field, stays open while it holds text, a send in progress, an error or a receipt, and folds on
 Escape or on a press elsewhere once that press has landed. It is the same field in both, and a page
 that follows its tail returns to its end when the dock's height changes. On a phone the resting dock
-drops the session line: Stop stays in the Now band, and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
+drops the session line: Stop stays on screen in the band's pinned row (Now band), and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
 opens it as a drawer, Run setup and Links with it. The header is pinned from 960 px up, the
 title keeping at least 200 px beside the navigation. Under 960 px the navigation takes a row of its
@@ -479,6 +479,11 @@ change during a run or decide an intervention:
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
 At 640 px and below the title and the Now line clamp at two lines. Next and its why are never cut:
 they say what the reader has to do.
+- **Stop when the header scrolls away** (`pin.ts`): under 960 px of width or 600 px of height, while a
+  run is live and Stop is offered, the row that holds Stop stays at the top of the screen:
+  `Needs you · N` at the left, Stop at the right, one line of 57 px, nothing else. It is the band's own
+  row, never a second Stop. A Stop being confirmed may take more lines. With no run on, nothing stays.
+  `pinned.ts` counts the row in `--header-h`, so a jump and the keyboard's focus land below it.
 
 ### Rail: path, Run setup, Links
 The rail (`rail.ts`, `run-setup.ts`) is the home of the run's shape and configuration, top to

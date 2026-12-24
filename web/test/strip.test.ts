@@ -604,7 +604,7 @@ describe("the strip on a phone", () => {
   it("ends the band's facts row with Needs you and Stop, wrapping the row only on a phone", () => {
     expect(decl(desktop, ".band-facts")).toMatch(/flex-wrap:\s*nowrap/);
     expect(decl(desktop, ".band-info")).toMatch(/flex-wrap:\s*wrap;[^}]*min-width:\s*0;[^}]*flex:\s*1 1 auto/);
-    expect(decl(desktop, ".band-acts")).toMatch(/margin-left:\s*auto;\s*flex:\s*none/);
+    expect(decl(desktop, ".band-pin")).toMatch(/margin-left:\s*auto;\s*flex:\s*none/);
     expect(decl(phone, ".page-header .band-facts")).toMatch(/flex-wrap:\s*wrap/);
   });
   // The band spans the header under the nav, whatever it holds: the strip is a subgrid of the

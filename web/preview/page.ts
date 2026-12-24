@@ -15,6 +15,7 @@ import { mountFollow } from "../src/follow";
 import { mountFork } from "../src/fork";
 import type { NeedsPage } from "../src/api";
 import { pulse } from "../src/liveness";
+import { mountPin } from "../src/pin";
 import { mountNeeds } from "../src/needs";
 import { renderEvidence } from "../src/evidence";
 import { mergeMode, renderPolicy } from "../src/policy";
@@ -178,6 +179,8 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const fork = mountFork(forkPanel, sender, state);
   const stop = mountStop(strip.stopSlot, sender, state, () => snap.you);
 
+  const pin = mountPin(header, strip.pinSlot, () => state.running());
+
   let applied = 0;
   let lastEventAt: number | undefined;
   // The header and the tail, as room.ts refreshes them: the preview's socket is always live.
@@ -190,6 +193,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(main.querySelector<HTMLElement>(".view-chat")!) });
     pane.body.dataset.pulse = beat.on ? "on" : "off";
     follow.running(state.running());
+    pin.refresh();
     setup.update({ roomId: summary.room, summary, snap, driver: state.driver, dashboards: o.dashboards, running: state.running() });
     pane.sync();
   };
@@ -237,6 +241,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      pin.dispose();
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
