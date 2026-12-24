@@ -14,7 +14,7 @@ export interface RecentDecision {
   rows: DecisionRows; considered?: string; commentURL: string;
 }
 export interface Recent { repository: string; since: string; decisions: RecentDecision[] }
-export interface DecisionCounts { automatic: number; afterApproval: number; wouldMerge: number; waited: number }
+export interface DecisionCounts { automatic: number; afterApproval: number }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -106,24 +106,11 @@ export function recentDecisions(recent: Recent, now: number = Date.now(), live: 
   return table;
 }
 
-const rank = (d: RecentDecision): number => {
-  if (merged(d)) return 3;
-  if (d.outcome === "shadow" && d.reason === "shadow_would_arm") return 2;
-  return 1;
-};
-
-export function decisionCounts(recent: Recent, now: number = Date.now()): DecisionCounts {
-  const byPR = new Map<number, RecentDecision>();
-  for (const d of recent.decisions) {
-    const old = byPR.get(d.pullRequest);
-    if (!old || rank(d) > rank(old)) byPR.set(d.pullRequest, d);
-  }
-  const out: DecisionCounts = { automatic: 0, afterApproval: 0, wouldMerge: 0, waited: 0 };
-  const cutoff = now - 7 * 24 * 60 * 60 * 1000;
-  for (const d of byPR.values()) {
-    if (rank(d) === 3) approved(d) ? out.afterApproval++ : out.automatic++;
-    else if (rank(d) === 2) out.wouldMerge++;
-    else if (Date.parse(d.at) >= cutoff) out.waited++;
-  }
-  return out;
+// decisionCounts is how many pull requests Maku merged on its own, and how many after a maintainer
+// approved, each pull request once.
+export function decisionCounts(recent: Recent): DecisionCounts {
+  const alone = new Map<number, boolean>();
+  for (const d of recent.decisions) if (merged(d)) alone.set(d.pullRequest, (alone.get(d.pullRequest) ?? true) && !approved(d));
+  const automatic = [...alone.values()].filter(Boolean).length;
+  return { automatic, afterApproval: alone.size - automatic };
 }

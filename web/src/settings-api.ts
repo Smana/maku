@@ -115,7 +115,7 @@ export function trackRecord(e: Evidence): HTMLElement {
   return box;
 }
 
-// blockerActions are a class's promotion blockers as what to do; an unknown code is shown with spaces.
+// blockerActions are a class's promotion blockers as what to do; any other code is its reason in words.
 export function blockerActions(e: Evidence): string[] {
   return (e.blockers ?? []).map((k) => {
     if (k === "below_minimum") return `needs ${plural(Math.max(1, e.minimum - e.clean), "more decision you agree with", "more decisions you agree with")}`;
@@ -123,7 +123,8 @@ export function blockerActions(e: Evidence): string[] {
     if (k === "no_drill" || k === "drill_not_passed") return "run a rollback drill (factory/drill)";
     if (k === "history_unread") return `edit the text of ${(e.unread ?? []).map((n) => `#${n}`).join(", ")}: it may hide a wrong call`;
     if (k === "live_refused") return "fix what the factory would refuse live";
-    return k.replaceAll("_", " ");
+    if (k === "Unchecked") return "add a signal: nothing checks what its changes mean";
+    return reasonText(k);
   });
 }
 

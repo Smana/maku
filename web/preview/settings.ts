@@ -2,11 +2,11 @@
 
 // The offline preview: Policies, Approval memory, and System pages as main.ts routes them, fed
 // canned answers instead of the broker. `npm run preview`, then open /preview/settings.html with
-// ?path= set to one of: /system, /policies (nine repositories, enough to filter),
+// ?path= set to one of: /system, /policies (nine repositories, ?status= to filter),
 // /policies/Smana/maku (bound, repository authority: the file holds the bindings),
 // /policies/Smana/cloud-native-ref (bound, central authority, out of sync with its
 // file, every evidence state), /policies/Smana/legacy (not migrated),
-// /policies/policies/docs (a policy's page), /policies/evidence,
+// /policies/policies/docs (a policy's page),
 // /policies/approval-memory. Legacy /settings* paths redirect as in production. ?theme=dark for the dark palette, ?q= to filter a list.
 
 import { mountApprovalMemory } from "../src/approval-memory";

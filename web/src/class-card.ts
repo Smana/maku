@@ -47,8 +47,8 @@ const unproposedWords: Record<string, string> = {
 };
 
 // evidenceBar is a class's agreed decisions (the wire's clean) toward the minimum; eligible says whether it may promote
-// (an approved exception can make it so where the evidence alone does not).
-export function evidenceBar(e: Evidence, eligible = e.eligible): HTMLElement {
+// (an approved exception can make it so where the evidence alone does not). short is a table cell's.
+export function evidenceBar(e: Evidence, eligible = e.eligible, short = false): HTMLElement {
   const box = el("div", undefined, "evidence-bar");
   box.setAttribute("role", "meter");
   box.setAttribute("aria-valuemin", "0");
@@ -64,7 +64,9 @@ export function evidenceBar(e: Evidence, eligible = e.eligible): HTMLElement {
   const track = el("span", undefined, "evidence-track");
   track.append(fill);
   let countText: string;
-  if (e.clean > e.minimum) {
+  if (short) {
+    countText = e.clean > e.minimum ? `${e.clean}, ${e.minimum} needed` : `${e.clean} of ${e.minimum}`;
+  } else if (e.clean > e.minimum) {
     countText = `${e.minimum} of ${e.minimum} agreed (${e.clean} recorded)`;
   } else if (e.clean < e.minimum && e.etaWeeks && e.etaWeeks > 0) {
     countText = `${e.clean} of ${e.minimum} agreed \u00b7 about ${plural(e.etaWeeks, "week", "weeks")} at the last 28 days' pace`;

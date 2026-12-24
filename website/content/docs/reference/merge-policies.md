@@ -495,7 +495,7 @@ mergePolicies:
 The binding's `allowedFiles` is a second filter: a path must match the policy's list and the
 binding's, so a binding can only narrow (MR3). *Shadow shows:*
 `class=docs decision=shadow:shadow_would_arm files=2/5 lines=31/60`. *Promotion:* at 20 agreed
-decisions the Evidence page proposes the one-line change `mode: live`; a maintainer merges it.
+decisions the repository's page proposes the one-line change `mode: live`; a maintainer merges it.
 
 **2. Create `alert-rules` around a test contract.** *Need:* threshold tweaks in alert YAML, with
 something that checks what each tweak means. Nothing in the diff says whether a new threshold is

@@ -153,7 +153,7 @@ describe("trackPinned", () => {
   });
 });
 
-describe("the Evidence page's status filter", () => {
+describe("the Policies index's status filter", () => {
   it("marks the choice that is on by a check and its weight, not by a tone alone", () => {
     expect(decl(css, '.evidence-status-filter button[aria-pressed="true"]')).toMatch(/font-weight:\s*700/);
     expect(decl(css, '.evidence-status-filter button[aria-pressed="true"]::before')).toMatch(/border-width:\s*0 0 1\.5px 1\.5px/);

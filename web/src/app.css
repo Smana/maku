@@ -852,7 +852,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   content: ""; flex: none; width: 8px; height: 4px; margin: 0 1px 3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; rotate: -45deg;
 }
 .follow-toggle .view-key { font-weight: 400; }
-/* The Evidence page's status filter: the choice that is on is raised, bold and checked, as Follow is. */
+/* The Policies index's status filter: the choice that is on is raised, bold and checked, as Follow is. */
 .evidence-status-filter { display: flex; flex-wrap: wrap; gap: 4px; }
 .evidence-status-filter button { display: inline-flex; gap: 6px; align-items: center; border-color: transparent; background: var(--muted); color: var(--muted-foreground); }
 .evidence-status-filter button[aria-pressed="true"] { background: var(--card); color: var(--foreground); border-color: var(--input); font-weight: 700; }
@@ -1795,10 +1795,35 @@ main.settings.approval-memory > h1:first-child { display: none; }
 main.settings.approval-memory > p { max-width: 56ch; }
 .settings { margin: 0 16px; }
 .settings .settings-table { width: 100%; margin: 0 0 16px; }
-.settings .repo-table th:first-child, .settings .repo-table td:first-child { min-width: 24ch; }
+/* The Policies index: one body per repository, its row and, once opened, its policies under it. */
 @media (min-width: 720.02px) { /* a phone stacks the cells: their width is the grid's there */
-  .settings .repo-table th:nth-child(n+2):nth-child(-n+5), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+5) { width: 1%; }
+  .settings .repo-table > thead th:nth-child(n+2):nth-child(-n+4), .settings .repo-row > td:not([colspan]):nth-child(n+2):nth-child(-n+4) { width: 1%; overflow-wrap: normal; }
+  .settings .repo-row > td:first-child { min-width: 20ch; }
+  .settings .repo-row > td:nth-child(5) { min-width: 14ch; }
+  .settings .repo-row > td:not([colspan]):nth-child(n+3):nth-child(-n+4) { font-variant-numeric: tabular-nums; }
 }
+@media (min-width: 1024px) {
+  .settings .repo-row > td:first-child { min-width: 32ch; }
+  .settings .repo-row > td:nth-child(2) { white-space: nowrap; }
+  .settings .repo-row > td:not([colspan]):nth-child(n+3):nth-child(-n+4) { min-width: 14ch; }
+}
+.repo-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; margin-left: -8px; }
+.repo-name > .state-pill { grid-column: 2; justify-self: start; }
+.row-toggle { display: inline-flex; align-items: center; justify-content: center; width: var(--hit); min-height: var(--hit); padding: 0; border-color: transparent; background: transparent; color: var(--muted-foreground); }
+.row-toggle:hover { color: var(--foreground); }
+.row-toggle::before { content: ""; width: 7px; height: 7px; margin-right: 3px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; rotate: 45deg; }
+.row-toggle[aria-expanded="true"]::before { margin: -3px 0 0; rotate: 135deg; }
+.next-step { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.step-words[data-tone="ok"] { color: var(--success-text); }
+.step-words[data-tone="warn"] { color: var(--warning-foreground); }
+.settings .repo-policies > td { padding: 4px 12px 12px; background: var(--muted); }
+.settings .repo-policies .settings-table { margin: 0; }
+.settings .repo-policies .settings-table :is(th, td) { overflow-wrap: break-word; } /* its cells never break a short word */
+.settings .repo-policies .evidence-bar { margin: 0; gap: 2px 10px; }
+.settings .repo-policies .evidence-track { flex: 0 1 6em; min-width: 3em; }
+.settings .repo-policies .evidence-count { white-space: nowrap; }
+.no-evidence { margin: 8px 0 0; font-size: var(--text-small); }
+.no-evidence ul { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; padding: 0; list-style: none; }
 .settings .settings-table th { white-space: normal; }
 .settings .settings-table td { overflow-wrap: anywhere; }
 .settings .settings-table .mode-badge { display: inline-block; white-space: nowrap; } /* one word: never broken */
@@ -1807,7 +1832,7 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .settings .policy-table td:first-child, .settings .policy-table td:last-child { white-space: nowrap; }
 .settings .consumers td:first-child, .settings .impact td:first-child { min-width: 24ch; }
 /* A repository the factory could not read says why across the whole row. */
-.settings .repo-table td[colspan] { color: var(--muted-foreground); }
+.settings .repo-row > td[colspan] { color: var(--muted-foreground); }
 .breadcrumb {
   display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 8px;
   font-size: var(--text-small); color: var(--muted-foreground);
@@ -1975,25 +2000,28 @@ a.mode-badge:hover { text-decoration: underline; }
   .settings .editor-field { grid-template-columns: minmax(0, 1fr); }
   .settings .settings-table { display: block; overflow-x: auto; }
   .settings .repo-table, .settings .decisions-table, .settings .backtest-table, .settings .timeline table, .settings .bindings, .settings .consumers, .settings .policy-table, .settings .evidence-table { overflow-x: visible; }
-  .settings .repo-table thead, .settings .decisions-table thead, .settings .backtest-table thead, .settings .timeline table thead, .settings .bindings thead, .settings .consumers thead, .settings .policy-table thead, .settings .evidence-table thead {
+  .settings .repo-table > thead, .settings .decisions-table thead, .settings .backtest-table thead, .settings .timeline table thead, .settings .bindings thead, .settings .consumers thead, .settings .policy-table thead, .settings .evidence-table thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .settings .repo-table tbody, .settings .repo-table tr, .settings .decisions-table tbody, .settings .decisions-table tr,
+  .settings .repo-table > tbody, .settings .repo-policies, .settings .decisions-table tbody, .settings .decisions-table tr,
   .settings .backtest-table tbody, .settings .backtest-table tr, .settings .timeline table tbody, .settings .timeline table tr,
   .settings .bindings tbody, .settings .bindings tr, .settings .consumers tbody, .settings .consumers tr,
   .settings .policy-table tbody, .settings .policy-table tr,
   .settings .evidence-table tbody, .settings .evidence-table tr { display: block; }
-  .settings .repo-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 12px; padding: 10px 12px; }
+  .settings .repo-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 12px; padding: 10px 12px; }
   .settings .decisions-table tr, .settings .backtest-table tr, .settings .timeline table tr, .settings .bindings tr, .settings .consumers tr, .settings .policy-table tr, .settings .evidence-table tr { padding: 10px 12px; }
-  .settings .repo-table tr + tr, .settings .decisions-table tr + tr, .settings .backtest-table tr + tr, .settings .timeline table tr + tr, .settings .bindings tr + tr, .settings .consumers tr + tr, .settings .policy-table tr + tr, .settings .evidence-table tr + tr { border-top: 1px solid var(--border); }
-  .settings .repo-table td, .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { padding: 0; border: 0; overflow-wrap: anywhere; }
-  .settings .repo-table td { display: block; }
-  .settings .repo-table td:is(:first-child, [colspan]) { grid-column: 1 / -1; }
-  .settings .repo-table td:nth-child(n + 2) { font-size: var(--text-small); color: var(--muted-foreground); }
-  .settings .repo-table td:nth-child(n + 2)[data-label]::before { content: attr(data-label) ": "; }
+  .settings .repo-table > tbody + tbody, .settings .decisions-table tr + tr, .settings .backtest-table tr + tr, .settings .timeline table tr + tr, .settings .bindings tr + tr, .settings .consumers tr + tr, .settings .policy-table tr + tr, .settings .evidence-table tr + tr { border-top: 1px solid var(--border); }
+  .settings .repo-row > td, .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  .settings .repo-row > td, .settings .repo-policies > td { display: block; }
+  .settings .repo-row > td:is(:first-child, [colspan]) { grid-column: 1 / -1; }
+  .settings .repo-row > td:nth-child(n + 2) { font-size: var(--text-small); color: var(--muted-foreground); }
+  .settings .repo-row > td:nth-child(n + 2)[data-label]::before { content: attr(data-label) ": "; }
+  .settings .repo-row > td:nth-child(5) { grid-column: 1 / -1; }
   .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 8px; font-size: var(--text-small); align-items: baseline; }
   .settings .decisions-table td[data-label]::before, .settings .backtest-table td[data-label]::before, .settings .timeline table td[data-label]::before, .settings .bindings td[data-label]::before, .settings .consumers td[data-label]::before, .settings .policy-table td[data-label]::before, .settings .evidence-table td[data-label]::before { content: attr(data-label); color: var(--muted-foreground); }
   .settings .decisions-table td:first-child, .settings .backtest-table td:first-child, .settings .timeline table td:first-child, .settings .bindings td:first-child, .settings .consumers td:first-child, .settings .policy-table td:first-child, .settings .evidence-table td:first-child { font-size: var(--text-body); }
   .settings .settings-table td > :is(.state-pill, .mode-badge) { justify-self: start; }
+  .settings .repo-policies > td { padding: 4px 8px 8px; }
+  .settings .repo-policies .evidence-table td { grid-template-columns: 6rem minmax(0, 1fr); }
 }
 .settings .proposal { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: 16px; }
 .settings .proposal-file { overflow-x: auto; max-height: 24em; font-size: var(--text-small); }

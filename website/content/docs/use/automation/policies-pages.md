@@ -3,7 +3,7 @@ title: "The Policies pages"
 linkTitle: "Policies pages"
 weight: 15
 diataxis: how-to
-description: "Read what each merge policy decided on the Policies pages, check and backtest a binding change, see each policy's track record on Evidence, promote one to live, and save approval rules in Approval memory."
+description: "Read what each merge policy decided on the Policies pages, check and backtest a binding change, see how close each policy is to going live, promote one, and save approval rules in Approval memory."
 aliases:
   - /docs/use/policies-pages/
 ---
@@ -15,10 +15,9 @@ policy is: [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" 
 
 | Tab | Page | Use it to |
 |---|---|---|
-| **Repositories** | `/policies` | See, per repository, what merged on its own and what waited |
+| **Repositories** | `/policies` | See, per repository, what merged, how close each policy is to going live, and what comes next |
 | | `/policies/<owner>/<name>` | Read one repository's policies and decisions; check and backtest a change |
 | | `/policies/policies/<name>` | Read one reusable policy and who uses it |
-| **Evidence** | `/policies/evidence` | See every policy's track record and what blocks its promotion |
 | **Approval memory** | `/policies/approval-memory` | Save, preview, renew and revoke approval rules |
 
 Anyone who can read a repository on GitHub reads its pages. Checking, promoting and approval rules
@@ -28,11 +27,29 @@ need write access to it.
 
 {{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." >}}
 
-One row per repository, over the last seven days: pull requests merged on their own, shadow decisions
-that would have merged, decisions that waited for a person, and the policy closest to going live. The
-counts read `…` until each repository's decisions arrive. The catalog below lists each reusable
-policy by what it allows and how many repositories use it. With four rows or more, a filter appears;
-`/` focuses it.
+One row per repository: its live and shadow policies, the pull requests merged on their own and after
+a maintainer approved over the last 30 days, and the next step of the policy closest to going live.
+The closest comes first; a repository that cannot be read comes last, with **Retry**. Rows fill in one
+by one, so a slow repository holds nothing up.
+
+### Evidence {#evidence}
+
+Open a row to see its policies, the closest to going live first:
+
+| Column | Says |
+|---|---|
+| Agreed | Decisions you agreed with, against how many it needs (`4 of 20`); for a live policy, what it merged |
+| Wrong calls | Decisions found wrong, which restart the count |
+| Rollback drill | Whether undoing a merge was tried |
+| Next step | The first thing missing, or **Eligible: promote it to live** |
+
+Policies with nothing counted fold under **No evidence yet**. A policy's name leads to it on its
+repository's page, with the rest of its numbers.
+
+Search by repository or policy, or show only **Eligible**, **Shadow** or **Live** policies. Both choices
+stay in the address, so you can share what you see; `/` focuses the search. The old
+`/policies/evidence` address leads here. The catalog below lists each reusable policy by what it allows
+and how many repositories use it.
 
 ## One repository {#repository}
 
@@ -61,16 +78,10 @@ checked by** (and how to add a signal when nothing does), the fields the form do
 backtests against a repository you pick. Each field carries one help line naming the reason code it
 causes, such as `file_protected` or `patch_too_large`.
 
-## Evidence and promotion {#evidence}
+## Promote a policy {#promote}
 
-{{< themed-img light="/images/web-ui/policy-evidence-1280-light.png" dark="/images/web-ui/policy-evidence-1280-dark.png" width="1280" height="1890" alt="The Evidence tab: one row per policy of every repository with its mode, its track record of agreed decisions, wrong calls and decisions awaiting an outcome, and what blocks its promotion." >}}
-
-One row per policy of every repository you read: its mode, its **Track record** (for example `4 agreed
-(20 needed) · 1 wrong call · 2 awaiting outcome · no rollback drill yet`, each part explained on
-hover) and **Blocks promotion**: what is still missing, or **Eligible to promote** linking to the
-policy's card.
-
-There, a maintainer presses **Promote to live**. Where the repository keeps its policies in its own
+Once a policy is eligible, a maintainer opens it on its repository's page and presses **Promote to
+live**. Where the repository keeps its policies in its own
 file, the factory opens a one-line pull request on the repository itself; merge it unchanged. Where
 your platform points the factory at the repository's manifest, it opens a one-line `mode: live` pull
 request there. Either way the page links it; with neither, the page shows the change and the

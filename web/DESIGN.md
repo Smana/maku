@@ -292,8 +292,8 @@ once the room is quiet they are gone.
 90deg) fills the room page's token budget bar (`.meter-bar::after`) and nothing else. Night uses
 Ogenki's aurora; Day derives its own from Day pink to Day violet, so both stops hold 3:1 on the
 bar's track (the bar is a meaningful graphic). A budget
-past 80 % or spent turns its bar solid amber or pink. The evidence bar repeats once per class on
-a repository page, so it fills with solid `--primary`, muted when blocked.
+past 80 % or spent turns its bar solid amber or pink. The evidence bar repeats once per policy on
+the Policies index and a repository page, so it fills with solid `--primary`, muted when blocked.
 `web/test/surfaces.test.ts` pins the one user. The one exception is motion, not a fill: the Now
 sentence's sheen, a transparent band of the panel's own colour that slides across that one line by
 `transform` while the room is alive (Motion, below). It paints nothing at rest.
@@ -383,7 +383,7 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
   beneath `maku | Title`.
 - **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Policies`:
-  `Repositories`, `Evidence`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
+  `Repositories`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
   `Skills`), small 500 text in
   muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
   row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel

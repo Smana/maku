@@ -142,8 +142,8 @@ Narrative and Activity views of the transcript, the controls and the composer.
 - `http://127.0.0.1:4180/preview/settings.html?path=/policies/Smana/cloud-native-ref`
   (a central MergePolicy out of sync with its file in two places, every evidence state),
   `…/Smana/maku` (the factory's golden, with its status) and `…/Smana/legacy` (not migrated);
-  `?path=/policies` lists nine repositories, enough to filter (add `&q=cloud`);
-  `?path=/system`, `/policies/evidence` and `/policies/approval-memory` for the others
+  `?path=/policies` lists nine repositories, to open and to filter (add `&q=cloud` or `&status=eligible`);
+  `?path=/system` and `/policies/approval-memory` for the others
 
 `full.html` takes `?finished`, `?split` or `?part` to show a finished task, a split task or a part's room (default: a task in flight); the demo shows the rail as it replays. The built files stay out of git. Buttons on the full page send nothing.
 

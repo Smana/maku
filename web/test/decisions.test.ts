@@ -35,16 +35,13 @@ describe("recent decisions", () => {
     expect(decisionCriterion(d)).toBe("2 files and 131 lines changed; it would auto-merge, and the merge gate is in shadow");
   });
 
-  it("counts each pull request once and limits the waiting count to seven days", () => {
-    const now = Date.parse("2026-11-21T12:00:00Z");
-    const counts = decisionCounts(recent([
-      decision({ pullRequest: 1, outcome: "shadow", reason: "shadow_would_arm", at: "2026-11-20T12:00:00Z" }),
-      decision({ pullRequest: 1, outcome: "human", reason: "patch_too_large", policy: "other", at: "2026-11-20T12:00:00Z" }),
-      decision({ pullRequest: 2, outcome: "arm", reason: "clean", at: "2026-11-19T12:00:00Z" }),
-      decision({ pullRequest: 3, outcome: "human", reason: "holdout_red", at: "2026-11-10T12:00:00Z" }),
-      decision({ pullRequest: 4, outcome: "human", reason: "holdout_red", at: "2026-11-20T12:00:00Z" }),
-    ]), now);
-    expect(counts).toEqual({ automatic: 1, afterApproval: 0, wouldMerge: 1, waited: 1 });
+  it("counts each merged pull request once, and none that did not merge", () => {
+    expect(decisionCounts(recent([
+      decision({ pullRequest: 1, outcome: "shadow", reason: "shadow_would_arm" }),
+      decision({ pullRequest: 2, outcome: "arm", reason: "clean" }),
+      decision({ pullRequest: 2, outcome: "merged", reason: "clean" }),
+      decision({ pullRequest: 3, outcome: "human", reason: "holdout_red" }),
+    ]))).toEqual({ automatic: 1, afterApproval: 0 });
   });
 
   // A live repository read "Merged on its own: 16" when a maintainer had approved all sixteen.
