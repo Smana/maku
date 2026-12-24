@@ -372,18 +372,18 @@ describe("the system, index and evidence pages", () => {
     const app = document.createElement("div");
     await mountSettings(app, "/policies", two());
     const rows = [...app.querySelectorAll("table.repo-table tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(rows[0]).toEqual(["Smana/cloud-native-ref", "-", "-", "-", "docs-links 20 (20 needed) Eligible"]);
+    expect(rows[0]).toEqual(["Smana/cloud-native-ref", "-", "-", "-", "-", "docs-links 20 (20 needed) Eligible"]);
     expect(app.querySelector('table.repo-table tbody tr .state-pill[data-tone="ok"]')?.textContent).toBe("Eligible");
     const ths = [...app.querySelectorAll<HTMLTableCellElement>("table.repo-table thead th")];
     expect(ths.map((th) => th.textContent)).toEqual(
-      ["Repository", "Merged on its own", "Would have merged", "Waited (7 days)", "Closest to going live"]);
+      ["Repository", "Merged on its own", "Merged after approval", "Would have merged", "Waited (7 days)", "Closest to going live"]);
     expect(ths.every((th) => th.scope === "col")).toBe(true);
     expect(rows[1][0]).toBe("Smana/broken");
     expect(rows[1][1]).toMatch(/^Not readable: /);
     // One message across the row, never beside numbers it has nothing to do with.
     expect(rows[1]).toHaveLength(2);
     const message = app.querySelectorAll<HTMLTableRowElement>("table.repo-table tbody tr")[1].cells[1];
-    expect(message.colSpan).toBe(4);
+    expect(message.colSpan).toBe(5);
     expect(message.dataset.label).toBeUndefined();
     expect(app.querySelector('table.repo-table a[href="/policies/Smana/cloud-native-ref"]')).not.toBeNull();
   });
@@ -419,7 +419,7 @@ describe("the system, index and evidence pages", () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies", two());
     expect([...app.querySelectorAll("table.repo-table tbody tr")[0].children].map((td) => td.getAttribute("data-label")))
-      .toEqual(["Repository", "Merged on its own", "Would have merged", "Waited (7 days)", "Closest to going live"]);
+      .toEqual(["Repository", "Merged on its own", "Merged after approval", "Would have merged", "Waited (7 days)", "Closest to going live"]);
     const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
     expect(css).toMatch(/td:nth-child\(n \+ 2\)\[data-label\]::before \{ content: attr\(data-label\) ": "; \}/);
     expect(css).not.toMatch(/(^|\n)\.policy-conditions\s*\{/);
@@ -470,11 +470,11 @@ describe("the system, index and evidence pages", () => {
     const done = mountSettings(app, "/settings/merge-policies", get);
     for (let n = 0; n < 20 && !answer; n++) await settle();
     const cells = () => [...app.querySelectorAll("table.repo-table tbody tr")[0].children].map((td) => td.textContent);
-    expect(cells()).toEqual(["Smana/cloud-native-ref", "\u2026", "\u2026", "\u2026", "docs-links 20 (20 needed) Eligible"]);
+    expect(cells()).toEqual(["Smana/cloud-native-ref", "\u2026", "\u2026", "\u2026", "\u2026", "docs-links 20 (20 needed) Eligible"]);
     answer(new Response(JSON.stringify({ repository: "Smana/cloud-native-ref", since: "2026-10-26", decisions: [
       { at: new Date().toISOString(), pullRequest: 7, head: "a", outcome: "shadow", policy: "docs-links", reason: "shadow_would_arm", rows: { counted: false, files: 0, maxFiles: 0, lines: 0, maxLines: 0 }, commentURL: "" }] })));
     await done;
-    expect(cells()).toEqual(["Smana/cloud-native-ref", "0", "1", "0", "docs-links 20 (20 needed) Eligible"]);
+    expect(cells()).toEqual(["Smana/cloud-native-ref", "0", "0", "1", "0", "docs-links 20 (20 needed) Eligible"]);
   });
 
   it("counts a report's classes by mode", () => {
@@ -924,11 +924,11 @@ describe("the filter", () => {
     // Fast row is already populated while the slow repo is still pending.
     const trs = app.querySelectorAll<HTMLTableRowElement>("table.repo-table tbody tr");
     expect(trs).toHaveLength(2);
-    expect(trs[0].cells[4].textContent).toContain("docs-links");
-    expect(trs[1].cells[4].textContent).toBe("\u2026");
+    expect(trs[0].cells[5].textContent).toContain("docs-links");
+    expect(trs[1].cells[5].textContent).toBe("\u2026");
     resolveSlow(new Response(JSON.stringify({ repository: "Smana/slow-repo", report: slowPage.report }), { status: 200 }));
     await done;
-    expect(trs[1].cells[4].textContent).toContain("docs-links");
+    expect(trs[1].cells[5].textContent).toContain("docs-links");
     expect(polCalls).toContain("/api/policy/repositories/Smana/cloud-native-ref?summary=1");
     expect(polCalls).toContain("/api/policy/repositories/Smana/slow-repo?summary=1");
   });

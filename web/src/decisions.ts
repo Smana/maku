@@ -13,7 +13,7 @@ export interface RecentDecision {
   rows: DecisionRows; considered?: string; commentURL: string;
 }
 export interface Recent { repository: string; since: string; decisions: RecentDecision[] }
-export interface DecisionCounts { automatic: number; wouldMerge: number; waited: number }
+export interface DecisionCounts { automatic: number; afterApproval: number; wouldMerge: number; waited: number }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -26,8 +26,12 @@ function reasonWords(code: string): string {
   return REASONS[code]?.long ?? code.replaceAll("_", " ");
 }
 
+const merged = (d: RecentDecision): boolean => ["arm", "auto", "merge", "merged"].includes(d.outcome);
+// approved: a maintainer's approval made the merge, so it says nothing of what the policy does alone.
+const approved = (d: RecentDecision): boolean => ["maintainer_approved", "reentered_approved"].includes(d.reason);
+
 export function outcomeWords(d: RecentDecision): string {
-  if (["arm", "auto", "merge", "merged"].includes(d.outcome)) return "Merged automatically";
+  if (merged(d)) return approved(d) ? "Merged after approval" : "Merged on its own";
   if (d.outcome === "shadow" && d.reason === "shadow_would_arm") return "Would merge";
   if (d.outcome === "shadow") return "Shadow decision";
   return "Waited for a maintainer";
@@ -94,7 +98,7 @@ export function recentDecisions(recent: Recent, now: number = Date.now()): HTMLT
 }
 
 const rank = (d: RecentDecision): number => {
-  if (["arm", "auto", "merge", "merged"].includes(d.outcome)) return 3;
+  if (merged(d)) return 3;
   if (d.outcome === "shadow" && d.reason === "shadow_would_arm") return 2;
   return 1;
 };
@@ -105,10 +109,10 @@ export function decisionCounts(recent: Recent, now: number = Date.now()): Decisi
     const old = byPR.get(d.pullRequest);
     if (!old || rank(d) > rank(old)) byPR.set(d.pullRequest, d);
   }
-  const out: DecisionCounts = { automatic: 0, wouldMerge: 0, waited: 0 };
+  const out: DecisionCounts = { automatic: 0, afterApproval: 0, wouldMerge: 0, waited: 0 };
   const cutoff = now - 7 * 24 * 60 * 60 * 1000;
   for (const d of byPR.values()) {
-    if (rank(d) === 3) out.automatic++;
+    if (rank(d) === 3) approved(d) ? out.afterApproval++ : out.automatic++;
     else if (rank(d) === 2) out.wouldMerge++;
     else if (Date.parse(d.at) >= cutoff) out.waited++;
   }

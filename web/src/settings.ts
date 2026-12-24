@@ -604,8 +604,8 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     // Paint the repository rows immediately once /api/policy/repositories returns, then fill each
     // row incrementally as its summary and decision counts arrive.
     const repoTable = table(
-      ["Repository", "Merged on its own", "Would have merged", "Waited (7 days)", "Closest to going live"],
-      repositories.map((repo) => [repoCell(repo), reading(), reading(), reading(), reading("Loading repository policy status.")]),
+      ["Repository", "Merged on its own", "Merged after approval", "Would have merged", "Waited (7 days)", "Closest to going live"],
+      repositories.map((repo) => [repoCell(repo), reading(), reading(), reading(), reading(), reading("Loading repository policy status.")]),
       "repo-table",
     );
     const { box, apply } = filterField({ label: "Filter repositories", noun: ["repository", "repositories"],
@@ -635,12 +635,12 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       }
       row.dataset.object = report.repositoryObject ?? "";
       cells[0].replaceChildren(repoCell(repo, report));
-      cells[4].replaceChildren(closestCell(report));
+      cells[5].replaceChildren(closestCell(report));
       apply();
       const p: RepositoryPage = { report, promotions: [], exceptions: [], you: { login: "", maintainer: false, operator: false } };
       await readRecent(p, repo, get);
       const counts = p.recent ? decisionCounts(p.recent) : undefined;
-      [counts?.automatic, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : String(n)); });
+      [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : String(n)); });
     });
   } catch (e) { failed(main, e); }
 }

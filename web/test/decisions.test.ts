@@ -44,7 +44,20 @@ describe("recent decisions", () => {
       decision({ pullRequest: 3, outcome: "human", reason: "holdout_red", at: "2026-11-10T12:00:00Z" }),
       decision({ pullRequest: 4, outcome: "human", reason: "holdout_red", at: "2026-11-20T12:00:00Z" }),
     ]), now);
-    expect(counts).toEqual({ automatic: 1, wouldMerge: 1, waited: 1 });
+    expect(counts).toEqual({ automatic: 1, afterApproval: 0, wouldMerge: 1, waited: 1 });
+  });
+
+  // A live repository read "Merged on its own: 16" when a maintainer had approved all sixteen.
+  it("counts a merge a maintainer approved apart from one the policy made alone", () => {
+    const approved = Array.from({ length: 16 }, (_, i) => decision({ pullRequest: i + 1, outcome: "arm",
+      reason: i % 2 ? "reentered_approved" : "maintainer_approved" }));
+    expect(decisionCounts(recent(approved))).toMatchObject({ automatic: 0, afterApproval: 16 });
+    expect(decisionCounts(recent([...approved, decision({ pullRequest: 99, outcome: "arm", reason: "clean" })])))
+      .toMatchObject({ automatic: 1, afterApproval: 16 });
+    expect(outcomeWords(approved[0])).toBe("Merged after approval");
+    expect(outcomeWords(approved[1])).toBe("Merged after approval");
+    expect(outcomeWords(decision({ outcome: "arm", reason: "clean" }))).toBe("Merged on its own");
+    expect(outcomeWords(decision({ reason: "maintainer_approved" }))).toBe("Waited for a maintainer"); // it did not merge
   });
 
   it("links the policy class and wires Create approval rule for human-held decisions matching ruleFromQuery", () => {

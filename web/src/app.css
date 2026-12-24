@@ -1756,7 +1756,7 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .settings .settings-table { width: 100%; margin: 0 0 16px; }
 .settings .repo-table th:first-child, .settings .repo-table td:first-child { min-width: 24ch; }
 @media (min-width: 720.02px) { /* a phone stacks the cells: their width is the grid's there */
-  .settings .repo-table th:nth-child(n+2):nth-child(-n+4), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+4) { width: 1%; }
+  .settings .repo-table th:nth-child(n+2):nth-child(-n+5), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+5) { width: 1%; }
 }
 .settings .settings-table th { white-space: normal; }
 .settings .settings-table td { overflow-wrap: anywhere; }
