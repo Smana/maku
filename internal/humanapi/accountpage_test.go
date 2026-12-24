@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/fanout"
 )
 
 // The account pages take the theme the app wrote in its cookie, and only one of its three words:
@@ -61,5 +63,107 @@ func TestAccountPagesWriteDatesAsTheAppDoes(t *testing.T) {
 	_, page, _ := ghReq(t, e, http.MethodGet, "/link/github", header("dana"), nil)
 	if !strings.Contains(page, `since <time datetime="2026-11-13T12:00:00Z">13 Nov, 12:00 UTC</time>`) {
 		t.Fatalf("the link's date:\n%s", page)
+	}
+}
+
+// nextButton is the button an account page offers for the next step.
+func nextButton(href, label string) string {
+	return `<a class="btn btn-primary" href="` + href + `">` + label + `</a>`
+}
+
+// Every refusal a browser can meet on /link/github is a whole page, with the status it always had and
+// one button for what to do next: never a line of plain text, never an address to type.
+func TestGitHubLinkRefusalsAreFullPages(t *testing.T) {
+	check := func(t *testing.T, name string, status, want int, page string, h http.Header, words, next string) {
+		t.Helper()
+		if status != want || !strings.HasPrefix(h.Get("Content-Type"), "text/html") || !strings.Contains(page, `<header class="page-header">`) ||
+			!strings.Contains(page, `role="alert"`) || !strings.Contains(page, words) || !strings.Contains(page, next) ||
+			strings.Contains(page, "<script") || h.Get("Cache-Control") != "no-store" || h.Get("Content-Security-Policy") == "" {
+			t.Fatalf("%s: %d %v, want %d, %q and %s\n%s", name, status, h, want, words, next, page)
+		}
+	}
+	startAgain := nextButton("/link/github", "Start again")
+	e, _, gh, _, now := ghEnv(t)
+
+	// The failures that used to be plain text.
+	status, page, h := ghReq(t, e, http.MethodGet, "/link/github", http.Header{}, nil)
+	check(t, "signed out", status, http.StatusUnauthorized, page, h, "You are signed out", nextButton("/link/github", "Sign in"))
+	status, page, h = ghReq(t, e, http.MethodGet, "/link/github", header("dana", "X-Test-Client", "roomctl"), nil)
+	check(t, "a CLI token", status, http.StatusForbidden, page, h, "web UI", nextButton("/", "Open the rooms"))
+	status, page, h = ghReq(t, e, http.MethodPost, "/link/github/unlink", header("dana", "Origin", "https://evil.example.test"), url.Values{})
+	check(t, "another origin", status, http.StatusForbidden, page, h, "Nothing was changed", startAgain)
+	status, page, h = ghReq(t, e, http.MethodPost, "/link/github/unlink", header("dana", "Origin", linkOrigin, "Content-Type", "text/plain"), nil)
+	check(t, "not a form", status, http.StatusBadRequest, page, h, "Nothing was changed", startAgain)
+
+	// The refusals the page words itself.
+	callback := func(code, state, cookie string) (int, string, http.Header) {
+		h := http.Header{}
+		if cookie != "" {
+			h.Set("Cookie", githubCookie+"="+cookie)
+		}
+		return ghReq(t, e, http.MethodGet, "/link/github/callback?"+url.Values{"code": {code}, "state": {state}}.Encode(), h, nil)
+	}
+	f := ghStart(t, e, "dana")
+	status, page, h = callback("x", strings.Repeat("A", 43), f.cookie)
+	check(t, "an unknown state", status, http.StatusOK, page, h, refusalStateInvalid, startAgain)
+	status, page, h = callback("x", f.state, "")
+	check(t, "another browser", status, http.StatusOK, page, h, refusalCookie, startAgain)
+	gh.fail = true
+	status, page, h = callback(gh.authorize(f.challenge, 4242), f.state, f.cookie)
+	check(t, "GitHub refused", status, http.StatusOK, page, h, refusalGitHub, startAgain)
+	gh.fail = false
+	callback(gh.authorize(f.challenge, 4242), f.state, f.cookie)
+	status, page, h = ghPost(t, e, "/link/github/confirm", "eve", f.cookie, url.Values{"state": {f.state}})
+	check(t, "another account", status, http.StatusOK, page, h, "started by another rooms account", startAgain)
+
+	// The unauthenticated callback's rate limit: a page too, and nothing of the request in it.
+	*now = now.Add(time.Hour)
+	for range 40 {
+		if status, page, h = callback("<b>code", "<b>state", ""); status == http.StatusTooManyRequests {
+			break
+		}
+	}
+	check(t, "too many", status, http.StatusTooManyRequests, page, h, "Too many attempts", startAgain)
+	if strings.Contains(page, "<b>") || strings.Contains(page, "&lt;b&gt;") {
+		t.Fatalf("the page repeats the request:\n%s", page)
+	}
+	// The admin's DELETE is an API: its refusals stay plain.
+	status, page, h = ghReq(t, e, http.MethodDelete, "/api/links/github/eve", header("dana", "Origin", linkOrigin), nil)
+	if status != http.StatusForbidden || strings.Contains(page, "<html") || !strings.HasPrefix(h.Get("Content-Type"), "text/plain") {
+		t.Fatalf("the API's refusal: %d %v %s", status, h, page)
+	}
+}
+
+// The chat page's refusals are whole pages too, and send the reader to the page they were on: its own
+// path, never one the request names.
+func TestChatLinkRefusalsAreFullPages(t *testing.T) {
+	links := newMemLinks()
+	w := world(nil, "nogh")
+	e := setup(t, mcpOn, withSponsored(sponsoredP), chatLinkOn(links), w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.GitHubLink = &GitHubLinker{Store: newMemGitHub(), OAuth: newFakeGitHub(), WebOrigin: "https://github.example.test"}
+	})
+	code := mint(t, e, "U02DEF", "")
+	for _, c := range []struct {
+		name, method, path string
+		h                  http.Header
+		form               url.Values
+		status             int
+		words, next        string
+	}{
+		{"signed out", http.MethodGet, "/link/slack", http.Header{}, nil, 401, "You are signed out", nextButton("/link/slack", "Sign in")},
+		{"a CLI token", http.MethodGet, "/link/slack", header("dana", "X-Test-Client", "maku"), nil, 403, "web UI", nextButton("/", "Open the rooms")},
+		{"another origin", http.MethodPost, "/link/chat/slack", header("dana", "Origin", "https://evil.example"), url.Values{}, 403, "Nothing was changed", nextButton("/link/chat/slack", "Start again")},
+		{"a malformed user", http.MethodPost, "/link/slack/unlink", header("dana", "Origin", linkOrigin), url.Values{"user": {"<b>"}}, 400, "Nothing was changed", nextButton("/link/slack", "Start again")},
+		{"no such chat", http.MethodGet, "/link/chat/discord", header("dana"), nil, 404, "links no chat of that name", nextButton("/", "Open the rooms")},
+		{"a dead code", http.MethodGet, "/link/slack?code=aaaaaaaaaaaaaaaaaaaaaaaaaa", header("dana"), nil, 200, refusalCodeInvalid, nextButton("/link/slack", "See your Slack links")},
+		{"no GitHub link", http.MethodGet, "/link/slack?code=" + code, header("nogh"), nil, 200, refusalNoGitHubLink, nextButton("/link/github", "Link GitHub")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			status, page := linkReq(t, e, c.method, c.path, c.h, c.form)
+			if status != c.status || !strings.Contains(page, `<header class="page-header">`) || !strings.Contains(page, `role="alert"`) ||
+				!strings.Contains(page, c.words) || !strings.Contains(page, c.next) || strings.Contains(page, "<b>") {
+				t.Fatalf("%d, want %d, %q and %s\n%s", status, c.status, c.words, c.next, page)
+			}
+		})
 	}
 }

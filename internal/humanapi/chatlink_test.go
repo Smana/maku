@@ -332,7 +332,7 @@ func TestSlackLinkSendsTheUnlinkedToTheGitHubLink(t *testing.T) {
 		s.GitHubLink = &GitHubLinker{Store: newMemGitHub(), OAuth: newFakeGitHub(), WebOrigin: "https://github.example.test"}
 	})
 	code := mint(t, e, "U02DEF", "")
-	if _, page := linkReq(t, e, http.MethodGet, "/link/slack?code="+code, header("nogh"), nil); !strings.Contains(page, "link your GitHub account on /link/github") ||
+	if _, page := linkReq(t, e, http.MethodGet, "/link/slack?code="+code, header("nogh"), nil); !strings.Contains(page, `href="/link/github">Link GitHub</a>`) ||
 		strings.Contains(page, "ZITADEL") {
 		t.Fatalf("the notice: %s", page)
 	}

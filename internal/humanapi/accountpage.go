@@ -3,7 +3,11 @@
 package humanapi
 
 import (
+	"bytes"
+	"cmp"
+	"html/template"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -62,3 +66,105 @@ const pageOpenHTML = `<!doctype html>
 <meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
 {{end}}<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
 `
+
+// nextStep is the button a refusal offers. Href is one of this broker's own paths, never a value from
+// the request.
+type nextStep struct{ Href, Label string }
+
+// refusalHTML is a refusal and its next step, on every account page.
+const refusalHTML = `<div class="refusal" role="alert"><p>{{.Refusal}}</p><div class="actions"><a class="btn btn-primary" href="{{.Next.Href}}">{{.Next.Label}}</a></div></div>`
+
+// refusalPage is the page for a request refused before its own page could be drawn.
+type refusalPage struct {
+	pageFrame
+	Heading, Refusal string
+	Next             nextStep
+}
+
+var refusalTemplate = template.Must(template.New("refusal").Parse(pageOpenHTML + `<title>{{.Heading}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
+<body>` + linkHeaderHTML + `<main id="main">
+<h1>{{.Heading}}</h1>
+` + refusalHTML + `
+</main></body></html>
+`))
+
+// toRooms is the step for a refusal the page itself cannot help with.
+var toRooms = nextStep{"/", "Open the rooms"}
+
+// refusalWords are what a refusal says and offers, by the plain text a check answered with. A text
+// that is not here gets its status's words. An empty Href is the page the reader was on.
+var refusalWords = map[string]struct {
+	words string
+	next  nextStep
+}{
+	"Unauthorized":           {"You are signed out.", nextStep{"", "Sign in"}},
+	reasonUserInactive:       {"Your account is no longer active. Ask an admin of your install.", toRooms},
+	"not in an agents group": {"Your account is in no group that may use Maku. Ask an admin of your install to add you.", toRooms},
+	webSessionRequired:       {"Only the web UI may link an account, and this request did not come from it. Nothing was changed.", toRooms},
+	reasonAccessUnverified:   {"Maku could not check your GitHub account just now. Nothing was changed.", nextStep{"", "Try again"}},
+	githubLinkUnconfigured:   {"The GitHub link is not set up on this install. Ask the person who runs it.", toRooms},
+}
+
+func refusalFor(status int, text string) (string, nextStep) {
+	if w, ok := refusalWords[text]; ok {
+		return w.words, w.next
+	}
+	switch status {
+	case http.StatusTooManyRequests:
+		return "Too many attempts. Nothing was linked. Wait a minute first.", nextStep{"", "Start again"}
+	case http.StatusNotFound:
+		return "This install links no chat of that name.", toRooms
+	case http.StatusBadRequest, http.StatusForbidden:
+		return "Maku did not accept this request. Nothing was changed.", nextStep{"", "Start again"}
+	default:
+		return "Maku could not do that just now. Wait a minute first.", nextStep{"", "Try again"}
+	}
+}
+
+// fullRefusals turns a plain-text refusal of h into a whole page: the same status and headers, words a
+// reader understands and one button for the next step. The checks stay as they are and know nothing of
+// it. base is the page's own path.
+func (s *Server) fullRefusals(h http.Handler, heading string, base func(*http.Request) string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		held := &heldRefusal{ResponseWriter: w}
+		h.ServeHTTP(held, r)
+		if held.status == 0 {
+			return
+		}
+		page := refusalPage{pageFrame: s.pageFrame(r), Heading: heading}
+		page.Refusal, page.Next = refusalFor(held.status, strings.TrimSpace(held.text.String()))
+		page.Next.Href = cmp.Or(page.Next.Href, base(r))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(held.status)
+		if err := refusalTemplate.Execute(w, page); err != nil {
+			s.log().Warn("refusal page", "err", err)
+		}
+	})
+}
+
+// heldRefusal passes every answer through but a plain-text error (http.Error's), which it holds: its
+// status and its text.
+type heldRefusal struct {
+	http.ResponseWriter
+	status int
+	text   bytes.Buffer
+}
+
+func (h *heldRefusal) WriteHeader(status int) {
+	if status >= http.StatusBadRequest && strings.HasPrefix(h.Header().Get("Content-Type"), "text/plain") {
+		h.status = status
+		return
+	}
+	h.ResponseWriter.WriteHeader(status)
+}
+
+func (h *heldRefusal) Write(b []byte) (int, error) {
+	if h.status != 0 {
+		return h.text.Write(b)
+	}
+	return h.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection.
+func (h *heldRefusal) Unwrap() http.ResponseWriter { return h.ResponseWriter }

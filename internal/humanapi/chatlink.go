@@ -284,6 +284,7 @@ func (s *Server) unlinkChat(ctx context.Context, p authn.Principal, tool string,
 type linkPage struct {
 	pageFrame
 	Notice, Refusal string
+	Next            nextStep // what to do about the refusal
 	Confirm         *linkConfirm
 	Links           []store.ChatLink
 	Login           string
@@ -310,7 +311,7 @@ var linkTemplate = template.Must(template.New("link").Parse(pageOpenHTML + `<tit
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>Link {{.Label}} to your account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
-{{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
+{{if .Refusal}}` + refusalHTML + `{{end}}
 {{with .Confirm}}
 <section class="confirm card" aria-labelledby="confirm-heading">
 <h2 id="confirm-heading">Confirm this link</h2>
@@ -407,6 +408,7 @@ code{background:var(--raised);padding:2px 6px;border-radius:6px}
 .notice,.refusal{border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin:0 0 24px;font:500 16px/26px var(--font-sans)}
 .notice{border-color:var(--success);background:color-mix(in srgb,var(--success) 5%,var(--card));color:var(--success)}
 .refusal{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 5%,var(--card));color:var(--danger)}
+.refusal .actions{margin-top:12px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin:0 0 24px}
 .warn{border:1px solid var(--warn-border);border-radius:8px;padding:12px 16px;margin:16px 0;background:color-mix(in srgb,var(--warn-border) 12%,var(--card));color:var(--warn-fg);font:400 14px/20px var(--font-sans)}
 .warn code{background:color-mix(in srgb,var(--warn-border) 18%,transparent);color:inherit}
@@ -447,10 +449,13 @@ summary.btn::-webkit-details-marker{display:none}
 // slackLinkRoutes adds /link/chat/{provider}'s routes and the /link/slack alias of
 // /link/chat/slack.
 func (s *Server) slackLinkRoutes(mux *http.ServeMux) {
+	page := func(h http.HandlerFunc) http.Handler {
+		return withCSP(sameOriginReferrer(s.fullRefusals(h, "Link your chat account", chatLinkBase)))
+	}
 	for _, base := range []string{"/link/chat/{provider}", "/link/slack"} {
-		mux.Handle("GET "+base, withCSP(sameOriginReferrer(http.HandlerFunc(s.linkGet))))
-		mux.Handle("POST "+base, withCSP(sameOriginReferrer(http.HandlerFunc(s.linkConfirm))))
-		mux.Handle("POST "+base+"/unlink", withCSP(sameOriginReferrer(http.HandlerFunc(s.linkUnlink))))
+		mux.Handle("GET "+base, page(s.linkGet))
+		mux.Handle("POST "+base, page(s.linkConfirm))
+		mux.Handle("POST "+base+"/unlink", page(s.linkUnlink))
 	}
 	css := withCSP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -474,6 +479,19 @@ func (s *Server) linkProvider(w http.ResponseWriter, r *http.Request) (provider,
 	return provider, "/link/chat/" + provider, true
 }
 
+// chatLinkBase is the path of the link page r is on, for a provider this broker knows; "/" for any
+// other, so no part of an unknown path is repeated.
+func chatLinkBase(r *http.Request) string {
+	switch p := r.PathValue("provider"); {
+	case p == "":
+		return "/link/slack"
+	case sponsored.IsChatProvider(p):
+		return "/link/chat/" + p
+	default:
+		return "/"
+	}
+}
+
 // page is a linkPage for provider with its labels set.
 func newLinkPage(provider, base string, p linkPage) linkPage {
 	p.Provider, p.Label, p.Base = provider, providerLabel(provider), base
@@ -487,6 +505,9 @@ func (s *Server) linkHuman(w http.ResponseWriter, r *http.Request) (authn.Princi
 	return s.webHuman(w, r, func(ctx context.Context) { s.linkCounted(ctx, linkNotWeb) })
 }
 
+// webSessionRequired refuses a principal that is not the web UI's session.
+const webSessionRequired = "the rooms web UI's session is required"
+
 // webHuman is the signed-in human behind a request only a web UI session may make, or the refusal
 // written; notWeb counts a principal that is not one.
 func (s *Server) webHuman(w http.ResponseWriter, r *http.Request, notWeb func(context.Context)) (authn.Principal, bool) {
@@ -496,7 +517,7 @@ func (s *Server) webHuman(w http.ResponseWriter, r *http.Request, notWeb func(co
 	}
 	if p.Kind != envelope.ActorHuman || p.Sub == "" || s.WebClient == nil || p.ClientID == "" || p.ClientID != s.WebClient() {
 		notWeb(r.Context())
-		http.Error(w, "the rooms web UI's session is required", http.StatusForbidden)
+		http.Error(w, webSessionRequired, http.StatusForbidden)
 		return p, false
 	}
 	return p, true
@@ -544,6 +565,13 @@ func (s *Server) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Principal, provider, base string, page linkPage) {
 	page = newLinkPage(provider, base, page)
 	page.pageFrame = s.pageFrame(r)
+	switch page.Refusal {
+	case "":
+	case refusalNoGitHubLink:
+		page.Next = nextStep{GitHubLinkPath, "Link GitHub"}
+	default:
+		page.Next = nextStep{base, "See your " + page.Label + " links"}
+	}
 	links, err := s.SlackLink.Store.ChatLinksOf(r.Context(), p.Sub)
 	if err != nil {
 		s.log().Warn("slack links unreadable", "err", err)
@@ -617,7 +645,7 @@ func (s *Server) linkCode(w http.ResponseWriter, r *http.Request, p authn.Princi
 }
 
 // refusalNoGitHubLink sends a human with no GitHub account link to /link/github (v4 D8).
-const refusalNoGitHubLink = "Your account has no GitHub link: link your GitHub account on /link/github, then open this link again."
+const refusalNoGitHubLink = "Your account has no GitHub link: link your GitHub account, then open this link again."
 
 const refusalCodeInvalid = "This link expired or was already used: mention @factory link in chat for a new one."
 

@@ -131,6 +131,7 @@ func (s *Server) ghCounted(ctx context.Context, outcome string) {
 type githubPage struct {
 	pageFrame
 	Notice, Refusal string
+	Next            nextStep // what to do about the refusal
 	Confirm         *githubConfirm
 	Link            *store.GitHubLink
 	SignedIn        bool
@@ -147,7 +148,7 @@ var githubTemplate = template.Must(template.New("github").Parse(pageOpenHTML + `
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>Link your GitHub account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
-{{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
+{{if .Refusal}}` + refusalHTML + `{{end}}
 {{with .Confirm}}
 <section class="confirm card" aria-labelledby="confirm-heading">
 <h2 id="confirm-heading">Confirm this link</h2>
@@ -188,7 +189,7 @@ func (s *Server) githubHeaders(h http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy", s.githubCSP())
 		w.Header().Set("Referrer-Policy", "same-origin") // a form POST then carries the real Origin
 		w.Header().Set("Cache-Control", "no-store")      // a state rides the page and the URL
-		h.ServeHTTP(w, r)
+		s.fullRefusals(h, "Link your GitHub account", func(*http.Request) string { return GitHubLinkPath }).ServeHTTP(w, r)
 	})
 }
 
@@ -223,6 +224,9 @@ func (s *Server) ghSameOrigin(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) renderGitHub(w http.ResponseWriter, r *http.Request, sub string, page githubPage) {
 	page.pageFrame = s.pageFrame(r)
+	if page.Refusal != "" {
+		page.Next = nextStep{GitHubLinkPath, "Start again"}
+	}
 	if sub != "" {
 		l, found, err := s.GitHubLink.Store.GitHubLinkOf(r.Context(), sub)
 		if err != nil {
@@ -282,7 +286,7 @@ func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log().Warn("github link client unreadable", "err", err)
 		s.ghCounted(ctx, ghError)
-		http.Error(w, "unavailable: the GitHub link is not configured", http.StatusServiceUnavailable)
+		http.Error(w, githubLinkUnconfigured, http.StatusServiceUnavailable)
 		return
 	}
 	state, err := s.random()
@@ -319,10 +323,13 @@ func nonceMatches(r *http.Request, st store.GitHubState) (string, bool) {
 	return c.Value, subtle.ConstantTimeCompare(sha(c.Value), st.NonceSHA256) == 1
 }
 
+// githubLinkUnconfigured refuses a start whose OAuth client cannot be read.
+const githubLinkUnconfigured = "unavailable: the GitHub link is not configured"
+
 const (
-	refusalStateInvalid = "This GitHub link expired or was already used: start again from /link/github."
-	refusalCookie       = "This GitHub link was not started in this browser: start again from /link/github, in the browser you sign in to the rooms with."
-	refusalGitHub       = "GitHub did not complete the link: start again from /link/github."
+	refusalStateInvalid = "This GitHub link expired or was already used."
+	refusalCookie       = "This GitHub link was not started in this browser. Start again in the browser you sign in to the rooms with."
+	refusalGitHub       = "GitHub did not complete the link."
 )
 
 // githubCallback is GET /link/github/callback, the one route of the flow without a session. It
