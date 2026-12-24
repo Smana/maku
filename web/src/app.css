@@ -2179,7 +2179,7 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 /* A phone's navigation (bottombar.ts): a bar pinned at the foot, in the thumb's reach. The header then
    keeps the mark, the title and the page's one act. Both clear the screen's own edges, and the page
    ends above the bar. */
-.bottom-bar { display: none; }
+.bottom-bar, .room-back { display: none; }
 .bottom-bar :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (max-width: 640px) {
   .page-header[data-bar] { min-height: 56px; padding: 6px 14px; padding-top: calc(6px + env(safe-area-inset-top)); box-sizing: border-box; align-items: center; row-gap: 0; }
@@ -2187,6 +2187,15 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
   .page-header[data-bar] > .page-title { grid-column: auto; border-left: 0; padding-left: 0; color: var(--brand-header-foreground); }
   .page-header[data-bar] > .breadcrumb { order: 1; }
   #app:has(> .bottom-bar) { box-sizing: border-box; padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+  /* A room has no bottom bar: its composer keeps the foot, and the top bar leads back to the list. */
+  .page-header:has(> .room-back) { padding-top: calc(6px + env(safe-area-inset-top)); row-gap: 8px; }
+  .page-header:has(> .room-back) :is(.header-actions, .brand-wordmark) { display: none; }
+  .page-header > .room-back {
+    grid-column: 2; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: var(--hit); z-index: 1;
+    color: var(--brand-header-foreground); font-weight: 700; text-decoration: none;
+  }
+  .page-header > .strip { grid-row: 2; }
+  .room-back > .bottom-count { position: static; margin-left: 4px; }
   .bottom-bar {
     position: fixed; inset: auto 0 0; z-index: 6; display: flex; box-sizing: border-box;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);

@@ -412,6 +412,8 @@ not act gets no button to press: one line above the table says who may.
   Policies and More (Projects, Learning, System, the theme), pinned at the foot, 56 px plus the safe area.
   A section the install does not enable is not shown. The count is read once per page; without an answer
   there is none. `ShellOptions.bottomBar: false` turns it off. `#app` ends above it.
+- **A room on a phone** has no bottom bar: the composer keeps the foot. Its top bar holds the mark and
+  `‹ Rooms` with the same count (`.room-back`); the other links are one press away, on the list.
 - **Filled-in form:** a form opened from a decision (Approval memory) shows what the decision said in
   read-only fields on the page's surface. Only what could not be read can be typed, and a notice says so.
 - **Policy row:** a policy on its repository's page is one row (`.class-card-head`, the summary of a fold):

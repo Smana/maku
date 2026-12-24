@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mountBottomBar } from "../src/bottombar";
+import { mountBottomBar, mountRoomBack } from "../src/bottombar";
 import type { NavSection } from "../src/settingslink";
 
 const theme = { mode: "light" as const, cycle: () => "light" as const };
@@ -60,5 +60,31 @@ describe("mountBottomBar", () => {
     narrow();
     await vi.waitFor(() => expect(bar.querySelector(".bottom-count")).not.toBeNull());
     expect(asked()).toBe(1);
+  });
+});
+
+describe("mountRoomBack", () => {
+  it("leads back to the list with the same count, and takes a newer one", async () => {
+    phone(true);
+    const header = document.createElement("header");
+    const get = vi.fn(items(3));
+    const set = mountRoomBack(header, get as unknown as typeof fetch);
+    const link = header.querySelector<HTMLAnchorElement>("a.room-back")!;
+    expect([link.getAttribute("href"), link.textContent]).toEqual(["/", "Rooms"]);
+    await vi.waitFor(() => expect(link.textContent).toBe("Rooms3, 3 need you"));
+    set(1);
+    expect(link.textContent).toBe("Rooms1, 1 needs you");
+    set(0);
+    expect(link.querySelector(".bottom-count")).toBeNull();
+  });
+  it("keeps the newer count when the page's own read answers last", async () => {
+    phone(true);
+    const header = document.createElement("header");
+    let answer!: (r: Response) => void;
+    const set = mountRoomBack(header, (() => new Promise<Response>((r) => { answer = r; })) as unknown as typeof fetch);
+    set(1);
+    answer(items(9)());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(header.textContent).toBe("Rooms1, 1 needs you");
   });
 });

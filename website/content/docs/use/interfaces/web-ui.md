@@ -39,6 +39,7 @@ Every page carries the same header:
 
 On a phone, a bar at the foot of the page holds **Rooms** (with how many things need you),
 **Routines**, **Policies** and **More**, which opens the other links and the theme.
+Inside a room the bar steps aside for the composer, and **Rooms** at the top leads back.
 
 Old `/settings…` bookmarks redirect to **Policies** or **System**. The theme button cycles Day,
 Night and your system's setting.

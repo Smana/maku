@@ -96,8 +96,9 @@ describe("Maku brand header", () => {
     const phone = css.match(/@media \(max-width: 640px\)\s*{([\s\S]*?)\n}\n/g)?.join("\n") ?? "";
     expect(phone).toMatch(/\.brand\s*{[^}]*gap:\s*14px/);
     expect(phone).toMatch(/\.brand img\s*{[^}]*width:\s*28px/);
-    // The wordmark is one size on every screen: a phone's only override hides it, beside the bottom bar.
-    expect(phone.match(/[^\n]*\.brand-wordmark[^\n]*/g)).toEqual(["  .page-header[data-bar] > .header-actions, .page-header[data-bar] .brand-wordmark { display: none; }"]);
+    // The wordmark is one size on every screen: a phone's only override hides it, beside the bottom bar or a room's way back.
+    expect(phone.match(/[^\n]*\.brand-wordmark[^\n]*/g)).toEqual(["  .page-header[data-bar] > .header-actions, .page-header[data-bar] .brand-wordmark { display: none; }",
+      "  .page-header:has(> .room-back) :is(.header-actions, .brand-wordmark) { display: none; }"]);
     expect(phone).toMatch(/\.page-header\s*{[^}]*padding:\s*14px/);
     // The strip wraps under the brand: half the 28 px mark of clearspace below it too.
     expect(phone).toMatch(/\.page-header\s*{[^}]*row-gap:\s*14px/);

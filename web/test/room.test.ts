@@ -1894,7 +1894,7 @@ describe("the room page", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
       if (url.startsWith("/api/needs")) {
-        needsReads++;
+        if (url.includes("room=")) needsReads++; // the count in the top bar reads every room's
         const items = mentionUnread ? [{
           kind: "mention", id: "seq:2", what: "@bob mentioned you in Team",
           url: "https://maku.example/r/3kq7x2ma#team",

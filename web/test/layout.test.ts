@@ -51,7 +51,12 @@ describe("a phone's bars", () => {
   it("keeps the top bar to the mark, the title and the page's act, and only where the bottom bar has the links", () => {
     expect(decl(phone(), ".page-header[data-bar]")).toMatch(/min-height:\s*56px/);
     expect(decl(phone(), ".page-header[data-bar] > .header-actions, .page-header[data-bar] .brand-wordmark")).toMatch(/display:\s*none/);
-    expect(decl(css, ".bottom-bar")).toMatch(/display:\s*none/); // above a phone
+    expect(decl(css, ".bottom-bar, .room-back")).toMatch(/display:\s*none/); // above a phone
+  });
+  it("gives a room its way back in the top bar in place of the links", () => {
+    expect(decl(phone(), ".page-header:has(> .room-back) :is(.header-actions, .brand-wordmark)")).toMatch(/display:\s*none/);
+    expect(decl(phone(), ".page-header:has(> .room-back)")).toMatch(/env\(safe-area-inset-top\)/);
+    expect(decl(phone(), ".page-header > .room-back")).toMatch(/min-height:\s*var\(--hit\)/);
   });
   it("clears the screen's own edges, and ends the page above the bottom bar", () => {
     expect(readFileSync(join(__dirname, "../src/index.html"), "utf8")).toContain("viewport-fit=cover");

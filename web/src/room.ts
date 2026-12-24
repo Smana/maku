@@ -8,6 +8,7 @@ import { noRoom } from "./open-room";
 import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountEarlier } from "./earlier";
+import { mountRoomBack } from "./bottombar";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
@@ -58,6 +59,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const header = document.createElement("header");
   header.className = "page-header";
   mountBrand(header);
+  const setCount = mountRoomBack(header, o.get);
   const strip = mountStrip(header);
   const headerActions = document.createElement("div");
   headerActions.className = "header-actions";
@@ -131,7 +133,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
-  const nextRoom = mountNextRoom(id, () => fetchNeeds(undefined, undefined, o.get));
+  const nextRoom = mountNextRoom(id, () => fetchNeeds(undefined, undefined, o.get), setCount);
   const capabilitiesRegion = document.createElement("section");
   const roomCapabilities = mountCapabilities(capabilitiesRegion, id, {
     get: o.get,
