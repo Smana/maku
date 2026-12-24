@@ -655,7 +655,7 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
 // loadingCell is what a cell of a row whose evidence the factory is still reading holds.
 function loadingCell(): HTMLElement {
   const s = el("span", "reading GitHub\u2026", "reading");
-  s.title = "The factory is reading this class's pull requests from GitHub; the row fills in on its own.";
+  s.title = "The factory is reading this policy's pull requests from GitHub; the row fills in on its own.";
   return s;
 }
 
@@ -690,7 +690,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
   search.type = "search";
   search.id = `filter-ev-${Math.random().toString(36).slice(2, 8)}`;
   search.name = "q";
-  search.placeholder = "Filter by repository or class\u2026";
+  search.placeholder = "Filter by repository or policy\u2026";
   search.spellcheck = false;
   search.autocomplete = "off";
   const searchLabel = el("label", "Filter evidence");
@@ -750,7 +750,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
         applyFilter();
         search.focus();
       };
-      filterEmpty.append("No class matches the current filter. ", clear);
+      filterEmpty.append("No policy matches the current filter. ", clear);
     }
   };
 
@@ -831,7 +831,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     }
     const legend = el("details", undefined, "ladder-legend");
     legend.append(el("summary", "How confidence is calculated"), el("p", LADDER_LEGEND));
-    const evTable = table(["Repository", "Class", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table");
+    const evTable = table(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table");
     [...evTable.tBodies[0].rows].forEach((tr, idx) => {
       tr.dataset.mode = meta[idx].mode;
       tr.dataset.eligible = String(meta[idx].eligible);

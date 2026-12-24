@@ -55,14 +55,14 @@ export function actionsFor(status: string): string[] {
 
 const grantErrorMessages: Record<string, string> = {
   repository_permission: "Only a maintainer with write access to this repository may do this.",
-  grant_state: "This grant has changed or its current status does not allow that action. Reload and try again.",
-  not_found: "Grant not found, or not readable with your GitHub access.",
-  no_grant: "Grant not found, or not readable with your GitHub access.",
-  bad_predicate: "Check the rule fields: repository, class, pull request, policy hash, caught files, and lifetime (1\u2013365 days) must be valid.",
+  grant_state: "This rule has changed or its current status does not allow that action. Reload and try again.",
+  not_found: "Rule not found, or not readable with your GitHub access.",
+  no_grant: "Rule not found, or not readable with your GitHub access.",
+  bad_predicate: "Check the rule fields: repository, policy, pull request, policy hash, caught files, and lifetime (1\u2013365 days) must be valid.",
   bad_json: "The request could not be read. Check the form fields and try again.",
   bad_status: "Unknown status filter.",
   access_unverified: "GitHub could not verify your repository access right now. Retry.",
-  grants_unavailable: "Approval grants are unavailable right now. Retry.",
+  grants_unavailable: "Approval rules are unavailable right now. Retry.",
   web_only: "This action is only allowed from a signed-in web session.",
   cross_origin: "Request origin did not match this server.",
   no_action: "That action is not supported.",
@@ -82,7 +82,7 @@ export async function fetchGrants(q: string, status: string, get: typeof fetch =
   if (status) p.set("status", status);
   const qs = p.toString();
   const r = await api(`/api/approval-memory/grants${qs ? `?${qs}` : ""}`, {}, get);
-  if (!r.ok) throw new Error(`The grants are unavailable: ${r.status}.`);
+  if (!r.ok) throw new Error(`The rules are unavailable: ${r.status}.`);
   const body = (await r.json()) as GrantList;
   return { grants: Array.isArray(body.grants) ? body.grants : [], unverified: body.unverified === true };
 }
@@ -153,7 +153,7 @@ export const outcomeEvents = ["suspended", "reconfirmed", "renewed", "expired", 
 // fetchGrant reads one grant with its audit.
 export async function fetchGrant(id: string, get: typeof fetch = fetch): Promise<GrantDetail> {
   const r = await api(`/api/approval-memory/grants/${encodeURIComponent(id)}`, {}, get);
-  if (!r.ok) throw new Error(`The grant's history is unavailable: ${r.status}.`);
+  if (!r.ok) throw new Error(`The rule's history is unavailable: ${r.status}.`);
   const d = (await r.json()) as GrantDetail;
   return { grant: d.grant, events: Array.isArray(d.events) ? d.events : [], outside: Array.isArray(d.outside) ? d.outside : [] };
 }
@@ -420,20 +420,20 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     preview.click();
   };
   const fields = el("div", { className: "rule-form" });
-  fields.append(field("Repository", repository), field("Class", klass), field("Pull request", pr), field("Policy", policy),
+  fields.append(field("Repository", repository), field("Policy name", klass), field("Pull request", pr), field("Policy", policy),
     field("Caught files", files), field("Diff shape", shape), field("Lifetime (days)", days));
   const actions = el("div", { className: "grant-actions" });
   actions.append(preview, create);
   form.append(fields, actions);
   root.append(el("h2", { textContent: "Save an approval as a rule" }),
-    el("p", { textContent: "For a pull request a live class sent to approval: save its approval as a rule for the same files. Each file becomes an exact pattern; preview it before saving. Saving a rule merges nothing." }),
+    el("p", { textContent: "For a pull request a live policy sent to approval: save its approval as a rule for the same files. Each file becomes an exact pattern; preview it before saving. Saving a rule merges nothing." }),
     form, out);
 }
 
 // mountApprovalMemory renders the page into root and reads the list once; every action reads it again.
 export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch): { refresh(): Promise<void> } {
-  const search = el("input", { type: "search", placeholder: "Search grants", name: "q", spellcheck: false, autocomplete: "off" });
-  search.setAttribute("aria-label", "Search grants");
+  const search = el("input", { type: "search", placeholder: "Search rules", name: "q", spellcheck: false, autocomplete: "off" });
+  search.setAttribute("aria-label", "Search rules");
   const status = el("select", { name: "status" });
   status.setAttribute("aria-label", "Filter by status");
   status.append(el("option", { value: "", textContent: "any status" }), ...statuses.map((s) => el("option", { value: s, textContent: s })));
@@ -445,7 +445,7 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
   const rule = el("section", { className: "rule" });
   root.classList.add("approval-memory");
   root.replaceChildren(
-    el("p", { textContent: "Saved grants let a live class merge inside its approval subset. Each matches its exact predicate only; the base gate, the class's conditions, its deny rules, the breaker and the caps still apply." }),
+    el("p", { textContent: "Saved rules let a live policy merge inside its approval subset. Each matches its exact predicate only; the base gate, the policy's conditions, its deny rules, the breaker and the caps still apply." }),
     el("div", { className: "grants-filter" }), note, list, rule);
   root.querySelector(".grants-filter")!.append(search, status, exportLink);
 
@@ -469,8 +469,8 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
       const l = await fetchGrants(search.value.trim(), status.value, get);
       if (reqSeq !== seq) return;
       list.replaceChildren(...l.grants.map((g) => row(g, act, get)));
-      if (l.unverified) note.replaceChildren(renderFetchError("Some repositories' access could not be verified: their grants are not listed.", () => void refresh()));
-      else note.textContent = l.grants.length ? "" : "No grant matches.";
+      if (l.unverified) note.replaceChildren(renderFetchError("Some repositories' access could not be verified: their rules are not listed.", () => void refresh()));
+      else note.textContent = l.grants.length ? "" : "No rule matches.";
     } catch (e) {
       if (reqSeq !== seq) return;
       note.replaceChildren(renderFetchError(explainGrantError((e as Error).message), () => void refresh()));

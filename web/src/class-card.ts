@@ -35,9 +35,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 
 // The factory's unproposed codes, in words; an unknown code is shown with spaces.
 const unproposedWords: Record<string, string> = {
-  not_shadow: "the class is not in shadow",
+  not_shadow: "the policy is not in shadow",
   unchecked: "nothing checks what its changes mean: require a plan and tests, or a diffShape, or keep every path to .md, .mdx, .adoc or .rst",
-  not_in_repository_policy: "the class is not declared in the repository's policy file",
+  not_in_repository_policy: "the policy is not declared in the repository's policy file",
   lift_refused: "maku cannot annotate this policy's mode line safely; restore the version last served live in the file instead",
   // The factory's lift_refused, on a policy with no version to restore: neverLive below.
   lift_refused_never_live: "maku cannot annotate this policy's mode line safely; set it back to mode: shadow in the file, then promote it",
@@ -281,7 +281,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     act.textContent = `Not promotable here: ${words(c.unproposed === "lift_refused" && neverLive ? "lift_refused_never_live" : c.unproposed)}.`;
   };
   if (!e) {
-    if (r.evidenceAt) card.append(el("p", "Evidence for this class is still being read.", "evidence-reading"));
+    if (r.evidenceAt) card.append(el("p", "Evidence for this policy is still being read.", "evidence-reading"));
     notPromotable();
   } else if (c.mode === "live") {
     card.append(el("p", progressWords(c), "evidence-live"), certainty(e));

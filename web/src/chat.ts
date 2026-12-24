@@ -79,7 +79,7 @@ export function rememberAction(ev: RoomEvent, roomID: string, ctx?: RememberCont
     textLabel.append(textInput);
 
     const classLabel = el("label", "remember-field");
-    classLabel.append(el("span", "", "Class"));
+    classLabel.append(el("span", "", "Policy"));
     const classInput = document.createElement("input");
     classInput.type = "text";
     classInput.name = "class";
@@ -367,7 +367,7 @@ function toolRow(c: Call): HTMLElement {
     body.append(el("div", "t-sec", c.over ? "The run ended with no result recorded for this call." : "waiting for the result…"));
   }
   const meta = [`callId ${c.callId}`];
-  if (c.call?.payload?.class) meta.push(`class ${c.call.payload.class}`);
+  if (c.call?.payload?.class) meta.push(`policy ${c.call.payload.class}`);
   if (c.call?.payload?.risk) meta.push(`risk ${c.call.payload.risk}`);
   body.append(el("div", "t-meta", meta.join(" · ")));
   for (const e of [c.call, c.result, ...c.decisions]) {

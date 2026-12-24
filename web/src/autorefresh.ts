@@ -94,10 +94,9 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
     if (lastPaused !== paused) {
       lastPaused = paused;
       const label = document.createElement("span");
-      label.textContent = paused ? "Resume" : "Pause";
+      label.textContent = paused ? "Resume updates" : "Pause updates";
       pause.replaceChildren(icon(paused ? "play" : "pause"), label);
     }
-    pause.setAttribute("aria-pressed", String(paused));
     const at = updated ? time(updated) : "";
     const lead = paused ? "Paused" : failed ? "Refresh failed" : "";
     status.textContent = lead && at ? `${lead} · updated ${at}` : lead || (at ? `Updated ${at}` : "");

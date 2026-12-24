@@ -14,11 +14,11 @@ const pos = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 export function describeGuardrails(g: Record<string, unknown>): string[] {
   const out: string[] = [];
   const list = (k: string) => (Array.isArray(g[k]) ? (g[k] as string[]) : []);
-  if (list("protectedFiles").length) out.push(`Every class refuses a pull request that touches ${joinOr(list("protectedFiles"))}.`);
-  if (list("mandatoryChecks").length) out.push(`Every class also needs the check${list("mandatoryChecks").length > 1 ? "s" : ""} ${joinOr(quoted(list("mandatoryChecks")), "and")}.`);
+  if (list("protectedFiles").length) out.push(`Every policy refuses a pull request that touches ${joinOr(list("protectedFiles"))}.`);
+  if (list("mandatoryChecks").length) out.push(`Every policy also needs the check${list("mandatoryChecks").length > 1 ? "s" : ""} ${joinOr(quoted(list("mandatoryChecks")), "and")}.`);
   const caps = ([["maxPatchFiles", "files"], ["maxModifiedLines", "lines"], ["maxPerDay", "merges a day"]] as const)
     .filter(([k]) => pos(g[k])).map(([k, unit]) => `${g[k]} ${unit}`);
-  if (caps.length) out.push(`No class may allow more than ${joinOr(caps)}.`);
+  if (caps.length) out.push(`No policy may allow more than ${joinOr(caps)}.`);
   return out.length ? out : ["The factory sets no guardrail beyond its base checks."];
 }
 

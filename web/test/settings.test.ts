@@ -110,7 +110,7 @@ describe("evidence", () => {
   });
   it.each<[string, RegExp]>([
     ["not_eligible", /minimum.*lines under the policy/],
-    ["not_promotable", /neither a shadow class nor a demoted one/],
+    ["not_promotable", /neither in shadow nor a demoted one/],
     ["policy_moving", /within five minutes/],
     ["no_write_connection", /merge\.mergerLogin.*factory App/],
     ["promotion_open", /open promotion.*Merge or close it/],
@@ -432,7 +432,7 @@ describe("the system, index and evidence pages", () => {
     await mountSettings(app, "/settings/evidence", two());
     const t = app.querySelector("table.evidence-table")!;
     expect([...t.querySelectorAll("tbody tr")[0].children].map((td) => td.getAttribute("data-label")))
-      .toEqual(["Repository", "Class", "Mode", "Track record", "Blocks promotion"]);
+      .toEqual(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"]);
     const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 720px) {\n  .settings .editor-field"));
     expect(phone).toMatch(/\.settings \.evidence-table td\[data-label\]::before/);
@@ -496,7 +496,7 @@ describe("the system, index and evidence pages", () => {
     expect([...app.querySelectorAll("table.evidence-table .mode-badge")].map((b) => b.textContent)).toEqual(["Shadow", "Live"]);
     expect(app.querySelector("details.ladder-legend summary")?.textContent).toBe("How confidence is calculated");
     expect(app.textContent).toContain(LADDER_LEGEND);
-    expect([...app.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Repository", "Class", "Mode", "Track record", "Blocks promotion"]);
+    expect([...app.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"]);
     expect(app.textContent).not.toMatch(/Widening|Eligibility|immature|bound /);
     expect(app.querySelectorAll(".ladder-legend")).toHaveLength(1);
 

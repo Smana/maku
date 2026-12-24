@@ -132,7 +132,7 @@ describe("a class card", () => {
     p.report.evidenceAt = "2026-11-10T00:00:00Z";
     delete p.report.classes[0].evidence;
     const c = classCard(p.report.classes[0], ctx(p));
-    expect(c.querySelector(".evidence-reading")?.textContent).toBe("Evidence for this class is still being read.");
+    expect(c.querySelector(".evidence-reading")?.textContent).toBe("Evidence for this policy is still being read.");
     expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Promote to live")).toBe(false);
   });
   it("says nothing of promotions or exceptions the class does not have", () => {
@@ -222,7 +222,7 @@ describe("a class card", () => {
     const p = page();
     p.report.classes[0] = { class: "docs", source: "central", mode: "shadow", unproposed: "not_in_repository_policy", evidence: ev() };
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".class-actions")?.textContent)
-      .toBe("Not promotable here: the class is not declared in the repository's policy file.");
+      .toBe("Not promotable here: the policy is not declared in the repository's policy file.");
   });
   it("says a demoted class runs in shadow because an edit relaxed it, and offers its promotion when eligible", () => {
     const p = page();

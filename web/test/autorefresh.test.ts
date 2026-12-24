@@ -122,18 +122,17 @@ describe("mountAutoRefresh", () => {
   });
   it("pauses and resumes, saying so on the button and in the status", async () => {
     const s = setup();
-    expect(s.pause.textContent).toBe("Pause");
+    expect(s.pause.textContent).toBe("Pause updates");
     expect(s.pause.querySelector("svg.icon-pause")).not.toBeNull();
     expect(s.pause.textContent).not.toMatch(/[▶⏸]/);
     s.pause.click();
-    expect(s.pause.getAttribute("aria-pressed")).toBe("true");
-    expect(s.pause.textContent).toBe("Resume");
+    expect(s.pause.hasAttribute("aria-pressed")).toBe(false); // the label changes: a pressed state would say it twice
+    expect(s.pause.textContent).toBe("Resume updates");
     expect(s.pause.querySelector("svg.icon-play")).not.toBeNull();
     expect(s.status.textContent).toMatch(/^Paused/);
     await s.advance(60_000);
     expect(s.calls()).toBe(0);
     s.pause.click(); // overdue: refreshes at once
-    expect(s.pause.getAttribute("aria-pressed")).toBe("false");
     expect(s.pause.querySelector("svg.icon-pause")).not.toBeNull();
     await s.advance(0);
     expect(s.calls()).toBe(1);

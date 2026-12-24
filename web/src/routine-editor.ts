@@ -183,7 +183,7 @@ const FILL_ONCE_LABELS: Record<FillOnceKey, { label: string; placeholder: string
   probeArtifact: { label: "Probe artifact", placeholder: "findings…" },
   probeFile: { label: "Probe findings file", placeholder: "findings.json…" },
   probeAuthor: { label: "Probe PR author", placeholder: "renovate[bot]…" },
-  oracleClass: { label: "Oracle merge policy class", placeholder: "docs-links…" },
+  oracleClass: { label: "Oracle merge policy", placeholder: "docs-links…" },
 };
 
 // The issues probe reads probeAuthor as an issue's author, not a pull request's.

@@ -565,6 +565,18 @@ provider's error is a sentence, with its own text folded under "What it said".
 `outLink` (`web/src/links.ts`): a new tab, `↗` after the label, "(opens in a new tab)" in its name. A URL
 that is not https stays text.
 
+### Words
+One word for one thing, whatever the wire calls it:
+
+| Say | For | Not |
+|---|---|---|
+| policy | a repository's merge policy (`class` on the wire) | class |
+| rule | an approval saved for the same files (`grant`) | grant |
+| Pause updates | stopping a page's own refresh | Pause |
+| Pause | stopping a routine | |
+| workflow | the agents a task runs (`profile`) | profile |
+| maintainer | who may write to the repository on GitHub | admin |
+
 ### Names
 A person is `personName` (`web/src/person.ts`): "you", else `@login`, else the first four characters of the
 id. The kind a principal starts with (`human:`) is never shown; the whole id is the title, and sits beside

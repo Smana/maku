@@ -65,7 +65,7 @@ describe("approval memory", () => {
     await flush();
     expect(root.querySelector("h1")).toBeNull();
     const search = root.querySelector<HTMLInputElement>('input[name="q"]')!;
-    expect(search.getAttribute("aria-label")).toBe("Search grants");
+    expect(search.getAttribute("aria-label")).toBe("Search rules");
     expect(search.spellcheck).toBe(false);
     expect(search.autocomplete).toBe("off");
     expect(root.querySelector('select[name="status"]')?.getAttribute("aria-label")).toBe("Filter by status");
@@ -114,7 +114,7 @@ describe("approval memory", () => {
     const down = document.createElement("div");
     mountApprovalMemory(down, fake({ "/api/approval-memory/grants": { status: 503, body: {} } }));
     await flush();
-    expect(down.querySelector(".grants-note .notice")!.textContent).toBe("The grants are unavailable: 503.");
+    expect(down.querySelector(".grants-note .notice")!.textContent).toBe("The rules are unavailable: 503.");
     expect(down.querySelector('.grants-note [data-act="retry"]')).not.toBeNull();
   });
   it("splits a grant's audit into its usage and its outcome", () => {

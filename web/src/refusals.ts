@@ -40,7 +40,7 @@ export const REFUSALS: Record<string, string> = {
   not_a_maintainer: "Only a maintainer of the repository (write on GitHub) may do this.",
   not_an_operator: "Only a platform operator may decide an exception.",
   not_eligible: "Fewer agreed decisions than the minimum since the last wrong call, or no passed drill: the lines under the policy say what to do next.",
-  not_promotable: "The class is neither a shadow class nor a demoted one of the repository's own policy file, or is not served from a Repository.",
+  not_promotable: "The policy is neither in shadow nor a demoted one of the repository's own policy file, or is not served from a Repository.",
   promotion_open: "The policy already has an open promotion. Merge or close it first.",
   // The factory's promotion refusals the broker forwards (RP5, RP12, RP13), as the reference's refusal table says them.
   policy_moving: "The factory has not read the latest policy file yet. Try again after its next read, within five minutes.",
@@ -50,7 +50,7 @@ export const REFUSALS: Record<string, string> = {
   no_repository_object: "This repository has no Repository object to record the promotion on. Serve the repository from a Repository.",
   requester_too_long: "Your principal is longer than the 64 characters a promotion records. Promote from an account with a shorter principal.",
   promotion_unavailable: "The factory could not be reached, or refused for a reason that is not about the promotion. Retry later; if it persists, check the factory's logs and its connection to the broker.",
-  exception_unusable: "The exception is not an approved, unexpired one of this class.",
+  exception_unusable: "The exception is not an approved, unexpired one of this policy.",
   minimum_not_below: "An exception's minimum is below the configured one, and at least 1.",
   justification_length: "A justification is 20 to 2,000 characters.",
   already_moved: "That record has already moved.",
