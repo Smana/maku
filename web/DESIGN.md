@@ -248,10 +248,10 @@ own and the header scrolls away; under 600 px of height (200 % zoom on a laptop)
 pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
 that scrolls away, and the root's `scroll-padding-block` reads both, so nothing the keyboard or a
 link reaches lands under them. A page that is still
-loading holds the places it knows (the navigation, the repository select, the closed-rooms line, the
+loading holds the places it knows (the navigation, the repository select, the
 header of a room), and a room appears once, when its first state, summary and needs are in: layout
 shift stays under 0.1. No table column is ever
-unreachable: Rooms stacks each room into a short block under 960 px, Routines under 900 px, Projects under
+unreachable: a room is the same two lines at every width, Routines stacks each row into a short block under 900 px, Projects under
 600 px, and a long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
@@ -424,6 +424,17 @@ not act gets no button to press: one line above the table says who may.
 - **Theme button:** in the header or the dock, cycles `theme: light` (Day), `theme: dark`
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.
+
+### Rooms list
+Four headed groups (`rooms-list.ts`), in one order: Needs you, Running, Waiting, Finished. An unknown
+status waits: nothing is called finished on a guess. A row is two lines at every width: the title, then
+the status, the repository, the pull request and the age at the small size. A room that needs you ends
+with an outlined link that names the act; the list links to the card and never acts. The page's one
+primary act (`ShellOptions.action`) stands in the title row at every width.
+
+### More
+A **More** button opens a panel (`disclosure.ts`) for what is set once or rarely. It is no ARIA menu: it
+holds fields and links alike. A filter set there shows in the row as a chip that removes it.
 
 ### Folds
 Every `<details>` opens from one marker (`summary::before`, `app.css`): a chevron drawn as two

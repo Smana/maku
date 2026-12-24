@@ -260,32 +260,37 @@ The chart computes the list into the broker's `install.unsafe`; the demo shows `
 `network_policy_none` and `model_key_in_sandbox`. A room page keeps its own per-run `Not sandboxed`
 banner.
 
-### Room list columns
+### Room list rows
 
-| Column | Shows |
+A room is in one group, the first that fits:
+
+| Group | Holds |
 |---|---|
-| Needs you | A count of what waits for you: approvals you could decide, a task held on a room you drive or own, a PR waiting for your merge. Empty when nothing does |
-| Task | The factory task's issue number and title; `Room <id>` for a room with no task |
-| Repository | The room's `owner/name` |
-| Status | The room page's status line: an icon, a colour accent and fixed words, such as `⏳ Waiting for you — approve a pending action` or `✓ Done — merged` (the API's `status`). The task's phase, else the room's, on hover; the phase chip alone when the broker sends no status. On a phone it replaces the repository column |
-| PR | `#n`, when the task has one |
-| Last activity | How long ago the room's log last moved (`lastEventAt`), the exact time on hover; `—` for a room with no events |
-| Room | The room id |
+| Needs you | Rooms with something only you, or one of a few, can do: a question, a plan, a review, an approval, a retry |
+| Running | `running`, `queued` |
+| Waiting | `waiting`, `waiting-other`, `waiting-pr`, no status, and any status kind the page does not know |
+| Finished | `done`, `finished`, `failed`, `stopped` |
+
+A row has two lines:
+
+| Line | Shows |
+|---|---|
+| First | The task's issue number and title, or `Room <id>` for a room with no task. The room id is in its tooltip |
+| Second | The room page's status line (the API's `status`; the task's phase, else the room's, on hover), the repository, the pull request (a link when the broker sends `prURL`), how long ago the room's log last moved, its project and who started it |
+| End of the row | In **Needs you** only: a link named after the act, to the card in the room |
 
 ### Sorting and searching the room list
 
-A click on a sortable header sorts the loaded rows (no refetch); a second click reverses it. An arrow and `aria-sort` mark the active column, and the choice is kept in the browser's local storage (the default when storage is unavailable).
-
-| Column | First click | Order |
-|---|---|---|
-| `Last activity` (default) | Newest first | Rooms that need you stay pinned on top in this order only; reversing it or picking another column drops the pin |
-| `Task`, `PR` | Highest number first | Rows with no issue or PR come last in either direction |
-| `Repository` | A to Z | Case-insensitive |
-| `Status` | Most severe first | `failed`, waiting for you, escalated or a question on the issue, then a PR to review, another approver, running, queued, stopped, done (the broker's status kinds) |
+**More › Sort** orders the loaded rows inside each group (no refetch): latest activity (the default),
+oldest activity, newest issue, newest pull request, repository, or most severe status. Rows without
+the value come last. The choice is kept in the browser's local storage. In the default order, rooms that
+need you go question, plan, review, blocked, then failed.
 
 Ties fall to the issue number, then the room id: fields a refresh does not change, so the order holds across the auto-refresh.
 
-The **Search** box filters the loaded rows after a short pause in typing, on the closed view too. `#579` or `579` matches that issue or PR number exactly; other text matches the title, repository or room id, ignoring case. **Esc** clears it. When nothing matches, the table says `No rooms match "<query>"`.
+The filters are in the address, so a reload, Back and a shared link keep them: `closed=1`, `mine=1`, `needs_me=1`, `need=<question|plan|review|blocked|failed>`, `following=1`, `repo=`, `project=`, `q=`.
+
+The **Search** box filters the loaded rows after a short pause in typing, on the closed view too. `#579` or `579` matches that issue or PR number exactly; other text matches the title, repository or room id, ignoring case. **Esc** clears it. When nothing matches, the list says `No rooms match "<query>"`.
 
 ## Room page components
 

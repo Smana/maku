@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nav } from "../src/api";
-import { inWindow, listRooms, moreMenu, newRoomForm, RoomLog, rowCells, sortRooms, type RoomRow } from "../src/view";
+import { rowCells, sortRooms } from "../src/rooms-table";
+import { listRooms, newRoomForm, RoomLog, type RoomRow } from "../src/view";
+
+// What each row shows on its two lines, with the act of one that needs you.
+const shown = (root: HTMLElement) => [...root.querySelectorAll(".room-row")].map((li) =>
+  [li.querySelector(".task-link")!.textContent, ...[...li.querySelector(".room-meta")!.children].map((c) => c.textContent!.trim()), li.querySelector(".room-act")?.textContent].filter(Boolean));
+const radio = (root: HTMLElement, value: string) => root.querySelector<HTMLInputElement>(`input[name="view"][value="${value}"]`)!;
+const pick = (root: HTMLElement, name: string, value: string) => {
+  const sel = root.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+  sel.value = value;
+  sel.dispatchEvent(new Event("change"));
+};
 
 const row = (text: string) => { const p = document.createElement("p"); p.textContent = text; return p; };
 
@@ -49,10 +60,10 @@ describe("listRooms", () => {
     const el = app();
     const rows = [{ id: "3kq7x2ma", phase: "", owner: "human:1", driver: "", dataClass: "internal", lastSeq: 4 }];
     await listRooms(el, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
-    expect(el.querySelector("tbody a")?.getAttribute("href")).toBe("/r/3kq7x2ma");
+    expect(el.querySelector(".room-row a")?.getAttribute("href")).toBe("/r/3kq7x2ma");
   });
   // #50: a row says which task it is, not only a random id; the title is text, never markup.
-  it("names the issue, title, task phase, PR and what needs you", async () => {
+  it("names the issue, title, task phase, PR and the act that waits for you", async () => {
     const el = app();
     const rows = [
       { id: "yacoriey", phase: "Idle", owner: "system:factory", driver: "", dataClass: "internal", lastSeq: 70, repository: "Smana/a",
@@ -60,11 +71,12 @@ describe("listRooms", () => {
       { id: "d66mo4b4", phase: "Idle", owner: "human:1", driver: "", dataClass: "internal", lastSeq: 95, needsYou: 0 },
     ];
     await listRooms(el, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
-    const [first, second] = [...el.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(first).toEqual(["2 need you", "#2266 <img src=x onerror=alert(1)>", "Smana/a", "Reviewing", "#2267", "—", "yacoriey"]);
-    expect(el.querySelector("tbody img")).toBeNull();
-    expect(second).toEqual(["", "Room d66mo4b4", "", "Idle", "", "—", "d66mo4b4"]);
-    expect(el.querySelectorAll("th[scope=col]").length).toBe(7);
+    expect(shown(el)).toEqual([
+      ["#2266 <img src=x onerror=alert(1)>", "Reviewing", "2 need you", "Smana/a", "PR #2267", "Review"],
+      ["Room d66mo4b4", "Idle"],
+    ]);
+    expect(el.querySelector(".rooms img")).toBeNull();
+    expect(el.querySelector(".task-link")!.getAttribute("title")).toBe("Room yacoriey");
   });
   it("renders a zero lastEventAt as a dash, never 1970", () => {
     const base = { id: "a", phase: "Idle", owner: "", driver: "", dataClass: "", lastSeq: 1 };
@@ -80,13 +92,13 @@ describe("listRooms", () => {
       { id: "4kq7x2mb", phase: "", owner: "human:1", driver: "", dataClass: "internal", lastSeq: 2 },
     ];
     await listRooms(el, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
-    const chips = el.querySelectorAll<HTMLAnchorElement>("tbody a.chip-project");
+    const chips = el.querySelectorAll<HTMLAnchorElement>(".room-row a.chip-project");
     expect(chips).toHaveLength(1);
     expect([chips[0].getAttribute("href"), chips[0].textContent]).toEqual(["/projects/k3f7a2qz", "<b>SSO</b>"]);
-    expect(el.querySelector("tbody b")).toBeNull();
+    expect(el.querySelector(".rooms b")).toBeNull();
     // Not the stretched link: app.css lifts every other link of a row above it.
     expect(chips[0].classList.contains("task-link")).toBe(false);
-    expect(chips[0].closest("td")?.querySelector("a.task-link")?.getAttribute("href")).toBe("/r/3kq7x2ma");
+    expect(chips[0].closest("li")?.querySelector("a.task-link")?.getAttribute("href")).toBe("/r/3kq7x2ma");
   });
 
   it("reads ?project= into the request, shows it as a removable chip, and drops it on remove", async () => {
@@ -101,7 +113,7 @@ describe("listRooms", () => {
       expect(asked()[0]).toBe("/api/rooms?closed_count=1&project=k3f7a2qz");
       const chip = el.querySelector<HTMLElement>(".list-tools .chip-filter")!;
       expect(chip.hidden).toBe(false);
-      expect(chip.textContent).toBe("Project: SSO for tenants ");
+      expect(chip.textContent!.trim()).toBe("Project: SSO for tenants");
       const remove = chip.querySelector<HTMLButtonElement>("button")!;
       expect(remove.getAttribute("aria-label")).toBe("Remove the project filter");
       remove.click();
@@ -209,103 +221,79 @@ describe("the room table", () => {
     expect(root.querySelector("h1")?.textContent).toBe("Rooms");
     expect(document.title).toBe("Rooms · Maku");
   });
-  it("renders one row per room with the task first and a needs pill", async () => {
+  it("groups the rooms under their headings, and Needs me asks the broker for those alone", async () => {
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("needs_me=1") ? [rows[1]] : rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
-    const cells = [...root.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(cells[0][0]).toBe("2 need you"); // the words are for a screen reader; the pill shows the number
-    expect(cells[0][1]).toBe("#74 Chat view");
-    expect(cells[0][2]).toBe("o/b");
-    expect(cells[2][1]).toBe("Room d66mo4b4");
-    expect(root.querySelector("thead")?.textContent).toContain("Last activity");
-    (root.querySelector('input[name="needsMe"]') as HTMLInputElement).click();
-    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
+    expect([...root.querySelectorAll(".room-group > h2")].map((h) => h.textContent)).toEqual(["Needs you 1", "Waiting 2"]);
+    expect(shown(root)[0]).toEqual(expect.arrayContaining(["#74 Chat view", "o/b"]));
+    pick(root, "need", "any");
+    await vi.waitFor(() => expect(root.querySelectorAll(".room-row").length).toBe(1));
     expect(get).toHaveBeenLastCalledWith(expect.stringContaining("needs_me=1"), expect.anything());
   });
-  it("says no room matches a filter that leaves none, in one row across the table", async () => {
+  it("says no room matches a filter that leaves none", async () => {
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("mine=1") ? [] : rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     (root.querySelector('input[name="mine"]') as HTMLInputElement).click();
-    await vi.waitFor(() => expect(root.querySelector("tbody")?.textContent).toBe("No rooms match"));
-    expect(root.querySelector("tbody td")?.getAttribute("colspan")).toBe("7");
+    await vi.waitFor(() => expect(root.querySelector(".rooms-empty")?.textContent).toBe("No rooms match"));
     history.replaceState(null, "", "/");
     const empty = app();
     await listRooms(empty, (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch);
-    expect(empty.querySelector("tbody")?.textContent).toBe("No rooms you can read yet");
+    expect(empty.querySelector(".rooms-empty")?.textContent).toBe("No rooms you can read yet");
   });
   // The factory deletes a finished task's Room: its sealed room is only on the closed view, which
   // the default list never asks for.
-  it("a closed filter lists the closed rooms, each linking to its page, and sets the others aside", async () => {
+  it("Closed lists the closed rooms under one heading with how each ended, and sets Mine and the need aside", async () => {
     const closed: RoomRow = { id: "w3hq7c2a", phase: "Closed", owner: "", driver: "", dataClass: "", lastSeq: 40, repository: "o/a",
-      issue: 90, title: "Investigate a flaky gate", task: "Done", needsYou: 0, lastEventAt: "2026-11-07T09:00:00Z" };
+      issue: 90, title: "Investigate a flaky gate", task: "Escalated", needsYou: 0, lastEventAt: "2026-11-07T09:00:00Z",
+      status: { kind: "stopped", icon: "■", text: "Stopped by @ada, budget spent" } };
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("closed=1") ? [closed] : rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     expect(lastRoomCall(get)).toBe("/api/rooms?closed_count=1"); // the default view, counting the closed
-    const box = root.querySelector('input[name="closed"]') as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    box.click();
-    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
+    expect([radio(root, "open").checked, radio(root, "closed").checked]).toEqual([true, false]);
+    radio(root, "closed").click();
+    await vi.waitFor(() => expect(root.querySelectorAll(".room-row").length).toBe(1));
     expect(lastRoomCall(get)).toBe("/api/rooms?closed=1");
-    expect(root.querySelector("tbody")?.textContent).toContain("#90 Investigate a flaky gate");
-    expect(root.querySelector("tbody a")?.getAttribute("href")).toBe("/r/w3hq7c2a");
-    // mine and needs me mean nothing once a room is closed: set aside, not silently ignored.
-    for (const n of ["mine", "needsMe"]) expect((root.querySelector(`input[name="${n}"]`) as HTMLInputElement).disabled).toBe(true);
-    box.click();
-    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(3));
+    expect(root.querySelector(".room-group > h2")?.textContent).toBe("Closed in the last 30 days 1");
+    expect(shown(root)[0].slice(0, 2)).toEqual(["#90 Investigate a flaky gate", "Stopped by @ada, budget spent"]);
+    expect(root.querySelector(".room-row a")?.getAttribute("href")).toBe("/r/w3hq7c2a");
+    for (const n of ["mine", "need"]) expect((root.querySelector(`[name="${n}"]`) as HTMLInputElement).disabled).toBe(true);
+    radio(root, "open").click();
+    await vi.waitFor(() => expect(root.querySelectorAll(".room-row").length).toBe(3));
     expect((root.querySelector('input[name="mine"]') as HTMLInputElement).disabled).toBe(false);
   });
   it("an empty closed view names its window", async () => {
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("closed=1") ? [] : rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
-    (root.querySelector('input[name="closed"]') as HTMLInputElement).click();
-    await vi.waitFor(() => expect(root.querySelector("tbody")?.textContent).toBe("No room closed in the last 30 days"));
+    radio(root, "closed").click();
+    await vi.waitFor(() => expect(root.querySelector(".rooms-empty")?.textContent).toBe("No room closed in the last 30 days"));
   });
-  // The factory deletes a task's Room once it ends: the default list says how many ended, and where.
-  describe("the closed hint", () => {
+  // The factory deletes a task's Room once it ends: the Closed view says how many it holds.
+  describe("the count on Closed", () => {
     const answer = (open: RoomRow[], closedRows: RoomRow[], count?: string) => vi.fn(async (url: string) =>
       new Response(JSON.stringify(url.includes("closed=1") ? closedRows : open),
         { status: 200, headers: count !== undefined && url.includes("closed_count=1") ? { "X-Rooms-Closed": count } : {} }));
-    const hint = (root: HTMLElement) => root.querySelector(".closed-hint") as HTMLElement;
+    const words = (root: HTMLElement) => radio(root, "closed").nextElementSibling!.textContent;
     const done: RoomRow = { id: "w3hq7c2a", phase: "Closed", owner: "", driver: "", dataClass: "", lastSeq: 40, repository: "o/a" };
-    it("counts the rooms that ended, and opens the closed view", async () => {
-      const get = answer(rows, [done], "3");
+    it.each([["3", "Closed (3)"], ["0", "Closed"], [undefined, "Closed"]])("a broker that counts %s reads %s", async (count, want) => {
       const root = app();
-      await listRooms(root, get as unknown as typeof fetch);
-      expect(hint(root).hidden).toBe(false);
-      expect(hint(root).textContent).toBe("3 rooms ended in the last 30 days — Show closed");
-      (root.querySelector('button[data-act="show-closed"]') as HTMLButtonElement).click();
-      await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
-      expect((root.querySelector('input[name="closed"]') as HTMLInputElement).checked).toBe(true);
-      expect(get).toHaveBeenLastCalledWith("/api/rooms?closed=1", expect.anything());
-      expect(hint(root).hidden).toBe(true); // the closed view is on
+      await listRooms(root, answer(rows, [], count) as unknown as typeof fetch);
+      expect(words(root)).toBe(want);
     });
-    it("says one room in the singular", async () => {
-      const root = app();
-      await listRooms(root, answer(rows, [], "1") as unknown as typeof fetch);
-      expect(hint(root).textContent).toBe("1 room ended in the last 30 days — Show closed");
-    });
-    it("is hidden when none ended, or the broker sent no count", async () => {
-      for (const count of ["0", undefined]) {
-        const root = app();
-        await listRooms(root, answer(rows, [], count) as unknown as typeof fetch);
-        expect(hint(root).hidden).toBe(true);
-      }
-    });
-    it("is hidden on a page opened on the closed view", async () => {
+    it("a page opened on the closed view counts its own rows", async () => {
       const get = answer(rows, [done], "1");
       const root = app();
       await listRooms(root, get as unknown as typeof fetch, { closed: true });
       expect(get).toHaveBeenCalledWith("/api/rooms?closed=1", expect.anything());
-      expect(hint(root).hidden).toBe(true);
+      expect(words(root)).toBe("Closed (1)");
     });
     it("an empty default list points at the closed rooms", async () => {
       const root = app();
       await listRooms(root, answer([], [done], "2") as unknown as typeof fetch);
-      expect(root.querySelector("tbody")?.textContent).toBe("No open rooms: 2 rooms ended in the last 30 days, on the closed view");
+      expect(root.querySelector(".rooms-empty")?.textContent).toBe("No open rooms: 2 rooms ended in the last 30 days, under Closed");
     });
     it("counts again for a new repository, not on a refresh", async () => {
       const get = answer(rows, [], "4");
@@ -313,10 +301,8 @@ describe("the room table", () => {
       await listRooms(root, get as unknown as typeof fetch);
       (root.querySelector('input[name="mine"]') as HTMLInputElement).click();
       await vi.waitFor(() => expect(lastRoomCall(get)).toBe("/api/rooms?mine=1"));
-      expect(hint(root).textContent).toContain("4 rooms");
-      const sel = root.querySelector('select[name="repo"]') as HTMLSelectElement;
-      sel.value = "o/b";
-      sel.dispatchEvent(new Event("change"));
+      expect(words(root)).toBe("Closed (4)");
+      pick(root, "repo", "o/b");
       await vi.waitFor(() => expect(lastRoomCall(get)).toBe("/api/rooms?mine=1&closed_count=1&repo=o%2Fb"));
     });
   });
@@ -360,13 +346,12 @@ describe("the room table", () => {
       history.replaceState(null, "", "/");
     }
   });
-  it("opens the new-room form above the table, which has a name", async () => {
+  it("opens the new-room form above the list", async () => {
     const root = app();
     await listRooms(root, (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch);
     const form = root.querySelector("form.new-room")!;
-    const table = root.querySelector("table.rooms")!;
+    const table = root.querySelector(".rooms")!;
     expect(form.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(table.getAttribute("aria-label")).toBe("Rooms");
   });
   it("mounts header, primary nav, toolbar, filters, and loading skeleton immediately before /api/rooms resolves", async () => {
     let resolveRooms!: (r: Response) => void;
@@ -382,12 +367,12 @@ describe("the room table", () => {
     expect(root.querySelector("header.page-header h1")?.textContent).toBe("Rooms");
     expect(root.querySelector("nav.primary-nav")).not.toBeNull();
     expect(root.querySelector('button[data-act="new-task"]')).not.toBeNull();
-    expect(root.querySelector("table.rooms tbody .skeleton")).not.toBeNull();
+    expect(root.querySelector(".rooms .skeleton")).not.toBeNull();
     expect(seen).toEqual(["/api/rooms?closed_count=1", "/api/install"]);
     resolveRooms(new Response(JSON.stringify(rows), { status: 200 }));
     await done;
-    expect(root.querySelector("table.rooms tbody .skeleton")).toBeNull();
-    expect(root.querySelectorAll("table.rooms tbody tr")).toHaveLength(3);
+    expect(root.querySelector(".rooms .skeleton")).toBeNull();
+    expect(root.querySelectorAll(".room-row")).toHaveLength(3);
   });
   it("never lets an older filter answer overwrite a newer one", async () => {
     const waiting: ((r: Response) => void)[] = [];
@@ -398,13 +383,13 @@ describe("the room table", () => {
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     (root.querySelector('input[name="mine"]') as HTMLInputElement).click(); // older
-    (root.querySelector('input[name="needsMe"]') as HTMLInputElement).click(); // newer
+    pick(root, "need", "any"); // newer
     await vi.waitFor(() => expect(waiting.length).toBe(2));
     waiting[1](new Response(JSON.stringify([rows[1]])));
-    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
+    await vi.waitFor(() => expect(root.querySelectorAll(".room-row").length).toBe(1));
     waiting[0](new Response(JSON.stringify(rows)));
     await new Promise((r) => setTimeout(r, 20));
-    expect(root.querySelectorAll("tbody tr").length).toBe(1);
+    expect(root.querySelectorAll(".room-row").length).toBe(1);
   });
   it("offers Retry when the first fetch fails", async () => {
     let n = 0;
@@ -412,7 +397,7 @@ describe("the room table", () => {
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     (root.querySelector("button") as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(root.querySelector("table.rooms")).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector(".rooms")).not.toBeNull());
   });
   it("keeps the new-room form behind a button and the CLI setup below the table inside main", async () => {
     const root = app();
@@ -438,7 +423,7 @@ describe("the room table", () => {
       expect(search.spellcheck).toBe(false);
       expect(search.autocomplete).toBe("off");
       expect(search.value).toBe("Chat");
-      expect(root.querySelectorAll("tbody tr")).toHaveLength(1);
+      expect(root.querySelectorAll(".room-row")).toHaveLength(1);
 
       // `/` focuses search when outside form controls, and does not hijack typing inside inputs.
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
@@ -454,12 +439,14 @@ describe("the room table", () => {
       expect(addTask.getAttribute("aria-expanded")).toBe("false");
 
       // Filter toggles sync to URL via history.replaceState.
-      (root.querySelector('input[name="needsMe"]') as HTMLInputElement).click();
+      pick(root, "need", "review");
       expect(location.search).toContain("needs_me=1");
+      expect(location.search).toContain("need=review");
       expect(location.search).toContain("mine=1");
-      (root.querySelector('input[name="closed"]') as HTMLInputElement).click();
+      radio(root, "closed").click();
       expect(location.search).toContain("closed=1");
       expect(location.search).not.toContain("mine=1");
+      expect(location.search).not.toContain("need");
     } finally {
       root.remove();
     }
@@ -480,15 +467,13 @@ describe("the room list's layout", () => {
     expect(h1.className).toBe("page-title");
     expect(h1.previousElementSibling?.classList.contains("brand")).toBe(true);
   });
-  it("makes the whole row a link to the room through the task anchor, not a row handler", async () => {
-    const tr = (await mount()).querySelector("tbody tr") as HTMLTableRowElement;
-    expect(tr.className).toBe("room-row");
-    expect(tr.onclick).toBeNull();
-    const links = tr.querySelectorAll("a");
-    expect(links).toHaveLength(1);
-    expect(links[0].className).toBe("task-link");
-    expect(links[0].getAttribute("href")).toBe("/r/3kq7x2ma");
+  it("makes the whole row a link to the room through its title, and links the act and an older broker's PR stays text", async () => {
+    const li = (await mount()).querySelector(".room-row") as HTMLElement;
+    expect(li.onclick).toBeNull();
+    const links = [...li.querySelectorAll("a")];
+    expect(links.map((a) => [a.className, a.getAttribute("href")])).toEqual([["task-link", "/r/3kq7x2ma"], ["room-act", "/r/3kq7x2ma#needs-title"]]);
     expect(links[0].textContent).toBe("#74 Chat view");
+    expect(li.querySelector(".room-meta")?.textContent).toContain("PR #77");
   });
   it("leaves a running line's seconds out: the list does not tick, and \"20 s\" would stand still", async () => {
     const words = async (text: string) => {
@@ -505,73 +490,40 @@ describe("the room list's layout", () => {
     const root = document.createElement("div");
     const said = [{ ...rows[0], status: { kind: "waiting-you", icon: "⏳", text: "Waiting for you — approve a pending action" } }];
     await listRooms(root, (async () => new Response(JSON.stringify(said), { status: 200 })) as unknown as typeof fetch);
-    expect([...root.querySelectorAll("th")].map((th) => th.textContent)[3]).toBe("Status");
-    const td = root.querySelectorAll("tbody tr td")[3] as HTMLElement;
-    expect(td.title).toBe("Reviewing");
-    const line = td.querySelector<HTMLElement>(".row-status")!;
+    const line = root.querySelector<HTMLElement>(".room-row .row-status")!;
+    expect(line.title).toBe("Reviewing");
     expect(line.dataset.kind).toBe("waiting-you");
     // The broker's character is the CLI's; the page draws its own glyph for the kind.
     expect(line.querySelector(".row-status-icon svg.icon-clock")).not.toBeNull();
     expect(line.querySelector(".row-status-icon")?.getAttribute("aria-hidden")).toBe("true");
     expect(line.querySelector(".row-status-words")?.textContent).toBe("Waiting for you — approve a pending action");
-    expect(td.textContent).toBe(" Waiting for you — approve a pending action");
-    expect(root.querySelector("tbody [role], tbody [aria-live]")).toBeNull(); // no live region per row
-    expect(td.querySelector(".chip-phase")).toBeNull();
+    expect(root.querySelector(".rooms [role], .rooms [aria-live]")).toBeNull(); // no live region per row
+    expect(root.querySelector(".chip-phase")).toBeNull();
   });
   it("falls back to the phase chip when the broker sends no status", async () => {
-    const td = (await mount()).querySelectorAll("tbody tr td")[3] as HTMLElement;
-    expect(td.title).toBe(""); // the chip already says the phase
-    const chip = td.querySelector("span.chip.chip-phase")!;
+    const chip = (await mount()).querySelector<HTMLElement>(".room-meta > span.chip.chip-phase")!;
+    expect(chip.title).toBe(""); // the chip already says the phase
     expect(chip.textContent).toBe("Reviewing");
-    expect(td.textContent).toBe("Reviewing");
     expect(chip.children).toHaveLength(0);
   });
-  it("marks the repository and the room id as secondary", async () => {
-    const tds = (await mount()).querySelectorAll("tbody tr td");
-    expect(tds[2].className).toBe("repo");
-    expect(tds[6].className).toBe("room-id");
-  });
-  it("makes New task the one primary action, with Investigate with an agent behind More, and says what each does", async () => {
-    const tools = (await mount()).querySelector(".list-tools")!;
-    const more = tools.querySelector('button[data-act="more"]') as HTMLButtonElement;
-    const addRoom = tools.querySelector('button[data-act="new-room"]') as HTMLButtonElement;
-    const addTask = tools.lastElementChild as HTMLButtonElement;
-    expect(addRoom.textContent).toBe("Investigate with an agent");
-    expect(addRoom.getAttribute("role")).toBe("menuitem");
-    expect(addRoom.closest("[role=menu]")?.hasAttribute("hidden")).toBe(true);
-    expect(addRoom.classList.contains("primary")).toBe(false);
-    expect(addRoom.getAttribute("aria-description")).toMatch(/drive live in the sandbox, tied to no issue/);
-    expect(more.textContent).toBe("⋯ More");
-    expect(more.classList.contains("primary")).toBe(false);
-    expect(addTask.dataset.act).toBe("new-task");
-    expect(addTask.textContent).toBe("New task");
-    expect(addTask.classList.contains("primary")).toBe(true);
+  it("puts New task in the title row as the one primary act, and the rarer controls behind More", async () => {
+    const root = await mount();
+    const addTask = root.querySelector<HTMLButtonElement>(".page-header > .page-action")!;
+    expect([addTask.dataset.act, addTask.textContent, addTask.classList.contains("primary")]).toEqual(["new-task", "New task", true]);
     expect(addTask.getAttribute("aria-description")).toMatch(/GitHub issue the factory works on/);
-    expect(tools.querySelectorAll("button.primary")).toHaveLength(1);
-    expect(more.parentElement?.nextElementSibling).toBe(addTask);
-    expect(tools.textContent).not.toContain("Open a live session");
+    const tools = root.querySelector(".list-tools")!;
+    expect(tools.querySelectorAll("button.primary")).toHaveLength(0);
+    expect([...tools.children].filter((c) => !(c as HTMLElement).hidden).map((c) => c.className || c.tagName))
+      .toEqual(["view-toggle", "LABEL", "SELECT", "room-search", "notice", "more-menu"]);
+    const panel = tools.querySelector<HTMLElement>(".more-items")!;
+    expect(panel.hidden).toBe(true);
+    for (const inside of ['select[name="sort"]', 'select[name="need"]', 'input[name="following"]', ".refresh", 'button[data-act="new-room"]']) {
+      expect(panel.querySelector(inside), inside).not.toBeNull();
+    }
+    expect(panel.querySelector('[data-act="new-room"]')?.textContent).toBe("New room");
   });
 });
 
-describe("the More menu's place", () => {
-  it.each([
-    ["fits where it hangs", 1152, 1408, 1440, 0],
-    ["leaves the window on the left", -144, 121, 768, 152],
-    ["leaves it on the right", 600, 900, 768, -140],
-    ["is wider than the window: its left edge wins", -10, 400, 390, 18],
-  ])("%s", (_, left, right, width, dx) => expect(inWindow(left, right, width)).toBe(dx));
-  it("slides an open menu back into the window", () => {
-    const box = moreMenu(() => {});
-    document.body.append(box);
-    const menu = box.querySelector<HTMLElement>(".more-items")!;
-    vi.spyOn(menu, "getBoundingClientRect").mockReturnValue({ left: -144, right: 121 } as DOMRect);
-    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(768);
-    box.querySelector<HTMLButtonElement>('[data-act="more"]')!.click();
-    expect(menu.style.translate).toBe("152px 0");
-    vi.restoreAllMocks();
-    box.remove();
-  });
-});
 
 describe("newRoomForm", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -654,11 +606,9 @@ describe("the room list's auto-refresh", () => {
   };
   afterEach(() => { document.body.replaceChildren(); localStorage.clear(); history.replaceState(null, "", "/"); });
 
-  it("mounts the refresh control between the filters and More", async () => {
+  it("keeps the refresh control under More", async () => {
     const { root } = await mount([[a]]);
-    const tools = root.querySelector(".list-tools")!;
-    const ctl = tools.querySelector(".refresh")!;
-    expect(ctl.nextElementSibling?.classList.contains("more-menu")).toBe(true);
+    const ctl = root.querySelector(".more-items .refresh")!;
     expect((ctl.querySelector("select") as HTMLSelectElement).value).toBe("10");
   });
   it("refreshes with the filters the page shows", async () => {
@@ -671,11 +621,11 @@ describe("the room list's auto-refresh", () => {
   });
   it("leaves the rows alone when a refresh reads the same list", async () => {
     const { root, roomCalls, fire } = await mount([[a, b], [a, b]]);
-    const before = root.querySelector("tbody tr");
+    const before = root.querySelector(".room-row");
     fire();
     await vi.waitFor(() => expect(roomCalls).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 0));
-    expect(root.querySelector("tbody tr")).toBe(before);
+    expect(root.querySelector(".room-row")).toBe(before);
   });
   it("keeps the focused room focused when a refresh changes the list", async () => {
     const { root, fire } = await mount([[a, b], [{ ...a, title: "A2" }, b]]);
@@ -723,28 +673,25 @@ describe("the five inbox types in the room list (phase G5)", () => {
     expect(sortRooms(rows).map((r) => r.id)).toEqual(["quest001", "plan0001", "review01", "blockd01", "failed01"]);
   });
 
-  it("shows the need type on the pill and filters by type when needs me is checked", async () => {
+  it("filters by the kind of need, keeps it in the address, and shows it as a chip that removes it", async () => {
     const rows = [
       mk("quest001", "question", "question"),
       mk("plan0001", "plan_confirmation", "plan"),
       mk("review01", "merge", "review"),
     ];
     const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
+    const titles = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".task-link")].map((a) => a.title);
+    history.replaceState(null, "", "/?need=plan");
     const root = document.createElement("div");
     await listRooms(root, get as unknown as typeof fetch);
-    const pills = [...root.querySelectorAll<HTMLElement>("tbody .needs-pill")];
-    expect(pills.map((p) => [p.dataset.type, p.textContent])).toEqual([
-      ["question", "question"],
-      ["plan", "plan"],
-      ["review", "review"],
-    ]);
-    const typeSelect = root.querySelector<HTMLSelectElement>('select[name="needType"]')!;
-    expect(typeSelect.hidden).toBe(true);
-    (root.querySelector('input[name="needsMe"]') as HTMLInputElement).click();
-    await vi.waitFor(() => expect(typeSelect.hidden).toBe(false));
-    typeSelect.value = "plan";
-    typeSelect.dispatchEvent(new Event("change"));
-    expect([...root.querySelectorAll("tbody tr")].map((tr) => tr.querySelector(".room-id")?.textContent)).toEqual(["plan0001"]);
+    expect(titles(root)).toEqual(["Room plan0001"]);
+    expect(get.mock.calls.map((c) => String(c[0]))).toContain("/api/rooms?needs_me=1&closed_count=1");
+    const remove = root.querySelector<HTMLButtonElement>('[data-act="clear-need"]')!;
+    expect(remove.parentElement!.textContent!.trim()).toBe("Needs me: plan");
+    remove.click();
+    await vi.waitFor(() => expect(titles(root)).toHaveLength(3));
+    expect(location.search).toBe("");
+    expect(remove.parentElement!.hidden).toBe(true);
   });
 });
 
@@ -765,10 +712,10 @@ describe("task authors and Following filter", () => {
     ];
     const root = document.createElement("div");
     await listRooms(root, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
-    const trs = [...root.querySelectorAll("tbody tr")];
+    const trs = [...root.querySelectorAll(".room-row")];
     expect(trs[0].querySelector(".chip-author")?.textContent).toBe("by @alice");
     expect(trs[1].querySelector(".chip-author")?.textContent).toBe("by @<img src=x onerror=alert(1)>");
-    expect(root.querySelector("tbody img")).toBeNull();
+    expect(root.querySelector(".rooms img")).toBeNull();
     expect(trs[2].querySelector(".chip-author")).toBeNull();
   });
 
@@ -797,17 +744,17 @@ describe("task authors and Following filter", () => {
     expect(box.closest("label")?.textContent?.trim()).toBe("Following");
     expect(box.checked).toBe(true);
     expect(asked()[0]).toBe("/api/rooms?closed_count=1&following=1");
-    expect(root.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(root.querySelectorAll(".room-row")).toHaveLength(1);
 
     // Unchecking drops ?following=1 and loads all rooms.
     box.click();
-    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr")).toHaveLength(2));
+    await vi.waitFor(() => expect(root.querySelectorAll(".room-row")).toHaveLength(2));
     expect(asked().at(-1)).toBe("/api/rooms");
     expect(location.search).toBe("");
 
     // Checking restores ?following=1 and requests /api/rooms?following=1.
     box.click();
-    await vi.waitFor(() => expect(root.querySelectorAll("tbody tr")).toHaveLength(1));
+    await vi.waitFor(() => expect(root.querySelectorAll(".room-row")).toHaveLength(1));
     expect(asked().at(-1)).toBe("/api/rooms?following=1");
     expect(location.search).toBe("?following=1");
   });

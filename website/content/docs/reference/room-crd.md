@@ -47,7 +47,7 @@ The broker's leader writes `status` from the log and the room's runs every 15 se
 
 Deleting a `Room` runs the `maku.ogenki.io/room-log` finalizer: its runs are deleted and the log is
 sealed, then kept for `retention` ([a room's phases]({{< relref "/docs/concepts/glossary.md#a-rooms-phases" >}})).
-The factory creates one room per task; a person creates one through **Investigate with an agent**
+The factory creates one room per task; a person creates one through **New room**
 or `maku fork`. A minimal room:
 
 ```yaml

@@ -169,26 +169,20 @@ describe("The room list", () => {
     expect(above).toMatch(/z-index:\s*1/);
     expect(rule(".rooms tr.room-row:hover, .rooms tr.room-row:focus-within")).toMatch(/background:\s*color-mix\(in srgb, var\(--primary\) 6%, var\(--card\)\)/);
   });
-  it("lifts the room id above the stretched link, so it can be selected and copied", () => {
-    const id = rule(".rooms td.room-id");
-    expect(id).toMatch(/position:\s*relative/);
-    expect(id).toMatch(/z-index:\s*1/);
-    expect(id).toMatch(/cursor:\s*text/);
-  });
   it("draws the phase as the strip's chip, on the card's tokens", () => {
     const c = rule(".rooms .chip-phase");
     expect(c).toMatch(/color:\s*var\(--card-foreground\)/);
     expect(c).toMatch(/border-color:\s*color-mix\(in srgb, var\(--card-foreground\) 50%, var\(--card\)\)/);
   });
-  it("mutes the repository and the room id", () => {
-    expect(rule(".rooms .repo, .rooms .room-id")).toMatch(/color:\s*var\(--muted-foreground\)/);
+  it("mutes the repository", () => {
+    expect(rule(".rooms .repo")).toMatch(/color:\s*var\(--muted-foreground\)/);
   });
   it("sizes the Needs you column to its content", () => {
     const n = rule(".rooms th:first-child, .rooms .room-row td:first-child");
     expect(n).toMatch(/width:\s*1%/);
     expect(n).toMatch(/white-space:\s*nowrap/);
   });
-  it("pushes More and New task to the end of the filters row", () => {
+  it("pushes More to the end of the filters row", () => {
     expect(rule(".list-tools .more-menu")).toMatch(/margin-left:\s*auto/);
   });
   it("spaces the CLI setup fold and sets its summary like the room page's folds", () => {

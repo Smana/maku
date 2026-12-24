@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The rooms table: one row of GET /api/rooms as data, its order and search, and its cells. The
-// Rooms list (view.ts) renders it, and view.ts re-exports the names it exported before the move.
+// One row of GET /api/rooms as data: its order, its search and its words. The Rooms list
+// (rooms-list.ts) and the project pages' tables (projects.ts) draw it.
 
-import { keepPlace } from "./keep";
 import { reasonText } from "./reasons";
-import { plural, timeEl } from "./format";
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
 import { ago } from "./summary";
@@ -14,8 +12,9 @@ import { ago } from "./summary";
 export interface RoomRow {
   id: string; phase: string; owner: string; driver: string; dataClass: string; lastSeq: number;
   repository?: string; issue?: number; title?: string; author?: string; task?: string; pr?: number;
+  prURL?: string; // the pull request on GitHub; absent from an older broker
   following?: boolean; needsYou?: number;
-  need?: { kind: string; type?: string; id: string; what: string; url?: string };
+  need?: { kind: string; type?: string; id: string; what: string; url?: string; retryHeld?: boolean };
   lastEventAt?: string;
   // status is the room page's status line, computed by the broker (summary.StatusLine): fixed words
   // and numbers, never agent text. Absent from an older broker, or when it does not know the state.
@@ -39,7 +38,7 @@ function familyLine(c: NonNullable<RoomRow["coordination"]>): string {
 export interface RowStatus { kind: string; icon: string; text: string }
 
 // lastMs is a row's last event in ms, 0 when omitted, zero or unreadable (never 1970 on screen).
-function lastMs(row: RoomRow): number {
+export function lastMs(row: RoomRow): number {
   const t = Date.parse(row.lastEventAt ?? "");
   return isNaN(t) || t < Date.UTC(2000, 0, 1) ? 0 : t;
 }
@@ -73,17 +72,17 @@ function byId(a: RoomRow, b: RoomRow): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-// The room list's sortable columns, and the order each takes on its first click: activity and
-// numbers newest first, a repository A to Z, a status most severe first.
+// The orders the list offers. Each applies inside a group.
 export type SortKey = "last" | "task" | "repo" | "status" | "pr";
 export type SortDir = "asc" | "desc";
 export interface RoomSort { key: SortKey; dir: SortDir }
-export const SORT_COLUMNS: { key: SortKey; label: string; first: SortDir }[] = [
-  { key: "task", label: "Task", first: "desc" },
-  { key: "repo", label: "Repository", first: "asc" },
-  { key: "status", label: "Status", first: "asc" },
-  { key: "pr", label: "PR", first: "desc" },
-  { key: "last", label: "Last activity", first: "desc" },
+export const SORTS: { label: string; sort: RoomSort }[] = [
+  { label: "Latest activity", sort: { key: "last", dir: "desc" } },
+  { label: "Oldest activity", sort: { key: "last", dir: "asc" } },
+  { label: "Newest issue", sort: { key: "task", dir: "desc" } },
+  { label: "Newest pull request", sort: { key: "pr", dir: "desc" } },
+  { label: "Repository, A to Z", sort: { key: "repo", dir: "asc" } },
+  { label: "Most severe status", sort: { key: "status", dir: "asc" } },
 ];
 export const DEFAULT_SORT: RoomSort = { key: "last", dir: "desc" };
 export const SORT_STORAGE_KEY = "maku:rooms-sort";
@@ -92,7 +91,7 @@ export const SORT_STORAGE_KEY = "maku:rooms-sort";
 // first: what failed or waits on a person (failed, waiting for you, escalated or a question on
 // the issue) together on top, then a PR to review, another approver, the live and queued runs,
 // and the ended ones. A kind this page predates, or no status, sorts last.
-export const STATUS_SEVERITY = ["failed", "waiting-you", "waiting", "waiting-pr", "waiting-other", "running", "queued", "stopped", "done"];
+export const STATUS_SEVERITY = ["failed", "waiting-you", "waiting", "waiting-pr", "waiting-other", "running", "queued", "stopped", "finished", "done"];
 
 function statusRank(row: RoomRow): number {
   const i = STATUS_SEVERITY.indexOf(row.status?.kind ?? "");
@@ -104,19 +103,13 @@ export function isDefaultSort(s: RoomSort): boolean {
   return s.key === DEFAULT_SORT.key && s.dir === DEFAULT_SORT.dir;
 }
 
-// nextSort is the order a click on a column's header asks for: the same column reverses, another
-// starts in its natural order.
-export function nextSort(cur: RoomSort, key: SortKey): RoomSort {
-  if (cur.key === key) return { key, dir: cur.dir === "asc" ? "desc" : "asc" };
-  return { key, dir: SORT_COLUMNS.find((c) => c.key === key)?.first ?? "asc" };
-}
-
-// readSort is the stored order, or the default when unset, unreadable or the storage throws (a
+// readSort is the stored order, or the default when unset, unreadable, no longer offered or the storage throws (a
 // private window); storeSort keeps a choice, and a refused write only loses it on reload.
 export function readSort(store?: Storage): RoomSort {
   try {
     const v = JSON.parse((store ?? localStorage).getItem(SORT_STORAGE_KEY) ?? "null") as Partial<RoomSort> | null;
-    if (v && SORT_COLUMNS.some((c) => c.key === v.key) && (v.dir === "asc" || v.dir === "desc")) return { key: v.key!, dir: v.dir };
+    const known = SORTS.find((o) => o.sort.key === v?.key && o.sort.dir === v?.dir);
+    if (known) return { ...known.sort };
   } catch { /* the default */ }
   return { ...DEFAULT_SORT };
 }
@@ -172,7 +165,7 @@ export function matchesQuery(row: RoomRow, query: string): boolean {
   return [row.title, row.repository, row.id].some((f) => !!f && f.toLowerCase().includes(q));
 }
 
-// rowCells is a room's table cells as text: the task it works on when it has one, else the room alone (#50).
+// rowCells is a room's facts as text: the task it works on when it has one, else the room alone (#50).
 export function rowCells(row: RoomRow, now: Date): { needs: string; task: string; repo: string; phase: string; pr: string; last: string; id: string } {
   const t = lastMs(row);
   return {
@@ -194,18 +187,15 @@ export function cell(tag: "td" | "th", ...kids: (Node | string)[]): HTMLElement 
   return c;
 }
 
-// statusCell is the room page's status line, compact: the kind's accent, the icon and the words, as
+// statusLineOf is the room page's status line, compact: the kind's accent, the icon and the words, as
 // plain text with no live region (a list of them would chatter). The raw phase is the tooltip. A row
-// without a status shows the phase as the room page's phase chip, as before, with no tooltip to repeat it.
-export function statusCell(st: RowStatus | undefined, phase: string): HTMLElement {
-  const td = cell("td");
-  td.className = "status";
+// without a status shows the phase as the room page's phase chip, with no tooltip to repeat it.
+export function statusLineOf(st: RowStatus | undefined, phase: string): HTMLElement {
   if (!st?.kind) {
     const chip = document.createElement("span");
     chip.className = "chip chip-phase";
     chip.textContent = phase;
-    td.append(chip);
-    return td;
+    return chip;
   }
   const line = document.createElement("span");
   line.className = "row-status";
@@ -221,8 +211,17 @@ export function statusCell(st: RowStatus | undefined, phase: string): HTMLElemen
   // The list does not tick between refreshes: a run's age in seconds would stand still, so it is left out.
   words.textContent = st.kind === "running" ? st.text.replace(/(?:, | — )\d+ s$/, "") : st.text;
   line.append(icon, " ", words);
-  td.title = phase;
-  td.append(line);
+  line.title = phase;
+  return line;
+}
+
+// statusCell is that line in a table's cell.
+export function statusCell(st: RowStatus | undefined, phase: string): HTMLElement {
+  const line = statusLineOf(st, phase);
+  const td = cell("td", line);
+  td.className = "status";
+  td.title = line.title;
+  line.removeAttribute("title");
   return td;
 }
 
@@ -234,145 +233,4 @@ export function authorChip(author?: string): HTMLSpanElement | undefined {
   chip.className = "chip chip-author";
   chip.textContent = chip.title = `by @${login}`;
   return chip;
-}
-
-// srText is what a pill's tooltip adds, for a reader who has no pointer.
-function srText(text: string): HTMLSpanElement {
-  const s = document.createElement("span");
-  s.className = "sr-only";
-  s.textContent = text;
-  return s;
-}
-
-// roomRow is one room's row: the needs pill, the task link, the repository, the status, the PR, the
-// last activity and the room id.
-export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
-  const c = rowCells(row, now);
-  const needs = cell("td");
-  if (c.needs) {
-    const pill = document.createElement("span");
-    pill.className = "needs-pill";
-    const t = rowNeedType(row);
-    if (t) {
-      pill.dataset.type = t;
-      pill.textContent = t;
-      pill.title = `${t} · ${plural(row.needsYou!, "needs you", "need you")}`;
-      if (row.needsYou! > 1) pill.append(srText(`, ${plural(row.needsYou!, "needs you", "need you")}`));
-    } else {
-      pill.textContent = c.needs;
-      pill.title = plural(row.needsYou!, "needs you", "need you");
-      pill.append(srText(row.needsYou === 1 ? " needs you" : " need you"));
-    }
-    needs.append(pill);
-  }
-  // The task link is stretched over its row in CSS (.task-link::after), so the whole row
-  // opens the room with no click handler: one link for the keyboard and assistive tech.
-  const a = document.createElement("a");
-  a.className = "task-link";
-  a.href = `/r/${encodeURIComponent(row.id)}`;
-  a.textContent = c.task;
-  const repo = cell("td", c.repo);
-  repo.className = "repo";
-  const status = statusCell(row.status, c.phase);
-  const t = lastMs(row);
-  const last = cell("td", t ? timeEl(now.getTime() - t, new Date(t).toISOString(), "ago") : "—");
-  const code = document.createElement("code");
-  code.textContent = c.id;
-  const id = cell("td", code);
-  id.className = "room-id";
-  const tr = document.createElement("tr");
-  tr.className = "room-row";
-  const task = cell("td", a);
-  if (row.project) {
-    // A second link in the row: app.css lifts it above the task link's stretched ::after.
-    const chip = document.createElement("a");
-    chip.className = "chip chip-project";
-    chip.href = `/projects/${encodeURIComponent(row.project.id)}`;
-    chip.textContent = row.project.title;
-    chip.title = `Project: ${row.project.title}`;
-    task.append(" ", chip);
-  }
-  const by = authorChip(row.author);
-  if (by) task.append(" ", by);
-  tr.append(needs, task, repo, status, cell("td", c.pr), last, id);
-  return tr;
-}
-
-// What renderRoomsTable shows: the rows in the order to show them, the order the header marks, the
-// clock the "ago" cells read, what a click on a sortable header asks for, and the table's name.
-export interface RoomsTableOptions { rows: RoomRow[]; sort: RoomSort; now: Date; onSort(next: RoomSort): void; label: string }
-
-// The table's column headers, in order. One that SORT_COLUMNS names holds a sort button.
-const COLUMNS = ["Needs you", "Task", "Repository", "Status", "PR", "Last activity", "Room"];
-
-interface Mounted {
-  table: HTMLTableElement;
-  tbody: HTMLTableSectionElement;
-  heads: Map<SortKey, { th: HTMLElement; arrow: HTMLElement }>;
-  opts: RoomsTableOptions;
-}
-
-// One table per host, so that a second call updates the first call's table. Weak: a host that
-// leaves the page takes its entry with it.
-const mounted = new WeakMap<HTMLElement, Mounted>();
-
-function build(opts: RoomsTableOptions): Mounted {
-  const table = document.createElement("table");
-  table.className = "rooms room-list";
-  const m: Mounted = { table, tbody: document.createElement("tbody"), heads: new Map(), opts };
-  const head = document.createElement("tr");
-  for (const h of COLUMNS) {
-    const col = SORT_COLUMNS.find((c) => c.label === h);
-    if (!col) {
-      head.append(cell("th", h));
-      continue;
-    }
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "sort";
-    b.dataset.sort = col.key;
-    const arrow = document.createElement("span");
-    arrow.className = "sort-arrow";
-    arrow.setAttribute("aria-hidden", "true");
-    b.append(h, arrow);
-    // m.opts is the last render's: the click reads the order the table shows now.
-    b.onclick = () => m.opts.onSort(nextSort(m.opts.sort, col.key));
-    const th = cell("th", b);
-    m.heads.set(col.key, { th, arrow });
-    head.append(th);
-  }
-  const thead = document.createElement("thead");
-  thead.append(head);
-  table.append(thead, m.tbody);
-  return m;
-}
-
-// renderRoomsTable builds the <table class="rooms"> with its sortable header and one row per room.
-// The rows are shown in the order given: the caller orders them (sortRooms), and opts.sort only
-// marks the header. The first call for a host appends the table to it; a later call for the same
-// host updates that table in place, so a header button keeps its focus through a sort, and a room
-// link that had the focus is focused again once its row is rebuilt. A click on a sortable header
-// calls opts.onSort with the next order and changes nothing: the caller renders again.
-export function renderRoomsTable(host: HTMLElement, opts: RoomsTableOptions): HTMLTableElement {
-  let m = mounted.get(host);
-  if (!m) {
-    m = build(opts);
-    mounted.set(host, m);
-  }
-  m.opts = opts;
-  m.table.setAttribute("aria-label", opts.label);
-  for (const [key, { th, arrow }] of m.heads) {
-    const on = key === opts.sort.key;
-    if (on) th.setAttribute("aria-sort", opts.sort.dir === "asc" ? "ascending" : "descending");
-    else th.removeAttribute("aria-sort");
-    arrow.textContent = on ? (opts.sort.dir === "asc" ? "↑" : "↓") : "";
-  }
-  const { tbody } = m;
-  keepPlace(tbody, () => tbody.replaceChildren(...opts.rows.map((r) => {
-    const tr = roomRow(r, opts.now);
-    tr.dataset.keep = r.id;
-    return tr;
-  })));
-  if (m.table.parentElement !== host) host.append(m.table);
-  return m.table;
 }

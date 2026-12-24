@@ -25,6 +25,10 @@ describe("the header leaves room for the page", () => {
   it("gives the title at least 200 px beside the navigation", () => {
     expect(decl(css, ".page-header")).toMatch(/grid-template-columns:\s*auto minmax\(200px, 1fr\) auto/);
   });
+  it("keeps the page's one act in the title row at every width", () => {
+    expect(decl(css, ".page-header:has(> .page-action)")).toMatch(/auto minmax\(min-content, 1fr\) auto auto/);
+    expect(decl(narrow(), ".page-header:has(> .page-action)")).toMatch(/auto minmax\(0, 1fr\) auto/);
+  });
   it("under 960 px puts the navigation on its own row and scrolls away", () => {
     expect(decl(narrow(), ".page-header")).toMatch(/position:\s*static;\s*grid-template-columns:\s*auto minmax\(0, 1fr\)/);
     expect(decl(narrow(), ".page-header > .header-actions")).toMatch(/grid-column:\s*1 \/ -1;\s*justify-content:\s*flex-start/);
@@ -43,11 +47,10 @@ describe("the header leaves room for the page", () => {
 });
 
 describe("every column can be reached", () => {
-  it("stacks a room's row under 960 px and keeps the sort buttons", () => {
-    const narrow = media("(max-width: 959.98px)");
-    expect(decl(narrow, ".room-list tr")).toMatch(/display:\s*flex;\s*flex-wrap:\s*wrap/);
-    expect(decl(narrow, ".room-list th:not(:has(.sort))")).toMatch(/display:\s*none/);
-    expect(css).not.toMatch(/table\.rooms:not\(\.settings-table\)[^{]*td:nth-child[^{]*{\s*display:\s*none/);
+  it("shows a room's row whole at every width: two lines that wrap, no column to lose", () => {
+    expect(decl(css, ".room-items .room-row")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+    expect(decl(css, ".room-items .room-meta")).toMatch(/flex-wrap:\s*wrap/);
+    expect(css).not.toMatch(/\.room-items[^{]*{[^}]*display:\s*none/);
   });
   it("stacks a project's row on a phone and hides none of its cells", () => {
     const phone = media("(max-width: 600px)");
@@ -67,9 +70,8 @@ describe("every column can be reached", () => {
 });
 
 describe("nothing moves while a page loads", () => {
-  it("gives the Rooms toolbar's repository select one width and keeps the hint's line", () => {
-    expect(decl(css, '.list-tools select[name="repo"]')).toMatch(/width:\s*15em/);
-    expect(decl(css, ".closed-hint[hidden]")).toMatch(/visibility:\s*hidden;\s*min-height:/);
+  it("gives the Rooms toolbar's repository select one width", () => {
+    expect(decl(css, '.list-tools select[name="repo"]')).toMatch(/width:\s*13em/);
   });
   it("keeps the navigation's place until the install answers", () => {
     expect(decl(css, ".primary-nav[data-pending] > a[hidden]")).toMatch(/visibility:\s*hidden/);

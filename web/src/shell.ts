@@ -22,6 +22,7 @@ export interface ShellOptions {
   theme?: ThemeController;
   tabs?: HTMLElement;         // the section's tabs, on the header band
   intro?: Intro;              // the sentence under the title, and its docs link
+  action?: HTMLElement;       // the page's one primary act, in the title row at every width
 }
 
 // breadcrumb is the trail above a title; its last step is the current page.
@@ -70,6 +71,10 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   h1.className = "page-title";
   h1.textContent = opts.title;
   header.append(h1);
+  if (opts.action) {
+    opts.action.classList.add("page-action");
+    header.append(opts.action);
+  }
   const headerActions = document.createElement("div");
   headerActions.className = "header-actions";
   mountPrimaryNav(headerActions, opts.section, opts.get);

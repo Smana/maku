@@ -44,22 +44,27 @@ Night and your system's setting.
 
 {{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list: filters and search above one row per task with its repository, status, pull request and last activity." >}}
 
-Rooms that need you come first, then the newest activity. Click a row to open it, a column header
-to sort, or type in **Search rooms** (issue, title, repository or room id).
+The list has four groups: **Needs you**, **Running**, **Waiting** (on someone or something else)
+and **Finished**. A group with no room is hidden, and shows 50 rooms at a time. Click a row to open
+the room. A room that needs you also names the act (**Answer**, **Review**, **Retry**): the link
+opens the card in the room, where you decide.
 
-| Filter | Keeps |
+| Control | Does |
 |---|---|
-| **Mine** | Tasks whose issue you filed or labelled, or whose pull request you authored or review |
-| **Needs me** | Rooms with a question, plan, review, block or failure for you, narrowed by **Need type** |
-| Repository picker | One repository's rooms |
-| **show closed** | Adds the rooms closed in the last 30 days |
+| **Open**, **Closed** | The rooms at work, or those closed in the last 30 days with how each ended |
+| **Mine** | Keeps tasks whose issue you filed or labelled, or whose pull request you authored or review |
+| Repository picker | Keeps one repository's rooms |
+| **Search rooms** | Keeps the rooms whose issue, title, repository or room id matches |
+| **More** | The sort inside each group, **Needs me** (any need, or one kind), **Following**, the refresh, and **New room** |
+
+From the keyboard, `j` and `k` move through the rooms, `Enter` opens one and `/` searches.
 
 A room in a project shows its project chip, and `/?project=<id>` keeps one project's rooms. The
 list refreshes every 10 seconds (slower in a background tab), and the tab title counts the rooms
 that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a banner above the list
 ([codes]({{< relref "/docs/reference/web-ui-settings.md#install-banner-unsafe-codes" >}})).
 
-### New task and Investigate with an agent {#new-task-and-investigate-with-an-agent}
+### New task and New room {#new-task-and-investigate-with-an-agent}
 
 **New task** is the page's main button. Describe what should change, pick a repository (or **Auto
 (let Maku choose)**), and press **Plan**:
@@ -78,7 +83,7 @@ task** appears when the repository has lessons. The picker lists every repositor
 serves; a repository it does not serve is not offered. Writing good requests:
 [Write a good task]({{< relref "/docs/use/workflow/writing-a-good-task.md#slack-requests" >}}).
 
-**More › Investigate with an agent** opens a room you drive live in the sandbox, tied to no issue:
+**More › New room** opens a room you drive live in the sandbox, tied to no issue:
 to explore or investigate (with cluster tools, where your platform offers them) before you file a
 task. Choose its data class (`internal` or `public`, fixed once created) and its repository.
 

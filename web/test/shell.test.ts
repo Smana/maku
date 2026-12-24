@@ -44,6 +44,12 @@ describe("mountShell", () => {
     expect(header.querySelector("nav.breadcrumb")).toBeNull();
   });
 
+  it("puts the page's one primary act in the title row, right after the title", () => {
+    const action = document.createElement("button");
+    const { header } = mountShell(document.createElement("div"), { section: "rooms", title: "Rooms", get: broker({}), action });
+    expect([...header.children].map((c) => c.className)).toEqual(["brand", "page-title", "page-action", "header-actions"]);
+  });
+
   it("leaves the theme button out without a theme", () => {
     const { header } = mountShell(document.createElement("div"), { section: "rooms", title: "Rooms", get: broker({}) });
     expect([...header.querySelector(".header-actions")!.children].map((c) => c.className)).toEqual(["primary-nav", "system-link"]);
@@ -138,7 +144,8 @@ describe("the Rooms list's chrome", () => {
     const listed = document.createElement("div");
     await listRooms(listed, broker(caps), {}, theme, { clock: { now: () => 0, set: () => 0, clear: () => {} } });
     const shelled = document.createElement("div");
-    mountShell(shelled, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get: broker(caps), theme });
+    const action = listed.querySelector(".page-action")!.cloneNode(true) as HTMLElement;
+    mountShell(shelled, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get: broker(caps), theme, action });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(listed.children).toHaveLength(3);
     expect(shape(listed.children[1])).toEqual(shape(shelled.children[1]));

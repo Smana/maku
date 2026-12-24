@@ -1249,41 +1249,61 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .list-tools .chip-filter button { min-width: var(--hit); padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
 .list-tools .chip-filter button:hover { box-shadow: none; color: var(--link); }
 .list-tools .chip-filter button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-/* The closed hint (view.ts): the rooms that ended are on the closed view, one click away. */
-.closed-hint { margin: 0; padding: 0 16px 8px; color: var(--muted-foreground); font-size: var(--text-small); }
-/* The line keeps its place while it has nothing to say: it filled in over a table already on screen. */
-.closed-hint[hidden] { display: block !important; visibility: hidden; min-height: var(--leading-small); }
-.closed-hint button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--link); font: inherit; font-weight: 700; }
-.closed-hint button:hover { box-shadow: none; text-decoration: underline; }
 .list-tools label, .list-tools select, .list-tools button { min-height: var(--hit); }
 /* One width, whatever the repositories read after the first paint are called: a wider select wrapped the
    toolbar and dropped the table. */
-.list-tools select[name="repo"] { width: 15em; }
+.list-tools select[name="repo"] { width: 13em; }
+.list-tools .view-toggle { border: 1px solid var(--border); }
 /* A select is as wide as its longest option, which a repository's name sets: never past its row. */
 select { min-width: 0; max-width: 100%; box-sizing: border-box; }
 label:has(> select) { min-width: 0; max-width: 100%; }
-/* More holds the secondary acts (Investigate with an agent) beside New task, the one primary. */
+/* More holds what is set once or rarely: the sort, two filters, the refresh, New room. */
 .list-tools .more-menu { position: relative; margin-left: auto; }
 .list-tools [data-act="more"] { padding: 0 14px; font-weight: 400; }
-.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; min-width: min(16em, calc(100vw - 16px)); box-sizing: border-box; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock); }
+.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; display: grid; gap: 8px; width: min(20em, calc(100vw - 16px)); box-sizing: border-box; padding: 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock); }
 .more-items[hidden] { display: none; }
-.more-items [role="menuitem"] { display: block; width: 100%; text-align: left; border: 0; background: transparent; font-weight: 400; padding: 0 10px; }
-.more-items [role="menuitem"]:hover, .more-items [role="menuitem"]:focus-visible { background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
+.more-items .field { display: grid; grid-template-columns: 5em minmax(0, 1fr); }
+.more-items .hint { margin: 0; color: var(--muted-foreground); font-size: var(--text-small); }
 /* The search box filters the loaded rows; it gives way on a phone. */
-.list-tools .room-search { min-height: var(--hit); box-sizing: border-box; flex: 1 1 14em; max-width: 28em; min-width: 10em; }
-/* The auto-refresh: when it last read the list, the interval and the pause, before More. */
+.list-tools .room-search { min-height: var(--hit); box-sizing: border-box; flex: 1 1 10em; max-width: 28em; min-width: 10em; }
+/* The auto-refresh: when it last read the list, the interval and the pause. */
 .list-tools .refresh { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
-.list-tools .refresh + .more-menu { margin-left: 0; }
+.more-items .refresh { margin-left: 0; }
 .new-room .new-room-lead { flex-basis: 100%; margin: 0; }
-/* A sortable column's header is a button that reads as the header: the arrow marks the order. */
-.rooms th .sort { min-height: var(--hit); margin: -8px 0; padding: 0 2px; border: 0; background: transparent; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
-.rooms th .sort:hover { box-shadow: none; color: var(--foreground); }
-.rooms th .sort:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
-.rooms th[aria-sort] .sort { color: var(--foreground); }
-.rooms th .sort-arrow { display: inline-block; min-width: 1ch; }
 .refresh-status { color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 .refresh-status[data-failed] { color: var(--destructive-text); }
 .refresh-pause { display: inline-flex; gap: 6px; align-items: center; padding: 0 10px; white-space: nowrap; }
+/* The Rooms list (rooms-list.ts): a heading and a card per group, two lines per room. The act of a room
+   that needs you stands at the row's end, beside both. */
+.rooms-main > .rooms { padding: 0 16px; }
+.room-group > h2 { display: flex; gap: 8px; align-items: baseline; margin: 16px 0 8px; font-size: var(--text-body); line-height: var(--leading-body); }
+.room-group:first-child > h2 { margin-top: 4px; }
+.room-group-count { color: var(--muted-foreground); font-size: var(--text-small); font-weight: 400; font-variant-numeric: tabular-nums; }
+.room-items { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.room-items .room-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 12px; }
+.room-items .room-row + .room-row { border-top: 1px solid var(--border); }
+.room-items .room-row:is(:hover, :focus-within) { background: color-mix(in srgb, var(--primary) 6%, var(--card)); }
+.room-items .task-link { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
+.room-items .room-meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; min-width: 0; color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rooms .room-items .room-meta > * { min-width: 0; margin-left: 0; }
+/* A link of the small second line reaches the target height over its own row's padding. */
+.room-items .room-meta > a::after { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) -4px; }
+.room-items .room-act { grid-column: 2; grid-row: 1 / span 2; align-self: center; display: inline-flex; align-items: center; min-height: var(--hit); box-sizing: border-box; padding: 0 14px; border: 1px solid var(--primary); border-radius: var(--radius-control); color: var(--link); font-weight: 700; text-decoration: none; }
+.room-items .room-act:hover { background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
+.room-items .room-row a:not(.task-link):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.rooms-more { margin-top: 8px; min-height: var(--hit); }
+.rooms-empty { margin: 8px 0; padding: 16px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); }
+@media (max-width: 640px) {
+  /* A phone's width goes to the rooms: one gutter, and two rows of filters. */
+  .rooms-main { padding-inline: 0; }
+  .page-intro:has(+ .rooms-main) { padding: 0; margin-bottom: 0; }
+  .rooms-main .list-tools .more-menu { order: 1; }
+  .rooms-main .list-tools [data-act="more"] { padding: 0 8px; }
+  .room-items .room-act { grid-row: 1; align-self: start; }
+  .room-items .room-meta { grid-column: 1 / -1; }
+  .rooms-main .list-tools :is(select[name="repo"], .room-search) { order: 2; flex: 1 1 8em; width: auto; min-width: 0; }
+  .rooms-main .list-tools :is(.chip-filter, .notice) { order: 3; }
+}
 table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .rooms th, .rooms td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: baseline; font-variant-numeric: tabular-nums; }
 .rooms tbody tr:last-child td { border-bottom: 0; }
@@ -1299,8 +1319,6 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms .task-link:hover, .rooms .task-link:focus-visible { text-decoration: underline; }
 .rooms .task-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 2px; }
 .rooms .room-row a:not(.task-link), .rooms .room-row button { position: relative; z-index: 1; }
-/* The room id is copied into maku: above the link too, so it selects and a click stays put. */
-.rooms td.room-id { position: relative; z-index: 1; cursor: text; }
 /* A row's project (rooms-table.ts): a chip that is a link, above the row's stretched link. */
 .rooms a.chip-project { display: inline-block; max-width: 24ch; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--link); text-decoration: none; }
 .rooms a.chip-project:hover { text-decoration: underline; }
@@ -1350,33 +1368,10 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms .row-status[data-kind="waiting-you"] .row-status-icon, .rooms .row-status[data-kind="waiting-other"] .row-status-icon, .rooms .row-status[data-kind="waiting-pr"] .row-status-icon, .rooms .row-status[data-kind="waiting"] .row-status-icon { color: var(--warning-border); }
 .rooms .row-status[data-kind="finished"] .row-status-icon, .rooms .row-status[data-kind="done"] .row-status-icon { color: var(--success); }
 .rooms .row-status[data-kind="failed"] .row-status-icon { color: var(--destructive); }
-.rooms .repo, .rooms .room-id { color: var(--muted-foreground); }
+.rooms .repo { color: var(--muted-foreground); }
 /* An ordinary owner/name reads on one or two lines; one as long as GitHub allows breaks anywhere, so it
    never pushes the columns after it out of the window. */
 .rooms td.repo { min-width: 14ch; overflow-wrap: anywhere; }
-/* Under 960 px seven columns do not fit: a room is a short block, the task and its needs first, the
-   status under them, then the repository, the PR, the last activity and the room id on quiet lines. The
-   header row stays as the sort buttons. */
-@media (max-width: 959.98px) {
-  .room-list, .room-list thead, .room-list tbody { display: block; }
-  .room-list tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-  .room-list tbody tr:last-child { border-bottom: 0; }
-  .room-list thead tr { padding-block: 0; }
-  .room-list :is(th, td), .room-list .room-row td:first-child { width: auto; min-width: 0; padding: 0; border: 0; }
-  .room-list th:not(:has(.sort)) { display: none; }
-  .room-list th .sort { margin: 0; }
-  .room-list td:empty { display: none; }
-  .room-list .room-row td:nth-child(2) { flex: 1 1 60%; overflow-wrap: anywhere; }
-  .room-list .room-row td.status { flex: 1 0 100%; }
-  .room-list .room-row td:is(.repo, :nth-child(n+5)) { font-size: var(--text-small); color: var(--muted-foreground); }
-  .room-list .room-row td:nth-child(5)::before { content: "PR "; }
-  .room-list tr:not(.room-row) td { flex: 1 0 100%; }
-}
-@media (max-width: 600px) {
-  .room-list th:is(:nth-child(3), :nth-child(5)) { display: none; } /* one row of sort buttons */
-  .rooms .row-status { font-size: var(--text-small); }
-}
-
 /* Projects (projects.ts). The index and a project's member tables are rooms tables: the same
    card, the same stretched row link, the same status line. Their first column is the name. */
 .rooms.project-table th:first-child, .rooms.project-table .room-row td:first-child { width: auto; white-space: normal; }
@@ -2189,7 +2184,13 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 }
 
 /* New task form (Task G4): beside New room above the room list. */
-.list-tools [data-act="new-task"] { padding: 0 14px; font-weight: 700; }
+/* The page's one primary act, in the title row at every width. */
+.page-header:has(> .page-action) { grid-template-columns: auto minmax(min-content, 1fr) auto auto; }
+.page-header > .page-action { align-self: center; min-height: var(--hit); white-space: nowrap; }
+@media (max-width: 959.98px) {
+  .page-header:has(> .page-action) { grid-template-columns: auto minmax(0, 1fr) auto; }
+}
+.page-header [data-act="new-task"] { padding: 0 14px; font-weight: 700; }
 .new-task { margin: 0 16px 12px; padding: 14px 16px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); display: grid; gap: 12px; }
 .new-task-form { display: grid; gap: 10px; }
 .new-task-text { display: grid; gap: 4px; }
