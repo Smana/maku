@@ -63,6 +63,10 @@ describe("run setup", () => {
     expect(at({ run: null })).toBeUndefined();
     const s = mount(input({ summary: summary({ runModel: { run: "ikely2yk", model: "agent-default", effort: "high" } }) }));
     expect(rowText(s, "setup-run")).toBe("ikely2yk · agent-default · high");
+    const served = mount(input({ summary: summary({ runModel: { run: "ikely2yk", model: "agent-default", effort: "high" } },
+      { runs: [{ id: "ikely2yk", role: "implementer", provenance: { servedModels: ["glm-5.3", "claude-haiku-4.5"] } }] }) }));
+    expect(rowText(served, "setup-run")).toBe("ikely2yk · glm-5.3, claude-haiku-4.5 · high");
+    expect(served.el.querySelector<HTMLElement>(".setup-run .run-model")!.title).toBe("asked for agent-default");
     expect(s.el.querySelector(".setup-run code.run-id")?.textContent).toBe("ikely2yk");
     const last = mount(input({ summary: summary({ run: null, lastRunModel: { run: "w4ywisvv", effort: "max" } }) }));
     expect(last.el.querySelector(".setup-run .workflow-label")?.textContent).toBe("Last run");

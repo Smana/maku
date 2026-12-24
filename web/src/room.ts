@@ -210,7 +210,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   };
   const showRail = (sum: Summary) =>
     pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0,
-      sum.status.policy ? mergeMode(sum.status.policy) : undefined);
+      sum.status.policy ? mergeMode(sum.status.policy) : undefined, sum.status.pr);
   // The pinned block (the unsandboxed banner, then the header) and the dock place the sticky rail between
   // them. The header strip's left edge, past the lockup: on a wide screen the conversation and the composer
   // start there (app.css), one left edge from the title down. The lockup's width moves it when the display

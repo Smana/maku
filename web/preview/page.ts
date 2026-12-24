@@ -244,7 +244,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       refresh();
       settled = true;
       pane.show(summary.flow, summary.status.phase, now(), undefined, summary.queued?.items?.length ?? 0,
-        summary.status.policy ? mergeMode(summary.status.policy) : undefined);
+        summary.status.policy ? mergeMode(summary.status.policy) : undefined, summary.status.pr);
       ended.state(state.running(), 0);
       ended.summary(summary);
       runView.set(summary.flow?.nodes ?? []);

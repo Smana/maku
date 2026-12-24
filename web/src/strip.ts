@@ -10,7 +10,7 @@
 // summary arrives, so a summary that cannot be fetched leaves a working strip. Every string here may
 // be agent- or human-written: all of it enters the DOM as text.
 
-import { outLink } from "./links";
+import { isHttps, outLink } from "./links";
 import { tabTitle } from "./shell";
 import type { Snapshot, Viewer } from "./conn";
 import { el } from "./controls";
@@ -250,6 +250,11 @@ function budgetChip(st: Summary["status"]): HTMLElement | undefined {
   return b;
 }
 
+// prChip links the pull request: the status line links it only while it waits for a review there.
+function prChip(st: Summary["status"]): HTMLElement | undefined {
+  return st.pr && isHttps(st.pr.url) ? chip("chip-pr", outLink(`PR #${st.pr.number}`, st.pr.url)) : undefined;
+}
+
 // mergeChip is the band's merge mode: the class and its mode in the mode's colour, and who merges.
 function mergeChip(st: Summary["status"]): HTMLElement | undefined {
   if (!st.policy) return undefined;
@@ -419,12 +424,12 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       const tabWords = status.words || phase;
       document.title = tabTitle(tabWords ? `${text} · ${tabWords}` : text, i.needs);
       const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
-        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.summary?.status.issue?.labelledBy,
+        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, status.kind, rest.summary?.status.pr, rest.summary?.status.issue?.labelledBy,
         rest.summary?.status.issue?.author, rest.snap?.you, rest.snap?.author, rest.presence]);
       if (headKey !== shown.head) {
         const infoChips = [
           stripAuthorChip(i),
-          ...(st ? [budgetChip(st), mergeChip(st)] : []),
+          ...(st ? [budgetChip(st), status.kind === "waiting-pr" ? undefined : prChip(st), mergeChip(st)] : []),
           presenceChip(i),
         ].filter((x): x is HTMLElement => !!x);
         factsInfo.replaceChildren(...infoChips);

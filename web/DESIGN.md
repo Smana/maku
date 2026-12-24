@@ -469,6 +469,9 @@ change during a run or decide an intervention:
 - **No status line**: the room phase says itself in the status row, muted, with no icon.
 - **No run on** (`data-run="off"`): Next leads under the status, and the Now line follows as a quiet
   line, "Last: <the last activity> · 12 d ago", small and regular, wrapping as text.
+- **Pull request**: `PR #41` links it among the facts, unless the status line is that link already;
+  the rail's edge that names it links it too. A model is the one that served the run, the route it was
+  asked for on hover; the route alone reads "asked for …".
 - **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
   whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
   80 %, `--band-destructive-text` at 100 %) followed by where it stands in words: "stops when spent" under

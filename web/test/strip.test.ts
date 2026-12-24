@@ -90,6 +90,17 @@ describe("the run status line", () => {
     strip.update(input({ summary: { ...sum, step: { ...sum.step, url: "https://evil.example/x" } } }));
     expect(h.querySelector(".run-status a")).toBeNull();
   });
+  it("links the pull request among the facts, unless the status line already does", () => {
+    const { h, strip } = mount();
+    const pr = { number: 42, url: "https://github.com/o/r/pull/42" };
+    const chip = () => h.querySelector<HTMLAnchorElement>(".band-facts .chip-pr a");
+    strip.update(input({ summary: state({ pr }) }));
+    expect([chip()?.textContent, chip()?.href]).toEqual(["PR #42 ↗", pr.url]);
+    strip.update(input({ summary: { ...state({ phase: "AwaitingHuman", state: "waiting_for_human", pr }), step: { kind: "pr", label: "x", url: pr.url } } }));
+    expect(chip()).toBeNull();
+    strip.update(input({ summary: state({ pr: { number: 42, url: "javascript:alert(1)" } }) }));
+    expect(chip()).toBeNull();
+  });
   it("reads done, failed and stopped, and a sealed room without a summary", () => {
     const { h, strip } = mount();
     const text = () => h.querySelector(".run-status")?.textContent;
@@ -434,7 +445,7 @@ describe("the title strip", () => {
     expect(h.querySelector("h1 a")).toBeNull();
     strip.update(input());
     expect([...h.querySelectorAll("a")].map((a) => a.getAttribute("href")))
-      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74"]);
+      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74", expect.stringMatching(/\/pull\//)]);
   });
   it("skips the parts the broker omits", () => {
     const { h, strip } = mount();
