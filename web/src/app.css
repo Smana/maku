@@ -831,6 +831,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   content: ""; flex: none; width: 8px; height: 4px; margin: 0 1px 3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; rotate: -45deg;
 }
 .follow-toggle .view-key { font-weight: 400; }
+/* The Evidence page's status filter: the choice that is on is raised, bold and checked, as Follow is. */
+.evidence-status-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.evidence-status-filter button { display: inline-flex; gap: 6px; align-items: center; border-color: transparent; background: var(--muted); color: var(--muted-foreground); }
+.evidence-status-filter button[aria-pressed="true"] { background: var(--card); color: var(--foreground); border-color: var(--input); font-weight: 700; }
+.evidence-status-filter button[aria-pressed="true"]::before {
+  content: ""; flex: none; width: 8px; height: 4px; margin: 0 1px 3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; rotate: -45deg;
+}
 /* The shortcuts (shortcuts.ts): a quiet button at the row's end opens the list, a native modal
    dialog in the card's dress; Esc and its Close button shut it. */
 .keys-button {
