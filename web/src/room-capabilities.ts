@@ -7,6 +7,7 @@
 
 import { capability, type CapabilityAction, type CapabilityActionItem, type CapabilityGrantView, type CapabilityView } from "./api";
 import { button, el } from "./controls";
+import { timeEl } from "./duration";
 import type { CapabilityFinding } from "./summary";
 
 export interface CapabilitiesController {
@@ -187,13 +188,21 @@ export function mountCapabilities(
       el("span", { className: "chip cap-env", textContent: f.environment }),
       el("span", { className: `chip cap-finding-status st-${f.status}`, textContent: statusLabels[f.status] ?? f.status }),
     );
+    if (f.at) {
+      const ts = Date.parse(f.at);
+      if (!Number.isNaN(ts)) {
+        const tm = timeEl(Date.now() - ts, f.at, "ago");
+        tm.classList.add("cap-time");
+        head.append(tm);
+      }
+    }
     const body = el("p", { className: "cap-summary", textContent: f.sentence });
     li.append(head, body);
     return li;
   };
 
   const render = () => {
-    const visibleGrants = view.grants.filter((g) => g.state === "pending" || g.canStop || g.latestStatus === "reserved" || g.latestStatus === "unknown");
+    const visibleGrants = view.grants.filter((g) => g.state === "pending" || g.latestStatus === "reserved" || g.latestStatus === "unknown");
     const hasAnything = view.actions.length > 0 || visibleGrants.length > 0 || findings.length > 0;
     host.hidden = !hasAnything;
     if (!hasAnything) {
@@ -202,7 +211,7 @@ export function mountCapabilities(
     }
     actionList.replaceChildren(...view.actions.map(renderActionItem));
     grantList.replaceChildren(...visibleGrants.map(renderGrant));
-    findingList.replaceChildren(...findings.map(renderFinding));
+    findingList.replaceChildren(...[...findings].reverse().map(renderFinding));
     actionList.hidden = view.actions.length === 0;
     grantList.hidden = visibleGrants.length === 0;
     findingList.hidden = findings.length === 0;

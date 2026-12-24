@@ -114,6 +114,7 @@ type OperationSpec struct {
 	RequiresCommit       bool
 	AllowProduction      bool
 	ActionLabel          string
+	RequestLabel         string
 	SummaryTemplate      string
 }
 
@@ -130,6 +131,7 @@ var operations = map[string]OperationSpec{
 		MaxConcurrentCeiling: CeilingMaxConcurrent,
 		AllowProduction:      true,
 		ActionLabel:          "Investigate database health",
+		RequestLabel:         "Request database health check",
 		SummaryTemplate:      "Check %s database connections — shares normal, above threshold, or no data with this room.",
 	},
 	OpLogsRead: {
@@ -144,6 +146,7 @@ var operations = map[string]OperationSpec{
 		MaxConcurrentCeiling: CeilingMaxConcurrent,
 		AllowProduction:      true,
 		ActionLabel:          "Check application logs",
+		RequestLabel:         "Request application logs check",
 		SummaryTemplate:      "Check %s application logs — shares normal, errors detected, or no data with this room.",
 	},
 	OpInfraPlan: {
@@ -159,6 +162,7 @@ var operations = map[string]OperationSpec{
 		RequiresCommit:       true,
 		AllowProduction:      true,
 		ActionLabel:          "Run infrastructure plan",
+		RequestLabel:         "Request infrastructure plan",
 		SummaryTemplate:      "Run an isolated Terraform/OpenTofu plan for %s — shares add/change/destroy counts with this room.",
 	},
 	OpIntegrationTest: {
@@ -174,6 +178,7 @@ var operations = map[string]OperationSpec{
 		RequiresCommit:       true,
 		AllowProduction:      false,
 		ActionLabel:          "Run integration tests",
+		RequestLabel:         "Request integration tests",
 		SummaryTemplate:      "Run isolated integration tests against %s — shares passed/failed/skipped counts with this room.",
 	},
 }
