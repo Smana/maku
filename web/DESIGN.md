@@ -512,6 +512,19 @@ bottom:
   and the operator's dashboards in one line, each a new tab with no referrer, https only.
 The rail shows whenever any of these has something to say, even with no path drawn.
 
+### Ended room
+- What the column shows is chosen once, when the page has the state, its history and the summary
+  (`ended.ts`, `data-show`). Until then three grey message shapes stand in its place. A live room
+  opens on its log at the first frame.
+- An ended room opens on the **Outcome** card (`outcome.ts`) and one closed row per run
+  (`run-list.ts`), with what people said and decided between them. The log is folded behind "Show the
+  whole log". Ended means no run is on and nothing more comes until a person acts.
+- The Outcome holds the broker's facts only, and leaves out what it does not know. An agent's words
+  stand under "The implementer reports", never under Result. An App that merged reads as Maku.
+- The page never folds a log someone reads: a run that ends puts the Outcome above it. A new run hides
+  the Outcome and shows the log.
+- A run's row opens the run view. A second transcript is never built.
+
 ### Transcript
 At its top a segmented control (`transcript-view.ts`, legend "Transcript view") picks how it
 reads, kept in `localStorage` (`maku.transcript.view`); `e` toggles it when focus is in no text
@@ -556,7 +569,7 @@ field (a radio or a button is not one), the new view announced politely.
 The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
 typed), none while focus is in a text field, a select or an editable element, none inside an open
 dialog. Each control a key works names it in `aria-keyshortcuts`:
-- `n` jumps to now, the Now band's row (`.now-link`); `f` toggles Follow; `e` toggles Narrative and
+- `n` jumps to now, the Now band's row (`.now-link`), or opens an ended room's folded log; `f` toggles Follow; `e` toggles Narrative and
   Activity (`transcript-view.ts`).
 - `[` and `]` move the focus to the previous and next run on the rail's path (`railpane.ts step`),
   never into the run's view; from outside the path the first press lands on the run the transcript

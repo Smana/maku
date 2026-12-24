@@ -46,6 +46,15 @@ One card per thing waiting for you, deadlines first. Most cards act in place:
 | **Mention** | Open the **Team** tab where a teammate `@mentioned` you (opening the tab marks mentions read) |
 | **Merge** or **review** | Follow the link to GitHub: merges and reviews happen there ([Merging]({{< relref "/docs/use/workflow/merging.md" >}})) |
 
+## A room whose run has ended {#ended}
+
+The page opens on the **Outcome**: the result, the pull request, its checks, the cost, and why it
+stopped. A merge names who made it. What the agent says of its own work is labelled as its report.
+
+Below it, each run is one row with its role, duration, tool calls, failures, verdict and cost. Press a
+row to read that run. Your team's messages and decisions sit between the rows. **Show the whole log**
+opens the transcript. A room with a run on, or between two runs, opens on the transcript.
+
 ## The transcript {#transcript}
 
 The transcript is the log of record. A control at its top picks how it reads, and is remembered:

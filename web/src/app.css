@@ -1168,6 +1168,42 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 @media (max-width: 640px) { [data-loading] .strip-band { min-height: 208px; } } /* its facts wrap under the status */
 /* Until the first frame (P9): three message shapes, pulsing where motion is welcome. */
 .skeleton { padding: 8px 16px; display: grid; gap: 12px; max-width: var(--log-w); }
+/* What the room's column shows (ended.ts, data-show); an open run view (data-run) takes main itself, and
+   room.ts shows the grey shapes. */
+.room-body[data-show="wait"]:not([data-run]) > main,
+.room-body:is([data-show="wait"], [data-show="outcome"]):not([data-run]) > :is(.transcript-view, .follow-dock),
+.room-body[data-show="outcome"] > main > :not(.run-view),
+.room-body:is([data-show="wait"], [data-show="log"], [data-run]) > .ended { display: none; }
+.ended { display: grid; gap: 12px; max-width: var(--log-w); padding: 8px 16px 16px; min-width: 0; }
+.ended:focus { outline: none; }
+.outcome { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); color: var(--card-foreground); }
+.outcome > h2 { margin: 0 0 12px; }
+.outcome > dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 0; }
+.outcome dt { color: var(--muted-foreground); }
+.outcome dd { margin: 0; overflow-wrap: anywhere; max-width: 72ch; }
+.outcome a { all: unset; cursor: pointer; color: var(--link); text-decoration: underline; }
+.outcome a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.run-list > ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.run-list-earlier { margin: 0 0 8px; color: var(--muted-foreground); font-size: var(--text-small); }
+.run-row, .run-said { width: 100%; box-sizing: border-box; min-height: var(--hit); text-align: left; font: inherit; cursor: pointer; color: var(--foreground); }
+.run-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card);
+}
+.run-name { font-weight: 700; }
+.run-row > .rail-chip { margin-left: 0; }
+.run-facts { margin-left: auto; color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+.run-said { border: 0; background: transparent; padding: 6px var(--space-4); overflow-wrap: anywhere; border-radius: var(--radius-md); }
+.run-said-who { font-weight: 700; }
+.run-said-text { display: block; max-height: calc(3 * var(--leading-body)); overflow: hidden; }
+.run-said time { color: var(--muted-foreground); font-size: var(--text-small); }
+.run-row:hover, .run-said:hover { background: var(--muted); }
+.log-toggle { justify-self: start; min-height: var(--hit); }
+@media (max-width: 639.98px) {
+  .outcome > dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .outcome dd { margin-bottom: 8px; }
+  .run-facts { margin-left: 0; flex-basis: 100%; }
+}
 .sk-msg { height: 56px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .sk-msg:nth-child(2) { width: 70%; }
 .sk-msg:nth-child(3) { width: 85%; }

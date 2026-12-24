@@ -8,7 +8,7 @@
 import { ghostsAfter } from "../src/flow";
 import type { Flow, FlowNode, Milestone } from "../src/summary";
 
-export type FlowName = "default" | "finished" | "split" | "part" | "many";
+export type FlowName = "default" | "finished" | "split" | "part" | "many" | "merged" | "stopped" | "norun";
 
 export interface FlowFixture { flow: Flow; phase: string }
 
@@ -62,6 +62,16 @@ export function flowFixture(name: FlowName): FlowFixture {
       const nodes = [scoper, tester, ended(implementer), rev(1), rev(2), rev(3), retry(4), rev(5), retry(6), rev(7)];
       return { phase: "AwaitingHuman", flow: { plan, nodes, ghosts: ["merge"], milestones: milestones.slice(0, 2) } };
     }
+    // The ended rooms (ended.ts), each as a reader meets it: ?merged, ?stopped, ?norun.
+    case "merged":
+      return { phase: "Done", flow: flow([scoper, tester,
+        { ...ended(implementer), tools: { ok: 212, failed: 7 }, microUSD: 2_310_000, handoff: "The list sorts by status again. The comparator read the label, not the state; `rooms-table.ts` now sorts on the state." },
+        { ...reviewer, microUSD: 290_000 }], { milestones }) };
+    case "stopped":
+      return { phase: "Escalated", flow: flow([{ ...ended(implementer), outcome: "failed", tools: { ok: 402, failed: 31 }, microUSD: 2_640_000 }],
+        { milestones: [{ phase: "Escalated", at: "2026-10-04T14:06:00Z", seq: 28 }] }) };
+    case "norun":
+      return { phase: "Closed", flow: { nodes: [] } };
     case "part":
       return { phase: "Implementing", flow: { ...flow([{ ...implementer, edge: undefined }]), plan: ["implementer", "reviewer"], ghosts: ["reviewer"], parent: { room: "m3pq6xzb", issue: 50, index: 2, of: 3 } } };
     default:
@@ -69,8 +79,8 @@ export function flowFixture(name: FlowName): FlowFixture {
   }
 }
 
-// flowName reads the page's query: ?finished, ?split, ?part or ?many, else the default.
+// flowName reads the page's query: the first of the names it holds, else the default.
 export function flowName(params: URLSearchParams): FlowName {
-  for (const n of ["finished", "split", "part", "many"] as const) if (params.has(n)) return n;
+  for (const n of ["finished", "split", "part", "many", "merged", "stopped", "norun"] as const) if (params.has(n)) return n;
   return "default";
 }
