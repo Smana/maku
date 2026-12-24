@@ -221,33 +221,36 @@ const label = (text: string) => el("span", { className: "fact-label", textConten
 
 // Budget is the task's budget as one meter: the dollars and the tokens, each "used of limit", and
 // the share of whichever is nearer its limit, which drives the bar and the tone (warn from 80 %,
-// over at 100 %). pct and level are absent when neither has a limit.
-export interface Budget { figures: string[]; pct?: number; level?: "warn" | "over" }
+// over at 100 %). pct, level and stands are absent when neither has a limit. stands says it in words,
+// with the amount past the limit: a task that ran on past its budget must not read "stops when spent".
+export interface Budget { figures: string[]; pct?: number; level?: "warn" | "over"; stands?: string }
 
 export function budgetMeter(st: Summary["status"]): Budget | undefined {
   const figures: string[] = [];
-  const shares: number[] = [];
+  const shares: { share: number; over: string }[] = [];
   // CD23: the dollars in the room's own words — a figure only while it is the task's, else the
   // state that stands in its place (spendWords: settling, unpriced). Only a figure has a share.
   const words = spendWords(st);
   const spent = st.spend?.usedMicroUSD ?? 0, cap = st.spend?.limitMicroUSD ?? 0;
   if (words && spent > 0 && words !== "spend settling") {
     figures.push(cap > 0 ? `${usd(spent)} of ${usd(cap)}` : usd(spent));
-    if (cap > 0) shares.push(spent / cap);
+    if (cap > 0) shares.push({ share: spent / cap, over: spent > cap ? usd(spent - cap) : "" });
   } else if (words) figures.push(words);
   if (st.budget) {
     const { usedTokens: used, limitTokens: limit } = st.budget;
     figures.push(`${fmtTokens(used)}${limit > 0 ? ` of ${fmtTokens(limit)}` : ""} tokens`);
-    if (limit > 0) shares.push(used / limit);
+    if (limit > 0) shares.push({ share: used / limit, over: used > limit ? `${fmtTokens(used - limit)} tokens` : "" });
   }
   if (figures.length === 0) return undefined;
   if (shares.length === 0) return { figures };
-  const share = Math.max(...shares);
-  return { figures, pct: Math.round(share * 100), ...(share >= 1 ? { level: "over" as const } : share >= 0.8 ? { level: "warn" as const } : {}) };
+  const { share, over } = shares.reduce((a, b) => (b.share > a.share ? b : a));
+  const pct = Math.round(share * 100);
+  if (share >= 1) return { figures, pct, level: "over", stands: `over its limit${over ? ` by ${over}` : ""}` };
+  return share >= 0.8 ? { figures, pct, level: "warn", stands: "close to its limit" } : { figures, pct, stands: "stops when spent" };
 }
 
-// budgetChip is the band's meter: the figures, the bar, the share, and in words what a spent
-// budget does. Never in a tooltip alone.
+// budgetChip is the band's meter: the figures, the bar, the share, and in words where the
+// budget stands. Never in a tooltip alone.
 function budgetChip(st: Summary["status"]): HTMLElement | undefined {
   const m = budgetMeter(st);
   if (!m) return undefined;
@@ -257,7 +260,7 @@ function budgetChip(st: Summary["status"]): HTMLElement | undefined {
     bar.style.setProperty("--fill", `${Math.min(m.pct, 100)}%`); // CSSOM: the CSP refuses a style attribute
     bar.setAttribute("aria-hidden", "true");
     b.append(" ", bar, " ", el("span", { className: "budget-pct", textContent: `${m.pct} %` }),
-      el("span", { className: "budget-stop", textContent: " · stops when spent" }));
+      el("span", { className: "budget-stop", textContent: ` · ${m.stands}` }));
     if (m.level) b.dataset.level = m.level;
   }
   return b;

@@ -420,7 +420,8 @@ change during a run or decide an intervention:
   line, "Last: <the last activity> · 12 d ago", small and regular, wrapping as text.
 - **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
   whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
-  80 %, `--band-destructive-text` at 100 %) followed by "stops when spent" in words; the merge mode
+  80 %, `--band-destructive-text` at 100 %) followed by where it stands in words: "stops when spent" under
+  80 %, "close to its limit" from there, "over its limit by <amount>" from 100 %; the merge mode
   as a mode badge (live green, shadow blue, unarmed and gate off muted) with who merges in words
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
