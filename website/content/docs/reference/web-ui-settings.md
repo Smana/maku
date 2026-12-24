@@ -281,7 +281,7 @@ A row has two lines:
 
 ### Sorting and searching the room list
 
-**More › Sort** orders the loaded rows inside each group (no refetch): latest activity (the default),
+**Options › Sort** orders the loaded rows inside each group (no refetch): latest activity (the default),
 oldest activity, newest issue, newest pull request, repository, or most severe status. Rows without
 the value come last. The choice is kept in the browser's local storage. In the default order, rooms that
 need you go question, plan, review, blocked, then failed.

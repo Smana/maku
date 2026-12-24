@@ -506,7 +506,7 @@ describe("the room list's layout", () => {
     expect(chip.textContent).toBe("Reviewing");
     expect(chip.children).toHaveLength(0);
   });
-  it("puts New task in the title row as the one primary act, and the rarer controls behind More", async () => {
+  it("puts New task in the title row as the one primary act, and the rarer controls behind Options", async () => {
     const root = await mount();
     const addTask = root.querySelector<HTMLButtonElement>(".page-header > .page-action")!;
     expect([addTask.dataset.act, addTask.textContent, addTask.classList.contains("primary")]).toEqual(["new-task", "New task", true]);
@@ -608,7 +608,7 @@ describe("the room list's auto-refresh", () => {
   };
   afterEach(() => { document.body.replaceChildren(); localStorage.clear(); history.replaceState(null, "", "/"); });
 
-  it("keeps the refresh control under More", async () => {
+  it("keeps the refresh control under Options", async () => {
     const { root } = await mount([[a]]);
     const ctl = root.querySelector(".more-items .refresh")!;
     expect((ctl.querySelector("select") as HTMLSelectElement).value).toBe("10");

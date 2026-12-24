@@ -58,7 +58,7 @@ opens the card in the room, where you decide.
 | **Mine** | Keeps tasks whose issue you filed or labelled, or whose pull request you authored or review |
 | Repository picker | Keeps one repository's rooms |
 | **Search rooms** | Keeps the rooms whose issue, title, repository or room id matches |
-| **More** | The sort inside each group, **Needs me** (any need, or one kind), **Following**, the refresh, and **New room** |
+| **Options** | The sort inside each group, **Needs me** (any need, or one kind), **Following**, the refresh, and **New room** |
 
 From the keyboard, `j` and `k` move through the rooms, `Enter` opens one and `/` searches.
 
@@ -90,7 +90,7 @@ task** appears when the repository has lessons. The picker lists every repositor
 serves; a repository it does not serve is not offered. Writing good requests:
 [Write a good task]({{< relref "/docs/use/workflow/writing-a-good-task.md#slack-requests" >}}).
 
-**More › New room** opens a room you drive live in the sandbox, tied to no issue:
+**Options › New room** opens a room you drive live in the sandbox, tied to no issue:
 to explore or investigate (with cluster tools, where your platform offers them) before you file a
 task. Choose its data class (`internal` or `public`, fixed once created) and its repository.
 

@@ -90,7 +90,7 @@ describe("the room list's sort, search and New room", () => {
   const shown = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".task-link")].map((a) => a.title.replace("Room ", ""));
   afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.useRealTimers(); history.replaceState(null, "", "/"); });
 
-  it("sorts inside each group by the order chosen under More, and keeps it in this browser", async () => {
+  it("sorts inside each group by the order chosen under Options, and keeps it in this browser", async () => {
     const root = await mount([rows.map((r) => ({ ...r, needsYou: 0, status: st("running") }))]);
     const sort = root.querySelector<HTMLSelectElement>('.more-items select[name="sort"]')!;
     expect(sort.selectedOptions[0].textContent).toBe("Latest activity");
@@ -133,11 +133,12 @@ describe("the room list's sort, search and New room", () => {
     vi.advanceTimersByTime(searchDebounce);
     expect(shown(root)).toEqual(["bbbbbbbb", "dddddddd"]);
   });
-  it("opens New room from More, and explains it in the form", async () => {
+  it("opens New room from Options, and explains it in the form", async () => {
     const root = await mount([rows]);
     const more = root.querySelector('button[data-act="more"]') as HTMLButtonElement;
     const panel = root.querySelector(".more-items") as HTMLElement;
     const form = root.querySelector("form.new-room") as HTMLFormElement;
+    expect([more.textContent, more.getAttribute("aria-label")]).toEqual(["Options", "Options: sort, filters, refresh and New room"]);
     more.click();
     expect([panel.hidden, more.getAttribute("aria-expanded")]).toEqual([false, "true"]);
     panel.querySelector<HTMLButtonElement>('[data-act="new-room"]')!.click();

@@ -438,8 +438,9 @@ the status, the repository, the pull request and the age at the small size. A ro
 with an outlined link that names the act; the list links to the card and never acts. The page's one
 primary act (`ShellOptions.action`) stands in the title row at every width.
 
-### More
-A **More** button opens a panel (`disclosure.ts`) for what is set once or rarely. It is no ARIA menu: it
+### Options
+An **Options** button opens a panel (`disclosure.ts`) for what is set once or rarely; its accessible name
+lists what is inside. "More" is the bottom bar's word alone. It is no ARIA menu: it
 holds fields and links alike. A filter set there shows in the row as a chip that removes it.
 
 ### Folds

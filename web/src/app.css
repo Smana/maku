@@ -1265,7 +1265,7 @@ label:has(> select) { min-width: 0; max-width: 100%; }
 .more-items .field { display: grid; grid-template-columns: 5em minmax(0, 1fr); }
 .more-items .hint { margin: 0; color: var(--muted-foreground); font-size: var(--text-small); }
 /* The search box filters the loaded rows; it gives way on a phone. */
-.list-tools .room-search { min-height: var(--hit); box-sizing: border-box; flex: 1 1 10em; max-width: 28em; min-width: 10em; }
+.list-tools .room-search { min-height: var(--hit); box-sizing: border-box; flex: 1 1 8em; max-width: 28em; min-width: 8em; }
 /* The auto-refresh: when it last read the list, the interval and the pause. */
 .list-tools .refresh { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .more-items .refresh { margin-left: 0; }

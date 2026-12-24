@@ -208,7 +208,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       taskForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
     }
   };
-  // Behind More: what is set once or rarely. The refresh control joins it below.
+  // Behind Options: what is set once or rarely. The refresh control joins it below.
   const newRoom = el("button", { type: "button", textContent: "New room", title: "A room you drive live in the sandbox, tied to no issue" });
   newRoom.dataset.act = "new-room";
   newRoom.setAttribute("aria-description", newRoom.title);
@@ -237,7 +237,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   // A filter that has no control in the row shows as a chip that removes it: the project of a link,
-  // and those set under More.
+  // and those set under Options.
   const chip = (name: string, clear: () => void) => {
     const box = el("span", { className: "chip chip-filter", hidden: true });
     const words = el("span");
@@ -399,14 +399,16 @@ export const roomId = /^[a-z2-7]{8}$/;
 // searchDebounce is how long the search box waits after a keystroke before it filters the rows.
 export const searchDebounce = 150;
 
-// moreMenu is the filters row's More button and the panel it opens, which holds items.
+// moreMenu is the filters row's Options button and the panel it opens, which holds items. Its name says
+// what is in it: a phone's bottom bar has the one "More".
 function moreMenu(items: HTMLElement[]): { box: HTMLElement; panel: HTMLElement; close(): void } {
   const box = el("span", { className: "more-menu" });
-  const btn = el("button", { type: "button", textContent: "More" });
+  const btn = el("button", { type: "button", textContent: "Options" });
+  btn.setAttribute("aria-label", "Options: sort, filters, refresh and New room");
   btn.dataset.act = "more";
   const panel = el("div", { className: "more-items" });
   panel.setAttribute("role", "group");
-  panel.setAttribute("aria-label", "More");
+  panel.setAttribute("aria-label", "List options");
   panel.append(...items);
   const d = disclosure(btn, panel);
   box.append(btn, panel);
