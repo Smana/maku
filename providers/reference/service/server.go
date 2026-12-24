@@ -5,11 +5,14 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +68,22 @@ func (s *Server) log() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// CertMatchesPeer reports whether cert carries want as an exact URI SAN, DNS SAN, or Subject CN.
+func CertMatchesPeer(cert *x509.Certificate, want string) bool {
+	if cert == nil || want == "" {
+		return false
+	}
+	for _, u := range cert.URIs {
+		if u.String() == want {
+			return true
+		}
+	}
+	if slices.Contains(cert.DNSNames, want) {
+		return true
+	}
+	return cert.Subject.CommonName == want
+}
+
 // Handler returns the HTTP handler for the provider mTLS listener.
 func (s *Server) Handler() http.Handler {
 	if s.Journal == nil {
@@ -77,7 +96,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/operations", s.handleExecute)
 	mux.HandleFunc("GET /v1/operations/{id}", s.handleObserve)
 	mux.HandleFunc("POST /v1/grants/{grantID}/cancel", s.handleCancel)
-	return mux
+	wantPeer := ""
+	if s.Config != nil {
+		wantPeer = strings.TrimSpace(s.Config.FactoryPeer)
+	}
+	if wantPeer == "" {
+		return mux
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 || !CertMatchesPeer(r.TLS.PeerCertificates[0], wantPeer) {
+			http.Error(w, "peer not permitted", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) registerActive(grantID string, cancel context.CancelFunc) func() {

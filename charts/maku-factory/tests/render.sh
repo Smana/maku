@@ -396,5 +396,31 @@ ykind NetworkPolicy 'select(.metadata.name == "agent-factory-credprovider") | (.
 refuse 'credProvider.enabled needs credProvider.tls.secretName' --set credProvider.enabled=true --set credProvider.clientCA.configMapName=substrate-ca --set 'credProvider.allowedSPIFFEIDs[0]=spiffe://cluster.local/ns/ate-system/sa/atenet-egress'
 refuse 'credProvider.enabled needs credProvider.clientCA.configMapName' --set credProvider.enabled=true --set credProvider.tls.secretName=factory-cred-tls --set 'credProvider.allowedSPIFFEIDs[0]=spiffe://cluster.local/ns/ate-system/sa/atenet-egress'
 refuse 'credProvider.enabled needs credProvider.allowedSPIFFEIDs' --set credProvider.enabled=true --set credProvider.tls.secretName=factory-cred-tls --set credProvider.clientCA.configMapName=substrate-ca
+# Isolated cloud capability server (:8444): off by default, defaults mounted paths when on.
+out="$base"
+ynone 'select(.kind == "Deployment") | .spec.template.spec.containers[0].ports[] | select(.containerPort == 8444)' "capabilityServer off: no port 8444"
+ynone 'select(.kind == "Service") | .spec.ports[] | select(.port == 8444)' "capabilityServer off: no Service port 8444"
+ynone 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .capabilityServer | select(. != null)' "capabilityServer off: no config.capabilityServer"
+ynone 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | select(.name == "cap-tls" or .name == "cap-client-ca" or .name == "cap-client-cert" or .name == "cap-preview-key")' "capabilityServer off: no cap volumes"
+ynone 'select(.kind == "NetworkPolicy" and .metadata.name == "agent-factory-capabilities")' "capabilityServer off: no capabilities NetworkPolicy"
+out="$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref \
+  --set capabilityServer.enabled=true \
+  --set capabilityServer.tls.secretName=factory-cap-tls \
+  --set capabilityServer.clientCA.configMapName=cap-provider-ca \
+  --set capabilityServer.clientCert.secretName=factory-cap-client \
+  --set capabilityServer.previewKey.secretName=factory-cap-preview)"
+ykind Deployment "$ctr.ports[] | select(.name == \"capabilities\") | .containerPort == 8444" "capabilityServer on: containerPort 8444"
+ykind Service '.spec.ports[] | select(.name == "capabilities") | (.port == 8444 and .targetPort == "capabilities")' "capabilityServer on: Service port 8444"
+ykind ConfigMap 'select(.metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .capabilityServer | (.listen == ":8444" and .tls.certFile == "/etc/agent-factory-cap-tls/tls.crt" and .tls.keyFile == "/etc/agent-factory-cap-tls/tls.key" and .clientCAFile == "/etc/agent-factory-cap-ca/ca.crt" and .providerCAFile == "/etc/agent-factory-cap-ca/ca.crt" and .clientCertFile == "/etc/agent-factory-cap-client/tls.crt" and .clientKeyFile == "/etc/agent-factory-cap-client/tls.key" and .previewKeyFile == "/etc/agent-factory-cap-preview/hmac.key")' "capabilityServer on: config.capabilityServer defaults to mounted paths"
+ykind NetworkPolicy 'select(.metadata.name == "agent-factory-capabilities") | (.spec.podSelector.matchLabels."app.kubernetes.io/name" == "agent-factory" and .spec.ingress[0].ports[0].port == 8444)' "capabilityServer on: NetworkPolicy restricts :8444"
+out="$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref \
+  --set capabilityServer.enabled=true \
+  --set capabilityServer.tls.secretName=factory-cap-tls \
+  --set capabilityServer.clientCA.configMapName=cap-provider-ca \
+  --set capabilityServer.clientCert.secretName=factory-cap-client \
+  --set capabilityServer.previewKey.secretName=factory-cap-preview \
+  --set config.capabilityServer.listen=:9444 \
+  --set config.capabilityServer.providerCAFile=/etc/custom/provider-ca.crt)"
+ykind ConfigMap 'select(.metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .capabilityServer | (.listen == ":9444" and .providerCAFile == "/etc/custom/provider-ca.crt" and .clientCAFile == "/etc/agent-factory-cap-ca/ca.crt" and .tls.certFile == "/etc/agent-factory-cap-tls/tls.crt" and .clientCertFile == "/etc/agent-factory-cap-client/tls.crt" and .previewKeyFile == "/etc/agent-factory-cap-preview/hmac.key")' "capabilityServer on: explicit config overrides win while unset fields default"
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"

@@ -11,11 +11,11 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Permit inbound mTLS strictly from maku-factory; coding sandboxes have zero ingress.
+    # Permit inbound mTLS strictly from agent-factory; coding sandboxes have zero ingress.
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: maku-factory
+              app.kubernetes.io/name: agent-factory
       ports:
         - protocol: TCP
           port: 8443

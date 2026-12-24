@@ -35,8 +35,36 @@ with sample manifests in `providers/reference/deploy/`. Mount its target-mapping
 logical target names to cloud identifiers and health thresholds), its TLS server key pair, and the
 CA bundle used to verify the factory's client certificate.
 
-Use the SHA-256 digest of the canonical target-mapping file as `mappingDigest` in the factory config
-below so both sides pin the exact mapping.
+Use the SHA-256 digest of each target's canonical JSON binding (not the raw YAML file) as
+`mappingDigest` in the factory config below so both sides pin the exact resource and identity
+mapping. `TargetConfig.MappingDigest(targetName)` in `providers/reference/config/targets.go`
+marshals the fields in this exact order — omitting `threshold` and `evidenceTTLSeconds` so routine
+threshold tuning does not break an enrolled binding — and prefixes the lowercase hex digest with
+`sha256:`:
+
+```json
+{"name":"prod-orders-db","cloud":"aws","environment":"production","accountOrProject":"123456789012","resource":"orders-db-prod","region":"eu-west-1","roleOrServiceAccount":"arn:aws:iam::123456789012:role/maku-orders-health-ro"}
+```
+
+On AWS with EKS Pod Identity, the provider role trust policy must allow both `sts:AssumeRole` and
+`sts:TagSession` (including self-assume when `roleOrServiceAccount` points to the provider's own
+role, because the AWS SDK calls `sts:AssumeRole` for a 15-minute session). Grant only read-only
+IAM actions on the target resources:
+
+- `cloudwatch:GetMetricStatistics` and `logs:FilterLogEvents` (called by `providers/reference`).
+- `rds:DescribeDBInstances`, `logs:DescribeLogGroups`, and `logs:GetLogEvents` (if you run manual
+  smoke checks or read-only inspection with the same role).
+
+Set `factoryPeer` in the provider config to the factory's exact SPIFFE identity (for example
+`spiffe://cluster.local/ns/agent-system/sa/agent-factory`) so the provider enforces it on every
+incoming mTLS connection and request.
+
+If you build the reference provider image yourself, run `docker build` from the repository root
+because `providers/reference/go.mod` replaces `github.com/Smana/maku` with `../..`:
+
+```bash
+docker build -f providers/reference/Dockerfile .
+```
 
 ## 2. Configure the factory
 
@@ -72,13 +100,50 @@ capabilities:
 capabilityServer:
   listen: ":8444"
   tls:
-    certFile: /etc/maku/cap-tls/tls.crt
-    keyFile: /etc/maku/cap-tls/tls.key
-  clientCAFile: /etc/maku/cap-tls/provider-ca.crt
-  providerCAFile: /etc/maku/cap-tls/provider-ca.crt
-  clientCertFile: /etc/maku/cap-client/tls.crt
-  clientKeyFile: /etc/maku/cap-client/tls.key
-  previewKeyFile: /etc/maku/cap-preview/hmac.key
+    certFile: /etc/agent-factory-cap-tls/tls.crt
+    keyFile: /etc/agent-factory-cap-tls/tls.key
+  clientCAFile: /etc/agent-factory-cap-ca/ca.crt
+  providerCAFile: /etc/agent-factory-cap-ca/ca.crt
+  clientCertFile: /etc/agent-factory-cap-client/tls.crt
+  clientKeyFile: /etc/agent-factory-cap-client/tls.key
+  previewKeyFile: /etc/agent-factory-cap-preview/hmac.key
+```
+
+When deploying with the `maku-factory` chart and `capabilityServer.enabled: true`, the chart mounts
+those secrets/ConfigMap under `/etc/agent-factory-cap-{tls,ca,client,preview}` and fills in any
+unset `config.capabilityServer` paths automatically; explicit values under
+`config.capabilityServer` still override the defaults.
+
+On **Cilium** clusters, the `agent-factory` `CiliumNetworkPolicy` puts the factory in default-deny
+for ingress and egress, while `charts/maku-factory/templates/capability-networkpolicy.yaml` emits
+only a Kubernetes `NetworkPolicy` for ingress `:8444`. Add a companion `CiliumNetworkPolicy` (or
+equivalent egress/ingress rules) so the factory can reach the provider on TCP `:8443` and receive
+redemption/renewal callbacks on TCP `:8444`:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-factory-capabilities
+  namespace: agent-system
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-factory
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: maku-providers
+            app.kubernetes.io/part-of: maku-capabilities
+      toPorts:
+        - ports: [{port: "8444", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: maku-providers
+            app.kubernetes.io/part-of: maku-capabilities
+      toPorts:
+        - ports: [{port: "8443", protocol: TCP}]
 ```
 
 | Field | Meaning |
