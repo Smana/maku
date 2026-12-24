@@ -11,17 +11,17 @@
 // be agent- or human-written: all of it enters the DOM as text.
 
 import type { Snapshot, Viewer } from "./conn";
-import { el, shortPrincipal } from "./controls";
+import { el } from "./controls";
 import { span } from "./duration";
 import { absoluteTime, timeEl, usd } from "./format";
 import { statusIcon } from "./icons";
 import type { Pulse } from "./liveness";
+import { personName } from "./person";
 import { mergeMode } from "./policy";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
 import { ago, safeLink, spendWords, summaryRepository, type Summary } from "./summary";
 
-export { shortPrincipal };
 
 // A step's link is the broker's own, but it still goes in only when it is https on github.com.
 function isGitHubUrl(url?: string): boolean {
@@ -293,10 +293,7 @@ function presenceChip(i: StripInput): HTMLElement | undefined {
   const you = i.snap?.you.principal;
   const hasOther = you ? viewers.some((v) => v.principal !== you) : viewers.length >= 2;
   if (!hasOther) return undefined;
-  const names = viewers.map((v) => {
-    const login = v.login?.trim().replace(/^@/, "");
-    return login ? `@${login}` : shortPrincipal(v.principal);
-  });
+  const names = viewers.map((v) => personName(v, you));
   return chip("chip-presence", label("Watching now"), ": ", el("span", { className: "presence-names", textContent: names.join(", ") }));
 }
 
@@ -349,7 +346,7 @@ function ownStep(s?: Summary): Summary["step"] {
 // sealedText is the closed line: who closed the room and when, else what sealed it.
 function sealedText(i: StripInput): string {
   if (i.sealedBy) {
-    const who = i.sealedBy.who === i.snap?.you.principal ? "you" : shortPrincipal(i.sealedBy.who);
+    const who = personName({ principal: i.sealedBy.who, login: i.presence?.find((v) => v.principal === i.sealedBy!.who)?.login }, i.snap?.you.principal);
     return `Closed ${absoluteTime(i.sealedBy.at)} by ${who}`;
   }
   const phase = i.summary?.status.phase;

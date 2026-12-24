@@ -102,7 +102,7 @@ describe("TeamPanel rendering", () => {
     expect(msgs[1].querySelector("img")).toBeNull();
     expect(msgs[1].textContent).toContain("<img src=x onerror=alert(1)>");
 
-    expect(msgs[2].querySelector(".team-author")?.textContent).toBe("@carol");
+    expect(msgs[2].querySelector(".team-author")?.textContent).toBe("carol");
     expect(msgs[2].querySelector(".team-via")?.textContent).toBe("via CLI");
     expect(t.counts.at(-1)).toBe(3);
 

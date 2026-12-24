@@ -150,7 +150,7 @@ describe("a class card", () => {
     p.exceptions[0].expiresAt = "2026-12-08T09:00:00Z";
     const now = () => Date.parse("2026-11-10T00:00:00Z");
     const c = classCard(p.report.classes[0], { ...ctx(p), now });
-    expect(c.textContent).toContain("Promotion requested by me 1 d ago: pull request opened #7 (threshold 20)");
+    expect(c.textContent).toContain("Promotion requested by @me 1 d ago: pull request opened #7 (threshold 20)");
     expect(c.querySelector(".class-promotions time")?.getAttribute("datetime")).toBe("2026-11-09");
     const until = c.querySelector(".class-exceptions time")!;
     expect(c.querySelector(".class-exceptions")?.textContent).toContain(` until ${until.textContent}.`);

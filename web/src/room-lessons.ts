@@ -7,6 +7,7 @@
 import { SignInRequired } from "./api";
 import { button, el } from "./controls";
 import { plural, timeText } from "./format";
+import { personOf } from "./person";
 import { actOnLesson, fetchRoomLessons, type Lesson, type RoomLessonRun, type RoomLessonsResponse } from "./lessons-api";
 
 function safeSourceLink(source: string): Node | null {
@@ -117,7 +118,7 @@ export function mountRoomLessons(
       const text = el("p", { className: "room-lesson-text", textContent: lesson.text });
 
       const meta = el("div", { className: "room-lesson-meta" });
-      meta.append(el("span", { textContent: `Taught by ${lesson.taughtBy}` }));
+      meta.append(el("span", { textContent: `Taught by ${personOf(lesson.taughtBy)}` }));
       const src = safeSourceLink(lesson.source);
       if (src) {
         meta.append(" · ", src);

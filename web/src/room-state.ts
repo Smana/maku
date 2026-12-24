@@ -34,6 +34,7 @@ export class RoomState {
   private calls = new Map<string, { l: Latest; owner: string }>();
   private members_ = new Map<string, Member>();
   private presence_: Viewer[] = [];
+  private logins = new Map<string, string>(); // every login presence named, kept once its viewer leaves
   // The agents present now (Q2): agent principals that joined and have not left. A
   // role change neither starts nor ends a run. ran_ says one ever was, in what the page saw.
   private agents = new Set<string>();
@@ -197,7 +198,11 @@ export class RoomState {
     this.presence_ = viewers
       .filter((v): v is Viewer => !!v && typeof v.principal === "string" && v.principal !== "")
       .map((v) => (typeof v.login === "string" && v.login ? { principal: v.principal, login: v.login } : { principal: v.principal }));
+    for (const v of this.presence_) if (v.login) this.logins.set(v.principal, v.login);
   }
+
+  // login is a principal's GitHub login, once presence named it.
+  login(principal: string): string | undefined { return this.logins.get(principal); }
 
   presence(): Viewer[] { return this.presence_.map((v) => ({ ...v })); }
 

@@ -3,6 +3,7 @@
 import { SignInRequired } from "./api";
 import { CRON_PRESETS, nextRuns, presetForCron } from "./cron-preview";
 import { clockTime } from "./format";
+import { personOf } from "./person";
 import {
   el,
   explainRoutineError,
@@ -177,20 +178,11 @@ export function formatCronFact(expr: string): string {
   return preset ? `${preset.label}${localClock(preset.label, norm)} (${norm})` : expr;
 }
 
-function formatPrincipal(raw?: string): HTMLElement | string {
+function person(raw?: string): HTMLElement | string {
   if (!raw) return "—";
-  let display = raw;
-  if (raw === "system:scheduler") {
-    display = "Scheduler";
-  } else if (raw.startsWith("github:") && raw.length > "github:".length) {
-    display = raw.slice("github:".length);
-  }
-  if (display !== raw) {
-    const span = el("span", display);
-    span.title = raw;
-    return span;
-  }
-  return raw;
+  const span = el("span", personOf(raw));
+  span.title = raw;
+  return span;
 }
 
 function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined): HTMLElement {
@@ -236,7 +228,7 @@ function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined):
   }
   addMeta("Prompt SHA", promptCell);
 
-  addMeta("Requested by", formatPrincipal(run.requestedBy));
+  addMeta("Requested by", person(run.requestedBy));
   addMeta("Cost", formatUSD(run.costUSD));
 
   row.append(meta);
@@ -321,7 +313,7 @@ export async function mountRoutineDetail(
     if (d.skill) facts.append(el("span", `skill: ${d.skill}`, "routine-fact"));
     if (d.paused && d.pausedBy) {
       const pauseSpan = el("span", undefined, "routine-fact");
-      pauseSpan.append("paused by ", formatPrincipal(d.pausedBy));
+      pauseSpan.append("paused by ", person(d.pausedBy));
       if (d.pausedAt) pauseSpan.append(" · ", timeElement(d.pausedAt));
       facts.append(pauseSpan);
     }

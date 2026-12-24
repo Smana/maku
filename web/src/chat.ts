@@ -18,6 +18,7 @@ import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
 import { clockEl, plural, setDay } from "./format";
+import { personName, personNodes } from "./person";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
@@ -160,13 +161,6 @@ function redacted(ev: RoomEvent): HTMLElement | null {
   return ev.redactions?.length ? el("div", "redacted", `redacted: ${ev.redactions.join(", ")}`) : null;
 }
 
-// idTail is a principal without its kind; a long human id keeps its first four characters.
-export function idTail(id: string): string {
-  const i = id.indexOf(":");
-  const tail = id.slice(i + 1);
-  return id.startsWith("human:") && tail.length > 8 ? `${tail.slice(0, 4)}…` : tail;
-}
-
 // actorGlyph is an actor's mark beside its name: its role's glyph, the rail's own (glyphs.ts), a
 // person for a human and the pipeline's branch for a system actor (the factory, the broker). A mark
 // in ink, not a colour: on this page colour means state (DESIGN.md).
@@ -178,26 +172,28 @@ export function actorGlyph(actor: RoomEvent["actor"]): GlyphName {
 
 // actorName is how the conversation names an actor: "you" for the viewer, else its room role
 // and short id. The rail's steer card names a steerer the same way.
-export function actorName(actor: RoomEvent["actor"], you?: string): string {
-  return actor.id === you ? "you" : actor.role ? `${actor.role} · ${idTail(actor.id)}` : idTail(actor.id);
+export function actorName(actor: RoomEvent["actor"], you?: string, login?: string): string {
+  const name = personName({ principal: actor.id, login }, you);
+  return actor.role && name !== "you" ? `${actor.role} · ${name}` : name;
 }
 
 // who names the actor with actorName, the full id as the title, after its role's glyph. A name that
 // cuts the id (a long human id, "alic…") has the whole id beside it for assistive tech: never in
 // a tooltip only.
-function who(ev: RoomEvent, you?: string): (HTMLElement | SVGSVGElement)[] {
+function who(ev: RoomEvent, you?: string, login?: string): (HTMLElement | SVGSVGElement)[] {
   const id = ev.actor.id;
-  const name = actorName(ev.actor, you);
-  const w = el("span", "who", name);
-  w.title = id;
+  const name = actorName(ev.actor, you, login);
   const mark = glyph(actorGlyph(ev.actor));
   mark.classList.add("actor-glyph");
-  return name.includes("…") ? [mark, w, el("span", "sr-only who-id", id)] : [mark, w];
+  if (!ev.actor.role) return [mark, ...personNodes(id, { you, login, cls: "who" })];
+  const w = el("span", "who", name);
+  w.title = id;
+  return [mark, w];
 }
 
 // whoText is who as one string, for a summary line.
 function whoText(ev: RoomEvent): string {
-  return ev.actor.role ? `${ev.actor.role} · ${idTail(ev.actor.id)}` : ev.actor.id;
+  return actorName(ev.actor);
 }
 
 // A brief shorter than this reads whole: only the long boilerplate folds.
@@ -223,13 +219,13 @@ export function briefPurpose(text: string): string {
 }
 
 // bubble renders a message as the agent's or human's prose, folded when long (clip.ts).
-function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
+function bubble(ev: RoomEvent, clips: Clips, you?: string, login?: string): HTMLElement {
   const p = ev.payload ?? {};
   const row = el("article", `msg from-${cls(ev.actor.kind)}`);
   row.dataset.at = ev.ts;
   row.dataset.seq = String(ev.seq);
   const head = el("header", "msg-head");
-  head.append(...who(ev, you));
+  head.append(...who(ev, you, login));
   const delivery = deliveryChip(p);
   if (delivery) head.append(delivery);
   const change = kindChip(ev);
@@ -453,15 +449,16 @@ function usedNotes(refs: unknown, by: string): string {
 }
 
 // sysline renders membership and coordination as a subtle single line.
-function sysline(ev: RoomEvent): HTMLElement {
+function sysline(ev: RoomEvent, name: (principal: string) => string): HTMLElement {
   const p = ev.payload ?? {};
+  const named = (v: unknown) => (typeof v === "string" && v ? name(v) : "?");
   let text: string;
   switch (ev.type) {
     case "participant":
-      text = `${p.principal ?? "?"} ${p.change ?? "?"}${p.role && p.change !== "left" ? " as " + p.role : ""}${p.approver ? " (approver)" : ""}`;
+      text = `${named(p.principal)} ${p.change ?? "?"}${p.role && p.change !== "left" ? " as " + p.role : ""}${p.approver ? " (approver)" : ""}`;
       break;
     case "driver":
-      text = `driver: ${p.from ?? "?"} → ${p.to ?? "?"}${p.reason ? " · " + p.reason : ""}`;
+      text = `driver: ${named(p.from)} → ${named(p.to)}${p.reason ? " · " + p.reason : ""}`;
       break;
     default:
       text = `${ev.type}: ${JSON.stringify(p)}`;
@@ -708,7 +705,8 @@ export class ChatView {
   // the viewer's own rows "you". overflows measures a message's body for its fold
   // (clip.ts): the browser's layout, unless a test passes its own.
   constructor(private el: HTMLElement, private cap = maxRows, private fork?: (seq: number) => void,
-    private you?: string | (() => string | undefined), overflows?: (body: HTMLElement) => boolean) {
+    private you?: string | (() => string | undefined), overflows?: (body: HTMLElement) => boolean,
+    private login?: (principal: string) => string | undefined) {
     this.clips = new Clips(overflows);
   }
 
@@ -743,6 +741,7 @@ export class ChatView {
     const p = ev.payload ?? {};
     const you = this.viewer();
     this.follow(ev);
+    const name = (principal: string) => personName({ principal, login: this.login?.(principal) }, you);
     const put = (row: HTMLElement) => {
       const quiet = plumbing(ev, you);
       if (quiet) row.dataset.plumbing = "1";
@@ -764,7 +763,7 @@ export class ChatView {
           break;
         }
         // An agent's message opens a step; anyone else's closes the one open.
-        const row = this.tools(bubble(ev, this.clips, you), ev.seq);
+        const row = this.tools(bubble(ev, this.clips, you, this.login?.(ev.actor.id)), ev.seq);
         if (boring(ev)) row.dataset.boring = "1";
         else row.dataset.speaker = `${ev.actor.id}|${ev.runId ?? ""}`;
         this.put(ev.seq, row, ev.actor.kind === "agent" ? "owner" : "break");
@@ -796,11 +795,11 @@ export class ChatView {
         put(marker(ev));
         break;
       case "participant":
-        put(sysline(ev));
+        put(sysline(ev, name));
         break;
       case "driver": {
         // Never a breaker, even naming the viewer (which stays unfolded, as no plumbing).
-        const row = sysline(ev);
+        const row = sysline(ev, name);
         if (plumbing(ev, you)) row.dataset.plumbing = "1";
         this.put(ev.seq, row, "member");
         break;

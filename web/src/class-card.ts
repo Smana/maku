@@ -9,6 +9,7 @@
 import { busy } from "./busy";
 import { bindingAnchor } from "./binding-editor";
 import { plural, usd } from "./format";
+import { personOf } from "./person";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { meaningNode } from "./sentence";
@@ -392,7 +393,7 @@ function promotionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
   const ps = ctx.page.promotions.filter((p) => p.class === cls);
   if (ps.length === 0) return undefined;
   for (const p of ps) {
-    const line = el("p", `Promotion requested by ${p.requestedBy} `);
+    const line = el("p", `Promotion requested by ${personOf(p.requestedBy)} `);
     line.append(timeText(p.requestedAt, (ctx.now ?? Date.now)()), `: ${p.state === "pr_opened" ? "pull request opened" : p.state.replaceAll("_", " ")}`);
     if (p.pullRequest) {
       const a = el("a", ` #${p.pullRequest}`);

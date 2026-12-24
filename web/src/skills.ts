@@ -9,6 +9,7 @@ import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
 import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
+import { personOf } from "./person";
 import { markdown } from "./render";
 import { breadcrumb } from "./settings";
 import { renderRecommended } from "./skill-recs";
@@ -71,7 +72,7 @@ function stateLine(s: SkillView): HTMLElement {
   if (s.state === "refused") return el("p", { className: "skill-state", textContent: `Not offered: ${REFUSALS[s.refusal ?? ""] ?? s.refusal ?? "refused"}.` });
   if (s.state === "stopped") {
     const gone = s.onDefaultBranch ? "" : " No longer on the default branch.";
-    return el("p", { className: "skill-state", textContent: `Stopped by ${s.stoppedBy ?? "a maintainer"}${s.stoppedAt ? ` on ${fmtTime(s.stoppedAt)}` : ""}${s.stopReason ? `: ${s.stopReason}` : "."}${gone}` });
+    return el("p", { className: "skill-state", textContent: `Stopped by ${s.stoppedBy ? personOf(s.stoppedBy) : "a maintainer"}${s.stoppedAt ? ` on ${fmtTime(s.stoppedAt)}` : ""}${s.stopReason ? `: ${s.stopReason}` : "."}${gone}` });
   }
   const over = s.overLimit?.length ? ` Not offered to ${s.overLimit.join(", ")}: over the 20-skill limit.` : "";
   return el("p", { className: "skill-state", textContent: `Offered to ${s.roles.join(", ")}.${over}` });
@@ -210,7 +211,7 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
     const history = el("ul", { className: "skill-history" });
     for (const h of d.history) {
       const verb = HISTORY_ACTIONS[h.action] ?? h.action;
-      history.append(el("li", { textContent: `${verb} by ${h.actor} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
+      history.append(el("li", { textContent: `${verb} by ${personOf(h.actor)} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
     }
     more.append(sideHeading("Stops and resumes"), history);
   }

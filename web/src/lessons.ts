@@ -18,6 +18,7 @@ import {
   type LessonsResponse,
 } from "./lessons-api";
 import { timeText } from "./format";
+import { personOf } from "./person";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
 import { trackPinned } from "./pinned";
@@ -451,7 +452,7 @@ export async function mountLessonsPage(
     if (lesson.paths?.length) scopeParts.push(`paths: ${lesson.paths.join(", ")}`);
     meta.append(
       metaItem("Scope", scopeParts.join(" · ")),
-      metaItem("Taught by", lesson.taughtBy),
+      metaItem("Taught by", personOf(lesson.taughtBy)),
       metaItem("Source", safeSourceNode(lesson.source)),
       metaItem("Times used", String(lesson.recallCount)),
       metaItem("Last used", lesson.lastRecalledAt ? timeText(lesson.lastRecalledAt) : "Never"),

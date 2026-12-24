@@ -71,14 +71,14 @@ describe("run setup", () => {
     expect(rowText(mount(), "setup-data")).toBe("internal — the runs use self-hosted models only, with no egress");
     expect(rowText(mount(input({ snap: { ...snap, dataClass: "public" } })), "setup-data")).toBe("public — the runs may use external model providers");
   });
-  // Run setup is the fact's one home: the whole id, in mono, never only in a tooltip.
-  it("names the driver: you, the factory, or the whole id", () => {
+  // A cut id has the whole one beside it for assistive technology, never only in a tooltip.
+  it("names the driver: you, the factory, a login, or a short id", () => {
     expect(rowText(mount(), "setup-driver")).toBe("you");
     expect(rowText(mount(input({ driver: "system:factory" })), "setup-driver")).toBe("the factory");
     const other = mount(input({ driver: "human:999999999999" }));
-    expect(rowText(other, "setup-driver")).toBe("human:999999999999");
-    expect(other.el.querySelector(".setup-driver .workflow-value code")?.textContent).toBe("human:999999999999");
-    expect(other.el.querySelector(".setup-driver [title]")).toBeNull();
+    expect(other.el.querySelector(".setup-driver .principal")?.textContent).toBe("9999…");
+    expect(other.el.querySelector(".setup-driver .sr-only")?.textContent).toBe("human:999999999999");
+    expect(rowText(mount(input({ driver: "human:999999999999", driverLogin: "lea" })), "setup-driver")).toBe("@lea");
   });
   it("puts agent-written facts in as text", () => {
     const evil = "<img src=x onerror=alert(1)>";

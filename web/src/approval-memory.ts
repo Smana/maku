@@ -10,6 +10,7 @@ import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
 import { repoPath } from "./summary";
 import { timeText } from "./format";
+import { personOf } from "./person";
 
 // Grant is one grant as GET /api/approval-memory/grants lists it.
 export interface Grant {
@@ -237,7 +238,7 @@ function row(g: Grant, act: (g: Grant, action: string) => Promise<void>, get: ty
   head.append(title, " ", pill, " ", idCode);
 
   const facts = el("div", { className: "grant-facts" });
-  facts.append(`from #${g.originPR} by ${g.createdBy} \u00b7 expires `, timeText(g.expiresAt), " \u00b7 last used ", g.lastUsedAt ? timeText(g.lastUsedAt) : "never");
+  facts.append(`from #${g.originPR} by ${personOf(g.createdBy)} \u00b7 expires `, timeText(g.expiresAt), " \u00b7 last used ", g.lastUsedAt ? timeText(g.lastUsedAt) : "never");
   if (g.lastUsedPR) facts.append(` on #${g.lastUsedPR}`);
 
   const actions = el("div", { className: "grant-actions" });

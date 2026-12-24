@@ -151,7 +151,7 @@ describe("mountControls", () => {
     expect([...c.dock.querySelectorAll<HTMLInputElement>('input[name="delivery"]')].every((r) => !r.disabled)).toBe(true);
     const cue = c.dock.querySelector<HTMLElement>(".steer-cue")!;
     expect(cue.hidden).toBe(false);
-    expect(cue.textContent).toContain("human:a");
+    expect(cue.textContent).toMatch(/^a drives this room/);
     c.field<HTMLTextAreaElement>("text").value = "queue for holder";
     c.btn("message")!.click();
     expect(c.acts()).toEqual([{ kind: "steer_now", text: "queue for holder" }]);
@@ -173,9 +173,9 @@ describe("mountControls", () => {
     c.controls.refresh();
     expect(shown(c.radio("now"))).toBe(false);
     expect(cue.hidden).toBe(false);
-    expect(cue.textContent).toContain("human:c");
+    expect(cue.textContent).toMatch(/^c drives this room/);
     expect(c.field<HTMLTextAreaElement>("text").value).toBe("steer this");
-    expect(c.deliveryNotice()).toContain("human:c");
+    expect(c.deliveryNotice()).toContain("your note for c.");
     expect(c.notices).toEqual([]);
   });
 
@@ -353,7 +353,7 @@ describe("mountControls", () => {
     const cue = c.dock.querySelector<HTMLElement>(".steer-cue")!;
     expect(shown(c.radio("now"))).toBe(false);
     expect(cue.hidden).toBe(false);
-    expect(cue.textContent).toContain("human:a");
+    expect(cue.textContent).toMatch(/^a drives this room/);
     expect(cue.textContent).toContain("Session › Driver");
     // Once viewer becomes driver, the inline cue hides and Now (next step) appears.
     c.state.apply({ ...queued(1, "human:a", ""), type: "driver", payload: { from: "human:a", to: "human:b", epoch: 5, reason: "given" } });
@@ -506,13 +506,13 @@ describe("the control groups", () => {
     c.state.apply({ ...queued(2, "system:room-broker", ""), type: "participant", payload: { principal: "human:999999999999", change: "joined", role: "watcher" } });
     c.controls.refresh();
     const holder = c.root.querySelector(".driver-holder")!;
-    expect(holder.textContent).toBe("driver: human:2918…");
+    expect(holder.textContent).toBe("driver: 2918…");
     expect(holder.querySelector("[title]")?.getAttribute("title")).toBe("human:291847362183");
     const member = c.root.querySelector(".members li")!;
-    expect(member.textContent).toBe("human:9999… · watcher");
+    expect(member.textContent).toBe("9999… · watcher");
     expect(member.querySelector("[title]")?.getAttribute("title")).toBe("human:999999999999");
     const item = c.root.querySelector(".queue li")!;
-    expect(item.textContent).toMatch(/^#1 human:2918…: go/);
+    expect(item.textContent).toMatch(/^#1 2918…: go/);
     expect(item.querySelector("[title]")?.getAttribute("title")).toBe("human:291847362183");
     const mine = setup(you("human:a", "owner"));
     expect(mine.root.querySelector(".driver-holder")!.textContent).toBe("driver: you");
@@ -556,7 +556,7 @@ describe("the control groups", () => {
     const o = mountOwner();
     o.state.apply(ev(2, "participant", { principal: hostile, change: "joined", role: "collaborator", approver: true }));
     o.controls.refresh();
-    expect(o.root.querySelector("ul.members")?.textContent).toBe("human:<img… · collaborator · approver");
+    expect(o.root.querySelector("ul.members")?.textContent).toBe("<img… · collaborator · approver");
     expect(o.root.querySelector("ul.members [title]")?.getAttribute("title")).toBe(hostile); // the full id, as text
     expect(o.root.querySelector("img")).toBeNull();
     const c = setup(you("human:c", "collaborator"));
@@ -755,7 +755,7 @@ describe("mountComposer", () => {
     expect(shown(c.radio("now"))).toBe(false);
     expect(fourEyes().hidden).toBe(true);
     expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.hidden).toBe(false);
-    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.textContent).toContain("human:a");
+    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.textContent).toMatch(/^a drives this room/);
     text.value = "for driver";
     send.click();
     expect(c.acts().at(-1)).toEqual({ kind: "steer_now", text: "for driver" });

@@ -479,8 +479,8 @@ describe("routine detail and security", () => {
     expect(app.querySelector(".routine-detail-facts")?.textContent).toContain(`schedule: ${formatCronFact("0 7 * * *")}`);
     expect(app.querySelector('a.routine-mono[href="/r/3kq7x2ma"]')).not.toBeNull();
     expect(app.querySelector('a.routine-mono[href="https://github.com/Smana/cloud-native-ref/pull/42"]')).not.toBeNull();
-    expect(app.querySelector('span[title="github:Smana"]')?.textContent).toBe("Smana");
-    expect(app.querySelector('span[title="system:scheduler"]')?.textContent).toBe("Scheduler");
+    expect(app.querySelector('span[title="github:Smana"]')?.textContent).toBe("@Smana");
+    expect(app.querySelector('span[title="system:scheduler"]')?.textContent).toBe("the scheduler");
 
     // Skip diagnostics.
     expect(app.textContent).toContain("open_cap");

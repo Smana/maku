@@ -463,7 +463,7 @@ bottom:
   a run starts or ends. It holds the Workflow card (name, Will run, cost ceiling, How it was
   chosen), the merge policy fold, then the run (`Run` or `Last run`: its id in mono, model,
   effort), the data class in words ("public — the runs may use external model providers"), who
-  drives ("you", "the factory", or the whole principal in mono), the skills each run loaded (ids
+  drives (Names, below), the skills each run loaded (ids
   in mono, their `Stop offering <skill>` buttons, secondary) and the lessons recalled; a run that
   recalled none says nothing, and none at all renders no lessons block.
 - **Links** (`section.rail-links`, fixed): the issue, the PR, a routine without a Workflow card,
@@ -550,6 +550,11 @@ an agent runs, and the newest room event is younger than `QUIET_AFTER_MS` (2 min
 - **Spinners**: a running call's row and the live tail stop turning once the pulse is off.
 Under `prefers-reduced-motion: reduce` none of these move: the dot is static and only the ages
 tick.
+
+### Names
+A person is `personName` (`web/src/person.ts`): "you", else `@login`, else the first four characters of the
+id. The kind a principal starts with (`human:`) is never shown; the whole id is the title, and sits beside
+a cut one for assistive technology. A login can arrive after the row: `namePeople` renames what is drawn.
 
 ### Dates and durations
 A date has one absolute form, in the reader's zone: `25 Dec, 08:15`, with the year when it is not this

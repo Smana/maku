@@ -180,7 +180,7 @@ describe("ChatView markers and system lines", () => {
   it("renders a participant change as a subtle system line", () => {
     const { el } = view([ev(1, "participant", { principal: "agent:ikely2yk", change: "left", role: "implementer" }, { kind: "system", id: "system:room-broker" })]);
     const s = el.querySelector(".sys")!;
-    expect(s.textContent).toContain("agent:ikely2yk");
+    expect(s.textContent).toContain("ikely2yk");
     expect(s.textContent).toContain("left");
   });
   it("keeps an unknown type visible behind a toggle", () => {
@@ -950,6 +950,15 @@ describe("a call with no result", () => {
     for (const e of [say(1), who(2, "left"), who(3, "joined"), call(4, "a")]) view.apply(e);
     expect(el.querySelector<HTMLElement>('[data-call-id="a"]')!.dataset.status).toBe("running");
   });
+});
+
+it("names a person by the login the room knows", () => {
+  const el = document.createElement("div");
+  const v = new ChatView(el, undefined, undefined, undefined, undefined, (p) => (p === "human:291847362183" ? "lea" : undefined));
+  v.apply(ev(1, "message", { kind: "chat", text: "hi", delivery: "none" }, { kind: "human", id: "human:291847362183" }));
+  v.apply(ev(2, "driver", { from: "system:factory", to: "human:291847362183" }, { kind: "system", id: "system:room-broker" }));
+  expect(el.querySelector(".who")?.textContent).toBe("@lea");
+  expect(el.querySelector(".sys")?.textContent).toContain("driver: the factory → @lea");
 });
 
 describe("day separators", () => {

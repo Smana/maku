@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { budgetMeter, firstSentence, fmtTokens, mountStrip, plainText, shortPrincipal, type StripInput } from "../src/strip";
+import { budgetMeter, firstSentence, fmtTokens, mountStrip, plainText, type StripInput } from "../src/strip";
 import type { Summary } from "../src/summary";
 
 const summary = (over: Partial<Summary["status"]> = {}): Summary => ({
@@ -644,10 +644,6 @@ describe("formatting", () => {
     expect(h.querySelector(".chip-budget")?.textContent?.trim()).toBe("Budget 5 k tokens");
     expect(h.querySelector(".chip-budget .meter-bar")).toBeNull();
     expect(h.querySelector<HTMLElement>(".chip-budget")!.title).toBe("");
-  });
-  it("shortens a principal and keeps a short one", () => {
-    expect(shortPrincipal("human:291847362183")).toBe("human:2918…");
-    expect(shortPrincipal("system:factory")).toBe("system:factory");
   });
 });
 

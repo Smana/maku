@@ -9,6 +9,7 @@ const files = readdirSync(src).filter((f) => f.endsWith(".ts"));
 const rules: [what: string, pattern: RegExp, home: string[]][] = [
   ["a date formatted by hand", /toLocale(Date|Time)?String\(|Intl\.DateTimeFormat/, ["format.ts"]],
   ["an amount formatted by hand", /Intl\.NumberFormat|1e6\)\.toFixed/, ["format.ts"]],
+  ["a principal cut by hand", /shortPrincipal|idTail|replace\("human:"/, ["person.ts"]],
   ["a count that agrees by hand", /=== 1 \? ""|(const|function) plural\b/, ["format.ts"]],
 ];
 

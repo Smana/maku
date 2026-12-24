@@ -5,10 +5,11 @@
 // path keyed by data-run, so a later set can tell new nodes from old.
 
 import type { RoomEvent } from "./conn";
-import { actorName, idTail } from "./chat";
+import { actorName } from "./chat";
 import { el } from "./controls";
 import { chip, fillDetail, isLive, modelsOf, partRunChip, parts, personaLabel, railSteps, rows, tone, type Row } from "./flow";
 import { glyph, glyphFor } from "./glyphs";
+import { personName } from "./person";
 import { absoluteTime, plural, timeEl, usd } from "./format";
 import type { Flow, FlowNode } from "./summary";
 
@@ -164,7 +165,7 @@ export function mountRail(h: RailHandlers): Rail {
     if (n.effort) names.push(`effort ${n.effort}`);
     if (names.length) lines.push(el("p", { textContent: `Models: ${names.join(" · ")}` }));
     if (n.reason) lines.push(el("p", { textContent: n.reason }));
-    if (n.startedBy) lines.push(el("p", { textContent: `started by ${idTail(n.startedBy)}` }));
+    if (n.startedBy) lines.push(el("p", { textContent: `started by ${personName({ principal: n.startedBy })}` }));
     if (n.steered) lines.push(...steerLines(n, n.steered));
     const first = n.handoff?.split("\n")[0].trim();
     if (first) {

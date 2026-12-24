@@ -265,7 +265,7 @@ describe("rail", () => {
     const { rail } = mount();
     rail.set({ nodes: [node({ startedBy: "github:ana" })] }, "Implementing", now);
     rail.el.querySelector<HTMLButtonElement>("li.rail-node button")!.focus();
-    expect(card(rail).textContent).toContain("started by ana");
+    expect(card(rail).textContent).toContain("started by @ana");
   });
 
   describe("the models line", () => {

@@ -258,7 +258,7 @@ describe("the steer cue and the driver request", () => {
 
   it("asks a human holder at once and names them in the inline steer cue", () => {
     const c = both("human:a");
-    expect(c.q(".steer-cue").textContent).toBe("human:a drives this room — your note queues for them to steer, or waits for the next run. Request the driver token under Session › Driver.");
+    expect(c.q(".steer-cue").textContent).toBe("a drives this room — your note queues for them to steer, or waits for the next run. Request the driver token under Session › Driver.");
     c.request.click();
     expect(c.acts()).toEqual([{ kind: "driver_request" }]);
     expect(c.root.querySelector(".confirm-note")).toBeNull();
@@ -308,7 +308,7 @@ describe("Now (next step) under a system holder", () => {
   it.each([
     [{ result: "delivered", runId: "r1", ref: 8 }, "ok", "Your steer is on its way: the agent reads it at its next step."],
     [{ result: "queued", reason: "steer_cap", ref: 8 }, "queued", "Steer limit reached for this run (10): your note is queued for the next run instead."],
-    [{ result: "queued", holder: "human:291847362183", ref: 8 }, "queued", "human:2918… drives this room now: your note is queued; they can steer it, or it waits for the next run."],
+    [{ result: "queued", holder: "human:291847362183", ref: 8 }, "queued", "2918… drives this room now: your note is queued; they can steer it, or it waits for the next run."],
     [{ result: "queued", ref: 8 }, "queued", "The agent could not be steered just now: your note is queued for the next run."],
   ])("says what became of it in the one receipt: %o", (result, tone, words) => {
     const c = steerable();

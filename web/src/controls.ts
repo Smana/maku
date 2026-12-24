@@ -3,6 +3,7 @@
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { absoluteTime, clockTime } from "./format";
 import { icon } from "./icons";
+import { personEl, personName } from "./person";
 import type { RoomState } from "./room-state";
 import type { Summary } from "./summary";
 
@@ -78,26 +79,11 @@ export function button(label: string, act: string, onClick: () => void): HTMLBut
   return b;
 }
 
-// shortPrincipal keeps the kind and the first four characters of a long id; show the full
-// id as the element's title beside it (principalSpan).
-export function shortPrincipal(p: string): string {
-  const i = p.indexOf(":");
-  const id = p.slice(i + 1);
-  return id.length > 8 ? `${p.slice(0, i + 1)}${id.slice(0, 4)}…` : p;
-}
-
 // drives is who holds the driver token, in the dock's session line.
-export function drives(driver: string, you?: string): string {
+export function drives(driver: string, you?: string, login?: string): string {
   if (!driver) return "nobody drives";
-  if (driver === you) return "you drive";
-  return driver.startsWith("system:") ? "the factory drives" : `${shortPrincipal(driver)} drives`;
-}
-
-// principalSpan is a principal as the page shows one: short, the full id as its title.
-export function principalSpan(p: string, cls = "principal"): HTMLSpanElement {
-  const s = el("span", { className: cls, textContent: shortPrincipal(p) });
-  if (s.textContent !== p) s.title = p;
-  return s;
+  const who = personName({ principal: driver, login }, you);
+  return who === "you" ? "you drive" : `${who} drives`;
 }
 
 // named gives a field its accessible name: a placeholder is not one (R10).
@@ -446,7 +432,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   driver.append(holder, giveLabel, give, interrupt, request, takeLabel, take);
   drv.append(driver);
   const renderDriver = () => {
-    holder.replaceChildren("driver: ", isDriver() ? "you" : principalSpan(state.driver));
+    holder.replaceChildren("driver: ", personEl(state.driver, { login: state.login(state.driver), you: you.principal }));
     for (const e of [giveLabel, give, interrupt]) e.hidden = !isDriver();
     request.hidden = isDriver();
     if (!state.driver.startsWith("system:")) request.disarm(); // the token left the factory: ask anew
@@ -466,7 +452,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     const promote = !state.sealed && isDriver();
     return { key: String(q.ref), sig: `${edit} ${remove} ${promote}`, build: () => {
       const li = el("li");
-      li.append(`#${q.ref} `, principalSpan(q.author), el("span", { textContent: `: ${q.text}` }));
+      li.append(`#${q.ref} `, personEl(q.author, { login: state.login(q.author), you: you.principal }), el("span", { textContent: `: ${q.text}` }));
       if (edit) {
         const editBtn = button("Edit", "edit_queued", () => {
           if (li.querySelector("form.queue-edit")) return;
@@ -553,7 +539,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
         const rest = ` · ${m.role}${m.approver ? " · approver" : ""}`;
         return { key: m.principal, sig: rest, build: () => {
           const li = el("li");
-          li.append(principalSpan(m.principal), rest);
+          li.append(personEl(m.principal, { login: state.login(m.principal), you: you.principal }), rest);
           return li;
         } };
       }));
@@ -615,7 +601,7 @@ const tooLong = {
 // driver_request; the factory's waiting_human_driver hold; internal/store/driver.go's lapse). While a
 // run is on, it points to Now (next step) first, which reaches the agent and moves no token.
 export function takeoverNote(holder: string, running = false): string {
-  const who = holder === "system:factory" ? "the factory" : shortPrincipal(holder);
+  const who = personName({ principal: holder });
   const Who = who.charAt(0).toUpperCase() + who.slice(1);
   return (running ? "Now (next step) reaches the agent without the token: take it only to interrupt or drive the room. " : "") +
     `${Who} hands you the driver token at once, and its next run waits until you give the token back. ` +
@@ -624,8 +610,8 @@ export function takeoverNote(holder: string, running = false): string {
 
 // humanDriverCue explains what happens when another human holds the driver token while a run is live:
 // sending queues via steer_now for the holder to promote or for the next run (D4).
-function humanDriverCue(holder: string): string {
-  return `${shortPrincipal(holder)} drives this room — your note queues for them to steer, or waits for the next run. ` +
+function humanDriverCue(who: string): string {
+  return `${who} drives this room — your note queues for them to steer, or waits for the next run. ` +
     "Request the driver token under Session › Driver.";
 }
 
@@ -639,11 +625,11 @@ function undelivered(code: unknown): string {
 // steerNowOutcome is a steer_now ack's result in words (internal/humanapi/acts.go steerNow):
 // delivered means recorded for the running agent, whose bridge answers later (delivered or
 // undeliverable); queued says why it waits for the next run.
-function steerNowOutcome(r: { result?: string; reason?: string; holder?: string }): ["ok" | "queued", string] | undefined {
+function steerNowOutcome(r: { result?: string; reason?: string; holder?: string }, name: (principal: string) => string): ["ok" | "queued", string] | undefined {
   if (r.result === "delivered") return ["ok", "Your steer is on its way: the agent reads it at its next step."];
   if (r.result !== "queued") return undefined;
   if (r.reason === "steer_cap") return ["queued", "Steer limit reached for this run (10): your note is queued for the next run instead."];
-  if (r.holder) return ["queued", `${shortPrincipal(r.holder)} drives this room now: your note is queued; they can steer it, or it waits for the next run.`];
+  if (r.holder) return ["queued", `${name(r.holder)} drives this room now: your note is queued; they can steer it, or it waits for the next run.`];
   return ["queued", "The agent could not be steered just now: your note is queued for the next run."];
 }
 
@@ -659,6 +645,7 @@ const draftKey = (room: string) => `maku.draft.${room}`;
 // inserts a new line.
 export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomState, you: Snapshot["you"],
   o: { roomId?: string; storage?: Storage } = {}) {
+  const nameOf = (principal: string) => personName({ principal, login: state.login(principal) }, you.principal);
   const isDriver = () => state.driver === you.principal;
   const isSystemDriver = () => state.driver.startsWith("system:");
   const otherHumanDriver = () => state.running() && !isDriver() && !isSystemDriver() && state.driver !== "";
@@ -844,9 +831,9 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
         nowLabel.hidden = true;
         group.hidden = true;
         cue.hidden = false;
-        cue.textContent = humanDriverCue(state.driver);
+        cue.textContent = humanDriverCue(nameOf(state.driver));
         if (wasViewerDriver && prevNowChecked) {
-          notice.textContent = `You no longer hold the driver token: sending now queues your note for ${shortPrincipal(state.driver)}.`;
+          notice.textContent = `You no longer hold the driver token: sending now queues your note for ${nameOf(state.driver)}.`;
         }
       } else {
         group.hidden = true; // Next run is the only choice, and the hint says it
@@ -881,7 +868,7 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
           onDraftSent = undefined;
           cb();
         }
-        const outcome = sent.steerNow && f.result && typeof f.result === "object" ? steerNowOutcome(f.result as Record<string, string>) : undefined;
+        const outcome = sent.steerNow && f.result && typeof f.result === "object" ? steerNowOutcome(f.result as Record<string, string>, nameOf) : undefined;
         if (outcome) say(...outcome);
       }
       sent = { seq: 0, text: "", steerNow: false };
