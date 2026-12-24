@@ -1741,13 +1741,12 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-coordination-node { --lane: var(--flow-writer); border-left: 3px solid var(--lane); padding-left: 8px; }
 .rail-coordination-node[data-tone="judge"] { --lane: var(--flow-judge); }
 .rail-coordination-head { display: flex; gap: 6px; align-items: center; background: none; border: 0; padding: 0; font: inherit; color: inherit; }
-.rail-coordination-head:disabled { color: var(--muted-foreground); opacity: 0.7; }
+.rail-coordination-head[data-waiting] { color: var(--muted-foreground); }
 .rail-coordination-meta, .rail-coordination-links { display: flex; flex-wrap: wrap; gap: 8px; color: var(--muted-foreground); font-size: var(--text-small); }
 .rail-coordination-edge { color: var(--muted-foreground); font-size: var(--text-small); }
 .rail-coordination-edge[data-state="pending"] { opacity: 0.7; }
 .rail-coordination-restricted { margin: 0; color: var(--muted-foreground); font-style: italic; }
 .rail-coordination-act { justify-self: start; }
-.rail-coordination-status:empty { display: none; }
 
 /* Unified section sub-tabs (Policies and Routines): on the header's own surface so they read as its
    lower edge; the hairline under them ends the chrome. The current one (aria-current) takes the full

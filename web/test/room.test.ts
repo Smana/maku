@@ -1048,7 +1048,7 @@ describe("the room page", () => {
       const { p } = await withFlow({ nodes: [], coordination });
       const panel = p.app.querySelector<HTMLElement>(".room-body .rail-coordination")!;
       expect(panel.hidden).toBe(false);
-      expect(panel.querySelector('[data-node="contract"] button')!.hasAttribute("disabled")).toBe(true);
+      expect(panel.querySelector('[data-node="contract"] [data-waiting]')).not.toBeNull();
       expect(p.app.querySelector(".rail-part, .rail-parent")).toBeNull();
     });
 
