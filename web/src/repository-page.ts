@@ -5,6 +5,7 @@
 // checked yet survives a look at another one.
 
 import { modeBadge } from "./badges";
+import { SignInRequired } from "./api";
 import { bindingEditor } from "./binding-editor";
 import { classCard, workflowLines } from "./class-card";
 import { commandText } from "./commands";
@@ -80,7 +81,7 @@ export async function repositoryPage(app: HTMLElement, repository: string, get: 
     panels.set(tab, panel);
   }
   main.replaceChildren(nav, ...panels.values());
-  const policies = policiesPanel(app, panels.get("policies")!, page, repository, get, () => void repositoryPage(app, repository, get, theme));
+  const policies = policiesPanel(app, panels.get("policies")!, page, repository, get);
   panels.get("edit")!.append(...editPanel(page, get));
   const openDecisions = decisionsPanel(panels.get("decisions")!, page, repository, get);
 
@@ -131,25 +132,54 @@ function reveal(e: HTMLElement | null) {
   target.focus({ preventScroll: true });
 }
 
-function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPage, repository: string, get: typeof fetch, reload: () => void) {
+function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPage, repository: string, get: typeof fetch) {
   const r = page.report;
-  const say = el("p", "", "notice");
-  say.setAttribute("role", "status");
-  say.setAttribute("aria-live", "polite");
-  panel.append(repositoryHeader(r), say);
+  panel.append(repositoryHeader(r));
   if (r.hardening) {
     const h = el("p", hardeningLine(r.hardening), "hardening-readiness");
     h.dataset.hardened = String(r.hardening.hardened);
     panel.append(h);
   }
   const classes = el("section", undefined, "policy-classes");
-  const age = (p: RepositoryPage) => { const e = el("p", undefined, "evidence-age"); e.append(...evidenceAge(p.report)); return e; };
+  const age = el("p", undefined, "evidence-age");
+  classes.append(age);
   // The closest to going live first, in the order of the first read: a later one moves no row.
   const first = closestFirst(r).map((c) => c.class);
   const rank = (c: ClassReport) => { const i = first.indexOf(c.class); return i < 0 ? first.length : i; };
   const order = (x: Report) => [...x.classes].sort((a, b) => rank(a) - rank(b));
-  const draw = (p: RepositoryPage) => classes.replaceChildren(age(p),
-    ...order(p.report).map((c) => classCard(c, { page: p, get, say, reload, main: panel })));
+  const cards = new Map<string, { key: string; card: HTMLElement }>();
+  let behind = false; // a card in use was left as it is: what it shows is older than the last read
+  const again = async () => ({ ...await read<RepositoryPage>(`/api/policy/repositories/${repository}`, get), policySpecs: page.policySpecs });
+  // draw redraws only the cards whose policy changed. One with a question open waits, unless the answer
+  // to that question is what redraws it (acted).
+  const draw = (p: RepositoryPage, acted?: string) => {
+    age.replaceChildren(...evidenceAge(p.report));
+    behind = false;
+    const kept = new Set<string>();
+    for (const c of order(p.report)) {
+      kept.add(c.class);
+      const key = cardKey(c, p);
+      const had = cards.get(c.class);
+      if (had?.key === key) continue;
+      if (had && c.class !== acted && had.card.querySelector(".confirm-box, [aria-busy]")) { behind = true; continue; }
+      const card = classCard(c, { page: p, get, refresh });
+      if (had) swap(had.card, card);
+      else classes.append(card);
+      cards.set(c.class, { key, card });
+    }
+    for (const [name, { card }] of cards) if (!kept.has(name)) { card.remove(); cards.delete(name); }
+  };
+  const refresh = async (cls: string) => {
+    let unread: HTMLElement | undefined;
+    try { draw(await again(), cls); filter.apply(); }
+    catch (e) {
+      if (e instanceof SignInRequired) throw e;
+      unread = el("p", "This page could not be read again. Reload it to see the change.", "notice");
+    }
+    const outcome = cards.get(cls)?.card.querySelector<HTMLElement>(".class-outcome");
+    if (unread) outcome?.append(unread);
+    outcome?.focus();
+  };
   draw(page);
   const filter = filterField({ label: "Filter policies", noun: ["policy", "policies"],
     items: () => [...classes.querySelectorAll<HTMLElement>("article.class-card")],
@@ -163,10 +193,10 @@ function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPag
   panel.append(filter.box, classes, ...sharedFolds(page));
   void (async () => {
     let cur = page;
-    for (let n = 0; n < poll.times && pending(cur.report); n++) {
+    for (let n = 0; n < poll.times && (pending(cur.report) || behind); n++) {
       await new Promise((res) => setTimeout(res, poll.every));
       if (!app.contains(classes)) return;
-      try { cur = { ...await read<RepositoryPage>(`/api/policy/repositories/${repository}`, get), policySpecs: page.policySpecs }; }
+      try { cur = await again(); }
       catch { continue; }
       draw(cur);
       filter.apply();
@@ -188,6 +218,28 @@ function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPag
       reveal(card);
     },
   };
+}
+
+// cardKey is everything a policy's card is drawn from, to tell whether a new read changes it.
+function cardKey(c: ClassReport, p: RepositoryPage): string {
+  const r = p.report, st = r.repositoryStatus?.status, mine = (x: { class: string }) => x.class === c.class;
+  return JSON.stringify([c, r.bindings?.find((b) => b.name === c.class), st?.authority, st?.classes?.find((x) => x.name === c.class), st?.promotions?.filter(mine),
+    p.promotions.filter(mine), p.exceptions.filter(mine), p.you]);
+}
+
+// swap puts next where was is, with the folds that were open, what the last act answered and the
+// keyboard where they were.
+function swap(was: HTMLElement, next: HTMLElement) {
+  const name = (d: Element) => `${d.className} ${d.className === "class-fold" ? "" : d.querySelector("summary")?.textContent}`;
+  const open = new Set([...was.querySelectorAll("details[open]")].map(name));
+  for (const d of next.querySelectorAll("details")) if (open.has(name(d))) d.open = true;
+  next.querySelector(".class-outcome")!.replaceChildren(...was.querySelector(".class-outcome")!.childNodes);
+  if (was.dataset.linked) next.dataset.linked = was.dataset.linked;
+  const at = document.activeElement instanceof HTMLElement && was.contains(document.activeElement) ? document.activeElement : undefined;
+  was.replaceWith(next);
+  if (!at) return;
+  const same = [...next.querySelectorAll<HTMLElement>("summary, a, button")].find((x) => x.tagName === at.tagName && x.textContent === at.textContent);
+  (same ?? next.querySelector<HTMLElement>("summary"))?.focus({ preventScroll: true });
 }
 
 // decisionsPanel reads the recent decisions, a GitHub search of seconds, the first time it is opened.

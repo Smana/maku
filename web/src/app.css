@@ -2043,6 +2043,8 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
   .settings .repo-policies > td { padding: 4px 8px 8px; }
   .settings .repo-policies .evidence-table td { grid-template-columns: 6rem minmax(0, 1fr); }
 }
+.class-outcome:focus { outline: none; }
+.class-outcome > p { margin: 0 0 8px; font-weight: 500; }
 .settings .proposal { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: 16px; }
 .settings .proposal-file { overflow-x: auto; max-height: 24em; font-size: var(--text-small); }
 .settings textarea { display: block; width: 100%; min-height: 4em; margin: 4px 0; }

@@ -30,8 +30,9 @@ import type { Catalogue, CatalogueProfile, ClassReport, Evidence, Exception, Pro
 
 export const READING = "Reading evidence from GitHub…";
 
+// refresh reads the page again after an act on a class and redraws its card, what the act answered kept.
 // now is the clock a card reads relative times against; Date.now when unset.
-export interface CardContext { page: RepositoryPage; get: typeof fetch; say: HTMLElement; reload: () => void; main: HTMLElement; now?: () => number }
+export interface CardContext { page: RepositoryPage; get: typeof fetch; refresh: (cls: string) => Promise<void>; now?: () => number }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -216,6 +217,8 @@ function wrongLine(w: WrongCall, repository: string): HTMLElement {
   return p;
 }
 
+type Done = (...answer: Node[]) => Promise<void>;
+
 // exceptionOf is the approved exception that lets a class promote below the minimum, while it holds.
 function exceptionOf(c: ClassReport, ctx: CardContext): Exception | undefined {
   return ctx.page.exceptions.find((x) => x.class === c.class && x.state === "approved" && Date.parse(x.expiresAt ?? "") > Date.now());
@@ -249,6 +252,14 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const fold = el("details", undefined, "class-fold");
   const card = el("div", undefined, "class-body");
   fold.append(cardRow(c, ctx), card);
+  // What the last act on this policy answered. The page moves it to the card that replaces this one.
+  const outcome = el("div", undefined, "class-outcome");
+  outcome.tabIndex = -1;
+  card.append(outcome);
+  const done = async (...answer: Node[]) => {
+    outcome.replaceChildren(...answer);
+    await ctx.refresh(c.class);
+  };
   article.append(fold);
   const r = ctx.page.report;
   const at = { repository: r.repository, policy: c.class };
@@ -340,11 +351,10 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
         try {
           const out = (await busy(b, "Requesting\u2026", () => post("/api/policy/promotions", { repository: r.repository, class: c.class, ...(exc && !e.eligible ? { exceptionId: exc.id } : {}) }, ctx.get))) as { promotion: Promotion; proposal: Proposal; command?: string };
           b.remove(); // the broker refuses a second request while this one is open
-          result.textContent = "Requested. The next step is at the top of this page.";
-          if (out.promotion.pullRequestURL) showPromotionPR(ctx.main, out.promotion.pullRequestURL);
           // A demoted class's file already says live: only maku's pull request lifts it, so it is
           // held whatever the authority reads.
-          else showProposal(ctx.main, out.proposal, out.command, policyState(r) === "repository" || c.reason === "relaxed");
+          await done(out.promotion.pullRequestURL ? promotionPR(out.promotion.pullRequestURL)
+            : proposalBox(out.proposal, out.command, policyState(r) === "repository" || c.reason === "relaxed"));
         } catch (err) {
           result.replaceChildren(commandText(explainRefusal(err, e, at), "class-refusal", "span"));
         }
@@ -360,7 +370,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       if (!e.blockers?.includes("Unchecked")) { // an exception lowers the minimum, never this
         const b = el("button", "Ask an operator for an exception");
         b.type = "button";
-        b.onclick = () => askException(b, r.repository, c.class, e.minimum, ctx);
+        b.onclick = () => askException(b, r.repository, c.class, e.minimum, ctx, done);
         act.append(b);
       }
     } else notPromotable();
@@ -370,7 +380,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   if (il) card.append(il);
   const ps = promotionsOf(c.class, ctx);
   if (ps) card.append(ps);
-  const xs = exceptionsOf(c.class, ctx);
+  const xs = exceptionsOf(c.class, ctx, done);
   if (xs) card.append(xs);
   return article;
 }
@@ -418,7 +428,7 @@ function promotionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
   return box;
 }
 
-function exceptionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
+function exceptionsOf(cls: string, ctx: CardContext, done: Done): HTMLElement | undefined {
   const box = el("div", undefined, "class-exceptions");
   const xs = ctx.page.exceptions.filter((y) => y.class === cls);
   if (xs.length === 0) return undefined;
@@ -440,7 +450,10 @@ function exceptionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
             : `${cls} still needs ${plural(ctx.page.report.minimum, "agreed decision")} before it can go live.`,
           confirmLabel: d === "approved" ? "Approve" : "Refuse",
           tone: d === "approved" ? "primary" : "destructive",
-          onConfirm: () => sayWhy(async () => { await post(`/api/policy/exceptions/${x.id}`, { decision: d }, ctx.get); ctx.reload(); }),
+          onConfirm: () => sayWhy(async () => {
+            await post(`/api/policy/exceptions/${x.id}`, { decision: d }, ctx.get);
+            await done(el("p", `Exception ${d}.`));
+          }),
         });
         act.append(b);
       }
@@ -450,16 +463,15 @@ function exceptionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
   return box;
 }
 
-// showProposal shows the one-line change and, without gitops, the command that opens it. A
+// proposalBox shows the one-line change and, without gitops, the command that opens it. A
 // repository-held class (held) has neither: maku opens its pull request, a hand edit demotes it
 // (RP7, RP12), and a lift's file already says live.
-export function showProposal(main: HTMLElement, p: Proposal, command = "", held = false) {
+export function proposalBox(p: Proposal, command = "", held = false): HTMLElement {
   const box = el("section", undefined, "proposal");
-  box.append(el("h2", "Your promotion pull request"));
+  box.append(el("h4", "Your promotion pull request"));
   if (held) {
     box.append(el("p", `The policy runs in shadow until a promotion pull request maku opens on ${p.path} is merged unchanged. Editing mode by hand keeps it in shadow.`));
-    main.prepend(box);
-    return;
+    return box;
   }
   const lead = el("p", `Change line ${p.line} of ${p.path} from mode: shadow to mode: live, as below, then propose it as a pull request`);
   if (p.editURL) lead.append(": ", outLink("edit the file on GitHub", p.editURL));
@@ -467,16 +479,15 @@ export function showProposal(main: HTMLElement, p: Proposal, command = "", held 
   box.append(lead, el("pre", p.file, "proposal-file"));
   if (command) box.append(el("pre", command, "proposal-command"), copyButton("Copy the command", command));
   box.append(copyButton("Copy the file", p.file));
-  main.prepend(box);
+  return box;
 }
 
-function showPromotionPR(main: HTMLElement, url: string) {
+function promotionPR(url: string): HTMLElement {
   const box = el("section", undefined, "proposal");
-  box.append(el("h2", "Your promotion pull request"));
   const lead = el("p");
   lead.append(outLink("Open the promotion pull request", url), ". The factory opened it with the one-line mode change and its supporting decisions. A maintainer still merges it.");
-  box.append(lead);
-  main.prepend(box);
+  box.append(el("h4", "Your promotion pull request"), lead);
+  return box;
 }
 
 // sayWhy gives a refusal the box shows its words: the broker answers with a code.
@@ -487,7 +498,7 @@ async function sayWhy(run: () => Promise<void>): Promise<void> {
   }
 }
 
-function askException(b: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext) {
+function askException(b: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext, done: Done) {
   const min = el("input");
   min.type = "number";
   min.name = "minimum";
@@ -506,7 +517,7 @@ function askException(b: HTMLElement, repository: string, cls: string, minimum: 
     fields,
     onConfirm: () => sayWhy(async () => {
       await post("/api/policy/exceptions", { repository, class: cls, minimum: Number(min.value), justification: why.value }, ctx.get);
-      ctx.reload();
+      await done(el("p", "Exception asked for. An operator decides."));
     }),
   });
 }

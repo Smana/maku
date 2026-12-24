@@ -2,7 +2,7 @@
 
 import { blockerLine } from "../src/promote-blockers";
 import { describe, expect, it, vi } from "vitest";
-import { classCard, evidenceBar, READING, showProposal } from "../src/class-card";
+import { classCard, evidenceBar, proposalBox, READING } from "../src/class-card";
 import { absoluteTime } from "../src/format";
 import { boundPage } from "./bound-fixture";
 import type { Evidence, RepositoryPage } from "../src/settings";
@@ -23,7 +23,7 @@ const page = (): RepositoryPage => ({
     classes: [{ class: "docs", source: "repository", mode: "shadow", evidence: ev(), meaning: docsMeaning }] },
   promotions: [], exceptions: [], you: { login: "me", maintainer: true, operator: false },
 });
-const ctx = (p = page()) => ({ page: p, get: fetch, say: document.createElement("p"), reload: () => {}, main: document.createElement("main") });
+const ctx = (p = page()) => ({ page: p, get: fetch, refresh: async () => {} });
 
 describe("a class card", () => {
   it("is one row, closed: the name, the mode, what it merges, its progress and its next step", () => {
@@ -43,7 +43,7 @@ describe("a class card", () => {
     expect(row.querySelector(".step-words")?.textContent).toBe("Needs 6 more decisions you agree with");
     expect(row.querySelector("a, button")).toBeNull(); // the whole row is the control
     const order = [...c.querySelector(".class-body")!.children].map((e) => e.className || e.tagName.toLowerCase());
-    expect(order.slice(0, 3)).toEqual(["policy-sentence", "evidence-progress", "policy-certainty"]);
+    expect(order.slice(0, 3)).toEqual(["class-outcome", "policy-sentence", "evidence-progress"]);
     expect(c.querySelector("details.class-conditions")).toBeNull();
     expect(c.querySelector(".class-source")).toBeNull();
   });
@@ -370,11 +370,12 @@ describe("a class card", () => {
       proposal: { path: ".github/maku.yaml", line: 4, file: "mode: live\n", editURL: "" } };
     const get = (async () => new Response(JSON.stringify({ promotion: { id: "p1" }, proposal: p.report.classes[0].proposal }), { status: 201 })) as typeof fetch;
     const cx = { ...ctx(p), get };
-    classCard(p.report.classes[0], cx).querySelector<HTMLButtonElement>("button.primary")!.click();
-    await vi.waitFor(() => expect(cx.main.querySelector(".proposal")).not.toBeNull());
-    expect(cx.main.querySelector(".proposal p")?.textContent).toBe(
+    const c = classCard(p.report.classes[0], cx);
+    c.querySelector<HTMLButtonElement>("button.primary")!.click();
+    await vi.waitFor(() => expect(c.querySelector(".class-outcome .proposal")).not.toBeNull());
+    expect(c.querySelector(".proposal p")?.textContent).toBe(
       "The policy runs in shadow until a promotion pull request maku opens on .github/maku.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
-    expect(cx.main.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
+    expect(c.querySelector(".proposal")!.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);
   });
   it("offers no second promotion while the factory's pull request is open", () => {
     const p = page();
@@ -514,8 +515,7 @@ describe("a class card", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     try {
-      const main = document.createElement("main");
-      showProposal(main, { path: ".github/maku.yaml", line: 6, file: "mode: live\n", editURL: "" });
+      const main = proposalBox({ path: ".github/maku.yaml", line: 6, file: "mode: live\n", editURL: "" });
       const copy = [...main.querySelectorAll("button")].find((b) => b.textContent === "Copy the file")!;
       copy.click();
       await vi.advanceTimersByTimeAsync(0);
@@ -547,9 +547,7 @@ describe("a class card", () => {
   });
 
   it("never tells a repository-held class to edit mode by hand, nor that Flux applies it, when no pull request came back", () => {
-    const main = document.createElement("main");
-    showProposal(main, { path: ".github/maku.yaml", line: 4, file: "", editURL: "" }, "", true);
-    const box = main.querySelector(".proposal")!;
+    const box = proposalBox({ path: ".github/maku.yaml", line: 4, file: "", editURL: "" }, "", true);
     expect(box.querySelector("p")?.textContent).toBe(
       "The policy runs in shadow until a promotion pull request maku opens on .github/maku.yaml is merged unchanged. Editing mode by hand keeps it in shadow.");
     expect(box.textContent).not.toMatch(/mode: shadow to mode: live|Flux/);

@@ -89,7 +89,7 @@ Once a policy is eligible, a maintainer opens it on its repository's page and pr
 live**. Where the repository keeps its policies in its own
 file, the factory opens a one-line pull request on the repository itself; merge it unchanged. Where
 your platform points the factory at the repository's manifest, it opens a one-line `mode: live` pull
-request there. Either way the page links it; with neither, the page shows the change and the
+request there. Either way the policy's row links it; with neither, the row shows the change and the
 `gh pr create` command. Thresholds:
 [Promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}).
 

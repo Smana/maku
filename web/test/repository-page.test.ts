@@ -199,6 +199,105 @@ describe("the policies' order", () => {
   });
 });
 
+describe("a redraw", () => {
+  // short is the page with docs-links two decisions short, its maintainer an operator too.
+  const short = (): RepositoryPage => {
+    const p = healthy();
+    p.you.operator = true;
+    p.report.classes[1].proposal = p.report.classes[0].proposal;
+    return p;
+  };
+  const row = (name: string) => app.querySelector<HTMLElement>(`#class-${name}`)!;
+  const button = (name: string, text: string) => [...row(name).querySelectorAll("button")].find((b) => b.textContent === text)!;
+  const confirm = (name: string) => row(name).querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!;
+
+  it("keeps an open row open, and a half-written exception as it is", async () => {
+    poll.every = 1;
+    poll.times = 200;
+    const p = short();
+    p.report.classes.push({ class: "slow", source: "", mode: "shadow" });
+    const routes: Answers = { [API]: p };
+    await mount(HREF, routes);
+    row("dead-links").querySelector("details")!.open = true;
+    row("dead-links").querySelector<HTMLDetailsElement>(".policy-certainty")!.open = true;
+    row("docs-links").querySelector("details")!.open = true;
+    button("docs-links", "Ask an operator for an exception").click();
+    const why = row("docs-links").querySelector<HTMLTextAreaElement>('textarea[name="justification"]')!;
+    why.value = "half a reason";
+    const next = short();
+    next.report.classes.forEach((c) => { c.evidence!.clean = 19; });
+    next.report.classes.push({ class: "slow", source: "", mode: "shadow", evidence: next.report.classes[0].evidence });
+    routes[API] = next;
+    await vi.waitFor(() => expect(row("dead-links").textContent).toContain("19 of 20"));
+    expect(row("dead-links").querySelector("details")!.open).toBe(true);
+    expect(row("dead-links").querySelector<HTMLDetailsElement>(".policy-certainty")!.open).toBe(true);
+    expect(row("docs-links").querySelector("textarea")).toBe(why);
+    expect(why.value).toBe("half a reason");
+    // Once the form is gone the row catches up.
+    row("docs-links").querySelector<HTMLButtonElement>('[data-act="confirm-box-cancel"]')!.click();
+    await vi.waitFor(() => expect(row("docs-links").textContent).toContain("19 of 20"));
+    expect(row("docs-links").querySelector("details")!.open).toBe(true);
+  });
+
+  it("leaves a row nothing changed for alone", async () => {
+    poll.every = 1;
+    poll.times = 20;
+    const p = healthy();
+    p.report.classes.push({ class: "slow", source: "", mode: "shadow" });
+    const routes: Answers = { [API]: p };
+    await mount(HREF, routes);
+    const was = row("docs-links");
+    const next = healthy();
+    next.report.classes.push({ class: "slow", source: "", mode: "shadow", evidence: next.report.classes[0].evidence });
+    routes[API] = next;
+    await vi.waitFor(() => expect(row("slow").textContent).toContain("Eligible"));
+    expect(row("docs-links")).toBe(was);
+  });
+
+  it("puts what a promotion answers in its own row, and keeps it there", async () => {
+    const routes: Answers = { [API]: healthy(), "/api/policy/promotions": { promotion: { id: "p1", pullRequestURL: "https://github.com/Smana/ai-native-ref/pull/91" }, proposal: healthy().report.classes[0].proposal } };
+    await mount(HREF, routes);
+    const after = healthy();
+    after.promotions = [{ id: "p1", repository: REPO, class: "dead-links", threshold: 20, requestedBy: "Smana", requestedAt: "2026-11-09T00:00:00Z", state: "pr_opened", pullRequest: 91 }];
+    routes[API] = after;
+    row("dead-links").querySelector("details")!.open = true;
+    button("dead-links", "Promote to live").click();
+    await vi.waitFor(() => expect(row("dead-links").textContent).toContain("Promotion requested by"));
+    const outcome = row("dead-links").querySelector<HTMLElement>(".class-outcome")!;
+    expect(outcome.querySelector("a")!.getAttribute("href")).toBe("https://github.com/Smana/ai-native-ref/pull/91");
+    expect(document.activeElement).toBe(outcome);
+    expect(button("dead-links", "Promote to live")).toBeUndefined();
+    expect(row("dead-links").querySelector("details")!.open).toBe(true);
+    expect(app.querySelectorAll(".proposal")).toHaveLength(1);
+  });
+
+  it("says in its row that an exception was asked for, then decided", async () => {
+    const routes: Answers = { [API]: short(), "/api/policy/exceptions": {}, "/api/policy/exceptions/e1": {} };
+    await mount(HREF, routes);
+    const asked = short();
+    asked.exceptions = [{ id: "e1", repository: REPO, class: "docs-links", minimum: 3, justification: "docs only", requestedBy: "Smana", requestedAt: "2026-11-09T00:00:00Z", state: "requested" }];
+    routes[API] = asked;
+    button("docs-links", "Ask an operator for an exception").click();
+    confirm("docs-links").click();
+    await vi.waitFor(() => expect(row("docs-links").querySelector(".class-outcome")!.textContent).toBe("Exception asked for. An operator decides."));
+    await vi.waitFor(() => expect(button("docs-links", "Refuse")).toBeDefined());
+    routes[API] = short();
+    button("docs-links", "Refuse").click();
+    confirm("docs-links").click();
+    await vi.waitFor(() => expect(row("docs-links").querySelector(".class-outcome")!.textContent).toBe("Exception refused."));
+  });
+
+  it("says so when the page cannot be read again after an act that went through", async () => {
+    const routes: Answers = { [API]: short(), "/api/policy/exceptions": {} };
+    await mount(HREF, routes);
+    delete routes[API];
+    button("docs-links", "Ask an operator for an exception").click();
+    confirm("docs-links").click();
+    await vi.waitFor(() => expect(row("docs-links").querySelector(".class-outcome")!.textContent).toBe(
+      "Exception asked for. An operator decides.This page could not be read again. Reload it to see the change."));
+  });
+});
+
 describe("the Edit tab", () => {
   const first = () => app.querySelector(".repository-edit")!.firstElementChild!.textContent;
 
