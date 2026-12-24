@@ -163,6 +163,7 @@ func (p *providerPool) For(providerID string) (capability.Provider, bool) {
 		PeerIdentity: target.PeerIdentity,
 		Roots:        roots,
 		ClientCert:   getCert,
+		Timeout:      6 * time.Minute,
 	})
 	if err != nil {
 		return nil, false

@@ -55,6 +55,10 @@ IAM actions on the target resources:
 - `rds:DescribeDBInstances`, `logs:DescribeLogGroups`, and `logs:GetLogEvents` (if you run manual
   smoke checks or read-only inspection with the same role).
 
+On Cilium clusters with EKS Pod Identity, the provider's `CiliumNetworkPolicy` egress must allow
+`toEntities: [host]` on TCP port `80` (the EKS Pod Identity Agent on `169.254.170.23:80` runs on
+the host network with identity `reserved:host`, so `toCIDR: [169.254.170.23/32]` alone is dropped).
+
 Set `factoryPeer` in the provider config to the factory's exact SPIFFE identity (for example
 `spiffe://cluster.local/ns/agent-system/sa/agent-factory`) so the provider enforces it on every
 incoming mTLS connection and request.

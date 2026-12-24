@@ -46,14 +46,14 @@ func (b *AWSLiveBackend) roleConfig(ctx context.Context, region, roleARN string)
 			base.Region = region
 		}
 	} else {
+		// Do not pass b.HTTPClient (typically httpx.New, which blocks 169.254.0.0/16) into
+		// LoadDefaultConfig: EKS Pod Identity serves pod credentials on 169.254.170.23.
+		// Outbound AWS API calls (STS, CloudWatch, CloudWatch Logs) still use b.HTTPClient below.
 		opts := []func(*awsconfig.LoadOptions) error{
 			awsconfig.WithRetryer(func() aws.Retryer { return aws.NopRetryer{} }),
 		}
 		if region != "" {
 			opts = append(opts, awsconfig.WithRegion(region))
-		}
-		if b.HTTPClient != nil {
-			opts = append(opts, awsconfig.WithHTTPClient(b.HTTPClient))
 		}
 		loaded, err := awsconfig.LoadDefaultConfig(ctx, opts...)
 		if err != nil {
@@ -62,13 +62,16 @@ func (b *AWSLiveBackend) roleConfig(ctx context.Context, region, roleARN string)
 		base = loaded
 	}
 	base.Retryer = func() aws.Retryer { return aws.NopRetryer{} }
-	if b.HTTPClient != nil {
-		base.HTTPClient = b.HTTPClient
-	}
 	if b.SkipAssumeRole || roleARN == "" {
+		if b.HTTPClient != nil {
+			base.HTTPClient = b.HTTPClient
+		}
 		return base, nil
 	}
 	stsClient := sts.NewFromConfig(base, func(o *sts.Options) {
+		if b.HTTPClient != nil {
+			o.HTTPClient = b.HTTPClient
+		}
 		if b.STSEndpoint != "" {
 			o.BaseEndpoint = aws.String(b.STSEndpoint)
 		}
@@ -78,6 +81,9 @@ func (b *AWSLiveBackend) roleConfig(ctx context.Context, region, roleARN string)
 		o.RoleSessionName = "maku-capability-read"
 	})
 	assumed := base.Copy()
+	if b.HTTPClient != nil {
+		assumed.HTTPClient = b.HTTPClient
+	}
 	assumed.Credentials = aws.NewCredentialsCache(provider)
 	return assumed, nil
 }

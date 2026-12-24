@@ -230,6 +230,7 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, view)
 
 	case capwire.ActionRequest:
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6 * time.Minute))
 		if killEngaged {
 			refuse(w, http.StatusServiceUnavailable, "kill_switch")
 			return
@@ -287,16 +288,20 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 			ReviewedAt:    proof.ReviewedAt,
 		})
 		if err != nil {
+			s.Metrics.CapabilityAction(ctx, "request", "conflict")
 			refuse(w, http.StatusConflict, "capability_conflict")
 			return
 		}
+		s.Metrics.CapabilityAction(ctx, "request", "ok")
 		msg := "Waiting on review before running."
 		if receipt.State == capwire.GrantActive {
 			msg = "Check started."
 			if receipt.Created && s.Capabilities.Coordinator != nil {
 				if serr := s.Capabilities.Coordinator.Start(ctx, receipt.ID); serr != nil {
+					s.Metrics.CapabilityOperation(ctx, b.Operation, "failed")
 					msg = "Check could not complete — ask your platform team."
 				} else {
+					s.Metrics.CapabilityOperation(ctx, b.Operation, "completed")
 					msg = "Check complete — finding posted to the room."
 				}
 			}
@@ -307,6 +312,9 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, view)
 
 	case capwire.ActionApprove, capwire.ActionReject:
+		if in.Kind == capwire.ActionApprove {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6 * time.Minute))
+		}
 		if killEngaged && in.Kind == capwire.ActionApprove {
 			refuse(w, http.StatusServiceUnavailable, "kill_switch")
 			return
@@ -331,6 +339,7 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 		}
 		// Prevent self-approval on reviewed capabilities.
 		if in.Kind == capwire.ActionApprove && rec.Grant.Requester.ActorKey() == subject.ActorKey() {
+			s.Metrics.CapabilityAction(ctx, "approve", "refused")
 			refuse(w, http.StatusForbidden, "self_approval_refused")
 			return
 		}
@@ -355,16 +364,20 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 			InputDigest:        rec.Grant.InputDigest,
 		})
 		if err != nil {
+			s.Metrics.CapabilityAction(ctx, in.Kind, "conflict")
 			refuse(w, http.StatusConflict, "capability_conflict")
 			return
 		}
+		s.Metrics.CapabilityAction(ctx, in.Kind, "ok")
 		msg := "Request declined."
 		if in.Kind == capwire.ActionApprove {
 			msg = "Approved — check running."
 			if receipt.Created && s.Capabilities.Coordinator != nil {
 				if serr := s.Capabilities.Coordinator.Start(ctx, receipt.ID); serr != nil {
+					s.Metrics.CapabilityOperation(ctx, b.Operation, "failed")
 					msg = "Approved, but check could not complete — ask your platform team."
 				} else {
+					s.Metrics.CapabilityOperation(ctx, b.Operation, "completed")
 					msg = "Approved — finding posted to the room."
 				}
 			}
@@ -397,6 +410,7 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 		if s.Capabilities.Coordinator != nil {
 			_ = s.Capabilities.Coordinator.Stop(ctx, rec.Receipt.ID, subject, "user_stop")
 		}
+		s.Metrics.CapabilityAction(ctx, "stop", "ok")
 		view, _ := s.buildCapabilityView(ctx, cfg, t, roomID, roomUID, roomOpen, killEngaged, proof, proofValid, subject, key)
 		view.Message = "Cancellation requested."
 		reply(w, http.StatusOK, view)

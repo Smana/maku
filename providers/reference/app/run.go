@@ -187,7 +187,7 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 		TLSConfig:         serverTLS,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      6 * time.Minute,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
@@ -196,6 +196,7 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("provider: listen %s: %w", cfg.Listen, err)
 	}
+	log.Info("capability provider listening", "addr", cfg.Listen, "provider", cfg.ProviderID, "environment", cfg.Environment, "targets", len(cfg.Targets))
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- httpSrv.Serve(tls.NewListener(ln, serverTLS))
