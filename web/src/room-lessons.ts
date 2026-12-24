@@ -4,6 +4,7 @@
 // lets any room reader mark one "Not relevant here", and lets repository writers stop
 // an active lesson in one click. Every untrusted string enters the DOM as text.
 
+import { keepPlace } from "./keep";
 import { askInPlace, stopLessonAsk } from "./confirm-box";
 import { SignInRequired } from "./api";
 import { statePill, toneOf } from "./badges";
@@ -35,6 +36,7 @@ export function mountRoomLessons(
 ): { refresh(): Promise<void> } {
   let reqSeq = 0;
   let busy = false;
+  let drawn = "";
 
   const setDisabled = (disabled: boolean) => {
     for (const b of host.querySelectorAll<HTMLButtonElement>("button")) {
@@ -42,7 +44,12 @@ export function mountRoomLessons(
     }
   };
 
-  const render = (data: RoomLessonsResponse) => {
+  const render = (data: RoomLessonsResponse, acted: boolean) => {
+    // A summary that moved something else leaves the block, its folds and its focus alone; an open box
+    // is not redrawn under the reader. The next refresh after it closes catches up.
+    const key = JSON.stringify(data);
+    if (!acted && (key === drawn || host.querySelector(".confirm-box"))) return;
+    drawn = key;
     if (!data.enabled) {
       host.replaceChildren();
       return;
@@ -81,7 +88,7 @@ export function mountRoomLessons(
       void fn()
         .then(async () => {
           busy = false;
-          await refresh();
+          await load(true);
         })
         .catch((err) => {
           busy = false;
@@ -139,7 +146,7 @@ export function mountRoomLessons(
         if (canStop) {
           const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
             ...stopLessonAsk(lesson.id),
-            onConfirm: async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await refresh(); },
+            onConfirm: async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await load(true); },
           }));
           actions.append(stopBtn);
         }
@@ -152,6 +159,7 @@ export function mountRoomLessons(
 
     for (const run of runs) {
       const runBox = el("div", { className: "room-lessons-run" });
+      runBox.dataset.keep = run.runID;
       const rolePrefix = run.role ? `${run.role} · ` : "";
       if (run.outcome === "skipped") {
         runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}Lessons skipped for this task` }));
@@ -184,21 +192,23 @@ export function mountRoomLessons(
       section.append(runBox);
     }
 
-    host.replaceChildren(section);
+    keepPlace(host, () => host.replaceChildren(section));
   };
 
-  const refresh = async (): Promise<void> => {
+  // load draws the lessons again; acted is after the viewer's own act, which always redraws.
+  const load = async (acted: boolean): Promise<void> => {
     const seq = ++reqSeq;
     try {
       const data = await fetchRoomLessons(roomID, get);
       if (seq !== reqSeq) return;
       onLoaded?.(data);
-      render(data);
+      render(data, acted);
     } catch {
       if (seq !== reqSeq) return;
+      drawn = "";
       host.replaceChildren();
     }
   };
 
-  return { refresh };
+  return { refresh: () => load(false) };
 }

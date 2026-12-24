@@ -3,6 +3,7 @@
 // The rooms table: one row of GET /api/rooms as data, its order and search, and its cells. The
 // Rooms list (view.ts) renders it, and view.ts re-exports the names it exported before the move.
 
+import { keepPlace } from "./keep";
 import { reasonText } from "./reasons";
 import { plural, timeEl } from "./format";
 import { statusIcon } from "./icons";
@@ -356,10 +357,12 @@ export function renderRoomsTable(host: HTMLElement, opts: RoomsTableOptions): HT
     else th.removeAttribute("aria-sort");
     arrow.textContent = on ? (opts.sort.dir === "asc" ? "↑" : "↓") : "";
   }
-  const focused = document.activeElement instanceof HTMLAnchorElement && m.tbody.contains(document.activeElement)
-    ? document.activeElement.getAttribute("href") : null;
-  m.tbody.replaceChildren(...opts.rows.map((r) => roomRow(r, opts.now)));
-  if (focused) [...m.tbody.querySelectorAll("a")].find((l) => l.getAttribute("href") === focused)?.focus();
+  const { tbody } = m;
+  keepPlace(tbody, () => tbody.replaceChildren(...opts.rows.map((r) => {
+    const tr = roomRow(r, opts.now);
+    tr.dataset.keep = r.id;
+    return tr;
+  })));
   if (m.table.parentElement !== host) host.append(m.table);
   return m.table;
 }

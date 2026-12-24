@@ -1069,7 +1069,12 @@ export class ChatView {
     const old = this.rows.get(seq);
     if (old && old.dataset.plumbing === row.dataset.plumbing && old.dataset.flow === flow) {
       const step = this.stepOf(old);
+      // A command the reader opened stays open when its result lands, and keeps the focus.
+      if (old instanceof HTMLDetailsElement && row instanceof HTMLDetailsElement) row.open ||= old.open;
+      const summary = old.querySelector(":scope > summary");
+      const had = summary !== null && summary === document.activeElement;
       old.replaceWith(row); // inside its fold or step, if in one: a resend never doubles a line
+      if (had) row.querySelector<HTMLElement>(":scope > summary")?.focus({ preventScroll: true });
       this.rows.set(seq, row);
       this.heads(this.seqs.indexOf(seq));
       if (step) {

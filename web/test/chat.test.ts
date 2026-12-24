@@ -37,6 +37,21 @@ function view(events: RoomEvent[], cap = 5000, you?: string): { el: HTMLElement;
   return { el, v };
 }
 
+describe("ChatView refresh", () => {
+  it("keeps a command the reader opened open, and focused, when its result lands", () => {
+    const { el, v } = view([ev(1, "tool_call", { callId: "c", tool: "terminal", args: { command: "make" } })]);
+    document.body.replaceChildren(el);
+    const row = () => el.querySelector<HTMLDetailsElement>("details.tool")!;
+    const before = row();
+    before.open = true;
+    before.querySelector<HTMLElement>(":scope > summary")!.focus();
+    v.apply(ev(2, "tool_result", { callId: "c", status: "ok", output: "done", truncated: false, bytes: 4 }));
+    expect(row()).not.toBe(before);
+    expect(row().open).toBe(true);
+    expect(document.activeElement).toBe(row().querySelector(":scope > summary"));
+  });
+});
+
 describe("ChatView messages", () => {
   it("renders a chat message as a bubble with the actor and its markdown", () => {
     const { el } = view([ev(1, "message", { kind: "chat", text: "two **words**", delivery: "none" })]);

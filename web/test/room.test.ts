@@ -980,7 +980,8 @@ describe("the room page", () => {
         if (++reads === 2) throw new Error("render failed");
         return status;
       } });
-      const p = page((async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch);
+      // Only the summary fails: the rail's other blocks read their own answers.
+      const p = page((async (url: string) => ({ ok: true, status: 200, json: async () => (String(url).endsWith("/summary") ? body : {}) })) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
       expect(p.app.querySelector('[data-block="policy"]')).toBeNull();
       expect(p.phase()).toBeUndefined();

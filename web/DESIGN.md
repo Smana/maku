@@ -570,6 +570,11 @@ section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab 
 The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
 says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.
 
+### Refresh
+A refresh leaves an unchanged block alone, and redraws a changed one through `keepPlace` (`web/src/keep.ts`),
+which keeps its folds and its focus; a row that can move carries `data-keep`. A block with an open
+confirmation, form or typed text is not redrawn under the reader.
+
 ### Filters
 A filter lives in the address: `readQuery` and `syncQuery` (`web/src/query.ts`), so a reload, Back and a
 shared link keep it.
