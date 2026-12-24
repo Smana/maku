@@ -551,6 +551,10 @@ an agent runs, and the newest room event is younger than `QUIET_AFTER_MS` (2 min
 Under `prefers-reduced-motion: reduce` none of these move: the dot is static and only the ages
 tick.
 
+### Copy
+`copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
+failed: select the text". One polite live region says the same.
+
 ### Names
 A person is `personName` (`web/src/person.ts`): "you", else `@login`, else the first four characters of the
 id. The kind a principal starts with (`human:`) is never shown; the whole id is the title, and sits beside

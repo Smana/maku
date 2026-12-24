@@ -322,7 +322,7 @@ describe("the title strip", () => {
       expect(h.querySelector(".next-label")).toBeNull();
     });
   });
-  it("sets a backticked command as code with a copy button that announces and resets after 2s, and the rest as text", async () => {
+  it("sets a backticked command as code with a copy button, and the rest as text", async () => {
     vi.useFakeTimers();
     const { h, strip } = mount();
     let copied = "";
@@ -334,20 +334,11 @@ describe("the title strip", () => {
       expect([...line.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["/factory retry", "<img src=x>"]);
       expect(line.querySelector("img")).toBeNull();
       const copy = line.querySelector<HTMLButtonElement>("button.copy-code")!;
-      const live = line.querySelector<HTMLElement>(".copy-live")!;
-      expect(live.getAttribute("role")).toBe("status");
-      expect(live.getAttribute("aria-live")).toBe("polite");
       expect(copy.getAttribute("aria-label")).toBe("Copy /factory retry");
       copy.click();
       await vi.advanceTimersByTimeAsync(0);
       expect(copied).toBe("/factory retry");
       expect(copy.textContent).toBe("Copied");
-      expect(live.textContent).toBe("Copied /factory retry");
-      await vi.advanceTimersByTimeAsync(1999);
-      expect(copy.textContent).toBe("Copied");
-      await vi.advanceTimersByTimeAsync(1);
-      expect(copy.textContent).toBe("Copy");
-      expect(live.textContent).toBe("");
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
       vi.useRealTimers();

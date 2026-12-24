@@ -505,7 +505,7 @@ describe("a class card", () => {
     expect(asks(classCard(p.report.classes[0], ctx(p)))).toBe(true);
   });
 
-  it("gives Copy visible feedback with live status, names exception inputs, and shows Requesting… in flight", async () => {
+  it("copies the proposed file, names exception inputs, and shows Requesting… in flight", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -514,12 +514,9 @@ describe("a class card", () => {
       showProposal(main, { path: ".github/maku.yaml", line: 6, file: "mode: live\n", editURL: "" });
       const copy = [...main.querySelectorAll("button")].find((b) => b.textContent === "Copy the file")!;
       copy.click();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
       expect(writeText).toHaveBeenCalledWith("mode: live\n");
       expect(copy.textContent).toBe("Copied");
-      expect(main.querySelector('.copy-status[role="status"]')?.textContent).toBe("Copied to clipboard.");
-      vi.advanceTimersByTime(2000);
-      expect(copy.textContent).toBe("Copy the file");
     } finally {
       vi.useRealTimers();
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { api, SignInRequired } from "./api";
+import { copyButton } from "./copy";
 import {
   CRON_PRESETS,
   nextRuns,
@@ -821,22 +822,8 @@ export async function mountRoutineEditor(
     const rightHead = el("div", undefined, "routine-prompt-pane-head");
     rightHead.append(el("h3", `Repo prompt draft (${promptPath} · saved on GitHub)`));
     const rightActions = el("div", undefined, "routine-prompt-pane-actions");
-    const copyPromptBtn = el("button", "Copy prompt");
-    copyPromptBtn.type = "button";
+    const copyPromptBtn = copyButton("Copy prompt", () => promptTextarea.value);
     copyPromptBtn.dataset.act = "copy-prompt";
-    let copyTimer: ReturnType<typeof setTimeout> | undefined;
-    copyPromptBtn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(promptTextarea.value);
-        copyPromptBtn.textContent = "Copied";
-      } catch {
-        copyPromptBtn.textContent = "Copy failed";
-      }
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyPromptBtn.textContent = "Copy prompt";
-      }, 1500);
-    };
     rightActions.append(copyPromptBtn);
     if (ghLink) rightActions.append(ghLink);
     rightHead.append(rightActions);

@@ -11,6 +11,7 @@ import { api, SignInRequired } from "./api";
 import { busy } from "./busy";
 import { el, renderFetchError } from "./controls";
 import { clockTime, dayText, plural, usd } from "./format";
+import { copyButton } from "./copy";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
@@ -113,19 +114,13 @@ function startNote(repo: string, removal: boolean, ceilingUSD: number): string {
   return `Files an issue on ${repo} and starts a task that writes the skill and opens a pull request. ${cost}`;
 }
 
-async function copyText(text: string, host: HTMLElement, label: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // No clipboard (an insecure origin, a refused permission): show the prompt, selected.
-    host.querySelector(".rec-prompt")?.remove();
-    const box = el("textarea", { className: "rec-prompt", readOnly: true, value: text, rows: 8 });
-    box.setAttribute("aria-label", label);
-    host.append(box);
-    box.select();
-    return false;
-  }
+// promptBox shows the prompt, selected, for a page with no clipboard (an insecure origin, a refused permission).
+function promptBox(text: string, host: HTMLElement, label: string): void {
+  host.querySelector(".rec-prompt")?.remove();
+  const box = el("textarea", { className: "rec-prompt", readOnly: true, value: text, rows: 8 });
+  box.setAttribute("aria-label", label);
+  host.append(box);
+  box.select();
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -264,18 +259,13 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   }
   if (c.prompt) {
     const prompt = c.prompt;
-    const b = actButton("Copy prompt", "rec-copy", sid);
-    let copyTimer: ReturnType<typeof setTimeout> | undefined;
-    b.addEventListener("click", async () => {
-      const copied = await copyText(prompt, row, `Prompt for: ${c.suggestion}`);
+    const b = copyButton("Copy prompt", prompt, (copied) => {
       if (!isCurrent()) return;
-      if (copied) {
-        clearTimeout(copyTimer);
-        b.textContent = "Copied";
-        copyTimer = setTimeout(() => { b.textContent = "Copy prompt"; }, 1800);
-      }
+      if (!copied) promptBox(prompt, row, `Prompt for: ${c.suggestion}`);
       setNotice(copied ? "Prompt copied." : "Copy the prompt from the box below the card.", "ok");
     });
+    b.dataset.act = "rec-copy";
+    b.setAttribute("aria-describedby", sid);
     acts.append(b);
   }
   if (maint) {

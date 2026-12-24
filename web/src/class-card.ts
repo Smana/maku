@@ -8,6 +8,7 @@
 
 import { busy } from "./busy";
 import { bindingAnchor } from "./binding-editor";
+import { copyButton } from "./copy";
 import { plural, usd } from "./format";
 import { personOf } from "./person";
 import { modeMeaning } from "./policy-describe";
@@ -451,28 +452,7 @@ export function showProposal(main: HTMLElement, p: Proposal, command = "", held 
   } else lead.append(" to the repository Flux applies it from.");
   box.append(lead, el("pre", p.file, "proposal-file"));
   if (command) box.append(el("pre", command, "proposal-command"));
-  const copy = el("button", "Copy the file");
-  copy.type = "button";
-  const copyStatus = el("span", "", "copy-status");
-  copyStatus.setAttribute("role", "status");
-  copyStatus.setAttribute("aria-live", "polite");
-  let reset: ReturnType<typeof setTimeout> | undefined;
-  copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(p.file);
-      copy.textContent = "Copied";
-      copyStatus.textContent = "Copied to clipboard.";
-    } catch {
-      copy.textContent = "Copy failed";
-      copyStatus.textContent = "Copy failed: select the text above.";
-    }
-    clearTimeout(reset);
-    reset = setTimeout(() => {
-      copy.textContent = "Copy the file";
-      copyStatus.textContent = "";
-    }, 2000);
-  };
-  box.append(copy, copyStatus);
+  box.append(copyButton("Copy the file", p.file));
   main.prepend(box);
 }
 

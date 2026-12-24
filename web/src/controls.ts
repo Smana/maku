@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Frame, RoomEvent, Snapshot } from "./conn";
+import { copyButton } from "./copy";
 import { absoluteTime, clockTime } from "./format";
 import { icon } from "./icons";
 import { personEl, personName } from "./person";
@@ -381,22 +382,8 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   };
   const manifest = el("div", { className: "manifest", hidden: true });
   const claim = el("pre");
-  const copyLive = el("span", { className: "sr-only cli-live copy-live" });
-  copyLive.setAttribute("role", "status");
-  copyLive.setAttribute("aria-live", "polite");
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
-  const copyBtn = button("Copy", "copy", () => {
-    void navigator.clipboard?.writeText(claim.textContent ?? "").then(() => {
-      clearTimeout(copyTimer);
-      copyBtn.textContent = "Copied";
-      copyLive.textContent = "Copied command";
-      copyTimer = setTimeout(() => {
-        copyBtn.textContent = "Copy";
-        if (copyLive.textContent === "Copied command") copyLive.textContent = "";
-      }, 2000);
-    }, () => {});
-  });
-  manifest.append(claim, copyBtn, copyLive);
+  const copyBtn = copyButton("Copy", () => claim.textContent ?? "");
+  manifest.append(claim, copyBtn);
   run.append(hand, manifest);
 
   // Driver: the fields stay mounted and toggle hidden: a refresh never takes the

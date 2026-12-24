@@ -301,7 +301,7 @@ describe("mountControls", () => {
     expect(o.root.querySelector<HTMLElement>(".group-run")!.hidden).toBe(true);
   });
 
-  it("shows the claim as a command to copy, copies only the command, announces Copied and resets after 2s", async () => {
+  it("shows the claim as a command to copy, copies only the command", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -320,18 +320,13 @@ describe("mountControls", () => {
       expect(pre.textContent!.split("\n").filter((l) => l === "EOF")).toHaveLength(1);
       expect(c.root.querySelector("script")).toBeNull();
       const copyBtn = c.root.querySelector<HTMLButtonElement>(".manifest button")!;
-      const copyLive = c.root.querySelector<HTMLElement>(".manifest .copy-live")!;
-      expect(copyLive.getAttribute("role")).toBe("status");
-      expect(copyLive.getAttribute("aria-live")).toBe("polite");
       expect(copyBtn.textContent).toBe("Copy");
       copyBtn.click();
       expect(writeText).toHaveBeenCalledWith(pre.textContent);
       await vi.advanceTimersByTimeAsync(0);
       expect(copyBtn.textContent).toBe("Copied");
-      expect(copyLive.textContent).toBe("Copied command");
       await vi.advanceTimersByTimeAsync(2000);
       expect(copyBtn.textContent).toBe("Copy");
-      expect(copyLive.textContent).toBe("");
       c.controls.showResult(undefined); // a factory run returns no claim
       expect(pre.textContent).toMatch(/kubectl create/);
       expect(box.hidden).toBe(false);

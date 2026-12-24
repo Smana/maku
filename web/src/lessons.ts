@@ -17,6 +17,7 @@ import {
   type Lesson,
   type LessonsResponse,
 } from "./lessons-api";
+import { copyButton } from "./copy";
 import { timeText } from "./format";
 import { personOf } from "./person";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
@@ -54,14 +55,13 @@ function metaItem(label: string, value: Node | string): HTMLElement {
   return wrap;
 }
 
-function copyableExample(title: string, text: string, onCopied: (msg: string) => void): HTMLElement {
+function copyableExample(title: string, text: string): HTMLElement {
   const box = el("div", { className: "lesson-example" });
   const head = el("div", { className: "lesson-example-head" });
   head.append(el("strong", { textContent: title }));
-  const copyBtn = button("Copy", "copy-example", () => {
-    void navigator.clipboard?.writeText(text).catch(() => {});
-    onCopied(`Copied example: ${title}`);
-  });
+  const copyBtn = copyButton("Copy", text);
+  copyBtn.dataset.act = "copy-example";
+  copyBtn.setAttribute("aria-label", `Copy the example: ${title}`);
   head.append(copyBtn);
   const code = el("pre", { className: "lesson-example-code" });
   code.append(el("code", { textContent: text }));
@@ -602,17 +602,14 @@ export async function mountLessonsPage(
           copyableExample(
             "Pull request or issue comment",
             "/factory remember Run `task chart:check` before handoff when a chart changes.",
-            (msg) => setNotice(msg, "ok"),
           ),
           copyableExample(
             "Room steering message",
             'Click "Remember this" on any human steering message in a room.',
-            (msg) => setNotice(msg, "ok"),
           ),
           copyableExample(
             "CLI",
             `maku learning teach --repo ${repo} "Run task chart:check before handoff when a chart changes."`,
-            (msg) => setNotice(msg, "ok"),
           ),
         );
       }

@@ -12,6 +12,7 @@
 
 import type { Snapshot, Viewer } from "./conn";
 import { el } from "./controls";
+import { copyButton } from "./copy";
 import { span } from "./duration";
 import { absoluteTime, timeEl, usd } from "./format";
 import { statusIcon } from "./icons";
@@ -170,36 +171,16 @@ function statusOf(i: StripInput, t: number, timed = true): RunStatus {
   });
 }
 
-const COPY_RESET_MS = 2000;
-
 // withCode sets a line of text with its backticked spans as code, each with a copy button.
 // Every part goes in as text: the line may be agent- or factory-written.
 export function withCode(text: string): Node[] {
-  let live: HTMLSpanElement | undefined;
-  const nodes = text.split(/`([^`]+)`/).flatMap<Node>((part, n) => {
+  return text.split(/`([^`]+)`/).flatMap<Node>((part, n) => {
     if (n % 2 === 0) return part ? [document.createTextNode(part)] : [];
-    const copy = el("button", { type: "button", className: "copy-code", textContent: "Copy" });
+    const copy = copyButton("Copy", part);
+    copy.classList.add("copy-code");
     copy.setAttribute("aria-label", `Copy ${part}`);
-    if (!live) {
-      live = el("span", { className: "sr-only cli-live copy-live" });
-      live.setAttribute("role", "status");
-      live.setAttribute("aria-live", "polite");
-    }
-    const status = live;
-    let revert: ReturnType<typeof setTimeout> | undefined;
-    copy.onclick = () => void navigator.clipboard?.writeText(part).then(() => {
-      clearTimeout(revert);
-      copy.textContent = "Copied";
-      status.textContent = `Copied ${part}`;
-      revert = setTimeout(() => {
-        copy.textContent = "Copy";
-        if (status.textContent === `Copied ${part}`) status.textContent = "";
-      }, COPY_RESET_MS);
-    }, () => {});
     return [el("code", { textContent: part }), copy];
   });
-  if (live) nodes.push(live);
-  return nodes;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

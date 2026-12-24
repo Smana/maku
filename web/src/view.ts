@@ -2,6 +2,7 @@
 
 import { busy } from "./busy";
 import { renderFetchError } from "./controls";
+import { copyButton } from "./copy";
 import { plural } from "./format";
 import { api, nav, SignInRequired } from "./api";
 import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
@@ -580,9 +581,6 @@ function setupSteps(c: { url?: string; issuer?: string; clientID?: string; proje
       after: ["Then: ", { code: "maku status" }, " · ", { code: "maku mcp" }, " for your agent's tools"] }];
 }
 
-// copiedFor is how long a Copy button says Copied before it reverts.
-const copiedFor = 1500;
-
 function note(parts: (string | { code: string })[]): HTMLElement {
   const p = document.createElement("p");
   p.className = "cli-note";
@@ -596,9 +594,8 @@ function note(parts: (string | { code: string })[]): HTMLElement {
 }
 
 // stepItem renders one step: the command in its block, with a Copy button that writes the
-// block's exact text. The label says Copied only once the clipboard took it; with no
-// clipboard (an insecure origin) or a refused write it stays Copy, and the reader selects.
-function stepItem(step: SetupStep, n: number, live: HTMLElement): HTMLLIElement {
+// block's exact text.
+function stepItem(step: SetupStep, n: number): HTMLLIElement {
   const li = document.createElement("li");
   li.className = "cli-step";
   const title = document.createElement("h3");
@@ -607,24 +604,9 @@ function stepItem(step: SetupStep, n: number, live: HTMLElement): HTMLLIElement 
   title.textContent = step.title;
   const pre = document.createElement("pre");
   pre.textContent = step.code;
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "cli-copy";
-  copy.textContent = "Copy";
+  const copy = copyButton("Copy", step.code);
+  copy.classList.add("cli-copy");
   copy.setAttribute("aria-describedby", title.id);
-  let revert: ReturnType<typeof setTimeout> | undefined;
-  copy.onclick = () => {
-    const write = navigator.clipboard?.writeText(step.code);
-    write?.then(() => {
-      clearTimeout(revert);
-      copy.textContent = "Copied ✓";
-      live.textContent = `Copied: ${step.title}`;
-      revert = setTimeout(() => {
-        copy.textContent = "Copy";
-        if (live.textContent === `Copied: ${step.title}`) live.textContent = "";
-      }, copiedFor);
-    }, () => {});
-  };
   const block = document.createElement("div");
   block.className = "cli-code";
   block.append(copy, pre); // the button floats top-right: the command's lines flow past it
@@ -645,11 +627,7 @@ export function cliSetup(get: typeof fetch = fetch): HTMLDetailsElement {
   summary.textContent = "Use maku from your terminal";
   const card = document.createElement("div");
   card.className = "cli-card";
-  const live = document.createElement("span");
-  live.className = "cli-live";
-  live.setAttribute("role", "status");
-  live.setAttribute("aria-live", "polite");
-  d.append(summary, card, live);
+  d.append(summary, card);
   const say = (msg: string) => {
     const p = document.createElement("p");
     p.className = "cli-message";
@@ -667,7 +645,7 @@ export function cliSetup(get: typeof fetch = fetch): HTMLDetailsElement {
       if (!steps) return say("maku is not set up on this broker: it has no maku client.");
       const ol = document.createElement("ol");
       ol.className = "cli-steps";
-      ol.append(...steps.map((s, i) => stepItem(s, i + 1, live)));
+      ol.append(...steps.map((s, i) => stepItem(s, i + 1)));
       card.replaceChildren(ol);
     } catch (err) {
       asked = false;

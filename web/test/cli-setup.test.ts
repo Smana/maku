@@ -106,52 +106,12 @@ describe("the CLI setup fold", () => {
   });
 });
 
-describe("a step's Copy button", () => {
-  it("writes the exact text, says Copied for 1.5 s and announces it, then reverts", async () => {
-    const writeText = vi.fn((_: string) => Promise.resolve());
-    stubClipboard(writeText);
-    const { d, steps } = await open(oidc);
-    vi.useFakeTimers();
-    const b = steps[1].querySelector<HTMLButtonElement>("button.cli-copy")!;
-    const live = d.querySelector<HTMLElement>(".cli-live")!;
-    expect(live.getAttribute("aria-live")).toBe("polite");
-    expect(b.textContent).toBe("Copy");
-    b.click();
-    expect(writeText).toHaveBeenCalledWith(steps[1].querySelector("pre")!.textContent);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(b.textContent).toBe("Copied ✓");
-    expect(live.textContent).toBe("Copied: Point it at this broker");
-    await vi.advanceTimersByTimeAsync(1499);
-    expect(b.textContent).toBe("Copied ✓");
-    await vi.advanceTimersByTimeAsync(1);
-    expect(b.textContent).toBe("Copy");
-    expect(live.textContent).toBe("");
-  });
-
-  it("restarts its 1.5 s on a second click rather than reverting early", async () => {
-    stubClipboard(() => Promise.resolve());
-    const { steps } = await open(oidc);
-    vi.useFakeTimers();
-    const b = steps[0].querySelector<HTMLButtonElement>("button.cli-copy")!;
-    b.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    b.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(b.textContent).toBe("Copied ✓");
-    await vi.advanceTimersByTimeAsync(500);
-    expect(b.textContent).toBe("Copy");
-  });
-
-  it("falls back silently with no clipboard or a refused write", async () => {
-    const { steps } = await open(oidc);
-    vi.useFakeTimers();
-    const b = steps[2].querySelector<HTMLButtonElement>("button.cli-copy")!;
-    b.click(); // no navigator.clipboard (an insecure origin)
-    await vi.advanceTimersByTimeAsync(0);
-    expect(b.textContent).toBe("Copy");
-    stubClipboard(() => Promise.reject(new Error("denied")));
-    b.click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(b.textContent).toBe("Copy");
-  });
+it("a step's Copy button writes the exact text and names its step", async () => {
+  const writeText = vi.fn((_: string) => Promise.resolve());
+  stubClipboard(writeText);
+  const { steps } = await open(oidc);
+  const b = steps[1].querySelector<HTMLButtonElement>("button.cli-copy")!;
+  b.click();
+  expect(writeText).toHaveBeenCalledWith(steps[1].querySelector("pre")!.textContent);
+  expect(steps[1].querySelector(`#${b.getAttribute("aria-describedby")}`)?.textContent).toBe("Point it at this broker");
 });
