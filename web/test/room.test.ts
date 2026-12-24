@@ -734,6 +734,25 @@ describe("the room page", () => {
     expect(p.app.dataset.loading).toBeUndefined();
   });
 
+  it("says how many events came before a log it opened at the tail, and loads them above it", async () => {
+    const get = (async (path: string) => String(path).includes("/events?")
+      ? new Response(JSON.stringify({ events: String(path).includes("after=0&") ? [event(1, "message", { kind: "chat", text: "first words", delivery: "none" }).event] : [] }))
+      : new Response("", { status: 503 })) as unknown as typeof fetch;
+    const p = page(get);
+    p.last().open();
+    p.last().recv({ type: "state", throughSeq: 3, snapshot: snapshot() });
+    p.last().recv({ type: "sync", fromSeq: 2 });
+    p.last().recv(event(2, "message", { kind: "chat", text: "later words", delivery: "none" }));
+    const line = p.app.querySelector<HTMLElement>(".earlier-line")!;
+    expect(line.textContent).toContain("1 earlier event not shown");
+    line.querySelector("button")!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(line.hidden).toBe(true);
+    const text = p.app.querySelector(".room-body main")!.textContent!;
+    expect(text.indexOf("first words")).toBeGreaterThan(-1);
+    expect(text.indexOf("first words")).toBeLessThan(text.indexOf("later words"));
+  });
+
   it("docks the composer at the bottom and disables Send while reconnecting or sealed", () => {
     const p = page();
     p.join(snapshot({ role: "collaborator" }), 0);

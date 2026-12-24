@@ -1666,6 +1666,9 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 
 /* A run's own view (runview.ts), in place of the room's conversation. */
+/* The events before the page's log (earlier.ts), at the top of the transcript. */
+.earlier-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--muted-foreground); font-size: var(--text-small); }
+.earlier-events:focus { outline: none; }
 .run-view-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .run-view-title { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .run-view-note { margin: 0 0 8px; color: var(--muted-foreground); }

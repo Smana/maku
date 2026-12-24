@@ -475,6 +475,8 @@ field (a radio or a button is not one), the new view announced politely.
   a colour square: the state palette is the page's only colour, so an actor in pink read as a failure.
 - A step's line has no duration under 1 s, and its duration sits beside the line after a visible
   separator, never at the far edge.
+- A log the page opened past its first event says so at its top, "418 earlier events not shown", with
+  **Load them**: they load above, in a block of their own, and Follow goes off.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
 - **Follow** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
   drawn check while on. On by default while a run is on, set again when a run starts or ends; on,
