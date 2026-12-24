@@ -11,6 +11,7 @@ import {
 } from "./rooms-table";
 import { mountShell } from "./shell";
 import type { ThemeController } from "./theme";
+import { canonicalRepository, uniqueRepositories } from "./repository";
 import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject } from "./newtask";
 
 // The rooms table's rows, order and cells live in rooms-table.ts. They stay importable from here.
@@ -102,7 +103,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     needsMe: filters.needsMe ?? (params.get("needs_me") === "1"),
     following: filters.following ?? (params.get("following") === "1"),
     closed: filters.closed ?? (params.get("closed") === "1"),
-    repo: filters.repo ?? (params.get("repo") || undefined),
+    repo: canonicalRepository(filters.repo ?? params.get("repo")) || undefined,
     project: [filters.project ?? params.get("project") ?? ""].find((id) => roomId.test(id)),
     closedCount: filters.closedCount,
   };
@@ -169,8 +170,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const knownRepos = resolved.repo ? [resolved.repo] : [];
   const syncRepoOptions = (names: string[]) => {
     const current = repo.value || (resolved.repo ?? "");
-    const existing = new Set([...repo.options].map((o) => o.value));
-    const merged = [...new Set([...existing, ...names].filter(Boolean))].sort();
+    // One spelling per repository, lower case: rooms spell their owner as their Room does (#877).
+    const merged = uniqueRepositories([...repo.options].map((o) => o.value).concat(names));
     repo.replaceChildren(all);
     for (const name of merged) {
       const o = document.createElement("option");
@@ -425,11 +426,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     return;
   }
   closedN = resolved.closed ? first.length : closedSeen ?? 0;
-  const discoveredRepos = [...new Set(first.map((r) => r.repository).filter((r): r is string => !!r))].sort();
-  if (resolved.repo && !discoveredRepos.includes(resolved.repo)) {
-    discoveredRepos.push(resolved.repo);
-    discoveredRepos.sort();
-  }
+  const discoveredRepos = uniqueRepositories([...first.map((r) => r.repository), resolved.repo]);
   syncRepoOptions(discoveredRepos);
   addTaskRepositories(taskForm, discoveredRepos);
   if (seq === 0) fill(first);

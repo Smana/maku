@@ -31,14 +31,14 @@ describe("mountLessonsPage", () => {
       url === "/api/install" ? jsonResp({ unsafe: [], capabilities: { skills: true } }) : jsonResp({ enabled: false }));
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=lessons");
-    await vi.waitFor(() => expect(app.querySelector(".lessons-off a")?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills"));
+    await vi.waitFor(() => expect(app.querySelector(".lessons-off a")?.getAttribute("href")).toBe("/learning?repo=smana%2Fmaku&tab=skills"));
     expect(app.textContent).toContain("learning.enabled: true");
   });
 
   it("keeps a disabled placeholder option and selects it when the repository is not listed", async () => {
     const get = vi.fn(async (url: string) => {
       if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
-      if (url.includes("repo=Smana%2Fother")) return jsonResp({ code: "not_permitted", message: "no" }, 403);
+      if (url.includes("repo=smana%2Fother")) return jsonResp({ code: "not_permitted", message: "no" }, 403);
       return jsonResp({ enabled: true, repository: "smana/maku", viewer: { canTeach: false, canStop: false, canResume: false }, lessons: [] });
     });
     const app = document.createElement("div");
@@ -69,7 +69,7 @@ describe("mountLessonsPage", () => {
     app.querySelector<HTMLButtonElement>('.lessons-error button[data-act="retry"]')!.click();
     await vi.waitFor(() => expect(skillsCalls).toBe(2));
     await vi.waitFor(() => expect(app.querySelector(".lessons-error")).toBeNull());
-    await vi.waitFor(() => expect(select.value).toBe("Smana/other"));
+    await vi.waitFor(() => expect(select.value).toBe("smana/other"));
   });
 
   it("shows No lessons yet, three copyable examples, and Teach a lesson form when enabled with zero lessons", async () => {
@@ -249,7 +249,7 @@ describe("mountLessonsPage", () => {
           omittedLastRun: 0,
         });
       }
-      if (url.includes("repo=Smana%2Fother")) {
+      if (url.includes("repo=smana%2Fother")) {
         return jsonResp({ code: "not_permitted", message: "You need read access to Smana/other to view its lessons." }, 403);
       }
       return jsonResp({}, 404);
@@ -260,11 +260,11 @@ describe("mountLessonsPage", () => {
     expect(app.textContent).toContain("Lesson from maku.");
 
     const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
-    select.value = "Smana/other";
+    select.value = "smana/other";
     select.dispatchEvent(new Event("change"));
 
     await vi.waitFor(() =>
-      expect(app.querySelector(".lessons-error h2")?.textContent).toBe("Couldn't load lessons for Smana/other"),
+      expect(app.querySelector(".lessons-error h2")?.textContent).toBe("Couldn't load lessons for smana/other"),
     );
     expect(app.querySelector(".lessons-error")?.textContent).toContain("You need read access to Smana/other to view its lessons.");
     expect(app.querySelector('.lessons-error button[data-act="retry"]')).not.toBeNull();
@@ -630,6 +630,26 @@ describe("mountLessonsPage", () => {
     expect([...select.options].map((o) => o.value)).toEqual(["smana/cloud-native-ref", "smana/maku"]);
   });
 
+  // #877: the served list, a room and ?repo= spell an owner their own way; the picker shows one
+  // spelling, lower case, a repository once, and asks for it the same way.
+  it("lists each repository once, in lower case, however the served list and ?repo= spell it", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/runlore", "smana/image-gallery"] });
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({ enabled: true, repository: "smana/image-gallery", viewer: { canTeach: false, canStop: false, canResume: false }, lessons: [], omittedLastRun: 0 });
+      }
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/IMAGE-gallery");
+
+    const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    expect([...select.options].map((o) => o.value)).toEqual(["smana/image-gallery", "smana/runlore"]);
+    expect(select.value).toBe("smana/image-gallery");
+    expect(get.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/lessons"))).toEqual(["/api/lessons?repo=smana%2Fimage-gallery"]);
+    expect(app.querySelector('nav.section-nav a[href="/learning?repo=smana%2Fimage-gallery&tab=skills"]')).not.toBeNull();
+  });
+
   it("shows the tab strip with Lessons selected by default", async () => {
     const get = vi.fn(async (url: string) =>
       url.startsWith("/api/lessons")
@@ -642,7 +662,7 @@ describe("mountLessonsPage", () => {
     // The tabs sit on the header band, between the header and main, as Policies' do.
     expect(app.querySelector("nav.section-nav")?.previousElementSibling?.tagName).toBe("HEADER");
     expect(app.querySelector("main nav.section-nav")).toBeNull();
-    expect(app.querySelector('a[href="/learning?repo=Smana%2Fmaku&tab=skills"]')).not.toBeNull();
+    expect(app.querySelector('a[href="/learning?repo=smana%2Fmaku&tab=skills"]')).not.toBeNull();
   });
 });
 
@@ -668,7 +688,7 @@ describe("repository picker fallback", () => {
       const app = document.createElement("div");
       await mountLessonsPage(app, get as unknown as typeof fetch, tab === "skills" ? "?tab=skills" : "");
       const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
-      await vi.waitFor(() => expect([...select.options].map((o) => o.value).filter(Boolean)).toEqual(["Acme/site", "Smana/maku"]));
+      await vi.waitFor(() => expect([...select.options].map((o) => o.value).filter(Boolean)).toEqual(["acme/site", "smana/maku"]));
       expect(get).toHaveBeenCalledWith("/api/rooms", expect.anything());
     });
   }

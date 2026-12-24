@@ -4,6 +4,7 @@
 // (/api/lessons, /api/lessons/{owner}/{name}/{number}/actions, /api/rooms/{id}/lessons).
 
 import { api } from "./api";
+import { uniqueRepositories } from "./repository";
 
 export interface LessonViewer {
   canTeach: boolean;
@@ -225,17 +226,13 @@ export async function fetchLessonRepositories(get: typeof fetch = fetch): Promis
     Array.isArray(body) ? body.map((row) => (row as { repository?: unknown } | null)?.repository) : []);
 }
 
-// repositoryList reads path and keeps the owner/name strings pick finds in its body, each once
-// (case-insensitively, first spelling wins); any failure is an empty list.
+// repositoryList reads path and keeps the owner/name strings pick finds in its body, each once and
+// in its canonical spelling (repository.ts); any failure is an empty list.
 async function repositoryList(path: string, get: typeof fetch, pick: (body: unknown) => unknown[]): Promise<string[]> {
   try {
     const r = await api(path, {}, get);
     if (!r.ok) return [];
-    const seen = new Map<string, string>();
-    for (const x of pick(await r.json())) {
-      if (typeof x === "string" && x.includes("/") && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x);
-    }
-    return [...seen.values()];
+    return uniqueRepositories(pick(await r.json()).filter((x): x is string => typeof x === "string" && x.includes("/")));
   } catch {
     return [];
   }

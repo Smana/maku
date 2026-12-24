@@ -97,7 +97,7 @@ describe("newTaskForm", () => {
     const form = root.querySelector("form.new-task-form") as HTMLFormElement;
 
     expect(textarea.getAttribute("aria-label")).toBe("What should change?");
-    expect([...repoSelect.options].map((o) => o.value)).toEqual(["", "Smana/ai-native-ref", "Smana/maku"]);
+    expect([...repoSelect.options].map((o) => o.value)).toEqual(["", "smana/ai-native-ref", "smana/maku"]);
 
     textarea.value = "fix the dead install link";
     repoSelect.value = "Smana/maku";
@@ -319,7 +319,7 @@ describe("newTaskForm repository picker", () => {
     await offerServedRepositories(root, get as unknown as typeof fetch);
     await vi.waitFor(() => {
       const opts = [...root.querySelectorAll('select[name="repository"] option')].map((o) => (o as HTMLOptionElement).value);
-      expect(opts).toEqual(["", "acme/api", "Smana/maku"]);
+      expect(opts).toEqual(["", "acme/api", "smana/maku"]);
     });
   });
 
@@ -328,7 +328,34 @@ describe("newTaskForm repository picker", () => {
     const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
     await offerServedRepositories(root, get as unknown as typeof fetch);
     const opts = [...root.querySelectorAll('select[name="repository"] option')].map((o) => (o as HTMLOptionElement).value);
-    expect(opts).toEqual(["", "Smana/maku"]);
+    expect(opts).toEqual(["", "smana/maku"]);
+  });
+
+  // #877: a room, the served list and ?repo= each spell an owner their own way; the picker shows
+  // one spelling, lower case, and a repository once.
+  it("lists a repository once, in lower case, however its sources spell it", async () => {
+    const get = vi.fn(async (url: string) =>
+      url === "/api/handoffs/repositories"
+        ? jsonResp({ repositories: ["smana/image-gallery", "Smana/runlore"] })
+        : jsonResp({}, 404));
+    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/image-gallery", "smana/runlore-kb", "Smana/runlore"]);
+    await offerServedRepositories(root, get as unknown as typeof fetch);
+    const values = () => [...root.querySelectorAll<HTMLOptionElement>('select[name="repository"] option')].map((o) => o.value);
+    await vi.waitFor(() => expect(values()).toEqual(["", "smana/image-gallery", "smana/runlore", "smana/runlore-kb"]));
+  });
+
+  it("keeps the chosen repository selected when the served list spells it in another case", async () => {
+    const get = vi.fn(async (url: string) =>
+      url === "/api/handoffs/repositories" ? jsonResp({ repositories: ["SMANA/IMAGE-GALLERY"] }) : jsonResp({}, 404));
+    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/image-gallery"]);
+    const select = root.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    select.value = "smana/image-gallery";
+    await offerServedRepositories(root, get as unknown as typeof fetch);
+    await vi.waitFor(() => {
+      const opts = [...root.querySelectorAll<HTMLOptionElement>('select[name="repository"] option')].map((o) => o.value);
+      expect(opts).toEqual(["", "smana/image-gallery"]);
+    });
+    expect(select.value).toBe("smana/image-gallery");
   });
 });
 

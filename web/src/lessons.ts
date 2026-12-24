@@ -22,6 +22,7 @@ import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink
 import { learningErrorCard, renderSkillsTab } from "./skills";
 import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
+import { canonicalRepository, uniqueRepositories } from "./repository";
 
 const LESSON_STATES = ["all", "active", "stopped", "suspended", "dormant", "codified", "dismissed"];
 
@@ -123,7 +124,7 @@ export async function mountLessonsPage(
   const main = el("main", { className: "settings lessons-page", id: "main" });
 
   const params = new URLSearchParams(search);
-  let currentRepo = (params.get("repo") ?? "").trim();
+  let currentRepo = canonicalRepository(params.get("repo"));
   let currentState = (params.get("state") ?? "all").trim() || "all";
   // Lessons and Skills have their own switches: with no tab asked for, an install whose lessons
   // are off but whose skills are on opens on Skills rather than on the Lessons-off card.
@@ -179,33 +180,28 @@ export async function mountLessonsPage(
     else delete notice.dataset.tone;
   };
 
+  // The select's repositories, each once and in its canonical spelling (repository.ts): the served
+  // list, a room and ?repo= spell an owner their own way (#877).
+  const listedRepos = () => uniqueRepositories([...repoSelect.options].map((o) => o.value));
   const populateRepos = (repos: string[]) => {
-    const seen = new Map<string, string>();
-    for (const r of repos) {
-      if (r && !seen.has(r.toLowerCase())) seen.set(r.toLowerCase(), r);
-    }
+    const listed = uniqueRepositories(repos);
     repoSelect.replaceChildren();
-    if (seen.size === 0) {
+    if (listed.length === 0) {
       repoSelect.append(el("option", { value: "", textContent: "Select repository…" }));
     }
-    for (const key of [...seen.keys()].sort()) {
-      const r = seen.get(key)!;
+    for (const r of listed) {
       repoSelect.append(el("option", { value: r, textContent: r }));
     }
-    if (!currentRepo && seen.size > 0) {
-      const firstKey = [...seen.keys()].sort()[0];
-      currentRepo = seen.get(firstKey)!;
-    }
-    // GitHub repository names are case-insensitive: select the listed option whatever the case in ?repo=.
-    repoSelect.value = seen.get(currentRepo.toLowerCase()) ?? currentRepo;
+    if (!currentRepo && listed.length > 0) currentRepo = listed[0];
+    repoSelect.value = listed.includes(currentRepo) ? currentRepo : "";
   };
 
   // A repository typed by hand, or one ?repo= names outside the discovered list, joins the select
   // only once it loaded: a typo never becomes a permanent option.
   const keepRepoOption = (repo: string) => {
     if (!repo) return;
-    const listed = [...repoSelect.options].map((o) => o.value).filter(Boolean);
-    if (listed.some((r) => r.toLowerCase() === repo.toLowerCase())) return;
+    const listed = listedRepos();
+    if (listed.includes(canonicalRepository(repo))) return;
     populateRepos([...listed, repo]);
   };
 
@@ -676,7 +672,7 @@ export async function mountLessonsPage(
   // After a failed load of a repository the select does not list, the select shows none rather
   // than the previous repository above the error.
   const unselectUnlisted = () => {
-    if ([...repoSelect.options].every((o) => o.value.toLowerCase() !== currentRepo.toLowerCase())) {
+    if (!listedRepos().includes(currentRepo)) {
       if (![...repoSelect.options].some((o) => o.value === "")) {
         const none = el("option", { value: "", textContent: "Select a repository…" });
         none.disabled = true;
@@ -740,7 +736,7 @@ export async function mountLessonsPage(
   };
   manualForm.onsubmit = (ev) => {
     ev.preventDefault();
-    const val = manualInput.value.trim();
+    const val = canonicalRepository(manualInput.value);
     if (!val) return;
     currentRepo = val;
     codifyPRUrls.clear();
