@@ -227,9 +227,13 @@ link_persona() { # link_persona NAME GITHUB_ID
   if [[ $code != 200 ]] || ! grep -qF -- "GitHub says you are <strong>@$name</strong> (id $gh_id)" "$work/body"; then
     die "$name callback: $code $(cat "$work/body")"
   fi
+  # A finished link answers with a redirect to its own page, which says so.
   code="$(link_req POST /link/github/confirm "$name" "$nonce" "state=$state")"
+  location="$(header Location)"
+  [[ $code == 303 && $location == '/link/github?done=linked' ]] || die "$name confirm: $code '$location' $(cat "$work/body")"
+  code="$(link_req GET "$location" "$name")"
   if [[ $code != 200 ]] || ! grep -qF -- "Linked: rooms and the factory now know you as @$name." "$work/body"; then
-    die "$name confirm: $code $(cat "$work/body")"
+    die "$name linked page: $code $(cat "$work/body")"
   fi
 }
 
