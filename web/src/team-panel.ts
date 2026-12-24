@@ -8,8 +8,9 @@
 import { outLink } from "./links";
 import { fetchParticipants } from "./api";
 import type { Frame, RoomEvent, Snapshot } from "./conn";
-import { act, button, el, maxMessageBytes, messageSize, named, type Sender } from "./controls";
+import { act, button, el, maxMessageBytes, messageSize, named, rejection, type Sender } from "./controls";
 import { clockEl, setDay } from "./format";
+import { lostAct } from "./pending";
 import { personNodes } from "./person";
 import { markdown } from "./render";
 import type { RoomState } from "./room-state";
@@ -183,6 +184,12 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   let live = true;
   let over: "" | "bytes" | "frame" = "";
   let sent = { seq: 0, text: "" };
+  // The draft, as the agent's box keeps its own: this tab only, a reload keeps it, closing forgets it.
+  const draft = `maku.team-draft.${o.roomId}`;
+  const keep = () => {
+    try { if (textarea.value) sessionStorage.setItem(draft, textarea.value); else sessionStorage.removeItem(draft); } catch { /* the draft stays in the field */ }
+  };
+  try { textarea.value = sessionStorage.getItem(draft) ?? ""; } catch { /* no draft */ }
 
   const canPromote = () => {
     const role = o.you()?.role;
@@ -300,6 +307,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     textarea.value = `${before}${inserted}${after}`;
     const caret = before.length + inserted.length;
     textarea.selectionStart = textarea.selectionEnd = caret;
+    keep();
     closeMentions();
     measure();
     textarea.focus();
@@ -378,6 +386,8 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   };
 
   textarea.oninput = () => {
+    notice.textContent = ""; // what it said was of the text before
+    keep();
     measure();
     updateMentions();
   };
@@ -466,8 +476,10 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     refresh,
     onAck(f: Frame) {
       if (!f.clientSeq || f.clientSeq !== sent.seq) return;
-      if (!f.rejected && textarea.value === sent.text) {
+      if (f.rejected) notice.textContent = rejection(f.rejected, "team_comment");
+      else if (textarea.value === sent.text) {
         textarea.value = "";
+        keep();
         measure();
       }
       sent = { seq: 0, text: "" };
@@ -475,7 +487,10 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     },
     setLive(on: boolean) {
       live = on;
-      if (!on) sent = { seq: 0, text: "" };
+      if (!on) {
+        if (sent.seq) notice.textContent = lostAct;
+        sent = { seq: 0, text: "" };
+      }
       syncSend();
     },
     onOpen() {

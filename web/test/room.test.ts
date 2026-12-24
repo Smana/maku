@@ -1755,6 +1755,9 @@ describe("the room page", () => {
     teamBox.dispatchEvent(new Event("input", { bubbles: true }));
     p.app.querySelector<HTMLButtonElement>('button[data-act="team_comment"]')!.click();
     expect(p.last().sent.at(-1)).toMatchObject({ type: "act", action: { kind: "team_comment", text: "Looks good" } });
+    p.last().recv({ type: "ack", clientSeq: (p.last().sent.at(-1) as { clientSeq: number }).clientSeq, rejected: "conflict" });
+    expect(p.app.querySelector(".team-notice")!.textContent).toBe("The room changed at the same moment. Retry.");
+    expect(p.app.querySelector(".act-notice")!.textContent).toBe(""); // said once, where it was sent
   });
 
   it("opens the Team tab automatically when landing on #team", async () => {

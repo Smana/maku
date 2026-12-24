@@ -669,7 +669,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     },
     onAck: (f) => {
       const kind = pending.ack(f);
-      if (f.rejected) sayAct(rejection(f.rejected, kind)); else clearAct();
+      // A refused team comment is told beside its own Send (team-panel.ts), not in the dock.
+      if (!f.rejected) clearAct();
+      else if (kind !== "team_comment") sayAct(rejection(f.rejected, kind));
       controls?.onAck(f);
       composer?.onAck(f);
       team.onAck(f);

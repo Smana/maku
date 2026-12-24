@@ -78,7 +78,7 @@ function setup(o: {
   return { panel, state, snap, who, sent, promoted, counts, fetched, textarea, sendBtn };
 }
 
-afterEach(() => { document.body.replaceChildren(); });
+afterEach(() => { document.body.replaceChildren(); sessionStorage.clear(); });
 
 describe("TeamPanel rendering", () => {
   it("renders team_comment with author (@login or you), optional via chip, safe mentions, and timestamp", () => {
@@ -193,6 +193,38 @@ describe("TeamPanel composer and permissions (D4, D5)", () => {
     w.panel.refresh();
     expect(shown(w.textarea)).toBe(false);
     expect(shown(w.sendBtn)).toBe(false);
+  });
+
+  const type = (w: ReturnType<typeof setup>, text: string) => { w.textarea.value = text; w.textarea.dispatchEvent(new Event("input", { bubbles: true })); };
+  const said = (w: ReturnType<typeof setup>) => w.sendBtn.closest(".team-actions")!.querySelector(".team-notice")!.textContent;
+
+  it("says beside its Send why a comment was refused, keeps it, and stops saying so once it is edited", () => {
+    const w = setup();
+    type(w, "Ship it");
+    w.sendBtn.click();
+    w.panel.onAck({ type: "ack", clientSeq: w.sent[0].clientSeq, rejected: "bad_action" });
+    expect(said(w)).toBe("The broker refused the comment: it is empty, over 16 KiB, or contains disallowed characters.");
+    expect([w.textarea.value, w.sendBtn.disabled]).toEqual(["Ship it", false]);
+    type(w, "Ship it.");
+    expect(said(w)).toBe("");
+  });
+  it("says so when the connection drops before the answer", () => {
+    const w = setup();
+    type(w, "Ship it");
+    w.sendBtn.click();
+    w.panel.setLive(false);
+    expect(said(w)).toBe("The connection dropped before the broker answered: check the log before retrying.");
+    expect(w.textarea.value).toBe("Ship it");
+  });
+  it("keeps the draft through a reload, per room, until it is sent", () => {
+    type(setup(), "Half a thou");
+    const w = setup();
+    expect(w.textarea.value).toBe("Half a thou");
+    expect(sessionStorage.getItem("maku.draft.3kq7x2ma")).toBeNull(); // not the agent's box
+    w.sendBtn.click();
+    expect(setup().textarea.value).toBe("Half a thou"); // not sent until the broker says so
+    w.panel.onAck({ type: "ack", clientSeq: w.sent[0].clientSeq, seq: 5 });
+    expect(setup().textarea.value).toBe("");
   });
 
   it("shows Use as agent note ONLY for Collaborator+ on open rooms and calls onPromote without auto-sending", () => {
