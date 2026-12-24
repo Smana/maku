@@ -2195,9 +2195,13 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 .page-header [data-act="new-task"] { padding: 0 14px; font-weight: 700; }
 .new-task { margin: 0 16px 12px; padding: 14px 16px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); display: grid; gap: 12px; }
 .new-task-form { display: grid; gap: 10px; }
+:is(.new-task-form, .new-task-preview) :is(select, button) { min-height: var(--hit); }
+.new-task-form .hint, .new-task-plan-title, .new-task-room { margin: 0; }
+.new-task-stale { margin: 0; padding: 8px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius-control); color: var(--warning-foreground); background: color-mix(in srgb, var(--warning) 12%, var(--card)); }
 .new-task-text { display: grid; gap: 4px; }
 .new-task-text textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid var(--input); border-radius: var(--radius-control); background: var(--background); color: var(--foreground); resize: vertical; }
 .new-task-row, .new-task-options, .new-task-actions, .new-task-q-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.new-task-row { align-items: end; }
 .new-task .notice { margin: 0; color: var(--destructive-text); }
 .new-task .notice:empty { display: none; }
 /* The project a New task files into: one read-only line, and the control that drops it. */

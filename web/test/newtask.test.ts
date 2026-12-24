@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { draftKey, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { offerTaskRooms, draftKey, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -50,6 +50,17 @@ describe("a kept draft", () => {
     start.click();
     await vi.waitFor(() => expect(again.textContent).toContain("Filed and started"));
     expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+  it("still knows after a reload that its plan was of another request", async () => {
+    const get = broker() as unknown as typeof fetch;
+    const first = newTaskForm(get);
+    type(first, "Fix the link");
+    first.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(first.querySelector('[data-act="start-task"]')).not.toBeNull());
+    type(first, "Fix the other link");
+    const again = newTaskForm(get);
+    restoreTaskPlan(again);
+    await vi.waitFor(() => expect(again.querySelector<HTMLButtonElement>('[data-act="start-task"]')?.disabled).toBe(true));
   });
   it("works when the browser refuses storage, and ignores a draft it cannot read", () => {
     const refuses = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); }, removeItem: () => { throw new Error("no"); } } as unknown as Storage;
@@ -636,5 +647,67 @@ describe("New task into a project", () => {
     const form = newTaskForm(never as unknown as typeof fetch);
     await prefillTaskProject(form, "../etc", never as unknown as typeof fetch);
     expect(never).not.toHaveBeenCalled(); // an id that is none asks nothing
+  });
+});
+
+describe("from the request to its room", () => {
+  const broker = () => vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true, repository: "o/r" })
+    : url.endsWith("/check") ? jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "fix: the link", body: "b" })
+    : url.endsWith("/start") ? jsonResp({ issue: 7, url: "https://github.com/o/r/issues/7", repository: "O/r" }) : jsonResp({ enabled: false, lessons: [] }));
+  const planned = async (busyWith?: (root: HTMLElement) => void) => {
+    const get = broker();
+    const root = newTaskForm(get as unknown as typeof fetch, ["o/r"]);
+    document.body.append(root);
+    const text = root.querySelector("textarea")!;
+    text.value = "Fix the link";
+    root.querySelector<HTMLElement>('[data-act="plan-task"]')!.focus();
+    root.querySelector("form")!.requestSubmit();
+    busyWith?.(root);
+    const start = await vi.waitFor(() => { const b = root.querySelector<HTMLButtonElement>('[data-act="start-task"]'); expect(b).not.toBeNull(); return b!; });
+    await vi.waitFor(() => expect(root.querySelector('[data-act="plan-task"]')!.textContent).toBe("Plan"));
+    const type = (v: string) => { text.value = v; text.dispatchEvent(new Event("input")); };
+    return { root, get, text, start, type };
+  };
+  afterEach(() => { document.body.replaceChildren(); sessionStorage.clear(); });
+
+  it("gives an example, and says that nothing runs before the review", () => {
+    const root = newTaskForm();
+    expect(root.querySelector("textarea")!.placeholder).toMatch(/^Example: /);
+    expect(root.querySelector(".new-task-row + .hint")!.textContent).toBe("You review the issue before anything runs.");
+  });
+  it("puts the focus on the plan when it arrives", async () => {
+    const { root } = await planned();
+    expect(document.activeElement).toBe(root.querySelector(".new-task-plan-title"));
+  });
+  it("leaves the focus with a reader who went back to writing", async () => {
+    const { text } = await planned((root) => root.querySelector("textarea")!.focus());
+    expect(document.activeElement).toBe(text);
+  });
+  it("marks a plan out of date once the request changes, and never starts it", async () => {
+    const { root, get, start, type } = await planned();
+    const stale = root.querySelector<HTMLElement>(".new-task-stale")!;
+    expect([stale.hidden, start.disabled]).toEqual([true, false]);
+    type("Fix another link");
+    expect([stale.hidden, start.disabled, start.getAttribute("aria-describedby")]).toEqual([false, true, stale.id]);
+    start.disabled = false; // even a press that got through
+    start.click();
+    expect(get.mock.calls.some(([u]) => String(u).endsWith("/start"))).toBe(false);
+    type("Fix the link"); // back to what was planned
+    expect([stale.hidden, start.disabled]).toEqual([true, false]);
+    const repo = root.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    repo.value = "o/r";
+    repo.dispatchEvent(new Event("change"));
+    expect(start.disabled).toBe(true);
+  });
+  it("links the list after Start, then the room once the list has it", async () => {
+    const { root, start } = await planned();
+    start.click();
+    const line = await vi.waitFor(() => { const p = root.querySelector(".new-task-room"); expect(p).not.toBeNull(); return p!; });
+    expect(document.activeElement?.textContent).toMatch(/^Filed and started/);
+    expect(line.querySelector("a")!.getAttribute("href")).toBe("/?repo=o%2Fr");
+    offerTaskRooms(root, [{ id: "zzzzzzzz", repository: "o/other", issue: 7 }, { id: "yyyyyyyy", repository: "o/r", issue: 8 }]);
+    expect(line.querySelector("a")!.getAttribute("href")).toBe("/?repo=o%2Fr");
+    offerTaskRooms(root, [{ id: "k2p9rt4v", repository: "o/R", issue: 7 }]);
+    expect([line.textContent!.trim(), line.querySelector("a")!.getAttribute("href")]).toEqual(["Open the room of #7", "/r/k2p9rt4v"]);
   });
 });

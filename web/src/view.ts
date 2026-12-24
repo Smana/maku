@@ -19,7 +19,7 @@ import { loadingSkeleton } from "./states";
 import { mountShell, tabTitle } from "./shell";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
-import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan } from "./newtask";
+import { addTaskRepositories, newTaskForm, offerServedRepositories, offerTaskRooms, prefillTaskProject, restoreTaskPlan } from "./newtask";
 
 export type { RoomRow } from "./rooms-table";
 
@@ -285,6 +285,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   let latestRows: RoomRow[] = [];
   const fill = (rows: RoomRow[]) => {
     latestRows = rows;
+    offerTaskRooms(taskForm, rows);
     showChips(rows);
     closedView.words.textContent = closedN > 0 ? `Closed (${closedN})` : "Closed";
     const needing = rows.filter((r) => (r.needsYou ?? 0) > 0).length;

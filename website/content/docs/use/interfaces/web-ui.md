@@ -77,6 +77,10 @@ that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a ba
 2. A plan of several pull requests shows each slice and what it waits for.
 3. Maintainers (or writers, where the factory allows it) get **Start** or **Start all N**. The
    broker files the issues for your GitHub login and labels them; otherwise the form says whom to ask.
+4. The form then links the task's room as soon as the list has it.
+
+Nothing runs before you press Start. If you change the request after Plan, the plan is marked out of
+date and Start waits for a new one.
 
 **Plan first** makes the scoper propose a plan before any change. **Don't use lessons for this
 task** appears when the repository has lessons. The picker lists every repository the factory
