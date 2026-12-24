@@ -355,11 +355,11 @@ function toolRow(c: Call): HTMLElement {
     body.append(out);
     if (output.replace(/\n$/, "").split("\n").length > capLines || output.length > capChars) {
       out.classList.add("capped");
-      const more = el("button", "t-more", "show all") as HTMLButtonElement;
+      const more = el("button", "t-more", "Show all") as HTMLButtonElement;
       more.type = "button";
       more.onclick = () => {
         const capped = out.classList.toggle("capped");
-        more.textContent = capped ? "show all" : "show less";
+        more.textContent = capped ? "Show all" : "Show less";
       };
       body.append(more);
     }
@@ -858,11 +858,11 @@ export class ChatView {
   private tools(row: HTMLElement, seq: number): HTMLElement {
     const fork = this.fork;
     if (!fork) return row;
-    const b = el("button", "fork-here", "fork here") as HTMLButtonElement;
+    const b = el("button", "fork-here", "Fork here") as HTMLButtonElement;
     b.type = "button";
     b.dataset.act = "fork";
     b.title = "Branch a room of your own from the log up to here";
-    b.setAttribute("aria-label", `fork here, at #${seq}`);
+    b.setAttribute("aria-label", `Fork here, at #${seq}`);
     b.onclick = () => fork(seq);
     const bar = el("div", "row-tools");
     bar.append(b);
@@ -1230,7 +1230,7 @@ export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
         const glyph = el("span", "live-tail-icon");
         glyph.append(icon(quiet ? "circle" : "spinner"));
         const body: Node[] = [glyph, el("span", "live-tail-who", who)];
-        if (runs) body.push(document.createTextNode(" · running "), el("code", "live-tail-call", call!.text));
+        if (runs) body.push(document.createTextNode(" · running "), Object.assign(el("code", "live-tail-call", call!.text), { title: call!.text }));
         else if (!quiet) body.push(document.createTextNode(" · working"));
         body.push(age);
         root.replaceChildren(...body);

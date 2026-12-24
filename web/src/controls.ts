@@ -101,10 +101,10 @@ export function act(conn: Sender, state: RoomState, action: Record<string, unkno
   return conn.send({ type: "act", clientSeq: seq, driverEpoch: state.driverEpoch, action }) ? seq : 0;
 }
 
-// claimText is a run's rendered AgentRun as the owner applies it, before SP3 (ruling P14).
+// claimText is a run's rendered AgentRun as the owner applies it, where no factory starts runs.
 // JSON escapes every newline in a string, so no line of it can be a bare EOF.
 export function claimText(result: unknown): string {
-  return `# Before SP3 the owner creates the run (C3):\nkubectl create -f - <<'EOF'\n${JSON.stringify(result, null, 2)}\nEOF`;
+  return `# Apply this manifest to start the run:\nkubectl create -f - <<'EOF'\n${JSON.stringify(result, null, 2)}\nEOF`;
 }
 
 // approvalCard shows one approval, read-only: the command it would run first (the
@@ -120,7 +120,7 @@ export function approvalCard(a: { class: string; runId?: string; callId: string;
   const when = isNaN(due.getTime()) ? "?" : due.toDateString() === new Date().toDateString() ? clockTime(due) : absoluteTime(a.expiresAt);
   const command = (a.action as { command?: unknown } | null)?.command;
   const json = el("details", { className: "approval-json" });
-  json.append(el("summary", { textContent: "action" }), el("pre", { textContent: JSON.stringify(a.action ?? null, null, 2) }));
+  json.append(el("summary", { textContent: "Action" }), el("pre", { textContent: JSON.stringify(a.action ?? null, null, 2) }));
   li.append(
     el("pre", { className: "approval-command", textContent: typeof command === "string" && command ? command : a.class }),
     el("div", { className: "approval-meta", textContent: `${a.class}${a.runId ? " · run " + a.runId : ""}${withCall ? " · call " + a.callId : ""} · expires ${when}` }),
@@ -153,7 +153,7 @@ export type Confirm = HTMLSpanElement & { disarm(): void };
 export interface ConfirmOptions {
   // ask false runs the act on the first press, unasked (default: every press asks first).
   ask?: () => boolean;
-  // asking is the armed button's text (default "confirm: <label>"): the act it will do.
+  // asking is the armed button's text (default "Confirm: <label>"): the act it will do.
   asking?: string;
   // note says what the act will do, beside the armed button and as its description.
   note?: () => string;
@@ -163,7 +163,7 @@ export interface ConfirmOptions {
 }
 let noteIds = 0;
 
-// confirmButton is the button of an act that must not start by accident: the first click asks ("confirm: label")
+// confirmButton is the button of an act that must not start by accident: the first click asks ("Confirm: label")
 // beside a cancel, the second does it. The ask goes back after 10 s, on cancel, or on
 // disarm (the control was hidden), so a stale confirm never fires on a stray click. ready,
 // when given, is checked before the ask: false keeps the button unarmed. The span is a
@@ -172,7 +172,7 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
   o: ConfirmOptions = {}): Confirm {
   const span = el("span", { className: "confirm" });
   span.setAttribute("aria-live", "polite");
-  const cancel = button("cancel", `${act}-cancel`, () => { reset(); main.focus(); });
+  const cancel = button("Cancel", `${act}-cancel`, () => { reset(); main.focus(); });
   const note = el("span", { className: "confirm-note", id: `confirm-note-${++noteIds}` });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const reset = () => {
@@ -189,7 +189,7 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
     if (timer === undefined) {
       if (!ready()) return;
       if (o.ask && !o.ask()) { onConfirm(); return; }
-      main.textContent = o.asking ?? `confirm: ${label}`;
+      main.textContent = o.asking ?? `Confirm: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
       main.after(cancel);
       if (o.note) {
         note.textContent = o.note();
@@ -245,7 +245,7 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
     "Discard PR, branch and issue (closes pull request, deletes agent branch and closes issue as not planned)");
   const discardLabel = el("label", { className: "stop-discard" });
   discardLabel.append(discard, " Discard PR, branch and issue");
-  const cancel = button("cancel", "stop_task-cancel", () => { reset(); main.focus(); });
+  const cancel = button("Cancel", "stop_task-cancel", () => { reset(); main.focus(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let taskLive = false;
   const reset = () => {
@@ -260,7 +260,7 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
   };
   const main = button("Stop", "stop_task", () => {
     if (timer === undefined) {
-      main.textContent = "confirm: Stop";
+      main.textContent = "Confirm: stop";
       main.after(discardLabel, cancel);
       timer = setTimeout(reset, confirmFor);
       return;
@@ -330,7 +330,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   const prLabel = labelled("Pull request URL", prUrl);
   const egress = named(el("input", { name: "egress", spellcheck: false, autocomplete: "off" }), "Egress allow-lists (comma-separated)");
   const advanced = el("details", { className: "advanced" });
-  advanced.append(el("summary", { textContent: "advanced" }), labelled("Egress allow-lists (comma-separated)", egress));
+  advanced.append(el("summary", { textContent: "Advanced" }), labelled("Egress allow-lists (comma-separated)", egress));
   const showPr = () => { prUrl.hidden = prLabel.hidden = role.value !== "reviewer"; };
   role.onchange = showPr;
   showPr();
@@ -359,18 +359,18 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     const to = giveTo.value.trim();
     if (to && send({ kind: "driver_give", to })) giveTo.value = "";
   });
-  const interrupt = confirmButton("interrupt", "interrupt", () => send({ kind: "interrupt" }), undefined, { tone: "destructive" });
+  const interrupt = confirmButton("Interrupt", "interrupt", () => send({ kind: "interrupt" }), undefined, { tone: "destructive" });
   // A system holder (the factory) yields at once (internal/humanapi/acts.go driver_request), and its
   // task's next run waits while a human drives: that press asks first. A human holder is only asked.
   const request = confirmButton("Request driver token", "driver_request", () => send({ kind: "driver_request" }), undefined, {
     ask: () => state.driver.startsWith("system:"),
-    asking: "confirm: take the token now",
+    asking: "Confirm: take the token now",
     note: () => takeoverNote(state.driver, state.running()),
   });
   const takeReason = named(el("input", { name: "takeReason", maxLength: 256 }), "Why take it (the driver token)");
   const takeLabel = labelled("Why take it", takeReason);
   // The reason is checked before the ask: a confirm with nothing to send is no confirm.
-  const take = confirmButton("take", "driver_take", () => {
+  const take = confirmButton("Take", "driver_take", () => {
     const reason = takeReason.value.trim();
     if (reason && send({ kind: "driver_take", reason })) takeReason.value = "";
   }, () => {
@@ -431,7 +431,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
         li.append(editBtn);
       }
       if (remove) li.append(button("Remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })));
-      if (promote) li.append(confirmButton("steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
+      if (promote) li.append(confirmButton("Steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
       return li;
     } };
   }));
@@ -461,7 +461,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   inviteForm.append(labelled("Invite @github-login", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite), inviteHint);
   inviteForm.onsubmit = (e) => { e.preventDefault(); invite(); };
   // Closing seals the room for good: it asks first.
-  const closer = confirmButton("close room", "close", () => send({ kind: "close" }), undefined, { tone: "destructive" });
+  const closer = confirmButton("Close room", "close", () => send({ kind: "close" }), undefined, { tone: "destructive" });
   room.append(memberList, inviteForm, closer);
   room.addEventListener("toggle", () => { if (!room.open) closer.disarm(); }); // folded away is hidden too
 

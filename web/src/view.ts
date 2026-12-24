@@ -260,7 +260,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const showClosed = document.createElement("button");
   showClosed.type = "button";
   showClosed.dataset.act = "show-closed";
-  showClosed.textContent = "show closed";
+  showClosed.textContent = "Show closed";
   showClosed.onclick = () => closed.input.click();
   hint.append(hintText, " — ", showClosed);
   const ended = (n: number) => `${plural(n, "room")} ended in the last ${closedDays} days`;

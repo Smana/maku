@@ -286,7 +286,7 @@ describe("ChatView noise rules (U7)", () => {
     const buttons = [...el.querySelectorAll("button.fork-here")];
     expect(buttons.length).toBe(1);
     expect(buttons[0].closest("summary")).toBeNull();
-    expect(buttons[0].getAttribute("aria-label")).toBe("fork here, at #1");
+    expect(buttons[0].getAttribute("aria-label")).toBe("Fork here, at #1");
     (buttons[0] as HTMLButtonElement).click();
     expect(forks).toEqual([1]);
   });
@@ -607,12 +607,12 @@ describe("ChatView call lines (P3)", () => {
     expect(out.classList.contains("capped")).toBe(true);
     more.click();
     expect(out.classList.contains("capped")).toBe(false);
-    expect(more.textContent).toBe("show less");
+    expect(more.textContent).toBe("Show less");
   });
   it("caps a long output with few newlines", () => {
     const { el } = view([call({ command: "x" }), done("ok", "x".repeat(3000))]);
     expect(el.querySelector(".t-out")!.classList.contains("capped")).toBe(true);
-    expect(el.querySelector(".t-more")?.textContent).toBe("show all");
+    expect(el.querySelector(".t-more")?.textContent).toBe("Show all");
   });
   it("ignores a single trailing newline when counting lines", () => {
     const { el } = view([call({ command: "x" }), done("ok", Array.from({ length: 20 }, (_, i) => i).join("\n") + "\n")]);

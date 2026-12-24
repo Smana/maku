@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -136,6 +136,28 @@ describe("hit areas", () => {
     expect(decl(phone, ".tool summary")).toMatch(/min-height:\s*var\(--hit\)/);
     expect(decl(phone, "details:is(.fold, .tool-result, .raw-events, .step-calls) > summary")).toMatch(/padding-block:\s*max\(4px/);
     expect(decl(outside, ".tool summary")).not.toMatch(/min-height/);
+  });
+});
+
+describe("fields and corners", () => {
+  it("takes every corner from the radius tokens; a hairline's 2 and 3 px ends stay", () => {
+    const literal = [...css.matchAll(/border-radius:\s*(\d+)px\s*;/g)].map((m) => Number(m[1])).filter((n) => n > 3);
+    expect(literal).toEqual([]);
+  });
+  it("puts 8 px between a field's label and its control", () => {
+    expect(decl(outside, "label.field")).toMatch(/gap:\s*8px/);
+  });
+  it("draws a fieldset as a hairline box, never the browser's groove", () => {
+    expect(decl(outside, "fieldset")).toMatch(/border:\s*1px solid var\(--border\)/);
+  });
+});
+
+describe("words on buttons", () => {
+  it("start with a capital", () => {
+    const src = readdirSync(join(__dirname, "../src")).filter((f) => f.endsWith(".ts"));
+    const lower = src.flatMap((f) => [...readFileSync(join(__dirname, "../src", f), "utf8")
+      .matchAll(/(?:\b(?:button|confirmButton)\(|el\("(?:button|summary)", \{[^}]*textContent: )"([a-z][^"]*)"/g)].map((m) => `${f}: ${m[1]}`));
+    expect(lower).toEqual([]);
   });
 });
 

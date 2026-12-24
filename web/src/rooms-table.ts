@@ -232,7 +232,7 @@ export function authorChip(author?: string): HTMLSpanElement | undefined {
   if (!login) return undefined;
   const chip = document.createElement("span");
   chip.className = "chip chip-author";
-  chip.textContent = `by @${login}`;
+  chip.textContent = chip.title = `by @${login}`;
   return chip;
 }
 

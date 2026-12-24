@@ -8,7 +8,7 @@
 import { nav } from "./api";
 import { answers, busy } from "./busy";
 import type { Frame } from "./conn";
-import { act, claimText, el, named, rejection, runRoles, select, type Sender } from "./controls";
+import { act, claimText, el, labelled, rejection, runRoles, select, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
 import { notSentText, stallAfter, unansweredText } from "./needs";
 import { roomId } from "./view";
@@ -19,15 +19,16 @@ export function mountFork(root: HTMLElement, conn: Sender, state: RoomState) {
   let at = 0;
   let sent = 0; // the clientSeq of the fork awaiting its ack
   const title = el("span", { className: "fork-at" });
-  const note = named(el("input", { name: "note", maxLength: 1024, placeholder: "why fork (optional)" }), "why fork");
-  const role = select("forkRole", "role of the fork's first run", [["", "no run"], ...runRoles.map((r): [string, string] => [r, r])]);
-  const prUrl = named(el("input", { name: "forkPrUrl", type: "url", placeholder: "PR URL (reviewer only)" }), "pull request URL, reviewer only");
-  const egress = named(el("input", { name: "forkEgress", placeholder: "egress allow-lists: pypi, npm" }), "egress allow-lists");
-  const cancel = el("button", { type: "button", textContent: "cancel" });
+  const note = el("input", { name: "note", maxLength: 1024 });
+  const role = select("forkRole", "First run", [["", "no run"], ...runRoles.map((r): [string, string] => [r, r])]);
+  const prUrl = el("input", { name: "forkPrUrl", type: "url" });
+  const egress = el("input", { name: "forkEgress", placeholder: "pypi, npm" });
+  const cancel = el("button", { type: "button", textContent: "Cancel" });
   cancel.onclick = () => { root.hidden = true; };
   const form = el("form");
-  const submit = el("button", { type: "submit", textContent: "fork" });
-  form.append(title, note, role, prUrl, egress, submit, cancel);
+  const submit = el("button", { type: "submit", textContent: "Fork" });
+  form.append(title, labelled("Why (optional)", note), labelled("First run", role), labelled("Pull request (for a reviewer)", prUrl),
+    labelled("Allowed downloads (optional)", egress), submit, cancel);
   const out = el("div", { className: "fork-result" });
   out.setAttribute("role", "status");
   const acks = answers(stallAfter);

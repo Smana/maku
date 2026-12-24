@@ -273,7 +273,7 @@ describe("mountControls", () => {
     expect(c.btn("driver_request")).not.toBeNull(); // asking first is still open to an owner
     c.btn("driver_take")!.click(); // no reason given: it asks for one before it arms
     expect(c.notices.at(-1)).toBe("Say why you take the driver token.");
-    expect(c.btn("driver_take")!.textContent).toBe("take");
+    expect(c.btn("driver_take")!.textContent).toBe("Take");
     expect(c.sent).toHaveLength(0);
     c.field<HTMLInputElement>("takeReason").value = "the driver is away";
     c.btn("driver_take")!.click();
@@ -314,7 +314,7 @@ describe("mountControls", () => {
       c.controls.onAck({ type: "ack", clientSeq: 1, seq: 12, result: claim });
       expect(box.hidden).toBe(false);
       const pre = c.root.querySelector(".manifest pre")!;
-      expect(pre.textContent).toMatch(/^# Before SP3 the owner creates the run \(C3\):\nkubectl create -f - <<'EOF'\n\{/);
+      expect(pre.textContent).toMatch(/^# Apply this manifest to start the run:\nkubectl create -f - <<'EOF'\n\{/);
       expect(pre.textContent).toMatch(/\n\}\nEOF$/);
       // A line that is exactly EOF would end the heredoc early: JSON escapes the newline.
       expect(pre.textContent!.split("\n").filter((l) => l === "EOF")).toHaveLength(1);
@@ -371,9 +371,9 @@ describe("the control groups", () => {
     const { root, sent } = mountOwner();
     const close = root.querySelector('button[data-act="close"]') as HTMLButtonElement;
     close.click();
-    expect(root.querySelector('button[data-act="close"]')?.textContent).toBe("confirm: close room");
+    expect(root.querySelector('button[data-act="close"]')?.textContent).toBe("Confirm: close room");
     (root.querySelector('button[data-act="close-cancel"]') as HTMLButtonElement).click();
-    expect(root.querySelector('button[data-act="close"]')?.textContent).toBe("close room");
+    expect(root.querySelector('button[data-act="close"]')?.textContent).toBe("Close room");
     expect(sent).toEqual([]);
     close.click(); (root.querySelector('button[data-act="close"]') as HTMLButtonElement).click();
     expect(sent.at(-1)).toMatchObject({ action: { kind: "close" } });
@@ -394,14 +394,14 @@ describe("the control groups", () => {
   it("puts the confirm back after 10 s, and the cancel returns the focus to the button", () => {
     vi.useFakeTimers();
     let done = 0;
-    const span = confirmButton("interrupt", "interrupt", () => done++);
+    const span = confirmButton("Interrupt", "interrupt", () => done++);
     document.body.append(span);
     const b = span.querySelector<HTMLButtonElement>('button[data-act="interrupt"]')!;
     b.click();
-    expect(span.textContent).toBe("confirm: interruptcancel");
+    expect(span.textContent).toBe("Confirm: interruptCancel");
     expect(span.getAttribute("aria-live")).toBe("polite"); // the confirm is announced
     vi.advanceTimersByTime(10_000);
-    expect(b.textContent).toBe("interrupt");
+    expect(b.textContent).toBe("Interrupt");
     expect(span.querySelector('[data-act="interrupt-cancel"]')).toBeNull();
     b.click();
     span.querySelector<HTMLButtonElement>('[data-act="interrupt-cancel"]')!.focus();
@@ -411,14 +411,14 @@ describe("the control groups", () => {
     b.click(); b.click();
     expect(done).toBe(1);
     vi.advanceTimersByTime(10_000); // the timer of a confirmed click is gone: nothing resets twice
-    expect(b.textContent).toBe("interrupt");
+    expect(b.textContent).toBe("Interrupt");
     span.remove();
   });
 
   // A focused cancel that the timeout removes hands the focus to its button, not the page.
   it("keeps the focus on the confirm when the cancel goes at the timeout", () => {
     vi.useFakeTimers();
-    const span = confirmButton("interrupt", "interrupt", () => {});
+    const span = confirmButton("Interrupt", "interrupt", () => {});
     document.body.append(span);
     try {
       const b = span.querySelector<HTMLButtonElement>('button[data-act="interrupt"]')!;
@@ -437,13 +437,13 @@ describe("the control groups", () => {
     owner.controls.refresh();
     const arm = (act: string) => owner.root.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`)!;
     for (const act of ["interrupt", "promote_queued", "close"]) arm(act).click();
-    expect(arm("interrupt").textContent).toBe("confirm: interrupt");
+    expect(arm("interrupt").textContent).toBe("Confirm: interrupt");
     // The token moves away: interrupt hides, take shows; a watcher role hides the queue.
     owner.state.apply({ ...queued(3, "human:a", ""), type: "driver", payload: { from: "human:a", to: "human:z", epoch: 9, reason: "given" } });
     owner.controls.refresh();
     owner.state.apply({ ...queued(4, "human:z", ""), type: "driver", payload: { from: "human:z", to: "human:a", epoch: 10, reason: "given" } });
     owner.controls.refresh();
-    expect(arm("interrupt").textContent).toBe("interrupt");
+    expect(arm("interrupt").textContent).toBe("Interrupt");
     expect(owner.root.querySelector('[data-act="interrupt-cancel"]')).toBeNull();
     // Room's toggle closed hides close.
     const room = owner.root.querySelector<HTMLDetailsElement>("details.group-room")!;
@@ -451,14 +451,14 @@ describe("the control groups", () => {
     arm("close").click();
     room.open = false;
     room.dispatchEvent(new Event("toggle"));
-    expect(arm("close").textContent).toBe("close room");
+    expect(arm("close").textContent).toBe("Close room");
     // A seal hides the driver group: take disarms with it.
     const t = setup(you("human:o", "owner"));
     t.field<HTMLInputElement>("takeReason").value = "away";
     t.root.querySelector<HTMLButtonElement>('button[data-act="driver_take"]')!.click();
     t.state.apply({ ...queued(5, "system:room-broker", ""), type: "state_changed", payload: { kind: "room_phase", phase: "Closed" } });
     t.controls.refresh();
-    expect(t.root.querySelector('button[data-act="driver_take"]')!.textContent).toBe("take");
+    expect(t.root.querySelector('button[data-act="driver_take"]')!.textContent).toBe("Take");
     // The queue hides for a watcher: its steer now disarms.
     const w = { ...you("human:a", "owner") };
     const q = setup(w);
@@ -469,7 +469,7 @@ describe("the control groups", () => {
     q.controls.refresh();
     w.role = "owner";
     q.controls.refresh();
-    expect(q.root.querySelector('button[data-act="promote_queued"]')!.textContent).toBe("steer now");
+    expect(q.root.querySelector('button[data-act="promote_queued"]')!.textContent).toBe("Steer now");
   });
 
   // WCAG 2.5.3: a field's accessible name holds the label a sighted human reads.
@@ -519,7 +519,7 @@ describe("the control groups", () => {
     expect((root.querySelector('input[name="prUrl"]') as HTMLInputElement).hidden).toBe(true);
     role.value = "reviewer"; role.dispatchEvent(new Event("change"));
     expect((root.querySelector('input[name="prUrl"]') as HTMLInputElement).hidden).toBe(false);
-    expect(root.querySelector('input[name="egress"]')?.closest("details")?.querySelector("summary")?.textContent).toBe("advanced");
+    expect(root.querySelector('input[name="egress"]')?.closest("details")?.querySelector("summary")?.textContent).toBe("Advanced");
   });
 
   it("labels its fields with visible text, not placeholders", () => {
@@ -584,7 +584,7 @@ describe("the control groups", () => {
     // First click arms confirm and reveals the discard checkbox inside the confirm.
     stopBtn()!.click();
     expect(sent).toHaveLength(0);
-    expect(stopBtn()!.textContent).toBe("confirm: Stop");
+    expect(stopBtn()!.textContent).toBe("Confirm: stop");
     const discard = host.querySelector<HTMLInputElement>('input[name="stopDiscard"]')!;
     expect(discard).not.toBeNull();
     expect(discard.checked).toBe(false);

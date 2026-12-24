@@ -498,7 +498,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     status.setAttribute("role", "status");
     const details = el("details", { className: "approval-details" });
     // What each answer does folds too: the card leads with what, why, by when and who may.
-    details.append(el("summary", { textContent: "details" }), outcomes, ...Array.from(li.children));
+    details.append(el("summary", { textContent: "Details" }), outcomes, ...Array.from(li.children));
     li.replaceChildren(intent, why, deadline, status, details);
     // A same-page link to the call's row, shown while the chat holds that row; refresh
     // names it by the row's seq, which also tells two cards' links apart.

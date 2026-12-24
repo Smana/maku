@@ -8,7 +8,6 @@ import { plural } from "./format";
 import { explain, post, read } from "./settings-api";
 import { fileActions, toYAML } from "./policy-editor";
 import { backtestView, type Backtest } from "./backtest";
-import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { FIELD_HELP, READ_ONLY, readOnlyWords } from "./policy-help";
 import { checkedByLine, meaningNode, sentenceNode, type Sentence } from "./sentence";

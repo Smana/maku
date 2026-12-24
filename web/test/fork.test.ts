@@ -58,7 +58,7 @@ describe("mountFork", () => {
     expect(f.sent).toHaveLength(1);
     expect([b.textContent, b.getAttribute("aria-busy"), b.disabled]).toEqual(["Forking…", "true", true]);
     f.fork.onAck({ type: "ack", clientSeq: f.sent[0].clientSeq, rejected: "rate_limited" });
-    await vi.waitFor(() => expect(b.textContent).toBe("fork"));
+    await vi.waitFor(() => expect(b.textContent).toBe("Fork"));
     expect(f.root.querySelector(".fork-result")!.textContent).toBe(rejection("rate_limited", "fork"));
   });
   it("shows a run's claim and links the fork instead of leaving the page", () => {

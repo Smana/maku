@@ -276,7 +276,7 @@ describe("the room table", () => {
       const root = app();
       await listRooms(root, get as unknown as typeof fetch);
       expect(hint(root).hidden).toBe(false);
-      expect(hint(root).textContent).toBe("3 rooms ended in the last 30 days — show closed");
+      expect(hint(root).textContent).toBe("3 rooms ended in the last 30 days — Show closed");
       (root.querySelector('button[data-act="show-closed"]') as HTMLButtonElement).click();
       await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
       expect((root.querySelector('input[name="closed"]') as HTMLInputElement).checked).toBe(true);
@@ -286,7 +286,7 @@ describe("the room table", () => {
     it("says one room in the singular", async () => {
       const root = app();
       await listRooms(root, answer(rows, [], "1") as unknown as typeof fetch);
-      expect(hint(root).textContent).toBe("1 room ended in the last 30 days — show closed");
+      expect(hint(root).textContent).toBe("1 room ended in the last 30 days — Show closed");
     });
     it("is hidden when none ended, or the broker sent no count", async () => {
       for (const count of ["0", undefined]) {

@@ -306,10 +306,9 @@ composer, the YAML editor) 8 px (`--radius-row`), a control 6 px (`--radius-cont
 summary is `calc(var(--radius-md) - 1px)`). `--radius-card` (12 px) survives on bubbles and
 the brief, their tail corner `--radius-control`; new work uses `--radius-md`. Inline code, a copy
 button and a coordination lane take `--radius-control`. The radii off the scale that stay are a
-focus ring's (2 px, 4 px), a sub-control track's (the budget meter's 3 px, the approval bar's end,
+focus ring's (2 px), a sub-control track's (the budget meter's 3 px, the approval bar's end,
 the section nav's 2 px underline) and a sparkline day's 3 px: each draws a mark smaller than a
-control. Literal 6 px and 999px radii remain in older rules; they
-equal `--radius-control` and `--radius-pill`.
+control. Every other corner is a token; `polish.test.ts` refuses a literal.
 
 Borders are 1 px, with the side stripes listed under Don't as the only exceptions.
 
@@ -353,6 +352,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
 
 ### Inputs / Fields
+- **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an
+  example, never the label. A group of fields is a hairline box, never the browser's groove.
+- **Buttons and folds** use sentence case: "Close room", "Show all".
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.
 - **A draft is never lost:** the New task form keeps its text, repository, project and plan in

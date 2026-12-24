@@ -462,7 +462,7 @@ describe("the title strip", () => {
     expect(line.querySelector(".next-why")?.textContent).toBe("Why: waiting on plan approval");
     const fold = line.querySelector<HTMLDetailsElement>("details.next-commands")!;
     expect(fold.open).toBe(false);
-    expect(fold.querySelector("summary")?.textContent).toBe("or comment on the issue");
+    expect(fold.querySelector("summary")?.textContent).toBe("Or comment on the issue");
     expect([...fold.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["/factory plan approve", "/factory plan revise <comment>", "/factory plan split"]);
     // Without the card's controls (a watcher, the act off), the commands are the way forward.
     strip.update(input({ summary: st({}), cardActs: [] }));

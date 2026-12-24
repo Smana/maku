@@ -209,6 +209,8 @@ time, .t-time, .step-dur, .replay-progress, .t-prompt {
 }
 /* A duration (duration.ts's timeEl) is one word to the reader: "37 d ago" never breaks inside. */
 .dur { white-space: nowrap; }
+/* No fieldset wears the browser's groove: a group is a hairline box, or draws its own. */
+fieldset { margin: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); }
 p, li, figcaption { text-wrap: pretty; }
 button, a, select, input, summary { touch-action: manipulation; }
 /* Folds (DESIGN.md): every <details> on every page opens from one marker, a chevron drawn in the
@@ -285,7 +287,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-ra
 .dark .brand-mark-dark { display: block; }
 .dark .brand-mark-light { display: none; }
 .brand-wordmark { font: 700 var(--text-heading)/var(--leading-heading) var(--font-display); letter-spacing: -0.03em; }
-.brand:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+.brand:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-control); }
 /* The dock: the composer on the left (the text over its row: deliver to, the notice, send),
    the act notice, the theme button and the connection on the right; one column on a phone. */
 /* Sticky, not fixed: it sits in the flow at the page's end, so once scrolled there it
@@ -351,7 +353,7 @@ button.send .icon { stroke-width: 2.5; }
 .composer-row:not(:has(> :not([hidden], :empty))) { display: none; }
 /* Where a message goes (P5): a segmented radio group. The radios stay real inputs, for
    the keyboard and assistive tech; the checked one's label is the raised segment. */
-fieldset.delivery, fieldset.view-toggle { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 8px; background: var(--muted); min-width: 0; }
+fieldset.delivery, fieldset.view-toggle { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: var(--radius-row); background: var(--muted); min-width: 0; }
 fieldset.delivery > legend, fieldset.view-toggle > legend, .view-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .seg { position: relative; display: flex; }
 /* The radio is the target: 6 px taller than its pill on each side (8 px on a phone), inside
@@ -359,7 +361,7 @@ fieldset.delivery > legend, fieldset.view-toggle > legend, .view-live { position
 .seg input { position: absolute; inset: -6px 0; margin: 0; opacity: 0; cursor: pointer; }
 .seg span {
   /* A clear 1 px border inside the 4 px by 12 px padding: the disabled segment dashes it. */
-  padding: 3px 11px; border: 1px solid transparent; border-radius: 6px; font-size: var(--text-small); color: var(--muted-foreground);
+  padding: 3px 11px; border: 1px solid transparent; border-radius: var(--radius-control); font-size: var(--text-small); color: var(--muted-foreground);
   transition-property: background-color, color, box-shadow; transition-duration: 150ms; transition-timing-function: ease-out;
 }
 .seg input:not(:checked, :disabled):hover + span { color: var(--foreground); }
@@ -453,7 +455,7 @@ button.send[aria-busy="true"] .icon { display: none; }
 .demo-tab-meta { font-family: var(--font-mono); font-size: var(--text-small); opacity: 0.85; }
 .replay-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--text-small); }
 .replay-bar button, .replay-bar select { min-height: 40px; }
-.replay-bar select { font: inherit; background: var(--card); color: var(--card-foreground); border: 1px solid var(--input); border-radius: 6px; padding: 0 8px; }
+.replay-bar select { font: inherit; background: var(--card); color: var(--card-foreground); border: 1px solid var(--input); border-radius: var(--radius-control); padding: 0 8px; }
 .replay-progress { color: var(--muted-foreground); }
 main { padding: 8px 16px 16px; max-width: 100%; }
 
@@ -656,7 +658,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .strip-band[data-run="off"] .now-text { font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
 .page-header .needs-pill {
   min-height: 32px; background: var(--warning); color: var(--warning-solid-foreground);
-  border: 0; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
+  border: 0; border-radius: var(--radius-pill); padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
 }
 .theme-toggle { font-size: var(--text-small); }
 /* On a phone the strip stays short, so the conversation starts on the first screen: the title
@@ -771,7 +773,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .t-body { border-top: 1px solid var(--border); padding: 6px 10px; }
 .t-sec { color: var(--placeholder); margin: 6px 0 2px; }
 .t-meta { color: var(--placeholder); font-size: var(--text-small); margin-top: 6px; overflow-wrap: anywhere; }
-.t-body pre, .other pre { background: var(--muted); border-radius: 6px; padding: 6px 8px; }
+.t-body pre, .other pre { background: var(--muted); border-radius: var(--radius-control); padding: 6px 8px; }
 .t-command { margin: 2px 0 6px; }
 .t-out { max-height: none; }
 .t-out.capped { max-height: 16em; }
@@ -780,7 +782,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* Chips and badges: a tinted pill, the status token for its text. */
 .chip, .pol {
-  font-size: var(--text-small); line-height: var(--leading-small); padding: 0 8px; border-radius: 999px; white-space: nowrap;
+  font-size: var(--text-small); line-height: var(--leading-small); padding: 0 8px; border-radius: var(--radius-pill); white-space: nowrap;
   border: 1px solid var(--border); color: var(--muted-foreground);
 }
 .chip-delivery {
@@ -931,7 +933,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .md h1 { font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; margin: .9em 0 .3em; }
 .md :is(h2, h3, h4, h5, h6) { font-size: var(--text-body); line-height: 1.4; font-weight: 700; margin: .9em 0 .3em; }
 .md :not(pre) > code { font-size: var(--text-small); padding: .1em .35em; border-radius: var(--radius-control); background: color-mix(in srgb, var(--foreground) 7%, transparent); }
-.md pre { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.md pre { padding: 8px 10px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 .status-error, .status-rejected { color: var(--destructive); }
 /* An audit note, not an alarm: the warning foreground reads on both schemes. */
 .redacted { color: var(--warning-foreground); font-size: var(--text-small); }
@@ -950,9 +952,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .controls .group-room > summary { cursor: pointer; margin: 0; }
 .controls .group-room[open] > summary { margin-bottom: 6px; }
 .controls .group-room > * + * { margin-top: 6px; }
-.controls label.field { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; flex: 1 1 12em; min-width: 0; }
+.controls label.field { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 12em; min-width: 0; }
 .controls label.field > span { color: var(--muted-foreground); font-size: var(--text-small); }
-.composer-row label.field { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+.composer-row label.field { display: inline-flex; gap: 8px; align-items: center; min-width: 0; }
 .composer-row label.field > span { color: var(--muted-foreground); font-size: var(--text-small); }
 .composer-row select { max-width: 100%; }
 .controls .advanced { flex: 1 1 100%; }
@@ -961,6 +963,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .members { margin: 0; padding-left: 18px; } .members li { overflow-wrap: anywhere; }
 .stop { margin: 0; }
 .task-cancel .hint { margin: 4px 0 0; color: var(--muted-foreground); font-size: var(--text-small); }
+/* A field: its label, then 8 px, then its control. A form that lays its own out in a row keeps the gap. */
+label.field { display: grid; gap: 8px; }
 .confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* What an armed confirm will do, after the button and its cancel; it wraps under them when the row is narrow. */
 .confirm-note { flex-basis: 100%; max-width: 72ch; font-size: var(--text-small); color: var(--muted-foreground); text-wrap: pretty; }
@@ -973,7 +977,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .confirm-box-cost { color: var(--muted-foreground); font-size: var(--text-small); }
 .confirm-box-error:empty { display: none; }
 .confirm-box-fields { display: grid; gap: 12px; width: 100%; }
-.confirm-box-fields .field { display: grid; gap: 8px; }
 .confirm-box-fields textarea { width: 100%; box-sizing: border-box; }
 .confirm-box-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -983,10 +986,11 @@ button.destructive { color: var(--destructive-text); border-color: color-mix(in 
 input, select, textarea {
   font: inherit;
   background: var(--card); color: var(--card-foreground);
-  border: 1px solid var(--input); border-radius: 6px; padding: 2px 6px;
+  border: 1px solid var(--input); border-radius: var(--radius-control); padding: 2px 6px;
 }
 input::placeholder, textarea::placeholder { color: var(--placeholder); }
-.queue { margin: 0; padding-left: 18px; } .queue li span { overflow-wrap: anywhere; margin-right: 6px; }
+.queue { margin: 0; padding-left: 18px; } .queue li { margin-block: 8px; } .queue li :is(button, .confirm) { margin-right: 8px; }
+ .queue li span { overflow-wrap: anywhere; margin-right: 6px; }
 /* The needs-you panel, under the strip: approval cards lead with their command, the JSON
    behind a toggle; approve is the primary button, deny the destructive outline. */
 .needs { padding: 8px 16px; display: grid; gap: 6px; max-width: 100%; }
@@ -1004,7 +1008,7 @@ input::placeholder, textarea::placeholder { color: var(--placeholder); }
 .approval-command { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-meta { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .approval-json > summary { cursor: pointer; color: var(--muted-foreground); font-size: var(--text-small); }
-.approval-json pre { margin: 4px 0 0; background: var(--muted); padding: 6px; overflow-x: auto; max-height: 16em; border-radius: 6px; }
+.approval-json pre { margin: 4px 0 0; background: var(--muted); padding: 6px; overflow-x: auto; max-height: 16em; border-radius: var(--radius-control); }
 .approval-decide { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .approval-decide input { flex: 1 1 12em; min-width: 0; }
 /* A need decided elsewhere or by another control (needs.ts's needCard): the approval card's surface
@@ -1053,7 +1057,7 @@ button.primary { background: var(--primary); color: var(--primary-foreground); b
 /* Deny is a ghost: the destructive word, no outline; hover tints it. */
 button.deny { color: var(--destructive-text); border-color: transparent; background: transparent; }
 button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, transparent); box-shadow: none; }
-.manifest pre { background: var(--muted); padding: 8px; border-radius: 6px; }
+.manifest pre { background: var(--muted); padding: 8px; border-radius: var(--radius-control); }
 .new-room { padding: 8px 16px; } .new-room .notice { color: var(--destructive); }
 .fork-here { font-size: var(--text-small); padding: 0 6px; }
 /* U7: fork here sits in a toolbar beside a message or a handoff, shown on hover and focus. */
@@ -1071,9 +1075,10 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
   .row-tools .fork-here::after { inset: -12px -8px; }
 }
 .fork { padding: 8px 16px; border-top: 1px solid var(--border); background: var(--background); }
-.fork form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.fork input { flex: 1 1 12em; min-width: 0; }
-.fork pre { background: var(--muted); padding: 8px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fork form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.fork label.field { flex: 1 1 12em; min-width: 0; }
+.fork .fork-at { flex-basis: 100%; }
+.fork pre { background: var(--muted); padding: 8px; border-radius: var(--radius-control); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cli-setup { margin-top: 16px; padding: 0 16px 16px; }
 .cli-setup > summary { cursor: pointer; font-size: var(--text-small); color: var(--muted-foreground); width: fit-content; }
 .cli-setup[open] > summary { margin-bottom: 8px; }
@@ -1087,7 +1092,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .cli-step { counter-increment: cli-step; display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; row-gap: 6px; }
 .cli-step > * { grid-column: 2; min-width: 0; }
 .cli-step::before {
-  content: counter(cli-step); grid-column: 1; grid-row: 1; width: 24px; height: 24px; border-radius: 999px;
+  content: counter(cli-step); grid-column: 1; grid-row: 1; width: 24px; height: 24px; border-radius: var(--radius-pill);
   display: grid; place-items: center; font-size: var(--text-small); font-weight: 700; font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--primary) 12%, var(--card)); color: var(--primary);
 }
@@ -1096,7 +1101,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .cli-note code { color: var(--card-foreground); }
 .cli-code { background: var(--muted); border-radius: var(--radius-row); padding: 4px; }
 .cli-code pre { margin: 0; padding: 8px 8px 8px 10px; white-space: pre-wrap; overflow-wrap: break-word; max-height: none; overflow: visible; color: var(--foreground); }
-.cli-copy { float: right; min-height: var(--hit); min-width: 84px; margin: 0 0 4px 8px; padding: 0 12px; font-size: var(--text-small); border-radius: 6px; }
+.cli-copy { float: right; min-height: var(--hit); min-width: 84px; margin: 0 0 4px 8px; padding: 0 12px; font-size: var(--text-small); border-radius: var(--radius-control); }
 .sr-only, .cli-live, .run-status-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 640px) {
   .cli-card { padding: 12px; }
@@ -1104,7 +1109,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
   .cli-step::before { display: none; }
   .cli-step-title::before { content: counter(cli-step) ". "; color: var(--primary); }
   .cli-step > * { grid-column: 1; }
-  .cli-code { border-radius: 8px; padding: 2px; }
+  .cli-code { border-radius: var(--radius-row); padding: 2px; }
   .cli-copy { margin: 0 0 2px 6px; }
 }
 .new-room .hint { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--text-small); }
@@ -1175,7 +1180,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .list-tools .notice:empty { display: none; }
 /* The project filter (view.ts): a chip whose button removes it. */
 .list-tools .chip-filter { display: inline-flex; align-items: center; gap: 4px; padding-right: 0; color: var(--foreground); }
-.list-tools .chip-filter button { min-width: var(--hit); padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+.list-tools .chip-filter button { min-width: var(--hit); padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
 .list-tools .chip-filter button:hover { box-shadow: none; color: var(--link); }
 .list-tools .chip-filter button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* The closed hint (view.ts): the rooms that ended are on the closed view, one click away. */
@@ -1218,7 +1223,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms tbody tr:last-child td { border-bottom: 0; }
 .rooms th { color: var(--muted-foreground); white-space: nowrap; }
 .rooms th:first-child, .rooms .room-row td:first-child { width: 1%; white-space: nowrap; }
-.rooms .needs-pill { background: var(--warning); color: var(--warning-solid-foreground); border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small); }
+.rooms .needs-pill { background: var(--warning); color: var(--warning-solid-foreground); border-radius: var(--radius-pill); padding: 2px 10px; font-weight: 700; font-size: var(--text-small); }
 /* A row opens its room: the task link's ::after covers the row (the stretched-link pattern),
    so there is one link per row and no click handler; any other link or button sits above it. */
 .rooms tr.room-row { position: relative; }
@@ -1313,7 +1318,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project { padding-bottom: var(--space-8); }
 .project-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 0; padding: 0 16px; font-variant-numeric: tabular-nums; }
 .project-summary .project-progress { font-weight: 700; }
-.project-summary .needs-pill { background: var(--warning); color: var(--warning-solid-foreground); border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small); }
+.project-summary .needs-pill { background: var(--warning); color: var(--warning-solid-foreground); border-radius: var(--radius-pill); padding: 2px 10px; font-weight: 700; font-size: var(--text-small); }
 .project-summary .fact-label { color: var(--muted-foreground); }
 .project-stale { margin: 0; padding: 8px 16px 0; color: var(--warning-foreground); font-size: var(--text-small); }
 .project-group h2 { margin: var(--space-6) 16px var(--space-2); font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
@@ -1398,7 +1403,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-button {
   display: grid; gap: 2px; width: 100%; min-height: var(--hit); padding: 6px 8px; text-align: left;
   font: inherit; color: var(--foreground); background: var(--card); cursor: pointer;
-  border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: 6px;
+  border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: var(--radius-control);
 }
 .rail-node[data-state="live"] > .rail-button { position: relative; }
 .rail-button:hover { box-shadow: var(--shadow-border-hover); }
@@ -1426,7 +1431,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-chat .glyph path { vector-effect: non-scaling-stroke; }
 /* The notes waiting for the next run: on the next ghost, or in the gap after the live node. */
 .rail-queued {
-  display: block; width: fit-content; margin: 4px 0 0 12px; padding: 0 8px; border: 1px dashed var(--border); border-radius: 999px;
+  display: block; width: fit-content; margin: 4px 0 0 12px; padding: 0 8px; border: 1px dashed var(--border); border-radius: var(--radius-pill);
   color: var(--muted-foreground); font-variant-numeric: tabular-nums;
 }
 /* Every served model, then the alias asked for, in the muted ink, when no served model is it. */
@@ -1443,7 +1448,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-edge-label { color: var(--muted-foreground); }
 .rail-round > button {
   width: 100%; min-height: var(--hit); padding: 6px 8px; text-align: left; font: inherit;
-  color: var(--muted-foreground); background: transparent; border: 1px dashed var(--border); border-radius: 6px; cursor: pointer;
+  color: var(--muted-foreground); background: transparent; border: 1px dashed var(--border); border-radius: var(--radius-control); cursor: pointer;
 }
 .rail-parts { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; display: grid; gap: 6px; font-size: var(--text-small); }
 .rail-part, .rail-parent { color: var(--muted-foreground); }
@@ -1527,7 +1532,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .team-mention {
   color: var(--link); font-weight: 700;
   background: color-mix(in srgb, var(--primary) 10%, var(--card));
-  border-radius: 4px; padding: 0 3px;
+  border-radius: var(--radius-control); padding: 0 3px;
 }
 .team-msg-foot { display: flex; justify-content: flex-end; }
 .team-msg-foot[hidden], .team-promote[hidden] { display: none; }
@@ -1561,7 +1566,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 .team-mentions[hidden] { display: none; }
 .team-mention-option {
-  padding: 6px 8px; border-radius: 4px; cursor: pointer; font-size: var(--text-small); color: var(--card-foreground);
+  padding: 6px 8px; border-radius: var(--radius-control); cursor: pointer; font-size: var(--text-small); color: var(--card-foreground);
 }
 .team-mention-option[aria-selected="true"], .team-mention-option:hover {
   background: color-mix(in srgb, var(--primary) 10%, var(--card));
@@ -1595,7 +1600,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-card {
   position: fixed; z-index: 5; box-sizing: border-box; padding: 8px; display: grid; gap: 2px; align-content: start;
   overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
-  background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-border), var(--shadow-dock); border-radius: 6px;
+  background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-border), var(--shadow-dock); border-radius: var(--radius-control);
 }
 .rail-card[hidden] { display: none; }
 .rail-card p { margin: 0; }
@@ -1642,7 +1647,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-dots {
   box-sizing: border-box; max-width: calc(100% - 32px); margin: 8px 16px 0; padding: 6px 8px; min-height: var(--hit);
   text-align: left; font: inherit; font-size: var(--text-small); line-height: var(--leading-small); overflow-wrap: anywhere;
-  color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+  color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-control); cursor: pointer;
 }
 .rail-dot-glyph { color: var(--flow-writer); }
 .rail-dot[data-tone="judge"] .rail-dot-glyph { color: var(--flow-judge); }
@@ -1714,9 +1719,8 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 .shot-thumb::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.1);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent);
 }
-.dark .shot-thumb::after { box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.1); }
 .shot-thumb img { display: block; width: 240px; max-width: 100%; height: auto; }
 .shot-caption { margin: 0; color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .shot-blind { margin: 0; color: var(--foreground); font-size: var(--text-small); font-weight: 700; }
@@ -1743,7 +1747,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-shots { white-space: nowrap; }
 
 /* The coordination panel: a parent's family, apart from the run rail and its split parts. */
-.rail-coordination { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.rail-coordination { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-row); }
 .rail-coordination-title { margin: 0; font-size: var(--text-body); }
 .rail-coordination-nodes, .rail-coordination-edges { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .rail-coordination-node { --lane: var(--flow-writer); border-left: 3px solid var(--lane); padding-left: 8px; }
@@ -1883,7 +1887,7 @@ main.settings.approval-memory > p { max-width: 56ch; }
   .policy-header dl { grid-template-columns: max-content minmax(0, 24em) max-content minmax(0, 1fr); column-gap: 16px; }
 }
 .policy-header .policy-conditions { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }
-.policy-condition { padding: 2px 10px; border-radius: 999px; font-size: var(--text-small); border: 1px solid var(--border); color: var(--muted-foreground); }
+.policy-condition { padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-small); border: 1px solid var(--border); color: var(--muted-foreground); }
 .policy-condition[title] { cursor: help; }
 .policy-condition[data-tone="ok"] { border-color: var(--success); color: var(--success-text); }
 .policy-condition[data-tone="warn"] { border-color: var(--warning-border); color: var(--warning-foreground); background: color-mix(in srgb, var(--warning) 12%, var(--card)); }
@@ -1910,11 +1914,11 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .class-card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); }
 .class-card:target { border-color: var(--primary); }
 .class-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
-.mode-badge { padding: 2px 10px; border-radius: 999px; font-size: var(--text-small); border: 1px solid var(--border); }
+.mode-badge { padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-small); border: 1px solid var(--border); }
 /* A bound class's pill links to its row in the Bindings editor: it reads as the pill, underlined on hover. */
 a.mode-badge { text-decoration: none; color: inherit; }
 a.mode-badge:hover { text-decoration: underline; }
-.binding-form:target { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
+.binding-form:target { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: var(--radius-control); }
 .mode-badge[data-mode="live"], .mode-badge[data-mode="pr"] { border-color: var(--success); color: var(--success-text); }
 .mode-badge[data-mode="shadow"], .mode-badge[data-mode="draft"] { border-color: var(--primary); color: var(--link); }
 .mode-badge[data-mode="propose"] { border-color: var(--warning-border); color: var(--warning-foreground); background: color-mix(in srgb, var(--warning) 12%, var(--card)); }
@@ -1940,7 +1944,7 @@ a.mode-badge:hover { text-decoration: underline; }
 .class-profile-list { margin: 0 0 4px; padding-left: 20px; }
 .class-escalation { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
 .evidence-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 4px; }
-.evidence-track { flex: 1 1 8em; min-width: 8em; max-width: 320px; height: 6px; border-radius: 999px; background: var(--muted); overflow: hidden; }
+.evidence-track { flex: 1 1 8em; min-width: 8em; max-width: 320px; height: 6px; border-radius: var(--radius-pill); background: var(--muted); overflow: hidden; }
 /* Solid, not the aurora: the repository page draws one bar per class, and a screen gets one gradient. */
 .evidence-fill { display: block; height: 100%; background: var(--primary); }
 /* A blocked class is not about to promote: its fill is muted, never the accent of progress. */
@@ -2405,7 +2409,7 @@ main:not(.settings) > .empty-state { margin: 16px 0; }
 .lessons-controls :is(select, input) { max-width: 100%; min-width: 0; }
 .lessons-repo-manual { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* The picker's labels sit beside their fields in muted small ink, as .controls' do. */
-.lessons-controls label.field { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.lessons-controls label.field { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lessons-controls label.field > span { color: var(--muted-foreground); font-size: var(--text-small); }
 .lessons-notice, .room-lessons-notice, .room-skills-notice { margin: 8px 0; font-size: var(--text-small); color: var(--muted-foreground); }
 .lessons-notice[data-tone="bad"], .room-skills-notice[data-tone="bad"], .room-lessons-notice { color: var(--destructive-text); }
@@ -2513,7 +2517,7 @@ button.secondary:hover { color: var(--foreground); }
   margin: 0; font-size: var(--text-small); line-height: var(--leading-small);
   color: var(--muted-foreground); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
-.skill-flag { justify-self: start; display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
+.skill-flag { justify-self: start; display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--radius-pill); }
 .settings .skills-intro { margin: -4px 0 16px; font-size: var(--text-small); line-height: var(--leading-small); color: var(--muted-foreground); }
 .skills-intro code, .skill-files code { font-family: var(--font-mono); font-size: var(--text-small); }
 /* A skill's page: the state card, the instructions, then files and runs. From 900 px the
@@ -2580,7 +2584,7 @@ button.secondary:hover { color: var(--foreground); }
 .skill-doc .md th, .skill-doc .md td { text-align: left; padding: 8px 12px; border: 1px solid var(--border); vertical-align: top; }
 .skill-doc .md th { background: var(--surface-raised); font-weight: 700; color: var(--foreground); }
 .skill-stop-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.skill-stop-form label.field { display: grid; gap: 4px; flex: 1 1 100%; }
+.skill-stop-form label.field { display: grid; gap: 8px; flex: 1 1 100%; }
 .skill-stop-form label.field > span { font-size: var(--text-small); color: var(--muted-foreground); }
 .skill-stop-form textarea { display: block; width: 100%; max-width: 40rem; box-sizing: border-box; }
 /* The room page's run skills: the recalled lessons' header row and run boxes. */

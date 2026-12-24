@@ -15,7 +15,7 @@ import { hasControls, mountControls, mountGuideComposer, mountStop, drives, reje
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
-import { namePeople, personName } from "./person";
+import { namePeople } from "./person";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
 import { pulse } from "./liveness";

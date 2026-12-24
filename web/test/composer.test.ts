@@ -242,7 +242,7 @@ describe("the steer cue and the driver request", () => {
     expect(c.q(".steer-cue").hidden).toBe(true);
     c.request.click();
     expect(c.acts()).toEqual([]); // the first press asks
-    expect(c.request.textContent).toBe("confirm: take the token now");
+    expect(c.request.textContent).toBe("Confirm: take the token now");
     const note = c.root.querySelector<HTMLElement>(".confirm-note")!;
     expect(shown(note)).toBe(true);
     expect(note.textContent).toBe("Now (next step) reaches the agent without the token: take it only to interrupt or drive the room. " +

@@ -22,7 +22,7 @@ import { patternDetails } from "./policy-words";
 import { meaningNode } from "./sentence";
 import { blockerLine, blockerLines, blockerList } from "./promote-blockers";
 import { explain, explainRefusal, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
-import type { Binding, Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
+import type { Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
 
 export const READING = "Reading evidence from GitHub…";
 

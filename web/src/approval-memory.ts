@@ -8,7 +8,7 @@
 
 import { readQuery, syncQuery } from "./query";
 import { explain } from "./settings-api";
-import { type StateTone, statePill } from "./badges";
+import { statePill } from "./badges";
 import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
 import { outLink } from "./links";

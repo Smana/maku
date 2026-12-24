@@ -455,7 +455,7 @@ describe("the approval card's guidance", () => {
     const evil = `<img src=x onerror=alert(1)>`;
     const { root } = mk("forge.other", you, { action: { command: evil } });
     const details = root.querySelector("details.approval-details")!;
-    expect(details.querySelector("summary")?.textContent).toBe("details");
+    expect(details.querySelector("summary")?.textContent).toBe("Details");
     expect(details.querySelector(".approval-command")?.textContent).toBe(evil);
     // What each answer does reads on demand: the card leads with what, why, by when and who.
     expect(details.firstElementChild?.tagName).toBe("SUMMARY");
@@ -578,7 +578,7 @@ describe("a need's one action", () => {
     const deeperBtn = li.querySelector<HTMLButtonElement>('button[data-act="need-retry-deeper"]')!;
     deeperBtn.click(); // first click asks to confirm
     expect(retries).toEqual([]);
-    expect(deeperBtn.textContent).toContain("confirm:");
+    expect(deeperBtn.textContent).toContain("Confirm:");
     deeperBtn.click(); // second click sends the deeper retry
     expect(retries).toEqual([true]);
 

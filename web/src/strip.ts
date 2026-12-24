@@ -110,8 +110,8 @@ function setNow(b: HTMLElement, n: Latest, t: number, present: boolean): void {
   if (b.textContent === want) return;
   const id = b.dataset.nowId ?? String(++nowIds);
   b.dataset.nowId = id;
-  const text = el("span", { className: `now-text${!present || n.status === "message" ? "" : " now-text-call"}`, textContent: p.text, id: `now-text-${id}` });
-  const call = p.call ? el("code", { className: "now-call", textContent: p.call, id: `now-call-${id}` }) : undefined;
+  const text = el("span", { className: `now-text${!present || n.status === "message" ? "" : " now-text-call"}`, textContent: p.text, title: p.text, id: `now-text-${id}` });
+  const call = p.call ? el("code", { className: "now-call", textContent: p.call, title: p.call, id: `now-call-${id}` }) : undefined;
   const m = el("span", { className: "now-meta", textContent: p.status ? ` · ${p.status}` : "", id: `now-meta-${id}` });
   if (p.age) m.append(" · ", timeEl(t - Date.parse(p.ts), p.ts, "ago"));
   b.setAttribute("aria-describedby", [text, call, m].filter((x) => !!x).map((x) => x!.id).join(" "));
@@ -521,7 +521,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
               const fold = el("details", { className: "next-commands" });
               const cmds = el("p");
               cmds.append(...withCode(cap(st.next!)));
-              fold.append(el("summary", { textContent: "or comment on the issue" }), cmds);
+              fold.append(el("summary", { textContent: "Or comment on the issue" }), cmds);
               line.append(fold);
             }
             lines.push(line);
