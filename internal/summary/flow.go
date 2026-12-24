@@ -747,16 +747,28 @@ func plainText(s string) string {
 	}, strings.ToValidUTF8(s, ""))
 }
 
-// handoffLine is a handoff summary's first line, plain, at most maxHandoffLine runes.
+// handoffLine is a handoff summary's first line, plain, at most maxHandoffLine runes: a longer one ends
+// at a word, with an ellipsis that says it was cut.
 func handoffLine(summary string) string {
 	if i := strings.IndexFunc(summary, lineEnd); i >= 0 {
 		summary = summary[:i]
 	}
 	line := plainText(summary)
-	if rs := []rune(line); len(rs) > maxHandoffLine {
-		line = string(rs[:maxHandoffLine])
+	rs := []rune(line)
+	if len(rs) <= maxHandoffLine {
+		return line
 	}
-	return line
+	line = string(rs[:maxHandoffLine-1])
+	at := len(line)
+	if strings.Count(line, "`")%2 == 1 { // the cut fell inside code: the page would show a lone backtick
+		at = strings.LastIndexByte(line, '`')
+	} else if rs[maxHandoffLine-1] != ' ' {
+		at = strings.LastIndexByte(line, ' ')
+	}
+	if at >= len(line)/2 { // else one long word fills the line, and stepping back would empty it
+		line = line[:at]
+	}
+	return strings.TrimRight(line, " ") + "…"
 }
 
 // plainField is s as plainText, cut to maxFlowField bytes on a rune boundary.

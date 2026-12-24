@@ -1515,8 +1515,8 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-models { display: flex; flex-wrap: wrap; gap: 0 4px; color: var(--muted-foreground); }
 .rail-models > :not(:first-child)::before { content: "·\00a0"; }
 .rail-model { color: var(--foreground); }
-/* A picked node's lines take its foreground: muted text on the accent was unreadable (v0.40.0). */
-.rail-button[aria-pressed="true"] :is(.rail-detail, .rail-models, .rail-model, .rail-chip, .rail-judge, .rail-activity, .rail-steered) { color: inherit; }
+/* A picked node's lines and icon take its foreground: muted text on the accent was unreadable (v0.40.0). */
+.rail-button[aria-pressed="true"] :is(.glyph, .rail-detail, .rail-models, .rail-model, .rail-chip, .rail-judge, .rail-activity, .rail-steered) { color: inherit; }
 .rail-edge { display: flex; align-items: center; gap: 6px; padding-left: 4px; }
 .rail-edge svg { flex: none; }
 .rail-stroke { fill: none; stroke: var(--border); stroke-width: 2; }
