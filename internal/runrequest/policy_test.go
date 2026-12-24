@@ -3,12 +3,16 @@
 package runrequest
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Smana/maku/internal/httpx"
 )
 
 // Stage 6: the evidence is read with the caller's own token, never without one, and a refusal
@@ -122,5 +126,55 @@ func TestPolicyPromoteRefusalKeepsBoundedBlockers(t *testing.T) {
 				t.Fatalf("%v: %+v (want blockers %q)", err, ref, tc.want)
 			}
 		})
+	}
+}
+
+// Regression test for v0.66.0-rc.3: GET /v1/policy/evidence on Smana/cloud-native-ref returned
+// 74,692 bytes, exceeding the generic 64 KiB maxResponse cap.
+func TestPolicyEvidenceReadsOver64KiB(t *testing.T) {
+	classes := make([]map[string]any, 0, 200)
+	pad := strings.Repeat("x", 350)
+	for i := range 200 {
+		classes = append(classes, map[string]any{
+			"class": fmt.Sprintf("policy-%03d", i),
+			"mode":  "shadow",
+			"note":  pad,
+		})
+	}
+	payload, err := json.Marshal(map[string]any{
+		"repository": "Smana/cloud-native-ref",
+		"minimum":    20,
+		"classes":    classes,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) <= maxResponse {
+		t.Fatalf("test payload %d bytes must exceed maxResponse %d", len(payload), maxResponse)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/policy/evidence" {
+			t.Fatalf("unexpected path %q", r.URL.Path)
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	f := Factory{URL: srv.URL, HC: srv.Client()}
+	rep, err := f.PolicyEvidence(t.Context(), "tok", "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatalf("PolicyEvidence(%d bytes): %v", len(payload), err)
+	}
+	if rep.Repository != "Smana/cloud-native-ref" || len(rep.Classes) != 200 {
+		t.Fatalf("unexpected report: repo=%q classes=%d", rep.Repository, len(rep.Classes))
+	}
+
+	// Still refuses bodies over maxPolicyResponse.
+	tooBig := strings.Repeat("a", maxPolicyResponse+1)
+	bigSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(tooBig))
+	}))
+	defer bigSrv.Close()
+	if _, err := (Factory{URL: bigSrv.URL, HC: bigSrv.Client()}).PolicyEvidence(t.Context(), "tok", "Smana/cloud-native-ref"); !errors.Is(err, httpx.ErrBodyTooLarge) {
+		t.Fatalf("expected ErrBodyTooLarge over %d bytes, got %v", maxPolicyResponse, err)
 	}
 }
