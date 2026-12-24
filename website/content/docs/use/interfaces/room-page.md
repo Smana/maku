@@ -100,7 +100,8 @@ Single keys, never while you type in a field. Press `?` for the list.
 | `/` | Write a message |
 | `?` | Show the shortcuts |
 
-The first three `Tab` stops are skip links: to the main content, the transcript and the message box.
+The first `Tab` stops are skip links: to the main content, what needs you (while a card waits), the
+transcript and the message box.
 
 ## Guide agent {#composer}
 

@@ -379,6 +379,19 @@ describe("Now (next step) under a system holder", () => {
   });
 });
 
+describe("Send's rank", () => {
+  it("is primary only while a run is on: a note for a later run is not the page's one act", () => {
+    const c = setup();
+    expect(c.send.classList.contains("primary")).toBe(false);
+    c.state.apply(event(1, "participant", "system:room-broker", { principal: "agent:r1", change: "joined" }));
+    c.composer.refresh();
+    expect(c.send.classList.contains("primary")).toBe(true);
+    c.state.apply(event(2, "participant", "system:room-broker", { principal: "agent:r1", change: "left" }));
+    c.composer.refresh();
+    expect(c.send.classList.contains("primary")).toBe(false);
+  });
+});
+
 describe("the composer's one line of words", () => {
   it("puts the label, what the message will do and the key above the field, on one line", () => {
     const c = setup();

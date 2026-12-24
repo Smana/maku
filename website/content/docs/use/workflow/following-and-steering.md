@@ -101,7 +101,7 @@ room with the **Guide agent** bar filled in, and you press **Send**
 To **interrupt** the current step or drive the room yourself, take the driver token:
 
 1. Open **Session › Driver**, then **Request driver token** (from the factory it moves at once,
-   after you confirm), or, as owner, **take** it with a reason.
+   after you confirm), or, as owner, **Take over** with a reason.
 2. Send in **Now (next step)** mode to steer directly, or press **interrupt** to stop the current
    step first.
 3. **Give** the token back when done. While you hold it, the task waits on a *hold*

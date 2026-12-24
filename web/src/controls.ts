@@ -214,9 +214,10 @@ function hiddenWithin(e: HTMLElement, root: HTMLElement): boolean {
 }
 const confirmFor = 10_000;
 
-// endedPhases are the task phases a cancel answers not_running for (internal/factory/api), and a
-// room's own Closed and Sealed.
-const endedPhases = new Set(["Done", "NoOp", "Rejected", "Reverted", "Stopped", "Closed", "Sealed", "Merged"]);
+// endedPhases are the phases with nothing to stop: those a cancel answers not_running for
+// (internal/factory/api), a room's own Closed and Sealed, and Escalated, where no run is left and the
+// card in Needs you runs the task again or closes the room.
+const endedPhases = new Set(["Escalated", "Done", "NoOp", "Rejected", "Reverted", "Stopped", "Closed", "Sealed", "Merged"]);
 
 // runRoles are the roles a human starts a run as: the broker's runRoles
 // (internal/humanapi/startrun.go), which roles.test.ts reads to keep the two equal. The tester
@@ -370,14 +371,14 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   const takeReason = named(el("input", { name: "takeReason", maxLength: 256 }), "Why take it (the driver token)");
   const takeLabel = labelled("Why take it", takeReason);
   // The reason is checked before the ask: a confirm with nothing to send is no confirm.
-  const take = confirmButton("Take", "driver_take", () => {
+  const take = confirmButton("Take over", "driver_take", () => {
     const reason = takeReason.value.trim();
     if (reason && send({ kind: "driver_take", reason })) takeReason.value = "";
   }, () => {
     if (takeReason.value.trim()) return true;
-    say("Say why you take the driver token.");
+    say("Say why you take over.");
     return false;
-  });
+  }, { note: () => takeNote(state.driver, state.login(state.driver)) });
   const driver = el("div", { className: "driver" });
   driver.append(holder, giveLabel, give, interrupt, request, takeLabel, take);
   drv.append(driver);
@@ -558,6 +559,13 @@ export function takeoverNote(holder: string, running = false): string {
     `It returns to ${who} if you are disconnected for 2 min or do not act for 15 min.`;
 }
 
+// takeNote is what an owner's Take over does, in one sentence: what stops, and how to give it back.
+export function takeNote(holder: string, login?: string): string {
+  return holder.startsWith("system:")
+    ? "The factory starts no new run of this task until you give the driver token back, here under Driver."
+    : `${holder ? personName({ principal: holder, login }) : "Nobody"} stops driving this room; give the driver token back here, under Driver.`;
+}
+
 // humanDriverCue explains what happens when another human holds the driver token while a run is live:
 // sending queues via steer_now for the holder to promote or for the next run (D4).
 function humanDriverCue(who: string): string {
@@ -733,7 +741,7 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
     return { kind: "message", text: text.value, delivery };
   }));
   sendBtn.replaceChildren(label, icon("send"));
-  sendBtn.classList.add("primary", "send");
+  sendBtn.classList.add("send"); // primary only while a run is on: refresh
   text.oninput = () => { keep(text.value); measure(); };
   text.onkeydown = (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -766,6 +774,7 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
 
       const labelWords = running ? runningLabel : idleLabel;
       fieldLabel.textContent = labelWords;
+      sendBtn.classList.toggle("primary", running);
       text.setAttribute("aria-label", labelWords);
       text.placeholder = `${labelWords}…`;
 

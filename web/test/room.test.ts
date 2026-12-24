@@ -145,7 +145,7 @@ describe("the room page", () => {
     document.body.append(p.app);
     try {
       p.join(live(), 0);
-      const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link")];
+      const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link:not([hidden])")];
       expect(links.map((a) => a.textContent)).toEqual(["Skip to main content", "Skip to the transcript", "Skip to the message box"]);
       expect(document.body.firstElementChild).toBe(links[0]);
       const before = location.hash;
@@ -157,7 +157,7 @@ describe("the room page", () => {
       expect(location.hash).toBe(before);
       // A page mounted again keeps one of each.
       page().join(live(), 0);
-      expect(document.body.querySelectorAll(":scope > a.skip-link")).toHaveLength(3);
+      expect(document.body.querySelectorAll(":scope > a.skip-link:not([hidden])")).toHaveLength(3);
     } finally { p.app.remove(); document.body.querySelectorAll(".skip-link").forEach((a) => a.remove()); }
   });
 
@@ -704,6 +704,25 @@ describe("the room page", () => {
     p.join(snapshot({ role: "collaborator" }), 0);
     expect(p.app.querySelector("footer.page-dock")!.hasAttribute("data-rest")).toBe(false);
     sessionStorage.clear();
+  });
+
+  it("offers a skip link to what needs the reader only while a card does", () => {
+    const p = page();
+    document.body.append(p.app);
+    try {
+      const skip = () => document.body.querySelector<HTMLAnchorElement>('a.skip-link[href="#needs-title"]')!;
+      const appr = { approvalId: "A1", callId: "c1", class: "forge.push", action: { command: "git push" }, expiresAt: "2099-01-01T00:00:00Z", seq: 1 };
+      p.join(snapshot({ principal: "human:a", role: "owner", approver: true }), 0);
+      expect(skip().hidden).toBe(true);
+      p.last().recv(event(1, "approval_requested", appr));
+      expect(skip().hidden).toBe(false);
+      expect(skip().textContent).toBe("Skip to what needs you");
+      expect(skip().previousElementSibling?.getAttribute("href")).toBe("#main"); // the first after main's
+      skip().click();
+      expect(document.activeElement).toBe(p.app.querySelector("section.needs"));
+      p.last().recv(event(2, "approval_decided", { approvalId: "A1", decision: "approved", by: "human:a" }));
+      expect(skip().hidden).toBe(true);
+    } finally { p.app.remove(); document.body.querySelectorAll(".skip-link").forEach((a) => a.remove()); }
   });
 
   it("hides the Session toggle from a watcher, who has no controls", () => {

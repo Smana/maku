@@ -316,7 +316,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 
 ### Buttons
 - **Shape:** gently rounded (6 px), 1 px hairline, card fill.
-- **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
+- **Primary:** Signal Blue fill with ink-on-accent text (approve, Open the pull request, and Send
+  while a run is on: with none on, Send is secondary, since a note for a later run is not the page's act).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
 - **One question, one blue answer.** A card in Needs you is headed by the question it asks; one

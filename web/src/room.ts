@@ -239,6 +239,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   viewToggle.el.append(shortcuts.button);
   // Past the skip to main: the transcript's heading and the message box, each one Tab from the top.
   ensureSkipTo(viewToggle.heading.id, "Skip to the transcript", () => viewToggle.heading);
+  const toNeeds = () => { needsPanel.scrollIntoView?.({ block: "start" }); needsPanel.tabIndex = -1; return needsPanel; };
+  const skipToNeeds = ensureSkipTo("needs-title", "Skip to what needs you", toNeeds, "main");
+  skipToNeeds.hidden = true; // until a card is there: refreshStrip
   ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
@@ -385,6 +388,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       presence: state.presence() });
     setup.update({ roomId: id, summary: sum, snap, driver: state.driver, driverLogin: state.login(state.driver), dashboards, running: state.running() });
     pane.sync();
+    skipToNeeds.hidden = needsPanelView.count() === 0;
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
     follow.running(state.running());
     const on = beat.on ? "on" : "off";
@@ -392,11 +396,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   };
   void o.dashboards?.().then((d) => { dashboards = d; refreshStrip(); }).catch(() => { /* no links */ });
   // The pill takes the reader, and the keyboard focus, to the panel.
-  strip.onNeedsClick(() => {
-    needsPanel.scrollIntoView?.({ block: "start" });
-    needsPanel.tabIndex = -1;
-    needsPanel.focus({ preventScroll: true });
-  });
+  strip.onNeedsClick(() => { toNeeds().focus({ preventScroll: true }); });
   // The Now line's row: the chat's, else the raw log's (the chat folds a result into its
   // call's row, which carries the call's seq). A row gone at the cap finds nothing. The
   // row opens, and so does every fold or raw log around it; the focus moves to it. A run view
