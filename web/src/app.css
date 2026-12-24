@@ -2484,6 +2484,8 @@ button.secondary:hover { color: var(--foreground); }
 .rec-evidence li:not(:has(a)) { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--muted-foreground); }
 .rec-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rec-actions button { min-height: var(--hit); }
+.rec-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rec-confirm .rec-next { flex: 1 0 100%; }
 .rec-github { display: inline-flex; align-items: center; min-height: var(--hit); font-size: var(--text-small); color: var(--link); }
 .rec-prompt {
   width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--text-small);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
-import { fileDraft, DraftOnGitHub, renderRecommended, withoutEvidence } from "../src/skill-recs";
+import { checkDraft, DraftOnGitHub, renderRecommended, withoutEvidence } from "../src/skill-recs";
 import { fetchRecommendations } from "../src/skills-api";
 
 function jsonResp(body: unknown, status = 200): Response {
@@ -20,14 +20,14 @@ const card = (over: Record<string, unknown> = {}) => ({
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("Recommended section", () => {
-  it("shows each card's suggestion and evidence as text, with Draft it, Copy prompt and Dismiss for a maintainer", () => {
+  it("shows each card's suggestion and evidence as text, with Start a task, Copy prompt and Dismiss for a maintainer", () => {
     const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true },
       cards: [card({ suggestion: "<img src=x onerror=alert(1)>" })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
     expect(host.querySelector("h2")?.textContent).toBe("Recommended");
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector(".rec-card p")?.textContent).toContain("<img");
     const acts = [...host.querySelectorAll("button")].map((b) => b.textContent);
-    expect(acts).toEqual(expect.arrayContaining(["Draft it", "Copy prompt", "Dismiss", "Find more"]));
+    expect(acts).toEqual(expect.arrayContaining(["Start a task to write it", "Copy prompt", "Dismiss", "Find more"]));
     expect(host.querySelectorAll(".rec-evidence a")).toHaveLength(2);
   });
 
@@ -116,7 +116,7 @@ describe("Recommended section", () => {
     expect(notes.at(-1)).toContain("did not answer in time");
   });
 
-  it("under local sign-in, Draft it offers GitHub's pre-filled issue form", async () => {
+  it("under local sign-in, Start a task offers GitHub's pre-filled issue form", async () => {
     const get = vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true })
       : jsonResp({ canStart: false, canStartWhy: "access_unwired" }));
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -132,7 +132,7 @@ describe("Recommended section", () => {
   });
 });
 
-describe("fileDraft", () => {
+describe("checkDraft", () => {
   it("files through the hand-off: create, check, start", async () => {
     const calls: string[] = [];
     const get = vi.fn(async (url: string) => {
@@ -141,21 +141,22 @@ describe("fileDraft", () => {
       if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
       return jsonResp({ issue: 42, url: "https://github.com/Smana/maku/issues/42" });
     });
-    const out = await fileDraft("Smana/maku", { title: "t", body: "skill: generate x" }, get as unknown as typeof fetch);
-    expect(out.issue).toBe(42);
+    const checked = await checkDraft("Smana/maku", { title: "t", body: "skill: generate x" }, get as unknown as typeof fetch);
+    expect(calls).toHaveLength(2); // nothing is filed by the check
+    expect((await checked.start()).issue).toBe(42);
     expect(calls).toEqual(["/api/handoffs", "/api/handoffs/h1/check", "/api/handoffs/h1/start"]);
   });
 
   it("falls back to GitHub's pre-filled form under local sign-in", async () => {
     const get = vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true })
       : jsonResp({ canStart: false, canStartWhy: "not_linked" }));
-    await expect(fileDraft("Smana/maku", { title: "t", body: "skill: generate x" }, get as unknown as typeof fetch))
+    await expect(checkDraft("Smana/maku", { title: "t", body: "skill: generate x" }, get as unknown as typeof fetch))
       .rejects.toBeInstanceOf(DraftOnGitHub);
   });
 
   it("falls back when the create itself refuses not_linked", async () => {
     const get = vi.fn(async () => jsonResp({ error: "not_linked", message: "link" }, 403));
-    await expect(fileDraft("Smana/maku", { title: "t", body: "x" }, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
+    await expect(checkDraft("Smana/maku", { title: "t", body: "x" }, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
   });
 });
 
@@ -180,7 +181,7 @@ describe("fix round 1", () => {
   it("opens the GitHub form for a writer the hand-off refuses as not_maintainer", async () => {
     const get = vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true })
       : jsonResp({ canStart: false, canStartWhy: "not_maintainer" }));
-    await expect(fileDraft("Smana/maku", draft, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
+    await expect(checkDraft("Smana/maku", draft, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
   });
 
   it("opens the GitHub form when start refuses not_linked", async () => {
@@ -189,12 +190,12 @@ describe("fix round 1", () => {
       if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
       return jsonResp({ error: "not_linked", message: "link" }, 403);
     });
-    await expect(fileDraft("Smana/maku", draft, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
+    await expect(checkDraft("Smana/maku", draft, get as unknown as typeof fetch).then((c) => c.start())).rejects.toBeInstanceOf(DraftOnGitHub);
   });
 
   it("builds no GitHub link for a repository that is not owner/name", async () => {
     const get = vi.fn(async () => jsonResp({ error: "not_linked", message: "Link your account." }, 403));
-    const err = await fileDraft("evil/../x?y", draft, get as unknown as typeof fetch).catch((e: unknown) => e);
+    const err = await checkDraft("evil/../x?y", draft, get as unknown as typeof fetch).catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(DraftOnGitHub);
     expect((err as Error).message).toBe("Link your account.");
   });
@@ -211,9 +212,32 @@ describe("fix round 1", () => {
       cards: [card()] }, get as unknown as typeof fetch, (m) => notes.push(m), reload);
     const b = host.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!;
     b.click();
+    (await vi.waitFor(() => { const go = host.querySelector<HTMLButtonElement>('button[data-act="rec-start"]'); expect(go).not.toBeNull(); return go!; })).click();
     await vi.waitFor(() => expect(reload).toHaveBeenCalled());
     expect(b.hasAttribute("aria-busy")).toBe(false);
     expect(notes.at(-1)).toContain("Filed issue #42");
+  });
+
+  it.each([
+    ["the plan's ceiling", { budget: { ceilingUSD: 5.1 } }, "It costs up to $5.10."],
+    ["that the plan gives none", { budget: {} }, "The plan gives no cost ceiling."],
+  ])("asks once before it starts a task, and says %s", async (_, plan, cost) => {
+    const calls: string[] = [];
+    const get = vi.fn(async (url: string) => {
+      calls.push(url);
+      return url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true }) : jsonResp({ canStart: true, hash: "abc", plan });
+    });
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card()] }, get as unknown as typeof fetch, () => {}, () => {});
+    const btn = (act: string) => host.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`);
+    btn("rec-draft")!.click();
+    expect([btn("rec-draft")!.textContent, btn("rec-draft")!.getAttribute("aria-busy")]).toEqual(["Checking…", "true"]);
+    await vi.waitFor(() => expect(btn("rec-start")).not.toBeNull());
+    expect(host.querySelector(`#${btn("rec-start")!.getAttribute("aria-describedby")}`)!.textContent).toBe(
+      `Files an issue on Smana/maku and starts a task that writes the skill and opens a pull request. ${cost}`);
+    btn("rec-start-cancel")!.click();
+    expect([btn("rec-start"), btn("rec-draft")!.hidden]).toEqual([null, false]);
+    expect(calls).toEqual(["/api/handoffs", "/api/handoffs/h1/check"]); // no start: nothing was filed
   });
 
   it("reads a network failure as unavailable and says so", async () => {
@@ -235,6 +259,7 @@ describe("fix round 1", () => {
       cards: [card({ key: "remove_unloaded:idle", rule: "remove_unloaded", removal: true, skill: "idle", prompt: undefined })] },
       removalFetch as unknown as typeof fetch, (m) => removalNotes.push(m), () => {});
     host1.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!.click();
+    (await vi.waitFor(() => { const go = host1.querySelector<HTMLButtonElement>('button[data-act="rec-start"]'); expect(go).not.toBeNull(); return go!; })).click();
     await vi.waitFor(() => expect(removalNotes.length).toBeGreaterThan(0));
     expect(removalNotes.at(-1)).toContain("Filed removal issue #77");
     expect(removalNotes.at(-1)).toContain("https://github.com/Smana/maku/issues/77");
@@ -248,6 +273,7 @@ describe("fix round 1", () => {
     const host2 = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
       cards: [card()] }, unsafeFetch as unknown as typeof fetch, (m) => unsafeNotes.push(m), () => {});
     host2.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!.click();
+    (await vi.waitFor(() => { const go = host2.querySelector<HTMLButtonElement>('button[data-act="rec-start"]'); expect(go).not.toBeNull(); return go!; })).click();
     await vi.waitFor(() => expect(unsafeNotes.length).toBeGreaterThan(0));
     expect(unsafeNotes.at(-1)).toBe("Filed issue #42; a run will open the pull request.");
   });
@@ -276,7 +302,7 @@ describe("fix round 1", () => {
     }
   });
 
-  it("ignores stale Find more, Draft it, and Dismiss completions once isCurrent turns false", async () => {
+  it("ignores stale Find more, draft, and Dismiss completions once isCurrent turns false", async () => {
     let resolveFind!: (r: Response) => void;
     let resolveDismiss!: (r: Response) => void;
     let resolveDraft!: (r: Response) => void;
@@ -320,7 +346,7 @@ describe("the GitHub form for a long draft", () => {
   it("builds a form URL that keeps the Scope past a long Evidence list", async () => {
     const body = "skill: generate x\n\n## Evidence\n\n" + "- evidence line\n".repeat(1000) + "\n## Scope\n\nkeep me";
     const get = vi.fn(async () => jsonResp({ error: "not_linked", message: "link" }, 403));
-    const err = await fileDraft("Smana/maku", { title: "t", body }, get as unknown as typeof fetch).catch((e: unknown) => e);
+    const err = await checkDraft("Smana/maku", { title: "t", body }, get as unknown as typeof fetch).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DraftOnGitHub);
     const sent = new URL((err as DraftOnGitHub).url).searchParams.get("body") ?? "";
     expect(sent).toContain("## Scope\n\nkeep me");
