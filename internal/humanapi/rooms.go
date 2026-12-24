@@ -247,6 +247,9 @@ type roomRow struct {
 	Author string `json:"author,omitempty"`
 	Task   string `json:"task,omitempty"`
 	PR     int    `json:"pr,omitempty"`
+	// PRURL is that pull request on GitHub: the row's own repository and number, so it says nothing
+	// the row did not. A row is built only for a room that passed the repository gate and Read.
+	PRURL string `json:"prURL,omitempty"`
 	// Following is true when the caller follows this room (directly or via a followed project).
 	Following bool `json:"following,omitempty"`
 	// Reason is why the task waits, from its last facts: only while it waits, as the summary's.
@@ -258,7 +261,8 @@ type roomRow struct {
 	// the PR on GitHub. Absent when nothing waits for a human.
 	Step *summary.Step `json:"step,omitempty"`
 	// Status is the room page's status line (summary.StatusLine) for the caller, from this row's
-	// data: fixed words and numbers, never agent text. Absent when the state is unknown.
+	// data: fixed words and numbers, never agent text. A closed row's also names the GitHub login that
+	// closed it. Absent when the state is unknown.
 	Status *rowStatus `json:"status,omitempty"`
 	You    wire.You   `json:"you"`
 	// Coordination is a coordination parent's family as this caller may read it (v4): each visible
@@ -777,6 +781,7 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			NeedsMe: count > 0, NeedsYou: count, You: you}
 		if t := room.Status.Task; t != nil {
 			row.Task, row.Issue, row.Title, row.PR = t.Phase, int(t.Issue), t.IssueTitle, int(t.PR)
+			row.PRURL = prURLOf(repo, row.PR)
 		}
 		row.State = summary.Coarse(row.Task, row.Phase, s.nextRun(room.Name))
 		if waits[row.Task] {

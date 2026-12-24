@@ -50,10 +50,14 @@ func TestRoomListCarriesTheTask(t *testing.T) {
 	}
 	r := rowsOf("", admin("boss"))[roomID]
 	if r.Issue != 2266 || r.Title != "docs(agents): runbook 11" || r.Task != "AwaitingHuman" || r.PR != 2267 ||
-		r.Phase != "Idle" || r.NeedsYou != 2 || !r.NeedsMe {
+		r.Phase != "Idle" || r.NeedsYou != 2 || !r.NeedsMe || r.PRURL != "https://github.com/Smana/a/pull/2267" {
 		t.Fatalf("an owner's row: %+v", r)
 	}
-	if bare := rowsOf("", admin("boss"))[roomB]; bare.Issue != 0 || bare.Task != "" || bare.PR != 0 || bare.NeedsYou != 0 {
+	// The link is on the row alone, and a row is only for a reader of the room's repository.
+	if _, body := get(t, e, "/api/rooms", header("dev1")); strings.Contains(body, "pull/2267") != strings.Contains(body, roomID) {
+		t.Fatalf("a pull request link without its row: %s", body)
+	}
+	if bare := rowsOf("", admin("boss"))[roomB]; bare.Issue != 0 || bare.Task != "" || bare.PR != 0 || bare.PRURL != "" || bare.NeedsYou != 0 {
 		t.Fatalf("a room with no task: %+v", bare)
 	}
 	if w := rowsOf("", header("dev1"))[roomID]; w.NeedsYou != 0 || w.NeedsMe || w.Issue != 2266 {
