@@ -1209,7 +1209,7 @@ label:has(> select) { min-width: 0; max-width: 100%; }
 /* The search box filters the loaded rows; it gives way on a phone. */
 .list-tools .room-search { min-height: var(--hit); box-sizing: border-box; flex: 1 1 14em; max-width: 28em; min-width: 10em; }
 /* The auto-refresh: when it last read the list, the interval and the pause, before More. */
-.list-tools .refresh { display: inline-flex; gap: 8px; align-items: center; margin-left: auto; }
+.list-tools .refresh { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .list-tools .refresh + .more-menu { margin-left: 0; }
 .new-room .new-room-lead { flex-basis: 100%; margin: 0; }
 /* A sortable column's header is a button that reads as the header: the arrow marks the order. */
@@ -1323,7 +1323,12 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-summary .project-progress { font-weight: 700; }
 .project-summary .needs-pill { background: var(--warning); color: var(--warning-solid-foreground); border-radius: var(--radius-pill); padding: 2px 10px; font-weight: 700; font-size: var(--text-small); }
 .project-summary .fact-label { color: var(--muted-foreground); }
-.project-stale { margin: 0; padding: 8px 16px 0; color: var(--warning-foreground); font-size: var(--text-small); }
+.project-synced { margin: 0; padding: 0 16px 8px; color: var(--muted-foreground); font-size: var(--text-small); }
+.project-synced:empty, .project-stale:empty { display: none; }
+.projects-make { display: grid; gap: 8px; justify-items: start; }
+.projects-make p { margin: 0; }
+.projects-make button { min-height: var(--hit); }
+.project-stale { margin: 0; padding: 0 16px 8px; color: var(--warning-foreground); font-size: var(--text-small); }
 .project-group h2 { margin: var(--space-6) 16px var(--space-2); font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
 .project-members .needs-pill { margin-left: 8px; }
 .project-members .pr-links { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }

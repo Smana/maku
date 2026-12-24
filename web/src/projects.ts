@@ -5,6 +5,9 @@
 // and its sub-issues as the broker filtered them for this viewer: the pages group and report, and
 // start nothing. Titles come from GitHub and are set as text, never as markup.
 
+import { copyButton } from "./copy";
+import { fetchInstall } from "./install-banner";
+import { keepPlace } from "./keep";
 import { readQuery, syncQuery } from "./query";
 import { outLink } from "./links";
 import { plural, usd } from "./format";
@@ -65,12 +68,18 @@ export function progressWords(p: ProjectProgress): string {
   return `${p.done} of ${p.total}`;
 }
 
-// staleWords is the note above the members when the data is old; empty while it is fresh.
+// syncedWords is when the factory last read the project from GitHub; empty before the first time.
+export function syncedWords(observedAt: string | undefined, nowMs: number): string {
+  return observedAt && !isNaN(Date.parse(observedAt)) ? `Last synced ${ago(observedAt, nowMs)}` : "";
+}
+
+// staleWords is the note above the members when the data is old; empty while it is fresh. It holds no
+// age, so that it is read aloud once and not at every refresh.
 export function staleWords(observedAt: string | undefined, nowMs: number): string {
   if (!observedAt) return "The factory has not synced this project yet.";
   const t = Date.parse(observedAt);
   if (isNaN(t) || nowMs - t <= STALE_MS) return "";
-  return `Last synced ${ago(observedAt, nowMs)}: the factory has not refreshed this project since.`;
+  return "The factory has stopped refreshing this project: what follows may be out of date.";
 }
 
 const INDEX_COLUMNS = ["Project", "Repositories", "Progress", "Needs you", "Open"];
@@ -89,8 +98,24 @@ function indexRow(row: ProjectRow): HTMLTableRowElement {
   const needs = cell("td");
   if (row.needsYou > 0) needs.append(el("span", { className: "needs-pill", textContent: String(row.needsYou), title: plural(row.needsYou, "needs you", "need you") }));
   const tr = el("tr", { className: "room-row" });
+  tr.dataset.keep = row.id;
   tr.append(name, cell("td", String(row.repositories)), cell("td", progressWords(row.progress)), needs, cell("td", String(row.open)));
   return labelCells(tr, INDEX_COLUMNS);
+}
+
+// noProjects says what a project is for and how to make one, with the label to copy when the factory names it.
+function noProjects(withClosed: boolean, label: string): HTMLElement {
+  const steps = el("div", { className: "projects-make" });
+  const how = el("p");
+  how.append("Put ", ...(label ? ["the label ", el("code", { textContent: label }), " "] : ["the project label "]),
+    "on a GitHub issue, then add the work under it as sub-issues.");
+  steps.append(how);
+  if (label) steps.append(copyButton("Copy the label", label));
+  return emptyState({
+    title: withClosed ? "No projects yet" : "No open projects",
+    body: "A project gathers the tasks under one GitHub issue, across repositories: how many are done, which need you, and what they cost.",
+    action: steps,
+  });
 }
 
 // mountProjects renders /projects: one table of the projects the viewer may read, the open ones
@@ -117,7 +142,18 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   thead.append(head);
   const tbody = document.createElement("tbody");
   table.append(thead, tbody);
-  shell.main.append(tools, table);
+  // With nothing to list, what a project gives and how to make one take the table's place.
+  const none = el("div", { hidden: true });
+  shell.main.append(tools, table, none);
+  let label = "";
+  const showNone = (rows: ProjectRow[]) => {
+    const empty = rows.length === 0;
+    table.hidden = empty;
+    none.hidden = !empty;
+    const auto = tools.querySelector<HTMLElement>(".refresh");
+    if (auto) auto.hidden = empty; // it still looks for a first project, there is only nothing to pace
+    none.replaceChildren(...(empty ? [noProjects(closed.checked, label)] : []));
+  };
 
   // fill leaves the DOM, and so the focus, alone when a refresh changes nothing.
   let shown = "";
@@ -125,16 +161,8 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
     const key = JSON.stringify([closed.checked, rows]);
     if (key === shown) return;
     shown = key;
-    if (rows.length > 0) {
-      tbody.replaceChildren(...rows.map(indexRow));
-      return;
-    }
-    const td = cell("td", closed.checked ? "No projects yet. A maintainer makes one by labelling an umbrella issue on GitHub."
-      : "No open projects. A maintainer makes one by labelling an umbrella issue on GitHub.");
-    td.setAttribute("colspan", String(INDEX_COLUMNS.length));
-    const tr = document.createElement("tr");
-    tr.append(td);
-    tbody.replaceChildren(tr);
+    keepPlace(tbody, () => tbody.replaceChildren(...rows.map(indexRow)));
+    showNone(rows);
   };
 
   let seq = 0; // a slow answer to the other toggle state never overwrites a newer one
@@ -166,6 +194,10 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
     void refetch();
   });
   mountAutoRefresh(tools, refetch, refresh);
+  void fetchInstall(get).then((info) => {
+    label = info?.environment?.factory?.projectsLabel ?? "";
+    if (label && !none.hidden) none.replaceChildren(noProjects(closed.checked, label));
+  });
   await refetch();
 }
 
@@ -184,6 +216,7 @@ const MEMBER_COLUMNS = ["Issue", "Status", "Pull requests", "Cost"];
 function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
   const text = [`#${m.issue}`, m.title].filter(Boolean).join(" ");
   const tr = document.createElement("tr");
+  tr.dataset.keep = `${repository}#${m.issue}`;
   const name = cell("td");
   // A nested project opens its own page and a member with a task its room, through the row's
   // stretched link; any other member is the issue on GitHub.
@@ -226,9 +259,9 @@ function groupSection(g: ProjectGroup): HTMLElement {
   return section;
 }
 
-// projectBody is the page under its header: the totals, the staleness note, one section per
-// repository, and the counts of what is not listed.
-function projectBody(v: ProjectView, nowMs: number): Node[] {
+// projectBody is the page under its header: the totals, one section per repository, and the counts of
+// what is not listed.
+function projectBody(v: ProjectView): Node[] {
   const summary = el("p", { className: "project-summary" });
   summary.append(el("span", { className: "project-progress", textContent: `${progressWords(v.progress)} done` }));
   if (v.needsYou > 0) summary.append(el("span", { className: "needs-pill", textContent: plural(v.needsYou, "needs you", "need you") }));
@@ -242,12 +275,6 @@ function projectBody(v: ProjectView, nowMs: number): Node[] {
   umbrella.append(outLink(`${v.repository}#${v.issue}`, v.url));
   summary.append(umbrella);
   const out: Node[] = [summary];
-  const stale = staleWords(v.observedAt, nowMs);
-  if (stale) {
-    const p = el("p", { className: "project-stale", textContent: stale });
-    p.setAttribute("role", "status");
-    out.push(p);
-  }
   if (v.groups.length === 0) {
     out.push(el("p", { className: "project-empty", textContent: "No members you can see yet. Add sub-issues to the umbrella issue on GitHub." }));
   }
@@ -308,7 +335,11 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   newTask.dataset.act = "new-task";
   tools.append(follow.button, newTask, notice);
   const body = el("div", { className: "project" });
-  shell.main.append(tools, body);
+  // The age moves at every refresh, so it is a line of its own: it changes alone, and is not read aloud.
+  const synced = el("p", { className: "project-synced" });
+  const stale = el("p", { className: "project-stale" });
+  stale.setAttribute("role", "status");
+  shell.main.append(tools, synced, stale, body);
   const h1 = shell.header.querySelector("h1");
   const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
   // paint leaves the DOM, and so the focus, alone when a refresh changes nothing.
@@ -320,10 +351,13 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
     newTask.hidden = v.state !== "open"; // a closed project takes no new work
     follow.set(Boolean(v.following), followEpoch !== undefined ? { ifEpoch: followEpoch } : undefined);
     const at = now();
-    const key = JSON.stringify([v, staleWords(v.observedAt, at)]);
+    const words = [syncedWords(v.observedAt, at), staleWords(v.observedAt, at)];
+    if (synced.textContent !== words[0]) synced.textContent = words[0];
+    if (stale.textContent !== words[1]) stale.textContent = words[1];
+    const key = JSON.stringify({ ...v, observedAt: undefined });
     if (key === shown) return;
     shown = key;
-    body.replaceChildren(...projectBody(v, at));
+    keepPlace(body, () => body.replaceChildren(...projectBody(v)));
   };
   paint(first.view);
   mountAutoRefresh(tools, async () => {

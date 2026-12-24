@@ -377,6 +377,9 @@ not act gets no button to press: one line above the table says who may.
   or active, openly; then one closed fold per other state with its count, `Stopped (9)`. A lesson is
   its rule, one line of facts and its acts. An act or a Save changes that row alone: another row's
   open form, and what is typed in it, stays. Only Save and Cancel close a form.
+- **A project's age (`/projects/{id}`):** "Last synced 2 min ago" is a line of its own, outside any
+  live region: a refresh that brings nothing new changes that line alone. Only a project the
+  factory stopped refreshing is news, `role="status"`, in words that hold no age.
 - **The session ended:** one line over the page, "Signed out." beside **Sign in again** (`signIn`,
   `api.ts`). The page never leaves on its own: only that press navigates, and it comes back to the
   same address, hash included.

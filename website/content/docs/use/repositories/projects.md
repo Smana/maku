@@ -64,6 +64,8 @@ Open **Projects**, then the project ([web UI]({{< relref "/docs/use/interfaces/w
 
 - The header line gives the progress (closed members over the members you see), what needs you,
   and the cost so far.
+- **Last synced** says when the factory last read the project from GitHub, and a line warns you
+  when it has stopped.
 - Members are grouped by repository. A row opens its room, or the issue on GitHub when it has no
   task.
 - A line under the groups counts what is not listed: members you cannot read, members in
