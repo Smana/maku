@@ -9,6 +9,7 @@ import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
 import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
+import { outLink } from "./links";
 import { personOf } from "./person";
 import { markdown } from "./render";
 import { breadcrumb } from "./settings";
@@ -164,11 +165,9 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   if (ctl) summary.append(ctl);
   const links = el("p", { className: "skill-links" });
   if (d.links.file) {
-    const edit = el("a", { href: d.links.file, textContent: "Edit on GitHub", rel: "noopener noreferrer", target: "_blank" });
-    edit.dataset.act = "edit-on-github";
-    links.append(edit);
+    links.append(outLink("Edit on GitHub", d.links.file, "skill-edit"));
   }
-  links.append(el("a", { href: d.links.history, textContent: "History on GitHub", rel: "noopener noreferrer", target: "_blank" }));
+  links.append(outLink("History on GitHub", d.links.history));
   summary.append(links);
 
   // The instructions: what the front matter said as a fact panel, then the body.

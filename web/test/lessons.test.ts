@@ -573,7 +573,7 @@ describe("mountLessonsPage", () => {
     codifyBtn.click();
 
     await vi.waitFor(() => expect(app.querySelector(".lesson-pr-link")?.getAttribute("href")).toBe("https://github.com/Smana/maku/pull/42"));
-    expect(app.querySelector(".lesson-pr-link")?.textContent).toBe("PR #42");
+    expect(app.querySelector(".lesson-pr-link")?.textContent).toBe("PR #42 ↗");
   });
 
   it("shows a loading skeleton immediately and fetches repositories and lessons in parallel when ?repo= is set", async () => {

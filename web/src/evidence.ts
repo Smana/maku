@@ -4,10 +4,11 @@
 // pull request's head, rendered from summary/v1's status.evidence above Merge policy. Every string
 // goes in as text; external links use safeLink (https only).
 
+import { outLink } from "./links";
 import { plural } from "./format";
 import { el } from "./controls";
 import { span } from "./duration";
-import { safeLink, type Evidence, type Summary } from "./summary";
+import { type Evidence, type Summary } from "./summary";
 
 function shortHead(head?: string): string {
   if (!head) return "";
@@ -134,7 +135,7 @@ export function renderEvidence(root: HTMLElement, s: Summary, onSelectShots?: (r
 
   if (ev.comment) {
     const p = el("p", { className: "evidence-comment" });
-    p.append(safeLink("PR evidence comment", ev.comment));
+    p.append(outLink("PR evidence comment", ev.comment));
     d.append(p);
   }
 

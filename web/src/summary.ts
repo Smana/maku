@@ -211,14 +211,6 @@ export function changesSummary(e: RoomEvent): boolean {
   return false;
 }
 
-// Agent-written URLs become a link only when https; anything else stays text.
-export function safeLink(text: string, url: string): Node {
-  try {
-    if (new URL(url).protocol === "https:") return el("a", { href: url, textContent: text, rel: "noopener noreferrer", target: "_blank" });
-  } catch { /* not a URL: text */ }
-  return document.createTextNode(`${text} (${url})`);
-}
-
 const GITHUB_REPO_RE = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:issues|pull)\/[0-9]+(?:[/?#].*)?$/;
 
 // summaryRepository returns "owner/name" from status.repository or the PR/issue GitHub URL.

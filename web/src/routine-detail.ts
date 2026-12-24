@@ -342,7 +342,7 @@ export async function mountRoutineDetail(
 
     const editPromptLink = externalLink(
       d.promptEditURL,
-      "Edit prompt on GitHub ↗",
+      "Edit prompt on GitHub",
       "routine-github-prompt-link",
       `Edit prompt for ${d.repository} ${d.routine} on GitHub`,
     );

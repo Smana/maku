@@ -6,13 +6,13 @@
 // viewer through their GitHub link; an unlinked viewer sees "Link your GitHub account" and no
 // Start button. Every string from the broker enters the DOM as text (T10).
 
+import { outLink } from "./links";
 import { usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
 import { fetchLessons } from "./lessons-api";
 import { uniqueRepositories } from "./repository";
-import { safeLink } from "./summary";
 
 interface HandoffQuestion {
   text: string;
@@ -640,11 +640,11 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         done.append("Filed and started ");
         started.issues.forEach((it, idx) => {
           if (idx > 0) done.append(", ");
-          done.append(safeLink(`#${it.issue}`, it.url));
+          done.append(outLink(`#${it.issue}`, it.url));
         });
         done.append(` on ${started.repository}.`);
       } else {
-        done.append("Filed and started ", safeLink(`#${started.issue}`, started.url), ` on ${started.repository}.`);
+        done.append("Filed and started ", outLink(`#${started.issue}`, started.url), ` on ${started.repository}.`);
       }
       const shown: HTMLElement[] = [done];
       if (started.project) {
@@ -653,15 +653,15 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         const failed = all.filter((it) => it.link !== "linked");
         const note = el("p", { className: "new-task-filed-project" });
         if (failed.length === 0) {
-          note.append("Filed under the project ", safeLink(name, started.project.url), ".");
+          note.append("Filed under the project ", outLink(name, started.project.url), ".");
         } else {
           // The issues are filed: only their link under the umbrella issue is missing.
           note.append("Not linked under the project: ");
           failed.forEach((it, idx) => {
             if (idx > 0) note.append(", ");
-            note.append(safeLink(`#${it.issue}`, it.url));
+            note.append(outLink(`#${it.issue}`, it.url));
           });
-          note.append(`. Add ${failed.length > 1 ? "them" : "it"} as a sub-issue of `, safeLink(name, started.project.url), " on GitHub.");
+          note.append(`. Add ${failed.length > 1 ? "them" : "it"} as a sub-issue of `, outLink(name, started.project.url), " on GitHub.");
         }
         shown.push(note);
       }

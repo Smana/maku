@@ -966,7 +966,7 @@ describe("the room page", () => {
       const p = page((async () => ok(want)) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
       expect(p.app.querySelector(".page-header")?.textContent).toContain("#42");
-      expect(p.app.querySelector(".rail .link-pr")?.textContent).toBe("PR #2239");
+      expect(p.app.querySelector(".rail .link-pr")?.textContent).toBe("PR #2239 ↗");
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(true);
     });
 

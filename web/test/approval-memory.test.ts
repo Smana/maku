@@ -199,7 +199,7 @@ describe("approval memory", () => {
     expect(root.querySelector(".rule-preview")!.textContent).toContain("Rule saved: aaaaaaaa");
     // Saving merges nothing, and says so beside the way to do it.
     const saved = root.querySelector(".rule-saved")!;
-    expect(saved.textContent).toBe("Rule saved. It does not merge #12: open the pull request to decide it.");
+    expect(saved.textContent).toBe("Rule saved. It does not merge #12: open the pull request ↗ to decide it.");
     expect(saved.querySelector("a")?.href).toBe("https://github.com/smana/x/pull/12");
     expect(root.querySelector(".rule h2")!.textContent).toBe("Save an approval as a rule");
     expect(root.textContent).not.toContain("Merge and create");

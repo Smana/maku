@@ -7,6 +7,7 @@
 import { SignInRequired } from "./api";
 import { button, el } from "./controls";
 import { plural, timeText } from "./format";
+import { outLink } from "./links";
 import { personOf } from "./person";
 import { actOnLesson, fetchRoomLessons, type Lesson, type RoomLessonRun, type RoomLessonsResponse } from "./lessons-api";
 
@@ -17,9 +18,7 @@ function safeSourceLink(source: string): Node | null {
   }
   try {
     const u = new URL(source);
-    if (u.protocol === "https:" || u.protocol === "http:") {
-      return el("a", { href: u.href, textContent: source, rel: "noopener noreferrer", target: "_blank" });
-    }
+    if (u.protocol === "https:") return outLink(source, u.href);
   } catch {
     // Plain text fallback.
   }

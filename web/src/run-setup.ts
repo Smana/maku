@@ -10,11 +10,12 @@
 // is fixed: the issue, the PR, the operator's dashboards, a routine without a workflow card. Every
 // string here may be agent- or human-written: all of it enters the DOM as text.
 
+import { outLink } from "./links";
 import { personNodes } from "./person";
 import type { Snapshot } from "./conn";
 import { el } from "./controls";
 import { type Dashboard, expandDashboards } from "./dashboards";
-import { routineHref, safeLink, type Summary } from "./summary";
+import { routineHref, type Summary } from "./summary";
 
 export interface SetupIn {
   roomId: string; summary?: Summary; snap?: Snapshot; driver: string; driverLogin?: string;
@@ -94,7 +95,7 @@ function facts(i: SetupIn): HTMLElement[] {
 }
 
 // links are the Links block's items: the issue, the PR, a routine the workflow card does not hold,
-// the dashboards. Agent-written URLs link only when https (safeLink).
+// the dashboards. Agent-written URLs link only when https (outLink).
 function links(i: SetupIn): HTMLElement[] {
   const st = i.summary?.status;
   const out: HTMLElement[] = [];
@@ -103,14 +104,14 @@ function links(i: SetupIn): HTMLElement[] {
     li.append(...body);
     out.push(li);
   };
-  if (st?.issue) item("link-issue", safeLink(`Issue #${st.issue.number}`, st.issue.url));
-  if (st?.pr) item("link-pr", safeLink(`PR #${st.pr.number}`, st.pr.url));
+  if (st?.issue) item("link-issue", outLink(`Issue #${st.issue.number}`, st.issue.url));
+  if (st?.pr) item("link-pr", outLink(`PR #${st.pr.number}`, st.pr.url));
   const routine = i.summary && !st?.profile ? routineHref(i.summary) : undefined;
   if (routine) item("link-routine", "Routine: ", el("a", { href: routine.href, textContent: routine.label }));
   const dash = dashboardLinks(i);
   if (dash.length) {
     const body: (string | Node)[] = ["Dashboards: "];
-    dash.forEach((l, n) => body.push(...(n ? [" · "] : []), safeLink(l.label, l.url)));
+    dash.forEach((l, n) => body.push(...(n ? [" · "] : []), outLink(l.label, l.url)));
     item("link-dashboards", ...body);
   }
   return out;

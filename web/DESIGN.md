@@ -555,6 +555,10 @@ tick.
 `copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
 failed: select the text". One polite live region says the same.
 
+### Links out
+`outLink` (`web/src/links.ts`): a new tab, `↗` after the label, "(opens in a new tab)" in its name. A URL
+that is not https stays text.
+
 ### Names
 A person is `personName` (`web/src/person.ts`): "you", else `@login`, else the first four characters of the
 id. The kind a principal starts with (`human:`) is never shown; the whole id is the title, and sits beside

@@ -16,6 +16,7 @@ import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./rend
 import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
+import { outLink } from "./links";
 import { span } from "./duration";
 import { clockEl, plural, setDay } from "./format";
 import { personName, personNodes } from "./person";
@@ -526,13 +527,7 @@ function textlessNote(ev: RoomEvent, line: string): HTMLElement {
   row.append(el("span", "", line));
   row.dataset.seq = String(ev.seq);
   const url = String(ev.payload?.output?.object ?? "");
-  if (url.startsWith("https://github.com/")) {
-    const a = el("a", "", "on GitHub") as HTMLAnchorElement;
-    a.href = url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    row.append(a);
-  }
+  if (url.startsWith("https://github.com/")) row.append(outLink("on GitHub", url));
   row.append(clockEl(ev.ts));
   const r = redacted(ev);
   if (r) row.append(r);

@@ -6,6 +6,7 @@
 // string goes in as text; only a C2 room id or a GitHub issue/PR URL becomes a link.
 
 import { plural } from "./format";
+import { outLink } from "./links";
 import { el } from "./controls";
 import { personaLabel, tone } from "./flow";
 import { glyph, glyphFor } from "./glyphs";
@@ -46,8 +47,8 @@ export function renderCoordinationNode(n: CoordinationNode): HTMLLIElement {
   li.append(meta);
   const links = el("div", { className: "rail-coordination-links" });
   if (n.room) links.append(link("room", `/r/${n.room}`, roomId.test(n.room)));
-  if (n.issueURL) links.append(link("issue", n.issueURL, githubURL.test(n.issueURL)));
-  if (n.prURL) links.append(link("PR", n.prURL, githubURL.test(n.prURL)));
+  if (n.issueURL) links.append(githubURL.test(n.issueURL) ? outLink("issue", n.issueURL) : link("issue", "", false));
+  if (n.prURL) links.append(githubURL.test(n.prURL) ? outLink("PR", n.prURL) : link("PR", "", false));
   if (links.childElementCount) li.append(links);
   return li;
 }

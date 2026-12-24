@@ -85,7 +85,7 @@ describe("the run status line", () => {
       step: { kind: "pr" as const, label: "review and merge or close PR #42", url: "https://github.com/o/r/pull/42" } };
     strip.update(input({ summary: sum }));
     const a = h.querySelector(".run-status a") as HTMLAnchorElement;
-    expect(a.textContent).toBe("Waiting — review and merge PR #42");
+    expect(a.textContent).toBe("Waiting — review and merge PR #42 ↗");
     expect(a.href).toBe("https://github.com/o/r/pull/42");
     strip.update(input({ summary: { ...sum, step: { ...sum.step, url: "https://evil.example/x" } } }));
     expect(h.querySelector(".run-status a")).toBeNull();
@@ -198,7 +198,7 @@ describe("the title strip", () => {
   it("heads the page with the issue title and sets the tab title", () => {
     const { h, strip } = mount();
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary(), needs: 0 });
-    expect(h.querySelector("h1")?.textContent).toBe("#74 Chat view: pair tool calls");
+    expect(h.querySelector("h1")?.textContent).toBe("#74 Chat view: pair tool calls ↗");
     expect(document.title).toBe("#74 Chat view: pair tool calls · Implementing · Maku");
   });
   it("keeps the product name when there is no phase", () => {
@@ -301,7 +301,7 @@ describe("the title strip", () => {
       const { h, strip } = mount();
       const step = { kind: "pr" as const, label: "review and merge or close PR #77", url: "https://github.com/o/r/pull/77" };
       strip.update(input({ summary: { ...summary(), step } }));
-      expect(yourMove(h)).toEqual(["An approver decidesWhy: the policy needs a maintainer's approval", "Your move: review and merge or close PR #77"]);
+      expect(yourMove(h)).toEqual(["An approver decidesWhy: the policy needs a maintainer's approval", "Your move: review and merge or close PR #77 ↗"]);
       const merge = { kind: "merge" as const, id: "77", what: "merge it", url: step.url };
       // Still drops a step already listed in summary.needsYou even when needs is 0.
       strip.update(input({ needs: 0, summary: { ...summary(), step, needsYou: [merge] } }));
@@ -349,7 +349,7 @@ describe("the title strip", () => {
     const step = { kind: "pr" as const, label: "review and merge or close PR #77", url: "https://github.com/o/r/pull/77" };
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: { ...summary(), step }, needs: 0 });
     const line = [...h.querySelectorAll(".waiting")].find((d) => d.textContent?.startsWith("Your move"))!;
-    expect(line.textContent).toBe("Your move: review and merge or close PR #77");
+    expect(line.textContent).toBe("Your move: review and merge or close PR #77 ↗");
     expect(line.querySelector("a")?.getAttribute("href")).toBe(step.url);
     // An off-GitHub URL is not linked, only said.
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, needs: 0,
@@ -409,10 +409,10 @@ describe("the title strip", () => {
     strip.update(input());
     const a = h.querySelector("h1 a")!;
     expect(a.getAttribute("href")).toBe("https://github.com/o/r/issues/74");
-    expect(a.textContent).toBe("#74 Chat view: pair tool calls");
+    expect(a.textContent).toBe("#74 Chat view: pair tool calls ↗");
     strip.update(input({ summary: summary({ issue: { number: 3, url: "https://github.com/o/r/issues/3" } }) }));
     expect(h.querySelector("h1")?.textContent).toBe("Room 3kq7x2ma");
-    expect(h.querySelector<HTMLAnchorElement>(".strip-crumbs a[href='https://github.com/o/r/issues/3']")?.textContent).toBe("#3");
+    expect(h.querySelector<HTMLAnchorElement>(".strip-crumbs a[href='https://github.com/o/r/issues/3']")?.textContent).toBe("#3 ↗");
   });
   it("renders untrusted text as text, never as markup", () => {
     const { h, strip } = mount();
@@ -420,7 +420,7 @@ describe("the title strip", () => {
     strip.update(input({ summary: summary({ reason: evil, next: evil, issue: { number: 1, url: "https://x.example/1", title: evil },
       run: { id: evil, role: evil } }) }));
     expect(h.querySelector("img")).toBeNull();
-    expect(h.querySelector("h1")?.textContent).toBe(`#1 ${evil}`);
+    expect(h.querySelector("h1")?.textContent).toBe(`#1 ${evil} ↗`);
   });
   it("links only https URLs", () => {
     const { h, strip } = mount();
@@ -721,14 +721,14 @@ describe("the strip's breadcrumb", () => {
     const nav = h.querySelector<HTMLElement>("nav.strip-crumbs")!;
     expect(nav.getAttribute("aria-label")).toBe("Breadcrumb");
     expect(nav.hidden).toBe(false);
-    expect(crumbs(h)).toEqual([["<b>SSO</b>", "/projects/k3f7a2qz"], ["Smana/maku", "https://github.com/Smana/maku"], ["#74", "https://github.com/o/r/issues/74"]]);
+    expect(crumbs(h)).toEqual([["<b>SSO</b>", "/projects/k3f7a2qz"], ["Smana/maku ↗", "https://github.com/Smana/maku"], ["#74 ↗", "https://github.com/o/r/issues/74"]]);
     expect(h.querySelector("b")).toBeNull();
     expect(h.querySelector(".chip-project")).toBeNull(); // the chip is gone: the trail says it
   });
   it("leaves the project out without one, and the repository unlinked off GitHub", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: summary() }));
-    expect(crumbs(h)).toEqual([["o/r", "https://github.com/o/r"], ["#74", "https://github.com/o/r/issues/74"]]);
+    expect(crumbs(h)).toEqual([["o/r ↗", "https://github.com/o/r"], ["#74 ↗", "https://github.com/o/r/issues/74"]]);
     strip.update(input({ summary: summary({ repository: "acme/tool", pr: null, issue: { number: 3, url: "http://git.example/3" } }) }));
     expect(crumbs(h)).toEqual([["acme/tool", ""], ["#3", ""]]);
   });

@@ -235,14 +235,14 @@ function githubPromptURL(
     const withValue = draftValue ? `${base}&value=${encodeURIComponent(draftValue)}` : base;
     return {
       url: withValue.length <= 4000 ? withValue : base,
-      label: "Create on GitHub ↗",
+      label: "Create on GitHub",
       isNew: true,
     };
   }
   const fallback = `https://github.com/${encOwner}/${encName}/edit/${encodeURIComponent(branch)}/${promptPath.split("/").map(encodeURIComponent).join("/")}`;
   return {
     url: safeHTTPSURL(promptEditURL) ?? fallback,
-    label: "Edit on GitHub ↗",
+    label: "Edit on GitHub",
     isNew: false,
   };
 }

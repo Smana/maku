@@ -11,6 +11,7 @@ const rules: [what: string, pattern: RegExp, home: string[]][] = [
   ["an amount formatted by hand", /Intl\.NumberFormat|1e6\)\.toFixed/, ["format.ts"]],
   ["a principal cut by hand", /shortPrincipal|idTail|replace\("human:"/, ["person.ts"]],
   ["a clipboard write", /clipboard\??\.writeText/, ["copy.ts"]],
+  ["a link out of the app", /target(: | = )"_blank"/, ["links.ts", "render.ts"]],
   ["a count that agrees by hand", /=== 1 \? ""|(const|function) plural\b/, ["format.ts"]],
 ];
 

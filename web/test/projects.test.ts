@@ -191,7 +191,7 @@ describe("mountProject", () => {
     expect(line.querySelector(".needs-pill")?.textContent).toBe("1 needs you");
     expect(line.querySelector(".project-cost")?.textContent).toBe("Cost $8.42");
     const umbrella = line.querySelector<HTMLAnchorElement>(".project-umbrella a")!;
-    expect([umbrella.textContent, umbrella.getAttribute("href")]).toEqual(["acme/platform#412", "https://github.com/acme/platform/issues/412"]);
+    expect([umbrella.textContent, umbrella.getAttribute("href")]).toEqual(["acme/platform#412 ↗", "https://github.com/acme/platform/issues/412"]);
     expect(app.querySelector(".project-stale")).toBeNull();
     const two = await page(view({ needsYou: 2, costMicroUSD: undefined, state: "closed" }));
     expect(two.querySelector(".project-summary .needs-pill")?.textContent).toBe("2 need you");
@@ -219,8 +219,8 @@ describe("mountProject", () => {
     expect(tr.querySelector(".row-status-words")?.textContent).toBe("Implementing");
     const prs = [...tr.querySelectorAll(".pr-link")];
     expect(prs.map((p) => [p.querySelector("a")?.textContent, p.querySelector("a")?.getAttribute("href"), p.querySelector(".pr-state")?.textContent])).toEqual([
-      ["#420", "https://github.com/acme/platform/pull/420", "open"],
-      ["acme/web#77", "https://github.com/acme/web/pull/77", "merged"],
+      ["#420 ↗", "https://github.com/acme/platform/pull/420", "open"],
+      ["acme/web#77 ↗", "https://github.com/acme/web/pull/77", "merged"],
     ]);
     // A pull request link is not the row's stretched link: it stays clickable above it.
     expect(prs[0].querySelector("a")?.classList.contains("task-link")).toBe(false);
@@ -232,7 +232,7 @@ describe("mountProject", () => {
     const tr = app.querySelectorAll("table.project-members tbody tr")[1];
     expect(tr.className).toBe("");
     const link = tr.querySelector<HTMLAnchorElement>("a")!;
-    expect([link.getAttribute("href"), link.textContent, link.target]).toEqual(["https://github.com/acme/platform/issues/414", "#414 <b>Docs</b>", "_blank"]);
+    expect([link.getAttribute("href"), link.textContent, link.target]).toEqual(["https://github.com/acme/platform/issues/414", "#414 <b>Docs</b> ↗", "_blank"]);
     expect(app.querySelector("b")).toBeNull();
     expect(tr.querySelector(".chip-phase")?.textContent).toBe("Closed");
     expect(tr.lastElementChild?.textContent).toBe("—");

@@ -98,7 +98,7 @@ describe("rail links", () => {
     expect(box.hidden).toBe(false);
     expect(box.querySelector("h2")?.textContent).toBe("Links");
     expect(box.getAttribute("aria-labelledby")).toBe(box.querySelector("h2")!.id);
-    expect(linkTexts(s)).toEqual(["Issue #74", "PR #77", "Dashboards: Room · Run · Task · Life"]);
+    expect(linkTexts(s)).toEqual(["Issue #74 ↗", "PR #77 ↗", "Dashboards: Room ↗ · Run ↗ · Task ↗ · Life ↗"]);
     const hrefs = [...box.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.target, a.rel]);
     expect(hrefs).toEqual([
       ["https://github.com/o/r/issues/74", "_blank", "noopener noreferrer"], ["https://github.com/o/r/pull/77", "_blank", "noopener noreferrer"],

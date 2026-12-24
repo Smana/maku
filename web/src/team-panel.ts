@@ -5,6 +5,7 @@
 // autocomplete, and offers Collaborator+ a manual "Use as agent note" promotion into the Guide
 // agent bar. Every untrusted string enters the DOM via text nodes only (T10).
 
+import { outLink } from "./links";
 import { fetchParticipants } from "./api";
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { act, button, el, maxMessageBytes, messageSize, named, type Sender } from "./controls";
@@ -12,7 +13,7 @@ import { clockEl, setDay } from "./format";
 import { personNodes } from "./person";
 import { markdown } from "./render";
 import type { RoomState } from "./room-state";
-import { safeLink, type Summary } from "./summary";
+import { type Summary } from "./summary";
 
 export interface TeamPanelOptions {
   roomId: string;
@@ -425,7 +426,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     if (slack) {
       syncLine.replaceChildren();
       if (slack.url) {
-        syncLine.append("Synced with ", safeLink(slack.channel ? `#${slack.channel}` : "Slack thread", slack.url));
+        syncLine.append("Synced with ", outLink(slack.channel ? `#${slack.channel}` : "Slack thread", slack.url));
       } else {
         syncLine.textContent = slack.channel ? `Synced with #${slack.channel}` : "Synced with Slack thread";
       }

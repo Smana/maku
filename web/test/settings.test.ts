@@ -142,7 +142,7 @@ describe("the repository page", () => {
     expect(calls).toContain(`POST /api/policy/promotions {"repository":"Smana/cloud-native-ref","class":"docs-links"}`);
     const pre = app.querySelector("pre.proposal-file");
     expect(pre?.textContent).toBe(proposal.file);
-    const edit = [...app.querySelectorAll("a")].find((a) => a.textContent === "edit the file on GitHub");
+    const edit = [...app.querySelectorAll("a")].find((a) => a.textContent === "edit the file on GitHub ↗");
     expect(edit?.getAttribute("href")).toBe(proposal.editURL);
     expect(app.querySelector("pre.proposal-command")?.textContent).toBe("gh pr create --repo Smana/cloud-native-ref");
   });
@@ -157,7 +157,7 @@ describe("the repository page", () => {
     }));
     [...app.querySelectorAll("button")].find((b) => b.textContent === "Promote to live")!.click();
     await settle();
-    const opened = [...app.querySelectorAll("a")].find((a) => a.textContent === "Open the promotion pull request");
+    const opened = [...app.querySelectorAll("a")].find((a) => a.textContent === "Open the promotion pull request ↗");
     expect(opened?.getAttribute("href")).toBe(url);
     expect(app.querySelector("pre.proposal-file")).toBeNull();
     expect([...app.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Merged");

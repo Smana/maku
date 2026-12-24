@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { outLink } from "./links";
 import { REASONS } from "./reasons";
 import { timeText } from "./settings-api";
 import { approvalRuleHref, repoPath } from "./summary";
@@ -80,8 +81,7 @@ export function recentDecisions(recent: Recent, now: number = Date.now(), live: 
   table.tHead!.append(head);
   for (const d of recent.decisions) {
     const row = el("tr");
-    const link = el("a", `#${d.pullRequest}`);
-    link.href = d.commentURL;
+    const link = outLink(`#${d.pullRequest}`, d.commentURL);
     let policyCell: string | Node = d.policy;
     if (d.policy && d.policy !== "-" && recent.repository) {
       const pLink = el("a", d.policy);

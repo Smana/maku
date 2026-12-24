@@ -12,6 +12,7 @@ import { busy } from "./busy";
 import { el, renderFetchError } from "./controls";
 import { clockTime, dayText, plural, usd } from "./format";
 import { copyButton } from "./copy";
+import { outLink } from "./links";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
@@ -209,9 +210,7 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       if (err instanceof DraftOnGitHub) {
         // A pop-up opened after an await may be blocked: the link stays beside the button.
         acts.querySelector(".rec-github")?.remove();
-        const link = el("a", { className: "rec-github", href: err.url, target: "_blank", rel: "noopener noreferrer",
-          textContent: "Open the drafted issue on GitHub" });
-        acts.append(link);
+        acts.append(outLink("Open the drafted issue on GitHub", err.url, "rec-github"));
         window.open(err.url, "_blank", "noopener,noreferrer");
         setNotice("This sign-in cannot start a task: file the drafted issue on GitHub, then label it factory/ready.", "ok");
       } else if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");

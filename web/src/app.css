@@ -701,6 +701,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   color: var(--link); font-size: var(--text-small); font-weight: 700;
 }
 .clip-toggle:hover { box-shadow: none; text-decoration: underline; }
+/* A link in agent prose leaves the app too: the mark for the eye, its words for assistive technology. */
+.md a[target="_blank"]::after { content: " \2197"; content: " \2197" / " (opens in a new tab)"; }
 .bubble .md > :first-child { margin-top: 0; } .bubble .md > :last-child { margin-bottom: 0; }
 /* A brief (chat.ts's briefKind): folded to its kind and first line on the bubble's own surface,
    the full text under it in the DOM, so copy and find-in-page still reach it. */

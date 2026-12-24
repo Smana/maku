@@ -10,6 +10,7 @@
 // summary arrives, so a summary that cannot be fetched leaves a working strip. Every string here may
 // be agent- or human-written: all of it enters the DOM as text.
 
+import { outLink } from "./links";
 import type { Snapshot, Viewer } from "./conn";
 import { el } from "./controls";
 import { copyButton } from "./copy";
@@ -21,7 +22,7 @@ import { personName } from "./person";
 import { mergeMode } from "./policy";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
-import { ago, safeLink, spendWords, summaryRepository, type Summary } from "./summary";
+import { ago, spendWords, summaryRepository, type Summary } from "./summary";
 
 
 // A step's link is the broker's own, but it still goes in only when it is https on github.com.
@@ -301,10 +302,10 @@ function crumbs(s: Summary | undefined): Node[] {
   const repo = summaryRepository(s);
   // The repository links GitHub only when the issue or the PR is on github.com: the name alone says nothing of where it lives.
   const onGitHub = [st.issue?.url, st.pr?.url].some((u) => !!u && u.startsWith("https://github.com/"));
-  if (repo) items.push(onGitHub ? safeLink(repo, `https://github.com/${repo}`) : document.createTextNode(repo));
+  if (repo) items.push(onGitHub ? outLink(repo, `https://github.com/${repo}`) : document.createTextNode(repo));
   if (st.issue) {
     const href = httpsUrl(st.issue.url);
-    items.push(href ? safeLink(`#${st.issue.number}`, href) : document.createTextNode(`#${st.issue.number}`));
+    items.push(href ? outLink(`#${st.issue.number}`, href) : document.createTextNode(`#${st.issue.number}`));
   }
   return items.map((n) => {
     const li = el("li");
@@ -400,7 +401,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       // The title links its issue, when that is https: the issue chip it replaces said no more.
       const href = st?.issue?.title && /^https:\/\//.test(st.issue.url) ? st.issue.url : "";
       if (title.textContent !== text || (title.querySelector("a")?.getAttribute("href") ?? "") !== href) {
-        title.replaceChildren(href ? safeLink(text, href) : document.createTextNode(text));
+        title.replaceChildren(href ? outLink(text, href) : document.createTextNode(text));
         title.title = text; // one line, cut with an ellipsis (two on a phone): the whole of it on hover
       }
       const crumbsKey = JSON.stringify([st?.project, st?.repository, st?.issue, st?.pr?.url]);
@@ -466,7 +467,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
           words = el("a", { className: "run-status-words", href: "#needs-title", textContent: status.words });
           words.onclick = (e) => { e.preventDefault(); onApprovals(); };
         } else if (prUrl) {
-          words = el("a", { className: "run-status-words", href: prUrl, textContent: status.words, rel: "noopener noreferrer", target: "_blank" });
+          words = outLink(status.words, prUrl, "run-status-words") as HTMLElement;
         } else words = el("span", { className: "run-status-words", textContent: shownWords });
         statusRow.replaceChildren(...(status.kind ? [icon, " "] : []), words); // the space keeps the copied text readable; the flex row ignores it
         shown.status = statusKey;
@@ -527,7 +528,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
           // cards hold (an approval, a merge, a question), the pill takes you to.
           if (own) {
             const line = el("div", { className: "waiting", textContent: "Your move: " });
-            line.append(isGitHubUrl(own.url) ? safeLink(own.label, own.url!) : document.createTextNode(own.label));
+            line.append(isGitHubUrl(own.url) ? outLink(own.label, own.url!) : document.createTextNode(own.label));
             lines.push(line);
           }
         }

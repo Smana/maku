@@ -19,6 +19,7 @@ import {
 } from "./lessons-api";
 import { copyButton } from "./copy";
 import { timeText } from "./format";
+import { outLink } from "./links";
 import { personOf } from "./person";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
@@ -36,9 +37,7 @@ function safeSourceNode(source: string): Node {
   }
   try {
     const u = new URL(source);
-    if (u.protocol === "https:" || u.protocol === "http:") {
-      return el("a", { href: u.href, textContent: source, rel: "noopener noreferrer", target: "_blank" });
-    }
+    if (u.protocol === "https:") return outLink(source, u.href);
   } catch {
     // Fall back to plain text.
   }
@@ -74,7 +73,7 @@ function sortAttentionFirst(items: Lesson[]): Lesson[] {
   return [...items].sort((a, b) => attention(a.state) - attention(b.state));
 }
 
-function safePullRequestLink(repo: string, prNumber: number, explicitURL?: string): HTMLAnchorElement | null {
+function safePullRequestLink(repo: string, prNumber: number, explicitURL?: string): Node | null {
   let href = "";
   if (explicitURL) {
     try {
@@ -89,13 +88,7 @@ function safePullRequestLink(repo: string, prNumber: number, explicitURL?: strin
     href = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pull/${prNumber}`;
   }
   if (!href) return null;
-  return el("a", {
-    className: "lesson-pr-link",
-    href,
-    textContent: `PR #${prNumber}`,
-    rel: "noopener noreferrer",
-    target: "_blank",
-  });
+  return outLink(`PR #${prNumber}`, href, "lesson-pr-link");
 }
 
 export async function mountLessonsPage(

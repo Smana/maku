@@ -10,6 +10,7 @@ import { busy } from "./busy";
 import { bindingAnchor } from "./binding-editor";
 import { copyButton } from "./copy";
 import { plural, usd } from "./format";
+import { outLink } from "./links";
 import { personOf } from "./person";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
@@ -209,9 +210,7 @@ const wrongKinds: Record<string, string> = {
 // wrongLine is the wrong call that restarted the count, linked.
 function wrongLine(w: WrongCall, repository: string): HTMLElement {
   const p = el("p", undefined, "evidence-wrong");
-  const a = el("a", `#${w.pullRequest}`);
-  a.href = `https://github.com/${repository}/pull/${w.pullRequest}`;
-  p.append("Last wrong call: ", a, `, ${wrongKinds[w.kind] ?? w.kind.replaceAll("_", " ")}.`);
+  p.append("Last wrong call: ", outLink(`#${w.pullRequest}`, `https://github.com/${repository}/pull/${w.pullRequest}`), `, ${wrongKinds[w.kind] ?? w.kind.replaceAll("_", " ")}.`);
   return p;
 }
 
@@ -383,9 +382,7 @@ export function intentLine(i: PromotionIntent | undefined, c: ClassReport, repos
   }
   const p = el("p", undefined, "promotion-intent");
   p.dataset.state = i.state;
-  const a = el("a", words);
-  a.href = `https://github.com/${repository}/pull/${i.pullRequest}`;
-  p.append(a);
+  p.append(outLink(words, `https://github.com/${repository}/pull/${i.pullRequest}`));
   return p;
 }
 
@@ -397,9 +394,7 @@ function promotionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
     const line = el("p", `Promotion requested by ${personOf(p.requestedBy)} `);
     line.append(timeText(p.requestedAt, (ctx.now ?? Date.now)()), `: ${p.state === "pr_opened" ? "pull request opened" : p.state.replaceAll("_", " ")}`);
     if (p.pullRequest) {
-      const a = el("a", ` #${p.pullRequest}`);
-      a.href = p.pullRequestURL || `https://github.com/${p.repository}/pull/${p.pullRequest}`;
-      line.append(a);
+      line.append(" ", outLink(`#${p.pullRequest}`, p.pullRequestURL || `https://github.com/${p.repository}/pull/${p.pullRequest}`));
     }
     line.append(` (${p.exceptionId ? `under exception ${p.exceptionId}, ` : ""}threshold ${p.threshold})`);
     box.append(line);
@@ -445,11 +440,8 @@ export function showProposal(main: HTMLElement, p: Proposal, command = "", held 
     return;
   }
   const lead = el("p", `Change line ${p.line} of ${p.path} from mode: shadow to mode: live, as below, then propose it as a pull request`);
-  if (p.editURL) {
-    const a = el("a", "edit the file on GitHub");
-    a.href = p.editURL;
-    lead.append(": ", a);
-  } else lead.append(" to the repository Flux applies it from.");
+  if (p.editURL) lead.append(": ", outLink("edit the file on GitHub", p.editURL));
+  else lead.append(" to the repository Flux applies it from.");
   box.append(lead, el("pre", p.file, "proposal-file"));
   if (command) box.append(el("pre", command, "proposal-command"));
   box.append(copyButton("Copy the file", p.file));
@@ -460,9 +452,7 @@ function showPromotionPR(main: HTMLElement, url: string) {
   const box = el("section", undefined, "proposal");
   box.append(el("h2", "Your promotion pull request"));
   const lead = el("p");
-  const a = el("a", "Open the promotion pull request");
-  a.href = url;
-  lead.append(a, ". The factory opened it with the one-line mode change and its supporting decisions. A maintainer still merges it.");
+  lead.append(outLink("Open the promotion pull request", url), ". The factory opened it with the one-line mode change and its supporting decisions. A maintainer still merges it.");
   box.append(lead);
   main.prepend(box);
 }

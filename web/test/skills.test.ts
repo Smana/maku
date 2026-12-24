@@ -310,7 +310,7 @@ describe("Skills tab", () => {
     expect(app.querySelector(".skill-run-meta")?.textContent).toContain("implementer");
     expect(app.querySelector('.skill-summary button[data-act="stop-skill"]')).not.toBeNull();
     expect(app.querySelector('nav.breadcrumb a')?.textContent).toBe("All skills");
-    expect(app.querySelector('a[data-act="edit-on-github"]')?.getAttribute("href")).toContain("/blob/0123456/");
+    expect(app.querySelector('a.skill-edit')?.getAttribute("href")).toContain("/blob/0123456/");
     expect(app.querySelector("textarea.skill-editor")).toBeNull(); // no in-browser editing (D17)
     expect(app.querySelector(".skill-stats")?.textContent).toContain("Offered12");
   });

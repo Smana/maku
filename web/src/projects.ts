@@ -5,6 +5,7 @@
 // and its sub-issues as the broker filtered them for this viewer: the pages group and report, and
 // start nothing. Titles come from GitHub and are set as text, never as markup.
 
+import { outLink } from "./links";
 import { plural, usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
@@ -12,7 +13,7 @@ import { el, renderFetchError } from "./controls";
 import { authorChip, cell, statusCell, type RowStatus } from "./rooms-table";
 import { mountShell } from "./shell";
 import { mountFollowButton } from "./subscription";
-import { ago, safeLink } from "./summary";
+import { ago } from "./summary";
 import type { ThemeController } from "./theme";
 
 export interface ProjectProgress { done: number; total: number }
@@ -193,7 +194,7 @@ function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
     tr.className = "room-row";
     name.append(el("a", { className: "task-link", href: inside, textContent: text }));
   } else {
-    name.append(safeLink(text, m.url));
+    name.append(outLink(text, m.url));
   }
   if (m.needsYou) name.append(" ", el("span", { className: "needs-pill", textContent: "Needs you" }));
   const by = authorChip(m.author);
@@ -202,7 +203,7 @@ function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
   const links = el("span", { className: "pr-links" });
   for (const pr of m.pullRequests ?? []) {
     const one = el("span", { className: "pr-link" });
-    one.append(safeLink(pr.repository === repository ? `#${pr.number}` : `${pr.repository}#${pr.number}`, pr.url), " ",
+    one.append(outLink(pr.repository === repository ? `#${pr.number}` : `${pr.repository}#${pr.number}`, pr.url), " ",
       el("span", { className: "pr-state", textContent: pr.state }));
     links.append(one);
   }
@@ -240,7 +241,7 @@ function projectBody(v: ProjectView, nowMs: number): Node[] {
   }
   if (v.state === "closed") summary.append(el("span", { className: "chip", textContent: "Closed" }));
   const umbrella = el("span", { className: "project-umbrella" });
-  umbrella.append(safeLink(`${v.repository}#${v.issue}`, v.url));
+  umbrella.append(outLink(`${v.repository}#${v.issue}`, v.url));
   summary.append(umbrella);
   const out: Node[] = [summary];
   const stale = staleWords(v.observedAt, nowMs);

@@ -4,6 +4,7 @@ import { api, SignInRequired } from "./api";
 import { renderFetchError } from "./controls";
 import { span } from "./duration";
 import { plural, timeText, usd } from "./format";
+import { outLink } from "./links";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
 import { mountRoutineEditor } from "./routine-editor";
@@ -178,17 +179,8 @@ export function safeHTTPSURL(raw?: string): string | undefined {
 export function externalLink(rawURL: string | undefined, text: string, cls?: string, ariaLabel?: string): HTMLAnchorElement | undefined {
   const safe = safeHTTPSURL(rawURL);
   if (!safe) return undefined;
-  const a = el("a", undefined, cls);
-  a.href = safe;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  if (text.endsWith(" ↗")) {
-    a.append(text.slice(0, -2), " ", el("span", "↗", "routine-arrow"));
-    a.lastElementChild!.setAttribute("aria-hidden", "true");
-  } else {
-    a.textContent = text;
-  }
-  if (ariaLabel) a.setAttribute("aria-label", ariaLabel);
+  const a = outLink(text, safe, cls) as HTMLAnchorElement;
+  if (ariaLabel) a.setAttribute("aria-label", `${ariaLabel} (opens in a new tab)`);
   return a;
 }
 
@@ -715,7 +707,7 @@ export function renderRoutineActions(
   cfgLink.setAttribute("aria-label", `Configure ${idLabel}`);
   bar.append(cfgLink);
   if (opts.showGitHubLink) {
-    const edit = externalLink(r.promptEditURL, "Edit prompt on GitHub ↗", "routine-edit-link", `Edit prompt for ${idLabel} on GitHub`);
+    const edit = externalLink(r.promptEditURL, "Edit prompt on GitHub", "routine-edit-link", `Edit prompt for ${idLabel} on GitHub`);
     if (edit) bar.append(edit);
   }
   container.append(bar, confirmHost);

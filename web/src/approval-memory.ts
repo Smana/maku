@@ -8,6 +8,7 @@
 
 import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
+import { outLink } from "./links";
 import { repoPath } from "./summary";
 import { timeText } from "./format";
 import { personOf } from "./person";
@@ -376,7 +377,7 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     try {
       const p = await createRule(rule, get);
       const done = el("p", { className: "rule-saved" });
-      const open = el("a", { href: `https://github.com/${repoPath(rule.repository)}/pull/${rule.pullRequest}`, textContent: "open the pull request", target: "_blank", rel: "noopener noreferrer" });
+      const open = outLink("open the pull request", `https://github.com/${repoPath(rule.repository)}/pull/${rule.pullRequest}`);
       done.append(`Rule saved. It does not merge #${rule.pullRequest}: `, open, " to decide it.");
       out.replaceChildren(done, proposalView(p));
       previewed = undefined;
