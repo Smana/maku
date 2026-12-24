@@ -877,3 +877,37 @@ describe("liveTail", () => {
     expect(tail.el.querySelector("img")).toBeNull();
   });
 });
+
+// A room opened on run_timings and output_shadowed records drew an empty bubble for each.
+describe("a message with no text", () => {
+  const message = (payload: Record<string, unknown>) => {
+    const { el, view } = mount();
+    view.apply(ev(1, "message", { kind: "progress", text: "Working on it", delivery: "none" }));
+    view.apply(ev(2, "message", { text: "", delivery: "none", ...payload }));
+    inert(el);
+    expect(el.querySelectorAll(".bubble")).toHaveLength(1); // the first message's own
+    return el.querySelector<HTMLElement>('.sys[data-seq="2"]')!;
+  };
+  const line = (row: HTMLElement) => row.querySelector("span")!.textContent;
+  it("reads a run's timings as one line, the longest phase first", () => {
+    const row = message({ kind: "run_timings", timings: { phases: { boot: 12, conversation: 740, checks: 185, other: 0 }, checkRuns: 2, steps: 41 } });
+    expect(line(row)).toBe("Where the run's time went · conversation 12 min · checks 3 min · boot 12 s · 2 check runs · 41 steps");
+    expect(row.closest(".step")).toBeNull(); // it ends the run: never inside a folded step
+  });
+  it("reads an audit record as what the check would have done, with the object on GitHub", () => {
+    const output = { id: "0123456789abcdef", type: "comment", digest: "d".repeat(64), object: "https://github.com/o/r/issues/7#issuecomment-1" };
+    const row = message({ kind: "output_shadowed", output });
+    expect(line(row)).toBe("The run wrote this comment itself. The factory's check, on trial, would have let it through");
+    expect(row.querySelector("a")!.getAttribute("href")).toBe(output.object);
+    expect(line(message({ kind: "output_shadowed", output: { ...output, reason: "some_new_reason" } })))
+      .toBe("The run wrote this comment itself. The factory's check, on trial, would have stopped it: some new reason");
+  });
+  it.each([
+    [{ kind: "chat" }, "message from implementer · ikely2yk, with no text"],
+    [{ kind: "output_waiting", text: " \n" }, "output waiting from implementer · ikely2yk, with no text"],
+    [{ kind: "review_verdict", verdict: "approve" }, "review verdict: approve from implementer · ikely2yk, with no text"],
+    [{ kind: "run_timings", timings: "?" }, "run timings from implementer · ikely2yk, with no text"],
+  ])("names any other kind: %o", (payload, want) => {
+    expect(line(message(payload))).toBe(want);
+  });
+});

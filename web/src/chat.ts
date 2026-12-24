@@ -20,6 +20,7 @@ import { span } from "./duration";
 import type { Pulse } from "./liveness";
 import type { Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
+import { REASONS } from "./reasons";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
@@ -497,6 +498,48 @@ function skillNote(ev: RoomEvent): HTMLElement {
   return row;
 }
 
+// textless is the one line a message with no text reads as, or "" when it has text. A run's timings and
+// the audit stage's record carry their facts in a field of their own; any other kind says what it is: an
+// empty bubble says nothing, and looks like a message that failed to load.
+export function textless(ev: RoomEvent): string {
+  const p = ev.payload ?? {};
+  if (typeof p.text === "string" && p.text.trim()) return "";
+  if (p.kind === "run_timings" && p.timings?.phases && typeof p.timings.phases === "object") {
+    const spent = Object.entries(p.timings.phases as Record<string, unknown>)
+      .filter((e): e is [string, number] => typeof e[1] === "number" && e[1] > 0).sort((a, b) => b[1] - a[1]);
+    const of = (n: unknown, one: string) => (typeof n === "number" && n > 0 ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+    return ["Where the run's time went", ...spent.map(([phase, s]) => `${phase} ${span(s * 1000)}`),
+      ...of(p.timings.checkRuns, "check run"), ...of(p.timings.steps, "step")].join(" · ");
+  }
+  if (p.kind === "output_shadowed" && typeof p.output?.type === "string") {
+    const o = p.output;
+    const refused = typeof o.reason === "string" && o.reason;
+    return `The run wrote this ${o.type.replaceAll("_", " ")} itself. The factory's check, on trial, would have ` +
+      (refused ? `stopped it: ${REASONS[o.reason]?.long ?? o.reason.replaceAll("_", " ")}` : "let it through");
+  }
+  const kind = typeof p.kind === "string" && p.kind !== "chat" ? p.kind.replaceAll("_", " ") : "message";
+  return `${kind}${p.verdict ? `: ${String(p.verdict).replaceAll("_", " ")}` : ""} from ${whoText(ev)}, with no text`;
+}
+
+// textlessNote draws that line, with the GitHub object an output names.
+function textlessNote(ev: RoomEvent, line: string): HTMLElement {
+  const row = el("div", `sys mk-${cls(ev.payload?.kind)}`);
+  row.append(el("span", "", line));
+  row.dataset.seq = String(ev.seq);
+  const url = String(ev.payload?.output?.object ?? "");
+  if (url.startsWith("https://github.com/")) {
+    const a = el("a", "", "on GitHub") as HTMLAnchorElement;
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    row.append(a);
+  }
+  row.append(time(ev.ts));
+  const r = redacted(ev);
+  if (r) row.append(r);
+  return row;
+}
+
 // handoff renders work passing between roles: its line, then the agent's summary
 // as markdown (untrusted, T10).
 function handoff(ev: RoomEvent): HTMLElement {
@@ -690,6 +733,12 @@ export class ChatView {
           const note = skillNote(ev);
           if (boring(ev)) note.dataset.boring = "1";
           this.put(ev.seq, note, "member");
+          break;
+        }
+        const bare = textless(ev);
+        if (bare) {
+          // A run's timings end it and read in the stream; an audit record is part of the step's work.
+          this.put(ev.seq, textlessNote(ev, bare), p.kind === "run_timings" ? "break" : "member");
           break;
         }
         // An agent's message opens a step; anyone else's closes the one open.

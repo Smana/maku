@@ -798,6 +798,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .mark-text { overflow-wrap: anywhere; }
 .sys { font-style: italic; }
 .sys::before { content: "·"; }
+.sys > span { min-width: 0; overflow-wrap: anywhere; }
 .mk-harness_error .mark-text, .mk-limit .mark-text { color: var(--destructive); }
 .mark { max-width: var(--log-w); }
 /* U7: a run of plumbing rows reads as one "· N changes" line, open on click. */
