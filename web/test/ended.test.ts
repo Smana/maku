@@ -16,9 +16,9 @@ const mount = () => {
   const head = document.createElement("div");
   body.append(head, main);
   document.body.replaceChildren(body);
-  const opened = vi.fn();
-  const e = mountEnded(body, head, { select: () => {}, show: () => {}, you: () => undefined, opened });
-  return { e, body, main, opened, show: () => body.dataset.show };
+  const opened = vi.fn(), chosen = vi.fn();
+  const e = mountEnded(body, head, { select: () => {}, show: () => {}, you: () => undefined, opened, chosen });
+  return { e, body, main, opened, chosen, show: () => body.dataset.show };
 };
 
 describe("what an opened room shows", () => {
@@ -38,6 +38,15 @@ describe("what an opened room shows", () => {
     expect(body.querySelector(".outcome h2")!.textContent).toBe("Outcome");
     expect(body.querySelectorAll(".run-row")).toHaveLength(1);
     expect(body.querySelector(".log-toggle")!.getAttribute("aria-expanded")).toBe("false");
+  });
+  it("says once that the view is chosen", async () => {
+    const { e, chosen } = mount();
+    await Promise.resolve();
+    expect(chosen).not.toHaveBeenCalled();
+    e.state(true, 5);
+    e.summary(busy);
+    await Promise.resolve();
+    expect(chosen).toHaveBeenCalledTimes(1);
   });
   it("opens a live room on its log at the first state frame", () => {
     const { e, show } = mount();

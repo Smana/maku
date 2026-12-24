@@ -5,7 +5,7 @@ import type { Snapshot } from "../src/conn";
 import type { NeedsPage } from "../src/api";
 import type { Dashboard } from "../src/dashboards";
 import { mountRoom } from "../src/room";
-import { FakeSocket } from "./fakes";
+import { FakeSocket, popped } from "./fakes";
 
 const theme = { mode: "light" as const, cycle: () => "light" as const };
 
@@ -745,6 +745,25 @@ describe("the room page", () => {
     expect(p.app.dataset.loading).toBeUndefined();
   });
 
+  it("has a settled header when the page appears: no next step a card already holds", async () => {
+    const recovery = { kind: "recovery", id: "agent-error", what: "The agent stopped", issue: 7, room: "3kq7x2ma" };
+    const p = page((async (u: string) => {
+      if (String(u).includes("/needs")) { await new Promise((r) => setTimeout(r, 300)); return Response.json({ apiVersion: "needs/v1", items: [recovery] }); }
+      return String(u).endsWith("/summary") ? Response.json({ apiVersion: "summary/v1", room: "3kq7x2ma", url: "", needsYou: [], actions: [], notes: { untrusted: true, items: [] }, cursor: "seq:0",
+        status: { phase: "Escalated", state: "waiting_for_human", next: "a maintainer decides", run: null, budget: null, pr: null, issue: null, lastVerdict: null } }) : new Response("", { status: 404 });
+    }) as unknown as typeof fetch);
+    const band = () => p.app.querySelector(".strip-band")!.textContent;
+    let atReveal: string | null = null;
+    const seen = new MutationObserver(() => { if (p.app.dataset.loading === undefined) atReveal ??= band(); });
+    seen.observe(p.app, { attributes: true });
+    p.join(snapshot(), 0);
+    await vi.advanceTimersByTimeAsync(301);
+    expect(p.app.dataset.loading).toBeUndefined();
+    expect(atReveal).toContain("Needs you · 1");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(band()).toBe(atReveal);
+    seen.disconnect();
+  });
   it("waits two seconds at most for a slow summary, and never shows a page before its first frame", async () => {
     const p = page((() => new Promise(() => {})) as unknown as typeof fetch);
     await vi.advanceTimersByTimeAsync(5000);
@@ -791,6 +810,17 @@ describe("the room page", () => {
     expect(q.app.querySelector<HTMLElement>(".skeleton")!.hidden).toBe(true);
     expect(skeleton.hidden).toBe(true);
   });
+  // Follow is on while a run is: it would pull the page from the row a reload puts back (place.ts).
+  it("puts Follow off when a reload returns a live room's reader to a row", async () => {
+    sessionStorage.setItem("maku.place.3kq7x2ma", JSON.stringify({ seq: 2, into: 0 }));
+    const nav = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "reload" }] as unknown as PerformanceEntryList);
+    try {
+      const p = page();
+      p.join(live(), 40);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.app.querySelector(".follow-toggle")!.getAttribute("aria-pressed")).toBe("false");
+    } finally { nav.mockRestore(); sessionStorage.clear(); }
+  });
 
   // An ended room (ended.ts): the outcome and one row per run, the log folded, and every way into the
   // log opens it.
@@ -831,7 +861,7 @@ describe("the room page", () => {
       p.column.querySelector<HTMLButtonElement>(".run-row")!.click();
       expect(p.column.hasAttribute("data-run")).toBe(true);
       expect(p.column.querySelector(".run-view")).not.toBeNull();
-      p.column.querySelector<HTMLButtonElement>(".run-view-back")!.click();
+      await popped(() => p.column.querySelector<HTMLButtonElement>(".run-view-back")!.click());
       expect(p.column.hasAttribute("data-run")).toBe(false);
       expect(p.column.dataset.show).toBe("outcome");
     });
@@ -1329,8 +1359,7 @@ describe("the room page", () => {
       it("with no run view open, a call link leaves the page's hash alone", async () => {
         const { p } = await open();
         try {
-          p.app.querySelector<HTMLElement>(".run-view-back")!.click();
-          await vi.advanceTimersByTimeAsync(0);
+          await popped(() => p.app.querySelector<HTMLElement>(".run-view-back")!.click());
           history.replaceState(null, "", "/#ap1");
           p.app.querySelector<HTMLElement>("a.approval-call")!.click();
           expect(location.hash).toBe("#ap1");

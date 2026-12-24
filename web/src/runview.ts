@@ -25,7 +25,14 @@ export function nodeAt(nodes: FlowNode[], seq: number): string | undefined {
 }
 
 // leave returns to All runs, if a run is open: synchronously, so a caller can then land on a row.
-export interface RunView { set(nodes: FlowNode[]): void; select(run: string | undefined, revealShots?: boolean): Promise<void>; apply(e: RoomEvent): void; leave(): void }
+export interface RunView {
+  set(nodes: FlowNode[]): void;
+  // moved: the browser already changed the URL (Back or Forward), so select leaves it alone.
+  select(run: string | undefined, revealShots?: boolean, moved?: boolean): Promise<void>;
+  apply(e: RoomEvent): void;
+  leave(): void;
+  dispose(): void;
+}
 
 // The links GitHub and the Evidence card get: #screenshots opens the latest run that took any
 // screenshots; #screenshots-<run> opens that specific run on its gallery.
@@ -49,11 +56,19 @@ function hashRun(): string | undefined {
   try { return decodeURIComponent(m[1]); } catch { return undefined; }
 }
 
-// replaceState, not location.hash: a hash assignment fires hashchange, which the room page
-// reads as an approval to land on.
-function setHash(run: string | undefined) {
+// overRoom marks the entry a run opened over the room's own: Back leaves it for the room.
+const overRoom = () => (history.state as { overRoom?: boolean } | null)?.overRoom === true;
+
+// setHash names the run in the URL. The first run opened adds an entry, so Back returns to the room;
+// another run, or a link that named one, replaces it. The history API, not location.hash: a hash
+// assignment fires hashchange, which the room page reads as an approval to land on.
+function setHash(run: string | undefined, from: string | undefined) {
   const base = location.pathname + location.search;
-  history.replaceState(history.state, "", run ? `${base}#run=${encodeURIComponent(run)}` : base);
+  if (!run) { history.replaceState(null, "", base); return; }
+  const url = `${base}#run=${encodeURIComponent(run)}`;
+  const named = hashRun() !== undefined || parseShotsHash(location.hash).reveal;
+  if (from === undefined && !named) history.pushState({ overRoom: true }, "", url);
+  else history.replaceState(history.state, "", url);
 }
 
 // bring scrolls a run view's bar to just below the page's pinned header and focuses its All runs
@@ -89,6 +104,10 @@ export function mountRunView(roomMain: HTMLElement, o: {
   // watch listens for until the run's first events are in.
   let arrive: (() => void) | undefined;
   let watch: AbortController | undefined;
+  // Where the reader stood when a run opened over the room: Back puts them there, leave does not
+  // (its caller lands them on a row).
+  let cameFrom: { y: number; el?: HTMLElement } | undefined;
+  let leaving = false;
   // While a load runs, live events wait; after it, only seqs past the last applied count.
   let loading = false;
   let through = 0;
@@ -129,7 +148,8 @@ export function mountRunView(roomMain: HTMLElement, o: {
     back.type = "button";
     back.className = "run-view-back";
     back.textContent = "All runs";
-    back.onclick = () => void api.select(undefined);
+    // Back in the history too, when this view added an entry: All runs and Back leave the same trail.
+    back.onclick = () => { if (overRoom()) history.back(); else void api.select(undefined); };
     const title = document.createElement("span");
     title.className = "run-view-title";
     title.textContent = `${n.persona} · ${n.run}`;
@@ -185,19 +205,29 @@ export function mountRunView(roomMain: HTMLElement, o: {
       }
       if (chosen && !nodes.some((n) => n.run === chosen)) void api.select(undefined);
     },
-    async select(run, showShots = false) {
+    async select(run, showShots = false, moved = false) {
       const g = ++gen;
       const n = run === undefined ? undefined : nodes.find((x) => x.run === run);
+      const from = chosen;
       chosen = n?.run;
       if (showShots) revealShots = true;
-      setHash(chosen);
+      if (!moved) setHash(chosen, from);
       o.chosen(chosen);
       watch?.abort();
       loading = false;
       waiting = [];
       through = 0;
       count = 0;
-      if (!n) { close(); return; }
+      if (!n) {
+        close();
+        const to = cameFrom;
+        cameFrom = undefined;
+        if (!to || leaving) return;
+        if (scrollY !== to.y) window.scrollTo(0, to.y);
+        if (to.el?.isConnected) to.el.focus({ preventScroll: true });
+        return;
+      }
+      if (from === undefined) cameFrom = { y: scrollY, el: document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined };
       open(n);
       // The screenshots reveal scrolls to the gallery itself, once its shots have loaded.
       const v = view!;
@@ -243,9 +273,18 @@ export function mountRunView(roomMain: HTMLElement, o: {
       feed(n, e);
     },
     leave() {
-      if (chosen !== undefined) void api.select(undefined);
+      if (chosen === undefined) return;
+      leaving = true;
+      void api.select(undefined);
+      leaving = false;
     },
+    dispose() { removeEventListener("popstate", onPop); },
   };
+  const onPop = () => {
+    const run = hashRun();
+    if (run !== chosen) void api.select(run, false, true);
+  };
+  addEventListener("popstate", onPop);
   return api;
 }
 

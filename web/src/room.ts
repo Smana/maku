@@ -39,6 +39,7 @@ import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
 import { mountEnded } from "./ended";
+import { mountPlace } from "./place";
 import { mountStrip } from "./strip";
 import { mountFollowButton } from "./subscription";
 import { mountTeamPanel } from "./team-panel";
@@ -200,6 +201,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const settled = (late = false) => {
     if (app.dataset.loading === undefined || !snap || !summaryIn || !needsIn || (roomBody.dataset.show === "wait" && !late)) return;
     clearTimeout(patience);
+    refreshStrip(); // the band drops the next step a card holds: now, not at the next second
     delete app.dataset.loading;
     showSkeleton();
     follow.changed();
@@ -259,6 +261,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     login: (p) => state.login(p),
     painted: () => { showSkeleton(); settled(); },
     opened: () => follow.hold(), // the reader opened it to read: it does not start at the bottom
+    chosen: () => place.ready(),
   });
   // Main is the transcript: folded, it holds nothing, and the skip link goes to the outcome instead.
   main.tabIndex = -1;
@@ -272,6 +275,17 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`.view-raw [data-seq="${seq}"]`);
     if (row) focusRow(row);
   };
+  // A reload, or Back from another page, returns to the row last read: the page's, not the browser's,
+  // which would scroll before the log is there.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  const inRun = () => location.hash.startsWith("#run=");
+  const place = mountPlace(id, {
+    root: () => main.querySelector(".run-view") ?? main,
+    log: () => roomBody.dataset.show !== "outcome" || inRun(),
+    atTail: () => follow.on() && !inRun(),
+    openLog: () => { if (!inRun()) ended.openLog(); follow.hold(); },
+    linked: () => location.hash.length > 1 && !inRun(),
+  });
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal, (p) => state.login(p)),
@@ -437,7 +451,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); place.dispose(); runView.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -710,6 +724,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       shortcuts.dispose();
       roomCapabilities.dispose();
       ended.dispose();
+      place.dispose();
+      runView.dispose();
       noRoom(app, theme, o.get);
     }).catch(() => {}),
     onCounters: (c) => {

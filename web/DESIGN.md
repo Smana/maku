@@ -524,6 +524,9 @@ The rail shows whenever any of these has something to say, even with no path dra
 - The page never folds a log someone reads: a run that ends puts the Outcome above it. A new run hides
   the Outcome and shows the log.
 - A run's row opens the run view. A second transcript is never built.
+- A run opened over the room adds one history entry, so Back returns to the room, where the reader
+  stood. A reload, or Back from another page, returns to the row last read (`place.ts`, kept in the
+  tab). A link that names a place in the room wins over it.
 
 ### Transcript
 At its top a segmented control (`transcript-view.ts`, legend "Transcript view") picks how it

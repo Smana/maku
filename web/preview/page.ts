@@ -33,6 +33,7 @@ import { shotFromPayload, type Shot } from "../src/shots";
 import { ensureSkipLink, ensureSkipTo, mountPrimaryNav } from "../src/settingslink";
 import { mountShortcuts } from "../src/shortcuts";
 import { mountEnded } from "../src/ended";
+import { mountPlace } from "../src/place";
 import { mountStrip } from "../src/strip";
 import type { Summary } from "../src/summary";
 import { mountThemeButton, type ThemeController } from "../src/theme";
@@ -155,13 +156,19 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const log: RoomEvent[] = [];
   // An ended room opens on its outcome, as room.ts mounts it.
   const ended = mountEnded(pane.body, viewToggle.el, {
-    select: (run) => { void runView.select(run); }, show: (seq) => showRow(seq), you: () => snap.you.principal, opened: () => follow.hold() });
+    select: (run) => { void runView.select(run); }, show: (seq) => showRow(seq), you: () => snap.you.principal, opened: () => follow.hold(), chosen: () => place.ready() });
   const showRow = (seq: number) => {
     runView.leave();
     ended.openLog();
     const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`.view-raw [data-seq="${seq}"]`);
     if (row) focusRow(row);
   };
+  // The row last read, as room.ts keeps it.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  const inRun = () => location.hash.startsWith("#run=");
+  const place = mountPlace(o.summary.room, { root: () => main.querySelector(".run-view") ?? main,
+    log: () => pane.body.dataset.show !== "outcome" || inRun(), atTail: () => follow.on() && !inRun(), openLog: () => { if (!inRun()) ended.openLog(); follow.hold(); },
+    linked: () => location.hash.length > 1 && !inRun() });
   const runView = mountRunView(main, {
     load: async (after, limit) => log.filter((e) => e.seq > after).slice(0, limit),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap.you.principal),
@@ -256,6 +263,8 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       announcer.dispose();
       follow.dispose();
       ended.dispose();
+      runView.dispose();
+      place.dispose();
       dock.dispose();
       shortcuts.dispose();
     },

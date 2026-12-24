@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { SocketLike } from "../src/conn";
 
 // A WebSocket the test drives: open, recv a frame, or drop as the broker would.
@@ -18,4 +19,12 @@ export class FakeSocket implements SocketLike {
     this.done = true;
     this.onclose?.({ code, reason });
   }
+}
+
+// popped runs go, which moves through the history, and waits for the browser's popstate.
+export async function popped(go: () => void): Promise<void> {
+  const done = new Promise<void>((ok) => addEventListener("popstate", () => ok(), { once: true }));
+  go();
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1); // jsdom moves on a timer
+  await done;
 }
