@@ -42,6 +42,15 @@ describe("the header leaves room for the page", () => {
   });
 });
 
+describe("a focused or linked element clears what is pinned", () => {
+  it("pads the root's scroll by the header and the dock", () => {
+    expect(css).toMatch(/:root \{ scroll-padding-block:\s*calc\(var\(--header-h, 72px\) \+ 8px\) calc\(var\(--dock-h, 0px\) \+ 8px\)/);
+  });
+  it("adds neither height a second time as a margin", () => {
+    expect(css).not.toMatch(/scroll-margin[^;}]*--(header|dock)-h/);
+  });
+});
+
 describe("trackPinned", () => {
   let fire: () => void;
   beforeEach(() => vi.stubGlobal("ResizeObserver", class {

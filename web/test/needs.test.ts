@@ -971,8 +971,8 @@ describe("the dock never hides a decision", () => {
     const { phone, rest } = split();
     expect(phone).toMatch(/\.room-body \{[^}]*padding-bottom: var\(--dock-h/);
     expect(rest).not.toMatch(/\.room-body \{[^}]*padding-bottom: var\(--dock-h/);
-    expect(css).toMatch(/\.approval, \.needs-other li\.need \{ scroll-margin-bottom: calc\(var\(--dock-h/);
-    expect(css).toMatch(/\.approval-decide \{ scroll-margin-bottom: calc\(var\(--dock-h/);
+    // Scrolled to, a card clears the dock by the root's scroll padding, not by a margin of its own.
+    expect(css).toMatch(/:root \{ scroll-padding-block: [^}]*var\(--dock-h/);
     expect(css).toMatch(/\.page-header, \.page-dock \{ position: sticky; \}/);
     expect(css).not.toContain("Static, not sticky");
   });
