@@ -95,7 +95,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       closedSeen = r.headers?.has("X-Rooms-Closed") && Number.isInteger(n) && n >= 0 ? n : undefined;
       return rows;
     } catch (e) {
-      if (e instanceof SignInRequired) say("signing in again…", false);
+      if (e instanceof SignInRequired) say("Signed out.", false);
       else say(`The room list is unavailable (reload to sign in again): ${e instanceof Error ? e.message : String(e)}`, true);
     }
   };

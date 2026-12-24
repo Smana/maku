@@ -356,6 +356,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
   `role="status"` beside that button, never only at the top of the page.
+- **The session ended:** one line over the page, "Signed out." beside **Sign in again** (`signIn`,
+  `api.ts`). The page never leaves on its own: only that press navigates, and it comes back to the
+  same address, hash included.
 - **A read that failed:** `renderFetchError` (`controls.ts`): why, in the place of what could not be
   read, beside a **Retry** button that reads it again. The text never tells the reader to retry
   without that button, and a row that names something keeps its link.

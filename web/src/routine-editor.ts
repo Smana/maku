@@ -336,7 +336,7 @@ export async function mountRoutineEditor(
       detail = detailRes.value;
     } else {
       if (detailRes.reason instanceof SignInRequired) {
-        body.replaceChildren(el("p", "signing in again…", "notice"));
+        body.replaceChildren(el("p", "Signed out.", "notice"));
         return;
       }
       const errCode = detailRes.reason instanceof Error ? detailRes.reason.message : String(detailRes.reason);
@@ -346,7 +346,7 @@ export async function mountRoutineEditor(
       }
       if (catalogRes.status === "rejected") {
         if (catalogRes.reason instanceof SignInRequired) {
-          body.replaceChildren(el("p", "signing in again…", "notice"));
+          body.replaceChildren(el("p", "Signed out.", "notice"));
           return;
         }
         body.replaceChildren(renderFetchError(explainRoutineError(errCode), () => void load()));

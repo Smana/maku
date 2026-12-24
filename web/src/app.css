@@ -2203,6 +2203,13 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-notice:empty { display: none; }
 .routine-notice[data-tone="bad"] { color: var(--destructive-text); }
 .routine-notice[data-tone="ok"] { color: var(--success-text); }
+/* The session ended (api.ts): one line over the page, which stays as it was. */
+.signed-out {
+  position: fixed; z-index: 40; top: 12px; left: 50%; translate: -50% 0; box-sizing: border-box; max-width: calc(100vw - 24px);
+  display: flex; gap: 8px 12px; align-items: center; padding: 8px 8px 8px 16px; white-space: nowrap;
+  background: var(--card); color: var(--card-foreground); border: 1px solid var(--warning-border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock);
+}
+.signed-out button { min-height: var(--hit); }
 .fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .fetch-error .notice { margin: 0; color: var(--destructive-text); }
 .fetch-error button { min-height: var(--hit); }

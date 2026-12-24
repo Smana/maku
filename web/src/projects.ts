@@ -150,7 +150,7 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
       return true;
     } catch (e) {
       if (mark === seq) {
-        notice.replaceChildren(e instanceof SignInRequired ? "signing in again…"
+        notice.replaceChildren(e instanceof SignInRequired ? "Signed out."
           : renderFetchError(`The project list is unavailable: ${e instanceof Error ? e.message : String(e)}`, () => void refetch()));
       }
       return false;
@@ -275,7 +275,7 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
       if (!r.ok) return { error: `This project is unavailable (${r.status}).` };
       return { view: (await r.json()) as ProjectView };
     } catch (e) {
-      return { error: e instanceof SignInRequired ? "signing in again…" : `This project is unavailable: ${e instanceof Error ? e.message : String(e)}` };
+      return { error: e instanceof SignInRequired ? "Signed out." : `This project is unavailable: ${e instanceof Error ? e.message : String(e)}` };
     }
   };
   const first = await read();

@@ -332,7 +332,7 @@ export const poll = { every: 5000, times: 60 };
 
 // failed puts why the page could not be read in its place, beside a Retry that reads it again.
 function failed(main: HTMLElement, e: unknown, retry: () => void) {
-  main.replaceChildren(e instanceof SignInRequired ? el("p", "signing in again…", "notice")
+  main.replaceChildren(e instanceof SignInRequired ? el("p", "Signed out.", "notice")
     : renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
 }
 
