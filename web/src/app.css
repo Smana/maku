@@ -1097,6 +1097,14 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .evidence-stale { color: var(--warning-foreground); }
 .raw-events { margin-top: 8px; }
 .raw-events > summary { cursor: pointer; padding: 4px 0; }
+/* A room before its first state and summary (room.ts settled): the grey shapes alone, under a header
+   already as tall as it will be, so nothing the reader sees moves when the room appears. */
+[data-loading] > :is(.room-body, .page-dock) { visibility: hidden; }
+[data-loading] > .room-body > .skeleton { visibility: visible; }
+[data-loading] > .room-body > :not(.skeleton) { display: none !important; }
+[data-loading] .strip-crumbs[hidden] { display: block !important; visibility: hidden; min-height: var(--leading-small); }
+[data-loading] .strip-band { min-height: 144px; box-sizing: border-box; align-content: start; }
+@media (max-width: 640px) { [data-loading] .strip-band { min-height: 208px; } } /* its facts wrap under the status */
 /* Until the first frame (P9): three message shapes, pulsing where motion is welcome. */
 .skeleton { padding: 8px 16px; display: grid; gap: 12px; max-width: var(--log-w); }
 .sk-msg { height: 56px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
@@ -1142,9 +1150,14 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .list-tools .chip-filter button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* The closed hint (view.ts): the rooms that ended are on the closed view, one click away. */
 .closed-hint { margin: 0; padding: 0 16px 8px; color: var(--muted-foreground); font-size: var(--text-small); }
+/* The line keeps its place while it has nothing to say: it filled in over a table already on screen. */
+.closed-hint[hidden] { display: block !important; visibility: hidden; min-height: var(--leading-small); }
 .closed-hint button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--link); font: inherit; font-weight: 700; }
 .closed-hint button:hover { box-shadow: none; text-decoration: underline; }
 .list-tools label, .list-tools select, .list-tools button { min-height: var(--hit); }
+/* One width, whatever the repositories read after the first paint are called: a wider select wrapped the
+   toolbar and dropped the table. */
+.list-tools select[name="repo"] { width: 15em; }
 /* A select is as wide as its longest option, which a repository's name sets: never past its row. */
 select { min-width: 0; max-width: 100%; box-sizing: border-box; }
 label:has(> select) { min-width: 0; max-width: 100%; }
@@ -1971,6 +1984,7 @@ a.mode-badge:hover { text-decoration: underline; }
   border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 22%, transparent);
   transition-property: background-color, border-color, color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
+.primary-nav[data-pending] > a[hidden] { display: inline-flex !important; visibility: hidden; }
 .page-header .system-link {
   align-self: center; display: inline-flex; align-items: center; justify-content: center;
   min-width: var(--hit); min-height: var(--hit); box-sizing: border-box;

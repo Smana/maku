@@ -709,14 +709,29 @@ describe("the room page", () => {
     expect(p.app.querySelector<HTMLElement>("details.session")!.hidden).toBe(true);
   });
 
-  it("shows a skeleton stream until the first frame, then the stream alone", () => {
+  it("shows a skeleton stream until the room is ready, then the whole page at once", async () => {
     const p = page();
     const skeleton = p.app.querySelector<HTMLElement>(".skeleton")!;
     expect(skeleton.hidden).toBe(false);
     expect(skeleton.querySelectorAll(".sk-msg")).toHaveLength(3);
     expect(skeleton.getAttribute("aria-hidden")).toBe("true");
+    expect(p.app.dataset.loading).toBe("");
     p.join(snapshot(), 0);
+    expect(skeleton.hidden).toBe(false); // the summary and the needs are still on their way
+    await vi.advanceTimersByTimeAsync(0);
     expect(skeleton.hidden).toBe(true);
+    expect(p.app.dataset.loading).toBeUndefined();
+  });
+
+  it("waits two seconds at most for a slow summary, and never shows a page before its first frame", async () => {
+    const p = page((() => new Promise(() => {})) as unknown as typeof fetch);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(p.app.dataset.loading).toBe(""); // no frame yet
+    p.join(snapshot(), 0);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(p.app.dataset.loading).toBe("");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.app.dataset.loading).toBeUndefined();
   });
 
   it("docks the composer at the bottom and disables Send while reconnecting or sealed", () => {
@@ -781,11 +796,12 @@ describe("the room page", () => {
       action: {}, expiresAt: "2099-01-01T00:00:00Z" });
     afterEach(() => { location.hash = ""; });
 
-    it("focuses the Approve button of the approval the hash names", () => {
+    it("focuses the Approve button of the approval the hash names, once the page shows", async () => {
       location.hash = "#01M4A";
       const p = page();
       document.body.append(p.app);
       p.join(snapshot({ approver: true }), 0, requested(1, "01M4A"));
+      await vi.advanceTimersByTimeAsync(0);
       expect(document.activeElement).toBe(p.app.querySelector("#approval-01M4A [data-act=approve]"));
       p.app.remove();
     });

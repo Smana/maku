@@ -66,6 +66,20 @@ describe("every column can be reached", () => {
   });
 });
 
+describe("nothing moves while a page loads", () => {
+  it("gives the Rooms toolbar's repository select one width and keeps the hint's line", () => {
+    expect(decl(css, '.list-tools select[name="repo"]')).toMatch(/width:\s*15em/);
+    expect(decl(css, ".closed-hint[hidden]")).toMatch(/visibility:\s*hidden;\s*min-height:/);
+  });
+  it("keeps the navigation's place until the install answers", () => {
+    expect(decl(css, ".primary-nav[data-pending] > a[hidden]")).toMatch(/visibility:\s*hidden/);
+  });
+  it("draws a loading room's header at its usual height and the grey shapes alone under it", () => {
+    expect(decl(css, "[data-loading] .strip-band")).toMatch(/min-height:\s*144px/);
+    expect(decl(css, "[data-loading] > .room-body > :not(.skeleton)")).toMatch(/display:\s*none/);
+  });
+});
+
 describe("a stacked repository row", () => {
   it("leaves its cells the grid's width: a 1 % column belongs to the wide table alone", () => {
     expect(css).toMatch(/@media \(min-width: 720\.02px\) \{[^@]*\.repo-table[^@]*width: 1%/);

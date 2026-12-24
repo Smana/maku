@@ -247,7 +247,10 @@ title keeping at least 200 px beside the navigation. Under 960 px the navigation
 own and the header scrolls away; under 600 px of height (200 % zoom on a laptop) the dock is not
 pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
 that scrolls away, and the root's `scroll-padding-block` reads both, so nothing the keyboard or a
-link reaches lands under them. No table column is ever
+link reaches lands under them. A page that is still
+loading holds the places it knows (the navigation, the repository select, the closed-rooms line, the
+header of a room), and a room appears once, when its first state, summary and needs are in: layout
+shift stays under 0.1. No table column is ever
 unreachable: Rooms stacks each room into a short block under 960 px, Projects under 600 px, and a
 long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
