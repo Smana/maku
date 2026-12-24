@@ -89,15 +89,14 @@ function applyCapabilities(
   learning.href = !caps.learning && caps.skills ? "/learning?tab=skills" : "/learning";
 }
 
-// mountPrimaryNav mounts the five top-level destinations in fixed order inside a Primary landmark,
-// marking the active section with aria-current="page", keeping it visible even if its probe fails,
-// seeding optional links synchronously from sessionStorage when available, and reconciling from
-// GET /api/install.
-export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typeof fetch = fetch): HTMLElement {
-  const nav = document.createElement("nav");
-  nav.className = "primary-nav";
-  nav.setAttribute("aria-label", "Primary");
+// NavLinks are the five destinations, each hidden while the install does not serve it.
+export type NavLinks = Record<"rooms" | "projects" | "routines" | "policies" | "learning", HTMLAnchorElement>;
 
+// mountNavLinks builds the five links for nav to place: the active section marked with
+// aria-current="page" and visible even if its probe fails, the optional ones seeded synchronously from
+// sessionStorage when available and reconciled from GET /api/install. nav carries data-pending until
+// the install answers.
+export function mountNavLinks(nav: HTMLElement, current: NavSection, get: typeof fetch = fetch): NavLinks {
   const rooms = navItem("rooms-link", "/", "rooms", "Rooms", current === "rooms", true);
   const projects = navItem("projects-link", "/projects", "folder", "Projects", current === "projects", current === "projects");
   const routines = navItem("routines-link", "/routines", "clock", "Routines", current === "routines", current === "routines");
@@ -110,15 +109,22 @@ export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typ
   // Until the install answers, the links that depend on it keep their place unseen (app.css): appearing
   // one by one they wrapped the row and dropped the page.
   nav.toggleAttribute("data-pending", !cached);
-  nav.append(rooms, projects, routines, policies, learning);
-  host.append(nav);
-
   void fetchInstall(get).then((info) => {
     nav.removeAttribute("data-pending");
     const caps = info?.capabilities;
     if (!caps) return;
     applyCapabilities(caps, current, projects, routines, policies, learning);
   });
+  return { rooms, projects, routines, policies, learning };
+}
 
+// mountPrimaryNav mounts the five in fixed order inside a Primary landmark, for a page's header.
+export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typeof fetch = fetch): HTMLElement {
+  const nav = document.createElement("nav");
+  nav.className = "primary-nav";
+  nav.setAttribute("aria-label", "Primary");
+  const { rooms, projects, routines, policies, learning } = mountNavLinks(nav, current, get);
+  nav.append(rooms, projects, routines, policies, learning);
+  host.append(nav);
   return nav;
 }

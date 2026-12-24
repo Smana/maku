@@ -37,6 +37,9 @@ Every page carries the same header:
 | **Learning** | `/learning`: repository lessons and run skills | When lessons or skills are on |
 | System gear | `/system`: versions, environment, linked accounts | Always |
 
+On a phone, a bar at the foot of the page holds **Rooms** (with how many things need you),
+**Routines**, **Policies** and **More**, which opens the other links and the theme.
+
 Old `/settings…` bookmarks redirect to **Policies** or **System**. The theme button cycles Day,
 Night and your system's setting.
 

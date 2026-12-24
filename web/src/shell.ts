@@ -4,6 +4,7 @@
 // navigation, System link, theme button), an optional breadcrumb, a section's tabs, the page's one
 // sentence with its docs link, and an empty main.
 
+import { mountBottomBar } from "./bottombar";
 import { mountBrand } from "./brand";
 import { trackPinned } from "./pinned";
 import type { Intro } from "./intros";
@@ -22,6 +23,7 @@ export interface ShellOptions {
   theme?: ThemeController;
   tabs?: HTMLElement;         // the section's tabs, on the header band
   intro?: Intro;              // the sentence under the title, and its docs link
+  bottomBar?: boolean;        // false leaves a phone without its bar of links: the page has its own way back
   action?: HTMLElement;       // the page's one primary act, in the title row at every width
 }
 
@@ -57,7 +59,7 @@ export interface Shell { header: HTMLElement; main: HTMLElement }
 
 // mountShell replaces app's children with the page header (the breadcrumb when crumbs are given,
 // the brand, the h1, the primary nav, the System link, the theme button) and an empty main
-// element, makes sure the page has its skip link to main, and returns both. The breadcrumb is the
+// element, then a phone's bottom bar, makes sure the page has its skip link to main, and returns both. The breadcrumb is the
 // header's first child, so that it reads above the title and survives whatever the page does to
 // main. The tab's title is the page's; a page that counts what needs you sets it again (tabTitle).
 export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
@@ -91,6 +93,9 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
     above.push(p);
   }
   app.replaceChildren(...above, main);
-  trackPinned({ header });
+  // The bar carries the header's links on a phone, so the header drops its own there (app.css).
+  const bar = opts.bottomBar === false ? undefined : mountBottomBar(app, opts.section, opts.get, opts.theme);
+  header.toggleAttribute("data-bar", !!bar);
+  trackPinned({ header, dock: bar });
   return { header, main };
 }

@@ -244,7 +244,7 @@ drops the session line: Stop stays on screen in the band's pinned row (Now band)
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
 opens it as a drawer, Run setup and Links with it. The header is pinned from 960 px up, the
 title keeping at least 200 px beside the navigation. Under 960 px the navigation takes a row of its
-own and the header scrolls away; under 600 px of height (200 % zoom on a laptop) the dock is not
+own and the header scrolls away; on a phone the bottom bar is what stays; under 600 px of height (200 % zoom on a laptop) the dock is not
 pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
 that scrolls away, and the root's `scroll-padding-block` reads both, so nothing the keyboard or a
 link reaches lands under them. A page that is still
@@ -405,8 +405,13 @@ not act gets no button to press: one line above the table says who may.
   only skills are)); the
   active section takes a `--primary` border and subtle tint with `aria-current="page"`. Beside the
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
-  always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
-  beneath `maku | Title`.
+  always visible) pointing to `/system`. At 640 px and below, the
+  header is a 56 px bar with the mark, the title and the page's one act, and the links move to the bottom
+  bar. A page without that bar keeps `.header-actions` on row 2.
+- **Bottom bar** (`bottombar.ts`, 640 px and below): Rooms with how many things need you, Routines,
+  Policies and More (Projects, Learning, System, the theme), pinned at the foot, 56 px plus the safe area.
+  A section the install does not enable is not shown. The count is read once per page; without an answer
+  there is none. `ShellOptions.bottomBar: false` turns it off. `#app` ends above it.
 - **Filled-in form:** a form opened from a decision (Approval memory) shows what the decision said in
   read-only fields on the page's surface. Only what could not be read can be typed, and a notice says so.
 - **Policy row:** a policy on its repository's page is one row (`.class-card-head`, the summary of a fold):
@@ -447,7 +452,7 @@ details and the raw log all read alike. A flex summary spaces it with its gap.
 
 ### Focus ring
 A 2 px solid `--ring` outline with a 2 px offset, so the page colour shows as the gap. A ring
-inside a clipping container (the section nav's phone row, the YAML editor's textarea) insets at
+inside a clipping container (the section nav's phone row, the bottom bar, the YAML editor's textarea) insets at
 -2 px; each one is named with its reason in `web/test/surfaces.test.ts`. Never a box-shadow ring.
 
 ### Status line

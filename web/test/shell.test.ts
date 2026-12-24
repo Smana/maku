@@ -24,9 +24,9 @@ describe("mountShell", () => {
     const app = document.createElement("div");
     app.append(document.createElement("p"));
     const { header, main } = mountShell(app, { section: "rooms", title: "Rooms", get: broker({}) });
-    expect(app.children).toHaveLength(2);
-    expect(app.firstElementChild).toBe(header);
-    expect(app.lastElementChild).toBe(main);
+    expect([...app.children].slice(0, 2)).toEqual([header, main]);
+    expect(app.children[2].matches("nav.bottom-bar")).toBe(true);
+    expect(app.children).toHaveLength(3);
     expect([header.tagName, header.className]).toEqual(["HEADER", "page-header"]);
     expect([main.tagName, main.id, main.className]).toEqual(["MAIN", "main", ""]);
     expect(main.childNodes).toHaveLength(0);
@@ -48,6 +48,14 @@ describe("mountShell", () => {
     const action = document.createElement("button");
     const { header } = mountShell(document.createElement("div"), { section: "rooms", title: "Rooms", get: broker({}), action });
     expect([...header.children].map((c) => c.className)).toEqual(["brand", "page-title", "page-action", "header-actions"]);
+  });
+
+  it("leaves a phone's bottom bar out for a page that says so, and the header then keeps its links", () => {
+    const app = document.createElement("div");
+    const on = mountShell(app, { section: "rooms", title: "Rooms", get: broker({}) });
+    expect([on.header.hasAttribute("data-bar"), !!app.querySelector(".bottom-bar")]).toEqual([true, true]);
+    const off = mountShell(app, { section: "rooms", title: "Room", get: broker({}), bottomBar: false });
+    expect([off.header.hasAttribute("data-bar"), !!app.querySelector(".bottom-bar")]).toEqual([false, false]);
   });
 
   it("leaves the theme button out without a theme", () => {
@@ -112,7 +120,7 @@ describe("mountShell", () => {
     const tabs = document.createElement("nav");
     const { header, main } = mountShell(app, { section: "routines", title: "Routines", get: broker({}), tabs, intro: INTROS.routines });
     const intro = app.querySelector("p.page-intro")!;
-    expect([...app.children]).toEqual([header, tabs, intro, main]);
+    expect([...app.children].slice(0, 4)).toEqual([header, tabs, intro, main]);
     expect(intro.querySelector("a")?.getAttribute("href")).toBe(INTROS.routines.docs);
   });
 
@@ -147,10 +155,10 @@ describe("the Rooms list's chrome", () => {
     const action = listed.querySelector(".page-action")!.cloneNode(true) as HTMLElement;
     mountShell(shelled, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get: broker(caps), theme, action });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(listed.children).toHaveLength(3);
+    expect(listed.children).toHaveLength(4);
     expect(shape(listed.children[1])).toEqual(shape(shelled.children[1]));
     expect(shape(listed.firstElementChild!)).toEqual(shape(shelled.firstElementChild!));
-    expect(listed.lastElementChild?.matches("main#main.rooms-main")).toBe(true);
+    expect(listed.children[2].matches("main#main.rooms-main")).toBe(true);
   });
 
   it.each(["view", "projects", "lessons", "settings", "policy-page", "routines", "routine-catalog", "routine-detail", "routine-editor", "approval-memory"])(

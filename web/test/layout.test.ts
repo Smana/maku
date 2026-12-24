@@ -46,6 +46,21 @@ describe("the header leaves room for the page", () => {
   });
 });
 
+describe("a phone's bars", () => {
+  const phone = () => media("(max-width: 640px)");
+  it("keeps the top bar to the mark, the title and the page's act, and only where the bottom bar has the links", () => {
+    expect(decl(phone(), ".page-header[data-bar]")).toMatch(/min-height:\s*56px/);
+    expect(decl(phone(), ".page-header[data-bar] > .header-actions, .page-header[data-bar] .brand-wordmark")).toMatch(/display:\s*none/);
+    expect(decl(css, ".bottom-bar")).toMatch(/display:\s*none/); // above a phone
+  });
+  it("clears the screen's own edges, and ends the page above the bottom bar", () => {
+    expect(readFileSync(join(__dirname, "../src/index.html"), "utf8")).toContain("viewport-fit=cover");
+    expect(decl(phone(), ".page-header[data-bar]")).toMatch(/env\(safe-area-inset-top\)/);
+    expect(decl(phone(), ".bottom-bar")).toMatch(/env\(safe-area-inset-right\) env\(safe-area-inset-bottom\) env\(safe-area-inset-left\)/);
+    expect(decl(phone(), "#app:has(> .bottom-bar)")).toMatch(/padding-bottom:\s*calc\(56px \+ env\(safe-area-inset-bottom\)\)/);
+  });
+});
+
 describe("every column can be reached", () => {
   it("shows a room's row whole at every width: two lines that wrap, no column to lose", () => {
     expect(decl(css, ".room-items .room-row")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
@@ -124,6 +139,8 @@ describe("trackPinned", () => {
   it("publishes what is pinned: the banner with the header above, the dock below", () => {
     trackPinned({ banner: part(30, "sticky"), header: part(72, "sticky"), dock: part(200, "sticky") });
     expect([read("--banner-h"), read("--header-h"), read("--dock-h")]).toEqual(["30px", "102px", "200px"]);
+    trackPinned({ header: part(72, "sticky"), dock: part(56, "fixed") }); // a phone's bottom bar
+    expect(read("--dock-h")).toBe("56px");
   });
   it("counts nothing for a part that scrolls away or is hidden", () => {
     const banner = part(30, "sticky");
