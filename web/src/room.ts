@@ -18,6 +18,7 @@ import { mountFork } from "./fork";
 import { mountLanding } from "./landing";
 import { namePeople, personName } from "./person";
 import { mountNeeds } from "./needs";
+import { answersNeed, mountNextRoom } from "./nextroom";
 import { renderEvidence } from "./evidence";
 import { pulse } from "./liveness";
 import { mergeMode, renderPolicy } from "./policy";
@@ -130,12 +131,14 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
+  const nextRoom = mountNextRoom(id, () => fetchNeeds(undefined, undefined, o.get));
   const capabilitiesRegion = document.createElement("section");
   const roomCapabilities = mountCapabilities(capabilitiesRegion, id, {
     get: o.get,
     onUpdated: () => {
       loadSummary();
       void needsPanelView.refresh(true);
+      void nextRoom.acted();
     },
     name: (sub) => {
       const principal = `human:${sub}`;
@@ -184,7 +187,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         },
       },
     },
-    needsPanel, capabilitiesRegion, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
+    needsPanel, capabilitiesRegion, nextRoom.el, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
   );
   const { rail, body: roomBody } = pane;
   const viewToggle = mountTranscriptView(roomBody);
@@ -389,6 +392,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     } catch { return ""; }
   })();
   if (approveNotice) say(approveNotice);
+  if (approveNotice.startsWith("Approved")) void nextRoom.acted();
   // What an act said (a refusal, not connected, a lost act): an ack clears only that,
   // never a notice the controls set meanwhile, such as a lost token's. A send that went
   // out supersedes every notice.
@@ -675,7 +679,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     onAck: (f) => {
       const kind = pending.ack(f);
       // A refused team comment is told beside its own Send (team-panel.ts), not in the dock.
-      if (!f.rejected) clearAct();
+      if (!f.rejected) {
+        clearAct();
+        if (answersNeed(kind)) void nextRoom.acted();
+      }
       else if (kind !== "team_comment") sayAct(rejection(f.rejected, kind));
       controls?.onAck(f);
       composer?.onAck(f);

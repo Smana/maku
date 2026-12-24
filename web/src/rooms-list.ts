@@ -31,20 +31,24 @@ export function groupOf(row: RoomRow): GroupKey {
   }
 }
 
+// cardLink is the address of a need's card in its room (room.ts lands on it).
+export function cardLink(room: string, need?: { kind: string; id: string }): string {
+  const card = need?.kind === "approval" ? `approval-${encodeURIComponent(need.id)}`
+    : need?.kind === "capability_approval" ? `capability-${encodeURIComponent(need.id)}`
+    : need?.kind === "mention" ? "team" : "needs-title";
+  return `/r/${encodeURIComponent(room)}#${card}`;
+}
+
 // roomAct is the act a row that needs you names, and the link to its card in the room. The list only
 // links: the act itself stays on the card, beside what it decides.
 export function roomAct(row: RoomRow): { label: string; href: string } | undefined {
   if (groupOf(row) !== "needs") return undefined;
   const n = row.need;
-  const room = `/r/${encodeURIComponent(row.id)}`;
-  const card = n?.kind === "approval" ? `approval-${encodeURIComponent(n.id)}`
-    : n?.kind === "capability_approval" ? `capability-${encodeURIComponent(n.id)}`
-    : n?.kind === "mention" ? "team" : "needs-title";
   let label = "Review";
   if (n?.kind === "mention") label = "Reply";
   else if (n && (n.type || needType(n.kind)) === "question") label = "Answer";
   else if ((n?.kind === "recovery" || n?.kind === "failed_check") && !n.retryHeld) label = "Retry";
-  return { label, href: `${room}#${card}` };
+  return { label, href: cardLink(row.id, n) };
 }
 
 // roomItem is one room: its title, then its status, repository, pull request and age.

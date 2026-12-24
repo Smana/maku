@@ -1058,6 +1058,27 @@ describe("the room page", () => {
     });
   });
 
+  it("offers the next waiting room once an act here is accepted, and not when it is refused", async () => {
+    const get = (async (url: string) => new Response(JSON.stringify({ apiVersion: "needs/v1", items: url.includes("room=") ? [] : [{ kind: "merge", id: "n", what: "", room: "bbbbbbbb", issue: 949 }] }),
+      { status: url.startsWith("/api/needs") ? 200 : 404 })) as unknown as typeof fetch;
+    const p = page(get);
+    document.body.append(p.app);
+    p.join(snapshot({ role: "owner", approver: true }), 0, event(1, "approval_requested", { approvalId: "01M4A", callId: "c1", class: "forge.pr", action: {}, expiresAt: "2099-01-01T00:00:00Z" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const next = p.app.querySelector<HTMLElement>(".next-room")!;
+    const decide = async (answer: object) => {
+      p.app.querySelector<HTMLButtonElement>('#approval-01M4A [data-act="approve"]')!.click();
+      const act = p.last().sent.at(-1) as { clientSeq: number };
+      p.last().recv({ type: "ack", clientSeq: act.clientSeq, ...answer });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await decide({ rejected: "rate_limited" });
+    expect(next.hidden).toBe(true);
+    await decide({ seq: 2 });
+    expect(next.querySelector("a")?.getAttribute("href")).toBe("/r/bbbbbbbb#needs-title");
+    p.app.remove();
+  });
+
   describe("the needs-you panel", () => {
     const requested = (seq: number, id: string) => event(seq, "approval_requested", { approvalId: id, callId: "c1", class: "forge.pr",
       action: { command: "git push" }, expiresAt: "2099-01-01T00:00:00Z" });

@@ -46,6 +46,8 @@ One card per thing waiting for you, deadlines first. Most cards act in place:
 | **Mention** | Open the **Team** tab where a teammate `@mentioned` you (opening the tab marks mentions read) |
 | **Merge** or **review** | Follow the link to GitHub: merges and reviews happen there ([Merging]({{< relref "/docs/use/workflow/merging.md" >}})) |
 
+After you act, **Next waiting room** takes you to the next room that needs you, while there is one.
+
 ## A room whose run has ended {#ended}
 
 The page opens on the **Outcome**: the result, the pull request, its checks, the cost, and why it

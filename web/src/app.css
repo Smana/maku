@@ -1007,6 +1007,9 @@ input::placeholder, textarea::placeholder { color: var(--placeholder); }
  .queue li span { overflow-wrap: anywhere; margin-right: 6px; }
 /* The needs-you panel, under the strip: approval cards lead with their command, the JSON
    behind a toggle; approve is the primary button, deny the destructive outline. */
+/* The way to the next room that waits, under the cards the reader just answered (nextroom.ts). */
+.next-room { margin: 0; padding: 0 16px 8px; }
+.next-room a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--hit); font-weight: 700; }
 .needs { padding: 8px 16px; display: grid; gap: 6px; max-width: 100%; }
 .needs h2 { margin: 0; font-size: 1em; }
 .approvals, .needs-other { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
