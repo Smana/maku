@@ -297,18 +297,37 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-ra
 /* The session: Run, Driver, the queue and Room, behind a toggle across the dock (P7).
    Open, it scrolls inside a bound, so the dock never takes the whole screen. */
 .page-dock > .session { grid-column: 1 / -1; min-width: 0; }
+/* Closed, the session line shares the connection's row, so it never takes one of its own. A notice
+   needs the width: the row it is on goes under the composer. --dock-row: the demo's replay bar is first. */
+.page-dock > .composer { grid-column: 1; }
+.page-dock > .dock-meta { grid-column: 2; }
+.page-dock:has(> .replay-bar) { --dock-row: 2; }
+.page-dock > .replay-bar { grid-row: 1; }
+.page-dock > .session:not([open]) { grid-column: 2; grid-row: var(--dock-row, 1); justify-self: start; margin-right: 7.5rem; } /* the connection's width */
+.page-dock > .session:not([open]) > summary { margin-top: 0; white-space: nowrap; }
+.page-dock > .session:not([open]) ~ .composer { grid-row: var(--dock-row, 1); }
+.page-dock > .session:not([open]) ~ .dock-meta { grid-row: var(--dock-row, 1); min-height: 38px; }
+.page-dock > .session:not([open]) ~ .dock-meta:has(> .act-notice:not(:empty)) { grid-column: 1 / -1; grid-row: calc(var(--dock-row, 1) + 1); }
+/* At rest (dock.ts) the dock is one 40 px line: the field and the connection. The words, the choice
+   and Send wait for the reader to write. */
+.page-dock[data-rest] { align-items: center; padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+.page-dock[data-rest] :is(.composer-head, .composer-row, button.send) { display: none; }
+.page-dock[data-rest] .composer-write textarea { min-height: var(--hit); max-height: var(--hit); padding: 6px 10px; resize: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-field { position: relative; }
+.composer-slash { display: none; }
+.page-dock[data-rest] .composer-slash { display: inline-flex; position: absolute; right: 8px; top: 50%; translate: 0 -50%; pointer-events: none; }
 /* 32 px tall, the top 6 px taken back from the dock's padding; the ::after reaches 40 px,
    half the dock's 8 px gap below, so it never covers the composer. */
 .session > summary { cursor: pointer; font-size: var(--text-small); color: var(--muted-foreground); width: fit-content; position: relative; padding-block: 6px; margin-top: -6px; }
 .session > summary::after { content: ""; position: absolute; inset: -4px -8px; }
 .session[open] > section.controls { max-height: 40vh; overflow: auto; overscroll-behavior: contain; margin-top: 6px; }
 .page-dock .controls { padding: 0; background: transparent; }
-.page-dock .composer { display: grid; gap: 8px; min-width: 0; }
+.page-dock .composer { display: grid; gap: 6px; min-width: 0; }
 /* The composer (P4): the text and Send side by side. Send keeps the field's resting height (two
    lines, the textarea's min-height) and sits at its bottom edge, beside the last line typed: a
    field grown to eight lines no longer stretches Send into a slab. */
 .composer-write { display: flex; gap: 8px; align-items: flex-end; min-width: 0; }
-.composer-field { flex: 1 1 auto; display: grid; gap: 4px; min-width: 0; }
+.composer-field { flex: 1 1 auto; display: grid; min-width: 0; }
 .composer-label { font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground); }
 .composer-write textarea {
   flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; font: inherit;
@@ -321,8 +340,11 @@ button.send { display: inline-flex; gap: 6px; align-items: center; justify-conte
    padding is the text side's less 2 px, so the pair reads centred. */
 button.send .icon { stroke-width: 2.5; }
 .composer-row, .dock-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; min-width: 0; }
-.composer-row .hint { color: var(--muted-foreground); font-size: var(--text-small); }
-.composer-row .keys { margin-left: auto; }
+.composer-head { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+.composer-head .keys { margin-left: auto; }
+:is(.composer-head, .composer-row) .hint { color: var(--muted-foreground); font-size: var(--text-small); }
+/* Nothing to choose and nothing to say: the row takes no line. */
+.composer-row:not(:has(> :not([hidden], :empty))) { display: none; }
 /* Where a message goes (P5): a segmented radio group. The radios stay real inputs, for
    the keyboard and assistive tech; the checked one's label is the raised segment. */
 fieldset.delivery, fieldset.view-toggle { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 8px; background: var(--muted); min-width: 0; }
@@ -349,7 +371,6 @@ button.send[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
 button.send[aria-busy="true"] .icon { display: none; }
 /* The size, only near the cap; over it, in the notice's colour and weight. */
 .composer-count { margin-left: auto; font-size: var(--text-small); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.composer-count:not([hidden]) + .keys { margin-left: 0; }
 .composer-count[data-over="true"] { color: var(--destructive-text); font-weight: 700; }
 /* What became of the viewer's last steer: quiet on its way or delivered, full ink when queued
    instead, the notice's colour when not delivered. */
@@ -378,11 +399,19 @@ button.send[aria-busy="true"] .icon { display: none; }
   .brand img { width: 28px; height: 28px; }
   .page-header .strip { grid-column: 1 / -1; }
   .page-header .header-actions { grid-column: 1 / -1; justify-content: flex-start; }
-  .page-dock { grid-template-columns: minmax(0, 1fr); }
+  /* Rest: the field, then the connection. Open: the composer's full width, the session and the
+     connection on the line under it. Stop is in the Now band, so the resting dock needs no session. */
+  .page-dock { grid-template-columns: minmax(0, 1fr) auto; }
+  .page-dock:not([data-rest]) > .composer { grid-column: 1 / -1; }
+  .page-dock:not([data-rest]) > .session:not([open]) { grid-column: 1; margin-right: 0; grid-row: calc(var(--dock-row, 1) + 1); }
+  .page-dock:not([data-rest]) > .session:not([open]) ~ .dock-meta { grid-row: calc(var(--dock-row, 1) + 1); }
+  .page-dock:not([data-rest]) > .session:not([open]) ~ .dock-meta:has(> .act-notice:not(:empty)) { grid-row: calc(var(--dock-row, 1) + 2); }
+  .page-dock[data-rest] > .session:not([open]) { display: none; }
+  .page-dock[data-rest] .composer-slash { display: none; }
   .dock-meta { flex-wrap: nowrap; justify-content: space-between; }
   .dock-meta .theme-toggle { flex: none; white-space: nowrap; }
   .page-dock .status { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .composer-row .keys { display: none; }
+  .composer-head .keys { display: none; }
   .seg input { inset: -8px 0; }
   /* Touch: every form control is a full target, not only the dock's. */
   .controls button, .controls select, .controls input:not([type="checkbox"]), .needs button, .approval-decide input, .fork button, .fork input, .new-room button, .new-room input { min-height: var(--hit); box-sizing: border-box; }

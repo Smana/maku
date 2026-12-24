@@ -186,9 +186,9 @@ describe("mountControls", () => {
     expect(c.dock.querySelector('input[name="delivery"][value="steering"]')).toBeNull();
     const choices = [...c.dock.querySelectorAll<HTMLInputElement>('input[name="delivery"]')];
     expect(choices.map((r) => [r.value, r.closest("label")!.textContent])).toEqual([["now", "Now (next step)"], ["queued", "Next run"]]);
-    // Idle: only Next run is visible and active; no disabled radio.
+    // Idle: Next run is the only choice, so none is offered; no disabled radio.
     expect(shown(c.radio("now"))).toBe(false);
-    expect(shown(c.radio("queued"))).toBe(true);
+    expect(shown(c.radio("queued"))).toBe(false);
     expect(c.delivery()).toBe("queued");
     expect(choices.every((r) => !r.disabled)).toBe(true);
     const hint = () => c.dock.querySelector("#delivery-hint")!.textContent;
@@ -476,7 +476,7 @@ describe("the control groups", () => {
     const labels = [...wrap.querySelectorAll("label")];
     expect(labels.length).toBeGreaterThan(5);
     for (const l of labels) {
-      const field = l.querySelector<HTMLElement>("input, select, textarea")!;
+      const field = l.control!;
       const visible = [...l.childNodes].filter((n) => n !== field).map((n) => n.textContent).join("").trim().toLowerCase();
       const name = field.getAttribute("aria-label")?.toLowerCase() ?? visible;
       expect(name.startsWith(visible), `${visible} → ${name}`).toBe(true);
@@ -484,11 +484,11 @@ describe("the control groups", () => {
   });
 
   // Spec: the delivery notice sits beside the group it is about.
-  it("puts the delivery notice right after the Deliver to group and its hint", () => {
+  it("puts the delivery notice right after the Deliver to group, the hint over the field", () => {
     const { dock } = mountOwner();
     const group = dock.querySelector("fieldset.delivery")!;
-    expect(group.nextElementSibling?.id).toBe("delivery-hint");
-    expect(group.nextElementSibling!.nextElementSibling?.id).toBe("delivery-notice");
+    expect(group.nextElementSibling?.id).toBe("delivery-notice");
+    expect(dock.querySelector(".composer-head > #delivery-hint")).not.toBeNull();
     for (const r of dock.querySelectorAll('input[name="delivery"]')) expect(r.getAttribute("aria-describedby")).toBe("delivery-notice delivery-hint");
   });
 
@@ -680,12 +680,12 @@ describe("mountComposer", () => {
     expect(send.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     // Idle: visible label and aria-label read "Add instruction for next run".
     expect(text.getAttribute("aria-label")).toBe("Add instruction for next run");
-    expect(text.closest("label")?.querySelector(".composer-label")?.textContent).toBe("Add instruction for next run");
+    expect(text.labels?.[0].textContent).toBe("Add instruction for next run");
     // Running: switches to "Guide the agent".
     c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
     c.controls.refresh();
     expect(text.getAttribute("aria-label")).toBe("Guide the agent");
-    expect(text.closest("label")?.querySelector(".composer-label")?.textContent).toBe("Guide the agent");
+    expect(text.labels?.[0].textContent).toBe("Guide the agent");
   });
 
   it("unifies Now (next step) and Next run behind one Send button under system:factory with four-eyes notice", () => {
@@ -695,7 +695,7 @@ describe("mountComposer", () => {
     expect(c.dock.querySelector('button[data-act="steer_now"]')).toBeNull();
     // Idle: only Next run is active; four-eyes notice stays hidden.
     expect(shown(c.radio("now"))).toBe(false);
-    expect(shown(c.radio("queued"))).toBe(true);
+    expect(shown(c.radio("queued"))).toBe(false);
     expect(c.delivery()).toBe("queued");
     expect(fourEyes().hidden).toBe(true);
 

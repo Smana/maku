@@ -105,7 +105,8 @@ The first three `Tab` stops are skip links: to the main content, the transcript 
 ## Guide agent {#composer}
 
 Docked at the foot of an open room for collaborators and owners (hidden for watchers and on sealed
-rooms), the **Guide agent** bar has one **Send** button (`Ctrl`/`Cmd`+`Enter`) and keeps your draft
+rooms), the **Guide agent** bar rests on one line and opens when you press it or `/`. It folds again on
+`Esc` or a press elsewhere, once it is empty. It has one **Send** button (`Ctrl`/`Cmd`+`Enter`) and keeps your draft
 across reloads:
 
 | Mode | Reaches | When |

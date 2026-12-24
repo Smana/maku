@@ -137,7 +137,7 @@ async function run() {
         text: `You are the implementer for agent factory task gmmrmund in Smana/cloud-native-ref. Source: GitHub issue #2759.\nAs you work, call room_progress with one line at each milestone. ${fence}${task}` }));
   }
   for (const e of events) page.apply(e);
-  page.setStatus(`live · ${events.length} events (offline fixture)`);
+  page.setStatus("live", `${events.length} events (offline fixture)`);
   page.settle();
   if (params.has("atdock")) setTimeout(() => {
     const c = document.getElementById("approval-01M4A")!;

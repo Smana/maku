@@ -85,6 +85,13 @@ export function shortPrincipal(p: string): string {
   return id.length > 8 ? `${p.slice(0, i + 1)}${id.slice(0, 4)}…` : p;
 }
 
+// drives is who holds the driver token, in the dock's session line.
+export function drives(driver: string, you?: string): string {
+  if (!driver) return "nobody drives";
+  if (driver === you) return "you drive";
+  return driver.startsWith("system:") ? "the factory drives" : `${shortPrincipal(driver)} drives`;
+}
+
 // principalSpan is a principal as the page shows one: short, the full id as its title.
 export function principalSpan(p: string, cls = "principal"): HTMLSpanElement {
   const s = el("span", { className: cls, textContent: shortPrincipal(p) });
@@ -658,14 +665,13 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
 
   const idleLabel = "Add instruction for next run";
   const runningLabel = "Guide the agent";
-  const fieldLabel = el("span", { className: "composer-label", textContent: idleLabel });
+  const fieldLabel = el("label", { className: "composer-label", htmlFor: "message-box", textContent: idleLabel });
   // The hard cap is generous: a paste is never cut short in silence, and Send, not the field,
   // refuses a message over the broker's bytes (a UTF-16 maxLength let 48 KiB of CJK through).
   const text = named(el("textarea", { name: "text", maxLength: 4 * maxMessageBytes, rows: 2, placeholder: `${idleLabel}…` }), idleLabel);
   text.setAttribute("aria-keyshortcuts", "/");
   text.id = "message-box"; // the skip link's target (room.ts)
-  const textField = el("label", { className: "composer-field" });
-  textField.append(fieldLabel, text);
+  const textField = el("div", { className: "composer-field" });
 
   const group = el("fieldset", { className: "delivery" });
   group.append(el("legend", { textContent: "Deliver to" }));
@@ -685,6 +691,10 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
   const usingSteerNow = () => state.running() && (otherHumanDriver() || (isSystemDriver() && chosen() === "now"));
 
   const hint = el("span", { id: "delivery-hint", className: "hint" });
+  // One line over the field and Send: what it is for, what the message will do, the key that sends it.
+  const head = el("div", { className: "composer-head" });
+  head.append(fieldLabel, hint, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
+  textField.append(text);
   const showHint = () => {
     if (otherHumanDriver()) {
       hint.textContent = "";
@@ -797,8 +807,8 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
   const write = el("div", { className: "composer-write" });
   write.append(textField, sendBtn);
   const row = el("div", { className: "composer-row" });
-  row.append(group, hint, notice, cue, fourEyes, receipt, count, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
-  root.replaceChildren(write, row);
+  row.append(group, notice, cue, fourEyes, receipt, count);
+  root.replaceChildren(head, write, row);
   if (store && o.roomId && !text.value) {
     try { text.value = store.getItem(draftKey(o.roomId)) ?? ""; } catch { /* no draft */ }
   }
@@ -838,7 +848,7 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
           notice.textContent = `You no longer hold the driver token: sending now queues your note for ${shortPrincipal(state.driver)}.`;
         }
       } else {
-        group.hidden = false;
+        group.hidden = true; // Next run is the only choice, and the hint says it
         nowLabel.hidden = true;
         cue.hidden = true;
         cue.textContent = "";

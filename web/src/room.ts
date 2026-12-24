@@ -9,7 +9,8 @@ import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, mar
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
-import { hasControls, mountControls, mountGuideComposer, mountStop, rejection, shortPrincipal } from "./controls";
+import { hasControls, mountControls, mountGuideComposer, mountStop, drives, rejection } from "./controls";
+import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
@@ -94,8 +95,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   session.append(sessionLine, section);
   const showSession = () => {
     session.hidden = !you || !hasControls(you);
-    const holder = !state.driver ? "nobody" : state.driver === you?.principal ? "you" : shortPrincipal(state.driver);
-    sessionLine.textContent = `Session · driver: ${holder} · ${state.running() ? "a run is on" : "no run"}`;
+    sessionLine.textContent = `Session · ${drives(state.driver, you?.principal)} · ${state.running() ? "a run is on" : "no run"}`;
   };
   const forkPanel = document.createElement("section");
   // The dock: the session, the composer (mounted with the first state frame), then the
@@ -216,6 +216,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const follow = mountFollow(chatView);
   viewToggle.el.append(follow.button);
   forkPanel.after(follow.chip);
+  const dock = mountDock(footer, composerEl, () => follow.changed());
   // The room's keys (shortcuts.ts); e is the view toggle's own. Each answers whether it acted.
   const shortcuts = mountShortcuts({
     n: () => { const now = header.querySelector<HTMLButtonElement>(".now-link"); now?.click(); return !!now; },
@@ -348,9 +349,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let loadedThrough: number | undefined;
   let dashboards: Dashboard[] = [];
   let connection = "connecting…";
-  let events = 0; // the counters' last seq, for the dock's "live · N events"
+  let events = 0; // the counters' last seq, for the dock's connection, on hover
   let lastEventAt: number | undefined; // the newest event's time: the pulse's evidence of life
-  const showStatus = () => { status.textContent = connection === "live" ? `live · ${events} events` : connection; };
+  const showStatus = () => {
+    // Why, and when the page retries, is the banner's: the dock keeps one word.
+    status.textContent = connection.replace(/^(\w+) in .*$/, "$1…");
+    status.title = connection === "live" ? `${events} events` : connection;
+  };
   // The strip renders from the state frame alone until a summary arrives: a summary
   // that cannot be fetched leaves the room's id, phase, driver and you in place.
   // The pulse (liveness.ts) gates every working animation: the band's, the tail's and the rail's
@@ -391,7 +396,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -545,6 +550,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         }
       }
       composer.refresh();
+      dock.sync(); // before the first paint: a restored draft opens it, an empty field rests
       team.refresh();
       stopControl.refresh();
       showSession();

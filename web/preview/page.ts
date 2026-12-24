@@ -10,6 +10,7 @@ import type { RoomEvent, Snapshot } from "../src/conn";
 import { focusRow, lastVisibleSeq, liveTail } from "../src/chat";
 import { mountComposer, mountControls, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
+import { mountDock } from "../src/dock";
 import { mountFollow } from "../src/follow";
 import { mountFork } from "../src/fork";
 import type { NeedsPage } from "../src/api";
@@ -38,7 +39,7 @@ export interface PreviewPage {
   settle(): void; // refresh needs, controls, composer, strip and the rail's run setup
   setSummary(s: Summary): void; // the summary the next settle() shows
   say(text: string): void; // the dock's act notice
-  setStatus(text: string): void;
+  setStatus(text: string, title?: string): void;
   dispose(): void;
   header: HTMLElement;
   footer: HTMLElement;
@@ -73,6 +74,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   headerActions.className = "header-actions";
   header.append(headerActions);
   mountPrimaryNav(headerActions, "rooms", (() => Promise.resolve(new Response("{}", { status: 404 }))) as typeof fetch);
+  mountThemeButton(headerActions, o.theme);
   const needsPanel = document.createElement("section");
   const setup = mountRunSetup();
   const main = document.createElement("main");
@@ -82,7 +84,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const session = document.createElement("details");
   session.className = "session";
   session.open = o.sessionOpen;
-  session.append(Object.assign(document.createElement("summary"), { textContent: o.sessionLabel ?? "Session · driver: you · a run is on" }), section);
+  session.append(Object.assign(document.createElement("summary"), { textContent: o.sessionLabel ?? "Session · you drive · a run is on" }), section);
   const forkPanel = document.createElement("section");
   const footer = document.createElement("footer");
   footer.className = "page-dock";
@@ -96,7 +98,6 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const status = document.createElement("span");
   status.className = "status";
   meta.append(notice);
-  mountThemeButton(meta, o.theme);
   meta.append(status);
   footer.append(session, composerEl, meta);
   const transcriptHead = document.createElement("div");
@@ -147,6 +148,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const follow = mountFollow(main.querySelector<HTMLElement>(".view-chat")!);
   viewToggle.el.append(follow.button);
   forkPanel.after(follow.chip);
+  const dock = mountDock(footer, composerEl, () => follow.changed());
   // The Now line takes the reader to its row, as room.ts does.
   strip.onNowClick((seq) => {
     runView.leave();
@@ -229,6 +231,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       controls.setSummary(summary);
       controls.refresh();
       composer.refresh();
+      dock.sync();
       renderEvidence(setup.evidence, summary, (run) => { void runView.select(run, true); });
       renderPolicy(setup.policy, summary);
       renderProfile(setup.profile, summary);
@@ -243,7 +246,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     },
     setSummary(s) { summary = s; },
     say,
-    setStatus(text) { status.textContent = text; },
+    setStatus(text, title = "") { status.textContent = text; status.title = title; },
     dispose() {
       clearInterval(ticker);
       ro?.disconnect();
@@ -253,6 +256,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
+      dock.dispose();
       shortcuts.dispose();
     },
     header,

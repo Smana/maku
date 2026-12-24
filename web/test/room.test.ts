@@ -193,6 +193,14 @@ describe("the room page", () => {
       expect(document.activeElement).toBe(row);
     });
 
+    it("rests the dock until the reader writes, and opens it on /", () => {
+      const p = mounted();
+      const dock = p.app.querySelector("footer.page-dock")!;
+      expect(dock.hasAttribute("data-rest")).toBe(true);
+      press(document.body, "/");
+      expect(dock.hasAttribute("data-rest")).toBe(false);
+    });
+
     it("f toggles Follow, / focuses the message box, ? opens the list", () => {
       const p = mounted();
       const follow = p.app.querySelector<HTMLButtonElement>(".follow-toggle")!;
@@ -681,10 +689,18 @@ describe("the room page", () => {
     expect(session.hidden).toBe(false);
     expect(session.querySelector("section.controls .group-run")).not.toBeNull();
     expect(session.querySelector("section.controls .group-driver")).not.toBeNull();
-    expect(session.querySelector("summary")!.textContent).toBe("Session · driver: you · no run");
+    expect(session.querySelector("summary")!.textContent).toBe("Session · you drive · no run");
     p.last().recv(event(1, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
-    expect(session.querySelector("summary")!.textContent).toBe("Session · driver: you · a run is on");
+    expect(session.querySelector("summary")!.textContent).toBe("Session · you drive · a run is on");
     expect(session.nextElementSibling?.classList.contains("composer")).toBe(true);
+  });
+
+  it("opens on the draft this tab kept", () => {
+    sessionStorage.setItem("maku.draft.3kq7x2ma", "half a thought");
+    const p = page();
+    p.join(snapshot({ role: "collaborator" }), 0);
+    expect(p.app.querySelector("footer.page-dock")!.hasAttribute("data-rest")).toBe(false);
+    sessionStorage.clear();
   });
 
   it("hides the Session toggle from a watcher, who has no controls", () => {
@@ -717,11 +733,12 @@ describe("the room page", () => {
     expect(p.app.querySelector(".banner")!.previousElementSibling).toBe(p.app.querySelector("header.page-header"));
   });
 
-  it("reads live with its event count in the dock, and the protocol counters on the raw log", () => {
+  it("reads live in the dock, its event count on hover, and the protocol counters on the raw log", () => {
     const p = page();
     expect(p.app.querySelector("footer .status")?.textContent).toBe("connecting…");
     p.join(snapshot(), 0, event(1, "message", { kind: "chat", text: "a", delivery: "none" }), event(2, "message", { kind: "chat", text: "b", delivery: "none" }));
-    expect(p.app.querySelector("footer .status")?.textContent).toBe("live · 2 events");
+    expect(p.app.querySelector("footer .status")?.textContent).toBe("live");
+    expect(p.app.querySelector<HTMLElement>("footer .status")?.title).toBe("2 events");
     expect(p.app.querySelector("details.raw-events > summary")?.textContent).toBe("Raw events · seq 2 · gaps 0 · dups 0");
     expect(p.app.querySelector("header .header-actions nav.primary-nav")).not.toBeNull();
     expect(p.app.querySelector("header .header-actions .theme-toggle")).not.toBeNull(); // unified chrome in header
