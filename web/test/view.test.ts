@@ -302,7 +302,7 @@ describe("the room table", () => {
     });
   });
   it("filters by repository with the API's repo param", async () => {
-    const get = vi.fn(async () => new Response(JSON.stringify(rows), { status: 200 }));
+    const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     const sel = root.querySelector('select[name="repo"]') as HTMLSelectElement;
@@ -328,7 +328,7 @@ describe("the room table", () => {
     expect(picker).toEqual(["", "smana/image-gallery", "smana/runlore"]);
   });
   it("selects the repository ?repo= names whatever its case, and asks for it in lower case", async () => {
-    const get = vi.fn(async () => new Response(JSON.stringify(rows), { status: 200 }));
+    const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
     const root = app();
     history.replaceState(null, "", "/?repo=Smana/O/A");
     try {
@@ -674,7 +674,7 @@ describe("the five inbox types in the room list (phase G5)", () => {
       mk("plan0001", "plan_confirmation", "plan"),
       mk("review01", "merge", "review"),
     ];
-    const get = vi.fn(async () => new Response(JSON.stringify(rows), { status: 200 }));
+    const get = vi.fn(async (_url: string) => new Response(JSON.stringify(rows), { status: 200 }));
     const root = document.createElement("div");
     await listRooms(root, get as unknown as typeof fetch);
     const pills = [...root.querySelectorAll<HTMLElement>("tbody .needs-pill")];
