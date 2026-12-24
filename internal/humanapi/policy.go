@@ -203,7 +203,7 @@ func (s *Server) rolesOn(ctx context.Context, p authn.Principal, repository stri
 // here and ok is false.
 func (s *Server) report(w http.ResponseWriter, r *http.Request, p authn.Principal, repository string) (evidence.Report, bool) {
 	rep, err := s.Policy.Factory.PolicyEvidence(r.Context(), p.AccessToken, repository)
-	return rep, s.forwarded(w, err)
+	return rep, s.forwarded(w, r, repository, err)
 }
 
 func classOf(rep evidence.Report, class string) (evidence.ClassReport, bool) {
@@ -222,6 +222,7 @@ func (s *Server) policyRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 	rs, err := s.Policy.Factory.PolicyRepositories(r.Context(), p.AccessToken)
 	if err != nil {
+		s.log().WarnContext(r.Context(), "policy repositories unavailable", "err", err)
 		refuseJSON(w, http.StatusServiceUnavailable, "evidence_unavailable")
 		return
 	}
@@ -281,7 +282,7 @@ func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	_ = g.Wait()
-	if !s.forwarded(w, repErr) {
+	if !s.forwarded(w, r, asked, repErr) {
 		return
 	}
 	if rep.Repository != "" && rep.Repository != asked {
@@ -634,7 +635,7 @@ func (s *Server) policyDrill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.Policy.Factory.PolicyDrill(r.Context(), p.AccessToken, rep.Repository, in.PullRequest)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, rep.Repository, err) {
 		return
 	}
 	writeJSON(w, out)
@@ -669,7 +670,7 @@ func (s *Server) policyWrong(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.Policy.Factory.PolicyWrong(r.Context(), p.AccessToken, rep.Repository, in.PullRequest, in.Reason)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, rep.Repository, err) {
 		return
 	}
 	writeJSON(w, out)
@@ -799,14 +800,14 @@ func (s *Server) policyPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Kind == "binding" {
 		pv, err := s.Policy.Factory.PolicyPreviewBindings(r.Context(), p.AccessToken, rep.Repository, in.Bindings)
-		if !s.forwarded(w, err) {
+		if !s.forwarded(w, r, rep.Repository, err) {
 			return
 		}
 		writeJSON(w, pv)
 		return
 	}
 	pv, err := s.Policy.Factory.PolicyPreview(r.Context(), p.AccessToken, rep.Repository, in.File)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, rep.Repository, err) {
 		return
 	}
 	writeJSON(w, pv)
@@ -840,7 +841,7 @@ func (s *Server) policyBacktest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bt, err := s.Policy.Factory.PolicyBacktest(r.Context(), p.AccessToken, rep.Repository, in.BacktestRequest, in.Since)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, rep.Repository, err) {
 		return
 	}
 	writeJSON(w, bt)
@@ -853,7 +854,7 @@ func (s *Server) policyList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ps, err := s.Policy.Factory.PolicyList(r.Context(), p.AccessToken)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, "", err) {
 		return
 	}
 	writeJSON(w, map[string][]evidence.PolicyReport{"policies": ps})
@@ -866,7 +867,7 @@ func (s *Server) policyGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pol, err := s.Policy.Factory.Policy(r.Context(), p.AccessToken, r.PathValue("name"))
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, r.PathValue("name"), err) {
 		return
 	}
 	writeJSON(w, pol)
@@ -889,7 +890,7 @@ func (s *Server) policyPolicyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pv, err := s.Policy.Factory.PolicyPreviewPolicy(r.Context(), p.AccessToken, r.PathValue("name"), in.Spec)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, r.PathValue("name"), err) {
 		return
 	}
 	writeJSON(w, pv)
@@ -904,7 +905,7 @@ func (s *Server) policyRecentDecisions(w http.ResponseWriter, r *http.Request) {
 	}
 	recent, err := s.Policy.Factory.PolicyRecentDecisions(r.Context(), p.AccessToken,
 		r.PathValue("owner")+"/"+r.PathValue("name"), r.URL.Query().Get("since"))
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, r.PathValue("owner")+"/"+r.PathValue("name"), err) {
 		return
 	}
 	writeJSON(w, recent)
@@ -923,14 +924,14 @@ func (s *Server) policyDecisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tl, err := s.Policy.Factory.PolicyDecisions(r.Context(), p.AccessToken, r.PathValue("owner")+"/"+r.PathValue("name"), pr)
-	if !s.forwarded(w, err) {
+	if !s.forwarded(w, r, r.PathValue("owner")+"/"+r.PathValue("name"), err) {
 		return
 	}
 	writeJSON(w, tl)
 }
 
 // forwarded answers the factory's refusal with its bounded reason; true when err is nil.
-func (s *Server) forwarded(w http.ResponseWriter, err error) bool {
+func (s *Server) forwarded(w http.ResponseWriter, r *http.Request, subject string, err error) bool {
 	var ref runrequest.ErrRefused
 	switch {
 	case err == nil:
@@ -940,6 +941,7 @@ func (s *Server) forwarded(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, runrequest.ErrForbidden):
 		refuseJSON(w, http.StatusForbidden, "human_only")
 	default:
+		s.log().WarnContext(r.Context(), "policy evidence unavailable", "path", logSafe(r.URL.Path), "subject", logSafe(subject), "err", err)
 		refuseJSON(w, http.StatusServiceUnavailable, "evidence_unavailable")
 	}
 	return false

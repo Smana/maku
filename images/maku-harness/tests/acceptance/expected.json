@@ -11,5 +11,8 @@
   "bold-inline.md": {"states": true, "text": "task docs passes"},
   "empty-then-label.md": {"states": true, "text": "a later non-empty label states it"},
   "heading-indented.md": {"states": true, "text": "- The skill names `task pre-commit`."},
-  "heading-code-block.md": {"states": false, "text": null}
+  "heading-code-block.md": {"states": false, "text": null},
+  "what-done-looks-like.md": {"states": true, "text": "- Clicking the **Status** column header visibly sorts room rows by severity ascending on first click and descending on second click.\n- Unit/DOM tests in `web/test/rooms-sort.test.ts` and `web/test/view.test.ts` cover it, and `task ui:test` + `task ui:check` pass (rebuild `internal/humanapi/ui/dist/` with `task ui:build`)."},
+  "what-done-looks-like-vague.md": {"states": false, "text": null},
+  "what-done-looks-like-loses-to-acceptance.md": {"states": true, "text": "`go test ./...` passes."}
 }

@@ -78,6 +78,11 @@ func (f Factory) coordination(ctx context.Context, method, accessToken, parent, 
 // call is one call of the factory's routes with the caller's own token: out, when set, is a 200's
 // document; a 204 is success with none; any other status is an ErrRefused with a bounded reason.
 func (f Factory) call(ctx context.Context, method, accessToken, path string, body io.Reader, out any) error {
+	return f.callLimit(ctx, method, accessToken, path, body, out, maxResponse)
+}
+
+// callLimit is call with an explicit response body cap for endpoints whose answers exceed maxResponse.
+func (f Factory) callLimit(ctx context.Context, method, accessToken, path string, body io.Reader, out any, limit int64) error {
 	if accessToken == "" { // never an unauthenticated or asserted request (C4)
 		return ErrForbidden
 	}
@@ -96,7 +101,7 @@ func (f Factory) call(ctx context.Context, method, accessToken, path string, bod
 		return fmt.Errorf("runrequest: factory: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := httpx.ReadBody(resp.Body, maxResponse)
+	raw, err := httpx.ReadBody(resp.Body, limit)
 	if err != nil {
 		return fmt.Errorf("runrequest: factory: %w", err)
 	}

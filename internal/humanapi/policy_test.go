@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +28,7 @@ import (
 	promotepkg "github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/repopath"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/store"
 )
@@ -1033,5 +1036,26 @@ func TestPolicyDrillRefusesTheMCPClientAndForeignPages(t *testing.T) {
 				t.Fatalf("%d %s", code, body)
 			}
 		})
+	}
+}
+
+func TestForwardedLogsUnderlyingErrorOn503(t *testing.T) {
+	var buf bytes.Buffer
+	s := &Server{Logger: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/policy/repositories/Smana/cloud-native-ref", nil)
+	cause := fmt.Errorf("runrequest: factory: %w: over 65536 bytes", httpx.ErrBodyTooLarge)
+
+	if ok := s.forwarded(w, req, "Smana/cloud-native-ref", cause); ok {
+		t.Fatal("expected forwarded to return false")
+	}
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"evidence_unavailable"`) {
+		t.Fatalf("got %d %q, want 503 evidence_unavailable", w.Code, w.Body.String())
+	}
+	logged := buf.String()
+	for _, want := range []string{"WARN", "Smana/cloud-native-ref", "response body too large", "/api/policy/repositories/Smana/cloud-native-ref"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log %q missing %q", logged, want)
+		}
 	}
 }

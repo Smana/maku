@@ -16,11 +16,15 @@ import (
 	"github.com/Smana/maku/internal/factory/promote"
 )
 
+// maxPolicyResponse bounds policy evidence and report answers: repositories with many policies or
+// long divergence/history payloads routinely exceed maxResponse (64 KiB).
+const maxPolicyResponse = 1 << 20
+
 // PolicyEvidence is GET /v1/policy/evidence (merge policy stage 6) with the caller's own token: the
 // repository's promotion evidence, which the factory reads for a reader of it on GitHub.
 func (f Factory) PolicyEvidence(ctx context.Context, accessToken, repository string) (evidence.Report, error) {
 	var out evidence.Report
-	err := f.call(ctx, http.MethodGet, accessToken, "/v1/policy/evidence?repository="+url.QueryEscape(repository), http.NoBody, &out)
+	err := f.callLimit(ctx, http.MethodGet, accessToken, "/v1/policy/evidence?repository="+url.QueryEscape(repository), http.NoBody, &out, maxPolicyResponse)
 	return out, err
 }
 
@@ -56,14 +60,14 @@ func (f Factory) PolicyList(ctx context.Context, accessToken string) ([]evidence
 	var out struct {
 		Policies []evidence.PolicyReport `json:"policies"`
 	}
-	err := f.call(ctx, http.MethodGet, accessToken, "/v1/policy/policies", http.NoBody, &out)
+	err := f.callLimit(ctx, http.MethodGet, accessToken, "/v1/policy/policies", http.NoBody, &out, maxPolicyResponse)
 	return out.Policies, err
 }
 
 // Policy is GET /v1/policy/policies/{name} with the caller's own token (B16).
 func (f Factory) Policy(ctx context.Context, accessToken, name string) (evidence.PolicyReport, error) {
 	var out evidence.PolicyReport
-	err := f.call(ctx, http.MethodGet, accessToken, "/v1/policy/policies/"+url.PathEscape(name), http.NoBody, &out)
+	err := f.callLimit(ctx, http.MethodGet, accessToken, "/v1/policy/policies/"+url.PathEscape(name), http.NoBody, &out, maxPolicyResponse)
 	return out, err
 }
 
@@ -103,7 +107,7 @@ func (f Factory) PolicyBacktest(ctx context.Context, accessToken, repository str
 		return policyview.Backtest{}, err
 	}
 	var out policyview.Backtest
-	err = f.call(ctx, http.MethodPost, accessToken, "/v1/policy/preview", bytes.NewReader(body), &out)
+	err = f.callLimit(ctx, http.MethodPost, accessToken, "/v1/policy/preview", bytes.NewReader(body), &out, maxPolicyResponse)
 	return out, err
 }
 
@@ -115,7 +119,7 @@ func (f Factory) PolicyRecentDecisions(ctx context.Context, accessToken, reposit
 	if since != "" {
 		q.Set("since", since)
 	}
-	err := f.call(ctx, http.MethodGet, accessToken, "/v1/policy/decisions?"+q.Encode(), http.NoBody, &out)
+	err := f.callLimit(ctx, http.MethodGet, accessToken, "/v1/policy/decisions?"+q.Encode(), http.NoBody, &out, maxPolicyResponse)
 	return out, err
 }
 
@@ -124,7 +128,7 @@ func (f Factory) PolicyRecentDecisions(ctx context.Context, accessToken, reposit
 func (f Factory) PolicyDecisions(ctx context.Context, accessToken, repository string, pr int) (policyview.Timeline, error) {
 	var out policyview.Timeline
 	q := url.Values{"repository": {repository}, "pr": {strconv.Itoa(pr)}}
-	err := f.call(ctx, http.MethodGet, accessToken, "/v1/policy/decisions?"+q.Encode(), http.NoBody, &out)
+	err := f.callLimit(ctx, http.MethodGet, accessToken, "/v1/policy/decisions?"+q.Encode(), http.NoBody, &out, maxPolicyResponse)
 	return out, err
 }
 
