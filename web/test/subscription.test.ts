@@ -25,7 +25,7 @@ describe("mountFollowButton", () => {
     resolveReq(new Response(JSON.stringify({ kind: "room", id: "3kq7x2ma", mode: "follow" }), { status: 200 }));
     await vi.waitFor(() => expect(follow.button.disabled).toBe(false));
     expect(follow.button.getAttribute("aria-busy")).toBeNull();
-    expect([follow.button.textContent, follow.button.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([follow.button.textContent, follow.button.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
   });
 
   it("suppresses onError when a 401 triggers SignInRequired", async () => {
@@ -66,7 +66,7 @@ describe("mountFollowButton", () => {
       inherited: true,
       get: get as unknown as typeof fetch,
     });
-    expect([follow.button.textContent, follow.button.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([follow.button.textContent, follow.button.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
 
     // Unfollowing an inherited room sends PUT {"mode":"mute"} instead of DELETE.
     follow.button.click();

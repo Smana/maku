@@ -64,7 +64,7 @@ The transcript is the log of record. A control at its top picks how it reads, an
 | **Narrative** (default) | The agents' prose, human messages, handoffs, verdicts and failures. Each step folds to one line (`Ran 3 commands · 1 rejected · 15 s`); a failed step opens itself. Boilerplate and plumbing stay out |
 | **Activity** | Every step open, every row shown, each message with its author and time |
 
-**Follow** keeps the view on the newest row while a run is on. Scroll up and it turns off; new rows
+**Stick to latest** keeps the view on the newest row while a run is on. Scroll up and it turns off; new rows
 are then counted on a `N new below` chip that jumps back down. Briefs stay folded to their first
 line. Screenshots from a
 [browser-enabled repository]({{< relref "/docs/use/repositories/browser-verification.md" >}})
@@ -103,7 +103,7 @@ Single keys, never while you type in a field. Press `?` for the list.
 | Key | Does |
 |---|---|
 | `n` | Jump to now: the latest activity |
-| `f` | Follow the transcript's tail, or stop following |
+| `f` | Stick to the latest row, or stop |
 | `e` | Switch the transcript between Narrative and Activity |
 | `[` / `]` | Previous / next run on the path |
 | `/` | Write a message |

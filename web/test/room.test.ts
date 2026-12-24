@@ -938,7 +938,7 @@ describe("the room page", () => {
     const p = page();
     expect(p.app.querySelector("footer .status")?.textContent).toBe("connecting…");
     p.join(snapshot(), 0, event(1, "message", { kind: "chat", text: "a", delivery: "none" }), event(2, "message", { kind: "chat", text: "b", delivery: "none" }));
-    expect(p.app.querySelector("footer .status")?.textContent).toBe("live");
+    expect(p.app.querySelector("footer .status")?.textContent).toBe("connected");
     expect(p.app.querySelector<HTMLElement>("footer .status")?.title).toBe("2 events");
     expect(p.app.querySelector("details.raw-events > summary")?.textContent).toBe("Raw events · seq 2 · gaps 0 · dups 0");
     expect(p.app.querySelector("header .header-actions nav.primary-nav")).not.toBeNull();
@@ -1577,7 +1577,7 @@ describe("the room page", () => {
     expect(p.app.querySelector(".chip-presence")).toBeNull();
   });
 
-  it("toggles Follow / Following in the room header via PUT and DELETE /api/subscriptions/room/{id}", async () => {
+  it("toggles Notify me / Notifying you in the room header via PUT and DELETE /api/subscriptions/room/{id}", async () => {
     const calls: { url: string; method: string; body?: string }[] = [];
     let failNext = false;
     const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1597,32 +1597,32 @@ describe("the room page", () => {
     p.join(snapshot(), 0);
     const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
     expect(btn).not.toBeNull();
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
 
     // Click Follow -> PUT {"mode":"follow"}.
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
     expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
 
     // Click Following -> DELETE.
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
     expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "DELETE", body: undefined });
 
     // Failure keeps previous state and surfaces the error in the act notice.
     failNext = true;
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
     expect(p.app.querySelector(".act-notice")?.textContent).toMatch(/503/);
 
     // A snapshot carrying following: true initializes the button to Following.
     const q = page(get);
     q.join({ ...snapshot(), following: true }, 0);
     const qBtn = q.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
-    expect([qBtn.textContent, qBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([qBtn.textContent, qBtn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
   });
 
   it("renders By @login in the room header when snapshot.author is set, and omits it when absent", () => {
@@ -1655,16 +1655,16 @@ describe("the room page", () => {
     const p = page(get);
     p.join({ ...snapshot(), following: true, followInherited: true }, 0);
     const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
 
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
     expect(calls[0]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"mute"}' });
 
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
     expect(calls[1]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
   });
 

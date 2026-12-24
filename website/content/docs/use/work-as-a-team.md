@@ -72,12 +72,12 @@ Four-eyes applies only when you guide the agent, never when you comment in **Tea
 ## Follow rooms, `@mentions`, and team triage {#follow-mentions-triage}
 
 Rooms show who started each task (`By @login`), who is currently viewing the room (`Watching now`),
-and a **Follow** toggle on the room header (and on project headers).
+and a **Notify me** toggle on the room header (and on project headers).
 
 | Goal | Web UI | CLI (`maku`) |
 |---|---|---|
-| Follow or unfollow a room | **Follow** button in the room header | `maku follow <room>` · `maku unfollow <room>` |
-| Follow or unfollow a project | **Follow** button in the project header | `maku follow --project <project>` · `maku unfollow --project <project>` |
+| Follow or unfollow a room | **Notify me** button in the room header | `maku follow <room>` · `maku unfollow <room>` |
+| Follow or unfollow a project | **Notify me** button in the project header | `maku follow --project <project>` · `maku unfollow --project <project>` |
 | List followed rooms | **Following** filter on the [room list]({{< relref "/docs/use/interfaces/web-ui.md#the-room-list" >}}) | `maku rooms --following` |
 | Post a Team comment | **Team** rail tab composer | `maku comment <room> "hey @bob, bump timeout to 30s?"` |
 | See what needs you and your team | **Needs me** filter + **Needs you** cards | `maku needs --team` |

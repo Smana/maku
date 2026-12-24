@@ -418,7 +418,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let lastEventAt: number | undefined; // the newest event's time: the pulse's evidence of life
   const showStatus = () => {
     // Why, and when the page retries, is the banner's: the dock keeps one word.
-    status.textContent = connection.replace(/^(\w+) in .*$/, "$1…");
+    status.textContent = connection === "live" ? "connected" : connection.replace(/^(\w+) in .*$/, "$1…");
     status.title = connection === "live" ? `${events} events` : connection;
   };
   // The strip renders from the state frame alone until a summary arrives: a summary

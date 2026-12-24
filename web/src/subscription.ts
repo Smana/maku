@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Follow / Following toggle button shared by the room header and project page: talks to
+// The Notify me / Notifying you toggle, a follow in the API and the CLI, shared by the room header and project page: talks to
 // PUT/DELETE /api/subscriptions/{kind}/{id} with accessible aria-pressed and aria-busy states.
 // Unfollowing a room whose follow is inherited from a project sends PUT {"mode":"mute"} instead
 // of DELETE so the single room actually unfollows.
@@ -40,9 +40,9 @@ export function mountFollowButton(opts: FollowButtonOptions): FollowButton {
   button.className = "follow-sub";
   button.dataset.act = `follow-${opts.kind}`;
   const render = () => {
-    button.textContent = following ? "Following" : "Follow";
+    button.textContent = following ? "Notifying you" : "Notify me";
     button.setAttribute("aria-pressed", String(following));
-    button.title = following ? `Following this ${opts.kind} — click to unfollow` : `Follow this ${opts.kind}`;
+    button.title = following ? `You get this ${opts.kind}'s notifications. Press to stop them.` : `Get this ${opts.kind}'s notifications`;
   };
   render();
   button.onclick = () => {

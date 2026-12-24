@@ -65,7 +65,7 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
   button.setAttribute("aria-keyshortcuts", "f");
   const key = el("kbd", { className: "view-key", textContent: "f" });
   key.setAttribute("aria-hidden", "true"); // aria-keyshortcuts says it
-  button.append(el("span", { textContent: "Follow" }), key);
+  button.append(el("span", { textContent: "Stick to latest" }), key);
   // A zero-height sticky dock, so the chip never moves the rows it floats over.
   const chip = el("div", { className: "follow-dock", hidden: true });
   const jump = el("button", { type: "button", className: "follow-chip" });

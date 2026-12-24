@@ -552,7 +552,7 @@ field (a radio or a button is not one), the new view announced politely.
 - A log the page opened past its first event says so at its top, "418 earlier events not shown", with
   **Load them**: they load above, in a block of their own, and Follow goes off.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
-- **Follow** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
+- **Stick to latest** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
   drawn check while on. On by default while a run is on, set again when a run starts or ends; on,
   each new row keeps the window at the bottom (at once, never a smooth scroll, coalesced to one per
   frame). Scrolling up more than 48 px from the bottom turns it off by itself; scrolling back to the
@@ -560,7 +560,7 @@ field (a radio or a button is not one), the new view announced politely.
   reader on its card. While off, the rows that arrive are counted on a chip, "N new below" (Signal
   Blue pill, a down chevron), held above the dock at the foot of the transcript's column by a
   zero-height sticky box so it moves no row; it jumps down (smooth, at once under reduced motion)
-  and turns Follow back on. The history the page loaded, up to the first state frame's mark, is
+  and turns it back on. The history the page loaded, up to the first state frame's mark, is
   never new below; a reconnect resends nothing the reader had, and what it missed while away is.
 - **For assistive tech** the transcript is a `role="log"` named by its h2 "Transcript" (visually
   hidden), its own announcing off: left polite, every tool row would be read. A polite region
@@ -572,7 +572,7 @@ field (a radio or a button is not one), the new view announced politely.
 The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
 typed), none while focus is in a text field, a select or an editable element, none inside an open
 dialog. Each control a key works names it in `aria-keyshortcuts`:
-- `n` jumps to now, the Now band's row (`.now-link`), or opens an ended room's folded log; `f` toggles Follow; `e` toggles Narrative and
+- `n` jumps to now, the Now band's row (`.now-link`), or opens an ended room's folded log; `f` toggles Stick to latest; `e` toggles Narrative and
   Activity (`transcript-view.ts`).
 - `[` and `]` move the focus to the previous and next run on the rail's path (`railpane.ts step`),
   never into the run's view; from outside the path the first press lands on the run the transcript
