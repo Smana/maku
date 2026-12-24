@@ -100,7 +100,7 @@ describe("newTaskForm", () => {
     expect([...repoSelect.options].map((o) => o.value)).toEqual(["", "smana/ai-native-ref", "smana/maku"]);
 
     textarea.value = "fix the dead install link";
-    repoSelect.value = "Smana/maku";
+    repoSelect.value = "smana/maku";
     form.dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());

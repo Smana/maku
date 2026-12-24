@@ -182,7 +182,8 @@ describe("the Skills tab", () => {
 
   it("names a skill's SKILL.md as a document, not a scroller the keyboard must reach", async () => {
     const get = vi.fn(async (url: string) => {
-      if (url.startsWith("/api/skills/Smana/maku/chart-check")) {
+      // The page asks for the repository as the picker spells it, lower case (repository.ts).
+      if (url.startsWith("/api/skills/smana/maku/chart-check")) {
         return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456", viewer: { canStop: false, canResume: false },
           skill: skill(), text: "Run it.", runs: [], history: [], links: { history: "https://github.com/Smana/maku/commits/HEAD" } });
       }
