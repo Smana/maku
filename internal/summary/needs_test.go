@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/reasons"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -510,5 +511,80 @@ func TestTheMergeNeedClearsTheHoldFirst(t *testing.T) {
 				t.Errorf("%s, URL %q: %+v, want %q", reason, url, got, want)
 			}
 		}
+	}
+}
+
+// An escalated task always waits for a person, whatever stopped it: a list of the reasons that ask for
+// one left the others (stuck, ci_red, agent_error) with a status naming a command and no need at all.
+func TestEveryEscalationAsksAMaintainer(t *testing.T) {
+	own := map[string]string{ // the reasons with a need of their own; every other is a recovery
+		"split_proposed": summary.NeedPlanConfirmation, "needs_author": summary.NeedQuestion,
+		"ci_wait_expired": summary.NeedFailedCheck, "release_age_red": summary.NeedFailedCheck,
+		"verdict_stale": summary.NeedFailedCheck, "contract_invalid": summary.NeedFailedCheck,
+		"contract_disputed": summary.NeedFailedCheck, "contract_too_large": summary.NeedFailedCheck,
+		"contract_check_unset": summary.NeedFailedCheck, "contract_modified": summary.NeedFailedCheck,
+	}
+	for _, reason := range append(reasons.Codes(), "a_reason_no_table_knows", "") {
+		for name, caller := range map[string]summary.NeedsIn{
+			"room owner":            {Caller: summary.Caller{CanClose: true}},
+			"repository maintainer": {GitHub: summary.GitHubStanding{Login: "bob", MayWrite: true}},
+		} {
+			if reason == "needs_author" && name == "repository maintainer" {
+				continue // a question is its author's and its room's owner's (the inbox's team scope pins it)
+			}
+			in := caller
+			in.Room, in.URL, in.Repository, in.FactsRead = "p1a2b3c4", "https://rooms.example/r/p1a2b3c4", "o/r", true
+			in.Facts = &envelope.TaskFacts{Phase: "Escalated", Reason: reason,
+				Issue: &envelope.IssueFact{Number: 55, URL: "https://github.com/o/r/issues/55"}}
+			want := own[reason]
+			if want == "" {
+				want = summary.NeedRecovery
+			}
+			got := summary.Items(in)
+			if len(got) != 1 || got[0].Kind != want {
+				t.Errorf("%q for the %s: %+v, want one %s", reason, name, got, want)
+			}
+		}
+	}
+}
+
+// The factory reads no retry of a split whose family spent its cap, nor of a coordination's integration
+// check, and says it does not retry a leaked key: those needs name what a person does instead.
+func TestARecoveryOffersOnlyWhatTheFactoryAccepts(t *testing.T) {
+	need := func(reason string, issue *envelope.IssueFact) summary.Need {
+		t.Helper()
+		got := summary.Items(summary.NeedsIn{Room: "p1a2b3c4", URL: "https://rooms.example/r/p1a2b3c4", Repository: "o/r", FactsRead: true,
+			Caller: summary.Caller{CanClose: true}, Facts: &envelope.TaskFacts{Phase: "Escalated", Reason: reason, Issue: issue,
+				Profile: &envelope.ProfileFact{Name: "standard", StepUp: &envelope.StepUpFact{From: "standard", To: "careful", Mode: "offered"}}}})
+		if len(got) != 1 {
+			t.Fatalf("%s: %+v", reason, got)
+		}
+		return got[0]
+	}
+	issue := &envelope.IssueFact{Number: 55, URL: "https://github.com/o/r/issues/55"}
+	for reason, want := range map[string]string{
+		"budget-family":       "open the rest of the work as a new issue",
+		"secret_scan_red":     "revokes the leaked key",
+		"integration_pending": "parent room",
+	} {
+		n := need(reason, issue)
+		if n.Act != "" || !n.RetryHeld || n.Deeper != nil || n.Action.Kind != "close" || !strings.Contains(n.What, want) || strings.Contains(n.What, "/factory retry") {
+			t.Errorf("%s offers a retry: %+v", reason, n)
+		}
+	}
+	if n := need("stuck", issue); n.Act != "retry" || n.RetryHeld || n.Deeper == nil || !strings.Contains(n.What, "`/factory retry` on issue #55") {
+		t.Errorf("stuck: %+v", n)
+	}
+	if n := need("stuck", nil); n.Act != "retry" || strings.Contains(n.What, "issue") {
+		t.Errorf("a task with no issue is told to comment on one: %+v", n)
+	}
+}
+
+// Its pull request merged or closed: the factory is about to end the task, and no retry is read.
+func TestAnEscalationWhosePullRequestClosedAsksNothing(t *testing.T) {
+	in := summary.NeedsIn{Room: "p1a2b3c4", URL: "https://rooms.example/r/p1a2b3c4", FactsRead: true, PRClosed: true, Caller: summary.Caller{CanClose: true},
+		Facts: &envelope.TaskFacts{Phase: "Escalated", Reason: "ci_red", PR: &envelope.PRFact{Number: 7}}}
+	if got := summary.Items(in); len(got) != 0 {
+		t.Fatalf("items %+v", got)
 	}
 }

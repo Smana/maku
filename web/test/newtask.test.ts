@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
-import { newTaskForm, offerServedRepositories, prefillTaskProject, setTaskProject } from "../src/newtask";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { draftKey, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan, setTaskProject } from "../src/newtask";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -10,7 +10,76 @@ function jsonResp(body: unknown, status = 200): Response {
   });
 }
 
+beforeEach(() => sessionStorage.clear());
+
+describe("a kept draft", () => {
+  const field = <T extends HTMLElement>(root: HTMLElement, name: string) => root.querySelector<T>(`[name="${name}"]`)!;
+  const type = (root: HTMLElement, value: string) => {
+    field<HTMLTextAreaElement>(root, "text").value = value;
+    field(root, "text").dispatchEvent(new Event("input"));
+  };
+  const broker = () => vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true, repository: "o/r" })
+    : url.endsWith("/check") ? jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "fix: the link", body: "b" })
+    : url.endsWith("/start") ? jsonResp({ issue: 7, url: "https://github.com/o/r/issues/7", repository: "o/r" }) : jsonResp({ enabled: false, lessons: [] }));
+
+  it("comes back with its text, repository and project after a reload", () => {
+    const get = broker() as unknown as typeof fetch;
+    const first = newTaskForm(get, ["o/r"]);
+    type(first, "Fix the link");
+    field<HTMLSelectElement>(first, "repository").value = "o/r";
+    field(first, "repository").dispatchEvent(new Event("change"));
+    setTaskProject(first, { id: "k3f7a2qz", title: "SSO" });
+    const again = newTaskForm(get); // the served list has not answered yet
+    expect(field<HTMLTextAreaElement>(again, "text").value).toBe("Fix the link");
+    expect(field<HTMLSelectElement>(again, "repository").value).toBe("o/r");
+    expect(again.querySelector(".new-task-project")!.textContent).toContain("Project: SSO");
+  });
+  it("reads its plan again when the form opens, without planning twice, and goes once the task starts", async () => {
+    const get = broker();
+    const first = newTaskForm(get as unknown as typeof fetch);
+    type(first, "Fix the link");
+    first.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(first.querySelector('[data-act="start-task"]')).not.toBeNull());
+    get.mockClear();
+    const again = newTaskForm(get as unknown as typeof fetch);
+    expect(get).not.toHaveBeenCalled(); // a closed form costs no request
+    restoreTaskPlan(again);
+    const start = await vi.waitFor(() => { const b = again.querySelector<HTMLButtonElement>('[data-act="start-task"]'); expect(b).not.toBeNull(); return b!; });
+    expect(get.mock.calls.map((c) => c[0])).not.toContain("/api/handoffs");
+    await vi.waitFor(() => expect(again.querySelector<HTMLButtonElement>('[data-act="plan-task"]')!.disabled).toBe(false));
+    start.click();
+    await vi.waitFor(() => expect(again.textContent).toContain("Filed and started"));
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+  it("works when the browser refuses storage, and ignores a draft it cannot read", () => {
+    const refuses = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); }, removeItem: () => { throw new Error("no"); } } as unknown as Storage;
+    type(newTaskForm(fetch, [], refuses), "x");
+    sessionStorage.setItem(draftKey, "{");
+    expect(field<HTMLTextAreaElement>(newTaskForm(), "text").value).toBe("");
+  });
+});
+
 describe("newTaskForm", () => {
+  it("says what each press is doing, and puts a refused start beside Start", async () => {
+    let answer!: (r: Response) => void;
+    const get = vi.fn(() => new Promise<Response>((r) => { answer = r; }));
+    const root = newTaskForm(get as unknown as typeof fetch);
+    root.querySelector("textarea")!.value = "Fix the link";
+    const plan = root.querySelector<HTMLButtonElement>('[data-act="plan-task"]')!;
+    root.querySelector("form")!.requestSubmit();
+    expect([plan.textContent, plan.getAttribute("aria-busy"), plan.disabled]).toEqual(["Planning…", "true", true]);
+    const step = async (r: Response) => { const n = get.mock.calls.length; answer(r); await vi.waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(n)); };
+    await step(jsonResp({ id: "h1", ready: true, workflow: "standard", repository: "o/r" }));
+    await step(jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "t", body: "b" }));
+    answer(jsonResp({ enabled: false, lessons: [] }));
+    const start = await vi.waitFor(() => { const b = root.querySelector<HTMLButtonElement>('[data-act="start-task"]'); expect(b).not.toBeNull(); return b!; });
+    await vi.waitFor(() => expect(plan.textContent).toBe("Plan"));
+    start.click();
+    expect([start.textContent, start.disabled]).toEqual(["Starting…", true]);
+    answer(jsonResp({ message: "The daily budget is spent." }, 409));
+    await vi.waitFor(() => expect(start.textContent).toBe("Start"));
+    expect(start.nextElementSibling!.textContent).toBe("The daily budget is spent.");
+  });
   it("the new task form shows the card before it files", async () => {
     const calls: { url: string; body: Record<string, unknown> }[] = [];
     const hash1 = "sha256:" + "a".repeat(64);

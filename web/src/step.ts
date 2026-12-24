@@ -10,7 +10,7 @@ import { span } from "./duration";
 
 export interface StepCall {
   tool: string;
-  status: string; // "running" until the result lands, else the result's status
+  status: string; // "running" until the result lands, "lost" when its run ended first, else the result's status
   start: string; // the call's ts
   end?: string; // the result's ts
 }
@@ -20,6 +20,7 @@ export interface StepTally {
   running: number;
   rejected: number;
   failed: number; // error, or any status the page does not know
+  lost: number; // the run ended with no result recorded
   tools: number; // calls to a tool other than the terminal
   quiet: number; // plumbing rows: they count toward no call
   start: number; // ms; the earliest call's start
@@ -27,7 +28,7 @@ export interface StepTally {
 }
 
 export const emptyTally = (): StepTally =>
-  ({ calls: 0, running: 0, rejected: 0, failed: 0, tools: 0, quiet: 0, start: Infinity, end: -Infinity });
+  ({ calls: 0, running: 0, rejected: 0, failed: 0, lost: 0, tools: 0, quiet: 0, start: Infinity, end: -Infinity });
 
 // count adds a call (sign 1) or takes one away (sign -1); undefined is a plumbing row.
 // Taking a call away leaves start and end: a bound cannot be undone without a rescan,
@@ -41,6 +42,7 @@ export function count(t: StepTally, c: StepCall | undefined, sign: 1 | -1) {
   t.calls += sign;
   if (c.status === "running") t.running += sign;
   else if (c.status === "rejected") t.rejected += sign;
+  else if (c.status === "lost") t.lost += sign;
   else if (c.status !== "ok") t.failed += sign;
   if (c.tool !== "terminal") t.tools += sign;
   if (sign === 1) {
@@ -49,7 +51,7 @@ export function count(t: StepTally, c: StepCall | undefined, sign: 1 | -1) {
   }
 }
 
-// running: a call has no result yet; failed: one errored or was rejected; done: all ok.
+// running: a call has no result yet; failed: one errored or was rejected; done: all ok, or their run ended before a result.
 export type StepState = "running" | "failed" | "done";
 
 export function stepState(t: StepTally): StepState {
@@ -60,7 +62,7 @@ export function stepState(t: StepTally): StepState {
 
 export interface StepLine {
   head: string; // "Running 2 commands", "Ran 1 tool call", "3 changes" for plumbing alone
-  exceptions: string; // "1 rejected · 2 failed", or ""
+  exceptions: string; // "1 rejected · 2 failed · 3 without a result", or ""
   duration: string; // "15 s" (duration.ts's span), or "" for one call, none finished, or under 1 s
 }
 
@@ -68,7 +70,7 @@ export function stepLine(t: StepTally): StepLine {
   if (t.calls === 0) return { head: `${t.quiet} ${t.quiet === 1 ? "change" : "changes"}`, exceptions: "", duration: "" };
   const one = t.calls === 1;
   const noun = t.tools === 0 ? (one ? "command" : "commands") : (one ? "tool call" : "tool calls");
-  const exceptions = [[t.rejected, "rejected"], [t.failed, "failed"]].filter(([k]) => (k as number) > 0)
+  const exceptions = [[t.rejected, "rejected"], [t.failed, "failed"], [t.lost, "without a result"]].filter(([k]) => (k as number) > 0)
     .map(([k, word]) => `${k} ${word}`).join(" · ");
   return {
     head: `${t.running > 0 ? "Running" : "Ran"} ${t.calls} ${noun}`,

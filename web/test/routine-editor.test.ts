@@ -355,6 +355,8 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     const putCall = calls.find((c) => c.method === "PUT");
     expect(putCall?.path).toBe("/api/routines/Smana/cloud-native-ref/dead-links");
     expect(saveApp.querySelector(".routine-notice")?.textContent).toContain("Saved");
+    // The answer is in the bar that holds Save, not at the top of a long page.
+    expect(saveBtn.closest(".routine-editor-actions")!.contains(saveApp.querySelector(".routine-notice"))).toBe(true);
 
     putRoutes.putResp = new Response(JSON.stringify({ error: "defined_twice" }), { status: 409 });
     saveBtn.click();

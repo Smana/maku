@@ -6,10 +6,11 @@
 
 import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
+import { mountEarlier } from "./earlier";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
-import { hasControls, mountControls, mountGuideComposer, mountStop, drives, rejection } from "./controls";
+import { hasControls, mountControls, mountGuideComposer, mountStop, drives, rejection, renderFetchError } from "./controls";
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
@@ -71,7 +72,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const lead = document.createElement("section");
   lead.className = "summary";
   lead.hidden = true;
-  const summaryError = document.createElement("p");
+  const summaryError = document.createElement("div");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
@@ -243,7 +244,14 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     chosen: (run) => rail.chosen(run),
     shots: { room: id, load: async (run) => (await fetchShots(id, o.get)).filter((s) => s.run === run) },
   });
-  const scrollIndex = mountScrollIndex(main.querySelector<HTMLElement>(".view-chat")!,
+  // The page opens at the log's tail: what came before it is counted above the transcript, and loads there.
+  const earlier = mountEarlier({
+    load: (after, limit) => fetchEvents(id, after, limit, o.get),
+    views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
+    before: () => follow.hold(),
+  });
+  main.prepend(earlier.el);
+  const scrollIndex = mountScrollIndex(chatView,
     { nodes: () => summary?.flow?.nodes ?? [], mark: (run) => rail.mark(run) });
   let enabledActs = new Set<string>(Array.isArray(o.roomActs) ? o.roomActs : []);
   const roomActsPromise = typeof o.roomActs === "function" ? o.roomActs().catch(() => [] as string[]) : undefined;
@@ -399,7 +407,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -467,7 +475,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       settled();
     }).catch((e) => {
       if (stopped || n < rendered) return;
-      summaryError.textContent = e instanceof Error ? e.message : String(e);
+      summaryError.replaceChildren(renderFetchError(e instanceof Error ? e.message : String(e), () => loadSummary()));
       summaryError.hidden = lead.hidden = false;
       summaryIn = true;
       settled();
@@ -572,6 +580,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         const at = Date.parse(e.ts);
         if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       }
+      earlier.starts(e.seq);
       views.apply(e);
       if (team.apply(e) && e.seq > mark) {
         if (!pane.isTeamVisible()) {
@@ -658,6 +667,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
+      dock.dispose();
+      earlier.dispose();
       shortcuts.dispose();
       roomCapabilities.dispose();
       const back = document.createElement("a");

@@ -6,6 +6,7 @@
 // Runtime values come from settings-api.ts; settings.ts is imported for its types only, as it
 // imports this module.
 
+import { busy } from "./busy";
 import { bindingAnchor } from "./binding-editor";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
@@ -320,22 +321,23 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     else if (c.proposal && ctx.page.you.maintainer && eligible) {
       const b = el("button", "Promote to live", "primary");
       b.type = "button";
+      const result = el("span", "", "class-result");
+      result.setAttribute("role", "status");
       b.onclick = async () => {
-        b.disabled = true;
-        b.textContent = "Requesting\u2026";
+        result.textContent = "";
         try {
-          const out = (await post("/api/policy/promotions", { repository: r.repository, class: c.class, ...(exc && !e.eligible ? { exceptionId: exc.id } : {}) }, ctx.get)) as { promotion: Promotion; proposal: Proposal; command?: string };
+          const out = (await busy(b, "Requesting\u2026", () => post("/api/policy/promotions", { repository: r.repository, class: c.class, ...(exc && !e.eligible ? { exceptionId: exc.id } : {}) }, ctx.get))) as { promotion: Promotion; proposal: Proposal; command?: string };
+          b.remove(); // the broker refuses a second request while this one is open
+          result.textContent = "Requested. The next step is at the top of this page.";
           if (out.promotion.pullRequestURL) showPromotionPR(ctx.main, out.promotion.pullRequestURL);
           // A demoted class's file already says live: only maku's pull request lifts it, so it is
           // held whatever the authority reads.
           else showProposal(ctx.main, out.proposal, out.command, policyState(r) === "repository" || c.reason === "relaxed");
         } catch (err) {
-          ctx.say.textContent = explainRefusal(err, e);
-          b.disabled = false;
-          b.textContent = "Promote to live";
+          result.textContent = explainRefusal(err, e);
         }
       };
-      act.append(b);
+      act.append(b, result);
     } else if (c.proposal && ctx.page.you.maintainer && !eligible) {
       // The button stays, disabled: the lines above say why and what to do next.
       const off = el("button", "Promote to live", "primary");

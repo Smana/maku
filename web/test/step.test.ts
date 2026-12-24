@@ -24,6 +24,11 @@ describe("stepState", () => {
 });
 
 describe("stepLine", () => {
+  it("says how many calls a run ended without a result for, and settles the step", () => {
+    const x = tally(c("ok", t(1), t(2), "read"), c("lost", t(3)), c("lost", t(4)));
+    expect(stepLine(x)).toMatchObject({ head: "Ran 3 tool calls", exceptions: "2 without a result" });
+    expect(stepState(x)).toBe("done");
+  });
   it("counts commands while running, with no duration until one ends", () => {
     expect(stepLine(tally(c("running", t(1)), c("running", t(2))))).toEqual({ head: "Running 2 commands", exceptions: "", duration: "" });
   });

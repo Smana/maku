@@ -43,7 +43,7 @@ describe("mountFollowButton", () => {
       });
       follow.button.click();
       await vi.waitFor(() => expect(follow.button.disabled).toBe(false));
-      expect(nav.go).toHaveBeenCalledTimes(1);
+      expect(nav.go).not.toHaveBeenCalled(); // the page stays; one line offers to sign in again
       expect(errors).toEqual([]);
       expect(follow.button.getAttribute("aria-pressed")).toBe("false");
     } finally {

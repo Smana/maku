@@ -734,6 +734,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .t-status { display: inline-flex; gap: 4px; align-items: center; font-size: var(--text-small); }
 .t-status.st-ok { color: var(--placeholder); }
 .t-status.st-running { color: var(--link); }
+.t-status.st-lost { color: var(--muted-foreground); }
 .t-status.st-rejected { color: var(--warning-foreground); }
 .t-status.st-error { color: var(--destructive-text); }
 /* The live tail (chat.ts liveTail): the transcript's last line while an agent runs, in the log's
@@ -798,6 +799,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .mark-text { overflow-wrap: anywhere; }
 .sys { font-style: italic; }
 .sys::before { content: "·"; }
+.sys > span { min-width: 0; overflow-wrap: anywhere; }
 .mk-harness_error .mark-text, .mk-limit .mark-text { color: var(--destructive); }
 .mark { max-width: var(--log-w); }
 /* U7: a run of plumbing rows reads as one "· N changes" line, open on click. */
@@ -829,6 +831,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   content: ""; flex: none; width: 8px; height: 4px; margin: 0 1px 3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; rotate: -45deg;
 }
 .follow-toggle .view-key { font-weight: 400; }
+/* The Evidence page's status filter: the choice that is on is raised, bold and checked, as Follow is. */
+.evidence-status-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.evidence-status-filter button { display: inline-flex; gap: 6px; align-items: center; border-color: transparent; background: var(--muted); color: var(--muted-foreground); }
+.evidence-status-filter button[aria-pressed="true"] { background: var(--card); color: var(--foreground); border-color: var(--input); font-weight: 700; }
+.evidence-status-filter button[aria-pressed="true"]::before {
+  content: ""; flex: none; width: 8px; height: 4px; margin: 0 1px 3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; rotate: -45deg;
+}
 /* The shortcuts (shortcuts.ts): a quiet button at the row's end opens the list, a native modal
    dialog in the card's dress; Esc and its Close button shut it. */
 .keys-button {
@@ -1666,6 +1675,9 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 
 /* A run's own view (runview.ts), in place of the room's conversation. */
+/* The events before the page's log (earlier.ts), at the top of the transcript. */
+.earlier-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--muted-foreground); font-size: var(--text-small); }
+.earlier-events:focus { outline: none; }
 .run-view-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .run-view-title { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .run-view-note { margin: 0 0 8px; color: var(--muted-foreground); }
@@ -1756,7 +1768,7 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .settings .settings-table { width: 100%; margin: 0 0 16px; }
 .settings .repo-table th:first-child, .settings .repo-table td:first-child { min-width: 24ch; }
 @media (min-width: 720.02px) { /* a phone stacks the cells: their width is the grid's there */
-  .settings .repo-table th:nth-child(n+2):nth-child(-n+4), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+4) { width: 1%; }
+  .settings .repo-table th:nth-child(n+2):nth-child(-n+5), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+5) { width: 1%; }
 }
 .settings .settings-table th { white-space: normal; }
 .settings .settings-table td { overflow-wrap: anywhere; }
@@ -2191,6 +2203,13 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-notice:empty { display: none; }
 .routine-notice[data-tone="bad"] { color: var(--destructive-text); }
 .routine-notice[data-tone="ok"] { color: var(--success-text); }
+/* The session ended (api.ts): one line over the page, which stays as it was. */
+.signed-out {
+  position: fixed; z-index: 40; top: 12px; left: 50%; translate: -50% 0; box-sizing: border-box; max-width: calc(100vw - 24px);
+  display: flex; gap: 8px 12px; align-items: center; padding: 8px 8px 8px 16px; white-space: nowrap;
+  background: var(--card); color: var(--card-foreground); border: 1px solid var(--warning-border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock);
+}
+.signed-out button { min-height: var(--hit); }
 .fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .fetch-error .notice { margin: 0; color: var(--destructive-text); }
 .fetch-error button { min-height: var(--hit); }
@@ -2357,6 +2376,8 @@ a.mode-badge:hover { text-decoration: underline; }
   margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--surface-raised); border-top: 1px solid var(--border); box-shadow: var(--shadow-dock);
 }
+.routine-editor-actions-sticky .routine-notice { flex: 1 0 100%; margin: 0; }
+.routine-editor-actions-sticky .routine-notice:empty { display: none; }
 .routine-mono { font-family: var(--font-mono); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 .routine-preview-output { display: grid; gap: 10px; }
 .preview-prompt-error { margin: 0; font-size: var(--text-small); color: var(--destructive-text); }
@@ -2470,6 +2491,8 @@ button.secondary:hover { color: var(--foreground); }
 .rec-evidence li:not(:has(a)) { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--muted-foreground); }
 .rec-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rec-actions button { min-height: var(--hit); }
+.rec-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rec-confirm .rec-next { flex: 1 0 100%; }
 .rec-github { display: inline-flex; align-items: center; min-height: var(--hit); font-size: var(--text-small); color: var(--link); }
 .rec-prompt {
   width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--text-small);

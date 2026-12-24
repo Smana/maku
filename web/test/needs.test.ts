@@ -49,6 +49,35 @@ describe("the needs-you panel", () => {
     expect(root.querySelector("#approval-01M4A")).toBeNull();
     expect(needs.count()).toBe(0);
   });
+  it("says Approving… and takes no second press until the broker answers, then says what it answered", async () => {
+    const state = new RoomState(); state.reset({ driver: "human:a", driverEpoch: 1, approvals: [approval] }, 20);
+    const { root, needs, sent } = mount(state); needs.refresh();
+    const btn = (act: string) => root.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`)!;
+    btn("approve").click();
+    expect([btn("approve").textContent, btn("approve").getAttribute("aria-busy"), btn("approve").disabled, btn("deny").disabled])
+      .toEqual(["Approving…", "true", true, true]);
+    btn("approve").click();
+    expect(sent).toHaveLength(1);
+    needs.onAck({ type: "ack", clientSeq: sent[0].clientSeq as number, rejected: "four_eyes" });
+    await vi.waitFor(() => expect(btn("approve").textContent).toBe("Approve"));
+    expect(root.querySelector(".approval-status")!.textContent).toBe(rejection("four_eyes", "decide"));
+    btn("deny").click();
+    expect(btn("deny").textContent).toBe("Denying…");
+    needs.onAck({ type: "ack", clientSeq: sent[1].clientSeq as number, seq: 22 });
+    await vi.waitFor(() => expect(root.querySelector(".approval-status")!.textContent).toBe("✓ Denied by you."));
+    expect(btn("approve")).toBeNull();
+  });
+  it("names the act a need's card is sending on the button that was pressed", () => {
+    const { root, needs, sent } = mount(new RoomState());
+    needs.setSummary(sum([{ kind: "recovery", id: "stuck", what: "retry the task", url: "u" }]));
+    const retry = () => root.querySelector<HTMLButtonElement>('[data-act="need-retry"]')!;
+    expect(retry().className).toBe("primary"); // the card's act, and no loss: never pink
+    retry().click();
+    retry().click();
+    expect([retry().textContent, retry().getAttribute("aria-busy")]).toEqual(["Sending…", "true"]);
+    needs.onAck({ type: "ack", clientSeq: sent[0].clientSeq as number, rejected: "conflict" });
+    expect([retry().textContent, retry().getAttribute("aria-busy")]).toEqual(["Retry", null]);
+  });
   it("lists a merge and a hold from the summary, and is empty when nothing needs you", () => {
     const { root, needs } = mount();
     needs.setSummary(sum([{ kind: "merge", id: "77", what: "a maintainer with admin merges PR #77", url: "https://github.com/o/r/pull/77" },
@@ -184,7 +213,11 @@ describe("the panel's list from the needs route", () => {
     panel.setSummary(sum([{ kind: "hold", id: "waiting_human_driver", what: "hand the driver back", url: "u" }]));
     await panel.refresh();
     expect([...root.querySelectorAll("ul.needs-other li")].map((l) => l.className)).toEqual(["need", "needs-stale"]);
-    expect(root.querySelector("li.needs-stale")?.textContent).toBe("The needs list is unavailable: 503.");
+    expect(root.querySelector("li.needs-stale .notice")?.textContent).toBe("The needs list is unavailable: 503.");
+    const kept = root.querySelector('li.needs-stale [data-act="retry"]');
+    expect(kept).not.toBeNull();
+    await panel.refresh();
+    expect(root.querySelector('li.needs-stale [data-act="retry"]')).toBe(kept); // the same line, so the focus on it stays
     expect(root.hidden).toBe(false);
     expect(panel.count()).toBe(1); // the line is not a need
   });
@@ -284,7 +317,7 @@ describe("the panel's list from the needs route", () => {
   it("shows the warning, and no Needs you heading, when only the read failed", async () => {
     const { root, needs: panel } = mount(new RoomState(), [], { needs: async () => { throw new Error("The needs list is unavailable: 503."); } });
     await panel.refresh();
-    expect([...root.querySelectorAll("ul.needs-other li")].map((l) => l.textContent))
+    expect([...root.querySelectorAll("ul.needs-other li .notice")].map((l) => l.textContent))
       .toEqual(["The needs list is unavailable: 503."]);
     expect(root.querySelector("ul.needs-other li.needs-stale")).not.toBeNull();
     expect(root.hidden).toBe(false);
@@ -566,6 +599,12 @@ describe("a need's one action", () => {
     expect(held.querySelector('button[data-act="need-retry"]')).toBeNull();
     expect(held.querySelector('button[data-act="need-close"]')).not.toBeNull();
     expect(held.querySelector(".need-where")?.textContent).toContain("new task");
+    const never = needCard({ kind: "recovery", id: "secret_scan_red", what: "a maintainer revokes the leaked key", issue: 12, retryHeld: true,
+      url: "https://github.com/o/r/issues/12" }, { hands });
+    expect(never.querySelector(".need-title")?.textContent).toBe("The task cannot run again");
+    expect(never.querySelector('button[data-act="need-retry"]')).toBeNull();
+    expect(never.textContent).not.toContain("cap");
+    expect(never.querySelector<HTMLAnchorElement>(".need-act a")?.href).toBe("https://github.com/o/r/issues/12");
     const deeper = needCard({ kind: "recovery", id: "budget-task", what: "w", issue: 12, retryHeld: true,
       deeper: { workflow: "careful" } }, { hands });
     expect(deeper.querySelector(".need-title")?.textContent).toBe("Run it again deeper");

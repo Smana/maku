@@ -73,6 +73,11 @@ describe("the Merge policy fold", () => {
     expect(href).toBe("/policies/approval-memory?repository=Smana%2Fmaku&class=docs-links&pr=42");
     const parsed = ruleFromQuery(href.slice(href.indexOf("?")));
     expect(parsed).toMatchObject({ repository: "Smana/maku", class: "docs-links", pullRequest: 42 });
+    for (const [mode, phase] of [["shadow", "AwaitingHuman"], ["unarmed", "AwaitingHuman"], ["live", "Merged"]] as const) {
+      const none = summary({ class: "docs-links", mode });
+      Object.assign(none.status, { phase, pr: s.status.pr });
+      expect(render(none).querySelector("a.policy-rule-link"), `${mode} ${phase}`).toBeNull();
+    }
     const classLinks = [...root.querySelectorAll<HTMLAnchorElement>(".policy-classes li a")].map((a) => a.getAttribute("href"));
     expect(classLinks).toEqual(["/policies/Smana/maku#class-docs-links", "/policies/Smana/maku#class-deps"]);
   });

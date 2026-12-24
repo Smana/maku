@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { busy } from "./busy";
+import { renderFetchError } from "./controls";
 import { api, nav, SignInRequired } from "./api";
 import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
 import { icon } from "./icons";
@@ -12,7 +14,7 @@ import {
 import { mountShell } from "./shell";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
-import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject } from "./newtask";
+import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan } from "./newtask";
 
 // The rooms table's rows, order and cells live in rooms-table.ts. They stay importable from here.
 export {
@@ -81,11 +83,11 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   refresh: AutoRefreshOptions = {}) {
   // closedSeen is the count of closed rooms the last answer carried (X-Rooms-Closed), when it did.
   let closedSeen: number | undefined;
-  const fetchRooms = async (f: RoomFilters, say: (msg: string) => void = (m) => { app.textContent = m; }): Promise<RoomRow[] | undefined> => {
+  const fetchRooms = async (f: RoomFilters, say: (msg: string, retry: boolean) => void): Promise<RoomRow[] | undefined> => {
     try {
       const r = await api(roomsURL(f), {}, get);
       if (!r.ok) {
-        say(`The room list is unavailable (${r.status}). Retry.`);
+        say(`The room list is unavailable (${r.status}).`, true);
         return;
       }
       const rows = (await r.json()) as RoomRow[];
@@ -93,8 +95,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       closedSeen = r.headers?.has("X-Rooms-Closed") && Number.isInteger(n) && n >= 0 ? n : undefined;
       return rows;
     } catch (e) {
-      say(e instanceof SignInRequired ? "signing in again…"
-        : `The room list is unavailable (reload to sign in again): ${e instanceof Error ? e.message : String(e)}`);
+      if (e instanceof SignInRequired) say("Signed out.", false);
+      else say(`The room list is unavailable (reload to sign in again): ${e instanceof Error ? e.message : String(e)}`, true);
     }
   };
   const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -111,16 +113,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
 
   // Start the rooms fetch before mounting nav so /api/rooms and /api/install run in parallel while
   // the shell (header, primary nav, toolbar, filters, and loading skeleton) paints immediately.
-  const firstPromise = fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m) => {
-    const p = document.createElement("p");
-    p.textContent = m;
-    app.replaceChildren(p);
-    if (m.startsWith("signing")) return;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.textContent = "Retry";
-    retry.onclick = () => void listRooms(app, get, filters, theme, refresh);
-    app.append(retry);
+  const firstPromise = fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m, retry) => {
+    app.replaceChildren(retry ? renderFetchError(m, () => void listRooms(app, get, filters, theme, refresh)) : m);
   });
   // closedN is how many rooms the closed view holds for the page's repository filter: the default
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
@@ -200,7 +194,9 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     taskForm.hidden = !taskForm.hidden;
     const open = !taskForm.hidden;
     addTask.setAttribute("aria-expanded", String(open));
+    syncURL();
     if (open) {
+      restoreTaskPlan(taskForm);
       if (!servedOffered) {
         servedOffered = true;
         void offerServedRepositories(taskForm, get);
@@ -208,17 +204,11 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       taskForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
     }
   };
-  // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
-  // project its issues are filed under. into is not project, which filters the list.
-  if (params.get("new") === "1") {
-    addTask.click();
-    const into = params.get("into");
-    if (into) void prefillTaskProject(taskForm, into, get);
-  }
   // The advanced path, behind More beside New task: a room tied to no issue, driven by you.
   const more = moreMenu(() => {
     taskForm.hidden = true;
     addTask.setAttribute("aria-expanded", "false");
+    syncURL();
     form.hidden = false;
     form.querySelector("select")?.focus();
   });
@@ -343,6 +333,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
 
   let seq = 0; // a slow answer to an older filter never overwrites a newer one
   let countFor = resolved.repo ?? ""; // the repository filter closedN counts for
+  let into = ""; // the project ?into= names, until the form has read it
   const syncURL = () => {
     if (typeof history === "undefined" || typeof location === "undefined") return;
     const p = new URLSearchParams();
@@ -356,10 +347,25 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     if (project) p.set("project", project);
     const qv = search.value.trim();
     if (qv) p.set("q", qv);
+    // The open form is part of the address: a reload, Back or a sign-in comes back to it.
+    if (!taskForm.hidden) p.set("new", "1");
+    if (into) p.set("into", into);
     const qs = p.toString();
     const next = qs ? `${location.pathname}?${qs}${location.hash}` : `${location.pathname}${location.hash}`;
     try { history.replaceState(null, "", next); } catch { /* non-browser or restricted origin */ }
   };
+  // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
+  // project its issues are filed under, which the form's draft then keeps. into is not project,
+  // which filters the list.
+  if (params.get("new") === "1") {
+    into = params.get("into") ?? "";
+    addTask.click();
+    if (into) void prefillTaskProject(taskForm, into, get).then((read) => {
+      if (!read) return;
+      into = "";
+      syncURL();
+    });
+  }
   // refetch reads the list under the filters the page shows; it resolves whether it read one. The
   // closed view's own rows are its count; the default view asks for one only on a new repository.
   const refetch = async (): Promise<boolean> => {
@@ -368,7 +374,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     const repoNow = repo.value;
     const recount = !closed.input.checked && repoNow !== countFor;
     const rows = await fetchRooms({ mine: mine.input.checked, needsMe: needsMe.input.checked, following: following.input.checked,
-      repo: repoNow || undefined, closed: closed.input.checked, closedCount: recount, project }, (m) => { if (mark === seq) notice.textContent = m; });
+      repo: repoNow || undefined, closed: closed.input.checked, closedCount: recount, project },
+      (m, retry) => { if (mark === seq) notice.replaceChildren(retry ? renderFetchError(m, () => void refetch()) : m); });
     if (rows && mark === seq) {
       if (closed.input.checked) [closedN, countFor] = [rows.length, repoNow];
       else if (recount) [closedN, countFor] = [closedSeen ?? 0, repoNow];
@@ -729,6 +736,7 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   form.append(lead, dataClass, repository, submit, notice, hint);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (submit.disabled) return;
     if (!dataClass.value) { // required stops a click; this stops any other submit
       notice.textContent = "Choose a data class first.";
       return;
@@ -740,7 +748,7 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
     const body = { dataClass: dataClass.value, repository: repository.value.trim() };
     notice.textContent = "";
     try {
-      const r = await api("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, get);
+      const r = await busy(submit, "Creating…", () => api("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, get));
       if (r.status !== 201) {
         notice.textContent = createErrors[r.status] ?? `The room was not created: ${r.status}`;
         return;

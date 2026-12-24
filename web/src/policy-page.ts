@@ -2,6 +2,7 @@
 
 // A reusable policy, the repositories that bind it, and an editor built from presets and valid fields.
 // The factory validates every preview; committing the resulting manifest remains a maintainer's job.
+import { renderFetchError } from "./controls";
 import { explain, post, read } from "./settings-api";
 import { fileActions, toYAML } from "./policy-editor";
 import { backtestView, type Backtest } from "./backtest";
@@ -95,7 +96,7 @@ export async function policyPage(app: HTMLElement, name: string, get: typeof fet
     p = policyRes;
     catalog = catalogRes ?? [p];
     repositories = reposRes;
-  } catch (e) { main.replaceChildren(crumb, el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); return; }
+  } catch (e) { main.replaceChildren(crumb, renderFetchError(explain(e instanceof Error ? e.message : String(e)), () => void policyPage(app, name, get, theme))); return; }
   main.replaceChildren(crumb);
   // The sentence the factory built, what checks the meaning, and the fields the form cannot edit.
   main.append(meaningNode(p.meaning));

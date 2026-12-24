@@ -124,7 +124,8 @@ export class RoomState {
       }
       case "message":
         if (p.kind === "team_comment") break;
-        if (ev.actor.kind === "agent" || ev.actor.kind === "human") {
+        // A message with no text (a run's timings, an audit record) is no activity to name.
+        if ((ev.actor.kind === "agent" || ev.actor.kind === "human") && String(p.text ?? "").trim()) {
           const said: Latest = { seq: ev.seq, text: firstLine(String(p.text ?? "")), status: "message", ts: ev.ts, ...role(ev) };
           const owner = ev.actor.kind === "agent" && ev.runId ? `agent:${ev.runId}` : ev.actor.id;
           this.set(said, ev.seq, owner);
@@ -238,7 +239,7 @@ export class RoomState {
 }
 
 // A run's terminal phases (internal/runwatch Terminal): its agent is gone.
-const terminal = new Set(["Succeeded", "Failed", "BudgetExhausted", "Revoked"]);
+export const terminal: ReadonlySet<string> = new Set(["Succeeded", "Failed", "BudgetExhausted", "Revoked"]);
 
 const maxCalls = maxRows; // the chat's row cap: an open call older than that is gone from the page too
 

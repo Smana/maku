@@ -6,23 +6,40 @@ import type { RoomEvent } from "./conn";
 export const nav = { go: (url: string) => location.assign(url) };
 
 export class SignInRequired extends Error {
-  constructor() { super("signing in again"); }
+  constructor() { super("Signed out."); }
 }
 
-// signIn sends the browser through oauth2-proxy and back to this page.
+// signedOut is the one line that says the session ended, while it has.
+let signedOut: HTMLElement | undefined;
+
+// signIn says the session ended and offers the way back in. The page stays as it is, with whatever the
+// reader was writing: only the press navigates, through oauth2-proxy and back to the address the page
+// has by then, its hash included.
 export function signIn() {
-  nav.go(`/oauth2/start?rd=${encodeURIComponent(location.pathname + location.search)}`);
+  if (signedOut?.isConnected) return;
+  const again = document.createElement("button");
+  again.type = "button";
+  again.className = "primary";
+  again.dataset.act = "sign-in";
+  again.textContent = "Sign in again";
+  again.onclick = () => nav.go(`/oauth2/start?rd=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
+  signedOut = document.createElement("div");
+  signedOut.className = "signed-out";
+  signedOut.setAttribute("role", "alert");
+  signedOut.append("Signed out. ", again);
+  document.body.append(signedOut);
 }
 
-// api is fetch for the human API. A 401 means oauth2-proxy could not refresh the
-// session: without a new sign-in every later call fails the same way, and the page
-// sits dead until a reload.
+// api is fetch for the human API. A 401 means oauth2-proxy could not refresh the session: without a
+// new sign-in every later call fails the same way. An answer that is not a 401 means the session is
+// back, from another tab for instance, so the line goes.
 export async function api(path: string, init: RequestInit = {}, get: typeof fetch = fetch): Promise<Response> {
   const r = await get(path, { credentials: "same-origin", ...init });
   if (r.status === 401) {
     signIn();
     throw new SignInRequired();
   }
+  signedOut?.remove();
   return r;
 }
 

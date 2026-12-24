@@ -13,7 +13,8 @@ import { nav, startGitHubApprove, type NeedItem, type NeedsPage } from "./api";
 import { decideStatus, deadlineText, expiredAt, expiredText, ruleFor } from "./approval-help";
 import { focusRow } from "./chat";
 import type { Frame, Snapshot } from "./conn";
-import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, type Sender } from "./controls";
+import { answers, busy } from "./busy";
+import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, renderFetchError, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
 import { inlineCode, needsItems, type ProposedPlan, type Summary } from "./summary";
 
@@ -62,6 +63,20 @@ export function applyAct(li: HTMLElement, st: ActState | undefined): void {
   li.dataset.ack = phase;
   if (!phase) delete li.dataset.ack;
   for (const c of bar.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input")) c.disabled = phase === "sending";
+  // The pressed button says it is sending; a refusal gives its own word back.
+  const pressed = bar.querySelector<HTMLButtonElement>("button[data-pressed]");
+  if (pressed) {
+    if (phase === "sending") {
+      pressed.dataset.label ??= pressed.textContent ?? "";
+      pressed.textContent = "Sending…";
+      pressed.setAttribute("aria-busy", "true");
+    } else {
+      pressed.textContent = pressed.dataset.label ?? pressed.textContent;
+      pressed.removeAttribute("aria-busy");
+      delete pressed.dataset.label;
+      delete pressed.dataset.pressed;
+    }
+  }
   bar.toggleAttribute("aria-busy", phase === "sending");
   const done = phase === "accepted" || phase === "stalled";
   bar.hidden = done;
@@ -128,7 +143,8 @@ const NEED_TITLE: Record<string, string> = {
 // recoveryTitle names only what the card offers: Retry unless the task cap holds (F-4), and Run
 // again deeper only when a deeper workflow is offered.
 export function recoveryTitle(n: NeedItem): string {
-  if (n.retryHeld) return n.deeper?.workflow ? "Run it again deeper" : "The task's cap leaves no room for another run";
+  if (n.retryHeld) return n.deeper?.workflow ? "Run it again deeper"
+    : n.id === "budget-task" ? "The task's cap leaves no room for another run" : "The task cannot run again";
   return n.deeper?.workflow ? "Retry the task, or run it again deeper" : "Retry the task";
 }
 
@@ -278,11 +294,13 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     );
   } else if (n.kind === "recovery") {
     if (n.retryHeld && !n.deeper?.workflow) {
-      // F-4: the factory refuses a plain retry; the cap is part of the task's spec.
+      // The factory takes no retry: the task's cap holds (F-4; the cap is part of its spec), or its
+      // reason takes none, and the need's own line says what to do instead.
       if (ctx.hands.openSession) bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
-      bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
+      if (n.id === "budget-task") bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
+      else if (n.url && isGitHubUrl(n.url)) bar.append(outLink("Open on GitHub", n.url));
     } else if (ctx.hands.retry && actEnabled("retry")) {
-      if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false)));
+      if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false), undefined, { tone: "primary" }));
       if (n.deeper?.workflow) {
         const ceil = n.deeper.ceilingMicroUSD && n.deeper.ceilingMicroUSD > 0
           ? `, up to ${usdFmt.format(n.deeper.ceilingMicroUSD / 1e6)}`
@@ -326,6 +344,16 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     bar.append(url ? outLink(label, url) : where(cap(label)));
     if (url && isHttps(url)) bar.append(where(githubLine(n)));
   }
+  // Which button an act came from, for its label while it waits: the last pressed, or the field's own.
+  const press = (b: Element | null | undefined) => {
+    bar.querySelector("[data-pressed]")?.removeAttribute("data-pressed");
+    b?.setAttribute("data-pressed", "");
+  };
+  bar.addEventListener("click", (e) => press((e.target as Element).closest("button")), true);
+  bar.addEventListener("keydown", (e) => {
+    const field = (e.target as Element).closest("input");
+    if (e.key === "Enter" && field) press(field.name === "planNote" ? bar.querySelector('[data-act="need-plan-revise"]') : bar.querySelector("button.primary"));
+  }, true);
   li.append(bar, status);
   return li;
 }
@@ -455,6 +483,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   let summarisedItems: NeedItem[] = [];
   const cards = new Map<string, HTMLLIElement>();
 
+  const decided = answers(stallAfter);
   const card = (a: Approval, st: { can: boolean; text: string }) => {
     const li = approvalCard(a, "li");
     li.id = approvalAnchor(a.approvalId);
@@ -472,6 +501,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const late = expiredAt(a.expiresAt);
     const status = el("p", { className: "approval-status", textContent: st.text });
     status.dataset.can = String(st.can);
+    status.setAttribute("role", "status");
     const details = el("details", { className: "approval-details" });
     // What each answer does folds too: the card leads with what, why, by when and who may.
     details.append(el("summary", { textContent: "details" }), outcomes, ...Array.from(li.children));
@@ -490,14 +520,26 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     if (late) { expire(li, late); return li; }
     if (!st.can) return li;
     const reason = named(el("input", { name: "decisionReason", maxLength: 1024, placeholder: "reason (optional)" }), "reason for the decision (optional)");
-    const send = (decision: string) => () => {
+    const send = (b: () => HTMLButtonElement, decision: string) => () => {
       const action: Record<string, unknown> = { kind: "decide", approvalId: a.approvalId, decision };
       if (reason.value.trim()) action.reason = reason.value.trim();
-      act(conn, state, action);
+      const seq = act(conn, state, action);
+      const pressed = b();
+      if (!seq) { status.textContent = notSentText; return; }
+      const other = pressed === approve ? deny : approve;
+      other.disabled = reason.disabled = true;
+      // An accepted decision takes the card away once the room records it; anything else is said here.
+      void busy(pressed, decision === "approved" ? "Approving…" : "Denying…", () => decided.wait(seq)).then((f) => {
+        other.disabled = reason.disabled = false;
+        if (li.dataset.state === "expired") return;
+        status.textContent = f?.rejected ? rejection(f.rejected, "decide")
+          : f ? (decision === "approved" ? "✓ Approved by you." : "✓ Denied by you.") : unansweredText;
+        if (f && !f.rejected) bar.remove();
+      });
     };
-    const approve = button("Approve", "approve", send("approved"));
+    const approve = button("Approve", "approve", send(() => approve, "approved"));
     approve.classList.add("primary");
-    const deny = button("Deny", "deny", send("denied"));
+    const deny = button("Deny", "deny", send(() => deny, "denied"));
     deny.classList.add("deny");
     // Each button names what it decides: "approve" alone repeats on every card.
     for (const e of [reason, approve, deny]) e.setAttribute("aria-describedby", command.id);
@@ -565,7 +607,15 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       return kept?.textContent === text ? kept : el("li", { className: cls, textContent: text });
     };
     const notes: HTMLLIElement[] = [];
-    if (stale) notes.push(note("needs-stale", stale));
+    if (stale) {
+      const kept = other.querySelector<HTMLLIElement>(":scope > li.needs-stale");
+      const li = kept?.dataset.said === stale ? kept : el("li", { className: "needs-stale" });
+      if (li !== kept) {
+        li.dataset.said = stale;
+        li.append(renderFetchError(stale, () => void read()));
+      }
+      notes.push(li);
+    }
     if (unread.length) notes.push(note("needs-unread", unreadLine(unread)));
     for (const s of settled) notes.push(note("needs-settled", s.text));
     const next = [...items, ...notes];
@@ -622,6 +672,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     // onAck answers a card's act: accepted, its status replaces the buttons (and the stall clock
     // restarts); refused, the reason shows and the buttons come back.
     onAck(f: Frame): void {
+      decided.onAck(f);
       for (const [kind, st] of acts) {
         if (!f.clientSeq || st.seq !== f.clientSeq || st.phase !== "sending") continue;
         clearTimeout(st.timer);

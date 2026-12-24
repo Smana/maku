@@ -274,7 +274,7 @@ export async function mountRoutineDetail(
       d = await fetchRoutineDetail(owner, name, routine, get);
     } catch (e) {
       if (e instanceof SignInRequired) {
-        body.replaceChildren(el("p", "signing in again…", "notice"));
+        body.replaceChildren(el("p", "Signed out.", "notice"));
         return;
       }
       body.replaceChildren(renderFetchError(explainRoutineError(e instanceof Error ? e.message : String(e)), () => void load()));

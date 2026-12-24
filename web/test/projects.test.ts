@@ -132,15 +132,15 @@ describe("mountProjects", () => {
     }
   });
 
-  it("says why when the list cannot be read, and recovers on the next refresh", async () => {
+  it("says why when the list cannot be read, and recovers on Retry", async () => {
     history.replaceState(null, "", "/projects");
     const app = document.createElement("div");
     const m = manual();
     let down = true;
     await mountProjects(app, fake({ "/api/projects": () => (down ? new Response("", { status: 503 }) : json([row()])) }), undefined, m.refresh);
-    expect(app.querySelector(".notice")?.textContent).toBe("The project list is unavailable (503).");
+    expect(app.querySelector(".fetch-error .notice")?.textContent).toBe("The project list is unavailable (503).");
     down = false;
-    m.fires.at(-1)!();
+    app.querySelector<HTMLButtonElement>('[data-act="retry"]')!.click();
     await vi.waitFor(() => expect(app.querySelectorAll("tbody a.task-link")).toHaveLength(1));
     expect(app.querySelector(".notice")?.textContent).toBe("");
   });
@@ -149,7 +149,7 @@ describe("mountProjects", () => {
     history.replaceState(null, "", "/projects");
     const app = document.createElement("div");
     await mountProjects(app, (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch);
-    expect(app.querySelector(".notice")?.textContent).toBe("The project list is unavailable: Failed to fetch");
+    expect(app.querySelector(".fetch-error .notice")?.textContent).toBe("The project list is unavailable: Failed to fetch");
     expect(app.querySelector("h1")?.textContent).toBe("Projects");
   });
 });

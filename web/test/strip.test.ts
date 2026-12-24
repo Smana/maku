@@ -239,6 +239,21 @@ describe("the title strip", () => {
     expect(level(800)).toBe("warn");
     expect(level(1000)).toBe("over");
   });
+  it("says in words where the budget stands: stops when spent, close to its limit, over it and by how much", () => {
+    const stop = (st: Partial<Summary["status"]>) => {
+      const { h, strip } = mount();
+      strip.update(input({ summary: summary(st) }));
+      return h.querySelector(".budget-stop")!.textContent;
+    };
+    const tokens = (usedTokens: number) => stop({ budget: { usedTokens, limitTokens: 1_500_000 } });
+    expect(tokens(189_000)).toBe(" · stops when spent");
+    expect(tokens(1_200_000)).toBe(" · close to its limit");
+    expect(tokens(4_200_000)).toBe(" · over its limit by 2.7 M tokens"); // 280 %, as a live room stood
+    expect(tokens(1_500_000)).toBe(" · over its limit"); // spent to the token: nothing over it to name
+    // The amount is the one the share is read from: the dollars here, though the tokens are over too.
+    expect(stop({ spend: { usedMicroUSD: 9_000_000, limitMicroUSD: 3_000_000 }, budget: { usedTokens: 1_600_000, limitTokens: 1_500_000 } }))
+      .toBe(" · over its limit by $6.00");
+  });
   // The status line already says where the task stands; a phase chip beside it said it again.
   it("drops the phase chip under a status line, the raw phase its tooltip", () => {
     const { h, strip } = mount();
@@ -688,15 +703,15 @@ describe("budgetMeter", () => {
   const tokens = (used: number, limit: number) => ({ budget: { usedTokens: used, limitTokens: limit } });
   const dollars = (used: number, limit?: number) => ({ spend: { usedMicroUSD: used, limitMicroUSD: limit } });
   it.each([
-    ["tokens alone", st(tokens(189_093, 1_500_000)), { figures: ["189 k of 1.5 M tokens"], pct: 13 }],
-    ["tokens at 80 %", st(tokens(800, 1000)), { figures: ["800 of 1 k tokens"], pct: 80, level: "warn" }],
-    ["tokens spent", st(tokens(1000, 1000)), { figures: ["1 k of 1 k tokens"], pct: 100, level: "over" }],
+    ["tokens alone", st(tokens(189_093, 1_500_000)), { figures: ["189 k of 1.5 M tokens"], pct: 13, stands: "stops when spent" }],
+    ["tokens at 80 %", st(tokens(800, 1000)), { figures: ["800 of 1 k tokens"], pct: 80, level: "warn", stands: "close to its limit" }],
+    ["tokens spent", st(tokens(1000, 1000)), { figures: ["1 k of 1 k tokens"], pct: 100, level: "over", stands: "over its limit" }],
     ["dollars nearer their limit", st({ ...tokens(150_000, 1_500_000), ...dollars(4_500_000, 5_000_000) }),
-      { figures: ["$4.50 of $5.00", "150 k of 1.5 M tokens"], pct: 90, level: "warn" }],
+      { figures: ["$4.50 of $5.00", "150 k of 1.5 M tokens"], pct: 90, level: "warn", stands: "close to its limit" }],
     ["tokens nearer theirs", st({ ...tokens(1_200_000, 1_500_000), ...dollars(40_000, 5_100_000) }),
-      { figures: ["$0.04 of $5.10", "1.2 M of 1.5 M tokens"], pct: 80, level: "warn" }],
+      { figures: ["$0.04 of $5.10", "1.2 M of 1.5 M tokens"], pct: 80, level: "warn", stands: "close to its limit" }],
     ["dollars spent", st({ ...tokens(10, 1000), ...dollars(5_100_000, 5_100_000) }),
-      { figures: ["$5.10 of $5.10", "10 of 1 k tokens"], pct: 100, level: "over" }],
+      { figures: ["$5.10 of $5.10", "10 of 1 k tokens"], pct: 100, level: "over", stands: "over its limit" }],
     ["dollars with no limit", st({ budget: null, ...dollars(40_000) }), { figures: ["$0.04"] }],
     ["a zero token limit", st(tokens(5000, 0)), { figures: ["5 k tokens"] }],
     ["nothing spent, nothing known", st({ budget: null }), undefined],

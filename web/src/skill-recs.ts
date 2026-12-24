@@ -2,18 +2,21 @@
 
 // The Skills tab's Recommended section (run skills design, Recommendations, D37–D44): cards the
 // broker derives from lessons, runs and CI failures, and, on a maintainer's click, one model pass.
-// A card's Draft it files the issue the broker drafted through the hand-off (D38, D43), with GitHub's
+// A card's Start a task checks the broker's draft through the hand-off, says what the task may cost and,
+// on one confirm, files it (D38, D43), with GitHub's
 // pre-filled form under local sign-in (D36's fallback); Copy prompt copies a prompt for a local skill
 // creator; Dismiss hides it until new evidence (D42). Every string enters the DOM as text.
 
 import { api, SignInRequired } from "./api";
-import { el } from "./controls";
+import { busy } from "./busy";
+import { el, renderFetchError } from "./controls";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
 
 type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const triggerLabel = "factory/ready";
 const maxIssueURL = 7500;
 // The hand-off's refusals that mean "this sign-in cannot start a task here": local sign-in, or a
@@ -34,7 +37,7 @@ class Refused extends Error {
 
 /**
  * DraftOnGitHub is a draft the hand-off cannot start under this sign-in: url is GitHub's pre-filled
- * form. fileDraft throws it only with a URL: an invalid repository gets the refusal itself.
+ * form. checkDraft and its start throw it only with a URL: an invalid repository gets the refusal itself.
  */
 export class DraftOnGitHub extends Error {
   constructor(readonly url: string) { super("Tasks cannot be started from this sign-in; file the issue on GitHub instead."); }
@@ -70,8 +73,17 @@ export function withoutEvidence(body: string): string {
   return next < 0 ? body.slice(0, at) : body.slice(0, at) + body.slice(next);
 }
 
-/** fileDraft files draft on repo through the hand-off; DraftOnGitHub when this sign-in cannot start one. */
-export async function fileDraft(repo: string, draft: { title: string; body: string }, get: typeof fetch = fetch): Promise<{ issue: number; url: string }> {
+/** A draft the hand-off checked: nothing is filed yet. ceilingUSD is the plan's, 0 when it carries none. */
+export interface CheckedDraft {
+  ceilingUSD: number;
+  start(): Promise<{ issue: number; url: string }>;
+}
+
+/**
+ * checkDraft checks draft on repo through the hand-off, which files nothing; start then files the
+ * issue. DraftOnGitHub when this sign-in cannot start one.
+ */
+export async function checkDraft(repo: string, draft: { title: string; body: string }, get: typeof fetch = fetch): Promise<CheckedDraft> {
   const toGitHub = (code: string, fallback: Error): never => {
     const url = onGitHubWhy.has(code) ? issueURL(repo, draft) : null;
     throw url ? new DraftOnGitHub(url) : fallback;
@@ -84,8 +96,21 @@ export async function fileDraft(repo: string, draft: { title: string; body: stri
   const id = encodeURIComponent(String(created.id ?? ""));
   const checked = await postJSON(`/api/handoffs/${id}/check`, {}, get).catch(onGitHub);
   if (!checked.canStart) toGitHub(String(checked.canStartWhy ?? ""), new Error("You cannot start a task in this repository."));
-  const started = await postJSON(`/api/handoffs/${id}/start`, { hash: checked.hash }, get).catch(onGitHub);
-  return { issue: Number(started.issue), url: String(started.url ?? "") };
+  const ceiling = Number((checked.plan as { budget?: { ceilingUSD?: number } } | undefined)?.budget?.ceilingUSD);
+  return {
+    ceilingUSD: ceiling > 0 ? ceiling : 0,
+    start: async () => {
+      const started = await postJSON(`/api/handoffs/${id}/start`, { hash: checked.hash }, get).catch(onGitHub);
+      return { issue: Number(started.issue), url: String(started.url ?? "") };
+    },
+  };
+}
+
+// What the confirm says a start does: the cost only as the plan gave it, never a guess.
+function startNote(repo: string, removal: boolean, ceilingUSD: number): string {
+  if (removal) return `Files an issue on ${repo}. The factory opens the pull request that removes the skill.`;
+  const cost = ceilingUSD ? `It costs up to ${usd.format(ceilingUSD)}.` : "The plan gives no cost ceiling.";
+  return `Files an issue on ${repo} and starts a task that writes the skill and opens a pull request. ${cost}`;
 }
 
 async function copyText(text: string, host: HTMLElement, label: string): Promise<boolean> {
@@ -178,36 +203,64 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   const acts = el("div", { className: "rec-actions" });
   if (maint && c.draft) {
     const draft = c.draft;
-    const b = actButton(c.removal ? "Draft removal pull request" : "Draft it", "rec-draft", sid);
+    const label = c.removal ? "Draft removal pull request" : "Start a task to write it";
+    const b = actButton(label, "rec-draft", sid);
+    // The press checks the draft, which files nothing and says what the task may cost; one confirm starts it.
+    const ask = el("div", { className: "rec-confirm", hidden: true });
+    ask.setAttribute("role", "group");
+    ask.setAttribute("aria-label", label);
+    const refused = (err: unknown) => {
+      if (!isCurrent()) return;
+      if (err instanceof DraftOnGitHub) {
+        // A pop-up opened after an await may be blocked: the link stays beside the button.
+        acts.querySelector(".rec-github")?.remove();
+        const link = el("a", { className: "rec-github", href: err.url, target: "_blank", rel: "noopener noreferrer",
+          textContent: "Open the drafted issue on GitHub" });
+        acts.append(link);
+        window.open(err.url, "_blank", "noopener,noreferrer");
+        setNotice("This sign-in cannot start a task: file the drafted issue on GitHub, then label it factory/ready.", "ok");
+      } else if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
+    };
+    const back = () => {
+      ask.hidden = true;
+      ask.replaceChildren();
+      b.hidden = false;
+      b.focus();
+    };
+    const confirm = (checked: CheckedDraft) => {
+      const note = el("p", { className: "rec-next", id: `rec-${i}-cost`, textContent: startNote(repo, !!c.removal, checked.ceilingUSD) });
+      const go = actButton(c.removal ? "Open the removal" : "Start the task", "rec-start", note.id);
+      go.classList.add("primary");
+      const cancel = actButton("Cancel", "rec-start-cancel", "");
+      cancel.onclick = back;
+      go.onclick = async () => {
+        cancel.disabled = true;
+        try {
+          const out = await busy(go, "Starting…", checked.start);
+          if (!isCurrent()) return;
+          const url = safeHTTPS(out.url);
+          const ref = `#${out.issue}${url ? ` (${url})` : ""}`;
+          setNotice(c.removal
+            ? `Filed removal issue ${ref}; the factory will open the pull request.`
+            : `Filed issue ${ref}; a run will open the pull request.`, "ok");
+          reload();
+        } catch (err) {
+          if (isCurrent()) back();
+          refused(err);
+        }
+      };
+      ask.replaceChildren(note, go, cancel);
+      b.hidden = true;
+      ask.hidden = false;
+      go.focus();
+    };
     b.addEventListener("click", async () => {
-      b.disabled = true;
-      b.setAttribute("aria-busy", "true");
       try {
-        const out = await fileDraft(repo, draft, get);
-        if (!isCurrent()) return;
-        b.removeAttribute("aria-busy");
-        const url = safeHTTPS(out.url);
-        const ref = `#${out.issue}${url ? ` (${url})` : ""}`;
-        setNotice(c.removal
-          ? `Filed removal issue ${ref}; the factory will open the pull request.`
-          : `Filed issue ${ref}; a run will open the pull request.`, "ok");
-        reload();
-      } catch (err) {
-        if (!isCurrent()) return;
-        b.disabled = false;
-        b.removeAttribute("aria-busy");
-        if (err instanceof DraftOnGitHub) {
-          // A pop-up opened after an await may be blocked: the link stays beside the button.
-          acts.querySelector(".rec-github")?.remove();
-          const link = el("a", { className: "rec-github", href: err.url, target: "_blank", rel: "noopener noreferrer",
-            textContent: "Open the drafted issue on GitHub" });
-          acts.append(link);
-          window.open(err.url, "_blank", "noopener,noreferrer");
-          setNotice("This sign-in cannot start a task: file the drafted issue on GitHub, then label it factory/ready.", "ok");
-        } else if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
-      }
+        const checked = await busy(b, "Checking…", () => checkDraft(repo, draft, get));
+        if (isCurrent()) confirm(checked);
+      } catch (err) { refused(err); }
     });
-    acts.append(b);
+    acts.append(b, ask);
   }
   if (c.prompt) {
     const prompt = c.prompt;
@@ -255,7 +308,7 @@ export function renderRecommended(repo: string, data: RecsResponse, get: typeof 
   const canFind = maint && (data.findMore?.configured ?? false);
   if (data.unavailable) {
     section.append(el("h2", { textContent: "Recommended" }),
-      el("p", { className: "rec-next", textContent: "Recommendations could not be read right now; reload the page to retry." }));
+      renderFetchError("Recommendations could not be read right now.", reload));
     return section;
   }
   if (!data.enabled || (cards.length === 0 && !canFind)) return section;

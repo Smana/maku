@@ -9,11 +9,22 @@ describe("api", () => {
 
   // An expired session that oauth2-proxy could not refresh answers 401: without a
   // sign-in the page would sit dead until a reload.
-  it("sends a 401 to sign in again, back to the current page", async () => {
+  const line = () => document.querySelectorAll<HTMLElement>(".signed-out");
+  it("says a 401 is a session that ended, and leaves the page only on a press, back to the same hash", async () => {
     const go = vi.spyOn(nav, "go").mockImplementation(() => {});
-    history.replaceState(null, "", "/r/3kq7x2ma?x=1");
+    history.replaceState(null, "", "/r/3kq7x2ma?x=1#approval-01M4A");
+    for (let i = 0; i < 2; i++) await expect(api("/api/rooms", {}, answer(401))).rejects.toBeInstanceOf(SignInRequired);
+    expect(line()).toHaveLength(1);
+    expect(line()[0].textContent).toBe("Signed out. Sign in again");
+    expect(line()[0].getAttribute("role")).toBe("alert");
+    expect(go).not.toHaveBeenCalled();
+    line()[0].querySelector("button")!.click();
+    expect(go).toHaveBeenCalledWith("/oauth2/start?rd=%2Fr%2F3kq7x2ma%3Fx%3D1%23approval-01M4A");
+  });
+  it("takes the line away once a call is answered: the session is back", async () => {
     await expect(api("/api/rooms", {}, answer(401))).rejects.toBeInstanceOf(SignInRequired);
-    expect(go).toHaveBeenCalledWith("/oauth2/start?rd=%2Fr%2F3kq7x2ma%3Fx%3D1");
+    await api("/api/rooms", {}, answer(200));
+    expect(line()).toHaveLength(0);
   });
 
   it("passes any other status through", async () => {
@@ -22,13 +33,14 @@ describe("api", () => {
     expect(go).not.toHaveBeenCalled();
   });
 
-  it("signs in from the room list too", async () => {
+  it("says so from the room list too", async () => {
     const go = vi.spyOn(nav, "go").mockImplementation(() => {});
     history.replaceState(null, "", "/");
     const el = document.createElement("div");
     await listRooms(el, answer(401));
-    expect(go).toHaveBeenCalledWith("/oauth2/start?rd=%2F");
-    expect(el.textContent).toMatch(/signing in/);
+    expect(go).not.toHaveBeenCalled();
+    expect(el.textContent).toBe("Signed out.");
+    expect(line()).toHaveLength(1);
   });
 });
 

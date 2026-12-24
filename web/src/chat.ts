@@ -18,8 +18,9 @@ import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
 import type { Pulse } from "./liveness";
-import type { Latest } from "./room-state";
+import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
+import { REASONS } from "./reasons";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
@@ -273,7 +274,11 @@ interface Call {
   call?: RoomEvent;
   result?: RoomEvent;
   decisions: RoomEvent[];
+  over?: boolean; // its run ended: no result will come
 }
+
+// runOf is the principal of the run an event belongs to, as the room's participants name it.
+const runOf = (ev: RoomEvent) => (ev.runId ? `agent:${ev.runId}` : ev.actor.id);
 
 // preview is the one-line summary of a call: its command, or its args compacted.
 function preview(call: RoomEvent | undefined, result: RoomEvent | undefined): string {
@@ -294,15 +299,17 @@ function polBadge(d: RoomEvent): HTMLElement {
 // The status a call line shows. ok is the norm: a muted check, no word. The rest are
 // named beside their icon, so a colour is never the only sign.
 const statuses: Record<string, [IconName, boolean]> = {
-  ok: ["check", false], running: ["spinner", false], rejected: ["ban", true], error: ["x", true],
+  ok: ["check", false], running: ["spinner", false], rejected: ["ban", true], error: ["x", true], lost: ["circle", true],
 };
+// The word a status is read as, when it is not the status itself.
+const statusWords: Record<string, string> = { lost: "no result recorded" };
 
 function statusMark(status: string): HTMLElement {
   const [glyph, worded] = statuses[status] ?? ["x", true];
   const s = el("span", `t-status st-${cls(status)}`);
   // A worded status is announced by its word; the icon then only decorates it.
   s.append(icon(glyph, worded ? undefined : status));
-  if (worded) s.append(el("span", "", status));
+  if (worded) s.append(el("span", "", statusWords[status] ?? status));
   return s;
 }
 
@@ -312,7 +319,7 @@ const capLines = 20;
 const capChars = 1500;
 
 function toolRow(c: Call): HTMLElement {
-  const status = c.result ? String(c.result.payload?.status ?? "ok") : "running";
+  const status = c.result ? String(c.result.payload?.status ?? "ok") : c.over ? "lost" : "running";
   const d = el("details", `tool st-${cls(status)}`) as HTMLDetailsElement;
   d.dataset.seq = String(c.seq);
   d.dataset.callId = c.callId;
@@ -363,7 +370,7 @@ function toolRow(c: Call): HTMLElement {
       body.append(more);
     }
   } else {
-    body.append(el("div", "t-sec", "waiting for the result…"));
+    body.append(el("div", "t-sec", c.over ? "The run ended with no result recorded for this call." : "waiting for the result…"));
   }
   const meta = [`callId ${c.callId}`];
   if (c.call?.payload?.class) meta.push(`class ${c.call.payload.class}`);
@@ -494,6 +501,48 @@ function skillNote(ev: RoomEvent): HTMLElement {
   const row = el("div", `sys sys-skill mk-${cls(ev.payload?.kind)}`, skillLine(ev.payload));
   row.dataset.seq = String(ev.seq);
   row.append(time(ev.ts));
+  return row;
+}
+
+// textless is the one line a message with no text reads as, or "" when it has text. A run's timings and
+// the audit stage's record carry their facts in a field of their own; any other kind says what it is: an
+// empty bubble says nothing, and looks like a message that failed to load.
+export function textless(ev: RoomEvent): string {
+  const p = ev.payload ?? {};
+  if (typeof p.text === "string" && p.text.trim()) return "";
+  if (p.kind === "run_timings" && p.timings?.phases && typeof p.timings.phases === "object") {
+    const spent = Object.entries(p.timings.phases as Record<string, unknown>)
+      .filter((e): e is [string, number] => typeof e[1] === "number" && e[1] > 0).sort((a, b) => b[1] - a[1]);
+    const of = (n: unknown, one: string) => (typeof n === "number" && n > 0 ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+    return ["Where the run's time went", ...spent.map(([phase, s]) => `${phase} ${span(s * 1000)}`),
+      ...of(p.timings.checkRuns, "check run"), ...of(p.timings.steps, "step")].join(" · ");
+  }
+  if (p.kind === "output_shadowed" && typeof p.output?.type === "string") {
+    const o = p.output;
+    const refused = typeof o.reason === "string" && o.reason;
+    return `The run wrote this ${o.type.replaceAll("_", " ")} itself. The factory's check, on trial, would have ` +
+      (refused ? `stopped it: ${REASONS[o.reason]?.long ?? o.reason.replaceAll("_", " ")}` : "let it through");
+  }
+  const kind = typeof p.kind === "string" && p.kind !== "chat" ? p.kind.replaceAll("_", " ") : "message";
+  return `${kind}${p.verdict ? `: ${String(p.verdict).replaceAll("_", " ")}` : ""} from ${whoText(ev)}, with no text`;
+}
+
+// textlessNote draws that line, with the GitHub object an output names.
+function textlessNote(ev: RoomEvent, line: string): HTMLElement {
+  const row = el("div", `sys mk-${cls(ev.payload?.kind)}`);
+  row.append(el("span", "", line));
+  row.dataset.seq = String(ev.seq);
+  const url = String(ev.payload?.output?.object ?? "");
+  if (url.startsWith("https://github.com/")) {
+    const a = el("a", "", "on GitHub") as HTMLAnchorElement;
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    row.append(a);
+  }
+  row.append(time(ev.ts));
+  const r = redacted(ev);
+  if (r) row.append(r);
   return row;
 }
 
@@ -669,6 +718,25 @@ export class ChatView {
 
   private viewer(): string | undefined { return typeof this.you === "function" ? this.you() : this.you; }
 
+  // over is whether the run ev belongs to has ended, as the log said it: a call of its own that has no
+  // result by then never gets one, and must not spin for good. A run that comes back (resumed) is not over.
+  private ended = new Set<string>();
+  private over(ev: RoomEvent): boolean { return this.ended.has(runOf(ev)); }
+  private follow(ev: RoomEvent) {
+    const p = ev.payload ?? {};
+    const all = ev.type === "state_changed" && p.kind === "room_phase" && p.phase === "Closed";
+    const run = ev.type === "state_changed" && p.kind === "run_phase" && terminal.has(String(p.phase)) ? runOf(ev)
+      : ev.type === "participant" && p.change === "left" ? String(p.principal ?? "") : "";
+    if (ev.type === "participant" && p.change === "joined") this.ended.delete(String(p.principal ?? ""));
+    if (run) this.ended.add(run);
+    if (!run && !all) return;
+    for (const c of this.calls.values()) {
+      if (c.result || c.over || !c.call || (!all && runOf(c.call) !== run)) continue;
+      c.over = true;
+      this.put(c.seq, toolRow(c), "member");
+    }
+  }
+
   // rowFor is the row of a call the page still holds, for a link to it.
   rowFor(callId: string): HTMLElement | undefined { return this.rows.get(this.calls.get(callId)?.seq ?? -1); }
 
@@ -678,6 +746,7 @@ export class ChatView {
   apply(ev: RoomEvent) {
     const p = ev.payload ?? {};
     const you = this.viewer();
+    this.follow(ev);
     const put = (row: HTMLElement) => {
       const quiet = plumbing(ev, you);
       if (quiet) row.dataset.plumbing = "1";
@@ -690,6 +759,12 @@ export class ChatView {
           const note = skillNote(ev);
           if (boring(ev)) note.dataset.boring = "1";
           this.put(ev.seq, note, "member");
+          break;
+        }
+        const bare = textless(ev);
+        if (bare) {
+          // A run's timings end it and read in the stream; an audit record is part of the step's work.
+          this.put(ev.seq, textlessNote(ev, bare), p.kind === "run_timings" ? "break" : "member");
           break;
         }
         // An agent's message opens a step; anyone else's closes the one open.
@@ -771,7 +846,10 @@ export class ChatView {
       }
       this.pending.delete(callId);
     }
-    if (part === "call") c.call = ev;
+    if (part === "call") {
+      c.call = ev;
+      c.over = this.over(ev);
+    }
     else if (part === "result") c.result = ev;
     else if (!c.decisions.some((d) => d.seq === ev.seq)) c.decisions.push(ev);
     this.put(c.seq, toolRow(c), "member");

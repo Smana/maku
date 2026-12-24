@@ -318,6 +318,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
+- **Destructive** (`tone: "destructive"` on `confirmButton`): only an act that ends or discards
+  something (Interrupt, Stop, Close room). An act that asks first for another reason is plain, and
+  Retry, the one act its card is for, is primary.
 - **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
 - **Secondary** (`button.secondary`): an act beside a fact, small muted text, no fill and no
   border until the hover ring. The rail's `Stop offering <skill>` wears it: it stops offering a
@@ -350,6 +353,17 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 ### Inputs / Fields
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.
+- **A draft is never lost:** the New task form keeps its text, repository, project and plan in
+  `sessionStorage`, and the address says it is open (`?new=1`). Starting the task drops the draft.
+- **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
+  label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
+  `role="status"` beside that button, never only at the top of the page.
+- **The session ended:** one line over the page, "Signed out." beside **Sign in again** (`signIn`,
+  `api.ts`). The page never leaves on its own: only that press navigates, and it comes back to the
+  same address, hash included.
+- **A read that failed:** `renderFetchError` (`controls.ts`): why, in the place of what could not be
+  read, beside a **Retry** button that reads it again. The text never tells the reader to retry
+  without that button, and a row that names something keeps its link.
 - **Error:** the field's message in `--destructive-text`; the YAML gutter marks the line in bold
   pink.
 
@@ -420,7 +434,8 @@ change during a run or decide an intervention:
   line, "Last: <the last activity> · 12 d ago", small and regular, wrapping as text.
 - **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
   whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
-  80 %, `--band-destructive-text` at 100 %) followed by "stops when spent" in words; the merge mode
+  80 %, `--band-destructive-text` at 100 %) followed by where it stands in words: "stops when spent" under
+  80 %, "close to its limit" from there, "over its limit by <amount>" from 100 %; the merge mode
   as a mode badge (live green, shadow blue, unarmed and gate off muted) with who merges in words
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
@@ -472,8 +487,12 @@ field (a radio or a button is not one), the new view announced politely.
   the role's glyph from the rail (`glyphs.ts`: tools for the implementer, an eye for the reviewer, …),
   a person for a human, a branch for a system actor such as the factory, 16 px in muted ink. Never
   a colour square: the state palette is the page's only colour, so an actor in pink read as a failure.
+- A call whose run ended with no result reads "no result recorded" beside a still circle, never a
+  spinner, and its step's line "Ran 3 tool calls · 1 without a result".
 - A step's line has no duration under 1 s, and its duration sits beside the line after a visible
   separator, never at the far edge.
+- A log the page opened past its first event says so at its top, "418 earlier events not shown", with
+  **Load them**: they load above, in a block of their own, and Follow goes off.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
 - **Follow** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
   drawn check while on. On by default while a run is on, set again when a run starts or ends; on,

@@ -877,3 +877,77 @@ describe("liveTail", () => {
     expect(tail.el.querySelector("img")).toBeNull();
   });
 });
+
+// A room opened on run_timings and output_shadowed records drew an empty bubble for each.
+describe("a message with no text", () => {
+  const message = (payload: Record<string, unknown>) => {
+    const { el, view } = mount();
+    view.apply(ev(1, "message", { kind: "progress", text: "Working on it", delivery: "none" }));
+    view.apply(ev(2, "message", { text: "", delivery: "none", ...payload }));
+    inert(el);
+    expect(el.querySelectorAll(".bubble")).toHaveLength(1); // the first message's own
+    return el.querySelector<HTMLElement>('.sys[data-seq="2"]')!;
+  };
+  const line = (row: HTMLElement) => row.querySelector("span")!.textContent;
+  it("reads a run's timings as one line, the longest phase first", () => {
+    const row = message({ kind: "run_timings", timings: { phases: { boot: 12, conversation: 740, checks: 185, other: 0 }, checkRuns: 2, steps: 41 } });
+    expect(line(row)).toBe("Where the run's time went · conversation 12 min · checks 3 min · boot 12 s · 2 check runs · 41 steps");
+    expect(row.closest(".step")).toBeNull(); // it ends the run: never inside a folded step
+  });
+  it("reads an audit record as what the check would have done, with the object on GitHub", () => {
+    const output = { id: "0123456789abcdef", type: "comment", digest: "d".repeat(64), object: "https://github.com/o/r/issues/7#issuecomment-1" };
+    const row = message({ kind: "output_shadowed", output });
+    expect(line(row)).toBe("The run wrote this comment itself. The factory's check, on trial, would have let it through");
+    expect(row.querySelector("a")!.getAttribute("href")).toBe(output.object);
+    expect(line(message({ kind: "output_shadowed", output: { ...output, reason: "some_new_reason" } })))
+      .toBe("The run wrote this comment itself. The factory's check, on trial, would have stopped it: some new reason");
+  });
+  it.each([
+    [{ kind: "chat" }, "message from implementer · ikely2yk, with no text"],
+    [{ kind: "output_waiting", text: " \n" }, "output waiting from implementer · ikely2yk, with no text"],
+    [{ kind: "review_verdict", verdict: "approve" }, "review verdict: approve from implementer · ikely2yk, with no text"],
+    [{ kind: "run_timings", timings: "?" }, "run timings from implementer · ikely2yk, with no text"],
+  ])("names any other kind: %o", (payload, want) => {
+    expect(line(message(payload))).toBe(want);
+  });
+});
+
+// A run that ended before a call's result left the call spinning for good.
+describe("a call with no result", () => {
+  const call = (seq: number, id: string) => ev(seq, "tool_call", { callId: id, tool: "read", args: { path: id } });
+  const result = (seq: number, id: string) => ev(seq, "tool_result", { callId: id, status: "ok", output: "x" });
+  const system = { kind: "system", id: "system:room-broker" };
+  const say = (seq: number) => ev(seq, "message", { kind: "progress", text: "Reading", delivery: "none" });
+  const line = (el: HTMLElement) => el.querySelector(".step-calls > summary")!.textContent;
+  it.each([
+    ["its run ends", ev(5, "state_changed", { kind: "run_phase", phase: "Succeeded" }, system)],
+    ["its agent leaves", { ...ev(5, "participant", { principal: "agent:ikely2yk", change: "left" }, system), runId: undefined }],
+    ["the room closes", { ...ev(5, "state_changed", { kind: "room_phase", phase: "Closed" }, system), runId: undefined }],
+  ])("says so once %s, and its step counts it", (_, end) => {
+    const { el, view } = mount();
+    for (const e of [say(1), call(2, "a"), result(3, "a"), call(4, "b")]) view.apply(e);
+    expect(line(el)).toContain("Running 2 tool calls");
+    view.apply(end);
+    expect(line(el)).toContain("Ran 2 tool calls · 1 without a result");
+    const row = el.querySelector<HTMLElement>('[data-call-id="b"]')!;
+    expect(row.querySelector(".t-status")!.textContent).toBe("no result recorded");
+    expect(row.querySelector(".icon-spinner")).toBeNull();
+    expect(row.textContent).not.toContain("waiting for the result");
+    inert(el);
+  });
+  it("leaves another run's call running, and takes a result that lands after all", () => {
+    const { el, view } = mount();
+    const other = { ...call(2, "b"), runId: "zzzz2222", actor: { kind: "agent", id: "agent:zzzz2222", role: "reviewer" } };
+    for (const e of [say(1), other, call(3, "a"), ev(4, "state_changed", { kind: "run_phase", phase: "Failed" }, system)]) view.apply(e);
+    const status = (id: string) => el.querySelector<HTMLElement>(`[data-call-id="${id}"]`)!.dataset.status;
+    expect([status("a"), status("b")]).toEqual(["lost", "running"]);
+    view.apply(result(5, "a"));
+    expect(status("a")).toBe("ok");
+  });
+  it("does not end a run that comes back", () => {
+    const { el, view } = mount();
+    const who = (seq: number, change: string) => ev(seq, "participant", { principal: "agent:ikely2yk", change }, system);
+    for (const e of [say(1), who(2, "left"), who(3, "joined"), call(4, "a")]) view.apply(e);
+    expect(el.querySelector<HTMLElement>('[data-call-id="a"]')!.dataset.status).toBe("running");
+  });
+});

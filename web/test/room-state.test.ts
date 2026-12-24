@@ -22,6 +22,13 @@ describe("RoomState", () => {
     s.apply(ev(6, "state_changed", { kind: "run_requested", role: "implementer", runId: "a2b3c4d5", consumed: [3] }));
     expect(s.queue()).toEqual([]);
   });
+  it("never names a message with no text as the latest activity", () => {
+    const s = new RoomState();
+    s.apply(agentEv(1, "message", { kind: "progress", text: "Pull request opened" }));
+    s.apply(agentEv(2, "message", { kind: "run_timings", text: "", timings: { phases: { boot: 3 } } }));
+    s.apply(agentEv(3, "message", { kind: "output_shadowed", text: "" }));
+    expect(s.latest()?.text).toBe("Pull request opened");
+  });
   it("keeps what a brief did not quote, and a reviewer's request consumes nothing", () => {
     const s = new RoomState();
     for (const seq of [1, 2, 3]) s.apply(ev(seq, "message", { kind: "chat", text: `m${seq}`, delivery: "queued" }));

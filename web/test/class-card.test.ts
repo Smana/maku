@@ -391,8 +391,10 @@ describe("a class card", () => {
     const cx = { ...ctx(p), get };
     const b = classCard(p.report.classes[0], cx).querySelector<HTMLButtonElement>("button.primary")!;
     b.click();
-    await vi.waitFor(() => expect(cx.say.textContent).not.toBe(""));
-    expect(cx.say.textContent).toBe("Not eligible to promote: No rollback drill on this repository yet. " +
+    expect([b.textContent, b.getAttribute("aria-busy"), b.disabled]).toEqual(["Requesting\u2026", "true", true]);
+    const result = b.nextElementSibling!;
+    await vi.waitFor(() => expect(result.textContent).not.toBe(""));
+    expect(result.textContent).toBe("Not eligible to promote: No rollback drill on this repository yet. " +
       "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens.");
     expect(b.disabled).toBe(false);
   });
