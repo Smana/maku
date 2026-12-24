@@ -11,7 +11,7 @@ description: "Maku's shipped capabilities by domain (proven live vs. awaiting li
 Maku is a standalone, Apache-2.0 software factory for Kubernetes. **Proven live** means demonstrated end to end on a real Kubernetes cluster and recorded in a runbook; **Awaiting live proof** means shipped in a release, awaiting field validation or switched off by default. Detail: [release notes](https://github.com/Smana/maku/releases) and [reference runbooks](https://github.com/Smana/ai-native-ref/tree/main/docs/runbooks/agent-factory).
 
 {{< status-strip >}}
-<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.65.0</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.65.0">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md" >}}">Upgrading</a></span></li>
+<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.66.0</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.66.0">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md" >}}">Upgrading</a></span></li>
 <li><strong>Agent Substrate</strong><span>default sandbox (gVisor / microVM)</span></li>
 <li><strong>v1alpha1</strong><span>CRD APIs</span></li>
 <li><strong>shadow</strong><span>default merge gate</span></li>
@@ -41,9 +41,9 @@ Sandboxed runs receive short-lived per-run model and GitHub tokens, default-deny
 {{< status-refs >}}[Security]({{< relref "/docs/concepts/security.md" >}}) · [Disruption runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/10-disruption.md) · [Egress results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-github-egress-drill-2026-11-27.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="OpenHands & OpenCode harnesses and stage-list workflows" state="live" >}}
-OpenHands runs by default and OpenCode is opt-in (`defaults.harness: opencode` or `harness:opencode`). Workflows execute ordered stage lists (`scoper`, `tester`, `implementer`, `judge`, `reviewer`) with step-up retries and splitting. `report`, `plan-first` and `factory/review` tasks need their outcome in the factory's `outcomes`, which holds `change` alone by default.
-{{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}){{< /status-refs >}}
+{{< status-row title="OpenHands, OpenCode & Codex harnesses and stage-list workflows" state="live" tag="v0.66.0" >}}
+OpenHands runs by default; OpenCode (`harness:opencode`) and Codex (`harness:codex`, over the gateway's Responses API) are opt-in. Workflows execute ordered stage lists (`scoper`, `tester`, `implementer`, `judge`, `reviewer`) with per-reviewer round limits, step-up retries, and splitting. `report`, `plan-first` and `factory/review` tasks need their outcome in the factory's `outcomes`, which holds `change` alone by default.
+{{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [Codex]({{< relref "/docs/use/repositories/codex-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Browser visual verification & loopback service sidecars" state="live" >}}
@@ -85,8 +85,8 @@ Provider-agnostic chat core (`internal/chat`) with App Home, DM intake, thread r
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Web UI & CLI developer workflow" state="live" >}}
-Top-level **Rooms**, **Projects**, **Routines**, **Policies**, **Learning**, and **System** views under CSP, paired with `maku approve`, `maku why`, `maku repo lint`, auto-rebase on PR conflicts, and `maku resume --local`.
+{{< status-row title="Web UI & CLI developer workflow" state="live" tag="v0.66.0" >}}
+Responsive **Rooms** (grouped list, mobile navigation, Cloud checks rows, live follow), **Projects**, **Routines** (schedule view), **Policies** (tabbed status and evidence), **Learning**, and **System** views under CSP, paired with `.github/maku.yaml`, `maku-core` charts, `maku approve`, `maku why`, `maku repo lint`, auto-rebase on PR conflicts, and `maku resume --local`.
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -117,6 +117,11 @@ Priced runs bind in dollars across per-run, per-task, per-person, and daily limi
 {{< status-row title="Read-only cluster MCP tools for triagers" state="live" tag="v0.60.0" >}}
 Triager runs call allow-listed read-only cluster MCP servers (Flux, VictoriaLogs, VictoriaMetrics) through the broker proxy without direct apiserver access.
 {{< status-refs >}}[Cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Isolated cloud capabilities (mTLS diagnostics & validation)" state="live" tag="v0.66.0 · opt-in" >}}
+Authorized room members invoke bounded cloud checks over SPIFFE-verified mTLS while keeping cloud credentials and cloud API egress outside agent sandboxes. `database.health` and `logs.read` are proven live on AWS CloudWatch/RDS with EKS Pod Identity; `infra.plan`, `integration.test`, `POST /v1/capability-events`, and `capability_audit_outbox` export ship ready for field proof.
+{{< status-refs >}}[Isolated cloud capabilities]({{< relref "/docs/install/external-capabilities.md" >}}) · [Security]({{< relref "/docs/concepts/security.md#isolated-cloud-capabilities" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Multi-provider presets & model trials" state="live" >}}
@@ -162,9 +167,9 @@ Live `MergePolicy` classes merge within daily blast-radius caps and trip a post-
 {{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Auto-merge drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/12-live-auto-merge-drill.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository-declared merge policies, `maku/config` & demotions" state="live" tag="v0.63.0" >}}
-Dual evaluation, Policies backtesting, `factory/hold`, `maku policy simulate`, the `maku/config` commit status, and restart-safe demotions (`reason: relaxed`) when a merged edit widens a live policy.
-{{< status-refs >}}[Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) · [Operate]({{< relref "/docs/operate/merge-policies.md" >}}){{< /status-refs >}}
+{{< status-row title="Repository-declared merge policies, rendered proofs & audits" state="live" tag="v0.66.0" >}}
+Dual evaluation, Policies backtesting, `factory/hold`, `maku policy simulate`, `maku policy wrong`, the `maku/config` commit status, rendered proofs for dependency updates, automated live prose audits, version-pinned evidence across restarts, missing-verdict recovery, and restart-safe demotions (`reason: relaxed`).
+{{< status-refs >}}[Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) · [Rendered proof]({{< relref "/docs/use/automation/rendered-proof.md" >}}) · [Operate]({{< relref "/docs/operate/merge-policies.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Upkeep routines, isolated budgets & `kb-gaps`" state="live" >}}
@@ -226,6 +231,11 @@ Per-phase durations (`maku_factory_run_phase_seconds`, `maku_factory_time_to_rea
 Unbuilt capabilities and ecosystem adapters planned next.
 
 {{< status-ledger variant="roadmap" >}}
+
+{{< status-row title="Agent-initiated isolated cloud capabilities" tag="Capabilities" >}}
+Let sandboxed agents request allow-listed read-only cloud diagnostics via MCP (`room_capability`) and optionally auto-run read-only checks on room start, preserving zero cloud credentials and zero cloud API egress inside sandboxes.
+{{< status-refs >}}[Isolated cloud capabilities]({{< relref "/docs/install/external-capabilities.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
 
 {{< status-row title="Agent Substrate on GKE & per-actor snapshot encryption" tag="Runtime" >}}
 Extend live Agent Substrate validation (already proven on EKS 1.37 for gVisor and `.metal` microVMs) to GKE, and track upstream per-actor S3 snapshot scoping and envelope encryption.
