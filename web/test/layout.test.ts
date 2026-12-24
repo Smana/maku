@@ -25,6 +25,10 @@ describe("the header leaves room for the page", () => {
   it("gives the title at least 200 px beside the navigation", () => {
     expect(decl(css, ".page-header")).toMatch(/grid-template-columns:\s*auto minmax\(200px, 1fr\) auto/);
   });
+  it("keeps the page's one act in the title row at every width", () => {
+    expect(decl(css, ".page-header:has(> .page-action)")).toMatch(/auto minmax\(min-content, 1fr\) auto auto/);
+    expect(decl(narrow(), ".page-header:has(> .page-action)")).toMatch(/auto minmax\(0, 1fr\) auto/);
+  });
   it("under 960 px puts the navigation on its own row and scrolls away", () => {
     expect(decl(narrow(), ".page-header")).toMatch(/position:\s*static;\s*grid-template-columns:\s*auto minmax\(0, 1fr\)/);
     expect(decl(narrow(), ".page-header > .header-actions")).toMatch(/grid-column:\s*1 \/ -1;\s*justify-content:\s*flex-start/);
@@ -42,12 +46,34 @@ describe("the header leaves room for the page", () => {
   });
 });
 
+describe("a phone's bars", () => {
+  const phone = () => media("(max-width: 640px)");
+  it("keeps the top bar to the mark, the title and the page's act, and only where the bottom bar has the links", () => {
+    expect(decl(phone(), ".page-header[data-bar]")).toMatch(/min-height:\s*56px/);
+    expect(decl(phone(), ".page-header[data-bar] > .header-actions, .page-header[data-bar] .brand-wordmark")).toMatch(/display:\s*none/);
+    expect(decl(css, ".bottom-bar, .room-back")).toMatch(/display:\s*none/); // above a phone
+  });
+  it("gives a room its way back in the top bar in place of the links", () => {
+    expect(decl(phone(), ".page-header:has(> .room-back) :is(.header-actions, .brand-wordmark)")).toMatch(/display:\s*none/);
+    expect(decl(phone(), ".page-header:has(> .room-back)")).toMatch(/env\(safe-area-inset-top\)/);
+    expect(decl(phone(), ".page-header > .room-back")).toMatch(/min-height:\s*var\(--hit\)/);
+  });
+  it("puts what waits right after the status in a room: the agent's last words step aside", () => {
+    expect(decl(phone(), ".strip-band[data-needs] .strip-now")).toMatch(/display:\s*none/);
+  });
+  it("clears the screen's own edges, and ends the page above the bottom bar", () => {
+    expect(readFileSync(join(__dirname, "../src/index.html"), "utf8")).toContain("viewport-fit=cover");
+    expect(decl(phone(), ".page-header[data-bar]")).toMatch(/env\(safe-area-inset-top\)/);
+    expect(decl(phone(), ".bottom-bar")).toMatch(/env\(safe-area-inset-right\) env\(safe-area-inset-bottom\) env\(safe-area-inset-left\)/);
+    expect(decl(phone(), "#app:has(> .bottom-bar)")).toMatch(/padding-bottom:\s*calc\(56px \+ env\(safe-area-inset-bottom\)\)/);
+  });
+});
+
 describe("every column can be reached", () => {
-  it("stacks a room's row under 960 px and keeps the sort buttons", () => {
-    const narrow = media("(max-width: 959.98px)");
-    expect(decl(narrow, ".room-list tr")).toMatch(/display:\s*flex;\s*flex-wrap:\s*wrap/);
-    expect(decl(narrow, ".room-list th:not(:has(.sort))")).toMatch(/display:\s*none/);
-    expect(css).not.toMatch(/table\.rooms:not\(\.settings-table\)[^{]*td:nth-child[^{]*{\s*display:\s*none/);
+  it("shows a room's row whole at every width: two lines that wrap, no column to lose", () => {
+    expect(decl(css, ".room-items .room-row")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+    expect(decl(css, ".room-items .room-meta")).toMatch(/flex-wrap:\s*wrap/);
+    expect(css).not.toMatch(/\.room-items[^{]*{[^}]*display:\s*none/);
   });
   it("stacks a project's row on a phone and hides none of its cells", () => {
     const phone = media("(max-width: 600px)");
@@ -67,9 +93,8 @@ describe("every column can be reached", () => {
 });
 
 describe("nothing moves while a page loads", () => {
-  it("gives the Rooms toolbar's repository select one width and keeps the hint's line", () => {
-    expect(decl(css, '.list-tools select[name="repo"]')).toMatch(/width:\s*15em/);
-    expect(decl(css, ".closed-hint[hidden]")).toMatch(/visibility:\s*hidden;\s*min-height:/);
+  it("gives the Rooms toolbar's repository select one width", () => {
+    expect(decl(css, '.list-tools select[name="repo"]')).toMatch(/width:\s*13em/);
   });
   it("keeps the navigation's place until the install answers", () => {
     expect(decl(css, ".primary-nav[data-pending] > a[hidden]")).toMatch(/visibility:\s*hidden/);
@@ -122,6 +147,8 @@ describe("trackPinned", () => {
   it("publishes what is pinned: the banner with the header above, the dock below", () => {
     trackPinned({ banner: part(30, "sticky"), header: part(72, "sticky"), dock: part(200, "sticky") });
     expect([read("--banner-h"), read("--header-h"), read("--dock-h")]).toEqual(["30px", "102px", "200px"]);
+    trackPinned({ header: part(72, "sticky"), dock: part(56, "fixed") }); // a phone's bottom bar
+    expect(read("--dock-h")).toBe("56px");
   });
   it("counts nothing for a part that scrolls away or is hidden", () => {
     const banner = part(30, "sticky");

@@ -11,20 +11,17 @@ import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
 import { icon } from "./icons";
 import { maxRows } from "./limits";
 import { NEED_TYPES } from "./needs";
-import {
-  cell, matchesQuery, readSort, renderRoomsTable, rowCells, rowNeedType, sortRooms, storeSort,
-  type RoomRow, type RoomSort,
-} from "./rooms-table";
+import { disclosure } from "./disclosure";
+import { el, labelled, select } from "./controls";
+import { moveRoom, renderRoomList } from "./rooms-list";
+import { matchesQuery, readSort, rowCells, rowNeedType, sortRooms, SORTS, storeSort, type RoomRow } from "./rooms-table";
+import { loadingSkeleton } from "./states";
 import { mountShell, tabTitle } from "./shell";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
-import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan } from "./newtask";
+import { addTaskRepositories, newTaskForm, offerServedRepositories, offerTaskRooms, prefillTaskProject, restoreTaskPlan } from "./newtask";
 
-// The rooms table's rows, order and cells live in rooms-table.ts. They stay importable from here.
-export {
-  DEFAULT_SORT, isDefaultSort, matchesQuery, nextSort, readSort, rowCells, SORT_COLUMNS, SORT_STORAGE_KEY, sortRooms, STATUS_SEVERITY,
-  storeSort, type RoomRow, type RoomSort, type RowStatus, type SortDir, type SortKey,
-} from "./rooms-table";
+export type { RoomRow } from "./rooms-table";
 
 // A room's rows by seq, in seq order on the page. A resume the broker clamped can
 // resend a seq: its row is replaced in place, never doubled, and one no longer held
@@ -59,7 +56,7 @@ export class RoomLog {
 // needs me mean nothing there, so they are left out.
 // closedCount asks the default view to also count the closed view's rooms (X-Rooms-Closed): the
 // page asks on its first load and on a new repository, not on each refresh.
-export interface RoomFilters { mine?: boolean; needsMe?: boolean; following?: boolean; repo?: string; closed?: boolean; closedCount?: boolean; q?: string; project?: string }
+export interface RoomFilters { mine?: boolean; needsMe?: boolean; need?: string; following?: boolean; repo?: string; closed?: boolean; closedCount?: boolean; q?: string; project?: string }
 
 // The closed view's window, as the API bounds it (humanapi closedWindow).
 const closedDays = 30;
@@ -79,7 +76,7 @@ function roomsURL(f: RoomFilters): string {
   return s ? `/api/rooms?${s}` : "/api/rooms";
 }
 
-// listRooms renders the room list as a table, the filters and the new-room form, or why it
+// listRooms renders the room list in its groups, the filters, New task and New room, or why it
 // cannot: a 401 signs in again; an expired session may also reach fetch as a redirect to
 // the IdP, so a failed fetch or a body that is not JSON. The list refreshes on its own
 // (autorefresh.ts); refresh carries that control's clock and storage, for tests.
@@ -106,7 +103,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
   const resolved: RoomFilters = {
     mine: filters.mine ?? (params.get("mine") === "1"),
-    needsMe: filters.needsMe ?? (params.get("needs_me") === "1"),
+    needsMe: filters.needsMe ?? (params.get("needs_me") === "1" || !!params.get("need")),
+    need: NEED_TYPES.find((t) => t === (filters.need ?? params.get("need"))),
     following: filters.following ?? (params.get("following") === "1"),
     closed: filters.closed ?? (params.get("closed") === "1"),
     repo: canonicalRepository(filters.repo ?? params.get("repo")) || undefined,
@@ -124,7 +122,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
   let closedN = 0;
 
-  const { main } = mountShell(app, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get, theme });
+  const addTask = document.createElement("button");
+  const { main } = mountShell(app, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get, theme, action: addTask });
   main.className = "rooms-main";
 
   const check = (name: string, label: string, on?: boolean) => {
@@ -137,26 +136,28 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     return { input, label: l };
   };
   const mine = check("mine", "Mine", resolved.mine);
-  const needsMe = check("needsMe", "Needs me", resolved.needsMe);
   const following = check("following", "Following", resolved.following);
-  const needTypeFilter = document.createElement("select");
-  needTypeFilter.name = "needType";
-  needTypeFilter.setAttribute("aria-label", "Need type");
-  const allTypes = document.createElement("option");
-  allTypes.value = "";
-  allTypes.textContent = "All types";
-  needTypeFilter.append(allTypes);
-  for (const t of NEED_TYPES) {
-    const o = document.createElement("option");
-    o.value = o.textContent = t;
-    needTypeFilter.append(o);
-  }
-  const closed = check("closed", "Closed", resolved.closed);
-  const setAside = () => {
-    mine.input.disabled = needsMe.input.disabled = closed.input.checked;
-    needTypeFilter.hidden = closed.input.checked || !needsMe.input.checked;
-    if (needTypeFilter.hidden) needTypeFilter.value = "";
+  // Needs me and the kind of need are one choice: "" is every room, "any" is any need.
+  const need = select("need", "What a room needs", [["", "Every room"], ["any", "Needs me"],
+    ...NEED_TYPES.map((t): [string, string] => [t, `Needs me: ${t}`])]);
+  need.value = resolved.needsMe ? resolved.need ?? "any" : "";
+  const needsMe = () => need.value !== "" && !isClosed();
+  // Open and Closed are two views of the list: closed rooms have left the default one.
+  const views = el("fieldset", { className: "view-toggle" });
+  views.append(el("legend", { textContent: "Which rooms" }));
+  const viewRadio = (value: string, text: string) => {
+    const input = el("input", { type: "radio", name: "view", value, checked: (value === "closed") === !!resolved.closed });
+    const l = el("label", { className: "seg" });
+    const words = el("span", { textContent: text });
+    l.append(input, words);
+    views.append(l);
+    return { input, words };
   };
+  const openView = viewRadio("open", "Open");
+  const closedView = viewRadio("closed", "Closed");
+  const isClosed = () => closedView.input.checked;
+  // The broker keeps no owner or need for a closed room: those filters are set aside there.
+  const setAside = () => { mine.input.disabled = need.disabled = isClosed(); };
   setAside();
   const repo = document.createElement("select");
   repo.name = "repo";
@@ -183,9 +184,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   taskForm.hidden = true;
   const form = newRoomForm(get);
   form.hidden = true;
-  const addTask = document.createElement("button");
   addTask.type = "button";
-  addTask.className = "primary";
+  addTask.classList.add("primary");
   addTask.dataset.act = "new-task";
   addTask.textContent = "New task";
   addTask.setAttribute("aria-expanded", "false");
@@ -208,37 +208,60 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       taskForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
     }
   };
-  // The advanced path, behind More beside New task: a room tied to no issue, driven by you.
-  const more = moreMenu(() => {
+  // Behind Options: what is set once or rarely. The refresh control joins it below.
+  const newRoom = el("button", { type: "button", textContent: "New room", title: "A room you drive live in the sandbox, tied to no issue" });
+  newRoom.dataset.act = "new-room";
+  newRoom.setAttribute("aria-description", newRoom.title);
+  const store = refresh.store;
+  let sort = readSort(store);
+  const sortBy = select("sort", "Sort", SORTS.map((o, i): [string, string] => [String(i), o.label]));
+  sortBy.value = String(SORTS.findIndex((o) => o.sort.key === sort.key && o.sort.dir === sort.dir));
+  sortBy.onchange = () => {
+    sort = SORTS[Number(sortBy.value)].sort;
+    storeSort(sort, store);
+    fill(latestRows);
+  };
+  const more = moreMenu([labelled("Sort", sortBy), labelled("Needs", need), following.label]);
+  newRoom.onclick = () => {
+    more.close();
     taskForm.hidden = true;
     addTask.setAttribute("aria-expanded", "false");
     syncURL();
     form.hidden = false;
     form.querySelector("select")?.focus();
-  });
+  };
   const tools = document.createElement("div");
   tools.className = "list-tools";
   const notice = document.createElement("span");
   notice.className = "notice";
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
-  // The project filter comes from a link (a project page, a chip's URL): it shows as a chip that
-  // removes it, since the list has no project picker.
-  let project = resolved.project;
-  const projectChip = document.createElement("span");
-  projectChip.className = "chip chip-filter";
-  const projectName = document.createElement("span");
-  const projectClear = document.createElement("button");
-  projectClear.type = "button";
-  projectClear.dataset.act = "clear-project";
-  projectClear.setAttribute("aria-label", "Remove the project filter");
-  projectClear.append(icon("x"));
-  projectChip.append("Project: ", projectName, " ", projectClear);
-  const showProject = (rows: RoomRow[]) => {
-    projectChip.hidden = !project;
-    projectName.textContent = rows.find((r) => r.project?.id === project)?.project?.title ?? project ?? "";
+  // A filter that has no control in the row shows as a chip that removes it: the project of a link,
+  // and those set under Options.
+  const chip = (name: string, clear: () => void) => {
+    const box = el("span", { className: "chip chip-filter", hidden: true });
+    const words = el("span");
+    const remove = el("button", { type: "button" });
+    remove.dataset.act = `clear-${name}`;
+    remove.setAttribute("aria-label", `Remove the ${name} filter`);
+    remove.append(icon("x"));
+    remove.onclick = () => { clear(); search.focus(); };
+    box.append(words, " ", remove);
+    return { box, say: (text: string) => { box.hidden = !text; words.textContent = text; } };
   };
-  showProject([]);
+  let project = resolved.project;
+  const projectChip = chip("project", () => {
+    project = undefined;
+    countFor = "\n"; // no repository filter reads so: the next fetch counts the closed rooms again, without the project
+    refilter();
+  });
+  const needChip = chip("need", () => { need.value = ""; refilter(); });
+  const followingChip = chip("following", () => { following.input.checked = false; refilter(); });
+  const showChips = (rows: RoomRow[]) => {
+    projectChip.say(project ? `Project: ${rows.find((r) => r.project?.id === project)?.project?.title ?? project}` : "");
+    needChip.say(needsMe() ? need.selectedOptions[0].textContent! : "");
+    followingChip.say(following.input.checked ? "Following" : "");
+  };
   // The search box filters the loaded rows, as the need type does: no refetch, the closed view too.
   const search = document.createElement("input");
   search.type = "search";
@@ -249,90 +272,39 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   search.autocomplete = "off";
   search.spellcheck = false;
   search.value = initialQ;
-  // The filters on the left, then the search, the refresh control, More, and New task, the
-  // page's one primary act, at the row's end.
-  tools.append(mine.label, needsMe.label, needTypeFilter, following.label, closed.label, repo, projectChip, search, notice);
+  tools.append(views, mine.label, repo, search, projectChip.box, needChip.box, followingChip.box, notice);
+  showChips([]);
 
-  // The closed hint: rooms that ended are not gone, they are on the closed view.
-  const hint = document.createElement("p");
-  hint.className = "closed-hint";
-  const hintText = document.createElement("span");
-  const showClosed = document.createElement("button");
-  showClosed.type = "button";
-  showClosed.dataset.act = "show-closed";
-  showClosed.textContent = "Show closed";
-  showClosed.onclick = () => closed.input.click();
-  hint.append(hintText, " — ", showClosed);
   const ended = (n: number) => `${plural(n, "room")} ended in the last ${closedDays} days`;
-  const showHint = () => {
-    hint.hidden = closed.input.checked || closedN <= 0;
-    hintText.textContent = ended(closedN);
-  };
-  showHint();
-
-  // The table is rooms-table.ts's, rendered into main. A click on a sortable header sorts by it, a
-  // second reverses, and the order is remembered in this browser (the auto-refresh's store, for tests).
-  const store = refresh.store;
-  let sort = readSort(store);
-  const onSort = (next: RoomSort) => {
-    sort = next;
-    storeSort(sort, store);
-    fill(latestRows);
-  };
-  const table = renderRoomsTable(main, { rows: [], sort, now: new Date(), onSort, label: "Rooms" });
-  const tbody = table.tBodies[0];
-  const columns = table.tHead!.rows[0].cells.length;
-  const renderSkeletonRows = () => {
-    const tr = document.createElement("tr");
-    tr.className = "skeleton-row";
-    const td = document.createElement("td");
-    td.setAttribute("colspan", String(columns));
-    const wrap = document.createElement("div");
-    wrap.className = "skeleton";
-    wrap.setAttribute("role", "status");
-    wrap.setAttribute("aria-label", "Loading rooms");
-    for (let i = 0; i < 3; i++) {
-      const line = document.createElement("div");
-      line.className = "sk-msg";
-      wrap.append(line);
-    }
-    td.append(wrap);
-    tr.append(td);
-    tbody.replaceChildren(tr);
-  };
-  renderSkeletonRows();
+  const list = el("div", { className: "rooms" });
+  list.setAttribute("aria-keyshortcuts", "j k");
+  list.append(loadingSkeleton("Loading rooms"));
   // fill renders rows, unless they would read as the table already does: a refresh that
-  // changes nothing leaves the DOM, and so the focus, alone. A rebuild puts the focus back on
-  // the same room's link. The tab's title counts the rooms that need you, for a background tab.
+  // changes nothing leaves the DOM, and so the focus, alone. The tab's title counts the rooms that need you, for a background tab.
   let shown = "";
   let latestRows: RoomRow[] = [];
   const fill = (rows: RoomRow[]) => {
     latestRows = rows;
-    showProject(rows);
-    showHint();
+    offerTaskRooms(taskForm, rows);
+    showChips(rows);
+    closedView.words.textContent = closedN > 0 ? `Closed (${closedN})` : "Closed";
     const needing = rows.filter((r) => (r.needsYou ?? 0) > 0).length;
     document.title = tabTitle("Rooms", needing);
     const now = new Date();
-    const chosenType = !needTypeFilter.hidden ? needTypeFilter.value : "";
-    const visible = chosenType ? rows.filter((r) => rowNeedType(r) === chosenType) : rows;
+    const type = needsMe() && need.value !== "any" ? need.value : "";
+    const visible = type ? rows.filter((r) => rowNeedType(r) === type) : rows;
     const query = search.value.trim();
     const sorted = sortRooms(visible.filter((r) => matchesQuery(r, query)), sort);
-    const filtered = mine.input.checked || needsMe.input.checked || following.input.checked || !!chosenType || !!repo.value || !!project;
-    const key = JSON.stringify([filtered, closed.input.checked, following.input.checked, chosenType, closedN, query, sort, project,
-      sorted.map((r) => [rowCells(r, now), r.status, rowNeedType(r), r.project, r.author, r.following])]);
+    const filtered = (!isClosed() && mine.input.checked) || needsMe() || following.input.checked || !!repo.value || !!project;
+    // An empty list says why: a filter that leaves nothing, or no room at all.
+    const empty = visible.length > 0 && query ? `No rooms match "${query}"`
+      : isClosed() ? `No room closed in the last ${closedDays} days`
+      : filtered ? "No rooms match" : closedN > 0 ? `No open rooms: ${ended(closedN)}, under Closed` : "No rooms you can read yet";
+    const key = JSON.stringify([empty, isClosed(), sorted.map((r) =>
+      [rowCells(r, now), r.status, r.need, r.needsYou, r.prURL, r.project, r.author])]);
     if (key === shown) return;
     shown = key;
-    // The table marks the header, rebuilds the rows and puts the focus back on the same room's link.
-    renderRoomsTable(main, { rows: sorted, sort, now, onSort, label: "Rooms" });
-    if (sorted.length > 0) return;
-    // An empty table says why: a filter that leaves nothing, or no room at all.
-    const td = cell("td", visible.length > 0 && query ? `No rooms match "${query}"`
-      : closed.input.checked ? `No room closed in the last ${closedDays} days`
-      : filtered ? "No rooms match" : closedN > 0 ? `No open rooms: ${ended(closedN)}, on the closed view` : "No rooms you can read yet");
-    td.setAttribute("colspan", String(columns));
-    const tr = document.createElement("tr");
-    tr.append(td);
-    tbody.replaceChildren(tr);
+    renderRoomList(list, { rows: sorted, now, closed: isClosed(), empty });
   };
 
   let seq = 0; // a slow answer to an older filter never overwrites a newer one
@@ -341,8 +313,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const syncURL = () => {
     const on = (yes: boolean) => (yes ? "1" : "");
     // The open form is part of the address: a reload, Back or a sign-in comes back to it.
-    syncQuery({ closed: on(closed.input.checked), mine: on(!closed.input.checked && mine.input.checked),
-      needs_me: on(!closed.input.checked && needsMe.input.checked), following: on(following.input.checked),
+    syncQuery({ closed: on(isClosed()), mine: on(!isClosed() && mine.input.checked),
+      needs_me: on(needsMe()), need: needsMe() && need.value !== "any" ? need.value : "", following: on(following.input.checked),
       repo: repo.value, project, q: search.value.trim(), new: on(!taskForm.hidden), into });
   };
   // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
@@ -363,33 +335,24 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     const mark = ++seq;
     notice.textContent = "";
     const repoNow = repo.value;
-    const recount = !closed.input.checked && repoNow !== countFor;
-    const rows = await fetchRooms({ mine: mine.input.checked, needsMe: needsMe.input.checked, following: following.input.checked,
-      repo: repoNow || undefined, closed: closed.input.checked, closedCount: recount, project },
+    const recount = !isClosed() && repoNow !== countFor;
+    const rows = await fetchRooms({ mine: mine.input.checked, needsMe: needsMe(), following: following.input.checked,
+      repo: repoNow || undefined, closed: isClosed(), closedCount: recount, project },
       (m, retry) => { if (mark === seq) notice.replaceChildren(retry ? renderFetchError(m, () => void refetch()) : m); });
     if (rows && mark === seq) {
-      if (closed.input.checked) [closedN, countFor] = [rows.length, repoNow];
+      if (isClosed()) [closedN, countFor] = [rows.length, repoNow];
       else if (recount) [closedN, countFor] = [closedSeen ?? 0, repoNow];
       fill(rows);
     }
     return !!rows;
   };
-  const autoRefresh = mountAutoRefresh(tools, refetch, refresh);
-  tools.append(more, addTask);
-  // click, not change: a checkbox's change event needs a connected element; click fires either way.
-  mine.input.addEventListener("click", () => { syncURL(); void refetch(); });
-  needsMe.input.addEventListener("click", () => { setAside(); syncURL(); void refetch(); });
-  following.input.addEventListener("click", () => { syncURL(); void refetch(); });
-  needTypeFilter.addEventListener("change", () => fill(latestRows));
-  closed.input.addEventListener("click", () => { setAside(); syncURL(); void refetch(); });
-  repo.addEventListener("change", () => { syncURL(); void refetch(); });
-  projectClear.addEventListener("click", () => {
-    project = undefined;
-    countFor = "\n"; // no repository filter reads so: the next fetch counts the closed rooms again, without the project
-    showProject(latestRows);
-    syncURL();
-    void refetch();
-  });
+  const refilter = () => { setAside(); showChips(latestRows); syncURL(); void refetch(); };
+  const autoRefresh = mountAutoRefresh(more.panel, refetch, refresh);
+  more.panel.append(newRoom, el("p", { className: "hint", textContent: "Keys: j and k move through the rooms, Enter opens one, / searches." }));
+  tools.append(more.box);
+  // click, not change: a box's change event needs a connected element; click fires either way.
+  for (const i of [mine.input, following.input, openView.input, closedView.input]) i.addEventListener("click", refilter);
+  for (const s of [repo, need]) s.addEventListener("change", refilter);
   let typing: ReturnType<typeof setTimeout> | undefined;
   search.addEventListener("input", () => {
     clearTimeout(typing);
@@ -403,20 +366,21 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     syncURL();
     fill(latestRows);
   });
-  const slashHandler = (e: KeyboardEvent) => {
-    if (!search.isConnected) {
-      document.removeEventListener("keydown", slashHandler);
+  const onKey = (e: KeyboardEvent) => {
+    if (!list.isConnected) {
+      document.removeEventListener("keydown", onKey);
       return;
     }
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!["/", "j", "k"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
     e.preventDefault();
-    search.focus();
+    if (e.key === "/") search.focus();
+    else moveRoom(list, e.key === "j" ? 1 : -1);
   };
-  document.addEventListener("keydown", slashHandler);
+  document.addEventListener("keydown", onKey);
 
-  main.append(tools, taskForm, form, hint, table, cliSetup(get));
+  main.append(taskForm, form, tools, list, cliSetup(get));
 
   const first = await firstPromise;
   if (!first) {
@@ -435,76 +399,20 @@ export const roomId = /^[a-z2-7]{8}$/;
 // searchDebounce is how long the search box waits after a keystroke before it filters the rows.
 export const searchDebounce = 150;
 
-// inWindow is how far a box from left to right must slide to sit 8 px inside a window this wide; the
-// left edge wins when the box is wider than the window.
-export function inWindow(left: number, right: number, width: number, gap = 8): number {
-  const dx = Math.min(0, width - gap - right);
-  return left + dx < gap ? gap - left : dx;
-}
-
-// moreMenu is the filters row's secondary actions behind a "More" button, beside New task: for
-// now one, Investigate with an agent, which opens the live-session form (open). The menu closes
-// on a choice, Escape (focus back on the button) or a click elsewhere.
-export function moreMenu(open: () => void): HTMLElement {
-  const box = document.createElement("span");
-  box.className = "more-menu";
-  const btn = document.createElement("button");
-  btn.type = "button";
+// moreMenu is the filters row's Options button and the panel it opens, which holds items. Its name says
+// what is in it: a phone's bottom bar has the one "More".
+function moreMenu(items: HTMLElement[]): { box: HTMLElement; panel: HTMLElement; close(): void } {
+  const box = el("span", { className: "more-menu" });
+  const btn = el("button", { type: "button", textContent: "Options" });
+  btn.setAttribute("aria-label", "Options: sort, filters, refresh and New room");
   btn.dataset.act = "more";
-  btn.setAttribute("aria-haspopup", "menu");
-  btn.setAttribute("aria-expanded", "false");
-  btn.setAttribute("aria-label", "More actions");
-  const dots = document.createElement("span");
-  dots.setAttribute("aria-hidden", "true");
-  dots.textContent = "⋯";
-  btn.append(dots, " More");
-  const menu = document.createElement("div");
-  menu.className = "more-items";
-  menu.setAttribute("role", "menu");
-  menu.hidden = true;
-  const item = document.createElement("button");
-  item.type = "button";
-  item.setAttribute("role", "menuitem");
-  item.dataset.act = "new-room";
-  item.textContent = "Investigate with an agent";
-  item.title = "A room you drive live in the sandbox, tied to no issue";
-  item.setAttribute("aria-description", item.title);
-  menu.append(item);
-  const away = (e: Event) => { if (!box.contains(e.target as Node)) show(false); };
-  // The menu hangs from the button's right edge. The toolbar wraps, so the button may sit at either
-  // side of the window: the menu slides by what would leave it.
-  const place = () => {
-    menu.style.translate = "";
-    const r = menu.getBoundingClientRect();
-    const dx = inWindow(r.left, r.right, document.documentElement.clientWidth);
-    if (dx) menu.style.translate = `${dx}px 0`;
-  };
-  const show = (on: boolean) => {
-    menu.hidden = !on;
-    btn.setAttribute("aria-expanded", String(on));
-    if (on) {
-      place();
-      document.addEventListener("click", away);
-      addEventListener("resize", place);
-      item.focus();
-    } else {
-      document.removeEventListener("click", away);
-      removeEventListener("resize", place);
-    }
-  };
-  btn.onclick = () => show(menu.hidden);
-  item.onclick = () => {
-    show(false);
-    open();
-  };
-  box.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || menu.hidden) return;
-    e.preventDefault();
-    show(false);
-    btn.focus();
-  });
-  box.append(btn, menu);
-  return box;
+  const panel = el("div", { className: "more-items" });
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", "List options");
+  panel.append(...items);
+  const d = disclosure(btn, panel);
+  box.append(btn, panel);
+  return { box, panel, close: () => d.show(false) };
 }
 
 // installMaku downloads the maku release for this machine, checks it against the release's
@@ -660,12 +568,11 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   form.className = "new-room";
   const dataClass = document.createElement("select");
   dataClass.name = "dataClass";
-  dataClass.setAttribute("aria-label", "data class");
   dataClass.required = true;
   // No default, least of all public: the class outlives every choice made after it (R11).
   const choose = document.createElement("option");
   choose.value = "";
-  choose.textContent = "choose a data class";
+  choose.textContent = "Choose a data class";
   choose.disabled = choose.defaultSelected = true;
   dataClass.append(choose);
   for (const v of ["internal", "public"]) {
@@ -676,7 +583,6 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   const repository = document.createElement("input");
   repository.name = "repository";
   repository.placeholder = "owner/name";
-  repository.setAttribute("aria-label", "repository, owner/name");
   repository.spellcheck = false;
   repository.autocomplete = "off";
   // D7: who can read the repository on GitHub can read the room, so a room names one.
@@ -698,10 +604,10 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   // What this room is for, first: New task stays the way to ask the factory for work.
   const lead = document.createElement("p");
   lead.className = "new-room-lead";
-  lead.textContent = "Investigate with an agent: a room you drive live in the sandbox, tied to no issue. " +
+  lead.textContent = "New room: a room you drive live in the sandbox, tied to no issue. " +
     "Explore or investigate with cluster tools before filing a task.";
-  form.setAttribute("aria-label", "Investigate with an agent");
-  form.append(lead, dataClass, repository, submit, notice, hint);
+  form.setAttribute("aria-label", "New room");
+  form.append(lead, labelled("Data class", dataClass), labelled("Repository", repository), submit, notice, hint);
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (submit.disabled) return;

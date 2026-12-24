@@ -10,6 +10,7 @@
 //   ?needs        every needs/v1 kind as the route serves it (needs-fixtures.ts), each with its one action
 //   ?atdock       scrolls the live approval card to the bottom edge: its buttons clear the sticky dock
 //   ?briefs       the factory's task snapshot and a run's brief, as the live room posts them (folded)
+//   ?checks       the cloud checks: one waits for you, one runs, one failed; =quiet at rest, =down unreadable (check-fixtures.ts)
 //   ?running      the factory's running room: a status line, spend, model and effort, every fact the header shows
 //   ?quiet        the clock five minutes past the last event: the page stands still and says the run is quiet
 //   ?waiting      no run on, the PR waiting on a maintainer: what comes next leads the band, the last words after it
@@ -29,6 +30,7 @@
 import type { RoomEvent, Snapshot } from "../src/conn";
 import type { Summary } from "../src/summary";
 import { applyTheme, initTheme } from "../src/theme";
+import { checkAnswers, checkFindings, checkRequester } from "./check-fixtures";
 import { flowFixture, flowName } from "./flow-fixtures";
 import { NEED_FIXTURES } from "./needs-fixtures";
 import { LONG_NEED, longEvents, longFlow } from "./long-fixtures";
@@ -128,8 +130,10 @@ async function run() {
     const m = /\/(skills|lessons)$/.exec(String(url));
     return new Response(JSON.stringify(m ? setupReads[m[1]] : {}), { status: m ? 200 : 404, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
+  const checks = params.get("checks");
   const page = mountPreviewPage(document.getElementById("app")!, { snap, unsandboxed: params.has("many"), get: read,
-    summary: { ...summary, status: { ...status, phase, task: summary.room, profile, ...endedStatus }, flow: fx.flow,
+    ...(checks === null ? {} : { checks: checkAnswers(checks), nameOf: checkRequester }),
+    summary: { ...summary, ...(checks === null ? {} : { capabilities: checkFindings(checks) }), status: { ...status, phase, task: summary.room, profile, ...endedStatus }, flow: fx.flow,
       ...(waiting || ended ? { needsYou: [] } : {}),
       // A note queued for the next run, so the rail shows its chip (none once the task is over).
       ...(ended ? {} : { queued: { untrusted: true, items: [{ ref: 26, author: "human:291847362183", text: "Add the dashboard's screenshot to the PR." }] } }) },
@@ -150,7 +154,7 @@ async function run() {
         text: `You are the implementer for agent factory task gmmrmund in Smana/cloud-native-ref. Source: GitHub issue #2759.\nAs you work, call room_progress with one line at each milestone. ${fence}${task}` }));
   }
   for (const e of events) page.apply(e);
-  page.setStatus("live", `${events.length} events (offline fixture)`);
+  page.setStatus("connected", `${events.length} events (offline fixture)`);
   page.settle();
   if (params.has("atdock")) setTimeout(() => {
     const c = document.getElementById("approval-01M4A")!;

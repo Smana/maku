@@ -5,7 +5,7 @@ import type { Snapshot } from "../src/conn";
 import type { NeedsPage } from "../src/api";
 import type { Dashboard } from "../src/dashboards";
 import { mountRoom } from "../src/room";
-import { FakeSocket } from "./fakes";
+import { FakeSocket, popped } from "./fakes";
 
 const theme = { mode: "light" as const, cycle: () => "light" as const };
 
@@ -745,6 +745,25 @@ describe("the room page", () => {
     expect(p.app.dataset.loading).toBeUndefined();
   });
 
+  it("has a settled header when the page appears: no next step a card already holds", async () => {
+    const recovery = { kind: "recovery", id: "agent-error", what: "The agent stopped", issue: 7, room: "3kq7x2ma" };
+    const p = page((async (u: string) => {
+      if (String(u).includes("/needs")) { await new Promise((r) => setTimeout(r, 300)); return Response.json({ apiVersion: "needs/v1", items: [recovery] }); }
+      return String(u).endsWith("/summary") ? Response.json({ apiVersion: "summary/v1", room: "3kq7x2ma", url: "", needsYou: [], actions: [], notes: { untrusted: true, items: [] }, cursor: "seq:0",
+        status: { phase: "Escalated", state: "waiting_for_human", next: "a maintainer decides", run: null, budget: null, pr: null, issue: null, lastVerdict: null } }) : new Response("", { status: 404 });
+    }) as unknown as typeof fetch);
+    const band = () => p.app.querySelector(".strip-band")!.textContent;
+    let atReveal: string | null = null;
+    const seen = new MutationObserver(() => { if (p.app.dataset.loading === undefined) atReveal ??= band(); });
+    seen.observe(p.app, { attributes: true });
+    p.join(snapshot(), 0);
+    await vi.advanceTimersByTimeAsync(301);
+    expect(p.app.dataset.loading).toBeUndefined();
+    expect(atReveal).toContain("Needs you · 1");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(band()).toBe(atReveal);
+    seen.disconnect();
+  });
   it("waits two seconds at most for a slow summary, and never shows a page before its first frame", async () => {
     const p = page((() => new Promise(() => {})) as unknown as typeof fetch);
     await vi.advanceTimersByTimeAsync(5000);
@@ -791,6 +810,17 @@ describe("the room page", () => {
     expect(q.app.querySelector<HTMLElement>(".skeleton")!.hidden).toBe(true);
     expect(skeleton.hidden).toBe(true);
   });
+  // Follow is on while a run is: it would pull the page from the row a reload puts back (place.ts).
+  it("puts Follow off when a reload returns a live room's reader to a row", async () => {
+    sessionStorage.setItem("maku.place.3kq7x2ma", JSON.stringify({ seq: 2, into: 0 }));
+    const nav = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "reload" }] as unknown as PerformanceEntryList);
+    try {
+      const p = page();
+      p.join(live(), 40);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.app.querySelector(".follow-toggle")!.getAttribute("aria-pressed")).toBe("false");
+    } finally { nav.mockRestore(); sessionStorage.clear(); }
+  });
 
   // An ended room (ended.ts): the outcome and one row per run, the log folded, and every way into the
   // log opens it.
@@ -831,7 +861,7 @@ describe("the room page", () => {
       p.column.querySelector<HTMLButtonElement>(".run-row")!.click();
       expect(p.column.hasAttribute("data-run")).toBe(true);
       expect(p.column.querySelector(".run-view")).not.toBeNull();
-      p.column.querySelector<HTMLButtonElement>(".run-view-back")!.click();
+      await popped(() => p.column.querySelector<HTMLButtonElement>(".run-view-back")!.click());
       expect(p.column.hasAttribute("data-run")).toBe(false);
       expect(p.column.dataset.show).toBe("outcome");
     });
@@ -908,7 +938,7 @@ describe("the room page", () => {
     const p = page();
     expect(p.app.querySelector("footer .status")?.textContent).toBe("connecting…");
     p.join(snapshot(), 0, event(1, "message", { kind: "chat", text: "a", delivery: "none" }), event(2, "message", { kind: "chat", text: "b", delivery: "none" }));
-    expect(p.app.querySelector("footer .status")?.textContent).toBe("live");
+    expect(p.app.querySelector("footer .status")?.textContent).toBe("connected");
     expect(p.app.querySelector<HTMLElement>("footer .status")?.title).toBe("2 events");
     expect(p.app.querySelector("details.raw-events > summary")?.textContent).toBe("Raw events · seq 2 · gaps 0 · dups 0");
     expect(p.app.querySelector("header .header-actions nav.primary-nav")).not.toBeNull();
@@ -972,16 +1002,99 @@ describe("the room page", () => {
       p.app.remove();
     });
 
-    // A watcher sees the panel read-only (spec D3): the link lands on the card, focusing nothing.
-    it("focuses nothing, and does not throw, for a non-approver", () => {
+    // A watcher sees the panel read-only (spec D3): the link lands on the card itself, never on an act.
+    it("focuses the card, which holds no act, for a non-approver", async () => {
       location.hash = "#01M4A";
       const p = page();
       document.body.append(p.app);
       expect(() => p.join(snapshot({ role: "watcher" }), 0, requested(1, "01M4A"))).not.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
       expect(p.app.querySelector("#approval-01M4A button")).toBeNull();
-      expect(p.app.querySelector("#approval-01M4A")?.contains(document.activeElement)).toBe(false);
+      expect(document.activeElement).toBe(p.app.querySelector("#approval-01M4A"));
       p.app.remove();
     });
+  });
+
+  // The rooms list's links (rooms-list.ts roomAct), wherever the card comes from and however late.
+  describe("a rooms list link", () => {
+    let items: object[];
+    const get = (async (url: string) => new Response(JSON.stringify(url.startsWith("/api/needs") ? { apiVersion: "needs/v1", items } : {}),
+      { status: url.startsWith("/api/needs") ? 200 : 404 })) as unknown as typeof fetch;
+    const retry = { kind: "recovery", act: "retry", id: "x", what: "Retry it" };
+    let p: ReturnType<typeof page>;
+    const open = async () => {
+      location.hash = "#needs-title";
+      p = page(get);
+      document.body.append(p.app);
+      p.join(snapshot({ role: "owner" }), 0);
+      await vi.advanceTimersByTimeAsync(2500);
+    };
+    const panel = () => p.app.querySelector<HTMLElement>("section.needs")!;
+    beforeEach(() => { items = []; });
+    afterEach(() => { p.app.remove(); location.hash = ""; });
+
+    it("puts the reader on what needs them", async () => {
+      items = [retry];
+      await open();
+      expect(document.activeElement).toBe(panel());
+    });
+    it("waits for a card that arrives late, and lands once", async () => {
+      await open();
+      expect(panel().contains(document.activeElement)).toBe(false);
+      items = [retry];
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(document.activeElement).toBe(panel());
+      panel().blur();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(document.activeElement).toBe(document.body);
+    });
+    it.each(["wheel", "touchmove", "keydown", "pointerdown"])("leaves a reader who moved first (%s) where they are", async (type) => {
+      await open();
+      document.body.dispatchEvent(new Event(type, { bubbles: true }));
+      items = [retry];
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(panel().hidden).toBe(false);
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
+  it("opens on a phone at what waits for the reader, and otherwise follows the log's tail", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const pressed = async (needs: boolean) => {
+        const p = page((async () => new Response("{}", { status: 404 })) as unknown as typeof fetch);
+        document.body.append(p.app);
+        p.join(live({ role: "owner", approver: true }), 0, ...(needs ? [event(1, "approval_requested", { approvalId: "01M4A", callId: "c1", class: "forge.pr", action: {}, expiresAt: "2099-01-01T00:00:00Z" })] : []));
+        await vi.advanceTimersByTimeAsync(6000);
+        const on = p.app.querySelector(".follow-toggle")!.getAttribute("aria-pressed");
+        const strip = [...p.app.querySelector(".room-body")!.children].findIndex((e) => e.className === "rail-dots");
+        expect(strip).toBeGreaterThan([...p.app.querySelector(".room-body")!.children].findIndex((e) => e.classList.contains("needs")));
+        p.app.remove();
+        return on;
+      };
+      expect([await pressed(true), await pressed(false)]).toEqual(["false", "true"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("offers the next waiting room once an act here is accepted, and not when it is refused", async () => {
+    const get = (async (url: string) => new Response(JSON.stringify({ apiVersion: "needs/v1", items: url.includes("room=") ? [] : [{ kind: "merge", id: "n", what: "", room: "bbbbbbbb", issue: 949 }] }),
+      { status: url.startsWith("/api/needs") ? 200 : 404 })) as unknown as typeof fetch;
+    const p = page(get);
+    document.body.append(p.app);
+    p.join(snapshot({ role: "owner", approver: true }), 0, event(1, "approval_requested", { approvalId: "01M4A", callId: "c1", class: "forge.pr", action: {}, expiresAt: "2099-01-01T00:00:00Z" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const next = p.app.querySelector<HTMLElement>(".next-room")!;
+    const decide = async (answer: object) => {
+      p.app.querySelector<HTMLButtonElement>('#approval-01M4A [data-act="approve"]')!.click();
+      const act = p.last().sent.at(-1) as { clientSeq: number };
+      p.last().recv({ type: "ack", clientSeq: act.clientSeq, ...answer });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await decide({ rejected: "rate_limited" });
+    expect(next.hidden).toBe(true);
+    await decide({ seq: 2 });
+    expect(next.querySelector("a")?.getAttribute("href")).toBe("/r/bbbbbbbb#needs-title");
+    p.app.remove();
   });
 
   describe("the needs-you panel", () => {
@@ -1329,8 +1442,7 @@ describe("the room page", () => {
       it("with no run view open, a call link leaves the page's hash alone", async () => {
         const { p } = await open();
         try {
-          p.app.querySelector<HTMLElement>(".run-view-back")!.click();
-          await vi.advanceTimersByTimeAsync(0);
+          await popped(() => p.app.querySelector<HTMLElement>(".run-view-back")!.click());
           history.replaceState(null, "", "/#ap1");
           p.app.querySelector<HTMLElement>("a.approval-call")!.click();
           expect(location.hash).toBe("#ap1");
@@ -1548,7 +1660,7 @@ describe("the room page", () => {
     expect(p.app.querySelector(".chip-presence")).toBeNull();
   });
 
-  it("toggles Follow / Following in the room header via PUT and DELETE /api/subscriptions/room/{id}", async () => {
+  it("toggles Notify me / Notifying you in the room header via PUT and DELETE /api/subscriptions/room/{id}", async () => {
     const calls: { url: string; method: string; body?: string }[] = [];
     let failNext = false;
     const get = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1568,32 +1680,32 @@ describe("the room page", () => {
     p.join(snapshot(), 0);
     const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
     expect(btn).not.toBeNull();
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
 
     // Click Follow -> PUT {"mode":"follow"}.
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
     expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
 
     // Click Following -> DELETE.
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
     expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "DELETE", body: undefined });
 
     // Failure keeps previous state and surfaces the error in the act notice.
     failNext = true;
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
     expect(p.app.querySelector(".act-notice")?.textContent).toMatch(/503/);
 
     // A snapshot carrying following: true initializes the button to Following.
     const q = page(get);
     q.join({ ...snapshot(), following: true }, 0);
     const qBtn = q.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
-    expect([qBtn.textContent, qBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([qBtn.textContent, qBtn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
   });
 
   it("renders By @login in the room header when snapshot.author is set, and omits it when absent", () => {
@@ -1626,16 +1738,16 @@ describe("the room page", () => {
     const p = page(get);
     p.join({ ...snapshot(), following: true, followInherited: true }, 0);
     const btn = p.app.querySelector<HTMLButtonElement>('.page-header button[data-act="follow-room"]')!;
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
 
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
     expect(calls[0]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"mute"}' });
 
     btn.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
     expect(calls[1]).toEqual({ url: "/api/subscriptions/room/3kq7x2ma", method: "PUT", body: '{"mode":"follow"}' });
   });
 
@@ -1726,6 +1838,9 @@ describe("the room page", () => {
     teamBox.dispatchEvent(new Event("input", { bubbles: true }));
     p.app.querySelector<HTMLButtonElement>('button[data-act="team_comment"]')!.click();
     expect(p.last().sent.at(-1)).toMatchObject({ type: "act", action: { kind: "team_comment", text: "Looks good" } });
+    p.last().recv({ type: "ack", clientSeq: (p.last().sent.at(-1) as { clientSeq: number }).clientSeq, rejected: "conflict" });
+    expect(p.app.querySelector(".team-notice")!.textContent).toBe("The room changed at the same moment. Retry.");
+    expect(p.app.querySelector(".act-notice")!.textContent).toBe(""); // said once, where it was sent
   });
 
   it("opens the Team tab automatically when landing on #team", async () => {
@@ -1797,7 +1912,7 @@ describe("the room page", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
       if (url.startsWith("/api/needs")) {
-        needsReads++;
+        if (url.includes("room=")) needsReads++; // the count in the top bar reads every room's
         const items = mentionUnread ? [{
           kind: "mention", id: "seq:2", what: "@bob mentioned you in Team",
           url: "https://maku.example/r/3kq7x2ma#team",

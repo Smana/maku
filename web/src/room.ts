@@ -8,6 +8,7 @@ import { noRoom } from "./open-room";
 import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountEarlier } from "./earlier";
+import { mountRoomBack, onPhone } from "./bottombar";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
@@ -15,8 +16,10 @@ import { hasControls, mountControls, mountGuideComposer, mountStop, drives, reje
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
-import { namePeople } from "./person";
+import { mountLanding } from "./landing";
+import { namePeople, personName } from "./person";
 import { mountNeeds } from "./needs";
+import { answersNeed, mountNextRoom } from "./nextroom";
 import { renderEvidence } from "./evidence";
 import { pulse } from "./liveness";
 import { mergeMode, renderPolicy } from "./policy";
@@ -39,6 +42,7 @@ import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
 import { mountEnded } from "./ended";
+import { mountPlace } from "./place";
 import { mountStrip } from "./strip";
 import { mountFollowButton } from "./subscription";
 import { mountTeamPanel } from "./team-panel";
@@ -55,6 +59,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const header = document.createElement("header");
   header.className = "page-header";
   mountBrand(header);
+  const setCount = mountRoomBack(header, o.get);
   const strip = mountStrip(header);
   const headerActions = document.createElement("div");
   headerActions.className = "header-actions";
@@ -128,12 +133,18 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
+  const nextRoom = mountNextRoom(id, () => fetchNeeds(undefined, undefined, o.get), setCount);
   const capabilitiesRegion = document.createElement("section");
   const roomCapabilities = mountCapabilities(capabilitiesRegion, id, {
     get: o.get,
     onUpdated: () => {
       loadSummary();
       void needsPanelView.refresh(true);
+      void nextRoom.acted();
+    },
+    name: (sub) => {
+      const principal = `human:${sub}`;
+      return personName({ principal, login: state.login(principal) }, you?.principal);
     },
   });
   const state = new RoomState();
@@ -168,6 +179,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     {
       select: (run) => { void runView.select(run); },
       you: () => snap?.you.principal,
+      stripBefore: lead, // what waits for the reader comes first, then what the room holds
       team: {
         el: team.el,
         onOpen: () => {
@@ -178,7 +190,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         },
       },
     },
-    needsPanel, lead, coordinationRegion, capabilitiesRegion, transcriptHead, skeleton, main, forkPanel,
+    needsPanel, capabilitiesRegion, nextRoom.el, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel,
   );
   const { rail, body: roomBody } = pane;
   const viewToggle = mountTranscriptView(roomBody);
@@ -200,6 +212,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const settled = (late = false) => {
     if (app.dataset.loading === undefined || !snap || !summaryIn || !needsIn || (roomBody.dataset.show === "wait" && !late)) return;
     clearTimeout(patience);
+    // On a phone what waits for the reader is one screen, the log's tail another: the page opens on the first.
+    if (needsPanelView.count() > 0 && onPhone()) {
+      const followed = follow.on();
+      follow.hold();
+      if (followed) window.scrollTo(0, 0); // the page had gone to the tail; a reader who scrolled had let go of it
+    }
+    refreshStrip(); // the band drops the next step a card holds: now, not at the next second
     delete app.dataset.loading;
     showSkeleton();
     follow.changed();
@@ -208,7 +227,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   };
   const showRail = (sum: Summary) =>
     pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0,
-      sum.status.policy ? mergeMode(sum.status.policy) : undefined);
+      sum.status.policy ? mergeMode(sum.status.policy) : undefined, sum.status.pr);
   // The pinned block (the unsandboxed banner, then the header) and the dock place the sticky rail between
   // them. The header strip's left edge, past the lockup: on a wide screen the conversation and the composer
   // start there (app.css), one left edge from the title down. The lockup's width moves it when the display
@@ -259,6 +278,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     login: (p) => state.login(p),
     painted: () => { showSkeleton(); settled(); },
     opened: () => follow.hold(), // the reader opened it to read: it does not start at the bottom
+    chosen: () => place.ready(),
   });
   // Main is the transcript: folded, it holds nothing, and the skip link goes to the outcome instead.
   main.tabIndex = -1;
@@ -272,6 +292,17 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`.view-raw [data-seq="${seq}"]`);
     if (row) focusRow(row);
   };
+  // A reload, or Back from another page, returns to the row last read: the page's, not the browser's,
+  // which would scroll before the log is there.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  const inRun = () => location.hash.startsWith("#run=");
+  const place = mountPlace(id, {
+    root: () => main.querySelector(".run-view") ?? main,
+    log: () => roomBody.dataset.show !== "outcome" || inRun(),
+    atTail: () => follow.on() && !inRun(),
+    openLog: () => { if (!inRun()) ended.openLog(); follow.hold(); },
+    linked: () => location.hash.length > 1 && !inRun(),
+  });
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal, (p) => state.login(p)),
@@ -370,6 +401,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     } catch { return ""; }
   })();
   if (approveNotice) say(approveNotice);
+  if (approveNotice.startsWith("Approved")) void nextRoom.acted();
   // What an act said (a refusal, not connected, a lost act): an ack clears only that,
   // never a notice the controls set meanwhile, such as a lost token's. A send that went
   // out supersedes every notice.
@@ -404,7 +436,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let lastEventAt: number | undefined; // the newest event's time: the pulse's evidence of life
   const showStatus = () => {
     // Why, and when the page retries, is the banner's: the dock keeps one word.
-    status.textContent = connection.replace(/^(\w+) in .*$/, "$1…");
+    status.textContent = connection === "live" ? "connected" : connection.replace(/^(\w+) in .*$/, "$1…");
     status.title = connection === "live" ? `${events} events` : connection;
   };
   // The strip renders from the state frame alone until a summary arrives: a summary
@@ -437,8 +469,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); }
-    else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
+    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); place.dispose(); runView.dispose(); landing.dispose(); }
+    else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); roomCapabilities.tick(Date.now()); landing.try(); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
   // (R27). A failed fetch shows its text on the error line and leaves the stream alone.
@@ -514,16 +546,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     });
   };
   const scheduleSummary = () => { refreshTimer ??= setTimeout(loadSummary, 1000); };
-  // The broker's link is <room>#<approvalId> (maku status, the summary's needsYou url).
-  // The card appears once the replay delivers its request, so the landing is retried on
-  // each panel refresh until it lands. A viewer who may not decide has a read-only card:
-  // the landing shows it and focuses nothing.
-  let landed = false;
-  const land = () => {
-    if (landed || app.dataset.loading !== undefined) return;
-    let id = "";
-    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-    if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return; // the run view's, not an approval
+  // The rooms list and the broker link a card: #needs-title, #approval-<id> (or the bare id, maku
+  // status and the summary's needsYou url), #capability-<id>, #team. It lands once (landing.ts).
+  const landing = mountLanding((id) => {
+    if (app.dataset.loading !== undefined) return false;
+    if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return false; // the run view's
+    let landed = false;
     if (id === "team") {
       pane.openTeam();
       team.focusInput();
@@ -535,21 +563,25 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         btn.focus({ preventScroll: true });
         landed = true;
       }
+    } else if (id === "needs-title") {
+      // The panel, not one card: a card is rebuilt when the broker says what the viewer may press.
+      landed = needsPanelView.count() > 0;
+      if (landed) toNeeds().focus({ preventScroll: true });
     } else if (id.startsWith("capability-")) {
       landed = roomCapabilities.focus(id.slice("capability-".length));
-    } else if (id) landed = focusApproval(id.replace(/^approval-/, ""));
+    } else landed = focusApproval(id.replace(/^approval-/, ""));
     if (landed) follow.hold(); // the link put the reader on a card: new rows must not pull them away
-  };
+    return landed;
+  });
+  const land = () => landing.try();
   const capIdentityKey = () => `${snap?.you.principal ?? ""}|${snap?.you.role ?? ""}|${state.driver ?? ""}|${state.phase ?? ""}`;
   let lastCapIdentity = "";
   const refreshCapabilities = (force = false) => {
     const next = capIdentityKey();
     if (!force && next === lastCapIdentity) return;
     lastCapIdentity = next;
-    void roomCapabilities.refresh(next);
+    void roomCapabilities.refresh(next).then(() => landing.try());
   };
-  const onHash = () => { landed = false; land(); };
-  addEventListener("hashchange", onHash);
   const conn = new RoomConnection(id, {
     // A state frame comes on every (re)connect: an invite may have changed the role.
     onState: (s: Snapshot, throughSeq: number) => {
@@ -655,7 +687,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     },
     onAck: (f) => {
       const kind = pending.ack(f);
-      if (f.rejected) sayAct(rejection(f.rejected, kind)); else clearAct();
+      // A refused team comment is told beside its own Send (team-panel.ts), not in the dock.
+      if (!f.rejected) {
+        clearAct();
+        if (answersNeed(kind)) void nextRoom.acted();
+      }
+      else if (kind !== "team_comment") sayAct(rejection(f.rejected, kind));
       controls?.onAck(f);
       composer?.onAck(f);
       team.onAck(f);
@@ -693,7 +730,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       }
       conn.stop();
       stopped = true;
-      removeEventListener("hashchange", onHash);
+      landing.dispose();
       clearTimeout(refreshTimer);
       clearTimeout(patience);
       clearInterval(ticker);
@@ -710,6 +747,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       shortcuts.dispose();
       roomCapabilities.dispose();
       ended.dispose();
+      place.dispose();
+      runView.dispose();
       noRoom(app, theme, o.get);
     }).catch(() => {}),
     onCounters: (c) => {

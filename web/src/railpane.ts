@@ -5,7 +5,7 @@
 
 import { chip, isLive, personaLabel, tone } from "./flow";
 import { icon } from "./icons";
-import { mountRail, type MergeMode, type Rail, type RailHandlers } from "./rail";
+import { mountRail, type MergeMode, type PR, type Rail, type RailHandlers } from "./rail";
 import type { Flow } from "./summary";
 
 // stripItem says one step of the path as a glyph and a word: the glyph is text, so the strip reads
@@ -35,13 +35,14 @@ export interface RailTeam {
 }
 
 export interface RailPaneHandlers extends RailHandlers {
+  stripBefore?: HTMLElement; // the region the narrow layout's strip stands before; absent, the first
   team?: RailTeam;
 }
 
 export interface RailPane {
   body: HTMLElement; // div.room-body: dots, the regions, backdrop, then the rail
   rail: Rail;
-  show(flow: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number, merge?: MergeMode): void;
+  show(flow: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number, merge?: MergeMode, pr?: PR): void;
   // sync re-reads whether the rail has anything to show after the page changed its extras (the
   // run setup): the rail, and below 1100 px its drawer, then appear with no flow too.
   sync(): void;
@@ -304,6 +305,7 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
   const body = document.createElement("div");
   body.className = "room-body";
   body.append(dots, ...regions, backdrop, rail.el);
+  h.stripBefore?.before(dots);
   // The rail is on while it has a path, a run setup, or a Team tab to show.
   const sync = () => {
     rail.sync();
@@ -362,8 +364,8 @@ export function mountRailPane(h: RailPaneHandlers, ...regions: HTMLElement[]): R
     activeTab() {
       return tab;
     },
-    show(f, phase, now, cursor, queued, merge) {
-      rail.set(f, phase, now, cursor, queued, merge);
+    show(f, phase, now, cursor, queued, merge, pr) {
+      rail.set(f, phase, now, cursor, queued, merge, pr);
       items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];
       sync();
     },

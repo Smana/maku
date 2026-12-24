@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -104,6 +105,7 @@ func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.Room
 	r := roomRow{ID: room.Name, URL: s.PublicURL + "/r/" + room.Name, Phase: "Closed", Owner: room.Spec.Owner,
 		DataClass: room.Spec.DataClass, LastSeq: row.LastSeq, Repository: room.Spec.Repository, ClosedAt: st.ClosedAt, You: you}
 	r.LastEventAt = st.LastEventAt
+	reason := ""
 	// The task facts the room page folds, so the row names the issue the page does.
 	if raw, err := s.Log.LastTaskState(ctx, room.Name, roomctrl.ForkSeq(room)); err == nil && raw != nil {
 		var f envelope.TaskFacts
@@ -113,10 +115,45 @@ func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.Room
 				r.Issue, r.Title, r.Author = f.Issue.Number, f.Issue.Title, issueFactAuthor(f.Issue)
 			}
 			if f.PR != nil {
-				r.PR = f.PR.Number
+				r.PR, r.PRURL = f.PR.Number, prURLOf(r.Repository, f.PR.Number)
 			}
+			reason = summary.ReasonCode(&f)
 		}
 	}
 	r.State = summary.Coarse(r.Task, r.Phase, false)
+	by := ""
+	if r.State == summary.StateStopped { // only a stop names its closer: no read for the others
+		by = s.closerLogin(ctx, room.Name, row.LastSeq)
+	}
+	if st := summary.ClosedLine(summary.StatusIn{State: r.State, Phase: cmp.Or(r.Task, r.Phase), ReasonCode: reason, PR: r.PR}, by); st.Kind != "" {
+		r.Status = &rowStatus{Kind: st.Kind, Icon: st.Icon, Text: st.Words}
+	}
 	return r
 }
+
+// closerLogin is the GitHub login of the person who closed room, read from the event that sealed it
+// (its last), "" when the factory did, or when this broker holds no login for them. The room's page
+// shows the same closer to the same readers.
+func (s *Server) closerLogin(ctx context.Context, room string, last int64) string {
+	evs, err := s.Log.Range(ctx, room, last-1, 1)
+	if err != nil || len(evs) == 0 || s.Identity == nil {
+		return ""
+	}
+	var p struct {
+		Kind, Reason string
+	}
+	if evs[0].Origin != envelope.OriginBroker || json.Unmarshal(evs[0].Payload, &p) != nil || p.Kind != "room_phase" {
+		return ""
+	}
+	sub, ok := strings.CutPrefix(p.Reason, closedByPrefix+"human:")
+	if !ok {
+		return ""
+	}
+	if login, ok := s.Identity.CachedLogin(sub); ok && envelope.ValidLogin(login) {
+		return login
+	}
+	return ""
+}
+
+// closedByPrefix starts the reason a person's close is sealed with; their principal follows it.
+const closedByPrefix = "closed by "

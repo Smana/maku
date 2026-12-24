@@ -81,7 +81,12 @@ function facts(i: SetupIn): HTMLElement[] {
   const r = st && runParts(st);
   if (r) {
     const v: (string | Node)[] = [el("code", { className: "run-id", textContent: r.id })];
-    for (const x of [r.model, r.effort]) if (x) v.push(" · ", el("span", { className: "run-model", textContent: x }));
+    // The models that served the run, the route its claim asked for on hover; the route alone until one is known.
+    const served = i.summary?.runs?.find((x) => x.id === r.id)?.provenance?.servedModels ?? [];
+    const model = served.length ? served.join(", ") : r.model;
+    const named = model && el("span", { className: "run-model", textContent: model });
+    if (named && r.model && !served.includes(r.model)) named.title = `asked for ${r.model}`;
+    for (const x of [named, r.effort && el("span", { className: "run-model", textContent: r.effort })]) if (x) v.push(" · ", x);
     out.push(row(r.last ? "Last run" : "Run", "setup-run", ...v));
   }
   if (i.snap?.dataClass) {
@@ -151,7 +156,7 @@ export function mountRunSetup(): RunSetup {
         setup.open = !i.running;
       }
       const st = i.summary?.status;
-      const k = JSON.stringify([i.roomId, !!st, st?.run, st?.runModel, st?.lastRunModel, st?.issue, st?.pr, st?.profile?.name,
+      const k = JSON.stringify([i.roomId, !!st, st?.run, st?.runModel, st?.lastRunModel, i.summary?.runs, st?.issue, st?.pr, st?.profile?.name,
         st?.source, st?.routine, st?.repository, st?.task, i.summary?.runs?.at(-1)?.id, i.snap?.dataClass, i.snap?.you.principal,
         i.snap?.runs?.at(-1)?.id, i.snap?.createdAt, i.snap?.closedAt, i.driver, i.dashboards]);
       if (k === key) return;

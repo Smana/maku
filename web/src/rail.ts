@@ -11,7 +11,11 @@ import { chip, fillDetail, isLive, modelsOf, partRunChip, parts, personaLabel, r
 import { glyph, glyphFor } from "./glyphs";
 import { personName } from "./person";
 import { absoluteTime, plural, timeEl, usd } from "./format";
+import { isHttps, outLink } from "./links";
 import type { Flow, FlowNode } from "./summary";
+
+// The task's pull request: the edge that names it links it.
+export type PR = { number: number; url: string } | null;
 
 // The merge step's chip: policy.ts mergeMode's mode (the colour key) and label (the words).
 export interface MergeMode { mode: string; label: string }
@@ -29,7 +33,7 @@ export interface Rail {
   // cursor is the seq the summary folded through: live counts only past it. queued is how many
   // notes wait for the next run (the summary's queued). merge is the merge mode the merge step
   // carries (policy.ts mergeMode), absent without a policy.
-  set(f: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number, merge?: MergeMode): void;
+  set(f: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number, merge?: MergeMode, pr?: PR): void;
   tick(now: number): void;
   live(e: RoomEvent): void;
   mark(run: string | undefined): void;
@@ -86,7 +90,7 @@ function animate(e: Element, cls: string): void {
   e.addEventListener("animationend", (ev) => { if (ev.target === e) e.classList.remove(cls); });
 }
 
-function edge(from: string, to: string, label: string | undefined, ghost: boolean): HTMLLIElement {
+function edge(from: string, to: string, label: string | undefined, ghost: boolean, pr?: PR): HTMLLIElement {
   const li = el("li", { className: "rail-edge" });
   li.dataset.from = from;
   li.dataset.to = to;
@@ -98,7 +102,11 @@ function edge(from: string, to: string, label: string | undefined, ghost: boolea
   p.setAttribute("class", "rail-stroke");
   svg.append(p);
   li.append(svg);
-  if (label) li.append(el("span", { className: "rail-edge-label", textContent: label }));
+  if (label) {
+    const l = el("span", { className: "rail-edge-label", textContent: label });
+    if (pr && label === `PR #${pr.number}` && isHttps(pr.url)) l.replaceChildren(outLink(label, pr.url));
+    li.append(l);
+  }
   return li;
 }
 
@@ -128,6 +136,7 @@ export function mountRail(h: RailHandlers): Rail {
   let flow: Flow | undefined;
   let phaseNow = "";
   let mergeNow: MergeMode | undefined;
+  let prNow: PR | undefined;
   let clock = 0;
   let known: Set<string> | undefined;
   let current: string | undefined;
@@ -291,11 +300,9 @@ export function mountRail(h: RailHandlers): Rail {
     if (m.served.length || m.asked) {
       const models = el("span", { className: "rail-models" });
       models.append(...m.served.map((x) => el("span", { className: "rail-model", textContent: x })));
-      if (m.asked) {
-        const asked = el("span", { className: "rail-asked", textContent: m.asked });
-        asked.title = `asked for ${m.asked}`;
-        models.append(asked);
-      }
+      // The route is on hover beside the model that served it, and in words while none is known.
+      if (m.asked && m.served.length) models.title = `asked for ${m.asked}`;
+      else if (m.asked) models.append(el("span", { className: "rail-asked", textContent: `asked for ${m.asked}` }));
       b.append(models);
     }
     // On touch there is no hover: the first tap opens the card, a tap on its open card selects.
@@ -453,7 +460,7 @@ export function mountRail(h: RailHandlers): Rail {
     for (const r of out) {
       const first = "node" in r ? r.node : r.nodes[0];
       const last = "node" in r ? r.node : r.nodes[r.nodes.length - 1];
-      if (prev) items.push(edge(prev, first.run, first.edge, false));
+      if (prev) items.push(edge(prev, first.run, first.edge, false, prNow));
       items.push("node" in r ? nodeItem(r.node) : roundItem(r));
       prev = last.run;
     }
@@ -533,11 +540,12 @@ export function mountRail(h: RailHandlers): Rail {
     if (focused) buttons.get(focused)?.focus();
   }
 
-  function show(f: Flow | undefined, phase: string, now: number, cursor?: number, q = 0, merge?: MergeMode): void {
+  function show(f: Flow | undefined, phase: string, now: number, cursor?: number, q = 0, merge?: MergeMode, pr?: PR): void {
     flow = f;
     queued = q;
     phaseNow = phase;
     mergeNow = merge;
+    prNow = pr;
     clock = now;
     if (cursor === undefined) extra = [];
     else {
@@ -560,8 +568,8 @@ export function mountRail(h: RailHandlers): Rail {
     extras,
     visible,
     sync() { root.hidden = !visible(); },
-    set(f, phase, now, cursor, q, merge) {
-      show(f, phase, now, cursor, q, merge);
+    set(f, phase, now, cursor, q, merge, pr) {
+      show(f, phase, now, cursor, q, merge, pr);
     },
     tick(now) {
       clock = now;

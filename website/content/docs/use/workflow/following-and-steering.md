@@ -25,7 +25,7 @@ You do not have to watch. Each place you started from tells you when a task need
 ## The room list {#the-room-list}
 
 Every task has a room, and the room list shows them all, the ones that need you first. Filter by
-**Mine** or **Needs me**, pick a repository, or search by issue, title or room id
+**Mine**, or **Needs me** under **Options**, pick a repository, or search by issue, title or room id
 ([Web UI › Rooms]({{< relref "/docs/use/interfaces/web-ui.md#the-room-list" >}})).
 
 {{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list: filters and search above one row per task with its repository, status, pull request and last activity." >}}

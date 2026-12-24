@@ -316,7 +316,7 @@ describe("rail", () => {
     expect(c.hidden).toBe(true);
   });
 
-  it("a node names its served models, the alias asked for second, and never truncates to +N", () => {
+  it("a node names its served models, the route asked for on hover, and never truncates to +N", () => {
     const { rail } = mount();
     const done = { endedAt: "2026-11-03T10:06:00Z", outcome: "succeeded", microUSD: 230_000 };
     rail.set({ nodes: [
@@ -326,18 +326,34 @@ describe("rail", () => {
     ] }, "Implementing", now);
     const models = (run: string) => {
       const m = nodeOf(rail, run).querySelector<HTMLElement>(".rail-models")!;
-      return { served: [...m.querySelectorAll(".rail-model")].map((x) => x.textContent), asked: m.querySelector(".rail-asked")?.textContent };
+      return { served: [...m.querySelectorAll(".rail-model")].map((x) => x.textContent), asked: m.title || undefined };
     };
     expect(nodeOf(rail, "a").querySelector(".rail-detail")!.textContent).toBe("6 min · $0.23");
     const t = nodeOf(rail, "a").querySelector<HTMLTimeElement>(".rail-detail time")!;
     expect(t.dateTime).toBe("2026-11-03T10:00:00.000Z");
     expect(t.title).toBe(absoluteTime("2026-11-03T10:00:00Z"));
-    expect(models("a")).toEqual({ served: ["glm-5.3"], asked: "agent-default" });
+    expect(models("a")).toEqual({ served: ["glm-5.3"], asked: "asked for agent-default" });
     expect(models("b")).toEqual({ served: ["glm-5.3"], asked: undefined });
-    expect(models("c")).toEqual({ served: ["glm-5.3", "claude-haiku-4.5"], asked: "agent-default" });
+    expect(models("c")).toEqual({ served: ["glm-5.3", "claude-haiku-4.5"], asked: "asked for agent-default" });
     expect(rail.el.querySelector(".rail-path")!.textContent).not.toMatch(/\+\d/);
   });
 
+  it("says a route is what was asked for, until the model that served it is known", () => {
+    const { rail } = mount();
+    rail.set({ nodes: [node({ run: "a", model: "agent-default" })] }, "Implementing", now);
+    expect(nodeOf(rail, "a").querySelector(".rail-models")!.textContent).toBe("asked for agent-default");
+  });
+  it("links the edge that names the task's pull request, and no other label", () => {
+    const { rail } = mount();
+    const nodes = [node({ run: "a" }), node({ run: "b", edge: "PR #41" }), node({ run: "c", edge: "PR #9" })];
+    const link = () => rail.el.querySelectorAll<HTMLAnchorElement>(".rail-edge a");
+    rail.set({ nodes }, "Reviewing", now, undefined, 0, undefined, { number: 41, url: "https://github.com/o/r/pull/41" });
+    expect([...link()].map((a) => [a.textContent, a.href])).toEqual([["PR #41 ↗", "https://github.com/o/r/pull/41"]]);
+    rail.set({ nodes }, "Reviewing", now, undefined, 0, undefined, { number: 41, url: "javascript:alert(1)" });
+    expect(link()).toHaveLength(0);
+    rail.set({ nodes }, "Reviewing", now);
+    expect(link()).toHaveLength(0);
+  });
   it("a node with no model draws no model line", () => {
     const { rail } = mount();
     rail.set({ nodes: [node()] }, "Implementing", now);

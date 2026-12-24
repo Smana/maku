@@ -51,6 +51,12 @@ describe("rowsAfter", () => {
 });
 
 describe("Follow", () => {
+  it("says what it does, not that it follows the room", () => {
+    const f = mountFollow(document.createElement("div"), { scroller: { y: () => 0, gap: () => 0, toBottom: () => {}, listen: () => () => {} } });
+    expect(f.button.querySelector("span")!.textContent).toBe("Stick to latest");
+    f.dispose();
+  });
+
   it("is a toggle button with its key, on while a run is on and off when none is", () => {
     const p = page();
     expect(p.f.button.tagName).toBe("BUTTON");

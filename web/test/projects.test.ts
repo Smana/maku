@@ -398,7 +398,7 @@ describe("mountProject", () => {
     expect(trs[2].querySelector(".chip-author")).toBeNull();
   });
 
-  it("toggles Follow / Following in the project header via PUT and DELETE /api/subscriptions/project/{id}", async () => {
+  it("toggles Notify me / Notifying you in the project header via PUT and DELETE /api/subscriptions/project/{id}", async () => {
     const calls: { url: string; method: string; body?: string }[] = [];
     let failNext = false;
     const get = ((input: RequestInfo | URL, init?: RequestInit) => {
@@ -420,30 +420,30 @@ describe("mountProject", () => {
     await mountProject(app, "k3f7a2qz", get);
     const btn = app.querySelector<HTMLButtonElement>('button[data-act="follow-project"]')!;
     expect(btn).not.toBeNull();
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
 
     // Follow -> PUT {"mode":"follow"}.
     btn.click();
     await vi.waitFor(() => expect(btn.getAttribute("aria-pressed")).toBe("true"));
-    expect(btn.textContent).toBe("Following");
+    expect(btn.textContent).toBe("Notifying you");
     expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/project/k3f7a2qz", method: "PUT", body: '{"mode":"follow"}' });
 
     // Unfollow -> DELETE.
     btn.click();
     await vi.waitFor(() => expect(btn.getAttribute("aria-pressed")).toBe("false"));
-    expect(btn.textContent).toBe("Follow");
+    expect(btn.textContent).toBe("Notify me");
     expect(calls.at(-1)).toEqual({ url: "/api/subscriptions/project/k3f7a2qz", method: "DELETE", body: undefined });
 
     // Failure preserves state and reports via notice.
     failNext = true;
     btn.click();
     await vi.waitFor(() => expect(app.querySelector(".list-tools .notice")?.textContent).toMatch(/503/));
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Follow", "false"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notify me", "false"]);
 
     // Initial following: true renders Following on first paint.
     const followedApp = await page(view({ following: true }));
     const followedBtn = followedApp.querySelector<HTMLButtonElement>('button[data-act="follow-project"]')!;
-    expect([followedBtn.textContent, followedBtn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([followedBtn.textContent, followedBtn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
   });
 
   it("does not let a stale background refresh overwrite a user Follow toggle", async () => {
@@ -480,6 +480,6 @@ describe("mountProject", () => {
     // The stale refresh resolves with following=false: must NOT overwrite the user's Following state.
     resolveSlowRefresh(json(view({ title: "Refreshed title", following: false })));
     await vi.waitFor(() => expect(app.querySelector("h1")?.textContent).toBe("Refreshed title"));
-    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Following", "true"]);
+    expect([btn.textContent, btn.getAttribute("aria-pressed")]).toEqual(["Notifying you", "true"]);
   });
 });

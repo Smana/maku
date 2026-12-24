@@ -197,6 +197,9 @@ binding IDs.
 
 ## Using checks in a room
 
+- The panel has one row per check: its latest result, when it came, and its button. Earlier results
+  fold into the row. The panel stays one closed line until a request waits for you, a check is
+  running, or a latest result is abnormal.
 - **Pre-authorized checks** appear in the room's **Cloud checks** panel only for eligible callers and
   run in one click. Unauthorized participants see no controls and no target names.
 - **Reviewed checks** wait in `pending` until a second reviewer approves from the room or from

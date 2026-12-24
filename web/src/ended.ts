@@ -34,6 +34,7 @@ export function mountEnded(body: HTMLElement, transcript: HTMLElement, o: {
   opened: () => void; // the reader, or a link, opened the log
   login?: (principal: string) => string | undefined;
   painted?: () => void; // data-show may have changed
+  chosen?: () => void; // the view is chosen: the column shows what it will show
 }): Ended {
   const root = el("div", { className: "ended" });
   const outcome = el("section");
@@ -65,6 +66,7 @@ export function mountEnded(body: HTMLElement, transcript: HTMLElement, o: {
     clearTimeout(timer);
     ended = !isRunning && !!sum && isEnded(sum);
     if (!ended) log = true;
+    queueMicrotask(() => o.chosen?.()); // once painted
   };
   const refresh = () => { choose(); paint(); };
   const timer = setTimeout(() => { choose(true); paint(); }, WAIT_MS);

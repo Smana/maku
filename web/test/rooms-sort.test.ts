@@ -2,9 +2,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_SORT, listRooms, matchesQuery, moreMenu, nextSort, readSort, searchDebounce, SORT_STORAGE_KEY, sortRooms,
-  storeSort, type RoomRow,
-} from "../src/view";
+  DEFAULT_SORT, matchesQuery, readSort, SORT_STORAGE_KEY, sortRooms, SORTS, storeSort, type RoomRow,
+} from "../src/rooms-table";
+import { listRooms, searchDebounce } from "../src/view";
 
 const base = { owner: "", driver: "", dataClass: "internal", lastSeq: 1, phase: "Active" };
 const at = (h: number) => `2026-11-26T${String(h).padStart(2, "0")}:00:00Z`;
@@ -47,20 +47,18 @@ describe("sortRooms", () => {
     const touched = same.map((r) => (r.id === "dddddddd" ? { ...r, lastEventAt: at(12) } : r));
     expect(ids(sortRooms(touched, { key: "repo", dir: "asc" }))).toEqual(one);
   });
-  it("reverses on a second click and starts each column in its natural order", () => {
-    expect(nextSort(DEFAULT_SORT, "last")).toEqual({ key: "last", dir: "asc" });
-    expect(nextSort(DEFAULT_SORT, "repo")).toEqual({ key: "repo", dir: "asc" });
-    expect(nextSort(DEFAULT_SORT, "status")).toEqual({ key: "status", dir: "asc" });
-    expect(nextSort(DEFAULT_SORT, "pr")).toEqual({ key: "pr", dir: "desc" });
-    expect(nextSort({ key: "pr", dir: "desc" }, "pr")).toEqual({ key: "pr", dir: "asc" });
-  });
 });
 
 describe("the stored sort", () => {
   afterEach(() => localStorage.clear());
   it("round-trips, and falls back to the default on junk or a storage that throws", () => {
+    for (const { sort } of SORTS) {
+      storeSort(sort, localStorage);
+      expect(readSort(localStorage)).toEqual(sort);
+    }
+    // An order an older page kept and this one no longer offers.
     storeSort({ key: "repo", dir: "desc" }, localStorage);
-    expect(readSort(localStorage)).toEqual({ key: "repo", dir: "desc" });
+    expect(readSort(localStorage)).toEqual(DEFAULT_SORT);
     localStorage.setItem(SORT_STORAGE_KEY, "{not json");
     expect(readSort(localStorage)).toEqual(DEFAULT_SORT);
     localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify({ key: "room", dir: "asc" }));
@@ -79,7 +77,7 @@ describe("matchesQuery", () => {
   });
 });
 
-describe("the room list's headers, search and More menu", () => {
+describe("the room list's sort, search and New room", () => {
   const manualClock = { now: () => 0, set: () => 0, clear: () => {} };
   const mount = async (answers: RoomRow[][], filters = {}) => {
     let n = 0;
@@ -89,29 +87,24 @@ describe("the room list's headers, search and More menu", () => {
     await listRooms(root, get as unknown as typeof fetch, filters, undefined, { clock: manualClock, store: localStorage });
     return root;
   };
-  const shown = (root: HTMLElement) => [...root.querySelectorAll("tbody td.room-id")].map((td) => td.textContent);
-  const head = (root: HTMLElement, key: string) => root.querySelector(`button.sort[data-sort="${key}"]`) as HTMLButtonElement;
-  afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.useRealTimers(); });
+  const shown = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".task-link")].map((a) => a.title.replace("Room ", ""));
+  afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.useRealTimers(); history.replaceState(null, "", "/"); });
 
-  it("puts a button in each sortable header and marks the active one with aria-sort and an arrow", async () => {
-    const root = await mount([rows]);
-    expect([...root.querySelectorAll("th button.sort")].map((b) => (b as HTMLElement).dataset.sort)).toEqual(["task", "repo", "status", "pr", "last"]);
-    expect(root.querySelectorAll("th[aria-sort]")).toHaveLength(1);
-    expect(head(root, "last").closest("th")?.getAttribute("aria-sort")).toBe("descending");
-    expect(head(root, "last").textContent).toBe("Last activity↓");
-    head(root, "repo").click();
-    expect(head(root, "repo").closest("th")?.getAttribute("aria-sort")).toBe("ascending");
-    expect(head(root, "repo").textContent).toBe("Repository↑");
-    expect(head(root, "last").closest("th")?.hasAttribute("aria-sort")).toBe(false);
+  it("sorts inside each group by the order chosen under Options, and keeps it in this browser", async () => {
+    const root = await mount([rows.map((r) => ({ ...r, needsYou: 0, status: st("running") }))]);
+    const sort = root.querySelector<HTMLSelectElement>('.more-items select[name="sort"]')!;
+    expect(sort.selectedOptions[0].textContent).toBe("Latest activity");
+    expect(shown(root)).toEqual(["bbbbbbbb", "dddddddd", "aaaaaaaa", "cccccccc"]);
+    sort.value = [...sort.options].find((o) => o.textContent === "Repository, A to Z")!.value;
+    sort.dispatchEvent(new Event("change"));
     expect(shown(root)).toEqual(["bbbbbbbb", "dddddddd", "cccccccc", "aaaaaaaa"]);
-    head(root, "repo").click();
-    expect(shown(root)).toEqual(["aaaaaaaa", "cccccccc", "bbbbbbbb", "dddddddd"]);
-    expect(JSON.parse(localStorage.getItem(SORT_STORAGE_KEY)!)).toEqual({ key: "repo", dir: "desc" });
+    expect(JSON.parse(localStorage.getItem(SORT_STORAGE_KEY)!)).toEqual({ key: "repo", dir: "asc" });
   });
-  it("opens on the order this browser chose last", async () => {
+  it("opens on the order this browser chose last, the groups before it", async () => {
     storeSort({ key: "status", dir: "asc" }, localStorage);
     const root = await mount([rows]);
-    expect(shown(root)).toEqual(["dddddddd", "cccccccc", "aaaaaaaa", "bbbbbbbb"]);
+    // Needs you, then Running, then Finished: failed before done.
+    expect(shown(root)).toEqual(["cccccccc", "aaaaaaaa", "dddddddd", "bbbbbbbb"]);
   });
   it("filters the loaded rows after a pause in typing, says what matched nothing, and clears on Escape", async () => {
     vi.useFakeTimers();
@@ -126,7 +119,7 @@ describe("the room list's headers, search and More menu", () => {
     search.value = "nothing here";
     search.dispatchEvent(new Event("input"));
     vi.advanceTimersByTime(searchDebounce);
-    expect(root.querySelector("tbody td")?.textContent).toBe('No rooms match "nothing here"');
+    expect(root.querySelector(".rooms-empty")?.textContent).toBe('No rooms match "nothing here"');
     search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(search.value).toBe("");
     expect(shown(root)).toHaveLength(4);
@@ -140,38 +133,42 @@ describe("the room list's headers, search and More menu", () => {
     vi.advanceTimersByTime(searchDebounce);
     expect(shown(root)).toEqual(["bbbbbbbb", "dddddddd"]);
   });
-  it("opens Investigate with an agent from More, and explains it in the form", async () => {
+  it("opens New room from Options, and explains it in the form", async () => {
     const root = await mount([rows]);
     const more = root.querySelector('button[data-act="more"]') as HTMLButtonElement;
-    const menu = root.querySelector("[role=menu]") as HTMLElement;
+    const panel = root.querySelector(".more-items") as HTMLElement;
     const form = root.querySelector("form.new-room") as HTMLFormElement;
-    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect([more.textContent, more.getAttribute("aria-label")]).toEqual(["Options", "Options: sort, filters, refresh and New room"]);
     more.click();
-    expect(menu.hidden).toBe(false);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement?.textContent).toBe("Investigate with an agent");
-    (menu.querySelector("[role=menuitem]") as HTMLButtonElement).click();
-    expect(menu.hidden).toBe(true);
-    expect(form.hidden).toBe(false);
+    expect([panel.hidden, more.getAttribute("aria-expanded")]).toEqual([false, "true"]);
+    panel.querySelector<HTMLButtonElement>('[data-act="new-room"]')!.click();
+    expect([panel.hidden, form.hidden]).toEqual([true, false]);
+    expect(form.contains(document.activeElement)).toBe(true);
     expect(form.querySelector(".new-room-lead")?.textContent).toMatch(/drive live in the sandbox, tied to no issue.*cluster tools before filing a task/);
   });
 });
 
-describe("moreMenu", () => {
-  afterEach(() => document.body.replaceChildren());
-  it("closes on Escape with the focus back on its button, and on a click elsewhere", () => {
-    const open = vi.fn();
-    const m = moreMenu(open);
-    document.body.append(m);
-    const btn = m.querySelector("button[data-act=more]") as HTMLButtonElement;
-    const menu = m.querySelector("[role=menu]") as HTMLElement;
-    btn.click();
-    m.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(menu.hidden).toBe(true);
-    expect(document.activeElement).toBe(btn);
-    btn.click();
-    document.body.click();
-    expect(menu.hidden).toBe(true);
-    expect(open).not.toHaveBeenCalled();
+describe("the list's keys", () => {
+  afterEach(() => { document.body.replaceChildren(); history.replaceState(null, "", "/"); });
+  it("j and k move from room to room across the groups, and type as letters in a field", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    await listRooms(root, (async () => new Response(JSON.stringify(rows))) as unknown as typeof fetch, {}, undefined, { clock: { now: () => 0, set: () => 0, clear: () => {} } });
+    const press = (key: string, on: EventTarget = document.activeElement ?? document.body) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      on.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const at = () => (document.activeElement as HTMLElement).title;
+    press("j"); expect(at()).toBe("Room cccccccc");
+    press("j"); expect(at()).toBe("Room aaaaaaaa"); // the next group
+    root.querySelector<HTMLElement>(".room-act")!.focus();
+    press("j"); expect(at()).toBe("Room aaaaaaaa"); // from any control of a row
+    press("k"); press("k"); expect(at()).toBe("Room cccccccc");
+    expect(press("Enter")).toBe(false); // the link's own: it opens the room
+    const search = root.querySelector<HTMLInputElement>('input[name="q"]')!;
+    search.focus();
+    expect(press("j")).toBe(false);
+    expect(document.activeElement).toBe(search);
   });
 });

@@ -244,14 +244,14 @@ drops the session line: Stop stays on screen in the band's pinned row (Now band)
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
 opens it as a drawer, Run setup and Links with it. The header is pinned from 960 px up, the
 title keeping at least 200 px beside the navigation. Under 960 px the navigation takes a row of its
-own and the header scrolls away; under 600 px of height (200 % zoom on a laptop) the dock is not
+own and the header scrolls away; on a phone the bottom bar is what stays; under 600 px of height (200 % zoom on a laptop) the dock is not
 pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
 that scrolls away, and the root's `scroll-padding-block` reads both, so nothing the keyboard or a
 link reaches lands under them. A page that is still
-loading holds the places it knows (the navigation, the repository select, the closed-rooms line, the
+loading holds the places it knows (the navigation, the repository select, the
 header of a room), and a room appears once, when its first state, summary and needs are in: layout
 shift stays under 0.1. No table column is ever
-unreachable: Rooms stacks each room into a short block under 960 px, Routines under 900 px, Projects under
+unreachable: a room is the same two lines at every width, Routines stacks each row into a short block under 900 px, Projects under
 600 px, and a long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
@@ -376,6 +376,7 @@ not act gets no button to press: one line above the table says who may.
 - **Focus:** the ring below.
 - **A draft is never lost:** the New task form keeps its text, repository, project and plan in
   `sessionStorage`, and the address says it is open (`?new=1`). Starting the task drops the draft.
+  A plan takes the focus when it arrives; once the request changes, it says it is out of date and Start waits.
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
   `role="status"` beside that button, never only at the top of the page.
@@ -404,8 +405,15 @@ not act gets no button to press: one line above the table says who may.
   only skills are)); the
   active section takes a `--primary` border and subtle tint with `aria-current="page"`. Beside the
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
-  always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
-  beneath `maku | Title`.
+  always visible) pointing to `/system`. At 640 px and below, the
+  header is a 56 px bar with the mark, the title and the page's one act, and the links move to the bottom
+  bar. A page without that bar keeps `.header-actions` on row 2.
+- **Bottom bar** (`bottombar.ts`, 640 px and below): Rooms with how many things need you, Routines,
+  Policies and More (Projects, Learning, System, the theme), pinned at the foot, 56 px plus the safe area.
+  A section the install does not enable is not shown. The count is read once per page; without an answer
+  there is none. `ShellOptions.bottomBar: false` turns it off. `#app` ends above it.
+- **A room on a phone** has no bottom bar: the composer keeps the foot. Its top bar holds the mark and
+  `‹ Rooms` with the same count (`.room-back`); the other links are one press away, on the list.
 - **Filled-in form:** a form opened from a decision (Approval memory) shows what the decision said in
   read-only fields on the page's surface. Only what could not be read can be typed, and a notice says so.
 - **Policy row:** a policy on its repository's page is one row (`.class-card-head`, the summary of a fold):
@@ -425,6 +433,18 @@ not act gets no button to press: one line above the table says who may.
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.
 
+### Rooms list
+Four headed groups (`rooms-list.ts`), in one order: Needs you, Running, Waiting, Finished. An unknown
+status waits: nothing is called finished on a guess. A row is two lines at every width: the title, then
+the status, the repository, the pull request and the age at the small size. A room that needs you ends
+with an outlined link that names the act; the list links to the card and never acts. The page's one
+primary act (`ShellOptions.action`) stands in the title row at every width.
+
+### Options
+An **Options** button opens a panel (`disclosure.ts`) for what is set once or rarely; its accessible name
+lists what is inside. "More" is the bottom bar's word alone. It is no ARIA menu: it
+holds fields and links alike. A filter set there shows in the row as a chip that removes it.
+
 ### Folds
 Every `<details>` opens from one marker (`summary::before`, `app.css`): a chevron drawn as two
 1.5 px strokes in the placeholder ink, pointing at its line while closed and turned down by a
@@ -435,7 +455,7 @@ details and the raw log all read alike. A flex summary spaces it with its gap.
 
 ### Focus ring
 A 2 px solid `--ring` outline with a 2 px offset, so the page colour shows as the gap. A ring
-inside a clipping container (the section nav's phone row, the YAML editor's textarea) insets at
+inside a clipping container (the section nav's phone row, the bottom bar, the YAML editor's textarea) insets at
 -2 px; each one is named with its reason in `web/test/surfaces.test.ts`. Never a box-shadow ring.
 
 ### Status line
@@ -469,6 +489,9 @@ change during a run or decide an intervention:
 - **No status line**: the room phase says itself in the status row, muted, with no icon.
 - **No run on** (`data-run="off"`): Next leads under the status, and the Now line follows as a quiet
   line, "Last: <the last activity> · 12 d ago", small and regular, wrapping as text.
+- **Pull request**: `PR #41` links it among the facts, unless the status line is that link already;
+  the rail's edge that names it links it too. A model is the one that served the run, the route it was
+  asked for on hover; the route alone reads "asked for …".
 - **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
   whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
   80 %, `--band-destructive-text` at 100 %) followed by where it stands in words: "stops when spent" under
@@ -477,6 +500,10 @@ change during a run or decide an intervention:
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
+- **On a phone** the facts fold under **Details** (`.band-details`), which still names a budget close to
+  its limit or over it. Needs you and Stop stay out of the fold. While something waits for the reader the
+  Now line steps aside, the cards come before the Runs & Team strip, and the page opens at its top, not at
+  the log's tail: status, card, then content.
 At 640 px and below the title and the Now line clamp at two lines. Next and its why are never cut:
 they say what the reader has to do.
 - **Stop when the header scrolls away** (`pin.ts`): under 960 px of width or 600 px of height, while a
@@ -524,6 +551,9 @@ The rail shows whenever any of these has something to say, even with no path dra
 - The page never folds a log someone reads: a run that ends puts the Outcome above it. A new run hides
   the Outcome and shows the log.
 - A run's row opens the run view. A second transcript is never built.
+- A run opened over the room adds one history entry, so Back returns to the room, where the reader
+  stood. A reload, or Back from another page, returns to the row last read (`place.ts`, kept in the
+  tab). A link that names a place in the room wins over it.
 
 ### Transcript
 At its top a segmented control (`transcript-view.ts`, legend "Transcript view") picks how it
@@ -549,7 +579,7 @@ field (a radio or a button is not one), the new view announced politely.
 - A log the page opened past its first event says so at its top, "418 earlier events not shown", with
   **Load them**: they load above, in a block of their own, and Follow goes off.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
-- **Follow** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
+- **Stick to latest** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
   drawn check while on. On by default while a run is on, set again when a run starts or ends; on,
   each new row keeps the window at the bottom (at once, never a smooth scroll, coalesced to one per
   frame). Scrolling up more than 48 px from the bottom turns it off by itself; scrolling back to the
@@ -557,7 +587,7 @@ field (a radio or a button is not one), the new view announced politely.
   reader on its card. While off, the rows that arrive are counted on a chip, "N new below" (Signal
   Blue pill, a down chevron), held above the dock at the foot of the transcript's column by a
   zero-height sticky box so it moves no row; it jumps down (smooth, at once under reduced motion)
-  and turns Follow back on. The history the page loaded, up to the first state frame's mark, is
+  and turns it back on. The history the page loaded, up to the first state frame's mark, is
   never new below; a reconnect resends nothing the reader had, and what it missed while away is.
 - **For assistive tech** the transcript is a `role="log"` named by its h2 "Transcript" (visually
   hidden), its own announcing off: left polite, every tool row would be read. A polite region
@@ -565,11 +595,28 @@ field (a radio or a button is not one), the new view announced politely.
   160 characters, at most one every 2 s, the latest one winning; never a tool row, plumbing, the
   replayed history or the viewer's own message, and never the status (the band's twin says it).
 
+- An agent's headings start at `h3`, their order kept, so they never join the page's own outline.
+- On touch each message has one "⋯" button that opens its acts ("fork here", "Remember this"); with a
+  mouse they show on hover and focus. A touch screen shows no keyboard hints.
+
+### Cloud checks
+
+- One row per check (what it reads, its target and environment), never one card per result: the latest
+  result in words and its hour, its button, and the earlier results behind "1 earlier result".
+- The panel stands under the decision cards, on the log's edges. It is one closed line ("Cloud checks ·
+  2 checks, nothing abnormal · last 17:14") and opens by itself only when a request waits for the
+  viewer, a check is running, or a latest result is abnormal: every status but normal, passed, no
+  changes and no data. Rows stand in that order.
+- Only a request that waits for the viewer has a primary button. "Check again" and "Request a check"
+  are secondary, and "Stop this check" ends one.
+- Progress and refusals are said in the row that was pressed. Identifiers and digests stay in Details.
+- A list that cannot be read says so with Retry; a refused one shows nothing at all.
+
 ### Keyboard
 The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
 typed), none while focus is in a text field, a select or an editable element, none inside an open
 dialog. Each control a key works names it in `aria-keyshortcuts`:
-- `n` jumps to now, the Now band's row (`.now-link`), or opens an ended room's folded log; `f` toggles Follow; `e` toggles Narrative and
+- `n` jumps to now, the Now band's row (`.now-link`), or opens an ended room's folded log; `f` toggles Stick to latest; `e` toggles Narrative and
   Activity (`transcript-view.ts`).
 - `[` and `]` move the focus to the previous and next run on the rail's path (`railpane.ts step`),
   never into the run's view; from outside the path the first press lands on the run the transcript

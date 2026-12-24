@@ -290,6 +290,29 @@ describe("ChatView noise rules (U7)", () => {
     (buttons[0] as HTMLButtonElement).click();
     expect(forks).toEqual([1]);
   });
+  // On touch the row's acts fold behind one button (app.css shows it there only).
+  it("opens a message's acts from its menu button, and closes them on a choice, Escape or a press elsewhere", () => {
+    const forks: number[] = [];
+    const { el, view } = mount((seq) => forks.push(seq));
+    document.body.replaceChildren(el);
+    view.apply(ev(7, "message", { kind: "chat", text: "hi", delivery: "none" }));
+    const more = el.querySelector<HTMLButtonElement>(".row-tools > .row-more")!;
+    const bar = more.parentElement!;
+    const open = () => [bar.hasAttribute("data-open"), more.getAttribute("aria-expanded")];
+    expect(more.getAttribute("aria-label")).toBe("More for message 7");
+    expect(open()).toEqual([false, "false"]);
+    more.click();
+    expect(open()).toEqual([true, "true"]);
+    more.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(open()).toEqual([false, "false"]);
+    more.click();
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(open()).toEqual([false, "false"]);
+    more.click();
+    el.querySelector<HTMLButtonElement>(".fork-here")!.click();
+    expect(forks).toEqual([7]);
+    expect(open()).toEqual([false, "false"]);
+  });
   it("names the actor as role · id after its role's glyph, and 'you' for the viewer", () => {
     const { el, view } = mount(undefined, "human:291847362183");
     view.apply(ev(1, "message", { kind: "chat", text: "hi", delivery: "none" }, { kind: "agent", id: "agent:ikely2yk", role: "implementer" }));

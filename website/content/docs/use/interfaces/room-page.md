@@ -31,6 +31,9 @@ The band is tinted in the colour of the task's state, and holds what decides whe
 | **Next** | What waits, who acts, and `Why: …`, for items outside Needs-you cards |
 | **Facts** | Budget meter (dollars and tokens), merge mode (`shadow — a maintainer merges`), `Needs you · N`, `View only`, and **Stop** |
 
+On a phone the budget, the merge mode and the pull request fold under **Details**, and a room that
+needs you opens on its card.
+
 The band pulses only while a run is live and recent. **Stop** takes two presses (tick **Discard PR,
 branch and issue** to also close the PR, delete `agent/`, and close the issue as not planned; owner
 or repository maintainer only).
@@ -45,6 +48,8 @@ One card per thing waiting for you, deadlines first. Most cards act in place:
 | **Question**, **plan**, **recovery** | Answer, approve the plan, retry or **Run again deeper**, where the broker allows room acts |
 | **Mention** | Open the **Team** tab where a teammate `@mentioned` you (opening the tab marks mentions read) |
 | **Merge** or **review** | Follow the link to GitHub: merges and reviews happen there ([Merging]({{< relref "/docs/use/workflow/merging.md" >}})) |
+
+After you act, **Next waiting room** takes you to the next room that needs you, while there is one.
 
 ## A room whose run has ended {#ended}
 
@@ -64,7 +69,7 @@ The transcript is the log of record. A control at its top picks how it reads, an
 | **Narrative** (default) | The agents' prose, human messages, handoffs, verdicts and failures. Each step folds to one line (`Ran 3 commands · 1 rejected · 15 s`); a failed step opens itself. Boilerplate and plumbing stay out |
 | **Activity** | Every step open, every row shown, each message with its author and time |
 
-**Follow** keeps the view on the newest row while a run is on. Scroll up and it turns off; new rows
+**Stick to latest** keeps the view on the newest row while a run is on. Scroll up and it turns off; new rows
 are then counted on a `N new below` chip that jumps back down. Briefs stay folded to their first
 line. Screenshots from a
 [browser-enabled repository]({{< relref "/docs/use/repositories/browser-verification.md" >}})
@@ -103,7 +108,7 @@ Single keys, never while you type in a field. Press `?` for the list.
 | Key | Does |
 |---|---|
 | `n` | Jump to now: the latest activity |
-| `f` | Follow the transcript's tail, or stop following |
+| `f` | Stick to the latest row, or stop |
 | `e` | Switch the transcript between Narrative and Activity |
 | `[` / `]` | Previous / next run on the path |
 | `/` | Write a message |

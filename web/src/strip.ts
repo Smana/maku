@@ -10,7 +10,7 @@
 // summary arrives, so a summary that cannot be fetched leaves a working strip. Every string here may
 // be agent- or human-written: all of it enters the DOM as text.
 
-import { outLink } from "./links";
+import { isHttps, outLink } from "./links";
 import { tabTitle } from "./shell";
 import type { Snapshot, Viewer } from "./conn";
 import { el } from "./controls";
@@ -250,6 +250,11 @@ function budgetChip(st: Summary["status"]): HTMLElement | undefined {
   return b;
 }
 
+// prChip links the pull request: the status line links it only while it waits for a review there.
+function prChip(st: Summary["status"]): HTMLElement | undefined {
+  return st.pr && isHttps(st.pr.url) ? chip("chip-pr", outLink(`PR #${st.pr.number}`, st.pr.url)) : undefined;
+}
+
 // mergeChip is the band's merge mode: the class and its mode in the mode's colour, and who merges.
 function mergeChip(st: Summary["status"]): HTMLElement | undefined {
   if (!st.policy) return undefined;
@@ -366,12 +371,21 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   bandMain.append(statusRow, phaseNote, quiet, nowRow);
   const facts = el("div", { className: "band-facts" });
   const factsInfo = el("div", { className: "band-info" });
+  // On a phone the facts fold, so what waits for the reader starts higher; a budget near or past its
+  // limit still says so on the line. Wider, the fold is open and has no line (app.css).
+  const factsFold = el("details", { className: "band-details", open: true });
+  const factsLine = el("summary", { textContent: "Details" });
+  factsFold.append(factsLine, factsInfo);
+  const phone = typeof matchMedia === "function" ? matchMedia("(max-width: 640px)") : undefined;
+  const fold = () => { factsFold.open = !phone?.matches; };
+  fold();
+  phone?.addEventListener?.("change", fold);
   const acts = el("div", { className: "band-acts" });
   const stopSlot = el("div", { className: "band-stop" });
   acts.append(stopSlot);
   const pinSlot = el("div", { className: "band-pin" }); // keeps the row's place while a phone pins it (pin.ts)
   pinSlot.append(acts);
-  facts.append(factsInfo, pinSlot);
+  facts.append(factsFold, pinSlot);
   // What comes next (the waiting or closed line) lives in the band: one home per fact.
   const tail = el("div", { className: "strip-tail" });
   band.append(bandMain, tail, facts);
@@ -419,15 +433,19 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       const tabWords = status.words || phase;
       document.title = tabTitle(tabWords ? `${text} · ${tabWords}` : text, i.needs);
       const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
-        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.summary?.status.issue?.labelledBy,
+        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, status.kind, rest.summary?.status.pr, rest.summary?.status.issue?.labelledBy,
         rest.summary?.status.issue?.author, rest.snap?.you, rest.snap?.author, rest.presence]);
       if (headKey !== shown.head) {
         const infoChips = [
           stripAuthorChip(i),
-          ...(st ? [budgetChip(st), mergeChip(st)] : []),
+          ...(st ? [budgetChip(st), status.kind === "waiting-pr" ? undefined : prChip(st), mergeChip(st)] : []),
           presenceChip(i),
         ].filter((x): x is HTMLElement => !!x);
         factsInfo.replaceChildren(...infoChips);
+        factsFold.hidden = infoChips.length === 0;
+        const budget = st && budgetMeter(st);
+        const line = budget?.level ? `Details · budget ${budget.stands}` : "Details";
+        if (factsLine.textContent !== line) factsLine.textContent = line;
         acts.querySelectorAll(":scope > :is(.chip-you, .chip-you-role)").forEach((x) => x.remove());
         const you = viewOnly(i);
         if (you) {
@@ -441,6 +459,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         if (pill.textContent !== p) pill.textContent = p;
         if (pill.parentElement !== acts) acts.prepend(pill);
       } else pill.remove();
+      band.toggleAttribute("data-needs", needs > 0);
       // The pulse (liveness.ts): the band moves only while the room is alive, and a quiet run says so.
       const on = beat?.on ? "on" : "off";
       if (band.dataset.pulse !== on) band.dataset.pulse = on;
@@ -547,7 +566,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
     onNeedsClick(f: () => void): void { onNeeds = f; },
     onApprovalsClick(f: () => void): void { onApprovals = f; },
     onNowClick(f: (seq: number) => void): void { onNow = f; },
-    // dispose is the page's call when the strip leaves: nothing listens past it today.
-    dispose(): void {},
+    // dispose is the page's call when the strip leaves.
+    dispose(): void { phone?.removeEventListener?.("change", fold); },
   };
 }

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderEvent } from "../src/render";
+import { markdown, renderEvent } from "../src/render";
 
 const ev = (type: string, payload: unknown, actorId = "agent:7f3cq2xz") => ({
   v: 1, id: "x", seq: 3, roomId: "3kq7x2ma", actor: { kind: "agent", id: actorId, role: "reviewer" },
@@ -120,10 +120,24 @@ describe("renderEvent (T10)", () => {
     expect(p.querySelector(".change")?.textContent).toBe("human:b · role_changed · collaborator");
     for (const row of [h, d, p]) expect(row.querySelector("pre.raw")).toBeNull();
   });
+  // The page's own outline is h1 and h2: what an agent wrote never joins it.
+  it.each([
+    ["# A\n\n## B\n\n### C", ["H3 A", "H4 B", "H5 C"]],
+    ["### A\n\n#### B", ["H3 A", "H4 B"]],
+    ["## A\n\n###### B", ["H3 A", "H6 B"]],
+    ["Title\n=====\n\n### C\n\n##### D", ["H3 Title", "H5 C", "H6 D"]],
+  ])("starts an agent's headings at h3, their order kept: %#", (src, want) => {
+    const got = (root: HTMLElement) => [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].map((h) => `${h.tagName} ${h.textContent}`);
+    expect(got(markdown(src, 3))).toEqual(want);
+    expect(got(chat(src))).toEqual(want);
+  });
+  it("leaves a document's own headings alone", () => {
+    expect(markdown("# A").querySelector("h1")).not.toBeNull();
+  });
   it("keeps markdown's structure", () => {
     const el = chat("# T\n\n- a\n- `b`\n\n```\n<i>c</i>\n```\n\n> q");
     inert(el);
-    expect(el.querySelector("h1")?.textContent).toBe("T");
+    expect(el.querySelector("h3")?.textContent).toBe("T");
     expect(el.querySelectorAll("li")).toHaveLength(2);
     expect(el.querySelector("li code")?.textContent).toBe("b");
     expect(el.querySelector("pre code")?.textContent).toBe("<i>c</i>\n");

@@ -19,7 +19,7 @@ export function typing(t: EventTarget | null): boolean {
 // The keys, in the order the help lists them, with what each does.
 export const KEYS: readonly (readonly [key: string, words: string])[] = [
   ["n", "Jump to now: the latest activity"],
-  ["f", "Follow the transcript's tail, or stop following"],
+  ["f", "Stick to the latest, or stop"],
   ["e", "Switch the transcript between Narrative and Activity"],
   ["[", "Previous run in the path"],
   ["]", "Next run in the path"],

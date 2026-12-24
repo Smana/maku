@@ -21,9 +21,9 @@ const rows: RoomRow[] = [
 ];
 // ?closed's rows: rooms the factory closed (their Room objects deleted), as GET /api/rooms?closed=1 serves them.
 const closed: RoomRow[] = [
-  { ...base, id: "w3hq7c2a", phase: "Closed", lastSeq: 58, issue: 160, title: "investigate: the gate stalls after a forced push", task: "Done", lastEventAt: ago(60 * 20) },
-  { ...base, id: "b6tz4nmk", phase: "Closed", lastSeq: 41, issue: 158, title: "investigate: a run lost its lease mid-turn", task: "Done", lastEventAt: ago(60 * 22) },
-  { ...base, id: "r5kd2xpe", phase: "Closed", lastSeq: 77, issue: 157, title: "fix: the needs card repeats an expired approval", task: "Merged", pr: 159, lastEventAt: ago(60 * 24 * 6) },
+  { ...base, id: "w3hq7c2a", phase: "Closed", lastSeq: 58, issue: 160, title: "investigate: the gate stalls after a forced push", task: "Done", lastEventAt: ago(60 * 20), status: { kind: "done", icon: "✓", text: "Done — nothing to change" } },
+  { ...base, id: "b6tz4nmk", phase: "Closed", lastSeq: 41, issue: 158, title: "investigate: a run lost its lease mid-turn", task: "Done", lastEventAt: ago(60 * 22), status: { kind: "stopped", icon: "✗", text: "Stopped by @smana, budget spent" } },
+  { ...base, id: "r5kd2xpe", phase: "Closed", lastSeq: 77, issue: 157, title: "fix: the needs card repeats an expired approval", task: "Merged", pr: 159, prURL: `https://github.com/${repo}/pull/159`, lastEventAt: ago(60 * 24 * 6), status: { kind: "done", icon: "✓", text: "Done — merged" } },
 ];
 
 const params = new URLSearchParams(location.search);

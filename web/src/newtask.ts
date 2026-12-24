@@ -294,12 +294,23 @@ export async function prefillTaskProject(form: HTMLElement, id: string, get: typ
   return true;
 }
 
+// roomLines are the started tasks whose room each form still waits for.
+const roomLines = new WeakMap<HTMLElement, (rows: StartedRoom[]) => void>();
+interface StartedRoom { id: string; repository?: string; issue?: number }
+
+// offerTaskRooms gives form the rooms the list just read: a task started there links its room as soon
+// as the factory has made it. It costs no request of its own.
+export function offerTaskRooms(form: HTMLElement, rows: StartedRoom[]): void {
+  roomLines.get(form)?.(rows);
+}
+
 // newTaskForm builds the New task planner and confirmation form over POST /api/handoffs,
 // POST /api/handoffs/{id}/check and POST /api/handoffs/{id}/start.
 // draftKey is where the form's draft waits: sessionStorage, so a reload, Back, a sign-in or a trip to
 // link a GitHub account gives it back, and closing the tab drops it.
 export const draftKey = "maku.newTask.draft";
-interface TaskDraft { text: string; repository?: string; project?: TaskProject; plan?: string }
+// asked is the request the plan was made of: the text may have changed since.
+interface TaskDraft { text: string; repository?: string; project?: TaskProject; plan?: string; asked?: string }
 
 function readDraft(store: Storage | undefined): TaskDraft | undefined {
   try {
@@ -315,7 +326,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
 
   const form = el("form", { className: "new-task-form" });
   const text = named(
-    el("textarea", { name: "text", rows: 3, maxLength: 16384, placeholder: "What should change?", required: true }),
+    el("textarea", { name: "text", rows: 3, maxLength: 16384, placeholder: "Example: the README's install link answers 404. Point it at the releases page.", required: true }),
     "What should change?",
   );
   const repository = named(el("select", { name: "repository" }), "repository");
@@ -334,7 +345,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
 
   const controlsRow = el("div", { className: "new-task-row" });
   controlsRow.append(labelled("Repository", repository), planBtn);
-  form.append(labelled("What should change?", text, "field new-task-text"), controlsRow);
+  form.append(labelled("What should change?", text, "field new-task-text"), controlsRow,
+    el("p", { className: "hint", textContent: "You review the issue before anything runs." }));
 
   const notice = el("p", { className: "notice" });
   notice.setAttribute("role", "status");
@@ -354,15 +366,35 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
 
   // showNotice says msg beside the control it is about: the form, or the button pressed in the plan.
   // keep writes the draft as it stands; forget drops it once its task has started.
+  const request = () => JSON.stringify([text.value.trim(), repository.value]);
+  let asked = ""; // the request the plan on screen, or on its way, was made of
   let plan = ""; // the handoff the plan on screen is of: a reload reads it again, at no cost
   const forget = () => { try { store?.removeItem(draftKey); } catch { /* storage refused */ } };
   const keep = () => {
     if (!text.value && !repository.value && !project) return forget();
-    const d: TaskDraft = { text: text.value, repository: repository.value || undefined, project: project ?? undefined, plan: plan || undefined };
+    const d: TaskDraft = { text: text.value, repository: repository.value || undefined, project: project ?? undefined, plan: plan || undefined, asked: plan ? asked : undefined };
     try { store?.setItem(draftKey, JSON.stringify(d)); } catch { /* storage refused: the page still works */ }
   };
-  text.addEventListener("input", keep);
-  repository.addEventListener("change", keep);
+  // A plan of another request than the one written now says so, and cannot start.
+  const stale = el("p", { className: "new-task-stale", id: "new-task-stale", hidden: true,
+    textContent: "The request changed after this plan. Press Plan again to start it." });
+  stale.setAttribute("role", "status");
+  const checkStale = () => {
+    const changed = !!currentChecked && request() !== asked;
+    stale.hidden = !changed;
+    const start = preview.querySelector<HTMLButtonElement>('[data-act="start-task"]');
+    if (!start || start.getAttribute("aria-busy")) return;
+    start.disabled = changed;
+    if (changed) start.setAttribute("aria-describedby", stale.id);
+    else start.removeAttribute("aria-describedby");
+  };
+  for (const [field, event] of [[text, "input"], [repository, "change"]] as const) field.addEventListener(event, () => { keep(); checkStale(); });
+  // What a press brought takes the focus, unless the reader went back to writing or on to something else.
+  const focusOn = (e: HTMLElement) => {
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== planBtn && !preview.contains(at)) return;
+    e.focus();
+  };
 
   const showNotice = (msg: string, near: HTMLElement = form) => {
     (root.contains(near) ? near : form).after(notice); // an answer replaces the plan it was pressed in
@@ -396,7 +428,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     if (!unread) return;
     currentId = unread;
     unread = "";
-    void checkHandoff(currentId);
+    void checkHandoff(currentId, {}, false);
   } });
 
   const renderNotLinked = () => {
@@ -432,6 +464,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       kids.push(renderDraft(h.repository, h.title, h.body));
     }
     preview.replaceChildren(...kids);
+    focusOn(answerInput);
   };
 
   const renderDraft = (repo?: string, title?: string, body?: string, meta?: string): HTMLElement => {
@@ -443,12 +476,13 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     return draft;
   };
 
-  const renderChecked = (checked: HandoffCheckResponse) => {
+  const renderChecked = (checked: HandoffCheckResponse, arrived: boolean) => {
     currentChecked = checked;
     plan = checked.id;
     keep();
     preview.hidden = false;
-    const kids: HTMLElement[] = [renderPlanCard(checked)];
+    const head = el("h3", { className: "new-task-plan-title", textContent: "The plan", tabIndex: -1 });
+    const kids: HTMLElement[] = [head, renderPlanCard(checked)];
     const issue = checked.plan?.issues?.[0];
     const repoName = checked.repository || checked.plan?.repository;
     const multiSlices = checked.wholePlans && (checked.issues?.length ?? 0) > 1 ? checked.issues! : null;
@@ -530,18 +564,20 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     } else {
       const startLabel = multiSlices ? `Start all ${multiSlices.length}` : "Start";
       const startBtn = button(startLabel, "start-task", () => {
-        if (busy || !currentChecked) return;
+        if (busy || !currentChecked || request() !== asked) return;
         const { id, hash } = currentChecked;
-        void waiting(startBtn, "Starting…", () => startHandoff(id, hash, startBtn));
+        void waiting(startBtn, "Starting…", () => startHandoff(id, hash, startBtn)).then(checkStale);
       });
       startBtn.classList.add("primary");
       actions.append(startBtn);
     }
-    kids.push(actions);
+    kids.push(stale, actions);
     preview.replaceChildren(...kids);
+    checkStale();
+    if (arrived) focusOn(head);
   };
 
-  const checkHandoff = async (id: string, body: { workflow?: string; outcome?: string } = {}) => {
+  const checkHandoff = async (id: string, body: { workflow?: string; outcome?: string } = {}, arrived = false) => {
     setBusy(true);
     showNotice("");
     try {
@@ -570,7 +606,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
           showWithoutLessons = false;
         }
       }
-      renderChecked(checked);
+      renderChecked(checked, arrived);
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
         showNotice(`Could not check the plan: ${err instanceof Error ? err.message : String(err)}`);
@@ -604,7 +640,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         renderQuestion(h);
         return;
       }
-      await checkHandoff(h.id);
+      await checkHandoff(h.id, {}, true);
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
         showNotice(`Could not plan the task: ${err instanceof Error ? err.message : String(err)}`, near);
@@ -612,6 +648,26 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     } finally {
       setBusy(false);
     }
+  };
+
+  // Where the task's work shows: the room once the list has it, until then the list, which will.
+  const roomLine = (started: HandoffStartResponse): HTMLElement => {
+    const p = el("p", { className: "new-task-room" });
+    p.setAttribute("role", "status");
+    const wanted = (started.issues?.length ? started.issues : [started]).map((i) => i.issue);
+    const repo = started.repository.toLowerCase();
+    p.append("Its room opens when the factory takes the issue, usually within a minute. ",
+      el("a", { href: `/?repo=${encodeURIComponent(repo)}`, textContent: "See this repository's rooms" }));
+    const found = new Map<number, string>();
+    roomLines.set(root, (rows) => {
+      const before = found.size;
+      for (const r of rows) if (r.issue && wanted.includes(r.issue) && r.repository?.toLowerCase() === repo) found.set(r.issue, r.id);
+      if (found.size === before) return;
+      p.replaceChildren(...wanted.filter((n) => found.has(n)).flatMap((n) =>
+        [el("a", { href: `/r/${encodeURIComponent(found.get(n)!)}`, textContent: `Open the room of #${n}` }), " "]));
+      if (found.size === wanted.length) roomLines.delete(root);
+    });
+    return p;
   };
 
   const startHandoff = async (id: string, hash: string, near?: HTMLElement) => {
@@ -646,7 +702,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
       } else {
         done.append("Filed and started ", outLink(`#${started.issue}`, started.url), ` on ${started.repository}.`);
       }
-      const shown: HTMLElement[] = [done];
+      done.tabIndex = -1;
+      const shown: HTMLElement[] = [done, roomLine(started)];
       if (started.project) {
         const name = started.project.title || started.project.id;
         const all = started.issues && started.issues.length > 1 ? started.issues : [{ issue: started.issue, url: started.url, link: started.link }];
@@ -666,6 +723,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
         shown.push(note);
       }
       preview.replaceChildren(...shown);
+      focusOn(done);
       text.value = "";
       plan = "";
       forget();
@@ -698,6 +756,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     withoutLessons = false;
     showWithoutLessons = false;
     plan = unread = "";
+    asked = request();
     keep(); // the text may have come without an input event
     void waiting(planBtn, "Planning…", () => continueHandoff(payload));
   };
@@ -711,6 +770,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
     }
     if (draft.project) setProject(draft.project);
     plan = unread = draft.plan ?? "";
+    asked = draft.asked ?? request();
     keep();
   }
 

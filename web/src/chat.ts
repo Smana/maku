@@ -238,7 +238,7 @@ function bubble(ev: RoomEvent, clips: Clips, you?: string, login?: string): HTML
   }
   head.append(clockEl(ev.ts));
   const body = el("div", "bubble");
-  const text = markdown(String(p.text ?? ""));
+  const text = markdown(String(p.text ?? ""), 3);
   body.append(text);
   const kind = briefKind(ev);
   if (kind) {
@@ -552,7 +552,7 @@ function handoff(ev: RoomEvent): HTMLElement {
   box.dataset.seq = String(ev.seq);
   const line = el("div", "sys", `${handoffHead(p)}${p.branch ? " · " + p.branch : ""}`);
   line.append(clockEl(ev.ts));
-  box.append(line, markdown(String(p.summary ?? "")));
+  box.append(line, markdown(String(p.summary ?? ""), 3));
   return box;
 }
 
@@ -699,6 +699,25 @@ function refreshStep(step: HTMLElement) {
     calls.dataset.state = state;
     calls.open = stepOpen(viewOf(step), state);
   }
+}
+
+// moreButton opens bar's acts on a touch screen, where they would else stand under every message
+// (app.css shows the button there only). A choice, Escape or a press elsewhere closes them.
+function moreButton(bar: HTMLElement, seq: number): HTMLElement {
+  const b = el("button", "row-more", "⋯") as HTMLButtonElement;
+  b.type = "button";
+  b.setAttribute("aria-label", `More for message ${seq}`);
+  const elsewhere = (e: Event) => { if (!bar.contains(e.target as Node)) set(false); };
+  const set = (open: boolean) => {
+    bar.toggleAttribute("data-open", open);
+    b.setAttribute("aria-expanded", String(open));
+    if (open) document.addEventListener("pointerdown", elsewhere);
+    else document.removeEventListener("pointerdown", elsewhere);
+  };
+  set(false);
+  bar.addEventListener("click", (e) => { set(e.target === b && !bar.hasAttribute("data-open")); });
+  bar.addEventListener("keydown", (e) => { if (e.key === "Escape" && bar.hasAttribute("data-open")) { e.stopPropagation(); set(false); b.focus(); } });
+  return b;
 }
 
 // ChatView holds the log as a conversation, newest rows last. A resume can
@@ -881,7 +900,7 @@ export class ChatView {
     b.setAttribute("aria-label", `Fork here, at #${seq}`);
     b.onclick = () => fork(seq);
     const bar = el("div", "row-tools");
-    bar.append(b);
+    bar.append(moreButton(bar, seq), b);
     const wrap = el("div", "row");
     wrap.append(row, bar);
     return wrap;

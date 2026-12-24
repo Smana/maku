@@ -3,6 +3,7 @@ import type { RoomEvent } from "../src/conn";
 import { mountViews } from "../src/roomview";
 import { maxRunEvents, mountRunView, mountScrollIndex, nodeAt } from "../src/runview";
 import type { FlowNode } from "../src/summary";
+import { popped } from "./fakes";
 
 const node = (run: string, fromSeq: number, toSeq: number): FlowNode => ({ run, persona: "implementer", role: "implementer",
   round: 1, fromSeq, toSeq, tools: { ok: 0, failed: 0 } });
@@ -63,7 +64,7 @@ describe("the run view", () => {
     const { main, rv, chosen } = setup();
     rv.set([node("r-1", 100, 130)]);
     await rv.select("r-1");
-    main.querySelector<HTMLElement>(".run-view-back")!.click();
+    await popped(() => main.querySelector<HTMLElement>(".run-view-back")!.click());
     expect(main.querySelector("div.run-view")).toBeNull();
     expect(main.querySelector<HTMLElement>(".view-chat")!.hidden).toBe(false);
     expect(main.querySelector<HTMLElement>("details.raw-events")!.hidden).toBe(false);
@@ -184,6 +185,44 @@ describe("bringing the run view into sight", () => {
     cleanup();
   });
 
+  // Back returns to the room: the first run opened adds one entry, another run replaces it.
+  it("opening a run adds one history entry, and Back closes it", async () => {
+    const { main, rv, chosen } = setup();
+    rv.set([node("r-1", 1, 9), node("r-2", 10, 19)]);
+    const before = history.length;
+    await rv.select("r-1");
+    expect(history.length).toBe(before + 1);
+    await rv.select("r-2");
+    expect(history.length).toBe(before + 1);
+    expect(location.hash).toBe("#run=r-2");
+    await popped(() => history.back());
+    expect(location.hash).toBe("");
+    expect(main.querySelector(".run-view")).toBeNull();
+    expect(chosen).toHaveBeenLastCalledWith(undefined);
+    rv.dispose();
+  });
+  it("Forward opens the run again, and All runs goes back rather than on", async () => {
+    const { main, rv } = setup();
+    rv.set([node("r-1", 1, 9)]);
+    await rv.select("r-1");
+    await popped(() => main.querySelector<HTMLButtonElement>(".run-view-back")!.click());
+    expect(main.querySelector(".run-view")).toBeNull();
+    await popped(() => history.forward());
+    expect(main.querySelector(".run-view-title")!.textContent).toContain("r-1");
+    rv.dispose();
+    history.replaceState(null, "", "/");
+  });
+  it("a link's own hash is not a run: it closes the one open and stays in the URL", async () => {
+    const { main, rv } = setup();
+    rv.set([node("r-1", 1, 9)]);
+    await rv.select("r-1");
+    history.pushState(null, "", "/#approval-x");
+    dispatchEvent(new PopStateEvent("popstate"));
+    expect(main.querySelector(".run-view")).toBeNull();
+    expect(location.hash).toBe("#approval-x");
+    rv.dispose();
+  });
+
   it("a run restored from the hash is brought into sight too", async () => {
     motion(false);
     history.replaceState(null, "", "/#run=r-1");
@@ -200,7 +239,7 @@ describe("bringing the run view into sight", () => {
     const { main, rv, scrollBy, cleanup } = onPage();
     rv.set([node("r-1", 100, 130)]);
     await rv.select("r-1");
-    main.querySelector<HTMLElement>(".run-view-back")!.click();
+    await popped(() => main.querySelector<HTMLElement>(".run-view-back")!.click());
     expect(scrollBy).toHaveBeenCalledTimes(1);
     cleanup();
   });
@@ -219,6 +258,25 @@ describe("bringing the run view into sight", () => {
       cleanup();
     }
   });
+  it("Back puts the reader where they opened the run, the focus on what opened it", async () => {
+    motion(false);
+    const { main, rv, cleanup } = onPage();
+    const row = document.body.appendChild(document.createElement("button"));
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    vi.stubGlobal("scrollY", 640);
+    rv.set([node("r-1", 100, 130)]);
+    row.focus();
+    await rv.select("r-1");
+    vi.stubGlobal("scrollY", 120);
+    await popped(() => main.querySelector<HTMLElement>(".run-view-back")!.click());
+    expect(scrollTo).toHaveBeenCalledWith(0, 640);
+    expect(document.activeElement).toBe(row);
+    scrollTo.mockRestore();
+    vi.unstubAllGlobals();
+    row.remove();
+    cleanup();
+  });
+
   it("opening for the screenshots leaves the scroll to the gallery", async () => {
     motion(false);
     const { rv, scrollBy, cleanup } = onPage();

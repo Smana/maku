@@ -34,7 +34,7 @@ export function trackPinned(p: PinnedParts): () => void {
   current = again = undefined;
   row = 0;
   if (typeof ResizeObserver === "undefined") return () => {};
-  const height = (e?: HTMLElement) => (e && !e.hidden && getComputedStyle(e).position === "sticky" ? e.offsetHeight : 0);
+  const height = (e?: HTMLElement) => (e && !e.hidden && ["sticky", "fixed"].includes(getComputedStyle(e).position) ? e.offsetHeight : 0);
   const size = () => {
     const root = document.documentElement.style;
     const banner = height(p.banner);

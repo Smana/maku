@@ -171,3 +171,41 @@ func TestTheClosedCountIsOnlyRoomsTheCallerMayOpen(t *testing.T) {
 		})
 	}
 }
+
+// A closed row keeps a whole status: what the task came to, and for a stop who closed it and why.
+func TestAClosedRowSaysHowItEnded(t *testing.T) {
+	broker := envelope.Actor{Kind: envelope.ActorSystem, ID: "system:room-broker"}
+	for _, c := range []struct {
+		name, phase, reason, sealed, want, wantPR string
+		pr                                        int
+	}{
+		{"stopped by a person on a spent budget", "Escalated", "budget-task", "closed by human:dev1", "Stopped by @dev1, budget spent", "", 0},
+		{"stopped by the factory", "Stopped", "cancelled", "room deleted", "Stopped — cancelled", "", 0},
+		{"stopped by a person whose login is not known here", "Escalated", "ci_red", "closed by human:gone", "Stopped — CI stayed red", "", 0},
+		{"done, whoever closed the room", "Done", "", "closed by human:dev1", "Done — merged", "https://github.com/Smana/a/pull/7", 7},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := world(map[string][]string{"Smana/a": {"dev1"}})
+			e := setup(t, abc(t), w.option(), func(s *Server, _ *fanout.Hub, _ *hubView) { s.FactoryPrincipal = "system:factory" })
+			closedLog(e.log, envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"}, "Smana/a")
+			facts := envelope.TaskFacts{Phase: c.phase, Reason: c.reason,
+				Issue: &envelope.IssueFact{Number: 2740, URL: "https://github.com/Smana/a/issues/2740"}}
+			if c.pr > 0 {
+				facts.PR = &envelope.PRFact{Number: c.pr, URL: "https://github.com/Smana/a/pull/7"}
+			}
+			e.log.mu.Lock()
+			e.log.evs[0].Payload = envelope.TaskStatePayload(facts)
+			e.log.evs[1].Actor = broker
+			e.log.evs[1].Payload = envelope.Must(map[string]string{"kind": "room_phase", "phase": "Closed", "reason": c.sealed})
+			e.log.mu.Unlock()
+			code, body := get(t, e, "/api/rooms?closed=1", header("dev1"))
+			var rows []roomRow
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &rows) != nil || len(rows) != 1 {
+				t.Fatalf("closed list: %d %s", code, body)
+			}
+			if st := rows[0].Status; st == nil || st.Text != c.want || rows[0].PRURL != c.wantPR {
+				t.Fatalf("closed row %s, want %q and %q", body, c.want, c.wantPR)
+			}
+		})
+	}
+}

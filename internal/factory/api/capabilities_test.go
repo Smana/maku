@@ -363,6 +363,9 @@ func TestCapabilityAPIReviewFlowPendingInboxAndCancelHook(t *testing.T) {
 		t.Fatalf("expected pending grant, got %+v", reqView.Receipt)
 	}
 	grantID := reqView.Receipt.ID
+	if len(reqView.Grants) != 1 || reqView.Grants[0].ActionLabel != "Investigate database health" {
+		t.Fatalf("grants %+v: want the check's name on the grant", reqView.Grants)
+	}
 
 	// GET /v1/capabilities/pending shows item to Carol (reviewer), not Alice (requester) or Bob.
 	fetchPending := func(token string) []capwire.PendingReview {

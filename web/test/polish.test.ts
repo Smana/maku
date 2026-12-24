@@ -217,18 +217,15 @@ describe("fork here on touch screens", () => {
     expect(bar).toMatch(/visibility:\s*visible/);
     expect(bar).toMatch(/pointer-events:\s*auto/);
   });
-  it("is drawn quiet on touch: no border, background or shadow, muted small text", () => {
-    const b = decl(touch, ".row-tools .fork-here");
-    expect(b).toMatch(/border:\s*(0|none)/);
-    expect(b).toMatch(/background:\s*none|background:\s*transparent/);
-    expect(b).toMatch(/box-shadow:\s*none/);
-    expect(b).toMatch(/color:\s*var\(--muted-foreground\)/);
-    expect(b).toMatch(/font-size:\s*var\(--text-small\)/);
-    expect(b).not.toMatch(/min-height:\s*[1-9]/);
+  it("folds behind one 44 px button on touch, and shows no such button elsewhere", () => {
+    expect(decl(outside, ".row-more")).toMatch(/display:\s*none/);
+    const more = decl(touch, ".row-more");
+    expect(more).toMatch(/width:\s*44px/);
+    expect(more).toMatch(/height:\s*44px/);
+    expect(decl(touch, ".row-tools:not([data-open]) > :not(.row-more)")).toMatch(/display:\s*none/);
   });
-  it("gets its 44 px hit area from ::after, not from visible padding", () => {
-    const a = decl(touch, ".row-tools .fork-here::after");
-    expect(a).toMatch(/inset:\s*-12px\s+-8px/);
+  it("hides the keyboard's hints", () => {
+    expect(decl(touch, ".view-key, .composer .keys, .page-dock[data-rest] .composer-slash, .keys-button")).toMatch(/display:\s*none/);
   });
 });
 

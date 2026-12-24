@@ -98,10 +98,18 @@ function build(tokens: Token[], root: HTMLElement) {
   }
 }
 
-// markdown renders untrusted markdown into a fresh element.
-export function markdown(src: string): HTMLElement {
+const heading = (t: Token) => (t.type === "heading_open" || t.type === "heading_close" ? Number(t.tag.slice(1)) : 0);
+
+// markdown renders untrusted markdown into a fresh element. top, when set, is the level its highest
+// heading takes, the others below it in their order: a message's headings stay under the page's.
+export function markdown(src: string, top?: number): HTMLElement {
   const body = el("div", "md");
-  build(md.parse(src, {}), body);
+  const tokens = md.parse(src, {});
+  if (top) {
+    const first = Math.min(...tokens.map(heading).filter(Boolean));
+    for (const t of tokens) if (heading(t)) t.tag = `h${Math.min(6, heading(t) - first + top)}`;
+  }
+  build(tokens, body);
   return body;
 }
 
@@ -155,7 +163,7 @@ export function renderEvent(ev: RoomEvent): HTMLElement {
         if (kind) head.append(kind);
       }
       if (p.kind === "review_verdict") row.append(el("div", `verdict verdict-${cls(p.verdict)}`, `verdict: ${p.verdict}`));
-      row.append(markdown(String(p.text ?? "")));
+      row.append(markdown(String(p.text ?? ""), 3));
       break;
     case "tool_call": {
       const d = el("details", "tool");
@@ -177,7 +185,7 @@ export function renderEvent(ev: RoomEvent): HTMLElement {
       row.append(el("div", `decision decision-${cls(p.decision)}`, [p.decision, p.reason ?? ""].filter(Boolean).join(" · ")));
       break;
     case "handoff": // the summary is the agent's: untrusted markdown (T10)
-      row.append(el("div", "handoff-head", handoffHead(p)), markdown(String(p.summary ?? "")));
+      row.append(el("div", "handoff-head", handoffHead(p)), markdown(String(p.summary ?? ""), 3));
       break;
     case "driver":
       row.append(el("div", "change", `${p.from ?? "?"} → ${p.to ?? "?"}${p.reason ? " · " + p.reason : ""}`));

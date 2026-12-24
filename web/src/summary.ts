@@ -25,6 +25,7 @@ export interface CapabilityFinding {
   environment: string;
   status: string;
   sentence: string;
+  actionLabel?: string; // the check in words; absent from an older broker
 }
 
 export interface FlowNode {
@@ -263,13 +264,15 @@ export function ago(iso: string, now: number): string {
 }
 
 // focusApproval reveals the approval card for id in the needs-you panel and focuses its
-// Approve button, or its first control. False when there is no card (it is decided, or
+// Approve button, its first control, or the card when it has none. False when there is no card (it is decided, or
 // its request has not arrived yet).
 export function focusApproval(id: string): boolean {
   const card = document.getElementById(approvalAnchor(id));
   if (!card) return false;
   card.scrollIntoView?.({ block: "center" });
-  (card.querySelector<HTMLElement>('button[data-act="approve"]') ?? card.querySelector<HTMLElement>("button, input"))?.focus();
+  const control = card.querySelector<HTMLElement>('button[data-act="approve"]') ?? card.querySelector<HTMLElement>("button, input");
+  if (!control) card.tabIndex = -1; // read-only: the card itself
+  (control ?? card).focus({ preventScroll: true });
   return true;
 }
 

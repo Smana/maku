@@ -90,6 +90,17 @@ describe("the run status line", () => {
     strip.update(input({ summary: { ...sum, step: { ...sum.step, url: "https://evil.example/x" } } }));
     expect(h.querySelector(".run-status a")).toBeNull();
   });
+  it("links the pull request among the facts, unless the status line already does", () => {
+    const { h, strip } = mount();
+    const pr = { number: 42, url: "https://github.com/o/r/pull/42" };
+    const chip = () => h.querySelector<HTMLAnchorElement>(".band-facts .chip-pr a");
+    strip.update(input({ summary: state({ pr }) }));
+    expect([chip()?.textContent, chip()?.href]).toEqual(["PR #42 ↗", pr.url]);
+    strip.update(input({ summary: { ...state({ phase: "AwaitingHuman", state: "waiting_for_human", pr }), step: { kind: "pr", label: "x", url: pr.url } } }));
+    expect(chip()).toBeNull();
+    strip.update(input({ summary: state({ pr: { number: 42, url: "javascript:alert(1)" } }) }));
+    expect(chip()).toBeNull();
+  });
   it("reads done, failed and stopped, and a sealed room without a summary", () => {
     const { h, strip } = mount();
     const text = () => h.querySelector(".run-status")?.textContent;
@@ -434,7 +445,7 @@ describe("the title strip", () => {
     expect(h.querySelector("h1 a")).toBeNull();
     strip.update(input());
     expect([...h.querySelectorAll("a")].map((a) => a.getAttribute("href")))
-      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74"]);
+      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74", expect.stringMatching(/\/pull\//)]);
   });
   it("skips the parts the broker omits", () => {
     const { h, strip } = mount();
@@ -867,5 +878,47 @@ describe("room header author fallback and presence solo-viewer guard", () => {
       presence: [{ principal: "human:alice", login: "alice" }, { principal: "human:bob", login: "bob" }],
     });
     expect(h.querySelector(".chip-presence")?.textContent).toBe("Watching now: @alice, @bob");
+  });
+});
+
+describe("the band's facts fold on a phone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const on = (matches: boolean) => {
+    let turn = () => {};
+    const q = { matches, addEventListener: (_: string, f: () => void) => { turn = f; }, removeEventListener: vi.fn() };
+    vi.stubGlobal("matchMedia", () => q);
+    return { q, resize(m: boolean) { q.matches = m; turn(); } };
+  };
+  const fold = (h: HTMLElement) => h.querySelector<HTMLDetailsElement>(".band-facts > .band-details")!;
+  it("is closed on a phone, open on a wider window, and follows the window", () => {
+    const w = on(true);
+    const { h, strip } = mount();
+    strip.update(input());
+    expect([fold(h).open, fold(h).hidden, fold(h).querySelector("summary")!.textContent]).toEqual([false, false, "Details"]);
+    expect(fold(h).querySelector(".chip-budget")).not.toBeNull();
+    expect(fold(h).contains(h.querySelector(".band-stop"))).toBe(false);
+    w.resize(false);
+    expect(fold(h).open).toBe(true);
+    strip.dispose();
+    expect(w.q.removeEventListener).toHaveBeenCalled();
+  });
+  it("keeps what the reader opened through an update", () => {
+    on(true);
+    const { h, strip } = mount();
+    strip.update(input());
+    fold(h).open = true;
+    strip.update(input({ summary: summary({ budget: { usedTokens: 2e5, limitTokens: 1.5e6 } }) }));
+    expect(fold(h).open).toBe(true);
+  });
+  it("says on its line that the budget is close to its limit or over it", () => {
+    on(true);
+    const { h, strip } = mount();
+    const line = (used: number) => { strip.update(input({ summary: summary({ budget: { usedTokens: used, limitTokens: 1e6 } }) })); return fold(h).querySelector("summary")!.textContent; };
+    expect([line(5e5), line(9e5), line(12e5)]).toEqual(["Details", "Details · budget close to its limit", "Details · budget over its limit by 200 k tokens"]);
+  });
+  it("is not there with no fact to hold", () => {
+    const { h, strip } = mount();
+    strip.update({ roomId: "3kq7x2ma", snap, phase: "Open", driver: snap.driver, needs: 0 });
+    expect(fold(h).hidden).toBe(true);
   });
 });

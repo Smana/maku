@@ -833,7 +833,7 @@ describe("accessible names", () => {
     }
     const fields = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>("input, select, textarea")]);
     expect(fields.length).toBeGreaterThanOrEqual(10);
-    for (const f of fields) expect(f.getAttribute("aria-label")?.trim(), f.getAttribute("name") ?? f.tagName).toBeTruthy();
+    for (const f of fields) expect(f.getAttribute("aria-label")?.trim() || f.closest("label")?.querySelector("span")?.textContent, f.getAttribute("name") ?? f.tagName).toBeTruthy();
   });
 });
 

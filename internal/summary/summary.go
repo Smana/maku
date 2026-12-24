@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy/matrix"
 	"github.com/Smana/maku/internal/projectwire"
@@ -176,6 +177,8 @@ type CapabilityFinding struct {
 	Environment string    `json:"environment"`
 	Status      string    `json:"status"`
 	Sentence    string    `json:"sentence"`
+	// ActionLabel names the check in words; absent for an operation this broker does not know.
+	ActionLabel string `json:"actionLabel,omitempty"`
 }
 
 // QueuedNote is a note still queued for the room's next run: the developer's words, stored redacted.
@@ -427,6 +430,7 @@ func (st *State) Add(evs []envelope.Event) {
 				// Only broker-originated release events are trusted; agent bridges cannot forge findings.
 				if ev.Origin == envelope.OriginBroker && m.CapabilityFinding != nil {
 					f := m.CapabilityFinding
+					op, _ := capwire.LookupOperation(f.Operation)
 					st.Capabilities = append(st.Capabilities, CapabilityFinding{
 						Seq:         ev.Seq,
 						At:          ev.TS,
@@ -438,6 +442,7 @@ func (st *State) Add(evs []envelope.Event) {
 						Environment: f.Environment,
 						Status:      f.Status,
 						Sentence:    m.Text,
+						ActionLabel: op.ActionLabel,
 					})
 					if len(st.Capabilities) > maxNotes {
 						st.Capabilities = st.Capabilities[len(st.Capabilities)-maxNotes:]

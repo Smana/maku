@@ -96,8 +96,9 @@ describe("Maku brand header", () => {
     const phone = css.match(/@media \(max-width: 640px\)\s*{([\s\S]*?)\n}\n/g)?.join("\n") ?? "";
     expect(phone).toMatch(/\.brand\s*{[^}]*gap:\s*14px/);
     expect(phone).toMatch(/\.brand img\s*{[^}]*width:\s*28px/);
-    // The wordmark is one size on every screen: no phone override.
-    expect(phone).not.toMatch(/\.brand-wordmark/);
+    // The wordmark is one size on every screen: a phone's only override hides it, beside the bottom bar or a room's way back.
+    expect(phone.match(/[^\n]*\.brand-wordmark[^\n]*/g)).toEqual(["  .page-header[data-bar] > .header-actions, .page-header[data-bar] .brand-wordmark { display: none; }",
+      "  .page-header:has(> .room-back) :is(.header-actions, .brand-wordmark) { display: none; }"]);
     expect(phone).toMatch(/\.page-header\s*{[^}]*padding:\s*14px/);
     // The strip wraps under the brand: half the 28 px mark of clearspace below it too.
     expect(phone).toMatch(/\.page-header\s*{[^}]*row-gap:\s*14px/);
@@ -169,26 +170,20 @@ describe("The room list", () => {
     expect(above).toMatch(/z-index:\s*1/);
     expect(rule(".rooms tr.room-row:hover, .rooms tr.room-row:focus-within")).toMatch(/background:\s*color-mix\(in srgb, var\(--primary\) 6%, var\(--card\)\)/);
   });
-  it("lifts the room id above the stretched link, so it can be selected and copied", () => {
-    const id = rule(".rooms td.room-id");
-    expect(id).toMatch(/position:\s*relative/);
-    expect(id).toMatch(/z-index:\s*1/);
-    expect(id).toMatch(/cursor:\s*text/);
-  });
   it("draws the phase as the strip's chip, on the card's tokens", () => {
     const c = rule(".rooms .chip-phase");
     expect(c).toMatch(/color:\s*var\(--card-foreground\)/);
     expect(c).toMatch(/border-color:\s*color-mix\(in srgb, var\(--card-foreground\) 50%, var\(--card\)\)/);
   });
-  it("mutes the repository and the room id", () => {
-    expect(rule(".rooms .repo, .rooms .room-id")).toMatch(/color:\s*var\(--muted-foreground\)/);
+  it("mutes the repository", () => {
+    expect(rule(".rooms .repo")).toMatch(/color:\s*var\(--muted-foreground\)/);
   });
   it("sizes the Needs you column to its content", () => {
     const n = rule(".rooms th:first-child, .rooms .room-row td:first-child");
     expect(n).toMatch(/width:\s*1%/);
     expect(n).toMatch(/white-space:\s*nowrap/);
   });
-  it("pushes More and New task to the end of the filters row", () => {
+  it("pushes More to the end of the filters row", () => {
     expect(rule(".list-tools .more-menu")).toMatch(/margin-left:\s*auto/);
   });
   it("spaces the CLI setup fold and sets its summary like the room page's folds", () => {

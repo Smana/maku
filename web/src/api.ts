@@ -109,12 +109,13 @@ const needsFailures: Record<number, string> = {
   503: "The needs list is unavailable: your access cannot be verified, or the rooms could not be read. Retry.",
 };
 
-// fetchNeeds is one room's needs from the human API (GET /api/needs?room=<id>), the same list the CLI
+// fetchNeeds is one room's needs from the human API (GET /api/needs?room=<id>), or without a room the
+// caller's needs in every room they may read, most pressing first: the same list the CLI
 // and the tools read (CD21, CD28). since is the route's cursor: the items whose cause landed after it.
-export async function fetchNeeds(room: string, since?: string, get: typeof fetch = fetch): Promise<NeedsPage> {
-  const q = new URLSearchParams({ room });
+export async function fetchNeeds(room?: string, since?: string, get: typeof fetch = fetch): Promise<NeedsPage> {
+  const q = new URLSearchParams(room ? { room } : {});
   if (since) q.set("since", since);
-  const r = await api(`/api/needs?${q}`, {}, get);
+  const r = await api(`/api/needs${q.size ? `?${q}` : ""}`, {}, get);
   if (!r.ok) throw new Error(needsFailures[r.status] ?? `The needs list is unavailable: ${r.status}.`);
   const p = (await r.json()) as NeedsPage;
   // A broker that predates needs/v1, or one answering another route: an empty list would read as
@@ -255,6 +256,7 @@ export interface CapabilityGrantView {
   rejectPreview?: CapabilityAction;
   latestStatus?: string;
   latestReason?: string;
+  actionLabel?: string; // the check in words; absent from an older factory
 }
 
 export interface CapabilityReceipt {
@@ -269,6 +271,11 @@ export interface CapabilityView {
   grants: CapabilityGrantView[];
   receipt?: CapabilityReceipt;
   message?: string;
+}
+
+// A refused or failed capability call: message, the broker's reason code, or "HTTP <status>".
+export class CapabilityError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
 }
 
 // capability submits one same-origin human-web capability action for room id.
@@ -291,7 +298,7 @@ export async function capability(
       const body = (await r.json()) as { error?: unknown };
       if (typeof body.error === "string" && body.error) code = body.error;
     } catch { /* non-JSON error */ }
-    throw new Error(code);
+    throw new CapabilityError(code, r.status);
   }
   const body = (await r.json()) as Partial<CapabilityView>;
   return {
