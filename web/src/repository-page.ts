@@ -332,7 +332,7 @@ function repositoryHeader(r: Report): HTMLElement {
   }
   if (!shown.length && !health) {
     const unread = words.filter((c) => c.tone === "unknown").map((c) => c.word);
-    head.append(el("p", !words.length ? "The factory has not reported on this repository yet." : unread.length ? `No problem found. ${unread.join(". ")}.` : "Connected and valid", "policy-healthy"));
+    head.append(el("p", !words.length ? "The factory has not reported on this repository yet." : unread.length ? `No problem found. ${unread.join(". ")}.` : "Connected and valid", "policy-allwell"));
   }
   const drift = shown.some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
   head.append(...fileLines(r, drift), repositoryDetails(r));

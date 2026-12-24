@@ -123,7 +123,7 @@ describe("a repository's health", () => {
 
   it("is one line when every condition holds", async () => {
     await mount(HREF);
-    expect(header().querySelector(".policy-healthy")!.textContent).toBe("Connected and valid");
+    expect(header().querySelector(".policy-allwell")!.textContent).toBe("Connected and valid");
     expect(chips()).toEqual([]);
   });
 
@@ -132,7 +132,7 @@ describe("a repository's health", () => {
       { type: "ConfigValid", status: "True" }, { type: "RoutinesValid", status: "Unknown" }]) });
     expect(chips()).toEqual([["Not connected", "bad"]]);
     expect(header().querySelector(".policy-condition-message")!.textContent).toBe("Not connected: the App is not installed");
-    expect(header().querySelector(".policy-healthy")).toBeNull();
+    expect(header().querySelector(".policy-allwell")).toBeNull();
     expect(header().textContent).not.toMatch(/True|False|Unknown|RoutinesValid/);
   });
 
@@ -143,7 +143,7 @@ describe("a repository's health", () => {
 
   it("does not call valid what was not checked", async () => {
     await mount(HREF, { [API]: healthy([{ type: "Accepted", status: "True" }, { type: "Connected", status: "Unknown", reason: "NotChecked" }]) });
-    expect(header().querySelector(".policy-healthy")!.textContent).toBe("No problem found. Connection not checked yet.");
+    expect(header().querySelector(".policy-allwell")!.textContent).toBe("No problem found. Connection not checked yet.");
   });
 
   it("says once that the file differs, and folds the repository's settings", async () => {
