@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { SignInRequired } from "./api";
-import { CRON_PRESETS, presetForCron } from "./cron-preview";
+import { CRON_PRESETS, nextRuns, presetForCron } from "./cron-preview";
+import { clockTime } from "./format";
 import {
   el,
   explainRoutineError,
@@ -154,13 +155,26 @@ function describeCron(norm: string): string | null {
   return null;
 }
 
+// localClock is a schedule's time of day on the reader's clock, at its next run: " · 08:15 your time",
+// with "the day before" or "the next day" when the zone moves it. Empty for a schedule with no time
+// of day, and for a reader in UTC.
+function localClock(words: string, norm: string): string {
+  if (!/\d\d:\d\d UTC$/.test(words)) return "";
+  try {
+    const [d] = nextRuns(norm, new Date(), 1);
+    if (d.getTimezoneOffset() === 0) return "";
+    const shift = Math.sign(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    return ` · ${clockTime(d)} your time${shift < 0 ? ", the day before" : shift > 0 ? ", the next day" : ""}`;
+  } catch { return ""; }
+}
+
 export function formatCronFact(expr: string): string {
   const norm = expr.trim().replace(/\s+/g, " ");
   const desc = describeCron(norm);
-  if (desc) return `${desc} (${norm})`;
+  if (desc) return `${desc}${localClock(desc, norm)} (${norm})`;
   const id = presetForCron(norm);
   const preset = CRON_PRESETS.find((p) => p.id === id && p.cron !== "");
-  return preset ? `${preset.label} (${norm})` : expr;
+  return preset ? `${preset.label}${localClock(preset.label, norm)} (${norm})` : expr;
 }
 
 function formatPrincipal(raw?: string): HTMLElement | string {

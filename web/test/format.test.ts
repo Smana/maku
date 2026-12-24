@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { absoluteTime, clockEl, clockTime, dayText, timeText, utcTime } from "../src/format";
+import { absoluteTime, clockEl, clockTime, dayText, setDay, timeText, utcTime } from "../src/format";
 
 const now = Date.parse("2026-12-24T12:00:00Z");
 
@@ -39,4 +39,24 @@ it("a message's clock carries its day for hover and assistive technology", () =>
   const t = clockEl("2026-12-23T07:15:00Z", now);
   expect(t.textContent).toMatch(/^\d\d:15$/);
   expect([t.title, t.getAttribute("aria-label")]).toEqual(Array(2).fill(absoluteTime("2026-12-23T07:15:00Z", now)));
+});
+
+describe("setDay", () => {
+  const msg = () => document.createElement("article");
+  const sep = (iso: string, before?: string) => { const m = msg(); setDay(m, iso, before, now); return m.querySelector(".day-sep")?.textContent; };
+  it("names a day the message before it was not on", () => {
+    expect(sep("2026-12-24T09:00:00Z", "2026-12-23T09:00:00Z")).toBe("24 Dec");
+    expect(sep("2026-12-24T09:00:00Z", "2026-12-24T08:00:00Z")).toBeUndefined();
+  });
+  it("names the day a log opens on, unless it is today", () => {
+    expect(sep("2026-12-22T09:00:00Z")).toBe("22 Dec");
+    expect(sep("2026-12-24T09:00:00Z")).toBeUndefined();
+  });
+  it("takes back a day that is no longer due, and never writes it twice", () => {
+    const m = msg();
+    for (let i = 0; i < 2; i++) setDay(m, "2026-12-24T09:00:00Z", "2026-12-23T09:00:00Z", now);
+    expect(m.querySelectorAll(".day-sep")).toHaveLength(1);
+    setDay(m, "2026-12-24T09:00:00Z", "2026-12-24T08:00:00Z", now);
+    expect(m.querySelector(".day-sep")).toBeNull();
+  });
 });

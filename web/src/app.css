@@ -674,6 +674,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* Chat view */
 .msg { margin: 14px 0; max-width: var(--log-w); }
 .msg-head { color: var(--muted-foreground); font-size: var(--text-small); display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; margin-bottom: 3px; }
+.day-sep { margin: 0 0 12px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--text-small); font-weight: 700; }
 .msg-head time, .t-time { margin-left: auto; color: var(--placeholder); white-space: nowrap; }
 /* --bubble-bg is the bubble's own surface: a long message's fade (below) ends in it. */
 .bubble {

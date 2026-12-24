@@ -59,6 +59,20 @@ export function clockEl(iso: string, now: number = Date.now()): HTMLTimeElement 
   return t;
 }
 
+// setDay puts the day's name first in a message when the message before it was on another day, or when
+// it opens the log on a day that is not today; it takes a name that is no longer due away.
+export function setDay(msg: HTMLElement, iso: string, before: string | undefined, now: number = Date.now()): void {
+  const day = dayText(iso, now);
+  const due = day !== (before === undefined ? dayText(new Date(now).toISOString(), now) : dayText(before, now));
+  const have = msg.querySelector<HTMLElement>(":scope > .day-sep");
+  if (!due) { have?.remove(); return; }
+  if (have) { have.textContent = day; return; }
+  const p = document.createElement("p");
+  p.className = "day-sep";
+  p.textContent = day;
+  msg.prepend(p);
+}
+
 // timeEl is a duration as a <time>: its words ("span" or "ago"), the instant it counts from as
 // datetime and, on hover, in the absolute form. An unreadable instant is left off.
 export function timeEl(ms: number, at: string, form: "span" | "ago"): HTMLTimeElement {

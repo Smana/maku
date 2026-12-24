@@ -9,7 +9,7 @@ import { fetchParticipants } from "./api";
 import { actorName, idTail } from "./chat";
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { act, button, el, maxMessageBytes, messageSize, named, type Sender } from "./controls";
-import { clockEl } from "./format";
+import { clockEl, setDay } from "./format";
 import { markdown } from "./render";
 import type { RoomState } from "./room-state";
 import { safeLink, type Summary } from "./summary";
@@ -244,6 +244,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     const plainText = String(p.text ?? "");
     const li = el("li", { className: "team-msg" });
     li.dataset.seq = String(ev.seq);
+    li.dataset.at = ev.ts;
 
     const head = el("header", { className: "team-msg-head" });
     const author = resolveAuthor(ev);
@@ -279,6 +280,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     if (prev) {
       prev.item.replaceWith(entry.item);
       comments.set(seq, entry);
+      markDays(entry.item);
       return;
     }
     comments.set(seq, entry);
@@ -296,7 +298,15 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
       }
       if (!inserted) list.append(entry.item);
     }
+    markDays(entry.item);
     empty.hidden = comments.size > 0;
+  };
+
+  // A comment that lands can open a day, or take that from the one after it.
+  const markDays = (item: HTMLElement) => {
+    for (const li of [item, item.nextElementSibling as HTMLElement | null]) {
+      if (li) setDay(li, li.dataset.at!, (li.previousElementSibling as HTMLElement | null)?.dataset.at);
+    }
   };
 
   const syncSend = () => {

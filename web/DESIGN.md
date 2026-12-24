@@ -554,7 +554,9 @@ tick.
 ### Dates and durations
 A date has one absolute form, in the reader's zone: `25 Dec, 08:15`, with the year when it is not this
 one (`absoluteTime`, `web/src/format.ts`). `timeText` is what a page shows: a past instant is relative
-with the absolute form on hover, a future one absolute. No other file formats a date
+with the absolute form on hover, a future one absolute. A message shows its clock time, and the first
+message of a day names that day above it (`setDay`). A schedule written in UTC also says the reader's
+time. No other file formats a date
 (`web/test/one-form.test.ts`).
 
 Durations have one helper per language: `web/src/duration.ts` (`span`, `ago`) and

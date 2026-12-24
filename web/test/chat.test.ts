@@ -951,3 +951,20 @@ describe("a call with no result", () => {
     expect(el.querySelector<HTMLElement>('[data-call-id="a"]')!.dataset.status).toBe("running");
   });
 });
+
+describe("day separators", () => {
+  const on = (seq: number, day: number, type = "message"): RoomEvent =>
+    ({ ...ev(seq, type, type === "message" ? { kind: "chat", text: `m${seq}`, delivery: "none" } : { callId: `c${seq}`, tool: "terminal", args: {} }), ts: `2024-10-0${day}T12:00:00Z` });
+  const days = (el: HTMLElement) => [...el.querySelectorAll(".day-sep")].map((d) => [d.textContent, d.closest<HTMLElement>("[data-seq]")!.dataset.seq]);
+  it("opens each day once, over the tool rows between two messages", () => {
+    const { el } = view([on(1, 4), on(2, 4), on(3, 4, "tool_call"), on(4, 5), on(5, 5)]);
+    expect(days(el)).toEqual([["4 Oct 2024", "1"], ["5 Oct 2024", "4"]]);
+  });
+  it("moves when an earlier message arrives late, or the log's head is dropped", () => {
+    const { el, v } = view([on(3, 5), on(4, 5)]);
+    v.apply(on(2, 5));
+    expect(days(el)).toEqual([["5 Oct 2024", "2"]]);
+    const capped = view([on(1, 4), on(2, 4), on(3, 5)], 2);
+    expect(days(capped.el)).toEqual([["4 Oct 2024", "2"], ["5 Oct 2024", "3"]]);
+  });
+});

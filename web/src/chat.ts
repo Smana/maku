@@ -17,7 +17,7 @@ import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
-import { clockEl } from "./format";
+import { clockEl, setDay } from "./format";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
@@ -226,6 +226,7 @@ export function briefPurpose(text: string): string {
 function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
   const p = ev.payload ?? {};
   const row = el("article", `msg from-${cls(ev.actor.kind)}`);
+  row.dataset.at = ev.ts;
   row.dataset.seq = String(ev.seq);
   const head = el("header", "msg-head");
   head.append(...who(ev, you));
@@ -891,12 +892,29 @@ export class ChatView {
     if (cont) row.dataset.cont = "1";
     else delete row.dataset.cont;
   }
-  // heads re-reads the head at i and at the first message from i on that it could change.
+  // day names the message's day at i when the message before it was on another one. Only a message
+  // carries data-at, so tool rows and plumbing never open a day.
+  private message(i: number): HTMLElement | null {
+    const row = this.rows.get(this.seqs[i])!;
+    return row.dataset.at ? row : row.querySelector<HTMLElement>(":scope > .msg[data-at]");
+  }
+  private day(i: number) {
+    const msg = i < this.seqs.length ? this.message(i) : null;
+    if (!msg) return;
+    let j = i - 1;
+    while (j >= 0 && !this.message(j)) j--;
+    setDay(msg, msg.dataset.at!, j >= 0 ? this.message(j)!.dataset.at : undefined);
+  }
+  // heads re-reads the head and the day at i and at the first message from i on that it could change.
   private heads(i: number) {
     this.head(i);
     let j = i + 1;
     while (j < this.seqs.length && this.passes(j)) j++;
     if (j < this.seqs.length) this.head(j);
+    this.day(i);
+    let k = i + 1;
+    while (k < this.seqs.length && !this.message(k)) k++;
+    this.day(k);
   }
 
   // The fold around a row, if any.

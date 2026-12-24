@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatCooldown,
   isRoutines,
@@ -162,10 +162,23 @@ describe("routine routes", () => {
     expect(formatCooldown("1h30m0s")).toBe("1 h 30 min");
     expect(formatCooldown("30m0s")).toBe("30 min");
 
+    vi.stubEnv("TZ", "UTC");
     expect(formatCronFact("0 7 * * *")).toBe("Daily at 07:00 UTC (0 7 * * *)");
     expect(formatCronFact("0 */6 * * *")).toBe("Every 6 hours (0 */6 * * *)");
     expect(formatCronFact("0 9 * * 1")).toBe("Mondays at 09:00 UTC (0 9 * * 1)");
     expect(formatCronFact("0 3 * * 1,4")).toBe("Mon & Thu at 03:00 UTC (0 3 * * 1,4)");
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["Asia/Kolkata", "15 7 * * *", "Daily at 07:15 UTC · 12:45 your time (15 7 * * *)"],
+    ["Asia/Kolkata", "0 23 * * 1", "Mondays at 23:00 UTC · 04:30 your time, the next day (0 23 * * 1)"],
+    ["America/Phoenix", "0 3 * * *", "Daily at 03:00 UTC · 20:00 your time, the day before (0 3 * * *)"],
+    ["Asia/Kolkata", "0 */6 * * *", "Every 6 hours (0 */6 * * *)"],
+    ["UTC", "15 7 * * *", "Daily at 07:15 UTC (15 7 * * *)"],
+  ])("a schedule says the reader's own time too: %s %s", (zone, cron, want) => {
+    vi.stubEnv("TZ", zone);
+    try { expect(formatCronFact(cron)).toBe(want); } finally { vi.unstubAllEnvs(); }
   });
 
   it("renders a safe error message on malformed percent-encoded detail URLs", async () => {
@@ -463,7 +476,7 @@ describe("routine detail and security", () => {
     expect(app.querySelector(".prompt-changed-note")).toBeNull();
 
     // Humanized schedule, mono Room/PR links, cleaned principals.
-    expect(app.querySelector(".routine-detail-facts")?.textContent).toContain("Daily at 07:00 UTC (0 7 * * *)");
+    expect(app.querySelector(".routine-detail-facts")?.textContent).toContain(`schedule: ${formatCronFact("0 7 * * *")}`);
     expect(app.querySelector('a.routine-mono[href="/r/3kq7x2ma"]')).not.toBeNull();
     expect(app.querySelector('a.routine-mono[href="https://github.com/Smana/cloud-native-ref/pull/42"]')).not.toBeNull();
     expect(app.querySelector('span[title="github:Smana"]')?.textContent).toBe("Smana");
