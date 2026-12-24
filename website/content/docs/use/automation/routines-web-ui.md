@@ -17,21 +17,20 @@ repository. What routines are and how they are bounded: [Upkeep routines]({{< re
 
 {{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="1376" alt="The Routines overview: one card per bound routine with its 14-day outcomes, merge rate, cost per merged pull request, open pull requests, next run and breaker state, and Run now, Pause and Configure buttons." >}}
 
-One card per bound routine, those that need attention (`paused`, `half-open`) first. Each shows:
+One row per bound routine, those that need attention (`paused`, `half-open`) first. Each shows:
 
-| Figure | Means |
+| Column | Means |
 |---|---|
-| 14-day outcomes | Merged, closed, escalated, no-op and skipped runs, day by day |
-| **Merge rate** | Merged pull requests over finished runs: what the yield breaker watches |
-| `$/merged` | Upkeep spend per merged pull request |
-| **Open PRs** | Against the routine's `maxOpenPRs` |
-| **Next run** | The next scheduled slot, in UTC and your local time |
+| **Mode** | What it opens: an issue, a draft or a pull request |
+| **Last check** | When it last looked, and what came of it: a pull request, nothing to do, or why it started nothing |
+| **Next check** | The next scheduled slot |
+| **14 days** | Merged, closed, escalated and no-op runs, day by day |
 
 Filter by repository, mode or state. **Browse catalog** opens the catalog.
 
 ## Run now, pause and resume {#run-now}
 
-Each card, and each routine's page, has the controls; every one asks you to confirm first.
+The **Actions** menu of a row, and each routine's page, have the controls; every one asks you to confirm first.
 
 | Button | Does |
 |---|---|
@@ -43,7 +42,7 @@ From a terminal: `maku routine run|pause|resume <routine> --repo owner/name`.
 
 ## One routine's page {#detail}
 
-Open a card's name for `/routines/<owner>/<repo>/<routine>`:
+Open a routine's name for `/routines/<owner>/<repo>/<routine>`:
 
 {{< themed-img light="/images/web-ui/routine-detail-1280-light.png" dark="/images/web-ui/routine-detail-1280-dark.png" width="1280" height="862" alt="One routine's page: its summary figures and outcome sparkline, the prompt it runs with and its SHA, the run history and the skip diagnostics." >}}
 
@@ -52,7 +51,7 @@ Open a card's name for `/routines/<owner>/<repo>/<routine>`:
 | Summary | Mode, schedule in words (`Mondays, 06:00 UTC`), merge rate, cost, breaker state, and the 14-day sparkline |
 | **Prompt** | The prompt the routine runs with (the repository's, else the routine's **Default prompt**), its **Prompt SHA**, and **Edit prompt on GitHub ↗** |
 | **Run history** | Each run: when, who or what requested it (scheduler, trigger, a person), its room and pull request, its cost and outcome |
-| **Skip & refusal diagnostics** | Each skipped slot and why, in words: `Open PR cap reached for this routine.`, `Probe found no actionable work.`, `Daily upkeep budget exhausted.` |
+| **Checks that started nothing** | Each skipped slot and why, in words: `Open PR cap reached for this routine.`, `Probe found no actionable work.`, `Daily upkeep budget exhausted.` |
 
 `maku routine status` and `maku routine history` print the same.
 
@@ -60,32 +59,31 @@ Open a card's name for `/routines/<owner>/<repo>/<routine>`:
 
 {{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="2120" alt="The routine catalog: each shipped and custom routine with its probe, workflow, ceilings, data class and the repositories already using it, and a target repository picker." >}}
 
-The catalog lists the starter routines (`catalog`) and your platform's own (`custom`), each with its
-probe, workflow, ceilings, data class, default prompt and the repositories already using it (its
-**Consumers**). Pick a **Target repository**, then **Enable on repository** or **Configure on
-repository** to open the configurator.
+The catalog lists the starter routines and your platform's own, one line each. Open one to read what
+it looks for, what it needs, where it differs from the defaults and which repositories already use
+it. Pick a **Repository**, then **Enable**, or **Configure** where it is already bound.
 
 ## Configure a routine {#configurator}
 
-The configurator (`/routines/<owner>/<repo>/<routine>/edit`) shows the routine's definition read-only
-beside the binding you edit:
+The editor (`/routines/<owner>/<repo>/<routine>/edit`) says first whether you will get a YAML change
+to commit or save it directly, then asks for what most routines need:
 
 {{< themed-img light="/images/web-ui/routines-configurator-1280-light.png" dark="/images/web-ui/routines-configurator-1280-dark.png" width="1280" height="2290" alt="The guided routine configurator: delivery mode cards, the UTC schedule with its next runs, bounds and the yield breaker, the repository prompt editor beside the default prompt, and Check and Generate YAML." >}}
 
-1. **Delivery mode:** **Propose**, **Draft PR**, **Pull request** or **Disabled**.
-2. **Schedule (UTC):** a frequency preset or a cron line, with the next three runs in UTC and local
-   time. **Pause scheduled runs** keeps manual runs.
-3. **Bounds, parameters & yield breaker:** the open pull request limit, cost per run, cooldown, the
-   probe's inputs (workflow file, artifact, findings file, issue or pull request author), and the
-   merge policy class. You can only tighten the routine's ceilings.
-4. **Repository prompt:** write `.github/maku/upkeep/<routine>.md` beside the default prompt.
-   It is checked as you type: 4096 bytes at most, five `## ` sections at most, a `## Verify`
-   checklist, no control or invisible characters. **Create on GitHub ↗** or **Edit on GitHub ↗**
-   opens it there.
-5. **Check & Generate YAML:** the factory validates the binding, and you copy or download the
-   `Repository` YAML to commit.
+1. **Schedule:** a preset or a cron line in UTC, with the next three checks in your time and UTC.
+2. **Mode:** **Propose**, **Draft PR**, **Pull request** or **Disabled**.
+3. **What it reads:** only for a routine that cannot run without it, such as a workflow file.
+4. **Limits:** the cost limit per run and the open pull requests. You can only tighten the routine's.
+5. **Instructions:** write `.github/maku/upkeep/<routine>.md`, or leave it empty to follow the
+   routine's own. It is checked as you type: 4096 bytes at most, five `## ` sections at most, a
+   `## Verify` checklist, no control or invisible characters.
 
-Where your platform allows it, **Save to cluster** stores the binding directly. A routine already
-bound in Git stays read-only here (`defined_twice`); `maku config export --routines` writes the
+**Advanced** holds the rest: the pause, the wait after a closed pull request (`1 d`, `12 h`), the
+workflow, the skill, the package registries and when the routine pauses itself. A field left empty
+keeps the routine's value, which the line under it gives. **Check and show the YAML** has the
+factory check the binding and gives the `Repository` YAML to copy or download.
+
+Where your platform allows it, **Save** stores the binding directly. A routine already
+bound in Git has no **Save** here (`defined_twice`); `maku config export --routines` writes the
 UI-saved bindings back as YAML. Event triggers (`on:`) are set in Git only
 ([What starts a run]({{< relref "/docs/use/automation/upkeep-routines.md#triggers" >}})).
