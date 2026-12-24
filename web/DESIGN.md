@@ -473,6 +473,8 @@ field (a radio or a button is not one), the new view announced politely.
   the role's glyph from the rail (`glyphs.ts`: tools for the implementer, an eye for the reviewer, …),
   a person for a human, a branch for a system actor such as the factory, 16 px in muted ink. Never
   a colour square: the state palette is the page's only colour, so an actor in pink read as a failure.
+- A call whose run ended with no result reads "no result recorded" beside a still circle, never a
+  spinner, and its step's line "Ran 3 tool calls · 1 without a result".
 - A step's line has no duration under 1 s, and its duration sits beside the line after a visible
   separator, never at the far edge.
 - A log the page opened past its first event says so at its top, "418 earlier events not shown", with

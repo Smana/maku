@@ -18,7 +18,7 @@ import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
 import type { Pulse } from "./liveness";
-import type { Latest } from "./room-state";
+import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
 import { REASONS } from "./reasons";
 import { REFUSALS } from "./skills";
@@ -274,7 +274,11 @@ interface Call {
   call?: RoomEvent;
   result?: RoomEvent;
   decisions: RoomEvent[];
+  over?: boolean; // its run ended: no result will come
 }
+
+// runOf is the principal of the run an event belongs to, as the room's participants name it.
+const runOf = (ev: RoomEvent) => (ev.runId ? `agent:${ev.runId}` : ev.actor.id);
 
 // preview is the one-line summary of a call: its command, or its args compacted.
 function preview(call: RoomEvent | undefined, result: RoomEvent | undefined): string {
@@ -295,15 +299,17 @@ function polBadge(d: RoomEvent): HTMLElement {
 // The status a call line shows. ok is the norm: a muted check, no word. The rest are
 // named beside their icon, so a colour is never the only sign.
 const statuses: Record<string, [IconName, boolean]> = {
-  ok: ["check", false], running: ["spinner", false], rejected: ["ban", true], error: ["x", true],
+  ok: ["check", false], running: ["spinner", false], rejected: ["ban", true], error: ["x", true], lost: ["circle", true],
 };
+// The word a status is read as, when it is not the status itself.
+const statusWords: Record<string, string> = { lost: "no result recorded" };
 
 function statusMark(status: string): HTMLElement {
   const [glyph, worded] = statuses[status] ?? ["x", true];
   const s = el("span", `t-status st-${cls(status)}`);
   // A worded status is announced by its word; the icon then only decorates it.
   s.append(icon(glyph, worded ? undefined : status));
-  if (worded) s.append(el("span", "", status));
+  if (worded) s.append(el("span", "", statusWords[status] ?? status));
   return s;
 }
 
@@ -313,7 +319,7 @@ const capLines = 20;
 const capChars = 1500;
 
 function toolRow(c: Call): HTMLElement {
-  const status = c.result ? String(c.result.payload?.status ?? "ok") : "running";
+  const status = c.result ? String(c.result.payload?.status ?? "ok") : c.over ? "lost" : "running";
   const d = el("details", `tool st-${cls(status)}`) as HTMLDetailsElement;
   d.dataset.seq = String(c.seq);
   d.dataset.callId = c.callId;
@@ -364,7 +370,7 @@ function toolRow(c: Call): HTMLElement {
       body.append(more);
     }
   } else {
-    body.append(el("div", "t-sec", "waiting for the result…"));
+    body.append(el("div", "t-sec", c.over ? "The run ended with no result recorded for this call." : "waiting for the result…"));
   }
   const meta = [`callId ${c.callId}`];
   if (c.call?.payload?.class) meta.push(`class ${c.call.payload.class}`);
@@ -712,6 +718,25 @@ export class ChatView {
 
   private viewer(): string | undefined { return typeof this.you === "function" ? this.you() : this.you; }
 
+  // over is whether the run ev belongs to has ended, as the log said it: a call of its own that has no
+  // result by then never gets one, and must not spin for good. A run that comes back (resumed) is not over.
+  private ended = new Set<string>();
+  private over(ev: RoomEvent): boolean { return this.ended.has(runOf(ev)); }
+  private follow(ev: RoomEvent) {
+    const p = ev.payload ?? {};
+    const all = ev.type === "state_changed" && p.kind === "room_phase" && p.phase === "Closed";
+    const run = ev.type === "state_changed" && p.kind === "run_phase" && terminal.has(String(p.phase)) ? runOf(ev)
+      : ev.type === "participant" && p.change === "left" ? String(p.principal ?? "") : "";
+    if (ev.type === "participant" && p.change === "joined") this.ended.delete(String(p.principal ?? ""));
+    if (run) this.ended.add(run);
+    if (!run && !all) return;
+    for (const c of this.calls.values()) {
+      if (c.result || c.over || !c.call || (!all && runOf(c.call) !== run)) continue;
+      c.over = true;
+      this.put(c.seq, toolRow(c), "member");
+    }
+  }
+
   // rowFor is the row of a call the page still holds, for a link to it.
   rowFor(callId: string): HTMLElement | undefined { return this.rows.get(this.calls.get(callId)?.seq ?? -1); }
 
@@ -721,6 +746,7 @@ export class ChatView {
   apply(ev: RoomEvent) {
     const p = ev.payload ?? {};
     const you = this.viewer();
+    this.follow(ev);
     const put = (row: HTMLElement) => {
       const quiet = plumbing(ev, you);
       if (quiet) row.dataset.plumbing = "1";
@@ -820,7 +846,10 @@ export class ChatView {
       }
       this.pending.delete(callId);
     }
-    if (part === "call") c.call = ev;
+    if (part === "call") {
+      c.call = ev;
+      c.over = this.over(ev);
+    }
     else if (part === "result") c.result = ev;
     else if (!c.decisions.some((d) => d.seq === ev.seq)) c.decisions.push(ev);
     this.put(c.seq, toolRow(c), "member");

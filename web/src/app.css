@@ -734,6 +734,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .t-status { display: inline-flex; gap: 4px; align-items: center; font-size: var(--text-small); }
 .t-status.st-ok { color: var(--placeholder); }
 .t-status.st-running { color: var(--link); }
+.t-status.st-lost { color: var(--muted-foreground); }
 .t-status.st-rejected { color: var(--warning-foreground); }
 .t-status.st-error { color: var(--destructive-text); }
 /* The live tail (chat.ts liveTail): the transcript's last line while an agent runs, in the log's

@@ -239,7 +239,7 @@ export class RoomState {
 }
 
 // A run's terminal phases (internal/runwatch Terminal): its agent is gone.
-const terminal = new Set(["Succeeded", "Failed", "BudgetExhausted", "Revoked"]);
+export const terminal: ReadonlySet<string> = new Set(["Succeeded", "Failed", "BudgetExhausted", "Revoked"]);
 
 const maxCalls = maxRows; // the chat's row cap: an open call older than that is gone from the page too
 
