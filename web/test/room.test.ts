@@ -46,6 +46,9 @@ describe("the room page", () => {
     expect(banner.hidden).toBe(false);
     expect(banner.getAttribute("role")).toBe("alert");
     expect(banner.textContent).toContain("Not sandboxed: run ikely2yk runs without gVisor (ALLOW_UNSANDBOXED=1)");
+    const words = banner.firstChild;
+    p.last().recv(agent(1, "message", { kind: "chat", text: "hello", delivery: "none" }));
+    expect(banner.firstChild).toBe(words); // an alert written again is read aloud again
     const q = page();
     q.join(snapshot(), 0);
     expect(q.app.querySelector<HTMLElement>(".banner-unsandboxed")!.hidden).toBe(true);

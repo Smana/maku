@@ -236,6 +236,14 @@ export function authorChip(author?: string): HTMLSpanElement | undefined {
   return chip;
 }
 
+// srText is what a pill's tooltip adds, for a reader who has no pointer.
+function srText(text: string): HTMLSpanElement {
+  const s = document.createElement("span");
+  s.className = "sr-only";
+  s.textContent = text;
+  return s;
+}
+
 // roomRow is one room's row: the needs pill, the task link, the repository, the status, the PR, the
 // last activity and the room id.
 export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
@@ -249,9 +257,11 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
       pill.dataset.type = t;
       pill.textContent = t;
       pill.title = `${t} · ${plural(row.needsYou!, "needs you", "need you")}`;
+      if (row.needsYou! > 1) pill.append(srText(`, ${plural(row.needsYou!, "needs you", "need you")}`));
     } else {
       pill.textContent = c.needs;
       pill.title = plural(row.needsYou!, "needs you", "need you");
+      pill.append(srText(row.needsYou === 1 ? " needs you" : " need you"));
     }
     needs.append(pill);
   }
@@ -279,7 +289,7 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
     chip.className = "chip chip-project";
     chip.href = `/projects/${encodeURIComponent(row.project.id)}`;
     chip.textContent = row.project.title;
-    chip.title = "Project";
+    chip.title = `Project: ${row.project.title}`;
     task.append(" ", chip);
   }
   const by = authorChip(row.author);

@@ -180,6 +180,20 @@ describe("mountAutoRefresh", () => {
   it("labels its controls for assistive tech", () => {
     const s = setup();
     expect(s.select.getAttribute("aria-label")).toBe("Auto-refresh interval");
-    expect(s.status.getAttribute("role")).toBe("status");
+  });
+  it("announces a failed refresh once, and never a time", async () => {
+    let answer = true;
+    const s = setup({ result: () => Promise.resolve(answer) });
+    const live = s.status.querySelector<HTMLElement>('[role="status"]')!;
+    expect(s.status.getAttribute("role")).toBeNull();
+    let writes = 0;
+    new MutationObserver((m) => { writes += m.length; }).observe(live, { childList: true, characterData: true, subtree: true });
+    await s.advance(10_000);
+    expect(s.status.textContent).toBe("Updated T10");
+    expect([live.textContent, writes]).toEqual(["", 0]);
+    answer = false;
+    await s.advance(10_000);
+    await s.advance(10_000); // fails again: nothing new to say
+    expect([live.textContent, writes]).toEqual(["Refresh failed", 1]);
   });
 });

@@ -234,24 +234,18 @@ export async function mountLessonsPage(
     form.dataset.act = "teach-lesson";
     form.append(el("h2", { textContent: "Teach a lesson" }));
 
-    const textField = named(
-      el("textarea", {
-        name: "text",
-        rows: 2,
-        maxLength: 500,
-        required: true,
-        placeholder: "Run task chart:check before handoff when a chart changes.",
-      }),
-      "Lesson rule",
-    );
+    const textField = el("textarea", {
+      name: "text",
+      rows: 2,
+      maxLength: 500,
+      required: true,
+      placeholder: "Run task chart:check before handoff when a chart changes.",
+    });
     const classField = named(
       el("input", { type: "text", name: "class", placeholder: "All tasks (optional)" }),
       "Task class",
     );
-    const pathsField = named(
-      el("input", { type: "text", name: "paths", placeholder: "charts/**, docs/** (optional)" }),
-      "Path globs",
-    );
+    const pathsField = el("input", { type: "text", name: "paths", placeholder: "charts/**, docs/** (optional)" });
     const dataClassField = named(el("select", { name: "dataClass" }), "Data class");
     dataClassField.append(
       el("option", { value: "public", textContent: "public" }),
@@ -313,29 +307,23 @@ export async function mountLessonsPage(
     const form = el("form", { className: "lesson-edit-form" });
     form.dataset.act = "edit-lesson-form";
 
-    const textField = named(
-      el("textarea", {
-        name: "text",
-        rows: 2,
-        maxLength: 500,
-        required: true,
-        value: lesson.text,
-      }),
-      "Lesson rule",
-    );
+    const textField = el("textarea", {
+      name: "text",
+      rows: 2,
+      maxLength: 500,
+      required: true,
+      value: lesson.text,
+    });
     const classField = named(
       el("input", { type: "text", name: "class", value: lesson.class, placeholder: "All tasks (optional)" }),
       "Task class",
     );
-    const pathsField = named(
-      el("input", {
-        type: "text",
-        name: "paths",
-        value: (lesson.paths ?? []).join(", "),
-        placeholder: "charts/**, docs/** (optional)",
-      }),
-      "Path globs",
-    );
+    const pathsField = el("input", {
+      type: "text",
+      name: "paths",
+      value: (lesson.paths ?? []).join(", "),
+      placeholder: "charts/**, docs/** (optional)",
+    });
     const fields = el("div", { className: "lessons-teach-grid" });
     fields.append(
       labelled("Rule", textField),
@@ -480,14 +468,14 @@ export async function mountLessonsPage(
           }),
         );
       });
-      actions.append(editBtn);
+      actions.append(named(editBtn, `Edit ${lesson.id}`));
     }
     if (canStop && lesson.state === "active") {
       const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
         ...stopLessonAsk(lesson.id),
         onConfirm: () => runAsked(async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await load(); }),
       }));
-      actions.append(stopBtn);
+      actions.append(named(stopBtn, `Stop ${lesson.id}`));
     }
     if (canResume && (lesson.state === "stopped" || lesson.state === "suspended" || lesson.state === "dormant")) {
       const resumeBtn = button("Resume", "resume-lesson", () => {
@@ -509,7 +497,7 @@ export async function mountLessonsPage(
             setActionButtonsDisabled(false);
           });
       });
-      actions.append(resumeBtn);
+      actions.append(named(resumeBtn, `Resume ${lesson.id}`));
     }
     if (lesson.codifyPR) {
       const prLink = safePullRequestLink(repo, lesson.codifyPR, codifyPRUrls.get(lesson.number));
@@ -527,7 +515,7 @@ export async function mountLessonsPage(
           await load({ msg: pullRequest.created ? `Opened pull request #${pullRequest.number}.` : `Pull request #${pullRequest.number} is already open.`, tone: "ok" });
         }),
       }));
-      actions.append(codifyBtn);
+      actions.append(named(codifyBtn, `Codify ${lesson.id}`));
     }
     if (actions.childElementCount > 0) card.append(actions);
     return card;

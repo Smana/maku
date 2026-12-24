@@ -77,7 +77,11 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
   pause.className = "refresh-pause";
   const status = document.createElement("span");
   status.className = "refresh-status";
-  status.setAttribute("role", "status");
+  // Only what went wrong is a live region: a time read aloud every ten seconds is noise.
+  const lead = document.createElement("span");
+  lead.setAttribute("role", "status");
+  const when = document.createElement("span");
+  status.append(lead, when);
   box.append(status, select, pause);
   host.append(box);
 
@@ -98,8 +102,9 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
       pause.replaceChildren(icon(paused ? "play" : "pause"), label);
     }
     const at = updated ? time(updated) : "";
-    const lead = paused ? "Paused" : failed ? "Refresh failed" : "";
-    status.textContent = lead && at ? `${lead} · updated ${at}` : lead || (at ? `Updated ${at}` : "");
+    const said = paused ? "Paused" : failed ? "Refresh failed" : "";
+    if (lead.textContent !== said) lead.textContent = said;
+    when.textContent = !at ? "" : said ? ` · updated ${at}` : `Updated ${at}`;
     if (failed) status.dataset.failed = "true"; else delete status.dataset.failed;
   };
   const schedule = () => {

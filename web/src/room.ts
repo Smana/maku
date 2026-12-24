@@ -346,15 +346,17 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // page says it is checking the room rather than reconnecting.
   let absent = 0;
   let checking = false;
+  // write changes a live region only when its words do: each change is read aloud again.
+  const write = (region: HTMLElement, text: string) => { if (region.textContent !== text) region.textContent = text; };
   const showSandbox = () => {
     const ids = state.unsandboxed();
     sandbox.hidden = ids.length === 0;
-    sandbox.textContent = sandbox.hidden ? "" : `Not sandboxed: run ${ids.join(", ")} runs without gVisor (ALLOW_UNSANDBOXED=1). ` +
-      "Its code runs as a plain container that holds your model key and GitHub token.";
+    write(sandbox, sandbox.hidden ? "" : `Not sandboxed: run ${ids.join(", ")} runs without gVisor (ALLOW_UNSANDBOXED=1). ` +
+      "Its code runs as a plain container that holds your model key and GitHub token.");
   };
   const showBanner = () => {
     banner.hidden = connection === "live" && !checking;
-    banner.textContent = banner.hidden ? "" : checking ? "Checking the room…" : connection.charAt(0).toUpperCase() + connection.slice(1);
+    write(banner, banner.hidden ? "" : checking ? "Checking the room…" : connection.charAt(0).toUpperCase() + connection.slice(1));
   };
   let mark = 0; // the latest state frame's throughSeq
   // The first state frame's throughSeq: what the page loaded as history. A steer's receipt

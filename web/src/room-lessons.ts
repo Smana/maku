@@ -8,7 +8,7 @@ import { keepPlace } from "./keep";
 import { askInPlace, stopLessonAsk } from "./confirm-box";
 import { SignInRequired } from "./api";
 import { statePill, toneOf } from "./badges";
-import { button, el } from "./controls";
+import { button, el, named } from "./controls";
 import { plural, timeText } from "./format";
 import { outLink } from "./links";
 import { personOf } from "./person";
@@ -142,13 +142,13 @@ export function mountRoomLessons(
             actOnLesson(repo, lesson.number, { action: "not_relevant", roomID, runID: run.runID }, get),
           );
         });
-        actions.append(voteBtn);
+        actions.append(named(voteBtn, `Not relevant here: ${lesson.id}`));
         if (canStop) {
           const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
             ...stopLessonAsk(lesson.id),
             onConfirm: async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await load(true); },
           }));
-          actions.append(stopBtn);
+          actions.append(named(stopBtn, `Stop ${lesson.id}`));
         }
       }
 
@@ -174,12 +174,12 @@ export function mountRoomLessons(
             const omittedLink = el("a", {
               className: "room-lessons-omitted",
               href: learningHref,
-              textContent: `${run.omitted} omitted by cap`,
+              textContent: `${run.omitted} more did not fit`,
             });
             omittedLink.onclick = (ev) => ev.stopPropagation();
             sum.append(" · ", omittedLink);
           } else {
-            sum.append(` · ${run.omitted} omitted by cap`);
+            sum.append(` · ${run.omitted} more did not fit`);
           }
         }
         const list = el("ul", { className: "room-lessons-list" });

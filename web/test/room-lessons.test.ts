@@ -245,7 +245,7 @@ describe("mountRoomLessons", () => {
 
     const omitted = host.querySelector<HTMLAnchorElement>("a.room-lessons-omitted")!;
     expect(omitted).not.toBeNull();
-    expect(omitted.textContent).toBe("2 omitted by cap");
+    expect(omitted.textContent).toBe("2 more did not fit");
     expect(omitted.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku");
   });
 

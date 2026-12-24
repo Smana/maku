@@ -603,6 +603,11 @@ One word for one thing, whatever the wire calls it:
 | workflow | the agents a task runs (`profile`) | profile |
 | maintainer | who may write to the repository on GitHub | admin |
 
+### What is announced
+A live region is written only when its words change, and holds only news: a failed refresh, never the time
+of one. A greyed control says why in visible text beside it. A control's name starts with its visible
+label; one that repeats in a list adds which one ("Stop L-12").
+
 ### Names
 A person is `personName` (`web/src/person.ts`): "you", else `@login`, else the first four characters of the
 id. The kind a principal starts with (`human:`) is never shown; the whole id is the title, and sits beside

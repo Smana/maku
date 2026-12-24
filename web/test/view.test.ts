@@ -61,7 +61,7 @@ describe("listRooms", () => {
     ];
     await listRooms(el, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
     const [first, second] = [...el.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(first).toEqual(["2", "#2266 <img src=x onerror=alert(1)>", "Smana/a", "Reviewing", "#2267", "—", "yacoriey"]);
+    expect(first).toEqual(["2 need you", "#2266 <img src=x onerror=alert(1)>", "Smana/a", "Reviewing", "#2267", "—", "yacoriey"]);
     expect(el.querySelector("tbody img")).toBeNull();
     expect(second).toEqual(["", "Room d66mo4b4", "", "Idle", "", "—", "d66mo4b4"]);
     expect(el.querySelectorAll("th[scope=col]").length).toBe(7);
@@ -214,7 +214,7 @@ describe("the room table", () => {
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     const cells = [...root.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(cells[0][0]).toBe("2");
+    expect(cells[0][0]).toBe("2 need you"); // the words are for a screen reader; the pill shows the number
     expect(cells[0][1]).toBe("#74 Chat view");
     expect(cells[0][2]).toBe("o/b");
     expect(cells[2][1]).toBe("Room d66mo4b4");
