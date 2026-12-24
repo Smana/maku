@@ -32,7 +32,14 @@ export function readStoredMode(store: Storage = localStorage): ThemeMode {
   }
 }
 
+// tellServer leaves the mode where the broker's own pages (/link/*) can read it: a cookie sent to them
+// only, that holds one of the three words and nothing about the reader.
+export function tellServer(mode: ThemeMode): void {
+  document.cookie = `maku-theme=${mode}; Path=/link; Max-Age=31536000; SameSite=Lax; Secure`;
+}
+
 export function storeMode(mode: ThemeMode, store: Storage = localStorage): void {
+  tellServer(mode);
   try {
     store.setItem(THEME_STORAGE_KEY, mode);
   } catch {

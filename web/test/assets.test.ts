@@ -41,11 +41,30 @@ describe("static assets", () => {
 
   it("builds into dist/assets: index.html alone at the root, static assets byte-identical and app.css minified", () => {
     expect(readdirSync(dist).sort()).toEqual(["assets", "index.html"]);
-    expect(files(join(dist, "assets"))).toEqual(["app.css", "app.js", ...brand, ...fonts].sort());
+    expect(files(join(dist, "assets"))).toEqual(["app.css", "app.js", "theme.js", ...brand, ...fonts].sort());
     for (const f of [...brand, ...fonts]) expect(read(dist, "assets", f).equals(read(src, f)), f).toBe(true);
     const builtCSS = buildSync({ entryPoints: [join(web, "src", "app.css")], minify: true, write: false }).outputFiles[0].contents;
     expect(read(dist, "assets", "app.css").equals(Buffer.from(builtCSS))).toBe(true);
     expect(read(dist, "index.html").equals(read(web, "src", "index.html"))).toBe(true);
+  });
+
+  it("sets the theme before the first paint: a small script of this origin, ahead of the stylesheet", () => {
+    const html = read(web, "src", "index.html").toString();
+    expect(html.indexOf('<script src="/assets/theme.js"></script>')).toBeGreaterThan(0);
+    expect(html.indexOf('<script src="/assets/theme.js"></script>')).toBeLessThan(html.indexOf('rel="stylesheet"'));
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // the CSP allows no inline script
+    const js = read(dist, "assets", "theme.js").toString();
+    expect(js.length).toBeLessThan(2048); // it blocks the first paint
+    const run = (stored: string | null) => {
+      const on = new Set<string>();
+      const cookies: string[] = [];
+      const doc = { documentElement: { classList: { toggle: (c: string, yes: boolean) => { if (yes) on.add(c); } } }, querySelector: () => null, head: null,
+        set cookie(v: string) { cookies.push(v); } };
+      new Function("document", "localStorage", "matchMedia", js)(doc, { getItem: () => stored }, () => ({ matches: false }));
+      return [on.has("dark"), cookies];
+    };
+    expect(run("dark")).toEqual([true, ["maku-theme=dark; Path=/link; Max-Age=31536000; SameSite=Lax; Secure"]]);
+    expect(run("dark; Domain=evil")).toEqual([false, ["maku-theme=system; Path=/link; Max-Age=31536000; SameSite=Lax; Secure"]]);
   });
 
   const entries: { file: string; base: string; title: string; css: string }[] = [

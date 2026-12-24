@@ -13,7 +13,7 @@ import (
 var dist embed.FS
 
 // FS is the UI rooted at dist/: index.html alone at its root, and under assets/ the
-// bundle (app.js, app.css) with the svg/, favicon/ and fonts/ copied from web/src/assets.
+// bundle (app.js, app.css, and theme.js, which sets the theme before the first paint) with the svg/, favicon/ and fonts/ copied from web/src/assets.
 // humanapi.Server.UI serves it: / and /r/{id} get index.html, /assets/{file...} a file
 // under assets/.
 var FS, _ = fs.Sub(dist, "dist")

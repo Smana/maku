@@ -570,6 +570,10 @@ Every page but the room is `mountShell` (`web/src/shell.ts`): the breadcrumb in 
 section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab reads "Page · Maku", with
 "(2) " first when something needs you; a room's says its status in words.
 
+### Theme
+`/assets/theme.js` (`web/src/theme-boot.ts`) sets the theme before the stylesheet, so no page flashes. The
+choice is also a cookie, `maku-theme`, sent to the account pages only; they accept its three values.
+
 ### Loading, empty, failed
 The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
 says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.
