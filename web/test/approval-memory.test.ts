@@ -195,6 +195,54 @@ describe("approval memory", () => {
     await flush();
     expect(calls.some((c) => c.path === "/api/approval-memory/grants" && c.init?.method === "POST")).toBe(true);
     expect(root.querySelector(".rule-preview")!.textContent).toContain("Rule saved: aaaaaaaa");
+    // Saving merges nothing, and says so beside the way to do it.
+    const saved = root.querySelector(".rule-saved")!;
+    expect(saved.textContent).toBe("Rule saved. It does not merge #12: open the pull request to decide it.");
+    expect(saved.querySelector("a")?.href).toBe("https://github.com/smana/x/pull/12");
+    expect(root.querySelector(".rule h2")!.textContent).toBe("Save an approval as a rule");
+    expect(root.textContent).not.toContain("Merge and create");
+  });
+
+  it("saves the request that was previewed, and hides Save rule after any edit until the next preview", async () => {
+    const calls: Call[] = [];
+    const prop = { predicate: { repository: "smana/x", class: "docs", files: ["a\\.md"], policyHash: "h" }, matches: "m", outside: [],
+      expiresAt: "2027-02-06T00:00:00Z", revoke: "r", mergeOnce: "approve" };
+    const root = document.createElement("div");
+    mountApprovalMemory(root, fake({ "/api/approval-memory/preview": { status: 200, body: prop },
+      "/api/approval-memory/grants?": { status: 200, body: { grants: [] } },
+      "/api/approval-memory/grants": { status: 201, body: { ...prop, grant } } }, calls));
+    await flush();
+    const input = (name: string) => root.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+    const press = async (act: string) => { root.querySelector<HTMLButtonElement>(`button[data-act=${act}]`)!.click(); await flush(); await flush(); };
+    const create = root.querySelector<HTMLButtonElement>("button[data-act=create]")!;
+    expect(create.textContent).toBe("Save rule");
+    input("repository").value = "smana/x"; input("pr").value = "12"; input("files").value = "a.md";
+    await press("preview");
+    for (const [name, type] of [["files", "input"], ["diffShape", "change"], ["lifetimeDays", "input"]]) {
+      expect(create.hidden, name).toBe(false);
+      input(name).dispatchEvent(new Event(type, { bubbles: true }));
+      expect(create.hidden, name).toBe(true);
+      expect(root.querySelector(".rule-out")!.textContent).toBe("The form changed: preview the rule again to save it.");
+      await press("preview");
+    }
+    input("files").value = "b.md"; // set by a script, with no edit event: the previewed request is still what is sent
+    await press("create");
+    const sent = calls.find((c) => c.path === "/api/approval-memory/grants" && c.init?.method === "POST")!;
+    expect(JSON.parse(String(sent.init!.body)).caughtFiles).toEqual(["a.md"]);
+  });
+
+  it("drops a preview answered after an edit", async () => {
+    let answer!: (r: Response) => void;
+    const get = (async (path: string) => path.endsWith("/preview") ? new Promise<Response>((res) => { answer = res; })
+      : new Response(JSON.stringify({ grants: [] }))) as unknown as typeof fetch;
+    const root = document.createElement("div");
+    mountApprovalMemory(root, get);
+    await flush();
+    root.querySelector<HTMLButtonElement>("button[data-act=preview]")!.click();
+    root.querySelector("[name=files]")!.dispatchEvent(new Event("input", { bubbles: true }));
+    answer(new Response(JSON.stringify({ predicate: { repository: "o/r", class: "c", files: [], policyHash: "" }, matches: "", outside: [], expiresAt: "", revoke: "", mergeOnce: "" })));
+    await flush(); await flush();
+    expect(root.querySelector<HTMLButtonElement>("button[data-act=create]")!.hidden).toBe(true);
   });
   it("says why a preview was refused in plain English, wraps rule inputs in a form, and offers no save", async () => {
     const root = document.createElement("div");

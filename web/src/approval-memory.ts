@@ -8,6 +8,7 @@
 
 import { api } from "./api";
 import { button, el } from "./controls";
+import { repoPath } from "./summary";
 
 // Grant is one grant as GET /api/approval-memory/grants lists it.
 export interface Grant {
@@ -118,7 +119,7 @@ export interface GrantDetail {
   outside: string[];
 }
 
-// Proposal is "merge and create rule" before (preview) and after (create) it is saved.
+// Proposal is a rule before (preview) and after (create) it is saved.
 export interface Proposal {
   grant?: Grant;
   predicate: { repository: string; class: string; files: string[]; diffShape?: string; policyHash: string };
@@ -168,7 +169,7 @@ export const previewRule = (req: RuleRequest, get: typeof fetch = fetch) => post
 export const createRule = (req: RuleRequest, get: typeof fetch = fetch) => postRule("/api/approval-memory/grants", req, get);
 
 // ruleFromQuery reads a rule request from the page's query, so a pull request's decision can link
-// to "merge and create rule" prefilled: ?repository=&class=&pr=&resolved=&file=…&file=…. resolved= is
+// to the rule form prefilled: ?repository=&class=&pr=&resolved=&file=…&file=…. resolved= is
 // the decision record's class definition hash (B13); policy=, its name before, is read for one release.
 export function ruleFromQuery(search: string): Partial<RuleRequest> {
   const q = new URLSearchParams(search);
@@ -360,7 +361,8 @@ export function proposalView(p: Proposal): HTMLElement {
   return box;
 }
 
-// mountRule renders "merge and create rule" for a pull request in a live class's approval subset.
+// mountRule renders the form that saves a pull request's approval as a rule. Save sends the request that
+// was previewed, never what the form holds since: an edit hides it until the next preview.
 function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<void>) {
   const pre = ruleFromQuery(location.search);
   const repository = el("input", { name: "repository", placeholder: "owner/name", value: pre.repository ?? "", spellcheck: false, autocomplete: "off" });
@@ -377,18 +379,27 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
   const req = (): RuleRequest => ({ repository: repository.value.trim().toLowerCase(), class: klass.value.trim(), policyHash: policy.value.trim(),
     pullRequest: Number(pr.value), caughtFiles: files.value.split("\n").map((f) => f.trim()).filter(Boolean),
     diffShape: shape.value || undefined, lifetimeDays: Number(days.value) || undefined });
-  const create = button("Merge and create rule", "create", async () => {
+  let previewed: RuleRequest | undefined;
+  let edits = 0; // a preview answered after an edit is of an older form
+  const create = button("Save rule", "create", async () => {
+    const rule = previewed;
+    if (!rule) return;
     create.disabled = true;
     create.textContent = "Saving\u2026";
     try {
-      out.replaceChildren(proposalView(await createRule(req(), get)));
+      const p = await createRule(rule, get);
+      const done = el("p", { className: "rule-saved" });
+      const open = el("a", { href: `https://github.com/${repoPath(rule.repository)}/pull/${rule.pullRequest}`, textContent: "open the pull request", target: "_blank", rel: "noopener noreferrer" });
+      done.append(`Rule saved. It does not merge #${rule.pullRequest}: `, open, " to decide it.");
+      out.replaceChildren(done, proposalView(p));
+      previewed = undefined;
       create.hidden = true;
       await saved();
     } catch (e) {
       out.append(el("p", { className: "grants-note", textContent: `Not saved: ${explainGrantError((e as Error).message)}` }));
     } finally {
       create.disabled = false;
-      create.textContent = "Merge and create rule";
+      create.textContent = "Save rule";
     }
   });
   create.hidden = true;
@@ -396,7 +407,11 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     preview.disabled = true;
     preview.textContent = "Previewing\u2026";
     try {
-      out.replaceChildren(proposalView(await previewRule(req(), get)));
+      const [rule, at] = [req(), edits];
+      const p = await previewRule(rule, get);
+      if (at !== edits) return;
+      out.replaceChildren(proposalView(p));
+      previewed = rule;
       create.hidden = false;
     } catch (e) {
       out.replaceChildren(el("p", { className: "grants-note", textContent: `No preview: ${explainGrantError((e as Error).message)}` }));
@@ -407,6 +422,13 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     }
   });
   const form = el("form");
+  form.oninput = form.onchange = () => {
+    edits++;
+    if (!previewed) return;
+    previewed = undefined;
+    create.hidden = true;
+    out.replaceChildren(el("p", { className: "grants-note", textContent: "The form changed: preview the rule again to save it." }));
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
     preview.click();
@@ -417,8 +439,8 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
   const actions = el("div", { className: "grant-actions" });
   actions.append(preview, create);
   form.append(fields, actions);
-  root.append(el("h2", { textContent: "Merge and create rule" }),
-    el("p", { textContent: "For a pull request a live class sent to approval: save its approval as a rule for the same files. Each file becomes an exact pattern; preview it before saving." }),
+  root.append(el("h2", { textContent: "Save an approval as a rule" }),
+    el("p", { textContent: "For a pull request a live class sent to approval: save its approval as a rule for the same files. Each file becomes an exact pattern; preview it before saving. Saving a rule merges nothing." }),
     form, out);
 }
 
