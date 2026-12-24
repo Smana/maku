@@ -17,7 +17,7 @@ another repository's token, or approve its own merge, however it is prompted.
 **[Try it on your laptop](https://maku.build/docs/get-started/quickstart/)** · [See a recorded run](https://maku.build/demo/) · [Compare](https://maku.build/docs/concepts/compare/) · [Public record](https://maku.build/docs/concepts/record/) · [Documentation](https://maku.build/docs/)
 
 <a href="https://maku.build/demo/">
-  <img alt="Screencast of a real Maku run ($0.14 of model spend, about two minutes): a one-line handoff from a coding agent, the issue filed, implementer and reviewer working in separate sandboxes, a maintainer's approval on GitHub, the merge, and the cost in Grafana." src="docs/assets/maku-run.webp" width="800">
+  <img alt="Screencast of a real Maku run (agents sped up): the issue on GitHub, the implementer and the reviewer working in separate sandboxes, then a maintainer reading the diff and merging." src="docs/assets/maku-run.webp" width="800">
 </a>
 
 ## How it works

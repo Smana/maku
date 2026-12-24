@@ -25,11 +25,11 @@ Every task has a room: a live page of what each agent did and said. You can watc
 ## Watch a real run end to end {#real-run}
 
 <figure class="maku-shot">
-  <video controls preload="metadata" playsinline poster="/media/maku-run.jpg" width="1600" height="996" style="aspect-ratio:1600/996;">
+  <video controls preload="metadata" playsinline poster="/media/maku-run.jpg" width="1600" height="1000" style="aspect-ratio:1600/1000;">
     <source src="/media/maku-run.mp4" type="video/mp4">
     <track kind="captions" src="/media/maku-run.en.vtt" srclang="en" label="English" default>
   </video>
-  <figcaption>A real run from <code>/maku handoff</code> in OpenCode through room review, maintainer approval on GitHub, merge, and Grafana spend attribution (2:06).</figcaption>
+  <figcaption>A real run from a GitHub issue through its room, the reviewer's approval and the diff, to a maintainer's merge (1:05).</figcaption>
 </figure>
 
 ## Four safety rules {#never}
