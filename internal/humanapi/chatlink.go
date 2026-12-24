@@ -282,6 +282,7 @@ func (s *Server) unlinkChat(ctx context.Context, p authn.Principal, tool string,
 
 // linkPage is what /link/chat/{provider} (and its /link/slack alias) renders.
 type linkPage struct {
+	pageFrame
 	Notice, Refusal string
 	Confirm         *linkConfirm
 	Links           []store.ChatLink
@@ -305,12 +306,7 @@ const linkHeaderHTML = `<a class="skip-link" href="#main">Skip to main content</
 `
 
 // The link page: no script, the room UI's CSP, and forms that post to this origin only.
-var linkTemplate = template.Must(template.New("link").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
-<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
-<title>Link {{.Label}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
+var linkTemplate = template.Must(template.New("link").Parse(pageOpenHTML + `<title>Link {{.Label}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>Link {{.Label}} to your account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
@@ -332,7 +328,7 @@ once linked, its check marks in {{$.Label}} file factory tasks sponsored by @{{$
 {{if .Links}}<ul class="link-list">{{range .Links}}
 <li class="card link-item">
 <p class="link-identity"><strong>{{if .Handle}}@{{.Handle}} {{end}}({{.User}})</strong></p>
-<p class="link-details">{{if .Name}}Display name: {{.Name}} · {{end}}Workspace <code>{{.Workspace}}</code> · since <time datetime="{{.LinkedAt.Format "2006-01-02"}}">{{.LinkedAt.Format "2006-01-02"}}</time></p>
+<p class="link-details">{{if .Name}}Display name: {{.Name}} · {{end}}Workspace <code>{{.Workspace}}</code> · since <time datetime="{{.LinkedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{$.Date .LinkedAt}}</time></p>
 <div class="actions">
 <details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary><div class="confirm-unlink-box"><p>Remove this link immediately?</p><form method="post" action="{{$.Base}}/unlink"><input type="hidden" name="workspace" value="{{.Workspace}}"><input type="hidden" name="user" value="{{.User}}"><button type="submit" class="btn btn-destructive">Confirm unlink</button></form></div></details>
 </div>
@@ -341,6 +337,21 @@ once linked, its check marks in {{$.Label}} file factory tasks sponsored by @{{$
 {{if .Confirm}}</div></details>{{else}}</section>{{end}}
 </main></body></html>
 `))
+
+// linkDarkCSS is Night, for a reader whose system or whose choice in the app is dark.
+const linkDarkCSS = `--bg:#0d1330;
+--card:#161c42;
+--raised:#1f2754;
+--border:#3a4478;
+--ink:#eef0fa;
+--muted:#a9b1d6;
+--primary:#5aa9f0;
+--primary-fg:#0d1330;
+--success:#3ddc97;
+--warn-border:#ffb547;
+--warn-fg:#ffcf85;
+--danger:#ff6fb5;
+--ring:#5aa9f0;`
 
 const linkCSS = `@font-face{font-family:"Space Grotesk";src:url("/assets/fonts/SpaceGrotesk-Variable.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
 @font-face{font-family:"Inter";src:url("/assets/fonts/Inter-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
@@ -364,23 +375,10 @@ const linkCSS = `@font-face{font-family:"Space Grotesk";src:url("/assets/fonts/S
   --danger:#c2306f;
   --ring:#1d63b0;
 }
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#0d1330;
-    --card:#161c42;
-    --raised:#1f2754;
-    --border:#3a4478;
-    --ink:#eef0fa;
-    --muted:#a9b1d6;
-    --primary:#5aa9f0;
-    --primary-fg:#0d1330;
-    --success:#3ddc97;
-    --warn-border:#ffb547;
-    --warn-fg:#ffcf85;
-    --danger:#ff6fb5;
-    --ring:#5aa9f0;
-  }
-}
+/* The theme chosen in the app wins over the system's: data-theme on <html>. */
+:root[data-theme=light]{color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){` + linkDarkCSS + `}}
+:root[data-theme=dark]{color-scheme:dark;` + linkDarkCSS + `}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;accent-color:var(--primary)}
 ::selection{background:color-mix(in srgb,var(--primary) 25%,transparent)}
@@ -545,6 +543,7 @@ func (s *Server) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Principal, provider, base string, page linkPage) {
 	page = newLinkPage(provider, base, page)
+	page.pageFrame = s.pageFrame(r)
 	links, err := s.SlackLink.Store.ChatLinksOf(r.Context(), p.Sub)
 	if err != nil {
 		s.log().Warn("slack links unreadable", "err", err)

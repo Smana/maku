@@ -129,6 +129,7 @@ func (s *Server) ghCounted(ctx context.Context, outcome string) {
 
 // githubPage is what /link/github renders.
 type githubPage struct {
+	pageFrame
 	Notice, Refusal string
 	Confirm         *githubConfirm
 	Link            *store.GitHubLink
@@ -142,12 +143,7 @@ type githubConfirm struct {
 
 // The page: no script, the room UI's CSP but for form-action, which also allows GitHub's site (the
 // start's 303 goes there), and forms that post to this origin only.
-var githubTemplate = template.Must(template.New("github").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
-<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
-<title>Link GitHub · Maku</title><link rel="stylesheet" href="/link/github.css"></head>
+var githubTemplate = template.Must(template.New("github").Parse(pageOpenHTML + `<title>Link GitHub · Maku</title><link rel="stylesheet" href="/link/github.css"></head>
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>Link your GitHub account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
@@ -166,7 +162,7 @@ var githubTemplate = template.Must(template.New("github").Parse(`<!doctype html>
 {{if .SignedIn}}
 {{if .Confirm}}<details class="existing-links"><summary>Your current GitHub link</summary><div class="existing-links-body">{{else}}<section class="links-section" aria-labelledby="links-heading"><h2 id="links-heading">Your GitHub link</h2>{{end}}
 {{with .Link}}<div class="card link-item">
-<p class="link-summary">Linked to @{{.Login}} (id {{.GitHubID}}) since <time datetime="{{.LinkedAt.Format "2006-01-02"}}">{{.LinkedAt.Format "2006-01-02"}}</time>.</p>
+<p class="link-summary">Linked to @{{.Login}} (id {{.GitHubID}}) since <time datetime="{{.LinkedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{$.Date .LinkedAt}}</time>.</p>
 <div class="actions">
 <form method="post" action="/link/github/start"><button type="submit" class="btn">Link another GitHub account</button></form>
 <details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary><div class="confirm-unlink-box"><p>Remove this link immediately?</p><form method="post" action="/link/github/unlink"><button type="submit" class="btn btn-destructive">Confirm unlink</button></form></div></details>
@@ -226,6 +222,7 @@ func (s *Server) ghSameOrigin(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) renderGitHub(w http.ResponseWriter, r *http.Request, sub string, page githubPage) {
+	page.pageFrame = s.pageFrame(r)
 	if sub != "" {
 		l, found, err := s.GitHubLink.Store.GitHubLinkOf(r.Context(), sub)
 		if err != nil {
