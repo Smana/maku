@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { plural } from "./format";
 import { outLink } from "./links";
 import { reasonText } from "./reasons";
 import { timeText } from "./settings-api";
@@ -37,9 +38,9 @@ export function outcomeWords(d: RecentDecision): string {
 function measurement(d: RecentDecision, limits: boolean): string[] {
   if (!d.rows.counted) return [];
   const out: string[] = [];
-  if (limits && d.rows.maxLines > 0) out.push(`${d.rows.lines} lines changed, limit ${d.rows.maxLines}`);
-  if (limits && d.rows.maxFiles > 0) out.push(`${d.rows.files} files changed, limit ${d.rows.maxFiles}`);
-  if (out.length === 0) out.push(`${d.rows.files} files and ${d.rows.lines} lines changed`);
+  if (limits && d.rows.maxLines > 0) out.push(`${plural(d.rows.lines, "line")} changed, limit ${d.rows.maxLines}`);
+  if (limits && d.rows.maxFiles > 0) out.push(`${plural(d.rows.files, "file")} changed, limit ${d.rows.maxFiles}`);
+  if (out.length === 0) out.push(`${plural(d.rows.files, "file")} and ${plural(d.rows.lines, "line")} changed`);
   return out;
 }
 
@@ -62,48 +63,101 @@ export function ruleOffered(d: { policy: string; outcome: string }, latest: bool
   return latest && d.outcome === "human" && d.policy !== "" && d.policy !== "-" && live.has(d.policy);
 }
 
-// live names the policies that are live now, as the repository's report says.
-export function recentDecisions(recent: Recent, now: number = Date.now(), live: ReadonlySet<string> = new Set()): HTMLTableElement {
-  const latest = new Map<number, RecentDecision>();
-  for (const d of recent.decisions) {
-    const seen = latest.get(d.pullRequest);
-    if (!seen || Date.parse(d.at) > Date.parse(seen.at)) latest.set(d.pullRequest, d);
+// weight settles two decisions of the same moment, several policies answering one pull request: what
+// merged it says more than who waited, and that more than what a shadow policy would have done.
+const weight = (d: RecentDecision): number => merged(d) ? 3 : d.outcome === "human" ? 2 : d.reason === "shadow_would_arm" ? 1 : 0;
+
+// PullRequestDecisions is a pull request's outcome, its latest decision, and the others behind it.
+export interface PullRequestDecisions { latest: RecentDecision; others: RecentDecision[] }
+
+// byPullRequest groups the decisions, each pull request once, the one decided last first.
+export function byPullRequest(decisions: RecentDecision[]): PullRequestDecisions[] {
+  const time = (d: RecentDecision) => Date.parse(d.at);
+  const groups = new Map<number, RecentDecision[]>();
+  for (const d of decisions) groups.set(d.pullRequest, [...(groups.get(d.pullRequest) ?? []), d]);
+  return [...groups.values()].map((all) => {
+    const [latest, ...others] = all.sort((a, b) => time(b) - time(a) || weight(b) - weight(a));
+    return { latest, others };
+  }).sort((a, b) => time(b.latest) - time(a.latest));
+}
+
+const PAGE = 10;
+const HEADINGS = ["Pull request", "Outcome", "Policy", "Deciding criterion", "When"];
+
+function link(href: string, text: string, cls?: string): HTMLAnchorElement {
+  const a = el("a", text, cls);
+  a.href = href;
+  return a;
+}
+
+// policyName links a decision's policy to its row; "-" is the record of none.
+function policyName(repository: string, policy: string): string | Node {
+  if (!policy || policy === "-") return "none";
+  return repository ? link(`/policies/${repoPath(repository)}#class-${encodeURIComponent(policy)}`, policy) : policy;
+}
+
+// othersFold is the pull request's other decisions, and the way to everything recorded about it.
+function othersFold(g: PullRequestDecisions, repository: string, now: number): HTMLElement {
+  const fold = el("details", undefined, "decision-others");
+  const ul = el("ul");
+  for (const d of g.others) {
+    const li = el("li");
+    const why = decisionCriterion(d);
+    li.append(`${outcomeWords(d)}, `, policyName(repository, d.policy), ", ", timeText(d.at, now), why ? `: ${why}` : "");
+    ul.append(li);
   }
+  fold.append(el("summary", plural(g.others.length, "other decision")), ul);
+  if (repository) fold.append(link(`/policies/${repoPath(repository)}/decisions/${g.latest.pullRequest}`, "Everything recorded"));
+  return fold;
+}
+
+// recentDecisions is one row per pull request, ten at a time. live names the policies that are live now,
+// as the repository's report says.
+export function recentDecisions(recent: Recent, now: number = Date.now(), live: ReadonlySet<string> = new Set()): HTMLElement {
+  const box = el("div");
   const table = el("table", undefined, "rooms settings-table decisions-table");
-  const headings = ["Pull request", "Outcome", "Policy", "Deciding criterion", "When"];
   const head = el("tr");
-  for (const label of headings) head.append(el("th", label));
+  for (const label of HEADINGS) {
+    const th = el("th", label);
+    th.scope = "col";
+    head.append(th);
+  }
   table.append(el("thead"), el("tbody"));
   table.tHead!.append(head);
-  for (const d of recent.decisions) {
+  const rows = byPullRequest(recent.decisions).map((g) => {
+    const d = g.latest;
+    const why = el("div", undefined, "decision-why");
+    const criterion = decisionCriterion(d);
+    if (criterion) why.append(el("span", criterion));
+    if (recent.repository && ruleOffered(d, true, live)) {
+      if (criterion) why.append(" \u00b7 ");
+      why.append(link(approvalRuleHref(recent.repository, d.policy, d.pullRequest), "Create approval rule", "decision-rule-link"));
+    }
+    if (g.others.length) why.append(othersFold(g, recent.repository, now));
     const row = el("tr");
-    const link = outLink(`#${d.pullRequest}`, d.commentURL);
-    let policyCell: string | Node = d.policy;
-    if (d.policy && d.policy !== "-" && recent.repository) {
-      const pLink = el("a", d.policy);
-      pLink.href = `/policies/${repoPath(recent.repository)}#class-${encodeURIComponent(d.policy)}`;
-      policyCell = pLink;
-    }
-    const criterionText = decisionCriterion(d);
-    let criterionCell: string | Node = criterionText;
-    if (recent.repository && ruleOffered(d, latest.get(d.pullRequest) === d, live)) {
-      const wrap = el("span");
-      if (criterionText) wrap.append(criterionText, " · ");
-      const ruleLink = el("a", "Create approval rule", "decision-rule-link");
-      ruleLink.href = approvalRuleHref(recent.repository, d.policy, d.pullRequest);
-      wrap.append(ruleLink);
-      criterionCell = wrap;
-    }
-    const cells: (string | Node)[] = [link, outcomeWords(d), policyCell, criterionCell, timeText(d.at, now)];
-    for (const [i, value] of cells.entries()) {
+    for (const [i, value] of [outLink(`#${d.pullRequest}`, d.commentURL), outcomeWords(d), policyName(recent.repository, d.policy), why, timeText(d.at, now)].entries()) {
       const cell = el("td");
-      cell.dataset.label = headings[i];
+      cell.dataset.label = HEADINGS[i];
       cell.append(value);
       row.append(cell);
     }
-    table.tBodies[0].append(row);
-  }
-  return table;
+    return row;
+  });
+  box.append(table);
+  const more = el("button", undefined, "decisions-more");
+  more.type = "button";
+  const show = () => {
+    const next = rows.splice(0, PAGE);
+    table.tBodies[0].append(...next);
+    more.textContent = `Show ${Math.min(PAGE, rows.length)} more of ${rows.length}`;
+    if (!rows.length) more.remove();
+    return next[0];
+  };
+  show();
+  // The keyboard goes to the first row that appeared, not to a button that may be gone.
+  more.onclick = () => show()?.querySelector("a")?.focus();
+  if (rows.length) box.append(more);
+  return box;
 }
 
 // decisionCounts is how many pull requests Maku merged on its own, and how many after a maintainer

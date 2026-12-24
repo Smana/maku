@@ -1946,6 +1946,9 @@ main.settings.approval-memory > p { max-width: 56ch; }
 
 /* A policy: its plain sentence, mode, evidence, and the raw expression only on demand. */
 .policy-classes { display: grid; gap: 12px; }
+.decisions-table time { white-space: nowrap; }
+.decision-others ul { margin: 4px 0; padding-left: 16px; }
+.decisions-more { margin-top: 12px; }
 .class-card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); }
 .class-card:target, .class-card[data-linked] { border-color: var(--primary); }
 /* A policy's row: the marker, then its name, mode, what it merges, progress and next step in columns. */

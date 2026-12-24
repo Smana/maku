@@ -61,7 +61,7 @@ with its own address:
 | Tab | Address | Shows |
 |---|---|---|
 | **Policies** | `/policies/<owner>/<name>` | One row per policy, the closest to going live first: what it merges without you, its mode, its progress and its next step. Open one for what checks the meaning of a change, what blocks its promotion, its raw file patterns and **How sure is this?**. Under the rows, once for the repository: its **Workflows**, its **Protected paths**, the factory's guardrails |
-| **Decisions** | `?tab=decisions` | Each recent pull request, its outcome, the policy, the deciding criterion with the files and lines it measured, and its age. A decision that waited for a person offers **Create approval rule** |
+| **Decisions** | `?tab=decisions` | One row per recent pull request, ten at a time: its latest outcome, the policy, the deciding criterion with the files and lines it measured, and its age, with its earlier decisions folded. A decision that waited for a person offers **Create approval rule** |
 | **Edit** | `?tab=edit` | First, what saving does here; then the bindings editor |
 
 A link to one policy, `#class-<policy>`, opens its row. A command to run names your repository and has a
