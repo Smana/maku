@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { renderFetchError } from "./controls";
 import { api, nav, SignInRequired } from "./api";
 import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
 import { icon } from "./icons";
@@ -81,11 +82,11 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   refresh: AutoRefreshOptions = {}) {
   // closedSeen is the count of closed rooms the last answer carried (X-Rooms-Closed), when it did.
   let closedSeen: number | undefined;
-  const fetchRooms = async (f: RoomFilters, say: (msg: string) => void = (m) => { app.textContent = m; }): Promise<RoomRow[] | undefined> => {
+  const fetchRooms = async (f: RoomFilters, say: (msg: string, retry: boolean) => void): Promise<RoomRow[] | undefined> => {
     try {
       const r = await api(roomsURL(f), {}, get);
       if (!r.ok) {
-        say(`The room list is unavailable (${r.status}). Retry.`);
+        say(`The room list is unavailable (${r.status}).`, true);
         return;
       }
       const rows = (await r.json()) as RoomRow[];
@@ -93,8 +94,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       closedSeen = r.headers?.has("X-Rooms-Closed") && Number.isInteger(n) && n >= 0 ? n : undefined;
       return rows;
     } catch (e) {
-      say(e instanceof SignInRequired ? "signing in again…"
-        : `The room list is unavailable (reload to sign in again): ${e instanceof Error ? e.message : String(e)}`);
+      if (e instanceof SignInRequired) say("signing in again…", false);
+      else say(`The room list is unavailable (reload to sign in again): ${e instanceof Error ? e.message : String(e)}`, true);
     }
   };
   const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -111,16 +112,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
 
   // Start the rooms fetch before mounting nav so /api/rooms and /api/install run in parallel while
   // the shell (header, primary nav, toolbar, filters, and loading skeleton) paints immediately.
-  const firstPromise = fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m) => {
-    const p = document.createElement("p");
-    p.textContent = m;
-    app.replaceChildren(p);
-    if (m.startsWith("signing")) return;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.textContent = "Retry";
-    retry.onclick = () => void listRooms(app, get, filters, theme, refresh);
-    app.append(retry);
+  const firstPromise = fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m, retry) => {
+    app.replaceChildren(retry ? renderFetchError(m, () => void listRooms(app, get, filters, theme, refresh)) : m);
   });
   // closedN is how many rooms the closed view holds for the page's repository filter: the default
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
@@ -368,7 +361,8 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     const repoNow = repo.value;
     const recount = !closed.input.checked && repoNow !== countFor;
     const rows = await fetchRooms({ mine: mine.input.checked, needsMe: needsMe.input.checked, following: following.input.checked,
-      repo: repoNow || undefined, closed: closed.input.checked, closedCount: recount, project }, (m) => { if (mark === seq) notice.textContent = m; });
+      repo: repoNow || undefined, closed: closed.input.checked, closedCount: recount, project },
+      (m, retry) => { if (mark === seq) notice.replaceChildren(retry ? renderFetchError(m, () => void refetch()) : m); });
     if (rows && mark === seq) {
       if (closed.input.checked) [closedN, countFor] = [rows.length, repoNow];
       else if (recount) [closedN, countFor] = [closedSeen ?? 0, repoNow];

@@ -5,6 +5,7 @@
 // exceptions. The broker decides every write (MP17): this page shows what it answers, and a
 // button it hides is only a convenience. Every value is written as text.
 
+import { renderFetchError } from "./controls";
 import { SignInRequired } from "./api";
 import { classCard, READING } from "./class-card";
 import type { Sentence } from "./sentence";
@@ -329,8 +330,10 @@ export function evidenceAge(r: Report, now: number = Date.now()): (string | Node
 // poll is how often, and how many times, a page with pending evidence asks again; a test shortens it.
 export const poll = { every: 5000, times: 60 };
 
-function failed(main: HTMLElement, e: unknown) {
-  main.replaceChildren(el("p", e instanceof SignInRequired ? "signing in again…" : explain(e instanceof Error ? e.message : String(e)), "notice"));
+// failed puts why the page could not be read in its place, beside a Retry that reads it again.
+function failed(main: HTMLElement, e: unknown, retry: () => void) {
+  main.replaceChildren(e instanceof SignInRequired ? el("p", "signing in again…", "notice")
+    : renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
 }
 
 function loadingSkeleton(label: string, rows = 3): HTMLElement {
@@ -531,6 +534,7 @@ async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeCont
   const nodes: HTMLElement[] = [];
   const envSec = install ? environmentSection(install) : undefined;
   if (envSec) nodes.push(envSec);
+  else if (!install) nodes.push(renderFetchError("What is installed could not be read.", () => void systemPage(app, get, theme)));
   nodes.push(accountsSection());
   main.replaceChildren(...nodes);
 }
@@ -603,11 +607,11 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     };
     // Paint the repository rows immediately once /api/policy/repositories returns, then fill each
     // row incrementally as its summary and decision counts arrive.
-    const repoTable = table(
-      ["Repository", "Merged on its own", "Merged after approval", "Would have merged", "Waited (7 days)", "Closest to going live"],
-      repositories.map((repo) => [repoCell(repo), reading(), reading(), reading(), reading(), reading("Loading repository policy status.")]),
-      "repo-table",
-    );
+    const columns = ["Repository", "Merged on its own", "Merged after approval", "Would have merged", "Waited (7 days)", "Closest to going live"];
+    const waiting = (repos: string[]) => table(columns,
+      repos.map((repo) => [repoCell(repo), reading(), reading(), reading(), reading(), reading("Loading repository policy status.")]), "repo-table");
+    const waitingRow = (repo: string) => waiting([repo]).tBodies[0].rows[0];
+    const repoTable = waiting(repositories);
     const { box, apply } = filterField({ label: "Filter repositories", noun: ["repository", "repositories"],
       items: () => [...repoTable.tBodies[0].rows], text: (tr) => `${tr.cells[0].querySelector("a")?.textContent ?? tr.cells[0].textContent} ${tr.dataset.object ?? ""}` });
     const filterInput = box.querySelector<HTMLInputElement>('input[type="search"]');
@@ -619,7 +623,7 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     }
     main.replaceChildren(box, repoTable);
     tail();
-    await eachLimited(repositories.length, 4, async (i) => {
+    const fill = async (i: number) => {
       const repo = repositories[i];
       const row = repoTable.tBodies[0].rows[i];
       const cells = row.cells;
@@ -629,8 +633,11 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
         report = summary.report;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        cells[0].replaceChildren(repo);
-        spanMessage(row, `Not readable: ${explain(msg)}`);
+        // The name keeps its link: the repository's own page may read what this summary could not.
+        spanMessage(row, renderFetchError(`Not readable: ${explain(msg)}`, () => {
+          row.replaceWith(waitingRow(repo));
+          void fill(i);
+        }));
         return;
       }
       row.dataset.object = report.repositoryObject ?? "";
@@ -641,8 +648,9 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       await readRecent(p, repo, get);
       const counts = p.recent ? decisionCounts(p.recent) : undefined;
       [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : String(n)); });
-    });
-  } catch (e) { failed(main, e); }
+    };
+    await eachLimited(repositories.length, 4, fill);
+  } catch (e) { failed(main, e, () => void repositories(app, get, theme)); }
 }
 
 // loadingCell is what a cell of a row whose evidence the factory is still reading holds.
@@ -683,7 +691,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
   try {
     ({ repositories } = await read<{ repositories: string[] }>("/api/policy/repositories", get));
     pages = await readAll(repositories, get);
-  } catch (e) { failed(main, e); return; }
+  } catch (e) { failed(main, e, () => void evidencePage(app, get, theme)); return; }
 
   let statusFilter: EvidenceFilter = "all";
   const filterBar = el("div", undefined, "filter evidence-filter");
@@ -782,7 +790,9 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     for (const [i, r] of repositories.entries()) {
       const page = pages[i];
       if (page instanceof Error) {
-        rows.push([link(`/policies/${repoPath(r)}`, r), "-", "-", "Not readable", explain(page.message)]);
+        rows.push([link(`/policies/${repoPath(r)}`, r), "-", "-", "Not readable", renderFetchError(explain(page.message), () => {
+          void readAll([r], get).then(([again]) => { pages[i] = again; draw(); });
+        })]);
         meta.push({ mode: "error", eligible: false, search: r });
         continue;
       }
@@ -871,7 +881,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
     if (pages[0] instanceof Error) throw pages[0];
     page = pages[0];
     page.policySpecs = policySpecs;
-  } catch (e) { failed(main, e); main.prepend(crumb); return; }
+  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); main.prepend(crumb); return; }
   // The recent decisions, a GitHub search of seconds, fill their section once the page is drawn.
   const recent = readRecent(page, repository, get);
   const reload = () => void repositoryPage(app, repository, get, theme);
@@ -937,10 +947,19 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   main.append(el("h2", "Recent decisions"));
   const decisions = el("p", "Reading recent decisions\u2026", "reading");
   main.append(decisions);
-  const filled = recent.then(() => decisions.replaceWith(
+  const showDecisions = (): Element => (
     page.recent?.decisions.length ? recentDecisions(page.recent, undefined, livePolicies(page.report))
-      : page.recentUnavailable ? el("p", "Recent decisions are not available from this factory. The policies below still work.", "notice")
-        : el("p", "No decision was recorded in this window.")));
+      : page.recentUnavailable ? renderFetchError("The recent decisions could not be read. The policies on this page still work.", () => {
+        const wait = el("p", "Reading recent decisions\u2026", "reading");
+        shown.replaceWith(wait);
+        shown = wait;
+        page.recentUnavailable = false;
+        void readRecent(page, repository, get).then(putDecisions);
+      })
+        : el("p", "No decision was recorded in this window."));
+  let shown: Element = decisions;
+  const putDecisions = () => { const next = showDecisions(); shown.replaceWith(next); shown = next; };
+  const filled = recent.then(putDecisions);
 
   main.append(el("h2", "Decision timeline"));
   const tl = el("form", undefined, "timeline-form");
@@ -1155,5 +1174,5 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       sec.append(links, stepsTable, el("h3", "Bound to"), revTable);
       main.append(sec);
     }
-  } catch (e) { failed(main, e); main.prepend(crumb); }
+  } catch (e) { failed(main, e, () => void timelinePage(app, repository, pr, get, theme)); main.prepend(crumb); }
 }

@@ -350,6 +350,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 ### Inputs / Fields
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.
+- **A read that failed:** `renderFetchError` (`controls.ts`): why, in the place of what could not be
+  read, beside a **Retry** button that reads it again. The text never tells the reader to retry
+  without that button, and a row that names something keeps its link.
 - **Error:** the field's message in `--destructive-text`; the YAML gutter marks the line in bold
   pink.
 

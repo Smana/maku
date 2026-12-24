@@ -7,7 +7,7 @@
 // creator; Dismiss hides it until new evidence (D42). Every string enters the DOM as text.
 
 import { api, SignInRequired } from "./api";
-import { el } from "./controls";
+import { el, renderFetchError } from "./controls";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
@@ -255,7 +255,7 @@ export function renderRecommended(repo: string, data: RecsResponse, get: typeof 
   const canFind = maint && (data.findMore?.configured ?? false);
   if (data.unavailable) {
     section.append(el("h2", { textContent: "Recommended" }),
-      el("p", { className: "rec-next", textContent: "Recommendations could not be read right now; reload the page to retry." }));
+      renderFetchError("Recommendations could not be read right now.", reload));
     return section;
   }
   if (!data.enabled || (cards.length === 0 && !canFind)) return section;

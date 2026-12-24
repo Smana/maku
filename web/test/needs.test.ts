@@ -184,7 +184,11 @@ describe("the panel's list from the needs route", () => {
     panel.setSummary(sum([{ kind: "hold", id: "waiting_human_driver", what: "hand the driver back", url: "u" }]));
     await panel.refresh();
     expect([...root.querySelectorAll("ul.needs-other li")].map((l) => l.className)).toEqual(["need", "needs-stale"]);
-    expect(root.querySelector("li.needs-stale")?.textContent).toBe("The needs list is unavailable: 503.");
+    expect(root.querySelector("li.needs-stale .notice")?.textContent).toBe("The needs list is unavailable: 503.");
+    const kept = root.querySelector('li.needs-stale [data-act="retry"]');
+    expect(kept).not.toBeNull();
+    await panel.refresh();
+    expect(root.querySelector('li.needs-stale [data-act="retry"]')).toBe(kept); // the same line, so the focus on it stays
     expect(root.hidden).toBe(false);
     expect(panel.count()).toBe(1); // the line is not a need
   });
@@ -284,7 +288,7 @@ describe("the panel's list from the needs route", () => {
   it("shows the warning, and no Needs you heading, when only the read failed", async () => {
     const { root, needs: panel } = mount(new RoomState(), [], { needs: async () => { throw new Error("The needs list is unavailable: 503."); } });
     await panel.refresh();
-    expect([...root.querySelectorAll("ul.needs-other li")].map((l) => l.textContent))
+    expect([...root.querySelectorAll("ul.needs-other li .notice")].map((l) => l.textContent))
       .toEqual(["The needs list is unavailable: 503."]);
     expect(root.querySelector("ul.needs-other li.needs-stale")).not.toBeNull();
     expect(root.hidden).toBe(false);

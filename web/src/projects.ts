@@ -139,7 +139,7 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
     try {
       const r = await api(closed.checked ? "/api/projects?closed=1" : "/api/projects", {}, get);
       if (!r.ok) {
-        if (mark === seq) notice.textContent = `The project list is unavailable (${r.status}).`;
+        if (mark === seq) notice.replaceChildren(renderFetchError(`The project list is unavailable (${r.status}).`, () => void refetch()));
         return false;
       }
       const rows = (await r.json()) as ProjectRow[];
@@ -150,8 +150,8 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
       return true;
     } catch (e) {
       if (mark === seq) {
-        notice.textContent = e instanceof SignInRequired ? "signing in again…"
-          : `The project list is unavailable: ${e instanceof Error ? e.message : String(e)}`;
+        notice.replaceChildren(e instanceof SignInRequired ? "signing in again…"
+          : renderFetchError(`The project list is unavailable: ${e instanceof Error ? e.message : String(e)}`, () => void refetch()));
       }
       return false;
     }

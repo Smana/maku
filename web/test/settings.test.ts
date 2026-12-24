@@ -937,3 +937,45 @@ describe("the filter", () => {
     expect(polCalls).toContain("/api/policy/repositories/Smana/slow-repo?summary=1");
   });
 });
+
+// A repository whose read failed lost its link, and no failed page offered a way to try again.
+describe("a read that failed", () => {
+  const retry = (el: ParentNode) => el.querySelector<HTMLButtonElement>('[data-act="retry"]')!;
+  const repo = "/api/policy/repositories/Smana/cloud-native-ref";
+  it.each(["/policies", "/policies/evidence", "/policies/Smana/cloud-native-ref", "/policies/decisions/Smana/cloud-native-ref/7", "/policies/policies/dead-links", "/system"])(
+    "%s says why and Retry reads it again", async (path) => {
+      const app = document.createElement("div");
+      const calls: string[] = [];
+      await mountSettings(app, path, fakeFetch({}, calls));
+      expect(app.querySelector(".fetch-error .notice")!.textContent).not.toBe("");
+      const n = calls.length;
+      retry(app).click();
+      await settle();
+      expect(calls.length).toBeGreaterThan(n);
+    });
+  it("keeps the link of a repository that cannot be read, and Retry fills its row", async () => {
+    const app = document.createElement("div");
+    const routes: Record<string, unknown> = { "/api/policy/repositories": { repositories: ["Smana/cloud-native-ref"] } };
+    await mountSettings(app, "/policies", fakeFetch(routes));
+    const row = () => app.querySelector<HTMLTableRowElement>("table.repo-table tbody tr")!;
+    expect(row().querySelector("a")!.getAttribute("href")).toBe("/policies/Smana/cloud-native-ref");
+    routes[repo] = page();
+    retry(row()).click();
+    await vi.waitFor(() => expect(row().lastElementChild!.textContent).toContain("Eligible"));
+    expect(app.querySelectorAll("table.repo-table tbody tr")).toHaveLength(1);
+  });
+  it("offers Retry on the Evidence page's row and on the recent decisions", async () => {
+    const app = document.createElement("div");
+    const routes: Record<string, unknown> = { "/api/policy/repositories": { repositories: ["Smana/cloud-native-ref"] } };
+    await mountSettings(app, "/policies/evidence", fakeFetch(routes));
+    routes[repo] = page();
+    retry(app).click();
+    await vi.waitFor(() => expect(app.querySelector(".evidence-table")!.textContent).toContain("Eligible"));
+    const one = document.createElement("div");
+    await mountSettings(one, "/policies/Smana/cloud-native-ref", fakeFetch(routes));
+    await vi.waitFor(() => expect(one.textContent).toContain("The recent decisions could not be read."));
+    routes[`${repo}/decisions`] = { days: 7, decisions: [] };
+    retry(one).click();
+    await vi.waitFor(() => expect(one.textContent).not.toContain("could not be read"));
+  });
+});

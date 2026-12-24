@@ -10,7 +10,7 @@ import { mountEarlier } from "./earlier";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
-import { hasControls, mountControls, mountGuideComposer, mountStop, drives, rejection } from "./controls";
+import { hasControls, mountControls, mountGuideComposer, mountStop, drives, rejection, renderFetchError } from "./controls";
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
@@ -72,7 +72,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const lead = document.createElement("section");
   lead.className = "summary";
   lead.hidden = true;
-  const summaryError = document.createElement("p");
+  const summaryError = document.createElement("div");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
@@ -475,7 +475,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       settled();
     }).catch((e) => {
       if (stopped || n < rendered) return;
-      summaryError.textContent = e instanceof Error ? e.message : String(e);
+      summaryError.replaceChildren(renderFetchError(e instanceof Error ? e.message : String(e), () => loadSummary()));
       summaryError.hidden = lead.hidden = false;
       summaryIn = true;
       settled();

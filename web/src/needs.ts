@@ -13,7 +13,7 @@ import { nav, startGitHubApprove, type NeedItem, type NeedsPage } from "./api";
 import { decideStatus, deadlineText, expiredAt, expiredText, ruleFor } from "./approval-help";
 import { focusRow } from "./chat";
 import type { Frame, Snapshot } from "./conn";
-import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, type Sender } from "./controls";
+import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, renderFetchError, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
 import { inlineCode, needsItems, type ProposedPlan, type Summary } from "./summary";
 
@@ -568,7 +568,15 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       return kept?.textContent === text ? kept : el("li", { className: cls, textContent: text });
     };
     const notes: HTMLLIElement[] = [];
-    if (stale) notes.push(note("needs-stale", stale));
+    if (stale) {
+      const kept = other.querySelector<HTMLLIElement>(":scope > li.needs-stale");
+      const li = kept?.dataset.said === stale ? kept : el("li", { className: "needs-stale" });
+      if (li !== kept) {
+        li.dataset.said = stale;
+        li.append(renderFetchError(stale, () => void read()));
+      }
+      notes.push(li);
+    }
     if (unread.length) notes.push(note("needs-unread", unreadLine(unread)));
     for (const s of settled) notes.push(note("needs-settled", s.text));
     const next = [...items, ...notes];

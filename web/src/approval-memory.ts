@@ -7,7 +7,7 @@
 // as is. Every string is a maintainer's or the broker's, so all of it enters the DOM as text.
 
 import { api } from "./api";
-import { button, el } from "./controls";
+import { button, el, renderFetchError } from "./controls";
 import { repoPath } from "./summary";
 
 // Grant is one grant as GET /api/approval-memory/grants lists it.
@@ -278,7 +278,7 @@ function row(g: Grant, act: (g: Grant, action: string) => Promise<void>, get: ty
 
   const slot = el("div");
   const historyBtn = button("History", "history", async () => {
-    if (slot.firstChild) {
+    if (slot.firstChild && !slot.querySelector(".fetch-error")) {
       slot.replaceChildren();
       historyBtn.setAttribute("aria-expanded", "false");
       return;
@@ -288,7 +288,7 @@ function row(g: Grant, act: (g: Grant, action: string) => Promise<void>, get: ty
       slot.replaceChildren(history(await fetchGrant(g.id, get)));
       historyBtn.setAttribute("aria-expanded", "true");
     } catch (e) {
-      slot.replaceChildren(el("p", { className: "grants-note", textContent: explainGrantError((e as Error).message) }));
+      slot.replaceChildren(renderFetchError(explainGrantError((e as Error).message), () => historyBtn.click()));
       historyBtn.setAttribute("aria-expanded", "false");
     } finally {
       historyBtn.disabled = false;
@@ -454,7 +454,7 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
   status.setAttribute("aria-label", "Filter by status");
   status.append(el("option", { value: "", textContent: "any status" }), ...statuses.map((s) => el("option", { value: s, textContent: s })));
   const exportLink = el("a", { href: "/api/approval-memory/export", textContent: "Export as YAML" });
-  const note = el("p", { className: "grants-note" });
+  const note = el("div", { className: "grants-note" });
   note.setAttribute("role", "status");
   note.setAttribute("aria-live", "polite");
   const list = el("ul", { className: "grants" });
@@ -485,12 +485,11 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
       const l = await fetchGrants(search.value.trim(), status.value, get);
       if (reqSeq !== seq) return;
       list.replaceChildren(...l.grants.map((g) => row(g, act, get)));
-      note.textContent = l.unverified
-        ? "Some repositories' access could not be verified: their grants are not listed. Retry."
-        : l.grants.length ? "" : "No grant matches.";
+      if (l.unverified) note.replaceChildren(renderFetchError("Some repositories' access could not be verified: their grants are not listed.", () => void refresh()));
+      else note.textContent = l.grants.length ? "" : "No grant matches.";
     } catch (e) {
       if (reqSeq !== seq) return;
-      note.textContent = explainGrantError((e as Error).message);
+      note.replaceChildren(renderFetchError(explainGrantError((e as Error).message), () => void refresh()));
     }
   };
   search.oninput = () => {
