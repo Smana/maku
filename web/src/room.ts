@@ -203,6 +203,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     delete app.dataset.loading;
     showSkeleton();
     follow.changed();
+    runView.set(summary?.flow?.nodes ?? []); // a run the URL names opens, and scrolls into view, only now
     land(); // a link's card can be scrolled to only now
   };
   const showRail = (sum: Summary) =>
@@ -497,7 +498,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         const runActive = sum.status.state === "running" || (sum.status.run != null && !sum.status.run.endedAt);
         roomCapabilities.setFindings(sum.capabilities, runActive);
         ended.summary(sum);
-        runView.set(sum.flow?.nodes ?? []);
+        if (app.dataset.loading === undefined) runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }
       summaryError.hidden = lead.hidden = true;

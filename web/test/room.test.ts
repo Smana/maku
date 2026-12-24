@@ -862,6 +862,27 @@ describe("the room page", () => {
       expect(column.dataset.show).toBe("both");
       expect(column.querySelector('.earlier-events [data-seq="1"]')).not.toBeNull();
     });
+    // Nothing has a place to scroll to while the page loads (data-loading).
+    it("opens the run a link names once the page is up", async () => {
+      history.replaceState(null, "", "#run=ikely2yk");
+      const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+      try {
+        const p = page((async (u: string) => {
+          if (String(u).endsWith("/needs?room=3kq7x2ma")) await new Promise((r) => setTimeout(r, 500));
+          return String(u).endsWith("/summary") ? Response.json(body) : new Response("", { status: 404 });
+        }) as unknown as typeof fetch);
+        document.body.replaceChildren(p.app);
+        const loadingAt: (string | undefined)[] = [];
+        scroll.mockImplementation(() => { loadingAt.push(p.app.dataset.loading); });
+        p.join(snapshot(), 3);
+        for (const n of [1, 2, 3]) p.last().recv(agent(n, "message", { kind: "chat", text: "On it" }));
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(p.app.querySelector(".run-view")).not.toBeNull();
+        expect(loadingAt.length).toBeGreaterThan(0);
+        expect(loadingAt.every((l) => l === undefined)).toBe(true);
+        expect((document.activeElement as HTMLElement).className).toBe("run-view-back");
+      } finally { scroll.mockRestore(); history.replaceState(null, "", location.pathname); }
+    });
     it("shows the log at once when a new run starts", async () => {
       const p = await open();
       p.last().recv(event(4, "participant", { principal: "agent:n3wrun22", change: "joined", role: "implementer" }));

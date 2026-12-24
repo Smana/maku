@@ -14,6 +14,9 @@ export interface PinnedParts {
   onSize?: () => void;
 }
 
+// pinnedTop is how much of the top of the screen is covered: where a scroll lands and reading starts.
+export const pinnedTop = (): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 0;
+
 let current: (() => void) | undefined;
 let again: (() => void) | undefined;
 let row = 0;

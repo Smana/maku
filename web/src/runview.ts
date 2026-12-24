@@ -4,6 +4,7 @@
 // on screen. A separate mountViews leaves the room's conversation and its trim untouched.
 
 import { grouped } from "./format";
+import { pinnedTop } from "./pinned";
 import type { RoomEvent } from "./conn";
 import type { Views } from "./roomview";
 import { mountGallery, shotFromPayload, type Shot } from "./shots";
@@ -11,6 +12,7 @@ import type { FlowNode } from "./summary";
 
 export const maxRunEvents = 2000;
 const pageSize = 500;
+const moves = ["wheel", "touchmove", "keydown", "pointerdown"] as const; // the reader went somewhere
 
 // nodeAt is the run whose range holds seq: the last node started at or before it. A node
 // with fromSeq 0 has no range in this log and never holds a seq.
@@ -59,10 +61,10 @@ function setHash(run: string | undefined) {
 // a rail click changes nothing in sight. A detached view (no page) is left alone.
 function bring(bar: HTMLElement, back: HTMLElement): void {
   if (!bar.isConnected) return;
-  const pinned = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  window.scrollBy({ top: bar.getBoundingClientRect().top - pinned - 12, behavior: reduce ? "auto" : "smooth" });
-  back.focus({ preventScroll: true });
+  const off = bar.getBoundingClientRect().top - pinnedTop() - 12;
+  if (Math.abs(off) >= 1) window.scrollBy({ top: off, behavior: reduce ? "auto" : "smooth" });
+  if (document.activeElement !== back) back.focus({ preventScroll: true });
 }
 
 // mountRunView shows a chosen run's events in place of roomMain's children. load is one page
@@ -83,6 +85,10 @@ export function mountRunView(roomMain: HTMLElement, o: {
   let chosen: string | undefined;
   let view: { el: HTMLElement; bar: HTMLElement; back: HTMLElement; views: Views; note: HTMLElement; gallery?: ReturnType<typeof mountGallery>; shotsEl?: HTMLElement } | undefined;
   let gen = 0;
+  // arrive scrolls to where an opened run is read from; undefined once the reader has moved, which
+  // watch listens for until the run's first events are in.
+  let arrive: (() => void) | undefined;
+  let watch: AbortController | undefined;
   // While a load runs, live events wait; after it, only seqs past the last applied count.
   let loading = false;
   let through = 0;
@@ -151,12 +157,15 @@ export function mountRunView(roomMain: HTMLElement, o: {
   const loadShots = (n: FlowNode, g: number) => {
     const reveal = revealShots;
     revealShots = false;
+    if (reveal) arrive = undefined;
     if (!o.shots || !view?.gallery || !(n.screenshots ?? 0)) return;
     const { gallery, shotsEl } = view;
     o.shots.load(n.run).then((list) => {
       if (g !== gen) return;
       gallery.set(list.filter((s) => s.run === n.run));
-      if (reveal) shotsEl?.scrollIntoView?.({ block: "start" });
+      if (!reveal) return;
+      arrive = () => shotsEl?.scrollIntoView?.({ block: "start" });
+      arrive();
     }).catch(() => { /* the live events still add to it */ });
   };
 
@@ -183,6 +192,7 @@ export function mountRunView(roomMain: HTMLElement, o: {
       if (showShots) revealShots = true;
       setHash(chosen);
       o.chosen(chosen);
+      watch?.abort();
       loading = false;
       waiting = [];
       through = 0;
@@ -190,9 +200,13 @@ export function mountRunView(roomMain: HTMLElement, o: {
       if (!n) { close(); return; }
       open(n);
       // The screenshots reveal scrolls to the gallery itself, once its shots have loaded.
-      if (!revealShots && view) bring(view.bar, view.back);
+      const v = view!;
+      arrive = () => bring(v.bar, v.back);
+      const ac = watch = new AbortController();
+      for (const t of moves) addEventListener(t, () => { arrive = undefined; }, { passive: true, signal: ac.signal });
+      if (!revealShots) arrive();
       loadShots(n, g);
-      if (n.fromSeq <= 0) { say("This run's events are not in this room's log"); return; }
+      if (n.fromSeq <= 0) { ac.abort(); say("This run's events are not in this room's log"); return; }
       loading = true;
       let after = n.fromSeq - 1;
       try {
@@ -200,11 +214,14 @@ export function mountRunView(roomMain: HTMLElement, o: {
           const page = await o.load(after, pageSize);
           if (g !== gen) return;
           let done = page.length < pageSize;
+          const empty = count === 0;
           for (const e of page) {
             if (n.toSeq > 0 && e.seq > n.toSeq) { done = true; break; }
             put(e);
             if (capped()) { done = true; break; }
           }
+          // The empty view was too short to scroll that far: once its first events make it long enough.
+          if (empty && count > 0) { arrive?.(); ac.abort(); }
           if (page.length) after = page[page.length - 1].seq;
           if (done || (n.toSeq > 0 && after >= n.toSeq)) break;
         }
@@ -212,6 +229,7 @@ export function mountRunView(roomMain: HTMLElement, o: {
         if (g === gen) say(err instanceof Error ? err.message : String(err));
       }
       if (g !== gen) return;
+      ac.abort();
       loading = false;
       const held = waiting;
       waiting = [];
