@@ -23,10 +23,10 @@ configuration open no extra listener and see no extra UI.
 3. **Human web sessions only.** Capabilities are triggered only from a same-origin Maku web room.
    CLI tokens, MCP tokens, sponsored principals, and coding agents are refused. Every click sends a
    factory-signed, single-use preview bound to the caller, task, room, and digests.
-4. **Structured findings only.** The provider returns a bounded `health-status-v1` finding
-   (`normal`, `above_threshold`, or `no_data`) that the broker appends as a broker-originated
-   `capability_finding` event and folds into `summary/v1`. Raw cloud samples and errors never enter
-   the room log.
+4. **Structured findings only.** The provider returns a bounded finding matching the operation's
+   schema (`health-status-v1`, `log-summary-v1`, `plan-summary-v1`, or `test-summary-v1`) that the
+   broker appends as a broker-originated `capability_finding` event and folds into `summary/v1`.
+   Raw cloud samples, logs, and errors never enter the room log.
 
 ## 1. Deploy a diagnostic provider
 
@@ -73,9 +73,9 @@ docker build -f providers/reference/Dockerfile .
 ## 2. Configure the factory
 
 Add `capabilityTargets`, `capabilities`, and `capabilityServer` to your factory configuration.
-Built-in operations supply safe defaults (`approval: preauthorized`, `output: health-status-v1`,
-`audience: room-history-v1`, `maxDuration: 5m`, `maxCalls: 1`, `maxConcurrent: 1`,
-`maxResultBytes: 256`), so a minimal binding takes five lines:
+Built-in operations supply safe defaults (`approval: preauthorized`, the operation's default
+output schema such as `health-status-v1`, `audience: room-history-v1`, `maxDuration: 5m`,
+`maxCalls: 1`, `maxConcurrent: 1`, `maxResultBytes: 256`), so a minimal binding takes five lines:
 
 ```yaml
 capabilityTargets:

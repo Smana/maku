@@ -188,7 +188,7 @@ Repositories progress through four stages before coordination's `execute` admits
 
 ## Isolated cloud capabilities
 
-When [isolated cloud capabilities]({{< relref "/docs/install/external-capabilities.md" >}}) are configured, cloud credentials and cloud API egress never enter the runs namespace. Eligible humans invoke read-only diagnostics (`database.health`) only from a same-origin web room using single-use HMAC previews bound to the actor, task, room, and digests; CLI tokens, MCP tokens, sponsored principals, and coding agents are refused. The factory coordinates execution over mutual TLS (TLS 1.3 with SPIFFE peer verification and 10-second lease renewals), and only structured `health-status-v1` findings enter the room log as broker-originated `capability_finding` events — coding agents cannot forge them, and raw cloud data stays outside the room.
+With [isolated cloud capabilities]({{< relref "/docs/install/external-capabilities.md" >}}), cloud credentials and API egress stay outside the runs namespace. Eligible humans run bounded checks (`database.health`, `logs.read`, `infra.plan`, `integration.test`) only from a same-origin web room using single-use HMAC previews bound to actor, task, room, commit SHA (for code checks), and digests; CLI/MCP tokens, sponsored principals, and agents are refused. Sensitive checks require `review` or `independent_review`; allowlisted system principals can trigger only pre-authorized read-only checks via `POST /v1/capability-events`. Over SPIFFE-verified mTLS with 10-second leases, the factory logs grants to `capability_audit_outbox` and appends only bounded `capability_finding` events (`health-status-v1`, `log-summary-v1`, `plan-summary-v1`, `test-summary-v1`).
 
 ## Reporting a vulnerability
 

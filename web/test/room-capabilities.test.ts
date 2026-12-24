@@ -229,4 +229,63 @@ describe("room capabilities panel", () => {
     ctrl.setFindings([], false);
     expect(host.querySelector<HTMLElement>('[data-binding="infra-plan-v1"] button')?.hasAttribute("disabled")).toBe(false);
   });
+
+  it("renders findings newest-first with timestamps and hides completed grants", async () => {
+    const host = document.createElement("section");
+    const get = vi.fn(async () => jsonResp({
+      actions: [],
+      grants: [
+        {
+          grantID: "cap_done_1",
+          bindingID: "logs-v1",
+          operation: "logs.read",
+          target: "aws0-eks-logs",
+          environment: "staging",
+          state: "active",
+          version: 2,
+          callsSpent: 1,
+          maxCalls: 3,
+          requestedBy: "alice",
+          audience: "room-history-v1",
+          scopeDigest: "0123456789abcdef0123456789abcdef",
+          inputDigest: "fedcba9876543210",
+          expiresAt: "2026-12-24T19:00:00Z",
+          canStop: true,
+          latestStatus: "completed",
+        },
+        {
+          grantID: "cap_inflight_2",
+          bindingID: "logs-v1",
+          operation: "logs.read",
+          target: "aws0-eks-logs",
+          environment: "staging",
+          state: "active",
+          version: 1,
+          callsSpent: 1,
+          maxCalls: 3,
+          requestedBy: "alice",
+          audience: "room-history-v1",
+          scopeDigest: "0123456789abcdef0123456789abcdef",
+          inputDigest: "fedcba9876543210",
+          expiresAt: "2026-12-24T19:00:00Z",
+          canStop: true,
+          latestStatus: "reserved",
+        },
+      ],
+    }));
+
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch });
+    await ctrl.refresh("human:alice|driver|human:alice|Open");
+    ctrl.setFindings([
+      { seq: 10, at: "2026-12-24T17:00:00Z", grantID: "g1", operationID: "op1", bindingID: "logs-v1", operation: "logs.read", target: "aws0-eks-logs", environment: "staging", status: "normal", sentence: "Older finding" },
+      { seq: 11, at: "2026-12-24T17:15:00Z", grantID: "g2", operationID: "op2", bindingID: "logs-v1", operation: "logs.read", target: "aws0-eks-logs", environment: "staging", status: "normal", sentence: "Newer finding" },
+    ]);
+
+    const grantCards = [...host.querySelectorAll<HTMLElement>(".cap-grant-card")];
+    expect(grantCards.map((c) => c.dataset.grant)).toEqual(["cap_inflight_2"]);
+
+    const findingCards = [...host.querySelectorAll<HTMLElement>(".cap-finding-card")];
+    expect(findingCards.map((c) => c.querySelector(".cap-summary")?.textContent)).toEqual(["Newer finding", "Older finding"]);
+    expect(findingCards[0].querySelector("time.cap-time")?.getAttribute("datetime")).toBe("2026-12-24T17:15:00.000Z");
+  });
 });
