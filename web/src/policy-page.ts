@@ -3,6 +3,7 @@
 // A reusable policy, the repositories that bind it, and an editor built from presets and valid fields.
 // The factory validates every preview; committing the resulting manifest remains a maintainer's job.
 import { renderFetchError } from "./controls";
+import { askInPlace } from "./confirm-box";
 import { plural } from "./format";
 import { explain, post, read } from "./settings-api";
 import { fileActions, toYAML } from "./policy-editor";
@@ -275,12 +276,22 @@ function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus
   return table(head, rows, "consumers");
 }
 
-function presets(catalog: PolicyReport[], use: (p: PolicyReport) => void): HTMLElement {
+// presets offers the shipped policies as starting points. Over unsaved edits, edited() true, taking one
+// asks first: it replaces every field.
+function presets(catalog: PolicyReport[], edited: () => boolean, use: (p: PolicyReport) => void): HTMLElement {
+  const take = (b: HTMLElement, p: PolicyReport) => {
+    if (!edited()) { use(p); return; }
+    askInPlace(b, { title: "Replace your changes?", consequence: "Every field you edited here is replaced. Nothing is saved yet either way.",
+      confirmLabel: "Replace", tone: "destructive", onConfirm: () => { use(p); return Promise.resolve(); } });
+  };
   const box = el("section", undefined, "policy-presets");
   // The guided flow first (guidance surface 2): it ends here, in the editor, pre-filled.
   const guide = el("button", "Guide me: what kind of change?");
   guide.type = "button";
-  guide.onclick = () => guide.replaceWith(policyGuide(catalog, (spec) => use({ name: "", spec, meaning: undefined } as unknown as PolicyReport)));
+  guide.onclick = () => {
+    const steps = policyGuide(catalog, (spec) => take(steps, { name: "", spec, meaning: undefined } as unknown as PolicyReport));
+    guide.replaceWith(steps);
+  };
   box.append(guide, el("h3", "Start from a shipped policy"));
   for (const p of catalog) {
     const item = el("details", undefined, "policy-preset");
@@ -289,7 +300,7 @@ function presets(catalog: PolicyReport[], use: (p: PolicyReport) => void): HTMLE
     yaml.append(el("summary", "Show the YAML"), el("pre", toYAML(p.spec)));
     const button = el("button", `Use ${p.name}`);
     button.type = "button";
-    button.onclick = () => use(p);
+    button.onclick = () => take(button, p);
     item.append(yaml, button);
     box.append(item);
   }
@@ -303,7 +314,8 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
   const out = el("div", undefined, "policy-preview");
   out.setAttribute("role", "status");
   out.setAttribute("aria-live", "polite");
-  let isDirty = false;
+  let isDirty = false; // unsaved: leaving the page asks
+  let typed = false; // edited by hand since the last starting point: taking another asks
   const beforeUnload = (ev: BeforeUnloadEvent) => {
     if (!box.isConnected) {
       window.removeEventListener("beforeunload", beforeUnload);
@@ -321,6 +333,7 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
     sentence.replaceChildren(...(shown ? [meaningNode(shown, "editor-sentence")] : []), el("p", "Check the change to see the sentence of the edited policy.", "editor-meta"));
     const changed = () => {
       isDirty = true;
+      typed = true;
       out.replaceChildren();
     };
     const form = el("div", undefined, "policy-fields");
@@ -389,7 +402,7 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
       actions.append(label, backtest);
     }
     box.replaceChildren(el("p", "Choose a preset or edit the fields. Repository modes and parameters stay on each repository's page.", "editor-meta"),
-      presets(catalog, (next) => { spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
+      presets(catalog, () => typed, (next) => { typed = false; spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
       sentence, form, actions, out);
   };
   draw();

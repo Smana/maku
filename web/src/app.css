@@ -955,6 +955,19 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
 .confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* What an armed confirm will do, after the button and its cancel; it wraps under them when the row is narrow. */
 .confirm-note { flex-basis: 100%; max-width: 72ch; font-size: var(--text-small); color: var(--muted-foreground); text-wrap: pretty; }
+/* The one confirmation (confirm-box.ts), in place of the button that asked. */
+.confirm-box { flex: 1 1 100%; display: grid; gap: 12px; justify-items: start; box-sizing: border-box; max-width: 72ch; padding: var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--card-foreground); }
+.confirm-box:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.confirm-box p { margin: 0; text-wrap: pretty; }
+.confirm-box-what { display: grid; gap: 4px; }
+.confirm-box-cost { color: var(--muted-foreground); font-size: var(--text-small); }
+.confirm-box-error:empty { display: none; }
+.confirm-box-fields { display: grid; gap: 12px; width: 100%; }
+.confirm-box-fields .field { display: grid; gap: 8px; }
+.confirm-box-fields textarea { width: 100%; box-sizing: border-box; }
+.confirm-box-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.confirm-box-actions button { min-height: var(--hit); }
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .stop-discard { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-small); color: var(--brand-header-foreground); }
 button.destructive { color: var(--destructive-text); border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }

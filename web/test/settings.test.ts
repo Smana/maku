@@ -270,6 +270,9 @@ describe("the repository page", () => {
     expect([...card.querySelectorAll("button")].some((b) => b.textContent === "Ask an operator for an exception")).toBe(true);
     const approve = [...card.querySelectorAll("button")].find((b) => b.textContent === "Approve")!;
     approve.click();
+    expect(calls.some((c) => c.startsWith("POST"))).toBe(false); // it asks first
+    expect(card.querySelector(".confirm-box")?.textContent).toContain("docs-links may go live on 10 agreed decisions instead of 20.");
+    card.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!.click();
     await settle();
     expect(calls).toContain(`POST /api/policy/exceptions/cccccccc {"decision":"approved"}`);
   });

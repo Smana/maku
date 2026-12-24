@@ -555,6 +555,12 @@ tick.
 `copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
 failed: select the text". One polite live region says the same.
 
+### Confirmations
+An act that is hard to take back, or that spends, asks in the page: `askInPlace` (`web/src/confirm-box.ts`)
+puts a box where the button was. It says what will happen and what it may cost, then Confirm and Cancel. It
+never times out; Escape cancels; a refusal is said in the box, which stays open. Focus goes to its first
+field, else to the box, never to Confirm. A stop in a live room keeps its two presses: it must be quick.
+
 ### Page shell
 Every page but the room is `mountShell` (`web/src/shell.ts`): the breadcrumb in the header, the title, the
 section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab reads "Page · Maku", with

@@ -7,6 +7,9 @@
 // imports this module.
 
 import { busy } from "./busy";
+import { SignInRequired } from "./api";
+import { labelled } from "./controls";
+import { askInPlace } from "./confirm-box";
 import { reasonText } from "./reasons";
 import { bindingAnchor } from "./binding-editor";
 import { modeBadge } from "./badges";
@@ -344,7 +347,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       if (!e.blockers?.includes("Unchecked")) { // an exception lowers the minimum, never this
         const b = el("button", "Ask an operator for an exception");
         b.type = "button";
-        b.onclick = () => exceptionForm(act, r.repository, c.class, e.minimum, ctx);
+        b.onclick = () => askException(b, r.repository, c.class, e.minimum, ctx);
         act.append(b);
       }
     } else notPromotable();
@@ -419,9 +422,15 @@ function exceptionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
       for (const d of ["approved", "refused"]) {
         const b = el("button", d === "approved" ? "Approve" : "Refuse");
         b.type = "button";
-        b.onclick = async () => {
-          try { await post(`/api/policy/exceptions/${x.id}`, { decision: d }, ctx.get); ctx.reload(); } catch (err) { ctx.say.textContent = explain(err instanceof Error ? err.message : String(err)); }
-        };
+        b.onclick = () => askInPlace(b, {
+          title: d === "approved" ? "Approve this exception?" : "Refuse this exception?",
+          consequence: d === "approved"
+            ? `${cls} may go live on ${plural(x.minimum, "agreed decision")} instead of ${ctx.page.report.minimum}. Going live still takes a pull request.`
+            : `${cls} still needs ${plural(ctx.page.report.minimum, "agreed decision")} before it can go live.`,
+          confirmLabel: d === "approved" ? "Approve" : "Refuse",
+          tone: d === "approved" ? "primary" : "destructive",
+          onConfirm: () => sayWhy(async () => { await post(`/api/policy/exceptions/${x.id}`, { decision: d }, ctx.get); ctx.reload(); }),
+        });
         act.append(b);
       }
       box.append(act);
@@ -459,31 +468,34 @@ function showPromotionPR(main: HTMLElement, url: string) {
   main.prepend(box);
 }
 
-function exceptionForm(at: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext) {
+// sayWhy gives a refusal the box shows its words: the broker answers with a code.
+async function sayWhy(run: () => Promise<void>): Promise<void> {
+  try { await run(); } catch (err) {
+    if (err instanceof SignInRequired) throw err;
+    throw new Error(explain(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function askException(b: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext) {
   const min = el("input");
   min.type = "number";
   min.name = "minimum";
   min.min = "1";
   min.max = String(minimum - 1);
-  min.setAttribute("aria-label", "minimum agreed decisions");
   const why = el("textarea");
   why.name = "justification";
   why.maxLength = 2000;
-  why.setAttribute("aria-label", "justification");
-  why.placeholder = "Why this policy may go live on fewer agreed decisions (20 to 2,000 characters)";
-  const b = el("button", "Ask");
-  b.type = "button";
-  b.onclick = async () => {
-    b.disabled = true;
-    b.textContent = "Requesting\u2026";
-    try {
+  why.rows = 3;
+  const fields = el("div", undefined, "confirm-box-fields");
+  fields.append(labelled(`Agreed decisions to ask for (fewer than ${minimum})`, min), labelled("Why fewer are enough (20 to 2,000 characters)", why));
+  askInPlace(b, {
+    title: `Ask for an exception for ${cls}?`,
+    consequence: "An operator decides. Nothing changes until they approve it.",
+    confirmLabel: "Ask",
+    fields,
+    onConfirm: () => sayWhy(async () => {
       await post("/api/policy/exceptions", { repository, class: cls, minimum: Number(min.value), justification: why.value }, ctx.get);
       ctx.reload();
-    } catch (err) {
-      ctx.say.textContent = explain(err instanceof Error ? err.message : String(err));
-      b.disabled = false;
-      b.textContent = "Ask";
-    }
-  };
-  at.replaceChildren(min, why, b);
+    }),
+  });
 }
