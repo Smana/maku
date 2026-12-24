@@ -131,9 +131,10 @@ const childOfPrefix = "factory/child-of:#"
 // rebuild reads, as a follow-up's factory/follow-up-of is.
 func ChildOfLabel(parentIssue int) string { return childOfPrefix + strconv.Itoa(parentIssue) }
 
-// ParseChildOf is the parent issue a child-of label names, in its canonical form only.
+// ParseChildOf is the parent issue a child-of label names, in its canonical form but for its case:
+// GitHub compares labels without it.
 func ParseChildOf(label string) (int, bool) {
-	s, ok := strings.CutPrefix(label, childOfPrefix)
+	s, ok := strings.CutPrefix(strings.ToLower(label), childOfPrefix)
 	if !ok {
 		return 0, false
 	}

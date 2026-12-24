@@ -208,7 +208,8 @@ mergeGuardrails:
 ```
 
 Guardrails cap every bound class, a file's or a `Repository`'s (`config.Resolve`), including a
-repository-authoritative file with no central `classes`. A policy cap above one is clamped; an
+repository-authoritative file with no central `classes`, and every class the factory's config file
+declares, whose caps are lowered with a warning. A policy cap above one is clamped; an
 explicit binding value above one is refused alone (`GuardrailMismatch`). An unset `merge.maxPerDay`
 inherits the guardrail's daily cap.
 
@@ -946,8 +947,8 @@ with the factory's status:
 With `gitops` unset, the response instead carries the one-line proposal and its `gh pr create`
 command; the maintainer opens the PR manually. `maku policy promote POLICY --repository owner/name`
 uses the same flow. For the first rollback drill, choose a merged PR of the repository and run
-`maku policy drill owner/name#PR`: the merger App opens a revert labelled `factory/drill`, and a
-maintainer reviews and merges that too. Any merged pull request of the repository qualifies,
+`maku policy drill owner/name#PR`, as one of the repository's listed `maintainers`: the merger App
+opens a revert labelled `factory/drill`, and a maintainer reviews and merges that too. Any merged pull request of the repository qualifies,
 whoever merged it.
 
 Below the minimum, a maintainer may request an exception (a lower minimum and a justification of 20

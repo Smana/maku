@@ -222,7 +222,7 @@ policy-bot's own matching. `allowedFiles` patterns must start with `^` and end w
 entry passes only when every run of that name was posted by GitHub Actions with the raw conclusion
 `SUCCESS`: a skipped or neutral job (an `if:` or `paths:` filter) refuses as `holdout_red`, since
 it checked nothing. A holdout check that is not reported yet, or still running, holds the task as
-`holdout_pending`; one that never reports holds it for `merge.awaitingCIFor` (24h unless set, `0s` for no bound), then hands it off as `ci_wait_expired` (issue #182).
+`holdout_pending`; one that never reports holds it for `merge.awaitingCIFor` (24h unless set), then hands it off as `ci_wait_expired` (issue #182).
 A `shadow` class holds it for 30 minutes at most, counted from the moment the required checks are
 green: its check then no longer delays the hand-off.
 
@@ -714,7 +714,7 @@ classes:
       verification: {within: 6h}   # optional: wait for an internal principal's verdict on the fix (see below)
       followUpWindow: 72h    # how long later merges are read for a fix of this one; the verdict is final after it
 merge:
-  awaitingCIFor: 6h          # bound AwaitingCI on a wait verdict; 24h when omitted, 0s is no bound
+  awaitingCIFor: 6h          # bound AwaitingCI on a wait verdict; 24h when omitted or 0s
   breaker: {window: 10, maxReverts: 1, maxFollowUps: 1, recoverAfter: 3}   # maxFollowUps 0 counts none; recoverAfter 0 never recovers early
 ```
 
@@ -1053,7 +1053,7 @@ The notes are quoted after the brief, in the untrusted `QUEUED-DATA` fence, olde
 |---|---|
 | Maintainer with `write` comments `/factory retry` alone on a line (outside code fences, unedited, after escalation, or [held](#commands-posted-early-and-input-that-is-not-acted-on) from before it) | Queues one fresh run within 5 minutes; after `review_rounds_exhausted` or `no_verdict`, buys one revision and one review |
 | `AwaitingHuman` PR has no maintainer review, comment or human push for **48 h** | Posts one reminder mentioning maintainers per quiet spell (noting if already approved and waiting for merge) |
-| Still quiet at **14 days** (≥ 24 h after reminder) and latest maintainer review is not an approval | Applies `factory/stale`, closes the PR, and ends the task `Closed` (`stale`). An approved PR, an [audited]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) one, and one waiting behind an unanswered audit are never closed for age |
+| Still quiet at **14 days** (≥ 24 h after reminder) and latest maintainer review is not an approval | Applies `factory/stale`, closes the PR, and ends the task `Closed` (`stale`). An approved PR, an [audited]({{< relref "/docs/reference/merge-policies.md#the-audit" >}}) one, one waiting behind an unanswered audit, and one another author opened (an adopted one, such as Renovate's) are never closed for age |
 | `Escalated` task has no retry for `caps.escalatedHours` (default `168`, `0` disables) | Ends `Stopped` (`escalation_expired`), leaving the PR open; paused while a human drives the room |
 
 ## The kill switch

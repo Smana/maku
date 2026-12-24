@@ -841,7 +841,7 @@ type Merge struct {
 	// +optional
 	RevertWindow Duration `json:"revertWindow"` // 7 days for a maintainer's factory/revert
 	// AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,
-	// a human is told which checks never reported. Omitted, Parse sets 24h (D2); 0s is no bound.
+	// a human is told which checks never reported. Omitted or 0s, Parse sets 24h (D2).
 	// Read it through AwaitingCIBound.
 	// +optional
 	AwaitingCIFor *Duration `json:"awaitingCIFor,omitempty"`
@@ -2127,8 +2127,11 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 		c.API.Groups.Member = defaultMemberGroup
 	}
 	for i := range c.Repositories {
-		if m := &c.Repositories[i].Merge; m.AwaitingCIFor == nil {
-			m.AwaitingCIFor = &Duration{Duration: defaultAwaitingCIFor} // D2: an unbounded wait holds a slot forever
+		if m := &c.Repositories[i].Merge; m.AwaitingCIBound() == 0 { // D2: an unbounded wait holds a slot forever
+			if m.AwaitingCIFor != nil {
+				c.Warnings = append(c.Warnings, fmt.Sprintf("%s: merge.awaitingCIFor: 0s no longer means no bound: %s applies", c.Repositories[i].Name, defaultAwaitingCIFor))
+			}
+			m.AwaitingCIFor = &Duration{Duration: defaultAwaitingCIFor}
 		}
 		for j := range c.Repositories[i].Schedules {
 			if s := &c.Repositories[i].Schedules[j]; s.ProbeAuthor == "" {
@@ -2154,6 +2157,8 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 			c.Repositories[i].Merge.MaxPerDay = perDay
 		}
 	}
+	c.guardClasses()
+	c.dropReservedLabels()
 	c.holdUnprovenClasses() // before Validate, which refuses a live minor class with no proof
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
@@ -2884,7 +2889,7 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 		bad("merge.revertWindow must be positive")
 	}
 	if r.Merge.AwaitingCIBound() < 0 {
-		bad("merge.awaitingCIFor must be 0 (no bound) or positive")
+		bad("merge.awaitingCIFor must be 0 (the default) or positive")
 	}
 	if b := r.Merge.Breaker; b.Window < 1 || b.MaxReverts < 1 || b.MaxReverts > b.Window {
 		bad("merge.breaker needs 1 ≤ maxReverts ≤ window (R41)")
@@ -3385,8 +3390,7 @@ func (c *Config) validateTriageTemplates(bad func(string, ...any)) {
 	}
 }
 
-// AwaitingCIBound is AwaitingCIFor as a bound: 0 is none, whether written 0s or left nil on a
-// Config built without Parse.
+// AwaitingCIBound is AwaitingCIFor as a bound: 0 is none, on a Config built without Parse only.
 func (m Merge) AwaitingCIBound() time.Duration {
 	if m.AwaitingCIFor == nil {
 		return 0

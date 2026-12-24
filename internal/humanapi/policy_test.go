@@ -854,7 +854,7 @@ func TestPromotionRecordsCloseFromFactoryState(t *testing.T) {
 func TestPolicyDrillAndRefusalCounts(t *testing.T) {
 	f, m := newPolicy(20)
 	e := setup(t, policyOn(f, m))
-	if code, body := sendJSON(t, e, http.MethodPost, "/api/policy/repositories/Smana/maku/drill", header("maint"), map[string]any{"pullRequest": 41}); code != http.StatusOK ||
+	if code, body := sendJSON(t, e, http.MethodPost, "/api/policy/repositories/Smana/maku/drill", web("maint"), map[string]any{"pullRequest": 41}); code != http.StatusOK ||
 		!strings.Contains(body, `"number":42`) || !strings.Contains(body, `"url":"https://github.com/Smana/maku/pull/92"`) {
 		t.Fatalf("drill: %d %s", code, body)
 	}
@@ -995,6 +995,42 @@ func TestPromotionForwardsOnlyThePromotionRefusals(t *testing.T) {
 			}
 			if strings.Contains(logs.String(), "connection refused") {
 				t.Fatalf("an error's text is logged: %s", logs.String())
+			}
+		})
+	}
+}
+
+// A drill writes on GitHub as the merger: it takes the CLI and this broker's own page, never the MCP
+// client nor another site's page.
+func TestPolicyDrillRefusesTheMCPClientAndForeignPages(t *testing.T) {
+	with := func(kv ...string) http.Header {
+		h := web("maint")
+		for i := 0; i+1 < len(kv); i += 2 {
+			h.Set(kv[i], kv[i+1])
+		}
+		return h
+	}
+	cli := with("X-Test-Client", "maku")
+	cli.Del("Origin")
+	for name, tc := range map[string]struct {
+		h    http.Header
+		code int
+		says string
+	}{
+		"the page":         {with(), http.StatusOK, `"number":42`},
+		"the CLI":          {cli, http.StatusOK, `"number":42`},
+		"the MCP client":   {with("X-Test-Client", "maku-mcp"), http.StatusForbidden, "mcp_no_approval"},
+		"a foreign origin": {with("Origin", "https://evil.test"), http.StatusForbidden, "cross_origin"},
+		"a form post":      {with("Content-Type", "text/plain"), http.StatusUnsupportedMediaType, "unsupported_media_type"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, m := newPolicy(20)
+			e := setup(t, policyOn(f, m), func(s *Server, _ *fanout.Hub, _ *hubView) {
+				s.MCPDirect, s.MCPClient = true, func() string { return "maku-mcp" }
+			})
+			code, body := sendJSON(t, e, http.MethodPost, "/api/policy/repositories/Smana/maku/drill", tc.h, map[string]any{"pullRequest": 41})
+			if code != tc.code || !strings.Contains(body, tc.says) {
+				t.Fatalf("%d %s", code, body)
 			}
 		})
 	}

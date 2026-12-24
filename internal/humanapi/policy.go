@@ -105,7 +105,7 @@ func (s *Server) policyRoutes(mux *http.ServeMux, index http.Handler) {
 	mux.HandleFunc("GET /api/policy/repositories/{owner}/{name}", s.policyRepository)
 	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/preview", s.policyPreview)
 	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/backtest", s.policyBacktest)
-	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/drill", s.policyDrill)
+	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/drill", s.noMCPApproval(s.policyDrill))
 	mux.HandleFunc("POST /api/policy/repositories/{owner}/{name}/wrong", s.noMCPApproval(s.policyWrong))
 	mux.HandleFunc("GET /api/policy/repositories/{owner}/{name}/decisions", s.policyRecentDecisions)
 	mux.HandleFunc("GET /api/policy/repositories/{owner}/{name}/decisions/{pr}", s.policyDecisions)
@@ -611,7 +611,7 @@ func (s *Server) movePromotion(w http.ResponseWriter, r *http.Request) {
 
 // policyDrill opens a rollback-drill revert for a maintainer.
 func (s *Server) policyDrill(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.policyCaller(w, r)
+	p, ok := s.policyPromotionWriter(w, r)
 	if !ok {
 		return
 	}

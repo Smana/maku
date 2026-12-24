@@ -128,7 +128,8 @@ func (r *Reconciler) audited(ctx context.Context, cfg *config.Config, rc *config
 
 // askedUnder is the policy whose question pull request pr carries, "" when it was never asked about.
 // The merger's label events say so, not the label: taking it off is no answer. A label a maintainer
-// put counts while it is on. What GitHub cannot show, a label too new to have its event or a history
+// put counts while it is on, and so does one an App put: it was the merger before merge.mergerLogin
+// changed. What GitHub cannot show, a label too new to have its event or a history
 // cut short, reads as asked, under class when no label names one: that costs a maintainer one more
 // question.
 func (r *Reconciler) askedUnder(ctx context.Context, rc *config.Repository, pr forge.PR, class string) (string, error) {
@@ -154,7 +155,7 @@ func (r *Reconciler) askedUnder(ctx context.Context, rc *config.Repository, pr f
 		if err != nil && !errors.Is(err, forge.ErrEventsTruncated) {
 			return "", err
 		}
-		if len(evs) == 0 {
+		if len(evs) == 0 || slices.ContainsFunc(evs, func(e forge.LabelEvent) bool { return strings.HasSuffix(e.Actor, "[bot]") }) {
 			return name, nil
 		}
 		if by, err := evidence.Trusted(ctx, rc, evs[len(evs)-1].Actor, r.CanWrite); err != nil || by {

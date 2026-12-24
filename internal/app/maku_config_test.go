@@ -383,14 +383,17 @@ func TestMakuConfigMigrateWritesNothingUnlessProved(t *testing.T) {
 	if err := m.run(t.Context(), []string{"config", "migrate", "--from", file, "--residual", file}); err == nil || !strings.Contains(err.Error(), "--residual is the --from file") {
 		t.Fatalf("got %v", err)
 	}
-	// A change the proof refuses: a guardrail in the file now caps every binding.
+	// A change the proof refuses: the guardrail leaves the oracle class room for 5 findings, which the
+	// config file's class takes and its binding refuses.
 	capped := filepath.Join(dir, "capped.yaml")
-	if err := os.WriteFile(capped, append(raw, []byte("mergeGuardrails: {maxModifiedLines: 1}\n")...), 0o600); err != nil {
+	if err := os.WriteFile(capped, []byte(strings.Replace(string(raw), "revert: {shadow: true}, docs: {}}",
+		"revert: {shadow: true}, docs: {}, dead-links: {shadow: true, allowedFiles: ['^docs/.+$'], modifyOnly: true, maxModifiedLines: 20, diffShape: links-only, holdoutChecks: [links], oracle: {probe: dead-links, workflow: dead-links.yaml, maxFindings: 10}}}", 1)+
+		"mergeGuardrails: {maxModifiedLines: 10}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	residual := filepath.Join(dir, "residual.yaml")
-	if err := m.run(t.Context(), []string{"config", "migrate", "--from", capped, "--residual", residual}); err == nil {
-		t.Fatal("the guardrail changes the classes: refused")
+	if err := m.run(t.Context(), []string{"config", "migrate", "--from", capped, "--residual", residual}); err == nil || !strings.HasPrefix(err.Error(), "config migrate: ") {
+		t.Fatalf("the guardrail changes the classes: refused, got %v", err)
 	}
 	if _, err := os.Stat(residual); !os.IsNotExist(err) {
 		t.Fatalf("a refused conversion wrote its residual: %v", err)

@@ -462,7 +462,7 @@ func (b *Breaker) Reconstruct(ctx context.Context, repo, routine string, spec co
 			at := anchor.Add(-time.Millisecond)
 			anchor = at
 			out := OutcomeClosedUnmerged
-			if slices.Contains(p.Labels, "factory/stale") {
+			if config.HasLabel(p.Labels, "factory/stale") {
 				out = OutcomeStale
 			}
 			entries = append(entries, BreakerEntry{ID: fmt.Sprintf("pr:%d", p.Number), Outcome: out, At: at})
@@ -470,7 +470,7 @@ func (b *Breaker) Reconstruct(ctx context.Context, repo, routine string, spec co
 	}
 
 	for _, iss := range issues {
-		if seenIssues[iss.Number] || !slices.Contains(iss.Labels, "factory/proposed") {
+		if seenIssues[iss.Number] || !config.HasLabel(iss.Labels, "factory/proposed") {
 			continue
 		}
 		if out, ok := classifyProposalIssueOutcome(nil, iss); ok {
@@ -521,13 +521,13 @@ func (b *Breaker) Reconstruct(ctx context.Context, repo, routine string, spec co
 }
 
 func classifyProposalIssueOutcome(t *v1alpha1.Task, iss forge.Issue) (string, bool) {
-	if (t != nil && t.Status.Published != nil) || slices.Contains(iss.Labels, "factory/publish") || strings.EqualFold(iss.StateReason, "completed") {
+	if (t != nil && t.Status.Published != nil) || config.HasLabel(iss.Labels, "factory/publish") || strings.EqualFold(iss.StateReason, "completed") {
 		return OutcomeProposalAccepted, true
 	}
 	if !strings.EqualFold(iss.State, "CLOSED") {
 		return "", false
 	}
-	if slices.Contains(iss.Labels, "factory/stale") {
+	if config.HasLabel(iss.Labels, "factory/stale") {
 		return OutcomeStale, true
 	}
 	return OutcomeProposalRejected, true

@@ -385,6 +385,50 @@ func fluxUnproven(cl Class, m Merge) bool {
 	return cl.Live && cl.DiffShape == "semver-patch" && cl.Proof == nil && m.FluxSource != ""
 }
 
+// guardClasses puts each class the config file declares under the guardrails and gives its Flux monitor the
+// repository's source, unless it names one: such a class never passes finish. A bound class did, and stays
+// as it is. A cap over a guardrail is lowered with a warning, not refused: a factory that cannot start
+// would stop every repository.
+func (c *Config) guardClasses() {
+	g := c.MergeGuardrails.WithDefaults()
+	for _, r := range c.Repositories {
+		for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
+			if name == "revert" { // the old switch for merge.autoRevert, not a policy
+				continue
+			}
+			was := r.Classes[name]
+			cl := *was.DeepCopy()
+			ApplyGuardrails(&cl, g)
+			if mo := cl.Monitor; mo != nil && mo.Flux != nil && mo.Flux.Source == "" {
+				mo.Flux.Source = r.Merge.FluxSource
+			}
+			for _, f := range []struct {
+				key       string
+				was, caps int
+			}{
+				{"maxPatchFiles", was.MaxPatchFiles, cl.MaxPatchFiles},
+				{"maxModifiedLines", was.MaxModifiedLines, cl.MaxModifiedLines},
+				{"maxPerDay", was.MaxPerDay, cl.MaxPerDay},
+			} {
+				if f.was > f.caps {
+					c.Warnings = append(c.Warnings, fmt.Sprintf("%s: class %s: %s %d is over the guardrail: %d applies", r.Name, name, f.key, f.was, f.caps))
+				}
+			}
+			// A lowered cap must not make validateClass refuse the class, and the start with it.
+			if o := cl.Oracle; o != nil && (was.MaxModifiedLines == 0 || was.MaxModifiedLines >= 2*o.MaxFindings) && o.MaxFindings <= MaxFindings && cl.MaxModifiedLines < 2*o.MaxFindings {
+				if cl.MaxModifiedLines >= 2 {
+					o.MaxFindings = cl.MaxModifiedLines / 2
+					c.Warnings = append(c.Warnings, fmt.Sprintf("%s: class %s: the guardrail's maxModifiedLines %d leaves room for oracle.maxFindings %d", r.Name, name, cl.MaxModifiedLines, o.MaxFindings))
+				} else {
+					o.MaxFindings, cl.MaxModifiedLines, cl.Live, cl.Shadow = 1, 2, false, false
+					c.Warnings = append(c.Warnings, fmt.Sprintf("%s: class %s is off: the guardrail's maxModifiedLines leaves no room for one finding", r.Name, name))
+				}
+			}
+			r.Classes[name] = cl
+		}
+	}
+}
+
 // holdUnprovenClasses serves in shadow, with a warning, each class the config file declares that
 // the proof rules, or the limit on a live policy's name, would refuse live. A class it declares never passes finish, and a factory that
 // cannot start would stop every other repository too.

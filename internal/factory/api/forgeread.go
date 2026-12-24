@@ -292,7 +292,7 @@ func (s *Server) issueVouched(ctx context.Context, cfg *config.Config, gh ForgeT
 // thread now and its last labeller is one of the repository's maintainers or has write on it
 // (as intake reads the trigger label: Generation, IsMaintainer, then v2 D5's write check).
 func (s *Server) vouchedAt(ctx context.Context, cfg *config.Config, gh ForgeThreads, repo string, n int, labels []string) (time.Time, bool, error) {
-	if !slices.Contains(labels, VouchLabel) {
+	if !config.HasLabel(labels, VouchLabel) {
 		return time.Time{}, false, nil
 	}
 	evs, err := gh.LabelEvents(ctx, n, VouchLabel)
