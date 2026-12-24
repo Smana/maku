@@ -6,6 +6,7 @@
 // button it hides is only a convenience. Every value is written as text.
 
 import { renderFetchError } from "./controls";
+import { readQuery, syncQuery } from "./query";
 import { SignInRequired } from "./api";
 import { classCard, READING } from "./class-card";
 import type { Sentence } from "./sentence";
@@ -650,12 +651,14 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     pages = await readAll(repositories, get);
   } catch (e) { failed(main, e, () => void evidencePage(app, get, theme)); return; }
 
-  let statusFilter: EvidenceFilter = "all";
+  const asked = readQuery("status") as EvidenceFilter;
+  let statusFilter: EvidenceFilter = ["eligible", "shadow", "live"].includes(asked) ? asked : "all";
   const filterBar = el("div", undefined, "filter evidence-filter");
   const search = el("input");
   search.type = "search";
   search.id = `filter-ev-${Math.random().toString(36).slice(2, 8)}`;
   search.name = "q";
+  search.value = readQuery("q");
   search.placeholder = "Filter by repository or policy\u2026";
   search.spellcheck = false;
   search.autocomplete = "off";
@@ -689,6 +692,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
   main.replaceChildren(filterBar, box);
 
   const applyFilter = () => {
+    syncQuery({ q: search.value.trim(), status: statusFilter === "all" ? "" : statusFilter });
     const rows = [...box.querySelectorAll<HTMLTableRowElement>("table.evidence-table tbody tr")];
     filterBar.hidden = rows.length === 0;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -703,7 +707,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       tr.hidden = !(matchText && matchStatus);
       if (!tr.hidden) shown++;
     }
-    filterCount.textContent = `${shown} of ${plural(rows.length, "class", "classes")}`;
+    filterCount.textContent = `${shown} of ${plural(rows.length, "policy", "policies")}`;
     filterEmpty.replaceChildren();
     filterEmpty.hidden = rows.length === 0 || shown > 0;
     if (rows.length > 0 && shown === 0) {

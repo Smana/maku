@@ -4,6 +4,7 @@
 // and resume lessons, and explains how to enable learning when it is off.
 // Every untrusted string enters the DOM via textContent only.
 
+import { syncQuery } from "./query";
 import { SignInRequired } from "./api";
 import { button, el, labelled, named } from "./controls";
 import {
@@ -689,14 +690,16 @@ export async function mountLessonsPage(
     }
   };
 
+  const sync = () => syncQuery({ repo: currentRepo, state: currentState === "all" ? "" : currentState, skill: currentSkill });
   repoSelect.onchange = () => {
     currentRepo = repoSelect.value;
     codifyPRUrls.clear();
-    currentSkill = ""; renderTabs();
+    currentSkill = ""; sync(); renderTabs();
     void load();
   };
   stateSelect.onchange = () => {
     currentState = stateSelect.value;
+    sync();
     void load();
   };
   manualForm.onsubmit = (ev) => {
@@ -706,7 +709,7 @@ export async function mountLessonsPage(
     currentRepo = val;
     codifyPRUrls.clear();
     manualInput.value = "";
-    currentSkill = ""; renderTabs();
+    currentSkill = ""; sync(); renderTabs();
     void load();
   };
 

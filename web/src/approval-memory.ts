@@ -6,6 +6,7 @@
 // broker decides who may do what (MP17): a refused action comes back as its bounded code, shown
 // as is. Every string is a maintainer's or the broker's, so all of it enters the DOM as text.
 
+import { readQuery, syncQuery } from "./query";
 import { explain } from "./settings-api";
 import { type StateTone, statePill } from "./badges";
 import { api } from "./api";
@@ -436,7 +437,9 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
   search.setAttribute("aria-label", "Search rules");
   const status = el("select", { name: "status" });
   status.setAttribute("aria-label", "Filter by status");
+  search.value = readQuery("q");
   status.append(el("option", { value: "", textContent: "any status" }), ...statuses.map((s) => el("option", { value: s, textContent: s })));
+  status.value = statuses.includes(readQuery("status")) ? readQuery("status") : "";
   const exportLink = el("a", { href: "/api/approval-memory/export", textContent: "Export as YAML" });
   const note = el("div", { className: "grants-note" });
   note.setAttribute("role", "status");
@@ -465,6 +468,7 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
     clearTimeout(searchTimer);
     searchTimer = undefined;
     const reqSeq = ++seq;
+    syncQuery({ q: search.value.trim(), status: status.value });
     try {
       const l = await fetchGrants(search.value.trim(), status.value, get);
       if (reqSeq !== seq) return;

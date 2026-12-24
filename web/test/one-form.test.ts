@@ -14,6 +14,7 @@ const rules: [what: string, pattern: RegExp, home: string[]][] = [
   ["a link out of the app", /target(: | = )"_blank"/, ["links.ts", "render.ts"]],
   ["a hand-made state or mode pill", /"(state-pill|mode-badge)"/, ["badges.ts", "class-card.ts", "settings.ts"]],
   ["a hand-made skeleton", /"sk-msg"/, ["states.ts", "room.ts", "view.ts"]],
+  ["a filter written into the address by hand", /searchParams\.(set|delete)|new URLSearchParams\(location\.search\)/, ["query.ts", "room.ts", "view.ts", "main.ts"]],
   ["a count that agrees by hand", /=== 1 \? ""|(const|function) plural\b/, ["format.ts"]],
 ];
 

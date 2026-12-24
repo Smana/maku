@@ -3,6 +3,7 @@
 // A filter field over a list the page already drew: a table's rows, a page's class cards. The query
 // lives in `?q=` so a filtered page can be shared and survives a reload.
 
+import { readQuery, syncQuery } from "./query";
 import { plural } from "./format";
 
 const MIN_ITEMS = 4; // fewer than that is nothing to filter
@@ -21,8 +22,7 @@ export function filterField<T extends HTMLElement>(opts: {
   box.className = "filter";
   if (opts.items().length < MIN_ITEMS) {
     // No field to show it: a query carried over from a longer list would only mislead a shared link.
-    const u = new URL(location.href);
-    if (u.searchParams.has("q")) { u.searchParams.delete("q"); history.replaceState(history.state, "", u); }
+    syncQuery({ q: "" });
     return { box, apply: () => {} };
   }
 
@@ -30,7 +30,7 @@ export function filterField<T extends HTMLElement>(opts: {
   input.type = "search";
   input.id = `filter-${Math.random().toString(36).slice(2, 8)}`;
   input.autocomplete = "off";
-  input.value = new URLSearchParams(location.search).get("q") ?? "";
+  input.value = readQuery("q");
   const label = document.createElement("label");
   label.htmlFor = input.id;
   label.textContent = opts.label;
@@ -61,9 +61,7 @@ export function filterField<T extends HTMLElement>(opts: {
       clear.onclick = () => { input.value = ""; apply(); input.focus(); };
       empty.append(`No ${opts.noun[0]} matches "${input.value.trim()}". `, clear);
     }
-    const u = new URL(location.href);
-    if (input.value) u.searchParams.set("q", input.value); else u.searchParams.delete("q");
-    history.replaceState(history.state, "", u);
+    syncQuery({ q: input.value });
   };
 
   input.addEventListener("input", apply);

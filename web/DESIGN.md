@@ -564,6 +564,10 @@ section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab 
 The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
 says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.
 
+### Filters
+A filter lives in the address: `readQuery` and `syncQuery` (`web/src/query.ts`), so a reload, Back and a
+shared link keep it.
+
 ### Reasons and refusals
 A code never reaches the reader alone: `reasonText` (`web/src/reasons.ts`, generated) says it, from the
 factory's table or from `refusals.ts`; one it has no words for reads "Something this page does not know

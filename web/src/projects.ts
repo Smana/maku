@@ -5,6 +5,7 @@
 // and its sub-issues as the broker filtered them for this viewer: the pages group and report, and
 // start nothing. Titles come from GitHub and are set as text, never as markup.
 
+import { readQuery, syncQuery } from "./query";
 import { outLink } from "./links";
 import { plural, usd } from "./format";
 import { api, SignInRequired } from "./api";
@@ -99,7 +100,7 @@ function indexRow(row: ProjectRow): HTMLTableRowElement {
 export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch, theme?: ThemeController,
   refresh: AutoRefreshOptions = {}): Promise<void> {
   const shell = mountShell(app, { section: "projects", title: "Projects", intro: INTROS.projects, get, theme });
-  const closed = el("input", { type: "checkbox", name: "closed", checked: new URLSearchParams(location.search).get("closed") === "1" });
+  const closed = el("input", { type: "checkbox", name: "closed", checked: readQuery("closed") === "1" });
   const closedLabel = el("label");
   closedLabel.append(closed, " Closed");
   const notice = el("span", { className: "notice" });
@@ -161,11 +162,7 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   };
   // click, not change: a checkbox's change event needs a connected element; click fires either way.
   closed.addEventListener("click", () => {
-    const p = new URLSearchParams(location.search);
-    if (closed.checked) p.set("closed", "1");
-    else p.delete("closed");
-    const qs = p.toString();
-    try { history.replaceState(null, "", qs ? `${location.pathname}?${qs}` : location.pathname); } catch { /* restricted origin */ }
+    syncQuery({ closed: closed.checked ? "1" : "" });
     void refetch();
   });
   mountAutoRefresh(tools, refetch, refresh);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readQuery, syncQuery } from "./query";
 import { loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
 import {
@@ -301,6 +302,7 @@ export async function mountRoutineCatalog(
         repoSelect.append(opt);
       }
     }
+    if (resp.repositories.includes(readQuery("repo"))) repoSelect.value = readQuery("repo");
     pickerLabel.append(repoSelect);
 
     const searchInput = el("input", undefined, "routine-catalog-search");
@@ -310,6 +312,7 @@ export async function mountRoutineCatalog(
     searchInput.placeholder = "Filter catalog routines…";
     searchInput.setAttribute("aria-label", "Filter catalog routines");
 
+    searchInput.value = readQuery("q");
     pickerRow.append(pickerLabel, searchInput);
 
     const metaBar = el("div", undefined, "routine-catalog-meta");
@@ -363,6 +366,7 @@ export async function mountRoutineCatalog(
     emptyMsg.hidden = true;
 
     const applySearch = () => {
+      syncQuery({ q: searchInput.value.trim() });
       const words = searchInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       let visible = 0;
       for (const c of cards) {
@@ -400,10 +404,12 @@ export async function mountRoutineCatalog(
     document.addEventListener("keydown", slashHandler);
 
     repoSelect.onchange = () => {
+      syncQuery({ repo: repoSelect.value });
       updateRepoStatus();
       for (const c of cards) c.syncRepo();
     };
     updateRepoStatus();
+    applySearch();
 
     body.replaceChildren(controls, grid, emptyMsg);
   };

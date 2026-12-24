@@ -2,6 +2,7 @@
 
 import { busy } from "./busy";
 import { renderFetchError } from "./controls";
+import { syncQuery } from "./query";
 import { INTROS } from "./intros";
 import { copyButton } from "./copy";
 import { plural } from "./format";
@@ -338,24 +339,11 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   let countFor = resolved.repo ?? ""; // the repository filter closedN counts for
   let into = ""; // the project ?into= names, until the form has read it
   const syncURL = () => {
-    if (typeof history === "undefined" || typeof location === "undefined") return;
-    const p = new URLSearchParams();
-    if (closed.input.checked) p.set("closed", "1");
-    else {
-      if (mine.input.checked) p.set("mine", "1");
-      if (needsMe.input.checked) p.set("needs_me", "1");
-    }
-    if (following.input.checked) p.set("following", "1");
-    if (repo.value) p.set("repo", repo.value);
-    if (project) p.set("project", project);
-    const qv = search.value.trim();
-    if (qv) p.set("q", qv);
+    const on = (yes: boolean) => (yes ? "1" : "");
     // The open form is part of the address: a reload, Back or a sign-in comes back to it.
-    if (!taskForm.hidden) p.set("new", "1");
-    if (into) p.set("into", into);
-    const qs = p.toString();
-    const next = qs ? `${location.pathname}?${qs}${location.hash}` : `${location.pathname}${location.hash}`;
-    try { history.replaceState(null, "", next); } catch { /* non-browser or restricted origin */ }
+    syncQuery({ closed: on(closed.input.checked), mine: on(!closed.input.checked && mine.input.checked),
+      needs_me: on(!closed.input.checked && needsMe.input.checked), following: on(following.input.checked),
+      repo: repo.value, project, q: search.value.trim(), new: on(!taskForm.hidden), into });
   };
   // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
   // project its issues are filed under, which the form's draft then keeps. into is not project,

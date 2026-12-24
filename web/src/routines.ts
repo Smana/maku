@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { syncQuery } from "./query";
 import { api, SignInRequired } from "./api";
 import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { span } from "./duration";
@@ -743,18 +744,6 @@ function renderOverviewCard(
   return card;
 }
 
-function syncOverviewQuery(params: { repo: string; state: string; mode: string; q: string }): void {
-  if (typeof location === "undefined" || typeof history === "undefined") return;
-  try {
-    const u = new URL(location.href);
-    for (const [k, v] of Object.entries(params)) {
-      if (v) u.searchParams.set(k, v);
-      else u.searchParams.delete(k);
-    }
-    history.replaceState(history.state, "", u);
-  } catch { /* non-URL environment */ }
-}
-
 function noRoutine(app: HTMLElement, get: typeof fetch, theme?: ThemeController): void {
   settingsFrame(app, "Routine not found", "/routines", theme, get, { crumbs: [{ label: "Routines", href: "/routines" }, { label: "Not found" }] })
     .append(emptyState({ title: "No such routine", body: "The address names no routine." }));
@@ -909,7 +898,7 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
       countEl.textContent = `${visible} of ${plural(cards.length, "routine")}`;
       emptyMsg.hidden = visible > 0;
       if (pushURL) {
-        syncOverviewQuery({ repo: selectedRepo, state: selectedState, mode: selectedMode, q: searchQuery.trim() });
+        syncQuery({ repo: selectedRepo, state: selectedState, mode: selectedMode, q: searchQuery.trim() });
       }
     };
 
