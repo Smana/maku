@@ -19,6 +19,7 @@ import {
 } from "./lessons-api";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
+import { trackPinned } from "./pinned";
 import { learningErrorCard, renderSkillsTab } from "./skills";
 import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
@@ -120,6 +121,8 @@ export async function mountLessonsPage(
   mountSystemLink(headerActions, "/system", false);
   if (theme) mountThemeButton(headerActions, theme);
   header.append(headerActions);
+
+  trackPinned({ header });
 
   const main = el("main", { className: "settings lessons-page", id: "main" });
 

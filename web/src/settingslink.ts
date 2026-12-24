@@ -106,10 +106,14 @@ export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typ
   const cached = cachedCapabilities(get);
   if (cached) applyCapabilities(cached, current, projects, routines, policies, learning);
 
+  // Until the install answers, the links that depend on it keep their place unseen (app.css): appearing
+  // one by one they wrapped the row and dropped the page.
+  nav.toggleAttribute("data-pending", !cached);
   nav.append(rooms, projects, routines, policies, learning);
   host.append(nav);
 
   void fetchInstall(get).then((info) => {
+    nav.removeAttribute("data-pending");
     const caps = info?.capabilities;
     if (!caps) return;
     applyCapabilities(caps, current, projects, routines, policies, learning);

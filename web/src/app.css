@@ -223,9 +223,10 @@ summary::before {
 }
 details[open] > summary::before { rotate: 45deg; }
 :is(.brief-summary, .tool summary, .step-calls > summary, .run-setup > summary)::before { margin: 0 0 0 2px; align-self: center; }
-[id], section.needs, .class-card, .binding-card, .approval, [tabindex="-1"] {
-  scroll-margin-top: calc(var(--header-h, 72px) + 16px);
-}
+/* What the browser scrolls to (a link's target, the focus moved by Tab) lands clear of the pinned header
+   and dock. The measured heights are on the root (pinned.ts), so one rule covers every element. */
+:root { scroll-padding-block: calc(var(--header-h, 72px) + 8px) calc(var(--dock-h, 0px) + 8px); }
+[id], section.needs, .class-card, .binding-card, .approval, [tabindex="-1"] { scroll-margin-top: 8px; }
 .skip-link {
   position: fixed; left: 16px; top: 12px; z-index: 50;
   padding: 8px 14px; border-radius: var(--radius-control);
@@ -261,7 +262,7 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-ra
 }
 .page-header {
   top: var(--banner-h, 0px); z-index: 2;
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: start;
+  display: grid; grid-template-columns: auto minmax(200px, 1fr) auto; gap: 4px 16px; align-items: start;
   padding: 16px;
   background: var(--brand-header); color: var(--brand-header-foreground);
 }
@@ -387,18 +388,38 @@ button.send[aria-busy="true"] .icon { display: none; }
 /* An act notice with nothing to say takes no place: as a third, empty item it pushed the phone's
    theme button off the edge toward the middle of a space-between row. */
 .dock-meta .act-notice:empty { display: none; }
+/* Under 960 px the lockup, a title and the navigation do not fit one row: beside the navigation the
+   title fell to 17 px, one letter a line, under a pinned header taller than the window. The
+   navigation takes a row of its own and the header scrolls away; the dock stays. */
+@media (max-width: 959.98px) {
+  .page-header { position: static; grid-template-columns: auto minmax(0, 1fr); }
+  .page-header > .header-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+/* On the narrowest phones the title takes a row too: beside the lockup it had under 200 px. */
+@media (max-width: 380px) {
+  .page-header > .page-title { grid-column: 1 / -1; border-left: 0; padding-left: 0; }
+}
+/* Just above 960 px the navigation's icons step aside, so the title keeps its 200 px on one row. */
+@media (min-width: 960px) and (max-width: 1059.98px) {
+  .primary-nav .icon { display: none; }
+  .page-header .primary-nav a { padding-inline: 10px; }
+}
+/* A short window (a laptop at 200 % zoom, a phone on its side) pins nothing: the header and the dock
+   together took more than its whole height. */
+@media (max-height: 599.98px) {
+  .page-header, .page-dock, .banner-unsandboxed { position: static; }
+}
 @media (max-width: 640px) {
   :root { --hit: 44px; }
-  /* The header is static here (pinned, it took a third of an 844 px screen); the dock stays sticky and
-     the room body and the needs cards reserve its height (--dock-h), so it never covers a decision. */
-  .page-header { position: static; padding: 14px; row-gap: 14px; }
+  /* The header is static from 960 px down; the dock stays sticky and the room body reserves its
+     height (--dock-h), so it never covers a decision. */
+  .page-header { padding: 14px; row-gap: 14px; }
   /* Only here: on a wider screen the dock sits after the body at the end of the scroll, and the
      padding would be a blank band; the scroll margins below hold at every width. */
   .room-body { padding-bottom: var(--dock-h, 0px); }
   .brand { gap: 14px; }
   .brand img { width: 28px; height: 28px; }
   .page-header .strip { grid-column: 1 / -1; }
-  .page-header .header-actions { grid-column: 1 / -1; justify-content: flex-start; }
   /* Rest: the field, then the connection. Open: the composer's full width, the session and the
      connection on the line under it. Stop is in the Now band, so the resting dock needs no session. */
   .page-dock { grid-template-columns: minmax(0, 1fr) auto; }
@@ -478,7 +499,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .page-header > .strip { grid-column: 2 / -1; grid-row: 1; grid-template-columns: subgrid; }
   .page-header > .strip > * { grid-column: 1 / -1; }
   .page-header > .strip > .strip-head { grid-column: 1; }
+}
+@media (min-width: 960px) {
   .page-header:has(> .strip) > .header-actions { grid-column: 3; grid-row: 1; position: relative; z-index: 1; }
+}
+/* With the navigation under it, the strip spans both columns: the title beside the lockup, which
+   paints over the strip's empty corner, and the band on the header's whole width. */
+@media (min-width: 641px) and (max-width: 959.98px) {
+  .page-header > .strip { grid-column: 1 / -1; }
+  .page-header > .strip > .strip-head { grid-column: 2; }
+  .page-header:has(> .strip) > .brand { grid-column: 1; grid-row: 1; position: relative; z-index: 1; }
 }
 /* The breadcrumb over the title: project › repository › issue, receding at 68 %. The separator is
    generated, with empty alt text, so a screen reader reads the links alone. */
@@ -620,14 +650,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border: 0; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
 }
 .theme-toggle { font-size: var(--text-small); }
-/* On a phone the strip stays short, so the conversation starts on the first screen: the title,
-   the waiting lines and the Now line clamp at two lines. The desktop strip is untouched: nothing
+/* On a phone the strip stays short, so the conversation starts on the first screen: the title
+   and the Now line clamp at two lines. What comes next is never cut: it says what the reader has to do. The desktop strip is untouched: nothing
    here applies above 640px. */
 @media (max-width: 640px) {
   .page-header .needs-pill::after { inset: -8px 0; }
-  .strip-title { font-size: var(--text-heading); line-height: var(--leading-heading); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  /* What comes next and why, two lines each: a clamp over the whole line would cut the why. */
-  .page-header .next-what, .page-header .next-why { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .strip-title { font-size: var(--text-heading); line-height: var(--leading-heading); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The clamp's overflow clips an ::after: the button's own box grows instead, the margin
      taking the 24 px back: 20 px of line and 24 px of padding is the 44. The clamp hides lines
      past the second only by clipping at the padding box, so a third line used to show in the
@@ -645,7 +673,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* Chat view */
 .msg { margin: 14px 0; max-width: var(--log-w); }
-.msg-head { color: var(--muted-foreground); font-size: var(--text-small); display: flex; gap: 8px; align-items: baseline; margin-bottom: 3px; }
+.msg-head { color: var(--muted-foreground); font-size: var(--text-small); display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; margin-bottom: 3px; }
 .msg-head time, .t-time { margin-left: auto; color: var(--placeholder); white-space: nowrap; }
 /* --bubble-bg is the bubble's own surface: a long message's fade (below) ends in it. */
 .bubble {
@@ -981,9 +1009,6 @@ a.need-go:hover { box-shadow: var(--shadow-border-hover); text-decoration: under
 .need-ack:focus { outline: none; }
 .stop-ack { font-size: var(--text-small); color: var(--muted-foreground); }
 .stop-ack:empty { display: none; }
-/* A card is scrolled to (the pill, a hash) clear of the sticky dock, buttons included. */
-.approval, .needs-other li.need { scroll-margin-bottom: calc(var(--dock-h, 0px) + 8px); }
-.approval-decide { scroll-margin-bottom: calc(var(--dock-h, 0px) + 8px); }
 /* Expired: no decision on offer; the word in the warning text colour, the bar quiet. */
 .approval[data-state="expired"]::before { background: var(--border); }
 .approval[data-state="expired"] .approval-deadline { color: var(--warning-foreground); font-weight: 700; }
@@ -1070,6 +1095,14 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .evidence-stale { color: var(--warning-foreground); }
 .raw-events { margin-top: 8px; }
 .raw-events > summary { cursor: pointer; padding: 4px 0; }
+/* A room before its first state and summary (room.ts settled): the grey shapes alone, under a header
+   already as tall as it will be, so nothing the reader sees moves when the room appears. */
+[data-loading] > :is(.room-body, .page-dock) { visibility: hidden; }
+[data-loading] > .room-body > .skeleton { visibility: visible; }
+[data-loading] > .room-body > :not(.skeleton) { display: none !important; }
+[data-loading] .strip-crumbs[hidden] { display: block !important; visibility: hidden; min-height: var(--leading-small); }
+[data-loading] .strip-band { min-height: 144px; box-sizing: border-box; align-content: start; }
+@media (max-width: 640px) { [data-loading] .strip-band { min-height: 208px; } } /* its facts wrap under the status */
 /* Until the first frame (P9): three message shapes, pulsing where motion is welcome. */
 .skeleton { padding: 8px 16px; display: grid; gap: 12px; max-width: var(--log-w); }
 .sk-msg { height: 56px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
@@ -1115,13 +1148,21 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .list-tools .chip-filter button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* The closed hint (view.ts): the rooms that ended are on the closed view, one click away. */
 .closed-hint { margin: 0; padding: 0 16px 8px; color: var(--muted-foreground); font-size: var(--text-small); }
+/* The line keeps its place while it has nothing to say: it filled in over a table already on screen. */
+.closed-hint[hidden] { display: block !important; visibility: hidden; min-height: var(--leading-small); }
 .closed-hint button { min-height: 0; padding: 0; border: 0; background: transparent; color: var(--link); font: inherit; font-weight: 700; }
 .closed-hint button:hover { box-shadow: none; text-decoration: underline; }
 .list-tools label, .list-tools select, .list-tools button { min-height: var(--hit); }
+/* One width, whatever the repositories read after the first paint are called: a wider select wrapped the
+   toolbar and dropped the table. */
+.list-tools select[name="repo"] { width: 15em; }
+/* A select is as wide as its longest option, which a repository's name sets: never past its row. */
+select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+label:has(> select) { min-width: 0; max-width: 100%; }
 /* More holds the secondary acts (Investigate with an agent) beside New task, the one primary. */
 .list-tools .more-menu { position: relative; margin-left: auto; }
 .list-tools [data-act="more"] { padding: 0 14px; font-weight: 400; }
-.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; min-width: 16em; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock); }
+.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; min-width: min(16em, calc(100vw - 16px)); box-sizing: border-box; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock); }
 .more-items[hidden] { display: none; }
 .more-items [role="menuitem"] { display: block; width: 100%; text-align: left; border: 0; background: transparent; font-weight: 400; padding: 0 10px; }
 .more-items [role="menuitem"]:hover, .more-items [role="menuitem"]:focus-visible { background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
@@ -1207,20 +1248,36 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rooms .row-status[data-kind="finished"] .row-status-icon, .rooms .row-status[data-kind="done"] .row-status-icon { color: var(--success); }
 .rooms .row-status[data-kind="failed"] .row-status-icon { color: var(--destructive); }
 .rooms .repo, .rooms .room-id { color: var(--muted-foreground); }
-.rooms td.repo { white-space: nowrap; } /* an owner/name reads whole; the task and the status wrap */
+/* An ordinary owner/name reads on one or two lines; one as long as GitHub allows breaks anywhere, so it
+   never pushes the columns after it out of the window. */
+.rooms td.repo { min-width: 14ch; overflow-wrap: anywhere; }
+/* Under 960 px seven columns do not fit: a room is a short block, the task and its needs first, the
+   status under them, then the repository, the PR, the last activity and the room id on quiet lines. The
+   header row stays as the sort buttons. */
+@media (max-width: 959.98px) {
+  .room-list, .room-list thead, .room-list tbody { display: block; }
+  .room-list tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .room-list tbody tr:last-child { border-bottom: 0; }
+  .room-list thead tr { padding-block: 0; }
+  .room-list :is(th, td), .room-list .room-row td:first-child { width: auto; min-width: 0; padding: 0; border: 0; }
+  .room-list th:not(:has(.sort)) { display: none; }
+  .room-list th .sort { margin: 0; }
+  .room-list td:empty { display: none; }
+  .room-list .room-row td:nth-child(2) { flex: 1 1 60%; overflow-wrap: anywhere; }
+  .room-list .room-row td.status { flex: 1 0 100%; }
+  .room-list .room-row td:is(.repo, :nth-child(n+5)) { font-size: var(--text-small); color: var(--muted-foreground); }
+  .room-list .room-row td:nth-child(5)::before { content: "PR "; }
+  .room-list tr:not(.room-row) td { flex: 1 0 100%; }
+}
 @media (max-width: 600px) {
-  /* A phone keeps what needs you, the task and its status on the room list; settings tables stack via the 720px rules. */
-  table.rooms:not(.settings-table):not(.project-table) th:nth-child(3), table.rooms:not(.settings-table):not(.project-table) td:nth-child(3),
-  table.rooms:not(.settings-table):not(.project-table) th:nth-child(n+5), table.rooms:not(.settings-table):not(.project-table) td:nth-child(n+5) { display: none; }
+  .room-list th:is(:nth-child(3), :nth-child(5)) { display: none; } /* one row of sort buttons */
   .rooms .row-status { font-size: var(--text-small); }
-  .rooms th:first-child { white-space: normal; } /* "Needs / you" on two lines, not a wide column */
-  .rooms th, .rooms td { padding: 8px 10px; }
 }
 
 /* Projects (projects.ts). The index and a project's member tables are rooms tables: the same
    card, the same stretched row link, the same status line. Their first column is the name. */
 .rooms.project-table th:first-child, .rooms.project-table .room-row td:first-child { width: auto; white-space: normal; }
-.project-index .project-issue { color: var(--muted-foreground); font-size: var(--text-small); white-space: nowrap; }
+.project-index .project-issue { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .project { padding-bottom: var(--space-8); }
 .project-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 0; padding: 0 16px; font-variant-numeric: tabular-nums; }
 .project-summary .project-progress { font-weight: 700; }
@@ -1234,11 +1291,15 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .project-footer, .project-empty { margin: 0; padding: 12px 16px 0; color: var(--muted-foreground); font-size: var(--text-small); }
 .project-empty a { color: var(--link); }
 @media (max-width: 600px) {
-  /* A phone keeps the project, its progress and what needs you. */
-  .project-index th:nth-child(2), .project-index td:nth-child(2),
-  .project-index th:nth-child(5), .project-index td:nth-child(5) { display: none; }
-  /* A member keeps its issue, its status and its pull requests. */
-  .project-members th:nth-child(4), .project-members td:nth-child(4) { display: none; }
+  /* A phone stacks a project's cells under its name, each with its column's word. */
+  .project-table, .project-table tbody { display: block; }
+  .project-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .project-table tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .project-table tbody tr:last-child { border-bottom: 0; }
+  .rooms.project-table td, .rooms.project-table .room-row td:first-child { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .project-table td:is(:first-child, .status) { flex: 1 0 100%; }
+  .project-table td:empty { display: none; }
+  .project-table td[data-label]::before { content: attr(data-label) " "; color: var(--muted-foreground); font-size: var(--text-small); }
 }
 
 /* Approval card: the plain-words block leads, the raw command folds under details. */
@@ -1336,11 +1397,10 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   display: block; width: fit-content; margin: 4px 0 0 12px; padding: 0 8px; border: 1px dashed var(--border); border-radius: 999px;
   color: var(--muted-foreground); font-variant-numeric: tabular-nums;
 }
-/* Every served model, then the alias asked for, dimmer, when no served model is it. */
+/* Every served model, then the alias asked for, in the muted ink, when no served model is it. */
 .rail-models { display: flex; flex-wrap: wrap; gap: 0 4px; color: var(--muted-foreground); }
 .rail-models > :not(:first-child)::before { content: "·\00a0"; }
 .rail-model { color: var(--foreground); }
-.rail-asked { opacity: 0.8; }
 .rail-asked::after { content: " (asked)"; }
 /* A picked node's lines take its foreground: muted text on the accent was unreadable (v0.40.0). */
 .rail-button[aria-pressed="true"] :is(.rail-detail, .rail-models, .rail-model, .rail-chip, .rail-judge, .rail-activity, .rail-steered) { color: inherit; }
@@ -1695,9 +1755,18 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .settings { margin: 0 16px; }
 .settings .settings-table { width: 100%; margin: 0 0 16px; }
 .settings .repo-table th:first-child, .settings .repo-table td:first-child { min-width: 24ch; }
-.settings .repo-table th:nth-child(n+2):nth-child(-n+4), .settings .repo-table td:nth-child(n+2):nth-child(-n+4) { width: 1%; white-space: nowrap; }
-/* A policy's repositories: the name stays on one line, and the other columns take the rest. */
-.settings .consumers td:first-child, .settings .impact td:first-child, .settings .policy-table td:first-child, .settings .policy-table td:last-child { white-space: nowrap; }
+@media (min-width: 720.02px) { /* a phone stacks the cells: their width is the grid's there */
+  .settings .repo-table th:nth-child(n+2):nth-child(-n+4), .settings .repo-table td:not([colspan]):nth-child(n+2):nth-child(-n+4) { width: 1%; }
+}
+.settings .settings-table th { white-space: normal; }
+.settings .settings-table td { overflow-wrap: anywhere; }
+.settings .settings-table .mode-badge { display: inline-block; white-space: nowrap; } /* one word: never broken */
+.settings .evidence-table td:first-child { min-width: 16ch; }
+/* A policy's name and its count stay on one line, and what it allows takes the rest. */
+.settings .policy-table td:first-child, .settings .policy-table td:last-child { white-space: nowrap; }
+.settings .consumers td:first-child, .settings .impact td:first-child { min-width: 24ch; }
+/* A repository the factory could not read says why across the whole row. */
+.settings .repo-table td[colspan] { color: var(--muted-foreground); }
 .breadcrumb {
   display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 8px;
   font-size: var(--text-small); color: var(--muted-foreground);
@@ -1872,7 +1941,7 @@ a.mode-badge:hover { text-decoration: underline; }
   .settings .repo-table tr + tr, .settings .decisions-table tr + tr, .settings .backtest-table tr + tr, .settings .timeline table tr + tr, .settings .bindings tr + tr, .settings .consumers tr + tr, .settings .policy-table tr + tr, .settings .evidence-table tr + tr { border-top: 1px solid var(--border); }
   .settings .repo-table td, .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { padding: 0; border: 0; overflow-wrap: anywhere; }
   .settings .repo-table td { display: block; }
-  .settings .repo-table td:first-child { grid-column: 1 / -1; }
+  .settings .repo-table td:is(:first-child, [colspan]) { grid-column: 1 / -1; }
   .settings .repo-table td:nth-child(n + 2) { font-size: var(--text-small); color: var(--muted-foreground); }
   .settings .repo-table td:nth-child(n + 2)[data-label]::before { content: attr(data-label) ": "; }
   .settings .decisions-table td, .settings .backtest-table td, .settings .timeline table td, .settings .bindings td, .settings .consumers td, .settings .policy-table td, .settings .evidence-table td { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 8px; font-size: var(--text-small); align-items: baseline; }
@@ -1912,6 +1981,7 @@ a.mode-badge:hover { text-decoration: underline; }
   border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 22%, transparent);
   transition-property: background-color, border-color, color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
+.primary-nav[data-pending] > a[hidden] { display: inline-flex !important; visibility: hidden; }
 .page-header .system-link {
   align-self: center; display: inline-flex; align-items: center; justify-content: center;
   min-width: var(--hit); min-height: var(--hit); box-sizing: border-box;
@@ -2232,13 +2302,13 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-configure-link:focus-visible, .routine-github-prompt-link:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
-.routine-editor { display: grid; gap: 16px; margin-bottom: 24px; }
+.routine-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 24px; }
 .routine-editor-section {
-  display: grid; gap: 10px; margin: 0; padding: var(--space-4) 0;
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: var(--space-4) 0;
   border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent;
 }
 .routine-editor-section:first-of-type { border-top: 0; padding-top: 0; }
-.routine-editor-section legend { font-family: var(--font-display); font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; padding: 0; margin-bottom: 4px; }
+.routine-editor-section legend { max-width: 100%; overflow-wrap: anywhere; font-family: var(--font-display); font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; padding: 0; margin-bottom: 4px; }
 .routine-editor .editor-field :is(input, select) {
   min-height: var(--hit); padding: 6px 10px; background: var(--card); color: var(--foreground);
 }

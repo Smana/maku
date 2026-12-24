@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nav } from "../src/api";
-import { listRooms, newRoomForm, RoomLog, rowCells, sortRooms, type RoomRow } from "../src/view";
+import { inWindow, listRooms, moreMenu, newRoomForm, RoomLog, rowCells, sortRooms, type RoomRow } from "../src/view";
 
 const row = (text: string) => { const p = document.createElement("p"); p.textContent = text; return p; };
 
@@ -531,6 +531,26 @@ describe("the room list's layout", () => {
     expect(tools.querySelectorAll("button.primary")).toHaveLength(1);
     expect(more.parentElement?.nextElementSibling).toBe(addTask);
     expect(tools.textContent).not.toContain("Open a live session");
+  });
+});
+
+describe("the More menu's place", () => {
+  it.each([
+    ["fits where it hangs", 1152, 1408, 1440, 0],
+    ["leaves the window on the left", -144, 121, 768, 152],
+    ["leaves it on the right", 600, 900, 768, -140],
+    ["is wider than the window: its left edge wins", -10, 400, 390, 18],
+  ])("%s", (_, left, right, width, dx) => expect(inWindow(left, right, width)).toBe(dx));
+  it("slides an open menu back into the window", () => {
+    const box = moreMenu(() => {});
+    document.body.append(box);
+    const menu = box.querySelector<HTMLElement>(".more-items")!;
+    vi.spyOn(menu, "getBoundingClientRect").mockReturnValue({ left: -144, right: 121 } as DOMRect);
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(768);
+    box.querySelector<HTMLButtonElement>('[data-act="more"]')!.click();
+    expect(menu.style.translate).toBe("152px 0");
+    vi.restoreAllMocks();
+    box.remove();
   });
 });
 

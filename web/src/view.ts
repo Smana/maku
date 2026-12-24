@@ -437,6 +437,13 @@ export const roomId = /^[a-z2-7]{8}$/;
 // searchDebounce is how long the search box waits after a keystroke before it filters the rows.
 export const searchDebounce = 150;
 
+// inWindow is how far a box from left to right must slide to sit 8 px inside a window this wide; the
+// left edge wins when the box is wider than the window.
+export function inWindow(left: number, right: number, width: number, gap = 8): number {
+  const dx = Math.min(0, width - gap - right);
+  return left + dx < gap ? gap - left : dx;
+}
+
 // moreMenu is the filters row's secondary actions behind a "More" button, beside New task: for
 // now one, Investigate with an agent, which opens the live-session form (open). The menu closes
 // on a choice, Escape (focus back on the button) or a click elsewhere.
@@ -466,13 +473,26 @@ export function moreMenu(open: () => void): HTMLElement {
   item.setAttribute("aria-description", item.title);
   menu.append(item);
   const away = (e: Event) => { if (!box.contains(e.target as Node)) show(false); };
+  // The menu hangs from the button's right edge. The toolbar wraps, so the button may sit at either
+  // side of the window: the menu slides by what would leave it.
+  const place = () => {
+    menu.style.translate = "";
+    const r = menu.getBoundingClientRect();
+    const dx = inWindow(r.left, r.right, document.documentElement.clientWidth);
+    if (dx) menu.style.translate = `${dx}px 0`;
+  };
   const show = (on: boolean) => {
     menu.hidden = !on;
     btn.setAttribute("aria-expanded", String(on));
     if (on) {
+      place();
       document.addEventListener("click", away);
+      addEventListener("resize", place);
       item.focus();
-    } else document.removeEventListener("click", away);
+    } else {
+      document.removeEventListener("click", away);
+      removeEventListener("resize", place);
+    }
   };
   btn.onclick = () => show(menu.hidden);
   item.onclick = () => {

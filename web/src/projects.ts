@@ -70,6 +70,12 @@ export function staleWords(observedAt: string | undefined, nowMs: number): strin
 
 const INDEX_COLUMNS = ["Project", "Repositories", "Progress", "Needs you", "Open"];
 
+// labelCells names each cell after the first by its column, for the phone's stacked rows (app.css).
+function labelCells(tr: HTMLTableRowElement, columns: string[]): HTMLTableRowElement {
+  [...tr.cells].forEach((td, i) => { if (i > 0 && !td.classList.contains("status")) td.dataset.label = columns[i]; });
+  return tr;
+}
+
 function indexRow(row: ProjectRow): HTMLTableRowElement {
   // The link is stretched over its row in CSS (.task-link::after), as a room's is.
   const name = cell("td", el("a", { className: "task-link", href: `/projects/${encodeURIComponent(row.id)}`, textContent: row.title }));
@@ -79,7 +85,7 @@ function indexRow(row: ProjectRow): HTMLTableRowElement {
   if (row.needsYou > 0) needs.append(el("span", { className: "needs-pill", textContent: String(row.needsYou), title: `${row.needsYou} need you` }));
   const tr = el("tr", { className: "room-row" });
   tr.append(name, cell("td", String(row.repositories)), cell("td", progressWords(row.progress)), needs, cell("td", String(row.open)));
-  return tr;
+  return labelCells(tr, INDEX_COLUMNS);
 }
 
 // mountProjects renders /projects: one table of the projects the viewer may read, the open ones
@@ -204,7 +210,7 @@ function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
   if (links.childElementCount > 0) prs.append(links);
   // The room's status line when it has one, else the issue's own state as a chip.
   tr.append(name, statusCell(m.status, m.state === "closed" ? "Closed" : "Open"), prs, cell("td", m.costMicroUSD > 0 ? usd(m.costMicroUSD) : "—"));
-  return tr;
+  return labelCells(tr, MEMBER_COLUMNS);
 }
 
 function groupSection(g: ProjectGroup): HTMLElement {

@@ -5,6 +5,7 @@
 // Routines, Policies, Learning, System and the room page build their own headers.
 
 import { mountBrand } from "./brand";
+import { trackPinned } from "./pinned";
 import { breadcrumb } from "./settings";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink, type NavSection } from "./settingslink";
 import { mountThemeButton, type ThemeController } from "./theme";
@@ -47,5 +48,6 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   const main = document.createElement("main");
   main.id = "main";
   app.replaceChildren(header, main);
+  trackPinned({ header });
   return { header, main };
 }

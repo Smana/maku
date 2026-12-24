@@ -242,7 +242,17 @@ Escape or on a press elsewhere once that press has landed. It is the same field 
 that follows its tail returns to its end when the dock's height changes. On a phone the resting dock
 drops the session line: Stop stays in the Now band, and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
-opens it as a drawer, Run setup and Links with it. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
+opens it as a drawer, Run setup and Links with it. The header is pinned from 960 px up, the
+title keeping at least 200 px beside the navigation. Under 960 px the navigation takes a row of its
+own and the header scrolls away; under 600 px of height (200 % zoom on a laptop) the dock is not
+pinned either. `pinned.ts` publishes what is pinned as `--header-h` and `--dock-h`, zero for a part
+that scrolls away, and the root's `scroll-padding-block` reads both, so nothing the keyboard or a
+link reaches lands under them. A page that is still
+loading holds the places it knows (the navigation, the repository select, the closed-rooms line, the
+header of a room), and a room appears once, when its first state, summary and needs are in: layout
+shift stays under 0.1. No table column is ever
+unreachable: Rooms stacks each room into a short block under 960 px, Projects under 600 px, and a
+long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
 Off, Shadow and Live; Off serializes as `disabled`.
@@ -415,7 +425,8 @@ change during a run or decide an intervention:
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
   a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
-At 640 px and below the Now line, Next and its why each clamp at two lines.
+At 640 px and below the title and the Now line clamp at two lines. Next and its why are never cut:
+they say what the reader has to do.
 
 ### Rail: path, Run setup, Links
 The rail (`rail.ts`, `run-setup.ts`) is the home of the run's shape and configuration, top to

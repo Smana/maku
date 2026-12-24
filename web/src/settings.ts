@@ -14,6 +14,7 @@ import { bindingEditor } from "./binding-editor";
 import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
 import { filterField } from "./filter";
+import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, type Recent } from "./decisions";
 import { REASONS } from "./reasons";
 import { mountBrand } from "./brand";
@@ -276,6 +277,7 @@ export function settingsFrame(app: HTMLElement, title: string, section: Section,
   header.append(headerActions);
   const main = el("main", undefined, "settings");
   main.id = "main";
+  trackPinned({ header });
   const nav = sectionNav(section, get);
   if (!nav) {
     app.replaceChildren(header, main);
@@ -555,6 +557,15 @@ function closestCell(r: Report): string | Node {
   return wrap;
 }
 
+// spanMessage puts one message in place of every cell after a row's name.
+function spanMessage(row: HTMLTableRowElement, ...message: (string | Node)[]): void {
+  const td = row.cells[1];
+  td.colSpan = row.cells.length - 1;
+  delete td.dataset.label; // no column's label describes it
+  td.replaceChildren(...message);
+  while (row.cells.length > 2) row.cells[2].remove();
+}
+
 async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, "Policies", "/policies", theme, get);
   main.replaceChildren(loadingSkeleton("Loading policies"));
@@ -619,10 +630,7 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         cells[0].replaceChildren(repo);
-        cells[1].replaceChildren(`Not readable: ${explain(msg)}`);
-        cells[2].replaceChildren("-");
-        cells[3].replaceChildren("-");
-        cells[4].replaceChildren("-");
+        spanMessage(row, `Not readable: ${explain(msg)}`);
         return;
       }
       row.dataset.object = report.repositoryObject ?? "";

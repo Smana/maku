@@ -220,7 +220,7 @@ describe("phone clamps and long tokens", () => {
 const wide = media("(min-width: 1100px)");
 describe("layout", () => {
   it("lets the header scroll away on a phone, so the chrome never pins two thirds of the screen", () => {
-    expect(decl(phone, ".page-header")).toMatch(/position:\s*static/);
+    expect(decl(media("(max-width: 959.98px)"), ".page-header")).toMatch(/position:\s*static/);
   });
   it("keeps Send beside the text on a phone rather than a full-width row under it", () => {
     expect(phone).not.toMatch(/\.composer-write\s*{[^}]*flex-direction:\s*column/);
@@ -301,8 +301,7 @@ describe("layout", () => {
     expect(decl(outside, ".page-header")).toMatch(/top:\s*var\(--banner-h/);
     expect(decl(media("(min-width: 641px)"), ".banner-unsandboxed")).toMatch(/position:\s*sticky;\s*top:\s*0/);
     const room = readFileSync(join(__dirname, "../src/room.ts"), "utf8");
-    expect(room).toMatch(/--header-h",\s*`\$\{banner \+ header\.offsetHeight\}px`/);
-    expect(room).toMatch(/ro\.observe\(sandbox\)/);
+    expect(room).toMatch(/trackPinned\(\{ header, banner: sandbox, dock: footer/);
   });
   it("rests the dock on one 40 px line: no words, no choice, no Send", () => {
     expect(decl(outside, ".page-dock[data-rest] :is(.composer-head, .composer-row, button.send)")).toMatch(/display:\s*none/);
@@ -384,7 +383,7 @@ describe("the rail at full size", () => {
   it.each([
     '.rail-node[data-state="done"] > .rail-button', '.rail-node[data-state="ghost"] > .rail-button',
     '.rail-node[data-state="ghost"] .rail-button', '.rail-milestone[data-state="ghost"]',
-    '.rail-dot[data-state="done"]', '.rail-edge[data-state="ghost"] .rail-stroke',
+    '.rail-dot[data-state="done"]', ".rail-asked", '.rail-edge[data-state="ghost"] .rail-stroke',
   ])("%s keeps full opacity", (sel) => {
     for (const body of rules(sel)) expect(body).not.toMatch(/opacity:\s*0?\.\d/);
   });

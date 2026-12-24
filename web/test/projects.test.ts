@@ -90,6 +90,8 @@ describe("mountProjects", () => {
     expect(trs[0].querySelector(".project-issue")?.textContent).toBe("acme/platform#412");
     expect([...trs[0].querySelectorAll("td")].slice(1).map((td) => td.textContent)).toEqual(["2", "4 of 6", "1", "2"]);
     expect(trs[0].querySelector(".needs-pill")?.textContent).toBe("1");
+    // A phone stacks the cells: each after the name carries its column's word.
+    expect([...trs[0].querySelectorAll<HTMLElement>("td")].map((td) => td.dataset.label)).toEqual([undefined, "Repositories", "Progress", "Needs you", "Open"]);
     expect(trs[1].querySelector(".needs-pill")).toBeNull();
     // A title is GitHub's text, never markup.
     expect(trs[1].querySelector("a.task-link")?.textContent).toBe("<img src=x onerror=alert(1)>");
