@@ -11,6 +11,26 @@ function jsonResp(body: unknown, status = 200): Response {
 }
 
 describe("newTaskForm", () => {
+  it("says what each press is doing, and puts a refused start beside Start", async () => {
+    let answer!: (r: Response) => void;
+    const get = vi.fn(() => new Promise<Response>((r) => { answer = r; }));
+    const root = newTaskForm(get as unknown as typeof fetch);
+    root.querySelector("textarea")!.value = "Fix the link";
+    const plan = root.querySelector<HTMLButtonElement>('[data-act="plan-task"]')!;
+    root.querySelector("form")!.requestSubmit();
+    expect([plan.textContent, plan.getAttribute("aria-busy"), plan.disabled]).toEqual(["Planning…", "true", true]);
+    const step = async (r: Response) => { const n = get.mock.calls.length; answer(r); await vi.waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(n)); };
+    await step(jsonResp({ id: "h1", ready: true, workflow: "standard", repository: "o/r" }));
+    await step(jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "o/r", title: "t", body: "b" }));
+    answer(jsonResp({ enabled: false, lessons: [] }));
+    const start = await vi.waitFor(() => { const b = root.querySelector<HTMLButtonElement>('[data-act="start-task"]'); expect(b).not.toBeNull(); return b!; });
+    await vi.waitFor(() => expect(plan.textContent).toBe("Plan"));
+    start.click();
+    expect([start.textContent, start.disabled]).toEqual(["Starting…", true]);
+    answer(jsonResp({ message: "The daily budget is spent." }, 409));
+    await vi.waitFor(() => expect(start.textContent).toBe("Start"));
+    expect(start.nextElementSibling!.textContent).toBe("The daily budget is spent.");
+  });
   it("the new task form shows the card before it files", async () => {
     const calls: { url: string; body: Record<string, unknown> }[] = [];
     const hash1 = "sha256:" + "a".repeat(64);

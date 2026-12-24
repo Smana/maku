@@ -7,6 +7,7 @@
 // Start button. Every string from the broker enters the DOM as text (T10).
 
 import { api, SignInRequired } from "./api";
+import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
 import { fetchLessons } from "./lessons-api";
 import { uniqueRepositories } from "./repository";
@@ -339,7 +340,9 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     planBtn.disabled = on;
   };
 
-  const showNotice = (msg: string) => {
+  // showNotice says msg beside the control it is about: the form, or the button pressed in the plan.
+  const showNotice = (msg: string, near: HTMLElement = form) => {
+    (root.contains(near) ? near : form).after(notice); // an answer replaces the plan it was pressed in
     notice.textContent = msg;
   };
 
@@ -382,12 +385,12 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     const answerBtn = button("Answer", "answer-handoff", () => {
       const val = answerInput.value.trim();
       if (!val || busy) return;
-      void continueHandoff({ id: h.id, answer: val });
+      void waiting(answerBtn, "Answering…", () => continueHandoff({ id: h.id, answer: val }, row));
     });
     answerBtn.classList.add("primary");
     const acceptBtn = button("Accept recommendation", "accept-rest", () => {
       if (busy) return;
-      void continueHandoff({ id: h.id, acceptRest: true });
+      void waiting(acceptBtn, "Answering…", () => continueHandoff({ id: h.id, acceptRest: true }, row));
     });
     const row = el("div", { className: "new-task-q-actions" });
     row.append(answerInput, answerBtn, acceptBtn);
@@ -495,7 +498,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       const startLabel = multiSlices ? `Start all ${multiSlices.length}` : "Start";
       const startBtn = button(startLabel, "start-task", () => {
         if (busy || !currentChecked) return;
-        void startHandoff(currentChecked.id, currentChecked.hash);
+        const { id, hash } = currentChecked;
+        void waiting(startBtn, "Starting…", () => startHandoff(id, hash, startBtn));
       });
       startBtn.classList.add("primary");
       actions.append(startBtn);
@@ -543,7 +547,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     }
   };
 
-  const continueHandoff = async (payload: Record<string, unknown>) => {
+  const continueHandoff = async (payload: Record<string, unknown>, near?: HTMLElement) => {
     setBusy(true);
     showNotice("");
     try {
@@ -558,7 +562,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
           renderNotLinked();
           return;
         }
-        showNotice(ref.message || `Could not plan the task (${r.status}).`);
+        showNotice(ref.message || `Could not plan the task (${r.status}).`, near);
         return;
       }
       const h = (await r.json()) as HandoffCreateResponse;
@@ -570,14 +574,14 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       await checkHandoff(h.id);
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
-        showNotice(`Could not plan the task: ${err instanceof Error ? err.message : String(err)}`);
+        showNotice(`Could not plan the task: ${err instanceof Error ? err.message : String(err)}`, near);
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const startHandoff = async (id: string, hash: string) => {
+  const startHandoff = async (id: string, hash: string, near?: HTMLElement) => {
     setBusy(true);
     showNotice("");
     try {
@@ -594,7 +598,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
           renderNotLinked();
           return;
         }
-        showNotice(ref.message || `Could not start the task (${r.status}).`);
+        showNotice(ref.message || `Could not start the task (${r.status}).`, near);
         return;
       }
       const started = (await r.json()) as HandoffStartResponse;
@@ -636,7 +640,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       showWithoutLessons = false;
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
-        showNotice(`Could not start the task: ${err instanceof Error ? err.message : String(err)}`);
+        showNotice(`Could not start the task: ${err instanceof Error ? err.message : String(err)}`, near);
       }
     } finally {
       setBusy(false);
@@ -658,7 +662,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     currentChecked = undefined;
     withoutLessons = false;
     showWithoutLessons = false;
-    void continueHandoff(payload);
+    void waiting(planBtn, "Planning…", () => continueHandoff(payload));
   };
 
   // Expose the active handoff id for debugging if needed.

@@ -557,6 +557,22 @@ describe("the More menu's place", () => {
 describe("newRoomForm", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("says Creating… and takes no second press until the broker answers", async () => {
+    let answer!: (r: Response) => void;
+    const get = vi.fn(() => new Promise<Response>((r) => { answer = r; }));
+    const form = newRoomForm(get as unknown as typeof fetch);
+    (form.elements.namedItem("dataClass") as HTMLSelectElement).value = "internal";
+    (form.elements.namedItem("repository") as HTMLInputElement).value = "o/r";
+    const b = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(get).toHaveBeenCalledTimes(1);
+    expect([b.textContent, b.getAttribute("aria-busy")]).toEqual(["Creating…", "true"]);
+    answer(new Response("", { status: 503 }));
+    await vi.waitFor(() => expect(b.textContent).toBe("New room"));
+    expect(form.querySelector(".notice")!.textContent).toContain("cannot be created right now");
+  });
+
   // R11: the data class is fixed for the room's life and governs its runs, so the
   // human chooses it: no default, least of all public.
   it("sends nothing until a data class is chosen", async () => {

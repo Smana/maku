@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { busy } from "./busy";
 import { renderFetchError } from "./controls";
 import { api, nav, SignInRequired } from "./api";
 import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
@@ -723,6 +724,7 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   form.append(lead, dataClass, repository, submit, notice, hint);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (submit.disabled) return;
     if (!dataClass.value) { // required stops a click; this stops any other submit
       notice.textContent = "Choose a data class first.";
       return;
@@ -734,7 +736,7 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
     const body = { dataClass: dataClass.value, repository: repository.value.trim() };
     notice.textContent = "";
     try {
-      const r = await api("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, get);
+      const r = await busy(submit, "Creating…", () => api("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, get));
       if (r.status !== 201) {
         notice.textContent = createErrors[r.status] ?? `The room was not created: ${r.status}`;
         return;

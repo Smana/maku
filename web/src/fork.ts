@@ -6,9 +6,11 @@
 // so the panel is mounted for every viewer, watchers included.
 
 import { nav } from "./api";
+import { answers, busy } from "./busy";
 import type { Frame } from "./conn";
 import { act, claimText, el, named, rejection, runRoles, select, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
+import { notSentText, stallAfter, unansweredText } from "./needs";
 import { roomId } from "./view";
 
 export function mountFork(root: HTMLElement, conn: Sender, state: RoomState) {
@@ -24,12 +26,16 @@ export function mountFork(root: HTMLElement, conn: Sender, state: RoomState) {
   const cancel = el("button", { type: "button", textContent: "cancel" });
   cancel.onclick = () => { root.hidden = true; };
   const form = el("form");
-  form.append(title, note, role, prUrl, egress, el("button", { type: "submit", textContent: "fork" }), cancel);
+  const submit = el("button", { type: "submit", textContent: "fork" });
+  form.append(title, note, role, prUrl, egress, submit, cancel);
   const out = el("div", { className: "fork-result" });
+  out.setAttribute("role", "status");
+  const acks = answers(stallAfter);
   root.replaceChildren(form, out);
 
   form.onsubmit = (e) => {
     e.preventDefault();
+    if (submit.disabled) return;
     const action: Record<string, unknown> = { kind: "fork", seq: at };
     if (note.value.trim()) action.note = note.value.trim();
     if (role.value) {
@@ -39,6 +45,12 @@ export function mountFork(root: HTMLElement, conn: Sender, state: RoomState) {
       if (profiles.length) action.egressProfiles = profiles;
     }
     sent = act(conn, state, action);
+    out.replaceChildren();
+    if (!sent) { out.textContent = notSentText; return; }
+    void busy(submit, "Forking…", () => acks.wait(sent)).then((f) => {
+      if (f?.rejected) out.textContent = rejection(f.rejected, "fork");
+      else if (!f) out.textContent = unansweredText;
+    });
   };
 
   return {
@@ -53,9 +65,10 @@ export function mountFork(root: HTMLElement, conn: Sender, state: RoomState) {
     // more to show opens the new room; one with a claim to apply or a run that
     // failed stays here, with a link to it.
     onAck(f: Frame) {
+      acks.onAck(f);
       if (!sent || f.clientSeq !== sent) return;
       sent = 0;
-      if (f.rejected) return; // the page's notice says why
+      if (f.rejected) return; // said beside the button
       const r = (f.result ?? {}) as { roomId?: unknown; run?: unknown; runError?: unknown };
       if (typeof r.roomId !== "string" || !roomId.test(r.roomId)) {
         out.replaceChildren(el("p", { textContent: "The broker answered an unexpected room id." }));

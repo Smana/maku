@@ -1129,6 +1129,7 @@ export async function mountRoutineEditor(
       };
     }
 
+    actionsBar.append(notice); // beside the buttons it answers, not at the top of a long page
     editor.append(actionsBar);
     if (uiWrite && definedIn === "gitops") {
       editor.append(

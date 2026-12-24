@@ -49,6 +49,34 @@ describe("the needs-you panel", () => {
     expect(root.querySelector("#approval-01M4A")).toBeNull();
     expect(needs.count()).toBe(0);
   });
+  it("says Approving… and takes no second press until the broker answers, then says what it answered", async () => {
+    const state = new RoomState(); state.reset({ driver: "human:a", driverEpoch: 1, approvals: [approval] }, 20);
+    const { root, needs, sent } = mount(state); needs.refresh();
+    const btn = (act: string) => root.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`)!;
+    btn("approve").click();
+    expect([btn("approve").textContent, btn("approve").getAttribute("aria-busy"), btn("approve").disabled, btn("deny").disabled])
+      .toEqual(["Approving…", "true", true, true]);
+    btn("approve").click();
+    expect(sent).toHaveLength(1);
+    needs.onAck({ type: "ack", clientSeq: sent[0].clientSeq as number, rejected: "four_eyes" });
+    await vi.waitFor(() => expect(btn("approve").textContent).toBe("Approve"));
+    expect(root.querySelector(".approval-status")!.textContent).toBe(rejection("four_eyes", "decide"));
+    btn("deny").click();
+    expect(btn("deny").textContent).toBe("Denying…");
+    needs.onAck({ type: "ack", clientSeq: sent[1].clientSeq as number, seq: 22 });
+    await vi.waitFor(() => expect(root.querySelector(".approval-status")!.textContent).toBe("✓ Denied by you."));
+    expect(btn("approve")).toBeNull();
+  });
+  it("names the act a need's card is sending on the button that was pressed", () => {
+    const { root, needs, sent } = mount(new RoomState());
+    needs.setSummary(sum([{ kind: "recovery", id: "stuck", what: "retry the task", url: "u" }]));
+    const retry = () => root.querySelector<HTMLButtonElement>('[data-act="need-retry"]')!;
+    retry().click();
+    retry().click();
+    expect([retry().textContent, retry().getAttribute("aria-busy")]).toEqual(["Sending…", "true"]);
+    needs.onAck({ type: "ack", clientSeq: sent[0].clientSeq as number, rejected: "conflict" });
+    expect([retry().textContent, retry().getAttribute("aria-busy")]).toEqual(["Retry", null]);
+  });
   it("lists a merge and a hold from the summary, and is empty when nothing needs you", () => {
     const { root, needs } = mount();
     needs.setSummary(sum([{ kind: "merge", id: "77", what: "a maintainer with admin merges PR #77", url: "https://github.com/o/r/pull/77" },

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { nav } from "../src/api";
 import { ChatView } from "../src/chat";
 import type { RoomEvent } from "../src/conn";
+import { rejection } from "../src/controls";
 import { mountFork } from "../src/fork";
 import { RoomState } from "../src/room-state";
 import { cliSetup } from "../src/view";
@@ -47,6 +48,18 @@ describe("mountFork", () => {
     expect(f.sent[0].action).toEqual({ kind: "fork", seq: 3 });
     f.fork.onAck({ type: "ack", clientSeq: f.sent[0].clientSeq, seq: 4, result: { roomId: "abcdefgh" } });
     expect(go).toHaveBeenCalledWith("/r/abcdefgh");
+  });
+  it("says it is forking, takes no second press, and says a refusal beside the button", async () => {
+    const f = setup();
+    f.fork.open(3);
+    const b = f.root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    f.submit();
+    f.submit();
+    expect(f.sent).toHaveLength(1);
+    expect([b.textContent, b.getAttribute("aria-busy"), b.disabled]).toEqual(["Forking…", "true", true]);
+    f.fork.onAck({ type: "ack", clientSeq: f.sent[0].clientSeq, rejected: "rate_limited" });
+    await vi.waitFor(() => expect(b.textContent).toBe("fork"));
+    expect(f.root.querySelector(".fork-result")!.textContent).toBe(rejection("rate_limited", "fork"));
   });
   it("shows a run's claim and links the fork instead of leaving the page", () => {
     const go = vi.spyOn(nav, "go").mockImplementation(() => {});
