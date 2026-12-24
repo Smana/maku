@@ -10,9 +10,14 @@ import {
   presetForCron,
   validateCron,
 } from "./cron-preview";
-import { absoluteTime, utcTime } from "./format";
+import { absoluteTime, grouped, utcTime } from "./format";
+import { busy } from "./busy";
+import { confirmBox } from "./confirm-box";
+import { durationMs, durationText, goDuration } from "./go-duration";
 import { fileActions } from "./policy-editor";
+import { ROUTINE_DEFAULTS } from "./routine-defaults";
 import {
+  differences,
   fetchRoutineCatalog,
   type CatalogRepoCapability,
   type CatalogRoutine,
@@ -167,49 +172,52 @@ export interface RoutinePreviewResponse {
   manifestPath?: string;
 }
 
-const FILL_ONCE_KEYS = [
-  "probeWorkflow",
-  "probeArtifact",
-  "probeFile",
-  "probeAuthor",
-  "oracleClass",
-] as const;
+type ProbeKey = "probeWorkflow" | "probeArtifact" | "probeFile" | "probeAuthor" | "oracleClass";
 
-type FillOnceKey = (typeof FILL_ONCE_KEYS)[number];
+interface ProbeField { key: ProbeKey; label: string; example: string; needed?: boolean; fallback?: string }
 
-const FILL_ONCE_LABELS: Record<FillOnceKey, { label: string; placeholder: string }> = {
-  probeWorkflow: { label: "Probe workflow file", placeholder: "code-scan.yml…" },
-  probeArtifact: { label: "Probe artifact", placeholder: "findings…" },
-  probeFile: { label: "Probe findings file", placeholder: "findings.json…" },
-  probeAuthor: { label: "Probe PR author", placeholder: "renovate[bot]…" },
-  oracleClass: { label: "Oracle merge policy", placeholder: "docs-links…" },
+// What each kind of routine reads (internal/factory/intake, runRoutineProbe): a field it does not read is not
+// asked for. needed ones have no default, so they stay in sight.
+const PROBE_FIELDS: Record<string, ProbeField[]> = {
+  "actions-findings": [
+    { key: "probeWorkflow", label: "CI workflow", example: "code-scan.yml", needed: true },
+    { key: "probeArtifact", label: "CI artifact", example: "findings", fallback: ROUTINE_DEFAULTS.probeArtifact },
+    { key: "probeFile", label: "Findings file", example: "findings.json", fallback: ROUTINE_DEFAULTS.probeFile },
+  ],
+  "dead-links": [{ key: "oracleClass", label: "Merge policy", example: "docs-links", needed: true }],
+  "renovate-red": [{ key: "probeAuthor", label: "Pull request author", example: "renovate[bot]", fallback: "renovate[bot]" }],
+  issues: [{ key: "probeAuthor", label: "Issue author", example: "runlore[bot]" }],
 };
+const TAKES_MANY = ["actions-findings", "dead-links"]; // the kinds that read maxFindings
 
-// The issues probe reads probeAuthor as an issue's author, not a pull request's.
-const ISSUE_AUTHOR_LABEL = { label: "Probe issue author", placeholder: "runlore[bot]…" };
+const SHOW_YAML = "Check and show the YAML";
+
+// What the catalog calls the things a repository cannot change.
+const FIXED_BY_ROUTINE = ["CI workflow", "CI artifact", "Findings file", "Pull request author", "Issue author", "Issue title starts with", "Merge policy", "Never touches", "Same finding in a row"];
 
 const MODE_CARDS: { value: "propose" | "draft" | "pr" | "disabled"; title: string; summary: string }[] = [
-  {
-    value: "propose",
-    title: "Propose",
-    summary: "Read-only triage files a factory/proposed issue when work is found (no issue when no work is found).",
-  },
-  {
-    value: "draft",
-    title: "Draft PR",
-    summary: "Opens a draft pull request; reviewer and checks run while draft, 48h reminders stay silent.",
-  },
-  {
-    value: "pr",
-    title: "Pull request",
-    summary: "Opens a pull request. Auto-merge still requires a live merge policy.",
-  },
-  {
-    value: "disabled",
-    title: "Disabled",
-    summary: "Decommissioned binding stays in config without scheduling or manual runs.",
-  },
+  { value: "propose", title: "Propose", summary: "Files an issue when it finds work. A maintainer starts it." },
+  { value: "draft", title: "Draft PR", summary: "Opens a draft pull request." },
+  { value: "pr", title: "Pull request", summary: "Opens a pull request. It merges by itself only under a live merge policy." },
+  { value: "disabled", title: "Disabled", summary: "Does not run, on its schedule or by hand." },
 ];
+
+// field is a labelled control as wide as what it holds, with an optional line under it.
+function field(label: string, control: HTMLInputElement | HTMLSelectElement, hint = ""): HTMLElement {
+  const row = el("div", undefined, "editor-field");
+  const l = el("label", label);
+  control.id = l.htmlFor = `routine-${control.name}`;
+  const box = el("div", undefined, "routine-editor-control");
+  box.append(control);
+  if (hint) {
+    const h = el("p", hint, "routine-editor-hint");
+    h.id = `${control.id}-hint`;
+    control.setAttribute("aria-describedby", h.id);
+    box.append(h);
+  }
+  row.append(l, box);
+  return row;
+}
 
 function extractBranchFromEditURL(editURL: string | undefined): string {
   if (!editURL) return "main";
@@ -250,8 +258,8 @@ function renderPreviewOutput(pv: RoutinePreviewResponse): Node[] {
   const nodes: Node[] = [];
   if (!pv.valid) {
     const msg = pv.reason
-      ? `Configuration check refused (${explainRoutineError(pv.reason)}):`
-      : "Configuration check refused:";
+      ? `This configuration was refused. ${explainRoutineError(pv.reason)}`
+      : "This configuration was refused:";
     nodes.push(el("p", msg, "notice"));
     if (pv.errors && pv.errors.length > 0) {
       const ul = el("ul", undefined, "preview-errors");
@@ -263,9 +271,9 @@ function renderPreviewOutput(pv: RoutinePreviewResponse): Node[] {
   }
 
   if (pv.promptValid === false) {
-    nodes.push(el("p", `Prompt check failed: ${pv.promptError || "invalid prompt"}`, "preview-prompt-error"));
+    nodes.push(el("p", `Your instructions were refused: ${pv.promptError || "they are not valid"}`, "preview-prompt-error"));
   } else if (pv.promptValid === true) {
-    nodes.push(el("p", "Prompt check passed.", "preview-prompt-ok"));
+    nodes.push(el("p", "Your instructions are valid.", "preview-prompt-ok"));
   }
 
   if (pv.valid) {
@@ -365,112 +373,65 @@ export async function mountRoutineEditor(
 
     const editor = el("form", undefined, "routine-editor");
     editor.onsubmit = (ev) => ev.preventDefault();
+    const byCommit = !uiWrite || definedIn === "gitops";
+    const input = (name: string, value: string, size: number, placeholder = "") => {
+      const e = el("input");
+      Object.assign(e, { type: "text", name, value, size, placeholder, disabled: !canWrite });
+      configureCodeInput(e);
+      return e;
+    };
+    const number = (name: string, value: string, min: string, max: string, step = "1") => {
+      const e = input(name, value, 6);
+      Object.assign(e, { type: "number", min, max, step });
+      return e;
+    };
+    const check = (name: string, text: string, checked: boolean): [HTMLLabelElement, HTMLInputElement] => {
+      const l = el("label", undefined, "routine-editor-check");
+      const e = el("input");
+      Object.assign(e, { type: "checkbox", name, checked, disabled: !canWrite });
+      l.append(e, el("span", text));
+      return [l, e];
+    };
 
-    // Header metadata card.
-    const metaCard = el("section", undefined, "routine-card routine-editor-summary");
-    const head = el("div", undefined, "routine-card-head");
-    const titleWrap = el("div", undefined, "routine-title-wrap");
-    titleWrap.append(el("h2", routine, "routine-detail-title"), el("span", repo, "routine-repo"));
-    const badges = el("div", undefined, "routine-badges");
-    badges.append(
-      el("span", isBound ? `source: ${definedIn ?? "gitops"}` : "new binding", "routine-fact-badge"),
-      el("span", `probe: ${spec?.probeKind ?? detail?.probeKind ?? "none"}`, "routine-fact-badge"),
-      el("span", uiWrite ? "Direct cluster saves" : "YAML export mode", "routine-fact-badge"),
-    );
-    head.append(titleWrap, badges);
-    metaCard.append(head);
-    if (detail?.description || spec?.description) {
-      metaCard.append(el("p", detail?.description ?? spec?.description ?? "", "routine-desc"));
-    }
-    if (!canWrite) {
-      metaCard.append(el("p", "Maintainer write access on this repository is required to preview or save changes.", "notice"));
-    }
-    editor.append(metaCard);
+    editor.append(el("p", !canWrite
+      ? "You can look, not change anything here: that takes a maintainer with write access."
+      : byCommit ? "You will get a YAML change to commit." : "Saving changes this routine at once.", "routine-editor-first"));
+    const about = el("div", undefined, "routine-title-wrap");
+    about.append(el("h2", routine, "routine-detail-title"), el("span", repo, "routine-repo"));
+    editor.append(about);
+    const description = detail?.description || spec?.description;
+    if (description) editor.append(el("p", description, "routine-desc"));
 
-    // 1. Delivery mode cards + declarative pause.
-    const modeSection = el("fieldset", undefined, "routine-editor-section");
-    modeSection.append(el("legend", "Delivery mode"));
-    const modeGroup = el("div", undefined, "routine-mode-cards");
-    modeGroup.setAttribute("role", "radiogroup");
-    modeGroup.setAttribute("aria-label", "Delivery mode");
+    // Everything below the five fields; opened only when something in it differs from what it inherits.
+    const advanced = el("details", undefined, "routine-advanced-details");
+    advanced.append(el("summary", "Advanced"));
 
-    let currentMode = detail?.mode ?? "propose";
-    const modeInputs: HTMLInputElement[] = [];
-    for (const mc of MODE_CARDS) {
-      const cardLabel = el("label", undefined, "routine-mode-card");
-      const radio = el("input");
-      radio.type = "radio";
-      radio.name = "mode";
-      radio.value = mc.value;
-      radio.checked = currentMode === mc.value;
-      radio.disabled = !canWrite;
-      const textWrap = el("span", undefined, "routine-mode-card-text");
-      textWrap.append(el("strong", mc.title), el("span", mc.summary, "routine-mode-card-desc"));
-      cardLabel.append(radio, textWrap);
-      modeGroup.append(cardLabel);
-      modeInputs.push(radio);
-    }
-
-    const pausedLabel = el("label", undefined, "routine-editor-check");
-    const pausedInput = el("input");
-    pausedInput.type = "checkbox";
-    pausedInput.name = "paused";
-    pausedInput.checked = Boolean(detail?.declarativePaused);
-    pausedInput.disabled = !canWrite;
-    pausedLabel.append(
-      pausedInput,
-      el("span", "Pause scheduled runs (manual runs still allowed)"),
-    );
-
-    modeSection.append(modeGroup, pausedLabel);
-    editor.append(modeSection);
-
-    // 2. Schedule & frequency presets + live Next 3 runs.
+    // 1. Schedule.
     const schedSection = el("fieldset", undefined, "routine-editor-section");
-    schedSection.append(el("legend", "Schedule (UTC)"));
-    const schedRow = el("div", undefined, "routine-editor-grid");
-
-    const presetField = el("label", undefined, "editor-field");
-    presetField.append(el("span", "Frequency preset"));
+    schedSection.append(el("legend", "Schedule"));
     const presetSelect = el("select");
     presetSelect.name = "cronPreset";
-    presetSelect.setAttribute("aria-label", "Frequency preset");
     presetSelect.disabled = !canWrite;
     for (const p of CRON_PRESETS) {
-      const opt = el("option", p.cron ? `${p.label} (${p.cron})` : p.label);
+      const opt = el("option", p.label);
       opt.value = p.id;
       presetSelect.append(opt);
     }
-    presetField.append(presetSelect);
-
     const initialCron = detail?.cron ?? "0 3 * * 1,4";
     const cronErrorId = `cron-err-${Math.random().toString(36).slice(2, 8)}`;
-    const cronField = el("label", undefined, "editor-field");
-    cronField.append(el("span", "5-field UTC cron"));
-    const cronInput = el("input");
-    cronInput.type = "text";
-    cronInput.name = "cron";
-    cronInput.value = initialCron;
-    cronInput.placeholder = "0 3 * * 1,4…";
-    cronInput.disabled = !canWrite;
-    configureCodeInput(cronInput);
-    cronInput.setAttribute("aria-label", "5-field UTC cron");
+    const cronInput = input("cron", initialCron, 16, "0 3 * * 1,4");
+    const cronField = field("Cron, in UTC", cronInput);
     cronInput.setAttribute("aria-describedby", cronErrorId);
-    cronField.append(cronInput);
     presetSelect.value = presetForCron(initialCron);
 
-    const disabledHint = el(
-      "p",
-      "Schedule is inactive while mode is disabled or scheduled runs are paused.",
-      "routine-editor-hint",
-    );
-    const syncDisabledHint = () => {
-      disabledHint.hidden = currentMode !== "disabled" && !pausedInput.checked;
-    };
+    let currentMode = detail?.mode || "propose";
+    const [pausedLabel, pausedInput] = check("paused", "Paused: it starts nothing on its schedule. Run now still works.", Boolean(detail?.declarativePaused));
+    const disabledHint = el("p", "It is paused or disabled, so nothing below runs yet.", "routine-editor-hint");
+    const syncDisabledHint = () => { disabledHint.hidden = currentMode !== "disabled" && !pausedInput.checked; };
     syncDisabledHint();
 
     const previewWrap = el("div", undefined, "cron-preview-box");
-    const previewLabel = el("p", "Next 3 scheduled runs", "routine-spec-label");
+    const previewLabel = el("p", "Next 3 checks", "routine-spec-label");
     const previewError = el("p", "", "cron-preview-error");
     previewError.id = cronErrorId;
     previewError.setAttribute("aria-live", "polite");
@@ -524,313 +485,75 @@ export async function mountRoutineEditor(
     };
     refreshCronPreview();
 
-    schedRow.append(presetField, cronField);
-    schedSection.append(schedRow, disabledHint, previewWrap);
-    editor.append(schedSection);
+    schedSection.append(field("How often", presetSelect), cronField, disabledHint, previewWrap);
 
-    // 3. Bounds, parameters & yield breaker (essential fields visible; optional overrides folded).
-    const boundsSection = el("fieldset", undefined, "routine-editor-section");
-    boundsSection.append(el("legend", "Bounds, parameters & yield breaker"));
+    // 2. Mode.
+    const modeSection = el("fieldset", undefined, "routine-editor-section");
+    modeSection.append(el("legend", "Mode"));
+    const modeGroup = el("div", undefined, "routine-mode-cards");
+    const modeInputs: HTMLInputElement[] = [];
+    for (const mc of MODE_CARDS) {
+      const cardLabel = el("label", undefined, "routine-mode-card");
+      const radio = el("input");
+      Object.assign(radio, { type: "radio", name: "mode", value: mc.value, checked: currentMode === mc.value, disabled: !canWrite });
+      const textWrap = el("span", undefined, "routine-mode-card-text");
+      textWrap.append(el("strong", mc.title), el("span", mc.summary, "routine-mode-card-desc"));
+      cardLabel.append(radio, textWrap);
+      modeGroup.append(cardLabel);
+      modeInputs.push(radio);
+    }
+    modeSection.append(modeGroup);
 
-    const ceilingMaxPRs = spec?.maxOpenPRs ?? detail?.maxOpenPRs ?? 1;
-    const ceilingMaxCost = spec?.maxCostUSD ?? detail?.maxCostUSD ?? 2.0;
-
-    const maxPRsField = el("label", undefined, "editor-field");
-    maxPRsField.append(el("span", `Max open PRs (ceiling: ${ceilingMaxPRs})`));
-    const maxPRsInput = el("input");
-    maxPRsInput.type = "number";
-    maxPRsInput.name = "maxOpenPRs";
-    maxPRsInput.min = "1";
-    maxPRsInput.max = String(Math.min(5, ceilingMaxPRs || 5));
-    maxPRsInput.value = String(detail?.maxOpenPRs ?? ceilingMaxPRs ?? 1);
-    maxPRsInput.disabled = !canWrite;
-    maxPRsField.append(maxPRsInput);
-
-    const maxCostField = el("label", undefined, "editor-field");
-    maxCostField.append(
-      el("span", `Max cost / run USD (ceiling: ${formatUSD(ceilingMaxCost)} · daily upkeep: ${formatUSD(upkeepDailyUSD)})`),
+    // 3 and 4. What it may spend and hold open, then what this kind of routine cannot do without.
+    const limits = el("fieldset", undefined, "routine-editor-section");
+    limits.append(el("legend", "Limits"));
+    const mostPRs = spec?.maxOpenPRs || 5;
+    const mostCost = spec?.maxCostUSD ?? 0;
+    const maxCostInput = number("maxCostUSD", String(detail?.maxCostUSD ?? spec?.maxCostUSD ?? ROUTINE_DEFAULTS.maxCostUSD), "0", mostCost ? String(mostCost) : "", "0.01");
+    const maxPRsInput = number("maxOpenPRs", String(detail?.maxOpenPRs ?? spec?.maxOpenPRs ?? ROUTINE_DEFAULTS.maxOpenPRs), "1", String(Math.min(5, mostPRs)));
+    limits.append(
+      field("Cost limit per run, in $", maxCostInput,
+        `${mostCost ? `At most ${formatUSD(mostCost)}. ` : ""}${upkeepDailyUSD > 0 ? `All routines together may spend ${formatUSD(upkeepDailyUSD)} a day.` : ""}`),
+      field("Open pull requests", maxPRsInput, `At most ${Math.min(5, mostPRs)}. It starts nothing more while that many are open.`),
     );
-    const maxCostInput = el("input");
-    maxCostInput.type = "number";
-    maxCostInput.name = "maxCostUSD";
-    maxCostInput.min = "0";
-    maxCostInput.step = "0.01";
-    maxCostInput.value = String(detail?.maxCostUSD ?? ceilingMaxCost ?? 2.0);
-    maxCostInput.disabled = !canWrite;
-    maxCostField.append(maxCostInput);
-
-    boundsSection.append(maxPRsField, maxCostField);
 
     const probeKind = spec?.probeKind ?? detail?.probeKind ?? "none";
-
-    // Fill-once parameters: required ones stay visible; optional ones go into Advanced fold.
-    const fillOnceInputs = new Map<FillOnceKey, HTMLInputElement>();
-    const optionalFillOnceFields: HTMLElement[] = [];
-    const fixedReadonly: string[] = [];
-    const reqSet = new Set(spec?.requires ?? []);
-    for (const key of FILL_ONCE_KEYS) {
-      const specVal = spec?.[key];
-      if (specVal) {
-        fixedReadonly.push(`${key}: ${specVal}`);
-        continue;
-      }
-      const needByProbe =
-        (key === "probeWorkflow" && probeKind === "actions-findings") ||
-        (key === "oracleClass" && probeKind === "dead-links") ||
-        (key === "probeAuthor" && probeKind === "issues" && !spec?.probeTitlePrefix);
-      const isRequired = reqSet.has(key) || needByProbe;
-      const curVal = detail?.[key] ?? "";
-      if (!isRequired && !curVal && probeKind === "none") continue;
-      // The issues probe reads no workflow, artifact, file or oracle class.
-      if (!isRequired && !curVal && probeKind === "issues" && key !== "probeAuthor") continue;
-      const meta = key === "probeAuthor" && probeKind === "issues" ? ISSUE_AUTHOR_LABEL : FILL_ONCE_LABELS[key];
-      const f = el("label", undefined, "editor-field");
-      f.append(el("span", `${meta.label}${isRequired ? " (required)" : ""}`));
-      const inp = el("input");
-      inp.type = "text";
-      inp.name = key;
-      inp.placeholder = meta.placeholder;
-      inp.value = curVal;
-      inp.disabled = !canWrite;
-      configureCodeInput(inp);
-      f.append(inp);
-      if (isRequired) {
-        boundsSection.append(f);
-      } else {
-        optionalFillOnceFields.push(f);
-      }
-      fillOnceInputs.set(key, inp);
-    }
-    if (spec?.probeTitlePrefix) fixedReadonly.push(`probeTitlePrefix: ${spec.probeTitlePrefix}`);
-    if (fixedReadonly.length > 0) {
-      boundsSection.append(
-        el("p", `Fixed on Routine (not repeated in binding): ${fixedReadonly.join(" · ")}`, "routine-editor-hint"),
-      );
+    const probeInputs = new Map<ProbeKey, HTMLInputElement>();
+    const optional: HTMLElement[] = [];
+    const reads = el("fieldset", undefined, "routine-editor-section");
+    reads.append(el("legend", "What it reads"));
+    for (const f of PROBE_FIELDS[probeKind] ?? []) {
+      if (spec?.[f.key]) continue; // the routine itself sets it: listed below, never repeated
+      const needed = f.needed || Boolean(spec?.requires?.includes(f.key)) || (probeKind === "issues" && !spec?.probeTitlePrefix);
+      const now = detail?.[f.key] ?? "";
+      const e = input(f.key, now === f.fallback ? "" : now, 24, f.example);
+      const row = field(needed ? `${f.label} (required)` : f.label, e, !needed && f.fallback ? `Left empty: ${f.fallback}` : "");
+      if (needed) reads.append(row);
+      else optional.push(row);
+      probeInputs.set(f.key, e);
     }
 
-    // Advanced overrides fold (cooldown, workflow, dataClass, maxFindings, optional fill-once, egress).
-    const advancedDetails = el("details", undefined, "routine-advanced-details");
-    advancedDetails.append(el("summary", "Advanced bounds, workflow & egress (optional)"));
-
-    const cooldownField = el("label", undefined, "editor-field");
-    cooldownField.append(el("span", `Cooldown (blank inherits ${formatCooldown(spec?.cooldown)})`));
-    const cooldownInput = el("input");
-    cooldownInput.type = "text";
-    cooldownInput.name = "cooldown";
-    cooldownInput.placeholder = `${spec?.cooldown || "24h"}…`;
-    cooldownInput.value = detail?.cooldown ?? "";
-    cooldownInput.disabled = !canWrite;
-    configureCodeInput(cooldownInput);
-    cooldownField.append(cooldownInput);
-
-    const workflowField = el("label", undefined, "editor-field");
-    workflowField.append(el("span", `Workflow (blank inherits ${spec?.workflow || "default"})`));
-    const workflowInput = el("input");
-    workflowInput.type = "text";
-    workflowInput.name = "workflow";
-    workflowInput.placeholder = `${spec?.workflow || "quick"}…`;
-    workflowInput.value = detail?.workflow && detail.workflow !== spec?.workflow ? detail.workflow : "";
-    workflowInput.disabled = !canWrite;
-    configureCodeInput(workflowInput);
-    workflowField.append(workflowInput);
-
-    const dataClassField = el("label", undefined, "editor-field");
-    dataClassField.append(el("span", `Data class (Routine: ${spec?.dataClass || "default"})`));
-    const dataClassSelect = el("select");
-    dataClassSelect.name = "dataClass";
-    dataClassSelect.setAttribute("aria-label", "Data class");
-    dataClassSelect.disabled = !canWrite;
-    for (const [val, label] of [
-      ["", `Inherit (${spec?.dataClass || "default"})`],
-      ["public", "public"],
-      ["internal", "internal"],
-    ] as const) {
-      const opt = el("option", label);
-      opt.value = val;
-      if (spec?.dataClass === "internal" && val === "public") {
-        opt.disabled = true;
-      }
-      dataClassSelect.append(opt);
-    }
-    dataClassSelect.value =
-      detail?.dataClass && detail.dataClass !== spec?.dataClass ? detail.dataClass : "";
-    dataClassField.append(dataClassSelect);
-
-    advancedDetails.append(cooldownField, workflowField, dataClassField);
-
-    let maxFindingsInput: HTMLInputElement | undefined;
-    if (probeKind === "issues") {
-      boundsSection.append(el("p", "The issues probe files one task per issue: max findings stays 1.", "routine-editor-hint"));
-    } else if (probeKind !== "none") {
-      const mfCeiling = spec?.maxFindings || 16;
-      const mfField = el("label", undefined, "editor-field");
-      mfField.append(el("span", `Max findings (ceiling: ${mfCeiling})`));
-      maxFindingsInput = el("input");
-      maxFindingsInput.type = "number";
-      maxFindingsInput.name = "maxFindings";
-      maxFindingsInput.min = "1";
-      maxFindingsInput.max = String(Math.min(16, mfCeiling));
-      maxFindingsInput.value = detail?.maxFindings ? String(detail.maxFindings) : "";
-      maxFindingsInput.disabled = !canWrite;
-      mfField.append(maxFindingsInput);
-      advancedDetails.append(mfField);
-    }
-
-    for (const f of optionalFillOnceFields) {
-      advancedDetails.append(f);
-    }
-
-    const egressCheckboxes: { value: string; input: HTMLInputElement }[] = [];
-    const egressCandidates = [...new Set([...(spec?.egress ?? []), ...repoEgress, ...(detail?.egress ?? [])])];
-    if (egressCandidates.length > 0) {
-      const egWrap = el("div", undefined, "routine-egress-group");
-      egWrap.append(el("span", "Egress allowlists", "routine-spec-label"));
-      const egList = el("div", undefined, "routine-egress-options");
-      const initialEgress = new Set(
-        detail?.egress ?? (spec?.egress?.length ? spec.egress.filter((e) => repoEgress.includes(e)) : []),
-      );
-      const repoSet = new Set(repoEgress);
-      const specEgressSet = spec?.egress?.length ? new Set(spec.egress) : undefined;
-      for (const eg of egressCandidates) {
-        const lbl = el("label", undefined, "routine-editor-check");
-        const cb = el("input");
-        cb.type = "checkbox";
-        cb.name = "egress";
-        cb.value = eg;
-        const allowed = repoSet.has(eg) && (!specEgressSet || specEgressSet.has(eg));
-        cb.disabled = !canWrite || !allowed;
-        cb.checked = allowed && initialEgress.has(eg);
-        lbl.append(cb, el("span", allowed ? eg : `${eg} (unavailable)`));
-        egList.append(lbl);
-        egressCheckboxes.push({ value: eg, input: cb });
-      }
-      egWrap.append(egList);
-      advancedDetails.append(egWrap);
-    }
-
-    if (
-      Boolean(cooldownInput.value) ||
-      Boolean(workflowInput.value) ||
-      Boolean(dataClassSelect.value) ||
-      Boolean(maxFindingsInput?.value) ||
-      optionalFillOnceFields.some((f) => Boolean(f.querySelector("input")?.value))
-    ) {
-      advancedDetails.open = true;
-    }
-    boundsSection.append(advancedDetails);
-
-    // Yield breaker overrides (collapsible).
-    const rtBreaker = spec?.breaker ?? detail?.breaker ?? {
-      window: 10,
-      minSamples: 5,
-      minMergeRate: 0.25,
-      maxConsecutiveClosed: 3,
-      maxConsecutiveFailures: 3,
-    };
-    const curBreaker = detail?.breaker;
-    const breakerDetails = el("details", undefined, "routine-breaker-details");
-    breakerDetails.append(el("summary", "Yield breaker overrides (optional)"));
-    const brWindow = el("input");
-    const brSamples = el("input");
-    const brRate = el("input");
-    const brClosed = el("input");
-    const brFailed = el("input");
-    for (const [inp, nameAttr, label, min, max, step, placeholder, initial] of [
-      [brWindow, "breakerWindow", `Window (Routine: ${rtBreaker.window})`, "1", "100", "1", String(rtBreaker.window), curBreaker && curBreaker.window !== rtBreaker.window ? String(curBreaker.window) : ""],
-      [brSamples, "breakerMinSamples", `Min samples (Routine: ${rtBreaker.minSamples})`, "1", "100", "1", String(rtBreaker.minSamples), curBreaker && curBreaker.minSamples !== rtBreaker.minSamples ? String(curBreaker.minSamples) : ""],
-      [brRate, "breakerMinMergeRate", `Min merge rate 0..1 (Routine min: ${rtBreaker.minMergeRate})`, String(rtBreaker.minMergeRate), "1", "0.05", String(rtBreaker.minMergeRate), curBreaker && curBreaker.minMergeRate !== rtBreaker.minMergeRate ? String(curBreaker.minMergeRate) : ""],
-      [brClosed, "breakerMaxConsecutiveClosed", `Max consecutive closed (ceiling: ${rtBreaker.maxConsecutiveClosed})`, "1", String(rtBreaker.maxConsecutiveClosed), "1", String(rtBreaker.maxConsecutiveClosed), curBreaker && curBreaker.maxConsecutiveClosed !== rtBreaker.maxConsecutiveClosed ? String(curBreaker.maxConsecutiveClosed) : ""],
-      [brFailed, "breakerMaxConsecutiveFailures", `Max consecutive failures (ceiling: ${rtBreaker.maxConsecutiveFailures})`, "1", String(rtBreaker.maxConsecutiveFailures), "1", String(rtBreaker.maxConsecutiveFailures), curBreaker && curBreaker.maxConsecutiveFailures !== rtBreaker.maxConsecutiveFailures ? String(curBreaker.maxConsecutiveFailures) : ""],
-    ] as const) {
-      inp.type = "number";
-      inp.name = nameAttr;
-      inp.min = min;
-      inp.max = max;
-      inp.step = step;
-      inp.placeholder = placeholder;
-      inp.value = initial;
-      inp.disabled = !canWrite;
-      const f = el("label", undefined, "editor-field");
-      f.append(el("span", label), inp);
-      breakerDetails.append(f);
-    }
-    boundsSection.append(breakerDetails);
-
-    // Read-only Routine meaning <details>.
-    if (spec) {
-      const specDet = el("details", undefined, "routine-spec-details");
-      specDet.append(el("summary", "Routine definition (read-only)"));
-      const ul = el("ul", undefined, "routine-spec-list");
-      ul.append(
-        el("li", `Probe: ${spec.probeKind || "none"}${spec.requireConsecutive ? ` (requireConsecutive: ${spec.requireConsecutive})` : ""}`),
-        el("li", `Ceilings: maxOpenPRs ${spec.maxOpenPRs}, maxCostUSD ${formatUSD(spec.maxCostUSD)}`),
-      );
-      if (spec.protectedPaths?.length) {
-        ul.append(el("li", `Protected paths: ${spec.protectedPaths.join(", ")}`));
-      }
-      specDet.append(ul);
-      boundsSection.append(specDet);
-    }
-
-    editor.append(boundsSection);
-
-    // 4. Split-view Prompt & Skill panel.
+    // 5. Instructions.
     const promptSection = el("fieldset", undefined, "routine-editor-section");
-    promptSection.append(el("legend", `Repository prompt & skill (${promptPath})`));
-
-    const repoPromptLabel = el("label", undefined, "routine-editor-check");
-    const repoPromptInput = el("input");
-    repoPromptInput.type = "checkbox";
-    repoPromptInput.name = "repoPrompt";
-    repoPromptInput.checked = detail ? detail.repoPrompt !== false : true;
-    repoPromptInput.disabled = !canWrite;
-    repoPromptLabel.append(repoPromptInput, el("span", `Load ${promptPath} from default branch when present`));
-
-    const skillField = el("label", undefined, "editor-field");
-    skillField.append(el("span", "Optional Agent Skill (.agents/skills/<skill>/SKILL.md)"));
-    const skillInput = el("input");
-    skillInput.type = "text";
-    skillInput.name = "skill";
-    skillInput.placeholder = "docs-link-fixer…";
-    skillInput.value = detail?.skill ?? "";
-    skillInput.disabled = !canWrite;
-    configureCodeInput(skillInput);
-    skillField.append(skillInput);
-
+    promptSection.append(el("legend", "Instructions"));
     const ghInfo = githubPromptURL(owner, name, promptPath, detail?.promptExists, detail?.promptEditURL, isBound, initialRepoPromptText);
     const ghLink = externalLink(ghInfo.url, ghInfo.label, "routine-github-prompt-link");
-
-    const split = el("div", undefined, "routine-prompt-split");
-    const leftPane = el("div", undefined, "routine-prompt-pane");
-    leftPane.append(
-      el("h3", "Default prompt (Routine fallback)"),
-      el("pre", detail?.defaultPrompt ?? spec?.defaultPrompt ?? "(none)", "routine-prompt-text"),
-    );
-
-    const rightPane = el("div", undefined, "routine-prompt-pane");
-    const rightHead = el("div", undefined, "routine-prompt-pane-head");
-    rightHead.append(el("h3", `Repo prompt draft (${promptPath} · saved on GitHub)`));
-    const rightActions = el("div", undefined, "routine-prompt-pane-actions");
-    const copyPromptBtn = copyButton("Copy prompt", () => promptTextarea.value);
-    copyPromptBtn.dataset.act = "copy-prompt";
-    rightActions.append(copyPromptBtn);
-    if (ghLink) rightActions.append(ghLink);
-    rightHead.append(rightActions);
-
     const promptStatusId = `prompt-status-${Math.random().toString(36).slice(2, 8)}`;
     const promptTextarea = el("textarea");
-    promptTextarea.name = "repoPromptText";
-    promptTextarea.rows = 10;
-    promptTextarea.spellcheck = false;
-    promptTextarea.readOnly = !canWrite;
-    promptTextarea.placeholder = "## Goal\nDescribe the routine goal.\n\n## Verify\n- Run verification check\n";
-    promptTextarea.setAttribute("aria-label", "Repository prompt markdown");
+    Object.assign(promptTextarea, { name: "repoPromptText", rows: 8, spellcheck: false, readOnly: !canWrite, value: initialRepoPromptText,
+      placeholder: "## Goal\nWhat this routine is for.\n\n## Verify\n- A check it must pass\n" });
     promptTextarea.setAttribute("aria-describedby", promptStatusId);
-    promptTextarea.value = initialRepoPromptText;
-
+    const promptLabel = el("label", `Your instructions, kept in ${promptPath}`, "routine-prompt-pane");
+    promptLabel.append(promptTextarea);
     const promptStatus = el("p", "", "routine-prompt-status");
     promptStatus.id = promptStatusId;
     promptStatus.setAttribute("aria-live", "polite");
+    const promptActs = el("div", undefined, "routine-prompt-pane-actions");
+    const copyPromptBtn = copyButton("Copy", () => promptTextarea.value);
+    copyPromptBtn.dataset.act = "copy-prompt";
+    copyPromptBtn.setAttribute("aria-label", "Copy the instructions");
+    promptActs.append(copyPromptBtn);
+    if (ghLink) promptActs.append(ghLink);
 
     const updatePromptStatus = () => {
       const val = promptTextarea.value;
@@ -839,45 +562,114 @@ export async function mountRoutineEditor(
         const safe = safeHTTPSURL(nextGH.url);
         if (safe) ghLink.href = safe;
       }
-      if (!val) {
-        promptTextarea.removeAttribute("aria-invalid");
-        promptStatus.dataset.valid = "empty";
-        promptStatus.textContent =
-          "0 / 4096 B · Optional in preview; custom prompts require a ## Verify section with bulleted checks (- or *), at most 5 sections.";
-        return;
-      }
-      const res = validatePromptText(val);
-      promptStatus.dataset.valid = String(res.valid);
-      if (res.valid) {
-        promptTextarea.removeAttribute("aria-invalid");
-        promptStatus.textContent = `${res.bytes} / ${MAX_PROMPT_BYTES} B · Valid prompt (${res.sections}/${MAX_PROMPT_SECTIONS} sections, ## Verify present)`;
-      } else {
-        promptTextarea.setAttribute("aria-invalid", "true");
-        promptStatus.textContent = `${res.bytes} / ${MAX_PROMPT_BYTES} B · Invalid: ${res.error}`;
-      }
+      const res = val ? validatePromptText(val) : undefined;
+      promptStatus.dataset.valid = res ? String(res.valid) : "empty";
+      promptStatus.textContent = !res
+        ? `Empty: it follows the routine's own instructions. Yours need a ## Verify section that lists its checks, in at most ${MAX_PROMPT_SECTIONS} sections and ${grouped(MAX_PROMPT_BYTES)} bytes.`
+        : res.valid ? `Ready to commit: ${grouped(res.bytes)} of ${grouped(MAX_PROMPT_BYTES)} bytes.` : `Not usable yet: ${res.error}.`;
+      if (res && !res.valid) promptTextarea.setAttribute("aria-invalid", "true");
+      else promptTextarea.removeAttribute("aria-invalid");
     };
     promptTextarea.oninput = updatePromptStatus;
     updatePromptStatus();
+    const own = detail?.defaultPrompt ?? spec?.defaultPrompt;
+    const ownFold = el("details", undefined, "routine-prompt");
+    ownFold.append(el("summary", "The routine's own instructions"), el("pre", own ?? "", "routine-prompt-text"));
+    promptSection.append(promptLabel, promptStatus, promptActs, ...(own ? [ownFold] : []));
 
-    rightPane.append(rightHead, promptTextarea, promptStatus);
-    split.append(leftPane, rightPane);
-    promptSection.append(repoPromptLabel, skillField, split);
-    editor.append(promptSection);
+    // Advanced.
+    const cooldownInput = input("cooldown", detail?.cooldown && durationMs(detail.cooldown) !== durationMs(spec?.cooldown ?? "0") ? durationText(detail.cooldown) : "", 10, "1 d");
+    const cooldownError = el("p", "", "cron-preview-error");
+    cooldownError.setAttribute("role", "alert");
+    const cooldownField = field("Wait after a closed pull request", cooldownInput, `Left empty: ${formatCooldown(spec?.cooldown)}. Such as 1 d, 12 h or 90 min.`);
+    cooldownField.lastElementChild!.append(cooldownError);
+    const workflowInput = input("workflow", detail?.workflow && detail.workflow !== spec?.workflow ? detail.workflow : "", 16, spec?.workflow || "quick");
+    const dataClassSelect = el("select");
+    dataClassSelect.name = "dataClass";
+    dataClassSelect.disabled = !canWrite;
+    for (const [val, label] of [["", `The routine's own (${spec?.dataClass || "default"})`], ["public", "public"], ["internal", "internal"]] as const) {
+      const opt = el("option", label);
+      opt.value = val;
+      opt.disabled = spec?.dataClass === "internal" && val === "public"; // a binding never widens it
+      dataClassSelect.append(opt);
+    }
+    dataClassSelect.value = detail?.dataClass && detail.dataClass !== spec?.dataClass ? detail.dataClass : "";
+    const skillInput = input("skill", detail?.skill ?? "", 24, "docs-link-fixer");
+    const [repoPromptLabel, repoPromptInput] = check("repoPrompt", `Follow ${promptPath} when the repository has it`, detail ? detail.repoPrompt !== false : true);
+    advanced.append(pausedLabel, repoPromptLabel, cooldownField,
+      field("Workflow", workflowInput, `Left empty: ${spec?.workflow || "the repository's own"}`),
+      field("Data class", dataClassSelect),
+      field("Skill", skillInput, "The name of a folder in .agents/skills, if it should follow one."));
+
+    let maxFindingsInput: HTMLInputElement | undefined;
+    if (TAKES_MANY.includes(probeKind)) {
+      const most = Math.min(16, spec?.maxFindings || 16);
+      const inherited = spec?.maxFindings ?? ROUTINE_DEFAULTS.maxFindings;
+      maxFindingsInput = number("maxFindings", detail?.maxFindings && detail.maxFindings !== inherited ? String(detail.maxFindings) : "", "1", String(most));
+      advanced.append(field("Findings per task", maxFindingsInput, `Left empty: ${inherited}. At most ${most}.`));
+    }
+    advanced.append(...optional);
+
+    const egressCheckboxes: { value: string; input: HTMLInputElement }[] = [];
+    const egressCandidates = [...new Set([...(spec?.egress ?? []), ...repoEgress, ...(detail?.egress ?? [])])];
+    const inheritedEgress = (spec?.egress ?? []).filter((e) => repoEgress.includes(e));
+    if (egressCandidates.length > 0) {
+      const egWrap = el("fieldset", undefined, "routine-egress-group");
+      egWrap.append(el("legend", "Package registries it may reach"));
+      const egList = el("div", undefined, "routine-egress-options");
+      const initialEgress = new Set(detail?.egress ?? inheritedEgress);
+      const specEgressSet = spec?.egress?.length ? new Set(spec.egress) : undefined;
+      for (const eg of egressCandidates) {
+        const allowed = repoEgress.includes(eg) && (!specEgressSet || specEgressSet.has(eg));
+        const [lbl, cb] = check("egress", allowed ? eg : `${eg} (not allowed by the ${repoEgress.includes(eg) ? "routine" : "repository"})`, allowed && initialEgress.has(eg));
+        cb.value = eg;
+        cb.disabled = !canWrite || !allowed;
+        egList.append(lbl);
+        egressCheckboxes.push({ value: eg, input: cb });
+      }
+      egWrap.append(egList);
+      advanced.append(egWrap);
+    }
+    const egressChosen = () => egressCheckboxes.filter((e) => e.input.checked).map((e) => e.value);
+
+    const rtBreaker = spec?.breaker ?? ROUTINE_DEFAULTS.breaker;
+    const breakerInput = (key: keyof RoutineBreaker, name: string, label: string, min: string, max: string, hint: string, step = "1") => {
+      const now = detail?.breaker?.[key];
+      const e = number(name, now !== undefined && now !== rtBreaker[key] ? String(now) : "", min, max, step);
+      advanced.append(field(label, e, `Left empty: ${rtBreaker[key]}.${hint}`));
+      return e;
+    };
+    const breakerTitle = el("h3", "When it pauses itself");
+    advanced.append(breakerTitle);
+    const brWindow = breakerInput("window", "breakerWindow", "Pull requests it counts", "1", "100", "");
+    const brSamples = breakerInput("minSamples", "breakerMinSamples", "Counts from this many on", "1", "100", "");
+    const brRate = breakerInput("minMergeRate", "breakerMinMergeRate", "Lowest share merged, 0 to 1", String(rtBreaker.minMergeRate), "1", " Not lower.", "0.05");
+    const brClosed = breakerInput("maxConsecutiveClosed", "breakerMaxConsecutiveClosed", "Closed in a row", "1", String(rtBreaker.maxConsecutiveClosed), " Not higher.");
+    const brFailed = breakerInput("maxConsecutiveFailures", "breakerMaxConsecutiveFailures", "Failed in a row", "1", String(rtBreaker.maxConsecutiveFailures), " Not higher.");
+
+    const fixed = spec ? differences(spec).filter(([label]) => FIXED_BY_ROUTINE.includes(label)) : [];
+    if (fixed.length > 0) advanced.append(el("p", `Set by the routine itself: ${fixed.map(([k, v]) => `${k.toLowerCase()} ${v}`).join("; ")}.`, "routine-editor-hint"));
+
+    const changed = [cooldownInput, workflowInput, dataClassSelect, skillInput, maxFindingsInput, brWindow, brSamples, brRate, brClosed, brFailed,
+      ...optional.map((o) => o.querySelector("input"))].some((e) => e?.value);
+    advanced.open = changed || pausedInput.checked || !repoPromptInput.checked ||
+      Boolean(detail?.egress) && egressChosen().sort().join() !== [...inheritedEgress].sort().join();
+    editor.append(schedSection, modeSection, ...(reads.children.length > 1 ? [reads] : []), limits, promptSection, advanced);
 
     // 5. Preview, Cancel, Reset & Conditional Save actions (sticky bottom bar).
     const actionsBar = el("div", undefined, "editor-actions routine-editor-actions routine-editor-actions-sticky");
-    const previewBtn = el("button", "Check & Generate YAML", "primary");
+    const previewBtn = el("button", SHOW_YAML, byCommit ? "primary" : undefined);
     previewBtn.type = "button";
     previewBtn.dataset.act = "preview";
     previewBtn.disabled = !canWrite;
     actionsBar.append(previewBtn);
 
     let saveBtn: HTMLButtonElement | undefined;
-    if (uiWrite) {
-      saveBtn = el("button", "Save to cluster");
+    if (!byCommit) {
+      saveBtn = el("button", "Save", "primary");
       saveBtn.type = "button";
       saveBtn.dataset.act = "save";
-      saveBtn.disabled = !canWrite || definedIn === "gitops";
+      saveBtn.disabled = !canWrite;
       actionsBar.append(saveBtn);
     }
 
@@ -946,28 +738,18 @@ export async function mountRoutineEditor(
         void load();
         return;
       }
-      resetConfirmHost.replaceChildren();
+      const close = () => { resetConfirmHost.replaceChildren(); resetConfirmHost.hidden = true; resetBtn.focus(); };
+      const box = confirmBox({
+        title: "Discard your changes?",
+        consequence: "Every field, your instructions included, goes back to what is saved.",
+        confirmLabel: "Discard",
+        tone: "destructive",
+        onConfirm: async () => { setDirty(false); await load(); },
+        onCancel: close,
+      });
       resetConfirmHost.hidden = false;
-      const box = el("div", undefined, "routine-inline-confirm");
-      box.append(el("span", "Discard all unsaved changes and prompt draft?"));
-      const confirmBtn = el("button", "Confirm reset", "destructive");
-      confirmBtn.type = "button";
-      confirmBtn.dataset.act = "confirm-reset";
-      const keepBtn = el("button", "Keep editing");
-      keepBtn.type = "button";
-      keepBtn.dataset.act = "keep-editing";
-      keepBtn.onclick = () => {
-        resetConfirmHost.replaceChildren();
-        resetConfirmHost.hidden = true;
-        resetBtn.focus();
-      };
-      confirmBtn.onclick = () => {
-        setDirty(false);
-        void load();
-      };
-      box.append(confirmBtn, keepBtn);
-      resetConfirmHost.append(box);
-      confirmBtn.focus();
+      resetConfirmHost.replaceChildren(box);
+      box.focus();
     };
 
     const buildBinding = (): RoutineBindingPayload => {
@@ -991,7 +773,7 @@ export async function mountRoutineEditor(
       const maxCostVal = Number(maxCostInput.value);
       if (maxCostInput.value.trim() !== "" && !Number.isNaN(maxCostVal)) b.maxCostUSD = maxCostVal;
 
-      const cooldownVal = cooldownInput.value.trim();
+      const cooldownVal = goDuration(cooldownInput.value);
       if (cooldownVal) b.cooldown = cooldownVal;
 
       if (maxFindingsInput && maxFindingsInput.value.trim() !== "") {
@@ -999,12 +781,12 @@ export async function mountRoutineEditor(
         if (!Number.isNaN(mf)) b.maxFindings = mf;
       }
 
-      for (const [key, inp] of fillOnceInputs.entries()) {
+      for (const [key, inp] of probeInputs.entries()) {
         const v = inp.value.trim();
         if (v) b[key] = v;
       }
 
-      const checkedEgress = egressCheckboxes.filter((e) => e.input.checked).map((e) => e.value);
+      const checkedEgress = egressChosen();
       if (checkedEgress.length > 0) b.egress = checkedEgress;
 
       const br: Partial<RoutineBreaker> = {};
@@ -1018,7 +800,21 @@ export async function mountRoutineEditor(
       return b;
     };
 
-    const ensureCronValid = (): boolean => {
+    const checkCooldown = (): boolean => {
+      const bad = cooldownInput.value.trim() !== "" && goDuration(cooldownInput.value) === null;
+      cooldownError.textContent = bad ? "Write a length of time, such as 1 d, 12 h or 90 min." : "";
+      if (bad) cooldownInput.setAttribute("aria-invalid", "true");
+      else cooldownInput.removeAttribute("aria-invalid");
+      return !bad;
+    };
+    cooldownInput.onchange = checkCooldown;
+
+    const ensureValid = (): boolean => {
+      if (!checkCooldown()) {
+        advanced.open = true;
+        cooldownInput.focus();
+        return false;
+      }
       if (currentMode === "disabled") return true;
       const err = refreshCronPreview();
       if (err) {
@@ -1033,11 +829,9 @@ export async function mountRoutineEditor(
     previewBtn.onclick = async () => {
       notice.replaceChildren();
       notice.dataset.tone = "";
-      if (!ensureCronValid()) return;
-      previewBtn.disabled = true;
-      previewBtn.setAttribute("aria-busy", "true");
-      previewBtn.textContent = "Checking…";
+      if (!ensureValid()) return;
       try {
+        await busy(previewBtn, "Checking…", async () => {
         const binding = buildBinding();
         const promptText = promptTextarea.value;
         const payload = promptText ? { binding, promptText } : { binding };
@@ -1054,14 +848,11 @@ export async function mountRoutineEditor(
         if (!r.ok) throw new Error(await refusalCode(r));
         const pv = (await r.json()) as RoutinePreviewResponse;
         previewOut.replaceChildren(...renderPreviewOutput(pv));
+        });
       } catch (e) {
         if (e instanceof SignInRequired) return;
         notice.dataset.tone = "bad";
         notice.textContent = explainRoutineError(e instanceof Error ? e.message : String(e));
-      } finally {
-        previewBtn.disabled = !canWrite;
-        previewBtn.removeAttribute("aria-busy");
-        previewBtn.textContent = "Check & Generate YAML";
       }
     };
 
@@ -1069,11 +860,9 @@ export async function mountRoutineEditor(
       saveBtn.onclick = async () => {
         notice.replaceChildren();
         notice.dataset.tone = "";
-        if (!ensureCronValid()) return;
-        saveBtn!.disabled = true;
-        saveBtn!.setAttribute("aria-busy", "true");
-        saveBtn!.textContent = "Saving…";
+        if (!ensureValid()) return;
         try {
+          await busy(saveBtn!, "Saving…", async () => {
           const binding = buildBinding();
           const r = await api(
             `/api/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}`,
@@ -1090,27 +879,19 @@ export async function mountRoutineEditor(
           const promptEdited = promptTextarea.value !== initialRepoPromptText;
           notice.dataset.tone = "ok";
           notice.textContent = promptEdited
-            ? `Saved ${repo} · ${routine} to cluster. Note: your prompt draft is not written to GitHub — copy or commit it via GitHub.`
-            : `Saved ${repo} · ${routine} to cluster.`;
+            ? `Saved ${routine}. Your instructions are not written to GitHub: commit them there.`
+            : `Saved ${routine}.`;
+          });
         } catch (e) {
           if (e instanceof SignInRequired) return;
           notice.dataset.tone = "bad";
           notice.textContent = explainRoutineError(e instanceof Error ? e.message : String(e));
-        } finally {
-          saveBtn!.disabled = !canWrite || definedIn === "gitops";
-          saveBtn!.removeAttribute("aria-busy");
-          saveBtn!.textContent = "Save to cluster";
         }
       };
     }
 
     actionsBar.append(notice); // beside the buttons it answers, not at the top of a long page
     editor.append(actionsBar);
-    if (uiWrite && definedIn === "gitops") {
-      editor.append(
-        el("p", "Managed in GitOps repository config. Export YAML and commit via pull request instead.", "routine-editor-hint"),
-      );
-    }
     editor.append(previewOut);
     body.replaceChildren(editor);
   };

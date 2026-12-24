@@ -360,6 +360,11 @@ not act gets no button to press: one line above the table says who may.
 ### Inputs / Fields
 - **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an
   example, never the label. A group of fields is a hairline box, never the browser's groove.
+- **Width:** a short value gets a short box (a number 7em, a cron its 16 characters); only prose runs
+  the full width. A form shows what most people set, and folds the rest under **Advanced**, open at first
+  only when a value in it differs from what it would inherit. An inherited value stays an empty box whose
+  hint names it.
+- **A length of time** is shown and taken as `1 d 6 h` (`go-duration.ts`), whatever the wire's form.
 - **Buttons and folds** use sentence case: "Close room", "Show all".
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.

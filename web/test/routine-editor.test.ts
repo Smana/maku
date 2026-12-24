@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { validatePromptText, mountRoutineEditor } from "../src/routine-editor";
 import type { RoutineCatalogResponse } from "../src/routine-catalog";
@@ -178,6 +180,9 @@ describe("validatePromptText", () => {
   });
 });
 
+const labelOf = (app: ParentNode, name: string) =>
+  app.querySelector(`label[for="${app.querySelector(`[name="${name}"]`)!.id}"]`)?.textContent;
+
 describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
   it("updates cron and next-3-runs preview when preset changes", async () => {
     const app = document.createElement("div");
@@ -240,6 +245,7 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     const ghLink = app.querySelector<HTMLAnchorElement>(".routine-github-prompt-link")!;
     expect(ghLink.getAttribute("href")).toContain("/Smana/empty-repo/new/main?filename=");
     expect(ghLink.textContent).toContain("Create on GitHub");
+    expect(app.querySelector(".routine-editor-first")?.textContent).toBe("Saving changes this routine at once.");
 
     app.querySelector<HTMLButtonElement>('button[data-act="preview"]')!.click();
     await settle();
@@ -312,21 +318,16 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     );
     expect(hiddenApp.querySelector('button[data-act="save"]')).toBeNull();
 
-    // When uiWrite is true but definedIn is "gitops", Save is shown but disabled.
+    expect(hiddenApp.querySelector(".routine-editor")?.firstElementChild?.textContent).toBe("You will get a YAML change to commit.");
+
+    // A routine kept in Git is changed there, whatever the install allows: the first line says so, and there is no Save.
     const gitopsApp = document.createElement("div");
-    await mountRoutineEditor(
-      gitopsApp,
-      "Smana",
-      "cloud-native-ref",
-      "dead-links",
-      fakeFetch({
-        "/api/routines/Smana/cloud-native-ref/dead-links": detailFixture({ uiWrite: true, definedIn: "gitops" }),
-        "/api/routines/catalog": catalogFixture({ uiWrite: true }),
-      }),
-    );
-    const gitopsSave = gitopsApp.querySelector<HTMLButtonElement>('button[data-act="save"]')!;
-    expect(gitopsSave).not.toBeNull();
-    expect(gitopsSave.disabled).toBe(true);
+    await mountRoutineEditor(gitopsApp, "Smana", "cloud-native-ref", "dead-links", fakeFetch({
+      "/api/routines/Smana/cloud-native-ref/dead-links": detailFixture({ uiWrite: true, definedIn: "gitops" }),
+      "/api/routines/catalog": catalogFixture({ uiWrite: true }),
+    }));
+    expect(gitopsApp.querySelector('button[data-act="save"]')).toBeNull();
+    expect(gitopsApp.querySelector(".routine-editor")?.firstElementChild?.textContent).toBe("You will get a YAML change to commit.");
 
     // When uiWrite is true and definedIn is "ui" (or unbound), Save calls PUT and surfaces 409 defined_twice cleanly.
     const putRoutes: Record<string, Response | unknown> = {
@@ -406,8 +407,8 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
 
     const mfInput = app.querySelector<HTMLInputElement>('input[name="maxFindings"]')!;
     expect(mfInput.max).toBe("16");
-    expect(mfInput.parentElement?.textContent).toContain("ceiling: 16");
-    expect(mfInput.parentElement?.textContent).not.toContain("ceiling: 1)");
+    expect(mfInput.value).toBe(""); // the default is inherited, not repeated
+    expect(mfInput.parentElement?.textContent).toBe("Left empty: 1. At most 16.");
 
     const brWin = app.querySelector<HTMLInputElement>('input[name="breakerWindow"]')!;
     const brMin = app.querySelector<HTMLInputElement>('input[name="breakerMinSamples"]')!;
@@ -430,7 +431,7 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     );
     const cappedMf = cappedApp.querySelector<HTMLInputElement>('input[name="maxFindings"]')!;
     expect(cappedMf.max).toBe("5");
-    expect(cappedMf.parentElement?.textContent).toContain("ceiling: 5");
+    expect(cappedMf.parentElement?.textContent).toContain("At most 5.");
   });
 
   it("clears stale preview on any edit, gates invalid cron before API calls, and warns when prompt edits are not saved to cluster", async () => {
@@ -491,7 +492,7 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     expect(app.querySelector(".routine-notice")?.textContent).toContain("not written to GitHub");
   });
 
-  it("renders sticky actions bar with Cancel, dirty indicator, two-step Reset confirmation, plain copy, and non-breaking breadcrumbs", async () => {
+  it("renders sticky actions bar with Cancel, dirty indicator, two-step Reset confirmation, and non-breaking breadcrumbs", async () => {
     const app = document.createElement("div");
     await mountRoutineEditor(
       app,
@@ -503,15 +504,6 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
         "/api/routines/catalog": catalogFixture({ uiWrite: true }),
       }),
     );
-
-    // Plain copy without internal jargon.
-    expect(app.textContent).toContain("Direct cluster saves");
-    expect(app.textContent).not.toContain("(uiWrite)");
-    expect(app.textContent).toContain("Pause scheduled runs (manual runs still allowed)");
-    expect(app.textContent).toContain("no issue when no work is found");
-    expect(app.textContent).not.toContain("silent on NoOp");
-    expect(app.textContent).toContain("live merge policy");
-    expect(app.textContent).not.toContain("live MergePolicy");
 
     // A step and its "/" are one box, so the slash never orphans on a phone.
     const seps = [...app.querySelectorAll(".page-header .breadcrumb-sep")];
@@ -537,15 +529,15 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     expect(dirty.textContent).toBe("Unsaved changes");
 
     bar.querySelector<HTMLButtonElement>('button[data-act="reset"]')!.click();
-    const keepBtn = bar.querySelector<HTMLButtonElement>('button[data-act="keep-editing"]')!;
+    const keepBtn = bar.querySelector<HTMLButtonElement>('button[data-act="confirm-box-cancel"]')!;
     expect(keepBtn).not.toBeNull();
     expect(costInput.value).toBe("1.25");
     keepBtn.click();
-    expect(bar.querySelector('button[data-act="confirm-reset"]')).toBeNull();
+    expect(bar.querySelector('button[data-act="confirm-box-confirm"]')).toBeNull();
     expect(costInput.value).toBe("1.25");
 
     bar.querySelector<HTMLButtonElement>('button[data-act="reset"]')!.click();
-    bar.querySelector<HTMLButtonElement>('button[data-act="confirm-reset"]')!.click();
+    bar.querySelector<HTMLButtonElement>('button[data-act="confirm-box-confirm"]')!.click();
     await settle();
     expect(app.querySelector<HTMLInputElement>('input[name="maxCostUSD"]')!.value).toBe("2");
   });
@@ -592,9 +584,7 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     expect(fixed.querySelector('input[name="probeAuthor"]')).toBeNull();
     expect(fixed.querySelector('input[name="maxFindings"]')).toBeNull();
     expect(fixed.querySelector('input[name="probeWorkflow"]')).toBeNull();
-    expect(fixed.textContent).toContain("probeTitlePrefix: knowledge-gap:");
-    expect(fixed.textContent).toContain("probeAuthor: runlore[bot]");
-    expect(fixed.textContent).toContain("one task per issue");
+    expect(fixed.textContent).toContain("Set by the routine itself: issue author runlore[bot]; issue title starts with knowledge-gap:");
     fixed.querySelector<HTMLButtonElement>('button[data-act="preview"]')!.click();
     await settle();
     const body = JSON.parse(calls.find((c) => c.path === "/api/routines/Smana/empty-repo/preview")!.body!) as { binding: Record<string, unknown> };
@@ -604,11 +594,87 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     // Title prefix only: the author is optional, labelled for issues.
     const prefixOnly = await mount({ probeAuthor: undefined });
     const optional = prefixOnly.querySelector<HTMLInputElement>('input[name="probeAuthor"]')!;
-    expect(optional.closest("label")!.textContent).toBe("Probe issue author");
+    expect(labelOf(prefixOnly, "probeAuthor")).toBe("Issue author");
+    expect(optional.closest("details.routine-advanced-details")).not.toBeNull();
     expect(optional.placeholder).toContain("runlore[bot]");
 
     // No prefix: the binding must name the author.
     const required = await mount({ probeAuthor: undefined, probeTitlePrefix: undefined, requires: ["probeAuthor"] });
-    expect(required.querySelector<HTMLInputElement>('input[name="probeAuthor"]')!.closest("label")!.textContent).toBe("Probe issue author (required)");
+    expect(labelOf(required, "probeAuthor")).toBe("Issue author (required)");
+    expect(required.querySelector('[name="probeAuthor"]')!.closest("details")).toBeNull();
+  });
+
+  const mountWith = async (over: Partial<RoutineDetail>, calls: RecordedCall[] = []) => {
+    const app = document.createElement("div");
+    await mountRoutineEditor(app, "Smana", "cloud-native-ref", "dead-links", fakeFetch({
+      "/api/routines/Smana/cloud-native-ref/dead-links": detailFixture(over),
+      "/api/routines/catalog": catalogFixture(),
+      "/api/routines/Smana/cloud-native-ref/preview": { valid: true, manifest: "kind: Repository\n" },
+    }, calls));
+    return app;
+  };
+  const same = { cooldown: "12h0m0s", egress: undefined };
+  const advanced = (app: ParentNode) => app.querySelector<HTMLDetailsElement>("details.routine-advanced-details")!;
+
+  it("shows schedule, mode, cost, open pull requests, instructions and what it cannot do without; the rest is folded", async () => {
+    const app = await mountWith(same);
+    expect(advanced(app).open).toBe(false);
+    const inSight = [...app.querySelectorAll<HTMLInputElement>("form :is(input, select, textarea)")].filter((e) => !e.closest("details")).map((e) => e.name);
+    expect([...new Set(inSight)]).toEqual(["cronPreset", "cron", "mode", "oracleClass", "maxCostUSD", "maxOpenPRs", "repoPromptText"]);
+    expect(app.querySelector('[name="maxCostUSD"]')?.parentElement?.textContent).toBe("At most $4.00. All routines together may spend $20.00 a day.");
+    for (const e of app.querySelectorAll<HTMLInputElement>("form :is(input:not([type=radio], [type=checkbox]), select)")) expect(labelOf(app, e.name), e.name).toBeTruthy();
+  });
+
+  it.each<[string, Partial<RoutineDetail>, boolean]>([
+    ["every value inherited, though the factory sends it resolved", { maxFindings: 1 }, false],
+    ["the same cooldown written another way", { cooldown: "720m" }, false],
+    ["another cooldown", { cooldown: "24h0m0s" }, true],
+    ["another workflow", { workflow: "standard" }, true],
+    ["paused in its configuration", { declarativePaused: true }, true],
+    ["a skill", { skill: "docs-link-fixer" }, true],
+    ["fewer findings than it may", { maxFindings: 3 }, true],
+    ["a stricter breaker", { breaker: { window: 10, minSamples: 5, minMergeRate: 0.5, maxConsecutiveClosed: 3, maxConsecutiveFailures: 3 } }, true],
+    ["a registry of its own", { egress: ["npm"] }, true],
+  ])("opens Advanced only when a value differs: %s", async (_, over, open) => {
+    expect(advanced(await mountWith({ ...same, ...over })).open).toBe(open);
+  });
+
+  it.each<[string, string[], boolean]>([
+    ["actions-findings", ["probeWorkflow", "probeArtifact", "probeFile"], true],
+    ["dead-links", ["oracleClass"], true],
+    ["renovate-red", ["probeAuthor"], false],
+    ["issues", ["probeAuthor"], false],
+    ["none", [], false],
+  ])("asks a %s routine only for what it reads", async (probeKind, want, many) => {
+    const app = await mountWith({ ...same, probeKind, oracleClass: "", spec: { ...detailFixture().spec!, probeKind, requires: [] } });
+    const names = [...app.querySelectorAll<HTMLInputElement>("form input")].map((e) => e.name);
+    expect(names.filter((n) => n.startsWith("probe") || n === "oracleClass")).toEqual(want);
+    expect(names.includes("maxFindings")).toBe(many);
+  });
+
+  it("shows and takes a length of time in words, sends it as Go reads it, and stops at one it cannot read", async () => {
+    const calls: RecordedCall[] = [];
+    const app = await mountWith({ cooldown: "24h0m0s" }, calls);
+    document.body.replaceChildren(app);
+    const cooldown = app.querySelector<HTMLInputElement>('[name="cooldown"]')!;
+    expect(cooldown.value).toBe("1 d");
+    const sent = async () => {
+      app.querySelector<HTMLButtonElement>('button[data-act="preview"]')!.click();
+      await settle();
+      return calls.filter((c) => c.path.endsWith("/preview")).map((c) => (JSON.parse(c.body!) as { binding: { cooldown?: string } }).binding.cooldown);
+    };
+    expect(await sent()).toEqual(["24h"]);
+    cooldown.value = "two weeks";
+    advanced(app).open = false;
+    expect(await sent()).toEqual(["24h"]);
+    expect(advanced(app).open).toBe(true);
+    expect(document.activeElement).toBe(cooldown);
+    expect(cooldown.parentElement?.querySelector('[role="alert"]')?.textContent).toContain("such as 1 d");
+    cooldown.value = "2 d 12 h";
+    expect(await sent()).toEqual(["24h", "60h"]);
+  });
+
+  it("knows the author the factory looks for when none is set", () => {
+    expect(readFileSync(join(__dirname, "../../internal/factory/intake/routines.go"), "utf8")).toContain('cmp.Or(rr.ProbeAuthor, "renovate[bot]")');
   });
 });
