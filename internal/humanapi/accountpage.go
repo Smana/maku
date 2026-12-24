@@ -95,10 +95,11 @@ const refusalHTML = `<div class="refusal" role="alert"><p>{{.Refusal}}</p><div c
 type refusalPage struct {
 	pageFrame
 	Heading, Refusal string
+	Style            string // the stylesheet's path: the chat page's is served only where chat is linked
 	Next             nextStep
 }
 
-var refusalTemplate = template.Must(template.New("refusal").Parse(pageOpenHTML + `<title>{{.Heading}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
+var refusalTemplate = template.Must(template.New("refusal").Parse(pageOpenHTML + `<title>{{.Heading}} · Maku</title><link rel="stylesheet" href="{{.Style}}"></head>
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>{{.Heading}}</h1>
 ` + refusalHTML + `
@@ -148,7 +149,10 @@ func (s *Server) fullRefusals(h http.Handler, heading string, base func(*http.Re
 		if held.status == 0 {
 			return
 		}
-		page := refusalPage{pageFrame: s.pageFrame(r), Heading: heading}
+		page := refusalPage{pageFrame: s.pageFrame(r), Heading: heading, Style: "/link/chat.css"}
+		if strings.HasPrefix(r.URL.Path, GitHubLinkPath) {
+			page.Style = "/link/github.css"
+		}
 		page.Refusal, page.Next = refusalFor(held.status, strings.TrimSpace(held.text.String()))
 		page.Next.Href = cmp.Or(page.Next.Href, base(r))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

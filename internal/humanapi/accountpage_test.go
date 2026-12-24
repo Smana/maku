@@ -85,6 +85,14 @@ func TestGitHubLinkRefusalsAreFullPages(t *testing.T) {
 	startAgain := nextButton("/link/github", "Start again")
 	e, _, gh, _, now := ghEnv(t)
 
+	// This broker links GitHub and no chat: the refusal's stylesheet must be one it serves.
+	_, bare, _ := ghReq(t, e, http.MethodGet, "/link/github", http.Header{}, nil)
+	_, rest, _ := strings.Cut(bare, `<link rel="stylesheet" href="`)
+	sheet, _, _ := strings.Cut(rest, `"`)
+	if status, _, h := ghReq(t, e, http.MethodGet, sheet, http.Header{}, nil); sheet == "" || status != http.StatusOK || !strings.HasPrefix(h.Get("Content-Type"), "text/css") {
+		t.Fatalf("the refusal's stylesheet %q: %d %v", sheet, status, h)
+	}
+
 	// The failures that used to be plain text.
 	status, page, h := ghReq(t, e, http.MethodGet, "/link/github", http.Header{}, nil)
 	check(t, "signed out", status, http.StatusUnauthorized, page, h, "You are signed out", nextButton("/link/github", "Sign in"))
