@@ -539,13 +539,17 @@ func (s *Server) buildCapabilityView(
 		}
 
 		opSpec, _ := capwire.LookupOperation(b.Operation)
+		actionLabel := opSpec.ActionLabel
+		if (b.Approval == capwire.ApprovalReview || b.Approval == capwire.ApprovalIndependentReview) && opSpec.RequestLabel != "" {
+			actionLabel = opSpec.RequestLabel
+		}
 		item := capwire.ActionItem{
 			BindingID:   b.ID,
 			Operation:   b.Operation,
 			Target:      b.Target,
 			Environment: b.TargetSpec.Environment,
 			Approval:    b.Approval,
-			ActionLabel: opSpec.ActionLabel,
+			ActionLabel: actionLabel,
 			Summary:     fmt.Sprintf(opSpec.SummaryTemplate, b.Target),
 			Audience:    b.Audience,
 		}
