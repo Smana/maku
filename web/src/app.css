@@ -934,6 +934,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .actor-glyph path { vector-effect: non-scaling-stroke; stroke-width: 1.5px; }
 .other { max-width: var(--log-w); color: var(--muted-foreground); }
 .other summary { cursor: pointer; }
+.decision-text { overflow-wrap: anywhere; }
 
 /* Raw view */
 .ev { border-bottom: 1px solid var(--border); padding: 6px 0; }
