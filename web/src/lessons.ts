@@ -25,6 +25,7 @@ import { personOf } from "./person";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
 import { trackPinned } from "./pinned";
+import { loadingSkeleton } from "./states";
 import { learningErrorCard, renderSkillsTab } from "./skills";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
@@ -622,14 +623,6 @@ export async function mountLessonsPage(
     content.replaceChildren(...nodes);
   };
 
-  const renderLessonsSkeleton = (rows = 3): HTMLElement => {
-    const wrap = el("div", { className: "skeleton" });
-    wrap.setAttribute("role", "status");
-    wrap.setAttribute("aria-label", "Loading lessons");
-    for (let i = 0; i < rows; i++) wrap.append(el("div", { className: "sk-msg" }));
-    return wrap;
-  };
-
   const showTab = (tab: "lessons" | "skills") => {
     currentTab = tab;
     stateField.hidden = tab === "skills";
@@ -688,7 +681,7 @@ export async function mountLessonsPage(
         content.replaceChildren(pickRepoCard("skills"));
         return;
       }
-      content.replaceChildren(renderLessonsSkeleton(3));
+      content.replaceChildren(loadingSkeleton("Loading lessons", 3));
       const ok = await renderSkillsTab(content, currentRepo, get, setNotice, currentSkill || undefined, () => seq === loadSeq,
         () => void load());
       if (seq !== loadSeq) return;
@@ -701,7 +694,7 @@ export async function mountLessonsPage(
       return;
     }
     // Clear previous repository state immediately on reload/switch so stale data or actions never linger.
-    content.replaceChildren(renderLessonsSkeleton(3));
+    content.replaceChildren(loadingSkeleton("Loading lessons", 3));
     try {
       const data = await fetchLessons(currentRepo, currentState, get);
       if (seq !== loadSeq) return;
@@ -739,7 +732,7 @@ export async function mountLessonsPage(
     await load();
     return;
   }
-  content.replaceChildren(renderLessonsSkeleton(3));
+  content.replaceChildren(loadingSkeleton("Loading lessons", 3));
   if (currentRepo) {
     const seq = ++loadSeq;
     const [discovered, lessonsResult] = await Promise.all([

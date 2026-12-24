@@ -19,6 +19,7 @@ import { filterField } from "./filter";
 import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
 import { reasonText } from "./reasons";
+import { loadingSkeleton } from "./states";
 import { modeBadge, type StateTone, statePill, toneOf } from "./badges";
 import { mountBrand } from "./brand";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
@@ -326,14 +327,6 @@ export const poll = { every: 5000, times: 60 };
 function failed(main: HTMLElement, e: unknown, retry: () => void) {
   main.replaceChildren(e instanceof SignInRequired ? el("p", "Signed out.", "notice")
     : renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
-}
-
-function loadingSkeleton(label: string, rows = 3): HTMLElement {
-  const wrap = el("div", undefined, "skeleton");
-  wrap.setAttribute("role", "status");
-  wrap.setAttribute("aria-label", label);
-  for (let i = 0; i < rows; i++) wrap.append(el("div", undefined, "sk-msg"));
-  return wrap;
 }
 
 // mountSettings renders the Policies or System page at path (resolving legacy /settings* paths).

@@ -143,15 +143,8 @@ export function labelled(text: string, field: HTMLElement, cls = "field"): HTMLL
   return l;
 }
 
-// renderFetchError is a failed load's message beside Retry: the one error idiom of the settings,
-// Routines and Learning pages. The message is the caller's, set as text; the button says "Retry", so the text does not.
-export function renderFetchError(message: string, onRetry: () => void): HTMLElement {
-  const box = el("div", { className: "fetch-error" });
-  const p = el("p", { className: "notice", textContent: message.replace(/\s*Retry\.$/, "") });
-  p.setAttribute("role", "alert");
-  box.append(p, button("Retry", "retry", onRetry));
-  return box;
-}
+// renderFetchError lives in states.ts; re-exported until its last importer moves.
+export { renderFetchError } from "./states";
 
 // A confirm button's span, with disarm: whoever hides it puts the ask back.
 export type Confirm = HTMLSpanElement & { disarm(): void };

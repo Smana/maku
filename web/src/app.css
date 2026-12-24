@@ -2201,6 +2201,9 @@ a.mode-badge:hover { text-decoration: underline; }
   background: var(--card); color: var(--card-foreground); border: 1px solid var(--warning-border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock);
 }
 .signed-out button { min-height: var(--hit); }
+.empty-state { display: grid; gap: 8px; justify-items: start; max-width: 64ch; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.empty-state > :is(h2, p) { margin: 0; }
+.empty-state > a { display: inline-flex; align-items: center; min-height: var(--hit); }
 .fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .fetch-error .notice { margin: 0; color: var(--destructive-text); }
 .fetch-error button { min-height: var(--hit); }

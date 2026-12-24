@@ -13,6 +13,7 @@ import { FIELD_HELP, READ_ONLY, readOnlyWords } from "./policy-help";
 import { checkedByLine, meaningNode, sentenceNode, type Sentence } from "./sentence";
 import { policyExplainer } from "./policy-explainer";
 import { policyGuide } from "./policy-guide";
+import { loadingSkeleton } from "./states";
 import { modeBadge, statePill } from "./badges";
 import { breadcrumb, settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
@@ -80,11 +81,7 @@ export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, name, "/policies", theme, get);
   const crumb = breadcrumb([["Policies", "/policies"], [`Policy: ${name}`]]);
-  const skeleton = el("div", undefined, "skeleton");
-  skeleton.setAttribute("role", "status");
-  skeleton.setAttribute("aria-label", "Loading policy");
-  for (let i = 0; i < 3; i++) skeleton.append(el("div", undefined, "sk-msg"));
-  main.replaceChildren(crumb, skeleton);
+  main.replaceChildren(crumb, loadingSkeleton("Loading the policy"));
   let p: PolicyReport;
   let catalog: PolicyReport[];
   let repositories: string[];

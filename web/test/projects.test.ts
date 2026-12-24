@@ -267,15 +267,29 @@ describe("mountProject", () => {
     expect(empty.querySelector("table")).toBeNull();
   });
 
+  it("draws the page's shell before the project is read", async () => {
+    let answer = (_: Response) => {};
+    const get = ((url: string) => String(url).startsWith("/api/projects") ? new Promise<Response>((r) => { answer = r; })
+      : Promise.resolve(new Response("{}", { status: 200 }))) as unknown as typeof fetch;
+    const app = document.createElement("div");
+    const mounted = mountProject(app, "k3f7a2qz", get);
+    expect(app.querySelector(".breadcrumb a")?.getAttribute("href")).toBe("/projects");
+    expect(app.querySelector('main .skeleton[aria-label="Loading the project"]')).not.toBeNull();
+    answer(new Response(JSON.stringify(view()), { status: 200 }));
+    await mounted;
+    expect(app.querySelector("main .skeleton")).toBeNull();
+    expect(app.querySelector("h1")?.textContent).toBe("SSO for tenants");
+  });
+
   it("says a missing project, and asks nothing for an id that is none", async () => {
     const app = await page(() => new Response("no such project\n", { status: 404 }));
     expect(app.querySelector("h1")?.textContent).toBe("Project");
-    expect(app.querySelector(".project-empty")?.textContent).toMatch(/^No such project, or one you cannot read/);
-    expect(app.querySelector(".project-empty a")?.getAttribute("href")).toBe("/projects");
+    expect(app.querySelector(".empty-state h2")?.textContent).toBe("No such project");
+    expect(app.querySelector(".empty-state a")?.getAttribute("href")).toBe("/projects");
     const seen: string[] = [];
     const bad = document.createElement("div");
     await mountProject(bad, "NOPE", fake({}, seen));
-    expect(bad.querySelector(".project-empty")).not.toBeNull();
+    expect(bad.querySelector(".empty-state")).not.toBeNull();
     expect(seen.filter((u) => u.startsWith("/api/projects"))).toEqual([]);
   });
 

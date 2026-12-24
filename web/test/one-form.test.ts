@@ -13,6 +13,7 @@ const rules: [what: string, pattern: RegExp, home: string[]][] = [
   ["a clipboard write", /clipboard\??\.writeText/, ["copy.ts"]],
   ["a link out of the app", /target(: | = )"_blank"/, ["links.ts", "render.ts"]],
   ["a hand-made state or mode pill", /"(state-pill|mode-badge)"/, ["badges.ts", "class-card.ts", "settings.ts"]],
+  ["a hand-made skeleton", /"sk-msg"/, ["states.ts", "room.ts", "view.ts"]],
   ["a count that agrees by hand", /=== 1 \? ""|(const|function) plural\b/, ["format.ts"]],
 ];
 

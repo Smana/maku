@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
 import { copyButton } from "./copy";
 import {
@@ -27,8 +28,6 @@ import {
   link,
   refusalCode,
   renderBreadcrumb,
-  renderFetchError,
-  renderSkeleton,
   safeHTTPSURL,
   type RoutineDetail,
 } from "./routines";
@@ -320,7 +319,7 @@ export async function mountRoutineEditor(
   main.append(crumbs, notice, body);
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(4));
+    body.replaceChildren(loadingSkeleton("Loading the routine", 4));
     const [detailRes, catalogRes] = await Promise.allSettled([
       fetchRoutineDetail(owner, name, routine, get),
       fetchRoutineCatalog(get),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { api, SignInRequired } from "./api";
-import { renderFetchError } from "./controls";
+import { loadingSkeleton, renderFetchError } from "./states";
 import { span } from "./duration";
 import { plural, timeText, usd } from "./format";
 import { modeBadge, statePill, toneOf } from "./badges";
@@ -184,19 +184,6 @@ export function externalLink(rawURL: string | undefined, text: string, cls?: str
   if (ariaLabel) a.setAttribute("aria-label", `${ariaLabel} (opens in a new tab)`);
   return a;
 }
-
-export function renderSkeleton(rows = 3): HTMLElement {
-  const wrap = el("div", undefined, "skeleton");
-  wrap.setAttribute("aria-busy", "true");
-  wrap.setAttribute("aria-label", "Loading…");
-  for (let i = 0; i < rows; i++) {
-    wrap.append(el("div", undefined, "sk-msg"));
-  }
-  return wrap;
-}
-
-// renderFetchError lives in controls.ts, shared with Learning; re-exported for the routine pages.
-export { renderFetchError };
 
 export function renderBreadcrumb(crumbs: { label: string; href?: string }[]): HTMLElement {
   const nav = el("nav", undefined, "routine-breadcrumb");
@@ -809,7 +796,7 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
   let focusKey = "";
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(3));
+    body.replaceChildren(loadingSkeleton("Loading routines"));
     let routines: RoutineOverview[];
     try {
       routines = await fetchRoutines(undefined, get);

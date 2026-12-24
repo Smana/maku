@@ -555,6 +555,10 @@ tick.
 `copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
 failed: select the text". One polite live region says the same.
 
+### Loading, empty, failed
+The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
+says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.
+
 ### Reasons and refusals
 A code never reaches the reader alone: `reasonText` (`web/src/reasons.ts`, generated) says it, from the
 factory's table or from `refusals.ts`; one it has no words for reads "Something this page does not know

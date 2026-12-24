@@ -9,7 +9,8 @@ import { outLink } from "./links";
 import { plural, usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
-import { el, renderFetchError } from "./controls";
+import { el } from "./controls";
+import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { authorChip, cell, statusCell, type RowStatus } from "./rooms-table";
 import { mountShell } from "./shell";
 import { mountFollowButton } from "./subscription";
@@ -278,14 +279,16 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
       return { error: e instanceof SignInRequired ? "Signed out." : `This project is unavailable: ${e instanceof Error ? e.message : String(e)}` };
     }
   };
-  const first = await read();
-  const title = "view" in first ? first.view.title : "Project";
-  const shell = mountShell(app, { section: "projects", title, crumbs: [{ label: "Projects", href: "/projects" }, { label: title }], get, theme });
+  // The shell first: the header and the way back are there while the project is read.
+  const shell = mountShell(app, { section: "projects", title: "Project", crumbs: [{ label: "Projects", href: "/projects" }, { label: "Project" }], get, theme });
   document.title = "Maku projects";
+  shell.main.append(loadingSkeleton("Loading the project"));
+  const first = await read();
+  if (!shell.main.isConnected && app.isConnected) return; // another page took its place
+  shell.main.replaceChildren();
   if ("missing" in first) {
-    const p = el("p", { className: "project-empty", textContent: "No such project, or one you cannot read. " });
-    p.append(el("a", { href: "/projects", textContent: "All projects" }));
-    shell.main.append(p);
+    shell.main.append(emptyState({ title: "No such project", body: "It does not exist, or you cannot read its repository.",
+      action: el("a", { href: "/projects", textContent: "All projects" }) }));
     return;
   }
   if ("error" in first) {

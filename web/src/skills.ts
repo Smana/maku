@@ -6,7 +6,8 @@
 // rate; and no editor (D37). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
-import { el, labelled, renderFetchError } from "./controls";
+import { el, labelled } from "./controls";
+import { renderFetchError } from "./states";
 import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
 import { statePill } from "./badges";

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { loadingSkeleton, renderFetchError } from "./states";
 import { reasonText } from "./reasons";
 import { statePill, toneOf } from "./badges";
 import { SignInRequired } from "./api";
@@ -15,11 +16,9 @@ import {
   formatUSD,
   link,
   renderBreadcrumb,
-  renderFetchError,
   renderRoutineActions,
   renderRoutineBadges,
   renderRoutineMetrics,
-  renderSkeleton,
   renderSparkline,
   renderSparklineLegend,
   sparklineSummaryText,
@@ -275,7 +274,7 @@ export async function mountRoutineDetail(
   main.append(crumbs, notice, body);
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(3));
+    body.replaceChildren(loadingSkeleton("Loading the routine"));
     let d: RoutineDetail;
     try {
       d = await fetchRoutineDetail(owner, name, routine, get);

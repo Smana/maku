@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
 import {
   el,
@@ -8,8 +9,6 @@ import {
   formatUSD,
   refusalCode,
   renderBreadcrumb,
-  renderFetchError,
-  renderSkeleton,
 } from "./routines";
 import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
@@ -271,7 +270,7 @@ export async function mountRoutineCatalog(
   main.append(crumbs, notice, body);
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(3));
+    body.replaceChildren(loadingSkeleton("Loading the catalog"));
     let resp: RoutineCatalogResponse;
     try {
       resp = await fetchRoutineCatalog(get);
