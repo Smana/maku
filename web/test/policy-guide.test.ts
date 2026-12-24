@@ -32,7 +32,7 @@ describe("the guided new-policy flow (correctness signals W7)", () => {
     const g = policyGuide(catalog, (spec) => used.push(spec));
     click(g, "Prose");
     click(g, "Next: where, and how much");
-    const lines = g.querySelector<HTMLInputElement>('input[aria-label="guide maxModifiedLines"]')!;
+    const lines = g.querySelector<HTMLInputElement>('.editor-field[data-key="maxModifiedLines"] input')!;
     lines.value = "60";
     lines.dispatchEvent(new Event("input"));
     click(g, "Open in the editor");
@@ -43,6 +43,32 @@ describe("the guided new-policy flow (correctness signals W7)", () => {
     click(g2, "Next: where, and how much");
     click(g2, "Open in the editor");
     expect(used[1]).toMatchObject({ requires: ["plan", "tests"] });
+  });
+  it("moves the focus to each step's heading, and names its fields as the editor does", () => {
+    const g = policyGuide(catalog, () => {});
+    document.body.append(g);
+    const at = () => [document.activeElement?.tagName, document.activeElement?.textContent];
+    expect(document.activeElement).toBe(document.body); // opening moves it, not building
+    click(g, "Prose");
+    expect(at()).toEqual(["H3", "What can check its meaning?"]);
+    click(g, "Next: where, and how much");
+    expect(at()).toEqual(["H3", "Where, and how much?"]);
+    expect([...g.querySelectorAll(".editor-field")].map((l) => [l.querySelector("span")!.textContent, l.querySelector("input, textarea")!.hasAttribute("aria-label")]))
+      .toEqual([["Files it may change", false], ["Most files changed", false], ["Most lines changed", false], ["Most merges a day", false]]);
+    click(g, "Back");
+    click(g, "Back");
+    expect(at()).toEqual(["H3", "What kind of change?"]);
+    g.remove();
+  });
+  it("has Close at every step when it can be closed", () => {
+    let closed = 0;
+    const g = policyGuide(catalog, () => {}, 1, undefined, () => { closed++; });
+    click(g, "Close");
+    click(g, "Prose");
+    click(g, "Close");
+    click(g, "Next: where, and how much");
+    click(g, "Close");
+    expect(closed).toBe(3);
   });
   it("promises no rule the factory does not apply yet", () => {
     for (const k of KINDS) expect(`${k.signal} ${k.says}`).not.toMatch(/one in five|factory\/wrong|never merges without you/i);

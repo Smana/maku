@@ -2160,6 +2160,8 @@ button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small
 .policy-explainer .md { overflow-x: auto; }
 .policy-guide { margin: 8px 0 12px; }
 .policy-guide .guide-kinds { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.policy-guide h3:focus { outline: none; }
+.guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .policy-guide .guide-says, .policy-guide .guide-signal { max-width: 64ch; }
 @media (max-width: 600px) { .settings .editor-field .field-help { grid-column: 1; } }
 

@@ -301,8 +301,10 @@ function presets(catalog: PolicyReport[], edited: () => boolean, use: (p: Policy
   const guide = el("button", "Guide me: what kind of change?");
   guide.type = "button";
   guide.onclick = () => {
-    const steps = policyGuide(catalog, (spec) => take(steps, { name: "", spec, meaning: undefined } as unknown as PolicyReport));
+    const steps = policyGuide(catalog, (spec) => take(steps, { name: "", spec, meaning: undefined } as unknown as PolicyReport), 1, undefined,
+      () => { steps.replaceWith(guide); guide.focus(); });
     guide.replaceWith(steps);
+    steps.querySelector("h3")?.focus();
   };
   box.append(guide, el("h3", "Start from a shipped policy"));
   for (const p of catalog) {
@@ -414,7 +416,8 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
       actions.append(label, backtest);
     }
     box.replaceChildren(el("p", "Choose a preset or edit the fields. Repository modes and parameters stay on each repository's page.", "editor-meta"),
-      presets(catalog, () => typed, (next) => { typed = false; spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
+      presets(catalog, () => typed, (next) => { typed = false; spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw();
+        box.querySelector<HTMLElement>(".policy-fields input, .policy-fields textarea")?.focus(); }),
       sentence, form, actions, out);
   };
   draw();
