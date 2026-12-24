@@ -4,6 +4,7 @@
 // and resume lessons, and explains how to enable learning when it is off.
 // Every untrusted string enters the DOM via textContent only.
 
+import { askInPlace, stopLessonAsk } from "./confirm-box";
 import { syncQuery } from "./query";
 import { SignInRequired } from "./api";
 import { button, el, labelled, named } from "./controls";
@@ -390,6 +391,14 @@ export async function mountLessonsPage(
     return form;
   };
 
+  // runAsked runs an act its box confirmed, one at a time on the page; the box says a refusal.
+  const runAsked = async (act: () => Promise<void>): Promise<void> => {
+    if (inFlight) throw new Error("Another change is still being saved. Try again in a moment.");
+    inFlight = true;
+    setNotice("");
+    try { await act(); } finally { inFlight = false; }
+  };
+
   const renderLessonCard = (
     repo: string,
     lesson: Lesson,
@@ -474,25 +483,10 @@ export async function mountLessonsPage(
       actions.append(editBtn);
     }
     if (canStop && lesson.state === "active") {
-      const stopBtn = button("Stop", "stop-lesson", () => {
-        if (inFlight) return;
-        inFlight = true;
-        setActionButtonsDisabled(true);
-        setNotice("");
-        void actOnLesson(repo, lesson.number, { action: "stop" }, get)
-          .then(async () => {
-            await load();
-          })
-          .catch((err) => {
-            if (!(err instanceof SignInRequired)) {
-              setNotice(err instanceof Error ? err.message : String(err), "bad");
-            }
-          })
-          .finally(() => {
-            inFlight = false;
-            setActionButtonsDisabled(false);
-          });
-      });
+      const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
+        ...stopLessonAsk(lesson.id),
+        onConfirm: () => runAsked(async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await load(); }),
+      }));
       actions.append(stopBtn);
     }
     if (canResume && (lesson.state === "stopped" || lesson.state === "suspended" || lesson.state === "dormant")) {
@@ -522,31 +516,17 @@ export async function mountLessonsPage(
       if (prLink) actions.append(prLink);
       else actions.append(el("span", { className: "lesson-pr-link", textContent: `PR #${lesson.codifyPR}` }));
     } else if (canCodify && lesson.state === "active") {
-      const codifyBtn = button("Codify", "codify-lesson", () => {
-        if (inFlight) return;
-        inFlight = true;
-        setActionButtonsDisabled(true);
-        setNotice("");
-        void codifyLesson(repo, lesson.number, get)
-          .then(async (res) => {
-            if (res.pullRequest?.url) {
-              codifyPRUrls.set(lesson.number, res.pullRequest.url);
-            }
-            const msg = res.pullRequest?.created
-              ? `Opened pull request #${res.pullRequest.number}.`
-              : `Pull request #${res.pullRequest.number} is already open.`;
-            await load({ msg, tone: "ok" });
-          })
-          .catch((err) => {
-            if (!(err instanceof SignInRequired)) {
-              setNotice(err instanceof Error ? err.message : String(err), "bad");
-            }
-          })
-          .finally(() => {
-            inFlight = false;
-            setActionButtonsDisabled(false);
-          });
-      });
+      const codifyBtn = button("Codify", "codify-lesson", () => askInPlace(codifyBtn, {
+        title: `Codify ${lesson.id}?`,
+        consequence: `Opens a pull request in ${repo} that adds this lesson to the steering note of ${lesson.class || "its task class"}. A person merges it.`,
+        cost: "Costs nothing: no agent runs.",
+        confirmLabel: "Open the pull request",
+        onConfirm: () => runAsked(async () => {
+          const { pullRequest } = await codifyLesson(repo, lesson.number, get);
+          if (pullRequest.url) codifyPRUrls.set(lesson.number, pullRequest.url);
+          await load({ msg: pullRequest.created ? `Opened pull request #${pullRequest.number}.` : `Pull request #${pullRequest.number} is already open.`, tone: "ok" });
+        }),
+      }));
       actions.append(codifyBtn);
     }
     if (actions.childElementCount > 0) card.append(actions);

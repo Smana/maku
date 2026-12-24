@@ -4,6 +4,7 @@
 // lets any room reader mark one "Not relevant here", and lets repository writers stop
 // an active lesson in one click. Every untrusted string enters the DOM as text.
 
+import { askInPlace, stopLessonAsk } from "./confirm-box";
 import { SignInRequired } from "./api";
 import { statePill, toneOf } from "./badges";
 import { button, el } from "./controls";
@@ -136,9 +137,10 @@ export function mountRoomLessons(
         });
         actions.append(voteBtn);
         if (canStop) {
-          const stopBtn = button("Stop", "stop-lesson", () => {
-            runAction(() => actOnLesson(repo, lesson.number, { action: "stop" }, get));
-          });
+          const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
+            ...stopLessonAsk(lesson.id),
+            onConfirm: async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await refresh(); },
+          }));
           actions.append(stopBtn);
         }
       }

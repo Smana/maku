@@ -322,7 +322,10 @@ describe("mountLessonsPage", () => {
 
     const stopBtn = app.querySelector<HTMLButtonElement>('button[data-act="stop-lesson"]')!;
     stopBtn.click();
-    expect(stopBtn.disabled).toBe(true);
+    expect(app.querySelector(".confirm-box")?.textContent).toContain("Stop L-1?The next runs no longer read this lesson.");
+    const yes = app.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!;
+    yes.click();
+    expect(yes.disabled).toBe(true);
 
     resolveStop(jsonResp({
       lesson: {
@@ -571,6 +574,8 @@ describe("mountLessonsPage", () => {
     const codifyBtn = cards[1].querySelector<HTMLButtonElement>('button[data-act="codify-lesson"]')!;
     expect(codifyBtn).not.toBeNull();
     codifyBtn.click();
+    expect(app.querySelector(".confirm-box-what")?.textContent).toMatch(/^Opens a pull request in Smana\/maku .* A person merges it\.Costs nothing: no agent runs\.$/i);
+    app.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!.click();
 
     await vi.waitFor(() => expect(app.querySelector(".lesson-pr-link")?.getAttribute("href")).toBe("https://github.com/Smana/maku/pull/42"));
     expect(app.querySelector(".lesson-pr-link")?.textContent).toBe("PR #42 ↗");

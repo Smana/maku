@@ -121,6 +121,8 @@ describe("mountRoomLessons", () => {
     const stopBtn = host.querySelector<HTMLButtonElement>('button[data-act="stop-lesson"]')!;
     expect(stopBtn).not.toBeNull();
     stopBtn.click();
+    expect(posts).toHaveLength(0); // it asks first
+    host.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!.click();
 
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({

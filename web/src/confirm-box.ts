@@ -55,6 +55,14 @@ export function confirmBox(o: ConfirmBox): HTMLElement {
   return box;
 }
 
+// stopLessonAsk is the question both the Learning page and a room ask before a lesson is stopped.
+export const stopLessonAsk = (id: string) => ({
+  title: `Stop ${id}?`,
+  consequence: "The next runs no longer read this lesson. You can resume it on the Learning page.",
+  confirmLabel: "Stop the lesson",
+  tone: "destructive" as const,
+});
+
 // askInPlace puts the box where b is, and b back when it is cancelled or done. The keyboard goes to the
 // box's first field, else to the box, which reads its title and what will happen; never to Confirm, so
 // a held Enter confirms nothing.
