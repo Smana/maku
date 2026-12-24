@@ -667,6 +667,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
+      dock.dispose();
       earlier.dispose();
       shortcuts.dispose();
       roomCapabilities.dispose();
