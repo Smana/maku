@@ -574,6 +574,9 @@ section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab 
 `/assets/theme.js` (`web/src/theme-boot.ts`) sets the theme before the stylesheet, so no page flashes. The
 choice is also a cookie, `maku-theme`, sent to the account pages only; they accept its three values.
 
+### Install warnings
+One line above every page but the room, `role="status"`, that opens on each warning.
+
 ### Loading, empty, failed
 The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
 says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.

@@ -5,6 +5,8 @@
 // lists any unsafe code. The codes are bounded; an unknown one is ignored. A failed read shows
 // nothing: the page works without it, and its own reads sign in again.
 
+import { plural } from "./format";
+
 export interface InstallCapabilities {
   projects?: boolean; // the Projects view: /projects and the project a room names
   routines?: boolean;
@@ -136,16 +138,25 @@ const SAYS: Record<string, string> = {
 // demos only. Private code is a choice to acknowledge, not an isolation setting.
 const DEMOS_ONLY = new Set(["unsafe_allow_runc", "network_policy_none", "shared_git_token", "model_key_in_sandbox"]);
 
-// renderInstallBanner is the banner for these codes, or null when none is known.
+// renderInstallBanner is one line that opens on each warning, or null when no code is known. It is a
+// status, not an alert: it says the same thing on every page.
 export function renderInstallBanner(unsafe: string[]): HTMLElement | null {
   const codes = [...new Set(unsafe)].filter((c) => SAYS[c] !== undefined);
   if (codes.length === 0) return null;
-  const lines = codes.map((c) => SAYS[c] ?? "");
-  if (codes.some((c) => DEMOS_ONLY.has(c))) lines.push("Use this install for demos only.");
   const b = document.createElement("div");
   b.className = "banner banner-install";
-  b.setAttribute("role", "alert");
-  b.textContent = lines.join(" ");
+  b.setAttribute("role", "status");
+  const fold = document.createElement("details");
+  const line = document.createElement("summary");
+  line.textContent = plural(codes.length, "install warning") + (codes.some((c) => DEMOS_ONLY.has(c)) ? ": use this install for demos only" : "");
+  const list = document.createElement("ul");
+  for (const c of codes) {
+    const li = document.createElement("li");
+    li.textContent = SAYS[c];
+    list.append(li);
+  }
+  fold.append(line, list);
+  b.append(fold);
   return b;
 }
 

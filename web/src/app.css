@@ -445,6 +445,9 @@ button.send[aria-busy="true"] .icon { display: none; }
 }
 /* Not live: under the strip, why and when the page retries. The unsandboxed banner sits above the strip. */
 .banner, .banner-unsandboxed { background: color-mix(in srgb, var(--warning) 18%, var(--card)); color: var(--warning-foreground); padding: 6px 16px; }
+/* The install's warnings: one line, each of them under it. */
+.banner-install { padding-block: 0; }
+.banner-install ul { margin: 0 0 8px; padding-left: 28px; max-width: 72ch; }
 /* The live demo (web/preview/demo.ts): its banner, room switcher, and the replay bar as the dock's first row. */
 .demo-banner { display: flex; flex-direction: column; gap: 6px; }
 .demo-banner a { color: inherit; text-decoration: underline; }
