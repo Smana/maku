@@ -108,7 +108,7 @@ describe("mountProjects", () => {
     expect(seen).toContain("/api/projects?closed=1");
     expect(app.querySelector("tbody .chip")?.textContent).toBe("Closed");
     box.click();
-    await vi.waitFor(() => expect(app.querySelector("tbody td")?.textContent).toMatch(/^No open projects/));
+    await vi.waitFor(() => expect(app.querySelector(".empty-state h2")?.textContent).toBe("No open projects"));
     expect(location.search).toBe("");
     expect(seen.filter((u) => u.startsWith("/api/projects")).at(-1)).toBe("/api/projects");
     box.click();
@@ -118,16 +118,36 @@ describe("mountProjects", () => {
 
   it("says why when there is none, with or without the closed ones", async () => {
     for (const [search, path, want] of [
-      ["", "/api/projects", /^No open projects/],
-      ["?closed=1", "/api/projects?closed=1", /^No projects yet/],
+      ["", "/api/projects", "No open projects"],
+      ["?closed=1", "/api/projects?closed=1", "No projects yet"],
     ] as const) {
       history.replaceState(null, "", `/projects${search}`);
       const app = document.createElement("div");
       await mountProjects(app, fake({ [path]: () => json([]) }));
-      const td = app.querySelector("tbody td")!;
-      expect(td.textContent).toMatch(want);
-      expect(td.getAttribute("colspan")).toBe("5");
+      expect(app.querySelector(".empty-state h2")!.textContent).toBe(want);
+      expect(app.querySelector(".empty-state")!.textContent).toContain("Put the project label on a GitHub issue");
+      expect(app.querySelector(".empty-state .copy")).toBeNull(); // an older factory does not name it
+      expect(app.querySelector<HTMLElement>("table.project-index")!.hidden).toBe(true);
+      expect(app.querySelector<HTMLElement>(".list-tools .refresh")!.hidden).toBe(true);
+      expect(app.querySelector<HTMLInputElement>('input[name="closed"]')!.closest("[hidden]")).toBeNull();
     }
+  });
+
+  it("gives the label to copy, and the table back once there is a project", async () => {
+    history.replaceState(null, "", "/projects");
+    const app = document.createElement("div");
+    const m = manual();
+    let rows: ProjectRow[] = [];
+    const base = fake({ "/api/projects": () => json(rows) });
+    const get = ((u: string) => (u === "/api/install" ? Promise.resolve(json({ capabilities: { projects: true }, environment: { factory: { reachable: true, projectsLabel: "maku:project" } } })) : base(u))) as unknown as typeof fetch;
+    await mountProjects(app, get, undefined, m.refresh);
+    await vi.waitFor(() => expect(app.querySelector(".empty-state code")?.textContent).toBe("maku:project"));
+    expect(app.querySelector(".empty-state .copy")?.textContent).toBe("Copy the label");
+    rows = [row()];
+    m.fires.at(-1)!();
+    await vi.waitFor(() => expect(app.querySelector<HTMLElement>("table.project-index")!.hidden).toBe(false));
+    expect(app.querySelector(".empty-state")).toBeNull();
+    expect(app.querySelector<HTMLElement>(".list-tools .refresh")!.hidden).toBe(false);
   });
 
   it("says why when the list cannot be read, and recovers on Retry", async () => {
@@ -167,7 +187,7 @@ describe("staleWords", () => {
   it("speaks only when the data is older than three poll periods, or was never synced", () => {
     const at = "2026-12-16T10:02:11Z";
     expect(staleWords(at, Date.parse(at) + 180_000)).toBe("");
-    expect(staleWords(at, Date.parse(at) + 300_000)).toBe("Last synced 5 min ago: the factory has not refreshed this project since.");
+    expect(staleWords(at, Date.parse(at) + 300_000)).toBe("The factory has stopped refreshing this project: what follows may be out of date.");
     expect(staleWords(undefined, NOW)).toBe("The factory has not synced this project yet.");
     expect(staleWords("not a date", NOW)).toBe("");
   });
@@ -192,7 +212,7 @@ describe("mountProject", () => {
     expect(line.querySelector(".project-cost")?.textContent).toBe("Cost $8.42");
     const umbrella = line.querySelector<HTMLAnchorElement>(".project-umbrella a")!;
     expect([umbrella.textContent, umbrella.getAttribute("href")]).toEqual(["acme/platform#412 ↗", "https://github.com/acme/platform/issues/412"]);
-    expect(app.querySelector(".project-stale")).toBeNull();
+    expect(app.querySelector(".project-stale")?.textContent).toBe("");
     const two = await page(view({ needsYou: 2, costMicroUSD: undefined, state: "closed" }));
     expect(two.querySelector(".project-summary .needs-pill")?.textContent).toBe("2 need you");
     expect(two.querySelector(".project-cost")).toBeNull();
@@ -260,7 +280,8 @@ describe("mountProject", () => {
 
   it("says so when the data is old, and when no member is visible", async () => {
     const old = await page(view(), Date.parse("2026-12-16T10:07:11Z"));
-    expect(old.querySelector(".project-stale")?.textContent).toBe("Last synced 5 min ago: the factory has not refreshed this project since.");
+    expect(old.querySelector(".project-stale")?.textContent).toBe("The factory has stopped refreshing this project: what follows may be out of date.");
+    expect(old.querySelector(".project-synced")?.textContent).toBe("Last synced 5 min ago");
     expect(old.querySelector(".project-stale")?.getAttribute("role")).toBe("status");
     const empty = await page(view({ groups: [], progress: { done: 0, total: 0 }, needsYou: 0 }));
     expect(empty.querySelector(".project-empty")?.textContent).toMatch(/^No members you can see yet/);
@@ -316,6 +337,31 @@ describe("mountProject", () => {
     m.fires.at(-1)!();
     await vi.waitFor(() => expect(app.querySelector(".list-tools .notice")?.textContent).toBe("This project is unavailable (503)."));
     expect(app.querySelector(".project-progress")?.textContent).toBe("2 of 3 done"); // the last view stays
+  });
+
+  it("changes only the age when a refresh brings nothing new, and keeps the focus when it does", async () => {
+    const m = manual();
+    let now = NOW;
+    let v = view();
+    const app = document.createElement("div");
+    document.body.append(app);
+    await mountProject(app, "k3f7a2qz", fake({ "/api/projects/k3f7a2qz": () => json(v) }), undefined, m.refresh, () => now);
+    const synced = app.querySelector(".project-synced")!;
+    expect(synced.textContent).toBe("Last synced just now");
+    expect(synced.closest("[role=status], [aria-live]")).toBeNull();
+    const link = app.querySelector<HTMLElement>("table.project-members a")!;
+    link.focus();
+    now += 120_000;
+    v = view({ observedAt: "2026-12-16T10:03:11Z" });
+    m.fires.at(-1)!();
+    await vi.waitFor(() => expect(synced.textContent).toBe("Last synced 1 min ago"));
+    expect(link.isConnected).toBe(true);
+    const [first, ...rest] = v.groups[0].members;
+    v = view({ groups: [{ repository: "acme/platform", members: [{ ...rest[0], issue: 400 }, first, ...rest] }] });
+    m.fires.at(-1)!();
+    await vi.waitFor(() => expect(link.isConnected).toBe(false));
+    expect(document.activeElement?.textContent).toBe("#413 OIDC client");
+    app.remove();
   });
 
   // Shown to everyone who sees the project: the page reads GET /api/projects/{id} and nothing else.

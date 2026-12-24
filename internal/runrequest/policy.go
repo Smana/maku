@@ -197,6 +197,8 @@ type InstallInfo struct {
 	Hardening       string   `json:"hardening,omitempty"`
 	RoutinesUIWrite *bool    `json:"routinesUIWrite,omitempty"`
 	Demo            bool     `json:"demo,omitempty"`
+	// ProjectsLabel is the GitHub label that makes an issue a project; empty while projects are off.
+	ProjectsLabel string `json:"projectsLabel,omitempty"`
 }
 
 // Install is GET /v1/install with the caller's own token: the factory's banner codes and bounded

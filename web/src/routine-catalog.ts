@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { readQuery, syncQuery } from "./query";
-import { loadingSkeleton, renderFetchError } from "./states";
+import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
 import {
   el,
   explainRoutineError,
   formatCooldown,
   formatUSD,
+  link,
   refusalCode,
 } from "./routines";
+import { ROUTINE_DEFAULTS } from "./routine-defaults";
+import { modeBadge, statePill } from "./badges";
+import { plural } from "./format";
 import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
 
@@ -81,174 +85,100 @@ function editHrefFor(repo: string, routine: string): string {
 }
 
 const PARAM_LABELS: Record<string, string> = {
-  oracleClass: "Merge policy class",
+  oracleClass: "Merge policy",
   probeWorkflow: "CI workflow",
   probeArtifact: "CI artifact",
   probeFile: "Findings file",
-  probeAuthor: "PR author",
+  probeAuthor: "Pull request author",
 };
 
 export function humanizeRoutineParam(key: string): string {
   return PARAM_LABELS[key] ?? key;
 }
 
-function setArrowLabel(anchor: HTMLAnchorElement, label: string): void {
-  anchor.replaceChildren(label, " ", el("span", "→", "routine-arrow"));
-  anchor.lastElementChild!.setAttribute("aria-hidden", "true");
+const LOOKS_AT: Record<string, string> = {
+  "actions-findings": "findings a CI workflow uploads",
+  "dead-links": "links that a merge policy's check found broken",
+  "renovate-red": "dependency pull requests whose checks fail",
+  issues: "open issues",
+  none: "nothing first: it starts a task every time",
+};
+
+// probeWords is what a routine looks at before it starts anything.
+export const probeWords = (kind: string): string => LOOKS_AT[kind] ?? kind;
+
+// differences lists what a routine sets otherwise than the factory's defaults, and nothing else.
+export function differences(r: CatalogRoutine): [string, string][] {
+  const d = ROUTINE_DEFAULTS;
+  const b = { ...d.breaker, ...r.breaker };
+  const out: [string, string | false | undefined][] = [
+    ["Workflow", r.workflow],
+    ["Data class", r.dataClass],
+    ["Open pull requests at once", r.maxOpenPRs !== d.maxOpenPRs && String(r.maxOpenPRs)],
+    ["Findings per task", (r.maxFindings ?? d.maxFindings) !== d.maxFindings && String(r.maxFindings)],
+    ["Same finding in a row", (r.requireConsecutive ?? d.requireConsecutive) !== d.requireConsecutive && plural(r.requireConsecutive ?? 1, "CI run")],
+    ["Wait after a closed pull request", formatCooldown(r.cooldown) !== "none" && formatCooldown(r.cooldown)],
+    ["Package registries", r.egress?.join(", ")],
+    ["Never touches", r.protectedPaths?.join(", ")],
+    ["CI workflow", r.probeWorkflow],
+    ["CI artifact", r.probeArtifact !== d.probeArtifact && r.probeArtifact],
+    ["Findings file", r.probeFile !== d.probeFile && r.probeFile],
+    [r.probeKind === "issues" ? "Issue author" : "Pull request author", r.probeAuthor],
+    ["Issue title starts with", r.probeTitlePrefix],
+    ["Merge policy", r.oracleClass],
+    ["Pauses when fewer merge than", b.minMergeRate !== d.breaker.minMergeRate && `${Math.round(b.minMergeRate * 100)}%`],
+    ["Counted over", (b.window !== d.breaker.window || b.minSamples !== d.breaker.minSamples) && `the last ${plural(b.window, "pull request")}, from ${b.minSamples} on`],
+    ["Pauses after closed in a row", b.maxConsecutiveClosed !== d.breaker.maxConsecutiveClosed && String(b.maxConsecutiveClosed)],
+    ["Pauses after failed in a row", b.maxConsecutiveFailures !== d.breaker.maxConsecutiveFailures && String(b.maxConsecutiveFailures)],
+  ];
+  return out.filter((e): e is [string, string] => Boolean(e[1]));
 }
 
-function renderCatalogCard(
-  r: CatalogRoutine,
-  getRepo: () => string,
-  capByRepo: Map<string, CatalogRepoCapability>,
-): { card: HTMLElement; syncRepo: () => void } {
-  const card = el("article", undefined, "routine-card routine-catalog-card");
-  card.dataset.routine = r.name;
-  card.dataset.catalog = String(r.catalog);
-  card.dataset.search = `${r.name} ${r.description ?? ""} ${r.probeKind ?? ""} ${r.workflow ?? ""}`.toLowerCase();
+function catalogRow(r: CatalogRoutine): { row: HTMLElement; syncRepo: (repo: string, cap?: CatalogRepoCapability) => void } {
+  const row = el("li", undefined, "routine-catalog-row");
+  row.dataset.routine = r.name;
+  row.dataset.search = `${r.name} ${r.description ?? ""} ${r.probeKind ?? ""} ${r.workflow ?? ""}`.toLowerCase();
 
-  const head = el("div", undefined, "routine-card-head");
-  const titleWrap = el("div", undefined, "routine-title-wrap");
-  titleWrap.append(el("h2", r.name, "routine-catalog-title"));
+  const what = el("div", undefined, "routine-catalog-what");
+  what.append(el("h2", r.name, "routine-catalog-title"));
+  if (!r.catalog) what.append(el("span", "Written for this install", "routine-repo"));
+  if (r.description) what.append(el("p", r.description, "routine-desc"));
 
-  const badges = el("div", undefined, "routine-badges");
-  const catBadge = el("span", r.catalog ? "catalog" : "custom", "routine-catalog-badge");
-  catBadge.dataset.catalog = String(r.catalog);
-  badges.append(catBadge);
-
-  const boundBadge = el("span", "bound on repository", "routine-bound-badge");
-  boundBadge.hidden = true;
-  badges.append(boundBadge);
-
-  head.append(titleWrap, badges);
-  card.append(head);
-
-  if (r.description) {
-    card.append(el("p", r.description, "routine-desc"));
-  }
-
-  const dl = el("dl", undefined, "routine-metrics");
-  const addMetric = (label: string, value: string) => {
-    const row = el("div", undefined, "routine-metric");
-    row.append(el("dt", label), el("dd", value));
-    dl.append(row);
+  const facts = el("dl", undefined, "routine-catalog-facts");
+  const fact = (dl: HTMLElement, label: string, value: string) => {
+    const pair = el("div");
+    pair.append(el("dt", label), el("dd", value));
+    dl.append(pair);
   };
-  addMetric("Max open PRs", String(r.maxOpenPRs));
-  addMetric("Max cost / run", formatUSD(r.maxCostUSD));
-  addMetric("Cooldown", formatCooldown(r.cooldown));
-  addMetric("Consumers", String(r.consumerCount));
-  card.append(dl);
+  fact(facts, "Needs", r.requires?.length ? r.requires.map(humanizeRoutineParam).join(", ") : "Nothing");
+  fact(facts, "Cost limit per run", formatUSD(r.maxCostUSD));
 
-  const specs = el("div", undefined, "routine-catalog-specs");
-  const factsRow = el("div", undefined, "routine-catalog-spec-row routine-catalog-facts");
-  const factEntries: [string, string][] = [["Probe", r.probeKind || "none"]];
-  if (r.workflow) factEntries.push(["Workflow", r.workflow]);
-  if (r.dataClass) factEntries.push(["Data class", r.dataClass]);
-  factEntries.forEach(([label, val], idx) => {
-    if (idx > 0) factsRow.append(el("span", "·", "routine-fact-sep"));
-    const item = el("span", undefined, "routine-catalog-fact");
-    item.append(el("span", `${label}: `, "routine-spec-label"), val);
-    factsRow.append(item);
-  });
-  specs.append(factsRow);
+  const act = el("div", undefined, "routine-catalog-act");
+  const more = el("details", undefined, "routine-catalog-details");
+  const summary = el("summary", "Details");
+  summary.setAttribute("aria-label", `Details of ${r.name}`);
+  const dl = el("dl", undefined, "routine-catalog-facts");
+  fact(dl, "Looks at", probeWords(r.probeKind || "none"));
+  for (const [label, value] of differences(r)) fact(dl, label, value);
+  if (r.consumers?.length) {
+    fact(dl, "Already on", r.consumers.map((c) => `${c.repository} (${modeBadge(c.mode).textContent}${c.paused ? ", paused" : ""})`).join(", "));
+  }
+  more.append(summary, dl, el("p", "What is not listed here is at the factory's default.", "routine-editor-hint"));
+  if (r.defaultPrompt) more.append(el("h3", "Instructions"), el("pre", r.defaultPrompt, "routine-prompt-text"));
+  row.append(what, facts, act, more);
 
-  if (r.requires && r.requires.length > 0) {
-    const reqLine = el("div", undefined, "routine-catalog-spec-row");
-    reqLine.append(el("span", "Requires: ", "routine-spec-label"));
-    const chips = el("span", undefined, "routine-requires-list");
-    for (const req of r.requires) {
-      const label = humanizeRoutineParam(req);
-      const chip = el("span", label, "routine-req-chip");
-      if (label !== req) chip.title = req;
-      chips.append(chip);
-    }
-    reqLine.append(chips);
-    specs.append(reqLine);
-  }
-  if (r.egress && r.egress.length > 0) {
-    const egLine = el("div", undefined, "routine-catalog-spec-row");
-    egLine.append(el("span", "Egress: ", "routine-spec-label"), el("span", r.egress.join(", ")));
-    specs.append(egLine);
-  }
-  const fixedParams: string[] = [];
-  if (r.probeWorkflow) fixedParams.push(`${humanizeRoutineParam("probeWorkflow")}: ${r.probeWorkflow}`);
-  if (r.probeArtifact) fixedParams.push(`${humanizeRoutineParam("probeArtifact")}: ${r.probeArtifact}`);
-  if (r.probeFile) fixedParams.push(`${humanizeRoutineParam("probeFile")}: ${r.probeFile}`);
-  if (r.probeAuthor) {
-    fixedParams.push(`${r.probeKind === "issues" ? "Issue author" : humanizeRoutineParam("probeAuthor")}: ${r.probeAuthor}`);
-  }
-  if (r.probeTitlePrefix) fixedParams.push(`Issue title prefix: ${r.probeTitlePrefix}`);
-  if (r.oracleClass) fixedParams.push(`${humanizeRoutineParam("oracleClass")}: ${r.oracleClass}`);
-  if (fixedParams.length > 0) {
-    const pLine = el("div", undefined, "routine-catalog-spec-row");
-    pLine.append(el("span", "Parameters: ", "routine-spec-label"), el("span", fixedParams.join(" · ")));
-    specs.append(pLine);
-  }
-  const minPct = Math.round(r.breaker.minMergeRate * 100);
-  const brLine = el("div", undefined, "routine-catalog-spec-row");
-  brLine.append(
-    el("span", "Breaker: ", "routine-spec-label"),
-    el(
-      "span",
-      `window ${r.breaker.window} · min ${minPct}% merge (${r.breaker.minSamples} samples) · ${r.breaker.maxConsecutiveClosed} closed / ${r.breaker.maxConsecutiveFailures} failed`,
-    ),
-  );
-  specs.append(brLine);
-  card.append(specs);
-
-  if (r.consumers.length > 0) {
-    const consumersDet = el("details", undefined, "routine-consumers");
-    consumersDet.append(el("summary", `Active consumers (${r.consumers.length})`));
-    const ul = el("ul", undefined, "routine-consumers-list");
-    for (const c of r.consumers) {
-      ul.append(el("li", `${c.repository} · ${c.mode}${c.paused ? " · paused" : ""}`));
-    }
-    consumersDet.append(ul);
-    card.append(consumersDet);
-  }
-
-  if (r.defaultPrompt) {
-    const det = el("details", undefined, "routine-prompt");
-    det.append(el("summary", "Default prompt"), el("pre", r.defaultPrompt, "routine-prompt-text"));
-    card.append(det);
-  }
-
-  const actions = el("div", undefined, "routine-actions");
-  let ctaLink: HTMLAnchorElement | undefined;
-  const syncRepo = () => {
-    const repo = getRepo();
-    const cap = capByRepo.get(repo);
-    const isBound = Boolean(cap?.boundRoutines?.includes(r.name));
-    const canWrite = cap?.canWrite ?? false;
-    boundBadge.hidden = !isBound;
-    if (!repo) {
-      if (ctaLink) {
-        ctaLink.remove();
-        ctaLink = undefined;
-      }
-      return;
-    }
-    if (!ctaLink) {
-      ctaLink = el("a", undefined, "routine-catalog-enable");
-      actions.append(ctaLink);
-    }
-    ctaLink.href = editHrefFor(repo, r.name);
-    ctaLink.dataset.readonly = String(!canWrite);
-    ctaLink.dataset.bound = String(isBound);
-    ctaLink.classList.toggle("primary", canWrite && !isBound);
-    ctaLink.classList.toggle("routine-configure-link", canWrite && isBound);
-    const baseLabel = !canWrite
-      ? "View configuration"
-      : isBound
-        ? "Configure on repository"
-        : "Enable on repository";
-    setArrowLabel(ctaLink, baseLabel);
-    ctaLink.setAttribute("aria-label", `${baseLabel}: ${r.name} on ${repo}`);
+  const syncRepo = (repo: string, cap?: CatalogRepoCapability) => {
+    act.replaceChildren();
+    if (!repo) return;
+    const on = Boolean(cap?.boundRoutines?.includes(r.name));
+    const label = !cap?.canWrite ? "View" : on ? "Configure" : "Enable";
+    const a = link(editHrefFor(repo, r.name), label, label === "Enable" ? "routine-catalog-enable" : "routine-configure-link");
+    a.dataset.act = "enable";
+    a.setAttribute("aria-label", `${label} ${r.name} on ${repo}`);
+    act.append(a);
+    if (on) act.append(statePill("on", "ok", `Already on in ${repo}`));
   };
-
-  syncRepo();
-  card.append(actions);
-  return { card, syncRepo };
+  return { row, syncRepo };
 }
 
 export async function mountRoutineCatalog(
@@ -285,10 +215,9 @@ export async function mountRoutineCatalog(
     const controls = el("section", undefined, "routine-catalog-controls");
     const pickerRow = el("div", undefined, "routine-catalog-picker");
     const pickerLabel = el("label", undefined, "routine-catalog-picker");
-    pickerLabel.append(el("span", "Target repository", "routine-spec-label"));
+    pickerLabel.append(el("span", "Repository", "routine-spec-label"));
     const repoSelect = el("select");
     repoSelect.name = "targetRepository";
-    repoSelect.setAttribute("aria-label", "Target repository");
 
     if (resp.repositories.length === 0) {
       const opt = el("option", "No readable repositories");
@@ -315,15 +244,9 @@ export async function mountRoutineCatalog(
     searchInput.value = readQuery("q");
     pickerRow.append(pickerLabel, searchInput);
 
-    const metaBar = el("div", undefined, "routine-catalog-meta");
-    metaBar.append(
-      el("span", `Upkeep daily budget: ${formatUSD(resp.upkeepDailyUSD)}`, "routine-fact-badge"),
-      el("span", resp.uiWrite ? "Cluster-managed saves enabled" : "GitOps YAML export", "routine-fact-badge"),
-    );
-
     const repoStatus = el("p", "", "routine-catalog-repo-status");
     repoStatus.setAttribute("aria-live", "polite");
-    controls.append(pickerRow, metaBar, repoStatus);
+    controls.append(pickerRow, repoStatus);
 
     const updateRepoStatus = () => {
       const repo = repoSelect.value;
@@ -331,33 +254,23 @@ export async function mountRoutineCatalog(
         repoStatus.textContent = "No readable repositories are configured.";
         return;
       }
-      const cap = capByRepo.get(repo);
-      const parts: string[] = [];
-      if (cap) {
-        parts.push(
-          cap.canWrite
-            ? "Maintainer write access verified."
-            : "Read-only on this repository (maintainer write access required to preview or save).",
-        );
-        if (cap.egress && cap.egress.length > 0) {
-          parts.push(`Repository egress: ${cap.egress.join(", ")}.`);
-        }
-        parts.push(`Bound routines: ${cap.boundRoutines.length}.`);
-      }
-      repoStatus.textContent = parts.join(" ");
+      const say = capByRepo.get(repo)?.canWrite
+        ? resp.uiWrite ? "You can enable a routine here." : "You get a YAML change to commit when you enable a routine here."
+        : "You can look, not enable, here: that takes a maintainer with write access.";
+      repoStatus.textContent = `${say} All routines together may spend ${formatUSD(resp.upkeepDailyUSD)} a day.`;
     };
 
     if (resp.routines.length === 0) {
       updateRepoStatus();
-      body.replaceChildren(controls, el("p", "No routines are served by this factory."));
+      body.replaceChildren(controls, emptyState({ title: "No routine in the catalog", body: "This factory has no routine to enable. A routine is a Routine object in the install's configuration." }));
       return;
     }
 
-    const grid = el("section", undefined, "routine-catalog-grid");
-    const cards = resp.routines.map((rt) => renderCatalogCard(rt, () => repoSelect.value, capByRepo));
-    for (const c of cards) {
-      grid.append(c.card);
-    }
+    const list = el("ul", undefined, "routine-catalog-list");
+    const rows = resp.routines.map(catalogRow);
+    const syncRepo = () => rows.forEach((c) => c.syncRepo(repoSelect.value, capByRepo.get(repoSelect.value)));
+    syncRepo();
+    list.append(...rows.map((c) => c.row));
 
     const emptyMsg = el("div", undefined, "routines-empty");
     const clearBtn = el("button", "Clear filter");
@@ -369,12 +282,13 @@ export async function mountRoutineCatalog(
       syncQuery({ q: searchInput.value.trim() });
       const words = searchInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       let visible = 0;
-      for (const c of cards) {
-        const show = words.length === 0 || words.every((w) => (c.card.dataset.search ?? "").includes(w));
-        c.card.hidden = !show;
+      for (const c of rows) {
+        const show = words.length === 0 || words.every((w) => (c.row.dataset.search ?? "").includes(w));
+        c.row.hidden = !show;
         if (show) visible++;
       }
       emptyMsg.hidden = visible > 0;
+      list.hidden = visible === 0;
     };
 
     clearBtn.onclick = () => {
@@ -406,12 +320,12 @@ export async function mountRoutineCatalog(
     repoSelect.onchange = () => {
       syncQuery({ repo: repoSelect.value });
       updateRepoStatus();
-      for (const c of cards) c.syncRepo();
+      syncRepo();
     };
     updateRepoStatus();
     applySearch();
 
-    body.replaceChildren(controls, grid, emptyMsg);
+    body.replaceChildren(controls, list, emptyMsg);
   };
 
   await load();

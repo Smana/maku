@@ -30,6 +30,7 @@ func TestInstallRoute(t *testing.T) {
 	cfg.PolicyManagement.Stage = config.StageSimulate
 	cfg.Hardening.Mode = hardening.ModeEnforce
 	cfg.Routines.UIWrite = true
+	cfg.Projects.Label = "maku:project"
 	s := &Server{Cfg: cfg, Namespace: "agent-system", InstallUnsafe: func() []string {
 		if unack {
 			return []string{InstallPrivateCodeUnacknowledged}
@@ -68,7 +69,7 @@ func TestInstallRoute(t *testing.T) {
 	if len(got.Unsafe) != 0 || got.Version != version.Version || got.Factory != "gcp-0" ||
 		got.Namespace != "agent-system" || got.DefaultHarness != "opencode" ||
 		got.PolicyStage != "simulate" || got.Hardening != "enforce" ||
-		got.RoutinesUIWrite == nil || !*got.RoutinesUIWrite || got.Demo {
+		got.RoutinesUIWrite == nil || !*got.RoutinesUIWrite || got.Demo || got.ProjectsLabel != "maku:project" {
 		t.Fatalf("unexpected install payload: %+v (%s)", got, w.Body)
 	}
 

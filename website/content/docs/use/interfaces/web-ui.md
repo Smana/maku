@@ -95,9 +95,10 @@ Its **New task** files straight into the project. How to make and use one:
 
 ## Routines {#routines}
 
-`/routines` shows every routine bound to a repository you can read: its 14-day outcomes, merge
-rate, cost per merged pull request, next run and breaker. **Catalog** lists the routines you can
-bind, and each routine has a detail page with its run history and skip diagnostics. Maintainers
+`/routines` shows every routine bound to a repository you can read: its mode, what its
+last check came to, its next check and its 14-day outcomes. **Catalog** lists the routines you can
+bind, and each routine has a detail page with its run history, its cost and the checks that
+started nothing. Maintainers
 press **Run now**, **Pause**, **Resume** or **Configure**:
 [Manage routines in the web UI]({{< relref "/docs/use/automation/routines-web-ui.md" >}}).
 

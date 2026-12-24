@@ -80,12 +80,12 @@ func TestInstallReadsTheFactorysCodes(t *testing.T) {
 	if _, err := f.Install(t.Context(), ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("no token: %v", err)
 	}
-	body = `{"unsafe":["private_code_unacknowledged"],"version":"v0.58.0","factory":"gcp-0","namespace":"agent-system","defaultHarness":"opencode","policyStage":"manage","hardening":"enforce","routinesUIWrite":true,"demo":false}`
+	body = `{"unsafe":["private_code_unacknowledged"],"version":"v0.58.0","factory":"gcp-0","namespace":"agent-system","defaultHarness":"opencode","policyStage":"manage","hardening":"enforce","routinesUIWrite":true,"projectsLabel":"maku:project","demo":false}`
 	got, err := f.Install(t.Context(), "tok")
 	if err != nil || len(got.Unsafe) != 1 || got.Unsafe[0] != "private_code_unacknowledged" ||
 		got.Version != "v0.58.0" || got.Factory != "gcp-0" || got.Namespace != "agent-system" ||
 		got.DefaultHarness != "opencode" || got.PolicyStage != "manage" || got.Hardening != "enforce" ||
-		got.RoutinesUIWrite == nil || !*got.RoutinesUIWrite || got.Demo ||
+		got.RoutinesUIWrite == nil || !*got.RoutinesUIWrite || got.Demo || got.ProjectsLabel != "maku:project" ||
 		seen != "GET /v1/install Bearer tok" {
 		t.Fatalf("%+v %v %q", got, err, seen)
 	}

@@ -5,6 +5,7 @@
 //   absoluteTime  "25 Dec, 08:15" in the reader's zone; "25 Dec 2025, 08:15" in another year
 //   timeText      "3 h ago" with the absolute form on hover; a future instant is absolute at once
 // A value that is not a date is shown as it was sent.
+//   dayAgo        "Today", "Yesterday", "3 days ago", then "25 Dec": for a list where the hour is noise
 //   usd           "$1,234.57", "under $0.01" for a smaller amount that is not zero; micro-dollars in
 //   plural        "1 file", "17,976 files"
 
@@ -50,6 +51,14 @@ function timeNode(iso: string, words: string, now: number): HTMLTimeElement {
 export function timeText(iso: string, now: number = Date.now()): HTMLTimeElement {
   const at = Date.parse(iso);
   return timeNode(iso, isNaN(at) || at > now + 60_000 ? absoluteTime(iso, now) : ago(now - at), now);
+}
+
+// dayAgo counts the reader's calendar days, not 24-hour spans: 23:50 yesterday is "Yesterday" at 00:10.
+export function dayAgo(iso: string, now: number = Date.now()): HTMLTimeElement {
+  const midnight = (at: number) => { const d = new Date(at); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  const days = (midnight(now) - midnight(Date.parse(iso))) / 86_400_000;
+  const words = days === 0 ? "Today" : days === 1 ? "Yesterday" : days > 1 && days < 7 ? `${days} days ago` : dayText(iso, now);
+  return timeNode(iso, words, now);
 }
 
 // clockEl is a message's "08:15", the day on hover and for assistive technology: the log's day

@@ -251,8 +251,8 @@ link reaches lands under them. A page that is still
 loading holds the places it knows (the navigation, the repository select, the closed-rooms line, the
 header of a room), and a room appears once, when its first state, summary and needs are in: layout
 shift stays under 0.1. No table column is ever
-unreachable: Rooms stacks each room into a short block under 960 px, Projects under 600 px, and a
-long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
+unreachable: Rooms stacks each room into a short block under 960 px, Routines under 900 px, Projects under
+600 px, and a long repository name wraps. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
 Off, Shadow and Live; Off serializes as `disabled`.
@@ -351,9 +351,20 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   (`.class-card:target`, or `data-linked` once the page drew it) is selectable.
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
 
+### A row with acts
+A Routines row (`routine-table.ts`) keeps its acts in one **Actions** fold, all the same size, and is a
+`<tbody>` of two lines: the facts, then the line where its question (`confirmBox`) and the answer open.
+Acting reads and redraws that row alone, and the keyboard goes back to its **Actions**. A reader who may
+not act gets no button to press: one line above the table says who may.
+
 ### Inputs / Fields
 - **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an
   example, never the label. A group of fields is a hairline box, never the browser's groove.
+- **Width:** a short value gets a short box (a number 7em, a cron its 16 characters); only prose runs
+  the full width. A form shows what most people set, and folds the rest under **Advanced**, open at first
+  only when a value in it differs from what it would inherit. An inherited value stays an empty box whose
+  hint names it.
+- **A length of time** is shown and taken as `1 d 6 h` (`go-duration.ts`), whatever the wire's form.
 - **Buttons and folds** use sentence case: "Close room", "Show all".
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.
@@ -362,6 +373,13 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
   `role="status"` beside that button, never only at the top of the page.
+- **Lessons (`/learning`, `lesson-rows.ts`):** the teach form first; then what is suspended, proposed
+  or active, openly; then one closed fold per other state with its count, `Stopped (9)`. A lesson is
+  its rule, one line of facts and its acts. An act or a Save changes that row alone: another row's
+  open form, and what is typed in it, stays. Only Save and Cancel close a form.
+- **A project's age (`/projects/{id}`):** "Last synced 2 min ago" is a line of its own, outside any
+  live region: a refresh that brings nothing new changes that line alone. Only a project the
+  factory stopped refreshing is news, `role="status"`, in words that hold no age.
 - **The session ended:** one line over the page, "Signed out." beside **Sign in again** (`signIn`,
   `api.ts`). The page never leaves on its own: only that press navigates, and it comes back to the
   same address, hash included.
@@ -635,7 +653,8 @@ a cut one for assistive technology. A login can arrive after the row: `namePeopl
 A date has one absolute form, in the reader's zone: `25 Dec, 08:15`, with the year when it is not this
 one (`absoluteTime`, `web/src/format.ts`). `timeText` is what a page shows: a past instant is relative
 with the absolute form on hover, a future one absolute. A message shows its clock time, and the first
-message of a day names that day above it (`setDay`). A schedule written in UTC also says the reader's
+message of a day names that day above it (`setDay`). Where the hour is noise, a routine's last check, `dayAgo`
+counts calendar days: `Today`, `Yesterday`, `3 days ago`, then the date. A schedule written in UTC also says the reader's
 time. No other file formats a date
 (`web/test/one-form.test.ts`). Money is `usd(microUSD)`: `$1,234.57`, and `under $0.01` for a smaller
 amount that is not zero. A count and its noun go through `plural`: `1 file`, `17,976 files`.

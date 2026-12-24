@@ -430,6 +430,50 @@ func TestRoutinesSparklineMetricsAndDetail(t *testing.T) {
 	}
 }
 
+func TestRoutineLastCheckIsTheNewestTaskOrSkip(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	task := func(hoursAgo int, phase string, pr int) *factoryv1.Task {
+		tk := &factoryv1.Task{
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("t-%d", hoursAgo), CreationTimestamp: metav1.NewTime(now.Add(-time.Duration(hoursAgo) * time.Hour))},
+			Status:     factoryv1.TaskStatus{Phase: phase, RoomRef: "room0001"},
+		}
+		if pr > 0 {
+			tk.Status.PullRequest = &factoryv1.PullRequestRef{Number: pr, URL: fmt.Sprintf("https://github.com/acme/docs/pull/%d", pr)}
+		}
+		return tk
+	}
+	skip := func(hoursAgo int, reason string) upkeep.SkipRecord {
+		return upkeep.SkipRecord{SlotKey: reason, At: now.Add(-time.Duration(hoursAgo) * time.Hour), Reason: reason}
+	}
+	for name, tc := range map[string]struct {
+		tasks []*factoryv1.Task
+		skips []upkeep.SkipRecord
+		want  string
+	}{
+		"nothing yet":                      {want: "null"},
+		"a run that found nothing":         {tasks: []*factoryv1.Task{task(5, factoryv1.PhaseNoOp, 0)}, want: `{"at":"2026-11-26T07:00:00Z","reason":"no_op","roomRef":"room0001"}`},
+		"a run that opened a pull request": {tasks: []*factoryv1.Task{task(50, factoryv1.PhaseNoOp, 0), task(5, factoryv1.PhaseClosed, 41)}, want: `{"at":"2026-11-26T07:00:00Z","reason":"opened","prNumber":41,"prURL":"https://github.com/acme/docs/pull/41","roomRef":"room0001"}`},
+		"a run still at work":              {tasks: []*factoryv1.Task{task(5, factoryv1.PhaseImplementing, 0)}, want: `{"at":"2026-11-26T07:00:00Z","reason":"started","roomRef":"room0001"}`},
+		"a run that escalated":             {tasks: []*factoryv1.Task{task(5, factoryv1.PhaseEscalated, 0)}, want: `{"at":"2026-11-26T07:00:00Z","reason":"escalated","roomRef":"room0001"}`},
+		"a run that was stopped":           {tasks: []*factoryv1.Task{task(5, factoryv1.PhaseStopped, 0)}, want: `{"at":"2026-11-26T07:00:00Z","reason":"stopped","roomRef":"room0001"}`},
+		"a run that was refused":           {tasks: []*factoryv1.Task{task(5, factoryv1.PhaseRejected, 0)}, want: `{"at":"2026-11-26T07:00:00Z","reason":"rejected","roomRef":"room0001"}`},
+		"a skip after the last run":        {tasks: []*factoryv1.Task{task(5, factoryv1.PhaseNoOp, 0)}, skips: []upkeep.SkipRecord{skip(9, "cooldown"), skip(2, "open_cap")}, want: `{"at":"2026-11-26T10:00:00Z","reason":"open_cap"}`},
+		"a run after the last skip":        {tasks: []*factoryv1.Task{task(1, factoryv1.PhaseNoOp, 0)}, skips: []upkeep.SkipRecord{skip(2, "open_cap")}, want: `{"at":"2026-11-26T11:00:00Z","reason":"no_op","roomRef":"room0001"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ov, _ := buildRoutineOverview(&config.Config{}, &config.Repository{Name: "acme/docs"}, config.ResolvedRoutine{Name: "dead-links"},
+				upkeep.RoutineState{Skips: tc.skips}, tc.tasks, true, now)
+			got, err := json.Marshal(ov)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `"lastCheck":` + tc.want; !strings.Contains(string(got), want+",") {
+				t.Fatalf("want %s in %s", want, got)
+			}
+		})
+	}
+}
+
 func TestRoutinesDetailCapsRunsAt50(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	objs := make([]client.Object, 0, 55)

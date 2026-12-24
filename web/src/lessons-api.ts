@@ -120,6 +120,14 @@ async function readLessonError(r: Response): Promise<LessonError> {
   }
 }
 
+// The broker stores a lesson defused, so that an agent's brief never holds live markup: sanitize.go's defuse
+// writes "<" before a tag as "&lt;", "![" as "!\[" and "]:" as "]\:". The page shows a lesson as text, never as
+// markup, so it shows what was typed. An edit saves that, and the broker defuses it again.
+function asTyped<T extends { text?: string }>(l: T): T {
+  if (!l?.text) return l;
+  return { ...l, text: l.text.replace(/&lt;(?=[A-Za-z/!?])/g, "<").replaceAll("!\\[", "![").replaceAll("]\\:", "]:") };
+}
+
 export async function fetchLessons(repo: string, state = "", get: typeof fetch = fetch): Promise<LessonsResponse> {
   const q = new URLSearchParams();
   if (repo) q.set("repo", repo);
@@ -127,7 +135,8 @@ export async function fetchLessons(repo: string, state = "", get: typeof fetch =
   const qs = q.toString();
   const r = await api(`/api/lessons${qs ? `?${qs}` : ""}`, {}, get);
   if (!r.ok) throw await readLessonError(r);
-  return (await r.json()) as LessonsResponse;
+  const body = (await r.json()) as LessonsResponse;
+  return body.lessons ? { ...body, lessons: body.lessons.map(asTyped) } : body;
 }
 
 export async function teachLesson(payload: TeachLessonPayload, get: typeof fetch = fetch): Promise<Lesson> {
@@ -142,7 +151,7 @@ export async function teachLesson(payload: TeachLessonPayload, get: typeof fetch
   );
   if (!r.ok) throw await readLessonError(r);
   const body = (await r.json()) as { lesson: Lesson };
-  return body.lesson;
+  return asTyped(body.lesson);
 }
 
 export async function editLesson(
@@ -164,7 +173,7 @@ export async function editLesson(
   );
   if (!r.ok) throw await readLessonError(r);
   const body = (await r.json()) as { lesson: Lesson };
-  return body.lesson;
+  return asTyped(body.lesson);
 }
 
 export async function actOnLesson(
@@ -186,7 +195,7 @@ export async function actOnLesson(
   );
   if (!r.ok) throw await readLessonError(r);
   const body = (await r.json()) as { lesson: Lesson };
-  return body.lesson;
+  return asTyped(body.lesson);
 }
 
 export async function codifyLesson(
@@ -206,13 +215,15 @@ export async function codifyLesson(
     get,
   );
   if (!r.ok) throw await readLessonError(r);
-  return (await r.json()) as CodifyLessonResult;
+  const body = (await r.json()) as CodifyLessonResult;
+  return { ...body, lesson: asTyped(body.lesson) };
 }
 
 export async function fetchRoomLessons(roomID: string, get: typeof fetch = fetch): Promise<RoomLessonsResponse> {
   const r = await api(`/api/rooms/${encodeURIComponent(roomID)}/lessons`, {}, get);
   if (!r.ok) throw await readLessonError(r);
-  return (await r.json()) as RoomLessonsResponse;
+  const body = (await r.json()) as RoomLessonsResponse;
+  return body.runs ? { ...body, runs: body.runs.map((run) => ({ ...run, lessons: (run.lessons ?? []).map(asTyped) })) } : body;
 }
 
 // fetchLessonRepositories is the Lessons and Skills tabs' repository picker: the repositories the

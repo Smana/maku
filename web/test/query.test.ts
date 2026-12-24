@@ -45,7 +45,7 @@ describe("a page's filters come back with its address", () => {
     await mountRoutineCatalog(app, answers({ "/api/routines/catalog": { repositories: ["acme/api", "acme/web"], capabilities: [],
       routines: [routine("dead-links"), routine("renovate-red")], upkeepDailyUSD: 1, uiWrite: false } }));
     expect(app.querySelector<HTMLSelectElement>('select[name="targetRepository"]')?.value).toBe("acme/web");
-    expect([...app.querySelectorAll<HTMLElement>(".routine-catalog-grid > *")].map((c) => c.hidden)).toEqual([false, true]);
+    expect([...app.querySelectorAll<HTMLElement>(".routine-catalog-list > *")].map((c) => c.hidden)).toEqual([false, true]);
     expect(location.search).toBe("?repo=acme%2Fweb&q=links");
   });
 
