@@ -13,13 +13,13 @@
 import type { Snapshot, Viewer } from "./conn";
 import { el, shortPrincipal } from "./controls";
 import { span } from "./duration";
-import { absoluteTime, timeEl } from "./format";
+import { absoluteTime, timeEl, usd } from "./format";
 import { statusIcon } from "./icons";
 import type { Pulse } from "./liveness";
 import { mergeMode } from "./policy";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
-import { ago, safeLink, spendWords, summaryRepository, type Summary, usd } from "./summary";
+import { ago, safeLink, spendWords, summaryRepository, type Summary } from "./summary";
 
 export { shortPrincipal };
 

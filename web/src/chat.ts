@@ -17,7 +17,7 @@ import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
-import { clockEl, setDay } from "./format";
+import { clockEl, plural, setDay } from "./format";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
@@ -509,7 +509,7 @@ export function textless(ev: RoomEvent): string {
   if (p.kind === "run_timings" && p.timings?.phases && typeof p.timings.phases === "object") {
     const spent = Object.entries(p.timings.phases as Record<string, unknown>)
       .filter((e): e is [string, number] => typeof e[1] === "number" && e[1] > 0).sort((a, b) => b[1] - a[1]);
-    const of = (n: unknown, one: string) => (typeof n === "number" && n > 0 ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+    const of = (n: unknown, one: string) => (typeof n === "number" && n > 0 ? [plural(n, one)] : []);
     return ["Where the run's time went", ...spent.map(([phase, s]) => `${phase} ${span(s * 1000)}`),
       ...of(p.timings.checkRuns, "check run"), ...of(p.timings.steps, "step")].join(" · ");
   }

@@ -3,7 +3,7 @@
 // The rooms table: one row of GET /api/rooms as data, its order and search, and its cells. The
 // Rooms list (view.ts) renders it, and view.ts re-exports the names it exported before the move.
 
-import { timeEl } from "./format";
+import { plural, timeEl } from "./format";
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
 import { ago } from "./summary";
@@ -246,10 +246,10 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
     if (t) {
       pill.dataset.type = t;
       pill.textContent = t;
-      pill.title = `${t} · ${c.needs} need you`;
+      pill.title = `${t} · ${plural(row.needsYou!, "needs you", "need you")}`;
     } else {
       pill.textContent = c.needs;
-      pill.title = `${c.needs} need you`;
+      pill.title = plural(row.needsYou!, "needs you", "need you");
     }
     needs.append(pill);
   }

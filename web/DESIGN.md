@@ -557,7 +557,8 @@ one (`absoluteTime`, `web/src/format.ts`). `timeText` is what a page shows: a pa
 with the absolute form on hover, a future one absolute. A message shows its clock time, and the first
 message of a day names that day above it (`setDay`). A schedule written in UTC also says the reader's
 time. No other file formats a date
-(`web/test/one-form.test.ts`).
+(`web/test/one-form.test.ts`). Money is `usd(microUSD)`: `$1,234.57`, and `under $0.01` for a smaller
+amount that is not zero. A count and its noun go through `plural`: `1 file`, `17,976 files`.
 
 Durations have one helper per language: `web/src/duration.ts` (`span`, `ago`) and
 `internal/summary/duration.go` (`Span`, `Ago`, which `internal/roomview` wraps), both tested

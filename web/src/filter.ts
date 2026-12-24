@@ -3,6 +3,8 @@
 // A filter field over a list the page already drew: a table's rows, a page's class cards. The query
 // lives in `?q=` so a filtered page can be shared and survives a reload.
 
+import { plural } from "./format";
+
 const MIN_ITEMS = 4; // fewer than that is nothing to filter
 
 // filterField wires a search input over items: each item's text (from text(item)) is matched,
@@ -49,7 +51,7 @@ export function filterField<T extends HTMLElement>(opts: {
       it.hidden = !words.every((w) => t.includes(w));
       if (!it.hidden) shown++;
     }
-    count.textContent = `${shown} of ${items.length} ${items.length === 1 ? opts.noun[0] : opts.noun[1]}`;
+    count.textContent = `${shown} of ${plural(items.length, ...opts.noun)}`;
     empty.replaceChildren();
     empty.hidden = shown > 0;
     if (shown === 0) {

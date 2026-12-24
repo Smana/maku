@@ -5,6 +5,7 @@
 // labels and tones but none of the splitter's part vocabulary: a family is not a split. Every
 // string goes in as text; only a C2 room id or a GitHub issue/PR URL becomes a link.
 
+import { plural } from "./format";
 import { el } from "./controls";
 import { personaLabel, tone } from "./flow";
 import { glyph, glyphFor } from "./glyphs";
@@ -130,7 +131,7 @@ export function mountCoordinationPanel(root: HTMLElement, controls?: Coordinatio
       if (f.edges.length) section.append(edges);
       if (f.restrictedChildren > 0) {
         const n = f.restrictedChildren;
-        section.append(el("p", { className: "rail-coordination-restricted", textContent: `${n} ${n === 1 ? "child" : "children"} you cannot read` }));
+        section.append(el("p", { className: "rail-coordination-restricted", textContent: `${plural(n, "child", "children")} you cannot read` }));
       }
       return section;
     },

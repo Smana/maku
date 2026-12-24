@@ -4,6 +4,7 @@
 // pull request's head, rendered from summary/v1's status.evidence above Merge policy. Every string
 // goes in as text; external links use safeLink (https only).
 
+import { plural } from "./format";
 import { el } from "./controls";
 import { span } from "./duration";
 import { safeLink, type Evidence, type Summary } from "./summary";
@@ -47,7 +48,7 @@ function headline(ev: Evidence): string {
   const checks = checksSummaryLine(ev);
   if (checks) parts.push(checks);
   const totalShots = (ev.shots ?? []).reduce((acc, s) => acc + s.count, 0);
-  if (totalShots > 0) parts.push(`${totalShots} ${totalShots === 1 ? "screenshot" : "screenshots"}`);
+  if (totalShots > 0) parts.push(plural(totalShots, "screenshot"));
   return parts.join(" · ");
 }
 

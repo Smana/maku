@@ -3,6 +3,7 @@
 // One run's events in a view of their own, and the scroll index that marks the rail for the rows
 // on screen. A separate mountViews leaves the room's conversation and its trim untouched.
 
+import { grouped } from "./format";
 import type { RoomEvent } from "./conn";
 import type { Views } from "./roomview";
 import { mountGallery, shotFromPayload, type Shot } from "./shots";
@@ -99,7 +100,7 @@ export function mountRunView(roomMain: HTMLElement, o: {
     }
     count++;
     through = Math.max(through, e.seq);
-    if (capped()) say(`Showing the first ${max.toLocaleString("en-US")} events of this run`);
+    if (capped()) say(`Showing the first ${grouped(max)} events of this run`);
   };
   // The live feed follows the run's seq range, whoever wrote the event, and ends at its toSeq.
   const feed = (n: FlowNode, e: RoomEvent) => {

@@ -10,6 +10,7 @@ import { api, type NeedItem } from "./api";
 import type { RoomEvent } from "./conn";
 import { approvalAnchor, el } from "./controls";
 import { ago as durationAgo } from "./duration";
+import { usd } from "./format";
 
 export interface RunModel { run: string; model?: string; effort?: string }
 export interface RunSkills { run: string; role?: string; commit?: string; loaded: string[]; offered: number; stoppedAfterLoad?: string[] }
@@ -278,11 +279,6 @@ export function focusApproval(id: string): boolean {
   card.scrollIntoView?.({ block: "center" });
   (card.querySelector<HTMLElement>('button[data-act="approve"]') ?? card.querySelector<HTMLElement>("button, input"))?.focus();
   return true;
-}
-
-// usd is micro-dollars as dollars and cents: "$8.42".
-export function usd(micro: number): string {
-  return `$${(micro / 1e6).toFixed(2)}`;
 }
 
 // spendWords is what the room says about its dollars (CD23): the figure while the task runs and once

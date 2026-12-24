@@ -6,7 +6,7 @@
 
 import { SignInRequired } from "./api";
 import { button, el } from "./controls";
-import { timeText } from "./format";
+import { plural, timeText } from "./format";
 import { actOnLesson, fetchRoomLessons, type Lesson, type RoomLessonRun, type RoomLessonsResponse } from "./lessons-api";
 
 function safeSourceLink(source: string): Node | null {
@@ -155,7 +155,7 @@ export function mountRoomLessons(
       } else if (run.outcome === "unavailable") {
         runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}Lessons unavailable when this run started` }));
       } else {
-        const countWord = `${run.lessons.length} ${run.lessons.length === 1 ? "lesson" : "lessons"}`;
+        const countWord = plural(run.lessons.length, "lesson");
         const details = el("details", { className: "room-lessons-details", open: true });
         const sum = el("summary", { textContent: `${rolePrefix}${countWord}` });
         if (run.omitted && run.omitted > 0) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { absoluteTime, clockEl, clockTime, dayText, setDay, timeText, utcTime } from "../src/format";
+import { absoluteTime, clockEl, clockTime, dayText, plural, setDay, timeText, usd, utcTime } from "../src/format";
 
 const now = Date.parse("2026-12-24T12:00:00Z");
 
@@ -59,4 +59,12 @@ describe("setDay", () => {
     setDay(m, "2026-12-24T09:00:00Z", "2026-12-24T08:00:00Z", now);
     expect(m.querySelector(".day-sep")).toBeNull();
   });
+});
+
+it.each([[8_420_000, "$8.42"], [1_234_567_890, "$1,234.57"], [0, "$0.00"], [4_000, "under $0.01"], [1, "under $0.01"], [9_999, "under $0.01"], [10_000, "$0.01"], [5_000_000, "$5.00"]])(
+  "%d micro-dollars reads %s", (n, want) => expect(usd(n)).toBe(want));
+
+it("a count agrees with its noun, and groups its thousands", () => {
+  expect([plural(1, "file"), plural(0, "file"), plural(17976, "file"), plural(1, "needs you", "need you"), plural(2, "needs you", "need you")])
+    .toEqual(["1 file", "0 files", "17,976 files", "1 needs you", "2 need you"]);
 });

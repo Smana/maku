@@ -6,6 +6,7 @@
 // viewer through their GitHub link; an unlinked viewer sees "Link your GitHub account" and no
 // Start button. Every string from the broker enters the DOM as text (T10).
 
+import { usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { busy as waiting } from "./busy";
 import { button, el, labelled, named } from "./controls";
@@ -113,17 +114,6 @@ interface RefusalBody {
   message?: string;
 }
 
-const usdFmt = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-function fmtUSD(usd: number): string {
-  return usdFmt.format(usd);
-}
-
 function outcomeWords(outcome?: string): string {
   switch (outcome) {
     case "plan-first":
@@ -150,7 +140,7 @@ function choiceLabel(c: WorkflowChoice, isDefault: boolean): string {
   const parts: string[] = [];
   if (isDefault) parts.push("default");
   if (c.description) parts.push(c.description);
-  if (c.ceilingUSD && c.ceilingUSD > 0) parts.push(`up to ${fmtUSD(c.ceilingUSD)}`);
+  if (c.ceilingUSD && c.ceilingUSD > 0) parts.push(`up to ${usd(c.ceilingUSD * 1e6)}`);
   return parts.length > 0 ? `${c.name} (${parts.join(", ")})` : c.name;
 }
 
@@ -190,8 +180,8 @@ function renderPlanCard(checked: HandoffCheckResponse): HTMLElement {
   const ceiling = checked.plan?.budget?.ceilingUSD || choice?.ceilingUSD || 0;
   const stepUp = checked.plan?.budget?.stepUpCeilingUSD || choice?.stepUpCeilingUSD || 0;
   if (ceiling > 0) {
-    let cost = `up to ${fmtUSD(ceiling)}`;
-    if (stepUp > ceiling) cost += ` \u00b7 up to ${fmtUSD(stepUp)} if it steps up`;
+    let cost = `up to ${usd(ceiling * 1e6)}`;
+    if (stepUp > ceiling) cost += ` \u00b7 up to ${usd(stepUp * 1e6)} if it steps up`;
     head.append(cardRow("Cost", cost));
   }
   if (issue?.outcomeNote) {

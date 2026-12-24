@@ -7,7 +7,9 @@ const files = readdirSync(src).filter((f) => f.endsWith(".ts"));
 
 // Each shared part has one file. A second copy is how one date came to read five ways.
 const rules: [what: string, pattern: RegExp, home: string[]][] = [
-  ["a date formatted by hand", /toLocale(Date|Time)String\(|toLocaleString\(\)|Intl\.DateTimeFormat/, ["format.ts"]],
+  ["a date formatted by hand", /toLocale(Date|Time)?String\(|Intl\.DateTimeFormat/, ["format.ts"]],
+  ["an amount formatted by hand", /Intl\.NumberFormat|1e6\)\.toFixed/, ["format.ts"]],
+  ["a count that agrees by hand", /=== 1 \? ""|(const|function) plural\b/, ["format.ts"]],
 ];
 
 describe("one form for one thing", () => {

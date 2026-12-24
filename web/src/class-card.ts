@@ -8,6 +8,7 @@
 
 import { busy } from "./busy";
 import { bindingAnchor } from "./binding-editor";
+import { plural, usd } from "./format";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { meaningNode } from "./sentence";
@@ -124,13 +125,6 @@ function rolesOf(p: CatalogueProfile): string[] {
   return p.roles ?? [];
 }
 
-const usdFmt = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 // profileLine is one workflow in words: its roles, description, ceiling and tests-first flag (no tier).
 // The text is set as text, never as markup: a description is a maintainer's.
 function profileLine(cat: Catalogue, name: string): string {
@@ -139,7 +133,7 @@ function profileLine(cat: Catalogue, name: string): string {
   const roles = rolesOf(p);
   const parts = [p.offered && roles.length ? `roles ${roles.join(" \u2192 ")}` : "roles chosen at triage"];
   if (p.description) parts.push(p.description);
-  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to ${usdFmt.format(p.ceilingUSD)}`);
+  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to ${usd(p.ceilingUSD * 1e6)}`);
   if (p.testFirst) parts.push("tests first");
   return `${name}: ${parts.join(" \u00b7 ")}`;
 }
@@ -171,7 +165,6 @@ export function profilesRow(cat: Catalogue | null | undefined, cls: string): HTM
   return row;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const drillWords = (d: string) => d === "passed" ? "done" : !d || d === "none" ? "not done" : d.replaceAll("_", " ");
 
 // progressWords is a policy's progress, each number with its judge (correctness signals CS7): in

@@ -3,7 +3,7 @@
 import { api, SignInRequired } from "./api";
 import { renderFetchError } from "./controls";
 import { span } from "./duration";
-import { timeText } from "./format";
+import { plural, timeText, usd } from "./format";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
 import { mountRoutineEditor } from "./routine-editor";
@@ -108,15 +108,8 @@ export interface RoutineRunCreated {
 
 export type SparklineOutcome = "escalated" | "closed" | "merged" | "no-op" | "empty";
 
-const usdFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 export function formatUSD(amount: number): string {
-  return usdFormatter.format(amount);
+  return usd(amount * 1e6);
 }
 
 function parseGoDurationMs(raw: string): number | null {
@@ -954,7 +947,7 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
         c.hidden = !show;
         if (show) visible++;
       }
-      countEl.textContent = `${visible} of ${cards.length} ${cards.length === 1 ? "routine" : "routines"}`;
+      countEl.textContent = `${visible} of ${plural(cards.length, "routine")}`;
       emptyMsg.hidden = visible > 0;
       if (pushURL) {
         syncOverviewQuery({ repo: selectedRepo, state: selectedState, mode: selectedMode, q: searchQuery.trim() });

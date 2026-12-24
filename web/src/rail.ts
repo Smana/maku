@@ -9,7 +9,7 @@ import { actorName, idTail } from "./chat";
 import { el } from "./controls";
 import { chip, fillDetail, isLive, modelsOf, partRunChip, parts, personaLabel, railSteps, rows, tone, type Row } from "./flow";
 import { glyph, glyphFor } from "./glyphs";
-import { absoluteTime, timeEl } from "./format";
+import { absoluteTime, plural, timeEl, usd } from "./format";
 import type { Flow, FlowNode } from "./summary";
 
 // The merge step's chip: policy.ts mergeMode's mode (the colour key) and label (the words).
@@ -100,13 +100,6 @@ function edge(from: string, to: string, label: string | undefined, ghost: boolea
   if (label) li.append(el("span", { className: "rail-edge-label", textContent: label }));
   return li;
 }
-
-const usdFmt = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function roundMark(n: FlowNode): string {
   const c = chip(n);
@@ -280,7 +273,7 @@ export function mountRail(h: RailHandlers): Rail {
     const line = el("span", { className: "rail-line" });
     line.append(glyph(glyphFor(n.persona, n.role)), persona, chipEl);
     if (n.judge?.count) {
-      const verdictLabel = `${n.judge.count} judge verdict${n.judge.count === 1 ? "" : "s"}`;
+      const verdictLabel = plural(n.judge.count, "judge verdict");
       const judge = el("span", { className: "rail-judge", title: verdictLabel });
       const sym = el("span", { textContent: `◇×${n.judge.count}` });
       sym.setAttribute("aria-hidden", "true");
@@ -332,12 +325,12 @@ export function mountRail(h: RailHandlers): Rail {
     if (n.chat) {
       const c = el("span", { className: "rail-chat" });
       c.setAttribute("role", "img");
-      c.setAttribute("aria-label", `${n.chat} chat message${n.chat === 1 ? "" : "s"} during this run`);
+      c.setAttribute("aria-label", `${plural(n.chat, "chat message")} during this run`);
       c.append(glyph("chat"), String(n.chat));
       row.append(c);
     }
     if (n.screenshots) {
-      row.append(el("span", { className: "rail-shots", textContent: `${n.screenshots} screenshot${n.screenshots === 1 ? "" : "s"}` }));
+      row.append(el("span", { className: "rail-shots", textContent: plural(n.screenshots, "screenshot") }));
     }
     return row;
   }
@@ -494,7 +487,7 @@ export function mountRail(h: RailHandlers): Rail {
             const chipEl = el("span", { className: "rail-chip", textContent: c.text });
             chipEl.dataset.kind = c.kind;
             rli.append(glyph(glyphFor(r.persona || r.role, r.role)), el("span", { className: "rail-part-persona", textContent: name }), chipEl);
-            if (r.microUSD) rli.append(el("span", { className: "rail-part-run-cost", textContent: usdFmt.format(r.microUSD / 1e6) }));
+            if (r.microUSD) rli.append(el("span", { className: "rail-part-run-cost", textContent: usd(r.microUSD) }));
             runsOl.append(rli);
           }
           li.append(runsOl);

@@ -14,6 +14,7 @@ import { policyPage, policiesTable, type PolicyReport } from "./policy-page";
 import { bindingEditor } from "./binding-editor";
 import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
+import { grouped, plural } from "./format";
 import { filterField } from "./filter";
 import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
@@ -398,8 +399,6 @@ async function eachLimited(n: number, limit: number, fn: (i: number) => Promise<
   await Promise.all(Array.from({ length: Math.min(limit, n) }, worker));
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 function accountCard(href: string, title: string, purpose: string): HTMLAnchorElement {
   const a = link(href, "");
   a.className = "settings-card";
@@ -647,7 +646,7 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       const p: RepositoryPage = { report, promotions: [], exceptions: [], you: { login: "", maintainer: false, operator: false } };
       await readRecent(p, repo, get);
       const counts = p.recent ? decisionCounts(p.recent) : undefined;
-      [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : String(n)); });
+      [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : grouped(n)); });
     };
     await eachLimited(repositories.length, 4, fill);
   } catch (e) { failed(main, e, () => void repositories(app, get, theme)); }

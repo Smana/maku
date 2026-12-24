@@ -5,13 +5,14 @@
 // and its sub-issues as the broker filtered them for this viewer: the pages group and report, and
 // start nothing. Titles come from GitHub and are set as text, never as markup.
 
+import { plural, usd } from "./format";
 import { api, SignInRequired } from "./api";
 import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
 import { el, renderFetchError } from "./controls";
 import { authorChip, cell, statusCell, type RowStatus } from "./rooms-table";
 import { mountShell } from "./shell";
 import { mountFollowButton } from "./subscription";
-import { ago, safeLink, usd } from "./summary";
+import { ago, safeLink } from "./summary";
 import type { ThemeController } from "./theme";
 
 export interface ProjectProgress { done: number; total: number }
@@ -82,7 +83,7 @@ function indexRow(row: ProjectRow): HTMLTableRowElement {
   if (row.state === "closed") name.append(" ", el("span", { className: "chip chip-phase", textContent: "Closed" }));
   name.append(" ", el("span", { className: "project-issue", textContent: `${row.repository}#${row.issue}` }));
   const needs = cell("td");
-  if (row.needsYou > 0) needs.append(el("span", { className: "needs-pill", textContent: String(row.needsYou), title: `${row.needsYou} need you` }));
+  if (row.needsYou > 0) needs.append(el("span", { className: "needs-pill", textContent: String(row.needsYou), title: plural(row.needsYou, "needs you", "need you") }));
   const tr = el("tr", { className: "room-row" });
   tr.append(name, cell("td", String(row.repositories)), cell("td", progressWords(row.progress)), needs, cell("td", String(row.open)));
   return labelCells(tr, INDEX_COLUMNS);
@@ -169,15 +170,13 @@ export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch,
   await refetch();
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 // footerWords is the line below the groups: the members the viewer cannot see, those outside this
 // factory and those beyond the cap. Empty when all three are zero.
 function footerWords(v: ProjectView): string {
   const parts: string[] = [];
-  if (v.restricted > 0) parts.push(`${count(v.restricted, "member", "members")} you cannot see (the cost total is withheld)`);
-  if (v.unserved > 0) parts.push(count(v.unserved, "member in a repository this factory does not serve", "members in repositories this factory does not serve"));
-  if (v.truncated > 0) parts.push(`${count(v.truncated, "member", "members")} beyond the 100 shown`);
+  if (v.restricted > 0) parts.push(`${plural(v.restricted, "member", "members")} you cannot see (the cost total is withheld)`);
+  if (v.unserved > 0) parts.push(plural(v.unserved, "member in a repository this factory does not serve", "members in repositories this factory does not serve"));
+  if (v.truncated > 0) parts.push(`${plural(v.truncated, "member", "members")} beyond the 100 shown`);
   return parts.join(" · ");
 }
 
@@ -233,7 +232,7 @@ function groupSection(g: ProjectGroup): HTMLElement {
 function projectBody(v: ProjectView, nowMs: number): Node[] {
   const summary = el("p", { className: "project-summary" });
   summary.append(el("span", { className: "project-progress", textContent: `${progressWords(v.progress)} done` }));
-  if (v.needsYou > 0) summary.append(el("span", { className: "needs-pill", textContent: count(v.needsYou, "needs you", "need you") }));
+  if (v.needsYou > 0) summary.append(el("span", { className: "needs-pill", textContent: plural(v.needsYou, "needs you", "need you") }));
   if (v.costMicroUSD !== undefined) {
     const cost = el("span", { className: "project-cost" });
     cost.append(el("span", { className: "fact-label", textContent: "Cost" }), ` ${usd(v.costMicroUSD)}`);

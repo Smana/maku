@@ -7,7 +7,7 @@
 
 import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
-import { absoluteTime as fmtTime, timeEl } from "./format";
+import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
 import { markdown } from "./render";
 import { breadcrumb } from "./settings";
@@ -78,7 +78,7 @@ function stateLine(s: SkillView): HTMLElement {
 }
 
 function counts(s: SkillView): HTMLElement {
-  const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${bytes(s.skillMDSize)}, ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}` : "";
+  const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${bytes(s.skillMDSize)}, ${plural(s.fileCount, "file")}` : "";
   return el("p", { className: "skill-counts", textContent:
     `Offered ${s.offered} · Loaded ${s.loaded} · Last load ${s.lastLoad ? fmtTime(s.lastLoad) : "never"}${size}` });
 }
@@ -177,7 +177,7 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   for (const r of s.roles) roles.append(el("span", { className: "chip", textContent: r }));
   const meta: [string, string | Node][] = [["Name", s.name], ["Roles", s.roles.length ? roles : "none"]];
   if (d.commit) meta.push(["Pinned at", d.commit.slice(0, 7)]);
-  if (s.onDefaultBranch && s.skillMDSize > 0) meta.push(["Size", `${bytes(s.skillMDSize)} · ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}`]);
+  if (s.onDefaultBranch && s.skillMDSize > 0) meta.push(["Size", `${bytes(s.skillMDSize)} · ${plural(s.fileCount, "file")}`]);
   doc.append(facts("skill-meta", meta));
   if (d.text) doc.append(skillBody(splitFrontMatter(d.text).body));
   else if (!s.onDefaultBranch) doc.append(el("p", { className: "skill-state", textContent: "SKILL.md is not on the default branch any more." }));

@@ -5,6 +5,7 @@
 // importing the page that draws it.
 
 import { api } from "./api";
+import { plural } from "./format";
 import { blockerLine } from "./promote-blockers";
 import type { Condition, Evidence, Rate, Report } from "./settings";
 
@@ -83,8 +84,6 @@ export async function read<T>(path: string, get: typeof fetch): Promise<T> {
 // LADDER_LEGEND is the one line that says what the 29 / 46 / 61 ladder is; it is the same for every
 // class, so a page says it once rather than on every row.
 export const LADDER_LEGEND = "29 / 46 / 61 quiet merges in a row prove a wrong-call rate under ~10 % / 6.5 % / 5 % at 95 % confidence; shown, never acted on.";
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // cleanCount is the agreed decisions (the wire's clean: shadow decisions merged unchanged, by a
 // maintainer or after one approved that exact commit) against the minimum: "3 of 5" below it, and
@@ -189,7 +188,7 @@ export function conditionWords(st?: { status: { conditions?: Condition[] } }): {
         if (c.status === "False") {
           if (c.reason === "FileInvalid") return { word: "Not in sync: file invalid", tone: "bad" as Tone, message };
           const n = differences(c.message);
-          return { word: n ? `Not in sync: ${n} difference${n > 1 ? "s" : ""}` : "Not in sync", tone: "warn" as Tone, message };
+          return { word: n ? `Not in sync: ${plural(n, "difference")}` : "Not in sync", tone: "warn" as Tone, message };
         }
         if (c.status === "Unknown" && c.reason === "PolicyReadOff") return { word: "File not read", tone: "unknown" as Tone, message };
         if (c.status === "Unknown" && c.reason && Object.hasOwn(unknownWhy, c.reason)) return { word: "Not compared yet", tone: "unknown" as Tone, message };
@@ -242,7 +241,7 @@ export function fileLine(r: Report): { text: string; prominent: boolean } {
   if (sync?.status === "True") return { text: `${F} matches ${who}.`, prominent: false };
   if (sync?.status === "False") {
     const n = differences(sync.message);
-    return { text: `${F} differs from ${who}${n ? ` in ${n} place${n > 1 ? "s" : ""}` : ""}; ${who} wins.`, prominent: false };
+    return { text: `${F} differs from ${who}${n ? ` in ${plural(n, "place")}` : ""}; ${who} wins.`, prominent: false };
   }
   const why = sync?.reason && Object.hasOwn(unknownWhy, sync.reason) ? unknownWhy[sync.reason] : `${who} has no status yet`;
   return { text: `${F} has not been compared with ${who} yet (${why}).`, prominent: false };

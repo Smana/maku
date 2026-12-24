@@ -3,6 +3,7 @@
 // A reusable policy, the repositories that bind it, and an editor built from presets and valid fields.
 // The factory validates every preview; committing the resulting manifest remains a maintainer's job.
 import { renderFetchError } from "./controls";
+import { plural } from "./format";
 import { explain, post, read } from "./settings-api";
 import { fileActions, toYAML } from "./policy-editor";
 import { backtestView, type Backtest } from "./backtest";
@@ -65,7 +66,6 @@ function table(head: string[], rows: (string | Node)[][], cls: string): HTMLTabl
   return t;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const countsWords = (p: PolicyReport) => plural(p.status.consumerCount, "repository", "repositories");
 
 export function policiesTable(ps: PolicyReport[]): HTMLTableElement {

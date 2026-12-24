@@ -2,7 +2,6 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountProject, mountProjects, progressWords, projectRoute, staleWords, type ProjectRow, type ProjectView } from "../src/projects";
-import { usd } from "../src/summary";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -63,9 +62,8 @@ afterEach(() => {
   document.querySelector(".skip-link")?.remove();
 });
 
-describe("usd and progressWords", () => {
-  it("say dollars and cents, and done of total", () => {
-    expect([usd(8420000), usd(0), usd(5000)]).toEqual(["$8.42", "$0.00", "$0.01"]);
+describe("progressWords", () => {
+  it("says done of total", () => {
     expect(progressWords({ done: 4, total: 6 })).toBe("4 of 6");
   });
 });

@@ -10,14 +10,13 @@
 import { api, SignInRequired } from "./api";
 import { busy } from "./busy";
 import { el, renderFetchError } from "./controls";
-import { clockTime, dayText } from "./format";
+import { clockTime, dayText, plural, usd } from "./format";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
 
 type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const triggerLabel = "factory/ready";
 const maxIssueURL = 7500;
 // The hand-off's refusals that mean "this sign-in cannot start a task here": local sign-in, or a
@@ -110,7 +109,7 @@ export async function checkDraft(repo: string, draft: { title: string; body: str
 // What the confirm says a start does: the cost only as the plan gave it, never a guess.
 function startNote(repo: string, removal: boolean, ceilingUSD: number): string {
   if (removal) return `Files an issue on ${repo}. The factory opens the pull request that removes the skill.`;
-  const cost = ceilingUSD ? `It costs up to ${usd.format(ceilingUSD)}.` : "The plan gives no cost ceiling.";
+  const cost = ceilingUSD ? `It costs up to ${usd(ceilingUSD * 1e6)}.` : "The plan gives no cost ceiling.";
   return `Files an issue on ${repo} and starts a task that writes the skill and opens a pull request. ${cost}`;
 }
 
@@ -166,7 +165,7 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
     try {
       const out = await findMore(repo, get);
       if (!isCurrent()) return;
-      setNotice(out.cards.length ? `Find more added ${out.cards.length} ${out.cards.length === 1 ? "suggestion" : "suggestions"}.`
+      setNotice(out.cards.length ? `Find more added ${plural(out.cards.length, "suggestion")}.`
         : FIND_MORE_OUTCOMES[out.outcome] ?? FIND_MORE_OUTCOMES.empty, "ok");
       reload();
     } catch (err) {

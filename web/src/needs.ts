@@ -9,6 +9,7 @@
 // lost the race (already_decided) leaves no dead button. Every string here may be agent-written: all
 // of it enters the DOM as text.
 
+import { usd } from "./format";
 import { nav, startGitHubApprove, type NeedItem, type NeedsPage } from "./api";
 import { decideStatus, deadlineText, expiredAt, expiredText, ruleFor } from "./approval-help";
 import { focusRow } from "./chat";
@@ -152,7 +153,6 @@ const isHttps = (url?: string) => { try { return !!url && new URL(url).protocol 
 const isGitHubUrl = (url?: string) => { try { const u = url ? new URL(url) : null; return !!u && u.protocol === "https:" && u.hostname === "github.com"; } catch { return false; } };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const primary = (b: HTMLButtonElement) => { b.classList.add("primary"); return b; };
-const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // outLink is the action done elsewhere (GitHub): a button-shaped link, marked as opening a new tab.
 // Not https: the label and the URL as text, as every link on this page.
@@ -303,7 +303,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false), undefined, { tone: "primary" }));
       if (n.deeper?.workflow) {
         const ceil = n.deeper.ceilingMicroUSD && n.deeper.ceilingMicroUSD > 0
-          ? `, up to ${usdFmt.format(n.deeper.ceilingMicroUSD / 1e6)}`
+          ? `, up to ${usd(n.deeper.ceilingMicroUSD)}`
           : "";
         bar.append(confirmButton(`Run again deeper (${n.deeper.workflow}${ceil})`, "need-retry-deeper", () => ctx.hands.retry!(true)));
       }

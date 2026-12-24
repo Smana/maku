@@ -2,6 +2,7 @@
 
 import { busy } from "./busy";
 import { renderFetchError } from "./controls";
+import { plural } from "./format";
 import { api, nav, SignInRequired } from "./api";
 import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
 import { icon } from "./icons";
@@ -259,7 +260,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   showClosed.textContent = "show closed";
   showClosed.onclick = () => closed.input.click();
   hint.append(hintText, " — ", showClosed);
-  const ended = (n: number) => `${n} ${n === 1 ? "room" : "rooms"} ended in the last ${closedDays} days`;
+  const ended = (n: number) => `${plural(n, "room")} ended in the last ${closedDays} days`;
   const showHint = () => {
     hint.hidden = closed.input.checked || closedN <= 0;
     hintText.textContent = ended(closedN);

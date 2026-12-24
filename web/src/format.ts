@@ -5,6 +5,8 @@
 //   absoluteTime  "25 Dec, 08:15" in the reader's zone; "25 Dec 2025, 08:15" in another year
 //   timeText      "3 h ago" with the absolute form on hover; a future instant is absolute at once
 // A value that is not a date is shown as it was sent.
+//   usd           "$1,234.57", "under $0.01" for a smaller amount that is not zero; micro-dollars in
+//   plural        "1 file", "17,976 files"
 
 import { ago, span } from "./duration";
 
@@ -85,4 +87,18 @@ export function timeEl(ms: number, at: string, form: "span" | "ago"): HTMLTimeEl
     t.title = absoluteTime(at);
   }
   return t;
+}
+
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const digits = new Intl.NumberFormat("en-US");
+
+// usd is micro-dollars, the wire's unit for money; a caller that holds dollars multiplies by 1e6.
+export function usd(microUSD: number): string {
+  return microUSD > 0 && microUSD < 10_000 ? "under $0.01" : dollars.format(microUSD / 1e6);
+}
+
+export const grouped = (n: number): string => digits.format(n);
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${grouped(n)} ${n === 1 ? one : many}`;
 }

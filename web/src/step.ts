@@ -6,6 +6,7 @@
 // each row in as it lands and out as it leaves, so a step of thousands of calls costs
 // constant time per event (a rescan per event made a 5,000-event replay take a minute).
 
+import { plural } from "./format";
 import { span } from "./duration";
 
 export interface StepCall {
@@ -67,7 +68,7 @@ export interface StepLine {
 }
 
 export function stepLine(t: StepTally): StepLine {
-  if (t.calls === 0) return { head: `${t.quiet} ${t.quiet === 1 ? "change" : "changes"}`, exceptions: "", duration: "" };
+  if (t.calls === 0) return { head: plural(t.quiet, "change"), exceptions: "", duration: "" };
   const one = t.calls === 1;
   const noun = t.tools === 0 ? (one ? "command" : "commands") : (one ? "tool call" : "tool calls");
   const exceptions = [[t.rejected, "rejected"], [t.failed, "failed"], [t.lost, "without a result"]].filter(([k]) => (k as number) > 0)
