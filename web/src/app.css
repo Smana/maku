@@ -1151,7 +1151,7 @@ label:has(> select) { min-width: 0; max-width: 100%; }
 /* More holds the secondary acts (Investigate with an agent) beside New task, the one primary. */
 .list-tools .more-menu { position: relative; margin-left: auto; }
 .list-tools [data-act="more"] { padding: 0 14px; font-weight: 400; }
-.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; min-width: 16em; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock); }
+.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; min-width: min(16em, calc(100vw - 16px)); box-sizing: border-box; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock); }
 .more-items[hidden] { display: none; }
 .more-items [role="menuitem"] { display: block; width: 100%; text-align: left; border: 0; background: transparent; font-weight: 400; padding: 0 10px; }
 .more-items [role="menuitem"]:hover, .more-items [role="menuitem"]:focus-visible { background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
