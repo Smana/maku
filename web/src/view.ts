@@ -565,12 +565,11 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   form.className = "new-room";
   const dataClass = document.createElement("select");
   dataClass.name = "dataClass";
-  dataClass.setAttribute("aria-label", "data class");
   dataClass.required = true;
   // No default, least of all public: the class outlives every choice made after it (R11).
   const choose = document.createElement("option");
   choose.value = "";
-  choose.textContent = "choose a data class";
+  choose.textContent = "Choose a data class";
   choose.disabled = choose.defaultSelected = true;
   dataClass.append(choose);
   for (const v of ["internal", "public"]) {
@@ -581,7 +580,6 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   const repository = document.createElement("input");
   repository.name = "repository";
   repository.placeholder = "owner/name";
-  repository.setAttribute("aria-label", "repository, owner/name");
   repository.spellcheck = false;
   repository.autocomplete = "off";
   // D7: who can read the repository on GitHub can read the room, so a room names one.
@@ -606,7 +604,7 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   lead.textContent = "New room: a room you drive live in the sandbox, tied to no issue. " +
     "Explore or investigate with cluster tools before filing a task.";
   form.setAttribute("aria-label", "New room");
-  form.append(lead, dataClass, repository, submit, notice, hint);
+  form.append(lead, labelled("Data class", dataClass), labelled("Repository", repository), submit, notice, hint);
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (submit.disabled) return;

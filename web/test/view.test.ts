@@ -563,7 +563,9 @@ describe("newRoomForm", () => {
     const dataClass = form.elements.namedItem("dataClass") as HTMLSelectElement;
     expect(dataClass.value).toBe("");
     expect(dataClass.required).toBe(true);
-    expect([dataClass.selectedOptions[0].textContent, dataClass.selectedOptions[0].disabled]).toEqual(["choose a data class", true]);
+    expect([dataClass.selectedOptions[0].textContent, dataClass.selectedOptions[0].disabled]).toEqual(["Choose a data class", true]);
+    expect([...form.querySelectorAll("label")].map((l) => [l.querySelector("span")!.textContent, l.control])).toEqual([["Data class", dataClass], ["Repository", repoInput]]);
+    expect([form.getAttribute("aria-label"), form.querySelector('[type="submit"]')!.textContent]).toEqual(["New room", "New room"]);
     const hint = form.querySelector(".hint")!.textContent;
     for (const says of [/cannot change/, /model route, the tools and the egress/, /does not change who can read the room/]) expect(hint).toMatch(says);
     form.dispatchEvent(new Event("submit", { cancelable: true }));

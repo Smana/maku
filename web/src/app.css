@@ -1269,6 +1269,8 @@ label:has(> select) { min-width: 0; max-width: 100%; }
 /* The auto-refresh: when it last read the list, the interval and the pause. */
 .list-tools .refresh { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .more-items .refresh { margin-left: 0; }
+.new-room { align-items: end; }
+.new-room label.field { flex: 0 1 16em; }
 .new-room .new-room-lead { flex-basis: 100%; margin: 0; }
 .refresh-status { color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 .refresh-status[data-failed] { color: var(--destructive-text); }
