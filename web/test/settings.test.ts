@@ -549,9 +549,9 @@ describe("the decision timeline", () => {
     expect(h2.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-01T00:00:00Z");
     expect(h2.querySelector("code")?.textContent).toBe("head a24bcde");
     expect(app.querySelectorAll("tr.timeline-row-fail")).toHaveLength(1);
-    expect(app.querySelector('tr.timeline-row-fail .state-pill[data-tone="bad"]')?.textContent).toBe("refused");
-    expect(app.querySelector('section.timeline .state-pill[data-tone="ok"]')?.textContent).toBe("passed");
-    expect(app.querySelector('section.timeline .state-pill[data-tone="muted"]')?.textContent).toBe("recorded");
+    expect(app.querySelector('tr.timeline-row-fail .state-pill[data-tone="bad"]')?.textContent).toBe("Refused");
+    expect(app.querySelector('section.timeline .state-pill[data-tone="ok"]')?.textContent).toBe("Passed");
+    expect(app.querySelector('section.timeline .state-pill[data-tone="muted"]')?.textContent).toBe("Recorded");
     expect(app.textContent).toContain("sha256 0123456789ab");
     expect(app.querySelector('a[href="https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1"]')).not.toBeNull();
     await vi.waitFor(() => expect(app.querySelector("a.decision-rule-link")).not.toBeNull());

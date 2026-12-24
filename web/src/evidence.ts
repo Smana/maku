@@ -4,6 +4,7 @@
 // pull request's head, rendered from summary/v1's status.evidence above Merge policy. Every string
 // goes in as text; external links use safeLink (https only).
 
+import { statePill, toneOf } from "./badges";
 import { outLink } from "./links";
 import { plural } from "./format";
 import { el } from "./controls";
@@ -99,7 +100,7 @@ export function renderEvidence(root: HTMLElement, s: Summary, onSelectShots?: (r
           const tr = el("tr");
           tr.append(el("td", { textContent: step.name }));
           const resTd = el("td");
-          const badge = el("span", { className: `evidence-result evidence-result-${step.result}`, textContent: step.result });
+          const badge = statePill(step.result, toneOf(step.result));
           resTd.append(badge);
           tr.append(resTd);
           tr.append(el("td", { textContent: step.result === "skip" ? "" : seconds(step.seconds) }));

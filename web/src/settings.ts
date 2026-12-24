@@ -19,6 +19,7 @@ import { filterField } from "./filter";
 import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
 import { REASONS } from "./reasons";
+import { modeBadge, type StateTone, statePill, toneOf } from "./badges";
 import { mountBrand } from "./brand";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink, type NavSection } from "./settingslink";
@@ -172,16 +173,6 @@ function link(href: string, text: string): HTMLAnchorElement {
   const a = el("a", text);
   a.href = href;
   return a;
-}
-
-export type StateTone = "ok" | "warn" | "bad" | "muted" | "info";
-
-// statePill renders a Word-and-Colour state badge (.state-pill[data-tone=...]).
-export function statePill(text: string, tone: StateTone, title?: string): HTMLSpanElement {
-  const s = el("span", text, "state-pill");
-  s.dataset.tone = tone;
-  if (title) s.title = title;
-  return s;
 }
 
 // breadcrumb renders a shared <nav class="breadcrumb" aria-label="Breadcrumb"> trail.
@@ -659,14 +650,6 @@ function loadingCell(): HTMLElement {
   return s;
 }
 
-function modeBadge(mode: string): HTMLElement {
-  const m = modeMeaning(mode);
-  const b = el("span", m.label, "mode-badge");
-  b.dataset.mode = mode;
-  b.title = m.meaning;
-  return b;
-}
-
 function refusedBinding(r: Report, cls: string): { detail: string } | undefined {
   const b = r.bindings?.find((x) => x.name === cls);
   const st = r.repositoryStatus?.status.classes?.find((x) => x.name === cls);
@@ -1055,9 +1038,7 @@ function modeLegend(): HTMLElement {
   const ul = el("ul", undefined, "mode-legend");
   for (const m of ["live", "shadow", "off"]) {
     const li = el("li");
-    const b = el("span", modeMeaning(m).label, "mode-badge");
-    b.dataset.mode = m;
-    li.append(b, ` ${modeMeaning(m).meaning}`);
+    li.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
     ul.append(li);
   }
   return ul;
@@ -1090,13 +1071,6 @@ function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: 
     ? (REASONS[d.reason]?.long ?? d.reason.replaceAll("_", " "))
     : "";
   return { label, tone, reason };
-}
-
-function stepTone(status: string): "ok" | "bad" | "muted" {
-  const s = status.toLowerCase();
-  if (s === "pass" || s === "passed" || s === "ok") return "ok";
-  if (s === "fail" || s === "failed" || s === "refused" || s === "blocked" || s === "error" || s === "denied") return "bad";
-  return "muted";
 }
 
 // livePolicies names the policies the repository's report says are live now.
@@ -1149,15 +1123,15 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       }
       const stepsTable = table(
         ["Row", "Status", "Detail"],
-        d.steps.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),
+        d.steps.map((s) => [s.row, statePill(s.status, toneOf(s.status)), s.detail ?? ""]),
         "",
-        (idx) => stepTone(d.steps[idx].status) === "bad" ? "timeline-row-fail" : undefined,
+        (idx) => toneOf(d.steps[idx].status) === "bad" ? "timeline-row-fail" : undefined,
       );
       const revTable = table(
         ["Input", "Status", "Revision"],
-        d.revisions.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),
+        d.revisions.map((s) => [s.row, statePill(s.status, toneOf(s.status)), s.detail ?? ""]),
         "",
-        (idx) => stepTone(d.revisions[idx].status) === "bad" ? "timeline-row-fail" : undefined,
+        (idx) => toneOf(d.revisions[idx].status) === "bad" ? "timeline-row-fail" : undefined,
       );
       sec.append(links, stepsTable, el("h3", "Bound to"), revTable);
       main.append(sec);

@@ -4,6 +4,7 @@ import { api, SignInRequired } from "./api";
 import { renderFetchError } from "./controls";
 import { span } from "./duration";
 import { plural, timeText, usd } from "./format";
+import { modeBadge, statePill, toneOf } from "./badges";
 import { outLink } from "./links";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
@@ -467,16 +468,12 @@ export function renderRoutineMetrics(r: RoutineOverview): HTMLElement {
 
 export function renderRoutineBadges(r: RoutineOverview): HTMLElement {
   const wrap = el("div", undefined, "routine-badges");
-  const mode = el("span", r.mode, "mode-badge");
-  mode.dataset.mode = r.mode;
   const st = routineState(r);
-  const state = el("span", formatStateLabel(st), "routine-state");
-  state.dataset.state = st;
-  const breakerVal = r.breakerState || "ok";
-  const breakerLabel = breakerVal === "paused" ? "breaker: paused" : `breaker: ${formatStateLabel(breakerVal)}`;
-  const breaker = el("span", breakerLabel, "routine-breaker");
-  breaker.dataset.breaker = breakerVal;
-  wrap.append(mode, state, breaker);
+  const breaker = r.breakerState || "ok";
+  // A breaker is one of the routine's states; one that is closed is not worth a pill.
+  wrap.append(modeBadge(r.mode));
+  if (st !== "disabled") wrap.append(statePill(formatStateLabel(st), toneOf(st)));
+  if (breaker !== "ok") wrap.append(statePill(`Breaker: ${formatStateLabel(breaker)}`, breaker === "half_open" ? "warn" : "bad"));
   if (r.paused && r.pausedReason) {
     const trimmed = r.pausedReason.trim();
     if (st === "paused") {

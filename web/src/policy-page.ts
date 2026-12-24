@@ -13,7 +13,8 @@ import { FIELD_HELP, READ_ONLY, readOnlyWords } from "./policy-help";
 import { checkedByLine, meaningNode, sentenceNode, type Sentence } from "./sentence";
 import { policyExplainer } from "./policy-explainer";
 import { policyGuide } from "./policy-guide";
-import { breadcrumb, settingsFrame, statePill } from "./settings";
+import { modeBadge, statePill } from "./badges";
+import { breadcrumb, settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
 
 export interface ConsumerStatus { repository: string; mode?: string; servedGeneration?: number; accepted: boolean; reason?: string }
@@ -210,15 +211,6 @@ function repoLinkNode(repo: string, knownRepositories: string[]): string | Node 
   return a;
 }
 
-function modeBadge(mode: string): string | Node {
-  if (!mode) return "";
-  const m = modeMeaning(mode);
-  const b = el("span", m.label, "mode-badge");
-  b.dataset.mode = mode;
-  b.title = m.meaning;
-  return b;
-}
-
 // repositoriesTable merges a policy's bindings and consumer statuses into one table, omitting empty
 // optional columns so every repository appears once with its status and effective scope.
 function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus[], knownRepositories: string[]): HTMLTableElement | undefined {
@@ -274,7 +266,7 @@ function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus
   if (hasProtected) head.push("Added protected paths");
 
   const rows = merged.map((r) => {
-    const cells: (string | Node)[] = [repoLinkNode(r.repository, knownRepositories), modeBadge(r.mode)];
+    const cells: (string | Node)[] = [repoLinkNode(r.repository, knownRepositories), r.mode ? modeBadge(r.mode) : ""];
     if (hasStatus) cells.push(r.accepted === undefined ? "" : statePill(r.accepted ? "Accepted" : "Refused", r.accepted ? "ok" : "bad"));
     if (hasWhy) cells.push(r.reason);
     if (hasWhen) cells.push(r.when ? sentenceNode(r.when, "binding-when", "span") : "");

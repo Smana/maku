@@ -17,6 +17,7 @@ import {
   type Lesson,
   type LessonsResponse,
 } from "./lessons-api";
+import { statePill, toneOf } from "./badges";
 import { copyButton } from "./copy";
 import { timeText } from "./format";
 import { outLink } from "./links";
@@ -420,7 +421,7 @@ export async function mountLessonsPage(
     const head = el("div", { className: "lesson-card-head" });
     head.append(
       el("span", { className: "lesson-id", textContent: lesson.id }),
-      el("span", { className: "lesson-state", textContent: lesson.state }),
+      statePill(lesson.state, toneOf(lesson.state)),
     );
     if (lesson.state === "suspended") {
       const count = lesson.notRelevantCount > 0 ? lesson.notRelevantCount : 3;

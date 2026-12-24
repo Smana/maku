@@ -6,6 +6,7 @@
 // broker decides who may do what (MP17): a refused action comes back as its bounded code, shown
 // as is. Every string is a maintainer's or the broker's, so all of it enters the DOM as text.
 
+import { type StateTone, statePill } from "./badges";
 import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
 import { outLink } from "./links";
@@ -233,8 +234,7 @@ function row(g: Grant, act: (g: Grant, action: string) => Promise<void>, get: ty
   li.dataset.status = g.status;
   const head = el("div", { className: "grant-head" });
   const title = el("strong", { className: "grant-title", textContent: `${g.repository} \u00b7 ${g.class}` });
-  const pill = el("span", { className: "state-pill", textContent: statusLabel(g.status) });
-  pill.dataset.tone = statusTone(g.status);
+  const pill = statePill(statusLabel(g.status), statusTone(g.status));
   const idCode = el("code", { className: "grant-id", textContent: g.id.slice(0, 8), title: `${g.id} version ${g.version}` });
   head.append(title, " ", pill, " ", idCode);
 

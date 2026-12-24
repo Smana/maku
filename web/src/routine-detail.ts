@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { statePill, toneOf } from "./badges";
 import { SignInRequired } from "./api";
 import { CRON_PRESETS, nextRuns, presetForCron } from "./cron-preview";
 import { clockTime } from "./format";
@@ -189,8 +190,7 @@ function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined):
   const row = el("article", undefined, "routine-run-row");
   const head = el("div", undefined, "routine-run-head");
   const outcomeCode = run.outcome || run.phase;
-  const badge = el("span", outcomeLabels[outcomeCode] ?? outcomeCode, "routine-outcome");
-  badge.dataset.outcome = outcomeCode;
+  const badge = statePill(outcomeLabels[outcomeCode] ?? outcomeCode, toneOf(outcomeCode));
   head.append(el("span", run.name, "routine-run-name"), badge);
   if (run.reason) {
     head.append(el("span", run.reason, "routine-run-reason"));

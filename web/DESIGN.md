@@ -332,8 +332,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   instead of fading.
 
 ### Chips
-- **Style:** a pill with a hairline border and muted small text (`.chip`). A mode badge (live,
-  shadow, off) takes its state's border and text colour.
+- **Style:** a pill with a hairline border and muted small text (`.chip`). A state is `statePill` and a
+  mode is `modeBadge` (`web/src/badges.ts`): sentence case, the border and text in the tone of the state.
 - **Needs you pill:** solid amber with ink-on-accent text, the count in bold.
 
 ### Cards / Containers

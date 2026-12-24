@@ -9,6 +9,7 @@ import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
 import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
+import { statePill } from "./badges";
 import { outLink } from "./links";
 import { personOf } from "./person";
 import { markdown } from "./render";
@@ -48,16 +49,12 @@ const PILLS: Record<SkillView["state"], [string, "ok" | "bad" | "warn"]> = {
   refused: ["Not offered", "warn"],
 };
 
-function statePill(s: SkillView): HTMLElement {
-  const [word, tone] = PILLS[s.state] ?? [s.state, "muted"];
-  const pill = el("span", { className: "state-pill skill-pill", textContent: word });
-  pill.dataset.tone = tone;
-  return pill;
-}
-
 function skillHead(heading: HTMLElement, s: SkillView): HTMLElement {
   const head = el("div", { className: "skill-head" });
-  head.append(heading, statePill(s));
+  const [word, tone] = PILLS[s.state] ?? [s.state, "muted"];
+  const pill = statePill(word, tone);
+  pill.classList.add("skill-pill");
+  head.append(heading, pill);
   return head;
 }
 

@@ -5,6 +5,7 @@
 // nothing is available for this viewer, and aborts/drops stale previews on handoff or identity
 // change so no prior viewer's signed preview can linger.
 
+import { statePill, toneOf } from "./badges";
 import { capability, type CapabilityAction, type CapabilityActionItem, type CapabilityGrantView, type CapabilityView } from "./api";
 import { button, el } from "./controls";
 import { timeEl, timeText } from "./format";
@@ -124,7 +125,7 @@ export function mountCapabilities(
     head.append(
       el("strong", { className: "cap-target", textContent: g.target }),
       el("span", { className: "chip cap-env", textContent: g.environment }),
-      el("span", { className: "chip cap-state", textContent: g.state }),
+      statePill(g.state, toneOf(g.state)),
     );
 
     const desc = el("p", {

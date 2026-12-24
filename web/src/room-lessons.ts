@@ -5,6 +5,7 @@
 // an active lesson in one click. Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
+import { statePill, toneOf } from "./badges";
 import { button, el } from "./controls";
 import { plural, timeText } from "./format";
 import { outLink } from "./links";
@@ -98,7 +99,7 @@ export function mountRoomLessons(
       const head = el("div", { className: "room-lesson-head" });
       head.append(
         el("span", { className: "lesson-id", textContent: lesson.id }),
-        el("span", { className: "lesson-state", textContent: lesson.state }),
+        statePill(lesson.state, toneOf(lesson.state)),
       );
       if (lesson.state === "suspended") {
         const count = lesson.notRelevantCount > 0 ? lesson.notRelevantCount : 3;

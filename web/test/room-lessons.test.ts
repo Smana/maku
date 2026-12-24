@@ -208,7 +208,7 @@ describe("mountRoomLessons", () => {
 
     host.querySelector<HTMLButtonElement>('button[data-act="not-relevant"]')!.click();
 
-    await vi.waitFor(() => expect(host.querySelector(".lesson-state")?.textContent).toBe("suspended"));
+    await vi.waitFor(() => expect(host.querySelector(".state-pill")?.textContent).toBe("Suspended"));
     expect(host.textContent).toContain("Suspended: 3 people marked it not relevant");
     expect(host.querySelector('button[data-act="not-relevant"]')).toBeNull();
   });

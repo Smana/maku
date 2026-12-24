@@ -247,7 +247,7 @@ describe("routines overview", () => {
     expect(deadCard.textContent).toContain("$1.50");
     expect(deadCard.textContent).toContain("0/1");
     expect(deadCard.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-27T07:00:00Z");
-    expect(deadCard.querySelector(".routine-breaker")?.textContent).toContain("ok");
+    expect([...deadCard.querySelectorAll(".routine-badges > span")].map((b) => b.textContent)).not.toContain("Breaker: ok"); // closed: nothing to say
 
     // Non-maintainer / disabled controls.
     expect(docCard.querySelector<HTMLButtonElement>('button[data-act="run-now"]')?.disabled).toBe(true);

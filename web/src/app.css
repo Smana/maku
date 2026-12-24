@@ -1100,10 +1100,6 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .evidence-steps { width: 100%; border-collapse: collapse; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
 .evidence-steps th, .evidence-steps td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border); }
 .evidence-steps th { color: var(--muted-foreground); font-weight: 500; }
-.evidence-result { font-weight: 500; }
-.evidence-result-pass { color: var(--success-text); }
-.evidence-result-fail, .evidence-result-timeout { color: var(--destructive-text); }
-.evidence-result-skip { color: var(--muted-foreground); }
 .evidence-stale { color: var(--warning-foreground); }
 .raw-events { margin-top: 8px; }
 .raw-events > summary { cursor: pointer; padding: 4px 0; }
@@ -2135,20 +2131,8 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-control); }
 .routine-repo { color: var(--muted-foreground); font-size: var(--text-small); }
 .routine-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.routine-state, .routine-breaker, .routine-outcome, .prompt-changed-note {
+.prompt-changed-note {
   padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-small); border: 1px solid var(--border); color: var(--muted-foreground);
-}
-.routine-state[data-state="active"], .routine-outcome[data-outcome="accepted"], .routine-outcome[data-outcome="merged_human"] {
-  border-color: var(--success); color: var(--success-text);
-}
-.routine-breaker[data-breaker="ok"] {
-  border-color: var(--border); color: var(--muted-foreground);
-}
-.routine-state[data-state="paused"], .routine-state[data-state="half_open"], .routine-breaker[data-breaker="half_open"], .routine-outcome[data-outcome="closed"] {
-  border-color: var(--warning-border); color: var(--warning-foreground); background: color-mix(in srgb, var(--warning) 12%, var(--card));
-}
-.routine-breaker[data-breaker="paused"], .routine-breaker[data-breaker="tripped"], .routine-outcome[data-outcome="failed"], .routine-outcome[data-outcome="stopped"], .routine-outcome[data-outcome="rejected"], .routine-outcome[data-outcome="reverted"], .routine-outcome[data-outcome="Escalated"], .routine-outcome[data-outcome="escalated"] {
-  border-color: var(--destructive); color: var(--destructive-text);
 }
 .routine-paused-reason { font-size: var(--text-small); color: var(--warning-foreground); }
 .routine-desc { margin: 0; color: var(--card-foreground); max-width: 72ch; }
@@ -2410,11 +2394,10 @@ a.mode-badge:hover { text-decoration: underline; }
 .lesson-card[data-attention="suspended"], .lesson-card[data-attention="proposed"] { border-color: var(--warning-border); }
 .lesson-card-head, .lesson-example-head, .room-lesson-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .lesson-id { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 700; }
-.lesson-state, .lesson-attention, .lesson-ready {
+.lesson-attention, .lesson-ready {
   padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-small);
   border: 1px solid var(--border); color: var(--muted-foreground);
 }
-.lesson-state { font-variant-numeric: tabular-nums; }
 .lesson-attention { border-color: var(--warning-border); color: var(--warning-foreground); }
 .lesson-ready { border-color: var(--primary); color: var(--link); }
 .lessons-cap-notice {

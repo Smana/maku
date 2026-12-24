@@ -8,6 +8,7 @@
 
 import { busy } from "./busy";
 import { bindingAnchor } from "./binding-editor";
+import { modeBadge } from "./badges";
 import { copyButton } from "./copy";
 import { plural, usd } from "./format";
 import { outLink } from "./links";
@@ -224,7 +225,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const r = ctx.page.report;
   // A class bound in the page's Bindings editor: its pill is the way to change its mode there.
   const editable = policyState(r) === "central" && !!r.bindings?.some((x) => x.name === c.class);
-  const badge = editable ? el("a", m.label, "mode-badge") : el("span", m.label, "mode-badge");
+  const badge = editable ? el("a", m.label, "mode-badge") : modeBadge(c.mode);
   if (badge instanceof HTMLAnchorElement) {
     badge.href = `#${bindingAnchor(c.class)}`;
     badge.setAttribute("aria-label", `${m.label}: change ${c.class}'s mode in the Bindings editor`);
