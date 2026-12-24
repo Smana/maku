@@ -3,7 +3,7 @@
 import { syncQuery } from "./query";
 import { api, SignInRequired } from "./api";
 import { emptyState, loadingSkeleton, renderFetchError } from "./states";
-import { span } from "./duration";
+import { durationMs, durationText } from "./go-duration";
 import { plural, timeText, usd } from "./format";
 import { modeBadge, statePill, toneOf } from "./badges";
 import { outLink } from "./links";
@@ -120,40 +120,8 @@ export function formatUSD(amount: number): string {
   return usd(amount * 1e6);
 }
 
-function parseGoDurationMs(raw: string): number | null {
-  const s = raw.trim();
-  if (!s) return null;
-  const re = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|s|m|h|d)/g;
-  let totalMs = 0;
-  let matchedLen = 0;
-  for (const m of s.matchAll(re)) {
-    if (m.index !== matchedLen) return null;
-    matchedLen += m[0].length;
-    const n = Number(m[1]);
-    if (!Number.isFinite(n)) return null;
-    switch (m[2]) {
-      case "d": totalMs += n * 86_400_000; break;
-      case "h": totalMs += n * 3_600_000; break;
-      case "m": totalMs += n * 60_000; break;
-      case "s": totalMs += n * 1_000; break;
-      case "ms": totalMs += n; break;
-      case "us":
-      case "µs":
-      case "μs": totalMs += n / 1_000; break;
-      case "ns": totalMs += n / 1_000_000; break;
-    }
-  }
-  return matchedLen === s.length ? totalMs : null;
-}
-
 export function formatCooldown(raw?: string): string {
-  if (!raw || !raw.trim()) return "none";
-  const trimmed = raw.trim();
-  const ms = parseGoDurationMs(trimmed);
-  if (ms === null) return trimmed;
-  if (ms <= 0) return "none";
-  if (ms < 1_000) return trimmed;
-  return span(ms);
+  return !raw?.trim() || durationMs(raw) === 0 ? "none" : durationText(raw);
 }
 
 export function isRoutines(path: string): boolean {
