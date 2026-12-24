@@ -214,10 +214,10 @@ function hiddenWithin(e: HTMLElement, root: HTMLElement): boolean {
 }
 const confirmFor = 10_000;
 
-// endedPhases are the phases with nothing to stop: those a cancel answers not_running for
-// (internal/factory/api), a room's own Closed and Sealed, and Escalated, where no run is left and the
-// card in Needs you runs the task again or closes the room.
-const endedPhases = new Set(["Escalated", "Done", "NoOp", "Rejected", "Reverted", "Stopped", "Closed", "Sealed", "Merged"]);
+// endedPhases are the task phases a cancel answers not_running for (internal/factory/api), and a
+// room's own Closed and Sealed. Escalated is not one: a stop there ends the task and may discard its
+// pull request, branch and issue, which no other act on the page does.
+const endedPhases = new Set(["Done", "NoOp", "Rejected", "Reverted", "Stopped", "Closed", "Sealed", "Merged"]);
 
 // runRoles are the roles a human starts a run as: the broker's runRoles
 // (internal/humanapi/startrun.go), which roles.test.ts reads to keep the two equal. The tester
