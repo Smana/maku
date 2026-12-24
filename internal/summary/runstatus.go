@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Smana/maku/internal/policy/matrix"
@@ -210,6 +211,32 @@ func StatusOf(s Summary, now time.Time) RunStatus {
 		}
 	}
 	return StatusLine(in)
+}
+
+// ClosedLine is a closed room's status, whole on one line: the status line, and for a stopped room who
+// closed it and what the task had stopped on ("Stopped by @ada, budget spent"). by is a GitHub login,
+// "" when nobody the broker can name closed it. The factory's task facts say neither for a stop.
+func ClosedLine(in StatusIn, by string) RunStatus {
+	s := StatusLine(in)
+	if s.Kind != KindStopped {
+		return s
+	}
+	why := stopWords()[in.ReasonCode]
+	if why == "" {
+		why = failureWords()[in.ReasonCode]
+	}
+	if strings.HasPrefix(in.ReasonCode, "budget-") {
+		why = "budget spent"
+	}
+	switch {
+	case by != "" && why != "":
+		s.Words = "Stopped by @" + by + ", " + why
+	case by != "":
+		s.Words = "Stopped by @" + by
+	case why != "":
+		s.Words = "Stopped — " + why
+	}
+	return s
 }
 
 // stopWords are the stops the status line names (#644); web/src/run-status.ts holds the same.

@@ -79,3 +79,26 @@ func TestViewCarriesTheReasonCode(t *testing.T) {
 		t.Fatalf("StatusOf reads the code: %+v", got)
 	}
 }
+
+func TestClosedLineSaysWhoStoppedItAndWhy(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   StatusIn
+		by   string
+		want RunStatus
+	}{
+		{"a person, out of budget", StatusIn{State: StateStopped, Phase: "Closed", ReasonCode: "budget-task"}, "ada", RunStatus{KindStopped, "■", "Stopped by @ada, budget spent"}},
+		{"a person, no reason known", StatusIn{State: StateStopped, Phase: "Closed", ReasonCode: "free text"}, "ada", RunStatus{KindStopped, "■", "Stopped by @ada"}},
+		{"nobody named, cancelled", StatusIn{State: StateStopped, Phase: "Closed", ReasonCode: "cancelled"}, "", RunStatus{KindStopped, "■", "Stopped — cancelled"}},
+		{"nobody named, CI red", StatusIn{State: StateStopped, Phase: "Closed", ReasonCode: "ci_red"}, "", RunStatus{KindStopped, "■", "Stopped — CI stayed red"}},
+		{"nothing known", StatusIn{State: StateStopped, Phase: "Closed"}, "", RunStatus{KindStopped, "■", "Stopped"}},
+		{"done is the status line's, whoever closed the room", StatusIn{State: StateDone, Phase: "Done", PR: 7}, "ada", RunStatus{KindDone, "✓", "Done — merged"}},
+		{"failed too", StatusIn{State: StateFailed, Phase: "Rejected", ReasonCode: "ci_red"}, "ada", RunStatus{KindFailed, "✗", "Failed — CI stayed red"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ClosedLine(c.in, c.by); got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}

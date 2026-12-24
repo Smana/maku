@@ -792,7 +792,7 @@ func (a *Actor) dispatch(ctx context.Context, p authn.Principal, room *v1alpha1.
 	case "invite":
 		return a.invite(ctx, room, st, act, d)
 	case "close":
-		return envelope.Event{}, reason(a.Log.CloseRoom(ctx, room.Name, "closed by "+p.ID))
+		return envelope.Event{}, reason(a.Log.CloseRoom(ctx, room.Name, closedByPrefix+p.ID))
 	case "decide":
 		return a.decide(ctx, p, room, act, d)
 	}
