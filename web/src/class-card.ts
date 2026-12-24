@@ -1,29 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// One merge class on its repository's page: its name and mode, where its conditions are, its
-// binding, its evidence toward promotion, and its own promotion request and exception. What serves the class (the Repository) is the page header's to say, once. The
-// broker decides every write: a button here is only a convenience it would also refuse.
+// One policy on its repository's page: a row saying what it merges, its mode, its progress and its next
+// step, which opens to its binding, its evidence, its promotion and its exceptions. What holds for every
+// policy of the repository is the page's to say, once. The broker decides every write: a button here is
+// only a convenience it would also refuse.
 // Runtime values come from settings-api.ts; settings.ts is imported for its types only, as it
 // imports this module.
 
 import { busy } from "./busy";
 import { SignInRequired } from "./api";
 import { labelled } from "./controls";
+import { commandText } from "./commands";
 import { askInPlace } from "./confirm-box";
 import { reasonText } from "./reasons";
 import { bindingAnchor } from "./binding-editor";
 import { repositoryHref } from "./repository-page";
 import { modeBadge } from "./badges";
 import { copyButton } from "./copy";
-import { plural, usd } from "./format";
+import { grouped, plural, usd } from "./format";
 import { outLink } from "./links";
 import { personOf } from "./person";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
-import { meaningNode } from "./sentence";
+import { meaningNode, sentenceNode } from "./sentence";
+import { nextStep, stepNode } from "./policy-progress";
 import { blockerLine, blockerLines, blockerList } from "./promote-blockers";
 import { explain, explainRefusal, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
-import type { Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
+import type { Catalogue, CatalogueProfile, ClassReport, Evidence, Exception, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
 
 export const READING = "Reading evidence from GitHub…";
 
@@ -90,16 +93,16 @@ export function generationLine(e: Evidence): string {
   }).join(" \u00b7 ");
 }
 
-// bindingRows links the reusable definition; the repository page reports a refusal once.
+// bindingRows links the reusable definition, and the binding on the Edit tab where the page can edit it.
+// The page's header reports a refusal once.
 function bindingRows(card: HTMLElement, c: ClassReport, ctx: CardContext) {
   const r = ctx.page.report;
-  const bound = r.bindings?.some((x) => x.name === c.class) ||
-    (policyState(r) === "repository" && r.policy?.mergePolicies?.some((x) => x.name === c.class));
-  if (!bound) return;
-  const line = el("p", "Definition: ", "binding-policy");
-  const a = el("a", c.class);
-  a.href = `/policies/policies/${encodeURIComponent(c.class)}`;
-  line.append(a);
+  const inObject = !!r.bindings?.some((x) => x.name === c.class);
+  if (!inObject && !(policyState(r) === "repository" && r.policy?.mergePolicies?.some((x) => x.name === c.class))) return;
+  const line = el("p", undefined, "binding-policy");
+  const link = (href: string, text: string) => { const a = el("a", text); a.href = href; return a; };
+  line.append("Definition: ", link(`/policies/policies/${encodeURIComponent(c.class)}`, c.class));
+  if (inObject && policyState(r) === "central") line.append(" \u00b7 ", link(`${repositoryHref(r.repository, "edit")}#${bindingAnchor(c.class)}`, "Edit its binding"));
   card.append(line);
 }
 
@@ -157,23 +160,14 @@ function escalationWords(p: CatalogueProfile | undefined): string {
   return ` \u00b7 ${to.join("; ")}`;
 }
 
-// profilesRow is a class's Workflows row: the repository's default, then every other workflow a
-// maintainer may pin, the same on every class since the workflow left the class (WF4), each with
-// where its failed run escalates. Read-only (factory resources D9); undefined for a class the
-// catalogue does not offer at intake, or no catalogue.
-export function profilesRow(cat: Catalogue | null | undefined, cls: string): HTMLElement | undefined {
-  const c: CatalogueClass | undefined = cat?.classes.find((x) => x.name === cls);
-  if (!cat || !c) return undefined;
-  const row = el("section", undefined, "class-profiles");
-  row.append(el("h4", "Workflows"));
-  const list = el("ul", undefined, "class-profile-list");
+// workflowLines are the workflows a repository's tasks may run, its default first, then every other one a
+// maintainer may pin, the same for every policy (WF4), each with where its failed run escalates.
+// Read-only (factory resources D9); empty without a catalogue.
+export function workflowLines(cat: Catalogue | null | undefined): string[] {
+  if (!cat) return [];
   const def = cat.defaultWorkflow;
-  if (def) list.append(el("li", `Default ${profileLine(cat, def)}${escalationWords(cat.profiles[def])}`));
-  for (const name of Object.keys(cat.profiles).sort()) {
-    if (name !== def) list.append(el("li", `${profileLine(cat, name)}${escalationWords(cat.profiles[name])}`));
-  }
-  row.append(list);
-  return row;
+  const line = (name: string) => `${profileLine(cat, name)}${escalationWords(cat.profiles[name])}`;
+  return [...(def ? [`Default ${line(def)}`] : []), ...Object.keys(cat.profiles).sort().filter((name) => name !== def).map(line)];
 }
 
 const drillWords = (d: string) => d === "passed" ? "done" : !d || d === "none" ? "not done" : d.replaceAll("_", " ");
@@ -222,26 +216,42 @@ function wrongLine(w: WrongCall, repository: string): HTMLElement {
   return p;
 }
 
+// exceptionOf is the approved exception that lets a class promote below the minimum, while it holds.
+function exceptionOf(c: ClassReport, ctx: CardContext): Exception | undefined {
+  return ctx.page.exceptions.find((x) => x.class === c.class && x.state === "approved" && Date.parse(x.expiresAt ?? "") > Date.now());
+}
+
+// mayPromote is whether the evidence, alone or under an approved exception, lets the class go live.
+function mayPromote(e: Evidence, exc: Exception | undefined): boolean {
+  return e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.unread?.length && !e.refusal && !e.blockers?.includes("Unchecked"));
+}
+
+// cardRow is a policy in one row: its name, what it merges, its mode, its progress and its next step.
+function cardRow(c: ClassReport, ctx: CardContext): HTMLElement {
+  const r = ctx.page.report, e = c.evidence, m = c.meaning;
+  const row = el("summary", undefined, "class-card-head");
+  const badge = modeBadge(c.mode);
+  badge.title = modeMeaning(c.mode).meaning; // what it means is the page's legend, and this tooltip
+  const short = m?.lead && m.when ? sentenceNode(`${m.lead} ${m.when}`, "class-short", "span") : m?.text ? sentenceNode(m.text, "class-short", "span") : el("span", "", "class-short");
+  const eligible = !!e && mayPromote(e, exceptionOf(c, ctx));
+  const progress = el("span", undefined, "class-progress");
+  if (e && c.mode === "shadow") progress.append(evidenceBar(e, eligible, true));
+  else if (e && c.mode === "live") progress.append(`${grouped(e.outcomes?.merges ?? 0)} merged`);
+  row.append(el("h3", c.class), badge, short, progress, stepNode(nextStep(r, c, eligible)));
+  return row;
+}
+
+// classCard is one policy: a row, and under it, folded, everything else about it.
 export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const now = () => (ctx.now ?? Date.now)();
-  const card = el("article", undefined, "class-card");
-  card.id = `class-${c.class}`;
-  const head = el("header", undefined, "class-card-head");
-  const m = modeMeaning(c.mode);
-  // The badge is the word; what it means is the page's legend, and this tooltip.
+  const article = el("article", undefined, "class-card");
+  article.id = `class-${c.class}`;
+  const fold = el("details", undefined, "class-fold");
+  const card = el("div", undefined, "class-body");
+  fold.append(cardRow(c, ctx), card);
+  article.append(fold);
   const r = ctx.page.report;
-  // A class bound on the Edit tab: its pill is the way to change its mode there.
-  const editable = policyState(r) === "central" && !!r.bindings?.some((x) => x.name === c.class);
-  const badge = editable ? el("a", m.label, "mode-badge") : modeBadge(c.mode);
-  if (badge instanceof HTMLAnchorElement) {
-    badge.href = `${repositoryHref(r.repository, "edit")}#${bindingAnchor(c.class)}`;
-    badge.setAttribute("aria-label", `${m.label}: change ${c.class}'s mode on the Edit tab`);
-  }
-  badge.dataset.mode = c.mode;
-  badge.title = editable ? `${m.meaning} Change it on the Edit tab.` : m.meaning;
-  head.append(el("h3", c.class), badge);
-  card.append(head);
-
+  const at = { repository: r.repository, policy: c.class };
   const binding = r.bindings?.find((x) => x.name === c.class)?.parameters;
   const spec = ctx.page.policySpecs?.[c.class] ?? {};
   // The factory's sentence for this repository's binding (correctness signals CS7), never rebuilt.
@@ -295,14 +305,14 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   } else if (c.mode === "off" || c.mode === "disabled") {
     card.append(e.clean === 0 ? el("p", "Off: no decisions recorded.", "evidence-detail") : certainty(e));
   } else {
-    const exc = ctx.page.exceptions.find((x) => x.class === c.class && x.state === "approved" && Date.parse(x.expiresAt ?? "") > Date.now());
-    const eligible = e.eligible || (!!exc && e.clean >= exc.minimum && e.drill === "passed" && !e.unread?.length && !e.refusal && !e.blockers?.includes("Unchecked"));
+    const exc = exceptionOf(c, ctx);
+    const eligible = mayPromote(e, exc);
     const extras: Node[] = [];
     const gens = generationLine(e);
     if (gens) extras.push(el("p", gens, "evidence-generations"));
     const reviewers = (e.shadow.reviewers ?? []).map((x) => `${x.model} ${x.mergedUnchanged}/${x.mergedUnchanged + x.changed}`).join(", ");
     if (reviewers) extras.push(el("p", `Reviewers: ${reviewers}`, "evidence-reviewers"));
-    card.append(evidenceBar(e, eligible), el("p", progressWords(c), "evidence-progress"), certainty(e, extras));
+    card.append(el("p", progressWords(c), "evidence-progress"), certainty(e, extras));
     if (e.wrong) card.append(wrongLine(e.wrong, r.repository));
     // A repository-held class is promoted by maku's pull request: editing mode by hand demotes it (RP7).
     // A held class's file already says live (CS2): notPromotable says what to add instead.
@@ -315,7 +325,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       ? (e.eligible ? "Eligible to promote: enough agreed decisions, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
       : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
     // W6: one line per blocker, each with its next step.
-    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e, { uncheckedStaysShadow: true, adopted: c.meaning?.adopted })));
+    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e, { uncheckedStaysShadow: true, adopted: c.meaning?.adopted, ...at })));
     // The broker refuses a second request while one is open (promotion_open), and so does the
     // factory while its pull request is (RP13): offer neither then.
     const open = intentOpen || ctx.page.promotions.some((p) => p.class === c.class && (p.state === "requested" || p.state === "pr_opened"));
@@ -336,7 +346,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
           // held whatever the authority reads.
           else showProposal(ctx.main, out.proposal, out.command, policyState(r) === "repository" || c.reason === "relaxed");
         } catch (err) {
-          result.textContent = explainRefusal(err, e);
+          result.replaceChildren(commandText(explainRefusal(err, e, at), "class-refusal", "span"));
         }
       };
       act.append(b, result);
@@ -355,8 +365,6 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       }
     } else notPromotable();
   }
-  const profiles = profilesRow(ctx.page.catalogue, c.class);
-  if (profiles) card.append(profiles);
   card.append(act);
   const il = intentLine(intent, c, r.repository);
   if (il) card.append(il);
@@ -364,7 +372,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   if (ps) card.append(ps);
   const xs = exceptionsOf(c.class, ctx);
   if (xs) card.append(xs);
-  return card;
+  return article;
 }
 
 // intentLine is the factory's promotion pull request for the class, in words (RP8): its state is
@@ -457,7 +465,7 @@ export function showProposal(main: HTMLElement, p: Proposal, command = "", held 
   if (p.editURL) lead.append(": ", outLink("edit the file on GitHub", p.editURL));
   else lead.append(" to the repository Flux applies it from.");
   box.append(lead, el("pre", p.file, "proposal-file"));
-  if (command) box.append(el("pre", command, "proposal-command"));
+  if (command) box.append(el("pre", command, "proposal-command"), copyButton("Copy the command", command));
   box.append(copyButton("Copy the file", p.file));
   main.prepend(box);
 }

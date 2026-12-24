@@ -92,10 +92,11 @@ describe("a repository page's tabs", () => {
   it("take #class-<name> to that policy, focus it, and mark it", async () => {
     await mount(`${HREF}#class-docs-links`);
     const card = document.getElementById("class-docs-links")!;
-    expect(card.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(card.querySelector("summary"));
+    expect(card.querySelector("details")!.open).toBe(true);
     expect(card.dataset.linked).toBe("true");
     tab("Edit").click();
-    app.querySelector<HTMLAnchorElement>("#class-dead-links a.mode-badge")!.click(); // the way to its binding
+    app.querySelector<HTMLAnchorElement>('#class-dead-links a[href$="#binding-dead-links"]')!.click(); // the way to its binding
     expect(location.hash).toBe("#binding-dead-links");
     expect(document.getElementById("binding-dead-links")!.contains(document.activeElement)).toBe(true);
   });
@@ -153,6 +154,48 @@ describe("a repository's health", () => {
     expect(fold.open).toBe(false);
     expect([...fold.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent])).toEqual(
       [["Repository", "ai-native-ref"], ["Namespace", "agent-system"], ["Policies decided by", "the Repository object"]]);
+  });
+});
+
+describe("what holds for every policy", () => {
+  it("is said once per repository, folded, with its count", async () => {
+    const p = healthy();
+    p.report.guardrails = { protectedFiles: ["^\\.github/", "^secrets/"], maxPatchFiles: 20 };
+    p.report.bindings![0].parameters.protectedFiles = ["^secrets/", "^docs/legal/"];
+    p.catalogue = { repository: REPO, evaluation: { mode: "off", controlPercent: 0 }, approveToMerge: true, maintainer: true, classes: [], defaultWorkflow: "standard",
+      profiles: { standard: { template: "solo", roles: ["implementer"], tier: "", checks: true, testFirst: false, loop: "", description: "<b>One</b> agent", offered: true } } };
+    await mount(HREF, { [API]: p });
+    const folds = [...app.querySelectorAll<HTMLDetailsElement>(".repository-policies > details")];
+    expect(folds.map((d) => [d.querySelector("summary")!.textContent, d.open])).toEqual([["What the modes mean", false], ["Workflows (1)", false], ["Protected paths (3)", false],
+      ["Factory guardrails", false], ["How confidence is calculated", false]]);
+    expect(folds[1].querySelector("b")).toBeNull(); // a maintainer's text is text
+    expect(folds[2].textContent).toContain("docs-links also refuses these.");
+    expect([...app.querySelectorAll(".class-card")].some((c) => c.textContent!.includes("One agent") || c.textContent!.includes("^secrets/"))).toBe(false);
+  });
+
+  it("is no fold for what there is none of", async () => {
+    await mount(HREF);
+    expect([...app.querySelectorAll(".repository-policies > details > summary")].map((s) => s.textContent)).toEqual(["What the modes mean", "Factory guardrails", "How confidence is calculated"]);
+  });
+});
+
+describe("the policies' order", () => {
+  it("is the closest to going live first, and a later read moves no row", async () => {
+    poll.every = 1;
+    poll.times = 20;
+    const p = healthy();
+    p.report.classes.push({ class: "zz-new", source: "", mode: "shadow" }); // still being read
+    const routes: Answers = { [API]: p };
+    await mount(HREF, routes);
+    const names = () => [...app.querySelectorAll(".class-card h3")].map((h) => h.textContent);
+    expect(names()).toEqual(["dead-links", "docs-links", "zz-new"]);
+    const ready = healthy();
+    ready.report.classes[0].evidence!.eligible = false;
+    ready.report.classes[0].evidence!.clean = 0;
+    ready.report.classes.push({ class: "zz-new", source: "", mode: "shadow", evidence: boundPage().report.classes[0].evidence });
+    routes[API] = ready;
+    await vi.waitFor(() => expect(app.querySelector("#class-zz-new")!.textContent).toContain("Eligible"));
+    expect(names()).toEqual(["dead-links", "docs-links", "zz-new"]);
   });
 });
 

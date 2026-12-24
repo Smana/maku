@@ -4,19 +4,20 @@
 // what they decided lately, and the bindings to edit. A tab is switched in place, so an edit not
 // checked yet survives a look at another one.
 
+import { modeBadge } from "./badges";
 import { bindingEditor } from "./binding-editor";
-import { classCard } from "./class-card";
+import { classCard, workflowLines } from "./class-card";
+import { commandText } from "./commands";
 import { recentDecisions } from "./decisions";
 import { filterField } from "./filter";
 import { INTROS } from "./intros";
 import { outLink } from "./links";
-import { modeBadge } from "./badges";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
-import { livePolicies } from "./policy-progress";
+import { closestFirst, livePolicies } from "./policy-progress";
 import { sentenceNode } from "./sentence";
 import type { PolicyReport } from "./policy-page";
-import { bindingHealth, evidenceAge, failed, pending, poll, readRecent, settingsFrame, type Readiness, type Report, type RepositoryPage } from "./settings";
-import { conditionWords, fileLine, moveLine, policyFile, policyState, read, servingStatus, timeText } from "./settings-api";
+import { bindingHealth, evidenceAge, failed, pending, poll, readRecent, settingsFrame, type ClassReport, type Readiness, type Report, type RepositoryPage } from "./settings";
+import { conditionWords, fileLine, LADDER_LEGEND, moveLine, policyFile, policyState, read, servingStatus, timeText } from "./settings-api";
 import { loadingSkeleton, renderFetchError } from "./states";
 import { repoPath } from "./summary";
 import type { ThemeController } from "./theme";
@@ -125,6 +126,7 @@ function named(hash: string): string {
 function reveal(e: HTMLElement | null) {
   if (!e) return;
   const target = e.querySelector<HTMLElement>("summary, input, a, button") ?? e;
+  if (target.parentElement instanceof HTMLDetailsElement) target.parentElement.open = true;
   e.scrollIntoView?.({ block: "start" });
   target.focus({ preventScroll: true });
 }
@@ -134,20 +136,20 @@ function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPag
   const say = el("p", "", "notice");
   say.setAttribute("role", "status");
   say.setAttribute("aria-live", "polite");
-  panel.append(repositoryHeader(r), modeLegend(), say);
+  panel.append(repositoryHeader(r), say);
   if (r.hardening) {
     const h = el("p", hardeningLine(r.hardening), "hardening-readiness");
     h.dataset.hardened = String(r.hardening.hardened);
     panel.append(h);
   }
-  const guardrails = el("details", undefined, "factory-guardrails");
-  const guard = el("ul", undefined, "guardrails");
-  for (const g of describeGuardrails(r.guardrails)) guard.append(el("li", g));
-  guardrails.append(el("summary", "Factory guardrails"), guard);
   const classes = el("section", undefined, "policy-classes");
   const age = (p: RepositoryPage) => { const e = el("p", undefined, "evidence-age"); e.append(...evidenceAge(p.report)); return e; };
+  // The closest to going live first, in the order of the first read: a later one moves no row.
+  const first = closestFirst(r).map((c) => c.class);
+  const rank = (c: ClassReport) => { const i = first.indexOf(c.class); return i < 0 ? first.length : i; };
+  const order = (x: Report) => [...x.classes].sort((a, b) => rank(a) - rank(b));
   const draw = (p: RepositoryPage) => classes.replaceChildren(age(p),
-    ...p.report.classes.map((c) => classCard(c, { page: p, get, say, reload, main: panel })));
+    ...order(p.report).map((c) => classCard(c, { page: p, get, say, reload, main: panel })));
   draw(page);
   const filter = filterField({ label: "Filter policies", noun: ["policy", "policies"],
     items: () => [...classes.querySelectorAll<HTMLElement>("article.class-card")],
@@ -158,7 +160,7 @@ function policiesPanel(app: HTMLElement, panel: HTMLElement, page: RepositoryPag
     input.placeholder = "Filter by name or mode\u2026";
     input.spellcheck = false;
   }
-  panel.append(guardrails, filter.box, classes);
+  panel.append(filter.box, classes, ...sharedFolds(page));
   void (async () => {
     let cur = page;
     for (let n = 0; n < poll.times && pending(cur.report); n++) {
@@ -245,7 +247,7 @@ function editPanel(page: RepositoryPage, get: typeof fetch): HTMLElement[] {
 function repositoryHeader(r: Report): HTMLElement {
   if (policyState(r) === "not-migrated") {
     const box = el("section", undefined, "not-migrated");
-    box.append(sentenceNode("Not migrated yet: `maku config migrate` prints its Repository.", "not-migrated-line"), ...fileLines(r));
+    box.append(commandText("Not migrated yet: `maku config migrate` prints its Repository.", "not-migrated-line"), ...fileLines(r));
     return box;
   }
   const st = servingStatus(r);
@@ -295,7 +297,7 @@ function fileLines(r: Report, drift = false): HTMLElement[] {
     out.push(p);
   }
   const move = moveLine(r);
-  if (move) out.push(el("p", move, "file-line"));
+  if (move) out.push(commandText(move, "file-line"));
   return out;
 }
 
@@ -326,13 +328,43 @@ function repositoryDetails(r: Report): HTMLElement {
   return d;
 }
 
-// modeLegend says once what the three modes mean; a card's badge is only the word.
-function modeLegend(): HTMLElement {
-  const ul = el("ul", undefined, "mode-legend");
-  for (const m of ["live", "shadow", "off"]) {
-    const li = el("li");
-    li.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
-    ul.append(li);
+// sharedFolds say once what holds for every policy here: what the modes mean, the workflows, the paths no
+// policy may merge, the factory's guardrails and how sure a count makes anybody.
+function sharedFolds(page: RepositoryPage): HTMLElement[] {
+  const r = page.report;
+  const fold = (cls: string, title: string, ...inside: HTMLElement[]) => {
+    const d = el("details", undefined, cls);
+    d.append(el("summary", title), ...inside);
+    return d;
+  };
+  const list = (cls: string, items: (string | Node)[]) => {
+    const ul = el("ul", undefined, cls);
+    for (const x of items) {
+      const li = el("li");
+      li.append(x);
+      ul.append(li);
+    }
+    return ul;
+  };
+  const code = (x: string) => el("code", x);
+  const out = [fold("modes", "What the modes mean", list("mode-legend", ["live", "shadow", "off"].map((m) => {
+    const s = el("span");
+    s.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
+    return s;
+  })))];
+  const workflows = workflowLines(page.catalogue);
+  if (workflows.length) out.push(fold("repository-workflows", `Workflows (${workflows.length})`, list("workflow-list", workflows)));
+  const { protectedFiles, ...guardrails } = r.guardrails;
+  const everywhere = Array.isArray(protectedFiles) ? protectedFiles as string[] : [];
+  const added = (r.bindings ?? []).filter((b) => b.parameters.protectedFiles?.length);
+  const paths = new Set([...everywhere, ...added.flatMap((b) => b.parameters.protectedFiles!)]);
+  if (paths.size) {
+    out.push(fold("protected-paths", `Protected paths (${paths.size})`,
+      ...(everywhere.length ? [el("p", "No policy merges a pull request that touches one of these."), list("raw-pattern-list", everywhere.map(code))] : []),
+      ...added.flatMap((b) => [el("p", `${b.name} also refuses these.`), list("raw-pattern-list", b.parameters.protectedFiles!.map(code))])));
   }
-  return ul;
+  const rest = describeGuardrails(guardrails);
+  if (!everywhere.length || rest[0] !== describeGuardrails({})[0]) out.push(fold("factory-guardrails", "Factory guardrails", list("guardrails", rest)));
+  out.push(fold("ladder-legend", "How confidence is calculated", el("p", LADDER_LEGEND)));
+  return out;
 }

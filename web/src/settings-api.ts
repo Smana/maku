@@ -40,10 +40,11 @@ export function explain(code: string): string {
 }
 
 // explainRefusal is a refused call in words: a not_eligible that names its blockers says each one
-// with its next step, counted from the class's evidence when given; any other refusal is explain's.
-export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong">): string {
+// with its next step, counted from the class's evidence when given and naming at's repository; any other
+// refusal is explain's.
+export function explainRefusal(err: unknown, e?: Pick<Evidence, "clean" | "minimum" | "bad" | "wrong">, at: { repository?: string; policy?: string } = {}): string {
   if (err instanceof Refusal && err.message === "not_eligible" && err.blockers.length) {
-    const lines = err.blockers.map((b) => blockerLine(b, e, { uncheckedStaysShadow: true }));
+    const lines = err.blockers.map((b) => blockerLine(b, e, { uncheckedStaysShadow: true, ...at }));
     return `Not eligible to promote: ${lines.map((l) => l.next ? `${l.says} ${l.next}` : l.says).join(" ")}`;
   }
   return explain(err instanceof Error ? err.message : String(err));
@@ -197,7 +198,7 @@ export const policyFile = (r: Report) => r.filePath || ".github/maku.yaml";
 // moveLine suggests the move of a file still under its old name, undefined otherwise.
 export function moveLine(r: Report): string | undefined {
   if (policyFile(r) !== ".github/agent-factory.yaml") return undefined;
-  return `This file is .github/maku.yaml now. The old name is read until v0.80: maku repo migrate ${r.repository} opens the pull request that moves it.`;
+  return `This file is .github/maku.yaml now. The old name is read until v0.80: \`maku repo migrate ${r.repository}\` opens the pull request that moves it.`;
 }
 
 // fileLine says what the repository's policy file is to its classes now, and only

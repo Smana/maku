@@ -19,8 +19,6 @@ const ALLOWED = new Set([
   "profile-recommended",
   "profile-reason",
   "profile-why",
-  "class-profiles",
-  "class-profile-list",
   "profiles",
   "harnessProfiles",
   "./profile",

@@ -365,13 +365,6 @@ export function accountsSection(who?: HTMLElement): HTMLElement {
   return sec;
 }
 
-// evaluationWords is " · evaluation: observe · control 20 %" from the first page whose catalogue the
-// factory answered: the team evaluation is the factory's, one for every repository. Empty when none did.
-export function evaluationWords(pages: RepositoryPage[]): string {
-  const e = pages.find((p) => p.catalogue)?.catalogue?.evaluation;
-  return e ? ` · evaluation: ${e.mode} · control ${e.controlPercent} %` : "";
-}
-
 const INSTALL_NOTICE_LABELS: Record<string, string> = {
   unsafe_allow_runc: "unsandboxed runs (runc)",
   network_policy_none: "network policies off",

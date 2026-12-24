@@ -55,7 +55,7 @@ describe("the policy file's name", () => {
   });
   it("suggests the move from the old name only", () => {
     expect(moveLine(report({ filePath: old }))).toBe(
-      "This file is .github/maku.yaml now. The old name is read until v0.80: maku repo migrate o/r opens the pull request that moves it.");
+      "This file is .github/maku.yaml now. The old name is read until v0.80: `maku repo migrate o/r` opens the pull request that moves it.");
     for (const filePath of [undefined, "", ".github/maku.yaml"]) expect(moveLine(report({ filePath }))).toBeUndefined();
   });
 });

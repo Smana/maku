@@ -269,10 +269,23 @@ function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus
     if (hasWhy) cells.push(r.reason);
     if (hasWhen) cells.push(r.when ? sentenceNode(r.when, "binding-when", "span") : "");
     if (hasChecks) cells.push(r.checks.join(", "));
-    if (hasProtected) cells.push(r.protectedFiles.join(", "));
+    if (hasProtected) cells.push(r.protectedFiles.length ? pathsFold(r.protectedFiles) : "");
     return cells;
   });
   return table(head, rows, "consumers");
+}
+
+// pathsFold is a repository's added paths behind their count: a long list would push the table aside.
+function pathsFold(paths: string[]): HTMLElement {
+  const d = el("details");
+  const ul = el("ul", undefined, "raw-pattern-list");
+  for (const p of paths) {
+    const li = el("li");
+    li.append(el("code", p));
+    ul.append(li);
+  }
+  d.append(el("summary", plural(paths.length, "path")), ul);
+  return d;
 }
 
 // presets offers the shipped policies as starting points. Over unsaved edits, edited() true, taking one

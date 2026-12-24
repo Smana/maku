@@ -3,6 +3,7 @@
 // Why a policy cannot be promoted yet, one line per blocker the evidence names, each with its next
 // step (correctness signals W6). The words are internal/factory/meaning's Blocker, said the same way.
 
+import { commandText } from "./commands";
 import { reasonText } from "./reasons";
 import { plural } from "./format";
 import type { Evidence } from "./settings";
@@ -11,7 +12,8 @@ import type { Evidence } from "./settings";
 export interface BlockerLine { code: string; says: string; next?: string; unknown?: true }
 
 // The rules of the second plan the words may name: off until the factory enforces them.
-export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean; adopted?: boolean }
+// repository and policy are what its commands name.
+export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean; adopted?: boolean; repository?: string; policy?: string }
 
 
 // sinceWords is the count toward the minimum, and the wrong call that restarted it.
@@ -32,13 +34,13 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
     case "no_drill":
     case "drill_not_passed":
       return { code, says: "No rollback drill on this repository yet.",
-        next: "Run `maku policy drill owner/name#PR` on a merged pull request, then merge the revert it opens." };
+        next: `Run \`maku policy drill ${rules.repository ?? "owner/name"}#PR\` on a merged pull request, with its number for PR, then merge the revert it opens.` };
     case "history_unread":
       return { code, says: `Maku cannot read who changed ${e?.unread?.length ? e.unread.map((n) => `#${n}`).join(", ") : "a pull request"}, or what it said when it merged: it may hide a wrong call.`,
         next: "As a maintainer, edit its text on GitHub and save it. One with more than 100 label changes, or 2,000 comments, blocks until 180 days after its merge. If Maku's question on it is gone, it blocks until 180 days after its merge, unless you label it `factory/wrong`." };
     case "live_refused":
       return e?.refusal ? { code, says: `The factory would refuse it live: ${e.refusal}.` }
-        : { code, says: "The factory would refuse it live.", next: "Read why with `maku policy explain`." };
+        : { code, says: "The factory would refuse it live.", next: `Read why with \`maku policy explain${rules.repository && rules.policy ? ` ${rules.repository} ${rules.policy}` : ""}\`.` };
     case "Unchecked":
       if (rules.uncheckedStaysShadow) return { code, says: "Nothing checks what these changes mean, so this policy cannot merge alone.",
         next: rules.adopted ? "Add a shape." : "Add a signal: require a plan and tests, or a shape." };
@@ -66,10 +68,7 @@ export function blockerList(lines: BlockerLine[]): HTMLUListElement {
     says.textContent = l.says;
     li.append(says);
     if (l.next) {
-      const next = document.createElement("span");
-      next.className = "blocker-next";
-      next.textContent = ` ${l.next}`;
-      li.append(next);
+      li.append(" ", commandText(l.next, "blocker-next", "span"));
     }
     ul.append(li);
   }

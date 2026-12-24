@@ -382,6 +382,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
   always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
   beneath `maku | Title`.
+- **Policy row:** a policy on its repository's page is one row (`.class-card-head`, the summary of a fold):
+  name, mode, what it merges on two lines at most, progress, next step. The whole row opens it; no link or
+  button sits in it.
 - **Page tabs:** a page below a section may have tabs of its own (`.page-tabs`: one repository's
   `Policies`, `Decisions`, `Edit`), inside `main`, each a real address (`?tab=`), switched in place with
   `aria-current="page"` and the same 2 px blue bar.

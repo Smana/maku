@@ -60,11 +60,12 @@ with its own address:
 
 | Tab | Address | Shows |
 |---|---|---|
-| **Policies** | `/policies/<owner>/<name>` | One card per policy, in words: what it merges without you, what checks the meaning of a change, what is left open. Raw patterns sit behind **Show raw file patterns**, statistics under **How sure is this?** |
+| **Policies** | `/policies/<owner>/<name>` | One row per policy, the closest to going live first: what it merges without you, its mode, its progress and its next step. Open one for what checks the meaning of a change, what blocks its promotion, its raw file patterns and **How sure is this?**. Under the rows, once for the repository: its **Workflows**, its **Protected paths**, the factory's guardrails |
 | **Decisions** | `?tab=decisions` | Each recent pull request, its outcome, the policy, the deciding criterion with the files and lines it measured, and its age. A decision that waited for a person offers **Create approval rule** |
 | **Edit** | `?tab=edit` | First, what saving does here; then the bindings editor |
 
-A link to one policy, `#class-<policy>`, opens its card.
+A link to one policy, `#class-<policy>`, opens its row. A command to run names your repository and has a
+**Copy** button.
 
 Where bindings live in the cluster, saving gives you YAML to commit: Maku opens no pull request. A
 maintainer sets each binding **Off**, **Shadow** or **Live** and its fields. **Check** resolves each

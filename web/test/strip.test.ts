@@ -625,7 +625,9 @@ describe("the strip on a phone", () => {
     expect(css).not.toMatch(/\.next-(what|why)[^{]*{[^}]*(line-clamp|overflow:\s*hidden)/);
   });
   it("leaves the desktop strip as it was", () => {
-    expect(desktop).not.toMatch(/line-clamp|scrollbar-width/);
+    const strip = [...desktop.matchAll(/[^{}]*\.(?:strip|band|needs)[^{}]*\{[^{}]*\}/g)].map((m) => m[0]).join("\n");
+    expect(strip).toContain(".strip-title");
+    expect(strip).not.toMatch(/line-clamp|scrollbar-width/);
   });
 });
 

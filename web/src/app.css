@@ -1948,7 +1948,20 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .policy-classes { display: grid; gap: 12px; }
 .class-card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); }
 .class-card:target, .class-card[data-linked] { border-color: var(--primary); }
-.class-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+/* A policy's row: the marker, then its name, mode, what it merges, progress and next step in columns. */
+.class-card-head { display: grid; grid-template-columns: auto minmax(0, 14em) 5.5em minmax(0, 1fr) 8em minmax(0, 15em); gap: 4px 12px; align-items: baseline; }
+.class-card-head h3 { overflow-wrap: anywhere; }
+.class-card-head .mode-badge { justify-self: start; }
+.class-card-head .class-short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted-foreground); font-size: var(--text-small); }
+.class-card-head .class-short strong { font-weight: 400; }
+.class-card-head .evidence-bar { margin: 0; gap: 2px 8px; }
+.class-card-head .evidence-track { flex: 0 1 4em; min-width: 3em; }
+.class-body { padding-top: 8px; }
+@media (max-width: 960px) {
+  .class-card-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .class-card-head > :is(.class-short, .class-progress, .step-words) { grid-column: 2 / -1; }
+  .class-card-head > .class-progress:empty { display: none; }
+}
 .mode-badge { padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-small); border: 1px solid var(--border); }
 /* A bound class's pill links to its row in the Bindings editor: it reads as the pill, underlined on hover. */
 a.mode-badge { text-decoration: none; color: inherit; }
@@ -1974,10 +1987,10 @@ a.mode-badge:hover { text-decoration: underline; }
 .editor-actions select, .editor-field input, .editor-field textarea, .editor-field select { min-width: 0; max-width: 100%; box-sizing: border-box; }
 /* A time inside a settings sentence reads as part of it, not as the log's mono timestamp. */
 .settings p time { font: inherit; font-variant-numeric: tabular-nums; }
-.class-profiles { margin-top: 8px; }
-.class-profiles > h4 { margin: 0 0 4px; font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground); }
-.class-profile-list { margin: 0 0 4px; padding-left: 20px; }
-.class-escalation { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
+.workflow-list, .raw-pattern-list { margin: 0 0 8px; padding-left: 20px; }
+.raw-pattern-list { font-size: var(--text-small); overflow-wrap: anywhere; }
+/* A command to run, and the button that copies it. */
+button.copy-command { min-height: 0; padding: 0 8px; font-size: var(--text-small); }
 .evidence-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 4px; }
 .evidence-track { flex: 1 1 8em; min-width: 8em; max-width: 320px; height: 6px; border-radius: var(--radius-pill); background: var(--muted); overflow: hidden; }
 /* Solid, not the aurora: the repository page draws one bar per class, and a screen gets one gradient. */

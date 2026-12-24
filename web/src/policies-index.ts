@@ -9,7 +9,7 @@ import { evidenceBar } from "./class-card";
 import { decisionCounts, type DecisionCounts } from "./decisions";
 import { grouped, plural } from "./format";
 import { policiesTable, type PolicyReport } from "./policy-page";
-import { closest, closestFirst, compareRepositories, nextStep, nothingCounted, refusedBinding, type NextStep } from "./policy-progress";
+import { closest, closestFirst, compareRepositories, nextStep, nothingCounted, refusedBinding, stepNode } from "./policy-progress";
 import { readQuery, syncQuery } from "./query";
 import { bindingHealth, evidenceErrorText, failed, pending, poll, readRecent, settingsFrame, type ClassReport, type Report } from "./settings";
 import { explain, read } from "./settings-api";
@@ -78,13 +78,6 @@ function cells(row: HTMLTableRowElement, heads: string[], values: (string | Node
 function modeWords(r: Report): string {
   const n = (mode: string) => r.classes.filter((c) => c.mode === mode).length;
   return `${n("live")} live, ${n("shadow")} shadow`;
-}
-
-// stepNode is a next step in words; its tone only repeats what they say.
-export function stepNode(s: NextStep): HTMLElement {
-  const words = el("span", s.text, "step-words");
-  if (s.tone) words.dataset.tone = s.tone;
-  return words;
 }
 
 function nextCell(r: Report): string | Node {

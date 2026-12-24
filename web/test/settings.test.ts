@@ -541,7 +541,7 @@ describe("a bound repository's header, and a repository not migrated", () => {
 
   it("renders a repository with no Repository read-only: the notice, the cards, no editor", async () => {
     const app = await mountWith(notMigrated());
-    expect(app.querySelector(".not-migrated-line")?.textContent).toBe("Not migrated yet: maku config migrate prints its Repository.");
+    expect(app.querySelector(".not-migrated-line")?.textContent).toBe("Not migrated yet: maku config migrate Copy prints its Repository.");
     expect(app.querySelector(".policy-header")).toBeNull();
     expect(app.querySelector(".policy-editor")).toBeNull();
     expect(app.querySelectorAll(".class-card")).toHaveLength(2);

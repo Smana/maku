@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // How far a policy is from going live, for the index and for a repository's page: which policy is
-// closest, what it needs next, and whether anything was counted yet. Pure: a report in, words out.
+// closest, what it needs next, and whether anything was counted yet. A report in, words out.
 
 import { blockerActions } from "./settings-api";
 import type { StateTone } from "./badges";
@@ -88,4 +88,13 @@ export function nextStep(r: Report, c: ClassReport, eligible = c.evidence?.eligi
   const steps = blockerActions(e);
   if (!steps.length) return { text: "Not eligible: no reason given", tone: "warn" };
   return { text: sentence(steps[0]) + (steps.length > 1 ? `, and ${steps.length - 1} more` : "") };
+}
+
+// stepNode is a next step in words; its tone only repeats what they say.
+export function stepNode(s: NextStep): HTMLElement {
+  const words = document.createElement("span");
+  words.className = "step-words";
+  words.textContent = s.text;
+  if (s.tone) words.dataset.tone = s.tone;
+  return words;
 }
