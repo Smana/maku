@@ -18,7 +18,7 @@ import type { Frame, Snapshot } from "./conn";
 import { answers, busy } from "./busy";
 import { act, approvalAnchor, approvalCard, button, confirmButton, el, keyed, named, rejection, renderFetchError, type Sender } from "./controls";
 import type { RoomState } from "./room-state";
-import { inlineCode, needsItems, type ProposedPlan, type Summary } from "./summary";
+import { inlineCode, needsItems, spendWords, type ProposedPlan, type Summary } from "./summary";
 
 // routeEvery is how often the panel asks the route. refresh runs on every frame the page draws — the
 // ticker's one a second, and each event a replay delivers — and one read is a scan of every room the
@@ -129,25 +129,42 @@ export interface NeedHands {
   plan?(decision: "approve" | "revise" | "split", note?: string): void;
 }
 
-// What each kind asks, in a heading's words; the item's own sentence follows it.
+// What each kind asks, as the question its buttons answer; the item's own sentence follows it.
 const NEED_TITLE: Record<string, string> = {
-  plan_confirmation: "Confirm the proposed plan",
-  plan_review: "Review the proposed plan",
-  question: "Answer the scoper's question",
-  mention: "Mentioned in Team",
-  merge: "Merge the pull request",
-  review: "Review the pull request",
-  failed_check: "A check needs a re-run",
-  capability_approval: "Review capability request",
-  hold: "The task is on hold",
+  plan_confirmation: "Split this task into parts?",
+  plan_review: "Is this plan right?",
+  question: "Can you answer the scoper?",
+  mention: "Can you answer in Team?",
+  merge: "Merge the pull request?",
+  review: "Review the pull request?",
+  failed_check: "Run the failed check again?",
+  capability_approval: "Run this cloud check?",
+  hold: "Let the task go on?",
 };
 
 // recoveryTitle names only what the card offers: Retry unless the task cap holds (F-4), and Run
 // again deeper only when a deeper workflow is offered.
 export function recoveryTitle(n: NeedItem): string {
-  if (n.retryHeld) return n.deeper?.workflow ? "Run it again deeper"
-    : n.id === "budget-task" ? "The task's cap leaves no room for another run" : "The task cannot run again";
-  return n.deeper?.workflow ? "Retry the task, or run it again deeper" : "Retry the task";
+  if (n.retryHeld) return n.deeper?.workflow ? "Run this task again, deeper?" : n.id === "budget-task" ? "Close this room?" : "The task cannot run again";
+  return "Run this task again?";
+}
+
+// taskLeft is what the task may still spend: its limit less what it spent, the most any new run of it
+// can cost. undefined while the broker does not know it (no limit, no price, a figure that may move).
+export function taskLeft(s: Summary): number | undefined {
+  const { usedMicroUSD: used = 0, limitMicroUSD: limit = 0 } = s.status.spend ?? {};
+  if (used <= 0 || limit <= used || spendWords(s.status) === "spend settling") return undefined;
+  return limit - used;
+}
+
+const costNotKnown = "Cost not known.";
+const leftWords = (left?: number) => (left ? `Up to ${usd(left)}, what this task has left.` : costNotKnown);
+
+// choice is one answer: its control, and under it what pressing it starts and may cost.
+function choice(control: Node, line: string): HTMLElement {
+  const c = el("div", { className: "need-choice" });
+  c.append(control, el("p", { className: "need-starts", textContent: line }));
+  return c;
 }
 
 const isGitHubUrl = (url?: string) => { try { const u = url ? new URL(url) : null; return !!u && u.protocol === "https:" && u.hostname === "github.com"; } catch { return false; } };
@@ -215,16 +232,17 @@ export interface GitHubApproveCtx {
   get?: typeof fetch;
 }
 
-export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => void; roomActs?: ReadonlySet<string>; plan?: ProposedPlan; githubApprove?: GitHubApproveCtx }): HTMLLIElement {
+export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => void; roomActs?: ReadonlySet<string>; plan?: ProposedPlan; githubApprove?: GitHubApproveCtx; left?: number }): HTMLLIElement {
   const li = el("li", { className: "need" });
   li.dataset.kind = n.kind;
   const type = n.type || needType(n.kind);
   if (type) li.dataset.type = type;
-  const title = n.kind === "merge" && n.approve ? "Approve the pull request" : n.kind === "recovery" ? recoveryTitle(n)
+  const title = n.kind === "merge" && n.approve ? "Approve the pull request?" : n.kind === "recovery" ? recoveryTitle(n)
     : NEED_TITLE[n.kind] ?? cap(n.kind.replace(/_/g, " "));
   const what = el("p", { className: "need-what" });
   what.append(...inlineCode(n.what));
   li.append(el("p", { className: "need-title", textContent: title }), what);
+  let performed = false; // a button here does what the item's GitHub comment would
   if (n.why) li.append(el("p", { className: "need-why", textContent: `Why: ${n.why}` }));
   if (n.kind === "plan_review" && ctx.plan?.task) li.append(planFold(ctx.plan));
   const bar = el("div", { className: "need-act" });
@@ -250,8 +268,8 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
   } else if (a?.kind === "release") {
     // A hold the driver releases: one press here, when the viewer drives; else the Driver group.
     if (/wait for the other run/.test(label)) bar.append(where("Nothing to do here: the task starts when the other run in the room ends."));
-    else if (ctx.release) bar.append(primary(button("Hand the driver back to the factory", "need-release", ctx.release)));
-    else if (ctx.hands.openSession) bar.append(button("Open Session › Driver", "need-driver", () => ctx.hands.openSession!("driver")), where(cap(label) + ", from the Driver group."));
+    else if (ctx.release) bar.append(choice(primary(button("Hand the driver back to the factory", "need-release", ctx.release)), `The factory starts the task's next run. ${leftWords(ctx.left)}`));
+    else if (ctx.hands.openSession) bar.append(primary(button("Open Session › Driver", "need-driver", () => ctx.hands.openSession!("driver"))), where(cap(label) + ", from the Driver group."));
     else bar.append(where(cap(label) + ", under Session › Driver."));
   } else if (a?.kind === "decide" && a.url?.endsWith("#coordination")) {
     const go = cap(label.replace(/ in the parent room$/, ""));
@@ -264,12 +282,13 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       ctx.hands.answer!(text);
     };
     input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } };
-    bar.append(input, primary(button("Answer", "need-answer", submit)));
+    performed = true;
+    bar.append(input, choice(primary(button("Answer", "need-answer", submit)), `The scoper starts again with your answer. ${leftWords(ctx.left)}`));
   } else if (actKind === "split" && ctx.hands.split && actEnabled("split")) {
+    performed = true;
     bar.append(
-      primary(button("Accept the split", "need-split-accept", () => ctx.hands.split!("accept"))),
-      button("Run it whole", "need-split-decline", () => ctx.hands.split!("decline")),
-      where("Accepting opens the parts one at a time and charges your daily budget."),
+      choice(primary(button("Accept the split", "need-split-accept", () => ctx.hands.split!("accept"))), `Each part is its own task, opened one at a time, on your daily budget. ${costNotKnown}`),
+      choice(button("Run it whole", "need-split-decline", () => ctx.hands.split!("decline")), `The implementer starts on the whole task. ${leftWords(ctx.left)}`),
     );
   } else if (actKind === "plan" && ctx.hands.plan && actEnabled("plan")) {
     const note = named(el("input", { type: "text", name: "planNote", maxLength: 1024, placeholder: "One-line revision note…" }), "Revision note for the plan");
@@ -280,32 +299,37 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     };
     note.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); revise(); } };
     li.dataset.offers = "plan";
+    performed = true;
+    const revision = el("div", { className: "need-with-field" });
+    revision.append(note, button("Revise", "need-plan-revise", revise));
     bar.append(
-      primary(button("Approve", "need-plan-approve", () => ctx.hands.plan!("approve"))),
-      note,
-      button("Revise", "need-plan-revise", revise),
-      button("Split", "need-plan-split", () => ctx.hands.plan!("split")),
+      choice(primary(button("Approve", "need-plan-approve", () => ctx.hands.plan!("approve"))), `The implementer starts. ${leftWords(ctx.left)}`),
+      choice(revision, `The scoper plans again with your note. ${leftWords(ctx.left)}`),
+      choice(button("Split", "need-plan-split", () => ctx.hands.plan!("split")), `The scoper splits the plan into parts. ${costNotKnown}`),
     );
   } else if (n.kind === "recovery") {
     if (n.retryHeld && !n.deeper?.workflow) {
       // The factory takes no retry: the task's cap holds (F-4; the cap is part of its spec), or its
       // reason takes none, and the need's own line says what to do instead.
-      if (ctx.hands.openSession) bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
-      if (n.id === "budget-task") bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
+      const capped = n.id === "budget-task";
+      const close = ctx.hands.openSession && button("Close the room…", "need-close", () => ctx.hands.openSession!("close"));
+      if (close) bar.append(capped ? primary(close) : close);
+      if (capped) bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
       else if (n.url && isGitHubUrl(n.url)) bar.append(outLink("Open on GitHub", n.url));
     } else if (ctx.hands.retry && actEnabled("retry")) {
-      if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false), undefined, { tone: "primary" }));
+      performed = true;
+      if (!n.retryHeld) bar.append(choice(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false), undefined, { tone: "primary" }),
+        `A new run, same workflow. ${leftWords(ctx.left)}`));
       if (n.deeper?.workflow) {
-        const ceil = n.deeper.ceilingMicroUSD && n.deeper.ceilingMicroUSD > 0
-          ? `, up to ${usd(n.deeper.ceilingMicroUSD)}`
-          : "";
-        bar.append(confirmButton(`Run again deeper (${n.deeper.workflow}${ceil})`, "need-retry-deeper", () => ctx.hands.retry!(true)));
+        const ceil = n.deeper.ceilingMicroUSD ?? 0;
+        bar.append(choice(confirmButton("Run again deeper", "need-retry-deeper", () => ctx.hands.retry!(true), undefined, { tone: n.retryHeld ? "primary" : "plain" }),
+          `A new run under the ${n.deeper.workflow} workflow. ${ceil > 0 ? `Up to ${usd(ceil)} for the task.` : costNotKnown}`));
       }
-      if (ctx.hands.openSession) bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
+      if (ctx.hands.openSession) bar.append(choice(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")), "Nothing runs again."));
     } else if (ctx.roomActs && !ctx.roomActs.has("retry") && isGitHubUrl(n.url)) {
       bar.append(goLink(label, n.url!), where(githubLine(n)));
     } else if (ctx.hands.openSession) {
-      bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
+      bar.append(choice(primary(button("Close the room…", "need-close", () => ctx.hands.openSession!("close"))), "Nothing runs again."));
     } else {
       bar.append(where("Only a maintainer can retry this task."));
     }
@@ -349,6 +373,16 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     if (e.key === "Enter" && field) press(field.name === "planNote" ? bar.querySelector('[data-act="need-plan-revise"]') : bar.querySelector("button.primary"));
   }, true);
   li.append(bar, status);
+  // The comment that does the same on GitHub is one way of two: folded where a button here does it.
+  if (performed && n.what.includes("`/factory")) {
+    const fold = el("details", { className: "need-github" });
+    const p = el("p");
+    p.append(...what.childNodes);
+    what.remove();
+    if (isGitHubUrl(n.url)) p.append(". ", outLink("Open the issue", n.url!));
+    fold.append(el("summary", { textContent: "Do it from GitHub" }), p);
+    li.append(fold);
+  }
   return li;
 }
 
@@ -468,12 +502,14 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       roomActs: enabledActs,
       plan: proposedPlan,
       githubApprove,
+      left,
     };
   };
   // The confirmations of accepted acts whose card left, each until its time (settledFor).
   let settled: { text: string; until: number }[] = [];
   let listedItems: NeedItem[] | undefined;
   let proposedPlan: ProposedPlan | undefined;
+  let left: number | undefined; // what the task may still spend
   let summarisedItems: NeedItem[] = [];
   const cards = new Map<string, HTMLLIElement>();
 
@@ -534,7 +570,6 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const approve = button("Approve", "approve", send(() => approve, "approved"));
     approve.classList.add("primary");
     const deny = button("Deny", "deny", send(() => deny, "denied"));
-    deny.classList.add("deny");
     // Each button names what it decides: "approve" alone repeats on every card.
     for (const e of [reason, approve, deny]) e.setAttribute("aria-describedby", command.id);
     const bar = el("div", { className: "approval-decide" });
@@ -575,7 +610,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const c = ctx();
     const actSig = [...enabledActs].sort().join(",");
     const items = (listedItems ?? summarisedItems).map((n) => {
-      const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, !!c.hands.openTeam, actSig,
+      const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, !!c.hands.openTeam, actSig, c.left ?? 0,
         n.kind === "plan_review" ? c.plan ?? null : null,
         n.kind === "merge" ? [!!c.githubApprove, c.githubApprove?.head ?? "", !!c.githubApprove?.blocked] : null]);
       let li = cards.get(key);
@@ -681,6 +716,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     setSummary(s: Summary): void {
       summarisedItems = needsItems(s);
       proposedPlan = s.status.proposedPlan;
+      left = taskLeft(s);
       prHead = s.status.pr?.head;
       prApprovable = s.status.pr?.approvable;
       render();

@@ -438,6 +438,7 @@ button.send[aria-busy="true"] .icon { display: none; }
   .dock-meta .theme-toggle { flex: none; white-space: nowrap; }
   .page-dock .status { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .composer-head .keys { display: none; }
+  .need-choice { flex-basis: 100%; max-width: none; justify-items: stretch; }
   .seg input { inset: -8px 0; }
   /* Touch: a line of the log is a full target too. */
   .tool summary { min-height: var(--hit); box-sizing: border-box; }
@@ -1035,7 +1036,17 @@ input::placeholder, textarea::placeholder { color: var(--placeholder); }
 .need-plan p { margin: 4px 0 0; }
 .need-plan .need-plan-head { color: var(--muted-foreground); }
 .need-plan ol, .need-plan ul { margin: 2px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
-.need-act { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 4px; }
+.need-act { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin-top: 4px; }
+/* An answer that starts something: its button, and under it what starts and what it may cost. */
+.need-act:has(> .need-choice) { align-items: flex-start; }
+.need-choice { display: grid; gap: 4px; justify-items: start; flex: 0 1 auto; max-width: 18rem; min-width: 0; }
+.need-choice > .confirm { display: flex; flex-wrap: wrap; gap: 6px; }
+.need-starts { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); text-wrap: pretty; }
+.need-with-field { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.need-act input[name="answer"] { max-width: 32rem; }
+.need-github { font-size: var(--text-small); }
+.need-github > summary { cursor: pointer; color: var(--muted-foreground); }
+.need-github > p { margin: 4px 0 0; }
 .need-act button { font-weight: 700; padding: 0 14px; }
 .need-act input[type="text"] { flex: 1 1 200px; min-width: 140px; }
 /* The link out reads as the card's button: the primary fill, a full target; its arrow says it leaves. */
@@ -1044,6 +1055,8 @@ a.need-go {
   border-radius: var(--radius-control); background: var(--primary); color: var(--primary-foreground); font-weight: 700; text-decoration: none;
   transition-property: box-shadow, scale; transition-duration: 150ms; transition-timing-function: ease-out;
 }
+/* One blue answer per card: beside a button that is it, and in the GitHub fold, the link steps back. */
+.need-act:has(button.primary) a.need-go, .need-github a.need-go { background: transparent; color: var(--link); border: 1px solid var(--border); font-weight: 500; }
 a.need-go:hover { box-shadow: var(--shadow-border-hover); text-decoration: underline; }
 @media (prefers-reduced-motion: no-preference) { a.need-go:active { scale: .96; } }
 .need-where { color: var(--muted-foreground); font-size: var(--text-small); }
@@ -1348,7 +1361,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 
 /* Approval card: the plain-words block leads, the raw command folds under details. */
-.approval-intent { margin: 0; font-weight: 500; }
+.approval-intent { margin: 0; font-weight: 700; }
 .approval-why, .approval-deadline, .approval-status { margin: 0; font-size: var(--text-small); overflow-wrap: anywhere; }
 .approval-outcomes { display: grid; gap: 2px; font-size: var(--text-small); }
 .approval-outcomes p { margin: 0; }

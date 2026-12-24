@@ -319,10 +319,15 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
+- **One question, one blue answer.** A card in Needs you is headed by the question it asks; one
+  answer is Primary, the others secondary. Under each answer that starts a run: what starts and its
+  ceiling, or "Cost not known." when the broker holds none.
 - **Destructive** (`tone: "destructive"` on `confirmButton`): only an act that ends or discards
-  something (Interrupt, Stop, Close room). An act that asks first for another reason is plain, and
-  Retry, the one act its card is for, is primary.
-- **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
+  something (Interrupt, Stop, Close room), in pink. An act that asks first for another reason is
+  plain. One that only spends (Retry) or refuses (Deny) is never pink; Retry, the one act its card is
+  for, is primary.
+- **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint: `Stop now`
+  on a skill.
 - **Secondary** (`button.secondary`): an act beside a fact, small muted text, no fill and no
   border until the hover ring. The rail's `Stop offering <skill>` wears it: it stops offering a
   skill, so it must never look like the band's destructive Stop, which stops the task.

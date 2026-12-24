@@ -5,7 +5,7 @@ import { nav, type NeedItem, type NeedsPage } from "../src/api";
 import type { Snapshot } from "../src/conn";
 import { RULES } from "../src/approval-help";
 import { approvalCard, rejection } from "../src/controls";
-import { mountNeeds, needCard, notSentText, settledFor, stallAfter, stalledText, unansweredText, type NeedHands } from "../src/needs";
+import { mountNeeds, needCard, notSentText, settledFor, stallAfter, stalledText, taskLeft, unansweredText, type NeedHands } from "../src/needs";
 import { NEED_FIXTURES } from "../preview/needs-fixtures";
 import { RoomState } from "../src/room-state";
 import type { Summary } from "../src/summary";
@@ -82,7 +82,7 @@ describe("the needs-you panel", () => {
     const { root, needs } = mount();
     needs.setSummary(sum([{ kind: "merge", id: "77", what: "a maintainer with admin merges PR #77", url: "https://github.com/o/r/pull/77" },
       { kind: "hold", id: "waiting_human_driver", what: "hand the driver back", url: "u" }]));
-    expect([...root.querySelectorAll("li.need .need-title")].map((l) => l.textContent)).toEqual(["Merge the pull request", "The task is on hold"]);
+    expect([...root.querySelectorAll("li.need .need-title")].map((l) => l.textContent)).toEqual(["Merge the pull request?", "Let the task go on?"]);
     expect(root.querySelector("li.need a.need-go")?.textContent).toBe("Open the pull request ↗");
     expect(needs.count()).toBe(2);
     needs.setSummary(sum([])); needs.refresh();
@@ -164,7 +164,7 @@ describe("the needs-you panel", () => {
       expect(b.textContent?.trim()).toBeTruthy();
       expect(root.querySelector(`#${b.getAttribute("aria-describedby")}`)).toBe(root.querySelector(".approval-command"));
     }
-    expect(root.querySelector('button[data-act="deny"]')?.classList.contains("deny")).toBe(true);
+    expect(root.querySelector('button[data-act="deny"]')?.className).toBe(""); // a refusal destroys nothing: no pink
   });
 });
 
@@ -570,10 +570,9 @@ describe("a need's one action", () => {
         deeper: { workflow: "careful", ceilingMicroUSD: 13_600_000 } },
       { hands: { retry: (deeper) => retries.push(deeper) } },
     );
-    expect(li.querySelector(".need-title")?.textContent).toBe("Retry the task, or run it again deeper");
+    expect(li.querySelector(".need-title")?.textContent).toBe("Run this task again?");
     const labels = [...li.querySelectorAll("button")].map((b) => b.textContent);
-    expect(labels).toContain("Retry");
-    expect(labels).toContain("Run again deeper (careful, up to $13.60)");
+    expect(labels).toEqual(["Retry", "Run again deeper"]);
     expect(li.querySelector("a.need-go")).toBeNull();
     const deeperBtn = li.querySelector<HTMLButtonElement>('button[data-act="need-retry-deeper"]')!;
     deeperBtn.click(); // first click asks to confirm
@@ -593,12 +592,13 @@ describe("a need's one action", () => {
     const retries: boolean[] = [];
     const hands = { retry: (deeper: boolean) => retries.push(deeper), openSession: () => {} };
     const plain = needCard({ kind: "recovery", id: "resume_budget", what: "w", issue: 12 }, { hands });
-    expect(plain.querySelector(".need-title")?.textContent).toBe("Retry the task");
+    expect(plain.querySelector(".need-title")?.textContent).toBe("Run this task again?");
     const held = needCard({ kind: "recovery", id: "budget-task", what: "w", issue: 12, retryHeld: true }, { hands });
-    expect(held.querySelector(".need-title")?.textContent).toBe("The task's cap leaves no room for another run");
+    expect(held.querySelector(".need-title")?.textContent).toBe("Close this room?");
     expect(held.querySelector('button[data-act="need-retry"]')).toBeNull();
     expect(held.querySelector('button[data-act="need-close"]')).not.toBeNull();
     expect(held.querySelector(".need-where")?.textContent).toContain("new task");
+    expect(held.querySelector("button.primary")?.textContent).toBe("Close the room…"); // the one act left
     const never = needCard({ kind: "recovery", id: "secret_scan_red", what: "a maintainer revokes the leaked key", issue: 12, retryHeld: true,
       url: "https://github.com/o/r/issues/12" }, { hands });
     expect(never.querySelector(".need-title")?.textContent).toBe("The task cannot run again");
@@ -607,9 +607,66 @@ describe("a need's one action", () => {
     expect(never.querySelector<HTMLAnchorElement>(".need-act a")?.href).toBe("https://github.com/o/r/issues/12");
     const deeper = needCard({ kind: "recovery", id: "budget-task", what: "w", issue: 12, retryHeld: true,
       deeper: { workflow: "careful" } }, { hands });
-    expect(deeper.querySelector(".need-title")?.textContent).toBe("Run it again deeper");
+    expect(deeper.querySelector(".need-title")?.textContent).toBe("Run this task again, deeper?");
     expect(deeper.querySelector('button[data-act="need-retry"]')).toBeNull();
-    expect(deeper.querySelector('button[data-act="need-retry-deeper"]')?.textContent).toBe("Run again deeper (careful)");
+    expect(deeper.querySelector('button[data-act="need-retry-deeper"]')?.textContent).toBe("Run again deeper");
+  });
+
+  // One card, one question, one blue answer; pink is for an act that loses something.
+  it("asks a question, with one primary answer and no pink one, on every kind it can answer here", async () => {
+    const hands: NeedHands = { openSession() {}, focusCoordination() {}, focusCapability() {}, openTeam() {}, retry() {}, answer() {}, split() {}, plan() {} };
+    const items = [...NEED_FIXTURES, { kind: "recovery", id: "r", what: "w", deeper: { workflow: "careful" } }, { kind: "question", act: "answer", id: "q", what: "w" },
+      { kind: "plan_confirmation", act: "split", id: "s", what: "w" }, { kind: "plan_review", act: "plan", id: "p", what: "w" }, { kind: "mention", id: "m", what: "w" },
+      { kind: "capability_approval", id: "c", what: "w" }];
+    for (const n of items) {
+      const li = needCard(n as NeedItem, { hands, release: () => {} });
+      expect(li.querySelector(".need-title")?.textContent, n.kind).toMatch(/\?$/);
+      expect(li.querySelectorAll("button.primary").length, n.kind).toBeLessThanOrEqual(1);
+      if (li.querySelector(".need-act button")) expect(li.querySelectorAll("button.primary").length, n.kind).toBe(1);
+      expect(li.querySelector("button.destructive"), n.kind).toBeNull();
+    }
+  });
+
+  it("says under each act that starts a run what starts and what it may cost", () => {
+    const hands: NeedHands = { openSession() {}, retry() {}, split() {}, plan() {}, answer() {} };
+    const lines = (n: Partial<NeedItem>, left?: number) => [...needCard({ id: "x", what: "w", ...n } as NeedItem, { hands, left }).querySelectorAll(".need-starts")].map((e) => e.textContent);
+    const recovery = { kind: "recovery", deeper: { workflow: "careful", ceilingMicroUSD: 13_600_000 } };
+    expect(lines(recovery, 2_460_000)).toEqual([
+      "A new run, same workflow. Up to $2.46, what this task has left.",
+      "A new run under the careful workflow. Up to $13.60 for the task.",
+      "Nothing runs again.",
+    ]);
+    // Never nothing: a ceiling the broker does not know is said as such.
+    expect(lines({ kind: "recovery", deeper: { workflow: "careful" } })).toEqual([
+      "A new run, same workflow. Cost not known.",
+      "A new run under the careful workflow. Cost not known.",
+      "Nothing runs again.",
+    ]);
+    expect(lines({ kind: "plan_review", act: "plan" }, 1_000_000)[0]).toBe("The implementer starts. Up to $1.00, what this task has left.");
+    expect(lines({ kind: "plan_confirmation", act: "split" })[0]).toBe("Each part is its own task, opened one at a time, on your daily budget. Cost not known.");
+    expect(lines({ kind: "question", act: "answer" })).toEqual(["The scoper starts again with your answer. Cost not known."]);
+  });
+
+  it("folds the GitHub comment a button here performs, and keeps it in the open where no button does", () => {
+    const n = { kind: "recovery", id: "r", issue: 12, url: "https://github.com/o/r/issues/12", what: "a maintainer comments `/factory retry` on issue #12 to run it again, or closes the room" } as NeedItem;
+    const li = needCard(n, { hands: { retry() {} } });
+    expect(li.querySelector(":scope > .need-what")).toBeNull();
+    const fold = li.querySelector<HTMLDetailsElement>("details.need-github")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")?.textContent).toBe("Do it from GitHub");
+    expect(fold.querySelector("code")?.textContent).toBe("/factory retry");
+    expect(fold.querySelector("a")?.getAttribute("href")).toBe("https://github.com/o/r/issues/12");
+    const away = needCard(n, { hands: {}, roomActs: new Set() });
+    expect(away.querySelector(":scope > .need-what")?.textContent).toContain("/factory retry");
+    expect(away.querySelector("details.need-github")).toBeNull();
+  });
+
+  it("reads what the task has left from the summary, and only a settled spend", () => {
+    const left = (status: Record<string, unknown>) => taskLeft({ status } as never);
+    expect(left({ spend: { usedMicroUSD: 2_640_000, limitMicroUSD: 5_100_000 }, spendFinal: true })).toBe(2_460_000);
+    expect(left({ spend: { usedMicroUSD: 6_000_000, limitMicroUSD: 5_100_000 }, spendFinal: true })).toBeUndefined();
+    expect(left({ spend: { usedMicroUSD: 1, limitMicroUSD: 0 } })).toBeUndefined();
+    expect(left({})).toBeUndefined();
   });
   it("never links a need back to the room page it sits on", async () => {
     const { root } = await draw({ hands: { openSession: () => {}, focusCoordination: () => {} } });
@@ -676,7 +733,7 @@ describe("room cards acting on the page (phase G2)", () => {
     const decline = card.querySelector<HTMLButtonElement>('button[data-act="need-split-decline"]')!;
     expect(accept.textContent).toBe("Accept the split");
     expect(decline.textContent).toBe("Run it whole");
-    expect(card.querySelector(".need-where")?.textContent).toMatch(/daily budget/i);
+    expect(card.querySelector(".need-starts")?.textContent).toMatch(/daily budget/i);
     accept.click();
     refuse();
     decline.click();
@@ -729,7 +786,8 @@ describe("room cards acting on the page (phase G2)", () => {
     const retry = card.querySelector<HTMLButtonElement>('button[data-act="need-retry"]')!;
     const deeper = card.querySelector<HTMLButtonElement>('button[data-act="need-retry-deeper"]')!;
     expect(retry.textContent).toBe("Retry");
-    expect(deeper.textContent).toBe("Run again deeper (careful, up to $13.60)");
+    expect(deeper.textContent).toBe("Run again deeper");
+    expect(card.textContent).toContain("Up to $13.60 for the task.");
     retry.click(); retry.click();
     refuse();
     deeper.click(); deeper.click();
