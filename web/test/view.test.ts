@@ -145,6 +145,25 @@ describe("listRooms", () => {
       await vi.waitFor(() => expect(form.querySelector(".new-task-project")?.textContent).toContain("Project: SSO for tenants"));
       // into is not the room list's filter: the list is not narrowed to the project.
       expect(get.mock.calls.map((c) => String(c[0])).some((u) => u.startsWith("/api/rooms") && u.includes("project="))).toBe(false);
+      // The draft holds the project from here on: removing it must outlive a reload.
+      expect(location.search).toBe("?new=1");
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
+
+  it("keeps New task's open state in the address, beside the filters", async () => {
+    history.replaceState(null, "", "/?mine=1");
+    try {
+      const root = app();
+      await listRooms(root, (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch);
+      const toggle = root.querySelector<HTMLButtonElement>('button[data-act="new-task"]')!;
+      toggle.click();
+      expect(location.search).toBe("?mine=1&new=1");
+      root.querySelector<HTMLInputElement>(".list-tools input[type=checkbox]")!.click(); // a filter keeps it
+      expect(location.search).toContain("new=1");
+      toggle.click();
+      expect(location.search).not.toContain("new=1");
     } finally {
       history.replaceState(null, "", "/");
     }

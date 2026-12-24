@@ -263,7 +263,7 @@ export interface TaskProject {
 }
 
 // projectHooks is each New task form's way to take or drop its project, and to say one line.
-const projectHooks = new WeakMap<HTMLElement, { set: (p: TaskProject | null) => void; say: (msg: string) => void }>();
+const projectHooks = new WeakMap<HTMLElement, { set: (p: TaskProject | null) => void; say: (msg: string) => void; restore: () => void }>();
 
 // setTaskProject names the project form files into, or with null drops it. The form has no
 // project picker: the project page's New task link is the one way in.
@@ -271,33 +271,55 @@ export function setTaskProject(form: HTMLElement, p: TaskProject | null): void {
   projectHooks.get(form)?.set(p);
 }
 
+// restoreTaskPlan reads again the plan a kept draft was checked into: called when the form opens, so a
+// closed form costs no request.
+export function restoreTaskPlan(form: HTMLElement): void {
+  projectHooks.get(form)?.restore();
+}
+
 const taskProjectId = /^[a-z2-7]{8}$/;
 
 // prefillTaskProject reads project id as the viewer may see it and names it on form. A project
 // that is closed, gone or unreadable is said in one line, and the task is filed under none: the
-// broker would refuse it at Plan.
-export async function prefillTaskProject(form: HTMLElement, id: string, get: typeof fetch = fetch): Promise<void> {
-  if (!taskProjectId.test(id)) return;
+// broker would refuse it at Plan. It answers false when the session ended first: the caller keeps
+// the project in the address for after the sign-in.
+export async function prefillTaskProject(form: HTMLElement, id: string, get: typeof fetch = fetch): Promise<boolean> {
+  if (!taskProjectId.test(id)) return true;
   const hooks = projectHooks.get(form);
-  if (!hooks) return;
+  if (!hooks) return true;
   try {
     const r = await api(`/api/projects/${encodeURIComponent(id)}`, {}, get);
     if (r.ok) {
       const v = (await r.json()) as { id?: string; title?: string; state?: string };
       if (v.id === id && v.state === "open") {
         hooks.set({ id, title: v.title ?? "" });
-        return;
+        return true;
       }
     }
   } catch (e) {
-    if (e instanceof SignInRequired) return;
+    if (e instanceof SignInRequired) return false;
   }
+  hooks.set(null); // a kept draft may still name another
   hooks.say("That project is closed, or you cannot read it: this task will be filed under no project.");
+  return true;
 }
 
 // newTaskForm builds the New task planner and confirmation form over POST /api/handoffs,
 // POST /api/handoffs/{id}/check and POST /api/handoffs/{id}/start.
-export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HTMLElement {
+// draftKey is where the form's draft waits: sessionStorage, so a reload, Back, a sign-in or a trip to
+// link a GitHub account gives it back, and closing the tab drops it.
+export const draftKey = "maku.newTask.draft";
+interface TaskDraft { text: string; repository?: string; project?: TaskProject; plan?: string }
+
+function readDraft(store: Storage | undefined): TaskDraft | undefined {
+  try {
+    const d = JSON.parse(store?.getItem(draftKey) ?? "null") as TaskDraft | null;
+    return d && typeof d.text === "string" ? d : undefined;
+  } catch { return undefined; }
+}
+
+export function newTaskForm(get: typeof fetch = fetch, repos: string[] = [],
+  store: Storage | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage): HTMLElement {
   const root = el("section", { className: "new-task" });
   root.setAttribute("aria-label", "New task");
 
@@ -341,6 +363,17 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
   };
 
   // showNotice says msg beside the control it is about: the form, or the button pressed in the plan.
+  // keep writes the draft as it stands; forget drops it once its task has started.
+  let plan = ""; // the handoff the plan on screen is of: a reload reads it again, at no cost
+  const forget = () => { try { store?.removeItem(draftKey); } catch { /* storage refused */ } };
+  const keep = () => {
+    if (!text.value && !repository.value && !project) return forget();
+    const d: TaskDraft = { text: text.value, repository: repository.value || undefined, project: project ?? undefined, plan: plan || undefined };
+    try { store?.setItem(draftKey, JSON.stringify(d)); } catch { /* storage refused: the page still works */ }
+  };
+  text.addEventListener("input", keep);
+  repository.addEventListener("change", keep);
+
   const showNotice = (msg: string, near: HTMLElement = form) => {
     (root.contains(near) ? near : form).after(notice); // an answer replaces the plan it was pressed in
     notice.textContent = msg;
@@ -361,12 +394,20 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       preview.hidden = true;
       preview.replaceChildren();
     }
+    plan = unread = "";
+    keep();
   };
   const dropProject = button("Remove", "remove-project", () => setProject(null));
   dropProject.setAttribute("aria-label", "Remove the project: file this task under no project");
   projectLine.append("Project: ", projectName, " ", dropProject);
   form.insertBefore(projectLine, controlsRow);
-  projectHooks.set(root, { set: setProject, say: showNotice });
+  let unread = ""; // the kept draft's plan, until the form opens
+  projectHooks.set(root, { set: setProject, say: showNotice, restore: () => {
+    if (!unread) return;
+    currentId = unread;
+    unread = "";
+    void checkHandoff(currentId);
+  } });
 
   const renderNotLinked = () => {
     preview.hidden = false;
@@ -414,6 +455,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
 
   const renderChecked = (checked: HandoffCheckResponse) => {
     currentChecked = checked;
+    plan = checked.id;
+    keep();
     preview.hidden = false;
     const kids: HTMLElement[] = [renderPlanCard(checked)];
     const issue = checked.plan?.issues?.[0];
@@ -634,6 +677,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       }
       preview.replaceChildren(...shown);
       text.value = "";
+      plan = "";
+      forget();
       currentId = "";
       currentChecked = undefined;
       withoutLessons = false;
@@ -662,8 +707,22 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     currentChecked = undefined;
     withoutLessons = false;
     showWithoutLessons = false;
+    plan = unread = "";
+    keep(); // the text may have come without an input event
     void waiting(planBtn, "Planning…", () => continueHandoff(payload));
   };
+
+  const draft = readDraft(store);
+  if (draft) {
+    text.value = draft.text;
+    if (draft.repository) {
+      offer([draft.repository]);
+      repository.value = uniqueRepositories([draft.repository])[0] ?? "";
+    }
+    if (draft.project) setProject(draft.project);
+    plan = unread = draft.plan ?? "";
+    keep();
+  }
 
   // Expose the active handoff id for debugging if needed.
   void currentId;

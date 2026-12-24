@@ -353,6 +353,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 ### Inputs / Fields
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.
+- **A draft is never lost:** the New task form keeps its text, repository, project and plan in
+  `sessionStorage`, and the address says it is open (`?new=1`). Starting the task drops the draft.
 - **An act on its way:** `busy` (`busy.ts`): the pressed button is disabled and `aria-busy`, and its
   label says what it does ("Planning…", "Approving…"). The answer, good or bad, is one line with
   `role="status"` beside that button, never only at the top of the page.

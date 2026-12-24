@@ -14,7 +14,7 @@ import {
 import { mountShell } from "./shell";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
-import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject } from "./newtask";
+import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan } from "./newtask";
 
 // The rooms table's rows, order and cells live in rooms-table.ts. They stay importable from here.
 export {
@@ -194,7 +194,9 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     taskForm.hidden = !taskForm.hidden;
     const open = !taskForm.hidden;
     addTask.setAttribute("aria-expanded", String(open));
+    syncURL();
     if (open) {
+      restoreTaskPlan(taskForm);
       if (!servedOffered) {
         servedOffered = true;
         void offerServedRepositories(taskForm, get);
@@ -202,17 +204,11 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       taskForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
     }
   };
-  // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
-  // project its issues are filed under. into is not project, which filters the list.
-  if (params.get("new") === "1") {
-    addTask.click();
-    const into = params.get("into");
-    if (into) void prefillTaskProject(taskForm, into, get);
-  }
   // The advanced path, behind More beside New task: a room tied to no issue, driven by you.
   const more = moreMenu(() => {
     taskForm.hidden = true;
     addTask.setAttribute("aria-expanded", "false");
+    syncURL();
     form.hidden = false;
     form.querySelector("select")?.focus();
   });
@@ -337,6 +333,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
 
   let seq = 0; // a slow answer to an older filter never overwrites a newer one
   let countFor = resolved.repo ?? ""; // the repository filter closedN counts for
+  let into = ""; // the project ?into= names, until the form has read it
   const syncURL = () => {
     if (typeof history === "undefined" || typeof location === "undefined") return;
     const p = new URLSearchParams();
@@ -350,10 +347,25 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     if (project) p.set("project", project);
     const qv = search.value.trim();
     if (qv) p.set("q", qv);
+    // The open form is part of the address: a reload, Back or a sign-in comes back to it.
+    if (!taskForm.hidden) p.set("new", "1");
+    if (into) p.set("into", into);
     const qs = p.toString();
     const next = qs ? `${location.pathname}?${qs}${location.hash}` : `${location.pathname}${location.hash}`;
     try { history.replaceState(null, "", next); } catch { /* non-browser or restricted origin */ }
   };
+  // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
+  // project its issues are filed under, which the form's draft then keeps. into is not project,
+  // which filters the list.
+  if (params.get("new") === "1") {
+    into = params.get("into") ?? "";
+    addTask.click();
+    if (into) void prefillTaskProject(taskForm, into, get).then((read) => {
+      if (!read) return;
+      into = "";
+      syncURL();
+    });
+  }
   // refetch reads the list under the filters the page shows; it resolves whether it read one. The
   // closed view's own rows are its count; the default view asks for one only on a new repository.
   const refetch = async (): Promise<boolean> => {
