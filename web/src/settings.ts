@@ -7,7 +7,7 @@
 
 import { renderFetchError } from "./controls";
 import { readQuery, syncQuery } from "./query";
-import { SignInRequired } from "./api";
+import { api, SignInRequired } from "./api";
 import { classCard, READING } from "./class-card";
 import type { Sentence } from "./sentence";
 import { cleanCount, conditionWords, blockerActions, explain, fileLine, moveLine, policyFile, LADDER_LEGEND, policyState, read, servingStatus, timeText, trackRecord } from "./settings-api";
@@ -15,7 +15,8 @@ import { policyPage, policiesTable, type PolicyReport } from "./policy-page";
 import { bindingEditor } from "./binding-editor";
 import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
-import { grouped, plural } from "./format";
+import { absoluteTime, grouped, plural } from "./format";
+import { personNodes } from "./person";
 import { filterField } from "./filter";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
 import { reasonText } from "./reasons";
@@ -368,8 +369,32 @@ function accountCard(href: string, title: string, purpose: string): HTMLAnchorEl
   return a;
 }
 
-// accountsSection links the self-serve account pages (/link/github and /link/slack) from /system.
-export function accountsSection(): HTMLElement {
+// Me is GET /api/me: the reader's own account and GitHub link.
+interface Me { principal: string; github: { state: string; login?: string; linkedAt?: string } }
+
+// signedIn is the sentence for who is reading; an older broker, which has no such route, gets none.
+async function signedIn(get: typeof fetch): Promise<HTMLElement | undefined> {
+  const p = el("p", undefined, "signed-in");
+  try {
+    const r = await api("/api/me", {}, get);
+    if (r.status === 404) return undefined;
+    if (!r.ok) throw new Error(String(r.status));
+    const me = (await r.json()) as Me;
+    p.append("You are signed in as ", ...personNodes(me.principal, { login: me.github.login }), ".");
+    const { state, linkedAt } = me.github;
+    if (state === "linked") p.append(` Your GitHub account has been linked${linkedAt ? ` since ${absoluteTime(linkedAt)}` : ""}.`);
+    if (state === "none") p.append(" Your GitHub account is not linked: Maku cannot tell what you may see or approve.");
+    if (state === "unknown") p.append(" Maku could not check your GitHub link just now.");
+  } catch (e) {
+    if (e instanceof SignInRequired) return undefined;
+    p.textContent = "Maku could not check who you are signed in as.";
+  }
+  return p;
+}
+
+// accountsSection says who is signed in and links the self-serve account pages (/link/github and
+// /link/slack) from /system.
+export function accountsSection(who?: HTMLElement): HTMLElement {
   const sec = el("section", undefined, "settings-accounts");
   sec.setAttribute("aria-labelledby", "settings-accounts-heading");
   const h2 = el("h2", "Accounts");
@@ -379,7 +404,7 @@ export function accountsSection(): HTMLElement {
     accountCard("/link/github", "GitHub account", "Link your GitHub account so Maku can verify repository permissions and attribute actions."),
     accountCard("/link/slack", "Slack account", "Link your Slack account to start tasks, receive updates, and approve runs from Slack."),
   );
-  sec.append(h2, cards);
+  sec.append(h2, ...(who ? [who] : []), cards);
   return sec;
 }
 
@@ -496,12 +521,12 @@ export function environmentSection(info: InstallInfo): HTMLElement | undefined {
 async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, "System", "/system", theme, get);
   main.replaceChildren(loadingSkeleton("Loading system information", 2));
-  const install = await fetchInstall(get);
+  const [install, who] = await Promise.all([fetchInstall(get), signedIn(get)]);
   const nodes: HTMLElement[] = [];
   const envSec = install ? environmentSection(install) : undefined;
   if (envSec) nodes.push(envSec);
   else if (!install) nodes.push(renderFetchError("What is installed could not be read.", () => void systemPage(app, get, theme)));
-  nodes.push(accountsSection());
+  nodes.push(accountsSection(who));
   main.replaceChildren(...nodes);
 }
 

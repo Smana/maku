@@ -387,7 +387,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   `Skills`), small 500 text in
   muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
   row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel
-  and Accounts links (`/link/github`, `/link/slack`).
+  and Accounts: one sentence for who is signed in and whether GitHub is linked, then the links
+  (`/link/github`, `/link/slack`).
 - **Theme button:** in the header or the dock, cycles `theme: light` (Day), `theme: dark`
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.

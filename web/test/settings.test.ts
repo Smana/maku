@@ -373,6 +373,23 @@ describe("the system, index and evidence pages", () => {
     expect([...legacy.querySelectorAll("section.settings-accounts a")].map((a) => a.getAttribute("href"))).toEqual(["/link/github", "/link/slack"]);
   });
 
+  it("says who is signed in, and whether GitHub is linked", async () => {
+    const said = async (me: unknown) => {
+      const app = document.createElement("div");
+      await mountSettings(app, "/system", fakeFetch({ "/api/install": { unsafe: [] }, ...(me ? { "/api/me": me } : {}) }));
+      return app.querySelector(".settings-accounts .signed-in")?.textContent;
+    };
+    const principal = "human:310275418225414";
+    expect(await said({ principal, github: { state: "linked", login: "lea", linkedAt: "2025-11-13T12:00:00Z" } }))
+      .toMatch(/^You are signed in as @lea\. Your GitHub account has been linked since 13 Nov 2025, \d\d:\d\d\.$/);
+    expect(await said({ principal, github: { state: "none" } }))
+      .toBe("You are signed in as 3102…human:310275418225414. Your GitHub account is not linked: Maku cannot tell what you may see or approve.");
+    expect(await said({ principal: "human:lea", github: { state: "off" } })).toBe("You are signed in as lea.");
+    expect(await said({ principal: "human:lea", github: { state: "unknown" } })).toBe("You are signed in as lea. Maku could not check your GitHub link just now.");
+    expect(await said(new Response("no", { status: 503 }))).toBe("Maku could not check who you are signed in as.");
+    expect(await said(undefined)).toBeUndefined(); // an older broker has no such route
+  });
+
   it("lists each repository's decisions and closest policy to going live", async () => {
     const app = document.createElement("div");
     await mountSettings(app, "/policies", two());

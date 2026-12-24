@@ -28,6 +28,7 @@ type memGitHub struct {
 	states map[string]*store.GitHubState
 	links  map[string]store.GitHubLink
 	events []string
+	down   bool // GitHubLinkOf fails
 }
 
 func newMemGitHub() *memGitHub {
@@ -102,6 +103,9 @@ func (m *memGitHub) ConfirmGitHubLink(_ context.Context, st []byte, sub string, 
 func (m *memGitHub) GitHubLinkOf(_ context.Context, sub string) (store.GitHubLink, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.down {
+		return store.GitHubLink{}, false, errors.New("the store is down")
+	}
 	l, ok := m.links[sub]
 	return l, ok, nil
 }
