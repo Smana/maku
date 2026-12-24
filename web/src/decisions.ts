@@ -58,7 +58,20 @@ export function decisionCriterion(d: RecentDecision): string {
   return [main, ...considered].join("; ");
 }
 
-export function recentDecisions(recent: Recent, now: number = Date.now()): HTMLTableElement {
+// ruleOffered is whether a decision may lead to an approval rule: a rule lets a live policy merge what it
+// held, so the policy has a name ("-" is the record of none) and is live now, and the decision still
+// stands. The decisions carry no open or merged state, so "stands" is the pull request's latest.
+export function ruleOffered(d: { policy: string; outcome: string }, latest: boolean, live: ReadonlySet<string>): boolean {
+  return latest && d.outcome === "human" && d.policy !== "" && d.policy !== "-" && live.has(d.policy);
+}
+
+// live names the policies that are live now, as the repository's report says.
+export function recentDecisions(recent: Recent, now: number = Date.now(), live: ReadonlySet<string> = new Set()): HTMLTableElement {
+  const latest = new Map<number, RecentDecision>();
+  for (const d of recent.decisions) {
+    const seen = latest.get(d.pullRequest);
+    if (!seen || Date.parse(d.at) > Date.parse(seen.at)) latest.set(d.pullRequest, d);
+  }
   const table = el("table", undefined, "rooms settings-table decisions-table");
   const headings = ["Pull request", "Outcome", "Policy", "Deciding criterion", "When"];
   const head = el("tr");
@@ -70,14 +83,14 @@ export function recentDecisions(recent: Recent, now: number = Date.now()): HTMLT
     const link = el("a", `#${d.pullRequest}`);
     link.href = d.commentURL;
     let policyCell: string | Node = d.policy;
-    if (d.policy && recent.repository) {
+    if (d.policy && d.policy !== "-" && recent.repository) {
       const pLink = el("a", d.policy);
       pLink.href = `/policies/${repoPath(recent.repository)}#class-${encodeURIComponent(d.policy)}`;
       policyCell = pLink;
     }
     const criterionText = decisionCriterion(d);
     let criterionCell: string | Node = criterionText;
-    if (d.outcome === "human" && d.policy && recent.repository) {
+    if (recent.repository && ruleOffered(d, latest.get(d.pullRequest) === d, live)) {
       const wrap = el("span");
       if (criterionText) wrap.append(criterionText, " · ");
       const ruleLink = el("a", "Create approval rule", "decision-rule-link");

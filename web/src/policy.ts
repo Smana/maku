@@ -82,7 +82,8 @@ export function renderPolicy(root: HTMLElement, s: Summary): void {
         href: `/policies/${repoPath(repo)}/decisions/${prNumber}`,
         textContent: `PR #${prNumber} decisions`,
       }));
-      if (p.class && !p.gateOff) {
+      // A rule lets a live policy merge what it held: nothing to create one for otherwise.
+      if (p.class && !p.gateOff && p.mode === "live" && s.status.phase === "AwaitingHuman") {
         links.append(el("a", {
           className: "policy-rule-link",
           href: approvalRuleHref(repo, p.class, prNumber),

@@ -15,7 +15,7 @@ import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
 import { filterField } from "./filter";
 import { trackPinned } from "./pinned";
-import { decisionCounts, recentDecisions, type Recent } from "./decisions";
+import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
 import { REASONS } from "./reasons";
 import { mountBrand } from "./brand";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
@@ -938,7 +938,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   const decisions = el("p", "Reading recent decisions\u2026", "reading");
   main.append(decisions);
   const filled = recent.then(() => decisions.replaceWith(
-    page.recent?.decisions.length ? recentDecisions(page.recent)
+    page.recent?.decisions.length ? recentDecisions(page.recent, undefined, livePolicies(page.report))
       : page.recentUnavailable ? el("p", "Recent decisions are not available from this factory. The policies below still work.", "notice")
         : el("p", "No decision was recorded in this window.")));
 
@@ -1092,6 +1092,11 @@ function stepTone(status: string): "ok" | "bad" | "muted" {
   return "muted";
 }
 
+// livePolicies names the policies the repository's report says are live now.
+function livePolicies(r: Report): ReadonlySet<string> {
+  return new Set(r.classes.filter((c) => c.mode === "live").map((c) => c.class));
+}
+
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get);
   const crumb = breadcrumb([
@@ -1109,6 +1114,7 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       main.append(note);
     }
     if (t.decisions.length === 0 && !t.unread?.length) main.append(el("p", "The factory recorded no decision on this pull request."));
+    const latest = t.decisions.reduce<Decision | undefined>((a, d) => (!a || Date.parse(d.at) >= Date.parse(a.at) ? d : a), undefined);
     for (const d of t.decisions) {
       const sec = el("section", undefined, "timeline");
       const h2 = el("h2", undefined, "timeline-heading");
@@ -1125,10 +1131,14 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       sec.append(h2);
       const links = el("p");
       links.append(link(d.commentURL, "the decision's PR comment"), " · ", link(d.policyURL, "the policy file's commits"));
-      if (d.verdict === "human" && d.class) {
-        const ruleLink = link(approvalRuleHref(repository, d.class, pr), "Create approval rule");
-        ruleLink.className = "decision-rule-link";
-        links.append(" · ", ruleLink);
+      if (d === latest && d.verdict === "human") {
+        // The timeline does not say which policies are live: the repository's report does. Unread, no link.
+        void read<{ report: Report }>(`/api/policy/repositories/${repository}?summary=1`, get).then(({ report }) => {
+          if (!ruleOffered({ policy: d.class, outcome: d.verdict }, true, livePolicies(report))) return;
+          const ruleLink = link(approvalRuleHref(repository, d.class, pr), "Create approval rule");
+          ruleLink.className = "decision-rule-link";
+          links.append(" · ", ruleLink);
+        }, () => {});
       }
       const stepsTable = table(
         ["Row", "Status", "Detail"],

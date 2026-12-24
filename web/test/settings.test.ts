@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalPath, evidenceAge, blockerActions, hardeningLine, explain, isSettings, LADDER_LEGEND, modeCounts, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type Rate, type RepositoryPage } from "../src/settings";
 import { READING } from "../src/class-card";
 
@@ -530,7 +530,10 @@ describe("the system, index and evidence pages", () => {
 describe("the decision timeline", () => {
   it("renders each decision's rows, revisions and links", async () => {
     const app = document.createElement("div");
+    const live = page();
+    live.report.classes.find((c) => c.class === "docs-links")!.mode = "live";
     await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref/decisions/24", fakeFetch({
+      "/api/policy/repositories/Smana/cloud-native-ref?summary=1": live,
       "/api/policy/repositories/Smana/cloud-native-ref/decisions/24": { repository: "Smana/cloud-native-ref", pullRequest: 24, decisions: [{
         at: "2026-10-01T00:00:00Z", head: "a24bcdef0123", class: "docs-links", verdict: "human", reason: "patch_too_large",
         steps: [{ row: "fixed_base", status: "passed" }, { row: "class", status: "refused", detail: "patch_too_large" }, { row: "grant", status: "recorded", detail: "no grant used" }],
@@ -551,6 +554,7 @@ describe("the decision timeline", () => {
     expect(app.querySelector('section.timeline .state-pill[data-tone="muted"]')?.textContent).toBe("recorded");
     expect(app.textContent).toContain("sha256 0123456789ab");
     expect(app.querySelector('a[href="https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1"]')).not.toBeNull();
+    await vi.waitFor(() => expect(app.querySelector("a.decision-rule-link")).not.toBeNull());
     const rule = app.querySelector<HTMLAnchorElement>("a.decision-rule-link")!;
     expect(rule).not.toBeNull();
     expect(rule.textContent).toBe("Create approval rule");

@@ -60,19 +60,38 @@ describe("recent decisions", () => {
     expect(outcomeWords(decision({ reason: "maintainer_approved" }))).toBe("Waited for a maintainer"); // it did not merge
   });
 
+  const ruled = (table: HTMLElement) => [...table.querySelectorAll("tbody tr")].map((tr) => !!tr.querySelector("a.decision-rule-link"));
+
   it("links the policy class and wires Create approval rule for human-held decisions matching ruleFromQuery", () => {
     const table = recentDecisions(recent([
       decision({ pullRequest: 42, outcome: "human", policy: "docs" }),
       decision({ pullRequest: 43, outcome: "arm", policy: "docs", reason: "clean" }),
-    ]));
+    ]), undefined, new Set(["docs"]));
     const rows = [...table.querySelectorAll("tbody tr")];
     expect(rows[0].children[2].querySelector("a")?.getAttribute("href")).toBe("/policies/Smana/docs#class-docs");
     const rule = rows[0].querySelector<HTMLAnchorElement>("a.decision-rule-link")!;
-    expect(rule).not.toBeNull();
     expect(rule.textContent).toBe("Create approval rule");
     const href = rule.getAttribute("href")!;
     expect(href).toBe("/policies/approval-memory?repository=Smana%2Fdocs&class=docs&pr=42");
     expect(ruleFromQuery(href.slice(href.indexOf("?")))).toMatchObject({ repository: "Smana/docs", class: "docs", pullRequest: 42 });
-    expect(rows[1].querySelector("a.decision-rule-link")).toBeNull();
+    expect(ruled(table)).toEqual([true, false]);
+  });
+
+  // A rule only lets a live policy merge: anywhere else the link led to a form that saves nothing useful.
+  it("offers a rule on a pull request's latest decision alone, under a named policy that is live now", () => {
+    const at = (hour: number) => `2026-11-20T${hour}:00:00Z`;
+    const table = recentDecisions(recent([
+      decision({ pullRequest: 1, at: at(12), outcome: "arm", reason: "maintainer_approved" }), // decided since
+      decision({ pullRequest: 1, at: at(11) }),
+      decision({ pullRequest: 2, at: at(12), policy: "deps" }), // in shadow now
+      decision({ pullRequest: 3, at: at(12), policy: "-" }), // no policy matched
+      decision({ pullRequest: 4, at: at(10) }), // an older one listed first
+      decision({ pullRequest: 4, at: at(12) }),
+    ]), undefined, new Set(["docs"]));
+    expect(ruled(table)).toEqual([false, false, false, false, false, true]);
+    expect(table.querySelectorAll("tbody tr")[3].children[2].querySelector("a")).toBeNull(); // "-" is no policy's page
+  });
+  it("offers no rule while which policies are live is unknown", () => {
+    expect(ruled(recentDecisions(recent([decision()])))).toEqual([false]);
   });
 });
