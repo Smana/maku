@@ -15,6 +15,7 @@ import { hasControls, mountControls, mountGuideComposer, mountStop, drives, reje
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
+import { mountLanding } from "./landing";
 import { namePeople, personName } from "./person";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
@@ -455,8 +456,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); place.dispose(); runView.dispose(); }
-    else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); roomCapabilities.tick(Date.now()); }
+    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); place.dispose(); runView.dispose(); landing.dispose(); }
+    else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); roomCapabilities.tick(Date.now()); landing.try(); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
   // (R27). A failed fetch shows its text on the error line and leaves the stream alone.
@@ -532,16 +533,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     });
   };
   const scheduleSummary = () => { refreshTimer ??= setTimeout(loadSummary, 1000); };
-  // The broker's link is <room>#<approvalId> (maku status, the summary's needsYou url).
-  // The card appears once the replay delivers its request, so the landing is retried on
-  // each panel refresh until it lands. A viewer who may not decide has a read-only card:
-  // the landing shows it and focuses nothing.
-  let landed = false;
-  const land = () => {
-    if (landed || app.dataset.loading !== undefined) return;
-    let id = "";
-    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-    if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return; // the run view's, not an approval
+  // The rooms list and the broker link a card: #needs-title, #approval-<id> (or the bare id, maku
+  // status and the summary's needsYou url), #capability-<id>, #team. It lands once (landing.ts).
+  const landing = mountLanding((id) => {
+    if (app.dataset.loading !== undefined) return false;
+    if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return false; // the run view's
+    let landed = false;
     if (id === "team") {
       pane.openTeam();
       team.focusInput();
@@ -553,21 +550,25 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         btn.focus({ preventScroll: true });
         landed = true;
       }
+    } else if (id === "needs-title") {
+      // The panel, not one card: a card is rebuilt when the broker says what the viewer may press.
+      landed = needsPanelView.count() > 0;
+      if (landed) toNeeds().focus({ preventScroll: true });
     } else if (id.startsWith("capability-")) {
       landed = roomCapabilities.focus(id.slice("capability-".length));
-    } else if (id) landed = focusApproval(id.replace(/^approval-/, ""));
+    } else landed = focusApproval(id.replace(/^approval-/, ""));
     if (landed) follow.hold(); // the link put the reader on a card: new rows must not pull them away
-  };
+    return landed;
+  });
+  const land = () => landing.try();
   const capIdentityKey = () => `${snap?.you.principal ?? ""}|${snap?.you.role ?? ""}|${state.driver ?? ""}|${state.phase ?? ""}`;
   let lastCapIdentity = "";
   const refreshCapabilities = (force = false) => {
     const next = capIdentityKey();
     if (!force && next === lastCapIdentity) return;
     lastCapIdentity = next;
-    void roomCapabilities.refresh(next);
+    void roomCapabilities.refresh(next).then(() => landing.try());
   };
-  const onHash = () => { landed = false; land(); };
-  addEventListener("hashchange", onHash);
   const conn = new RoomConnection(id, {
     // A state frame comes on every (re)connect: an invite may have changed the role.
     onState: (s: Snapshot, throughSeq: number) => {
@@ -713,7 +714,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       }
       conn.stop();
       stopped = true;
-      removeEventListener("hashchange", onHash);
+      landing.dispose();
       clearTimeout(refreshTimer);
       clearTimeout(patience);
       clearInterval(ticker);

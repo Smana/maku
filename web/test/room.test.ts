@@ -1002,15 +1002,59 @@ describe("the room page", () => {
       p.app.remove();
     });
 
-    // A watcher sees the panel read-only (spec D3): the link lands on the card, focusing nothing.
-    it("focuses nothing, and does not throw, for a non-approver", () => {
+    // A watcher sees the panel read-only (spec D3): the link lands on the card itself, never on an act.
+    it("focuses the card, which holds no act, for a non-approver", async () => {
       location.hash = "#01M4A";
       const p = page();
       document.body.append(p.app);
       expect(() => p.join(snapshot({ role: "watcher" }), 0, requested(1, "01M4A"))).not.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
       expect(p.app.querySelector("#approval-01M4A button")).toBeNull();
-      expect(p.app.querySelector("#approval-01M4A")?.contains(document.activeElement)).toBe(false);
+      expect(document.activeElement).toBe(p.app.querySelector("#approval-01M4A"));
       p.app.remove();
+    });
+  });
+
+  // The rooms list's links (rooms-list.ts roomAct), wherever the card comes from and however late.
+  describe("a rooms list link", () => {
+    let items: object[];
+    const get = (async (url: string) => new Response(JSON.stringify(url.startsWith("/api/needs") ? { apiVersion: "needs/v1", items } : {}),
+      { status: url.startsWith("/api/needs") ? 200 : 404 })) as unknown as typeof fetch;
+    const retry = { kind: "recovery", act: "retry", id: "x", what: "Retry it" };
+    let p: ReturnType<typeof page>;
+    const open = async () => {
+      location.hash = "#needs-title";
+      p = page(get);
+      document.body.append(p.app);
+      p.join(snapshot({ role: "owner" }), 0);
+      await vi.advanceTimersByTimeAsync(2500);
+    };
+    const panel = () => p.app.querySelector<HTMLElement>("section.needs")!;
+    beforeEach(() => { items = []; });
+    afterEach(() => { p.app.remove(); location.hash = ""; });
+
+    it("puts the reader on what needs them", async () => {
+      items = [retry];
+      await open();
+      expect(document.activeElement).toBe(panel());
+    });
+    it("waits for a card that arrives late, and lands once", async () => {
+      await open();
+      expect(panel().contains(document.activeElement)).toBe(false);
+      items = [retry];
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(document.activeElement).toBe(panel());
+      panel().blur();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(document.activeElement).toBe(document.body);
+    });
+    it.each(["wheel", "touchmove", "keydown", "pointerdown"])("leaves a reader who moved first (%s) where they are", async (type) => {
+      await open();
+      document.body.dispatchEvent(new Event(type, { bubbles: true }));
+      items = [retry];
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(panel().hidden).toBe(false);
+      expect(document.activeElement).toBe(document.body);
     });
   });
 
