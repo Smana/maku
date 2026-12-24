@@ -127,7 +127,7 @@ func TestFoldFlow(t *testing.T) {
 			}},
 		{"handoff line cut to 120 runes", []envelope.Event{fjoin(1, r, "x"), fhandoff(2, r, envelope.HandoffPayload{Summary: long})},
 			func(t *testing.T, f flowState) {
-				if got := f.runs[0].handoff; got != strings.Repeat("é", 120) {
+				if got := f.runs[0].handoff; got != strings.Repeat("é", 119)+"…" {
 					t.Fatalf("handoff = %d runes", len([]rune(got)))
 				}
 			}},
