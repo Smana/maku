@@ -566,6 +566,12 @@ describe("a need's one action", () => {
     expect(held.querySelector('button[data-act="need-retry"]')).toBeNull();
     expect(held.querySelector('button[data-act="need-close"]')).not.toBeNull();
     expect(held.querySelector(".need-where")?.textContent).toContain("new task");
+    const never = needCard({ kind: "recovery", id: "secret_scan_red", what: "a maintainer revokes the leaked key", issue: 12, retryHeld: true,
+      url: "https://github.com/o/r/issues/12" }, { hands });
+    expect(never.querySelector(".need-title")?.textContent).toBe("The task cannot run again");
+    expect(never.querySelector('button[data-act="need-retry"]')).toBeNull();
+    expect(never.textContent).not.toContain("cap");
+    expect(never.querySelector<HTMLAnchorElement>(".need-act a")?.href).toBe("https://github.com/o/r/issues/12");
     const deeper = needCard({ kind: "recovery", id: "budget-task", what: "w", issue: 12, retryHeld: true,
       deeper: { workflow: "careful" } }, { hands });
     expect(deeper.querySelector(".need-title")?.textContent).toBe("Run it again deeper");

@@ -128,7 +128,8 @@ const NEED_TITLE: Record<string, string> = {
 // recoveryTitle names only what the card offers: Retry unless the task cap holds (F-4), and Run
 // again deeper only when a deeper workflow is offered.
 export function recoveryTitle(n: NeedItem): string {
-  if (n.retryHeld) return n.deeper?.workflow ? "Run it again deeper" : "The task's cap leaves no room for another run";
+  if (n.retryHeld) return n.deeper?.workflow ? "Run it again deeper"
+    : n.id === "budget-task" ? "The task's cap leaves no room for another run" : "The task cannot run again";
   return n.deeper?.workflow ? "Retry the task, or run it again deeper" : "Retry the task";
 }
 
@@ -278,9 +279,11 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     );
   } else if (n.kind === "recovery") {
     if (n.retryHeld && !n.deeper?.workflow) {
-      // F-4: the factory refuses a plain retry; the cap is part of the task's spec.
+      // The factory takes no retry: the task's cap holds (F-4; the cap is part of its spec), or its
+      // reason takes none, and the need's own line says what to do instead.
       if (ctx.hands.openSession) bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
-      bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
+      if (n.id === "budget-task") bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
+      else if (n.url && isGitHubUrl(n.url)) bar.append(outLink("Open on GitHub", n.url));
     } else if (ctx.hands.retry && actEnabled("retry")) {
       if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false)));
       if (n.deeper?.workflow) {

@@ -220,19 +220,20 @@ func factsNeed(in NeedsIn) (Need, bool) {
 	case !in.PRClosed && f.Phase == "AwaitingHuman" && f.PR != nil && (in.GitHub.MayWrite || in.Caller.RoomScoped):
 		return mergeNeed(in, f)
 	// failed_check: a check the factory waited on is the one thing a person re-runs or the factory
-	// retries, and re-running it is GitHub's too.
-	case (!in.PRClosed || f.PR == nil) && f.Phase != "Merged" && f.Phase != "Verifying" && failedChecks()[f.Reason] && (in.GitHub.MayWrite || in.Caller.RoomScoped):
+	// retries, and re-running it is GitHub's too. Once the task escalated on it, the room's owner may
+	// retry or close it as well.
+	case (!in.PRClosed || f.PR == nil) && f.Phase != "Merged" && f.Phase != "Verifying" && failedChecks()[f.Reason] &&
+		(in.GitHub.MayWrite || in.Caller.RoomScoped || f.Phase == "Escalated" && in.Caller.CanClose):
 		return failedCheckNeed(in, f), true
-	// recovery: the run spent what it had, or the sandbox was lost as often as the factory resumes a
-	// task, or an escalated task offers a deeper step-up, so a maintainer decides whether to retry.
-	case f.Phase == "Escalated" && (recoveries()[f.Reason] || offeredStepUp(f) != nil) && (in.Caller.CanClose || in.Caller.RoomScoped):
-		return recoveryNeed(in, f), true
 	// hold: summary.Hold's two Queued reasons, for a caller the policy's StartRun lets release them.
 	case f.Phase == "Queued" && holds()[f.Reason] != "" && in.Caller.CanRelease:
 		return holdNeed(in, f), true
 	// question: the scoper bounced the task to its issue's author (SC8), and the room's owner is who
 	// can close the room over it.
-	case !in.QuestionAnswered && f.Phase == "Escalated" && f.Reason == "needs_author" && (in.Caller.CanClose || isIssueAuthor(f, in.GitHub.Login) || in.Caller.RoomScoped):
+	case f.Phase == "Escalated" && f.Reason == "needs_author":
+		if in.QuestionAnswered || !in.Caller.CanClose && !isIssueAuthor(f, in.GitHub.Login) && !in.Caller.RoomScoped {
+			return Need{}, false
+		}
 		n, ok := QuestionNeed(f)
 		if !ok {
 			return Need{}, false
@@ -241,6 +242,11 @@ func factsNeed(in NeedsIn) (Need, bool) {
 		n.Act = "answer"
 		n.Action = NeedAction{Kind: "answer", Label: fmt.Sprintf("answer on issue #%s", n.ID), URL: n.URL}
 		return stamp(n, in, NeedSource{Kind: "facts", Reason: f.Reason}), true
+	// recovery: every other escalation. Nothing runs on alone, whatever stopped the task, so whoever may
+	// retry it (a maintainer, by GitHub's write) or close its room is asked. A pull request merged or
+	// closed meanwhile ends the task on the factory's next pass, which then reads no retry.
+	case f.Phase == "Escalated" && (!in.PRClosed || f.PR == nil) && (in.Caller.CanClose || in.GitHub.MayWrite || in.Caller.RoomScoped):
+		return recoveryNeed(in, f), true
 	}
 	return Need{}, false
 }
@@ -342,16 +348,22 @@ func OfferedDeeper(p *envelope.ProfileFact) *DeeperOffer {
 	return &DeeperOffer{Workflow: su.To, CeilingMicroUSD: su.CeilingMicroUSD}
 }
 
-// recoveryNeed is a task nothing runs on any more (its budget is spent, or the sandbox was lost as
-// often as the factory resumes one): a maintainer decides whether to retry it or to close it.
+// recoveryNeed is an escalated task: a maintainer decides whether to retry it or to close it. It offers
+// what the factory accepts: a retry, unless the task's cap holds (RetryHeld) or its reason takes none.
 func recoveryNeed(in NeedsIn, f *envelope.TaskFacts) Need {
 	n := Need{Kind: NeedRecovery, Act: "retry", ID: f.Reason, Issue: issueNumber(f), PR: prNumber(f),
 		Why: whyOf(f.Reason), URL: firstURL(issueURL(in, f), in.URL), Deeper: offeredStepUp(f)}
-	n.What = clipWhat("a maintainer decides whether the task is retried or closed: a retry is `/factory retry` on the issue")
+	n.What = "a maintainer retries the task from its room to run it again, or closes the room"
 	if n.Issue > 0 {
 		n.What = clipWhat(fmt.Sprintf("a maintainer comments `/factory retry` on issue #%d to run it again, or closes the room", n.Issue))
 	}
 	n.Action = NeedAction{Kind: "retry", Label: "retry the task or close the room", URL: in.URL}
+	if do := notRetried()[f.Reason]; do != "" {
+		n.RetryHeld, n.Act, n.Deeper = true, "", nil
+		n.What = clipWhat(do)
+		n.Action = NeedAction{Kind: "close", Label: "close the room once that is done", URL: in.URL}
+		return stamp(n, in, NeedSource{Kind: "facts", Reason: f.Reason})
+	}
 	if f.RetryHeld {
 		// F-4: a plain retry would only stop at the cap again, and the factory refuses it.
 		n.RetryHeld = true
@@ -482,15 +494,14 @@ func failedChecks() map[string]bool {
 	}
 }
 
-// recoveries are the reasons nothing runs on alone: the budget or the resumes are gone, or a merge was
-// reverted, so only a person decides whether the task runs again.
-func recoveries() map[string]bool {
-	return map[string]bool{
-		"budget_reached":    true,
-		"budget-task":       true,
-		"resume_budget":     true,
-		"resumes_exhausted": true,
-		"reverted":          true,
+// notRetried are the escalations no retry answers, with what a person does instead: the parent of an
+// approved split only waits for its expiry once the family's cap is spent, an integration check gets one
+// attempt per manifest, and a leaked key is revoked, never run again.
+func notRetried() map[string]string {
+	return map[string]string{
+		"budget-family":       "the parts that merged stay merged: open the rest of the work as a new issue, then close the room",
+		"integration_pending": "this check runs once: a maintainer confirms the coordination's recovery in its parent room",
+		"secret_scan_red":     "a maintainer revokes the leaked key and closes the pull request; the factory does not retry",
 	}
 }
 
