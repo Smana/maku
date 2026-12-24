@@ -24,6 +24,7 @@ import { renderProfile } from "./profile";
 import { changesSummary, fetchSummary, focusApproval, type Summary } from "./summary";
 import { PendingActs } from "./pending";
 import { trackPinned } from "./pinned";
+import { mountPin } from "./pin";
 import { RoomState } from "./room-state";
 import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
@@ -37,6 +38,7 @@ import { mountRunSetup } from "./run-setup";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
+import { mountEnded } from "./ended";
 import { mountStrip } from "./strip";
 import { mountFollowButton } from "./subscription";
 import { mountTeamPanel } from "./team-panel";
@@ -80,8 +82,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   summaryError.hidden = true;
   lead.append(summaryError);
   const setup = mountRunSetup();
-  // Until the room is ready, three grey message shapes stand where the stream will be: an empty page
-  // reads as broken (P9). See settled, below.
+  // Until the room is ready and the page knows what to show (ended.ts), three grey message shapes stand
+  // where it will be: an empty page reads as broken (P9). See settled, below.
   const skeleton = document.createElement("div");
   skeleton.className = "skeleton";
   skeleton.setAttribute("aria-hidden", "true");
@@ -185,18 +187,23 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   app.replaceChildren(sandbox, header, banner, roomBody, footer);
   // The first state frame, summary and needs land apart, and each grew the header, the cards and the
   // dock under the reader's eyes. data-loading (app.css) holds the header at its usual height and shows
-  // the grey shapes alone until all three are in, so the page appears once. Two seconds after
-  // the frame the page stops waiting for the other two.
+  // the grey shapes alone until all three are in and the column's view is chosen (ended.ts), so the page
+  // appears once. Two seconds after the frame the page stops waiting: a room whose column is not chosen
+  // yet keeps the shapes there.
   app.dataset.loading = "";
   let patience: ReturnType<typeof setTimeout> | undefined;
   let summaryIn = false;
   let needsIn = false;
-  const settled = () => {
-    if (app.dataset.loading === undefined || !snap || !summaryIn || !needsIn) return;
+  const showSkeleton = () => {
+    skeleton.hidden = app.dataset.loading === undefined && (roomBody.dataset.show !== "wait" || roomBody.hasAttribute("data-run"));
+  };
+  const settled = (late = false) => {
+    if (app.dataset.loading === undefined || !snap || !summaryIn || !needsIn || (roomBody.dataset.show === "wait" && !late)) return;
     clearTimeout(patience);
     delete app.dataset.loading;
-    skeleton.hidden = true;
+    showSkeleton();
     follow.changed();
+    runView.set(summary?.flow?.nodes ?? []); // a run the URL names opens, and scrolls into view, only now
     land(); // a link's card can be scrolled to only now
   };
   const showRail = (sum: Summary) =>
@@ -217,6 +224,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // The transcript is a log named by its heading; its voice says new prose and messages only.
   viewToggle.heading.id = "transcript"; // the page's one: the skip link's target
   const announcer = transcriptLog(chatView, viewToggle.heading);
+  app.append(announcer.el); // beside the page's regions: a folded log hides the heading, never the voice
   // Follow the tail: its toggle beside the view's, its "N new below" chip at the foot of the
   // transcript's column: the body's, not main's, so it stays in view above the transcript too.
   const follow = mountFollow(chatView);
@@ -225,7 +233,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const dock = mountDock(footer, composerEl, () => follow.changed());
   // The room's keys (shortcuts.ts); e is the view toggle's own. Each answers whether it acted.
   const shortcuts = mountShortcuts({
-    n: () => { const now = header.querySelector<HTMLButtonElement>(".now-link"); now?.click(); return !!now; },
+    n: () => { const now = header.querySelector<HTMLButtonElement>(".now-link"); now?.click(); return !!now || ended.openLog(); },
     f: () => follow.toggle(),
     "[": () => pane.step(-1),
     "]": () => pane.step(1),
@@ -238,18 +246,45 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   }, { active: () => header.isConnected });
   viewToggle.el.append(shortcuts.button);
   // Past the skip to main: the transcript's heading and the message box, each one Tab from the top.
-  ensureSkipTo(viewToggle.heading.id, "Skip to the transcript", () => viewToggle.heading);
+  ensureSkipTo(viewToggle.heading.id, "Skip to the transcript", () => { ended.openLog(); return viewToggle.heading; });
+  const toNeeds = () => { needsPanel.scrollIntoView?.({ block: "start" }); needsPanel.tabIndex = -1; return needsPanel; };
+  const skipToNeeds = ensureSkipTo("needs-title", "Skip to what needs you", toNeeds, "main");
+  skipToNeeds.hidden = true; // until a card is there: refreshStrip
   ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
+  // What an ended room opens on (ended.ts): its outcome and its runs, the log folded.
+  const ended = mountEnded(roomBody, viewToggle.el, {
+    select: (run) => { void runView.select(run); },
+    show: (seq) => showRow(seq),
+    you: () => snap?.you.principal,
+    login: (p) => state.login(p),
+    painted: () => { showSkeleton(); settled(); },
+    opened: () => follow.hold(), // the reader opened it to read: it does not start at the bottom
+  });
+  // Main is the transcript: folded, it holds nothing, and the skip link goes to the outcome instead.
+  main.tabIndex = -1;
+  ensureSkipTo("main", "Skip to main content", () => (roomBody.dataset.show === "outcome" && !roomBody.hasAttribute("data-run") ? ended.el : main));
+  // showRow takes the reader to an event: the chat's row, else the raw log's (the chat folds a result
+  // into its call's row, which carries the call's seq). A row gone at the cap finds nothing. A run
+  // view and the folded log hide these rows, so the one closes and the other opens first.
+  const showRow = (seq: number) => {
+    runView.leave();
+    ended.openLog();
+    const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`.view-raw [data-seq="${seq}"]`);
+    if (row) focusRow(row);
+  };
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal, (p) => state.login(p)),
-    chosen: (run) => rail.chosen(run),
+    chosen: (run) => { rail.chosen(run); roomBody.toggleAttribute("data-run", run !== undefined); showSkeleton(); },
     shots: { room: id, load: async (run) => (await fetchShots(id, o.get)).filter((s) => s.run === run) },
   });
   // The page opens at the log's tail: what came before it is counted above the transcript, and loads there.
   const earlier = mountEarlier({
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
-    views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
+    views: (el) => {
+      const v = mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal, (p) => state.login(p));
+      return { ...v, apply: (e) => { v.apply(e); ended.apply(e); } }; // the list of runs holds what people said there too
+    },
     before: () => follow.hold(),
   });
   main.prepend(earlier.el);
@@ -268,7 +303,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       stopControl.refresh();
     });
   }
-  const needsPanelView = mountNeeds(needsPanel, sender, state, () => snap?.you, { rowFor: views.rowFor, reveal: () => runView.leave() }, () => snap?.fourEyes,
+  const pin = mountPin(header, strip.pinSlot, () => state.running());
+  const needsPanelView = mountNeeds(needsPanel, sender, state, () => snap?.you, { rowFor: views.rowFor, reveal: () => { runView.leave(); ended.openLog(); } }, () => snap?.fourEyes,
     // The panel's list is this room's from the route the CLI and the tools read (CD21), through the
     // page's own fetch so a test drives it as it drives the summary.
     { needs: () => fetchNeeds(id, undefined, o.get), roomActs: roomActsPromise ? () => roomActsPromise : o.roomActs,
@@ -385,33 +421,23 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       presence: state.presence() });
     setup.update({ roomId: id, summary: sum, snap, driver: state.driver, driverLogin: state.login(state.driver), dashboards, running: state.running() });
     pane.sync();
+    skipToNeeds.hidden = needsPanelView.count() === 0;
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
     follow.running(state.running());
+    pin.refresh();
     const on = beat.on ? "on" : "off";
     if (roomBody.dataset.pulse !== on) roomBody.dataset.pulse = on;
   };
   void o.dashboards?.().then((d) => { dashboards = d; refreshStrip(); }).catch(() => { /* no links */ });
   // The pill takes the reader, and the keyboard focus, to the panel.
-  strip.onNeedsClick(() => {
-    needsPanel.scrollIntoView?.({ block: "start" });
-    needsPanel.tabIndex = -1;
-    needsPanel.focus({ preventScroll: true });
-  });
-  // The Now line's row: the chat's, else the raw log's (the chat folds a result into its
-  // call's row, which carries the call's seq). A row gone at the cap finds nothing. The
-  // row opens, and so does every fold or raw log around it; the focus moves to it. A run view
-  // hides these rows, so it closes first.
+  strip.onNeedsClick(() => { toNeeds().focus({ preventScroll: true }); });
   strip.onApprovalsClick(() => needsPanelView.focusFirst());
-  strip.onNowClick((seq) => {
-    runView.leave();
-    const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
-    if (row) focusRow(row);
-  });
+  strip.onNowClick(showRow);
   // The strip's ages (the Now line's, the run's) move with the clock: one timer per
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); clearTimeout(patience); untrack(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); pin.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); dock.dispose(); earlier.dispose(); shortcuts.dispose(); roomCapabilities.dispose(); ended.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -471,7 +497,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         coordination.set(sum.flow?.coordination, sum.coordination);
         const runActive = sum.status.state === "running" || (sum.status.run != null && !sum.status.run.endedAt);
         roomCapabilities.setFindings(sum.capabilities, runActive);
-        runView.set(sum.flow?.nodes ?? []);
+        ended.summary(sum);
+        if (app.dataset.loading === undefined) runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }
       summaryError.hidden = lead.hidden = true;
@@ -482,6 +509,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       summaryError.replaceChildren(renderFetchError(e instanceof Error ? e.message : String(e), () => loadSummary()));
       summaryError.hidden = lead.hidden = false;
       summaryIn = true;
+      ended.summary(undefined);
       settled();
     });
   };
@@ -526,7 +554,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     // A state frame comes on every (re)connect: an invite may have changed the role.
     onState: (s: Snapshot, throughSeq: number) => {
       snap = s;
-      if (app.dataset.loading !== undefined) patience ??= setTimeout(() => { summaryIn = needsIn = true; settled(); }, 2000);
+      if (app.dataset.loading !== undefined) patience ??= setTimeout(() => { summaryIn = needsIn = true; settled(true); }, 2000);
       mark = throughSeq;
       loadedThrough ??= throughSeq;
       follow.loaded(throughSeq); // the history the page loads is never "new below"
@@ -575,6 +603,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       stopControl.refresh();
       showSession();
       refreshCapabilities(true);
+      ended.state(state.running(), throughSeq);
       settled();
       land();
     },
@@ -617,6 +646,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       stopControl.refresh();
       showSession();
       refreshCapabilities(false);
+      ended.apply(e);
+      ended.running(state.running());
       land();
       // A membership change naming you: the page projects none (R10). The reconnect's
       // state frame re-resolves you, and the broker re-checks every act anyway.
@@ -670,6 +701,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      pin.dispose();
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
@@ -677,10 +709,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       earlier.dispose();
       shortcuts.dispose();
       roomCapabilities.dispose();
+      ended.dispose();
       noRoom(app, theme, o.get);
     }).catch(() => {}),
     onCounters: (c) => {
       events = c.last;
+      ended.history(c.last);
       views.counters(`seq ${c.last} · gaps ${c.gaps} · dups ${c.duplicates}`);
       showStatus();
     },

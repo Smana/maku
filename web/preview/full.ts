@@ -18,6 +18,9 @@
 //                 add #screenshots to open its gallery, as the link GitHub gets does
 // One rail fixture (flow-fixtures.ts), the first of:
 //   ?finished     every run ended, a reviewer, the milestones to Done
+//   ?merged       merged by a person, with checks and a cost: what an ended room opens on
+//   ?stopped      a run that stopped over its token budget, no pull request
+//   ?norun        closed before any run started
 //   ?split        a scoper whose handoff split into three parts
 //   ?many         a long task: retries and reviewers, a rail taller than the window, the unsandboxed banner above the header
 //   ?part         a part's room, linked back to its parent
@@ -61,7 +64,9 @@ async function run() {
   const running = params.has("running");
   // ?waiting: the run's agents left and the task waits on a maintainer, as a skill change does.
   const waiting = params.has("waiting");
-  if (waiting) {
+  const ended = (["finished", "split", "merged", "stopped", "norun"] as const).find((n) => params.has(n));
+  if (ended === "norun") events.splice(0, events.length, ...events.filter((e) => e.actor.kind === "human").slice(0, 1).map((e) => ({ ...e, seq: 1 })));
+  if (waiting || (ended && ended !== "norun")) {
     const last = events[events.length - 1];
     const agents = [...new Set(events.filter((e) => e.type === "participant" && e.payload?.change === "joined" && String(e.payload?.principal).startsWith("agent:"))
       .map((e) => String(e.payload!.principal)))];
@@ -92,7 +97,15 @@ async function run() {
   const shots = params.has("shots");
   const fx = shots ? { ...fx1, flow: withShots(fx1.flow) } : fx1;
   if (shots) events.push(...shotEvents(events[events.length - 1]));
-  const finished = params.has("finished") || params.has("split");
+  // What the broker holds of a room that ended, beside its phase.
+  const endedStatus: Partial<Summary["status"]> = !ended ? {} : { run: null, next: undefined, evidence: undefined, pr: null, spendFinal: true,
+    ...(ended === "stopped" ? { state: "waiting_for_human", reason: "too little task budget left for a run", reasonCode: "budget-task",
+        budget: { usedTokens: 8_400_000, limitTokens: 3_000_000 }, spend: { usedMicroUSD: 2_640_000, limitMicroUSD: 5_100_000 } }
+      : ended === "norun" ? { state: "stopped", reason: undefined, reasonCode: undefined, budget: null, spend: undefined }
+      : { state: "done", reason: undefined, reasonCode: undefined, spend: { usedMicroUSD: 2_640_000, limitMicroUSD: 5_100_000 },
+          pr: { number: 41, url: "https://github.com/acme/shop/pull/41", mergedBy: "lea" },
+          evidence: { head: "4be19c2f", checks: { round: 1, seconds: 312, steps: [
+            { name: "lint", result: "pass", seconds: 41, ci: "lint" }, { name: "test", result: "pass", seconds: 260, ci: "test" }, { name: "e2e", result: "skip", seconds: 0, ci: "e2e" }] } } }) };
   const phase = params.has("escalated") ? status.phase : fx.phase;
   // The fixture's events are weeks old: the rail's clock starts at the last one (?quiet: five minutes on).
   const loaded = Date.now() - (params.has("quiet") ? 5 * 60_000 : 0);
@@ -116,13 +129,13 @@ async function run() {
     return new Response(JSON.stringify(m ? setupReads[m[1]] : {}), { status: m ? 200 : 404, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const page = mountPreviewPage(document.getElementById("app")!, { snap, unsandboxed: params.has("many"), get: read,
-    summary: { ...summary, status: { ...status, phase, task: summary.room, profile, ...(finished ? { run: null } : {}) }, flow: fx.flow,
-      ...(waiting ? { needsYou: [] } : {}),
+    summary: { ...summary, status: { ...status, phase, task: summary.room, profile, ...endedStatus }, flow: fx.flow,
+      ...(waiting || ended ? { needsYou: [] } : {}),
       // A note queued for the next run, so the rail shows its chip (none once the task is over).
-      ...(finished ? {} : { queued: { untrusted: true, items: [{ ref: 26, author: "human:291847362183", text: "Add the dashboard's screenshot to the PR." }] } }) },
+      ...(ended ? {} : { queued: { untrusted: true, items: [{ ref: 26, author: "human:291847362183", text: "Add the dashboard's screenshot to the PR." }] } }) },
     count: events.length, dashboards,
     ...(params.has("needs") || long ? { needs: async () => ({ apiVersion: "needs/v1", items: long ? [LONG_NEED, ...NEED_FIXTURES] : NEED_FIXTURES }) } : {}), now: () => lastAt + Date.now() - loaded,
-    nothingSent: "Offline preview: nothing was sent.", sessionOpen: new URLSearchParams(location.search).has("session"), theme });
+    ...(ended ? { sessionLabel: "Session · you drive · no run" } : {}), nothingSent: "Offline preview: nothing was sent.", sessionOpen: new URLSearchParams(location.search).has("session"), theme });
   if (params.has("briefs")) {
     // The two the factory posts before a run, in their real shape (reconciler/text.go), after the fixture's last seq.
     const last = events[events.length - 1];

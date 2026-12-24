@@ -438,6 +438,7 @@ button.send[aria-busy="true"] .icon { display: none; }
   .dock-meta .theme-toggle { flex: none; white-space: nowrap; }
   .page-dock .status { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .composer-head .keys { display: none; }
+  .need-choice { flex-basis: 100%; max-width: none; justify-items: stretch; }
   .seg input { inset: -8px 0; }
   /* Touch: a line of the log is a full target too. */
   .tool summary { min-height: var(--hit); box-sizing: border-box; }
@@ -625,7 +626,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .page-header .band-info .chip { white-space: normal; }
 .band-info:empty { display: none; }
 .band-acts, .band-stop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.band-acts { margin-left: auto; flex: none; }
+/* Where the header scrolls away, the row that holds Stop stays while a run is live (pin.ts): one line,
+   Needs you at the left and Stop at the right. A Stop being confirmed may take more lines. */
+.band-acts[data-pinned] {
+  position: fixed; top: var(--banner-h, 0px); left: 0; right: 0; z-index: 4; box-sizing: border-box; min-height: 57px;
+  padding: calc(6px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+  background: var(--brand-header); color: var(--brand-header-foreground); border-bottom: 1px solid var(--border);
+}
+.band-acts[data-pinned] > :not(.needs-pill, .band-stop, :focus) { display: none; }
+.band-acts[data-pinned] > .band-stop { margin-left: auto; }
+.band-pin { margin-left: auto; flex: none; max-width: 100%; box-sizing: border-box; }
 /* The merge mode: a mode badge in its state's border and colour (Chips), the gloss after it. */
 .page-header .chip-merge .merge-mode {
   padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill); font-weight: 500;
@@ -924,6 +934,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .actor-glyph path { vector-effect: non-scaling-stroke; stroke-width: 1.5px; }
 .other { max-width: var(--log-w); color: var(--muted-foreground); }
 .other summary { cursor: pointer; }
+.decision-text { overflow-wrap: anywhere; }
 
 /* Raw view */
 .ev { border-bottom: 1px solid var(--border); padding: 6px 0; }
@@ -1035,7 +1046,17 @@ input::placeholder, textarea::placeholder { color: var(--placeholder); }
 .need-plan p { margin: 4px 0 0; }
 .need-plan .need-plan-head { color: var(--muted-foreground); }
 .need-plan ol, .need-plan ul { margin: 2px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
-.need-act { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 4px; }
+.need-act { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin-top: 4px; }
+/* An answer that starts something: its button, and under it what starts and what it may cost. */
+.need-act:has(> .need-choice) { align-items: flex-start; }
+.need-choice { display: grid; gap: 4px; justify-items: start; flex: 0 1 auto; max-width: 18rem; min-width: 0; }
+.need-choice > .confirm { display: flex; flex-wrap: wrap; gap: 6px; }
+.need-starts { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); text-wrap: pretty; }
+.need-with-field { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.need-act input[name="answer"] { max-width: 32rem; }
+.need-github { font-size: var(--text-small); }
+.need-github > summary { cursor: pointer; color: var(--muted-foreground); }
+.need-github > p { margin: 4px 0 0; }
 .need-act button { font-weight: 700; padding: 0 14px; }
 .need-act input[type="text"] { flex: 1 1 200px; min-width: 140px; }
 /* The link out reads as the card's button: the primary fill, a full target; its arrow says it leaves. */
@@ -1044,6 +1065,8 @@ a.need-go {
   border-radius: var(--radius-control); background: var(--primary); color: var(--primary-foreground); font-weight: 700; text-decoration: none;
   transition-property: box-shadow, scale; transition-duration: 150ms; transition-timing-function: ease-out;
 }
+/* One blue answer per card: beside a button that is it, and in the GitHub fold, the link steps back. */
+.need-act:has(button.primary) a.need-go, .need-github a.need-go { background: transparent; color: var(--link); border: 1px solid var(--border); font-weight: 500; }
 a.need-go:hover { box-shadow: var(--shadow-border-hover); text-decoration: underline; }
 @media (prefers-reduced-motion: no-preference) { a.need-go:active { scale: .96; } }
 .need-where { color: var(--muted-foreground); font-size: var(--text-small); }
@@ -1145,6 +1168,42 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 @media (max-width: 640px) { [data-loading] .strip-band { min-height: 208px; } } /* its facts wrap under the status */
 /* Until the first frame (P9): three message shapes, pulsing where motion is welcome. */
 .skeleton { padding: 8px 16px; display: grid; gap: 12px; max-width: var(--log-w); }
+/* What the room's column shows (ended.ts, data-show); an open run view (data-run) takes main itself, and
+   room.ts shows the grey shapes. */
+.room-body[data-show="wait"]:not([data-run]) > main,
+.room-body:is([data-show="wait"], [data-show="outcome"]):not([data-run]) > :is(.transcript-view, .follow-dock),
+.room-body[data-show="outcome"] > main > :not(.run-view),
+.room-body:is([data-show="wait"], [data-show="log"], [data-run]) > .ended { display: none; }
+.ended { display: grid; gap: 12px; max-width: var(--log-w); padding: 8px 16px 16px; min-width: 0; }
+.ended:focus { outline: none; }
+.outcome { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--card); color: var(--card-foreground); }
+.outcome > h2 { margin: 0 0 12px; }
+.outcome > dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 0; }
+.outcome dt { color: var(--muted-foreground); }
+.outcome dd { margin: 0; overflow-wrap: anywhere; max-width: 72ch; }
+.outcome a { all: unset; cursor: pointer; color: var(--link); text-decoration: underline; }
+.outcome a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.run-list > ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.run-list-earlier { margin: 0 0 8px; color: var(--muted-foreground); font-size: var(--text-small); }
+.run-row, .run-said { width: 100%; box-sizing: border-box; min-height: var(--hit); text-align: left; font: inherit; cursor: pointer; color: var(--foreground); }
+.run-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card);
+}
+.run-name { font-weight: 700; }
+.run-row > .rail-chip { margin-left: 0; }
+.run-facts { margin-left: auto; color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+.run-said { border: 0; background: transparent; padding: 6px var(--space-4); overflow-wrap: anywhere; border-radius: var(--radius-md); }
+.run-said-who { font-weight: 700; }
+.run-said-text { display: block; max-height: calc(3 * var(--leading-body)); overflow: hidden; }
+.run-said time { color: var(--muted-foreground); font-size: var(--text-small); }
+.run-row:hover, .run-said:hover { background: var(--muted); }
+.log-toggle { justify-self: start; min-height: var(--hit); }
+@media (max-width: 639.98px) {
+  .outcome > dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .outcome dd { margin-bottom: 8px; }
+  .run-facts { margin-left: 0; flex-basis: 100%; }
+}
 .sk-msg { height: 56px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .sk-msg:nth-child(2) { width: 70%; }
 .sk-msg:nth-child(3) { width: 85%; }
@@ -1348,7 +1407,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 }
 
 /* Approval card: the plain-words block leads, the raw command folds under details. */
-.approval-intent { margin: 0; font-weight: 500; }
+.approval-intent { margin: 0; font-weight: 700; }
 .approval-why, .approval-deadline, .approval-status { margin: 0; font-size: var(--text-small); overflow-wrap: anywhere; }
 .approval-outcomes { display: grid; gap: 2px; font-size: var(--text-small); }
 .approval-outcomes p { margin: 0; }

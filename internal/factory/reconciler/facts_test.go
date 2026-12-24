@@ -74,6 +74,23 @@ func TestFactsCarryTheIssueTitle(t *testing.T) {
 	}
 }
 
+// The facts name who merged as GitHub does; a login the envelope would refuse is left out, so the
+// room keeps the rest of its facts.
+func TestFactsCarryWhoMerged(t *testing.T) {
+	for login, want := range map[string]string{"": "", "lea": "lea", "maku-merger[bot]": "maku-merger[bot]", "name_shortcode": ""} {
+		tk := &v1alpha1.Task{}
+		tk.Status.Phase = v1alpha1.PhaseDone
+		tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 7, URL: "https://github.com/o/r/pull/7", MergedBy: login}
+		f := factsOf(tk)
+		if f.PR == nil || f.PR.MergedBy != want {
+			t.Fatalf("merged by %q: facts %+v, want %q", login, f.PR, want)
+		}
+		if err := f.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A task with no run, no cap, no issue and no PR has a phase alone; a RunLore task was labelled by
 // nobody.
 func TestFactsOfABareTask(t *testing.T) {

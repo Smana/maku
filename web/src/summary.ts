@@ -125,7 +125,7 @@ export interface Summary {
     // without it.
     spend?: { usedMicroUSD: number; limitMicroUSD?: number };
     spendFinal?: boolean;
-    pr: { number: number; url: string; head?: string; approvable?: boolean; author?: string; reviewers?: string[] } | null;
+    pr: { number: number; url: string; head?: string; approvable?: boolean; author?: string; reviewers?: string[]; mergedBy?: string } | null;
     issue: { number: number; url: string; title?: string; author?: string; labelledBy?: string } | null;
     lastVerdict: { by: string; verdict: string; at: string } | null;
     reason?: string; // why the task waits (#59)

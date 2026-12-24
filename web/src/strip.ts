@@ -369,7 +369,9 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const acts = el("div", { className: "band-acts" });
   const stopSlot = el("div", { className: "band-stop" });
   acts.append(stopSlot);
-  facts.append(factsInfo, acts);
+  const pinSlot = el("div", { className: "band-pin" }); // keeps the row's place while a phone pins it (pin.ts)
+  pinSlot.append(acts);
+  facts.append(factsInfo, pinSlot);
   // What comes next (the waiting or closed line) lives in the band: one home per fact.
   const tail = el("div", { className: "strip-tail" });
   band.append(bandMain, tail, facts);
@@ -389,6 +391,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const shown = { head: "", now: "", tail: "", status: "", crumbs: "" };
   return {
     stopSlot,
+    pinSlot,
     mountFollow(btn: HTMLElement): void {
       followEl?.remove();
       followEl = btn;

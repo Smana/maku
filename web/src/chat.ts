@@ -13,6 +13,7 @@ import { reasonText } from "./reasons";
 import { providerText } from "./refusals";
 import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
+import { askedText, decisionNodes } from "./decision";
 import { teachLesson } from "./lessons-api";
 import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
 import { glyph, glyphFor, type GlyphName } from "./glyphs";
@@ -563,6 +564,16 @@ function fallback(ev: RoomEvent): HTMLElement {
   return d;
 }
 
+// decisionRow is an approval's request or its answer as one sentence, the event behind it.
+function decisionRow(ev: RoomEvent, ...text: (Node | string)[]): HTMLElement {
+  const d = fallback(ev);
+  d.classList.add("decision");
+  const line = el("span", "decision-text");
+  line.append(...text);
+  d.querySelector("summary")!.replaceChildren(line, " ", clockEl(ev.ts));
+  return d;
+}
+
 // The harness's note as a run starts (images/maku-harness/agent_run.py ProgressNotes): it repeats
 // what the rail's live node and the Now band already say.
 const harnessStart = /^(?:\(resumed\) )?Harness \([^)]*\): the agent started working\.$/;
@@ -700,6 +711,8 @@ export class ChatView {
   // A decision whose call the page never saw (the tail started between them)
   // renders as a marker; if the call still arrives, the marker folds into it.
   private pending = new Map<string, RoomEvent[]>();
+  // Each approval's request, for its answer's sentence: what was asked for.
+  private asked = new Map<string, RoomEvent>();
   // Each run's screenshots the chat has shown, for the viewer's previous and next.
   private shots = new Map<string, Shot[]>();
   private clips: Clips;
@@ -808,10 +821,13 @@ export class ChatView {
         this.put(ev.seq, row, "member");
         break;
       }
+      // An approval is part of the step's work, not a turn of the conversation.
       case "approval_requested":
+        this.asked.set(String(p.approvalId), ev);
+        this.put(ev.seq, decisionRow(ev, askedText(ev)), "member");
+        break;
       case "approval_decided":
-        // An approval is part of the step's work, not a turn of the conversation.
-        this.put(ev.seq, fallback(ev), "member");
+        this.put(ev.seq, decisionRow(ev, ...decisionNodes(ev, this.asked.get(String(p.approvalId)), you, this.login?.(ev.actor.id))), "member");
         break;
       case "handoff":
         this.put(ev.seq, this.tools(handoff(ev), ev.seq), "break");

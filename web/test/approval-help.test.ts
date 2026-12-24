@@ -12,7 +12,7 @@ describe("rule prose", () => {
     for (const c of ["", "made.up", "__proto__", "<img src=x>"]) {
       const r = ruleFor(c);
       expect(JSON.stringify(r)).not.toContain(c || "\u0000");
-      expect(r.intent).toBe("Take an action the room's policy gates.");
+      expect(r.intent).toBe("Take an action the room's policy gates?");
     }
   });
 });

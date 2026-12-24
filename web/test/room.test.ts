@@ -145,7 +145,7 @@ describe("the room page", () => {
     document.body.append(p.app);
     try {
       p.join(live(), 0);
-      const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link")];
+      const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link:not([hidden])")];
       expect(links.map((a) => a.textContent)).toEqual(["Skip to main content", "Skip to the transcript", "Skip to the message box"]);
       expect(document.body.firstElementChild).toBe(links[0]);
       const before = location.hash;
@@ -157,7 +157,7 @@ describe("the room page", () => {
       expect(location.hash).toBe(before);
       // A page mounted again keeps one of each.
       page().join(live(), 0);
-      expect(document.body.querySelectorAll(":scope > a.skip-link")).toHaveLength(3);
+      expect(document.body.querySelectorAll(":scope > a.skip-link:not([hidden])")).toHaveLength(3);
     } finally { p.app.remove(); document.body.querySelectorAll(".skip-link").forEach((a) => a.remove()); }
   });
 
@@ -388,7 +388,7 @@ describe("the room page", () => {
     expect(vi.getTimerCount()).toBe(one);
     app.replaceChildren(); // the page left the app: its timer goes too
     vi.advanceTimersByTime(1000);
-    expect(vi.getTimerCount()).toBe(one - 1);
+    expect(vi.getTimerCount()).toBe(one - 2); // and the wait for its first view
   });
 
   it("styles only the page chrome as a header: a message head is not sticky navy (U1)", () => {
@@ -706,6 +706,25 @@ describe("the room page", () => {
     sessionStorage.clear();
   });
 
+  it("offers a skip link to what needs the reader only while a card does", () => {
+    const p = page();
+    document.body.append(p.app);
+    try {
+      const skip = () => document.body.querySelector<HTMLAnchorElement>('a.skip-link[href="#needs-title"]')!;
+      const appr = { approvalId: "A1", callId: "c1", class: "forge.push", action: { command: "git push" }, expiresAt: "2099-01-01T00:00:00Z", seq: 1 };
+      p.join(snapshot({ principal: "human:a", role: "owner", approver: true }), 0);
+      expect(skip().hidden).toBe(true);
+      p.last().recv(event(1, "approval_requested", appr));
+      expect(skip().hidden).toBe(false);
+      expect(skip().textContent).toBe("Skip to what needs you");
+      expect(skip().previousElementSibling?.getAttribute("href")).toBe("#main"); // the first after main's
+      skip().click();
+      expect(document.activeElement).toBe(p.app.querySelector("section.needs"));
+      p.last().recv(event(2, "approval_decided", { approvalId: "A1", decision: "approved", by: "human:a" }));
+      expect(skip().hidden).toBe(true);
+    } finally { p.app.remove(); document.body.querySelectorAll(".skip-link").forEach((a) => a.remove()); }
+  });
+
   it("hides the Session toggle from a watcher, who has no controls", () => {
     const p = page();
     p.join(snapshot({ role: "watcher" }), 0);
@@ -754,6 +773,121 @@ describe("the room page", () => {
     const text = p.app.querySelector(".room-body main")!.textContent!;
     expect(text.indexOf("first words")).toBeGreaterThan(-1);
     expect(text.indexOf("first words")).toBeLessThan(text.indexOf("later words"));
+  });
+  it("shows a live room's log as soon as the page is up, and waits for an ended one's history", async () => {
+    const p = page();
+    const shows = () => p.app.querySelector<HTMLElement>(".room-body")!.dataset.show;
+    const skeleton = p.app.querySelector<HTMLElement>(".skeleton")!;
+    expect(shows()).toBe("wait");
+    p.join(live(), 40);
+    expect(shows()).toBe("log");
+    const q = page();
+    q.join(snapshot(), 40);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(q.app.dataset.loading).toBeUndefined(); // the header, the cards and the dock are up
+    expect(q.app.querySelector<HTMLElement>(".skeleton")!.hidden).toBe(false); // the column is not chosen
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(q.app.querySelector<HTMLElement>(".room-body")!.dataset.show).toBe("log");
+    expect(q.app.querySelector<HTMLElement>(".skeleton")!.hidden).toBe(true);
+    expect(skeleton.hidden).toBe(true);
+  });
+
+  // An ended room (ended.ts): the outcome and one row per run, the log folded, and every way into the
+  // log opens it.
+  describe("whose run has ended", () => {
+    const flow = { nodes: [{ run: "ikely2yk", persona: "implementer", role: "implementer", round: 1, startedAt: "2026-10-06T10:00:00Z", endedAt: "2026-10-06T10:29:00Z",
+      fromSeq: 1, toSeq: 3, outcome: "failed", tools: { ok: 1, failed: 0 } }] };
+    const body = { apiVersion: "summary/v1", room: "3kq7x2ma", url: "", needsYou: [], actions: [], notes: { untrusted: true, items: [] }, cursor: "seq:3", flow,
+      status: { phase: "Escalated", state: "waiting_for_human", reason: "the agent stopped on an error", run: null, budget: null, pr: null, issue: null, lastVerdict: null } };
+    const open = async (phase = "Escalated") => {
+      const p = page((async (u: string) => String(u).endsWith("/summary") ? Response.json({ ...body, status: { ...body.status, phase } }) : new Response("", { status: 404 })) as unknown as typeof fetch);
+      p.join(snapshot(), 3);
+      p.last().recv(agent(1, "message", { kind: "chat", text: "On it" }));
+      p.last().recv(agent(2, "tool_call", { callId: "c1", tool: "terminal", args: { command: "go test" } }));
+      p.last().recv(agent(3, "tool_result", { callId: "c1", status: "ok", output: "ok" }));
+      await vi.advanceTimersByTimeAsync(0);
+      return { ...p, column: p.app.querySelector<HTMLElement>(".room-body")! };
+    };
+    it("opens on its outcome, one row for the run, the log one press away", async () => {
+      const p = await open();
+      expect(p.column.dataset.show).toBe("outcome");
+      expect(p.column.querySelector(".outcome dd")!.textContent).toBe("Stopped before opening a pull request");
+      expect(p.column.querySelectorAll(".run-row")).toHaveLength(1);
+      p.column.querySelector<HTMLButtonElement>(".log-toggle")!.click();
+      expect(p.column.dataset.show).toBe("both");
+    });
+    it("opens the log for n, which has no line to go to, and says nothing of the history it holds", async () => {
+      const p = await open();
+      document.body.replaceChildren(p.app); // the keys answer only for a page in the document
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+      expect(p.column.dataset.show).toBe("both");
+      const voice = p.app.querySelector(".transcript-live")!;
+      expect(voice.textContent).toBe("");
+      expect(voice.closest(".room-body")).toBeNull(); // outside what folds: opening the log moves no live region
+      expect(p.column.querySelector('[role="log"]')!.getAttribute("aria-live")).toBe("off");
+    });
+    it("opens a run in the run view, and comes back to the folded log", async () => {
+      const p = await open();
+      p.column.querySelector<HTMLButtonElement>(".run-row")!.click();
+      expect(p.column.hasAttribute("data-run")).toBe(true);
+      expect(p.column.querySelector(".run-view")).not.toBeNull();
+      p.column.querySelector<HTMLButtonElement>(".run-view-back")!.click();
+      expect(p.column.hasAttribute("data-run")).toBe(false);
+      expect(p.column.dataset.show).toBe("outcome");
+    });
+    it("folds the earlier events with the log, and lists what people said in them", async () => {
+      const early = { ...event(1, "message", { kind: "chat", text: "Sort by status", delivery: "none" }).event, actor: { kind: "human", id: "github:lea" } };
+      const p = page((async (u: string) => String(u).endsWith("/summary") ? Response.json(body)
+        : String(u).includes("/events?") ? Response.json({ events: String(u).includes("after=0&") ? [early] : [] }) : new Response("", { status: 404 })) as unknown as typeof fetch);
+      p.last().open();
+      p.last().recv({ type: "state", throughSeq: 3, snapshot: snapshot() });
+      p.last().recv({ type: "sync", fromSeq: 2 });
+      p.last().recv(agent(2, "message", { kind: "chat", text: "On it" }));
+      p.last().recv(agent(3, "message", { kind: "chat", text: "Done" }));
+      await vi.advanceTimersByTimeAsync(0);
+      const column = p.app.querySelector<HTMLElement>(".room-body")!;
+      expect(column.dataset.show).toBe("outcome");
+      expect(column.querySelector("main > .earlier")).not.toBeNull(); // in the folded part (app.css)
+      expect(column.querySelector(".run-list-earlier")).not.toBeNull();
+      column.querySelector<HTMLButtonElement>(".log-toggle")!.click();
+      column.querySelector<HTMLButtonElement>('[data-act="load-earlier"]')!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(column.dataset.show).toBe("both");
+      expect(column.querySelector(".run-list-earlier")).toBeNull();
+      const said = column.querySelector<HTMLButtonElement>(".run-said")!;
+      expect(said.textContent).toContain("@lea Sort by status");
+      column.querySelector<HTMLButtonElement>(".log-toggle")!.click();
+      expect(column.dataset.show).toBe("outcome");
+      said.click(); // a message in the earlier block: the log opens on it
+      expect(column.dataset.show).toBe("both");
+      expect(column.querySelector('.earlier-events [data-seq="1"]')).not.toBeNull();
+    });
+    // Nothing has a place to scroll to while the page loads (data-loading).
+    it("opens the run a link names once the page is up", async () => {
+      history.replaceState(null, "", "#run=ikely2yk");
+      const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+      try {
+        const p = page((async (u: string) => {
+          if (String(u).endsWith("/needs?room=3kq7x2ma")) await new Promise((r) => setTimeout(r, 500));
+          return String(u).endsWith("/summary") ? Response.json(body) : new Response("", { status: 404 });
+        }) as unknown as typeof fetch);
+        document.body.replaceChildren(p.app);
+        const loadingAt: (string | undefined)[] = [];
+        scroll.mockImplementation(() => { loadingAt.push(p.app.dataset.loading); });
+        p.join(snapshot(), 3);
+        for (const n of [1, 2, 3]) p.last().recv(agent(n, "message", { kind: "chat", text: "On it" }));
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(p.app.querySelector(".run-view")).not.toBeNull();
+        expect(loadingAt.length).toBeGreaterThan(0);
+        expect(loadingAt.every((l) => l === undefined)).toBe(true);
+        expect((document.activeElement as HTMLElement).className).toBe("run-view-back");
+      } finally { scroll.mockRestore(); history.replaceState(null, "", location.pathname); }
+    });
+    it("shows the log at once when a new run starts", async () => {
+      const p = await open();
+      p.last().recv(event(4, "participant", { principal: "agent:n3wrun22", change: "joined", role: "implementer" }));
+      expect(p.column.dataset.show).toBe("log");
+    });
   });
 
   it("docks the composer at the bottom and disables Send while reconnecting or sealed", () => {

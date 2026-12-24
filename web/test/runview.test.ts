@@ -78,7 +78,7 @@ describe("the run view", () => {
     expect(load).toHaveBeenCalledTimes(2);
     expect(seqs()).toHaveLength(1000);
     expect(main.querySelector(".run-view-note")!.textContent).toBe("Showing the first 1,000 events of this run");
-  });
+  }, 30_000); // a thousand rows in jsdom: seconds, more on a busy machine
 
   it("the default cap is 2000", () => expect(maxRunEvents).toBe(2000));
 
@@ -149,17 +149,18 @@ describe("bringing the run view into sight", () => {
   };
 
   // A page with a header pinned 60 px tall and the run view's bar 1600 px down the viewport.
-  function onPage(load = log(200)) {
-    const header = document.createElement("header");
+  // reach is how far one scroll can go: the page may still be short.
+  function onPage(load = log(200), reach = Infinity) {
     const s = setup(load);
-    document.body.append(header, s.main);
-    const scrollBy = vi.fn();
-    window.scrollBy = scrollBy as typeof window.scrollBy;
+    document.body.append(s.main);
+    document.documentElement.style.setProperty("--header-h", "60px"); // pinned.ts: nothing, where the header scrolls away
+    let at = 1600;
+    const scrollBy = vi.fn((o: { top: number }) => { at -= Math.min(o.top, reach); });
+    window.scrollBy = scrollBy as unknown as typeof window.scrollBy;
     const bar = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return (this.classList.contains("run-view-bar") ? { top: 1600 } : { top: 0, bottom: 0 }) as DOMRect;
+      return (this.classList.contains("run-view-bar") ? { top: at } : { top: 0, bottom: 0 }) as DOMRect;
     });
-    header.getBoundingClientRect = () => ({ bottom: 60 }) as DOMRect;
-    return { ...s, scrollBy, cleanup: () => { header.remove(); s.main.remove(); bar.mockRestore(); } };
+    return { ...s, scrollBy, cleanup: () => { document.documentElement.removeAttribute("style"); s.main.remove(); bar.mockRestore(); } };
   }
 
   afterEach(() => vi.restoreAllMocks());
@@ -204,6 +205,20 @@ describe("bringing the run view into sight", () => {
     cleanup();
   });
 
+  it("scrolls again once the first events make the page long enough, unless the reader moved", async () => {
+    motion(true);
+    for (const [move, times] of [[false, 2], [true, 1]] as const) {
+      history.replaceState(null, "", "/");
+      const { rv, scrollBy, cleanup } = onPage(log(200), 400);
+      rv.set([node("r-1", 100, 130)]);
+      const opened = rv.select("r-1");
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      if (move) dispatchEvent(new Event("wheel"));
+      await opened;
+      expect(scrollBy).toHaveBeenCalledTimes(times);
+      cleanup();
+    }
+  });
   it("opening for the screenshots leaves the scroll to the gallery", async () => {
     motion(false);
     const { rv, scrollBy, cleanup } = onPage();

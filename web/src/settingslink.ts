@@ -20,16 +20,17 @@ export function ensureSkipLink(targetId = "main"): void {
 }
 
 // ensureSkipTo adds a skip link after the page's skip links, once per id: "Skip to the transcript".
-// Its click focuses what target returns, when there is one, and leaves the URL alone (the room page
+// after names the link it follows instead of the last one. Its click focuses what target returns, when there is one, and leaves the URL alone (the room page
 // reads its hash); a page mounted again takes the link over with its own target.
-export function ensureSkipTo(id: string, text: string, target: () => HTMLElement | null | undefined): HTMLAnchorElement {
+export function ensureSkipTo(id: string, text: string, target: () => HTMLElement | null | undefined, after?: string): HTMLAnchorElement {
   const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link")];
   let a = links.find((l) => l.getAttribute("href") === `#${id}`);
   if (!a) {
     a = document.createElement("a");
     a.className = "skip-link";
     a.href = `#${id}`;
-    if (links.length) links[links.length - 1].after(a);
+    const prev = links.find((l) => l.getAttribute("href") === `#${after}`) ?? links.at(-1);
+    if (prev) prev.after(a);
     else document.body.prepend(a);
   }
   a.textContent = text;

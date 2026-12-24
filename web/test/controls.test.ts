@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Frame, Snapshot } from "../src/conn";
-import { confirmButton, hasControls, mountComposer, mountControls, mountGuideComposer, mountStop, rejection } from "../src/controls";
+import { confirmButton, hasControls, mountComposer, mountControls, mountGuideComposer, mountStop, rejection, takeNote } from "../src/controls";
 import { RoomState } from "../src/room-state";
 import { newRoomForm } from "../src/view";
 
@@ -272,8 +272,10 @@ describe("mountControls", () => {
     const c = setup(you("human:o", "owner"));
     expect(c.btn("driver_request")).not.toBeNull(); // asking first is still open to an owner
     c.btn("driver_take")!.click(); // no reason given: it asks for one before it arms
-    expect(c.notices.at(-1)).toBe("Say why you take the driver token.");
-    expect(c.btn("driver_take")!.textContent).toBe("Take");
+    expect(c.notices.at(-1)).toBe("Say why you take over.");
+    expect(c.btn("driver_take")!.textContent).toBe("Take over");
+    expect(takeNote("system:factory")).toBe("The factory starts no new run of this task until you give the driver token back, here under Driver.");
+    expect(takeNote("human:b", "lea")).toBe("@lea stops driving this room; give the driver token back here, under Driver.");
     expect(c.sent).toHaveLength(0);
     c.field<HTMLInputElement>("takeReason").value = "the driver is away";
     c.btn("driver_take")!.click();
@@ -458,7 +460,7 @@ describe("the control groups", () => {
     t.root.querySelector<HTMLButtonElement>('button[data-act="driver_take"]')!.click();
     t.state.apply({ ...queued(5, "system:room-broker", ""), type: "state_changed", payload: { kind: "room_phase", phase: "Closed" } });
     t.controls.refresh();
-    expect(t.root.querySelector('button[data-act="driver_take"]')!.textContent).toBe("Take");
+    expect(t.root.querySelector('button[data-act="driver_take"]')!.textContent).toBe("Take over");
     // The queue hides for a watcher: its steer now disarms.
     const w = { ...you("human:a", "owner") };
     const q = setup(w);
@@ -577,6 +579,11 @@ describe("the control groups", () => {
     const stop = mountStop(host, { send: (f) => { sent.push(f); return true; } }, state, () => viewer, () => stopEnabled);
     const stopBtn = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-act="stop_task"]')].find(shown) ?? null;
     expect(stopBtn()).toBeNull(); // no summary yet
+    stop.setSummary({ status: { phase: "Done", issue: null } } as never);
+    expect(stopBtn()).toBeNull();
+    // The factory stops an escalated task too, and only Stop can discard its pull request.
+    stop.setSummary({ status: { phase: "Escalated", issue: null } } as never);
+    expect(stopBtn()!.textContent).toBe("Stop");
     stop.setSummary({ status: { phase: "Implementing", issue: null } } as never);
     expect(stopBtn()!.textContent).toBe("Stop");
     expect(host.querySelector('input[name="stopDiscard"]')).toBeNull();

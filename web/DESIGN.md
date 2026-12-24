@@ -240,7 +240,7 @@ width, the session line and the connection the rail's column. **At rest the dock
 in the field, stays open while it holds text, a send in progress, an error or a receipt, and folds on
 Escape or on a press elsewhere once that press has landed. It is the same field in both, and a page
 that follows its tail returns to its end when the dock's height changes. On a phone the resting dock
-drops the session line: Stop stays in the Now band, and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
+drops the session line: Stop stays on screen in the band's pinned row (Now band), and Interrupt comes back with the open composer. Below 1100 px the rail folds into a
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
 opens it as a drawer, Run setup and Links with it. The header is pinned from 960 px up, the
 title keeping at least 200 px beside the navigation. Under 960 px the navigation takes a row of its
@@ -316,13 +316,19 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 
 ### Buttons
 - **Shape:** gently rounded (6 px), 1 px hairline, card fill.
-- **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
+- **Primary:** Signal Blue fill with ink-on-accent text (approve, Open the pull request, and Send
+  while a run is on: with none on, Send is secondary, since a note for a later run is not the page's act).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
+- **One question, one blue answer.** A card in Needs you is headed by the question it asks; one
+  answer is Primary, the others secondary. Under each answer that starts a run: what starts and its
+  ceiling, or "Cost not known." when the broker holds none.
 - **Destructive** (`tone: "destructive"` on `confirmButton`): only an act that ends or discards
-  something (Interrupt, Stop, Close room). An act that asks first for another reason is plain, and
-  Retry, the one act its card is for, is primary.
-- **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
+  something (Interrupt, Stop, Close room), in pink. An act that asks first for another reason is
+  plain. One that only spends (Retry) or refuses (Deny) is never pink; Retry, the one act its card is
+  for, is primary.
+- **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint: `Stop now`
+  on a skill.
 - **Secondary** (`button.secondary`): an act beside a fact, small muted text, no fill and no
   border until the hover ring. The rail's `Stop offering <skill>` wears it: it stops offering a
   skill, so it must never look like the band's destructive Stop, which stops the task.
@@ -473,6 +479,11 @@ change during a run or decide an intervention:
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
 At 640 px and below the title and the Now line clamp at two lines. Next and its why are never cut:
 they say what the reader has to do.
+- **Stop when the header scrolls away** (`pin.ts`): under 960 px of width or 600 px of height, while a
+  run is live and Stop is offered, the row that holds Stop stays at the top of the screen:
+  `Needs you · N` at the left, Stop at the right, one line of 57 px, nothing else. It is the band's own
+  row, never a second Stop. A Stop being confirmed may take more lines. With no run on, nothing stays.
+  `pinned.ts` counts the row in `--header-h`, so a jump and the keyboard's focus land below it.
 
 ### Rail: path, Run setup, Links
 The rail (`rail.ts`, `run-setup.ts`) is the home of the run's shape and configuration, top to
@@ -500,6 +511,19 @@ bottom:
 - **Links** (`section.rail-links`, fixed): the issue, the PR, a routine without a Workflow card,
   and the operator's dashboards in one line, each a new tab with no referrer, https only.
 The rail shows whenever any of these has something to say, even with no path drawn.
+
+### Ended room
+- What the column shows is chosen once, when the page has the state, its history and the summary
+  (`ended.ts`, `data-show`). Until then three grey message shapes stand in its place. A live room
+  opens on its log at the first frame.
+- An ended room opens on the **Outcome** card (`outcome.ts`) and one closed row per run
+  (`run-list.ts`), with what people said and decided between them. The log is folded behind "Show the
+  whole log". Ended means no run is on and nothing more comes until a person acts.
+- The Outcome holds the broker's facts only, and leaves out what it does not know. An agent's words
+  stand under "The implementer reports", never under Result. An App that merged reads as Maku.
+- The page never folds a log someone reads: a run that ends puts the Outcome above it. A new run hides
+  the Outcome and shows the log.
+- A run's row opens the run view. A second transcript is never built.
 
 ### Transcript
 At its top a segmented control (`transcript-view.ts`, legend "Transcript view") picks how it
@@ -545,7 +569,7 @@ field (a radio or a button is not one), the new view announced politely.
 The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
 typed), none while focus is in a text field, a select or an editable element, none inside an open
 dialog. Each control a key works names it in `aria-keyshortcuts`:
-- `n` jumps to now, the Now band's row (`.now-link`); `f` toggles Follow; `e` toggles Narrative and
+- `n` jumps to now, the Now band's row (`.now-link`), or opens an ended room's folded log; `f` toggles Follow; `e` toggles Narrative and
   Activity (`transcript-view.ts`).
 - `[` and `]` move the focus to the previous and next run on the rail's path (`railpane.ts step`),
   never into the run's view; from outside the path the first press lands on the run the transcript

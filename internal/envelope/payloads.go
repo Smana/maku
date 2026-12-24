@@ -906,6 +906,9 @@ type PRFact struct {
 	ApprovalStale  string `json:"approvalStale,omitempty"`
 	// EvidenceComment is the factory's per-head Evidence PR comment URL, when posted.
 	EvidenceComment string `json:"evidenceComment,omitempty"`
+	// MergedBy is who merged it, a GitHub login; the factory's own merger is "<slug>[bot]", and the
+	// policy facts' mergedHow says on what ground it merged. Empty: not merged, or not known.
+	MergedBy string `json:"mergedBy,omitempty"`
 }
 
 // Why a shown approval is stale (PRFact.ApprovalStale): it is of an older commit than the head, or
@@ -1005,6 +1008,8 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: the PR's approvedCommit is a commit id")
 	case f.PR != nil && f.PR.ApprovalStale != "" && f.PR.ApprovalStale != ApprovalOlderCommit && f.PR.ApprovalStale != ApprovalBeforeRunsEnded:
 		return errors.New("task facts: the PR's approvalStale is older_commit or before_runs_ended")
+	case f.PR != nil && f.PR.MergedBy != "" && !ValidLogin(f.PR.MergedBy):
+		return errors.New("task facts: the PR's mergedBy is a GitHub login")
 	case f.PR != nil && f.PR.EvidenceComment != "" && !GitHubPRCommentURL(f.PR.EvidenceComment):
 		return errors.New("task facts: the PR's evidenceComment is a github.com pull request comment")
 	case f.Origin != "" && !ValidID(f.Origin):

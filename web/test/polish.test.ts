@@ -252,6 +252,15 @@ describe("layout", () => {
   it("lets the header scroll away on a phone, so the chrome never pins two thirds of the screen", () => {
     expect(decl(media("(max-width: 959.98px)"), ".page-header")).toMatch(/position:\s*static/);
   });
+  // While a run is live, Stop never leaves the screen: where the header scrolls away, its row stays (pin.ts).
+  it("keeps only the row that holds Stop, one line high, under the banner", () => {
+    const row = decl(outside, ".band-acts[data-pinned]");
+    expect(row).toMatch(/position:\s*fixed;\s*top:\s*var\(--banner-h/);
+    expect(row).toMatch(/min-height:\s*57px/);
+    expect(row).toMatch(/safe-area-inset-top/);
+    expect(decl(outside, ".band-acts[data-pinned] > :not(.needs-pill, .band-stop, :focus)")).toMatch(/display:\s*none/);
+    expect(readFileSync(join(__dirname, "../DESIGN.md"), "utf8")).toContain("**Stop when the header scrolls away**");
+  });
   it("keeps Send beside the text on a phone rather than a full-width row under it", () => {
     expect(phone).not.toMatch(/\.composer-write\s*{[^}]*flex-direction:\s*column/);
   });

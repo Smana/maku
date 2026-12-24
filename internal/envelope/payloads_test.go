@@ -51,6 +51,7 @@ func TestTaskFactsValidate(t *testing.T) {
 		"commit without approver":  {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedCommit: "abc"}}, "approvedBy"},
 		"stale without approver":   {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovalStale: ApprovalOlderCommit}}, "approvedBy"},
 		"stale cause unknown":      {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedBy: "smana", ApprovalStale: "yes"}}, "approvalStale"},
+		"merged by no login":       {TaskFacts{Phase: "Done", PR: &PRFact{Number: 1, URL: prURL, MergedBy: "not a login"}}, "mergedBy"},
 		"evidence comment bad url": {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, EvidenceComment: "https://evil.example/pull/1#issuecomment-1"}}, "evidenceComment"},
 		"negative used":            {TaskFacts{Phase: "Queued", Spend: &SpendFact{UsedMicroUSD: -1}}, "usedMicroUSD"},
 		"negative limit":           {TaskFacts{Phase: "Queued", Spend: &SpendFact{LimitMicroUSD: -1}}, "limitMicroUSD"},
@@ -256,6 +257,29 @@ func TestOldTaskFactsStillDecodeAndValidate(t *testing.T) {
 	}
 	if err := f.Validate(); err != nil || f.Runs != nil || f.Spend != nil {
 		t.Fatalf("old facts: %v %+v", err, f)
+	}
+}
+
+// Facts posted before mergedBy existed still read, and those that carry it round-trip.
+func TestTaskFactsCarryWhoMerged(t *testing.T) {
+	old := `{"phase":"Done","pr":{"number":7,"url":"https://github.com/o/r/pull/7"}}`
+	for raw, want := range map[string]string{
+		old: "",
+		`{"phase":"Done","pr":{"number":7,"url":"https://github.com/o/r/pull/7","mergedBy":"lea"}}`:           "lea",
+		`{"phase":"Done","pr":{"number":7,"url":"https://github.com/o/r/pull/7","mergedBy":"maku-bot[bot]"}}`: "maku-bot[bot]",
+	} {
+		dec := json.NewDecoder(strings.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var f TaskFacts
+		if err := dec.Decode(&f); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Validate(); err != nil || f.PR.MergedBy != want {
+			t.Fatalf("%s: mergedBy %q, %v", raw, f.PR.MergedBy, err)
+		}
+		if out, _ := json.Marshal(f.PR); want == "" && strings.Contains(string(out), "mergedBy") {
+			t.Fatalf("an unknown merger is left out, got %s", out)
+		}
 	}
 }
 
