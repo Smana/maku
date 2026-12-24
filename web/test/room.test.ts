@@ -471,7 +471,7 @@ describe("the room page", () => {
     return { get, calls };
   };
   const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-  const gone = "No such room, or you cannot read it. See the rooms you can read.";
+  const gone = "No such roomIt does not exist, or you cannot read it.See the rooms you can read";
 
   it("stops on a room the list misses three refusals in a row, with one answer for both cases", async () => {
     const l = lists([], ["3kq7x2ma"], [], [], []);
@@ -488,8 +488,8 @@ describe("the room page", () => {
     }
     p.last().drop(1006); // the third absent answer in a row
     await flush();
-    expect(p.app.textContent).toBe(gone);
-    expect(p.app.querySelector("a")?.getAttribute("href")).toBe("/");
+    expect(p.app.querySelector("main")?.textContent).toBe(gone);
+    expect(p.app.querySelector("main a")?.getAttribute("href")).toBe("/");
     vi.advanceTimersByTime(60_000);
     expect(p.sockets).toHaveLength(5);
     expect(l.calls).toHaveLength(5);
@@ -519,7 +519,7 @@ describe("the room page", () => {
     await flush();
     expect(p.sockets[3].closed).toBe(true);
     expect(asked).toBe(3);
-    expect(p.app.textContent).toBe(gone);
+    expect(p.app.querySelector("main")?.textContent).toBe(gone);
     vi.advanceTimersByTime(60_000);
     expect(p.sockets).toHaveLength(4);
   });
@@ -568,7 +568,7 @@ describe("the room page", () => {
     expect(p.sockets).toHaveLength(6);
     p.last().drop(1006); // the third in a row since the open
     await flush();
-    expect(p.app.textContent).toBe(gone);
+    expect(p.app.querySelector("main")?.textContent).toBe(gone);
     expect(l.calls).toHaveLength(5);
   });
 

@@ -4,6 +4,7 @@
 // views with the rail beside them (the run's path, then its setup and links), and the dock (the
 // session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
+import { noRoom } from "./open-room";
 import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountEarlier } from "./earlier";
@@ -674,13 +675,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       earlier.dispose();
       shortcuts.dispose();
       roomCapabilities.dispose();
-      const back = document.createElement("a");
-      back.href = "/";
-      back.textContent = "See the rooms you can read";
-      const gone = document.createElement("p");
-      gone.className = "gone";
-      gone.append("No such room, or you cannot read it. ", back, ".");
-      app.replaceChildren(gone);
+      noRoom(app, theme, o.get);
     }).catch(() => {}),
     onCounters: (c) => {
       events = c.last;

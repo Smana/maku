@@ -5,6 +5,7 @@ import { fetchRoomctl } from "./dashboards";
 import { mountInstallBanner } from "./install-banner";
 import { mountLessonsPage } from "./lessons";
 import { mountProject, mountProjects, projectRoute } from "./projects";
+import { openRoom } from "./open-room";
 import { mountRoom } from "./room";
 import { isRoutines, mountRoutines } from "./routines";
 import { canonicalPath, isSettings, mountSettings, settingsFrame } from "./settings";
@@ -33,11 +34,12 @@ const project = projectRoute(pathname);
 if (!m) void mountInstallBanner(app, fetch);
 if (m) {
   const setup = fetchRoomctl(fetch);
-  mountRoom(app, m[1], theme, {
+  void openRoom(app, m[1], theme, (get) => mountRoom(app, m[1], theme, {
+    get,
     dashboards: () => setup.then((s) => s.dashboards),
     roomActs: () => setup.then((s) => s.roomActs),
     githubApprove: () => setup.then((s) => s.githubApprove),
-  });
+  }));
 }
 // Approval memory is a Policies tab: the same header and tabs, its own page in main.
 else if (pathname === "/policies/approval-memory") mountApprovalMemory(settingsFrame(app, "Approval memory", "/policies/approval-memory", theme, fetch), fetch);

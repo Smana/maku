@@ -1087,7 +1087,6 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
   .cli-copy { margin: 0 0 2px 6px; }
 }
 .new-room .hint { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--text-small); }
-.gone { padding: 16px; }
 
 /* Room page lead: the summary's error line alone (the run's setup is the rail's). Wraps at phone
    width, never scrolls sideways. */
@@ -2199,6 +2198,7 @@ a.mode-badge:hover { text-decoration: underline; }
   background: var(--card); color: var(--card-foreground); border: 1px solid var(--warning-border); border-radius: var(--radius-row); box-shadow: var(--shadow-dock);
 }
 .signed-out button { min-height: var(--hit); }
+main:not(.settings) > .empty-state { margin: 16px 0; }
 .empty-state { display: grid; gap: 8px; justify-items: start; max-width: 64ch; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .empty-state > :is(h2, p) { margin: 0; }
 .empty-state > a { display: inline-flex; align-items: center; min-height: var(--hit); }
