@@ -269,10 +269,23 @@ function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus
     if (hasWhy) cells.push(r.reason);
     if (hasWhen) cells.push(r.when ? sentenceNode(r.when, "binding-when", "span") : "");
     if (hasChecks) cells.push(r.checks.join(", "));
-    if (hasProtected) cells.push(r.protectedFiles.join(", "));
+    if (hasProtected) cells.push(r.protectedFiles.length ? pathsFold(r.protectedFiles) : "");
     return cells;
   });
   return table(head, rows, "consumers");
+}
+
+// pathsFold is a repository's added paths behind their count: a long list would push the table aside.
+function pathsFold(paths: string[]): HTMLElement {
+  const d = el("details");
+  const ul = el("ul", undefined, "raw-pattern-list");
+  for (const p of paths) {
+    const li = el("li");
+    li.append(el("code", p));
+    ul.append(li);
+  }
+  d.append(el("summary", plural(paths.length, "path")), ul);
+  return d;
 }
 
 // presets offers the shipped policies as starting points. Over unsaved edits, edited() true, taking one
@@ -288,8 +301,10 @@ function presets(catalog: PolicyReport[], edited: () => boolean, use: (p: Policy
   const guide = el("button", "Guide me: what kind of change?");
   guide.type = "button";
   guide.onclick = () => {
-    const steps = policyGuide(catalog, (spec) => take(steps, { name: "", spec, meaning: undefined } as unknown as PolicyReport));
+    const steps = policyGuide(catalog, (spec) => take(steps, { name: "", spec, meaning: undefined } as unknown as PolicyReport), 1, undefined,
+      () => { steps.replaceWith(guide); guide.focus(); });
     guide.replaceWith(steps);
+    steps.querySelector("h3")?.focus();
   };
   box.append(guide, el("h3", "Start from a shipped policy"));
   for (const p of catalog) {
@@ -401,7 +416,8 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
       actions.append(label, backtest);
     }
     box.replaceChildren(el("p", "Choose a preset or edit the fields. Repository modes and parameters stay on each repository's page.", "editor-meta"),
-      presets(catalog, () => typed, (next) => { typed = false; spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
+      presets(catalog, () => typed, (next) => { typed = false; spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw();
+        box.querySelector<HTMLElement>(".policy-fields input, .policy-fields textarea")?.focus(); }),
       sentence, form, actions, out);
   };
   draw();

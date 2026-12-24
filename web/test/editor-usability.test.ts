@@ -42,7 +42,7 @@ describe("the decision-centered editors", () => {
 
   it("puts the detailed statistics under How sure is this?", () => {
     const p = boundPage();
-    const card = classCard(p.report.classes[0], { page: p, get: fetch, say: document.createElement("p"), reload: () => {}, main: document.createElement("main") });
+    const card = classCard(p.report.classes[0], { page: p, get: fetch, refresh: async () => {} });
     const fold = [...card.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === "How sure is this?")!;
     expect(fold.querySelector(".evidence-ladder")).not.toBeNull();
     expect(fold.querySelector(".evidence-detail")).not.toBeNull();

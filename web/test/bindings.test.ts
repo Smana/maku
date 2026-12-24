@@ -58,15 +58,6 @@ describe("a bound repository's page", () => {
     expect(merge).not.toContain("mergerLogin: ogenki-agent-merger[bot] (from the Factory)");
   });
 
-  it("puts the health note beside the repository in the decision summary", async () => {
-    const app = document.createElement("div");
-    await mountSettings(app, "/settings/merge-policies", fakeFetch({ "/api/policy/repositories": { repositories: ["Smana/ai-native-ref"] },
-      "/api/policy/repositories/Smana/ai-native-ref": boundPage(), "/api/policy/policies": { policies: [] } }));
-    const row = [...app.querySelectorAll("table.repo-table tbody tr")][0];
-    expect(row.children[0].textContent).toContain("Refused binding dead-links");
-    expect(row.children[1].textContent).toBe("-");
-  });
-
   it("writes each generation's share in words", () => {
     expect(generationLine(ev())).toBe("gen 4: 3 agreed · gen 3: 17 agreed, 1 changed · before the binding: 12 agreed");
     expect(generationLine(ev({ shadow: { ...ev().shadow, byGeneration: undefined } }))).toBe("");
@@ -92,6 +83,6 @@ describe("a bound repository under repository authority", () => {
     await mountSettings(app, "/settings/merge-policies/Smana/ai-native-ref", fakeFetch({ "/api/policy/repositories/Smana/ai-native-ref": cutOver(), "/api/policy/policies": { policies: [] } }));
     expect(app.querySelector(".binding-editor")).toBeNull();
     expect(app.textContent).not.toContain("repository-ai-native-ref.yaml");
-    expect(app.textContent).toContain("The bindings are in .github/maku.yaml, which decides the policies: edit them there");
+    expect(app.textContent).toContain("The policies are in .github/maku.yaml, which decides them. Change that file with a pull request.");
   });
 });

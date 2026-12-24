@@ -49,16 +49,6 @@ describe("a page's filters come back with its address", () => {
     expect(location.search).toBe("?repo=acme%2Fweb&q=links");
   });
 
-  it("evidence", async () => {
-    history.replaceState(null, "", "/policies/evidence?status=live&q=docs");
-    const app = document.createElement("div");
-    await mountSettings(app, "/policies/evidence", answers({ "/api/policy/repositories": { repositories: [] } }));
-    expect(app.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe("docs");
-    expect(app.querySelector('button[data-status="live"]')?.getAttribute("aria-pressed")).toBe("true");
-    app.querySelector<HTMLButtonElement>('button[data-status="all"]')!.click();
-    expect(location.search).toBe("?q=docs");
-  });
-
   it("learning", async () => {
     history.replaceState(null, "", "/learning?repo=acme/web&state=suspended");
     const app = document.createElement("div");

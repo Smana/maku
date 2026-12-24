@@ -84,6 +84,24 @@ describe("a policy's page", () => {
     expect(app.querySelector('[data-key="harness"]')).toBeNull();
   });
 
+  it("opens the guide on its heading, closes it back to its button, and ends in the editor's first field", async () => {
+    const app = document.createElement("div");
+    document.body.replaceChildren(app);
+    await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks, "/api/policy/policies": { policies: [deadLinks] } }));
+    const press = (text: string) => [...app.querySelectorAll("button")].find((b) => b.textContent === text)!.click();
+    press("Guide me: what kind of change?");
+    expect(document.activeElement).toBe(app.querySelector(".policy-guide h3"));
+    press("Close");
+    expect(app.querySelector(".policy-guide")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Guide me: what kind of change?");
+    press("Guide me: what kind of change?");
+    press("Dead links a scan finds");
+    press("Next: where, and how much");
+    press("Open in the editor");
+    expect(app.querySelector(".policy-guide")).toBeNull();
+    expect(document.activeElement).toBe(app.querySelector(".policy-fields input, .policy-fields textarea"));
+  });
+
   it("asks before a starting point replaces edited fields, and not before", async () => {
     const app = document.createElement("div");
     document.body.replaceChildren(app);

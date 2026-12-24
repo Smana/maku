@@ -140,7 +140,7 @@ Stage H5 reports per-repository whether every run reads through author trust and
 | `drill_stale_or_failed` | Newest drill for this hardening configuration hash passed within `drills.maxAge` (`168h`; a newer failure hides an older pass) | Broker drill reports ([drills](#hardening-drills)) |
 | `demo_profile` | Not the laptop demo | Live config |
 
-Any unreadable fact fails closed (`error`). Every 5 minutes the leader updates `maku_factory_hardening_ready{repository}` and `maku_factory_hardening_missing{repository,missing}` (never read back as authority). Operators in the admin group query `GET /v1/hardening/readiness` for `{repository, hardened, missing, drill}`, while the Evidence page shows repository readers only `hardened` / `not hardened` / `error`, sharing a 60-second per-repository cache with the API route (bypassed by coordination admission).
+Any unreadable fact fails closed (`error`). Every 5 minutes the leader updates `maku_factory_hardening_ready{repository}` and `maku_factory_hardening_missing{repository,missing}` (never read back as authority). Operators in the admin group query `GET /v1/hardening/readiness` for `{repository, hardened, missing, drill}`, while the repository's Policies page shows its readers only `hardened` / `not hardened` / `error`, sharing a 60-second per-repository cache with the API route (bypassed by coordination admission).
 
 ### Promoting T5, one output type at a time
 

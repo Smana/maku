@@ -25,7 +25,15 @@ function fake(answers: Record<string, { status: number; body: unknown }>, calls:
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); window.history.replaceState(null, "", "/"); });
+
+// at opens the page on a decision's link; TIMELINE is that decision as the factory read it.
+const at = (query: string) => window.history.replaceState(null, "", `/policies/approval-memory${query}`);
+const LINK = "?repository=Smana%2FX&class=docs-broad&pr=12";
+const TIMELINE = "/api/policy/repositories/Smana/X/decisions/12";
+const timeline = (over: Record<string, unknown> = {}) => ({ status: 200, body: { repository: "Smana/X", pullRequest: 12, decisions: [
+  { at: "2026-11-20T00:00:00Z", class: "docs-broad", verdict: "human", reason: "approval_required", resolved: "0123456789ab", approvalFiles: ["a.md"], ...over },
+  { at: "2026-11-21T00:00:00Z", class: "docs-broad", verdict: "arm", reason: "maintainer_approved", resolved: "0123456789ab" }] } });
 
 describe("approval memory", () => {
   it("offers what each status allows: revoked and disabled are for good", () => {
@@ -174,15 +182,15 @@ describe("approval memory", () => {
     const prop = { predicate: { repository: "smana/x", class: "docs-broad", files: ["a\\.md"], policyHash: "0123456789ab" },
       matches: "m", outside: ["o"], expiresAt: "2027-02-06T00:00:00Z", revoke: "r", mergeOnce: "approve" };
     const get = fake({
+      [TIMELINE]: timeline(),
       "/api/approval-memory/preview": { status: 200, body: prop },
       "/api/approval-memory/grants?": { status: 200, body: { grants: [] } },
       "/api/approval-memory/grants": { status: 201, body: { ...prop, grant } },
     }, calls);
     const root = document.createElement("div");
+    at(LINK);
     mountApprovalMemory(root, get);
     await flush();
-    const set = (name: string, v: string) => { root.querySelector<HTMLInputElement>(`[name=${name}]`)!.value = v; };
-    set("repository", "Smana/X"); set("class", "docs-broad"); set("pr", "12"); set("policy", "0123456789ab"); set("files", "a.md\n\n");
     const create = root.querySelector<HTMLButtonElement>("button[data-act=create]")!;
     expect(create.hidden).toBe(true);
     root.querySelector<HTMLButtonElement>("button[data-act=preview]")!.click();
@@ -210,6 +218,7 @@ describe("approval memory", () => {
     const prop = { predicate: { repository: "smana/x", class: "docs", files: ["a\\.md"], policyHash: "h" }, matches: "m", outside: [],
       expiresAt: "2027-02-06T00:00:00Z", revoke: "r", mergeOnce: "approve" };
     const root = document.createElement("div");
+    at("?pr=12");
     mountApprovalMemory(root, fake({ "/api/approval-memory/preview": { status: 200, body: prop },
       "/api/approval-memory/grants?": { status: 200, body: { grants: [] } },
       "/api/approval-memory/grants": { status: 201, body: { ...prop, grant } } }, calls));
@@ -238,6 +247,7 @@ describe("approval memory", () => {
     const get = (async (path: string) => path.endsWith("/preview") ? new Promise<Response>((res) => { answer = res; })
       : new Response(JSON.stringify({ grants: [] }))) as unknown as typeof fetch;
     const root = document.createElement("div");
+    at("?pr=12");
     mountApprovalMemory(root, get);
     await flush();
     root.querySelector<HTMLButtonElement>("button[data-act=preview]")!.click();
@@ -248,6 +258,7 @@ describe("approval memory", () => {
   });
   it("says why a preview was refused in plain English, wraps rule inputs in a form, and offers no save", async () => {
     const root = document.createElement("div");
+    at("?pr=12");
     mountApprovalMemory(root, fake({ "/api/approval-memory/preview": { status: 403, body: { error: "repository_permission" } },
       "/api/approval-memory/grants": { status: 200, body: { grants: [] } } }));
     await flush();
@@ -265,6 +276,7 @@ describe("approval memory", () => {
     vi.useFakeTimers();
     const pending: Array<{ q: string; resolve: (r: Response) => void }> = [];
     const get = ((path: string) => new Promise<Response>((resolve) => {
+      if (!path.startsWith("/api/approval-memory/grants")) return; // the decisions, never answered here
       const q = new URL(path, "http://localhost").searchParams.get("q") ?? "";
       pending.push({ q, resolve });
     })) as unknown as typeof fetch;
@@ -304,6 +316,102 @@ describe("approval memory", () => {
       expect(root.querySelector("li.grant")?.textContent).not.toContain("stale-class");
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("where a rule starts", () => {
+  const REPOS = "/api/policy/repositories";
+  const cls = (name: string, mode: string, clean = 0) => ({ class: name, source: "", mode, evidence: { clean, minimum: 5, bad: 0, drill: "none", eligible: false, blockers: ["below_minimum"], shadow: {}, outcomes: { merges: 0 } } });
+  const report = (repository: string, ...classes: unknown[]) => ({ status: 200, body: { report: { repository, classes } } });
+  const d = (pullRequest: number, day: number, over: Record<string, unknown> = {}) => ({ at: `2026-11-${day}T00:00:00Z`, pullRequest, head: "h", outcome: "human", policy: "docs",
+    reason: "approval_required", rows: { counted: false }, commentURL: `https://github.com/o/live/pull/${pullRequest}`, ...over });
+  const page = async (answers: Record<string, { status: number; body: unknown }>, calls: Call[] = []) => {
+    const root = document.createElement("div");
+    // The longest path first: fake answers by prefix.
+    mountApprovalMemory(root, fake(Object.fromEntries(Object.entries(answers).sort((a, b) => b[0].length - a[0].length)), calls));
+    await vi.waitFor(() => expect(root.querySelector(".rule-from .skeleton")).toBeNull());
+    return root;
+  };
+  const none = { "/api/approval-memory/grants": { status: 200, body: { grants: [] } } };
+  const live = {
+    [REPOS]: { status: 200, body: { repositories: ["o/live", "o/shadow"] } },
+    [`${REPOS}/o/live?`]: report("o/live", cls("docs", "live"), cls("deps", "shadow")),
+    [`${REPOS}/o/shadow?`]: report("o/shadow", cls("docs", "shadow", 3)),
+    [`${REPOS}/o/live/decisions`]: { status: 200, body: { repository: "o/live", since: "", decisions: [
+      d(1, 10), // still waiting for its files
+      d(2, 11), d(2, 12, { outcome: "arm", reason: "maintainer_approved" }), // approved since
+      d(3, 13), d(3, 14, { reason: "patch_too_large" }), // held for something else now
+      d(4, 15, { policy: "deps" }), d(5, 16, { reason: "file_protected" })] } },
+  };
+
+  it("lists the decisions a live policy left for their files, the newest first, each opening the form on it", async () => {
+    const calls: Call[] = [];
+    const root = await page({ ...none, ...live }, calls);
+    expect([...root.querySelectorAll(".rule-start a.decision-rule-link")].map((a) => a.getAttribute("href"))).toEqual([
+      "/policies/approval-memory?repository=o%2Flive&class=docs&pr=2", "/policies/approval-memory?repository=o%2Flive&class=docs&pr=1"]);
+    expect(root.querySelector("form")).toBeNull();
+    expect(root.textContent).toContain("No rule yet. A rule remembers an approval");
+    expect(root.querySelector<HTMLElement>(".grants-filter")!.hidden).toBe(true); // nothing to search or export
+    expect(calls.some((c) => c.path.startsWith(`${REPOS}/o/shadow/decisions`))).toBe(false);
+  });
+
+  it("without a live policy says nothing can be remembered, and which policy is closest", async () => {
+    const root = await page({ ...none, [REPOS]: { status: 200, body: { repositories: ["o/shadow", "o/new"] } },
+      [`${REPOS}/o/shadow?`]: report("o/shadow", cls("docs", "shadow", 3)), [`${REPOS}/o/new?`]: report("o/new", cls("deps", "shadow", 1)) });
+    expect(root.querySelector(".empty-state h2")!.textContent).toBe("No live policy yet, so nothing can be remembered");
+    const nearest = root.querySelector(".nearest-policy")!;
+    expect(nearest.textContent).toBe("Closest to going live: docs on o/shadow. Needs 2 more decisions you agree with");
+    expect(nearest.querySelector("a")!.getAttribute("href")).toBe("/policies/o/shadow#class-docs");
+    expect(root.querySelector(".rule-start")).toBeNull();
+  });
+
+  it("does not call a policy missing when a repository could not be read", async () => {
+    const root = await page({ ...none, [REPOS]: { status: 200, body: { repositories: ["o/down"] } }, [`${REPOS}/o/down?`]: { status: 503, body: {} } });
+    expect(root.querySelector(".empty-state")).toBeNull();
+    expect(root.textContent).toContain("The decisions of 1 repository could not be read.");
+  });
+
+  it("keeps the search and the export once a rule is saved", async () => {
+    const root = await page({ "/api/approval-memory/grants": { status: 200, body: { grants: [grant] } }, ...live });
+    expect(root.querySelector<HTMLElement>(".grants-filter")!.hidden).toBe(false);
+    expect(root.textContent).not.toContain("No rule yet");
+    expect(root.querySelectorAll(".rule-start")).toHaveLength(2);
+  });
+});
+
+describe("the form a decision opens", () => {
+  const value = (root: HTMLElement, name: string) => root.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+  const open = async (query: string, answer: { status: number; body: unknown }) => {
+    at(query);
+    const root = document.createElement("div");
+    const calls: Call[] = [];
+    mountApprovalMemory(root, fake({ [TIMELINE]: answer, "/api/approval-memory/grants": { status: 200, body: { grants: [] } } }, calls));
+    await flush(); await flush();
+    return { root, calls };
+  };
+
+  it("arrives filled in, with nothing to type from another page", async () => {
+    const { root } = await open(LINK, timeline({ approvalFiles: ["docs/a.md", "docs/b.md"] }));
+    expect(["repository", "class", "pr", "policy", "files"].map((n) => [value(root, n).value, value(root, n).readOnly])).toEqual([
+      ["Smana/X", true], ["docs-broad", true], ["12", true], ["0123456789ab", true], ["docs/a.md\ndocs/b.md", true]]);
+    expect(value(root, "lifetimeDays").readOnly).toBe(false);
+    expect(root.querySelector(".rule-missing")).toBeNull();
+    expect(root.querySelector(".rule-starts")).toBeNull();
+  });
+
+  it("takes a link that carries everything as it is, without reading the decision", async () => {
+    const { root, calls } = await open(`${LINK}&resolved=abcdef012345&file=x.md`, timeline());
+    expect([value(root, "policy").value, value(root, "files").value]).toEqual(["abcdef012345", "x.md"]);
+    expect(calls.some((c) => c.path === TIMELINE)).toBe(false);
+  });
+
+  it("says what is missing, and lets it be written, when the files could not be read", async () => {
+    for (const answer of [{ status: 503, body: {} }, timeline({ approvalFiles: undefined })]) {
+      const { root } = await open(LINK, answer);
+      expect(root.querySelector(".rule-missing")!.textContent).toContain("are not known: it did not wait for its files, they could not be read, or its policy has changed since");
+      expect(value(root, "files").readOnly).toBe(false);
+      expect(value(root, "repository").readOnly).toBe(true);
     }
   });
 });

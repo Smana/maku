@@ -66,11 +66,13 @@ bookmarks redirect client-side to `/system` and `/policies*`.
 | Page | Shows |
 |---|---|
 | `/system` | The **Environment** panel printing broker and factory Maku versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices from `GET /api/install` ([light](/images/web-ui/settings-env-1280-light.png), [dark](/images/web-ui/settings-env-1280-dark.png)), followed by **Accounts**: who you are signed in as, whether your GitHub account is linked, and links to `/link/github` and `/link/slack` |
-| `/policies` | One row per repository under the **Repositories** tab: pull requests merged automatically, shadow decisions that would have merged, decisions that waited in the last seven days, and the policy closest to going live. The table draws first; the three decision counts show `…` until each repository's decisions are read, then fill in. A health note appears only for a refused binding. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
-| `/policies/<owner>/<name>` | **Policies** first, then **Recent decisions**, filled in once read (`Reading recent decisions…` until then): pull request, outcome, policy (linked to its class card), deciding criterion with measured files and lines (plus **Create approval rule** on human-held decisions), and age. A refused binding gets one note with its field and fix; a repository with nothing refused has no status chips. Policy cards say what the policy allows in plain words, with raw patterns behind **Show raw file patterns** and detailed statistics under **How sure is this?**. The bindings editor uses an **Off / Shadow / Live** radio group (Off writes `disabled`), opens essential fields, and folds valid optional fields into **Shape and checks** and **Expert**. **Backtest the last 30 days** links each changed or unknown pull request with before and after. Under repository authority the file holds the bindings and no Repository editor appears ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
+| `/policies` | One row per repository, the one whose policy is closest to going live first and any that cannot be read last: live and shadow policies, pull requests merged on their own and after approval over 30 days, and the next step of the closest policy. Reports are read four at a time and each row fills in alone (`…` until then). A row opens to its policies: mode, agreed decisions with a bar (`4 of 20`), wrong calls, rollback drill and next step; policies with nothing counted fold under **No evidence yet (N)**. A refused binding shows as a word on the row and in full inside it. The policy catalog below links each reusable policy by what it allows and how many repositories use it |
+| `/policies/<owner>/<name>` | One line when the repository is **Connected and valid**, else a chip per problem in words, a refused binding's field and fix, and the hardening readiness with who can see more. **Repository and merge settings** folds what serves it. Then a row per policy, the closest to going live first: what it merges in plain words, mode, progress, next step. It opens to the rest: raw patterns behind **Show raw file patterns**, statistics under **How sure is this?**, what blocks its promotion, each command with **Copy**. `#class-<policy>` opens one. Folds below say once what holds for every policy: the modes, **Workflows (N)**, **Protected paths (N)**, the factory's guardrails, how confidence is calculated ([light](/images/web-ui/policy-repository-1280-light.png), [dark](/images/web-ui/policy-repository-1280-dark.png)) |
+| `/policies/<owner>/<name>?tab=decisions` | The recent decisions, read when the tab opens, one row per pull request and ten at a time: its latest outcome (the others folded, with a link to everything recorded), policy (linked to its card), deciding criterion with measured files and lines (plus **Create approval rule** on human-held decisions), and age; and a field to open one pull request's timeline |
+| `/policies/<owner>/<name>?tab=edit` | First, what saving does here: YAML to commit under central authority, nothing where the repository's file holds the bindings. The editor uses an **Off / Shadow / Live** radio group (Off writes `disabled`), opens essential fields, and folds valid optional fields into **Shape and checks** and **Expert**. **Backtest the last 30 days** links each changed or unknown pull request with before and after. `#binding-<policy>` opens one binding |
 | `/policies/<owner>/<name>/decisions/<pr>` | The pull request's decision timeline, with **Create approval rule** links for human-held decisions |
 | `/policies/policies/<name>` | One reusable policy in plain words, the repositories using it, and an editor starting from shipped presets. Each preset offers **Show the YAML**. Essential fields stay open; valid shape, check and expert fields fold. A repository selector runs the same backtest as the bindings editor. This route is matched before `<owner>/<name>` |
-| `/policies/evidence` | Every class of every repository you read, in one table under the **Evidence** tab: Repository, Class, Mode, Track record (`4 of 20 agreed · 1 wrong call · 2 awaiting outcome · people's decisions: too few to say (4 merges) · without a person: none yet · no rollback drill yet`, each part explained on hover) and Blocks promotion (the actions above, or `Eligible to promote` linking directly to the class card). One disclosure above the table explains the 29 / 46 / 61 ladder. A row the factory is still reading shows `reading GitHub…` in its cells, never data-like words ([light](/images/web-ui/policy-evidence-1280-light.png), [dark](/images/web-ui/policy-evidence-1280-dark.png)) |
+| `/policies/evidence` | Leads to `/policies`, its query kept |
 | `/policies/approval-memory` | Saved approval grants under the **Approval memory** tab (shown when `human.approvalMemory` is enabled), searchable by text and status, exportable as YAML, with prefilled rule creation from `?repository=&class=&pr=` ([light](/images/web-ui/approval-memory-1280-light.png), [dark](/images/web-ui/approval-memory-1280-dark.png)) |
 
 The repository page is readable at 390 px without horizontal scrolling: decision and backtest tables
@@ -86,22 +88,22 @@ become labelled rows. Example captures: [desktop, light](/images/web-ui/merge-po
 | A maintainer, under `repository` authority | **Promote to live** an eligible shadow class: with `gitops`, the factory opens the one-line pull request and the page links it; without, it shows the proposal and `gh pr create` command. A maintainer still merges. Records close from served live or an unmerged close, with no Merged or Abandon buttons. Ask an operator for an exception below the minimum, with a justification. A not-migrated page keeps the exception requests: they are the broker's records |
 | An operator (`policyManagement.operators`) | Approve or refuse a requested exception, once |
 
-The **Workflows** row on a class card says which workflow the repository runs by default, the
+**Workflows** on a repository's page says which workflow the repository runs by default, the
 other workflows a maintainer may pin, where an out-of-budget or not-converged run escalates, and
-each workflow's roles, description and dollar ceiling (`Default standard: roles implementer,
+each workflow's roles, description and dollar ceiling (`Default standard: roles implementer →
 reviewer · An implementer and a reviewer. · up to $5.10`). A workflow with no `template` says its
-roles are chosen at triage, because the factory picks them from the class. It comes from the
-factory's [catalogue]({{< relref "/docs/reference/api.md#get-v1catalogueownername" >}}), so a class the catalogue does not offer at
-intake (`revert`, an adopted or an oracle class) has no row, and a page whose catalogue the factory
-did not answer has none either. The row writes nothing: pinning a workflow is not a setting.
+roles are chosen at triage. It comes from the factory's
+[catalogue]({{< relref "/docs/reference/api.md#get-v1catalogueownername" >}}), and is left out when the
+factory did not answer. It writes nothing: pinning a workflow is not a setting.
 
 The broker checks each of these on every request; a hidden button is only a convenience.
 
-With four items or more, the repository table and a repository page's policy cards have a filter
-above them. It matches, case-insensitive, every word typed against the repository and Repository
-object names, or a policy's name and mode, shows "3 of 9 repositories", and names the query with a
-**Clear** button when nothing matches. The query is kept in `?q=`, so a filtered page can be shared;
-`/` focuses the field, except while you type in another one, and Escape clears it.
+The index's search matches, case-insensitive, every word typed against the repository, the Repository
+object and the policy names, beside **All**, **Eligible**, **Shadow** and **Live**. With four policies or
+more, a repository's page has a search over their names and modes. Both show how many match
+("3 of 9 repositories") and offer **Clear** when none does. The choices are kept in the address (`?q=`,
+`?status=`), so a filtered page can be shared; `/` focuses the field, except while you type in another
+one, and Escape clears it.
 
 ### A policy's page, in words
 

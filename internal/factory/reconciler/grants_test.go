@@ -80,7 +80,7 @@ func approvalSnapshot() (mergepolicy.Snapshot, bool) {
 }
 
 // rigBound is the resolved hash of approvalSnapshot's docs-links: what its grants bind to (B13).
-var rigBound = func() string { s, _ := approvalSnapshot(); return snapshotHash(s.Classes["docs-links"]) }()
+var rigBound = func() string { s, _ := approvalSnapshot(); return SnapshotHash(s.Classes["docs-links"]) }()
 
 // rigGrant covers every file of the rig's diff, in its repository and class, bound to rigBound.
 func rigGrant() grant.Grant {

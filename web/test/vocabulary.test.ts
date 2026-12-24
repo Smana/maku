@@ -19,8 +19,6 @@ const ALLOWED = new Set([
   "profile-recommended",
   "profile-reason",
   "profile-why",
-  "class-profiles",
-  "class-profile-list",
   "profiles",
   "harnessProfiles",
   "./profile",
@@ -70,7 +68,9 @@ const OLD_RE = /\b(clean|healthy)\b/i;
 const NEVER_RE = /\b(right|correct|safe|successful)\b/i;
 const WIRE = new Set(["clean", "healthy", "mergedUnchanged"]);
 const POLICY_PAGES = ["class-card.ts", "settings-api.ts", "policy-page.ts", "policy-help.ts", "policy-words.ts", "sentence.ts",
-  "decisions.ts", "binding-editor.ts", "policy-describe.ts", "backtest.ts", "settings.ts", "policy-guide.ts", "promote-blockers.ts", "policy-explainer.ts"];
+  "decisions.ts", "binding-editor.ts", "policy-describe.ts", "backtest.ts", "settings.ts", "policy-guide.ts", "promote-blockers.ts", "policy-explainer.ts",
+  "policies-index.ts", "repository-page.ts", "policy-progress.ts", "commands.ts",
+  "approval-memory.ts", "rule-starts.ts"];
 
 test("merge-policy pages say agreed and quiet (W5)", () => {
   const dir = join(__dirname, "..", "src");

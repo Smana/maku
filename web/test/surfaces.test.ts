@@ -127,7 +127,7 @@ describe("a status", () => {
 describe("a selected card", () => {
   // The one card a person selects is the class a link points at (#class-<name>).
   it("adds a 1 px primary border", () => {
-    expect(rule(".class-card:target")).toMatch(/border-color:\s*var\(--primary\)/);
+    expect(rule(".class-card:target, .class-card[data-linked]")).toMatch(/border-color:\s*var\(--primary\)/);
   });
 });
 

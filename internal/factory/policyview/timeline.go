@@ -48,6 +48,11 @@ type Decision struct {
 	PolicyGeneration int64 `json:"policyGeneration"`
 	// Signal is the record's signal= (correctness signals CS1), "" on a refusal or an older record.
 	Signal string `json:"signal,omitempty"`
+	// Resolved is the record's resolved=, the hash of the policy that decided, which an approval rule
+	// binds to; ApprovalFiles, on the newest decision that waited for an approval, the files its policy
+	// asks a maintainer about. None when they could not be read or the policy changed since.
+	Resolved      string   `json:"resolved,omitempty"`
+	ApprovalFiles []string `json:"approvalFiles,omitempty"`
 	// CommentURL is the PR comment that holds the record; PolicyURL the history of .github/, where
 	// the policy file is under either name: a comment does not say which it had then.
 	CommentURL string `json:"commentURL"`
@@ -136,6 +141,7 @@ func Decisions(repository string, pr int, factory string, comments []Comment) Ti
 			d.Steps, d.Revisions = steps(d, rows), revisions(rows)
 			d.PolicyGeneration, _ = strconv.ParseInt(rows["policygen"], 10, 64)
 			d.Signal = rows["signal"]
+			d.Resolved = rows["resolved"]
 			t.Decisions = append(t.Decisions, d)
 		}
 	}

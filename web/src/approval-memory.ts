@@ -7,7 +7,10 @@
 // as is. Every string is a maintainer's or the broker's, so all of it enters the DOM as text.
 
 import { readQuery, syncQuery } from "./query";
-import { explain } from "./settings-api";
+import { explain, read } from "./settings-api";
+import type { Timeline } from "./settings";
+import { loadingSkeleton } from "./states";
+import { gatherStarts, startsView, type Starts } from "./rule-starts";
 import { statePill } from "./badges";
 import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
@@ -346,15 +349,35 @@ export function proposalView(p: Proposal): HTMLElement {
   return box;
 }
 
-// mountRule renders the form that saves a pull request's approval as a rule. Save sends the request that
-// was previewed, never what the form holds since: an edit hides it until the next preview.
-function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<void>) {
-  const pre = ruleFromQuery(location.search);
-  const repository = el("input", { name: "repository", placeholder: "owner/name", value: pre.repository ?? "", spellcheck: false, autocomplete: "off" });
-  const klass = el("input", { name: "class", placeholder: "docs-broad", value: pre.class ?? "", spellcheck: false, autocomplete: "off" });
-  const pr = el("input", { name: "pr", type: "number", min: "1", value: pre.pullRequest ? String(pre.pullRequest) : "", autocomplete: "off" });
-  const policy = el("input", { name: "policy", placeholder: "the decision record's resolved=", value: pre.policyHash ?? "", spellcheck: false, autocomplete: "off" });
-  const files = el("textarea", { name: "files", rows: 3, placeholder: "the files the approval subset caught, one a line", value: (pre.caughtFiles ?? []).join("\n"), spellcheck: false, autocomplete: "off" });
+// fillRule reads what the link leaves out, the policy's version and the files that waited, from the pull
+// request's own decision. What cannot be read stays empty.
+async function fillRule(pre: Partial<RuleRequest>, get: typeof fetch): Promise<Partial<RuleRequest>> {
+  if (!pre.repository || !pre.class || !pre.pullRequest || (pre.policyHash && pre.caughtFiles?.length)) return pre;
+  try {
+    const t = await read<Timeline>(`/api/policy/repositories/${repoPath(pre.repository)}/decisions/${pre.pullRequest}`, get);
+    const d = t.decisions.filter((x) => x.class === pre.class && x.reason === "approval_required").at(-1); // oldest first
+    return { ...pre, policyHash: pre.policyHash || d?.resolved || "", caughtFiles: pre.caughtFiles?.length ? pre.caughtFiles : d?.approvalFiles ?? [] };
+  } catch { return pre; }
+}
+
+// mountRule renders the form that saves a pull request's approval as a rule, filled in from its decision.
+// Save sends the request that was previewed, never what the form holds since: an edit hides it until the
+// next preview.
+async function mountRule(root: HTMLElement, link: Partial<RuleRequest>, get: typeof fetch, saved: () => Promise<void>) {
+  const heading = el("h2", { textContent: "Save an approval as a rule" });
+  root.append(heading, loadingSkeleton(`Reading the decision on #${link.pullRequest || "?"}`, 1));
+  const pre = await fillRule(link, get);
+  root.replaceChildren(heading);
+  // What the decision said is not the reader's to retype: only what is missing can be written.
+  const text = (name: string, value: string, placeholder = "") => el("input", { name, value, placeholder, readOnly: value !== "", spellcheck: false, autocomplete: "off" });
+  const repository = text("repository", pre.repository ?? "", "owner/name");
+  const klass = text("class", pre.class ?? "", "docs-broad");
+  const pr = text("pr", pre.pullRequest ? String(pre.pullRequest) : "");
+  pr.type = "number";
+  pr.min = "1";
+  const policy = text("policy", pre.policyHash ?? "", "resolved= in the decision's comment");
+  const caught = pre.caughtFiles ?? [];
+  const files = el("textarea", { name: "files", rows: Math.min(8, Math.max(3, caught.length)), placeholder: "the files that waited, one a line", value: caught.join("\n"), readOnly: caught.length > 0, spellcheck: false, autocomplete: "off" });
   const shape = el("select", { name: "diffShape" });
   shape.append(...["", "links-only", "semver-patch", "semver-minor"].map((v) => el("option", { value: v, textContent: v || "any diff shape" })));
   const days = el("input", { name: "lifetimeDays", type: "number", min: "1", max: "365", value: "90", autocomplete: "off" });
@@ -420,18 +443,24 @@ function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<vo
     e.preventDefault();
     preview.click();
   };
+  const waited = field("Files that waited", files);
+  waited.classList.add("rule-files");
   const fields = el("div", { className: "rule-form" });
-  fields.append(field("Repository", repository), field("Policy name", klass), field("Pull request", pr), field("Policy", policy),
-    field("Caught files", files), field("Diff shape", shape), field("Lifetime (days)", days));
+  fields.append(field("Repository", repository), field("Policy name", klass), field("Pull request", pr), field("Policy version", policy),
+    waited, field("Diff shape", shape), field("Lifetime (days)", days));
   const actions = el("div", { className: "grant-actions" });
   actions.append(preview, create);
   form.append(fields, actions);
-  root.append(el("h2", { textContent: "Save an approval as a rule" }),
-    el("p", { textContent: "For a pull request a live policy sent to approval: save its approval as a rule for the same files. Each file becomes an exact pattern; preview it before saving. Saving a rule merges nothing." }),
-    form, out);
+  actions.append(el("a", { href: "/policies/approval-memory", textContent: "Close" }));
+  root.append(el("p", { textContent: "Next time a pull request touches only these files, under the same policy, it merges without asking. Preview the rule before saving it. Saving a rule merges nothing." }));
+  if (!pre.policyHash || !caught.length) {
+    root.append(el("p", { className: "notice rule-missing", textContent: "The files this pull request waited on are not known: it did not wait for its files, they could not be read, or its policy has changed since. A rule for an earlier policy matches nothing. Fill in what is missing, or start from another decision." }));
+  }
+  root.append(form, out);
 }
 
-// mountApprovalMemory renders the page into root and reads the list once; every action reads it again.
+// mountApprovalMemory renders the page into root and reads the list once; every action reads it again. A
+// link that names a decision opens the form on it; otherwise the page lists the decisions to start from.
 export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch): { refresh(): Promise<void> } {
   const search = el("input", { type: "search", placeholder: "Search rules", name: "q", spellcheck: false, autocomplete: "off" });
   search.setAttribute("aria-label", "Search rules");
@@ -446,11 +475,27 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
   note.setAttribute("aria-live", "polite");
   const list = el("ul", { className: "grants" });
   const rule = el("section", { className: "rule" });
+  const start = el("div", { className: "rule-from" });
+  const from = ruleFromQuery(location.search);
+  const linked = !!(from.repository || from.class || from.pullRequest);
+  const filter = el("div", { className: "grants-filter" });
+  filter.append(search, status, exportLink);
+  filter.hidden = true; // until there is a rule to look for
   root.classList.add("approval-memory");
   root.replaceChildren(
-    el("p", { textContent: "Saved rules let a live policy merge inside its approval subset. Each matches its exact predicate only; the base gate, the policy's conditions, its deny rules, the breaker and the caps still apply." }),
-    el("div", { className: "grants-filter" }), note, list, rule);
-  root.querySelector(".grants-filter")!.append(search, status, exportLink);
+    el("p", { textContent: "A rule covers its exact files, under one version of one live policy. CI, the policy's other conditions, its protected paths, its limits and its daily cap still apply." }),
+    ...(linked ? [rule] : []), filter, note, list, ...(linked ? [] : [start]));
+
+  let rules: boolean | undefined; // whether a rule is saved at all, undefined until a list without a filter says
+  let starts: Starts | undefined;
+  const drawStarts = () => { if (starts && rules !== undefined) start.replaceChildren(startsView(starts, rules)); };
+  const readStarts = async () => {
+    start.replaceChildren(loadingSkeleton("Reading recent decisions", 2));
+    try { starts = await gatherStarts(get); drawStarts(); }
+    catch {
+      start.replaceChildren(renderFetchError("The recent decisions could not be read.", () => void readStarts()));
+    }
+  };
 
   let seq = 0;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -473,10 +518,17 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
       const l = await fetchGrants(search.value.trim(), status.value, get);
       if (reqSeq !== seq) return;
       list.replaceChildren(...l.grants.map((g) => row(g, act, get)));
+      const narrowed = !!(search.value.trim() || status.value);
+      if (!narrowed && !l.unverified) rules = l.grants.length > 0;
+      rules ||= rules === undefined || l.grants.length > 0; // a list cut short does not say there is none
+      filter.hidden = !rules;
       if (l.unverified) note.replaceChildren(renderFetchError("Some repositories' access could not be verified: their rules are not listed.", () => void refresh()));
-      else note.textContent = l.grants.length ? "" : "No rule matches.";
+      else note.textContent = l.grants.length ? "" : rules ? "No rule matches." : linked ? "No rule yet." : "";
+      drawStarts();
     } catch (e) {
       if (reqSeq !== seq) return;
+      rules ??= true;
+      drawStarts();
       note.replaceChildren(renderFetchError(explainGrantError((e as Error).message), () => void refresh()));
     }
   };
@@ -500,7 +552,8 @@ export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch
   };
   document.addEventListener("keydown", onSlash);
   status.onchange = () => void refresh();
-  mountRule(rule, get, refresh);
   void refresh();
+  if (linked) void mountRule(rule, from, get, refresh);
+  else void readStarts();
   return { refresh };
 }

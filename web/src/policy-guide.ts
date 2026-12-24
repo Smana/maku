@@ -56,9 +56,27 @@ const STEP3: [string, string, "list" | "number"][] = [
 ];
 
 // policyGuide is the three steps; use opens the editor with the spec. start 2 opens at a kind's
-// signal: where a disabled Promote's "Add a signal" lands.
-export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec: Spec) => void, start: 1 | 2 = 1, kind?: Kind): HTMLElement {
+// signal: where a disabled Promote's "Add a signal" lands. close, when given, puts it away unused. Each
+// step's heading takes the focus, so the keyboard and a screen reader follow.
+export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec: Spec) => void, start: 1 | 2 = 1, kind?: Kind, close?: () => void): HTMLElement {
   const box = el("section", undefined, "policy-guide");
+  const plain = (label: string, onclick: () => void) => {
+    const b = el("button", label);
+    b.type = "button";
+    b.onclick = onclick;
+    return b;
+  };
+  const show = (title: string, ...inside: HTMLElement[]) => {
+    const h = el("h3", title);
+    h.tabIndex = -1;
+    box.replaceChildren(h, ...inside);
+    h.focus(); // does nothing until the guide is on the page
+  };
+  const actions = (...buttons: HTMLElement[]) => {
+    const row = el("div", undefined, "guide-actions");
+    row.append(...buttons, ...(close ? [plain("Close", close)] : []));
+    return row;
+  };
   const step1 = () => {
     const list = el("ul", undefined, "guide-kinds");
     for (const k of KINDS) {
@@ -69,20 +87,16 @@ export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec:
       li.append(b);
       list.append(li);
     }
-    box.replaceChildren(el("h3", "What kind of change?"), list);
+    show("What kind of change?", list, ...(close ? [actions()] : []));
   };
-  const step2 = (k: Kind) => {
-    const spec = specFor(k, catalog);
-    box.replaceChildren(el("h3", "What can check its meaning?"), sentenceNode(k.signal, "guide-signal"), sentenceNode(k.says, "guide-says"));
-    const back = el("button", "Back");
-    back.type = "button";
-    back.onclick = step1;
-    box.append(back);
-    if (!spec) return;
-    const next = el("button", "Next: where, and how much", "primary");
-    next.type = "button";
-    next.onclick = () => step3(k, spec);
-    box.append(next);
+  const step2 = (k: Kind, spec = specFor(k, catalog)) => {
+    const buttons = [plain("Back", step1)];
+    if (spec) {
+      const next = plain("Next: where, and how much", () => step3(k, spec));
+      next.className = "primary";
+      buttons.push(next);
+    }
+    show("What can check its meaning?", sentenceNode(k.signal, "guide-signal"), sentenceNode(k.says, "guide-says"), actions(...buttons));
   };
   const step3 = (k: Kind, spec: Spec) => {
     const form = el("div", undefined, "guide-fields");
@@ -93,7 +107,6 @@ export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec:
       if (input instanceof HTMLInputElement) { input.type = "number"; input.min = "0"; }
       const v = spec[key];
       input.value = Array.isArray(v) ? v.join("\n") : v === undefined ? "" : String(v);
-      input.setAttribute("aria-label", `guide ${key}`);
       input.oninput = () => {
         const raw = input.value.trim();
         if (!raw) delete spec[key];
@@ -102,10 +115,10 @@ export function policyGuide(catalog: { name: string; spec: Spec }[], use: (spec:
       l.append(el("span", label), input, sentenceNode(FIELD_HELP[key], "field-help", "span"));
       form.append(l);
     }
-    const open = el("button", "Open in the editor", "primary");
-    open.type = "button";
-    open.onclick = () => use(spec);
-    box.replaceChildren(el("h3", "Where, and how much?"), form, sentenceNode(`${k.kind}: ${k.says} Check the change in the editor to see the factory's sentence.`, "guide-says"), open);
+    const open = plain("Open in the editor", () => use(spec));
+    open.className = "primary";
+    show("Where, and how much?", form, sentenceNode(`${k.kind}: ${k.says} Check the change in the editor to see the factory's sentence.`, "guide-says"),
+      actions(plain("Back", () => step2(k, spec)), open));
   };
   if (start === 2 && kind) step2(kind);
   else step1();

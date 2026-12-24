@@ -23,7 +23,7 @@ Open **Policies** (`/policies`) in the rooms web UI to see every bound policy, i
 
 {{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before a promotion." >}}
 
-The **Evidence** tab lists every policy's track record and what blocks its promotion; **Approval memory** saves rules for files that always need approval ([how]({{< relref "/docs/use/automation/policies-pages.md#approval-memory" >}})).
+Open a repository for each policy's track record and what blocks promotion; **Approval memory** saves rules for files that always need approval ([how]({{< relref "/docs/use/automation/policies-pages.md#approval-memory" >}})).
 
 ## Change a policy safely {#change-a-policy}
 

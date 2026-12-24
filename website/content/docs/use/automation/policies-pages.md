@@ -3,7 +3,7 @@ title: "The Policies pages"
 linkTitle: "Policies pages"
 weight: 15
 diataxis: how-to
-description: "Read what each merge policy decided on the Policies pages, check and backtest a binding change, see each policy's track record on Evidence, promote one to live, and save approval rules in Approval memory."
+description: "Read what each merge policy decided on the Policies pages, check and backtest a binding change, see how close each policy is to going live, promote one, and save approval rules in Approval memory."
 aliases:
   - /docs/use/policies-pages/
 ---
@@ -15,10 +15,9 @@ policy is: [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" 
 
 | Tab | Page | Use it to |
 |---|---|---|
-| **Repositories** | `/policies` | See, per repository, what merged on its own and what waited |
-| | `/policies/<owner>/<name>` | Read one repository's policies and decisions; check and backtest a change |
+| **Repositories** | `/policies` | See, per repository, what merged, how close each policy is to going live, and what comes next |
+| | `/policies/<owner>/<name>` | Read one repository's policies and decisions; check and backtest a change (three tabs) |
 | | `/policies/policies/<name>` | Read one reusable policy and who uses it |
-| **Evidence** | `/policies/evidence` | See every policy's track record and what blocks its promotion |
 | **Approval memory** | `/policies/approval-memory` | Save, preview, renew and revoke approval rules |
 
 Anyone who can read a repository on GitHub reads its pages. Checking, promoting and approval rules
@@ -28,30 +27,53 @@ need write access to it.
 
 {{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." >}}
 
-One row per repository, over the last seven days: pull requests merged on their own, shadow decisions
-that would have merged, decisions that waited for a person, and the policy closest to going live. The
-counts read `…` until each repository's decisions arrive. The catalog below lists each reusable
-policy by what it allows and how many repositories use it. With four rows or more, a filter appears;
-`/` focuses it.
+One row per repository: its live and shadow policies, the pull requests merged on their own and after
+a maintainer approved over the last 30 days, and the next step of the policy closest to going live.
+The closest comes first; a repository that cannot be read comes last, with **Retry**. Rows fill in one
+by one, so a slow repository holds nothing up.
+
+### Evidence {#evidence}
+
+Open a row to see its policies, the closest to going live first:
+
+| Column | Says |
+|---|---|
+| Agreed | Decisions you agreed with, against how many it needs (`4 of 20`); for a live policy, what it merged |
+| Wrong calls | Decisions found wrong, which restart the count |
+| Rollback drill | Whether undoing a merge was tried |
+| Next step | The first thing missing, or **Eligible: promote it to live** |
+
+Policies with nothing counted fold under **No evidence yet**. A policy's name leads to it on its
+repository's page, with the rest of its numbers.
+
+Search by repository or policy, or show only **Eligible**, **Shadow** or **Live** policies. Both choices
+stay in the address, so you can share what you see; `/` focuses the search. The old
+`/policies/evidence` address leads here. The catalog below lists each reusable policy by what it allows
+and how many repositories use it.
 
 ## One repository {#repository}
 
 {{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="1400" alt="One repository's Policies page: each policy card in plain words with its mode, then the recent decisions with the criterion that decided each." >}}
 
-1. **Policies.** One card per policy, in words: what it merges without you, what checks the meaning
-   of a change, what is left open. Raw patterns sit behind **Show raw file patterns**, statistics
-   under **How sure is this?**, and the **Workflows** row says which workflow the repository runs.
-2. **Recent decisions.** Each pull request, its outcome, the policy, the deciding criterion with the
-   files and lines it measured, and its age. A decision that waited for a person offers **Create
-   approval rule**. Open one for its timeline.
-3. **Change a binding** (maintainers, where bindings live in the cluster). The editor sets each
-   binding **Off**, **Shadow** or **Live** and its fields. **Check** resolves each binding, or names
-   the field and reason it is refused, and gives the `repository-<name>.yaml` to commit. **Backtest
-   the last 30 days** lists each pull request whose decision would change, before and after.
+The page opens on one line, **Connected and valid**, or on each problem in words. Then three tabs, each
+with its own address:
 
-Where the repository keeps its policies in `.github/maku.yaml`, the page shows each
-binding with no editor: change the file by pull request and check it with `maku repo lint --base main`
-or `maku policy diff`. The page reads well at 390 px, tables becoming labelled rows.
+| Tab | Address | Shows |
+|---|---|---|
+| **Policies** | `/policies/<owner>/<name>` | One row per policy, the closest to going live first: what it merges without you, its mode, its progress and its next step. Open one for what checks the meaning of a change, what blocks its promotion, its raw file patterns and **How sure is this?**. Under the rows, once for the repository: its **Workflows**, its **Protected paths**, the factory's guardrails |
+| **Decisions** | `?tab=decisions` | One row per recent pull request, ten at a time: its latest outcome, the policy, the deciding criterion with the files and lines it measured, and its age, with its earlier decisions folded. A decision that waited for a person offers **Create approval rule** |
+| **Edit** | `?tab=edit` | First, what saving does here; then the bindings editor |
+
+A link to one policy, `#class-<policy>`, opens its row. A command to run names your repository and has a
+**Copy** button.
+
+Where bindings live in the cluster, saving gives you YAML to commit: Maku opens no pull request. A
+maintainer sets each binding **Off**, **Shadow** or **Live** and its fields. **Check** resolves each
+binding, or names the field and reason it is refused, and gives the `repository-<name>.yaml` to commit.
+**Backtest the last 30 days** lists each pull request whose decision would change, before and after.
+
+Where the repository keeps its policies in `.github/maku.yaml`, there is no editor: change the file by
+pull request and check it with `maku repo lint --base main` or `maku policy diff`.
 
 ## One policy {#policy}
 
@@ -61,19 +83,13 @@ checked by** (and how to add a signal when nothing does), the fields the form do
 backtests against a repository you pick. Each field carries one help line naming the reason code it
 causes, such as `file_protected` or `patch_too_large`.
 
-## Evidence and promotion {#evidence}
+## Promote a policy {#promote}
 
-{{< themed-img light="/images/web-ui/policy-evidence-1280-light.png" dark="/images/web-ui/policy-evidence-1280-dark.png" width="1280" height="1890" alt="The Evidence tab: one row per policy of every repository with its mode, its track record of agreed decisions, wrong calls and decisions awaiting an outcome, and what blocks its promotion." >}}
-
-One row per policy of every repository you read: its mode, its **Track record** (for example `4 agreed
-(20 needed) · 1 wrong call · 2 awaiting outcome · no rollback drill yet`, each part explained on
-hover) and **Blocks promotion**: what is still missing, or **Eligible to promote** linking to the
-policy's card.
-
-There, a maintainer presses **Promote to live**. Where the repository keeps its policies in its own
+Once a policy is eligible, a maintainer opens it on its repository's page and presses **Promote to
+live**. Where the repository keeps its policies in its own
 file, the factory opens a one-line pull request on the repository itself; merge it unchanged. Where
 your platform points the factory at the repository's manifest, it opens a one-line `mode: live` pull
-request there. Either way the page links it; with neither, the page shows the change and the
+request there. Either way the policy's row links it; with neither, the row shows the change and the
 `gh pr create` command. Thresholds:
 [Promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}).
 
@@ -84,12 +100,16 @@ request there. Either way the page links it; with neither, the page shows the ch
 When a live policy sends a pull request to you only because it touched files that need approval
 (`approval_required`), you can teach the gate to accept that kind of change next time:
 
-1. Open **Create approval rule** on the decision, in the repository's **Recent decisions**.
+1. Open **Create approval rule** on the decision: the **Approval memory** tab lists those of the last 30
+   days, and the repository's **Decisions** tab has the same link. The form arrives filled in with the
+   policy and the files that waited.
 2. Press **Preview rule**: it shows the exact files it would accept, the future pull requests it would
    match, what stays outside it, its expiry and how to revoke it.
-3. Press **Merge and create rule**. It saves the rule and merges *nothing*: approve this pull request's
+3. Press **Save rule**. It saves the rule and merges *nothing*: approve this pull request's
    head as usual. Later pull requests that touch only those files, under the same policy, merge
    without asking.
+
+Without a live policy there is nothing to remember: the tab names the policy closest to going live.
 
 A rule never bypasses CI, the policy's limits, its daily cap, its breaker, a policy in shadow, or a
 change to the policy, which suspends it until a maintainer **reconfirms** it. It lasts 90 days by

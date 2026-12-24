@@ -495,7 +495,7 @@ mergePolicies:
 The binding's `allowedFiles` is a second filter: a path must match the policy's list and the
 binding's, so a binding can only narrow (MR3). *Shadow shows:*
 `class=docs decision=shadow:shadow_would_arm files=2/5 lines=31/60`. *Promotion:* at 20 agreed
-decisions the Evidence page proposes the one-line change `mode: live`; a maintainer merges it.
+decisions the repository's page proposes the one-line change `mode: live`; a maintainer merges it.
 
 **2. Create `alert-rules` around a test contract.** *Need:* threshold tweaks in alert YAML, with
 something that checks what each tweak means. Nothing in the diff says whether a new threshold is
@@ -1055,10 +1055,11 @@ For a pull request a live policy's `requiresApproval` subset sent to a maintaine
 | Choice | Effect |
 |---|---|
 | Merge once | Approve the head on GitHub: the approved-merge path merges that head only and saves nothing |
-| **Merge and create rule** | Saves a grant and **merges nothing**: this pull request stays waiting for a human, and a maintainer still merges it (approve its head with `merge.approveToMerge`, or merge it by hand), because an `approval_required` hand-off never returns to the gate by itself. The grant covers later pull requests. **Preview rule** first shows the exact predicate, the future pull requests it would match, what stays outside it, its expiry and how to revoke it |
+| **Save rule** | Saves a grant and **merges nothing**: this pull request stays waiting for a human, and a maintainer still merges it (approve its head with `merge.approveToMerge`, or merge it by hand), because an `approval_required` hand-off never returns to the gate by itself. The grant covers later pull requests. **Preview rule** first shows the exact predicate, the future pull requests it would match, what stays outside it, its expiry and how to revoke it |
 
 The form takes the repository, policy, pull request, the record's `policy=` or `resolved=` hash and
-the caught files (`?repository=&class=&pr=&policy=&file=…`). Each caught file becomes an exact
+the caught files (`?repository=&class=&pr=&policy=&file=…`). A link with the first three is enough: the
+page reads the hash and the files from the pull request's decision. Each caught file becomes an exact
 pattern. A grant matches a later pull request when it is `active`, of the same repository and policy,
 bound to the policy in force, unexpired, every caught file matches one of its patterns, and its
 optional diff shape (`links-only`, `semver-patch`, `semver-minor`) holds. The lowest id wins.

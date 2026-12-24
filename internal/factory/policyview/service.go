@@ -124,6 +124,7 @@ func (s *Service) Timeline(ctx context.Context, repository string, pr int) (Time
 			tl.Meanings[d.Class] = *s
 		}
 	}
+	s.approvalFiles(ctx, cfg, rc, &tl)
 	return tl, nil
 }
 

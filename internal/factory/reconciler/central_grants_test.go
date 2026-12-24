@@ -111,7 +111,7 @@ func TestAMultiLeafClassAndItsFileHashAlike(t *testing.T) {
 	cl.RequiresApproval = []config.ApprovalLeaf{{ChangedFiles: []string{"^docs/a/"}}, {ChangedFiles: []string{"^docs/b/", "^docs/c/"}}}
 	rc.Classes["docs-links"] = cl
 	file := exported(t, c)["docs-links"]
-	if got, want := snapshotHash(file), config.ResolvedHash(cl); got != want {
+	if got, want := SnapshotHash(file), config.ResolvedHash(cl); got != want {
 		t.Fatalf("the file hashes %s, the central class %s", got, want)
 	}
 }

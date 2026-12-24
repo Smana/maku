@@ -33,6 +33,14 @@ describe("conditionWords", () => {
     ["file invalid", inSync("False", "FileInvalid", "the repository's file is not valid"), { word: "Not in sync: file invalid", tone: "bad" }],
     ["more than five", inSync("False", "Diverges", "a; b; c; d; e; and 3 more"), { word: "Not in sync: 8 differences", tone: "warn" }],
     ["not read yet", inSync("Unknown", "NotRead"), { word: "Not compared yet", tone: "unknown" }],
+    ["connected", { type: "Connected", status: "True" }, { word: "Connected", tone: "ok" }],
+    ["not connected", { type: "Connected", status: "False", message: "no token" }, { word: "Not connected", tone: "bad", message: "no token" }],
+    ["paused is the problem, not paused is fine", { type: "Paused", status: "True" }, { word: "Paused by an operator", tone: "warn" }],
+    ["not paused", { type: "Paused", status: "False" }, { word: "Not paused", tone: "ok" }],
+    ["private code", { type: "PrivateCode", status: "False" }, { word: "Private code not acknowledged", tone: "warn" }],
+    ["config not served", { type: "ConfigValid", status: "Unknown" }, { word: "Configuration not checked yet", tone: "unknown" }],
+    ["ready", { type: "Ready", status: "True" }, { word: "Ready", tone: "ok" }],
+    ["routines refused", { type: "RoutinesValid", status: "False" }, { word: "Routines refused", tone: "bad" }],
     ["unknown type", { type: "Weird", status: "Maybe" }, { word: "Weird: Maybe", tone: "unknown" }],
   ];
   for (const [name, c, want] of cases) it(name, () => expect(conditionWords(st(c))).toMatchObject([want]));
@@ -42,12 +50,12 @@ describe("conditionWords", () => {
 describe("the policy file's name", () => {
   const old = ".github/agent-factory.yaml";
   it("is the one the factory read", () => {
-    expect(fileLine(report({ filePath: old })).text).toBe(`Classes come from ${old}.`);
-    expect(fileLine(report({ filePath: ".github/maku.yaml" })).text).toBe("Classes come from .github/maku.yaml.");
+    expect(fileLine(report({ filePath: old })).text).toBe(`The policies come from ${old}.`);
+    expect(fileLine(report({ filePath: ".github/maku.yaml" })).text).toBe("The policies come from .github/maku.yaml.");
   });
   it("suggests the move from the old name only", () => {
     expect(moveLine(report({ filePath: old }))).toBe(
-      "This file is .github/maku.yaml now. The old name is read until v0.80: maku repo migrate o/r opens the pull request that moves it.");
+      "This file is .github/maku.yaml now. The old name is read until v0.80: `maku repo migrate o/r` opens the pull request that moves it.");
     for (const filePath of [undefined, "", ".github/maku.yaml"]) expect(moveLine(report({ filePath }))).toBeUndefined();
   });
 });
@@ -73,16 +81,16 @@ describe("fileLine", () => {
     ["not served", [inSync("Unknown", "NotServed")], {}, ".github/maku.yaml has not been compared with the Repository yet (the Repository is not served yet)."],
     ["read off", [inSync("Unknown", "PolicyReadOff")], {}, ".github/maku.yaml has not been compared with the Repository yet (the factory does not read repository files)."],
     ["file invalid", [{ type: "RepositoryFileValid", status: "False", reason: "Invalid" }, inSync("False", "FileInvalid", "the repository's file is not valid")], {},
-      ".github/maku.yaml is invalid; the Repository serves the classes."],
-    ["policy error", [inSync("True")], { policyError: "invalid" }, ".github/maku.yaml is invalid; the Repository serves the classes."],
+      ".github/maku.yaml is invalid; the Repository serves the policies."],
+    ["policy error", [inSync("True")], { policyError: "invalid" }, ".github/maku.yaml is invalid; the Repository serves the policies."],
     ["eight differences", [inSync("False", "Diverges", "a; b; c; d; e; and 3 more")], {}, ".github/maku.yaml differs from the Repository in 8 places; the Repository wins."],
   ];
   for (const [name, conds, over, want] of central) it(`central, ${name}`, () => expect(fileLine(report(over, conds))).toEqual({ text: want, prominent: false }));
   it("not migrated with a refused file says so, prominent", () => {
-    expect(fileLine(report({ policyError: "invalid" }))).toEqual({ text: "The repository's policy file is invalid: the central classes are shown.", prominent: true });
+    expect(fileLine(report({ policyError: "invalid" }))).toEqual({ text: "The repository's policy file is invalid: the factory's own policies are shown.", prominent: true });
   });
   it("not migrated", () => {
-    expect(fileLine(report())).toEqual({ text: "Classes come from .github/maku.yaml.", prominent: false });
+    expect(fileLine(report())).toEqual({ text: "The policies come from .github/maku.yaml.", prominent: false });
   });
 });
 

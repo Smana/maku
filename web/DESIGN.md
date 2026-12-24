@@ -292,8 +292,8 @@ once the room is quiet they are gone.
 90deg) fills the room page's token budget bar (`.meter-bar::after`) and nothing else. Night uses
 Ogenki's aurora; Day derives its own from Day pink to Day violet, so both stops hold 3:1 on the
 bar's track (the bar is a meaningful graphic). A budget
-past 80 % or spent turns its bar solid amber or pink. The evidence bar repeats once per class on
-a repository page, so it fills with solid `--primary`, muted when blocked.
+past 80 % or spent turns its bar solid amber or pink. The evidence bar repeats once per policy on
+the Policies index and a repository page, so it fills with solid `--primary`, muted when blocked.
 `web/test/surfaces.test.ts` pins the one user. The one exception is motion, not a fill: the Now
 sentence's sheen, a transparent band of the panel's own colour that slides across that one line by
 `transform` while the room is alive (Motion, below). It paints nothing at rest.
@@ -347,8 +347,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   them. An expired approval (`data-state="expired"`) greys that bar to `--border` and sets
   `Expired` in bold `--warning-foreground`: a word plus a tone, never the tone alone.
 - **Hover:** a link card (settings home) fades a raised layer in behind its text and lifts 1 px.
-- **Selected:** the 1 px border turns `--primary`. Today only the class a link points at
-  (`.class-card:target`) is selectable.
+- **Selected:** the 1 px border turns `--primary`. Today only the policy a link points at
+  (`.class-card:target`, or `data-linked` once the page drew it) is selectable.
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
 
 ### Inputs / Fields
@@ -382,8 +382,16 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
   always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
   beneath `maku | Title`.
+- **Filled-in form:** a form opened from a decision (Approval memory) shows what the decision said in
+  read-only fields on the page's surface. Only what could not be read can be typed, and a notice says so.
+- **Policy row:** a policy on its repository's page is one row (`.class-card-head`, the summary of a fold):
+  name, mode, what it merges on two lines at most, progress, next step. The whole row opens it; no link or
+  button sits in it.
+- **Page tabs:** a page below a section may have tabs of its own (`.page-tabs`: one repository's
+  `Policies`, `Decisions`, `Edit`), inside `main`, each a real address (`?tab=`), switched in place with
+  `aria-current="page"` and the same 2 px blue bar.
 - **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Policies`:
-  `Repositories`, `Evidence`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
+  `Repositories`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
   `Skills`), small 500 text in
   muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
   row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel

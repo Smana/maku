@@ -6,24 +6,23 @@
 // button it hides is only a convenience. Every value is written as text.
 
 import { renderFetchError } from "./controls";
-import { readQuery, syncQuery } from "./query";
 import { api, SignInRequired } from "./api";
-import { classCard, READING } from "./class-card";
+import { READING } from "./class-card";
 import type { Sentence } from "./sentence";
-import { cleanCount, conditionWords, blockerActions, explain, fileLine, moveLine, policyFile, LADDER_LEGEND, policyState, read, servingStatus, timeText, trackRecord } from "./settings-api";
-import { policyPage, policiesTable, type PolicyReport } from "./policy-page";
-import { bindingEditor } from "./binding-editor";
+import { explain, read, timeText } from "./settings-api";
+import { mountIndex } from "./policies-index";
+import { repositoryPage } from "./repository-page";
+import { policyPage } from "./policy-page";
+import { livePolicies, refusedBinding } from "./policy-progress";
 import type { PolicyFile } from "./policy-editor";
-import { describeGuardrails, modeMeaning } from "./policy-describe";
-import { absoluteTime, grouped, plural } from "./format";
+import { absoluteTime, plural } from "./format";
 import { personNodes } from "./person";
-import { filterField } from "./filter";
-import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
+import { ruleOffered, type Recent } from "./decisions";
 import { reasonText } from "./reasons";
 import { INTROS, type Intro } from "./intros";
 import { type Crumb, mountShell } from "./shell";
 import { loadingSkeleton } from "./states";
-import { modeBadge, type StateTone, statePill, toneOf } from "./badges";
+import { type StateTone, statePill, toneOf } from "./badges";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
 import type { NavSection } from "./settingslink";
 import { approvalRuleHref, repoPath } from "./summary";
@@ -101,18 +100,10 @@ export interface Report {
 // One repository's hardening readiness: hardened, and the facts that do not hold.
 export interface Readiness { repository: string; hardened: boolean; missing?: string[]; drill?: string }
 
-// hardeningLine is the repository's readiness as one sentence (H5). The page shows a reader ready,
-// not ready or error only: which facts are missing stays on the operators' route.
-export function hardeningLine(h: Readiness): string {
-  if (h.missing?.includes("error")) return "Hardening readiness could not be read just now.";
-  if (h.hardened) return "Hardened: every readiness fact holds.";
-  return "Not hardened: an operator can see which readiness facts are missing.";
-}
-
 export interface Step2 { row: string; status: string; detail?: string }
 export interface Decision {
   at: string; head: string; class: string; verdict: string; reason: string; steps: Step2[]; revisions: Step2[];
-  commentURL: string; policyURL: string;
+  commentURL: string; policyURL: string; resolved?: string; approvalFiles?: string[];
 }
 export interface Timeline { repository: string; pullRequest: number; decisions: Decision[]; unread?: string[] }
 export interface Promotion {
@@ -148,12 +139,12 @@ export interface RepositoryPage {
   recentUnavailable?: boolean;
 }
 
-// canonicalPath maps legacy /settings* bookmarks to canonical /system and /policies* paths, or null.
+// canonicalPath maps old addresses (/settings*, the Evidence page) to the page that took their place, or null.
 export function canonicalPath(path: string): string | null {
   if (path === "/settings") return "/system";
   if (path === "/settings/merge-policies") return "/policies";
   if (path.startsWith("/settings/merge-policies/")) return `/policies/${path.slice("/settings/merge-policies/".length)}`;
-  if (path === "/settings/evidence") return "/policies/evidence";
+  if (path === "/settings/evidence" || path === "/policies/evidence") return "/policies"; // the index holds the evidence
   if (path === "/settings/approval-memory") return "/policies/approval-memory";
   return null;
 }
@@ -162,7 +153,7 @@ export function canonicalPath(path: string): string | null {
 export function isSettings(path: string): boolean {
   const target = canonicalPath(path) ?? path;
   return target === "/system"
-    || /^\/policies(\/evidence|\/[^/]+\/[^/]+(\/decisions\/[0-9]+)?)?$/.test(target);
+    || /^\/policies(\/[^/]+\/[^/]+(\/decisions\/[0-9]+)?)?$/.test(target);
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
@@ -181,7 +172,6 @@ function link(href: string, text: string): HTMLAnchorElement {
 // Sub-section tabs shared across Policies and Routines pages.
 const POLICY_TABS: [href: string, label: string][] = [
   ["/policies", "Repositories"],
-  ["/policies/evidence", "Evidence"],
   ["/policies/approval-memory", "Approval memory"],
 ];
 const ROUTINE_TABS: [href: string, label: string][] = [
@@ -190,7 +180,6 @@ const ROUTINE_TABS: [href: string, label: string][] = [
 ];
 export type Section =
   | "/policies"
-  | "/policies/evidence"
   | "/policies/approval-memory"
   | "/routines"
   | "/routines/catalog"
@@ -227,9 +216,7 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
       }
       if (caps.policies === false && current === "/policies/approval-memory") {
         const repos = links.get("/policies");
-        const ev = links.get("/policies/evidence");
         if (repos) repos.hidden = true;
-        if (ev) ev.hidden = true;
       }
     });
   }
@@ -239,7 +226,6 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
 // The sentence of each section's first page; a page below it names its own.
 const SECTION_INTROS: Record<Section, Intro> = {
   "/policies": INTROS.policies,
-  "/policies/evidence": INTROS.evidence,
   "/policies/approval-memory": INTROS.approvalMemory,
   "/routines": INTROS.routines,
   "/routines/catalog": INTROS.catalog,
@@ -299,7 +285,7 @@ export function evidenceAge(r: Report, now: number = Date.now()): (string | Node
 export const poll = { every: 5000, times: 60 };
 
 // failed puts why the page could not be read in its place, beside a Retry that reads it again.
-function failed(main: HTMLElement, e: unknown, retry: () => void) {
+export function failed(main: HTMLElement, e: unknown, retry: () => void) {
   main.replaceChildren(e instanceof SignInRequired ? el("p", "Signed out.", "notice")
     : renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
 }
@@ -320,42 +306,13 @@ export async function mountSettings(app: HTMLElement, path: string, get: typeof 
   if (dec) return timelinePage(app, `${decodeURIComponent(dec[1])}/${decodeURIComponent(dec[2])}`, Number(dec[3]), get, theme);
   const repo = target.match(/^\/policies\/([^/]+)\/([^/]+)$/);
   if (repo) return repositoryPage(app, `${decodeURIComponent(repo[1])}/${decodeURIComponent(repo[2])}`, get, theme);
-  if (target === "/policies") return repositories(app, get, theme);
-  if (target === "/policies/evidence") return evidencePage(app, get, theme);
+  if (target === "/policies") return mountIndex(app, get, theme);
   return systemPage(app, get, theme);
 }
 
-// modeCounts is a report's classes by mode, the words the list and the home card show.
-export function modeCounts(r: Report): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const c of r.classes) out[c.mode] = (out[c.mode] ?? 0) + 1;
-  return out;
-}
-
-// readAll reads each repository's page, at most limit at a time; a failed read is its Error, in place.
-// It never waits on the recent decisions, a GitHub search of seconds per repository: the pages
-// that show them read them after drawing, with readRecent.
-export async function readAll(repos: string[], get: typeof fetch, limit = 4): Promise<(RepositoryPage | Error)[]> {
-  const out: (RepositoryPage | Error)[] = new Array(repos.length);
-  await eachLimited(repos.length, limit, async (i) => {
-    try { out[i] = await read<RepositoryPage>(`/api/policy/repositories/${repos[i]}`, get); }
-    catch (e) { out[i] = e instanceof Error ? e : new Error(String(e)); }
-  });
-  return out;
-}
-
-// readRecent reads a repository's recent decisions into page; one the factory cannot answer marks
-// the page recentUnavailable.
-export async function readRecent(page: RepositoryPage, repository: string, get: typeof fetch): Promise<void> {
-  try { page.recent = await read<Recent>(`/api/policy/repositories/${repository}/decisions`, get); }
-  catch { page.recentUnavailable = true; }
-}
-
-// eachLimited runs fn for 0..n-1, at most limit at a time.
-async function eachLimited(n: number, limit: number, fn: (i: number) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => { while (next < n) await fn(next++); };
-  await Promise.all(Array.from({ length: Math.min(limit, n) }, worker));
+// readRecent reads a repository's recent decisions, undefined when the factory cannot answer.
+export function readRecent(repository: string, get: typeof fetch): Promise<Recent | undefined> {
+  return read<Recent>(`/api/policy/repositories/${repository}/decisions`, get).catch(() => undefined);
 }
 
 function accountCard(href: string, title: string, purpose: string): HTMLAnchorElement {
@@ -408,13 +365,6 @@ export function accountsSection(who?: HTMLElement): HTMLElement {
   return sec;
 }
 
-// evaluationWords is " · evaluation: observe · control 20 %" from the first page whose catalogue the
-// factory answered: the team evaluation is the factory's, one for every repository. Empty when none did.
-export function evaluationWords(pages: RepositoryPage[]): string {
-  const e = pages.find((p) => p.catalogue)?.catalogue?.evaluation;
-  return e ? ` · evaluation: ${e.mode} · control ${e.controlPercent} %` : "";
-}
-
 const INSTALL_NOTICE_LABELS: Record<string, string> = {
   unsafe_allow_runc: "unsandboxed runs (runc)",
   network_policy_none: "network policies off",
@@ -434,7 +384,7 @@ const EVIDENCE_ERRORS: Record<string, string> = {
   cancelled: "the read was stopped",
   unreadable: "GitHub's answer could not be read",
 };
-const evidenceErrorText = (code: string): string => EVIDENCE_ERRORS[code] ?? reasonText(code);
+export const evidenceErrorText = (code: string): string => EVIDENCE_ERRORS[code] ?? reasonText(code);
 
 function installNoticeLabel(code: string): string {
   return INSTALL_NOTICE_LABELS[code] ?? reasonText(code);
@@ -530,7 +480,8 @@ async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeCont
   main.replaceChildren(...nodes);
 }
 
-function bindingHealth(r: Report): string | undefined {
+// bindingHealth says which bindings are refused, each with its field and what to do.
+export function bindingHealth(r: Report): string | undefined {
   const refused = (r.bindings ?? []).filter((b) => !b.accepted);
   if (!refused.length) return undefined;
   return refused.map((b) => {
@@ -540,516 +491,9 @@ function bindingHealth(r: Report): string | undefined {
   }).join(" ");
 }
 
-function closestCell(r: Report): string | Node {
-  const best = r.classes
-    .filter((c) => c.mode === "shadow" && c.evidence)
-    .sort((x, y) => Number(y.evidence!.eligible) - Number(x.evidence!.eligible) || y.evidence!.clean - x.evidence!.clean)[0];
-  if (!best) return "-";
-  const summary = `${best.class} ${cleanCount(best.evidence!, true)}`;
-  if (!best.evidence!.eligible) return summary;
-  const wrap = el("span", undefined, "closest-cell");
-  wrap.append(summary, " ", statePill("Eligible", "ok"));
-  return wrap;
-}
-
-// spanMessage puts one message in place of every cell after a row's name.
-function spanMessage(row: HTMLTableRowElement, ...message: (string | Node)[]): void {
-  const td = row.cells[1];
-  td.colSpan = row.cells.length - 1;
-  delete td.dataset.label; // no column's label describes it
-  td.replaceChildren(...message);
-  while (row.cells.length > 2) row.cells[2].remove();
-}
-
-async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Policies", "/policies", theme, get);
-  main.replaceChildren(loadingSkeleton("Loading policies"));
-  try {
-    const [{ repositories }, policies] = await Promise.all([
-      read<{ repositories: string[] }>("/api/policy/repositories", get),
-      read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => undefined),
-    ]);
-    const tail = () => { if (policies?.length) main.append(el("h2", "Policy catalog"), policiesTable(policies)); };
-    if (repositories.length === 0) {
-      main.replaceChildren(el("p", "No repository you can read is configured."));
-      tail();
-      return;
-    }
-    const reading = (title = "The factory is reading this repository's decisions from GitHub.") => {
-      const s = el("span", "\u2026", "reading");
-      s.title = title;
-      return s;
-    };
-    const repoCell = (repo: string, r?: Report) => {
-      const name = el("div");
-      name.append(link(`/policies/${repoPath(repo)}`, repo));
-      if (!r) return name;
-      const refused = (r.bindings ?? []).filter((b) => !b.accepted);
-      const health = bindingHealth(r);
-      if (health && refused.length) {
-        const details = el("details", undefined, "repository-health");
-        const summary = el("summary");
-        summary.title = health;
-        summary.append(statePill(plural(refused.length, "refused binding"), "warn"));
-        details.append(summary, el("p", health));
-        name.append(details);
-      }
-      return name;
-    };
-    // Paint the repository rows immediately once /api/policy/repositories returns, then fill each
-    // row incrementally as its summary and decision counts arrive.
-    const columns = ["Repository", "Merged on its own", "Merged after approval", "Would have merged", "Waited (7 days)", "Closest to going live"];
-    const waiting = (repos: string[]) => table(columns,
-      repos.map((repo) => [repoCell(repo), reading(), reading(), reading(), reading(), reading("Loading repository policy status.")]), "repo-table");
-    const waitingRow = (repo: string) => waiting([repo]).tBodies[0].rows[0];
-    const repoTable = waiting(repositories);
-    const { box, apply } = filterField({ label: "Filter repositories", noun: ["repository", "repositories"],
-      items: () => [...repoTable.tBodies[0].rows], text: (tr) => `${tr.cells[0].querySelector("a")?.textContent ?? tr.cells[0].textContent} ${tr.dataset.object ?? ""}` });
-    const filterInput = box.querySelector<HTMLInputElement>('input[type="search"]');
-    if (filterInput) {
-      filterInput.name = "q";
-      filterInput.placeholder = "Filter by owner/name\u2026";
-      filterInput.spellcheck = false;
-      filterInput.autocomplete = "off";
-    }
-    main.replaceChildren(box, repoTable);
-    tail();
-    const fill = async (i: number) => {
-      const repo = repositories[i];
-      const row = repoTable.tBodies[0].rows[i];
-      const cells = row.cells;
-      let report: Report;
-      try {
-        const summary = await read<{ report: Report; repository?: string }>(`/api/policy/repositories/${repo}?summary=1`, get);
-        report = summary.report;
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        // The name keeps its link: the repository's own page may read what this summary could not.
-        spanMessage(row, renderFetchError(`Not readable: ${explain(msg)}`, () => {
-          row.replaceWith(waitingRow(repo));
-          void fill(i);
-        }));
-        return;
-      }
-      row.dataset.object = report.repositoryObject ?? "";
-      cells[0].replaceChildren(repoCell(repo, report));
-      cells[5].replaceChildren(closestCell(report));
-      apply();
-      const p: RepositoryPage = { report, promotions: [], exceptions: [], you: { login: "", maintainer: false, operator: false } };
-      await readRecent(p, repo, get);
-      const counts = p.recent ? decisionCounts(p.recent) : undefined;
-      [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : grouped(n)); });
-    };
-    await eachLimited(repositories.length, 4, fill);
-  } catch (e) { failed(main, e, () => void repositories(app, get, theme)); }
-}
-
-// loadingCell is what a cell of a row whose evidence the factory is still reading holds.
-function loadingCell(): HTMLElement {
-  const s = el("span", "reading GitHub\u2026", "reading");
-  s.title = "The factory is reading this policy's pull requests from GitHub; the row fills in on its own.";
-  return s;
-}
-
-function refusedBinding(r: Report, cls: string): { detail: string } | undefined {
-  const b = r.bindings?.find((x) => x.name === cls);
-  const st = r.repositoryStatus?.status.classes?.find((x) => x.name === cls);
-  if ((b && !b.accepted) || (st && !st.accepted)) {
-    return { detail: st?.message || b?.reason || st?.reason || "binding refused" };
-  }
-  return undefined;
-}
-
-function pendingCount(r: Report): number {
-  return r.classes.filter((c) => !c.evidence && !refusedBinding(r, c.class)).length;
-}
-
-type EvidenceFilter = "all" | "eligible" | "shadow" | "live";
-
-async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Evidence", "/policies/evidence", theme, get);
-  main.replaceChildren(loadingSkeleton("Loading evidence"));
-  let repositories: string[];
-  let pages: (RepositoryPage | Error)[];
-  try {
-    ({ repositories } = await read<{ repositories: string[] }>("/api/policy/repositories", get));
-    pages = await readAll(repositories, get);
-  } catch (e) { failed(main, e, () => void evidencePage(app, get, theme)); return; }
-
-  const asked = readQuery("status") as EvidenceFilter;
-  let statusFilter: EvidenceFilter = ["eligible", "shadow", "live"].includes(asked) ? asked : "all";
-  const filterBar = el("div", undefined, "filter evidence-filter");
-  const search = el("input");
-  search.type = "search";
-  search.id = `filter-ev-${Math.random().toString(36).slice(2, 8)}`;
-  search.name = "q";
-  search.value = readQuery("q");
-  search.placeholder = "Filter by repository or policy\u2026";
-  search.spellcheck = false;
-  search.autocomplete = "off";
-  const searchLabel = el("label", "Filter evidence");
-  searchLabel.htmlFor = search.id;
-  const statusGroup = el("div", undefined, "evidence-status-filter");
-  statusGroup.setAttribute("role", "group");
-  statusGroup.setAttribute("aria-label", "Filter by status");
-  const statusButtons: HTMLButtonElement[] = [];
-  const statusChoices: [EvidenceFilter, string][] = [["all", "All"], ["eligible", "Eligible"], ["shadow", "Shadow"], ["live", "Live"]];
-  for (const [value, label] of statusChoices) {
-    const btn = el("button", label);
-    btn.type = "button";
-    btn.dataset.status = value;
-    btn.setAttribute("aria-pressed", String(value === statusFilter));
-    btn.onclick = () => {
-      statusFilter = value;
-      for (const b of statusButtons) b.setAttribute("aria-pressed", String(b.dataset.status === statusFilter));
-      applyFilter();
-    };
-    statusButtons.push(btn);
-    statusGroup.append(btn);
-  }
-  const filterCount = el("span", "", "filter-count");
-  filterCount.setAttribute("aria-live", "polite");
-  const filterEmpty = el("p", undefined, "filter-empty");
-  filterEmpty.hidden = true;
-  filterBar.append(searchLabel, search, statusGroup, filterCount, filterEmpty);
-
-  const box = el("div", undefined, "evidence-list");
-  main.replaceChildren(filterBar, box);
-
-  const applyFilter = () => {
-    syncQuery({ q: search.value.trim(), status: statusFilter === "all" ? "" : statusFilter });
-    const rows = [...box.querySelectorAll<HTMLTableRowElement>("table.evidence-table tbody tr")];
-    filterBar.hidden = rows.length === 0;
-    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    let shown = 0;
-    for (const tr of rows) {
-      const hay = (tr.dataset.search ?? "").toLowerCase();
-      const matchText = words.every((w) => hay.includes(w));
-      const matchStatus = statusFilter === "all"
-        || (statusFilter === "eligible" && tr.dataset.eligible === "true")
-        || (statusFilter === "shadow" && tr.dataset.mode === "shadow")
-        || (statusFilter === "live" && tr.dataset.mode === "live");
-      tr.hidden = !(matchText && matchStatus);
-      if (!tr.hidden) shown++;
-    }
-    filterCount.textContent = `${shown} of ${plural(rows.length, "policy", "policies")}`;
-    filterEmpty.replaceChildren();
-    filterEmpty.hidden = rows.length === 0 || shown > 0;
-    if (rows.length > 0 && shown === 0) {
-      const clear = el("button", "Clear");
-      clear.type = "button";
-      clear.onclick = () => {
-        search.value = "";
-        statusFilter = "all";
-        for (const b of statusButtons) b.setAttribute("aria-pressed", String(b.dataset.status === "all"));
-        applyFilter();
-        search.focus();
-      };
-      filterEmpty.append("No policy matches the current filter. ", clear);
-    }
-  };
-
-  search.addEventListener("input", applyFilter);
-  search.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && search.value) { search.value = ""; applyFilter(); }
-  });
-  const onSlash = (e: KeyboardEvent) => {
-    if (!search.isConnected) { document.removeEventListener("keydown", onSlash); return; }
-    const t = e.target;
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (t instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
-    e.preventDefault();
-    search.focus();
-  };
-  document.addEventListener("keydown", onSlash);
-
-  let exhausted = false;
-  // cold is the repositories whose non-refused classes still lack evidence: a pod that had none
-  // cached is reading it, so they are asked again until it lands, as the repository page does (#629).
-  const cold = () => repositories.filter((_, i) => { const p = pages[i]; return !(p instanceof Error) && pending(p.report); });
-  const totalPending = () => pages.reduce((sum, p) => sum + (p instanceof Error ? 0 : pendingCount(p.report)), 0);
-
-  const draw = () => {
-    const rows: (string | Node)[][] = [];
-    const meta: { mode: string; eligible: boolean; search: string }[] = [];
-    const errors: HTMLElement[] = [];
-    for (const [i, r] of repositories.entries()) {
-      const page = pages[i];
-      if (page instanceof Error) {
-        rows.push([link(`/policies/${repoPath(r)}`, r), "-", "-", "Not readable", renderFetchError(explain(page.message), () => {
-          void readAll([r], get).then(([again]) => { pages[i] = again; draw(); });
-        })]);
-        meta.push({ mode: "error", eligible: false, search: r });
-        continue;
-      }
-      if (page.report.evidenceError) errors.push(el("p", `${r}: the last evidence read failed: ${evidenceErrorText(page.report.evidenceError)}`, "evidence-error"));
-      for (const c of page.report.classes) {
-        const e = c.evidence;
-        const refused = refusedBinding(page.report, c.class);
-        let track: string | Node;
-        let blocks: string | Node;
-        if (refused) {
-          track = e ? trackRecord(e) : "-";
-          blocks = statePill("Binding refused", "warn", refused.detail);
-        } else if (!e) {
-          track = loadingCell();
-          blocks = loadingCell();
-        } else if (c.mode === "live") {
-          track = trackRecord(e);
-          blocks = statePill("Already live", "muted");
-        } else if (c.mode === "off" || c.mode === "disabled") {
-          track = trackRecord(e);
-          blocks = statePill("Off", "muted");
-        } else if (e.eligible) {
-          track = trackRecord(e);
-          const promote = link(`/policies/${repoPath(r)}#class-${encodeURIComponent(c.class)}`, "Eligible to promote");
-          promote.className = "state-pill";
-          promote.dataset.tone = "ok";
-          blocks = promote;
-        } else {
-          track = trackRecord(e);
-          blocks = blockerActions(e).join(", ") || "no reason given";
-        }
-        rows.push([link(`/policies/${repoPath(r)}`, r), c.class, modeBadge(c.mode), track, blocks]);
-        meta.push({ mode: c.mode, eligible: c.mode === "shadow" && !refused && !!e?.eligible, search: `${r} ${c.class} ${c.mode}` });
-      }
-    }
-    const statusNodes: HTMLElement[] = [];
-    const nPending = totalPending();
-    if (nPending > 0) {
-      const p = el("p", exhausted
-        ? "Evidence is still updating \u2014 reload to check again."
-        : `Reading evidence for ${plural(nPending, "class", "classes")}\u2026`, exhausted ? "evidence-age notice" : "evidence-age");
-      p.setAttribute("role", "status");
-      p.setAttribute("aria-live", "polite");
-      statusNodes.push(p);
-    }
-    const legend = el("details", undefined, "ladder-legend");
-    legend.append(el("summary", "How confidence is calculated"), el("p", LADDER_LEGEND));
-    const evTable = table(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table");
-    [...evTable.tBodies[0].rows].forEach((tr, idx) => {
-      tr.dataset.mode = meta[idx].mode;
-      tr.dataset.eligible = String(meta[idx].eligible);
-      tr.dataset.search = meta[idx].search;
-    });
-    box.replaceChildren(...statusNodes, ...errors, legend, evTable);
-    applyFilter();
-  };
-  draw();
-  void (async () => {
-    for (let n = 0; n < poll.times && cold().length; n++) {
-      await new Promise((res) => setTimeout(res, poll.every));
-      if (!app.contains(box)) return; // the page moved on
-      const again = cold();
-      const fresh = await readAll(again, get);
-      if (!app.contains(box)) return;
-      again.forEach((r, j) => { const p = fresh[j]; if (!(p instanceof Error)) pages[repositories.indexOf(r)] = p; });
-      draw();
-    }
-    if (poll.times > 0 && cold().length && app.contains(box)) {
-      exhausted = true;
-      draw();
-    }
-  })();
-}
-
-async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, repository, "/policies", theme, get,
-    { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
-  main.replaceChildren(loadingSkeleton("Loading repository policies"));
-  let page: RepositoryPage;
-  try {
-    const [pages, policySpecs] = await Promise.all([
-      readAll([repository], get),
-      read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
-        .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({})),
-    ]);
-    if (pages[0] instanceof Error) throw pages[0];
-    page = pages[0];
-    page.policySpecs = policySpecs;
-  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); return; }
-  // The recent decisions, a GitHub search of seconds, fill their section once the page is drawn.
-  const recent = readRecent(page, repository, get);
-  const reload = () => void repositoryPage(app, repository, get, theme);
-  const say = el("p", "", "notice");
-  say.setAttribute("role", "status");
-  say.setAttribute("aria-live", "polite");
-  const r = page.report;
-  const state = policyState(r);
-  main.replaceChildren(policyHeader(r), modeLegend(), say);
-  const file = fileLine(r);
-  const headerShowsDrift = state === "central" && !file.prominent && file.text.includes("differs from")
-    && conditionWords(servingStatus(r)).some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
-  if (!headerShowsDrift) {
-    const fl = el("p", file.text, "file-line");
-    fl.dataset.prominent = String(file.prominent);
-    main.append(fl);
-  }
-  const move = moveLine(r);
-  if (move) main.append(el("p", move, "file-line"));
-
-  if (r.hardening) {
-    const h = el("p", hardeningLine(r.hardening), "hardening-readiness");
-    h.dataset.hardened = String(r.hardening.hardened);
-    main.append(h);
-  }
-  main.append(el("h2", "Policies"));
-  const guardrails = el("details", undefined, "factory-guardrails");
-  guardrails.append(el("summary", "Factory guardrails"));
-  const guard = el("ul", undefined, "guardrails");
-  for (const g of describeGuardrails(r.guardrails)) guard.append(el("li", g));
-  guardrails.append(guard);
-  main.append(guardrails);
-  const classes = el("section", undefined, "policy-classes");
-  main.append(classes);
-  const age = (p: RepositoryPage) => { const e = el("p", undefined, "evidence-age"); e.append(...evidenceAge(p.report)); return e; };
-  const draw = (p: RepositoryPage) => classes.replaceChildren(age(p),
-    ...p.report.classes.map((c) => classCard(c, { page: p, get, say, reload, main })));
-  draw(page);
-  const filter = filterField({ label: "Filter policies", noun: ["policy", "policies"],
-    items: () => [...classes.querySelectorAll<HTMLElement>("article.class-card")],
-    text: (c) => ["h3", ".mode-badge"].map((q) => c.querySelector(q)?.textContent ?? "").join(" ") });
-  const classFilterInput = filter.box.querySelector<HTMLInputElement>('input[type="search"]');
-  if (classFilterInput) {
-    classFilterInput.name = "q";
-    classFilterInput.placeholder = "Filter by name or mode\u2026";
-    classFilterInput.spellcheck = false;
-    classFilterInput.autocomplete = "off";
-  }
-  classes.before(filter.box);
-  void (async () => {
-    let cur = page;
-    for (let n = 0; n < poll.times && pending(cur.report); n++) {
-      await new Promise((res) => setTimeout(res, poll.every));
-      if (!app.contains(classes)) return;
-      try {
-        cur = await read<RepositoryPage>(`/api/policy/repositories/${repository}`, get);
-        cur.policySpecs = page.policySpecs;
-      } catch { continue; }
-      if (app.contains(classes)) { draw(cur); filter.apply(); }
-    }
-  })();
-
-  main.append(el("h2", "Recent decisions"));
-  const decisions = el("p", "Reading recent decisions\u2026", "reading");
-  main.append(decisions);
-  const showDecisions = (): Element => (
-    page.recent?.decisions.length ? recentDecisions(page.recent, undefined, livePolicies(page.report))
-      : page.recentUnavailable ? renderFetchError("The recent decisions could not be read. The policies on this page still work.", () => {
-        const wait = el("p", "Reading recent decisions\u2026", "reading");
-        shown.replaceWith(wait);
-        shown = wait;
-        page.recentUnavailable = false;
-        void readRecent(page, repository, get).then(putDecisions);
-      })
-        : el("p", "No decision was recorded in this window."));
-  let shown: Element = decisions;
-  const putDecisions = () => { const next = showDecisions(); shown.replaceWith(next); shown = next; };
-  const filled = recent.then(putDecisions);
-
-  main.append(el("h2", "Decision timeline"));
-  const tl = el("form", undefined, "timeline-form");
-  const pr = el("input");
-  pr.type = "number";
-  pr.name = "pr";
-  pr.min = "1";
-  pr.placeholder = "PR #";
-  pr.setAttribute("aria-label", "pull request number");
-  const go = el("button", "Open the timeline");
-  go.type = "submit";
-  tl.append(pr, go);
-  tl.onsubmit = (ev) => {
-    ev.preventDefault();
-    if (Number(pr.value) > 0) location.assign(`/policies/${repoPath(r.repository)}/decisions/${Number(pr.value)}`);
-  };
-  main.append(tl);
-
-  if (state === "repository") {
-    main.append(el("h2", "Bindings"), el("p", `The bindings are in ${policyFile(r)}, which decides the policies: edit them there, by pull request.`, "editor-footer"));
-  } else if (state !== "not-migrated") {
-    main.append(el("h2", "Bindings editor"), bindingEditor(r, page.policySpecs ?? {}, page.you.maintainer, get));
-  }
-  await filled;
-}
-
-// policyHeader keeps health out of the way unless it needs an operator's action.
-function policyHeader(r: Report): HTMLElement {
-  if (policyState(r) === "not-migrated") {
-    const box = el("p", "Not migrated yet: ", "not-migrated");
-    box.append(el("code", "maku config migrate"), " prints its Repository.");
-    return box;
-  }
-  const state = policyState(r);
-  const st = servingStatus(r);
-  const head = el("header", undefined, "policy-header");
-  const dl = el("dl");
-  const row = (k: string, v: string) => dl.append(el("dt", k), el("dd", v));
-  row("Repository", r.repositoryObject!);
-  if (st) row("Namespace", st.namespace);
-  row("Authority", st?.status.authority ?? state);
-  head.append(dl);
-  const health = bindingHealth(r);
-  if (health) head.append(el("p", health, "repository-health"));
-  const problems = conditionWords(st).filter((c) => c.tone !== "ok" && !(health && c.word === "Bindings refused"));
-  if (problems.length) {
-    const chips = el("ul", undefined, "policy-conditions");
-    for (const c of problems) {
-      const li = el("li", c.word, "policy-condition");
-      li.dataset.tone = c.tone;
-      chips.append(li);
-    }
-    head.append(chips);
-  }
-  for (const c of problems) {
-    if (!c.message) continue;
-    const parts = c.message.split(";").map((x) => x.trim()).filter(Boolean);
-    if (c.word.startsWith("Not in sync:") && parts.length > 1) {
-      const d = el("details", undefined, "policy-differences");
-      const ul = el("ul");
-      for (const x of parts) ul.append(el("li", x));
-      d.append(el("summary", "What differs"), ul);
-      head.append(d);
-    } else head.append(el("p", `${c.word}: ${c.message}`, "policy-condition-message"));
-  }
-  if (state === "repository") head.append(el("p", `The repository's ${policyFile(r)} decides the policies; the Repository defers to it.`, "policy-authority"));
-  const merge = mergeView(r);
-  if (merge) head.append(merge);
-  const read = el("p", "Policy read ", "policy-read");
-  read.append(timeText(r.readAt), ".");
-  head.append(read);
-  return head;
-}
-
-// mergeView is a bound repository's merge settings as resolved (Q8), each key the Factory's
-// mergeDefaults filled marked so; undefined without them.
-function mergeView(r: Report): HTMLElement | undefined {
-  const m = r.repositoryStatus?.status.merge;
-  if (!m) return undefined;
-  const from = new Set(r.repositoryStatus?.status.mergeDefaulted ?? []);
-  const d = el("details", undefined, "repository-merge");
-  d.append(el("summary", "Merge settings"));
-  const ul = el("ul");
-  for (const k of Object.keys(m).sort()) {
-    const v = m[k];
-    ul.append(el("li", `${k}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}${from.has(k) ? " (from the Factory)" : ""}`));
-  }
-  d.append(ul);
-  return d;
-}
-
-// modeLegend says once what the three modes mean; a card's badge is only the word.
-function modeLegend(): HTMLElement {
-  const ul = el("ul", undefined, "mode-legend");
-  for (const m of ["live", "shadow", "off"]) {
-    const li = el("li");
-    li.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
-    ul.append(li);
-  }
-  return ul;
-}
-
-function pending(r: Report): boolean {
-  return pendingCount(r) > 0;
+// pending is whether the factory is still reading a policy's evidence.
+export function pending(r: Report): boolean {
+  return r.classes.some((c) => !c.evidence && !refusedBinding(r, c.class));
 }
 
 function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: string } {
@@ -1075,11 +519,6 @@ function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: 
     ? reasonText(d.reason)
     : "";
   return { label, tone, reason };
-}
-
-// livePolicies names the policies the repository's report says are live now.
-function livePolicies(r: Report): ReadonlySet<string> {
-  return new Set(r.classes.filter((c) => c.mode === "live").map((c) => c.class));
 }
 
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
@@ -1115,7 +554,7 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       if (d === latest && d.verdict === "human") {
         // The timeline does not say which policies are live: the repository's report does. Unread, no link.
         void read<{ report: Report }>(`/api/policy/repositories/${repository}?summary=1`, get).then(({ report }) => {
-          if (!ruleOffered({ policy: d.class, outcome: d.verdict }, true, livePolicies(report))) return;
+          if (!ruleOffered({ policy: d.class, outcome: d.verdict, reason: d.reason }, true, livePolicies(report))) return;
           const ruleLink = link(approvalRuleHref(repository, d.class, pr), "Create approval rule");
           ruleLink.className = "decision-rule-link";
           links.append(" · ", ruleLink);

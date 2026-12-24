@@ -93,7 +93,6 @@ const shots = [
   { name: "merge-policies-1280", path: "/policies", view: desktop, full: true },
   { name: "merge-policies-390", path: "/policies", view: phone, full: true },
   { name: "policy-repository-1280", path: "/policies/Smana/headlamp-crossplane-trace", view: desktop, clip: 1400 },
-  { name: "policy-evidence-1280", path: "/policies/evidence", view: desktop, full: true, wait: 8000 },
   { name: "approval-memory-1280", path: "/policies/approval-memory", view: desktop, full: true },
   { name: "routines-overview-1280", path: "/routines", view: desktop, full: true },
   { name: "routines-catalog-1280", path: "/routines/catalog", view: desktop, full: true },
