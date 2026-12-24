@@ -81,9 +81,11 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
   let history: number | undefined; // the first state frame's throughSeq: the page's own history
   let was: boolean | undefined;
   let lastY = s.y();
+  let lastTall = lastY + s.gap(); // the page's height, less the window's: only the page changes it
   let queued = false;
   let live = true;
 
+  const seen = () => { lastY = s.y(); lastTall = lastY + s.gap(); };
   const show = () => {
     button.setAttribute("aria-pressed", String(following));
     const n = following ? 0 : rowsAfter(chat, Math.max(anchor, history ?? 0));
@@ -99,7 +101,7 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
     byHand = !on && hand;
     if (on) s.toBottom(smooth && !reduce());
     else anchor = lastVisibleSeq(chat) ?? 0;
-    lastY = s.y();
+    seen();
     show();
   };
   const toggle = () => set(!following, true, true);
@@ -108,9 +110,15 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
   const stop = s.listen(() => {
     const y = s.y();
     const gap = s.gap();
-    if (following && y < lastY && gap > NEAR) set(false, false);
-    else if (!following && !byHand && gap <= 1) set(true, false);
+    // A view that went up while the page's height changed was moved by the page (the status band grew, a
+    // fold closed), not by the reader: it goes back to the bottom.
+    const moved = y + gap !== lastTall;
+    const up = following && y < lastY && gap > NEAR;
     lastY = y;
+    lastTall = y + gap;
+    if (up && moved) { s.toBottom(false); seen(); }
+    else if (up) set(false, false);
+    else if (!following && !byHand && gap <= 1) set(true, false);
   });
   show();
   return {
@@ -129,7 +137,7 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
         if (!live) return;
         if (following) s.toBottom(false);
         else show();
-        lastY = s.y();
+        seen();
       });
     },
     loaded(throughSeq) {

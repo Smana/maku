@@ -115,6 +115,20 @@ describe("Follow", () => {
     expect(p.chip()).toBe("");
   });
 
+  it("stays on when the page's own height moves the view up, as a status band that grows does", () => {
+    const p = page();
+    p.f.running(true);
+    p.s.y = 100;
+    p.row();
+    // The page got shorter, then longer, before the scroll event came: the view is higher, and not by the reader.
+    p.s.scroll(60, 140);
+    expect(p.pressed()).toBe("true");
+    expect(p.s.gap).toBe(0); // back at the bottom
+    // The same height and a view further up: that is the reader.
+    p.s.scroll(p.s.y - 90, 90);
+    expect(p.pressed()).toBe("false");
+  });
+
   it("turns back on when the reader scrolls back to the bottom, unless the reader turned it off", () => {
     const p = page();
     p.f.running(true);
