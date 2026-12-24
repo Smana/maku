@@ -300,7 +300,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       if (n.id === "budget-task") bar.append(where("Raise the cap on a new task: a retry here would stop at the same cap."));
       else if (n.url && isGitHubUrl(n.url)) bar.append(outLink("Open on GitHub", n.url));
     } else if (ctx.hands.retry && actEnabled("retry")) {
-      if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false)));
+      if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false), undefined, { tone: "primary" }));
       if (n.deeper?.workflow) {
         const ceil = n.deeper.ceilingMicroUSD && n.deeper.ceilingMicroUSD > 0
           ? `, up to ${usdFmt.format(n.deeper.ceilingMicroUSD / 1e6)}`

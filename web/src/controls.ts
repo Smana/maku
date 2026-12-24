@@ -206,12 +206,13 @@ export interface ConfirmOptions {
   asking?: string;
   // note says what the act will do, beside the armed button and as its description.
   note?: () => string;
-  // plain leaves out the destructive style: an act with a consequence, not a loss.
-  plain?: boolean;
+  // tone is the button's dress (default "plain"): destructive only for an act that ends or discards
+  // something, primary for the one act its card is for.
+  tone?: "destructive" | "primary" | "plain";
 }
 let noteIds = 0;
 
-// confirmButton is a destructive act's button: the first click asks ("confirm: label")
+// confirmButton is the button of an act that must not start by accident: the first click asks ("confirm: label")
 // beside a cancel, the second does it. The ask goes back after 10 s, on cancel, or on
 // disarm (the control was hidden), so a stale confirm never fires on a stray click. ready,
 // when given, is checked before the ask: false keeps the button unarmed. The span is a
@@ -250,7 +251,7 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
     reset();
     onConfirm();
   });
-  if (!o.plain) main.classList.add("destructive");
+  if (o.tone && o.tone !== "plain") main.classList.add(o.tone);
   span.append(main);
   return Object.assign(span, { disarm: () => { if (timer !== undefined) reset(); } });
 }
@@ -421,14 +422,13 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     const to = giveTo.value.trim();
     if (to && send({ kind: "driver_give", to })) giveTo.value = "";
   });
-  const interrupt = confirmButton("interrupt", "interrupt", () => send({ kind: "interrupt" }));
+  const interrupt = confirmButton("interrupt", "interrupt", () => send({ kind: "interrupt" }), undefined, { tone: "destructive" });
   // A system holder (the factory) yields at once (internal/humanapi/acts.go driver_request), and its
   // task's next run waits while a human drives: that press asks first. A human holder is only asked.
   const request = confirmButton("Request driver token", "driver_request", () => send({ kind: "driver_request" }), undefined, {
     ask: () => state.driver.startsWith("system:"),
     asking: "confirm: take the token now",
     note: () => takeoverNote(state.driver, state.running()),
-    plain: true,
   });
   const takeReason = named(el("input", { name: "takeReason", maxLength: 256 }), "Why take it (the driver token)");
   const takeLabel = labelled("Why take it", takeReason);
@@ -524,7 +524,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   inviteForm.append(labelled("Invite @github-login", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite), inviteHint);
   inviteForm.onsubmit = (e) => { e.preventDefault(); invite(); };
   // Closing seals the room for good: it asks first.
-  const closer = confirmButton("close room", "close", () => send({ kind: "close" }));
+  const closer = confirmButton("close room", "close", () => send({ kind: "close" }), undefined, { tone: "destructive" });
   room.append(memberList, inviteForm, closer);
   room.addEventListener("toggle", () => { if (!room.open) closer.disarm(); }); // folded away is hidden too
 

@@ -383,11 +383,18 @@ describe("the control groups", () => {
     close.click(); (root.querySelector('button[data-act="close"]') as HTMLButtonElement).click();
     expect(sent.at(-1)).toMatchObject({ action: { kind: "close" } });
     expect(root.querySelector('button[data-act="interrupt"]')?.classList.contains("destructive")).toBe(true);
+    expect(root.querySelector('button[data-act="close"]')?.classList.contains("destructive")).toBe(true);
+    // Pink is for what ends or discards something: taking the token or steering now does neither.
     for (const a of ["driver_take", "promote_queued"]) {
       const b = root.querySelector<HTMLElement>(`[data-act="${a}"]`);
-      expect(b === null || b.classList.contains("destructive"), a).toBe(true);
+      expect(b?.classList.contains("destructive") ?? false, a).toBe(false);
     }
   });
+
+  it.each([[undefined, ""], ["plain", ""], ["primary", "primary"], ["destructive", "destructive"]] as const)(
+    "dresses a confirm of tone %s as \"%s\"", (tone, cls) => {
+      expect(confirmButton("go", "go", () => {}, undefined, { tone }).querySelector("button")!.className).toBe(cls);
+    });
 
   it("puts the confirm back after 10 s, and the cancel returns the focus to the button", () => {
     vi.useFakeTimers();

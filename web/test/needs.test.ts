@@ -71,6 +71,7 @@ describe("the needs-you panel", () => {
     const { root, needs, sent } = mount(new RoomState());
     needs.setSummary(sum([{ kind: "recovery", id: "stuck", what: "retry the task", url: "u" }]));
     const retry = () => root.querySelector<HTMLButtonElement>('[data-act="need-retry"]')!;
+    expect(retry().className).toBe("primary"); // the card's act, and no loss: never pink
     retry().click();
     retry().click();
     expect([retry().textContent, retry().getAttribute("aria-busy")]).toEqual(["Sending…", "true"]);

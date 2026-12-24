@@ -318,6 +318,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
   Send keeps the open composer field's height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
+- **Destructive** (`tone: "destructive"` on `confirmButton`): only an act that ends or discards
+  something (Interrupt, Stop, Close room). An act that asks first for another reason is plain, and
+  Retry, the one act its card is for, is primary.
 - **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
 - **Secondary** (`button.secondary`): an act beside a fact, small muted text, no fill and no
   border until the hover ring. The rail's `Stop offering <skill>` wears it: it stops offering a
