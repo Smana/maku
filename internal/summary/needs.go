@@ -499,7 +499,7 @@ func failedChecks() map[string]bool {
 // approved split only waits for its expiry once the family's cap is spent, an integration check gets one
 // attempt per manifest, and a leaked key is revoked, never run again.
 func notRetried() map[string]string {
-	return map[string]string{
+	return map[string]string{ //nolint:gosec // words about a leaked key, not a key
 		"budget-family":       "the parts that merged stay merged: open the rest of the work as a new issue, then close the room",
 		"integration_pending": "this check runs once: a maintainer confirms the coordination's recovery in its parent room",
 		"secret_scan_red":     "a maintainer revokes the leaked key and closes the pull request; the factory does not retry",
