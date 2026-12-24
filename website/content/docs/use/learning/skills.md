@@ -89,7 +89,7 @@ Where else you see which skills a run used:
 Open **Learning**, choose the repository, then **Skills**. Each skill on the default branch with
 `maku-roles` lists:
 
-{{< themed-img light="/images/web-ui/skills-1280-light.png" dark="/images/web-ui/skills-1280-dark.png" width="1280" height="800" alt="The Learning Skills tab for one repository: its one run skill with how many runs were offered it and how many loaded it." >}}
+{{< themed-img light="/images/web-ui/skills-1280-light.png" dark="/images/web-ui/skills-1280-dark.png" width="1280" height="800" alt="The Skills tab for one repository: its run skill, the roles it is offered to, how often runs loaded it, and a Stop button." >}}
 
 | Shown | Meaning |
 |---|---|
@@ -106,7 +106,7 @@ on it; internal-class rooms are excluded ([the outcome line]({{< relref "/docs/u
 Anyone who can read the repository sees the tab; opening a skill shows its `SKILL.md`, files,
 loaded runs and stop history.
 
-{{< themed-img light="/images/web-ui/skill-detail-1280-light.png" dark="/images/web-ui/skill-detail-1280-dark.png" width="1280" height="1400" alt="A skill's page: its rendered SKILL.md, metadata, offered and loaded counts, supporting files, the runs that loaded it and its stop history." >}}
+{{< themed-img light="/images/web-ui/skill-detail-1280-light.png" dark="/images/web-ui/skill-detail-1280-dark.png" width="1280" height="1126" alt="A skill's page: its rendered SKILL.md beside its offered and loaded counts and the runs that loaded it." >}}
 
 To stop a skill, choose **Stop** and enter a reason (up to 500 bytes, redacted before storage).
 Only repository writers can stop or resume a skill. Immediately, no run — including runs already in

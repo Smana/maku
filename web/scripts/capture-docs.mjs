@@ -10,9 +10,10 @@
 // It signs in as you: the access token `maku login` saved is sent as a bearer header, read from
 // the file and never put on argv. Run `maku login` first if it has expired. With names, only
 // those shots are taken. The rooms, policies and routines shown are whatever the install holds:
-// pick a moment when a run is live and a task has merged recently.
+// pick a moment when a run is live and a task has merged recently. The terminal setup names the
+// install, so that picture shows example values in its place.
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -63,6 +64,21 @@ async function pickRoom(page, kind) {
   return (want ?? all[0]).id;
 }
 
+// The terminal setup names this install: its address and ids stay out of a public picture. The page may
+// redraw the text at any time, so they are replaced right before the shot and looked for right after it.
+const example = (page) => page.evaluate((origin) => {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    n.data = n.data.replaceAll(origin, "https://rooms.example.com")
+      .replace(/(--issuer )\S+/, "$1https://auth.example.com").replace(/(--(?:client|project)-id )\S+/g, "$1123456789012345678");
+  }
+}, base);
+async function onlyExamples(page) {
+  const text = await page.evaluate(() => document.body.innerText);
+  if (!text.includes("--url https://rooms.example.com") || text.includes(new URL(base).host)
+    || /--issuer (?!https:\/\/auth\.example\.com)|-id (?!123456789012345678)/.test(text)) throw new Error("cli-setup: the install's own values may be in the picture");
+}
+
 // Each shot: where to go, the window, whether the whole page or the window, and what to do first.
 const shots = [
   { name: "rooms", path: "/", view: desktop },
@@ -84,7 +100,7 @@ const shots = [
     await p.waitForTimeout(1500);
   } },
   { name: "room-phone", room: "live", view: phone, scale: 2 },
-  { name: "cli-setup", path: "/", view: desktop, before: async (p) => {
+  { name: "cli-setup", path: "/", view: desktop, mask: true, before: async (p) => {
     const fold = p.locator("details", { hasText: "Use maku from your terminal" }).last();
     await fold.locator("summary").click();
     await fold.scrollIntoViewIfNeeded();
@@ -98,8 +114,9 @@ const shots = [
   { name: "routines-catalog-1280", path: "/routines/catalog", view: desktop, full: true },
   { name: "routine-detail-1280", path: "/routines/Smana/headlamp-crossplane-trace/doc-drift", view: desktop, full: true },
   { name: "routines-configurator-1280", path: "/routines/Smana/headlamp-crossplane-trace/doc-drift/edit", view: desktop, full: true },
-  { name: "skills-1280", path: "/learning?tab=skills&repo=Smana/headlamp-crossplane-trace", view: desktop, full: true },
-  { name: "skill-detail-1280", path: "/learning?tab=skills&repo=Smana/headlamp-crossplane-trace", view: desktop, clip: 1400, before: async (p) => {
+  { name: "learning-1280", path: "/learning?repo=Smana%2Fcloud-native-ref", view: desktop, full: true, wait: 4000 },
+  { name: "skills-1280", path: "/learning?tab=skills&repo=Smana/cloud-native-ref", view: desktop, full: true, wait: 9000 },
+  { name: "skill-detail-1280", path: "/learning?tab=skills&repo=Smana/cloud-native-ref", view: desktop, clip: 1400, wait: 9000, before: async (p) => {
     await p.locator("a[href*='skill=']").first().click();
     await settle(p);
   } },
@@ -125,8 +142,15 @@ try {
       await settle(page, s.wait ?? 1500);
       if (s.before) await s.before(page);
       const file = join(out, `${s.name}-${theme}.png`);
-      const clip = s.clip ? { x: 0, y: 0, width: s.view.width, height: s.clip } : undefined;
-      await page.screenshot({ path: file, fullPage: Boolean(s.full || s.clip), clip });
+      if (s.full || s.clip) { // a window as tall as the page: a full-page shot leaves pinned bars in its middle
+        const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+        await page.setViewportSize({ width: s.view.width, height: Math.max(s.view.height, Math.min(tall, s.clip ?? tall)) });
+        await page.waitForTimeout(500);
+      }
+      if (s.mask) await example(page);
+      const png = await page.screenshot();
+      if (s.mask) await onlyExamples(page);
+      writeFileSync(file, png);
       console.log(`${s.name}-${theme}.png  ${path}`);
       await ctx.close();
     }
