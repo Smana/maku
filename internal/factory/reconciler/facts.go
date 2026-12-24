@@ -111,6 +111,9 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 		if pr.HeadSHA != "" && envelope.ValidCommit(pr.HeadSHA) {
 			f.PR.Head = pr.HeadSHA
 		}
+		if envelope.ValidLogin(pr.MergedBy) { // a login the envelope refuses would cost the room its facts
+			f.PR.MergedBy = pr.MergedBy
+		}
 		runActive := f.Run != nil && f.Run.Outcome == ""
 		f.PR.Approvable = f.PR.Head != "" && !runActive &&
 			(t.Status.Phase == v1alpha1.PhaseAwaitingHuman || t.Status.Phase == v1alpha1.PhaseAwaitingCI)

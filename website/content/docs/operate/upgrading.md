@@ -23,7 +23,7 @@ otherwise:
 |---|---|---|
 | CRDs | `helm upgrade` of `agent-factory-crds`. Additive fields only within a minor; an older CRD refuses objects the new factory writes | `kubectl get crd tasks.maku.ogenki.io -o yaml` carries the new field |
 | Broker | The `migrate` init container applies the schema as the owner role before the broker serves; migrations are additive | The broker pod is `Running`; the init container's log lists the applied files |
-| Factory | Reads the CRDs and the broker's new routes; an older broker refuses only the new posts, logged, never the task | `maku_factory_build_info{version}` |
+| Factory | Reads the CRDs and the broker's new routes; an older broker refuses only the new posts, logged, never the task. Upgrade both together, the broker first: until it is upgraded, a room misses the facts the new factory writes, such as who merged its pull request | `maku_factory_build_info{version}` |
 | Runs and adapters | Harness images, the run-controller, the gateway and the Slack App follow; a newer harness against an older broker logs the refusal and carries on | A new task's room shows the run's events |
 | Verify | **System** (`/system`, the gear) shows the broker's and the factory's versions and flags skew; the preflight (`helm test`, or `maku preflight`) checks Secrets, CRDs and exposure | Zero skew, preflight green |
 
