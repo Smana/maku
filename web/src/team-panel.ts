@@ -213,7 +213,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     head.append(clockEl(ev.ts));
 
     const body = el("div", { className: "team-msg-body" });
-    const md = markdown(plainText);
+    const md = markdown(plainText, 3);
     highlightMentions(md);
     body.append(md);
 

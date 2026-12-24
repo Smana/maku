@@ -1086,19 +1086,22 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .manifest pre { background: var(--muted); padding: 8px; border-radius: var(--radius-control); }
 .new-room { padding: 8px 16px; } .new-room .notice { color: var(--destructive); }
 .fork-here { font-size: var(--text-small); padding: 0 6px; }
+.row-more { display: none; }
 /* U7: fork here sits in a toolbar beside a message or a handoff, shown on hover and focus. */
 .row { position: relative; max-width: var(--log-w); }
 .row-tools { position: absolute; right: -4px; top: 0; opacity: 0; visibility: hidden; pointer-events: none; transition-property: opacity, visibility; transition-duration: 150ms; transition-timing-function: ease-out; }
 .row:hover .row-tools, .row:focus-within .row-tools { opacity: 1; visibility: visible; pointer-events: auto; }
-/* No hover, no reveal: on touch the control stays visible, in the flow under the row where it
-   cannot cover the timestamp, and is a full 44 px target. */
+/* No hover, no reveal: on touch one button per message stays visible, in the flow under the row where
+   it cannot cover the timestamp, and opens the row's acts. */
 @media (hover: none), (pointer: coarse) {
   .row-tools { position: static; opacity: 1; visibility: visible; pointer-events: auto; text-align: right; }
-  .row-tools { margin-top: -2px; }
-  .row-tools .fork-here { border: 0; background: none; box-shadow: none; color: var(--muted-foreground); font-size: var(--text-small); line-height: var(--leading-small); height: 20px; min-height: 0; padding: 0 8px; }
-  .row-tools .fork-here:hover { box-shadow: none; text-decoration: underline; }
-  /* 20 px visible + 12 px each way = 44 px, over the row's own inert space. */
-  .row-tools .fork-here::after { inset: -12px -8px; }
+  .row-tools { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+  /* The 44 px target overlaps the space between two rows, so the menu adds no height of its own. */
+  .row-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -12px 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted-foreground); }
+  .row-tools:not([data-open]) > :not(.row-more) { display: none; }
+  .row-tools[data-open] > :not(.row-more) { order: -1; min-height: var(--hit); padding: 0 12px; }
+  /* No keyboard to hint at. */
+  .view-key, .composer .keys, .page-dock[data-rest] .composer-slash, .keys-button { display: none; }
 }
 .fork { padding: 8px 16px; border-top: 1px solid var(--border); background: var(--background); }
 .fork form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }

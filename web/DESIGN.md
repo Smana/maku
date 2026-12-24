@@ -571,6 +571,10 @@ field (a radio or a button is not one), the new view announced politely.
   160 characters, at most one every 2 s, the latest one winning; never a tool row, plumbing, the
   replayed history or the viewer's own message, and never the status (the band's twin says it).
 
+- An agent's headings start at `h3`, their order kept, so they never join the page's own outline.
+- On touch each message has one "⋯" button that opens its acts ("fork here", "Remember this"); with a
+  mouse they show on hover and focus. A touch screen shows no keyboard hints.
+
 ### Keyboard
 The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
 typed), none while focus is in a text field, a select or an editable element, none inside an open
