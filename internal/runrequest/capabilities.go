@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Smana/maku/internal/capwire"
 	"github.com/Smana/maku/internal/httpx"
@@ -34,6 +35,11 @@ func (f Factory) Capability(ctx context.Context, accessToken, task string, a cap
 	client, err := f.HTTPClient()
 	if err != nil {
 		return capwire.View{}, err
+	}
+	if a.Kind == capwire.ActionRequest || a.Kind == capwire.ActionApprove {
+		c := *client
+		c.Timeout = 6 * time.Minute
+		client = &c
 	}
 	raw, err := json.Marshal(a)
 	if err != nil {

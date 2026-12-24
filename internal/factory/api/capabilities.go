@@ -230,6 +230,7 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, view)
 
 	case capwire.ActionRequest:
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6 * time.Minute))
 		if killEngaged {
 			refuse(w, http.StatusServiceUnavailable, "kill_switch")
 			return
@@ -307,6 +308,9 @@ func (s *Server) capabilityAction(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, view)
 
 	case capwire.ActionApprove, capwire.ActionReject:
+		if in.Kind == capwire.ActionApprove {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6 * time.Minute))
+		}
 		if killEngaged && in.Kind == capwire.ActionApprove {
 			refuse(w, http.StatusServiceUnavailable, "kill_switch")
 			return

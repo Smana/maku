@@ -80,7 +80,16 @@ func (s *Server) roomCapabilityRoute(w http.ResponseWriter, r *http.Request) {
 	// Always bind room to the server-resolved room ID.
 	in.Room = room.Name
 
-	out, err := s.Capabilities.Capability(ctx, p.AccessToken, room.Name, in)
+	callCtx := ctx
+	if in.Kind == capwire.ActionRequest || in.Kind == capwire.ActionApprove {
+		const capabilityExecTimeout = 6 * time.Minute
+		var execCancel context.CancelFunc
+		callCtx, execCancel = context.WithTimeout(r.Context(), capabilityExecTimeout)
+		defer execCancel()
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(capabilityExecTimeout))
+	}
+
+	out, err := s.Capabilities.Capability(callCtx, p.AccessToken, room.Name, in)
 	if err != nil {
 		var apiErr *runrequest.CapabilityAPIError
 		if errors.As(err, &apiErr) {
