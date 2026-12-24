@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -282,12 +283,35 @@ func (s *Server) unlinkChat(ctx context.Context, p authn.Principal, tool string,
 
 // linkPage is what /link/chat/{provider} (and its /link/slack alias) renders.
 type linkPage struct {
+	pageFrame
 	Notice, Refusal string
+	Next            nextStep // what to do about the refusal
 	Confirm         *linkConfirm
 	Links           []store.ChatLink
 	Login           string
 	Provider, Label string // the provider and how the page names it
 	Base            string // the page's own path, where its forms post
+	done            string // the address's ?done=, worded by chatNotice
+}
+
+// chatNotice is what done says about an account's links to a provider named label. A link is the
+// newest one stored; with none, "linked" says nothing.
+func chatNotice(done, label string, links []store.ChatLink) string {
+	switch {
+	case done == doneLinked && len(links) > 0:
+		l := slices.MaxFunc(links, func(a, b store.ChatLink) int { return a.LinkedAt.Compare(b.LinkedAt) })
+		who := l.User
+		if l.Handle != "" {
+			who = "@" + l.Handle + " (" + l.User + ")"
+		}
+		return "Linked: " + label + " user " + who + " now files tasks sponsored by your GitHub account, on the repositories it maintains."
+	case done == doneUnlinked:
+		return "Unlinked: that " + label + " user no longer files as you."
+	case done == doneNothing:
+		return "Nothing to unlink: that " + label + " user is not linked to your account."
+	default:
+		return ""
+	}
 }
 
 type linkConfirm struct {
@@ -305,16 +329,11 @@ const linkHeaderHTML = `<a class="skip-link" href="#main">Skip to main content</
 `
 
 // The link page: no script, the room UI's CSP, and forms that post to this origin only.
-var linkTemplate = template.Must(template.New("link").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
-<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
-<title>Link {{.Label}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
+var linkTemplate = template.Must(template.New("link").Parse(pageOpenHTML + `<title>Link {{.Label}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>Link {{.Label}} to your account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
-{{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
+{{if .Refusal}}` + refusalHTML + `{{end}}
 {{with .Confirm}}
 <section class="confirm card" aria-labelledby="confirm-heading">
 <h2 id="confirm-heading">Confirm this link</h2>
@@ -332,7 +351,7 @@ once linked, its check marks in {{$.Label}} file factory tasks sponsored by @{{$
 {{if .Links}}<ul class="link-list">{{range .Links}}
 <li class="card link-item">
 <p class="link-identity"><strong>{{if .Handle}}@{{.Handle}} {{end}}({{.User}})</strong></p>
-<p class="link-details">{{if .Name}}Display name: {{.Name}} · {{end}}Workspace <code>{{.Workspace}}</code> · since <time datetime="{{.LinkedAt.Format "2006-01-02"}}">{{.LinkedAt.Format "2006-01-02"}}</time></p>
+<p class="link-details">{{if .Name}}Display name: {{.Name}} · {{end}}Workspace <code>{{.Workspace}}</code> · since <time datetime="{{.LinkedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{$.Date .LinkedAt}}</time></p>
 <div class="actions">
 <details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary><div class="confirm-unlink-box"><p>Remove this link immediately?</p><form method="post" action="{{$.Base}}/unlink"><input type="hidden" name="workspace" value="{{.Workspace}}"><input type="hidden" name="user" value="{{.User}}"><button type="submit" class="btn btn-destructive">Confirm unlink</button></form></div></details>
 </div>
@@ -341,6 +360,21 @@ once linked, its check marks in {{$.Label}} file factory tasks sponsored by @{{$
 {{if .Confirm}}</div></details>{{else}}</section>{{end}}
 </main></body></html>
 `))
+
+// linkDarkCSS is Night, for a reader whose system or whose choice in the app is dark.
+const linkDarkCSS = `--bg:#0d1330;
+--card:#161c42;
+--raised:#1f2754;
+--border:#3a4478;
+--ink:#eef0fa;
+--muted:#a9b1d6;
+--primary:#5aa9f0;
+--primary-fg:#0d1330;
+--success:#3ddc97;
+--warn-border:#ffb547;
+--warn-fg:#ffcf85;
+--danger:#ff6fb5;
+--ring:#5aa9f0;`
 
 const linkCSS = `@font-face{font-family:"Space Grotesk";src:url("/assets/fonts/SpaceGrotesk-Variable.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
 @font-face{font-family:"Inter";src:url("/assets/fonts/Inter-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
@@ -364,23 +398,10 @@ const linkCSS = `@font-face{font-family:"Space Grotesk";src:url("/assets/fonts/S
   --danger:#c2306f;
   --ring:#1d63b0;
 }
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#0d1330;
-    --card:#161c42;
-    --raised:#1f2754;
-    --border:#3a4478;
-    --ink:#eef0fa;
-    --muted:#a9b1d6;
-    --primary:#5aa9f0;
-    --primary-fg:#0d1330;
-    --success:#3ddc97;
-    --warn-border:#ffb547;
-    --warn-fg:#ffcf85;
-    --danger:#ff6fb5;
-    --ring:#5aa9f0;
-  }
-}
+/* The theme chosen in the app wins over the system's: data-theme on <html>. */
+:root[data-theme=light]{color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){` + linkDarkCSS + `}}
+:root[data-theme=dark]{color-scheme:dark;` + linkDarkCSS + `}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;accent-color:var(--primary)}
 ::selection{background:color-mix(in srgb,var(--primary) 25%,transparent)}
@@ -409,6 +430,7 @@ code{background:var(--raised);padding:2px 6px;border-radius:6px}
 .notice,.refusal{border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin:0 0 24px;font:500 16px/26px var(--font-sans)}
 .notice{border-color:var(--success);background:color-mix(in srgb,var(--success) 5%,var(--card));color:var(--success)}
 .refusal{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 5%,var(--card));color:var(--danger)}
+.refusal .actions{margin-top:12px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin:0 0 24px}
 .warn{border:1px solid var(--warn-border);border-radius:8px;padding:12px 16px;margin:16px 0;background:color-mix(in srgb,var(--warn-border) 12%,var(--card));color:var(--warn-fg);font:400 14px/20px var(--font-sans)}
 .warn code{background:color-mix(in srgb,var(--warn-border) 18%,transparent);color:inherit}
@@ -449,10 +471,13 @@ summary.btn::-webkit-details-marker{display:none}
 // slackLinkRoutes adds /link/chat/{provider}'s routes and the /link/slack alias of
 // /link/chat/slack.
 func (s *Server) slackLinkRoutes(mux *http.ServeMux) {
+	page := func(h http.HandlerFunc) http.Handler {
+		return withCSP(sameOriginReferrer(s.fullRefusals(h, "Link your chat account", chatLinkBase)))
+	}
 	for _, base := range []string{"/link/chat/{provider}", "/link/slack"} {
-		mux.Handle("GET "+base, withCSP(sameOriginReferrer(http.HandlerFunc(s.linkGet))))
-		mux.Handle("POST "+base, withCSP(sameOriginReferrer(http.HandlerFunc(s.linkConfirm))))
-		mux.Handle("POST "+base+"/unlink", withCSP(sameOriginReferrer(http.HandlerFunc(s.linkUnlink))))
+		mux.Handle("GET "+base, page(s.linkGet))
+		mux.Handle("POST "+base, page(s.linkConfirm))
+		mux.Handle("POST "+base+"/unlink", page(s.linkUnlink))
 	}
 	css := withCSP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -476,6 +501,19 @@ func (s *Server) linkProvider(w http.ResponseWriter, r *http.Request) (provider,
 	return provider, "/link/chat/" + provider, true
 }
 
+// chatLinkBase is the path of the link page r is on, for a provider this broker knows; "/" for any
+// other, so no part of an unknown path is repeated.
+func chatLinkBase(r *http.Request) string {
+	switch p := r.PathValue("provider"); {
+	case p == "":
+		return "/link/slack"
+	case sponsored.IsChatProvider(p):
+		return "/link/chat/" + p
+	default:
+		return "/"
+	}
+}
+
 // page is a linkPage for provider with its labels set.
 func newLinkPage(provider, base string, p linkPage) linkPage {
 	p.Provider, p.Label, p.Base = provider, providerLabel(provider), base
@@ -489,6 +527,9 @@ func (s *Server) linkHuman(w http.ResponseWriter, r *http.Request) (authn.Princi
 	return s.webHuman(w, r, func(ctx context.Context) { s.linkCounted(ctx, linkNotWeb) })
 }
 
+// webSessionRequired refuses a principal that is not the web UI's session.
+const webSessionRequired = "the rooms web UI's session is required"
+
 // webHuman is the signed-in human behind a request only a web UI session may make, or the refusal
 // written; notWeb counts a principal that is not one.
 func (s *Server) webHuman(w http.ResponseWriter, r *http.Request, notWeb func(context.Context)) (authn.Principal, bool) {
@@ -498,7 +539,7 @@ func (s *Server) webHuman(w http.ResponseWriter, r *http.Request, notWeb func(co
 	}
 	if p.Kind != envelope.ActorHuman || p.Sub == "" || s.WebClient == nil || p.ClientID == "" || p.ClientID != s.WebClient() {
 		notWeb(r.Context())
-		http.Error(w, "the rooms web UI's session is required", http.StatusForbidden)
+		http.Error(w, webSessionRequired, http.StatusForbidden)
 		return p, false
 	}
 	return p, true
@@ -545,6 +586,14 @@ func (s *Server) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Principal, provider, base string, page linkPage) {
 	page = newLinkPage(provider, base, page)
+	page.pageFrame = s.pageFrame(r)
+	switch page.Refusal {
+	case "":
+	case refusalNoGitHubLink:
+		page.Next = nextStep{GitHubLinkPath, "Link GitHub"}
+	default:
+		page.Next = nextStep{base, "See your " + page.Label + " links"}
+	}
 	links, err := s.SlackLink.Store.ChatLinksOf(r.Context(), p.Sub)
 	if err != nil {
 		s.log().Warn("slack links unreadable", "err", err)
@@ -556,6 +605,7 @@ func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Prin
 			page.Links = append(page.Links, l)
 		}
 	}
+	page.Notice = chatNotice(page.done, page.Label, page.Links)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store") // a code rides the URL and the form
 	if err := linkTemplate.Execute(w, page); err != nil {
@@ -618,7 +668,7 @@ func (s *Server) linkCode(w http.ResponseWriter, r *http.Request, p authn.Princi
 }
 
 // refusalNoGitHubLink sends a human with no GitHub account link to /link/github (v4 D8).
-const refusalNoGitHubLink = "Your account has no GitHub link: link your GitHub account on /link/github, then open this link again."
+const refusalNoGitHubLink = "Your account has no GitHub link: link your GitHub account, then open this link again."
 
 const refusalCodeInvalid = "This link expired or was already used: mention @factory link in chat for a new one."
 
@@ -632,7 +682,7 @@ func (s *Server) linkGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page := linkPage{}
+	page := linkPage{done: r.URL.Query().Get("done")}
 	if code := r.URL.Query().Get("code"); code != "" {
 		c, login, refusal, ok := s.linkCode(w, r, p, provider, code)
 		if !ok {
@@ -668,7 +718,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	code := r.PostForm.Get("code")
-	_, login, refusal, ok := s.linkCode(w, r, p, provider, code)
+	_, _, refusal, ok := s.linkCode(w, r, p, provider, code)
 	if !ok {
 		return
 	}
@@ -676,7 +726,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 		s.renderLink(w, r, p, provider, base, linkPage{Refusal: refusal})
 		return
 	}
-	c, err := s.SlackLink.Store.LinkChat(ctx, codeSHA256(code), provider, s.SlackLink.workspace(provider), p.Sub, s.now())
+	_, err := s.SlackLink.Store.LinkChat(ctx, codeSHA256(code), provider, s.SlackLink.workspace(provider), p.Sub, s.now())
 	switch {
 	case errors.Is(err, store.ErrCodeInvalid): // used by a racing confirm
 		s.linkCounted(ctx, linkCodeInvalid)
@@ -697,12 +747,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.linkCounted(ctx, linkLinked)
-	who := c.User
-	if c.Handle != "" {
-		who = "@" + c.Handle + " (" + c.User + ")"
-	}
-	s.renderLink(w, r, p, provider, base, linkPage{Notice: "Linked: " + providerLabel(provider) + " user " + who + " now files tasks sponsored by @" + login +
-		", on the repositories @" + login + " maintains."})
+	seeDone(w, r, base, doneLinked)
 }
 
 // linkUnlink is POST /link/slack/unlink: one of p's own links goes.
@@ -730,10 +775,10 @@ func (s *Server) linkUnlink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return
 	}
-	page := linkPage{Notice: "Nothing to unlink: that " + providerLabel(provider) + " user is not linked to your account."}
+	done := doneNothing
 	if gone {
 		s.linkCounted(r.Context(), linkUnlinked)
-		page.Notice = "Unlinked: " + providerLabel(provider) + " user " + user + " no longer files as you."
+		done = doneUnlinked
 	}
-	s.renderLink(w, r, p, provider, base, page)
+	seeDone(w, r, base, done)
 }

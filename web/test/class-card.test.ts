@@ -3,6 +3,7 @@
 import { blockerLine } from "../src/promote-blockers";
 import { describe, expect, it, vi } from "vitest";
 import { classCard, evidenceBar, READING, showProposal } from "../src/class-card";
+import { absoluteTime } from "../src/format";
 import { boundPage } from "./bound-fixture";
 import type { Evidence, RepositoryPage } from "../src/settings";
 
@@ -131,7 +132,7 @@ describe("a class card", () => {
     p.report.evidenceAt = "2026-11-10T00:00:00Z";
     delete p.report.classes[0].evidence;
     const c = classCard(p.report.classes[0], ctx(p));
-    expect(c.querySelector(".evidence-reading")?.textContent).toBe("Evidence for this class is still being read.");
+    expect(c.querySelector(".evidence-reading")?.textContent).toBe("Evidence for this policy is still being read.");
     expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Promote to live")).toBe(false);
   });
   it("says nothing of promotions or exceptions the class does not have", () => {
@@ -149,15 +150,15 @@ describe("a class card", () => {
     p.exceptions[0].expiresAt = "2026-12-08T09:00:00Z";
     const now = () => Date.parse("2026-11-10T00:00:00Z");
     const c = classCard(p.report.classes[0], { ...ctx(p), now });
-    expect(c.textContent).toContain("Promotion requested by me 1 d ago: pull request opened #7 (threshold 20)");
+    expect(c.textContent).toContain("Promotion requested by @me 1 d ago: pull request opened #7 ↗ (threshold 20)");
     expect(c.querySelector(".class-promotions time")?.getAttribute("datetime")).toBe("2026-11-09");
     const until = c.querySelector(".class-exceptions time")!;
     expect(c.querySelector(".class-exceptions")?.textContent).toContain(` until ${until.textContent}.`);
-    expect(until.textContent).toBe(new Date("2026-12-08T09:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }));
+    expect(until.textContent).toBe(absoluteTime("2026-12-08T09:00:00Z"));
     expect(classCard(p.report.classes[0], { ...ctx(p), now: () => Date.parse("2027-01-01T00:00:00Z") }).querySelector(".class-exceptions")?.textContent)
       .toContain(", expired 23 d ago.");
     p.promotions[0] = { ...p.promotions[0], threshold: 12, exceptionId: "e1" };
-    expect(classCard(p.report.classes[0], ctx(p)).textContent).toContain("pull request opened #7 (under exception e1, threshold 12)");
+    expect(classCard(p.report.classes[0], ctx(p)).textContent).toContain("pull request opened #7 ↗ (under exception e1, threshold 12)");
     expect(c.querySelector('a[href="https://github.com/o/r/pull/7"]')).not.toBeNull();
     expect(c.textContent).toContain("Exception: 12 agreed decisions instead of 20, approved");
   });
@@ -221,7 +222,7 @@ describe("a class card", () => {
     const p = page();
     p.report.classes[0] = { class: "docs", source: "central", mode: "shadow", unproposed: "not_in_repository_policy", evidence: ev() };
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".class-actions")?.textContent)
-      .toBe("Not promotable here: the class is not declared in the repository's policy file.");
+      .toBe("Not promotable here: the policy is not declared in the repository's policy file.");
   });
   it("says a demoted class runs in shadow because an edit relaxed it, and offers its promotion when eligible", () => {
     const p = page();
@@ -285,7 +286,7 @@ describe("a class card", () => {
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".class-demoted")?.textContent).toBe(
       "Demoted: no promotion covers this live policy as written (maxModifiedLines raised or removed). It runs in shadow until maku's promotion pull request is merged unchanged.");
-    expect(c.querySelector(".promotion-intent")?.textContent).toBe("Pull request #94 open: merge it unchanged.");
+    expect(c.querySelector(".promotion-intent")?.textContent).toBe("Pull request #94 open: merge it unchanged. ↗");
     expect(c.querySelector("button.primary")).toBeNull();
   });
   it("says a repository-held promotion opens a pull request, never to set mode: live by hand", () => {
@@ -327,7 +328,7 @@ describe("a class card", () => {
       { class: "docs", kind: "raise", pullRequest: 93, branch: "factory/promote-docs-ba5e000", head: "c".repeat(40), want: "d".repeat(64),
         openedBy: "merger[bot]", openedAt: "2026-12-19T12:00:00Z", state, ...(reason ? { reason } : {}) }] } };
     const line = classCard(p.report.classes[0], ctx(p)).querySelector(".promotion-intent");
-    expect(line?.textContent).toBe(words);
+    expect(line?.textContent).toBe(`${words} ↗`);
     expect(line?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/o/r/pull/93");
   });
   it("shows no intent line before the pull request exists, nor for an unknown state, and never the branch", () => {
@@ -352,7 +353,7 @@ describe("a class card", () => {
       { class: "docs", kind: "raise", pullRequest: 93, branch: "b", head: "c".repeat(40), want: "d".repeat(64), openedBy: "m[bot]",
         openedAt: "2026-12-19T12:00:00Z", state: "vetoed", reason: "below_minimum" }] } };
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".promotion-intent")?.textContent)
-      .toBe("#93 merged but did not promote. Needs more decisions you agree with.");
+      .toBe("#93 merged but did not promote. Needs more decisions you agree with. ↗");
   });
   it.each<[string, string | undefined, string | undefined]>([
     ["a repository-held class", "repository", undefined],
@@ -404,9 +405,9 @@ describe("a class card", () => {
     p.report.repositoryStatus = { namespace: "agent-system", generation: 3, status: { classes: [{ name: "docs", mode: "shadow", accepted: true, lastDecision: "would_merge:clean", lastDecisionAt: "2026-11-10T00:00:00Z" }] } };
     const now = () => Date.parse("2026-11-10T03:00:00Z");
     const last = classCard(p.report.classes[0], { ...ctx(p), now }).querySelector(".class-last")!;
-    expect(last.textContent).toBe("Last decision: would merge (clean), 3 h ago");
+    expect(last.textContent).toBe("Last decision: would merge (nothing held it), 3 h ago");
     expect(last.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-10T00:00:00Z");
-    expect(last.querySelector("time")?.title).toBe(new Date("2026-11-10T00:00:00Z").toLocaleString());
+    expect(last.querySelector("time")?.title).toBe(absoluteTime("2026-11-10T00:00:00Z"));
     for (const [at, words] of [["2026-11-10T02:59:30Z", "just now"], ["2026-11-10T02:15:00Z", "45 min ago"], ["2026-11-09T03:00:00Z", "1 d ago"], ["2026-11-01T00:00:00Z", "9 d ago"], ["not a time", "not a time"]]) {
       p.report.repositoryStatus.status.classes![0].lastDecisionAt = at;
       expect(classCard(p.report.classes[0], { ...ctx(p), now }).querySelector(".class-last time")?.textContent).toBe(words);
@@ -457,7 +458,7 @@ describe("a class card", () => {
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".evidence-progress")?.textContent)
       .toBe("2 of 5 agreed since the wrong call on #412: in all, you merged or approved 14 unchanged, changed 1, closed 2. 1 wrong call. Rollback drill: done.");
-    expect(c.querySelector(".evidence-wrong")?.textContent).toBe("Last wrong call: #412, a maintainer requested changes on the commit it would have merged.");
+    expect(c.querySelector(".evidence-wrong")?.textContent).toBe("Last wrong call: #412 ↗, a maintainer requested changes on the commit it would have merged.");
     expect(c.querySelector(".evidence-wrong a")?.getAttribute("href")).toBe("https://github.com/o/r/pull/412");
     expect(c.querySelector(".promote-blockers li")?.textContent)
       .toBe("Needs 3 more decisions you agree with: 2 of 5 agreed since the wrong call on #412. Merge unchanged the pull requests it would have merged.");
@@ -470,7 +471,7 @@ describe("a class card", () => {
       shadow: { ...ev().shadow, mergedUnchanged: 13, reported: 1 } });
     const c = classCard(p.report.classes[0], ctx(p));
     expect(c.querySelector(".evidence-progress")?.textContent).toContain("you merged or approved 14 unchanged");
-    expect(c.querySelector(".evidence-wrong")?.textContent).toBe("Last wrong call: #7, a maintainer reported it as wrong.");
+    expect(c.querySelector(".evidence-wrong")?.textContent).toBe("Last wrong call: #7 ↗, a maintainer reported it as wrong.");
   });
 
   // CS2: a held policy's file already says live, so the card says what to add instead.
@@ -504,7 +505,7 @@ describe("a class card", () => {
     expect(asks(classCard(p.report.classes[0], ctx(p)))).toBe(true);
   });
 
-  it("gives Copy visible feedback with live status, names exception inputs, and shows Requesting… in flight", async () => {
+  it("copies the proposed file, names exception inputs, and shows Requesting… in flight", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -513,12 +514,9 @@ describe("a class card", () => {
       showProposal(main, { path: ".github/maku.yaml", line: 6, file: "mode: live\n", editURL: "" });
       const copy = [...main.querySelectorAll("button")].find((b) => b.textContent === "Copy the file")!;
       copy.click();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
       expect(writeText).toHaveBeenCalledWith("mode: live\n");
       expect(copy.textContent).toBe("Copied");
-      expect(main.querySelector('.copy-status[role="status"]')?.textContent).toBe("Copied to clipboard.");
-      vi.advanceTimersByTime(2000);
-      expect(copy.textContent).toBe("Copy the file");
     } finally {
       vi.useRealTimers();
     }

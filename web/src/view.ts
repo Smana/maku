@@ -2,6 +2,10 @@
 
 import { busy } from "./busy";
 import { renderFetchError } from "./controls";
+import { syncQuery } from "./query";
+import { INTROS } from "./intros";
+import { copyButton } from "./copy";
+import { plural } from "./format";
 import { api, nav, SignInRequired } from "./api";
 import { type AutoRefreshOptions, mountAutoRefresh } from "./autorefresh";
 import { icon } from "./icons";
@@ -11,7 +15,7 @@ import {
   cell, matchesQuery, readSort, renderRoomsTable, rowCells, rowNeedType, sortRooms, storeSort,
   type RoomRow, type RoomSort,
 } from "./rooms-table";
-import { mountShell } from "./shell";
+import { mountShell, tabTitle } from "./shell";
 import type { ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
 import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject, restoreTaskPlan } from "./newtask";
@@ -120,7 +124,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
   let closedN = 0;
 
-  const { main } = mountShell(app, { section: "rooms", title: "Rooms", get, theme });
+  const { main } = mountShell(app, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get, theme });
   main.className = "rooms-main";
 
   const check = (name: string, label: string, on?: boolean) => {
@@ -256,10 +260,10 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const showClosed = document.createElement("button");
   showClosed.type = "button";
   showClosed.dataset.act = "show-closed";
-  showClosed.textContent = "show closed";
+  showClosed.textContent = "Show closed";
   showClosed.onclick = () => closed.input.click();
   hint.append(hintText, " — ", showClosed);
-  const ended = (n: number) => `${n} ${n === 1 ? "room" : "rooms"} ended in the last ${closedDays} days`;
+  const ended = (n: number) => `${plural(n, "room")} ended in the last ${closedDays} days`;
   const showHint = () => {
     hint.hidden = closed.input.checked || closedN <= 0;
     hintText.textContent = ended(closedN);
@@ -307,7 +311,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     showProject(rows);
     showHint();
     const needing = rows.filter((r) => (r.needsYou ?? 0) > 0).length;
-    document.title = needing > 0 ? `(${needing}) Maku rooms` : "Maku rooms";
+    document.title = tabTitle("Rooms", needing);
     const now = new Date();
     const chosenType = !needTypeFilter.hidden ? needTypeFilter.value : "";
     const visible = chosenType ? rows.filter((r) => rowNeedType(r) === chosenType) : rows;
@@ -335,24 +339,11 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   let countFor = resolved.repo ?? ""; // the repository filter closedN counts for
   let into = ""; // the project ?into= names, until the form has read it
   const syncURL = () => {
-    if (typeof history === "undefined" || typeof location === "undefined") return;
-    const p = new URLSearchParams();
-    if (closed.input.checked) p.set("closed", "1");
-    else {
-      if (mine.input.checked) p.set("mine", "1");
-      if (needsMe.input.checked) p.set("needs_me", "1");
-    }
-    if (following.input.checked) p.set("following", "1");
-    if (repo.value) p.set("repo", repo.value);
-    if (project) p.set("project", project);
-    const qv = search.value.trim();
-    if (qv) p.set("q", qv);
+    const on = (yes: boolean) => (yes ? "1" : "");
     // The open form is part of the address: a reload, Back or a sign-in comes back to it.
-    if (!taskForm.hidden) p.set("new", "1");
-    if (into) p.set("into", into);
-    const qs = p.toString();
-    const next = qs ? `${location.pathname}?${qs}${location.hash}` : `${location.pathname}${location.hash}`;
-    try { history.replaceState(null, "", next); } catch { /* non-browser or restricted origin */ }
+    syncQuery({ closed: on(closed.input.checked), mine: on(!closed.input.checked && mine.input.checked),
+      needs_me: on(!closed.input.checked && needsMe.input.checked), following: on(following.input.checked),
+      repo: repo.value, project, q: search.value.trim(), new: on(!taskForm.hidden), into });
   };
   // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
   // project its issues are filed under, which the form's draft then keeps. into is not project,
@@ -579,9 +570,6 @@ function setupSteps(c: { url?: string; issuer?: string; clientID?: string; proje
       after: ["Then: ", { code: "maku status" }, " · ", { code: "maku mcp" }, " for your agent's tools"] }];
 }
 
-// copiedFor is how long a Copy button says Copied before it reverts.
-const copiedFor = 1500;
-
 function note(parts: (string | { code: string })[]): HTMLElement {
   const p = document.createElement("p");
   p.className = "cli-note";
@@ -595,9 +583,8 @@ function note(parts: (string | { code: string })[]): HTMLElement {
 }
 
 // stepItem renders one step: the command in its block, with a Copy button that writes the
-// block's exact text. The label says Copied only once the clipboard took it; with no
-// clipboard (an insecure origin) or a refused write it stays Copy, and the reader selects.
-function stepItem(step: SetupStep, n: number, live: HTMLElement): HTMLLIElement {
+// block's exact text.
+function stepItem(step: SetupStep, n: number): HTMLLIElement {
   const li = document.createElement("li");
   li.className = "cli-step";
   const title = document.createElement("h3");
@@ -606,24 +593,9 @@ function stepItem(step: SetupStep, n: number, live: HTMLElement): HTMLLIElement 
   title.textContent = step.title;
   const pre = document.createElement("pre");
   pre.textContent = step.code;
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "cli-copy";
-  copy.textContent = "Copy";
+  const copy = copyButton("Copy", step.code);
+  copy.classList.add("cli-copy");
   copy.setAttribute("aria-describedby", title.id);
-  let revert: ReturnType<typeof setTimeout> | undefined;
-  copy.onclick = () => {
-    const write = navigator.clipboard?.writeText(step.code);
-    write?.then(() => {
-      clearTimeout(revert);
-      copy.textContent = "Copied ✓";
-      live.textContent = `Copied: ${step.title}`;
-      revert = setTimeout(() => {
-        copy.textContent = "Copy";
-        if (live.textContent === `Copied: ${step.title}`) live.textContent = "";
-      }, copiedFor);
-    }, () => {});
-  };
   const block = document.createElement("div");
   block.className = "cli-code";
   block.append(copy, pre); // the button floats top-right: the command's lines flow past it
@@ -644,11 +616,7 @@ export function cliSetup(get: typeof fetch = fetch): HTMLDetailsElement {
   summary.textContent = "Use maku from your terminal";
   const card = document.createElement("div");
   card.className = "cli-card";
-  const live = document.createElement("span");
-  live.className = "cli-live";
-  live.setAttribute("role", "status");
-  live.setAttribute("aria-live", "polite");
-  d.append(summary, card, live);
+  d.append(summary, card);
   const say = (msg: string) => {
     const p = document.createElement("p");
     p.className = "cli-message";
@@ -666,7 +634,7 @@ export function cliSetup(get: typeof fetch = fetch): HTMLDetailsElement {
       if (!steps) return say("maku is not set up on this broker: it has no maku client.");
       const ol = document.createElement("ol");
       ol.className = "cli-steps";
-      ol.append(...steps.map((s, i) => stepItem(s, i + 1, live)));
+      ol.append(...steps.map((s, i) => stepItem(s, i + 1)));
       card.replaceChildren(ol);
     } catch (err) {
       asked = false;

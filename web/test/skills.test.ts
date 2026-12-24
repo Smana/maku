@@ -87,7 +87,7 @@ describe("Skills tab", () => {
 
     expect(app.textContent).toContain("Not offered: SKILL.md is over 32 KiB");
     expect(app.textContent).toContain("Not offered: its SKILL.md or description looks like it holds a secret");
-    expect(app.textContent).toContain("Stopped by bob");
+    expect(app.textContent).toContain("Stopped by @bob");
     expect(app.querySelector("b")).toBeNull(); // the reason is text, not HTML
     expect(app.textContent).toContain("<b>wrong</b> target");
     expect(app.textContent).toContain("No longer on the default branch");
@@ -101,7 +101,7 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
     const line = app.querySelector(".skill-state")?.textContent ?? "";
-    expect(line).toMatch(/^Stopped by bob\.$/);
+    expect(line).toMatch(/^Stopped by @bob\.$/);
   });
 
   it("asks for a reason, posts the stop and reloads", async () => {
@@ -310,7 +310,7 @@ describe("Skills tab", () => {
     expect(app.querySelector(".skill-run-meta")?.textContent).toContain("implementer");
     expect(app.querySelector('.skill-summary button[data-act="stop-skill"]')).not.toBeNull();
     expect(app.querySelector('nav.breadcrumb a')?.textContent).toBe("All skills");
-    expect(app.querySelector('a[data-act="edit-on-github"]')?.getAttribute("href")).toContain("/blob/0123456/");
+    expect(app.querySelector('a.skill-edit')?.getAttribute("href")).toContain("/blob/0123456/");
     expect(app.querySelector("textarea.skill-editor")).toBeNull(); // no in-browser editing (D17)
     expect(app.querySelector(".skill-stats")?.textContent).toContain("Offered12");
   });
@@ -345,8 +345,8 @@ describe("Skills tab", () => {
       { action: "resume", actor: "alice", reason: "", at: "2026-12-22T09:00:00Z" },
     ]));
     const items = [...app.querySelectorAll(".skill-history li")].map((li) => li.textContent);
-    expect(items[0]).toMatch(/^Stopped by bob on .*: wrong target$/);
-    expect(items[1]).toMatch(/^Resumed by alice on /);
+    expect(items[0]).toMatch(/^Stopped by @bob on .*: wrong target$/);
+    expect(items[1]).toMatch(/^Resumed by @alice on /);
   });
 });
 

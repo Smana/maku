@@ -37,6 +37,21 @@ function view(events: RoomEvent[], cap = 5000, you?: string): { el: HTMLElement;
   return { el, v };
 }
 
+describe("ChatView refresh", () => {
+  it("keeps a command the reader opened open, and focused, when its result lands", () => {
+    const { el, v } = view([ev(1, "tool_call", { callId: "c", tool: "terminal", args: { command: "make" } })]);
+    document.body.replaceChildren(el);
+    const row = () => el.querySelector<HTMLDetailsElement>("details.tool")!;
+    const before = row();
+    before.open = true;
+    before.querySelector<HTMLElement>(":scope > summary")!.focus();
+    v.apply(ev(2, "tool_result", { callId: "c", status: "ok", output: "done", truncated: false, bytes: 4 }));
+    expect(row()).not.toBe(before);
+    expect(row().open).toBe(true);
+    expect(document.activeElement).toBe(row().querySelector(":scope > summary"));
+  });
+});
+
 describe("ChatView messages", () => {
   it("renders a chat message as a bubble with the actor and its markdown", () => {
     const { el } = view([ev(1, "message", { kind: "chat", text: "two **words**", delivery: "none" })]);
@@ -180,7 +195,7 @@ describe("ChatView markers and system lines", () => {
   it("renders a participant change as a subtle system line", () => {
     const { el } = view([ev(1, "participant", { principal: "agent:ikely2yk", change: "left", role: "implementer" }, { kind: "system", id: "system:room-broker" })]);
     const s = el.querySelector(".sys")!;
-    expect(s.textContent).toContain("agent:ikely2yk");
+    expect(s.textContent).toContain("ikely2yk");
     expect(s.textContent).toContain("left");
   });
   it("keeps an unknown type visible behind a toggle", () => {
@@ -249,7 +264,8 @@ describe("ChatView noise rules (U7)", () => {
     view.apply(ev(1, "turn", { turnId: "t1", phase: "started" })); // a clamped resume resends seq 1
     expect([...el.children].map((r) => r.className.split(" ")[0])).toEqual(["mark", "mark"]);
     expect(el.querySelectorAll('[data-seq="1"]').length).toBe(1);
-    expect(el.querySelector(".mk-harness_error")?.textContent).toContain("harness error E1: boom");
+    expect(el.querySelector(".mk-harness_error")?.textContent).toContain("The agent's harness reported an error");
+    expect(el.querySelector(".mk-harness_error .mark-raw code")?.textContent).toBe("E1: boom");
   });
   it("hides the policy chip on an allowed call and the chat chip on a room message", () => {
     const { el, view } = mount();
@@ -270,7 +286,7 @@ describe("ChatView noise rules (U7)", () => {
     const buttons = [...el.querySelectorAll("button.fork-here")];
     expect(buttons.length).toBe(1);
     expect(buttons[0].closest("summary")).toBeNull();
-    expect(buttons[0].getAttribute("aria-label")).toBe("fork here, at #1");
+    expect(buttons[0].getAttribute("aria-label")).toBe("Fork here, at #1");
     (buttons[0] as HTMLButtonElement).click();
     expect(forks).toEqual([1]);
   });
@@ -591,12 +607,12 @@ describe("ChatView call lines (P3)", () => {
     expect(out.classList.contains("capped")).toBe(true);
     more.click();
     expect(out.classList.contains("capped")).toBe(false);
-    expect(more.textContent).toBe("show less");
+    expect(more.textContent).toBe("Show less");
   });
   it("caps a long output with few newlines", () => {
     const { el } = view([call({ command: "x" }), done("ok", "x".repeat(3000))]);
     expect(el.querySelector(".t-out")!.classList.contains("capped")).toBe(true);
-    expect(el.querySelector(".t-more")?.textContent).toBe("show all");
+    expect(el.querySelector(".t-more")?.textContent).toBe("Show all");
   });
   it("ignores a single trailing newline when counting lines", () => {
     const { el } = view([call({ command: "x" }), done("ok", Array.from({ length: 20 }, (_, i) => i).join("\n") + "\n")]);
@@ -900,7 +916,7 @@ describe("a message with no text", () => {
     expect(line(row)).toBe("The run wrote this comment itself. The factory's check, on trial, would have let it through");
     expect(row.querySelector("a")!.getAttribute("href")).toBe(output.object);
     expect(line(message({ kind: "output_shadowed", output: { ...output, reason: "some_new_reason" } })))
-      .toBe("The run wrote this comment itself. The factory's check, on trial, would have stopped it: some new reason");
+      .toBe("The run wrote this comment itself. The factory's check, on trial, would have stopped it: Something this page does not know (some_new_reason)");
   });
   it.each([
     [{ kind: "chat" }, "message from implementer · ikely2yk, with no text"],
@@ -949,5 +965,31 @@ describe("a call with no result", () => {
     const who = (seq: number, change: string) => ev(seq, "participant", { principal: "agent:ikely2yk", change }, system);
     for (const e of [say(1), who(2, "left"), who(3, "joined"), call(4, "a")]) view.apply(e);
     expect(el.querySelector<HTMLElement>('[data-call-id="a"]')!.dataset.status).toBe("running");
+  });
+});
+
+it("names a person by the login the room knows", () => {
+  const el = document.createElement("div");
+  const v = new ChatView(el, undefined, undefined, undefined, undefined, (p) => (p === "human:291847362183" ? "lea" : undefined));
+  v.apply(ev(1, "message", { kind: "chat", text: "hi", delivery: "none" }, { kind: "human", id: "human:291847362183" }));
+  v.apply(ev(2, "driver", { from: "system:factory", to: "human:291847362183" }, { kind: "system", id: "system:room-broker" }));
+  expect(el.querySelector(".who")?.textContent).toBe("@lea");
+  expect(el.querySelector(".sys")?.textContent).toContain("driver: the factory → @lea");
+});
+
+describe("day separators", () => {
+  const on = (seq: number, day: number, type = "message"): RoomEvent =>
+    ({ ...ev(seq, type, type === "message" ? { kind: "chat", text: `m${seq}`, delivery: "none" } : { callId: `c${seq}`, tool: "terminal", args: {} }), ts: `2024-10-0${day}T12:00:00Z` });
+  const days = (el: HTMLElement) => [...el.querySelectorAll(".day-sep")].map((d) => [d.textContent, d.closest<HTMLElement>("[data-seq]")!.dataset.seq]);
+  it("opens each day once, over the tool rows between two messages", () => {
+    const { el } = view([on(1, 4), on(2, 4), on(3, 4, "tool_call"), on(4, 5), on(5, 5)]);
+    expect(days(el)).toEqual([["4 Oct 2024", "1"], ["5 Oct 2024", "4"]]);
+  });
+  it("moves when an earlier message arrives late, or the log's head is dropped", () => {
+    const { el, v } = view([on(3, 5), on(4, 5)]);
+    v.apply(on(2, 5));
+    expect(days(el)).toEqual([["5 Oct 2024", "2"]]);
+    const capped = view([on(1, 4), on(2, 4), on(3, 5)], 2);
+    expect(days(capped.el)).toEqual([["4 Oct 2024", "2"], ["5 Oct 2024", "3"]]);
   });
 });

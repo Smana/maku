@@ -5,9 +5,11 @@
 // nothing is available for this viewer, and aborts/drops stale previews on handoff or identity
 // change so no prior viewer's signed preview can linger.
 
+import { keepPlace } from "./keep";
+import { statePill, toneOf } from "./badges";
 import { capability, type CapabilityAction, type CapabilityActionItem, type CapabilityGrantView, type CapabilityView } from "./api";
 import { button, el } from "./controls";
-import { timeEl } from "./duration";
+import { timeEl, timeText } from "./format";
 import type { CapabilityFinding } from "./summary";
 
 export interface CapabilitiesController {
@@ -76,7 +78,7 @@ export function mountCapabilities(
 
   const renderActionItem = (item: CapabilityActionItem): HTMLLIElement => {
     const li = el("li", { className: "cap-card cap-action-card" });
-    li.dataset.binding = item.bindingID;
+    li.dataset.binding = li.dataset.keep = item.bindingID;
     const head = el("div", { className: "cap-card-head" });
     head.append(
       el("strong", { className: "cap-target", textContent: item.target }),
@@ -117,14 +119,14 @@ export function mountCapabilities(
   const renderGrant = (g: CapabilityGrantView): HTMLLIElement => {
     const li = el("li", { className: "cap-card cap-grant-card" });
     li.id = `capability-${g.grantID}`;
-    li.dataset.grant = g.grantID;
+    li.dataset.grant = li.dataset.keep = g.grantID;
     li.dataset.state = g.state;
 
     const head = el("div", { className: "cap-card-head" });
     head.append(
       el("strong", { className: "cap-target", textContent: g.target }),
       el("span", { className: "chip cap-env", textContent: g.environment }),
-      el("span", { className: "chip cap-state", textContent: g.state }),
+      statePill(g.state, toneOf(g.state)),
     );
 
     const desc = el("p", {
@@ -164,13 +166,15 @@ export function mountCapabilities(
     const details = el("details", { className: "cap-details" });
     details.append(el("summary", { textContent: "Details" }));
     const meta = el("dl", { className: "cap-meta" });
-    const addMeta = (k: string, v: string) => {
-      meta.append(el("dt", { textContent: k }), el("dd", { textContent: v }));
+    const addMeta = (k: string, v: string | Node) => {
+      const dd = el("dd");
+      dd.append(v);
+      meta.append(el("dt", { textContent: k }), dd);
     };
     addMeta("Binding", g.bindingID);
     addMeta("Audience", g.audience);
     addMeta("Scope digest", g.scopeDigest.slice(0, 16));
-    addMeta("Expires", g.expiresAt);
+    addMeta("Expires", timeText(g.expiresAt));
     details.append(meta);
 
     li.append(head, desc);
@@ -209,9 +213,11 @@ export function mountCapabilities(
       host.replaceChildren();
       return;
     }
-    actionList.replaceChildren(...view.actions.map(renderActionItem));
-    grantList.replaceChildren(...visibleGrants.map(renderGrant));
-    findingList.replaceChildren(...[...findings].reverse().map(renderFinding));
+    keepPlace(host, () => {
+      actionList.replaceChildren(...view.actions.map(renderActionItem));
+      grantList.replaceChildren(...visibleGrants.map(renderGrant));
+      findingList.replaceChildren(...[...findings].reverse().map(renderFinding));
+    });
     actionList.hidden = view.actions.length === 0;
     grantList.hidden = visibleGrants.length === 0;
     findingList.hidden = findings.length === 0;

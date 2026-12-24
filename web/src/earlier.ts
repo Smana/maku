@@ -6,11 +6,11 @@
 import { busy } from "./busy";
 import type { RoomEvent } from "./conn";
 import { button, el } from "./controls";
+import { grouped, plural } from "./format";
 import { maxRows } from "./limits";
 import type { Views } from "./roomview";
 
 const pageSize = 500; // the route's own limit
-const count = new Intl.NumberFormat("en-US");
 
 export interface Earlier {
   el: HTMLElement;
@@ -34,7 +34,7 @@ export function mountEarlier(o: { load: (after: number, limit: number) => Promis
   const show = () => {
     const n = first - 1;
     line.hidden = n < 1;
-    text.textContent = `${count.format(n)} earlier ${n === 1 ? "event" : "events"} not shown`;
+    text.textContent = `${plural(n, "earlier event")} not shown`;
   };
   const read = async (from: number, to: number) => {
     const out: RoomEvent[] = [];
@@ -53,7 +53,7 @@ export function mountEarlier(o: { load: (after: number, limit: number) => Promis
       const [from, to] = [Math.max(1, first - max), first - 1];
       const events = await read(from, to); // all of them before any is drawn: a failure leaves no half block
       const block = el("section", { className: "earlier-events", tabIndex: -1 });
-      block.setAttribute("aria-label", `Events ${count.format(from)} to ${count.format(to)}`);
+      block.setAttribute("aria-label", `Events ${grouped(from)} to ${grouped(to)}`);
       const v = o.views(block);
       for (const e of events) v.apply(e);
       v.counters(`events ${from} to ${to}`);

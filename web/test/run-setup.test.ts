@@ -71,14 +71,14 @@ describe("run setup", () => {
     expect(rowText(mount(), "setup-data")).toBe("internal — the runs use self-hosted models only, with no egress");
     expect(rowText(mount(input({ snap: { ...snap, dataClass: "public" } })), "setup-data")).toBe("public — the runs may use external model providers");
   });
-  // Run setup is the fact's one home: the whole id, in mono, never only in a tooltip.
-  it("names the driver: you, the factory, or the whole id", () => {
+  // A cut id has the whole one beside it for assistive technology, never only in a tooltip.
+  it("names the driver: you, the factory, a login, or a short id", () => {
     expect(rowText(mount(), "setup-driver")).toBe("you");
     expect(rowText(mount(input({ driver: "system:factory" })), "setup-driver")).toBe("the factory");
     const other = mount(input({ driver: "human:999999999999" }));
-    expect(rowText(other, "setup-driver")).toBe("human:999999999999");
-    expect(other.el.querySelector(".setup-driver .workflow-value code")?.textContent).toBe("human:999999999999");
-    expect(other.el.querySelector(".setup-driver [title]")).toBeNull();
+    expect(other.el.querySelector(".setup-driver .principal")?.textContent).toBe("9999…");
+    expect(other.el.querySelector(".setup-driver .sr-only")?.textContent).toBe("human:999999999999");
+    expect(rowText(mount(input({ driver: "human:999999999999", driverLogin: "lea" })), "setup-driver")).toBe("@lea");
   });
   it("puts agent-written facts in as text", () => {
     const evil = "<img src=x onerror=alert(1)>";
@@ -98,7 +98,7 @@ describe("rail links", () => {
     expect(box.hidden).toBe(false);
     expect(box.querySelector("h2")?.textContent).toBe("Links");
     expect(box.getAttribute("aria-labelledby")).toBe(box.querySelector("h2")!.id);
-    expect(linkTexts(s)).toEqual(["Issue #74", "PR #77", "Dashboards: Room · Run · Task · Life"]);
+    expect(linkTexts(s)).toEqual(["Issue #74 ↗", "PR #77 ↗", "Dashboards: Room ↗ · Run ↗ · Task ↗ · Life ↗"]);
     const hrefs = [...box.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.target, a.rel]);
     expect(hrefs).toEqual([
       ["https://github.com/o/r/issues/74", "_blank", "noopener noreferrer"], ["https://github.com/o/r/pull/77", "_blank", "noopener noreferrer"],

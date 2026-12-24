@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { INTROS } from "./intros";
+import { loadingSkeleton, renderFetchError } from "./states";
+import { reasonText } from "./reasons";
+import { statePill, toneOf } from "./badges";
 import { SignInRequired } from "./api";
-import { CRON_PRESETS, presetForCron } from "./cron-preview";
+import { CRON_PRESETS, nextRuns, presetForCron } from "./cron-preview";
+import { clockTime } from "./format";
+import { personOf } from "./person";
 import {
   el,
   explainRoutineError,
@@ -10,12 +16,9 @@ import {
   formatCooldown,
   formatUSD,
   link,
-  renderBreadcrumb,
-  renderFetchError,
   renderRoutineActions,
   renderRoutineBadges,
   renderRoutineMetrics,
-  renderSkeleton,
   renderSparkline,
   renderSparklineLegend,
   sparklineSummaryText,
@@ -154,40 +157,43 @@ function describeCron(norm: string): string | null {
   return null;
 }
 
+// localClock is a schedule's time of day on the reader's clock, at its next run: " · 08:15 your time",
+// with "the day before" or "the next day" when the zone moves it. Empty for a schedule with no time
+// of day, and for a reader in UTC.
+function localClock(words: string, norm: string): string {
+  if (!/\d\d:\d\d UTC$/.test(words)) return "";
+  try {
+    const [d] = nextRuns(norm, new Date(), 1);
+    if (d.getTimezoneOffset() === 0) return "";
+    const shift = Math.sign(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    return ` · ${clockTime(d)} your time${shift < 0 ? ", the day before" : shift > 0 ? ", the next day" : ""}`;
+  } catch { return ""; }
+}
+
 export function formatCronFact(expr: string): string {
   const norm = expr.trim().replace(/\s+/g, " ");
   const desc = describeCron(norm);
-  if (desc) return `${desc} (${norm})`;
+  if (desc) return `${desc}${localClock(desc, norm)} (${norm})`;
   const id = presetForCron(norm);
   const preset = CRON_PRESETS.find((p) => p.id === id && p.cron !== "");
-  return preset ? `${preset.label} (${norm})` : expr;
+  return preset ? `${preset.label}${localClock(preset.label, norm)} (${norm})` : expr;
 }
 
-function formatPrincipal(raw?: string): HTMLElement | string {
+function person(raw?: string): HTMLElement | string {
   if (!raw) return "—";
-  let display = raw;
-  if (raw === "system:scheduler") {
-    display = "Scheduler";
-  } else if (raw.startsWith("github:") && raw.length > "github:".length) {
-    display = raw.slice("github:".length);
-  }
-  if (display !== raw) {
-    const span = el("span", display);
-    span.title = raw;
-    return span;
-  }
-  return raw;
+  const span = el("span", personOf(raw));
+  span.title = raw;
+  return span;
 }
 
 function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined): HTMLElement {
   const row = el("article", undefined, "routine-run-row");
   const head = el("div", undefined, "routine-run-head");
   const outcomeCode = run.outcome || run.phase;
-  const badge = el("span", outcomeLabels[outcomeCode] ?? outcomeCode, "routine-outcome");
-  badge.dataset.outcome = outcomeCode;
+  const badge = statePill(outcomeLabels[outcomeCode] ?? outcomeCode, toneOf(outcomeCode));
   head.append(el("span", run.name, "routine-run-name"), badge);
   if (run.reason) {
-    head.append(el("span", run.reason, "routine-run-reason"));
+    head.append(el("span", reasonText(run.reason), "routine-run-reason"));
   }
   row.append(head);
 
@@ -222,7 +228,7 @@ function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined):
   }
   addMeta("Prompt SHA", promptCell);
 
-  addMeta("Requested by", formatPrincipal(run.requestedBy));
+  addMeta("Requested by", person(run.requestedBy));
   addMeta("Cost", formatUSD(run.costUSD));
 
   row.append(meta);
@@ -253,22 +259,17 @@ export async function mountRoutineDetail(
   theme?: ThemeController,
 ): Promise<void> {
   const repo = `${owner}/${name}`;
-  const main = settingsFrame(app, `${repo} · ${routine}`, "/routines", theme, get);
-  document.title = `Maku · ${repo} · ${routine}`;
-
-  const crumbs = renderBreadcrumb([
-    { label: "Routines", href: "/routines" },
-    { label: `${repo} · ${routine}` },
-  ]);
+  const main = settingsFrame(app, `${repo} · ${routine}`, "/routines", theme, get,
+    { crumbs: [{ label: "Routines", href: "/routines" }, { label: `${repo} · ${routine}` }], intro: INTROS.routine });
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   notice.tabIndex = -1;
   const body = el("div", undefined, "routine-detail-body");
-  main.append(crumbs, notice, body);
+  main.append(notice, body);
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(3));
+    body.replaceChildren(loadingSkeleton("Loading the routine"));
     let d: RoutineDetail;
     try {
       d = await fetchRoutineDetail(owner, name, routine, get);
@@ -307,7 +308,7 @@ export async function mountRoutineDetail(
     if (d.skill) facts.append(el("span", `skill: ${d.skill}`, "routine-fact"));
     if (d.paused && d.pausedBy) {
       const pauseSpan = el("span", undefined, "routine-fact");
-      pauseSpan.append("paused by ", formatPrincipal(d.pausedBy));
+      pauseSpan.append("paused by ", person(d.pausedBy));
       if (d.pausedAt) pauseSpan.append(" · ", timeElement(d.pausedAt));
       facts.append(pauseSpan);
     }
@@ -336,7 +337,7 @@ export async function mountRoutineDetail(
 
     const editPromptLink = externalLink(
       d.promptEditURL,
-      "Edit prompt on GitHub ↗",
+      "Edit prompt on GitHub",
       "routine-github-prompt-link",
       `Edit prompt for ${d.repository} ${d.routine} on GitHub`,
     );

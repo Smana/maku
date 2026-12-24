@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { mountShell } from "../src/shell";
+import { INTROS } from "../src/intros";
+import { mountShell, tabTitle } from "../src/shell";
 import { listRooms } from "../src/view";
 
 const theme = { mode: "light" as const, cycle: () => "light" as const };
@@ -94,10 +95,27 @@ describe("mountShell", () => {
     expect(links[0].getAttribute("href")).toBe("#main");
   });
 
-  it("leaves the tab's title to the page", () => {
-    document.title = "Maku rooms";
+  it("titles the tab with the page, then Maku", () => {
     mountShell(document.createElement("div"), { section: "rooms", title: "Rooms", get: broker({}) });
-    expect(document.title).toBe("Maku rooms");
+    expect(document.title).toBe("Rooms · Maku");
+    expect(tabTitle("Rooms", 2)).toBe("(2) Rooms · Maku");
+  });
+
+  it("puts the section's tabs, then one sentence with its docs link, between the header and main", () => {
+    const app = document.createElement("div");
+    const tabs = document.createElement("nav");
+    const { header, main } = mountShell(app, { section: "routines", title: "Routines", get: broker({}), tabs, intro: INTROS.routines });
+    const intro = app.querySelector("p.page-intro")!;
+    expect([...app.children]).toEqual([header, tabs, intro, main]);
+    expect(intro.querySelector("a")?.getAttribute("href")).toBe(INTROS.routines.docs);
+  });
+
+  it("gives every page one sentence, and a docs page that exists", () => {
+    for (const [page, { text, docs }] of Object.entries(INTROS)) {
+      expect(text, page).toMatch(/^[A-Z].*\.$/);
+      const path = join(__dirname, "../../website/content/docs", docs.replace("https://maku.build/docs/", ""));
+      expect(existsSync(`${path.replace(/\/$/, "")}.md`) || existsSync(join(path, "_index.md")), docs).toBe(true);
+    }
   });
 });
 
@@ -120,16 +138,17 @@ describe("the Rooms list's chrome", () => {
     const listed = document.createElement("div");
     await listRooms(listed, broker(caps), {}, theme, { clock: { now: () => 0, set: () => 0, clear: () => {} } });
     const shelled = document.createElement("div");
-    mountShell(shelled, { section: "rooms", title: "Rooms", get: broker(caps), theme });
+    mountShell(shelled, { section: "rooms", title: "Rooms", intro: INTROS.rooms, get: broker(caps), theme });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(listed.children).toHaveLength(2);
+    expect(listed.children).toHaveLength(3);
+    expect(shape(listed.children[1])).toEqual(shape(shelled.children[1]));
     expect(shape(listed.firstElementChild!)).toEqual(shape(shelled.firstElementChild!));
     expect(listed.lastElementChild?.matches("main#main.rooms-main")).toBe(true);
   });
 
-  it("comes from mountShell: view.ts builds no header of its own", () => {
-    const src = readFileSync(join(__dirname, "../src/view.ts"), "utf8");
-    expect(src).toMatch(/mountShell\(app, \{ section: "rooms", title: "Rooms", get, theme \}\)/);
-    expect(src).not.toMatch(/mountBrand|mountPrimaryNav|mountSystemLink|mountThemeButton|ensureSkipLink|createElement\("(header|main)"\)/);
-  });
+  it.each(["view", "projects", "lessons", "settings", "policy-page", "routines", "routine-catalog", "routine-detail", "routine-editor", "approval-memory"])(
+    "%s.ts builds no header of its own", (page) => {
+      const src = readFileSync(join(__dirname, `../src/${page}.ts`), "utf8");
+      expect(src).not.toMatch(/mountBrand|mountPrimaryNav|mountSystemLink|mountThemeButton|ensureSkipLink|document\.title = [`"]|"page-header"/);
+    });
 });

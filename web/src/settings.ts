@@ -6,23 +6,28 @@
 // button it hides is only a convenience. Every value is written as text.
 
 import { renderFetchError } from "./controls";
-import { SignInRequired } from "./api";
+import { readQuery, syncQuery } from "./query";
+import { api, SignInRequired } from "./api";
 import { classCard, READING } from "./class-card";
 import type { Sentence } from "./sentence";
-import { cleanCount, conditionWords, blockerActions, explain, fileLine, moveLine, policyFile, LADDER_LEGEND, policyState, post, read, servingStatus, timeText, trackRecord } from "./settings-api";
+import { cleanCount, conditionWords, blockerActions, explain, fileLine, moveLine, policyFile, LADDER_LEGEND, policyState, read, servingStatus, timeText, trackRecord } from "./settings-api";
 import { policyPage, policiesTable, type PolicyReport } from "./policy-page";
 import { bindingEditor } from "./binding-editor";
 import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
+import { absoluteTime, grouped, plural } from "./format";
+import { personNodes } from "./person";
 import { filterField } from "./filter";
-import { trackPinned } from "./pinned";
 import { decisionCounts, recentDecisions, ruleOffered, type Recent } from "./decisions";
-import { REASONS } from "./reasons";
-import { mountBrand } from "./brand";
+import { reasonText } from "./reasons";
+import { INTROS, type Intro } from "./intros";
+import { type Crumb, mountShell } from "./shell";
+import { loadingSkeleton } from "./states";
+import { modeBadge, type StateTone, statePill, toneOf } from "./badges";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
-import { ensureSkipLink, mountPrimaryNav, mountSystemLink, type NavSection } from "./settingslink";
+import type { NavSection } from "./settingslink";
 import { approvalRuleHref, repoPath } from "./summary";
-import { mountThemeButton, type ThemeController } from "./theme";
+import type { ThemeController } from "./theme";
 
 export type { InstallBrokerEnv, InstallFactoryEnv, InstallInfo };
 
@@ -173,37 +178,6 @@ function link(href: string, text: string): HTMLAnchorElement {
   return a;
 }
 
-export type StateTone = "ok" | "warn" | "bad" | "muted" | "info";
-
-// statePill renders a Word-and-Colour state badge (.state-pill[data-tone=...]).
-export function statePill(text: string, tone: StateTone, title?: string): HTMLSpanElement {
-  const s = el("span", text, "state-pill");
-  s.dataset.tone = tone;
-  if (title) s.title = title;
-  return s;
-}
-
-// breadcrumb renders a shared <nav class="breadcrumb" aria-label="Breadcrumb"> trail.
-export function breadcrumb(items: [label: string, href?: string][]): HTMLElement {
-  const nav = el("nav", undefined, "breadcrumb");
-  nav.setAttribute("aria-label", "Breadcrumb");
-  items.forEach(([label, href], i) => {
-    if (i > 0) {
-      const sep = el("span", "/", "breadcrumb-sep");
-      sep.setAttribute("aria-hidden", "true");
-      nav.append(sep);
-    }
-    if (href) {
-      nav.append(link(href, label));
-    } else {
-      const cur = el("span", label);
-      cur.setAttribute("aria-current", "page");
-      nav.append(cur);
-    }
-  });
-  return nav;
-}
-
 // Sub-section tabs shared across Policies and Routines pages.
 const POLICY_TABS: [href: string, label: string][] = [
   ["/policies", "Repositories"],
@@ -262,32 +236,26 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
   return nav;
 }
 
-// settingsFrame is a section page's chrome (Policies, Routines, System): the header (brand, title,
-// primary nav, System gear icon, theme button), the section sub-tabs when applicable, then main.
-export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController, get: typeof fetch = fetch): HTMLElement {
-  document.title = `${title} \u00b7 Maku`;
-  ensureSkipLink("main");
-  const primary = primarySectionOf(section);
-  const header = el("header", undefined, "page-header");
-  mountBrand(header);
-  header.append(el("h1", title, "page-title"));
-  const headerActions = el("div", undefined, "header-actions");
-  mountPrimaryNav(headerActions, primary, get);
-  mountSystemLink(headerActions, "/system", primary === "system");
-  if (theme) mountThemeButton(headerActions, theme);
-  header.append(headerActions);
-  const main = el("main", undefined, "settings");
-  main.id = "main";
-  trackPinned({ header });
+// The sentence of each section's first page; a page below it names its own.
+const SECTION_INTROS: Record<Section, Intro> = {
+  "/policies": INTROS.policies,
+  "/policies/evidence": INTROS.evidence,
+  "/policies/approval-memory": INTROS.approvalMemory,
+  "/routines": INTROS.routines,
+  "/routines/catalog": INTROS.catalog,
+  "/system": INTROS.system,
+};
+
+// settingsFrame is a section page's shell (Policies, Routines, System) with the section's tabs. crumbs
+// lead to a page below the section's first; it returns the empty main.
+export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController, get: typeof fetch = fetch,
+  opts: { crumbs?: Crumb[]; intro?: Intro } = {}): HTMLElement {
   const nav = sectionNav(section, get);
-  if (!nav) {
-    app.replaceChildren(header, main);
-    return main;
-  }
-  app.replaceChildren(header, nav, main);
+  const { main } = mountShell(app, { section: primarySectionOf(section), title, theme, get, crumbs: opts.crumbs, intro: opts.intro ?? SECTION_INTROS[section], tabs: nav ?? undefined });
+  main.className = "settings";
   // A phone's row scrolls sideways: the current tab starts in view, never past the edge.
-  const cur = nav.querySelector<HTMLElement>('[aria-current="page"]');
-  if (cur && cur.offsetLeft + cur.offsetWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 24; // clear of the fade
+  const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+  if (nav && cur && cur.offsetLeft + cur.offsetWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft + cur.offsetWidth - nav.clientWidth + 24; // clear of the fade
   return main;
 }
 
@@ -323,8 +291,8 @@ export { READING } from "./class-card";
 // evidenceAge is when the shown evidence was read, as a sentence, and why it is older when the
 // newest read failed.
 export function evidenceAge(r: Report, now: number = Date.now()): (string | Node)[] {
-  if (!r.evidenceAt) return [r.evidenceError ? `${READING} (the last read failed: ${r.evidenceError.replaceAll("_", " ")})` : READING];
-  return ["Evidence read ", timeText(r.evidenceAt, now), (r.evidenceError ? ` (the newest read failed: ${r.evidenceError.replaceAll("_", " ")})` : "") + "."];
+  if (!r.evidenceAt) return [r.evidenceError ? `${READING} (the last read failed: ${evidenceErrorText(r.evidenceError)})` : READING];
+  return ["Evidence read ", timeText(r.evidenceAt, now), (r.evidenceError ? ` (the newest read failed: ${evidenceErrorText(r.evidenceError)})` : "") + "."];
 }
 
 // poll is how often, and how many times, a page with pending evidence asks again; a test shortens it.
@@ -334,14 +302,6 @@ export const poll = { every: 5000, times: 60 };
 function failed(main: HTMLElement, e: unknown, retry: () => void) {
   main.replaceChildren(e instanceof SignInRequired ? el("p", "Signed out.", "notice")
     : renderFetchError(explain(e instanceof Error ? e.message : String(e)), retry));
-}
-
-function loadingSkeleton(label: string, rows = 3): HTMLElement {
-  const wrap = el("div", undefined, "skeleton");
-  wrap.setAttribute("role", "status");
-  wrap.setAttribute("aria-label", label);
-  for (let i = 0; i < rows; i++) wrap.append(el("div", undefined, "sk-msg"));
-  return wrap;
 }
 
 // mountSettings renders the Policies or System page at path (resolving legacy /settings* paths).
@@ -398,8 +358,6 @@ async function eachLimited(n: number, limit: number, fn: (i: number) => Promise<
   await Promise.all(Array.from({ length: Math.min(limit, n) }, worker));
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 function accountCard(href: string, title: string, purpose: string): HTMLAnchorElement {
   const a = link(href, "");
   a.className = "settings-card";
@@ -411,8 +369,32 @@ function accountCard(href: string, title: string, purpose: string): HTMLAnchorEl
   return a;
 }
 
-// accountsSection links the self-serve account pages (/link/github and /link/slack) from /system.
-export function accountsSection(): HTMLElement {
+// Me is GET /api/me: the reader's own account and GitHub link.
+interface Me { principal: string; github: { state: string; login?: string; linkedAt?: string } }
+
+// signedIn is the sentence for who is reading; an older broker, which has no such route, gets none.
+async function signedIn(get: typeof fetch): Promise<HTMLElement | undefined> {
+  const p = el("p", undefined, "signed-in");
+  try {
+    const r = await api("/api/me", {}, get);
+    if (r.status === 404) return undefined;
+    if (!r.ok) throw new Error(String(r.status));
+    const me = (await r.json()) as Me;
+    p.append("You are signed in as ", ...personNodes(me.principal, { login: me.github.login }), ".");
+    const { state, linkedAt } = me.github;
+    if (state === "linked") p.append(` Your GitHub account has been linked${linkedAt ? ` since ${absoluteTime(linkedAt)}` : ""}.`);
+    if (state === "none") p.append(" Your GitHub account is not linked: Maku cannot tell what you may see or approve.");
+    if (state === "unknown") p.append(" Maku could not check your GitHub link just now.");
+  } catch (e) {
+    if (e instanceof SignInRequired) return undefined;
+    p.textContent = "Maku could not check who you are signed in as.";
+  }
+  return p;
+}
+
+// accountsSection says who is signed in and links the self-serve account pages (/link/github and
+// /link/slack) from /system.
+export function accountsSection(who?: HTMLElement): HTMLElement {
   const sec = el("section", undefined, "settings-accounts");
   sec.setAttribute("aria-labelledby", "settings-accounts-heading");
   const h2 = el("h2", "Accounts");
@@ -422,7 +404,7 @@ export function accountsSection(): HTMLElement {
     accountCard("/link/github", "GitHub account", "Link your GitHub account so Maku can verify repository permissions and attribute actions."),
     accountCard("/link/slack", "Slack account", "Link your Slack account to start tasks, receive updates, and approve runs from Slack."),
   );
-  sec.append(h2, cards);
+  sec.append(h2, ...(who ? [who] : []), cards);
   return sec;
 }
 
@@ -445,8 +427,17 @@ const INSTALL_NOTICE_LABELS: Record<string, string> = {
   substrate_s3_shared_snapshot_role: "Substrate S3 shared snapshot role",
 };
 
+// Why GitHub's evidence could not be read, as internal/factory/evidence names it.
+const EVIDENCE_ERRORS: Record<string, string> = {
+  rate_limited: "GitHub refused more reads for now",
+  deadline_exceeded: "GitHub took too long to answer",
+  cancelled: "the read was stopped",
+  unreadable: "GitHub's answer could not be read",
+};
+const evidenceErrorText = (code: string): string => EVIDENCE_ERRORS[code] ?? reasonText(code);
+
 function installNoticeLabel(code: string): string {
-  return INSTALL_NOTICE_LABELS[code] ?? code.replaceAll("_", " ");
+  return INSTALL_NOTICE_LABELS[code] ?? reasonText(code);
 }
 
 function authModeText(mode: string): string {
@@ -530,12 +521,12 @@ export function environmentSection(info: InstallInfo): HTMLElement | undefined {
 async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, "System", "/system", theme, get);
   main.replaceChildren(loadingSkeleton("Loading system information", 2));
-  const install = await fetchInstall(get);
+  const [install, who] = await Promise.all([fetchInstall(get), signedIn(get)]);
   const nodes: HTMLElement[] = [];
   const envSec = install ? environmentSection(install) : undefined;
   if (envSec) nodes.push(envSec);
   else if (!install) nodes.push(renderFetchError("What is installed could not be read.", () => void systemPage(app, get, theme)));
-  nodes.push(accountsSection());
+  nodes.push(accountsSection(who));
   main.replaceChildren(...nodes);
 }
 
@@ -647,7 +638,7 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       const p: RepositoryPage = { report, promotions: [], exceptions: [], you: { login: "", maintainer: false, operator: false } };
       await readRecent(p, repo, get);
       const counts = p.recent ? decisionCounts(p.recent) : undefined;
-      [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : String(n)); });
+      [counts?.automatic, counts?.afterApproval, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : grouped(n)); });
     };
     await eachLimited(repositories.length, 4, fill);
   } catch (e) { failed(main, e, () => void repositories(app, get, theme)); }
@@ -656,16 +647,8 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
 // loadingCell is what a cell of a row whose evidence the factory is still reading holds.
 function loadingCell(): HTMLElement {
   const s = el("span", "reading GitHub\u2026", "reading");
-  s.title = "The factory is reading this class's pull requests from GitHub; the row fills in on its own.";
+  s.title = "The factory is reading this policy's pull requests from GitHub; the row fills in on its own.";
   return s;
-}
-
-function modeBadge(mode: string): HTMLElement {
-  const m = modeMeaning(mode);
-  const b = el("span", m.label, "mode-badge");
-  b.dataset.mode = mode;
-  b.title = m.meaning;
-  return b;
 }
 
 function refusedBinding(r: Report, cls: string): { detail: string } | undefined {
@@ -693,13 +676,15 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     pages = await readAll(repositories, get);
   } catch (e) { failed(main, e, () => void evidencePage(app, get, theme)); return; }
 
-  let statusFilter: EvidenceFilter = "all";
+  const asked = readQuery("status") as EvidenceFilter;
+  let statusFilter: EvidenceFilter = ["eligible", "shadow", "live"].includes(asked) ? asked : "all";
   const filterBar = el("div", undefined, "filter evidence-filter");
   const search = el("input");
   search.type = "search";
   search.id = `filter-ev-${Math.random().toString(36).slice(2, 8)}`;
   search.name = "q";
-  search.placeholder = "Filter by repository or class\u2026";
+  search.value = readQuery("q");
+  search.placeholder = "Filter by repository or policy\u2026";
   search.spellcheck = false;
   search.autocomplete = "off";
   const searchLabel = el("label", "Filter evidence");
@@ -732,6 +717,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
   main.replaceChildren(filterBar, box);
 
   const applyFilter = () => {
+    syncQuery({ q: search.value.trim(), status: statusFilter === "all" ? "" : statusFilter });
     const rows = [...box.querySelectorAll<HTMLTableRowElement>("table.evidence-table tbody tr")];
     filterBar.hidden = rows.length === 0;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -746,7 +732,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       tr.hidden = !(matchText && matchStatus);
       if (!tr.hidden) shown++;
     }
-    filterCount.textContent = `${shown} of ${plural(rows.length, "class", "classes")}`;
+    filterCount.textContent = `${shown} of ${plural(rows.length, "policy", "policies")}`;
     filterEmpty.replaceChildren();
     filterEmpty.hidden = rows.length === 0 || shown > 0;
     if (rows.length > 0 && shown === 0) {
@@ -759,7 +745,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
         applyFilter();
         search.focus();
       };
-      filterEmpty.append("No class matches the current filter. ", clear);
+      filterEmpty.append("No policy matches the current filter. ", clear);
     }
   };
 
@@ -796,7 +782,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
         meta.push({ mode: "error", eligible: false, search: r });
         continue;
       }
-      if (page.report.evidenceError) errors.push(el("p", `${r}: the last evidence read failed: ${page.report.evidenceError.replaceAll("_", " ")}.`, "evidence-error"));
+      if (page.report.evidenceError) errors.push(el("p", `${r}: the last evidence read failed: ${evidenceErrorText(page.report.evidenceError)}`, "evidence-error"));
       for (const c of page.report.classes) {
         const e = c.evidence;
         const refused = refusedBinding(page.report, c.class);
@@ -840,7 +826,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     }
     const legend = el("details", undefined, "ladder-legend");
     legend.append(el("summary", "How confidence is calculated"), el("p", LADDER_LEGEND));
-    const evTable = table(["Repository", "Class", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table");
+    const evTable = table(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table");
     [...evTable.tBodies[0].rows].forEach((tr, idx) => {
       tr.dataset.mode = meta[idx].mode;
       tr.dataset.eligible = String(meta[idx].eligible);
@@ -868,9 +854,9 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
 }
 
 async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, repository, "/policies", theme, get);
-  const crumb = breadcrumb([["Policies", "/policies"], [repository]]);
-  main.replaceChildren(crumb, loadingSkeleton("Loading repository policies"));
+  const main = settingsFrame(app, repository, "/policies", theme, get,
+    { crumbs: [{ label: "Policies", href: "/policies" }, { label: repository }], intro: INTROS.repository });
+  main.replaceChildren(loadingSkeleton("Loading repository policies"));
   let page: RepositoryPage;
   try {
     const [pages, policySpecs] = await Promise.all([
@@ -881,7 +867,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
     if (pages[0] instanceof Error) throw pages[0];
     page = pages[0];
     page.policySpecs = policySpecs;
-  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); main.prepend(crumb); return; }
+  } catch (e) { failed(main, e, () => void repositoryPage(app, repository, get, theme)); return; }
   // The recent decisions, a GitHub search of seconds, fill their section once the page is drawn.
   const recent = readRecent(page, repository, get);
   const reload = () => void repositoryPage(app, repository, get, theme);
@@ -890,7 +876,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   say.setAttribute("aria-live", "polite");
   const r = page.report;
   const state = policyState(r);
-  main.replaceChildren(crumb, policyHeader(r), modeLegend(), say);
+  main.replaceChildren(policyHeader(r), modeLegend(), say);
   const file = fileLine(r);
   const headerShowsDrift = state === "central" && !file.prominent && file.text.includes("differs from")
     && conditionWords(servingStatus(r)).some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
@@ -1056,9 +1042,7 @@ function modeLegend(): HTMLElement {
   const ul = el("ul", undefined, "mode-legend");
   for (const m of ["live", "shadow", "off"]) {
     const li = el("li");
-    const b = el("span", modeMeaning(m).label, "mode-badge");
-    b.dataset.mode = m;
-    li.append(b, ` ${modeMeaning(m).meaning}`);
+    li.append(modeBadge(m), ` ${modeMeaning(m).meaning}`);
     ul.append(li);
   }
   return ul;
@@ -1066,17 +1050,6 @@ function modeLegend(): HTMLElement {
 
 function pending(r: Report): boolean {
   return pendingCount(r) > 0;
-}
-
-const timelineTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-function formattedDateTime(iso: string): HTMLTimeElement {
-  const t = el("time");
-  t.dateTime = iso;
-  const ms = Date.parse(iso);
-  t.textContent = isNaN(ms) ? iso : timelineTimeFmt.format(new Date(ms));
-  if (!isNaN(ms)) t.title = new Date(ms).toLocaleString();
-  return t;
 }
 
 function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: string } {
@@ -1099,16 +1072,9 @@ function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: 
     tone = "muted";
   }
   const reason = d.reason && d.reason !== "clean" && d.reason !== "armed"
-    ? (REASONS[d.reason]?.long ?? d.reason.replaceAll("_", " "))
+    ? reasonText(d.reason)
     : "";
   return { label, tone, reason };
-}
-
-function stepTone(status: string): "ok" | "bad" | "muted" {
-  const s = status.toLowerCase();
-  if (s === "pass" || s === "passed" || s === "ok") return "ok";
-  if (s === "fail" || s === "failed" || s === "refused" || s === "blocked" || s === "error" || s === "denied") return "bad";
-  return "muted";
 }
 
 // livePolicies names the policies the repository's report says are live now.
@@ -1117,16 +1083,12 @@ function livePolicies(r: Report): ReadonlySet<string> {
 }
 
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get);
-  const crumb = breadcrumb([
-    ["Policies", "/policies"],
-    [repository, `/policies/${repoPath(repository)}`],
-    [`PR #${pr}`],
-  ]);
-  main.replaceChildren(crumb, loadingSkeleton("Loading decision timeline", 2));
+  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get, { intro: INTROS.decisions,
+    crumbs: [{ label: "Policies", href: "/policies" }, { label: repository, href: `/policies/${repoPath(repository)}` }, { label: `PR #${pr}` }] });
+  main.replaceChildren(loadingSkeleton("Loading decision timeline", 2));
   try {
     const t = await read<Timeline>(`/api/policy/repositories/${repository}/decisions/${pr}`, get);
-    main.replaceChildren(crumb);
+    main.replaceChildren();
     for (const url of t.unread ?? []) {
       const note = el("p", "Somebody edited a comment of the factory, and what the factory wrote cannot be read. A decision may be missing here: ");
       note.append(link(url, "the comment"));
@@ -1143,7 +1105,7 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       h2.append(
         statePill(v.label, v.tone),
         ` ${d.class}${v.reason ? ` \u2014 ${v.reason}` : ""} \u00b7 `,
-        formattedDateTime(d.at),
+        timeText(d.at),
         " \u00b7 ",
         headCode,
       );
@@ -1161,18 +1123,18 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       }
       const stepsTable = table(
         ["Row", "Status", "Detail"],
-        d.steps.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),
+        d.steps.map((s) => [s.row, statePill(s.status, toneOf(s.status)), s.detail ?? ""]),
         "",
-        (idx) => stepTone(d.steps[idx].status) === "bad" ? "timeline-row-fail" : undefined,
+        (idx) => toneOf(d.steps[idx].status) === "bad" ? "timeline-row-fail" : undefined,
       );
       const revTable = table(
         ["Input", "Status", "Revision"],
-        d.revisions.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),
+        d.revisions.map((s) => [s.row, statePill(s.status, toneOf(s.status)), s.detail ?? ""]),
         "",
-        (idx) => stepTone(d.revisions[idx].status) === "bad" ? "timeline-row-fail" : undefined,
+        (idx) => toneOf(d.revisions[idx].status) === "bad" ? "timeline-row-fail" : undefined,
       );
       sec.append(links, stepsTable, el("h3", "Bound to"), revTable);
       main.append(sec);
     }
-  } catch (e) { failed(main, e, () => void timelinePage(app, repository, pr, get, theme)); main.prepend(crumb); }
+  } catch (e) { failed(main, e, () => void timelinePage(app, repository, pr, get, theme)); }
 }

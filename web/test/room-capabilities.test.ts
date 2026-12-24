@@ -288,4 +288,20 @@ describe("room capabilities panel", () => {
     expect(findingCards.map((c) => c.querySelector(".cap-summary")?.textContent)).toEqual(["Newer finding", "Older finding"]);
     expect(findingCards[0].querySelector("time.cap-time")?.getAttribute("datetime")).toBe("2026-12-24T17:15:00.000Z");
   });
+
+  it("keeps an open Details open, and the focus, across a refresh", async () => {
+    const host = document.createElement("section");
+    document.body.replaceChildren(host);
+    let calls = 0;
+    const get = vi.fn(async () => jsonResp({ actions: [], grants: [{ grantID: "g1", bindingID: "b", operation: "database.health", target: "db", environment: "prod",
+      state: "active", audience: "a", scopeDigest: "0123456789abcdef0", expiresAt: "2026-12-21T15:00:00Z", callsSpent: ++calls, maxCalls: 5, canStop: true, latestStatus: "reserved" }] }));
+    const ctrl = mountCapabilities(host, "r1234567", { get: get as unknown as typeof fetch });
+    await ctrl.refresh();
+    host.querySelector("details")!.open = true;
+    host.querySelector<HTMLElement>('[data-act="cap-stop"]')!.focus();
+    await ctrl.refresh();
+    expect(host.textContent).toContain("2/5 calls used");
+    expect(host.querySelector("details")!.open).toBe(true);
+    expect(document.activeElement).toBe(host.querySelector('[data-act="cap-stop"]'));
+  });
 });

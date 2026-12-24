@@ -3,6 +3,8 @@
 // The room's Workflow card (WR3): open by default with Workflow, Will run, and Cost rows built
 // from structured facts only, plus a collapsed "How it was chosen" fold holding the raw fields.
 
+import { reasonText } from "./reasons";
+import { usd } from "./format";
 import { el } from "./controls";
 import { routineHref, type Flow, type FlowNode, type Summary } from "./summary";
 
@@ -29,21 +31,6 @@ const TRIGGER_WORDS: Record<string, string> = {
   review_rounds_exhausted: "exhausting review rounds",
   ci_red: "a red check",
 };
-
-const SHOWN_REFUSALS: Record<string, string> = {
-  profile_unknown: "workflow_unknown",
-  profile_conflict: "workflow_conflict",
-  profile_no_tests_paths: "workflow_no_tests_paths",
-  profile_not_offered: "workflow_not_offered",
-};
-
-function shownRefusal(code: string): string {
-  return SHOWN_REFUSALS[code] ?? code;
-}
-
-function fmtDollars(microUSD: number): string {
-  return `$${(microUSD / 1e6).toFixed(2)}`;
-}
 
 function reasonOf(p: ProfileInput): string {
   let base: string;
@@ -127,16 +114,16 @@ export function costWords(p: ProfileInput, ceiling: number): string {
   if (ceiling <= 0) return "";
   const confirmed = p.confirmedMicroUSD ?? 0;
   const capped = confirmed > 0 && ceiling <= confirmed;
-  let cost = `up to ${fmtDollars(ceiling)}`;
+  let cost = `up to ${usd(ceiling)}`;
   if (capped && (p.workflowCeilingMicroUSD ?? 0) > ceiling) {
-    cost = `capped at your confirmed ${fmtDollars(confirmed)} (${p.name}'s ceiling is ${fmtDollars(p.workflowCeilingMicroUSD!)})`;
+    cost = `capped at your confirmed ${usd(confirmed)} (${p.name}'s ceiling is ${usd(p.workflowCeilingMicroUSD!)})`;
   }
   const stepUp = p.stepUpCeilingMicroUSD ?? 0;
   if (stepUp > 0 && capped && stepUp > confirmed) {
-    cost += ` \u00b7 a step-up${p.stepUpTo ? ` to ${p.stepUpTo}` : ""} (${fmtDollars(stepUp)}) is offered, not run`;
-  } else if (stepUp > ceiling && capped) cost += ` \u00b7 up to ${fmtDollars(stepUp)} if it steps up, within your ${fmtDollars(confirmed)}`;
-  else if (stepUp > 0 && capped) cost += ` \u00b7 a step-up stays within your ${fmtDollars(confirmed)}`;
-  else if (stepUp > ceiling) cost += ` \u00b7 up to ${fmtDollars(stepUp)} if it steps up`;
+    cost += ` \u00b7 a step-up${p.stepUpTo ? ` to ${p.stepUpTo}` : ""} (${usd(stepUp)}) is offered, not run`;
+  } else if (stepUp > ceiling && capped) cost += ` \u00b7 up to ${usd(stepUp)} if it steps up, within your ${usd(confirmed)}`;
+  else if (stepUp > 0 && capped) cost += ` \u00b7 a step-up stays within your ${usd(confirmed)}`;
+  else if (stepUp > ceiling) cost += ` \u00b7 up to ${usd(stepUp)} if it steps up`;
   return cost;
 }
 
@@ -171,7 +158,7 @@ export function workflowCard(
   if (profile.requested && profile.refused) {
     head.append(el("p", {
       className: "workflow-refused",
-      textContent: `${profile.requested} was not applied (${shownRefusal(profile.refused)})`,
+      textContent: `${profile.requested} was not applied. ${reasonText(profile.refused)}`,
     }));
   }
   section.append(head);
@@ -185,7 +172,7 @@ export function workflowCard(
     d.append(el("p", { className: "profile-cohort", textContent: `Cohort: ${profile.cohort}` }));
   }
   if (profile.requested) d.append(el("p", { className: "profile-requested", textContent: `Requested: ${profile.requested}` }));
-  if (profile.refused) d.append(el("p", { className: "profile-refused", textContent: `Refused: ${shownRefusal(profile.refused)}` }));
+  if (profile.refused) d.append(el("p", { className: "profile-refused", textContent: `Refused: ${reasonText(profile.refused)}` }));
   if (profile.recommended) d.append(el("p", { className: "profile-recommended", textContent: `Recommended: ${profile.recommended}` }));
   if (profile.reason) d.append(el("p", { className: "profile-reason", textContent: `Reason: ${profile.reason}` }));
   if (profile.why) d.append(el("p", { className: "profile-why", textContent: `Why: ${profile.why}` }));

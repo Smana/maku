@@ -17,8 +17,10 @@ export interface Views {
 }
 
 // mountViews fills main with the chat and the collapsed raw log. fork, when set,
-// puts "fork here" on chat messages and handoffs; you is the viewer's principal, once known.
-export function mountViews(main: HTMLElement, fork?: (seq: number) => void, you?: () => string | undefined): Views {
+// puts "fork here" on chat messages and handoffs; you is the viewer's principal, once known,
+// and login a principal's GitHub login, once the room's presence named it.
+export function mountViews(main: HTMLElement, fork?: (seq: number) => void, you?: () => string | undefined,
+  login?: (principal: string) => string | undefined): Views {
   const chatEl = document.createElement("div");
   chatEl.className = "view-chat";
   const rawEl = document.createElement("div");
@@ -30,7 +32,7 @@ export function mountViews(main: HTMLElement, fork?: (seq: number) => void, you?
   details.append(title, rawEl);
   main.replaceChildren(chatEl, details);
 
-  const chat = new ChatView(chatEl, undefined, fork, you);
+  const chat = new ChatView(chatEl, undefined, fork, you, undefined, login);
   const raw = new RoomLog(rawEl);
 
   return {

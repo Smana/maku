@@ -4,9 +4,12 @@
 // pull request's head, rendered from summary/v1's status.evidence above Merge policy. Every string
 // goes in as text; external links use safeLink (https only).
 
+import { statePill, toneOf } from "./badges";
+import { outLink } from "./links";
+import { plural } from "./format";
 import { el } from "./controls";
 import { span } from "./duration";
-import { safeLink, type Evidence, type Summary } from "./summary";
+import { type Evidence, type Summary } from "./summary";
 
 function shortHead(head?: string): string {
   if (!head) return "";
@@ -47,7 +50,7 @@ function headline(ev: Evidence): string {
   const checks = checksSummaryLine(ev);
   if (checks) parts.push(checks);
   const totalShots = (ev.shots ?? []).reduce((acc, s) => acc + s.count, 0);
-  if (totalShots > 0) parts.push(`${totalShots} ${totalShots === 1 ? "screenshot" : "screenshots"}`);
+  if (totalShots > 0) parts.push(plural(totalShots, "screenshot"));
   return parts.join(" · ");
 }
 
@@ -97,7 +100,7 @@ export function renderEvidence(root: HTMLElement, s: Summary, onSelectShots?: (r
           const tr = el("tr");
           tr.append(el("td", { textContent: step.name }));
           const resTd = el("td");
-          const badge = el("span", { className: `evidence-result evidence-result-${step.result}`, textContent: step.result });
+          const badge = statePill(step.result, toneOf(step.result));
           resTd.append(badge);
           tr.append(resTd);
           tr.append(el("td", { textContent: step.result === "skip" ? "" : seconds(step.seconds) }));
@@ -133,7 +136,7 @@ export function renderEvidence(root: HTMLElement, s: Summary, onSelectShots?: (r
 
   if (ev.comment) {
     const p = el("p", { className: "evidence-comment" });
-    p.append(safeLink("PR evidence comment", ev.comment));
+    p.append(outLink("PR evidence comment", ev.comment));
     d.append(p);
   }
 

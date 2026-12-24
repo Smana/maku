@@ -10,6 +10,7 @@ import { api, type NeedItem } from "./api";
 import type { RoomEvent } from "./conn";
 import { approvalAnchor, el } from "./controls";
 import { ago as durationAgo } from "./duration";
+import { usd } from "./format";
 
 export interface RunModel { run: string; model?: string; effort?: string }
 export interface RunSkills { run: string; role?: string; commit?: string; loaded: string[]; offered: number; stoppedAfterLoad?: string[] }
@@ -210,19 +211,6 @@ export function changesSummary(e: RoomEvent): boolean {
   return false;
 }
 
-// Agent-written URLs become a link only when https; anything else stays text.
-export function safeLink(text: string, url: string): Node {
-  try {
-    if (new URL(url).protocol === "https:") return el("a", { href: url, textContent: text, rel: "noopener noreferrer", target: "_blank" });
-  } catch { /* not a URL: text */ }
-  return document.createTextNode(`${text} (${url})`);
-}
-
-export function when(iso: string): string {
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? iso : d.toLocaleString();
-}
-
 const GITHUB_REPO_RE = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:issues|pull)\/[0-9]+(?:[/?#].*)?$/;
 
 // summaryRepository returns "owner/name" from status.repository or the PR/issue GitHub URL.
@@ -283,11 +271,6 @@ export function focusApproval(id: string): boolean {
   card.scrollIntoView?.({ block: "center" });
   (card.querySelector<HTMLElement>('button[data-act="approve"]') ?? card.querySelector<HTMLElement>("button, input"))?.focus();
   return true;
-}
-
-// usd is micro-dollars as dollars and cents: "$8.42".
-export function usd(micro: number): string {
-  return `$${(micro / 1e6).toFixed(2)}`;
 }
 
 // spendWords is what the room says about its dollars (CD23): the figure while the task runs and once

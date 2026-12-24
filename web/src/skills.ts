@@ -6,11 +6,15 @@
 // rate; and no editor (D37). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
-import { el, labelled, renderFetchError } from "./controls";
-import { timeEl } from "./duration";
+import { el, labelled } from "./controls";
+import { breadcrumb } from "./shell";
+import { renderFetchError } from "./states";
+import { absoluteTime as fmtTime, plural, timeEl } from "./format";
 import { icon } from "./icons";
+import { statePill } from "./badges";
+import { outLink } from "./links";
+import { personOf } from "./person";
 import { markdown } from "./render";
-import { breadcrumb } from "./settings";
 import { renderRecommended } from "./skill-recs";
 import { actOnSkill, fetchRecommendations, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
 
@@ -36,7 +40,6 @@ export const REFUSALS: Record<string, string> = {
 // History actions as human-readable past-tense verbs.
 const HISTORY_ACTIONS: Record<string, string> = { stop: "Stopped", resume: "Resumed" };
 
-const fmtTime = (iso: string) => new Date(iso).toLocaleString();
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 // A skill's state as a word plus a colour (DESIGN.md › The Word-and-Colour Rule); the sentence
@@ -47,16 +50,12 @@ const PILLS: Record<SkillView["state"], [string, "ok" | "bad" | "warn"]> = {
   refused: ["Not offered", "warn"],
 };
 
-function statePill(s: SkillView): HTMLElement {
-  const [word, tone] = PILLS[s.state] ?? [s.state, "muted"];
-  const pill = el("span", { className: "state-pill skill-pill", textContent: word });
-  pill.dataset.tone = tone;
-  return pill;
-}
-
 function skillHead(heading: HTMLElement, s: SkillView): HTMLElement {
   const head = el("div", { className: "skill-head" });
-  head.append(heading, statePill(s));
+  const [word, tone] = PILLS[s.state] ?? [s.state, "muted"];
+  const pill = statePill(word, tone);
+  pill.classList.add("skill-pill");
+  head.append(heading, pill);
   return head;
 }
 
@@ -72,14 +71,14 @@ function stateLine(s: SkillView): HTMLElement {
   if (s.state === "refused") return el("p", { className: "skill-state", textContent: `Not offered: ${REFUSALS[s.refusal ?? ""] ?? s.refusal ?? "refused"}.` });
   if (s.state === "stopped") {
     const gone = s.onDefaultBranch ? "" : " No longer on the default branch.";
-    return el("p", { className: "skill-state", textContent: `Stopped by ${s.stoppedBy ?? "a maintainer"}${s.stoppedAt ? ` on ${fmtTime(s.stoppedAt)}` : ""}${s.stopReason ? `: ${s.stopReason}` : "."}${gone}` });
+    return el("p", { className: "skill-state", textContent: `Stopped by ${s.stoppedBy ? personOf(s.stoppedBy) : "a maintainer"}${s.stoppedAt ? ` on ${fmtTime(s.stoppedAt)}` : ""}${s.stopReason ? `: ${s.stopReason}` : "."}${gone}` });
   }
   const over = s.overLimit?.length ? ` Not offered to ${s.overLimit.join(", ")}: over the 20-skill limit.` : "";
   return el("p", { className: "skill-state", textContent: `Offered to ${s.roles.join(", ")}.${over}` });
 }
 
 function counts(s: SkillView): HTMLElement {
-  const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${bytes(s.skillMDSize)}, ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}` : "";
+  const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${bytes(s.skillMDSize)}, ${plural(s.fileCount, "file")}` : "";
   return el("p", { className: "skill-counts", textContent:
     `Offered ${s.offered} · Loaded ${s.loaded} · Last load ${s.lastLoad ? fmtTime(s.lastLoad) : "never"}${size}` });
 }
@@ -164,11 +163,9 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   if (ctl) summary.append(ctl);
   const links = el("p", { className: "skill-links" });
   if (d.links.file) {
-    const edit = el("a", { href: d.links.file, textContent: "Edit on GitHub", rel: "noopener noreferrer", target: "_blank" });
-    edit.dataset.act = "edit-on-github";
-    links.append(edit);
+    links.append(outLink("Edit on GitHub", d.links.file, "skill-edit"));
   }
-  links.append(el("a", { href: d.links.history, textContent: "History on GitHub", rel: "noopener noreferrer", target: "_blank" }));
+  links.append(outLink("History on GitHub", d.links.history));
   summary.append(links);
 
   // The instructions: what the front matter said as a fact panel, then the body.
@@ -178,7 +175,7 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   for (const r of s.roles) roles.append(el("span", { className: "chip", textContent: r }));
   const meta: [string, string | Node][] = [["Name", s.name], ["Roles", s.roles.length ? roles : "none"]];
   if (d.commit) meta.push(["Pinned at", d.commit.slice(0, 7)]);
-  if (s.onDefaultBranch && s.skillMDSize > 0) meta.push(["Size", `${bytes(s.skillMDSize)} · ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}`]);
+  if (s.onDefaultBranch && s.skillMDSize > 0) meta.push(["Size", `${bytes(s.skillMDSize)} · ${plural(s.fileCount, "file")}`]);
   doc.append(facts("skill-meta", meta));
   if (d.text) doc.append(skillBody(splitFrontMatter(d.text).body));
   else if (!s.onDefaultBranch) doc.append(el("p", { className: "skill-state", textContent: "SKILL.md is not on the default branch any more." }));
@@ -211,7 +208,7 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
     const history = el("ul", { className: "skill-history" });
     for (const h of d.history) {
       const verb = HISTORY_ACTIONS[h.action] ?? h.action;
-      history.append(el("li", { textContent: `${verb} by ${h.actor} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
+      history.append(el("li", { textContent: `${verb} by ${personOf(h.actor)} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
     }
     more.append(sideHeading("Stops and resumes"), history);
   }

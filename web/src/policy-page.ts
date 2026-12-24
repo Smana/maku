@@ -3,16 +3,20 @@
 // A reusable policy, the repositories that bind it, and an editor built from presets and valid fields.
 // The factory validates every preview; committing the resulting manifest remains a maintainer's job.
 import { renderFetchError } from "./controls";
+import { askInPlace } from "./confirm-box";
+import { plural } from "./format";
 import { explain, post, read } from "./settings-api";
 import { fileActions, toYAML } from "./policy-editor";
 import { backtestView, type Backtest } from "./backtest";
-import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { FIELD_HELP, READ_ONLY, readOnlyWords } from "./policy-help";
 import { checkedByLine, meaningNode, sentenceNode, type Sentence } from "./sentence";
 import { policyExplainer } from "./policy-explainer";
 import { policyGuide } from "./policy-guide";
-import { breadcrumb, settingsFrame, statePill } from "./settings";
+import { INTROS } from "./intros";
+import { loadingSkeleton } from "./states";
+import { modeBadge, statePill } from "./badges";
+import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
 
 export interface ConsumerStatus { repository: string; mode?: string; servedGeneration?: number; accepted: boolean; reason?: string }
@@ -65,7 +69,6 @@ function table(head: string[], rows: (string | Node)[][], cls: string): HTMLTabl
   return t;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const countsWords = (p: PolicyReport) => plural(p.status.consumerCount, "repository", "repositories");
 
 export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
@@ -77,13 +80,9 @@ export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
 }
 
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, name, "/policies", theme, get);
-  const crumb = breadcrumb([["Policies", "/policies"], [`Policy: ${name}`]]);
-  const skeleton = el("div", undefined, "skeleton");
-  skeleton.setAttribute("role", "status");
-  skeleton.setAttribute("aria-label", "Loading policy");
-  for (let i = 0; i < 3; i++) skeleton.append(el("div", undefined, "sk-msg"));
-  main.replaceChildren(crumb, skeleton);
+  const main = settingsFrame(app, name, "/policies", theme, get,
+    { crumbs: [{ label: "Policies", href: "/policies" }, { label: `Policy: ${name}` }], intro: INTROS.policy });
+  main.replaceChildren(loadingSkeleton("Loading the policy"));
   let p: PolicyReport;
   let catalog: PolicyReport[];
   let repositories: string[];
@@ -96,8 +95,8 @@ export async function policyPage(app: HTMLElement, name: string, get: typeof fet
     p = policyRes;
     catalog = catalogRes ?? [p];
     repositories = reposRes;
-  } catch (e) { main.replaceChildren(crumb, renderFetchError(explain(e instanceof Error ? e.message : String(e)), () => void policyPage(app, name, get, theme))); return; }
-  main.replaceChildren(crumb);
+  } catch (e) { main.replaceChildren(renderFetchError(explain(e instanceof Error ? e.message : String(e)), () => void policyPage(app, name, get, theme))); return; }
+  main.replaceChildren();
   // The sentence the factory built, what checks the meaning, and the fields the form cannot edit.
   main.append(meaningNode(p.meaning));
   const checked = checkedByLine(p.meaning);
@@ -210,15 +209,6 @@ function repoLinkNode(repo: string, knownRepositories: string[]): string | Node 
   return a;
 }
 
-function modeBadge(mode: string): string | Node {
-  if (!mode) return "";
-  const m = modeMeaning(mode);
-  const b = el("span", m.label, "mode-badge");
-  b.dataset.mode = mode;
-  b.title = m.meaning;
-  return b;
-}
-
 // repositoriesTable merges a policy's bindings and consumer statuses into one table, omitting empty
 // optional columns so every repository appears once with its status and effective scope.
 function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus[], knownRepositories: string[]): HTMLTableElement | undefined {
@@ -274,7 +264,7 @@ function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus
   if (hasProtected) head.push("Added protected paths");
 
   const rows = merged.map((r) => {
-    const cells: (string | Node)[] = [repoLinkNode(r.repository, knownRepositories), modeBadge(r.mode)];
+    const cells: (string | Node)[] = [repoLinkNode(r.repository, knownRepositories), r.mode ? modeBadge(r.mode) : ""];
     if (hasStatus) cells.push(r.accepted === undefined ? "" : statePill(r.accepted ? "Accepted" : "Refused", r.accepted ? "ok" : "bad"));
     if (hasWhy) cells.push(r.reason);
     if (hasWhen) cells.push(r.when ? sentenceNode(r.when, "binding-when", "span") : "");
@@ -285,12 +275,22 @@ function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus
   return table(head, rows, "consumers");
 }
 
-function presets(catalog: PolicyReport[], use: (p: PolicyReport) => void): HTMLElement {
+// presets offers the shipped policies as starting points. Over unsaved edits, edited() true, taking one
+// asks first: it replaces every field.
+function presets(catalog: PolicyReport[], edited: () => boolean, use: (p: PolicyReport) => void): HTMLElement {
+  const take = (b: HTMLElement, p: PolicyReport) => {
+    if (!edited()) { use(p); return; }
+    askInPlace(b, { title: "Replace your changes?", consequence: "Every field you edited here is replaced. Nothing is saved yet either way.",
+      confirmLabel: "Replace", tone: "destructive", onConfirm: () => { use(p); return Promise.resolve(); } });
+  };
   const box = el("section", undefined, "policy-presets");
   // The guided flow first (guidance surface 2): it ends here, in the editor, pre-filled.
   const guide = el("button", "Guide me: what kind of change?");
   guide.type = "button";
-  guide.onclick = () => guide.replaceWith(policyGuide(catalog, (spec) => use({ name: "", spec, meaning: undefined } as unknown as PolicyReport)));
+  guide.onclick = () => {
+    const steps = policyGuide(catalog, (spec) => take(steps, { name: "", spec, meaning: undefined } as unknown as PolicyReport));
+    guide.replaceWith(steps);
+  };
   box.append(guide, el("h3", "Start from a shipped policy"));
   for (const p of catalog) {
     const item = el("details", undefined, "policy-preset");
@@ -299,7 +299,7 @@ function presets(catalog: PolicyReport[], use: (p: PolicyReport) => void): HTMLE
     yaml.append(el("summary", "Show the YAML"), el("pre", toYAML(p.spec)));
     const button = el("button", `Use ${p.name}`);
     button.type = "button";
-    button.onclick = () => use(p);
+    button.onclick = () => take(button, p);
     item.append(yaml, button);
     box.append(item);
   }
@@ -313,7 +313,8 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
   const out = el("div", undefined, "policy-preview");
   out.setAttribute("role", "status");
   out.setAttribute("aria-live", "polite");
-  let isDirty = false;
+  let isDirty = false; // unsaved: leaving the page asks
+  let typed = false; // edited by hand since the last starting point: taking another asks
   const beforeUnload = (ev: BeforeUnloadEvent) => {
     if (!box.isConnected) {
       window.removeEventListener("beforeunload", beforeUnload);
@@ -331,6 +332,7 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
     sentence.replaceChildren(...(shown ? [meaningNode(shown, "editor-sentence")] : []), el("p", "Check the change to see the sentence of the edited policy.", "editor-meta"));
     const changed = () => {
       isDirty = true;
+      typed = true;
       out.replaceChildren();
     };
     const form = el("div", undefined, "policy-fields");
@@ -399,7 +401,7 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
       actions.append(label, backtest);
     }
     box.replaceChildren(el("p", "Choose a preset or edit the fields. Repository modes and parameters stay on each repository's page.", "editor-meta"),
-      presets(catalog, (next) => { spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
+      presets(catalog, () => typed, (next) => { typed = false; spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
       sentence, form, actions, out);
   };
   draw();

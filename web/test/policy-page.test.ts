@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mountSettings } from "../src/settings";
 
 const deadLinks = {
@@ -82,6 +82,27 @@ describe("a policy's page", () => {
     expect(app.querySelector('[data-key="evidence"]')?.closest("details")?.querySelector("summary")?.textContent).toBe("Expert");
     expect(app.querySelector('[data-key="companionFiles"]')).toBeNull();
     expect(app.querySelector('[data-key="harness"]')).toBeNull();
+  });
+
+  it("asks before a starting point replaces edited fields, and not before", async () => {
+    const app = document.createElement("div");
+    document.body.replaceChildren(app);
+    await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks, "/api/policy/policies": { policies: [deadLinks] } }));
+    const use = () => [...app.querySelectorAll<HTMLButtonElement>(".policy-presets button")].find((b) => b.textContent === "Use dead-links")!;
+    const lines = () => app.querySelector<HTMLInputElement>('input[data-field="maxModifiedLines"]')!;
+    const saved = lines().value;
+    use().click();
+    expect(app.querySelector(".confirm-box")).toBeNull(); // nothing typed: nothing to lose
+    lines().value = "99";
+    lines().dispatchEvent(new Event("input"));
+    use().click();
+    expect(app.querySelector(".confirm-box strong")?.textContent).toBe("Replace your changes?");
+    app.querySelector<HTMLButtonElement>('[data-act="confirm-box-cancel"]')!.click();
+    expect(lines().value).toBe("99");
+    use().click();
+    app.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!.click();
+    await vi.waitFor(() => expect(lines().value).toBe(saved));
+    app.remove(); // its unsaved-changes guard goes with it
   });
 
   it("previews an edit: the manifest to submit, and each repository's change, live first", async () => {

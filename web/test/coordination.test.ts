@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mountCoordinationPanel, renderCoordinationNode } from "../src/coordination";
 import type { CoordinationConfirmation, CoordinationFlow, CoordinationNode, CoordinationView } from "../src/summary";
 
@@ -48,7 +48,7 @@ describe("coordination panel", () => {
     panel.set(planned);
     const nodes = [...root.querySelectorAll<HTMLElement>(".rail-coordination-node")];
     expect(nodes.map((n) => n.dataset.node)).toEqual(["contract", "consumer", "integration:beforeDependentMerge", "integration:final"]);
-    for (const n of nodes) expect(n.querySelector("button")?.disabled).toBe(true);
+    for (const n of nodes) expect([n.querySelector("button"), n.querySelector("[data-waiting]") !== null]).toEqual([null, true]); // a name, not a button that does nothing
     expect(root.textContent).toContain("contract/consumer-v1-schema");
     expect(root.textContent).toContain("awaiting parent confirmation");
     expect(root.querySelector("a")).toBeNull();
@@ -92,7 +92,8 @@ describe("coordination panel", () => {
 describe("coordination controls", () => {
   const view = (restricted = 0): CoordinationView => ({
     parentTask: "pppppppp", phase: "Planned", planHash: "0123456789abcdef", restrictedChildren: restricted,
-    plan: { id: "pppppppp", version: 2, title: "t", children: [{ id: "contract", repository: "acme/api" }] },
+    plan: { id: "pppppppp", version: 2, title: "t", children: [{ id: "contract", repository: "acme/api", budgetMicroUSD: 5_000_000 }],
+      budget: { planningMicroUSD: 0, totalMicroUSD: 12_000_000 } },
     children: [{ id: "contract", repository: "acme/api", fingerprint: "fp-contract" }],
     budget: { planningReservedMicroUSD: 7, planningSettledMicroUSD: 3 },
   });
@@ -105,6 +106,10 @@ describe("coordination controls", () => {
     const b = root.querySelector<HTMLButtonElement>('button[data-act="coordination-confirm"]')!;
     expect(b.textContent).toBe("Confirm plan v2");
     b.click();
+    expect(sent).toHaveLength(0);
+    expect(root.querySelector(".confirm-box-what")?.textContent).toBe(
+      "The plan becomes work: 1 child, each with its own pull request, once its repository's maintainer authorizes it.Costs up to $12.00.");
+    yes(root).click();
     expect(sent).toHaveLength(1);
     expect(sent[0].planHash).toBe("0123456789abcdef");
     expect(sent[0].plan.version).toBe(2);
@@ -118,6 +123,8 @@ describe("coordination controls", () => {
     const { root, panel } = mountWith((c) => { sent.push(c); return Promise.resolve(); });
     panel.set(childFlow, view());
     root.querySelector<HTMLButtonElement>('[data-node="contract"] button[data-act="coordination-authorize"]')!.click();
+    expect(root.querySelector(".confirm-box-cost")?.textContent).toBe("Costs up to $5.00.");
+    yes(root).click();
     expect(sent[0].child).toEqual({ childID: "contract", childFingerprint: "fp-contract", planVersion: 2 });
     expect(sent[0].parent).toBeUndefined();
   });
@@ -135,11 +142,29 @@ describe("coordination controls", () => {
     const { root, panel } = mountWith(() => Promise.reject(new Error("stale_plan")), () => { refreshed++; });
     panel.set(planned, view());
     root.querySelector<HTMLButtonElement>('button[data-act="coordination-confirm"]')!.click();
-    await Promise.resolve(); await Promise.resolve();
-    expect(root.querySelector(".rail-coordination-status")?.textContent).toContain("stale_plan");
+    yes(root).click();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).not.toBe(""));
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Not recorded. The plan changed since you read it. Read the new version, then confirm.");
     expect(refreshed).toBe(1);
   });
+
+  it("keeps an open box and its focus while its plan is the same, and closes it when the plan moves", () => {
+    const { root, panel } = mountWith(() => Promise.resolve());
+    panel.set(planned, view());
+    root.querySelector<HTMLButtonElement>('button[data-act="coordination-confirm"]')!.click();
+    const box = root.querySelector<HTMLElement>(".confirm-box")!;
+    yes(root).focus();
+    const focused = document.activeElement;
+    panel.set(planned, { ...view(), phase: "Coordinating" }); // another field moved: the panel redraws around it
+    expect(root.querySelector(".confirm-box")).toBe(box);
+    expect(document.activeElement).toBe(focused);
+    panel.set({ ...planned, planHash: "fedcba9876543210" }, { ...view(), planHash: "fedcba9876543210" });
+    expect(root.querySelector(".confirm-box")).toBeNull();
+    expect(root.querySelector('button[data-act="coordination-confirm"]')).not.toBeNull();
+  });
 });
+
+const yes = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!;
 
 function mountWith(confirm: (c: CoordinationConfirmation) => Promise<void>, refresh: () => void = () => {}) {
   const root = document.createElement("div");
@@ -160,9 +185,17 @@ describe("coordination recovery", () => {
     const panel = mountCoordinationPanel(root, { confirm: () => Promise.resolve(), recover: (r) => { sent.push(r); return Promise.resolve(); }, refresh: () => {} });
     panel.set(filed, view);
     const b = root.querySelector<HTMLButtonElement>('button[data-act="coordination-recover"]')!;
-    expect(b.textContent).toBe("Recover: retry_integration");
+    expect(b.textContent).toBe("Try the tests together again");
     b.click();
+    yes(root).click();
     expect(sent).toEqual([{ code: "retry_integration", planVersion: 3 }]);
+  });
+  it.each(["revise_plan", "increase_budget"])("says %s takes a new plan, with no button the factory would refuse", (code) => {
+    const root = document.createElement("div");
+    const panel = mountCoordinationPanel(root, { confirm: () => Promise.resolve(), recover: () => Promise.resolve(), refresh: () => {} });
+    panel.set(filed, { ...view, recovery: { code, planVersion: 3 } });
+    expect(root.querySelector('button[data-act="coordination-recover"]')).toBeNull();
+    expect(root.querySelector(".rail-coordination-next")?.textContent).toMatch(/^Next: .*\. That takes a new version of the plan\.$/);
   });
   it("offers none without a proposal or with a child withheld", () => {
     const root = document.createElement("div");

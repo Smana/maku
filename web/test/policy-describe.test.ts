@@ -6,9 +6,9 @@ import { describeGuardrails, joinOr, modeMeaning } from "../src/policy-describe"
 describe("the guardrails and modes", () => {
   it("writes the guardrails as sentences, never as JSON", () => {
     expect(describeGuardrails({ protectedFiles: ["^\\.github/"], mandatoryChecks: ["lint"], maxPatchFiles: 20, maxModifiedLines: 400, maxPerDay: 5 })).toEqual([
-      "Every class refuses a pull request that touches ^\\.github/.",
-      "Every class also needs the check “lint”.",
-      "No class may allow more than 20 files, 400 lines or 5 merges a day.",
+      "Every policy refuses a pull request that touches ^\\.github/.",
+      "Every policy also needs the check “lint”.",
+      "No policy may allow more than 20 files, 400 lines or 5 merges a day.",
     ]);
     expect(describeGuardrails({})).toEqual(["The factory sets no guardrail beyond its base checks."]);
   });

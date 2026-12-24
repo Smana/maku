@@ -443,6 +443,24 @@ func TestAPlanToReviewIsANeed(t *testing.T) {
 	}
 }
 
+// A need says why in words for every code the factory has words for, not only the ones a wait shows.
+func TestANeedSaysWhyInWords(t *testing.T) {
+	seen := 0
+	for _, code := range reasons.Codes() {
+		in := summary.NeedsIn{Room: "p1a2b3c4", Repository: "Smana/maku", FactsRead: true, Caller: summary.Caller{CanClose: true},
+			Facts: &envelope.TaskFacts{Phase: "Escalated", Reason: code, Issue: &envelope.IssueFact{Number: 55, URL: "https://github.com/Smana/maku/issues/55"}}}
+		for _, n := range summary.Items(in) {
+			seen++
+			if n.Why == code || n.Why == "" {
+				t.Errorf("%s: a %s need says why as %q", code, n.Kind, n.Why)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no reason yielded a need")
+	}
+}
+
 // A step-up offered above the cost confirmed for the task would be refused deeper_over_cap: the
 // recovery need offers no Run again deeper for it; one within the confirmed cost keeps it (Maku #720).
 func TestARecoveryOffersNoDeeperRunAboveTheConfirmedCost(t *testing.T) {

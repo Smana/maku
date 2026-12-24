@@ -265,7 +265,9 @@ names. Page
 gutters are 16 px at every width; the settings pages inset their content 16 px more. Group tightly, separate generously.
 
 Every interactive target reaches `--hit`: 40 px on a dense desktop, 44 px at 640 px and below. A
-control drawn smaller extends with a pseudo-element, never over a neighbour's.
+control drawn smaller extends with a pseudo-element, never over a neighbour's. That holds for a fold's
+`summary`, a form's controls and a link alone in a cell or a row. Two exceptions: a link inside a
+sentence, and the lines of a room's log above 640 px, which stay dense.
 
 ## Elevation & Depth
 
@@ -304,10 +306,9 @@ composer, the YAML editor) 8 px (`--radius-row`), a control 6 px (`--radius-cont
 summary is `calc(var(--radius-md) - 1px)`). `--radius-card` (12 px) survives on bubbles and
 the brief, their tail corner `--radius-control`; new work uses `--radius-md`. Inline code, a copy
 button and a coordination lane take `--radius-control`. The radii off the scale that stay are a
-focus ring's (2 px, 4 px), a sub-control track's (the budget meter's 3 px, the approval bar's end,
+focus ring's (2 px), a sub-control track's (the budget meter's 3 px, the approval bar's end,
 the section nav's 2 px underline) and a sparkline day's 3 px: each draws a mark smaller than a
-control. Literal 6 px and 999px radii remain in older rules; they
-equal `--radius-control` and `--radius-pill`.
+control. Every other corner is a token; `polish.test.ts` refuses a literal.
 
 Borders are 1 px, with the side stripes listed under Don't as the only exceptions.
 
@@ -332,8 +333,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   instead of fading.
 
 ### Chips
-- **Style:** a pill with a hairline border and muted small text (`.chip`). A mode badge (live,
-  shadow, off) takes its state's border and text colour.
+- **Style:** a pill with a hairline border and muted small text (`.chip`). A state is `statePill` and a
+  mode is `modeBadge` (`web/src/badges.ts`): sentence case, the border and text in the tone of the state.
 - **Needs you pill:** solid amber with ink-on-accent text, the count in bold.
 
 ### Cards / Containers
@@ -351,6 +352,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Internal Padding:** 16 px (`--space-4`). A tool row keeps its dense 6 px / 10 px summary.
 
 ### Inputs / Fields
+- **Label:** always visible, 8 px from its control (`labelled`, `label.field`). A placeholder is an
+  example, never the label. A group of fields is a hairline box, never the browser's groove.
+- **Buttons and folds** use sentence case: "Close room", "Show all".
 - **Style:** card fill, 1 px `--input` edge (3:1), 6 px radius, placeholder in muted ink.
 - **Focus:** the ring below.
 - **A draft is never lost:** the New task form keeps its text, repository, project and plan in
@@ -383,7 +387,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   `Skills`), small 500 text in
   muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
   row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel
-  and Accounts links (`/link/github`, `/link/slack`).
+  and Accounts: one sentence for who is signed in and whether GitHub is linked, then the links
+  (`/link/github`, `/link/slack`).
 - **Theme button:** in the header or the dock, cycles `theme: light` (Day), `theme: dark`
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.
@@ -463,7 +468,7 @@ bottom:
   a run starts or ends. It holds the Workflow card (name, Will run, cost ceiling, How it was
   chosen), the merge policy fold, then the run (`Run` or `Last run`: its id in mono, model,
   effort), the data class in words ("public — the runs may use external model providers"), who
-  drives ("you", "the factory", or the whole principal in mono), the skills each run loaded (ids
+  drives (Names, below), the skills each run loaded (ids
   in mono, their `Stop offering <skill>` buttons, secondary) and the lessons recalled; a run that
   recalled none says nothing, and none at all renders no lessons block.
 - **Links** (`section.rail-links`, fixed): the issue, the PR, a routine without a Workflow card,
@@ -551,14 +556,89 @@ an agent runs, and the newest room event is younger than `QUIET_AFTER_MS` (2 min
 Under `prefers-reduced-motion: reduce` none of these move: the dot is static and only the ages
 tick.
 
-### Durations
-One rule, one helper per language: `web/src/duration.ts` (`span`, `ago`, `timeEl`) and
+### Copy
+`copyButton` (`web/src/copy.ts`): "Copied" for 2 s, only once the clipboard took the text, else "Copy
+failed: select the text". One polite live region says the same.
+
+### Confirmations
+An act that is hard to take back, or that spends, asks in the page: `askInPlace` (`web/src/confirm-box.ts`)
+puts a box where the button was. It says what will happen and what it may cost, then Confirm and Cancel. It
+never times out; Escape cancels; a refusal is said in the box, which stays open. Focus goes to its first
+field, else to the box, never to Confirm. A stop in a live room keeps its two presses: it must be quick.
+
+### Page shell
+Every page but the room is `mountShell` (`web/src/shell.ts`): the breadcrumb in the header, the title, the
+section's tabs, one sentence with a docs link (`intros.ts`), then main. The tab reads "Page · Maku", with
+"(2) " first when something needs you; a room's says its status in words.
+
+### Theme
+`/assets/theme.js` (`web/src/theme-boot.ts`) sets the theme before the stylesheet, so no page flashes. The
+choice is also a cookie, `maku-theme`, sent to the account pages only; they accept its three values.
+
+### Install warnings
+One line above every page but the room, `role="status"`, that opens on each warning.
+
+### Loading, empty, failed
+The shell stays around each (`web/src/states.ts`): `loadingSkeleton` says what is loading; `emptyState`
+says what the thing is and how to get one; `renderFetchError` is the message beside a real Retry button.
+
+### Refresh
+A refresh leaves an unchanged block alone, and redraws a changed one through `keepPlace` (`web/src/keep.ts`),
+which keeps its folds and its focus; a row that can move carries `data-keep`. A block with an open
+confirmation, form or typed text is not redrawn under the reader.
+
+### Filters
+A filter lives in the address: `readQuery` and `syncQuery` (`web/src/query.ts`), so a reload, Back and a
+shared link keep it.
+
+### Reasons and refusals
+A code never reaches the reader alone: `reasonText` (`web/src/reasons.ts`, generated) says it, from the
+factory's table or from `refusals.ts`; one it has no words for reads "Something this page does not know
+(code)". `test/refusals.test.ts` reads the Go that sends the codes and fails on one without words. A model
+provider's error is a sentence, with its own text folded under "What it said".
+
+### Links out
+`outLink` (`web/src/links.ts`): a new tab, `↗` after the label, "(opens in a new tab)" in its name. A URL
+that is not https stays text.
+
+### Words
+One word for one thing, whatever the wire calls it:
+
+| Say | For | Not |
+|---|---|---|
+| policy | a repository's merge policy (`class` on the wire) | class |
+| rule | an approval saved for the same files (`grant`) | grant |
+| Pause updates | stopping a page's own refresh | Pause |
+| Pause | stopping a routine | |
+| workflow | the agents a task runs (`profile`) | profile |
+| maintainer | who may write to the repository on GitHub | admin |
+
+### What is announced
+A live region is written only when its words change, and holds only news: a failed refresh, never the time
+of one. A greyed control says why in visible text beside it. A control's name starts with its visible
+label; one that repeats in a list adds which one ("Stop L-12").
+
+### Names
+A person is `personName` (`web/src/person.ts`): "you", else `@login`, else the first four characters of the
+id. The kind a principal starts with (`human:`) is never shown; the whole id is the title, and sits beside
+a cut one for assistive technology. A login can arrive after the row: `namePeople` renames what is drawn.
+
+### Dates and durations
+A date has one absolute form, in the reader's zone: `25 Dec, 08:15`, with the year when it is not this
+one (`absoluteTime`, `web/src/format.ts`). `timeText` is what a page shows: a past instant is relative
+with the absolute form on hover, a future one absolute. A message shows its clock time, and the first
+message of a day names that day above it (`setDay`). A schedule written in UTC also says the reader's
+time. No other file formats a date
+(`web/test/one-form.test.ts`). Money is `usd(microUSD)`: `$1,234.57`, and `under $0.01` for a smaller
+amount that is not zero. A count and its noun go through `plural`: `1 file`, `17,976 files`.
+
+Durations have one helper per language: `web/src/duration.ts` (`span`, `ago`) and
 `internal/summary/duration.go` (`Span`, `Ago`, which `internal/roomview` wraps), both tested
 against `internal/roomview/testdata/durations.json`.
 A span is the two largest units, a zero second unit left out: `40 s`, `12 min`, `5 h 47 min`,
 `37 d 17 h`. A past instant is its largest unit plus `ago` (`12 min ago`, `37 d ago`), and
-`just now` under a minute. On the web the words sit in a `<time datetime>` with the exact local
-time on hover. Never a third formatter. A span under a second is left out, not "0 s": a step's
+`just now` under a minute. On the web the words sit in a `<time datetime>` with the absolute
+form on hover (`timeEl`). Never a third formatter. A span under a second is left out, not "0 s": a step's
 line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
 
 ## Do's and Don'ts

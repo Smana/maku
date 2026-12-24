@@ -3,6 +3,8 @@
 // Why a policy cannot be promoted yet, one line per blocker the evidence names, each with its next
 // step (correctness signals W6). The words are internal/factory/meaning's Blocker, said the same way.
 
+import { reasonText } from "./reasons";
+import { plural } from "./format";
 import type { Evidence } from "./settings";
 
 // unknown marks a code these words do not know: says is then the code with spaces.
@@ -11,7 +13,6 @@ export interface BlockerLine { code: string; says: string; next?: string; unknow
 // The rules of the second plan the words may name: off until the factory enforces them.
 export interface BlockerRules { uncheckedStaysShadow?: boolean; wrongLabel?: boolean; adopted?: boolean }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // sinceWords is the count toward the minimum, and the wrong call that restarted it.
 export function sinceWords(e: Pick<Evidence, "clean" | "minimum" | "wrong">): string {
@@ -46,7 +47,7 @@ export function blockerLine(code: string, e: Pick<Evidence, "clean" | "minimum" 
       if (rules.wrongLabel) return { code, says: "Later fixes may have corrected a merge of this policy. Answer them first.", next: "Answer each candidate." };
       break;
   }
-  return { code, says: `${code.replaceAll("_", " ")}.`, unknown: true };
+  return { code, says: `${reasonText(code)}.`, unknown: true };
 }
 
 export function blockerLines(e: Evidence, rules: BlockerRules = {}): BlockerLine[] {

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { INTROS } from "./intros";
+import { loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
+import { copyButton } from "./copy";
 import {
   CRON_PRESETS,
-  formatLocalDateTimeDate,
-  formatUTCDateTime,
   nextRuns,
   presetForCron,
   validateCron,
 } from "./cron-preview";
+import { absoluteTime, utcTime } from "./format";
 import { fileActions } from "./policy-editor";
 import {
   fetchRoutineCatalog,
@@ -26,9 +28,6 @@ import {
   formatUSD,
   link,
   refusalCode,
-  renderBreadcrumb,
-  renderFetchError,
-  renderSkeleton,
   safeHTTPSURL,
   type RoutineDetail,
 } from "./routines";
@@ -183,7 +182,7 @@ const FILL_ONCE_LABELS: Record<FillOnceKey, { label: string; placeholder: string
   probeArtifact: { label: "Probe artifact", placeholder: "findings…" },
   probeFile: { label: "Probe findings file", placeholder: "findings.json…" },
   probeAuthor: { label: "Probe PR author", placeholder: "renovate[bot]…" },
-  oracleClass: { label: "Oracle merge policy class", placeholder: "docs-links…" },
+  oracleClass: { label: "Oracle merge policy", placeholder: "docs-links…" },
 };
 
 // The issues probe reads probeAuthor as an issue's author, not a pull request's.
@@ -235,14 +234,14 @@ function githubPromptURL(
     const withValue = draftValue ? `${base}&value=${encodeURIComponent(draftValue)}` : base;
     return {
       url: withValue.length <= 4000 ? withValue : base,
-      label: "Create on GitHub ↗",
+      label: "Create on GitHub",
       isNew: true,
     };
   }
   const fallback = `https://github.com/${encOwner}/${encName}/edit/${encodeURIComponent(branch)}/${promptPath.split("/").map(encodeURIComponent).join("/")}`;
   return {
     url: safeHTTPSURL(promptEditURL) ?? fallback,
-    label: "Edit on GitHub ↗",
+    label: "Edit on GitHub",
     isNew: false,
   };
 }
@@ -295,32 +294,22 @@ export async function mountRoutineEditor(
 ): Promise<void> {
   const repo = `${owner}/${name}`;
   const fromCatalog = new URLSearchParams(search).get("from") === "catalog";
-  const main = settingsFrame(app, `Configure · ${repo} · ${routine}`, fromCatalog ? "/routines/catalog" : "/routines", theme, get);
-  document.title = `Maku · Configure ${repo} · ${routine}`;
-
+  const here = `${repo} · ${routine}`;
   const crumbs = fromCatalog
-    ? renderBreadcrumb([
-        { label: "Routines", href: "/routines" },
-        { label: "Catalog", href: "/routines/catalog" },
-        { label: `${repo} · ${routine}` },
-      ])
-    : renderBreadcrumb([
-        { label: "Routines", href: "/routines" },
-        {
-          label: `${repo} · ${routine}`,
-          href: `/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}`,
-        },
-        { label: "Configure" },
-      ]);
+    ? [{ label: "Routines", href: "/routines" }, { label: "Catalog", href: "/routines/catalog" }, { label: here }]
+    : [{ label: "Routines", href: "/routines" },
+        { label: here, href: `/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}` },
+        { label: "Configure" }];
+  const main = settingsFrame(app, `Configure · ${here}`, fromCatalog ? "/routines/catalog" : "/routines", theme, get, { crumbs, intro: INTROS.routineEditor });
 
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   const body = el("div", undefined, "routine-editor-body");
-  main.append(crumbs, notice, body);
+  main.append(notice, body);
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(4));
+    body.replaceChildren(loadingSkeleton("Loading the routine", 4));
     const [detailRes, catalogRes] = await Promise.allSettled([
       fetchRoutineDetail(owner, name, routine, get),
       fetchRoutineCatalog(get),
@@ -507,7 +496,7 @@ export async function mountRoutineEditor(
         nextList.replaceChildren(
           ...runs.map((d) => {
             const li = el("li");
-            li.append(el("span", formatLocalDateTimeDate(d), "cron-run-local"), el("code", formatUTCDateTime(d), "cron-run-utc"));
+            li.append(el("span", absoluteTime(d.toISOString()), "cron-run-local"), el("code", utcTime(d.toISOString()), "cron-run-utc"));
             return li;
           }),
         );
@@ -822,22 +811,8 @@ export async function mountRoutineEditor(
     const rightHead = el("div", undefined, "routine-prompt-pane-head");
     rightHead.append(el("h3", `Repo prompt draft (${promptPath} · saved on GitHub)`));
     const rightActions = el("div", undefined, "routine-prompt-pane-actions");
-    const copyPromptBtn = el("button", "Copy prompt");
-    copyPromptBtn.type = "button";
+    const copyPromptBtn = copyButton("Copy prompt", () => promptTextarea.value);
     copyPromptBtn.dataset.act = "copy-prompt";
-    let copyTimer: ReturnType<typeof setTimeout> | undefined;
-    copyPromptBtn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(promptTextarea.value);
-        copyPromptBtn.textContent = "Copied";
-      } catch {
-        copyPromptBtn.textContent = "Copy failed";
-      }
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyPromptBtn.textContent = "Copy prompt";
-      }, 1500);
-    };
     rightActions.append(copyPromptBtn);
     if (ghLink) rightActions.append(ghLink);
     rightHead.append(rightActions);

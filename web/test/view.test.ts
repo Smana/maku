@@ -61,7 +61,7 @@ describe("listRooms", () => {
     ];
     await listRooms(el, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
     const [first, second] = [...el.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(first).toEqual(["2", "#2266 <img src=x onerror=alert(1)>", "Smana/a", "Reviewing", "#2267", "—", "yacoriey"]);
+    expect(first).toEqual(["2 need you", "#2266 <img src=x onerror=alert(1)>", "Smana/a", "Reviewing", "#2267", "—", "yacoriey"]);
     expect(el.querySelector("tbody img")).toBeNull();
     expect(second).toEqual(["", "Room d66mo4b4", "", "Idle", "", "—", "d66mo4b4"]);
     expect(el.querySelectorAll("th[scope=col]").length).toBe(7);
@@ -207,14 +207,14 @@ describe("the room table", () => {
     expect(root.querySelectorAll(".brand")).toHaveLength(1);
     expect(root.querySelector("header.page-header")?.firstElementChild?.classList.contains("brand")).toBe(true);
     expect(root.querySelector("h1")?.textContent).toBe("Rooms");
-    expect(document.title).toBe("Maku rooms");
+    expect(document.title).toBe("Rooms · Maku");
   });
   it("renders one row per room with the task first and a needs pill", async () => {
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("needs_me=1") ? [rows[1]] : rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     const cells = [...root.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(cells[0][0]).toBe("2");
+    expect(cells[0][0]).toBe("2 need you"); // the words are for a screen reader; the pill shows the number
     expect(cells[0][1]).toBe("#74 Chat view");
     expect(cells[0][2]).toBe("o/b");
     expect(cells[2][1]).toBe("Room d66mo4b4");
@@ -276,7 +276,7 @@ describe("the room table", () => {
       const root = app();
       await listRooms(root, get as unknown as typeof fetch);
       expect(hint(root).hidden).toBe(false);
-      expect(hint(root).textContent).toBe("3 rooms ended in the last 30 days — show closed");
+      expect(hint(root).textContent).toBe("3 rooms ended in the last 30 days — Show closed");
       (root.querySelector('button[data-act="show-closed"]') as HTMLButtonElement).click();
       await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
       expect((root.querySelector('input[name="closed"]') as HTMLInputElement).checked).toBe(true);
@@ -286,7 +286,7 @@ describe("the room table", () => {
     it("says one room in the singular", async () => {
       const root = app();
       await listRooms(root, answer(rows, [], "1") as unknown as typeof fetch);
-      expect(hint(root).textContent).toBe("1 room ended in the last 30 days — show closed");
+      expect(hint(root).textContent).toBe("1 room ended in the last 30 days — Show closed");
     });
     it("is hidden when none ended, or the broker sent no count", async () => {
       for (const count of ["0", undefined]) {
@@ -688,10 +688,10 @@ describe("the room list's auto-refresh", () => {
   });
   it("counts the rooms that need you in the tab title, and drops the count at none", async () => {
     const { roomCalls, fire } = await mount([[a, { ...b, needsYou: 3 }], [b]]);
-    expect(document.title).toBe("(2) Maku rooms");
+    expect(document.title).toBe("(2) Rooms · Maku");
     fire();
     await vi.waitFor(() => expect(roomCalls).toHaveLength(2));
-    await vi.waitFor(() => expect(document.title).toBe("Maku rooms"));
+    await vi.waitFor(() => expect(document.title).toBe("Rooms · Maku"));
   });
 });
 
@@ -700,7 +700,7 @@ describe("a coordination parent's row", () => {
     const row: RoomRow = { id: "pppppppp", phase: "Active", owner: "o", driver: "d", dataClass: "public", lastSeq: 1, task: "Coordinating",
       coordination: { planVersion: 2, restrictedChildren: 1, recoveryCode: "retry_child",
         children: [{ id: "contract", phase: "Merged", dependsOn: [] }, { id: "consumer", phase: "Running", dependsOn: ["contract"] }] } };
-    expect(rowCells(row, new Date()).phase).toBe("Coordinating · family v2: contract Merged, consumer Running (+1 restricted), recovery retry_child");
+    expect(rowCells(row, new Date()).phase).toBe("Coordinating · family v2: contract Merged, consumer Running (+1 restricted). Next: Run the failed task again.");
   });
 });
 

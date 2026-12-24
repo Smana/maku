@@ -60,10 +60,10 @@ describe("the Evidence fold", () => {
     const rows = [...root.querySelectorAll(".evidence-steps tbody tr")];
     expect(rows).toHaveLength(2);
     expect([...rows[0].querySelectorAll("td")].map((td) => td.textContent)).toEqual([
-      "kustomize-build", "pass", "41 s", "validate / kustomize",
+      "kustomize-build", "Pass", "41 s", "validate / kustomize",
     ]);
     expect([...rows[1].querySelectorAll("td")].map((td) => td.textContent)).toEqual([
-      "docs-links", "skip", "", "validate / docs (not selected)",
+      "docs-links", "Skip", "", "validate / docs (not selected)",
     ]);
 
     const shotLink = root.querySelector<HTMLAnchorElement>(".evidence-shots a")!;

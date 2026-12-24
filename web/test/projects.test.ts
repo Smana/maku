@@ -2,7 +2,6 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountProject, mountProjects, progressWords, projectRoute, staleWords, type ProjectRow, type ProjectView } from "../src/projects";
-import { usd } from "../src/summary";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -63,9 +62,8 @@ afterEach(() => {
   document.querySelector(".skip-link")?.remove();
 });
 
-describe("usd and progressWords", () => {
-  it("say dollars and cents, and done of total", () => {
-    expect([usd(8420000), usd(0), usd(5000)]).toEqual(["$8.42", "$0.00", "$0.01"]);
+describe("progressWords", () => {
+  it("says done of total", () => {
     expect(progressWords({ done: 4, total: 6 })).toBe("4 of 6");
   });
 });
@@ -79,7 +77,7 @@ describe("mountProjects", () => {
     await mountProjects(app, fake({ "/api/projects": () => json(rows) }, seen));
     expect(app.querySelector("h1")?.textContent).toBe("Projects");
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.textContent).toBe("Projects");
-    expect(document.title).toBe("Maku projects");
+    expect(document.title).toBe("Projects · Maku");
     const table = app.querySelector("table.project-index")!;
     expect(table.getAttribute("aria-label")).toBe("Projects");
     expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Project", "Repositories", "Progress", "Needs you", "Open"]);
@@ -183,7 +181,7 @@ describe("mountProject", () => {
     const crumb = app.querySelector(".page-header > .breadcrumb")!;
     expect(crumb.querySelector("a")?.getAttribute("href")).toBe("/projects");
     expect(crumb.querySelector('[aria-current="page"]')?.textContent).toBe("SSO for tenants");
-    expect(document.title).toBe("SSO for tenants · Maku projects");
+    expect(document.title).toBe("SSO for tenants · Maku");
   });
 
   it("heads the page with progress, what needs you, the cost and the umbrella issue", async () => {
@@ -193,7 +191,7 @@ describe("mountProject", () => {
     expect(line.querySelector(".needs-pill")?.textContent).toBe("1 needs you");
     expect(line.querySelector(".project-cost")?.textContent).toBe("Cost $8.42");
     const umbrella = line.querySelector<HTMLAnchorElement>(".project-umbrella a")!;
-    expect([umbrella.textContent, umbrella.getAttribute("href")]).toEqual(["acme/platform#412", "https://github.com/acme/platform/issues/412"]);
+    expect([umbrella.textContent, umbrella.getAttribute("href")]).toEqual(["acme/platform#412 ↗", "https://github.com/acme/platform/issues/412"]);
     expect(app.querySelector(".project-stale")).toBeNull();
     const two = await page(view({ needsYou: 2, costMicroUSD: undefined, state: "closed" }));
     expect(two.querySelector(".project-summary .needs-pill")?.textContent).toBe("2 need you");
@@ -221,8 +219,8 @@ describe("mountProject", () => {
     expect(tr.querySelector(".row-status-words")?.textContent).toBe("Implementing");
     const prs = [...tr.querySelectorAll(".pr-link")];
     expect(prs.map((p) => [p.querySelector("a")?.textContent, p.querySelector("a")?.getAttribute("href"), p.querySelector(".pr-state")?.textContent])).toEqual([
-      ["#420", "https://github.com/acme/platform/pull/420", "open"],
-      ["acme/web#77", "https://github.com/acme/web/pull/77", "merged"],
+      ["#420 ↗", "https://github.com/acme/platform/pull/420", "open"],
+      ["acme/web#77 ↗", "https://github.com/acme/web/pull/77", "merged"],
     ]);
     // A pull request link is not the row's stretched link: it stays clickable above it.
     expect(prs[0].querySelector("a")?.classList.contains("task-link")).toBe(false);
@@ -234,7 +232,7 @@ describe("mountProject", () => {
     const tr = app.querySelectorAll("table.project-members tbody tr")[1];
     expect(tr.className).toBe("");
     const link = tr.querySelector<HTMLAnchorElement>("a")!;
-    expect([link.getAttribute("href"), link.textContent, link.target]).toEqual(["https://github.com/acme/platform/issues/414", "#414 <b>Docs</b>", "_blank"]);
+    expect([link.getAttribute("href"), link.textContent, link.target]).toEqual(["https://github.com/acme/platform/issues/414", "#414 <b>Docs</b> ↗", "_blank"]);
     expect(app.querySelector("b")).toBeNull();
     expect(tr.querySelector(".chip-phase")?.textContent).toBe("Closed");
     expect(tr.lastElementChild?.textContent).toBe("—");
@@ -269,15 +267,29 @@ describe("mountProject", () => {
     expect(empty.querySelector("table")).toBeNull();
   });
 
+  it("draws the page's shell before the project is read", async () => {
+    let answer = (_: Response) => {};
+    const get = ((url: string) => String(url).startsWith("/api/projects") ? new Promise<Response>((r) => { answer = r; })
+      : Promise.resolve(new Response("{}", { status: 200 }))) as unknown as typeof fetch;
+    const app = document.createElement("div");
+    const mounted = mountProject(app, "k3f7a2qz", get);
+    expect(app.querySelector(".breadcrumb a")?.getAttribute("href")).toBe("/projects");
+    expect(app.querySelector('main .skeleton[aria-label="Loading the project"]')).not.toBeNull();
+    answer(new Response(JSON.stringify(view()), { status: 200 }));
+    await mounted;
+    expect(app.querySelector("main .skeleton")).toBeNull();
+    expect(app.querySelector("h1")?.textContent).toBe("SSO for tenants");
+  });
+
   it("says a missing project, and asks nothing for an id that is none", async () => {
     const app = await page(() => new Response("no such project\n", { status: 404 }));
     expect(app.querySelector("h1")?.textContent).toBe("Project");
-    expect(app.querySelector(".project-empty")?.textContent).toMatch(/^No such project, or one you cannot read/);
-    expect(app.querySelector(".project-empty a")?.getAttribute("href")).toBe("/projects");
+    expect(app.querySelector(".empty-state h2")?.textContent).toBe("No such project");
+    expect(app.querySelector(".empty-state a")?.getAttribute("href")).toBe("/projects");
     const seen: string[] = [];
     const bad = document.createElement("div");
     await mountProject(bad, "NOPE", fake({}, seen));
-    expect(bad.querySelector(".project-empty")).not.toBeNull();
+    expect(bad.querySelector(".empty-state")).not.toBeNull();
     expect(seen.filter((u) => u.startsWith("/api/projects"))).toEqual([]);
   });
 

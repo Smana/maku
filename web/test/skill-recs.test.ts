@@ -293,7 +293,7 @@ describe("fix round 1", () => {
       await Promise.resolve();
       expect(btn.textContent).toBe("Copied");
       expect(notes.at(-1)).toBe("Prompt copied.");
-      vi.advanceTimersByTime(1800);
+      vi.advanceTimersByTime(2000);
       expect(btn.textContent).toBe("Copy prompt");
     } finally {
       if (orig) Object.defineProperty(navigator, "clipboard", orig);

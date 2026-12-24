@@ -1205,7 +1205,7 @@ func TestTheBuiltUI(t *testing.T) {
 		prefix string // the body starts with it; empty: any non-empty body
 	}{
 		{"/", []string{"text/html"}, ""}, {"/r/" + roomID, []string{"text/html"}, ""},
-		{"/assets/app.js", []string{"text/javascript"}, ""}, {"/assets/app.css", []string{"text/css"}, ""},
+		{"/assets/app.js", []string{"text/javascript"}, ""}, {"/assets/theme.js", []string{"text/javascript"}, ""}, {"/assets/app.css", []string{"text/css"}, ""},
 		{"/assets/svg/maku-mark-light.svg", []string{"image/svg+xml"}, "<svg"},
 		{"/assets/svg/maku-mark-dark.svg", []string{"image/svg+xml"}, "<svg"},
 		{"/assets/favicon/favicon.svg", []string{"image/svg+xml"}, "<svg"},
@@ -1235,8 +1235,9 @@ func TestTheBuiltUI(t *testing.T) {
 		}
 	}
 	_, _, index := get("/")
-	if strings.Count(index, "<script") != 1 || !strings.Contains(index, `<script type="module" src="/assets/app.js"></script>`) {
-		t.Fatalf("index.html must load only /assets/app.js, no inline script:\n%s", index)
+	if strings.Count(index, "<script") != 2 || !strings.Contains(index, `<script src="/assets/theme.js"></script>`) ||
+		!strings.Contains(index, `<script type="module" src="/assets/app.js"></script>`) {
+		t.Fatalf("index.html must load only /assets/theme.js and /assets/app.js, no inline script:\n%s", index)
 	}
 	if !strings.Contains(index, `href="/assets/favicon/favicon.svg"`) {
 		t.Fatalf("index.html lacks the favicon:\n%s", index)

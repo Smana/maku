@@ -27,7 +27,7 @@ describe("deadlineText", () => {
     expect(deadlineText(new Date(now + 20_000).toISOString(), now)).toContain("(in 20 s)");
   });
   it("shows the date of another day's deadline", () => {
-    expect(deadlineText(at(9, 5, 29).toISOString(), now)).toContain("Decide by 2026-10-29 09:05 (in 23 h 5 min)");
+    expect(deadlineText(at(9, 5, 29).toISOString(), now)).toContain("Decide by 29 Oct, 09:05 (in 23 h 5 min)");
   });
   it("says when it has passed, and when there is none", () => {
     expect(deadlineText(at(9, 50).toISOString(), now)).toBe(`The deadline has passed (09:50); ${EXPIRY}.`);

@@ -5,13 +5,15 @@
 // autocomplete, and offers Collaborator+ a manual "Use as agent note" promotion into the Guide
 // agent bar. Every untrusted string enters the DOM via text nodes only (T10).
 
+import { outLink } from "./links";
 import { fetchParticipants } from "./api";
-import { actorName, idTail } from "./chat";
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { act, button, el, maxMessageBytes, messageSize, named, type Sender } from "./controls";
+import { clockEl, setDay } from "./format";
+import { personNodes } from "./person";
 import { markdown } from "./render";
 import type { RoomState } from "./room-state";
-import { safeLink, type Summary } from "./summary";
+import { type Summary } from "./summary";
 
 export interface TeamPanelOptions {
   roomId: string;
@@ -36,8 +38,6 @@ export interface TeamPanel {
   focusInput(): void;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const GITHUB_ALPHA_LOGIN = /^[A-Za-z](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const MENTION_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const MENTION_TOKEN_RE = /@([A-Za-z0-9-]+)/g;
 const ACTIVE_MENTION_RE = /(?:^|[\s([{"'])@([A-Za-z0-9-]*)$/;
@@ -165,7 +165,6 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   root.append(heading, header, empty, list, composer);
 
   // Known principal -> GitHub login cache gathered from live presence frames.
-  const knownLogins = new Map<string, string>();
   interface CommentEntry {
     ev: RoomEvent;
     item: HTMLLIElement;
@@ -191,51 +190,10 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   };
   const canComment = () => !!o.you() && !o.state.sealed;
 
-  const absorbPresence = () => {
-    for (const v of o.state.presence()) {
-      if (v.principal && v.login) knownLogins.set(v.principal, v.login.toLowerCase());
-    }
-  };
-
   const resolveAuthor = (ev: RoomEvent): { key: string; nodes: HTMLElement[] } => {
-    const viewer = o.you()?.principal;
     const id = ev.actor.id;
-    if (viewer && id === viewer) {
-      const span = el("span", { className: "team-author", textContent: "you" });
-      span.title = id;
-      return { key: "you", nodes: [span] };
-    }
-    const cached = knownLogins.get(id);
-    if (cached) {
-      const span = el("span", { className: "team-author", textContent: `@${cached}` });
-      span.title = id;
-      return { key: `login:${cached}`, nodes: [span] };
-    }
-    if (id.startsWith("github:")) {
-      const login = id.slice("github:".length);
-      const span = el("span", { className: "team-author", textContent: `@${login}` });
-      span.title = id;
-      return { key: `gh:${login}`, nodes: [span] };
-    }
-    if (id.startsWith("human:")) {
-      const tail = id.slice("human:".length);
-      if (GITHUB_ALPHA_LOGIN.test(tail) && !UUID_RE.test(tail)) {
-        const span = el("span", { className: "team-author", textContent: `@${tail}` });
-        span.title = id;
-        return { key: `alpha:${tail}`, nodes: [span] };
-      }
-      const short = idTail(id);
-      const span = el("span", { className: "team-author", textContent: short });
-      span.title = id;
-      return {
-        key: `short:${id}`,
-        nodes: short.includes("…") ? [span, el("span", { className: "sr-only", textContent: id })] : [span],
-      };
-    }
-    const name = actorName(ev.actor, viewer);
-    const span = el("span", { className: "team-author", textContent: name });
-    span.title = id;
-    return { key: `actor:${name}`, nodes: [span] };
+    const nodes = personNodes(id, { login: o.state.login(id), you: o.you()?.principal, cls: "team-author" });
+    return { key: nodes[0].textContent!, nodes };
   };
 
   const buildEntry = (ev: RoomEvent): CommentEntry => {
@@ -243,6 +201,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     const plainText = String(p.text ?? "");
     const li = el("li", { className: "team-msg" });
     li.dataset.seq = String(ev.seq);
+    li.dataset.at = ev.ts;
 
     const head = el("header", { className: "team-msg-head" });
     const author = resolveAuthor(ev);
@@ -251,9 +210,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     head.append(authorWrap);
     const via = viaLabel(p.via);
     if (via) head.append(el("span", { className: `chip team-via ${via.cls}`, textContent: via.text }));
-    const ts = el("time", { className: "t-time", textContent: new Date(ev.ts).toLocaleTimeString() });
-    ts.setAttribute("datetime", ev.ts);
-    head.append(ts);
+    head.append(clockEl(ev.ts));
 
     const body = el("div", { className: "team-msg-body" });
     const md = markdown(plainText);
@@ -280,6 +237,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     if (prev) {
       prev.item.replaceWith(entry.item);
       comments.set(seq, entry);
+      markDays(entry.item);
       return;
     }
     comments.set(seq, entry);
@@ -297,7 +255,15 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
       }
       if (!inserted) list.append(entry.item);
     }
+    markDays(entry.item);
     empty.hidden = comments.size > 0;
+  };
+
+  // A comment that lands can open a day, or take that from the one after it.
+  const markDays = (item: HTMLElement) => {
+    for (const li of [item, item.nextElementSibling as HTMLElement | null]) {
+      if (li) setDay(li, li.dataset.at!, (li.previousElementSibling as HTMLElement | null)?.dataset.at);
+    }
   };
 
   const syncSend = () => {
@@ -460,7 +426,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     if (slack) {
       syncLine.replaceChildren();
       if (slack.url) {
-        syncLine.append("Synced with ", safeLink(slack.channel ? `#${slack.channel}` : "Slack thread", slack.url));
+        syncLine.append("Synced with ", outLink(slack.channel ? `#${slack.channel}` : "Slack thread", slack.url));
       } else {
         syncLine.textContent = slack.channel ? `Synced with #${slack.channel}` : "Synced with Slack thread";
       }
@@ -472,7 +438,6 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
   };
 
   const refresh = () => {
-    absorbPresence();
     updateSyncHeader();
     composer.hidden = !canComment();
     if (composer.hidden) closeMentions();
@@ -493,8 +458,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     el: root,
     apply(ev: RoomEvent): boolean {
       if (ev.type !== "message" || ev.payload?.kind !== "team_comment") return false;
-      absorbPresence();
-      const prevCount = comments.size;
+        const prevCount = comments.size;
       upsertEntry(buildEntry(ev));
       if (comments.size !== prevCount) o.onCountChange?.(comments.size);
       return true;

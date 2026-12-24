@@ -4,10 +4,14 @@
 // a class's evidence in one line. Kept apart from settings.ts so a card can use them without
 // importing the page that draws it.
 
+import { reasonText } from "./reasons";
 import { api } from "./api";
-import { ago } from "./duration";
+import { plural } from "./format";
 import { blockerLine } from "./promote-blockers";
 import type { Condition, Evidence, Rate, Report } from "./settings";
+
+// Moved to format.ts; the policy pages still import it from here.
+export { timeText } from "./format";
 
 // Refusal is a refused call: its message is the broker's bounded code, else the status, and
 // blockers are a not_eligible's blocker codes, each bounded the same way.
@@ -29,31 +33,10 @@ async function refusal(r: Response): Promise<Refusal> {
   return new Refusal(`HTTP ${r.status}`);
 }
 
-const reasons: Record<string, string> = {
-  not_a_maintainer: "Only a maintainer of the repository (write on GitHub) may do this.",
-  not_an_operator: "Only a platform operator may decide an exception.",
-  not_eligible: "Fewer agreed decisions than the minimum since the last wrong call, or no passed drill: the lines under the policy say what to do next.",
-  not_promotable: "The class is neither a shadow class nor a demoted one of the repository's own policy file, or is not served from a Repository.",
-  promotion_open: "The policy already has an open promotion. Merge or close it first.",
-  // The factory's promotion refusals the broker forwards (RP5, RP12, RP13), as the reference's refusal table says them.
-  policy_moving: "The factory has not read the latest policy file yet. Try again after its next read, within five minutes.",
-  no_write_connection: "The factory has no connection that can write to this repository, so it cannot open the promotion pull request. Connect a merger App and set its login (merge.mergerLogin), or connect the factory App.",
-  promotion_superseded: "Another request or the factory moved this promotion on while it was opening, or its pull request was closed or pushed to. Read the policy's promotion with maku policy explain, then promote again once none is open.",
-  promotion_branch_exists: "A promotion branch for this policy is left on the repository. Delete it, then promote again.",
-  no_repository_object: "This repository has no Repository object to record the promotion on. Serve the repository from a Repository.",
-  requester_too_long: "Your principal is longer than the 64 characters a promotion records. Promote from an account with a shorter principal.",
-  promotion_unavailable: "The factory could not be reached, or refused for a reason that is not about the promotion. Retry later; if it persists, check the factory's logs and its connection to the broker.",
-  exception_unusable: "The exception is not an approved, unexpired one of this class.",
-  minimum_not_below: "An exception's minimum is below the configured one, and at least 1.",
-  justification_length: "A justification is 20 to 2,000 characters.",
-  already_moved: "That record has already moved.",
-  evidence_unavailable: "The evidence could not be read from GitHub. Retry.",
-  evidence_pending: "The evidence is still being read from GitHub. Wait for it, then retry.",
-  not_found: "Not found, or not readable with your GitHub access.",
-};
-
+// explain is a refused read or act in words. A status with no code says so, and what to do.
 export function explain(code: string): string {
-  return reasons[code] ?? `Refused: ${code}`;
+  if (/^HTTP \d+$/.test(code)) return `The broker did not answer as expected (${code}). Retry.`;
+  return /^[A-Za-z][\w-]*$/.test(code) ? reasonText(code) : code; // a sentence already: a failed fetch's
 }
 
 // explainRefusal is a refused call in words: a not_eligible that names its blockers says each one
@@ -81,8 +64,6 @@ export async function read<T>(path: string, get: typeof fetch): Promise<T> {
 // LADDER_LEGEND is the one line that says what the 29 / 46 / 61 ladder is; it is the same for every
 // class, so a page says it once rather than on every row.
 export const LADDER_LEGEND = "29 / 46 / 61 quiet merges in a row prove a wrong-call rate under ~10 % / 6.5 % / 5 % at 95 % confidence; shown, never acted on.";
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // cleanCount is the agreed decisions (the wire's clean: shadow decisions merged unchanged, by a
 // maintainer or after one approved that exact commit) against the minimum: "3 of 5" below it, and
@@ -187,7 +168,7 @@ export function conditionWords(st?: { status: { conditions?: Condition[] } }): {
         if (c.status === "False") {
           if (c.reason === "FileInvalid") return { word: "Not in sync: file invalid", tone: "bad" as Tone, message };
           const n = differences(c.message);
-          return { word: n ? `Not in sync: ${n} difference${n > 1 ? "s" : ""}` : "Not in sync", tone: "warn" as Tone, message };
+          return { word: n ? `Not in sync: ${plural(n, "difference")}` : "Not in sync", tone: "warn" as Tone, message };
         }
         if (c.status === "Unknown" && c.reason === "PolicyReadOff") return { word: "File not read", tone: "unknown" as Tone, message };
         if (c.status === "Unknown" && c.reason && Object.hasOwn(unknownWhy, c.reason)) return { word: "Not compared yet", tone: "unknown" as Tone, message };
@@ -240,22 +221,8 @@ export function fileLine(r: Report): { text: string; prominent: boolean } {
   if (sync?.status === "True") return { text: `${F} matches ${who}.`, prominent: false };
   if (sync?.status === "False") {
     const n = differences(sync.message);
-    return { text: `${F} differs from ${who}${n ? ` in ${n} place${n > 1 ? "s" : ""}` : ""}; ${who} wins.`, prominent: false };
+    return { text: `${F} differs from ${who}${n ? ` in ${plural(n, "place")}` : ""}; ${who} wins.`, prominent: false };
   }
   const why = sync?.reason && Object.hasOwn(unknownWhy, sync.reason) ? unknownWhy[sync.reason] : `${who} has no status yet`;
   return { text: `${F} has not been compared with ${who} yet (${why}).`, prominent: false };
-}
-
-// timeText is iso as a <time>: how long ago in words for a past time, the locale's date for a
-// future one, the locale's date and time on hover; an unreadable value is shown as sent.
-export function timeText(iso: string, now: number = Date.now()): HTMLTimeElement {
-  const t = document.createElement("time");
-  t.dateTime = iso;
-  const at = Date.parse(iso);
-  if (isNaN(at)) { t.textContent = iso; return t; }
-  const d = new Date(at);
-  t.title = d.toLocaleString();
-  if (at > now + 60000) { t.textContent = d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); return t; }
-  t.textContent = ago(now - at);
-  return t;
 }

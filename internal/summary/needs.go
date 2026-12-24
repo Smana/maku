@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
+	reasonwords "github.com/Smana/maku/internal/factory/reasons"
 )
 
 // The needs/v1 kinds. Each kind folds into one of the five closed inbox types below via NeedType.
@@ -526,9 +527,9 @@ func stamp(n Need, in NeedsIn, src NeedSource) Need {
 }
 
 // whyOf is a reason's prose, as the status line says it: the factory's own words, never an agent's, and
-// the raw code for a reason the summary has no prose for.
+// the raw code for one the factory has no words for.
 func whyOf(reason string) string {
-	if s := reasons()[reason]; s != "" {
+	if s := reasonwords.Longs(reason)[reason]; s != "" {
 		return s
 	}
 	if r := []rune(reason); len(r) > maxReason {

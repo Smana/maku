@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { REASONS } from "./reasons";
+import { outLink } from "./links";
+import { reasonText } from "./reasons";
 import { timeText } from "./settings-api";
 import { approvalRuleHref, repoPath } from "./summary";
 
@@ -20,10 +21,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
   if (text !== undefined) e.textContent = text;
   if (cls) e.className = cls;
   return e;
-}
-
-function reasonWords(code: string): string {
-  return REASONS[code]?.long ?? code.replaceAll("_", " ");
 }
 
 const merged = (d: RecentDecision): boolean => ["arm", "auto", "merge", "merged"].includes(d.outcome);
@@ -48,12 +45,12 @@ function measurement(d: RecentDecision, limits: boolean): string[] {
 
 export function decisionCriterion(d: RecentDecision): string {
   const measured = measurement(d, d.reason === "patch_too_large");
-  const words = d.reason === "clean" || d.reason === "armed" ? "" : reasonWords(d.reason);
+  const words = d.reason === "clean" || d.reason === "armed" ? "" : reasonText(d.reason);
   const main = d.reason === "patch_too_large" && measured.length ? measured.join("; ") : [...measured, words].filter(Boolean).join("; ");
   if (d.reason !== "no_policy_matched" || !d.considered) return main;
   const considered = d.considered.split(",").filter(Boolean).map((entry) => {
     const [policy, reason] = entry.split(":", 2);
-    return `${policy}: ${reasonWords(reason ?? "")}`;
+    return `${policy}: ${reasonText(reason ?? "")}`;
   });
   return [main, ...considered].join("; ");
 }
@@ -80,8 +77,7 @@ export function recentDecisions(recent: Recent, now: number = Date.now(), live: 
   table.tHead!.append(head);
   for (const d of recent.decisions) {
     const row = el("tr");
-    const link = el("a", `#${d.pullRequest}`);
-    link.href = d.commentURL;
+    const link = outLink(`#${d.pullRequest}`, d.commentURL);
     let policyCell: string | Node = d.policy;
     if (d.policy && d.policy !== "-" && recent.repository) {
       const pLink = el("a", d.policy);

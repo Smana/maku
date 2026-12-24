@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { REASONS } from "./reasons";
+import { REASONS, reasonText } from "./reasons";
 
 export interface BacktestOutcome { verdict: string; reason?: string }
 export interface BacktestRow { pullRequest: number; url: string; policy: string; before: BacktestOutcome; after: BacktestOutcome; change: string }
@@ -18,7 +18,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 }
 
 export function backtestOutcome(o: BacktestOutcome): string {
-  const reason = REASONS[o.reason ?? ""]?.short ?? (o.reason ?? "").replaceAll("_", " ");
+  const reason = o.reason ? REASONS[o.reason]?.short ?? reasonText(o.reason) : "";
   return `${o.verdict.replaceAll("_", " ")}${reason ? `: ${reason}` : ""}`;
 }
 

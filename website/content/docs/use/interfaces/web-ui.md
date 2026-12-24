@@ -56,7 +56,7 @@ to sort, or type in **Search rooms** (issue, title, repository or room id).
 
 A room in a project shows its project chip, and `/?project=<id>` keeps one project's rooms. The
 list refreshes every 10 seconds (slower in a background tab), and the tab title counts the rooms
-that need you: `(2) Maku rooms`. An install with an unsafe setting shows a banner above the list
+that need you: `(2) Rooms · Maku`. An install with an unsafe setting shows a banner above the list
 ([codes]({{< relref "/docs/reference/web-ui-settings.md#install-banner-unsafe-codes" >}})).
 
 ### New task and Investigate with an agent {#new-task-and-investigate-with-an-agent}

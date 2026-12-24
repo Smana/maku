@@ -121,6 +121,8 @@ describe("mountRoomLessons", () => {
     const stopBtn = host.querySelector<HTMLButtonElement>('button[data-act="stop-lesson"]')!;
     expect(stopBtn).not.toBeNull();
     stopBtn.click();
+    expect(posts).toHaveLength(0); // it asks first
+    host.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!.click();
 
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
@@ -208,7 +210,7 @@ describe("mountRoomLessons", () => {
 
     host.querySelector<HTMLButtonElement>('button[data-act="not-relevant"]')!.click();
 
-    await vi.waitFor(() => expect(host.querySelector(".lesson-state")?.textContent).toBe("suspended"));
+    await vi.waitFor(() => expect(host.querySelector(".state-pill")?.textContent).toBe("Suspended"));
     expect(host.textContent).toContain("Suspended: 3 people marked it not relevant");
     expect(host.querySelector('button[data-act="not-relevant"]')).toBeNull();
   });
@@ -243,7 +245,32 @@ describe("mountRoomLessons", () => {
 
     const omitted = host.querySelector<HTMLAnchorElement>("a.room-lessons-omitted")!;
     expect(omitted).not.toBeNull();
-    expect(omitted.textContent).toBe("2 omitted by cap");
+    expect(omitted.textContent).toBe("2 more did not fit");
     expect(omitted.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku");
+  });
+
+  it("leaves its folds, focus and open box alone when a summary changes nothing here", async () => {
+    let recalls = 1;
+    const get = vi.fn(async () => jsonResp({ enabled: true, repository: "smana/maku", viewer: { canTeach: false, canStop: true, canResume: false },
+      runs: ["r1aaaaaa", "r2aaaaaa"].map((runID) => ({ runID, role: "implementer", outcome: "served", at: "2026-12-01T10:00:00Z", lessons: [{ ...makeLesson(1), recallCount: recalls }] })) }));
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+    const folds = () => [...host.querySelectorAll<HTMLDetailsElement>("details")];
+    const first = folds()[0];
+    first.open = false;
+    await ctrl.refresh();
+    expect(folds()[0]).toBe(first); // unchanged: not rebuilt
+    folds()[1].querySelector("summary")!.focus();
+    recalls = 2;
+    await ctrl.refresh();
+    expect(folds()[0]).not.toBe(first);
+    expect(folds().map((d) => d.open)).toEqual([false, true]);
+    expect(document.activeElement).toBe(folds()[1].querySelector("summary"));
+    host.querySelector<HTMLButtonElement>('[data-act="stop-lesson"]')!.click();
+    recalls = 3;
+    await ctrl.refresh();
+    expect(host.querySelector(".confirm-box")).not.toBeNull();
   });
 });

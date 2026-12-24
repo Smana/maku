@@ -6,6 +6,7 @@
 // is ever the reason. An unknown code reads as the generic rule.
 
 import { span } from "./duration";
+import { absoluteTime, clockTime as clock } from "./format";
 
 export interface Rule { intent: string; why: string; approve: string; deny: string }
 
@@ -59,9 +60,6 @@ const GENERIC: Rule = {
 
 export const ruleFor = (cls: string): Rule => (Object.hasOwn(RULES, cls) ? RULES[cls] : GENERIC);
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
 export const EXPIRY = "the request expires and the agent is told no";
 
 // deadlineText: "decide by HH:MM (in N min); if nobody decides: …". Another day's deadline
@@ -71,8 +69,8 @@ export function deadlineText(expiresAt: string, now: number = Date.now()): strin
   if (!expiresAt || isNaN(due.getTime()) || due.getFullYear() < 2000) return "No deadline.";
   const left = due.getTime() - now;
   if (left <= 0) return `The deadline has passed (${clock(due)}); ${EXPIRY}.`;
-  const day = due.toDateString() === new Date(now).toDateString() ? "" : `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())} `;
-  return `Decide by ${day}${clock(due)} (in ${span(left)}); if nobody decides: ${EXPIRY}.`;
+  const at = due.toDateString() === new Date(now).toDateString() ? clock(due) : absoluteTime(expiresAt, now);
+  return `Decide by ${at} (in ${span(left)}); if nobody decides: ${EXPIRY}.`;
 }
 
 // expiredAt: the deadline's local HH:MM once `now` is at or past it; undefined before, or with no

@@ -9,6 +9,8 @@
 // lost the race (already_decided) leaves no dead button. Every string here may be agent-written: all
 // of it enters the DOM as text.
 
+import { usd } from "./format";
+import { isHttps, outLink } from "./links";
 import { nav, startGitHubApprove, type NeedItem, type NeedsPage } from "./api";
 import { decideStatus, deadlineText, expiredAt, expiredText, ruleFor } from "./approval-help";
 import { focusRow } from "./chat";
@@ -148,20 +150,12 @@ export function recoveryTitle(n: NeedItem): string {
   return n.deeper?.workflow ? "Retry the task, or run it again deeper" : "Retry the task";
 }
 
-const isHttps = (url?: string) => { try { return !!url && new URL(url).protocol === "https:"; } catch { return false; } };
 const isGitHubUrl = (url?: string) => { try { const u = url ? new URL(url) : null; return !!u && u.protocol === "https:" && u.hostname === "github.com"; } catch { return false; } };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const primary = (b: HTMLButtonElement) => { b.classList.add("primary"); return b; };
-const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// outLink is the action done elsewhere (GitHub): a button-shaped link, marked as opening a new tab.
-// Not https: the label and the URL as text, as every link on this page.
-function outLink(label: string, url: string): Node {
-  if (!isHttps(url)) return document.createTextNode(`${cap(label)} (${url})`);
-  const a = el("a", { className: "need-go", href: url, rel: "noopener noreferrer", target: "_blank", textContent: `${cap(label)} ↗` });
-  a.setAttribute("aria-label", `${cap(label)} (opens in a new tab)`);
-  return a;
-}
+// goLink is the action done elsewhere (GitHub): a button-shaped link out.
+const goLink = (label: string, url: string): Node => outLink(cap(label), url, "need-go");
 
 // needCard is one item the route lists, as a card that always ends in its one action: the control
 // on this page when the room has one (an enabled room act, hand the driver back, close the room,
@@ -303,13 +297,13 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false), undefined, { tone: "primary" }));
       if (n.deeper?.workflow) {
         const ceil = n.deeper.ceilingMicroUSD && n.deeper.ceilingMicroUSD > 0
-          ? `, up to ${usdFmt.format(n.deeper.ceilingMicroUSD / 1e6)}`
+          ? `, up to ${usd(n.deeper.ceilingMicroUSD)}`
           : "";
         bar.append(confirmButton(`Run again deeper (${n.deeper.workflow}${ceil})`, "need-retry-deeper", () => ctx.hands.retry!(true)));
       }
       if (ctx.hands.openSession) bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
     } else if (ctx.roomActs && !ctx.roomActs.has("retry") && isGitHubUrl(n.url)) {
-      bar.append(outLink(label, n.url!), where(githubLine(n)));
+      bar.append(goLink(label, n.url!), where(githubLine(n)));
     } else if (ctx.hands.openSession) {
       bar.append(button("Close the room…", "need-close", () => ctx.hands.openSession!("close")));
     } else {
@@ -337,11 +331,11 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     }
     bar.append(btn);
     const url = a?.url || n.url;
-    if (url) bar.append(outLink("Open PR", url));
+    if (url) bar.append(goLink("Open PR", url));
     if (ga.blocked) bar.append(where("Wait for the current run to finish before approving."));
   } else {
     const url = a?.url || n.url;
-    bar.append(url ? outLink(label, url) : where(cap(label)));
+    bar.append(url ? goLink(label, url) : where(cap(label)));
     if (url && isHttps(url)) bar.append(where(githubLine(n)));
   }
   // Which button an act came from, for its label while it waits: the last pressed, or the field's own.
@@ -504,7 +498,7 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     status.setAttribute("role", "status");
     const details = el("details", { className: "approval-details" });
     // What each answer does folds too: the card leads with what, why, by when and who may.
-    details.append(el("summary", { textContent: "details" }), outcomes, ...Array.from(li.children));
+    details.append(el("summary", { textContent: "Details" }), outcomes, ...Array.from(li.children));
     li.replaceChildren(intent, why, deadline, status, details);
     // A same-page link to the call's row, shown while the chat holds that row; refresh
     // names it by the row's seq, which also tells two cards' links apart.

@@ -4,10 +4,15 @@
 // lets any room reader mark one "Not relevant here", and lets repository writers stop
 // an active lesson in one click. Every untrusted string enters the DOM as text.
 
+import { keepPlace } from "./keep";
+import { askInPlace, stopLessonAsk } from "./confirm-box";
 import { SignInRequired } from "./api";
-import { button, el } from "./controls";
+import { statePill, toneOf } from "./badges";
+import { button, el, named } from "./controls";
+import { plural, timeText } from "./format";
+import { outLink } from "./links";
+import { personOf } from "./person";
 import { actOnLesson, fetchRoomLessons, type Lesson, type RoomLessonRun, type RoomLessonsResponse } from "./lessons-api";
-import { when } from "./summary";
 
 function safeSourceLink(source: string): Node | null {
   if (!source) return null;
@@ -16,9 +21,7 @@ function safeSourceLink(source: string): Node | null {
   }
   try {
     const u = new URL(source);
-    if (u.protocol === "https:" || u.protocol === "http:") {
-      return el("a", { href: u.href, textContent: source, rel: "noopener noreferrer", target: "_blank" });
-    }
+    if (u.protocol === "https:") return outLink(source, u.href);
   } catch {
     // Plain text fallback.
   }
@@ -33,6 +36,7 @@ export function mountRoomLessons(
 ): { refresh(): Promise<void> } {
   let reqSeq = 0;
   let busy = false;
+  let drawn = "";
 
   const setDisabled = (disabled: boolean) => {
     for (const b of host.querySelectorAll<HTMLButtonElement>("button")) {
@@ -40,7 +44,12 @@ export function mountRoomLessons(
     }
   };
 
-  const render = (data: RoomLessonsResponse) => {
+  const render = (data: RoomLessonsResponse, acted: boolean) => {
+    // A summary that moved something else leaves the block, its folds and its focus alone; an open box
+    // is not redrawn under the reader. The next refresh after it closes catches up.
+    const key = JSON.stringify(data);
+    if (!acted && (key === drawn || host.querySelector(".confirm-box"))) return;
+    drawn = key;
     if (!data.enabled) {
       host.replaceChildren();
       return;
@@ -79,7 +88,7 @@ export function mountRoomLessons(
       void fn()
         .then(async () => {
           busy = false;
-          await refresh();
+          await load(true);
         })
         .catch((err) => {
           busy = false;
@@ -98,7 +107,7 @@ export function mountRoomLessons(
       const head = el("div", { className: "room-lesson-head" });
       head.append(
         el("span", { className: "lesson-id", textContent: lesson.id }),
-        el("span", { className: "lesson-state", textContent: lesson.state }),
+        statePill(lesson.state, toneOf(lesson.state)),
       );
       if (lesson.state === "suspended") {
         const count = lesson.notRelevantCount > 0 ? lesson.notRelevantCount : 3;
@@ -117,16 +126,13 @@ export function mountRoomLessons(
       const text = el("p", { className: "room-lesson-text", textContent: lesson.text });
 
       const meta = el("div", { className: "room-lesson-meta" });
-      meta.append(el("span", { textContent: `Taught by ${lesson.taughtBy}` }));
+      meta.append(el("span", { textContent: `Taught by ${personOf(lesson.taughtBy)}` }));
       const src = safeSourceLink(lesson.source);
       if (src) {
         meta.append(" · ", src);
       }
       if (lesson.createdAt) {
-        const t = document.createElement("time");
-        t.setAttribute("datetime", lesson.createdAt);
-        t.textContent = when(lesson.createdAt);
-        meta.append(" · ", t);
+        meta.append(" · ", timeText(lesson.createdAt));
       }
 
       const actions = el("div", { className: "room-lesson-actions" });
@@ -136,12 +142,13 @@ export function mountRoomLessons(
             actOnLesson(repo, lesson.number, { action: "not_relevant", roomID, runID: run.runID }, get),
           );
         });
-        actions.append(voteBtn);
+        actions.append(named(voteBtn, `Not relevant here: ${lesson.id}`));
         if (canStop) {
-          const stopBtn = button("Stop", "stop-lesson", () => {
-            runAction(() => actOnLesson(repo, lesson.number, { action: "stop" }, get));
-          });
-          actions.append(stopBtn);
+          const stopBtn = button("Stop", "stop-lesson", () => askInPlace(stopBtn, {
+            ...stopLessonAsk(lesson.id),
+            onConfirm: async () => { await actOnLesson(repo, lesson.number, { action: "stop" }, get); await load(true); },
+          }));
+          actions.append(named(stopBtn, `Stop ${lesson.id}`));
         }
       }
 
@@ -152,13 +159,14 @@ export function mountRoomLessons(
 
     for (const run of runs) {
       const runBox = el("div", { className: "room-lessons-run" });
+      runBox.dataset.keep = run.runID;
       const rolePrefix = run.role ? `${run.role} · ` : "";
       if (run.outcome === "skipped") {
         runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}Lessons skipped for this task` }));
       } else if (run.outcome === "unavailable") {
         runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}Lessons unavailable when this run started` }));
       } else {
-        const countWord = `${run.lessons.length} ${run.lessons.length === 1 ? "lesson" : "lessons"}`;
+        const countWord = plural(run.lessons.length, "lesson");
         const details = el("details", { className: "room-lessons-details", open: true });
         const sum = el("summary", { textContent: `${rolePrefix}${countWord}` });
         if (run.omitted && run.omitted > 0) {
@@ -166,12 +174,12 @@ export function mountRoomLessons(
             const omittedLink = el("a", {
               className: "room-lessons-omitted",
               href: learningHref,
-              textContent: `${run.omitted} omitted by cap`,
+              textContent: `${run.omitted} more did not fit`,
             });
             omittedLink.onclick = (ev) => ev.stopPropagation();
             sum.append(" · ", omittedLink);
           } else {
-            sum.append(` · ${run.omitted} omitted by cap`);
+            sum.append(` · ${run.omitted} more did not fit`);
           }
         }
         const list = el("ul", { className: "room-lessons-list" });
@@ -184,21 +192,23 @@ export function mountRoomLessons(
       section.append(runBox);
     }
 
-    host.replaceChildren(section);
+    keepPlace(host, () => host.replaceChildren(section));
   };
 
-  const refresh = async (): Promise<void> => {
+  // load draws the lessons again; acted is after the viewer's own act, which always redraws.
+  const load = async (acted: boolean): Promise<void> => {
     const seq = ++reqSeq;
     try {
       const data = await fetchRoomLessons(roomID, get);
       if (seq !== reqSeq) return;
       onLoaded?.(data);
-      render(data);
+      render(data, acted);
     } catch {
       if (seq !== reqSeq) return;
+      drawn = "";
       host.replaceChildren();
     }
   };
 
-  return { refresh };
+  return { refresh: () => load(false) };
 }

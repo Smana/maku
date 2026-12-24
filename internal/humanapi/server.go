@@ -483,6 +483,7 @@ func (s *Server) Routes() http.Handler {
 	}
 	mux.HandleFunc("GET /api/roomctl", s.roomctlSetup)
 	mux.HandleFunc("GET /api/install", s.install)
+	mux.HandleFunc("GET /api/me", s.me)
 	mux.HandleFunc("GET /.well-known/maku", s.publicSetup)
 	mux.HandleFunc("GET /v1/ws", s.ws)
 	if s.Policy != nil {

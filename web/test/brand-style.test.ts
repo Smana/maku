@@ -117,7 +117,7 @@ describe("Maku brand header", () => {
   });
 
   it("links favicons and preloads the three fonts, same origin", () => {
-    expect(html).toContain("<title>Maku rooms</title>");
+    expect(html).toContain("<title>Maku</title>");
     expect(html).toContain('href="/assets/favicon/favicon.svg"');
     expect(html).toContain('href="/assets/favicon/favicon-16.png"');
     expect(html).toContain('href="/assets/favicon/favicon-32.png"');

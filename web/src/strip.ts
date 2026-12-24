@@ -10,17 +10,21 @@
 // summary arrives, so a summary that cannot be fetched leaves a working strip. Every string here may
 // be agent- or human-written: all of it enters the DOM as text.
 
+import { outLink } from "./links";
+import { tabTitle } from "./shell";
 import type { Snapshot, Viewer } from "./conn";
-import { el, shortPrincipal } from "./controls";
-import { span, timeEl } from "./duration";
+import { el } from "./controls";
+import { copyButton } from "./copy";
+import { span } from "./duration";
+import { absoluteTime, timeEl, usd } from "./format";
 import { statusIcon } from "./icons";
 import type { Pulse } from "./liveness";
+import { personName } from "./person";
 import { mergeMode } from "./policy";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
-import { ago, safeLink, spendWords, summaryRepository, type Summary, usd, when } from "./summary";
+import { ago, spendWords, summaryRepository, type Summary } from "./summary";
 
-export { shortPrincipal };
 
 // A step's link is the broker's own, but it still goes in only when it is https on github.com.
 function isGitHubUrl(url?: string): boolean {
@@ -106,8 +110,8 @@ function setNow(b: HTMLElement, n: Latest, t: number, present: boolean): void {
   if (b.textContent === want) return;
   const id = b.dataset.nowId ?? String(++nowIds);
   b.dataset.nowId = id;
-  const text = el("span", { className: `now-text${!present || n.status === "message" ? "" : " now-text-call"}`, textContent: p.text, id: `now-text-${id}` });
-  const call = p.call ? el("code", { className: "now-call", textContent: p.call, id: `now-call-${id}` }) : undefined;
+  const text = el("span", { className: `now-text${!present || n.status === "message" ? "" : " now-text-call"}`, textContent: p.text, title: p.text, id: `now-text-${id}` });
+  const call = p.call ? el("code", { className: "now-call", textContent: p.call, title: p.call, id: `now-call-${id}` }) : undefined;
   const m = el("span", { className: "now-meta", textContent: p.status ? ` · ${p.status}` : "", id: `now-meta-${id}` });
   if (p.age) m.append(" · ", timeEl(t - Date.parse(p.ts), p.ts, "ago"));
   b.setAttribute("aria-describedby", [text, call, m].filter((x) => !!x).map((x) => x!.id).join(" "));
@@ -169,36 +173,16 @@ function statusOf(i: StripInput, t: number, timed = true): RunStatus {
   });
 }
 
-const COPY_RESET_MS = 2000;
-
 // withCode sets a line of text with its backticked spans as code, each with a copy button.
 // Every part goes in as text: the line may be agent- or factory-written.
 export function withCode(text: string): Node[] {
-  let live: HTMLSpanElement | undefined;
-  const nodes = text.split(/`([^`]+)`/).flatMap<Node>((part, n) => {
+  return text.split(/`([^`]+)`/).flatMap<Node>((part, n) => {
     if (n % 2 === 0) return part ? [document.createTextNode(part)] : [];
-    const copy = el("button", { type: "button", className: "copy-code", textContent: "Copy" });
+    const copy = copyButton("Copy", part);
+    copy.classList.add("copy-code");
     copy.setAttribute("aria-label", `Copy ${part}`);
-    if (!live) {
-      live = el("span", { className: "sr-only cli-live copy-live" });
-      live.setAttribute("role", "status");
-      live.setAttribute("aria-live", "polite");
-    }
-    const status = live;
-    let revert: ReturnType<typeof setTimeout> | undefined;
-    copy.onclick = () => void navigator.clipboard?.writeText(part).then(() => {
-      clearTimeout(revert);
-      copy.textContent = "Copied";
-      status.textContent = `Copied ${part}`;
-      revert = setTimeout(() => {
-        copy.textContent = "Copy";
-        if (status.textContent === `Copied ${part}`) status.textContent = "";
-      }, COPY_RESET_MS);
-    }, () => {});
     return [el("code", { textContent: part }), copy];
   });
-  if (live) nodes.push(live);
-  return nodes;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -292,10 +276,7 @@ function presenceChip(i: StripInput): HTMLElement | undefined {
   const you = i.snap?.you.principal;
   const hasOther = you ? viewers.some((v) => v.principal !== you) : viewers.length >= 2;
   if (!hasOther) return undefined;
-  const names = viewers.map((v) => {
-    const login = v.login?.trim().replace(/^@/, "");
-    return login ? `@${login}` : shortPrincipal(v.principal);
-  });
+  const names = viewers.map((v) => personName(v, you));
   return chip("chip-presence", label("Watching now"), ": ", el("span", { className: "presence-names", textContent: names.join(", ") }));
 }
 
@@ -322,10 +303,10 @@ function crumbs(s: Summary | undefined): Node[] {
   const repo = summaryRepository(s);
   // The repository links GitHub only when the issue or the PR is on github.com: the name alone says nothing of where it lives.
   const onGitHub = [st.issue?.url, st.pr?.url].some((u) => !!u && u.startsWith("https://github.com/"));
-  if (repo) items.push(onGitHub ? safeLink(repo, `https://github.com/${repo}`) : document.createTextNode(repo));
+  if (repo) items.push(onGitHub ? outLink(repo, `https://github.com/${repo}`) : document.createTextNode(repo));
   if (st.issue) {
     const href = httpsUrl(st.issue.url);
-    items.push(href ? safeLink(`#${st.issue.number}`, href) : document.createTextNode(`#${st.issue.number}`));
+    items.push(href ? outLink(`#${st.issue.number}`, href) : document.createTextNode(`#${st.issue.number}`));
   }
   return items.map((n) => {
     const li = el("li");
@@ -348,8 +329,8 @@ function ownStep(s?: Summary): Summary["step"] {
 // sealedText is the closed line: who closed the room and when, else what sealed it.
 function sealedText(i: StripInput): string {
   if (i.sealedBy) {
-    const who = i.sealedBy.who === i.snap?.you.principal ? "you" : shortPrincipal(i.sealedBy.who);
-    return `Closed ${when(i.sealedBy.at)} by ${who}`;
+    const who = personName({ principal: i.sealedBy.who, login: i.presence?.find((v) => v.principal === i.sealedBy!.who)?.login }, i.snap?.you.principal);
+    return `Closed ${absoluteTime(i.sealedBy.at)} by ${who}`;
   }
   const phase = i.summary?.status.phase;
   return phase === "Closed" || phase === "Sealed" ? phase : i.phase === "Closed" ? "Closed" : "Sealed";
@@ -421,7 +402,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       // The title links its issue, when that is https: the issue chip it replaces said no more.
       const href = st?.issue?.title && /^https:\/\//.test(st.issue.url) ? st.issue.url : "";
       if (title.textContent !== text || (title.querySelector("a")?.getAttribute("href") ?? "") !== href) {
-        title.replaceChildren(href ? safeLink(text, href) : document.createTextNode(text));
+        title.replaceChildren(href ? outLink(text, href) : document.createTextNode(text));
         title.title = text; // one line, cut with an ellipsis (two on a phone): the whole of it on hover
       }
       const crumbsKey = JSON.stringify([st?.project, st?.repository, st?.issue, st?.pr?.url]);
@@ -430,9 +411,10 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         trail.hidden = trailList.childElementCount === 0;
         shown.crumbs = crumbsKey;
       }
-      document.title = phase ? `${text} · ${phase} · Maku` : `${text} · Maku`;
       const { now: latest, sealedBy, needs, approvals: _pend, pulse: beat, ...rest } = i;
       const status = statusOf(i, t);
+      const tabWords = status.words || phase;
+      document.title = tabTitle(tabWords ? `${text} · ${tabWords}` : text, i.needs);
       const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
         rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.summary?.status.issue?.labelledBy,
         rest.summary?.status.issue?.author, rest.snap?.you, rest.snap?.author, rest.presence]);
@@ -487,7 +469,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
           words = el("a", { className: "run-status-words", href: "#needs-title", textContent: status.words });
           words.onclick = (e) => { e.preventDefault(); onApprovals(); };
         } else if (prUrl) {
-          words = el("a", { className: "run-status-words", href: prUrl, textContent: status.words, rel: "noopener noreferrer", target: "_blank" });
+          words = outLink(status.words, prUrl, "run-status-words") as HTMLElement;
         } else words = el("span", { className: "run-status-words", textContent: shownWords });
         statusRow.replaceChildren(...(status.kind ? [icon, " "] : []), words); // the space keeps the copied text readable; the flex row ignores it
         shown.status = statusKey;
@@ -539,7 +521,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
               const fold = el("details", { className: "next-commands" });
               const cmds = el("p");
               cmds.append(...withCode(cap(st.next!)));
-              fold.append(el("summary", { textContent: "or comment on the issue" }), cmds);
+              fold.append(el("summary", { textContent: "Or comment on the issue" }), cmds);
               line.append(fold);
             }
             lines.push(line);
@@ -548,7 +530,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
           // cards hold (an approval, a merge, a question), the pill takes you to.
           if (own) {
             const line = el("div", { className: "waiting", textContent: "Your move: " });
-            line.append(isGitHubUrl(own.url) ? safeLink(own.label, own.url!) : document.createTextNode(own.label));
+            line.append(isGitHubUrl(own.url) ? outLink(own.label, own.url!) : document.createTextNode(own.label));
             lines.push(line);
           }
         }

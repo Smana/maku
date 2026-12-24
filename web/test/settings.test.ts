@@ -104,11 +104,13 @@ describe("evidence", () => {
   });
   it("explains a refusal by its code, and names an unknown one", () => {
     expect(explain("not_eligible")).toMatch(/minimum/);
-    expect(explain("brand_new")).toBe("Refused: brand_new");
+    expect(explain("brand_new")).toBe("Something this page does not know (brand_new)");
+    expect(explain("HTTP 500")).toBe("The broker did not answer as expected (HTTP 500). Retry.");
+    expect(explain("Failed to fetch")).toBe("Failed to fetch");
   });
   it.each<[string, RegExp]>([
     ["not_eligible", /minimum.*lines under the policy/],
-    ["not_promotable", /neither a shadow class nor a demoted one/],
+    ["not_promotable", /neither in shadow nor a demoted one/],
     ["policy_moving", /within five minutes/],
     ["no_write_connection", /merge\.mergerLogin.*factory App/],
     ["promotion_open", /open promotion.*Merge or close it/],
@@ -142,7 +144,7 @@ describe("the repository page", () => {
     expect(calls).toContain(`POST /api/policy/promotions {"repository":"Smana/cloud-native-ref","class":"docs-links"}`);
     const pre = app.querySelector("pre.proposal-file");
     expect(pre?.textContent).toBe(proposal.file);
-    const edit = [...app.querySelectorAll("a")].find((a) => a.textContent === "edit the file on GitHub");
+    const edit = [...app.querySelectorAll("a")].find((a) => a.textContent === "edit the file on GitHub ↗");
     expect(edit?.getAttribute("href")).toBe(proposal.editURL);
     expect(app.querySelector("pre.proposal-command")?.textContent).toBe("gh pr create --repo Smana/cloud-native-ref");
   });
@@ -157,7 +159,7 @@ describe("the repository page", () => {
     }));
     [...app.querySelectorAll("button")].find((b) => b.textContent === "Promote to live")!.click();
     await settle();
-    const opened = [...app.querySelectorAll("a")].find((a) => a.textContent === "Open the promotion pull request");
+    const opened = [...app.querySelectorAll("a")].find((a) => a.textContent === "Open the promotion pull request ↗");
     expect(opened?.getAttribute("href")).toBe(url);
     expect(app.querySelector("pre.proposal-file")).toBeNull();
     expect([...app.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Merged");
@@ -268,6 +270,9 @@ describe("the repository page", () => {
     expect([...card.querySelectorAll("button")].some((b) => b.textContent === "Ask an operator for an exception")).toBe(true);
     const approve = [...card.querySelectorAll("button")].find((b) => b.textContent === "Approve")!;
     approve.click();
+    expect(calls.some((c) => c.startsWith("POST"))).toBe(false); // it asks first
+    expect(card.querySelector(".confirm-box")?.textContent).toContain("docs-links may go live on 10 agreed decisions instead of 20.");
+    card.querySelector<HTMLButtonElement>('[data-act="confirm-box-confirm"]')!.click();
     await settle();
     expect(calls).toContain(`POST /api/policy/exceptions/cccccccc {"decision":"approved"}`);
   });
@@ -368,6 +373,23 @@ describe("the system, index and evidence pages", () => {
     expect([...legacy.querySelectorAll("section.settings-accounts a")].map((a) => a.getAttribute("href"))).toEqual(["/link/github", "/link/slack"]);
   });
 
+  it("says who is signed in, and whether GitHub is linked", async () => {
+    const said = async (me: unknown) => {
+      const app = document.createElement("div");
+      await mountSettings(app, "/system", fakeFetch({ "/api/install": { unsafe: [] }, ...(me ? { "/api/me": me } : {}) }));
+      return app.querySelector(".settings-accounts .signed-in")?.textContent;
+    };
+    const principal = "human:310275418225414";
+    expect(await said({ principal, github: { state: "linked", login: "lea", linkedAt: "2025-11-13T12:00:00Z" } }))
+      .toMatch(/^You are signed in as @lea\. Your GitHub account has been linked since 13 Nov 2025, \d\d:\d\d\.$/);
+    expect(await said({ principal, github: { state: "none" } }))
+      .toBe("You are signed in as 3102…human:310275418225414. Your GitHub account is not linked: Maku cannot tell what you may see or approve.");
+    expect(await said({ principal: "human:lea", github: { state: "off" } })).toBe("You are signed in as lea.");
+    expect(await said({ principal: "human:lea", github: { state: "unknown" } })).toBe("You are signed in as lea. Maku could not check your GitHub link just now.");
+    expect(await said(new Response("no", { status: 503 }))).toBe("Maku could not check who you are signed in as.");
+    expect(await said(undefined)).toBeUndefined(); // an older broker has no such route
+  });
+
   it("lists each repository's decisions and closest policy to going live", async () => {
     const app = document.createElement("div");
     await mountSettings(app, "/policies", two());
@@ -430,7 +452,7 @@ describe("the system, index and evidence pages", () => {
     await mountSettings(app, "/settings/evidence", two());
     const t = app.querySelector("table.evidence-table")!;
     expect([...t.querySelectorAll("tbody tr")[0].children].map((td) => td.getAttribute("data-label")))
-      .toEqual(["Repository", "Class", "Mode", "Track record", "Blocks promotion"]);
+      .toEqual(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"]);
     const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 720px) {\n  .settings .editor-field"));
     expect(phone).toMatch(/\.settings \.evidence-table td\[data-label\]::before/);
@@ -494,7 +516,7 @@ describe("the system, index and evidence pages", () => {
     expect([...app.querySelectorAll("table.evidence-table .mode-badge")].map((b) => b.textContent)).toEqual(["Shadow", "Live"]);
     expect(app.querySelector("details.ladder-legend summary")?.textContent).toBe("How confidence is calculated");
     expect(app.textContent).toContain(LADDER_LEGEND);
-    expect([...app.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Repository", "Class", "Mode", "Track record", "Blocks promotion"]);
+    expect([...app.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Repository", "Policy", "Mode", "Track record", "Blocks promotion"]);
     expect(app.textContent).not.toMatch(/Widening|Eligibility|immature|bound /);
     expect(app.querySelectorAll(".ladder-legend")).toHaveLength(1);
 
@@ -549,9 +571,9 @@ describe("the decision timeline", () => {
     expect(h2.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-01T00:00:00Z");
     expect(h2.querySelector("code")?.textContent).toBe("head a24bcde");
     expect(app.querySelectorAll("tr.timeline-row-fail")).toHaveLength(1);
-    expect(app.querySelector('tr.timeline-row-fail .state-pill[data-tone="bad"]')?.textContent).toBe("refused");
-    expect(app.querySelector('section.timeline .state-pill[data-tone="ok"]')?.textContent).toBe("passed");
-    expect(app.querySelector('section.timeline .state-pill[data-tone="muted"]')?.textContent).toBe("recorded");
+    expect(app.querySelector('tr.timeline-row-fail .state-pill[data-tone="bad"]')?.textContent).toBe("Refused");
+    expect(app.querySelector('section.timeline .state-pill[data-tone="ok"]')?.textContent).toBe("Passed");
+    expect(app.querySelector('section.timeline .state-pill[data-tone="muted"]')?.textContent).toBe("Recorded");
     expect(app.textContent).toContain("sha256 0123456789ab");
     expect(app.querySelector('a[href="https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1"]')).not.toBeNull();
     await vi.waitFor(() => expect(app.querySelector("a.decision-rule-link")).not.toBeNull());
@@ -638,8 +660,8 @@ describe("pending evidence", () => {
     const text = (xs: (string | Node)[]) => { const p = document.createElement("p"); p.append(...xs); return p.textContent; };
     const now = Date.parse("2026-11-08T02:00:00Z");
     expect(text(evidenceAge({ ...r, evidenceAt: "2026-11-08T00:00:00Z", evidenceError: "rate_limited" }, now)))
-      .toBe("Evidence read 2 h ago (the newest read failed: rate limited).");
-    expect(text(evidenceAge({ ...r, evidenceAt: undefined, evidenceError: "deadline_exceeded" }, now))).toBe(`${READING} (the last read failed: deadline exceeded)`);
+      .toBe("Evidence read 2 h ago (the newest read failed: GitHub refused more reads for now).");
+    expect(text(evidenceAge({ ...r, evidenceAt: undefined, evidenceError: "deadline_exceeded" }, now))).toBe(`${READING} (the last read failed: GitHub took too long to answer)`);
   });
 
   it("writes a pending class on the evidence page", async () => {
@@ -705,7 +727,7 @@ describe("the evidence page polls", () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/evidence", fakeFetch({ "/api/policy/repositories": { repositories: ["Smana/cloud-native-ref"] },
       "/api/policy/repositories/Smana/cloud-native-ref": p }));
-    expect(app.querySelector(".evidence-error")?.textContent).toBe("Smana/cloud-native-ref: the last evidence read failed: rate limited.");
+    expect(app.querySelector(".evidence-error")?.textContent).toBe("Smana/cloud-native-ref: the last evidence read failed: GitHub refused more reads for now");
   });
 
   it("writes agreed decisions past the minimum as a count, not N of M", () => {

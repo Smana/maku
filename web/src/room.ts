@@ -4,6 +4,7 @@
 // views with the rail beside them (the run's path, then its setup and links), and the dock (the
 // session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
+import { noRoom } from "./open-room";
 import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markMentionsRead, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountEarlier } from "./earlier";
@@ -14,6 +15,7 @@ import { hasControls, mountControls, mountGuideComposer, mountStop, drives, reje
 import { mountDock } from "./dock";
 import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
+import { namePeople } from "./person";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
 import { pulse } from "./liveness";
@@ -97,7 +99,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   session.append(sessionLine, section);
   const showSession = () => {
     session.hidden = !you || !hasControls(you);
-    sessionLine.textContent = `Session · ${drives(state.driver, you?.principal)} · ${state.running() ? "a run is on" : "no run"}`;
+    sessionLine.textContent = `Session · ${drives(state.driver, you?.principal, state.login(state.driver))} · ${state.running() ? "a run is on" : "no run"}`;
   };
   const forkPanel = document.createElement("section");
   // The dock: the session, the composer (mounted with the first state frame), then the
@@ -207,7 +209,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const lockup = header.querySelector<HTMLElement>(".brand");
   const untrack = trackPinned({ header, banner: sandbox, dock: footer, also: lockup ? [lockup] : [],
     onSize: () => app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`) });
-  const views = mountViews(main, (seq) => fork.open(seq), () => snap?.you.principal);
+  const views = mountViews(main, (seq) => fork.open(seq), () => snap?.you.principal, (p) => state.login(p));
   // The live tail: the transcript's last line while an agent runs (chat.ts liveTail).
   const tail = liveTail();
   const chatView = main.querySelector<HTMLElement>(".view-chat")!;
@@ -240,7 +242,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
-    views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
+    views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal, (p) => state.login(p)),
     chosen: (run) => rail.chosen(run),
     shots: { room: id, load: async (run) => (await fetchShots(id, o.get)).filter((s) => s.run === run) },
   });
@@ -344,15 +346,17 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // page says it is checking the room rather than reconnecting.
   let absent = 0;
   let checking = false;
+  // write changes a live region only when its words do: each change is read aloud again.
+  const write = (region: HTMLElement, text: string) => { if (region.textContent !== text) region.textContent = text; };
   const showSandbox = () => {
     const ids = state.unsandboxed();
     sandbox.hidden = ids.length === 0;
-    sandbox.textContent = sandbox.hidden ? "" : `Not sandboxed: run ${ids.join(", ")} runs without gVisor (ALLOW_UNSANDBOXED=1). ` +
-      "Its code runs as a plain container that holds your model key and GitHub token.";
+    write(sandbox, sandbox.hidden ? "" : `Not sandboxed: run ${ids.join(", ")} runs without gVisor (ALLOW_UNSANDBOXED=1). ` +
+      "Its code runs as a plain container that holds your model key and GitHub token.");
   };
   const showBanner = () => {
     banner.hidden = connection === "live" && !checking;
-    banner.textContent = banner.hidden ? "" : checking ? "Checking the room…" : connection.charAt(0).toUpperCase() + connection.slice(1);
+    write(banner, banner.hidden ? "" : checking ? "Checking the room…" : connection.charAt(0).toUpperCase() + connection.slice(1));
   };
   let mark = 0; // the latest state frame's throughSeq
   // The first state frame's throughSeq: what the page loaded as history. A steer's receipt
@@ -379,7 +383,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
       now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat,
       presence: state.presence() });
-    setup.update({ roomId: id, summary: sum, snap, driver: state.driver, dashboards, running: state.running() });
+    setup.update({ roomId: id, summary: sum, snap, driver: state.driver, driverLogin: state.login(state.driver), dashboards, running: state.running() });
     pane.sync();
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
     follow.running(state.running());
@@ -631,6 +635,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     },
     onPresence: (viewers) => {
       state.setPresence(viewers);
+      namePeople(app, (p) => state.login(p), snap?.you.principal);
+      showSession();
       team.refresh();
       refreshStrip();
     },
@@ -671,13 +677,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       earlier.dispose();
       shortcuts.dispose();
       roomCapabilities.dispose();
-      const back = document.createElement("a");
-      back.href = "/";
-      back.textContent = "See the rooms you can read";
-      const gone = document.createElement("p");
-      gone.className = "gone";
-      gone.append("No such room, or you cannot read it. ", back, ".");
-      app.replaceChildren(gone);
+      noRoom(app, theme, o.get);
     }).catch(() => {}),
     onCounters: (c) => {
       events = c.last;

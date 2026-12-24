@@ -10,13 +10,15 @@
 import { api, SignInRequired } from "./api";
 import { busy } from "./busy";
 import { el, renderFetchError } from "./controls";
+import { clockTime, dayText, plural, usd } from "./format";
+import { copyButton } from "./copy";
+import { outLink } from "./links";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
 
 type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const triggerLabel = "factory/ready";
 const maxIssueURL = 7500;
 // The hand-off's refusals that mean "this sign-in cannot start a task here": local sign-in, or a
@@ -109,23 +111,17 @@ export async function checkDraft(repo: string, draft: { title: string; body: str
 // What the confirm says a start does: the cost only as the plan gave it, never a guess.
 function startNote(repo: string, removal: boolean, ceilingUSD: number): string {
   if (removal) return `Files an issue on ${repo}. The factory opens the pull request that removes the skill.`;
-  const cost = ceilingUSD ? `It costs up to ${usd.format(ceilingUSD)}.` : "The plan gives no cost ceiling.";
+  const cost = ceilingUSD ? `It costs up to ${usd(ceilingUSD * 1e6)}.` : "The plan gives no cost ceiling.";
   return `Files an issue on ${repo} and starts a task that writes the skill and opens a pull request. ${cost}`;
 }
 
-async function copyText(text: string, host: HTMLElement, label: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // No clipboard (an insecure origin, a refused permission): show the prompt, selected.
-    host.querySelector(".rec-prompt")?.remove();
-    const box = el("textarea", { className: "rec-prompt", readOnly: true, value: text, rows: 8 });
-    box.setAttribute("aria-label", label);
-    host.append(box);
-    box.select();
-    return false;
-  }
+// promptBox shows the prompt, selected, for a page with no clipboard (an insecure origin, a refused permission).
+function promptBox(text: string, host: HTMLElement, label: string): void {
+  host.querySelector(".rec-prompt")?.remove();
+  const box = el("textarea", { className: "rec-prompt", readOnly: true, value: text, rows: 8 });
+  box.setAttribute("aria-label", label);
+  host.append(box);
+  box.select();
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -154,7 +150,7 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
   if (next) {
     btn.disabled = true;
     const hint = el("p", { className: "rec-next", id: "rec-next",
-      textContent: `One pass per repository per hour: the next pass is possible at ${new Date(next).toLocaleTimeString()}.` });
+      textContent: `One pass per repository per hour: the next pass is possible at ${clockTime(next)}.` });
     btn.setAttribute("aria-describedby", hint.id);
     box.append(btn, hint);
   } else box.append(btn);
@@ -165,7 +161,7 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
     try {
       const out = await findMore(repo, get);
       if (!isCurrent()) return;
-      setNotice(out.cards.length ? `Find more added ${out.cards.length} ${out.cards.length === 1 ? "suggestion" : "suggestions"}.`
+      setNotice(out.cards.length ? `Find more added ${plural(out.cards.length, "suggestion")}.`
         : FIND_MORE_OUTCOMES[out.outcome] ?? FIND_MORE_OUTCOMES.empty, "ok");
       reload();
     } catch (err) {
@@ -189,7 +185,7 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
     el("p", { className: "rec-suggestion", id: sid, textContent: c.suggestion }));
   if (c.detail) row.append(el("p", { className: "rec-detail", textContent: c.detail }));
   if (c.model) {
-    const when = c.at ? new Date(c.at).toLocaleDateString() : "";
+    const when = c.at ? dayText(c.at) : "";
     row.append(el("p", { className: "rec-model", textContent: `Suggested by a model from summaries${when ? ` on ${when}` : ""}${c.why ? `: ${c.why}` : "."}` }));
   } else if (c.why) row.append(el("p", { className: "rec-why", textContent: c.why }));
   const ev = el("ul", { className: "rec-evidence" });
@@ -214,9 +210,7 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       if (err instanceof DraftOnGitHub) {
         // A pop-up opened after an await may be blocked: the link stays beside the button.
         acts.querySelector(".rec-github")?.remove();
-        const link = el("a", { className: "rec-github", href: err.url, target: "_blank", rel: "noopener noreferrer",
-          textContent: "Open the drafted issue on GitHub" });
-        acts.append(link);
+        acts.append(outLink("Open the drafted issue on GitHub", err.url, "rec-github"));
         window.open(err.url, "_blank", "noopener,noreferrer");
         setNotice("This sign-in cannot start a task: file the drafted issue on GitHub, then label it factory/ready.", "ok");
       } else if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
@@ -264,18 +258,13 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   }
   if (c.prompt) {
     const prompt = c.prompt;
-    const b = actButton("Copy prompt", "rec-copy", sid);
-    let copyTimer: ReturnType<typeof setTimeout> | undefined;
-    b.addEventListener("click", async () => {
-      const copied = await copyText(prompt, row, `Prompt for: ${c.suggestion}`);
+    const b = copyButton("Copy prompt", prompt, (copied) => {
       if (!isCurrent()) return;
-      if (copied) {
-        clearTimeout(copyTimer);
-        b.textContent = "Copied";
-        copyTimer = setTimeout(() => { b.textContent = "Copy prompt"; }, 1800);
-      }
+      if (!copied) promptBox(prompt, row, `Prompt for: ${c.suggestion}`);
       setNotice(copied ? "Prompt copied." : "Copy the prompt from the box below the card.", "ok");
     });
+    b.dataset.act = "rec-copy";
+    b.setAttribute("aria-describedby", sid);
     acts.append(b);
   }
   if (maint) {

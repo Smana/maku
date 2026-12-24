@@ -3,8 +3,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CRON_PRESETS,
-  formatLocalDateTimeDate,
-  formatUTCDateTime,
   nextRuns,
   parseCron,
   presetForCron,
@@ -110,11 +108,5 @@ describe("nextRuns", () => {
       "2032-02-29T00:00:00.000Z",
     ]);
     expect(() => nextRuns("0 0 31 2 *", new Date("2026-11-27T00:00:00Z"), 3)).toThrow();
-  });
-
-  it("formats UTC and local date times non-empty", () => {
-    const d = new Date("2026-11-30T03:00:00.000Z");
-    expect(formatUTCDateTime(d)).toContain("UTC");
-    expect(formatLocalDateTimeDate(d).length).toBeGreaterThan(4);
   });
 });

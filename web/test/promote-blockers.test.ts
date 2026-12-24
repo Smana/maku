@@ -15,10 +15,10 @@ describe("why Promote is disabled (correctness signals W6)", () => {
     expect(blockerLine("drill_not_passed", e).says).toBe("No rollback drill on this repository yet.");
   });
   it("names the second plan's blockers only under the rules that emit them", () => {
-    expect(blockerLine("Unchecked", e)).toEqual({ code: "Unchecked", says: "Unchecked.", unknown: true });
+    expect(blockerLine("Unchecked", e)).toEqual({ code: "Unchecked", says: "Something this page does not know (Unchecked).", unknown: true });
     expect(blockerLine("Unchecked", e, { uncheckedStaysShadow: true }).says).toBe("Nothing checks what these changes mean, so this policy cannot merge alone.");
     expect(blockerLine("candidates_open", e, { wrongLabel: true }).says).toContain("Answer them first.");
-    expect(blockerLine("x_y", e)).toEqual({ code: "x_y", says: "x y.", unknown: true });
+    expect(blockerLine("x_y", e)).toEqual({ code: "x_y", says: "Something this page does not know (x_y).", unknown: true });
   });
   it("says why the factory would refuse the binding live, in the factory's words", () => {
     const why = "class x: add proof to MergePolicy x, or set mode: shadow";

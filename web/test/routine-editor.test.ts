@@ -513,11 +513,11 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     expect(app.textContent).toContain("live merge policy");
     expect(app.textContent).not.toContain("live MergePolicy");
 
-    // Breadcrumb separators carry a non-breaking space so "/" never orphans on mobile.
-    const seps = [...app.querySelectorAll(".routine-breadcrumb-sep")];
+    // A step and its "/" are one box, so the slash never orphans on a phone.
+    const seps = [...app.querySelectorAll(".page-header .breadcrumb-sep")];
     expect(seps.length).toBeGreaterThan(0);
     for (const sep of seps) {
-      expect(sep.textContent).toBe("\u00A0/");
+      expect(sep.previousElementSibling?.tagName).toBe("A");
     }
 
     // Sticky actions bar has Cancel link to detail and hidden dirty indicator initially.

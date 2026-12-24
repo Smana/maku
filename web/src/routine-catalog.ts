@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readQuery, syncQuery } from "./query";
+import { loadingSkeleton, renderFetchError } from "./states";
 import { api, SignInRequired } from "./api";
 import {
   el,
@@ -7,9 +9,6 @@ import {
   formatCooldown,
   formatUSD,
   refusalCode,
-  renderBreadcrumb,
-  renderFetchError,
-  renderSkeleton,
 } from "./routines";
 import { settingsFrame } from "./settings";
 import type { ThemeController } from "./theme";
@@ -258,20 +257,14 @@ export async function mountRoutineCatalog(
   theme?: ThemeController,
 ): Promise<void> {
   const main = settingsFrame(app, "Routine catalog", "/routines/catalog", theme, get);
-  document.title = "Maku · Routine catalog";
-
-  const crumbs = renderBreadcrumb([
-    { label: "Routines", href: "/routines" },
-    { label: "Catalog" },
-  ]);
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   const body = el("div", undefined, "routine-catalog-body");
-  main.append(crumbs, notice, body);
+  main.append(notice, body);
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(3));
+    body.replaceChildren(loadingSkeleton("Loading the catalog"));
     let resp: RoutineCatalogResponse;
     try {
       resp = await fetchRoutineCatalog(get);
@@ -309,6 +302,7 @@ export async function mountRoutineCatalog(
         repoSelect.append(opt);
       }
     }
+    if (resp.repositories.includes(readQuery("repo"))) repoSelect.value = readQuery("repo");
     pickerLabel.append(repoSelect);
 
     const searchInput = el("input", undefined, "routine-catalog-search");
@@ -318,6 +312,7 @@ export async function mountRoutineCatalog(
     searchInput.placeholder = "Filter catalog routines…";
     searchInput.setAttribute("aria-label", "Filter catalog routines");
 
+    searchInput.value = readQuery("q");
     pickerRow.append(pickerLabel, searchInput);
 
     const metaBar = el("div", undefined, "routine-catalog-meta");
@@ -371,6 +366,7 @@ export async function mountRoutineCatalog(
     emptyMsg.hidden = true;
 
     const applySearch = () => {
+      syncQuery({ q: searchInput.value.trim() });
       const words = searchInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       let visible = 0;
       for (const c of cards) {
@@ -408,10 +404,12 @@ export async function mountRoutineCatalog(
     document.addEventListener("keydown", slashHandler);
 
     repoSelect.onchange = () => {
+      syncQuery({ repo: repoSelect.value });
       updateRepoStatus();
       for (const c of cards) c.syncRepo();
     };
     updateRepoStatus();
+    applySearch();
 
     body.replaceChildren(controls, grid, emptyMsg);
   };

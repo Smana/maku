@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { absoluteTime } from "../src/format";
 import { actionsFor, fetchGrants, type Grant, history, mountApprovalMemory, moveGrant, predicate, type Proposal,
   proposalView, ruleFromQuery } from "../src/approval-memory";
 
@@ -64,7 +65,7 @@ describe("approval memory", () => {
     await flush();
     expect(root.querySelector("h1")).toBeNull();
     const search = root.querySelector<HTMLInputElement>('input[name="q"]')!;
-    expect(search.getAttribute("aria-label")).toBe("Search grants");
+    expect(search.getAttribute("aria-label")).toBe("Search rules");
     expect(search.spellcheck).toBe(false);
     expect(search.autocomplete).toBe("off");
     expect(root.querySelector('select[name="status"]')?.getAttribute("aria-label")).toBe("Filter by status");
@@ -113,7 +114,7 @@ describe("approval memory", () => {
     const down = document.createElement("div");
     mountApprovalMemory(down, fake({ "/api/approval-memory/grants": { status: 503, body: {} } }));
     await flush();
-    expect(down.querySelector(".grants-note .notice")!.textContent).toBe("The grants are unavailable: 503.");
+    expect(down.querySelector(".grants-note .notice")!.textContent).toBe("The rules are unavailable: 503.");
     expect(down.querySelector('.grants-note [data-act="retry"]')).not.toBeNull();
   });
   it("splits a grant's audit into its usage and its outcome", () => {
@@ -163,7 +164,7 @@ describe("approval memory", () => {
       revoke: "POST /api/approval-memory/grants/<id>/revoke, once saved", mergeOnce: "approve the pull request's head on GitHub" };
     const view = proposalView(p);
     const t = view.textContent!;
-    const expectedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date("2027-02-06T00:00:00Z"));
+    const expectedDate = absoluteTime("2027-02-06T00:00:00Z");
     expect(view.querySelector("time")?.getAttribute("datetime")).toBe("2027-02-06T00:00:00Z");
     for (const want of ["every caught file matches docs/a\\.md", "Future pull requests it would match", "a future pull request of smana/x",
       "the breaker and the daily caps", `Expires ${expectedDate}`, "/revoke, once saved", "Merge once instead: approve"]) expect(t).toContain(want);
@@ -198,7 +199,7 @@ describe("approval memory", () => {
     expect(root.querySelector(".rule-preview")!.textContent).toContain("Rule saved: aaaaaaaa");
     // Saving merges nothing, and says so beside the way to do it.
     const saved = root.querySelector(".rule-saved")!;
-    expect(saved.textContent).toBe("Rule saved. It does not merge #12: open the pull request to decide it.");
+    expect(saved.textContent).toBe("Rule saved. It does not merge #12: open the pull request ↗ to decide it.");
     expect(saved.querySelector("a")?.href).toBe("https://github.com/smana/x/pull/12");
     expect(root.querySelector(".rule h2")!.textContent).toBe("Save an approval as a rule");
     expect(root.textContent).not.toContain("Merge and create");

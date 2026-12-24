@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatCooldown,
   isRoutines,
@@ -162,16 +162,29 @@ describe("routine routes", () => {
     expect(formatCooldown("1h30m0s")).toBe("1 h 30 min");
     expect(formatCooldown("30m0s")).toBe("30 min");
 
+    vi.stubEnv("TZ", "UTC");
     expect(formatCronFact("0 7 * * *")).toBe("Daily at 07:00 UTC (0 7 * * *)");
     expect(formatCronFact("0 */6 * * *")).toBe("Every 6 hours (0 */6 * * *)");
     expect(formatCronFact("0 9 * * 1")).toBe("Mondays at 09:00 UTC (0 9 * * 1)");
     expect(formatCronFact("0 3 * * 1,4")).toBe("Mon & Thu at 03:00 UTC (0 3 * * 1,4)");
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["Asia/Kolkata", "15 7 * * *", "Daily at 07:15 UTC · 12:45 your time (15 7 * * *)"],
+    ["Asia/Kolkata", "0 23 * * 1", "Mondays at 23:00 UTC · 04:30 your time, the next day (0 23 * * 1)"],
+    ["America/Phoenix", "0 3 * * *", "Daily at 03:00 UTC · 20:00 your time, the day before (0 3 * * *)"],
+    ["Asia/Kolkata", "0 */6 * * *", "Every 6 hours (0 */6 * * *)"],
+    ["UTC", "15 7 * * *", "Daily at 07:15 UTC (15 7 * * *)"],
+  ])("a schedule says the reader's own time too: %s %s", (zone, cron, want) => {
+    vi.stubEnv("TZ", zone);
+    try { expect(formatCronFact(cron)).toBe(want); } finally { vi.unstubAllEnvs(); }
   });
 
   it("renders a safe error message on malformed percent-encoded detail URLs", async () => {
     const app = document.createElement("div");
     await expect(mountRoutines(app, "/routines/o/r/%ZZ", fakeFetch({}))).resolves.toBeUndefined();
-    expect(app.querySelector(".notice")?.textContent).toContain("Invalid routine URL");
+    expect(app.querySelector(".empty-state h2")?.textContent).toBe("No such routine");
     expect(app.querySelector('a[href="/routines"]')).not.toBeNull();
   });
 });
@@ -234,7 +247,7 @@ describe("routines overview", () => {
     expect(deadCard.textContent).toContain("$1.50");
     expect(deadCard.textContent).toContain("0/1");
     expect(deadCard.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-27T07:00:00Z");
-    expect(deadCard.querySelector(".routine-breaker")?.textContent).toContain("ok");
+    expect([...deadCard.querySelectorAll(".routine-badges > span")].map((b) => b.textContent)).not.toContain("Breaker: ok"); // closed: nothing to say
 
     // Non-maintainer / disabled controls.
     expect(docCard.querySelector<HTMLButtonElement>('button[data-act="run-now"]')?.disabled).toBe(true);
@@ -322,7 +335,7 @@ describe("routines overview", () => {
     app.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
     app.querySelector<HTMLButtonElement>('button[data-act="confirm-run"]')!.click();
     await settle();
-    expect(app.querySelector(".routine-notice")?.textContent).toMatch(/mode_requires_phase2/i);
+    expect(app.querySelector(".routine-notice")?.textContent).toContain("Selected mode is not enabled on this factory.");
 
     // Pause -> inline reason input -> sends reason JSON.
     routes["/api/routines"] = { routines: [overview({ canWrite: true, paused: true, pausedReason: "release freeze" })] };
@@ -463,11 +476,11 @@ describe("routine detail and security", () => {
     expect(app.querySelector(".prompt-changed-note")).toBeNull();
 
     // Humanized schedule, mono Room/PR links, cleaned principals.
-    expect(app.querySelector(".routine-detail-facts")?.textContent).toContain("Daily at 07:00 UTC (0 7 * * *)");
+    expect(app.querySelector(".routine-detail-facts")?.textContent).toContain(`schedule: ${formatCronFact("0 7 * * *")}`);
     expect(app.querySelector('a.routine-mono[href="/r/3kq7x2ma"]')).not.toBeNull();
     expect(app.querySelector('a.routine-mono[href="https://github.com/Smana/cloud-native-ref/pull/42"]')).not.toBeNull();
-    expect(app.querySelector('span[title="github:Smana"]')?.textContent).toBe("Smana");
-    expect(app.querySelector('span[title="system:scheduler"]')?.textContent).toBe("Scheduler");
+    expect(app.querySelector('span[title="github:Smana"]')?.textContent).toBe("@Smana");
+    expect(app.querySelector('span[title="system:scheduler"]')?.textContent).toBe("the scheduler");
 
     // Skip diagnostics.
     expect(app.textContent).toContain("open_cap");

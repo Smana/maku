@@ -9,6 +9,8 @@
 // turn named when the run holds one), open on click.
 // The same untrusted-text rules as render.ts hold: DOM nodes and textContent only.
 
+import { reasonText } from "./reasons";
+import { providerText } from "./refusals";
 import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
 import { teachLesson } from "./lessons-api";
@@ -16,11 +18,13 @@ import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./rend
 import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
+import { outLink } from "./links";
 import { span } from "./duration";
+import { clockEl, plural, setDay } from "./format";
+import { personName, personNodes } from "./person";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
-import { REASONS } from "./reasons";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
@@ -75,7 +79,7 @@ export function rememberAction(ev: RoomEvent, roomID: string, ctx?: RememberCont
     textLabel.append(textInput);
 
     const classLabel = el("label", "remember-field");
-    classLabel.append(el("span", "", "Class"));
+    classLabel.append(el("span", "", "Policy"));
     const classInput = document.createElement("input");
     classInput.type = "text";
     classInput.name = "class";
@@ -155,21 +159,8 @@ export function rememberAction(ev: RoomEvent, roomID: string, ctx?: RememberCont
 // A class name from a payload value: letters, digits, _ and - only.
 const cls = (v: unknown) => String(v ?? "").replace(/[^A-Za-z0-9_-]/g, "");
 
-function time(ts: string): HTMLElement {
-  const t = el("time", "t-time", new Date(ts).toLocaleTimeString());
-  t.setAttribute("datetime", ts);
-  return t;
-}
-
 function redacted(ev: RoomEvent): HTMLElement | null {
   return ev.redactions?.length ? el("div", "redacted", `redacted: ${ev.redactions.join(", ")}`) : null;
-}
-
-// idTail is a principal without its kind; a long human id keeps its first four characters.
-export function idTail(id: string): string {
-  const i = id.indexOf(":");
-  const tail = id.slice(i + 1);
-  return id.startsWith("human:") && tail.length > 8 ? `${tail.slice(0, 4)}…` : tail;
 }
 
 // actorGlyph is an actor's mark beside its name: its role's glyph, the rail's own (glyphs.ts), a
@@ -183,26 +174,28 @@ export function actorGlyph(actor: RoomEvent["actor"]): GlyphName {
 
 // actorName is how the conversation names an actor: "you" for the viewer, else its room role
 // and short id. The rail's steer card names a steerer the same way.
-export function actorName(actor: RoomEvent["actor"], you?: string): string {
-  return actor.id === you ? "you" : actor.role ? `${actor.role} · ${idTail(actor.id)}` : idTail(actor.id);
+export function actorName(actor: RoomEvent["actor"], you?: string, login?: string): string {
+  const name = personName({ principal: actor.id, login }, you);
+  return actor.role && name !== "you" ? `${actor.role} · ${name}` : name;
 }
 
 // who names the actor with actorName, the full id as the title, after its role's glyph. A name that
 // cuts the id (a long human id, "alic…") has the whole id beside it for assistive tech: never in
 // a tooltip only.
-function who(ev: RoomEvent, you?: string): (HTMLElement | SVGSVGElement)[] {
+function who(ev: RoomEvent, you?: string, login?: string): (HTMLElement | SVGSVGElement)[] {
   const id = ev.actor.id;
-  const name = actorName(ev.actor, you);
-  const w = el("span", "who", name);
-  w.title = id;
+  const name = actorName(ev.actor, you, login);
   const mark = glyph(actorGlyph(ev.actor));
   mark.classList.add("actor-glyph");
-  return name.includes("…") ? [mark, w, el("span", "sr-only who-id", id)] : [mark, w];
+  if (!ev.actor.role) return [mark, ...personNodes(id, { you, login, cls: "who" })];
+  const w = el("span", "who", name);
+  w.title = id;
+  return [mark, w];
 }
 
 // whoText is who as one string, for a summary line.
 function whoText(ev: RoomEvent): string {
-  return ev.actor.role ? `${ev.actor.role} · ${idTail(ev.actor.id)}` : ev.actor.id;
+  return actorName(ev.actor);
 }
 
 // A brief shorter than this reads whole: only the long boilerplate folds.
@@ -228,12 +221,13 @@ export function briefPurpose(text: string): string {
 }
 
 // bubble renders a message as the agent's or human's prose, folded when long (clip.ts).
-function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
+function bubble(ev: RoomEvent, clips: Clips, you?: string, login?: string): HTMLElement {
   const p = ev.payload ?? {};
   const row = el("article", `msg from-${cls(ev.actor.kind)}`);
+  row.dataset.at = ev.ts;
   row.dataset.seq = String(ev.seq);
   const head = el("header", "msg-head");
-  head.append(...who(ev, you));
+  head.append(...who(ev, you, login));
   const delivery = deliveryChip(p);
   if (delivery) head.append(delivery);
   const change = kindChip(ev);
@@ -241,7 +235,7 @@ function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
   if (p.kind === "review_verdict" && p.verdict) {
     head.append(el("span", `chip verdict-${cls(p.verdict)}`, `verdict: ${p.verdict}`));
   }
-  head.append(time(ev.ts));
+  head.append(clockEl(ev.ts));
   const body = el("div", "bubble");
   const text = markdown(String(p.text ?? ""));
   body.append(text);
@@ -342,7 +336,7 @@ function toolRow(c: Call): HTMLElement {
   // person made, earns a badge.
   for (const dec of c.decisions) if (by || dec.payload?.decision !== "allow") sum.append(polBadge(dec));
   if (by) sum.append(el("span", "pol pol-by", `decided by ${cls(by)}`));
-  sum.append(time((c.result ?? c.call ?? c.decisions[0])!.ts));
+  sum.append(clockEl((c.result ?? c.call ?? c.decisions[0])!.ts));
 
   const body = el("div", "t-body");
   if (command !== undefined) body.append(el("pre", "t-command", command));
@@ -361,11 +355,11 @@ function toolRow(c: Call): HTMLElement {
     body.append(out);
     if (output.replace(/\n$/, "").split("\n").length > capLines || output.length > capChars) {
       out.classList.add("capped");
-      const more = el("button", "t-more", "show all") as HTMLButtonElement;
+      const more = el("button", "t-more", "Show all") as HTMLButtonElement;
       more.type = "button";
       more.onclick = () => {
         const capped = out.classList.toggle("capped");
-        more.textContent = capped ? "show all" : "show less";
+        more.textContent = capped ? "Show all" : "Show less";
       };
       body.append(more);
     }
@@ -373,7 +367,7 @@ function toolRow(c: Call): HTMLElement {
     body.append(el("div", "t-sec", c.over ? "The run ended with no result recorded for this call." : "waiting for the result…"));
   }
   const meta = [`callId ${c.callId}`];
-  if (c.call?.payload?.class) meta.push(`class ${c.call.payload.class}`);
+  if (c.call?.payload?.class) meta.push(`policy ${c.call.payload.class}`);
   if (c.call?.payload?.risk) meta.push(`risk ${c.call.payload.risk}`);
   body.append(el("div", "t-meta", meta.join(" · ")));
   for (const e of [c.call, c.result, ...c.decisions]) {
@@ -394,6 +388,7 @@ function marker(ev: RoomEvent): HTMLElement {
   const row = el("div", `mark mk-${cls(kind)}`);
   row.dataset.seq = String(ev.seq);
   if (ev.type === "turn" && p.turnId) row.dataset.turn = String(p.turnId); // names its fold
+  let raw = ""; // a provider's own text: folded, never the sentence
   let text: string;
   switch (ev.type === "turn" ? "turn" : p.kind) {
     case "turn":
@@ -403,7 +398,7 @@ function marker(ev: RoomEvent): HTMLElement {
       text = `harness ${p.previous ? p.previous + " → " : ""}${p.status ?? "?"}`;
       break;
     case "run_phase":
-      text = `run ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + p.reason : ""}`;
+      text = `run ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + reasonText(String(p.reason)) : ""}`;
       break;
     case "room_phase":
       text = `room ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + p.reason : ""}`;
@@ -427,7 +422,8 @@ function marker(ev: RoomEvent): HTMLElement {
       text = `room sealed${p.events ? `: ${p.events} events` : p.reason ? ": " + p.reason : ""}`;
       break;
     case "harness_error":
-      text = `harness error ${p.code ?? ""}${p.detail ? ": " + p.detail : ""}`;
+      text = providerText(String(p.code ?? ""));
+      raw = [p.code, p.detail].filter(Boolean).join(": ");
       break;
     case "delivered":
     case "undeliverable":
@@ -444,7 +440,13 @@ function marker(ev: RoomEvent): HTMLElement {
     default:
       text = [kind, ...Object.entries(p).filter(([k]) => k !== "kind").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`)].join(" · ");
   }
-  row.append(el("span", "dot"), el("span", "mark-text", text), time(ev.ts));
+  row.append(el("span", "dot"), el("span", "mark-text", text));
+  if (raw) {
+    const d = el("details", "mark-raw");
+    d.append(el("summary", "", "What it said"), el("code", "", raw));
+    row.append(d);
+  }
+  row.append(clockEl(ev.ts));
   return row;
 }
 
@@ -457,22 +459,23 @@ function usedNotes(refs: unknown, by: string): string {
 }
 
 // sysline renders membership and coordination as a subtle single line.
-function sysline(ev: RoomEvent): HTMLElement {
+function sysline(ev: RoomEvent, name: (principal: string) => string): HTMLElement {
   const p = ev.payload ?? {};
+  const named = (v: unknown) => (typeof v === "string" && v ? name(v) : "?");
   let text: string;
   switch (ev.type) {
     case "participant":
-      text = `${p.principal ?? "?"} ${p.change ?? "?"}${p.role && p.change !== "left" ? " as " + p.role : ""}${p.approver ? " (approver)" : ""}`;
+      text = `${named(p.principal)} ${p.change ?? "?"}${p.role && p.change !== "left" ? " as " + p.role : ""}${p.approver ? " (approver)" : ""}`;
       break;
     case "driver":
-      text = `driver: ${p.from ?? "?"} → ${p.to ?? "?"}${p.reason ? " · " + p.reason : ""}`;
+      text = `driver: ${named(p.from)} → ${named(p.to)}${p.reason ? " · " + p.reason : ""}`;
       break;
     default:
       text = `${ev.type}: ${JSON.stringify(p)}`;
   }
   const row = el("div", "sys", text);
   row.dataset.seq = String(ev.seq);
-  row.append(time(ev.ts));
+  row.append(clockEl(ev.ts));
   return row;
 }
 
@@ -500,7 +503,7 @@ export function skillLine(p: any): string {
 function skillNote(ev: RoomEvent): HTMLElement {
   const row = el("div", `sys sys-skill mk-${cls(ev.payload?.kind)}`, skillLine(ev.payload));
   row.dataset.seq = String(ev.seq);
-  row.append(time(ev.ts));
+  row.append(clockEl(ev.ts));
   return row;
 }
 
@@ -513,7 +516,7 @@ export function textless(ev: RoomEvent): string {
   if (p.kind === "run_timings" && p.timings?.phases && typeof p.timings.phases === "object") {
     const spent = Object.entries(p.timings.phases as Record<string, unknown>)
       .filter((e): e is [string, number] => typeof e[1] === "number" && e[1] > 0).sort((a, b) => b[1] - a[1]);
-    const of = (n: unknown, one: string) => (typeof n === "number" && n > 0 ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+    const of = (n: unknown, one: string) => (typeof n === "number" && n > 0 ? [plural(n, one)] : []);
     return ["Where the run's time went", ...spent.map(([phase, s]) => `${phase} ${span(s * 1000)}`),
       ...of(p.timings.checkRuns, "check run"), ...of(p.timings.steps, "step")].join(" · ");
   }
@@ -521,7 +524,7 @@ export function textless(ev: RoomEvent): string {
     const o = p.output;
     const refused = typeof o.reason === "string" && o.reason;
     return `The run wrote this ${o.type.replaceAll("_", " ")} itself. The factory's check, on trial, would have ` +
-      (refused ? `stopped it: ${REASONS[o.reason]?.long ?? o.reason.replaceAll("_", " ")}` : "let it through");
+      (refused ? `stopped it: ${reasonText(o.reason)}` : "let it through");
   }
   const kind = typeof p.kind === "string" && p.kind !== "chat" ? p.kind.replaceAll("_", " ") : "message";
   return `${kind}${p.verdict ? `: ${String(p.verdict).replaceAll("_", " ")}` : ""} from ${whoText(ev)}, with no text`;
@@ -533,14 +536,8 @@ function textlessNote(ev: RoomEvent, line: string): HTMLElement {
   row.append(el("span", "", line));
   row.dataset.seq = String(ev.seq);
   const url = String(ev.payload?.output?.object ?? "");
-  if (url.startsWith("https://github.com/")) {
-    const a = el("a", "", "on GitHub") as HTMLAnchorElement;
-    a.href = url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    row.append(a);
-  }
-  row.append(time(ev.ts));
+  if (url.startsWith("https://github.com/")) row.append(outLink("on GitHub", url));
+  row.append(clockEl(ev.ts));
   const r = redacted(ev);
   if (r) row.append(r);
   return row;
@@ -553,7 +550,7 @@ function handoff(ev: RoomEvent): HTMLElement {
   const box = el("div", "handoff");
   box.dataset.seq = String(ev.seq);
   const line = el("div", "sys", `${handoffHead(p)}${p.branch ? " · " + p.branch : ""}`);
-  line.append(time(ev.ts));
+  line.append(clockEl(ev.ts));
   box.append(line, markdown(String(p.summary ?? "")));
   return box;
 }
@@ -712,7 +709,8 @@ export class ChatView {
   // the viewer's own rows "you". overflows measures a message's body for its fold
   // (clip.ts): the browser's layout, unless a test passes its own.
   constructor(private el: HTMLElement, private cap = maxRows, private fork?: (seq: number) => void,
-    private you?: string | (() => string | undefined), overflows?: (body: HTMLElement) => boolean) {
+    private you?: string | (() => string | undefined), overflows?: (body: HTMLElement) => boolean,
+    private login?: (principal: string) => string | undefined) {
     this.clips = new Clips(overflows);
   }
 
@@ -747,6 +745,7 @@ export class ChatView {
     const p = ev.payload ?? {};
     const you = this.viewer();
     this.follow(ev);
+    const name = (principal: string) => personName({ principal, login: this.login?.(principal) }, you);
     const put = (row: HTMLElement) => {
       const quiet = plumbing(ev, you);
       if (quiet) row.dataset.plumbing = "1";
@@ -768,7 +767,7 @@ export class ChatView {
           break;
         }
         // An agent's message opens a step; anyone else's closes the one open.
-        const row = this.tools(bubble(ev, this.clips, you), ev.seq);
+        const row = this.tools(bubble(ev, this.clips, you, this.login?.(ev.actor.id)), ev.seq);
         if (boring(ev)) row.dataset.boring = "1";
         else row.dataset.speaker = `${ev.actor.id}|${ev.runId ?? ""}`;
         this.put(ev.seq, row, ev.actor.kind === "agent" ? "owner" : "break");
@@ -800,11 +799,11 @@ export class ChatView {
         put(marker(ev));
         break;
       case "participant":
-        put(sysline(ev));
+        put(sysline(ev, name));
         break;
       case "driver": {
         // Never a breaker, even naming the viewer (which stays unfolded, as no plumbing).
-        const row = sysline(ev);
+        const row = sysline(ev, name);
         if (plumbing(ev, you)) row.dataset.plumbing = "1";
         this.put(ev.seq, row, "member");
         break;
@@ -859,11 +858,11 @@ export class ChatView {
   private tools(row: HTMLElement, seq: number): HTMLElement {
     const fork = this.fork;
     if (!fork) return row;
-    const b = el("button", "fork-here", "fork here") as HTMLButtonElement;
+    const b = el("button", "fork-here", "Fork here") as HTMLButtonElement;
     b.type = "button";
     b.dataset.act = "fork";
     b.title = "Branch a room of your own from the log up to here";
-    b.setAttribute("aria-label", `fork here, at #${seq}`);
+    b.setAttribute("aria-label", `Fork here, at #${seq}`);
     b.onclick = () => fork(seq);
     const bar = el("div", "row-tools");
     bar.append(b);
@@ -896,12 +895,29 @@ export class ChatView {
     if (cont) row.dataset.cont = "1";
     else delete row.dataset.cont;
   }
-  // heads re-reads the head at i and at the first message from i on that it could change.
+  // day names the message's day at i when the message before it was on another one. Only a message
+  // carries data-at, so tool rows and plumbing never open a day.
+  private message(i: number): HTMLElement | null {
+    const row = this.rows.get(this.seqs[i])!;
+    return row.dataset.at ? row : row.querySelector<HTMLElement>(":scope > .msg[data-at]");
+  }
+  private day(i: number) {
+    const msg = i < this.seqs.length ? this.message(i) : null;
+    if (!msg) return;
+    let j = i - 1;
+    while (j >= 0 && !this.message(j)) j--;
+    setDay(msg, msg.dataset.at!, j >= 0 ? this.message(j)!.dataset.at : undefined);
+  }
+  // heads re-reads the head and the day at i and at the first message from i on that it could change.
   private heads(i: number) {
     this.head(i);
     let j = i + 1;
     while (j < this.seqs.length && this.passes(j)) j++;
     if (j < this.seqs.length) this.head(j);
+    this.day(i);
+    let k = i + 1;
+    while (k < this.seqs.length && !this.message(k)) k++;
+    this.day(k);
   }
 
   // The fold around a row, if any.
@@ -1053,7 +1069,12 @@ export class ChatView {
     const old = this.rows.get(seq);
     if (old && old.dataset.plumbing === row.dataset.plumbing && old.dataset.flow === flow) {
       const step = this.stepOf(old);
+      // A command the reader opened stays open when its result lands, and keeps the focus.
+      if (old instanceof HTMLDetailsElement && row instanceof HTMLDetailsElement) row.open ||= old.open;
+      const summary = old.querySelector(":scope > summary");
+      const had = summary !== null && summary === document.activeElement;
       old.replaceWith(row); // inside its fold or step, if in one: a resend never doubles a line
+      if (had) row.querySelector<HTMLElement>(":scope > summary")?.focus({ preventScroll: true });
       this.rows.set(seq, row);
       this.heads(this.seqs.indexOf(seq));
       if (step) {
@@ -1209,7 +1230,7 @@ export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
         const glyph = el("span", "live-tail-icon");
         glyph.append(icon(quiet ? "circle" : "spinner"));
         const body: Node[] = [glyph, el("span", "live-tail-who", who)];
-        if (runs) body.push(document.createTextNode(" · running "), el("code", "live-tail-call", call!.text));
+        if (runs) body.push(document.createTextNode(" · running "), Object.assign(el("code", "live-tail-call", call!.text), { title: call!.text }));
         else if (!quiet) body.push(document.createTextNode(" · working"));
         body.push(age);
         root.replaceChildren(...body);

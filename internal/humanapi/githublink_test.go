@@ -28,6 +28,7 @@ type memGitHub struct {
 	states map[string]*store.GitHubState
 	links  map[string]store.GitHubLink
 	events []string
+	down   bool // GitHubLinkOf fails
 }
 
 func newMemGitHub() *memGitHub {
@@ -102,6 +103,9 @@ func (m *memGitHub) ConfirmGitHubLink(_ context.Context, st []byte, sub string, 
 func (m *memGitHub) GitHubLinkOf(_ context.Context, sub string) (store.GitHubLink, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.down {
+		return store.GitHubLink{}, false, errors.New("the store is down")
+	}
 	l, ok := m.links[sub]
 	return l, ok, nil
 }
@@ -258,6 +262,16 @@ func ghPost(t *testing.T, e env, path, user, cookie string, form url.Values) (in
 	return ghReq(t, e, http.MethodPost, path, h, form)
 }
 
+// ghDone is ghPost for a post that changes the link: the page its 303 leads to, as a browser reads it.
+func ghDone(t *testing.T, e env, path, user, cookie string, form url.Values) (int, string, http.Header) {
+	t.Helper()
+	status, page, h := ghPost(t, e, path, user, cookie, form)
+	if status != http.StatusSeeOther {
+		t.Fatalf("%s: %d, want 303\n%s", path, status, page)
+	}
+	return ghReq(t, e, http.MethodGet, h.Get("Location"), header(user), nil)
+}
+
 // started is a started flow: the state and challenge GitHub was sent, the browser's cookie.
 type started struct{ state, challenge, cookie string }
 
@@ -330,7 +344,7 @@ func TestGitHubLinkFlow(t *testing.T) {
 	if _, ok := m.linked("dana"); ok {
 		t.Fatal("the callback linked")
 	}
-	status, page, _ = ghPost(t, e, "/link/github/confirm", "dana", f.cookie, url.Values{"state": {f.state}})
+	status, page, _ = ghDone(t, e, "/link/github/confirm", "dana", f.cookie, url.Values{"state": {f.state}})
 	if l, ok := m.linked("dana"); status != http.StatusOK || !ok || l.GitHubID != 4242 || !strings.Contains(page, "Linked: rooms and the factory now know you as @gh.") ||
 		!strings.Contains(page, "Linked to @gh (id 4242)") {
 		t.Fatalf("confirm: %d %+v\n%s", status, l, page)
@@ -345,7 +359,7 @@ func TestGitHubLinkFlow(t *testing.T) {
 	// A second flow relinks.
 	f2 := ghStart(t, e, "dana")
 	ghCallback(t, e, gh.authorize(f2.challenge, 7777), f2.state, f2.cookie)
-	if _, page, _ := ghPost(t, e, "/link/github/confirm", "dana", f2.cookie, url.Values{"state": {f2.state}}); !strings.Contains(page, "Relinked") {
+	if _, page, _ := ghDone(t, e, "/link/github/confirm", "dana", f2.cookie, url.Values{"state": {f2.state}}); !strings.Contains(page, "Relinked") {
 		t.Fatalf("relink:\n%s", page)
 	}
 	if got := strings.Join(m.events, ","); got != "dana:linked,dana:relinked" {
@@ -447,7 +461,7 @@ func TestGitHubUnlinkAndAdminUnlink(t *testing.T) {
 		ghCallback(t, e, gh.authorize(f.challenge, int64(100+i)), f.state, f.cookie)
 		ghPost(t, e, "/link/github/confirm", who, f.cookie, url.Values{"state": {f.state}})
 	}
-	if _, page, _ := ghPost(t, e, "/link/github/unlink", "dana", "", url.Values{}); !strings.Contains(page, "Unlinked") {
+	if _, page, _ := ghDone(t, e, "/link/github/unlink", "dana", "", url.Values{}); !strings.Contains(page, "Unlinked") {
 		t.Fatalf("unlink:\n%s", page)
 	}
 	del := func(h http.Header) (int, string) {
@@ -543,7 +557,7 @@ func TestGitHubLinkPageMarkupAndTwoStepUnlink(t *testing.T) {
 	}
 
 	// Linked view: open existing link section with zero-JS two-step Unlink disclosure.
-	status, linkedPage, _ := ghPost(t, e, "/link/github/confirm", "dana", f.cookie, url.Values{"state": {f.state}})
+	status, linkedPage, _ := ghDone(t, e, "/link/github/confirm", "dana", f.cookie, url.Values{"state": {f.state}})
 	if status != http.StatusOK {
 		t.Fatalf("confirm: %d", status)
 	}

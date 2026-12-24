@@ -123,6 +123,17 @@ describe("renderRoomsTable", () => {
     expect(document.activeElement?.getAttribute("href")).toBe("/r/aaaaaaaa");
   });
 
+  it("keeps the focus on the same room's project link, not the first link to that project", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const two = ["aaaaaaaa", "bbbbbbbb"].map((id) => ({ ...rows[0], id, project: { id: "k3f7a2qz", title: "Two rooms", number: 7 } }) as unknown as RoomRow);
+    const t = renderRoomsTable(host, { ...quiet, rows: two, sort: DEFAULT_SORT });
+    const link = (row: number) => [...t.tBodies[0].rows[row].querySelectorAll("a")].find((a) => a.getAttribute("href")!.startsWith("/projects"))!;
+    link(1).focus();
+    renderRoomsTable(host, { ...quiet, rows: two, sort: DEFAULT_SORT });
+    expect(document.activeElement).toBe(link(1));
+  });
+
   it("puts its table back in a host that was emptied", () => {
     const host = document.createElement("div");
     const t = renderRoomsTable(host, { ...quiet, rows, sort: DEFAULT_SORT });

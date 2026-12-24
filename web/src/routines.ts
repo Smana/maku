@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { syncQuery } from "./query";
 import { api, SignInRequired } from "./api";
-import { renderFetchError } from "./controls";
+import { emptyState, loadingSkeleton, renderFetchError } from "./states";
 import { span } from "./duration";
+import { plural, timeText, usd } from "./format";
+import { modeBadge, statePill, toneOf } from "./badges";
+import { outLink } from "./links";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
 import { mountRoutineEditor } from "./routine-editor";
@@ -107,15 +111,8 @@ export interface RoutineRunCreated {
 
 export type SparklineOutcome = "escalated" | "closed" | "merged" | "no-op" | "empty";
 
-const usdFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 export function formatUSD(amount: number): string {
-  return usdFormatter.format(amount);
+  return usd(amount * 1e6);
 }
 
 function parseGoDurationMs(raw: string): number | null {
@@ -184,52 +181,9 @@ export function safeHTTPSURL(raw?: string): string | undefined {
 export function externalLink(rawURL: string | undefined, text: string, cls?: string, ariaLabel?: string): HTMLAnchorElement | undefined {
   const safe = safeHTTPSURL(rawURL);
   if (!safe) return undefined;
-  const a = el("a", undefined, cls);
-  a.href = safe;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  if (text.endsWith(" ↗")) {
-    a.append(text.slice(0, -2), " ", el("span", "↗", "routine-arrow"));
-    a.lastElementChild!.setAttribute("aria-hidden", "true");
-  } else {
-    a.textContent = text;
-  }
-  if (ariaLabel) a.setAttribute("aria-label", ariaLabel);
+  const a = outLink(text, safe, cls) as HTMLAnchorElement;
+  if (ariaLabel) a.setAttribute("aria-label", `${ariaLabel} (opens in a new tab)`);
   return a;
-}
-
-export function renderSkeleton(rows = 3): HTMLElement {
-  const wrap = el("div", undefined, "skeleton");
-  wrap.setAttribute("aria-busy", "true");
-  wrap.setAttribute("aria-label", "Loading…");
-  for (let i = 0; i < rows; i++) {
-    wrap.append(el("div", undefined, "sk-msg"));
-  }
-  return wrap;
-}
-
-// renderFetchError lives in controls.ts, shared with Learning; re-exported for the routine pages.
-export { renderFetchError };
-
-export function renderBreadcrumb(crumbs: { label: string; href?: string }[]): HTMLElement {
-  const nav = el("nav", undefined, "routine-breadcrumb");
-  nav.setAttribute("aria-label", "Breadcrumb");
-  crumbs.forEach((c, idx) => {
-    const node = c.href ? link(c.href, c.label) : el("span", c.label);
-    if (!c.href) {
-      node.setAttribute("aria-current", "page");
-    }
-    if (idx < crumbs.length - 1) {
-      const item = el("span", undefined, "routine-breadcrumb-item");
-      const sep = el("span", "\u00A0/", "routine-breadcrumb-sep");
-      sep.setAttribute("aria-hidden", "true");
-      item.append(node, sep);
-      nav.append(item);
-    } else {
-      nav.append(node);
-    }
-  });
-  return nav;
 }
 
 export async function refusalCode(r: Response): Promise<string> {
@@ -241,7 +195,7 @@ export async function refusalCode(r: Response): Promise<string> {
 }
 
 const routineReasons: Record<string, string> = {
-  mode_requires_phase2: "Selected mode is not enabled on this factory (mode_requires_phase2).",
+  mode_requires_phase2: "Selected mode is not enabled on this factory.",
   mode_widening: "Requested mode cannot widen the routine's configured mode.",
   invalid_mode: "Invalid run mode.",
   bad_idempotency_key: "Invalid idempotency key.",
@@ -449,18 +403,9 @@ export function formatStateLabel(state: string): string {
   return state;
 }
 
-export function formatLocalDateTime(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return iso;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
-}
-
 export function timeElement(iso: string | null | undefined): HTMLElement | string {
   if (!iso) return "—";
-  const t = el("time", formatLocalDateTime(iso));
-  t.dateTime = iso;
-  t.title = iso;
-  return t;
+  return timeText(iso);
 }
 
 export function formatMergeRate(r: RoutineOverview): string {
@@ -490,16 +435,12 @@ export function renderRoutineMetrics(r: RoutineOverview): HTMLElement {
 
 export function renderRoutineBadges(r: RoutineOverview): HTMLElement {
   const wrap = el("div", undefined, "routine-badges");
-  const mode = el("span", r.mode, "mode-badge");
-  mode.dataset.mode = r.mode;
   const st = routineState(r);
-  const state = el("span", formatStateLabel(st), "routine-state");
-  state.dataset.state = st;
-  const breakerVal = r.breakerState || "ok";
-  const breakerLabel = breakerVal === "paused" ? "breaker: paused" : `breaker: ${formatStateLabel(breakerVal)}`;
-  const breaker = el("span", breakerLabel, "routine-breaker");
-  breaker.dataset.breaker = breakerVal;
-  wrap.append(mode, state, breaker);
+  const breaker = r.breakerState || "ok";
+  // A breaker is one of the routine's states; one that is closed is not worth a pill.
+  wrap.append(modeBadge(r.mode));
+  if (st !== "disabled") wrap.append(statePill(formatStateLabel(st), toneOf(st)));
+  if (breaker !== "ok") wrap.append(statePill(`Breaker: ${formatStateLabel(breaker)}`, breaker === "half_open" ? "warn" : "bad"));
   if (r.paused && r.pausedReason) {
     const trimmed = r.pausedReason.trim();
     if (st === "paused") {
@@ -730,7 +671,7 @@ export function renderRoutineActions(
   cfgLink.setAttribute("aria-label", `Configure ${idLabel}`);
   bar.append(cfgLink);
   if (opts.showGitHubLink) {
-    const edit = externalLink(r.promptEditURL, "Edit prompt on GitHub ↗", "routine-edit-link", `Edit prompt for ${idLabel} on GitHub`);
+    const edit = externalLink(r.promptEditURL, "Edit prompt on GitHub", "routine-edit-link", `Edit prompt for ${idLabel} on GitHub`);
     if (edit) bar.append(edit);
   }
   container.append(bar, confirmHost);
@@ -803,21 +744,13 @@ function renderOverviewCard(
   return card;
 }
 
-function syncOverviewQuery(params: { repo: string; state: string; mode: string; q: string }): void {
-  if (typeof location === "undefined" || typeof history === "undefined") return;
-  try {
-    const u = new URL(location.href);
-    for (const [k, v] of Object.entries(params)) {
-      if (v) u.searchParams.set(k, v);
-      else u.searchParams.delete(k);
-    }
-    history.replaceState(history.state, "", u);
-  } catch { /* non-URL environment */ }
+function noRoutine(app: HTMLElement, get: typeof fetch, theme?: ThemeController): void {
+  settingsFrame(app, "Routine not found", "/routines", theme, get, { crumbs: [{ label: "Routines", href: "/routines" }, { label: "Not found" }] })
+    .append(emptyState({ title: "No such routine", body: "The address names no routine." }));
 }
 
 async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeController, search = ""): Promise<void> {
   const main = settingsFrame(app, "Routines", "/routines", theme, get);
-  document.title = "Maku routines";
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
@@ -835,7 +768,7 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
   let focusKey = "";
 
   const load = async () => {
-    body.replaceChildren(renderSkeleton(3));
+    body.replaceChildren(loadingSkeleton("Loading routines"));
     let routines: RoutineOverview[];
     try {
       routines = await fetchRoutines(undefined, get);
@@ -962,10 +895,10 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
         c.hidden = !show;
         if (show) visible++;
       }
-      countEl.textContent = `${visible} of ${cards.length} ${cards.length === 1 ? "routine" : "routines"}`;
+      countEl.textContent = `${visible} of ${plural(cards.length, "routine")}`;
       emptyMsg.hidden = visible > 0;
       if (pushURL) {
-        syncOverviewQuery({ repo: selectedRepo, state: selectedState, mode: selectedMode, q: searchQuery.trim() });
+        syncQuery({ repo: selectedRepo, state: selectedState, mode: selectedMode, q: searchQuery.trim() });
       }
     };
 
@@ -1037,13 +970,7 @@ export async function mountRoutines(
       name = decodeURIComponent(editMatch[2]);
       routine = decodeURIComponent(editMatch[3]);
     } catch {
-      const main = settingsFrame(app, "Routines", "/routines", theme, get);
-      document.title = "Maku · Routine not found";
-      main.append(
-        renderBreadcrumb([{ label: "Routines", href: "/routines" }, { label: "Not found" }]),
-        el("p", "Invalid routine URL.", "notice"),
-      );
-      return;
+      return noRoutine(app, get, theme);
     }
     return mountRoutineEditor(app, owner, name, routine, get, theme, search);
   }
@@ -1057,13 +984,7 @@ export async function mountRoutines(
       name = decodeURIComponent(m[2]);
       routine = decodeURIComponent(m[3]);
     } catch {
-      const main = settingsFrame(app, "Routines", "/routines", theme, get);
-      document.title = "Maku · Routine not found";
-      main.append(
-        renderBreadcrumb([{ label: "Routines", href: "/routines" }, { label: "Not found" }]),
-        el("p", "Invalid routine URL.", "notice"),
-      );
-      return;
+      return noRoutine(app, get, theme);
     }
     return mountRoutineDetail(app, owner, name, routine, get, theme);
   }

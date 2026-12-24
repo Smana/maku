@@ -1,42 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Frame, RoomEvent, Snapshot } from "./conn";
+import { copyButton } from "./copy";
+import { absoluteTime, clockTime } from "./format";
+import { reasonText } from "./reasons";
 import { icon } from "./icons";
+import { personEl, personName } from "./person";
 import type { RoomState } from "./room-state";
 import type { Summary } from "./summary";
 
 // Human copy for an ack's rejected reason (docs/reference/api.md, Actions).
-const rejections: Record<string, string> = {
-  not_permitted: "Not allowed: your role in this room, or this client, does not permit it; or the factory refused you a run.",
-  stale_epoch: "Someone else holds the driver token now. The page shows the new holder; try again if it still applies.",
-  rate_limited: "Too many actions at once (10 a second), or forks (3, then one a minute). Wait and retry.",
-  no_running_run: "No run is running, so there is nothing to steer or interrupt. Queue it for the next run instead.",
-  room_busy: "A run is already running here, or one was just requested and has not joined yet.",
-  reviewer_needs_pr: "A reviewer needs a pull request: give its URL, since no agent handoff or verdict names one.",
-  over_budget: "The factory refused the run: you are over your budget.",
-  factory_unavailable: "The run could not be requested right now. Retry.",
-  bad_action: "The broker refused the request as malformed. Check its fields, then retry.",
-  not_queued: "That message was already delivered or removed.",
-  sealed: "This room is sealed: it takes no more actions, and only its owner or an admin may fork it.",
-  conflict: "The room changed at the same moment. Retry.",
-  log_unavailable: "The room's log is unavailable right now. Retry.",
-  already_decided: "Another approver decided first.",
-  approval_expired: "The request expired before your decision reached the broker. The agent was told no.",
-  four_eyes: "This room needs an approver who did not prompt the turn.",
-  access_unverified: "GitHub could not confirm you write to this room's repository, which a protected-path push needs. Retry.",
-  too_large: "Forking here copies over 5,000 events or 32 MiB. Fork from an earlier message.",
-  not_maintainer: "Only the task's owner or a maintainer of its repository, with write on it, cancels it.",
-  not_linked: "Your account is not linked to GitHub: link it, then retry.",
-  not_running: "The task has already ended.",
-  not_escalated: "The task is not waiting for a retry.",
-  no_deeper_workflow: "This task has no deeper workflow to step up to.",
-  deeper_over_cap: "This task's cap leaves no room for the deeper workflow. To run it, start a new task with it (New task, or maku start --workflow <name>), which shows its cost before you confirm.",
-  task_cap_holds: "The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task.",
-  unknown_task: "The factory has no task for this room.",
-  act_not_enabled: "This action is not enabled on this broker.",
-  steer_cap: "You have reached the steer limit for this run (10). Your note was queued for the next run instead.",
-  unsigned_steer_disabled: "Live steering from chat requires a signed transport.",
-};
 
 // The element id of an approval's card in the needs-you panel: the broker's
 // <room>#<approvalId> link lands here.
@@ -58,7 +31,7 @@ const actRejections: Record<string, string> = {
 
 // rejection is a refused act's copy; kind, the act's own (PendingActs.ack), picks its narrower words.
 export function rejection(reason: string, kind = ""): string {
-  return actRejections[`${kind}:${reason}`] ?? rejections[reason] ?? `Refused: ${reason}`;
+  return actRejections[`${kind}:${reason}`] ?? reasonText(reason);
 }
 
 // The part of a RoomConnection the controls use.
@@ -77,26 +50,11 @@ export function button(label: string, act: string, onClick: () => void): HTMLBut
   return b;
 }
 
-// shortPrincipal keeps the kind and the first four characters of a long id; show the full
-// id as the element's title beside it (principalSpan).
-export function shortPrincipal(p: string): string {
-  const i = p.indexOf(":");
-  const id = p.slice(i + 1);
-  return id.length > 8 ? `${p.slice(0, i + 1)}${id.slice(0, 4)}…` : p;
-}
-
 // drives is who holds the driver token, in the dock's session line.
-export function drives(driver: string, you?: string): string {
+export function drives(driver: string, you?: string, login?: string): string {
   if (!driver) return "nobody drives";
-  if (driver === you) return "you drive";
-  return driver.startsWith("system:") ? "the factory drives" : `${shortPrincipal(driver)} drives`;
-}
-
-// principalSpan is a principal as the page shows one: short, the full id as its title.
-export function principalSpan(p: string, cls = "principal"): HTMLSpanElement {
-  const s = el("span", { className: cls, textContent: shortPrincipal(p) });
-  if (s.textContent !== p) s.title = p;
-  return s;
+  const who = personName({ principal: driver, login }, you);
+  return who === "you" ? "you drive" : `${who} drives`;
 }
 
 // named gives a field its accessible name: a placeholder is not one (R10).
@@ -143,10 +101,10 @@ export function act(conn: Sender, state: RoomState, action: Record<string, unkno
   return conn.send({ type: "act", clientSeq: seq, driverEpoch: state.driverEpoch, action }) ? seq : 0;
 }
 
-// claimText is a run's rendered AgentRun as the owner applies it, before SP3 (ruling P14).
+// claimText is a run's rendered AgentRun as the owner applies it, where no factory starts runs.
 // JSON escapes every newline in a string, so no line of it can be a bare EOF.
 export function claimText(result: unknown): string {
-  return `# Before SP3 the owner creates the run (C3):\nkubectl create -f - <<'EOF'\n${JSON.stringify(result, null, 2)}\nEOF`;
+  return `# Apply this manifest to start the run:\nkubectl create -f - <<'EOF'\n${JSON.stringify(result, null, 2)}\nEOF`;
 }
 
 // approvalCard shows one approval, read-only: the command it would run first (the
@@ -159,10 +117,10 @@ export function approvalCard(a: { class: string; runId?: string; callId: string;
   const li = el(tag, { className: "approval" });
   const due = new Date(a.expiresAt);
   // Today's deadline shows its time; another day's, its date too (R11).
-  const when = isNaN(due.getTime()) ? "?" : due.toDateString() === new Date().toDateString() ? due.toLocaleTimeString() : due.toLocaleString();
+  const when = isNaN(due.getTime()) ? "?" : due.toDateString() === new Date().toDateString() ? clockTime(due) : absoluteTime(a.expiresAt);
   const command = (a.action as { command?: unknown } | null)?.command;
   const json = el("details", { className: "approval-json" });
-  json.append(el("summary", { textContent: "action" }), el("pre", { textContent: JSON.stringify(a.action ?? null, null, 2) }));
+  json.append(el("summary", { textContent: "Action" }), el("pre", { textContent: JSON.stringify(a.action ?? null, null, 2) }));
   li.append(
     el("pre", { className: "approval-command", textContent: typeof command === "string" && command ? command : a.class }),
     el("div", { className: "approval-meta", textContent: `${a.class}${a.runId ? " · run " + a.runId : ""}${withCall ? " · call " + a.callId : ""} · expires ${when}` }),
@@ -185,15 +143,8 @@ export function labelled(text: string, field: HTMLElement, cls = "field"): HTMLL
   return l;
 }
 
-// renderFetchError is a failed load's message beside Retry: the one error idiom of the settings,
-// Routines and Learning pages. The message is the caller's, set as text; the button says "Retry", so the text does not.
-export function renderFetchError(message: string, onRetry: () => void): HTMLElement {
-  const box = el("div", { className: "fetch-error" });
-  const p = el("p", { className: "notice", textContent: message.replace(/\s*Retry\.$/, "") });
-  p.setAttribute("role", "alert");
-  box.append(p, button("Retry", "retry", onRetry));
-  return box;
-}
+// renderFetchError lives in states.ts; re-exported until its last importer moves.
+export { renderFetchError } from "./states";
 
 // A confirm button's span, with disarm: whoever hides it puts the ask back.
 export type Confirm = HTMLSpanElement & { disarm(): void };
@@ -202,7 +153,7 @@ export type Confirm = HTMLSpanElement & { disarm(): void };
 export interface ConfirmOptions {
   // ask false runs the act on the first press, unasked (default: every press asks first).
   ask?: () => boolean;
-  // asking is the armed button's text (default "confirm: <label>"): the act it will do.
+  // asking is the armed button's text (default "Confirm: <label>"): the act it will do.
   asking?: string;
   // note says what the act will do, beside the armed button and as its description.
   note?: () => string;
@@ -212,7 +163,7 @@ export interface ConfirmOptions {
 }
 let noteIds = 0;
 
-// confirmButton is the button of an act that must not start by accident: the first click asks ("confirm: label")
+// confirmButton is the button of an act that must not start by accident: the first click asks ("Confirm: label")
 // beside a cancel, the second does it. The ask goes back after 10 s, on cancel, or on
 // disarm (the control was hidden), so a stale confirm never fires on a stray click. ready,
 // when given, is checked before the ask: false keeps the button unarmed. The span is a
@@ -221,7 +172,7 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
   o: ConfirmOptions = {}): Confirm {
   const span = el("span", { className: "confirm" });
   span.setAttribute("aria-live", "polite");
-  const cancel = button("cancel", `${act}-cancel`, () => { reset(); main.focus(); });
+  const cancel = button("Cancel", `${act}-cancel`, () => { reset(); main.focus(); });
   const note = el("span", { className: "confirm-note", id: `confirm-note-${++noteIds}` });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const reset = () => {
@@ -238,7 +189,7 @@ export function confirmButton(label: string, act: string, onConfirm: () => void,
     if (timer === undefined) {
       if (!ready()) return;
       if (o.ask && !o.ask()) { onConfirm(); return; }
-      main.textContent = o.asking ?? `confirm: ${label}`;
+      main.textContent = o.asking ?? `Confirm: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
       main.after(cancel);
       if (o.note) {
         note.textContent = o.note();
@@ -294,7 +245,7 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
     "Discard PR, branch and issue (closes pull request, deletes agent branch and closes issue as not planned)");
   const discardLabel = el("label", { className: "stop-discard" });
   discardLabel.append(discard, " Discard PR, branch and issue");
-  const cancel = button("cancel", "stop_task-cancel", () => { reset(); main.focus(); });
+  const cancel = button("Cancel", "stop_task-cancel", () => { reset(); main.focus(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let taskLive = false;
   const reset = () => {
@@ -309,7 +260,7 @@ export function mountStop(root: HTMLElement, conn: Sender, state: RoomState, you
   };
   const main = button("Stop", "stop_task", () => {
     if (timer === undefined) {
-      main.textContent = "confirm: Stop";
+      main.textContent = "Confirm: stop";
       main.after(discardLabel, cancel);
       timer = setTimeout(reset, confirmFor);
       return;
@@ -379,7 +330,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   const prLabel = labelled("Pull request URL", prUrl);
   const egress = named(el("input", { name: "egress", spellcheck: false, autocomplete: "off" }), "Egress allow-lists (comma-separated)");
   const advanced = el("details", { className: "advanced" });
-  advanced.append(el("summary", { textContent: "advanced" }), labelled("Egress allow-lists (comma-separated)", egress));
+  advanced.append(el("summary", { textContent: "Advanced" }), labelled("Egress allow-lists (comma-separated)", egress));
   const showPr = () => { prUrl.hidden = prLabel.hidden = role.value !== "reviewer"; };
   role.onchange = showPr;
   showPr();
@@ -394,22 +345,8 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   };
   const manifest = el("div", { className: "manifest", hidden: true });
   const claim = el("pre");
-  const copyLive = el("span", { className: "sr-only cli-live copy-live" });
-  copyLive.setAttribute("role", "status");
-  copyLive.setAttribute("aria-live", "polite");
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
-  const copyBtn = button("Copy", "copy", () => {
-    void navigator.clipboard?.writeText(claim.textContent ?? "").then(() => {
-      clearTimeout(copyTimer);
-      copyBtn.textContent = "Copied";
-      copyLive.textContent = "Copied command";
-      copyTimer = setTimeout(() => {
-        copyBtn.textContent = "Copy";
-        if (copyLive.textContent === "Copied command") copyLive.textContent = "";
-      }, 2000);
-    }, () => {});
-  });
-  manifest.append(claim, copyBtn, copyLive);
+  const copyBtn = copyButton("Copy", () => claim.textContent ?? "");
+  manifest.append(claim, copyBtn);
   run.append(hand, manifest);
 
   // Driver: the fields stay mounted and toggle hidden: a refresh never takes the
@@ -422,18 +359,18 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     const to = giveTo.value.trim();
     if (to && send({ kind: "driver_give", to })) giveTo.value = "";
   });
-  const interrupt = confirmButton("interrupt", "interrupt", () => send({ kind: "interrupt" }), undefined, { tone: "destructive" });
+  const interrupt = confirmButton("Interrupt", "interrupt", () => send({ kind: "interrupt" }), undefined, { tone: "destructive" });
   // A system holder (the factory) yields at once (internal/humanapi/acts.go driver_request), and its
   // task's next run waits while a human drives: that press asks first. A human holder is only asked.
   const request = confirmButton("Request driver token", "driver_request", () => send({ kind: "driver_request" }), undefined, {
     ask: () => state.driver.startsWith("system:"),
-    asking: "confirm: take the token now",
+    asking: "Confirm: take the token now",
     note: () => takeoverNote(state.driver, state.running()),
   });
   const takeReason = named(el("input", { name: "takeReason", maxLength: 256 }), "Why take it (the driver token)");
   const takeLabel = labelled("Why take it", takeReason);
   // The reason is checked before the ask: a confirm with nothing to send is no confirm.
-  const take = confirmButton("take", "driver_take", () => {
+  const take = confirmButton("Take", "driver_take", () => {
     const reason = takeReason.value.trim();
     if (reason && send({ kind: "driver_take", reason })) takeReason.value = "";
   }, () => {
@@ -445,7 +382,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   driver.append(holder, giveLabel, give, interrupt, request, takeLabel, take);
   drv.append(driver);
   const renderDriver = () => {
-    holder.replaceChildren("driver: ", isDriver() ? "you" : principalSpan(state.driver));
+    holder.replaceChildren("driver: ", personEl(state.driver, { login: state.login(state.driver), you: you.principal }));
     for (const e of [giveLabel, give, interrupt]) e.hidden = !isDriver();
     request.hidden = isDriver();
     if (!state.driver.startsWith("system:")) request.disarm(); // the token left the factory: ask anew
@@ -465,7 +402,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     const promote = !state.sealed && isDriver();
     return { key: String(q.ref), sig: `${edit} ${remove} ${promote}`, build: () => {
       const li = el("li");
-      li.append(`#${q.ref} `, principalSpan(q.author), el("span", { textContent: `: ${q.text}` }));
+      li.append(`#${q.ref} `, personEl(q.author, { login: state.login(q.author), you: you.principal }), el("span", { textContent: `: ${q.text}` }));
       if (edit) {
         const editBtn = button("Edit", "edit_queued", () => {
           if (li.querySelector("form.queue-edit")) return;
@@ -494,7 +431,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
         li.append(editBtn);
       }
       if (remove) li.append(button("Remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })));
-      if (promote) li.append(confirmButton("steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
+      if (promote) li.append(confirmButton("Steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
       return li;
     } };
   }));
@@ -524,7 +461,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   inviteForm.append(labelled("Invite @github-login", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite), inviteHint);
   inviteForm.onsubmit = (e) => { e.preventDefault(); invite(); };
   // Closing seals the room for good: it asks first.
-  const closer = confirmButton("close room", "close", () => send({ kind: "close" }), undefined, { tone: "destructive" });
+  const closer = confirmButton("Close room", "close", () => send({ kind: "close" }), undefined, { tone: "destructive" });
   room.append(memberList, inviteForm, closer);
   room.addEventListener("toggle", () => { if (!room.open) closer.disarm(); }); // folded away is hidden too
 
@@ -552,7 +489,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
         const rest = ` · ${m.role}${m.approver ? " · approver" : ""}`;
         return { key: m.principal, sig: rest, build: () => {
           const li = el("li");
-          li.append(principalSpan(m.principal), rest);
+          li.append(personEl(m.principal, { login: state.login(m.principal), you: you.principal }), rest);
           return li;
         } };
       }));
@@ -614,7 +551,7 @@ const tooLong = {
 // driver_request; the factory's waiting_human_driver hold; internal/store/driver.go's lapse). While a
 // run is on, it points to Now (next step) first, which reaches the agent and moves no token.
 export function takeoverNote(holder: string, running = false): string {
-  const who = holder === "system:factory" ? "the factory" : shortPrincipal(holder);
+  const who = personName({ principal: holder });
   const Who = who.charAt(0).toUpperCase() + who.slice(1);
   return (running ? "Now (next step) reaches the agent without the token: take it only to interrupt or drive the room. " : "") +
     `${Who} hands you the driver token at once, and its next run waits until you give the token back. ` +
@@ -623,8 +560,8 @@ export function takeoverNote(holder: string, running = false): string {
 
 // humanDriverCue explains what happens when another human holds the driver token while a run is live:
 // sending queues via steer_now for the holder to promote or for the next run (D4).
-function humanDriverCue(holder: string): string {
-  return `${shortPrincipal(holder)} drives this room — your note queues for them to steer, or waits for the next run. ` +
+function humanDriverCue(who: string): string {
+  return `${who} drives this room — your note queues for them to steer, or waits for the next run. ` +
     "Request the driver token under Session › Driver.";
 }
 
@@ -638,11 +575,11 @@ function undelivered(code: unknown): string {
 // steerNowOutcome is a steer_now ack's result in words (internal/humanapi/acts.go steerNow):
 // delivered means recorded for the running agent, whose bridge answers later (delivered or
 // undeliverable); queued says why it waits for the next run.
-function steerNowOutcome(r: { result?: string; reason?: string; holder?: string }): ["ok" | "queued", string] | undefined {
+function steerNowOutcome(r: { result?: string; reason?: string; holder?: string }, name: (principal: string) => string): ["ok" | "queued", string] | undefined {
   if (r.result === "delivered") return ["ok", "Your steer is on its way: the agent reads it at its next step."];
   if (r.result !== "queued") return undefined;
   if (r.reason === "steer_cap") return ["queued", "Steer limit reached for this run (10): your note is queued for the next run instead."];
-  if (r.holder) return ["queued", `${shortPrincipal(r.holder)} drives this room now: your note is queued; they can steer it, or it waits for the next run.`];
+  if (r.holder) return ["queued", `${name(r.holder)} drives this room now: your note is queued; they can steer it, or it waits for the next run.`];
   return ["queued", "The agent could not be steered just now: your note is queued for the next run."];
 }
 
@@ -658,6 +595,7 @@ const draftKey = (room: string) => `maku.draft.${room}`;
 // inserts a new line.
 export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomState, you: Snapshot["you"],
   o: { roomId?: string; storage?: Storage } = {}) {
+  const nameOf = (principal: string) => personName({ principal, login: state.login(principal) }, you.principal);
   const isDriver = () => state.driver === you.principal;
   const isSystemDriver = () => state.driver.startsWith("system:");
   const otherHumanDriver = () => state.running() && !isDriver() && !isSystemDriver() && state.driver !== "";
@@ -843,9 +781,9 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
         nowLabel.hidden = true;
         group.hidden = true;
         cue.hidden = false;
-        cue.textContent = humanDriverCue(state.driver);
+        cue.textContent = humanDriverCue(nameOf(state.driver));
         if (wasViewerDriver && prevNowChecked) {
-          notice.textContent = `You no longer hold the driver token: sending now queues your note for ${shortPrincipal(state.driver)}.`;
+          notice.textContent = `You no longer hold the driver token: sending now queues your note for ${nameOf(state.driver)}.`;
         }
       } else {
         group.hidden = true; // Next run is the only choice, and the hint says it
@@ -880,7 +818,7 @@ export function mountGuideComposer(root: HTMLElement, conn: Sender, state: RoomS
           onDraftSent = undefined;
           cb();
         }
-        const outcome = sent.steerNow && f.result && typeof f.result === "object" ? steerNowOutcome(f.result as Record<string, string>) : undefined;
+        const outcome = sent.steerNow && f.result && typeof f.result === "object" ? steerNowOutcome(f.result as Record<string, string>, nameOf) : undefined;
         if (outcome) say(...outcome);
       }
       sent = { seq: 0, text: "", steerNow: false };

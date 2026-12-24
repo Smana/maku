@@ -3,7 +3,9 @@
 // The rooms table: one row of GET /api/rooms as data, its order and search, and its cells. The
 // Rooms list (view.ts) renders it, and view.ts re-exports the names it exported before the move.
 
-import { timeEl } from "./duration";
+import { keepPlace } from "./keep";
+import { reasonText } from "./reasons";
+import { plural, timeEl } from "./format";
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
 import { ago } from "./summary";
@@ -30,7 +32,7 @@ export interface RoomRow {
 function familyLine(c: NonNullable<RoomRow["coordination"]>): string {
   let s = `family v${c.planVersion}: ${c.children.map((ch) => [ch.id, ch.phase].filter(Boolean).join(" ")).join(", ")}`;
   if (c.restrictedChildren > 0) s += ` (+${c.restrictedChildren} restricted)`;
-  if (c.recoveryCode) s += `, recovery ${c.recoveryCode}`;
+  if (c.recoveryCode) s += `. Next: ${reasonText(c.recoveryCode)}`;
   return s;
 }
 
@@ -230,8 +232,16 @@ export function authorChip(author?: string): HTMLSpanElement | undefined {
   if (!login) return undefined;
   const chip = document.createElement("span");
   chip.className = "chip chip-author";
-  chip.textContent = `by @${login}`;
+  chip.textContent = chip.title = `by @${login}`;
   return chip;
+}
+
+// srText is what a pill's tooltip adds, for a reader who has no pointer.
+function srText(text: string): HTMLSpanElement {
+  const s = document.createElement("span");
+  s.className = "sr-only";
+  s.textContent = text;
+  return s;
 }
 
 // roomRow is one room's row: the needs pill, the task link, the repository, the status, the PR, the
@@ -246,10 +256,12 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
     if (t) {
       pill.dataset.type = t;
       pill.textContent = t;
-      pill.title = `${t} · ${c.needs} need you`;
+      pill.title = `${t} · ${plural(row.needsYou!, "needs you", "need you")}`;
+      if (row.needsYou! > 1) pill.append(srText(`, ${plural(row.needsYou!, "needs you", "need you")}`));
     } else {
       pill.textContent = c.needs;
-      pill.title = `${c.needs} need you`;
+      pill.title = plural(row.needsYou!, "needs you", "need you");
+      pill.append(srText(row.needsYou === 1 ? " needs you" : " need you"));
     }
     needs.append(pill);
   }
@@ -277,7 +289,7 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
     chip.className = "chip chip-project";
     chip.href = `/projects/${encodeURIComponent(row.project.id)}`;
     chip.textContent = row.project.title;
-    chip.title = "Project";
+    chip.title = `Project: ${row.project.title}`;
     task.append(" ", chip);
   }
   const by = authorChip(row.author);
@@ -355,10 +367,12 @@ export function renderRoomsTable(host: HTMLElement, opts: RoomsTableOptions): HT
     else th.removeAttribute("aria-sort");
     arrow.textContent = on ? (opts.sort.dir === "asc" ? "↑" : "↓") : "";
   }
-  const focused = document.activeElement instanceof HTMLAnchorElement && m.tbody.contains(document.activeElement)
-    ? document.activeElement.getAttribute("href") : null;
-  m.tbody.replaceChildren(...opts.rows.map((r) => roomRow(r, opts.now)));
-  if (focused) [...m.tbody.querySelectorAll("a")].find((l) => l.getAttribute("href") === focused)?.focus();
+  const { tbody } = m;
+  keepPlace(tbody, () => tbody.replaceChildren(...opts.rows.map((r) => {
+    const tr = roomRow(r, opts.now);
+    tr.dataset.keep = r.id;
+    return tr;
+  })));
   if (m.table.parentElement !== host) host.append(m.table);
   return m.table;
 }

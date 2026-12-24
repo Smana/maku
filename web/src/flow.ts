@@ -4,7 +4,8 @@
 // the plan steps still to come. Role, persona, outcome and model are the log's text: each is
 // matched against a fixed table with a fallback, never rendered into a class name.
 
-import { span, timeEl } from "./duration";
+import { span } from "./duration";
+import { timeEl, usd } from "./format";
 import type { Flow, FlowNode, PartRun, SplitPart } from "./summary";
 
 export type Tone = "judge" | "writer";
@@ -50,7 +51,7 @@ export function detailParts(n: FlowNode, now: number): { ms?: number; at?: strin
     const end = n.endedAt ? Date.parse(n.endedAt) : now;
     if (!Number.isNaN(end)) { out.ms = end - start; out.at = n.startedAt; }
   }
-  if (n.microUSD) out.cost = `$${(n.microUSD / 1e6).toFixed(2)}`;
+  if (n.microUSD) out.cost = usd(n.microUSD);
   return out;
 }
 
@@ -227,7 +228,7 @@ export function parts(split: NonNullable<Flow["split"]>): PartLane[] {
     const { state, label } = partStateOf(p);
     const lane: PartLane = { index, issue: p.issue, room: p.room, state };
     if (label) lane.label = label;
-    if (p.costMicroUSD && p.costMicroUSD > 0) lane.cost = `$${(p.costMicroUSD / 1e6).toFixed(2)}`;
+    if (p.costMicroUSD && p.costMicroUSD > 0) lane.cost = usd(p.costMicroUSD);
     if (p.strip) lane.strip = p.strip;
     if (p.runs?.length) lane.runs = p.runs;
     out.push(lane);

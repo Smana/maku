@@ -556,7 +556,7 @@ describe("New task into a project", () => {
     (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(root.querySelector(".new-task-filed")?.textContent).toContain("#42"));
     const note = root.querySelector(".new-task-filed-project") as HTMLElement;
-    expect(note.textContent).toBe("Filed under the project <b>SSO</b> for tenants.");
+    expect(note.textContent).toBe("Filed under the project <b>SSO</b> for tenants ↗.");
     expect(note.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/platform/issues/412");
     expect(note.querySelector("b")).toBeNull();
   });
@@ -581,7 +581,7 @@ describe("New task into a project", () => {
     (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(root.querySelector(".new-task-filed-project")).not.toBeNull());
     const note = root.querySelector(".new-task-filed-project") as HTMLElement;
-    expect(note.textContent).toBe("Not linked under the project: #43. Add it as a sub-issue of <b>SSO</b> for tenants on GitHub.");
+    expect(note.textContent).toBe("Not linked under the project: #43 ↗. Add it as a sub-issue of <b>SSO</b> for tenants ↗ on GitHub.");
     expect([...note.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
       "https://github.com/acme/web/issues/43", "https://github.com/acme/platform/issues/412"]);
   });

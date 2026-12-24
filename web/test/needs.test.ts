@@ -401,8 +401,8 @@ describe("approval cards", () => {
         .querySelector(".approval-meta")!.textContent;
       const today = new Date(2026, 9, 1, 10, 30);
       const tomorrow = new Date(2026, 9, 2, 10, 30);
-      expect(meta(today)).toBe(`forge.pr · expires ${today.toLocaleTimeString()}`);
-      expect(meta(tomorrow)).toBe(`forge.pr · expires ${tomorrow.toLocaleString()}`);
+      expect(meta(today)).toBe(`forge.pr · expires 10:30`);
+      expect(meta(tomorrow)).toBe(`forge.pr · expires 2 Oct, 10:30`);
     } finally {
       vi.useRealTimers();
     }
@@ -455,7 +455,7 @@ describe("the approval card's guidance", () => {
     const evil = `<img src=x onerror=alert(1)>`;
     const { root } = mk("forge.other", you, { action: { command: evil } });
     const details = root.querySelector("details.approval-details")!;
-    expect(details.querySelector("summary")?.textContent).toBe("details");
+    expect(details.querySelector("summary")?.textContent).toBe("Details");
     expect(details.querySelector(".approval-command")?.textContent).toBe(evil);
     // What each answer does reads on demand: the card leads with what, why, by when and who.
     expect(details.firstElementChild?.tagName).toBe("SUMMARY");
@@ -480,7 +480,7 @@ describe("the approval card's guidance", () => {
     try {
       vi.setSystemTime(new Date(2026, 10, 5, 23, 57, 0));
       const soon = new Date(2026, 10, 6, 0, 2, 5).toISOString();
-      expect(mk("forge.pr", you, { expiresAt: soon }).root.querySelector(".approval-deadline")?.textContent).toMatch(/^Decide by 2026-11-06 00:02 \(in 5 min\); if nobody decides: the request expires/);
+      expect(mk("forge.pr", you, { expiresAt: soon }).root.querySelector(".approval-deadline")?.textContent).toMatch(/^Decide by 6 Nov, 00:02 \(in 5 min\); if nobody decides: the request expires/);
     } finally {
       vi.useRealTimers();
     }
@@ -578,7 +578,7 @@ describe("a need's one action", () => {
     const deeperBtn = li.querySelector<HTMLButtonElement>('button[data-act="need-retry-deeper"]')!;
     deeperBtn.click(); // first click asks to confirm
     expect(retries).toEqual([]);
-    expect(deeperBtn.textContent).toContain("confirm:");
+    expect(deeperBtn.textContent).toContain("Confirm:");
     deeperBtn.click(); // second click sends the deeper retry
     expect(retries).toEqual([true]);
 

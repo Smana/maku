@@ -7,13 +7,22 @@
 // imports this module.
 
 import { busy } from "./busy";
+import { SignInRequired } from "./api";
+import { labelled } from "./controls";
+import { askInPlace } from "./confirm-box";
+import { reasonText } from "./reasons";
 import { bindingAnchor } from "./binding-editor";
+import { modeBadge } from "./badges";
+import { copyButton } from "./copy";
+import { plural, usd } from "./format";
+import { outLink } from "./links";
+import { personOf } from "./person";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { meaningNode } from "./sentence";
 import { blockerLine, blockerLines, blockerList } from "./promote-blockers";
 import { explain, explainRefusal, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
-import type { Binding, Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
+import type { Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage, WrongCall } from "./settings";
 
 export const READING = "Reading evidence from GitHub…";
 
@@ -29,9 +38,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 
 // The factory's unproposed codes, in words; an unknown code is shown with spaces.
 const unproposedWords: Record<string, string> = {
-  not_shadow: "the class is not in shadow",
+  not_shadow: "the policy is not in shadow",
   unchecked: "nothing checks what its changes mean: require a plan and tests, or a diffShape, or keep every path to .md, .mdx, .adoc or .rst",
-  not_in_repository_policy: "the class is not declared in the repository's policy file",
+  not_in_repository_policy: "the policy is not declared in the repository's policy file",
   lift_refused: "maku cannot annotate this policy's mode line safely; restore the version last served live in the file instead",
   // The factory's lift_refused, on a policy with no version to restore: neverLive below.
   lift_refused_never_live: "maku cannot annotate this policy's mode line safely; set it back to mode: shadow in the file, then promote it",
@@ -110,10 +119,10 @@ const ladder = (e: Evidence) => {
   return ol;
 };
 
-// lastDecisionWords reads the factory's "shadow:shadow_would_arm" as "shadow (shadow would arm)".
+// lastDecisionWords reads the factory's "shadow:shadow_would_arm": the outcome, and the reason in words.
 function lastDecisionWords(code: string): string {
   const [what, why] = code.split(":", 2);
-  return `${what.replaceAll("_", " ")}${why ? ` (${why.replaceAll("_", " ")})` : ""}`;
+  return `${what.replaceAll("_", " ")}${why ? ` (${reasonText(why)})` : ""}`;
 }
 
 // rolesOf is the roles a workflow runs, in run order: its resolved path (a scoper, a tester, custom
@@ -124,13 +133,6 @@ function rolesOf(p: CatalogueProfile): string[] {
   return p.roles ?? [];
 }
 
-const usdFmt = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 // profileLine is one workflow in words: its roles, description, ceiling and tests-first flag (no tier).
 // The text is set as text, never as markup: a description is a maintainer's.
 function profileLine(cat: Catalogue, name: string): string {
@@ -139,7 +141,7 @@ function profileLine(cat: Catalogue, name: string): string {
   const roles = rolesOf(p);
   const parts = [p.offered && roles.length ? `roles ${roles.join(" \u2192 ")}` : "roles chosen at triage"];
   if (p.description) parts.push(p.description);
-  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to ${usdFmt.format(p.ceilingUSD)}`);
+  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to ${usd(p.ceilingUSD * 1e6)}`);
   if (p.testFirst) parts.push("tests first");
   return `${name}: ${parts.join(" \u00b7 ")}`;
 }
@@ -171,7 +173,6 @@ export function profilesRow(cat: Catalogue | null | undefined, cls: string): HTM
   return row;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const drillWords = (d: string) => d === "passed" ? "done" : !d || d === "none" ? "not done" : d.replaceAll("_", " ");
 
 // progressWords is a policy's progress, each number with its judge (correctness signals CS7): in
@@ -214,9 +215,7 @@ const wrongKinds: Record<string, string> = {
 // wrongLine is the wrong call that restarted the count, linked.
 function wrongLine(w: WrongCall, repository: string): HTMLElement {
   const p = el("p", undefined, "evidence-wrong");
-  const a = el("a", `#${w.pullRequest}`);
-  a.href = `https://github.com/${repository}/pull/${w.pullRequest}`;
-  p.append("Last wrong call: ", a, `, ${wrongKinds[w.kind] ?? w.kind.replaceAll("_", " ")}.`);
+  p.append("Last wrong call: ", outLink(`#${w.pullRequest}`, `https://github.com/${repository}/pull/${w.pullRequest}`), `, ${wrongKinds[w.kind] ?? w.kind.replaceAll("_", " ")}.`);
   return p;
 }
 
@@ -230,7 +229,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const r = ctx.page.report;
   // A class bound in the page's Bindings editor: its pill is the way to change its mode there.
   const editable = policyState(r) === "central" && !!r.bindings?.some((x) => x.name === c.class);
-  const badge = editable ? el("a", m.label, "mode-badge") : el("span", m.label, "mode-badge");
+  const badge = editable ? el("a", m.label, "mode-badge") : modeBadge(c.mode);
   if (badge instanceof HTMLAnchorElement) {
     badge.href = `#${bindingAnchor(c.class)}`;
     badge.setAttribute("aria-label", `${m.label}: change ${c.class}'s mode in the Bindings editor`);
@@ -279,13 +278,13 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   };
   const words = (code: string) => code === "unchecked" && c.meaning?.adopted
     ? "nothing checks what its changes mean: add a shape, or keep every path to .md, .mdx, .adoc or .rst"
-    : unproposedWords[code] ?? code.replaceAll("_", " ");
+    : unproposedWords[code] ?? reasonText(code);
   const notPromotable = () => {
     if (c.mode !== "shadow" || !c.unproposed) return;
     act.textContent = `Not promotable here: ${words(c.unproposed === "lift_refused" && neverLive ? "lift_refused_never_live" : c.unproposed)}.`;
   };
   if (!e) {
-    if (r.evidenceAt) card.append(el("p", "Evidence for this class is still being read.", "evidence-reading"));
+    if (r.evidenceAt) card.append(el("p", "Evidence for this policy is still being read.", "evidence-reading"));
     notPromotable();
   } else if (c.mode === "live") {
     card.append(el("p", progressWords(c), "evidence-live"), certainty(e));
@@ -348,7 +347,7 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       if (!e.blockers?.includes("Unchecked")) { // an exception lowers the minimum, never this
         const b = el("button", "Ask an operator for an exception");
         b.type = "button";
-        b.onclick = () => exceptionForm(act, r.repository, c.class, e.minimum, ctx);
+        b.onclick = () => askException(b, r.repository, c.class, e.minimum, ctx);
         act.append(b);
       }
     } else notPromotable();
@@ -388,9 +387,7 @@ export function intentLine(i: PromotionIntent | undefined, c: ClassReport, repos
   }
   const p = el("p", undefined, "promotion-intent");
   p.dataset.state = i.state;
-  const a = el("a", words);
-  a.href = `https://github.com/${repository}/pull/${i.pullRequest}`;
-  p.append(a);
+  p.append(outLink(words, `https://github.com/${repository}/pull/${i.pullRequest}`));
   return p;
 }
 
@@ -399,12 +396,10 @@ function promotionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
   const ps = ctx.page.promotions.filter((p) => p.class === cls);
   if (ps.length === 0) return undefined;
   for (const p of ps) {
-    const line = el("p", `Promotion requested by ${p.requestedBy} `);
+    const line = el("p", `Promotion requested by ${personOf(p.requestedBy)} `);
     line.append(timeText(p.requestedAt, (ctx.now ?? Date.now)()), `: ${p.state === "pr_opened" ? "pull request opened" : p.state.replaceAll("_", " ")}`);
     if (p.pullRequest) {
-      const a = el("a", ` #${p.pullRequest}`);
-      a.href = p.pullRequestURL || `https://github.com/${p.repository}/pull/${p.pullRequest}`;
-      line.append(a);
+      line.append(" ", outLink(`#${p.pullRequest}`, p.pullRequestURL || `https://github.com/${p.repository}/pull/${p.pullRequest}`));
     }
     line.append(` (${p.exceptionId ? `under exception ${p.exceptionId}, ` : ""}threshold ${p.threshold})`);
     box.append(line);
@@ -427,9 +422,15 @@ function exceptionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
       for (const d of ["approved", "refused"]) {
         const b = el("button", d === "approved" ? "Approve" : "Refuse");
         b.type = "button";
-        b.onclick = async () => {
-          try { await post(`/api/policy/exceptions/${x.id}`, { decision: d }, ctx.get); ctx.reload(); } catch (err) { ctx.say.textContent = explain(err instanceof Error ? err.message : String(err)); }
-        };
+        b.onclick = () => askInPlace(b, {
+          title: d === "approved" ? "Approve this exception?" : "Refuse this exception?",
+          consequence: d === "approved"
+            ? `${cls} may go live on ${plural(x.minimum, "agreed decision")} instead of ${ctx.page.report.minimum}. Going live still takes a pull request.`
+            : `${cls} still needs ${plural(ctx.page.report.minimum, "agreed decision")} before it can go live.`,
+          confirmLabel: d === "approved" ? "Approve" : "Refuse",
+          tone: d === "approved" ? "primary" : "destructive",
+          onConfirm: () => sayWhy(async () => { await post(`/api/policy/exceptions/${x.id}`, { decision: d }, ctx.get); ctx.reload(); }),
+        });
         act.append(b);
       }
       box.append(act);
@@ -450,35 +451,11 @@ export function showProposal(main: HTMLElement, p: Proposal, command = "", held 
     return;
   }
   const lead = el("p", `Change line ${p.line} of ${p.path} from mode: shadow to mode: live, as below, then propose it as a pull request`);
-  if (p.editURL) {
-    const a = el("a", "edit the file on GitHub");
-    a.href = p.editURL;
-    lead.append(": ", a);
-  } else lead.append(" to the repository Flux applies it from.");
+  if (p.editURL) lead.append(": ", outLink("edit the file on GitHub", p.editURL));
+  else lead.append(" to the repository Flux applies it from.");
   box.append(lead, el("pre", p.file, "proposal-file"));
   if (command) box.append(el("pre", command, "proposal-command"));
-  const copy = el("button", "Copy the file");
-  copy.type = "button";
-  const copyStatus = el("span", "", "copy-status");
-  copyStatus.setAttribute("role", "status");
-  copyStatus.setAttribute("aria-live", "polite");
-  let reset: ReturnType<typeof setTimeout> | undefined;
-  copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(p.file);
-      copy.textContent = "Copied";
-      copyStatus.textContent = "Copied to clipboard.";
-    } catch {
-      copy.textContent = "Copy failed";
-      copyStatus.textContent = "Copy failed: select the text above.";
-    }
-    clearTimeout(reset);
-    reset = setTimeout(() => {
-      copy.textContent = "Copy the file";
-      copyStatus.textContent = "";
-    }, 2000);
-  };
-  box.append(copy, copyStatus);
+  box.append(copyButton("Copy the file", p.file));
   main.prepend(box);
 }
 
@@ -486,38 +463,39 @@ function showPromotionPR(main: HTMLElement, url: string) {
   const box = el("section", undefined, "proposal");
   box.append(el("h2", "Your promotion pull request"));
   const lead = el("p");
-  const a = el("a", "Open the promotion pull request");
-  a.href = url;
-  lead.append(a, ". The factory opened it with the one-line mode change and its supporting decisions. A maintainer still merges it.");
+  lead.append(outLink("Open the promotion pull request", url), ". The factory opened it with the one-line mode change and its supporting decisions. A maintainer still merges it.");
   box.append(lead);
   main.prepend(box);
 }
 
-function exceptionForm(at: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext) {
+// sayWhy gives a refusal the box shows its words: the broker answers with a code.
+async function sayWhy(run: () => Promise<void>): Promise<void> {
+  try { await run(); } catch (err) {
+    if (err instanceof SignInRequired) throw err;
+    throw new Error(explain(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function askException(b: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext) {
   const min = el("input");
   min.type = "number";
   min.name = "minimum";
   min.min = "1";
   min.max = String(minimum - 1);
-  min.setAttribute("aria-label", "minimum agreed decisions");
   const why = el("textarea");
   why.name = "justification";
   why.maxLength = 2000;
-  why.setAttribute("aria-label", "justification");
-  why.placeholder = "Why this policy may go live on fewer agreed decisions (20 to 2,000 characters)";
-  const b = el("button", "Ask");
-  b.type = "button";
-  b.onclick = async () => {
-    b.disabled = true;
-    b.textContent = "Requesting\u2026";
-    try {
+  why.rows = 3;
+  const fields = el("div", undefined, "confirm-box-fields");
+  fields.append(labelled(`Agreed decisions to ask for (fewer than ${minimum})`, min), labelled("Why fewer are enough (20 to 2,000 characters)", why));
+  askInPlace(b, {
+    title: `Ask for an exception for ${cls}?`,
+    consequence: "An operator decides. Nothing changes until they approve it.",
+    confirmLabel: "Ask",
+    fields,
+    onConfirm: () => sayWhy(async () => {
       await post("/api/policy/exceptions", { repository, class: cls, minimum: Number(min.value), justification: why.value }, ctx.get);
       ctx.reload();
-    } catch (err) {
-      ctx.say.textContent = explain(err instanceof Error ? err.message : String(err));
-      b.disabled = false;
-      b.textContent = "Ask";
-    }
-  };
-  at.replaceChildren(min, why, b);
+    }),
+  });
 }

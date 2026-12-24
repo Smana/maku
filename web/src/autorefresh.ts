@@ -6,6 +6,7 @@
 // A background tab slows to HIDDEN_SECONDS rather than stopping, so its title's needs-you count
 // still moves; shown again, an overdue refresh runs at once.
 
+import { clockTime } from "./format";
 import { icon } from "./icons";
 
 export const REFRESH_STORAGE_KEY = "maku:list-refresh";
@@ -58,7 +59,7 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
   const clock = o.clock ?? realClock;
   const doc = o.doc ?? document;
   const store = o.store ?? localStorage;
-  const time = o.time ?? ((ms: number) => new Date(ms).toLocaleTimeString());
+  const time = o.time ?? clockTime;
 
   const box = document.createElement("span");
   box.className = "refresh";
@@ -76,7 +77,11 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
   pause.className = "refresh-pause";
   const status = document.createElement("span");
   status.className = "refresh-status";
-  status.setAttribute("role", "status");
+  // Only what went wrong is a live region: a time read aloud every ten seconds is noise.
+  const lead = document.createElement("span");
+  lead.setAttribute("role", "status");
+  const when = document.createElement("span");
+  status.append(lead, when);
   box.append(status, select, pause);
   host.append(box);
 
@@ -93,13 +98,13 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
     if (lastPaused !== paused) {
       lastPaused = paused;
       const label = document.createElement("span");
-      label.textContent = paused ? "Resume" : "Pause";
+      label.textContent = paused ? "Resume updates" : "Pause updates";
       pause.replaceChildren(icon(paused ? "play" : "pause"), label);
     }
-    pause.setAttribute("aria-pressed", String(paused));
     const at = updated ? time(updated) : "";
-    const lead = paused ? "Paused" : failed ? "Refresh failed" : "";
-    status.textContent = lead && at ? `${lead} · updated ${at}` : lead || (at ? `Updated ${at}` : "");
+    const said = paused ? "Paused" : failed ? "Refresh failed" : "";
+    if (lead.textContent !== said) lead.textContent = said;
+    when.textContent = !at ? "" : said ? ` · updated ${at}` : `Updated ${at}`;
     if (failed) status.dataset.failed = "true"; else delete status.dataset.failed;
   };
   const schedule = () => {

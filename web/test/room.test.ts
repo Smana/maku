@@ -46,6 +46,9 @@ describe("the room page", () => {
     expect(banner.hidden).toBe(false);
     expect(banner.getAttribute("role")).toBe("alert");
     expect(banner.textContent).toContain("Not sandboxed: run ikely2yk runs without gVisor (ALLOW_UNSANDBOXED=1)");
+    const words = banner.firstChild;
+    p.last().recv(agent(1, "message", { kind: "chat", text: "hello", delivery: "none" }));
+    expect(banner.firstChild).toBe(words); // an alert written again is read aloud again
     const q = page();
     q.join(snapshot(), 0);
     expect(q.app.querySelector<HTMLElement>(".banner-unsandboxed")!.hidden).toBe(true);
@@ -471,7 +474,7 @@ describe("the room page", () => {
     return { get, calls };
   };
   const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-  const gone = "No such room, or you cannot read it. See the rooms you can read.";
+  const gone = "No such roomIt does not exist, or you cannot read it.See the rooms you can read";
 
   it("stops on a room the list misses three refusals in a row, with one answer for both cases", async () => {
     const l = lists([], ["3kq7x2ma"], [], [], []);
@@ -488,8 +491,8 @@ describe("the room page", () => {
     }
     p.last().drop(1006); // the third absent answer in a row
     await flush();
-    expect(p.app.textContent).toBe(gone);
-    expect(p.app.querySelector("a")?.getAttribute("href")).toBe("/");
+    expect(p.app.querySelector("main")?.textContent).toBe(gone);
+    expect(p.app.querySelector("main a")?.getAttribute("href")).toBe("/");
     vi.advanceTimersByTime(60_000);
     expect(p.sockets).toHaveLength(5);
     expect(l.calls).toHaveLength(5);
@@ -519,7 +522,7 @@ describe("the room page", () => {
     await flush();
     expect(p.sockets[3].closed).toBe(true);
     expect(asked).toBe(3);
-    expect(p.app.textContent).toBe(gone);
+    expect(p.app.querySelector("main")?.textContent).toBe(gone);
     vi.advanceTimersByTime(60_000);
     expect(p.sockets).toHaveLength(4);
   });
@@ -535,7 +538,7 @@ describe("the room page", () => {
     p.app.querySelector<HTMLButtonElement>('[data-act="driver_give"]')!.click();
     const give = p.last().sent.at(-1) as { clientSeq: number };
     p.last().recv(event(1, "driver", { from: "human:a", to: "human:c", epoch: 2, reason: "given" }));
-    const handed = "You no longer hold the driver token: sending now queues your note for human:c.";
+    const handed = "You no longer hold the driver token: sending now queues your note for c.";
     expect(beside()).toBe(handed);
     p.last().recv({ type: "ack", clientSeq: give.clientSeq, seq: 1 });
     expect(beside()).toBe(handed);
@@ -568,7 +571,7 @@ describe("the room page", () => {
     expect(p.sockets).toHaveLength(6);
     p.last().drop(1006); // the third in a row since the open
     await flush();
-    expect(p.app.textContent).toBe(gone);
+    expect(p.app.querySelector("main")?.textContent).toBe(gone);
     expect(l.calls).toHaveLength(5);
   });
 
@@ -581,7 +584,7 @@ describe("the room page", () => {
     const text = p.app.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!;
     const send = p.app.querySelector<HTMLButtonElement>('[data-act="message"]')!;
     p.last().recv(event(1, "driver", { from: "human:a", to: "human:c", epoch: 2, reason: "taken" }));
-    const handed = "You no longer hold the driver token: sending now queues your note for human:c.";
+    const handed = "You no longer hold the driver token: sending now queues your note for c.";
     expect(notice()).toBe(handed);
     text.value = "for the driver, then";
     send.click();
@@ -657,7 +660,7 @@ describe("the room page", () => {
     expect(panel().querySelector("h2")?.textContent).toBe("Waiting for an approver");
     expect(p.app.querySelector("h1")?.textContent).toBe("Room 3kq7x2ma");
     expect(p.phase()).toBe("Open");
-    expect(p.app.querySelector(".rail .setup-driver .workflow-value")?.textContent).toBe("human:a");
+    expect(p.app.querySelector(".rail .setup-driver .workflow-value")?.textContent).toBe("a");
     expect(p.app.querySelector(".summary-error")?.textContent).toMatch(/unavailable/);
     p.last().recv(event(1, "message", { kind: "chat", text: "still flowing", delivery: "none" }));
     expect(p.app.querySelector(".view-chat")!.textContent).toContain("still flowing");
@@ -793,8 +796,8 @@ describe("the room page", () => {
     expect(text.value).toBe("turn left");
     expect(now.closest("label")!.hidden).toBe(true);
     expect(now.getAttribute("aria-describedby")).toBe("delivery-notice delivery-hint");
-    expect(dock.querySelector("#delivery-notice")?.textContent).toContain("human:c");
-    expect(dock.querySelector<HTMLElement>(".steer-cue")?.textContent).toContain("human:c");
+    expect(dock.querySelector("#delivery-notice")?.textContent).toContain("your note for c.");
+    expect(dock.querySelector<HTMLElement>(".steer-cue")?.textContent).toMatch(/^c drives this room/);
     expect((dock.querySelector('button[data-act="message"]') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -966,7 +969,7 @@ describe("the room page", () => {
       const p = page((async () => ok(want)) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
       expect(p.app.querySelector(".page-header")?.textContent).toContain("#42");
-      expect(p.app.querySelector(".rail .link-pr")?.textContent).toBe("PR #2239");
+      expect(p.app.querySelector(".rail .link-pr")?.textContent).toBe("PR #2239 ↗");
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(true);
     });
 
@@ -980,7 +983,8 @@ describe("the room page", () => {
         if (++reads === 2) throw new Error("render failed");
         return status;
       } });
-      const p = page((async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch);
+      // Only the summary fails: the rail's other blocks read their own answers.
+      const p = page((async (url: string) => ({ ok: true, status: 200, json: async () => (String(url).endsWith("/summary") ? body : {}) })) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
       expect(p.app.querySelector('[data-block="policy"]')).toBeNull();
       expect(p.phase()).toBeUndefined();
@@ -1048,7 +1052,7 @@ describe("the room page", () => {
       const { p } = await withFlow({ nodes: [], coordination });
       const panel = p.app.querySelector<HTMLElement>(".room-body .rail-coordination")!;
       expect(panel.hidden).toBe(false);
-      expect(panel.querySelector('[data-node="contract"] button')!.hasAttribute("disabled")).toBe(true);
+      expect(panel.querySelector('[data-node="contract"] [data-waiting]')).not.toBeNull();
       expect(p.app.querySelector(".rail-part, .rail-parent")).toBeNull();
     });
 
@@ -1371,7 +1375,7 @@ describe("the room page", () => {
     p.last().recv({ type: "transient", presence: [{ principal: "human:alice", login: "alice" }] });
     expect(p.app.querySelector(".chip-presence")).toBeNull();
 
-    // Another teammate joins: renders Watching now: @alice, @bob.
+    // Another teammate joins: renders Watching now: you, @bob.
     p.last().recv({
       type: "transient",
       presence: [
@@ -1379,7 +1383,7 @@ describe("the room page", () => {
         { principal: "human:bob", login: "bob" },
       ],
     });
-    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: @alice, @bob");
+    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: you, @bob");
 
     // Untrusted login and unlinked principal fallback are rendered safely via textContent.
     p.last().recv({
@@ -1390,7 +1394,7 @@ describe("the room page", () => {
         { principal: "human:291847362183" },
       ],
     });
-    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: @alice, @<img src=x onerror=alert(1)>, human:2918…");
+    expect(p.app.querySelector(".page-header .chip-presence")?.textContent).toBe("Watching now: you, @<img src=x onerror=alert(1)>, 2918…");
     expect(p.app.querySelector(".strip img")).toBeNull();
 
     // Teammates leave: back to only `you`, strip hides.

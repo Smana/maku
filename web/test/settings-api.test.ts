@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { conditionWords, differences, explain, explainRefusal, fileLine, moveLine, policyState, Refusal, timeText } from "../src/settings-api";
+import { conditionWords, differences, explain, explainRefusal, fileLine, moveLine, policyState, Refusal } from "../src/settings-api";
 import type { Condition, Report } from "../src/settings";
 
 const report = (over: Partial<Report> = {}, conds?: Condition[], authority = "central"): Report => ({
@@ -89,19 +89,6 @@ describe("fileLine", () => {
 describe("differences", () => {
   const cases: [string | undefined, number][] = [[undefined, 0], ["", 0], ["a", 1], ["a; b", 2], ["a; b; c; d; e; and 3 more", 8], ["a; and more", 2]];
   for (const [m, n] of cases) it(`${m} -> ${n}`, () => expect(differences(m)).toBe(n));
-});
-
-describe("timeText", () => {
-  const now = Date.parse("2026-11-10T12:00:00Z");
-  const cases: [string, string][] = [
-    ["2026-11-10T11:59:30Z", "just now"], ["2026-11-10T11:15:00Z", "45 min ago"], ["2026-11-10T09:00:00Z", "3 h ago"],
-    ["2026-11-09T12:00:00Z", "1 d ago"], ["2026-11-01T12:00:00Z", "9 d ago"], ["soon", "soon"],
-    ["2026-12-08T09:00:00Z", new Date("2026-12-08T09:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })],
-  ];
-  for (const [iso, want] of cases) it(`${iso} reads ${want}`, () => {
-    const t = timeText(iso, now);
-    expect([t.tagName, t.dateTime, t.textContent]).toEqual(["TIME", iso, want]);
-  });
 });
 
 describe("a refusal in words", () => {

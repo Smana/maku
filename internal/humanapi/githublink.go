@@ -129,10 +129,30 @@ func (s *Server) ghCounted(ctx context.Context, outcome string) {
 
 // githubPage is what /link/github renders.
 type githubPage struct {
+	pageFrame
 	Notice, Refusal string
+	Next            nextStep // what to do about the refusal
 	Confirm         *githubConfirm
 	Link            *store.GitHubLink
 	SignedIn        bool
+	done            string // the address's ?done=, worded by githubNotice
+}
+
+// githubNotice is what done says about an account whose stored link is l: nothing when the two
+// disagree, so an address cannot claim a link that is not there.
+func githubNotice(done string, l *store.GitHubLink) string {
+	switch {
+	case done == doneLinked && l != nil:
+		return "Linked: rooms and the factory now know you as @" + l.Login + "."
+	case done == doneRelinked && l != nil:
+		return "Relinked: rooms and the factory now know you as @" + l.Login + "."
+	case done == doneUnlinked && l == nil:
+		return "Unlinked: rooms and the factory no longer know you on GitHub."
+	case done == doneNothing && l == nil:
+		return "Nothing to unlink: your account has no GitHub link."
+	default:
+		return ""
+	}
 }
 
 type githubConfirm struct {
@@ -142,16 +162,11 @@ type githubConfirm struct {
 
 // The page: no script, the room UI's CSP but for form-action, which also allows GitHub's site (the
 // start's 303 goes there), and forms that post to this origin only.
-var githubTemplate = template.Must(template.New("github").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
-<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
-<title>Link GitHub · Maku</title><link rel="stylesheet" href="/link/github.css"></head>
+var githubTemplate = template.Must(template.New("github").Parse(pageOpenHTML + `<title>Link GitHub · Maku</title><link rel="stylesheet" href="/link/github.css"></head>
 <body>` + linkHeaderHTML + `<main id="main">
 <h1>Link your GitHub account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
-{{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
+{{if .Refusal}}` + refusalHTML + `{{end}}
 {{with .Confirm}}
 <section class="confirm card" aria-labelledby="confirm-heading">
 <h2 id="confirm-heading">Confirm this link</h2>
@@ -166,7 +181,7 @@ var githubTemplate = template.Must(template.New("github").Parse(`<!doctype html>
 {{if .SignedIn}}
 {{if .Confirm}}<details class="existing-links"><summary>Your current GitHub link</summary><div class="existing-links-body">{{else}}<section class="links-section" aria-labelledby="links-heading"><h2 id="links-heading">Your GitHub link</h2>{{end}}
 {{with .Link}}<div class="card link-item">
-<p class="link-summary">Linked to @{{.Login}} (id {{.GitHubID}}) since <time datetime="{{.LinkedAt.Format "2006-01-02"}}">{{.LinkedAt.Format "2006-01-02"}}</time>.</p>
+<p class="link-summary">Linked to @{{.Login}} (id {{.GitHubID}}) since <time datetime="{{.LinkedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{$.Date .LinkedAt}}</time>.</p>
 <div class="actions">
 <form method="post" action="/link/github/start"><button type="submit" class="btn">Link another GitHub account</button></form>
 <details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary><div class="confirm-unlink-box"><p>Remove this link immediately?</p><form method="post" action="/link/github/unlink"><button type="submit" class="btn btn-destructive">Confirm unlink</button></form></div></details>
@@ -192,7 +207,7 @@ func (s *Server) githubHeaders(h http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy", s.githubCSP())
 		w.Header().Set("Referrer-Policy", "same-origin") // a form POST then carries the real Origin
 		w.Header().Set("Cache-Control", "no-store")      // a state rides the page and the URL
-		h.ServeHTTP(w, r)
+		s.fullRefusals(h, "Link your GitHub account", func(*http.Request) string { return GitHubLinkPath }).ServeHTTP(w, r)
 	})
 }
 
@@ -226,6 +241,10 @@ func (s *Server) ghSameOrigin(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) renderGitHub(w http.ResponseWriter, r *http.Request, sub string, page githubPage) {
+	page.pageFrame = s.pageFrame(r)
+	if page.Refusal != "" {
+		page.Next = nextStep{GitHubLinkPath, "Start again"}
+	}
 	if sub != "" {
 		l, found, err := s.GitHubLink.Store.GitHubLinkOf(r.Context(), sub)
 		if err != nil {
@@ -238,6 +257,7 @@ func (s *Server) renderGitHub(w http.ResponseWriter, r *http.Request, sub string
 		if found {
 			page.Link = &l
 		}
+		page.Notice = githubNotice(page.done, page.Link)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := githubTemplate.Execute(w, page); err != nil {
@@ -251,7 +271,7 @@ func (s *Server) githubGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderGitHub(w, r, p.Sub, githubPage{})
+	s.renderGitHub(w, r, p.Sub, githubPage{done: r.URL.Query().Get("done")})
 }
 
 func (s *Server) random() (string, error) {
@@ -285,7 +305,7 @@ func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log().Warn("github link client unreadable", "err", err)
 		s.ghCounted(ctx, ghError)
-		http.Error(w, "unavailable: the GitHub link is not configured", http.StatusServiceUnavailable)
+		http.Error(w, githubLinkUnconfigured, http.StatusServiceUnavailable)
 		return
 	}
 	state, err := s.random()
@@ -322,10 +342,13 @@ func nonceMatches(r *http.Request, st store.GitHubState) (string, bool) {
 	return c.Value, subtle.ConstantTimeCompare(sha(c.Value), st.NonceSHA256) == 1
 }
 
+// githubLinkUnconfigured refuses a start whose OAuth client cannot be read.
+const githubLinkUnconfigured = "unavailable: the GitHub link is not configured"
+
 const (
-	refusalStateInvalid = "This GitHub link expired or was already used: start again from /link/github."
-	refusalCookie       = "This GitHub link was not started in this browser: start again from /link/github, in the browser you sign in to the rooms with."
-	refusalGitHub       = "GitHub did not complete the link: start again from /link/github."
+	refusalStateInvalid = "This GitHub link expired or was already used."
+	refusalCookie       = "This GitHub link was not started in this browser. Start again in the browser you sign in to the rooms with."
+	refusalGitHub       = "GitHub did not complete the link."
 )
 
 // githubCallback is GET /link/github/callback, the one route of the flow without a session. It
@@ -470,12 +493,12 @@ func (s *Server) githubConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: githubCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	s.githubChanged(p.Sub)
-	outcome, notice := ghLinked, "Linked: rooms and the factory now know you as @"+st.Login+"."
+	outcome, done := ghLinked, doneLinked
 	if act == store.GitHubRelinked {
-		outcome, notice = ghRelinked, "Relinked: rooms and the factory now know you as @"+st.Login+"."
+		outcome, done = ghRelinked, doneRelinked
 	}
 	s.ghCounted(ctx, outcome)
-	s.renderGitHub(w, r, p.Sub, githubPage{Notice: notice})
+	seeDone(w, r, GitHubLinkPath, done)
 }
 
 func (s *Server) githubChanged(sub string) {
@@ -500,13 +523,13 @@ func (s *Server) githubUnlink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return
 	}
-	page := githubPage{Notice: "Nothing to unlink: your account has no GitHub link."}
+	done := doneNothing
 	if gone {
 		s.githubChanged(p.Sub)
 		s.ghCounted(r.Context(), ghUnlinked)
-		page.Notice = "Unlinked: rooms and the factory no longer know you on GitHub."
+		done = doneUnlinked
 	}
-	s.renderGitHub(w, r, p.Sub, page)
+	seeDone(w, r, GitHubLinkPath, done)
 }
 
 // githubAdminUnlink is DELETE /api/links/github/{sub}: an admin's web session removes another
