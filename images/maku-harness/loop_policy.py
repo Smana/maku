@@ -57,6 +57,14 @@ def parse(raw: str) -> Policy:
 
 ACCEPTANCE_MAX = 4 << 10
 HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]*acceptance\b[^\n]*$", re.I | re.M)
+DONE_LOOKS_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]*what[ \t]+done[ \t]+looks[ \t]+like\b[^\n]*$", re.I | re.M)
+CHECK_COMMAND = re.compile(
+    r"`(?:task[ \t]+[a-zA-Z0-9_][a-zA-Z0-9_.:-]*|go[ \t]+(?:test|vet|build|run)|"
+    r"cargo[ \t]+(?:test|check|build)|(?:npm|pnpm|yarn|bun)[ \t]+(?:test|run)|"
+    r"npx[ \t]+\S+|pytest|vitest|jest|golangci-lint|make[ \t]+[a-zA-Z0-9_.:-]+|"
+    r"helm[ \t]+(?:lint|template|test)|(?:terraform|tofu)[ \t]+(?:validate|plan|test)|"
+    r"python3?[ \t]+-m[ \t]+(?:pytest|unittest))(?:[ \t]+[^`\n]*)?`"
+)
 SECTION_END = re.compile(r"^(?: {0,3}#{1,6}[ \t]|TASK-DATA-)", re.M)
 FENCE = re.compile(r"^TASK-DATA-\S+$", re.M)
 # HR3: a paragraph whose first line starts `Acceptance:` (any case, optionally bold: `**Acceptance**:`,
@@ -101,6 +109,13 @@ def acceptance(task: str) -> str:
     inline = _inline_acceptance(task)
     if inline:
         return inline[:ACCEPTANCE_MAX]
+    m = DONE_LOOKS_HEADING.search(task)
+    if m:
+        rest = task[m.end():]
+        stop = SECTION_END.search(rest)
+        section = (rest[: stop.start()] if stop else rest).strip()
+        if section and CHECK_COMMAND.search(section):
+            return section[:ACCEPTANCE_MAX]
     fences = list(FENCE.finditer(task))
     if len(fences) >= 2:
         return task[fences[0].end(): fences[1].start()].strip()[:ACCEPTANCE_MAX]

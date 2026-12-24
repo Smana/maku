@@ -120,3 +120,66 @@ func TestAnAnsweredPlanIsNotAskedAgain(t *testing.T) {
 		t.Fatalf("ask effect = %q, want asked_answered", eff)
 	}
 }
+
+// Regression test for v0.66.0-rc.3: Smana/maku#949 and #877 stated concrete verification commands
+// under "## What done looks like" and were wrongly bounced to needs_author.
+func TestIssues949And877WithWhatDoneLooksLikeRunUnasked(t *testing.T) {
+	cases := []struct {
+		name  string
+		issue int
+		body  string
+	}{
+		{
+			name:  "issue 949",
+			issue: 949,
+			body: "## What is wrong\n\n" +
+				"In the Maku web UI Rooms list (`/`), clicking the **Status** column header does not sort the rows into the expected status order.\n\n" +
+				"## What done looks like\n\n" +
+				"- Clicking the **Status** column header on `/` visibly sorts the room rows by `STATUS_SEVERITY` ascending on first click and reverses to descending on second click, matching every `status.kind` emitted by `GET /api/rooms` (with unknown or missing status sorting last).\n" +
+				"- Unit/DOM tests in `web/test/rooms-sort.test.ts` and `web/test/view.test.ts` cover clicking the Status header (ascending and descending) across real `GET /api/rooms` status kinds, and `task ui:test` + `task ui:check` pass (rebuild `internal/humanapi/ui/dist/` with `task ui:build`).\n\n" +
+				"## Likely files\n\n" +
+				"- `web/src/rooms-table.ts`\n" +
+				"- `web/src/view.ts`\n",
+		},
+		{
+			name:  "issue 877",
+			issue: 877,
+			body: "## What is wrong\n\n" +
+				"The Web UI **New task** repository picker mixes `Smana/` and `smana/` casing.\n\n" +
+				"## What done looks like\n\n" +
+				"- Every Web UI repository selector and filter normalizes repository names to one consistent spelling with no duplicates.\n" +
+				"- Vitest cases in `web/test/newtask.test.ts`, `web/test/view.test.ts`, and `web/test/lessons.test.ts` assert that mixed-case inputs produce one consistent spelling and no duplicates, and `task ui:test` + `task ui:check` pass (rebuild `internal/humanapi/ui/dist/` with `task ui:build`).\n\n" +
+				"## Likely files\n\n" +
+				"- `web/src/newtask.ts`\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tk := issueTask("3buqdlot", tc.issue, tc.body)
+			g := shippedRig(t, tk)
+			tk = g.reconcile(t, "3buqdlot", 3)
+			if tk.Status.Phase != v1alpha1.PhaseImplementing || len(g.runs.specs) != 1 {
+				t.Fatalf("got phase=%s reason=%q runs=%d", tk.Status.Phase, tk.Status.Reason, len(g.runs.specs))
+			}
+			if eff := stageEffectOf(tk, "ask"); eff != "not_needed" {
+				t.Fatalf("ask effect = %q, want not_needed", eff)
+			}
+			if len(g.f.Added(tc.issue)) != 0 {
+				t.Fatalf("no label expected, got %v", g.f.Added(tc.issue))
+			}
+		})
+	}
+}
+
+func TestVagueWhatDoneLooksLikeIsStillAsked(t *testing.T) {
+	body := "## What is wrong\n\nSorting feels off.\n\n## What done looks like\n\nThe rooms table looks cleaner and sorting feels intuitive across `web/src/view.ts`."
+	tk := issueTask("3buqdlot", 7, body)
+	g := shippedRig(t, tk)
+	tk = g.reconcile(t, "3buqdlot", 2)
+	if tk.Status.Phase != v1alpha1.PhaseEscalated || tk.Status.Reason != ReasonNeedsAuthor {
+		t.Fatalf("got %s %q, want Escalated needs_author", tk.Status.Phase, tk.Status.Reason)
+	}
+	if len(g.runs.specs) != 0 {
+		t.Fatalf("no run expected before ask, got %d", len(g.runs.specs))
+	}
+}
