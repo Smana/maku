@@ -3,6 +3,7 @@
 import { blockerLine } from "../src/promote-blockers";
 import { describe, expect, it, vi } from "vitest";
 import { classCard, evidenceBar, READING, showProposal } from "../src/class-card";
+import { absoluteTime } from "../src/format";
 import { boundPage } from "./bound-fixture";
 import type { Evidence, RepositoryPage } from "../src/settings";
 
@@ -153,7 +154,7 @@ describe("a class card", () => {
     expect(c.querySelector(".class-promotions time")?.getAttribute("datetime")).toBe("2026-11-09");
     const until = c.querySelector(".class-exceptions time")!;
     expect(c.querySelector(".class-exceptions")?.textContent).toContain(` until ${until.textContent}.`);
-    expect(until.textContent).toBe(new Date("2026-12-08T09:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }));
+    expect(until.textContent).toBe(absoluteTime("2026-12-08T09:00:00Z"));
     expect(classCard(p.report.classes[0], { ...ctx(p), now: () => Date.parse("2027-01-01T00:00:00Z") }).querySelector(".class-exceptions")?.textContent)
       .toContain(", expired 23 d ago.");
     p.promotions[0] = { ...p.promotions[0], threshold: 12, exceptionId: "e1" };
@@ -406,7 +407,7 @@ describe("a class card", () => {
     const last = classCard(p.report.classes[0], { ...ctx(p), now }).querySelector(".class-last")!;
     expect(last.textContent).toBe("Last decision: would merge (clean), 3 h ago");
     expect(last.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-10T00:00:00Z");
-    expect(last.querySelector("time")?.title).toBe(new Date("2026-11-10T00:00:00Z").toLocaleString());
+    expect(last.querySelector("time")?.title).toBe(absoluteTime("2026-11-10T00:00:00Z"));
     for (const [at, words] of [["2026-11-10T02:59:30Z", "just now"], ["2026-11-10T02:15:00Z", "45 min ago"], ["2026-11-09T03:00:00Z", "1 d ago"], ["2026-11-01T00:00:00Z", "9 d ago"], ["not a time", "not a time"]]) {
       p.report.repositoryStatus.status.classes![0].lastDecisionAt = at;
       expect(classCard(p.report.classes[0], { ...ctx(p), now }).querySelector(".class-last time")?.textContent).toBe(words);

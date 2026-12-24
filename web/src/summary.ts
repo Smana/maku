@@ -218,11 +218,6 @@ export function safeLink(text: string, url: string): Node {
   return document.createTextNode(`${text} (${url})`);
 }
 
-export function when(iso: string): string {
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? iso : d.toLocaleString();
-}
-
 const GITHUB_REPO_RE = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:issues|pull)\/[0-9]+(?:[/?#].*)?$/;
 
 // summaryRepository returns "owner/name" from status.repository or the PR/issue GitHub URL.

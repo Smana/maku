@@ -7,7 +7,7 @@
 
 import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
-import { timeEl } from "./duration";
+import { absoluteTime as fmtTime, timeEl } from "./format";
 import { icon } from "./icons";
 import { markdown } from "./render";
 import { breadcrumb } from "./settings";
@@ -36,7 +36,6 @@ export const REFUSALS: Record<string, string> = {
 // History actions as human-readable past-tense verbs.
 const HISTORY_ACTIONS: Record<string, string> = { stop: "Stopped", resume: "Resumed" };
 
-const fmtTime = (iso: string) => new Date(iso).toLocaleString();
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 // A skill's state as a word plus a colour (DESIGN.md › The Word-and-Colour Rule); the sentence

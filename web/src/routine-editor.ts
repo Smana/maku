@@ -3,12 +3,11 @@
 import { api, SignInRequired } from "./api";
 import {
   CRON_PRESETS,
-  formatLocalDateTimeDate,
-  formatUTCDateTime,
   nextRuns,
   presetForCron,
   validateCron,
 } from "./cron-preview";
+import { absoluteTime, utcTime } from "./format";
 import { fileActions } from "./policy-editor";
 import {
   fetchRoutineCatalog,
@@ -507,7 +506,7 @@ export async function mountRoutineEditor(
         nextList.replaceChildren(
           ...runs.map((d) => {
             const li = el("li");
-            li.append(el("span", formatLocalDateTimeDate(d), "cron-run-local"), el("code", formatUTCDateTime(d), "cron-run-utc"));
+            li.append(el("span", absoluteTime(d.toISOString()), "cron-run-local"), el("code", utcTime(d.toISOString()), "cron-run-utc"));
             return li;
           }),
         );

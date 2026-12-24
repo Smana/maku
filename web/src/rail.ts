@@ -9,7 +9,7 @@ import { actorName, idTail } from "./chat";
 import { el } from "./controls";
 import { chip, fillDetail, isLive, modelsOf, partRunChip, parts, personaLabel, railSteps, rows, tone, type Row } from "./flow";
 import { glyph, glyphFor } from "./glyphs";
-import { timeEl } from "./duration";
+import { absoluteTime, timeEl } from "./format";
 import type { Flow, FlowNode } from "./summary";
 
 // The merge step's chip: policy.ts mergeMode's mode (the colour key) and label (the words).
@@ -101,29 +101,12 @@ function edge(from: string, to: string, label: string | undefined, ghost: boolea
   return li;
 }
 
-const stampFmt = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "UTC",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
 const usdFmt = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-function stamp(iso: string | undefined): string {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (Number.isNaN(t)) return "";
-  const p = Object.fromEntries(stampFmt.formatToParts(t).map((x) => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} UTC`;
-}
 
 function roundMark(n: FlowNode): string {
   const c = chip(n);
@@ -180,8 +163,8 @@ export function mountRail(h: RailHandlers): Rail {
   function fillCard(n: FlowNode): void {
     const t = toolsOf(n);
     const lines: HTMLElement[] = [
-      el("p", { textContent: `start ${stamp(n.startedAt) || "unknown"}` }),
-      el("p", { textContent: n.endedAt ? `end ${stamp(n.endedAt)}` : isLive(n) ? "still running" : "end unknown" }),
+      el("p", { textContent: `start ${n.startedAt ? absoluteTime(n.startedAt) : "unknown"}` }),
+      el("p", { textContent: n.endedAt ? `end ${absoluteTime(n.endedAt)}` : isLive(n) ? "still running" : "end unknown" }),
       el("p", { textContent: `tool calls ${t.ok} ok · ${t.failed} failed` }),
     ];
     const names = [...(n.model ? [`${n.model} (asked)`] : []), ...(n.models ?? []).filter((m) => m !== n.model)];

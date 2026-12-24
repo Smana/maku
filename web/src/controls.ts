@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Frame, RoomEvent, Snapshot } from "./conn";
+import { absoluteTime, clockTime } from "./format";
 import { icon } from "./icons";
 import type { RoomState } from "./room-state";
 import type { Summary } from "./summary";
@@ -159,7 +160,7 @@ export function approvalCard(a: { class: string; runId?: string; callId: string;
   const li = el(tag, { className: "approval" });
   const due = new Date(a.expiresAt);
   // Today's deadline shows its time; another day's, its date too (R11).
-  const when = isNaN(due.getTime()) ? "?" : due.toDateString() === new Date().toDateString() ? due.toLocaleTimeString() : due.toLocaleString();
+  const when = isNaN(due.getTime()) ? "?" : due.toDateString() === new Date().toDateString() ? clockTime(due) : absoluteTime(a.expiresAt);
   const command = (a.action as { command?: unknown } | null)?.command;
   const json = el("details", { className: "approval-json" });
   json.append(el("summary", { textContent: "action" }), el("pre", { textContent: JSON.stringify(a.action ?? null, null, 2) }));

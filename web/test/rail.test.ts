@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { RoomEvent } from "../src/conn";
+import { absoluteTime } from "../src/format";
 import { mountRail } from "../src/rail";
 import type { Flow, FlowNode } from "../src/summary";
 
@@ -305,7 +306,7 @@ describe("rail", () => {
     expect(c.textContent).toBe(hovered);
     expect(b.getAttribute("aria-describedby")).toBe(c.id);
     const text = c.textContent!;
-    expect(text).toContain("2026-11-03");
+    expect(text).toContain(`start ${absoluteTime("2026-11-03T10:00:00Z")}`);
     expect(text).toContain("5 ok · 2 failed");
     expect(text).toContain("tests red");
     expect(text).toContain("fixed the parser");
@@ -330,7 +331,7 @@ describe("rail", () => {
     expect(nodeOf(rail, "a").querySelector(".rail-detail")!.textContent).toBe("6 min · $0.23");
     const t = nodeOf(rail, "a").querySelector<HTMLTimeElement>(".rail-detail time")!;
     expect(t.dateTime).toBe("2026-11-03T10:00:00.000Z");
-    expect(t.title).toBe(new Date("2026-11-03T10:00:00Z").toLocaleString());
+    expect(t.title).toBe(absoluteTime("2026-11-03T10:00:00Z"));
     expect(models("a")).toEqual({ served: ["glm-5.3"], asked: "agent-default" });
     expect(models("b")).toEqual({ served: ["glm-5.3"], asked: undefined });
     expect(models("c")).toEqual({ served: ["glm-5.3", "claude-haiku-4.5"], asked: "agent-default" });

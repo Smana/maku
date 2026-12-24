@@ -174,11 +174,3 @@ export function nextRuns(expr: string, now: Date = new Date(), count = 3): Date[
   }
   return out;
 }
-
-export function formatUTCDateTime(d: Date): string {
-  return `${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(d)} UTC`;
-}
-
-export function formatLocalDateTimeDate(d: Date): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(d);
-}

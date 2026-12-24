@@ -9,6 +9,7 @@
 import { api } from "./api";
 import { button, el, renderFetchError } from "./controls";
 import { repoPath } from "./summary";
+import { timeText } from "./format";
 
 // Grant is one grant as GET /api/approval-memory/grants lists it.
 export interface Grant {
@@ -178,32 +179,12 @@ export function ruleFromQuery(search: string): Partial<RuleRequest> {
     pullRequest: Number.isInteger(pr) && pr > 0 ? pr : 0, caughtFiles: q.getAll("file") };
 }
 
-const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-function day(iso?: string): string {
-  if (!iso) return "never";
-  const ms = Date.parse(iso);
-  return isNaN(ms) ? iso.slice(0, 10) : dateFmt.format(new Date(ms));
-}
-
-function dateNode(iso?: string): string | HTMLTimeElement {
-  if (!iso) return "never";
-  const t = el("time", { dateTime: iso, textContent: day(iso) });
-  const ms = Date.parse(iso);
-  if (!isNaN(ms)) t.title = new Date(ms).toLocaleString();
-  return t;
-}
-
 function eventLine(e: GrantEvent): HTMLLIElement {
   const on = e.pr ? ` on #${e.pr}` : "";
   const head = e.head ? ` at ${e.head.slice(0, 7)}` : "";
   const why = e.reason ? `: ${e.reason}` : "";
   const li = el("li");
-  const ms = Date.parse(e.at);
-  const when = el("time", { dateTime: e.at, textContent: isNaN(ms) ? e.at.slice(0, 16).replace("T", " ") : dateTimeFmt.format(new Date(ms)) });
-  if (!isNaN(ms)) when.title = new Date(ms).toLocaleString();
-  li.append(when, ` ${e.event} (v${e.version}) by ${e.actor}${on}${head}${why}`);
+  li.append(timeText(e.at), ` ${e.event} (v${e.version}) by ${e.actor}${on}${head}${why}`);
   return li;
 }
 
@@ -256,7 +237,7 @@ function row(g: Grant, act: (g: Grant, action: string) => Promise<void>, get: ty
   head.append(title, " ", pill, " ", idCode);
 
   const facts = el("div", { className: "grant-facts" });
-  facts.append(`from #${g.originPR} by ${g.createdBy} \u00b7 expires `, dateNode(g.expiresAt), " \u00b7 last used ", dateNode(g.lastUsedAt));
+  facts.append(`from #${g.originPR} by ${g.createdBy} \u00b7 expires `, timeText(g.expiresAt), " \u00b7 last used ", g.lastUsedAt ? timeText(g.lastUsedAt) : "never");
   if (g.lastUsedPR) facts.append(` on #${g.lastUsedPR}`);
 
   const actions = el("div", { className: "grant-actions" });
@@ -350,7 +331,7 @@ export function proposalView(p: Proposal): HTMLElement {
   outside.append(...p.outside.map((o) => el("li", { textContent: o })));
   const pred = p.predicate;
   const expiry = el("p");
-  expiry.append("Expires ", dateNode(p.expiresAt), `. Revoke: ${p.revoke}.`);
+  expiry.append("Expires ", timeText(p.expiresAt), `. Revoke: ${p.revoke}.`);
   box.append(el("h3", { textContent: p.grant ? `Rule saved: ${p.grant.id.slice(0, 8)}` : "The rule, before it is saved" }),
     el("p", { className: "grant-predicate", textContent:
       `${pred.repository} · ${pred.class} · every caught file matches ${pred.files.join(" | ")}${pred.diffShape ? `, diff shape ${pred.diffShape}` : ""} · policy ${pred.policyHash}` }),

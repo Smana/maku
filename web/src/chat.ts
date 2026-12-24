@@ -17,6 +17,7 @@ import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
+import { clockEl } from "./format";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
@@ -155,12 +156,6 @@ export function rememberAction(ev: RoomEvent, roomID: string, ctx?: RememberCont
 // A class name from a payload value: letters, digits, _ and - only.
 const cls = (v: unknown) => String(v ?? "").replace(/[^A-Za-z0-9_-]/g, "");
 
-function time(ts: string): HTMLElement {
-  const t = el("time", "t-time", new Date(ts).toLocaleTimeString());
-  t.setAttribute("datetime", ts);
-  return t;
-}
-
 function redacted(ev: RoomEvent): HTMLElement | null {
   return ev.redactions?.length ? el("div", "redacted", `redacted: ${ev.redactions.join(", ")}`) : null;
 }
@@ -241,7 +236,7 @@ function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
   if (p.kind === "review_verdict" && p.verdict) {
     head.append(el("span", `chip verdict-${cls(p.verdict)}`, `verdict: ${p.verdict}`));
   }
-  head.append(time(ev.ts));
+  head.append(clockEl(ev.ts));
   const body = el("div", "bubble");
   const text = markdown(String(p.text ?? ""));
   body.append(text);
@@ -342,7 +337,7 @@ function toolRow(c: Call): HTMLElement {
   // person made, earns a badge.
   for (const dec of c.decisions) if (by || dec.payload?.decision !== "allow") sum.append(polBadge(dec));
   if (by) sum.append(el("span", "pol pol-by", `decided by ${cls(by)}`));
-  sum.append(time((c.result ?? c.call ?? c.decisions[0])!.ts));
+  sum.append(clockEl((c.result ?? c.call ?? c.decisions[0])!.ts));
 
   const body = el("div", "t-body");
   if (command !== undefined) body.append(el("pre", "t-command", command));
@@ -444,7 +439,7 @@ function marker(ev: RoomEvent): HTMLElement {
     default:
       text = [kind, ...Object.entries(p).filter(([k]) => k !== "kind").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`)].join(" · ");
   }
-  row.append(el("span", "dot"), el("span", "mark-text", text), time(ev.ts));
+  row.append(el("span", "dot"), el("span", "mark-text", text), clockEl(ev.ts));
   return row;
 }
 
@@ -472,7 +467,7 @@ function sysline(ev: RoomEvent): HTMLElement {
   }
   const row = el("div", "sys", text);
   row.dataset.seq = String(ev.seq);
-  row.append(time(ev.ts));
+  row.append(clockEl(ev.ts));
   return row;
 }
 
@@ -500,7 +495,7 @@ export function skillLine(p: any): string {
 function skillNote(ev: RoomEvent): HTMLElement {
   const row = el("div", `sys sys-skill mk-${cls(ev.payload?.kind)}`, skillLine(ev.payload));
   row.dataset.seq = String(ev.seq);
-  row.append(time(ev.ts));
+  row.append(clockEl(ev.ts));
   return row;
 }
 
@@ -540,7 +535,7 @@ function textlessNote(ev: RoomEvent, line: string): HTMLElement {
     a.rel = "noopener noreferrer";
     row.append(a);
   }
-  row.append(time(ev.ts));
+  row.append(clockEl(ev.ts));
   const r = redacted(ev);
   if (r) row.append(r);
   return row;
@@ -553,7 +548,7 @@ function handoff(ev: RoomEvent): HTMLElement {
   const box = el("div", "handoff");
   box.dataset.seq = String(ev.seq);
   const line = el("div", "sys", `${handoffHead(p)}${p.branch ? " · " + p.branch : ""}`);
-  line.append(time(ev.ts));
+  line.append(clockEl(ev.ts));
   box.append(line, markdown(String(p.summary ?? "")));
   return box;
 }

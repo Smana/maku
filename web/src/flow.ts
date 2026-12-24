@@ -4,7 +4,8 @@
 // the plan steps still to come. Role, persona, outcome and model are the log's text: each is
 // matched against a fixed table with a fallback, never rendered into a class name.
 
-import { span, timeEl } from "./duration";
+import { span } from "./duration";
+import { timeEl } from "./format";
 import type { Flow, FlowNode, PartRun, SplitPart } from "./summary";
 
 export type Tone = "judge" | "writer";

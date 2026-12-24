@@ -7,7 +7,7 @@
 
 import { capability, type CapabilityAction, type CapabilityActionItem, type CapabilityGrantView, type CapabilityView } from "./api";
 import { button, el } from "./controls";
-import { timeEl } from "./duration";
+import { timeEl, timeText } from "./format";
 import type { CapabilityFinding } from "./summary";
 
 export interface CapabilitiesController {
@@ -164,13 +164,15 @@ export function mountCapabilities(
     const details = el("details", { className: "cap-details" });
     details.append(el("summary", { textContent: "Details" }));
     const meta = el("dl", { className: "cap-meta" });
-    const addMeta = (k: string, v: string) => {
-      meta.append(el("dt", { textContent: k }), el("dd", { textContent: v }));
+    const addMeta = (k: string, v: string | Node) => {
+      const dd = el("dd");
+      dd.append(v);
+      meta.append(el("dt", { textContent: k }), dd);
     };
     addMeta("Binding", g.bindingID);
     addMeta("Audience", g.audience);
     addMeta("Scope digest", g.scopeDigest.slice(0, 16));
-    addMeta("Expires", g.expiresAt);
+    addMeta("Expires", timeText(g.expiresAt));
     details.append(meta);
 
     li.append(head, desc);

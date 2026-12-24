@@ -6,6 +6,7 @@
 // A background tab slows to HIDDEN_SECONDS rather than stopping, so its title's needs-you count
 // still moves; shown again, an overdue refresh runs at once.
 
+import { clockTime } from "./format";
 import { icon } from "./icons";
 
 export const REFRESH_STORAGE_KEY = "maku:list-refresh";
@@ -58,7 +59,7 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
   const clock = o.clock ?? realClock;
   const doc = o.doc ?? document;
   const store = o.store ?? localStorage;
-  const time = o.time ?? ((ms: number) => new Date(ms).toLocaleTimeString());
+  const time = o.time ?? clockTime;
 
   const box = document.createElement("span");
   box.className = "refresh";

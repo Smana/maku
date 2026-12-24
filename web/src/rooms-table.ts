@@ -3,7 +3,7 @@
 // The rooms table: one row of GET /api/rooms as data, its order and search, and its cells. The
 // Rooms list (view.ts) renders it, and view.ts re-exports the names it exported before the move.
 
-import { timeEl } from "./duration";
+import { timeEl } from "./format";
 import { statusIcon } from "./icons";
 import { needType, needTypeRank } from "./needs";
 import { ago } from "./summary";

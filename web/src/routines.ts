@@ -3,6 +3,7 @@
 import { api, SignInRequired } from "./api";
 import { renderFetchError } from "./controls";
 import { span } from "./duration";
+import { timeText } from "./format";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
 import { mountRoutineEditor } from "./routine-editor";
@@ -449,18 +450,9 @@ export function formatStateLabel(state: string): string {
   return state;
 }
 
-export function formatLocalDateTime(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return iso;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
-}
-
 export function timeElement(iso: string | null | undefined): HTMLElement | string {
   if (!iso) return "—";
-  const t = el("time", formatLocalDateTime(iso));
-  t.dateTime = iso;
-  t.title = iso;
-  return t;
+  return timeText(iso);
 }
 
 export function formatMergeRate(r: RoutineOverview): string {

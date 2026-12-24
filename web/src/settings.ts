@@ -1068,17 +1068,6 @@ function pending(r: Report): boolean {
   return pendingCount(r) > 0;
 }
 
-const timelineTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-function formattedDateTime(iso: string): HTMLTimeElement {
-  const t = el("time");
-  t.dateTime = iso;
-  const ms = Date.parse(iso);
-  t.textContent = isNaN(ms) ? iso : timelineTimeFmt.format(new Date(ms));
-  if (!isNaN(ms)) t.title = new Date(ms).toLocaleString();
-  return t;
-}
-
 function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: string } {
   let label: string;
   let tone: StateTone;
@@ -1143,7 +1132,7 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       h2.append(
         statePill(v.label, v.tone),
         ` ${d.class}${v.reason ? ` \u2014 ${v.reason}` : ""} \u00b7 `,
-        formattedDateTime(d.at),
+        timeText(d.at),
         " \u00b7 ",
         headCode,
       );

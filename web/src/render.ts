@@ -3,6 +3,7 @@
 import MarkdownIt, { type Token } from "markdown-it";
 import type { RoomEvent } from "./conn";
 import { approvalCard } from "./controls";
+import { absoluteTime } from "./format";
 
 // T10: room text is untrusted. It is parsed once, HTML off, and its tokens become DOM
 // nodes whose text is set as text: no HTML string is built from it, so nothing is
@@ -142,7 +143,7 @@ export function renderEvent(ev: RoomEvent): HTMLElement {
   const row = el("article", `ev ev-${cls(ev.type)}`);
   row.dataset.seq = String(ev.seq);
   const head = el("header", "ev-head",
-    `#${ev.seq} · ${ev.actor.id}${ev.actor.role ? " (" + ev.actor.role + ")" : ""} · ${new Date(ev.ts).toLocaleTimeString()} `);
+    `#${ev.seq} · ${ev.actor.id}${ev.actor.role ? " (" + ev.actor.role + ")" : ""} · ${absoluteTime(ev.ts)} `);
   row.append(head);
   const p = ev.payload ?? {};
   switch (ev.type) {

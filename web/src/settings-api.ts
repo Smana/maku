@@ -5,9 +5,11 @@
 // importing the page that draws it.
 
 import { api } from "./api";
-import { ago } from "./duration";
 import { blockerLine } from "./promote-blockers";
 import type { Condition, Evidence, Rate, Report } from "./settings";
+
+// Moved to format.ts; the policy pages still import it from here.
+export { timeText } from "./format";
 
 // Refusal is a refused call: its message is the broker's bounded code, else the status, and
 // blockers are a not_eligible's blocker codes, each bounded the same way.
@@ -244,18 +246,4 @@ export function fileLine(r: Report): { text: string; prominent: boolean } {
   }
   const why = sync?.reason && Object.hasOwn(unknownWhy, sync.reason) ? unknownWhy[sync.reason] : `${who} has no status yet`;
   return { text: `${F} has not been compared with ${who} yet (${why}).`, prominent: false };
-}
-
-// timeText is iso as a <time>: how long ago in words for a past time, the locale's date for a
-// future one, the locale's date and time on hover; an unreadable value is shown as sent.
-export function timeText(iso: string, now: number = Date.now()): HTMLTimeElement {
-  const t = document.createElement("time");
-  t.dateTime = iso;
-  const at = Date.parse(iso);
-  if (isNaN(at)) { t.textContent = iso; return t; }
-  const d = new Date(at);
-  t.title = d.toLocaleString();
-  if (at > now + 60000) { t.textContent = d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); return t; }
-  t.textContent = ago(now - at);
-  return t;
 }

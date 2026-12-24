@@ -1,0 +1,42 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { absoluteTime, clockEl, clockTime, dayText, timeText, utcTime } from "../src/format";
+
+const now = Date.parse("2026-12-24T12:00:00Z");
+
+describe.each([["UTC", "25 Dec, 07:15", "25 Dec"], ["Europe/Paris", "25 Dec, 08:15", "25 Dec"], ["Pacific/Auckland", "25 Dec, 20:15", "25 Dec"]])("a reader in %s", (zone, want, day) => {
+  beforeEach(() => { vi.stubEnv("TZ", zone); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it("reads one instant in their own zone, one way", () => {
+    expect(absoluteTime("2026-12-25T07:15:00Z", now)).toBe(want);
+    expect(dayText("2026-12-25T07:15:00Z", now)).toBe(day);
+    expect(want.endsWith(clockTime("2026-12-25T07:15:00Z"))).toBe(true);
+    expect(utcTime("2026-12-25T07:15:00Z", now)).toBe("25 Dec, 07:15 UTC");
+  });
+});
+
+describe("absoluteTime", () => {
+  it("adds the year only when it is not this one", () => {
+    expect(absoluteTime("2025-06-03T12:00:00Z", now)).toMatch(/^3 Jun 2025, \d\d:\d\d$/);
+    expect(absoluteTime("2026-06-03T12:00:00Z", now)).toMatch(/^3 Jun, \d\d:\d\d$/);
+  });
+  it("shows what is not a date as sent", () => {
+    for (const f of [absoluteTime, dayText, utcTime]) expect(f("soon", now)).toBe("soon");
+    expect(clockTime("soon")).toBe("soon");
+  });
+});
+
+describe("timeText", () => {
+  it.each([
+    ["2026-12-24T11:59:30Z", "just now"], ["2026-12-24T09:00:00Z", "3 h ago"], ["2026-12-15T12:00:00Z", "9 d ago"], ["soon", "soon"],
+  ])("%s reads %s", (iso, want) => {
+    const t = timeText(iso, now);
+    expect([t.tagName, t.dateTime, t.textContent, t.title]).toEqual(["TIME", iso, want, iso === "soon" ? "" : absoluteTime(iso, now)]);
+  });
+  it("is absolute for a future instant", () => expect(timeText("2026-12-25T07:15:00Z", now).textContent).toBe(absoluteTime("2026-12-25T07:15:00Z", now)));
+});
+
+it("a message's clock carries its day for hover and assistive technology", () => {
+  const t = clockEl("2026-12-23T07:15:00Z", now);
+  expect(t.textContent).toMatch(/^\d\d:15$/);
+  expect([t.title, t.getAttribute("aria-label")]).toEqual(Array(2).fill(absoluteTime("2026-12-23T07:15:00Z", now)));
+});

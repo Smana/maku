@@ -12,13 +12,14 @@
 
 import type { Snapshot, Viewer } from "./conn";
 import { el, shortPrincipal } from "./controls";
-import { span, timeEl } from "./duration";
+import { span } from "./duration";
+import { absoluteTime, timeEl } from "./format";
 import { statusIcon } from "./icons";
 import type { Pulse } from "./liveness";
 import { mergeMode } from "./policy";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
-import { ago, safeLink, spendWords, summaryRepository, type Summary, usd, when } from "./summary";
+import { ago, safeLink, spendWords, summaryRepository, type Summary, usd } from "./summary";
 
 export { shortPrincipal };
 
@@ -349,7 +350,7 @@ function ownStep(s?: Summary): Summary["step"] {
 function sealedText(i: StripInput): string {
   if (i.sealedBy) {
     const who = i.sealedBy.who === i.snap?.you.principal ? "you" : shortPrincipal(i.sealedBy.who);
-    return `Closed ${when(i.sealedBy.at)} by ${who}`;
+    return `Closed ${absoluteTime(i.sealedBy.at)} by ${who}`;
   }
   const phase = i.summary?.status.phase;
   return phase === "Closed" || phase === "Sealed" ? phase : i.phase === "Closed" ? "Closed" : "Sealed";

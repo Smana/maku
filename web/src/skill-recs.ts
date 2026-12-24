@@ -10,6 +10,7 @@
 import { api, SignInRequired } from "./api";
 import { busy } from "./busy";
 import { el, renderFetchError } from "./controls";
+import { clockTime, dayText } from "./format";
 import { dismissRecommendation, findMore, FIND_MORE_OUTCOMES, type RecCard, type RecsResponse } from "./skills-api";
 
 export type { RecCard, RecEvidence, RecsResponse } from "./skills-api";
@@ -154,7 +155,7 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
   if (next) {
     btn.disabled = true;
     const hint = el("p", { className: "rec-next", id: "rec-next",
-      textContent: `One pass per repository per hour: the next pass is possible at ${new Date(next).toLocaleTimeString()}.` });
+      textContent: `One pass per repository per hour: the next pass is possible at ${clockTime(next)}.` });
     btn.setAttribute("aria-describedby", hint.id);
     box.append(btn, hint);
   } else box.append(btn);
@@ -189,7 +190,7 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
     el("p", { className: "rec-suggestion", id: sid, textContent: c.suggestion }));
   if (c.detail) row.append(el("p", { className: "rec-detail", textContent: c.detail }));
   if (c.model) {
-    const when = c.at ? new Date(c.at).toLocaleDateString() : "";
+    const when = c.at ? dayText(c.at) : "";
     row.append(el("p", { className: "rec-model", textContent: `Suggested by a model from summaries${when ? ` on ${when}` : ""}${c.why ? `: ${c.why}` : "."}` }));
   } else if (c.why) row.append(el("p", { className: "rec-why", textContent: c.why }));
   const ev = el("ul", { className: "rec-evidence" });

@@ -551,14 +551,19 @@ an agent runs, and the newest room event is younger than `QUIET_AFTER_MS` (2 min
 Under `prefers-reduced-motion: reduce` none of these move: the dot is static and only the ages
 tick.
 
-### Durations
-One rule, one helper per language: `web/src/duration.ts` (`span`, `ago`, `timeEl`) and
+### Dates and durations
+A date has one absolute form, in the reader's zone: `25 Dec, 08:15`, with the year when it is not this
+one (`absoluteTime`, `web/src/format.ts`). `timeText` is what a page shows: a past instant is relative
+with the absolute form on hover, a future one absolute. No other file formats a date
+(`web/test/one-form.test.ts`).
+
+Durations have one helper per language: `web/src/duration.ts` (`span`, `ago`) and
 `internal/summary/duration.go` (`Span`, `Ago`, which `internal/roomview` wraps), both tested
 against `internal/roomview/testdata/durations.json`.
 A span is the two largest units, a zero second unit left out: `40 s`, `12 min`, `5 h 47 min`,
 `37 d 17 h`. A past instant is its largest unit plus `ago` (`12 min ago`, `37 d ago`), and
-`just now` under a minute. On the web the words sit in a `<time datetime>` with the exact local
-time on hover. Never a third formatter. A span under a second is left out, not "0 s": a step's
+`just now` under a minute. On the web the words sit in a `<time datetime>` with the absolute
+form on hover (`timeEl`). Never a third formatter. A span under a second is left out, not "0 s": a step's
 line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
 
 ## Do's and Don'ts

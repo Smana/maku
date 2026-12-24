@@ -9,6 +9,7 @@ import { fetchParticipants } from "./api";
 import { actorName, idTail } from "./chat";
 import type { Frame, RoomEvent, Snapshot } from "./conn";
 import { act, button, el, maxMessageBytes, messageSize, named, type Sender } from "./controls";
+import { clockEl } from "./format";
 import { markdown } from "./render";
 import type { RoomState } from "./room-state";
 import { safeLink, type Summary } from "./summary";
@@ -251,9 +252,7 @@ export function mountTeamPanel(o: TeamPanelOptions): TeamPanel {
     head.append(authorWrap);
     const via = viaLabel(p.via);
     if (via) head.append(el("span", { className: `chip team-via ${via.cls}`, textContent: via.text }));
-    const ts = el("time", { className: "t-time", textContent: new Date(ev.ts).toLocaleTimeString() });
-    ts.setAttribute("datetime", ev.ts);
-    head.append(ts);
+    head.append(clockEl(ev.ts));
 
     const body = el("div", { className: "team-msg-body" });
     const md = markdown(plainText);

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import table from "../../internal/roomview/testdata/durations.json";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ago, span, timeEl } from "../src/duration";
+import { ago, span } from "../src/duration";
+import { timeEl } from "../src/format";
 
 describe("duration", () => {
   it.each(table)("$ms ms", ({ ms, span: s, ago: a }) => {

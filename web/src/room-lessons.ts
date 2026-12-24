@@ -6,8 +6,8 @@
 
 import { SignInRequired } from "./api";
 import { button, el } from "./controls";
+import { timeText } from "./format";
 import { actOnLesson, fetchRoomLessons, type Lesson, type RoomLessonRun, type RoomLessonsResponse } from "./lessons-api";
-import { when } from "./summary";
 
 function safeSourceLink(source: string): Node | null {
   if (!source) return null;
@@ -123,10 +123,7 @@ export function mountRoomLessons(
         meta.append(" · ", src);
       }
       if (lesson.createdAt) {
-        const t = document.createElement("time");
-        t.setAttribute("datetime", lesson.createdAt);
-        t.textContent = when(lesson.createdAt);
-        meta.append(" · ", t);
+        meta.append(" · ", timeText(lesson.createdAt));
       }
 
       const actions = el("div", { className: "room-lesson-actions" });

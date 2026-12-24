@@ -17,22 +17,15 @@ import {
   type Lesson,
   type LessonsResponse,
 } from "./lessons-api";
+import { timeText } from "./format";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
 import { trackPinned } from "./pinned";
 import { learningErrorCard, renderSkillsTab } from "./skills";
-import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { canonicalRepository, uniqueRepositories } from "./repository";
 
 const LESSON_STATES = ["all", "active", "stopped", "suspended", "dormant", "codified", "dismissed"];
-
-function timeNode(iso: string): HTMLTimeElement {
-  const t = document.createElement("time");
-  t.setAttribute("datetime", iso);
-  t.textContent = when(iso);
-  return t;
-}
 
 function safeSourceNode(source: string): Node {
   if (!source) return document.createTextNode("Web UI or CLI");
@@ -461,10 +454,10 @@ export async function mountLessonsPage(
       metaItem("Taught by", lesson.taughtBy),
       metaItem("Source", safeSourceNode(lesson.source)),
       metaItem("Times used", String(lesson.recallCount)),
-      metaItem("Last used", lesson.lastRecalledAt ? timeNode(lesson.lastRecalledAt) : "Never"),
+      metaItem("Last used", lesson.lastRecalledAt ? timeText(lesson.lastRecalledAt) : "Never"),
       metaItem("Not relevant votes", String(lesson.notRelevantCount)),
-      metaItem("Taught", timeNode(lesson.createdAt)),
-      metaItem("Updated", timeNode(lesson.updatedAt)),
+      metaItem("Taught", timeText(lesson.createdAt)),
+      metaItem("Updated", timeText(lesson.updatedAt)),
     );
 
     card.append(head, body, meta);

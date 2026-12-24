@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { absoluteTime } from "../src/format";
 import { actionsFor, fetchGrants, type Grant, history, mountApprovalMemory, moveGrant, predicate, type Proposal,
   proposalView, ruleFromQuery } from "../src/approval-memory";
 
@@ -163,7 +164,7 @@ describe("approval memory", () => {
       revoke: "POST /api/approval-memory/grants/<id>/revoke, once saved", mergeOnce: "approve the pull request's head on GitHub" };
     const view = proposalView(p);
     const t = view.textContent!;
-    const expectedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date("2027-02-06T00:00:00Z"));
+    const expectedDate = absoluteTime("2027-02-06T00:00:00Z");
     expect(view.querySelector("time")?.getAttribute("datetime")).toBe("2027-02-06T00:00:00Z");
     for (const want of ["every caught file matches docs/a\\.md", "Future pull requests it would match", "a future pull request of smana/x",
       "the breaker and the daily caps", `Expires ${expectedDate}`, "/revoke, once saved", "Merge once instead: approve"]) expect(t).toContain(want);
