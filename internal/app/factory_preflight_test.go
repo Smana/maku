@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -25,7 +26,9 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/minter"
+	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/preflight"
+	"github.com/Smana/maku/internal/wire"
 )
 
 // repoGrants answers CheckGranted per repository from a table: missing permissions, or an error.
@@ -419,4 +422,55 @@ func TestFactoryChecksRoutinesUIWrite(t *testing.T) {
 			t.Fatalf("routines-ui-write missing or wrong in source() results: %+v", results)
 		}
 	})
+}
+
+// maku#886: a principal with verification: true gets no verdict asked for unless the broker's
+// webhook tells it of the merge and a class of the repository waits for the verdict.
+func TestFactoryPreflightVerification(t *testing.T) {
+	const repo = "acme/api"
+	watched := map[string]config.Class{"docs": {}, "fix": {Monitor: &config.Monitor{Verification: &config.VerificationWatch{Within: config.Duration{Duration: time.Hour}}}}}
+	unwatched := map[string]config.Class{"fix": {Monitor: &config.Monitor{}}}
+	sub := func(name, repo string, events ...string) wire.WebhookSubscriber {
+		return wire.WebhookSubscriber{Name: name, Events: events, Repositories: []string{repo}}
+	}
+	reached := []wire.WebhookSubscriber{sub("runlore", "Acme/API", "room.ended", "room.merged")}
+	for name, tc := range map[string]struct {
+		verification bool
+		classes      map[string]config.Class
+		subs         []wire.WebhookSubscriber
+		err          error
+		outcome      preflight.Outcome
+		code         string
+	}{
+		"no principal verifies":                    {classes: unwatched, outcome: preflight.Skip},
+		"both halves wired":                        {verification: true, classes: watched, subs: reached, outcome: preflight.Pass},
+		"no class waits for the verdict":           {verification: true, classes: unwatched, subs: reached, outcome: preflight.Warn, code: "verification_not_monitored"},
+		"only another subscriber, the Slack App":   {verification: true, classes: watched, subs: []wire.WebhookSubscriber{sub("slack", repo, "room.merged")}, outcome: preflight.Fail, code: "verification_webhook_missing"},
+		"its subscriber does not take room.merged": {verification: true, classes: watched, subs: []wire.WebhookSubscriber{sub("runlore", repo, "room.ended")}, outcome: preflight.Fail, code: "verification_webhook_missing"},
+		"its subscriber has another repository":    {verification: true, classes: watched, subs: []wire.WebhookSubscriber{sub("runlore", "acme/web", "room.merged")}, outcome: preflight.Fail, code: "verification_webhook_missing"},
+		"an older broker":                          {verification: true, classes: watched, err: rooms.ErrNoRoute, outcome: preflight.Warn, code: "verification_webhook_unread"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := &config.Config{Repositories: []config.Repository{{Name: repo, Classes: tc.classes}}}
+			cfg.API.InternalPrincipals = []config.InternalPrincipal{{Verification: tc.verification,
+				Sponsored: config.Sponsored{Name: "runlore", Repositories: []string{repo}}}}
+			f := factoryChecks{Live: func() *config.Config { return cfg },
+				Webhooks: func(context.Context) ([]wire.WebhookSubscriber, error) { return tc.subs, tc.err }}
+			res := f.verification(t.Context())
+			if res.Outcome != tc.outcome || res.Code != tc.code {
+				t.Fatalf("%+v", res)
+			}
+			if tc.code != "" && (!strings.Contains(res.Message, repo) || !strings.Contains(res.Message, "runlore")) {
+				t.Fatalf("the message names neither the repository nor the principal: %q", res.Message)
+			}
+		})
+	}
+	// Both halves missing, the reported case: one failure names both.
+	cfg := &config.Config{Repositories: []config.Repository{{Name: repo, Classes: unwatched}}}
+	cfg.API.InternalPrincipals = []config.InternalPrincipal{{Verification: true, Sponsored: config.Sponsored{Name: "runlore", Repositories: []string{repo}}}}
+	res := factoryChecks{Live: func() *config.Config { return cfg },
+		Webhooks: func(context.Context) ([]wire.WebhookSubscriber, error) { return nil, nil }}.verification(t.Context())
+	if res.Outcome != preflight.Fail || !strings.Contains(res.Message, "room.merged") || !strings.Contains(res.Message, "monitor.verification") {
+		t.Fatalf("%+v", res)
+	}
 }

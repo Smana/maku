@@ -303,7 +303,8 @@ An issue the factory filed from a proposal carries a marker label and `class:<c>
 **RunLore's verdict.** Off until an internal principal has `verification: true` and a class declares
 `monitor.verification.within`; the route is a `404` before. The `runlore:` block (the old
 `/intake/runlore`) is optional: leave it out and the intake and its port are not started. Watch
-`maku_factory_monitor_verifications_total{verdict="none"}`: a verdict that never arrives.
+`maku_factory_monitor_verifications_total{verdict="none"}`: a verdict that never arrives. The broker also needs a `webhooks[]` subscriber with the principal's
+name (`runlore`) that takes `room.merged`; the preflight's `verification` check fails without it.
 
 **Starting the fix from the label.** `publishStarts: true` on an internal principal makes `factory/publish` also start the
 fix, charged to the maintainer who labelled (see [`factory/publish`]({{< relref "/docs/reference/sponsored-principals.md#internal-principals" >}})). Only that start is off by default. The
