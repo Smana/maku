@@ -50,7 +50,7 @@ func TestForgeClient(t *testing.T) {
 	}
 	code = http.StatusConflict
 	if _, err := c.ForgeRead(t.Context(), "7f3cq2xz", "checks"); !errors.Is(err, ErrReadFilterOff) ||
-		err.Error() != "read_filter_off: forge_read is not active for this repository" {
+		err.Error() != "read_filter_off: forge_read serves only target checks for this repository; read its issue and pull request with gh" {
 		t.Fatalf("409: %v", err)
 	}
 	code = http.StatusForbidden

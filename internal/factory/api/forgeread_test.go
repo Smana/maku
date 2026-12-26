@@ -37,6 +37,7 @@ type fakeThreads struct {
 	issue   *forge.Issue
 	pr      *forge.PR
 	vouches []forge.LabelEvent
+	log     string // FailedJobLog's answer; "" is the default
 }
 
 func (f *fakeThreads) Issue(_ context.Context, n int) (forge.Issue, error) {
@@ -82,6 +83,9 @@ func (f *fakeThreads) PullRequestChecks(_ context.Context, n int) (forge.Checks,
 
 func (f *fakeThreads) FailedJobLog(_ context.Context, id int64) (string, error) {
 	f.asked = append(f.asked, "log:"+itoaT(int(id)))
+	if f.log != "" {
+		return f.log, f.err
+	}
 	return "FAIL: TestX", f.err
 }
 
@@ -171,11 +175,45 @@ func TestForgeReadRoute(t *testing.T) {
 	if w := postForgeRead(audit, forgeRun, "b", `{"target":"issue"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), ReadFilterOff) {
 		t.Fatalf("a repository under audit: %d %s", w.Code, w.Body)
 	}
+	if w := postForgeRead(audit, forgeRun, "b", `{"target":"pr"}`); w.Code != http.StatusConflict {
+		t.Fatalf("a pull request under audit: %d %s", w.Code, w.Body)
+	}
 	f.err = errors.New("github: 502")
 	s.Now = func() time.Time { return now.Add(forgeReadTTL) } // past the cached answer (edited with forge_read's cache)
 	if w := postForgeRead(s, forgeRun, "b", `{"target":"pr"}`); w.Code != http.StatusBadGateway {
 		t.Fatalf("a forge error: %d", w.Code)
 	}
+}
+
+// maku#804: GitHub's log storage is closed to every run, so the failed jobs' logs are served outside
+// mode enforce too, and in the demo, with any secret in them redacted.
+func TestForgeReadChecksOutsideEnforce(t *testing.T) {
+	const secret = "not-a-real-secret"
+	for name, set := range map[string]func(*config.Config){
+		"audit": func(*config.Config) {}, "demo": func(c *config.Config) { c.Demo = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			s, f := forgeReadServer(t, hardening.ModeAudit, &logs)
+			set(s.Cfg.Current())
+			f.log, s.Redact = "FAIL: TestX with "+secret, maskSecret(secret)
+			w := postForgeRead(s, forgeRun, "b", `{"target":"checks"}`)
+			var res hardening.ForgeReadResult
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Items) != 2 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if got := res.Items[0]; got.Name != "test" || got.Body != "FAIL: TestX with [redacted]" {
+				t.Fatalf("the failed job reads %+v", got)
+			}
+		})
+	}
+}
+
+// maskSecret redacts one known value.
+type maskSecret string
+
+func (m maskSecret) String(s string) (string, []string) {
+	return strings.ReplaceAll(s, string(m), "[redacted]"), nil
 }
 
 // UH6: withheld text never leaves the factory: not in the answer, not in a log line.
