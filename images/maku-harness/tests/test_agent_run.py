@@ -669,6 +669,25 @@ class ProgressNotesTest(unittest.TestCase):
             "Harness (implementer): the agent started working.", "Harness (implementer): the agent committed.",
             "Harness (implementer): the agent pushed its branch.", "Harness (implementer): the agent ran the checks."])
 
+    def test_a_wait_for_a_background_command_keeps_the_room_active(self):
+        # #1179: the factory ends a run whose room is silent for StuckAfter (STUCK_AFTER_S).
+        driver = mock.Mock(jobs_since=self.now[0])
+        driver.events.return_value = mock.Mock(items=[], next_cursor="")
+        log = agent_run.StepLog("cid", notes=self.notes, driver=driver)
+        said, silent = "Harness (implementer): " + agent_run.JOBS_NOTE, []
+        for _ in range(4 * 15):  # 15 minutes of polls
+            before = len(self.posted())
+            log()
+            if len(self.posted()) > before:
+                silent.append(self.now[0])
+            self.now[0] += 15
+        self.assertEqual(self.posted(), [said] * 2)
+        self.assertLess(max(b - a for a, b in zip([driver.jobs_since] + silent, silent)), agent_run.STUCK_AFTER_S)
+        driver.jobs_since = None
+        self.now[0] += 3600
+        log()
+        self.assertEqual(len(self.posted()), 2, "no wait, no note")
+
     def test_the_pull_request_milestone(self):
         self.run_ok("gh pr create --fill")
         self.assertEqual(self.notes.pending, ["started", "pr"])
@@ -1784,7 +1803,7 @@ class RunTimingsTest(unittest.TestCase):
                 "TASK_FILE": task_f,
                 "RULES_FILE": rules_f,
             }
-            fake_driver = mock.MagicMock()
+            fake_driver = mock.MagicMock(jobs_since=None)
             fake_driver.persisted.return_value = True
             fake_driver.search_available.return_value = False
             fake_driver.create_conversation.return_value = "cid-1"

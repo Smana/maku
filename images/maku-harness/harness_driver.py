@@ -7,6 +7,9 @@ from harness_types import ConversationRequest, EventPage
 class HarnessDriver(ABC):
     """Minimal loopback driver interface implemented by OpenHandsDriver and OpenCodeDriver."""
 
+    # When the run began waiting for commands the agent left in the background (time.monotonic), else None.
+    jobs_since: float | None = None
+
     @abstractmethod
     def start(self) -> None:
         """Start the loopback harness server process."""

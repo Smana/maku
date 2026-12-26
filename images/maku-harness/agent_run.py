@@ -604,6 +604,9 @@ MAX_NOTES = 8
 NOTE_FAILURES = 3
 NOTE_TIMEOUT_S = 2
 NOTE_SPAN = "agent-run.room_progress"
+JOBS_NOTE = "waiting for a command the agent left running in the background."
+# The factory reads this note, word for word (implement.go's uncommittedNote): #1179.
+UNCOMMITTED_NOTE = "the agent ended with uncommitted changes and no commit."
 MILESTONES = {
     "started": "started working.",
     "commit": "committed.",
@@ -750,6 +753,21 @@ class ProgressNotes:
             if self.send(self.text(self.pending[0])):
                 self.pending.pop(0)
                 self.sent += 1
+                self.last = now
+            self.failures = 0
+        except Exception as exc:  # noqa: BLE001 -- a note must never fail the run
+            self.failures += 1
+            print("agent-run: progress note not posted: %s" % exc, file=sys.stderr, flush=True)
+
+    def waiting(self, since: float) -> None:
+        """Keeps the factory's no-activity window (StuckAfter) open while the run waits, since since, for a
+        command the agent left in the background: a note every PENDING_NOTE_S. Outside MAX_NOTES: the driver
+        bounds the wait."""
+        now = self.clock()
+        if self.failures >= NOTE_FAILURES or now - max(since, self.last or since) < PENDING_NOTE_S:
+            return
+        try:
+            if self.send("Harness (%s): %s" % (self.role, JOBS_NOTE)):
                 self.last = now
             self.failures = 0
         except Exception as exc:  # noqa: BLE001 -- a note must never fail the run
@@ -1752,6 +1770,9 @@ class StepLog:
                 print("agent-run: search nudge failed: %s" % _short(exc, 200), file=sys.stderr, flush=True)
         if self.notes:
             self.notes.flush()
+            since = getattr(self.driver, "jobs_since", None)
+            if since is not None:
+                self.notes.waiting(since)
         if self.scoper and not self.handed_off:
             self.scoper_count(*self.scoper)
         if self.budget is not None:
@@ -2028,16 +2049,22 @@ def commits_since(env: dict, mark: str) -> int | None:
 
 def clean_no_change(env: dict) -> bool:
     """True when HEAD has no commit past the merge-base with the default branch and the tree is clean (D14)."""
+    status = _git("status", "--porcelain") if no_commit(env) else None
+    return status is not None and status.strip() == ""
+
+
+def no_commit(env: dict) -> bool:
+    """True when HEAD has no commit past the merge-base with the default branch; False when git cannot tell."""
     if not env.get("BASE_REF"):
         return False
     mb = (_git("merge-base", "HEAD", base_ref(env)) or "").strip()
-    if not mb:
-        return False
-    out = _git("rev-list", "--count", mb + "..HEAD")
-    if not out or not out.strip().isdigit() or int(out) != 0:
-        return False
-    status = _git("status", "--porcelain")
-    return status is not None and status.strip() == ""
+    out = _git("rev-list", "--count", mb + "..HEAD") if mb else None
+    return bool(out) and out.strip() == "0"
+
+
+def uncommitted(env: dict) -> bool:
+    """True when an implementer's only work is edits it never committed: they end with the sandbox (#1179)."""
+    return env.get("ROLE") == "implementer" and no_commit(env) and bool((_git("status", "--porcelain") or "").strip())
 
 
 def save_state(state, path: str) -> None:
@@ -3139,6 +3166,8 @@ def main() -> int:
         if notes:
             if end:
                 notes.final("the run ended %s: %s" % (end, note))
+            elif code == 0 and uncommitted(env):
+                notes.final(UNCOMMITTED_NOTE)
             _post_timings()
             notes.close()
         else:

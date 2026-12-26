@@ -226,6 +226,7 @@ A holdout's workflow file must be a gate path (policy-bot's gate paths cover it)
 | `run_refused` | The cluster refused a Strict run claim (one with a loop policy, `checks: true` or `search: true`) on a field other than `spec.loop`. No run started and none is retried: the factory log line `run claim refused by the cluster` names the refused `fields` |
 | `run_lost`, `deleted` | The run disappeared, or its claim was deleted |
 | `committed_no_pr` | The run finished after committing, but its branch never reached the remote: the commit existed only in the sandbox and is lost. Comment `/factory retry` |
+| `uncommitted_no_pr` | The run finished with edited files it never committed, and no pull request: the edits existed only in the sandbox and are lost. Comment `/factory retry` |
 | `pushed_no_pr` | The run pushed its branch but opened no pull request. Open one from `agent/<task>`, or comment `/factory retry` |
 | `revoked` | The run was stopped by hand |
 | `budget-run` | The run spent its run cap |

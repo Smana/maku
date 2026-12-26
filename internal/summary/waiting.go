@@ -283,6 +283,7 @@ var summaryReasonCodes = []string{
 	"no_pr",
 	"no_change",
 	"committed_no_pr",
+	"uncommitted_no_pr",
 	"pushed_no_pr",
 	"push_refused",
 	"push_awaiting_approval",

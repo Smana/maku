@@ -23,6 +23,13 @@ PLACEHOLDER_KEY = "injected-by-identity-proxy"
 SUBSTRATE_PLACEHOLDER_KEY = "maku-egress-injected"
 
 
+# A command the agent leaves in the background: OpenCode tells it to end its turn, then resumes it with the
+# result (#1179), so the run waits. A server that never ends is stopped after JOB_WAIT_S, or JOB_MARGIN_S before
+# the run's end, and the agent resumes with that; one still listed JOB_STOP_S later is no longer waited for.
+JOB_WAIT_S = 15 * 60
+JOB_MARGIN_S = 8 * 60
+JOB_STOP_S = 60
+
 # The run's clone (agent_run.REPO_DIR): OpenCode must start inside it.
 REPO_DIR = "/workspace/repo"
 
@@ -93,6 +100,10 @@ class OpenCodeDriver(HarnessDriver):
         self._event_tracer = None
         self._active_cid: str = ""
         self._role_name: str = env.get("ROLE") or "implementer"
+        self.jobs_since: float | None = None  # when the wait for the agent's background commands began
+        self._jobs_stopped: float | None = None
+        limit = env.get("AGENT_RUN_SECONDS") or ""
+        self._jobs_end = time.monotonic() + int(limit) - JOB_MARGIN_S if limit.isdigit() else None
 
     def _auth_header(self) -> str:
         token = base64.b64encode(f"opencode:{self.password}".encode("utf-8")).decode("ascii")
@@ -412,18 +423,45 @@ class OpenCodeDriver(HarnessDriver):
         perms = (self._request("GET", f"/api/session/{q_sid}/permission", timeout=10).get("data") or [])
         if perms:
             return "waiting_for_confirmation"
-        active = (self._request("GET", "/api/session/active", timeout=10).get("data") or {})
-        if conversation_id in active:
+        if self._is_active(conversation_id):
+            self.jobs_since = self._jobs_stopped = None
             return "running"
         info = (self._request("GET", f"/api/session/{q_sid}", timeout=10).get("data") or {})
         outcome = info.get("outcome") or ""
         if outcome == "succeeded":
-            return "finished"
+            return "running" if self._awaits_jobs(conversation_id) else "finished"
         if outcome == "failed":
             return "error"
         if outcome == "interrupted":
             return "paused"
         return "idle"
+
+    def _is_active(self, conversation_id: str) -> bool:
+        return conversation_id in (self._request("GET", "/api/session/active", timeout=10).get("data") or {})
+
+    def _jobs(self, conversation_id: str, timeout: float) -> list[dict]:
+        """The shell and subagent jobs conversation_id owns that have not ended."""
+        q_sid = urllib.parse.quote(conversation_id, safe="")
+        jobs = self._request("GET", f"/api/experimental/job?sessionID={q_sid}&descendants=true", timeout=timeout).get("data") or []
+        return [j for j in jobs if isinstance(j, dict) and j.get("status") in ("running", "pending", "queued")]
+
+    def _awaits_jobs(self, conversation_id: str) -> bool:
+        """Whether a turn that ended will be resumed by a command it left in the background (#1179)."""
+        if not self._jobs(conversation_id, 10):
+            self.jobs_since = self._jobs_stopped = None
+            # The last job may have ended since status() read the session: its result has then woken it.
+            return self._is_active(conversation_id)
+        now = time.monotonic()
+        if self.jobs_since is None:
+            self.jobs_since = now
+            print("agent-run: the turn ended with a command still running in the background; waiting for it", flush=True)
+        if self._jobs_stopped is not None:
+            return now - self._jobs_stopped < JOB_STOP_S
+        if now - self.jobs_since >= JOB_WAIT_S or (self._jobs_end is not None and now >= self._jobs_end):
+            print("agent-run: stopping the background command after %ds" % (now - self.jobs_since), flush=True)
+            self._jobs_stopped = now
+            self.stop_owned_jobs(conversation_id, timeout=5)
+        return True
 
     def _normalize_message(self, msg: dict) -> list[dict]:
         """Translate one OpenCode 2.3.0 Session.Message.Info into Maku's normalized event dicts."""
@@ -543,19 +581,12 @@ class OpenCodeDriver(HarnessDriver):
 
     def stop_owned_jobs(self, conversation_id: str, timeout: float = 1.0) -> None:
         """Stop every shell/subagent job owned by conversation_id via the pinned job API."""
-        q_sid = urllib.parse.quote(conversation_id, safe="")
         deadline = time.monotonic() + max(timeout, 0.2)
         try:
-            jobs = self._request(
-                "GET",
-                f"/api/experimental/job?sessionID={q_sid}&descendants=true",
-                timeout=max(0.2, deadline - time.monotonic()),
-            ).get("data") or []
+            jobs = self._jobs(conversation_id, max(0.2, deadline - time.monotonic()))
         except (urllib.error.URLError, OSError, ValueError):
             return
         for job in jobs:
-            if not isinstance(job, dict) or job.get("status") not in ("running", "pending", "queued"):
-                continue
             left = max(0.2, deadline - time.monotonic())
             kind = job.get("kind")
             try:
