@@ -137,6 +137,18 @@ func TestInternalPrincipalFindingFiresARunLoreRoutine(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"duplicate":true`) || len(routineTasks("alert-triage")) != 1 {
 		t.Fatalf("intake replay: %d %s", w.Code, w.Body)
 	}
+
+	// #885: with that task gone (a rebuilt cluster), a later incident takes an id of its own.
+	if err := k8s.Delete(t.Context(), &tk); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(9 * 24 * time.Hour)
+	if w := post("KubePodCrashLooping", "apps/web", 0.9, "later"); w.Code != http.StatusCreated {
+		t.Fatalf("a later incident: %d %s", w.Code, w.Body)
+	}
+	if got := routineTasks("alert-triage"); len(got) != 1 || got[0].Name == tk.Name {
+		t.Fatalf("the later incident reuses the task and room id %s", tk.Name)
+	}
 }
 
 func withRunLore(cfg *config.Config, repo string) *config.Config {

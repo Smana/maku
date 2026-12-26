@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -181,7 +180,7 @@ func (s *Server) admitInternal(ctx context.Context, cfg *config.Config, w http.R
 		return
 	}
 
-	name := taskid.Name(fmt.Sprintf("%s:gen%d", base, len(same.Items)+1))
+	name := taskid.Name(taskid.IncidentKey(base, s.Now(), len(same.Items)+1))
 	text := finding.Text("RunLore: "+inc.Alert+" on "+inc.Resource, inc.Verdict, inc.Confidence,
 		inc.Resource, inc.Alert, inc.Severity, inc.Cluster, in.Text)
 	sum := sha256.Sum256([]byte(text))

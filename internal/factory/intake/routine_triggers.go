@@ -709,7 +709,7 @@ func (s *Scheduler) DispatchRunLore(ctx context.Context, cfg *config.Config, rep
 	text := renderRunLoreRoutineText(rr.DefaultPrompt, findingText, s.nonce(), cfg.Caps.MaxTextBytes)
 	res := routineProbeResult{found: true, text: text, trust: "untrusted"}
 
-	taskName := taskid.Name(fmt.Sprintf("%s:gen%d", key, len(same.Items)+1))
+	taskName := taskid.Name(taskid.IncidentKey(key, now, len(same.Items)+1))
 	tk := s.buildRoutineTask(cfg, rc, &rr, rr.Mode, v1alpha1.RoutineTriggerRunLore, taskName, key, "system:runlore", res, loaded)
 	tk.Labels[LabelSourceKey] = group
 	tk.CreationTimestamp = metav1.NewTime(now)

@@ -62,6 +62,15 @@ func RunloreKey(alert, resourceRef string) string {
 	return fmt.Sprintf("runlore:%s:%s", alert, resourceRef)
 }
 
+// IncidentKey is what a finding's task is named from: its dedup key, the UTC hour it arrived in and
+// gen, one more than the tasks the key already has. gen alone is not unique (#885): a rebuilt
+// cluster holds no Task and counts from 1 again, while the broker still holds the earlier
+// incident's room under that id. The hour is coarse so that two replicas handling one replay agree
+// on the name, and the second loses on AlreadyExists.
+func IncidentKey(key string, at time.Time, gen int) string {
+	return fmt.Sprintf("%s:%s:gen%d", key, at.UTC().Format("2006-01-02T15"), gen)
+}
+
 // ScheduleKey is a scheduled task's key: one per schedule and firing time, in UTC.
 func ScheduleKey(name string, at time.Time) string {
 	return fmt.Sprintf("schedule:%s:%s", name, at.UTC().Format(time.RFC3339))
