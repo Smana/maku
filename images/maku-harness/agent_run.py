@@ -1016,7 +1016,7 @@ def checks_rules(env: dict, decl, missing=()) -> str:
         return ""
     role = env.get("ROLE", "")
     rules = [CHECKS_RULES[role]] if role in CHECKS_RULES else []
-    names = [m for m in missing or () if TOOL_NAME.fullmatch(m)]
+    names = [m for m in missing or () if m != "prefetch" and TOOL_NAME.fullmatch(m)]  # an artefact, not a tool
     if names and role in ("implementer", "tester"):
         rules.append("These declared tools did not install: %s. The steps that need them do not run here, and CI runs them: "
                      "do not try to install or build them, and take extra care with what they check." % ", ".join(names))

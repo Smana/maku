@@ -19,7 +19,7 @@ KS=kustomizations.kustomize.toolkit.fluxcd.io
 
 gitops_up() {
   step "Flux $FLUX_VERSION"
-  curl -fsSL "https://github.com/fluxcd/flux2/releases/download/$FLUX_VERSION/install.yaml" | k apply -f - >/dev/null
+  curl -fsSL --retry 5 --retry-max-time 120 "https://github.com/fluxcd/flux2/releases/download/$FLUX_VERSION/install.yaml" | k apply -f - >/dev/null
   for d in source-controller kustomize-controller helm-controller; do
     k -n flux-system rollout status "deploy/$d" --timeout=300s >/dev/null || die "Flux's $d is not Ready"
   done

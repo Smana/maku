@@ -27,8 +27,9 @@ declare -A HOSTS=(
   [node]="nodejs.org unofficial-builds.nodejs.org"
 )
 
-# Skip only when main has no declaration (404); any other failure is a failure of the suite.
-code=$(curl -sS -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/${repo}/HEAD/.github/agent-checks.yaml") || code=000
+# Skip only when main has no declaration (404); any other failure is a failure of the suite, once curl has
+# retried what passes by itself (a 429, a 5xx, a timeout: raw.githubusercontent.com answered 503 twice on main).
+code=$(curl -sS --retry 5 --retry-max-time 120 -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/${repo}/HEAD/.github/agent-checks.yaml") || code=000
 case "$code" in
   200) ;;
   404) echo "SKIP ${repo}: its main declares no checks yet"; exit 0 ;;
