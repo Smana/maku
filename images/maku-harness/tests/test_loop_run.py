@@ -61,6 +61,27 @@ class Clone:
         git(cwd, "commit", "-q", "-m", name)
 
 
+class UncommittedTest(Clone, unittest.TestCase):
+    """#1179: a finished implementer whose edits were never committed says so; the factory escalates on it."""
+
+    def edit(self, name="base"):
+        with open(os.path.join(self.repo, name), "w") as f:
+            f.write("edited")
+
+    def test_an_edited_or_a_new_file_with_no_commit_is_uncommitted_work(self):
+        env = {**self.env, "ROLE": "implementer"}
+        self.assertFalse(agent_run.uncommitted(env), "a clean clone")
+        self.edit("new")
+        self.assertTrue(agent_run.uncommitted(env), "a new file")
+        os.unlink(os.path.join(self.repo, "new"))
+        self.edit()
+        self.assertTrue(agent_run.uncommitted(env), "a modified file")
+        self.assertFalse(agent_run.uncommitted({**env, "ROLE": "reviewer"}), "another role's scratch files")
+        self.commit(self.repo, "work")
+        self.edit("work")
+        self.assertFalse(agent_run.uncommitted(env), "a branch with a commit has its own reasons")
+
+
 class CommitsTest(Clone, unittest.TestCase):
     def test_the_agents_own_commits_count(self):
         self.assertEqual(agent_run.commits_since(self.env, self.start), 0)
@@ -884,6 +905,12 @@ class MainLoopTest(unittest.TestCase):
         drive.assert_not_called()
         notes.final.assert_not_called()
         final_read.assert_called_once_with(mock.ANY, end=None)
+
+    def test_a_finished_run_with_uncommitted_edits_says_so(self):
+        with mock.patch("agent_run.uncommitted", return_value=True):
+            self.main({})[4].final.assert_called_once_with(agent_run.UNCOMMITTED_NOTE)
+            stalled = self.main({"AGENT_LOOP": "{}"})[4]
+        stalled.final.assert_called_once_with("the run ended stalled: no commit after 80 steps")
 
     def test_on_the_start_is_read_first_and_the_end_reaches_the_room(self):
         code, order, poll, drive, notes, final_read, saved = self.main({"AGENT_LOOP": "{}"})

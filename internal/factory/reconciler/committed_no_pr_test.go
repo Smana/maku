@@ -92,3 +92,36 @@ func TestRunEndedNoChange(t *testing.T) {
 		})
 	}
 }
+
+// #1179: a run that ended with uncommitted edits did work: it escalates, naming them, and is never "no change".
+func TestRunEndedWithUncommittedWork(t *testing.T) {
+	const uncommitted = "Harness (implementer): the agent ended with uncommitted changes and no commit."
+	for name, c := range map[string]struct {
+		notes []string
+		why   string
+		says  string
+	}{
+		"uncommitted edits escalate":       {[]string{uncommitted}, "uncommitted_no_pr", "never committed them"},
+		"a commit says more than the edit": {[]string{uncommitted, "Harness (implementer): the agent committed."}, "committed_no_pr", "work was lost"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t, issueTask("3buqdlot", 7, "x"))
+			g.reconcile(t, "3buqdlot", 3)
+			for _, n := range c.notes {
+				g.harnessNote(rid(0), n)
+			}
+			g.f.SetActivity("agent/3buqdlot")
+			g.runs.set(rid(0), "Succeeded")
+			g.log.end(rid(0), "Succeeded", "agent_finished")
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if tk.Status.Phase != v1alpha1.PhaseEscalated || tk.Status.Reason != c.why {
+				t.Fatalf("got %s/%s, want %s/%s", tk.Status.Phase, tk.Status.Reason, v1alpha1.PhaseEscalated, c.why)
+			}
+			g.r.Now = func() time.Time { return now.Add(g.r.settleWindow(g.r.Cfg.Current())) }
+			g.reconcile(t, "3buqdlot", 1)
+			if got := strings.Join(eventCommentBodies(g.f, 7), "\n"); !strings.Contains(got, c.says) {
+				t.Errorf("%q does not say %q", got, c.says)
+			}
+		})
+	}
+}

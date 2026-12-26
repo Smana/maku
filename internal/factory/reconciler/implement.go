@@ -1213,7 +1213,7 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 			}
 			return r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, why)
 		}
-		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, why) // #476: committed work is never a no-op
+		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, why) // #476, #1179: work is never a no-op
 	default:
 		return r.escalateOnPR(ctx, cfg, t, reason)
 	}
@@ -1231,14 +1231,20 @@ func deadlineEnd(run runs.Run, minutes int64) bool {
 const (
 	reasonCommittedNoPR = "committed_no_pr" // the commit never left the sandbox: the work is lost
 	reasonPushedNoPR    = "pushed_no_pr"    // the branch is on the remote: a maintainer can open the pull request
+
+	// The run edited files and committed none (#1179): the edits are lost with the sandbox.
+	reasonUncommittedNoPR = "uncommitted_no_pr"
 )
+
+// uncommittedNote is the harness's room note (agent_run.py's UNCOMMITTED_NOTE) that says so.
+const uncommittedNote = "Harness (implementer): the agent ended with uncommitted changes and no commit."
 
 // committedNotes are the harness's room notes that say the run committed or pushed.
 var committedNotes = []string{"Harness (implementer): the agent committed.", "Harness (implementer): the agent pushed its branch."}
 
 // noPRReason is why a run that finished without a pull request ended: no_pr when the agent
 // changed nothing (a no-op), pushed_no_pr when its branch reached the remote, committed_no_pr when
-// it committed and the commit exists nowhere else. The harness never opens the pull request or
+// it committed and the commit exists nowhere else, uncommitted_no_pr when it only edited. The harness never opens the pull request or
 // pushes on a commit: the agent does both, so a note of a commit with no push is a lost commit. On a
 // repository that enforces push, a run whose push requests the factory refused, the last one
 // included and none applied, is push_refused (HR29): its work did not reach the branch.
@@ -1266,13 +1272,20 @@ func (r *Reconciler) noPRReason(ctx context.Context, cfg *config.Config, t *v1al
 	if err != nil {
 		return "", err
 	}
+	why := "no_pr"
 	for _, e := range evs {
 		var p envelope.MessagePayload
-		if json.Unmarshal(e.Payload, &p) == nil && p.Kind == envelope.KindProgress && slices.Contains(committedNotes, p.Text) {
+		if json.Unmarshal(e.Payload, &p) != nil || p.Kind != envelope.KindProgress {
+			continue
+		}
+		if slices.Contains(committedNotes, p.Text) {
 			return reasonCommittedNoPR, nil
 		}
+		if p.Text == uncommittedNote {
+			why = reasonUncommittedNoPR
+		}
 	}
-	return "no_pr", nil
+	return why, nil
 }
 
 // branchPushed reports whether the branch exists on the remote: its newest recorded push is not a deletion.
