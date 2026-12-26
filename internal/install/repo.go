@@ -36,6 +36,17 @@ type RepoInputs struct {
 	NoMergeDefaults bool
 	// The two Apps' installation links, for the README; empty leaves the line out.
 	FactoryInstallURL, AgentsInstallURL string
+	// The merger App of an install that keeps it apart from the factory App: it posts maku/merge-gate
+	// and merges, so the ruleset trusts its id and mergerLogin is its login. Empty: the factory App does.
+	MergerAppID, MergerLogin, MergerInstallURL string
+}
+
+// merger is the App that posts maku/merge-gate and merges: its id and its bot login.
+func (in RepoInputs) merger() (id, login string) {
+	if in.MergerAppID != "" {
+		return in.MergerAppID, in.MergerLogin
+	}
+	return in.FactoryAppID, in.FactoryLogin
 }
 
 // ValidRepository reports whether s is a GitHub owner/name.
@@ -69,6 +80,9 @@ func (in RepoInputs) validate() error {
 	if !strings.HasSuffix(in.FactoryLogin, "[bot]") {
 		bad("the factory App's login %q is not a bot login", in.FactoryLogin)
 	}
+	if in.MergerAppID != "" && !strings.HasSuffix(in.MergerLogin, "[bot]") {
+		bad("the merger App's login %q is not a bot login", in.MergerLogin)
+	}
 	if _, err := jsonNumber(in.FactoryAppID); err != nil {
 		errs = append(errs, err)
 	}
@@ -90,7 +104,8 @@ func RepoTree(in RepoInputs) (Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	rs, err := Ruleset(in.FactoryAppID)
+	mergerID, _ := in.merger()
+	rs, err := Ruleset(mergerID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +138,8 @@ func repositoryNode(name string, in RepoInputs) *yaml.Node {
 	merge := mapping(false, "requiredChecks", flowList(in.RequiredChecks), "verifyChecks", flowList(in.RequiredChecks),
 		"leakScanCheck", in.LeakScanCheck)
 	if in.NoMergeDefaults {
-		merge.Content = append(merge.Content, mapping(false, "mergerLogin", in.FactoryLogin, "verifyFor", defaultVerifyFor,
+		_, login := in.merger()
+		merge.Content = append(merge.Content, mapping(false, "mergerLogin", login, "verifyFor", defaultVerifyFor,
 			"revertWindow", defaultRevertWindow, "breaker", mapping(true, "window", intNode(defaultBreakerWindow),
 				"maxReverts", intNode(defaultBreakerMaxReverts)), "approveToMerge", trueNode()).Content...)
 	}
@@ -187,12 +203,20 @@ func repoReadme(in RepoInputs, name string) []byte {
 	b.WriteString("| `github/ruleset-merge-gate.json`, `github/apply-ruleset.sh` | the merge gate's ruleset and the `gh` command that creates it |\n\n")
 	b.WriteString("In order:\n\n")
 	fmt.Fprintf(&b, "1. Commit `repo/%s` to %s's default branch.\n", repopath.File, in.Repository)
-	if in.FactoryInstallURL != "" && in.AgentsInstallURL != "" {
+	switch {
+	case in.FactoryInstallURL != "" && in.AgentsInstallURL != "" && in.MergerInstallURL != "":
+		fmt.Fprintf(&b, "2. Install the three Apps on %s:\n   - %s\n   - %s\n   - %s\n", in.Repository, in.FactoryInstallURL, in.AgentsInstallURL, in.MergerInstallURL)
+	case in.FactoryInstallURL != "" && in.AgentsInstallURL != "":
 		fmt.Fprintf(&b, "2. Install both Apps on %s:\n   - %s\n   - %s\n", in.Repository, in.FactoryInstallURL, in.AgentsInstallURL)
-	} else {
+	default:
 		fmt.Fprintf(&b, "2. Install the factory App and the agents App on %s.\n", in.Repository)
 	}
 	b.WriteString("3. Review `github/apply-ruleset.sh`, then run it with a token that administers the repository.\n")
+	if in.Private {
+		b.WriteString("   The repository is private. GitHub Free has no rulesets on a private repository: if the script fails with\n" +
+			"   `HTTP 403: Upgrade to GitHub Pro or make this repository public`, do one of the two, then run it again.\n" +
+			"   Until then nothing on GitHub requires `maku/merge-gate`.\n")
+	}
 	fmt.Fprintf(&b, "4. Commit `factory/repository-%s.yaml` to your GitOps repository.\n", name)
 	fmt.Fprintf(&b, "5. Run `maku repo check %s` once the factory has applied it.\n", in.Repository)
 	return []byte(b.String())

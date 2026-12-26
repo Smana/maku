@@ -132,6 +132,14 @@ func TestRepoCheck(t *testing.T) {
 			w.gh.fence = ghReply{200, `{"encoding":"base64","content":"` + b64("factory: agent-factory\nextra: 1\n") + `"}`}
 		}), 1, "Fix: the file is one line: factory: agent-factory"},
 		"the merge target": {healthy, 0, "PASS  merge-target   main, on GitHub Actions checks"},
+		"private, no rulesets on the plan": {with(healthy, func(w *fakeWorld) {
+			w.gh.repo = ghReply{200, `{"default_branch":"main","private":true,"visibility":"private"}`}
+			w.gh.rulesets = ghReply{403, `{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature."}`}
+		}), 1, "WARN  rulesets       GitHub offers no ruleset on this private repository: Upgrade to GitHub Pro or make this repository public to enable this feature.\n      Fix: make the repository public"},
+		"private, rulesets unreadable for another reason": {with(healthy, func(w *fakeWorld) {
+			w.gh.repo = ghReply{200, `{"default_branch":"main","private":true,"visibility":"private"}`}
+			w.gh.rulesets = forbidden
+		}), 0, "PASS  merge-target"},
 		"a master branch": {with(healthy, func(w *fakeWorld) {
 			w.gh.repo = ghReply{200, `{"default_branch":"master","visibility":"public"}`}
 		}), 1, "FAIL  merge-target   its default branch is master: Maku merges into main only"},

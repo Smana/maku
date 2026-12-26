@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -132,5 +134,38 @@ func TestRepoConnsPromotionForgeIsTheFactoryApp(t *testing.T) {
 				t.Fatalf("got (%v, %v), want %v", f, ok, tc.want)
 			}
 		})
+	}
+}
+
+// #939: a connection that fails names the App by its role and id, never by a file's other content.
+func TestAConnectionErrorNamesItsApp(t *testing.T) {
+	id := filepath.Join(t.TempDir(), "app_id")
+	if err := os.WriteFile(id, []byte("4242\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	junk := filepath.Join(t.TempDir(), "app_id")
+	if err := os.WriteFile(junk, []byte("-----BEGIN KEY-----"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{
+		id:             "the merger App (id 4242): the App is not installed on the repository",
+		junk:           "the merger App: the App is not installed on the repository",
+		id + ".absent": "the merger App: the App is not installed on the repository",
+	} {
+		err := appErr("merger", file, forge.ErrNotInstalled)
+		if err.Error() != want || !errors.Is(err, forge.ErrNotInstalled) {
+			t.Errorf("got %q, want %q", err, want)
+		}
+	}
+	if appErr("merger", id, nil) != nil {
+		t.Error("no error became one")
+	}
+	c := newRepoConns(slog.New(slog.DiscardHandler))
+	cfg := &config.Config{GitHub: config.GitHub{AppIDFile: id, PrivateKeyFile: junk, MergerAppIDFile: id, MergerKeyFile: junk}}
+	if _, err := c.connectGH(t.Context(), cfg, "acme/x"); err == nil || !strings.HasPrefix(err.Error(), "the factory App (id 4242): ") {
+		t.Errorf("connectGH: %v", err)
+	}
+	if _, err := c.connectMerger(t.Context(), cfg, "acme/x"); err == nil || !strings.HasPrefix(err.Error(), "the merger App (id 4242): ") {
+		t.Errorf("connectMerger: %v", err)
 	}
 }

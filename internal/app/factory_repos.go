@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +85,7 @@ func newRepoConns(log *slog.Logger) *repoConns {
 			PrivateKeyFile: cfg.GitHub.PrivateKeyFile, APIURL: githubAPIURL(), UserAgent: "agent-factory/" + version.Version,
 			HTTP: httpx.New(githubTimeout, nil), Now: time.Now})
 		if err != nil {
-			return gh, err
+			return gh, appErr("factory", cfg.GitHub.AppIDFile, err)
 		}
 		return gh, demoPublic(ctx, cfg, repository, gh.Public)
 	}
@@ -100,6 +102,19 @@ func newRepoConns(log *slog.Logger) *repoConns {
 		return connectMerger(ctx, log, cfg, repository)
 	}
 	return c
+}
+
+// appErr is err naming the App it came from, by role and by the id in idFile when that file holds one
+// (#939): an App that is not installed reads the same for every App otherwise.
+func appErr(role, idFile string, err error) error {
+	if err == nil {
+		return nil
+	}
+	raw, _ := os.ReadFile(filepath.Clean(idFile))
+	if id, perr := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); perr == nil && id > 0 {
+		return fmt.Errorf("the %s App (id %d): %w", role, id, err)
+	}
+	return fmt.Errorf("the %s App: %w", role, err)
 }
 
 // sync makes the connections cfg's repositories: it connects each new one, keeps the

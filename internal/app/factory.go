@@ -1008,7 +1008,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				apps = append(apps, appGrants{Name: "agents", Checker: am})
 			}
 		}
-		pfChecks.Store(&factoryChecks{Live: live.Current, Repos: conns.names, Apps: apps, Gate: gateRead, Private: privateCode,
+		pfChecks.Store(&factoryChecks{Live: live.Current, Repos: conns.names, WireErr: conns.wireErr, Apps: apps, Gate: gateRead, Private: privateCode,
 			Kube: mgr.GetAPIReader(), Namespace: ns, HC: httpx.New(preflight.CheckTimeout, nil)})
 	}
 	sched := newRoutineSchedulerWithState(conns.schedule, mgr.GetClient(), mgr.GetAPIReader(), ledgers, routineState, ns, live, startable, stopped, m, log)
@@ -1433,9 +1433,13 @@ func connectMerger(ctx context.Context, log *slog.Logger, cfg *config.Config, re
 		log.Warn("no merger App key: checks, merges and reverts fail closed until it is mounted and the pod restarts")
 		return forge.Absent{}, nil
 	}
-	return forge.Connect(ctx, forge.Options{Repository: repository, AppIDFile: cfg.GitHub.MergerAppIDFile,
+	gh, err := forge.Connect(ctx, forge.Options{Repository: repository, AppIDFile: cfg.GitHub.MergerAppIDFile,
 		PrivateKeyFile: cfg.GitHub.MergerKeyFile, APIURL: githubAPIURL(), UserAgent: "agent-factory-merger/" + version.Version,
 		HTTP: httpx.New(githubTimeout, nil), Now: time.Now, Permissions: forge.MergerPermissions(cfg.AnyCheckReruns(), cfg.AnyLive() || cfg.AnyMonitored(), mergerPostsStatus(cfg))})
+	if err != nil {
+		return nil, appErr("merger", idFile, err)
+	}
+	return gh, nil
 }
 
 // taskSink exports task spans (R46) when tracing.otlpEndpoint is set, and is a nil interface

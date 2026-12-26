@@ -82,6 +82,26 @@ func TestTheTaskCardIsPostedBeforeTheFirstRun(t *testing.T) {
 	}
 }
 
+// #941: an issue that asks for a workflow file is told at intake that no run can push one.
+func TestTheTaskCardWarnsAboutWorkflowFiles(t *testing.T) {
+	const says = "no run can add or change a file under `.github/workflows/`"
+	for name, c := range map[string]struct {
+		text, outcome string
+		want          bool
+	}{
+		"names a workflow":      {"Add .github/workflows/ci.yaml running the tests", "", true},
+		"names none":            {"Fix the link", "", false},
+		"a report changes none": {"Audit .github/workflows/ci.yaml", "report", false},
+		"a review changes none": {"Review .github/workflows/ci.yaml", "review", false},
+	} {
+		tk := task()
+		tk.Spec.Text, tk.Spec.Outcome = c.text, c.outcome
+		if got := strings.Contains(TaskCard(tk, "card").Body, says); got != c.want {
+			t.Errorf("%s: warned %t, want %t", name, got, c.want)
+		}
+	}
+}
+
 func TestEndedExplainsTheReason(t *testing.T) {
 	tk := task()
 	tk.Status.Usage.Tokens = 1_600_000

@@ -35,6 +35,8 @@ maku repo add acme/my-service \
 
 If your Apps are private, add `--factory-app-id ID` with the factory App's ID from its settings page: GitHub answers a private App's public lookup with 404, so `repo add` then looks neither App up and builds the install URLs from the slugs.
 
+If a third App merges (`mergerLogin` names it), add `--merger-app SLUG`, and `--merger-app-id ID` when it is private: the ruleset must trust that App's ID.
+
 `maku repo add` inspects the repository through `gh` (default branch, visibility, required status checks, and your GitHub login as the initial maintainer) and writes five files under `--out` without touching the cluster or opening a pull request:
 
 - `repo/.github/maku.yaml` — the ownership fence for the repository's default branch.
@@ -99,6 +101,12 @@ bash ./onboard-my-service/github/apply-ruleset.sh
 ```
 
 The script is idempotent: it creates (or updates) a default-branch ruleset named `default branch: the merge gate, for agent pull requests`. Its one rule requires the `maku/merge-gate` status check, pinned to your factory App's `integration_id`. The factory App and the repository's maintain, write and admin roles may bypass it on a pull request, so people still merge their own work. It does not block force-pushes or branch deletion: keep your own ruleset for those ([Branch protection for the merge gate]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}})).
+
+**Private repository on GitHub Free:** GitHub has no rulesets there, and the script fails with `HTTP 403: Upgrade to GitHub Pro`. Make the repository public or upgrade the plan, then run it again. Until then nothing on GitHub requires `maku/merge-gate`.
+
+## CI workflows are yours to write {#workflows}
+
+Commit the repository's first `.github/workflows/` file yourself, before the first task. GitHub refuses an agent's push that adds or changes one, so a run cannot change the CI that judges it ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})).
 
 ## The first task
 
