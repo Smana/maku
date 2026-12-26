@@ -761,7 +761,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			return c.gh
 		},
 		// Hardening H4 (HR35): the broker's forge_read reads through the factory App, filtered by
-		// the repository's trust floor; the route serves only repositories in mode enforce.
+		// the repository's trust floor; threads only for repositories in mode enforce, checks for any (maku#804).
 		Readers: func(repo string) api.ForgeThreads {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {

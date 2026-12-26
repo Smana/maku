@@ -289,12 +289,13 @@ func TestForgeReadToolForwards(t *testing.T) {
 	}
 }
 
-// HR35, HR36: forge_read is listed only for a run annotated forge-api: deny, and each call appends
+// HR35, maku#804: forge_read is listed for every run, since no run reaches GitHub's job logs; the
+// factory decides per repository which targets it serves. Each call appends
 // one input_read the broker stamps, counts and levels only, never the text.
 func TestForgeReadServed(t *testing.T) {
 	tl := ForgeReadTool(&fakeForge{}, nil, time.Now)
-	if tl.servedTo(impl.Run, false) {
-		t.Fatal("served to a run whose sandbox may still reach api.github.com")
+	if !tl.servedTo(impl.Run, false) {
+		t.Fatal("not served to a run outside mode enforce, which cannot read a failed job's log")
 	}
 	denied := impl
 	denied.Run.ForgeAPIDenied = true

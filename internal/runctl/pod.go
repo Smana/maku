@@ -113,7 +113,7 @@ const mcpPlatformServer = "platform"
 // append to the room, or read the knowledge base the broker forwards to (EX11), or read a skill the
 // run was pinned (skill_load), or read the run's own issue, pull request and checks through the
 // factory's filter (forge_read, HR37). The knowledge, skill and forge tools are always listed: the
-// broker alone decides whether it serves them (forge_read only to a run annotated forge-api: deny),
+// broker alone decides whether it serves them (forge_read only with roomTools.forgeReadTokenFile),
 // and an absent tool is harmless. Unlisted, an unattended room denies each call as mcp.write.
 const roomToolsReadOnly = "platform__room_read,platform__room_post,platform__room_progress," +
 	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load," +

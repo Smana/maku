@@ -2069,8 +2069,8 @@ def forge_client(env: dict):
 
 
 def forge_checks(env: dict) -> list[dict] | None:
-    """The task's pull request checks through forge_read {target: checks} (FORGE_READ=1, HR37): the run
-    has no api.github.com egress, and the factory reads them. Each failed Actions job carries its log
+    """The task's pull request checks through forge_read {target: checks} (HR37, maku#804): the
+    factory reads them, and the job logs no run can reach. Each failed Actions job carries its log
     tail as "log". None when the broker does not answer."""
     try:
         result = forge_client(env).harness_call("forge_read", {"target": "checks"}) or {}
@@ -2232,10 +2232,8 @@ def await_checks(env: dict, task: str, seconds: int, clock=time.monotonic, sleep
 # HR5: a failing check's log tail rides the continuation, read with the harness's own gh (#205 spent 36 minutes
 # on a log the sandbox could not reach). The harness shares the sandbox's egress, so the log may be unreachable
 # for it too: then the continuation says so and forbids fetching it.
-ACTIONS_JOB = re.compile(r"/actions/runs/(\d+)(?:/job/(\d+))?")
 LOG_LINES = 60  # per failing job
-LOG_JOBS = 3  # failing jobs read, each within LOG_TIMEOUT_S
-LOG_TIMEOUT_S = 30
+LOG_JOBS = 3  # failing jobs quoted
 LOG_MAX = 8000  # characters of the whole tail
 LOG_UNREADABLE = ("the CI log is not readable from the sandbox: do not try to fetch it; read the check's name and your "
                   "diff instead")
@@ -2243,31 +2241,15 @@ LOG_UNREADABLE = ("the CI log is not readable from the sandbox: do not try to fe
 
 def failing_log_tail(env: dict, offered, runs) -> tuple[str | None, str | None]:
     """(the last LOG_LINES lines of each failing check's job log, redacted and cut at LOG_MAX, None), or
-    (None, LOG_UNREADABLE) when gh cannot read one or no failing check ran on GitHub Actions."""
-    failing, tails, seen = set(getattr(offered, "failing", ())), [], set()
-    if env.get("FORGE_READ") == "1":  # HR37: the logs came with forge_read's checks, filtered by the factory
-        for run in runs or ():
-            cid = "check:" + str(run.get("name") or "")
-            if cid in failing and str(run.get("log") or "").strip() and len(tails) < LOG_JOBS:
-                tails.append("## %s\n%s" % (cid, "\n".join(str(run["log"]).rstrip("\n").split("\n")[-LOG_LINES:])))
-        runs = ()
+    (None, LOG_UNREADABLE) when none is served. No run reaches GitHub's log storage (maku#804), so the logs
+    are forge_read's: under FORGE_READ=1 runs already carries them, elsewhere they are read here."""
+    failing, tails = set(getattr(offered, "failing", ())), []
+    if env.get("FORGE_READ") != "1":
+        runs = forge_checks(env) if failing else ()
     for run in runs or ():
         cid = "check:" + str(run.get("name") or "")
-        m = ACTIONS_JOB.search(str(run.get("details_url") or ""))
-        if cid not in failing or not m or m.groups() in seen:
-            continue
-        if len(seen) == LOG_JOBS:
-            break
-        seen.add(m.groups())
-        job = ["--job", m.group(2)] if m.group(2) else []
-        try:
-            p = subprocess.run(["gh", "run", "view", m.group(1), "--repo", env["REPOSITORY"], *job, "--log-failed"],
-                               capture_output=True, text=True, errors="replace", timeout=LOG_TIMEOUT_S)
-        except (OSError, subprocess.TimeoutExpired):
-            return None, LOG_UNREADABLE
-        if p.returncode != 0 or not p.stdout.strip():
-            return None, LOG_UNREADABLE
-        tails.append("## %s\n%s" % (cid, "\n".join(p.stdout.rstrip("\n").split("\n")[-LOG_LINES:])))
+        if cid in failing and str(run.get("log") or "").strip() and len(tails) < LOG_JOBS:
+            tails.append("## %s\n%s" % (cid, "\n".join(str(run["log"]).rstrip("\n").split("\n")[-LOG_LINES:])))
     if not tails:
         return None, LOG_UNREADABLE
     text = redact("\n".join(tails))  # before the cut, so a token cut at the limit is still whole when matched

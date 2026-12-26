@@ -33,7 +33,7 @@ const BrokerPrincipal = config.BrokerPrincipal
 const ForgeReadRoute = "POST /v1/runs/{run}/forge-read"
 
 // ReadFilterOff is the forge-read route's 409: the run's repository is not in hardening mode
-// enforce, so its reads are not filtered and none is served.
+// enforce, so its threads are not filtered and none is served. Its checks are (maku#804).
 const ReadFilterOff = "read_filter_off"
 
 // VouchLabel is a maintainer's vouch on an issue or pull request (UH6): its body reads approved.
@@ -133,7 +133,9 @@ func (s *Server) forgeRead(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.Cfg.Current()
 	repo := task.Spec.Repository
-	if cfg.Demo || cfg.Hardening.ModeFor(repo) != hardening.ModeEnforce {
+	// The checks are served in any mode: they hold the failed jobs' logs, which GitHub keeps on
+	// storage no run's egress reaches (maku#804), and no thread text.
+	if in.Target != hardening.TargetChecks && (cfg.Demo || cfg.Hardening.ModeFor(repo) != hardening.ModeEnforce) {
 		refuse(w, http.StatusConflict, ReadFilterOff)
 		return
 	}
@@ -209,6 +211,11 @@ func (s *Server) readForge(ctx context.Context, cfg *config.Config, gh ForgeThre
 		cs, err := checkTexts(ctx, gh, pr)
 		if err != nil {
 			return hardening.ForgeReadResult{}, err
+		}
+		for i := range cs {
+			if s.Redact != nil {
+				cs[i].Log, _ = s.Redact.String(cs[i].Log)
+			}
 		}
 		return hardening.FilterChecks(cs), nil
 	case hardening.TargetIssue:
