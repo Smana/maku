@@ -29,8 +29,8 @@ fi
 base="https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/${arch}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSLo "$tmp/gvisor.tar.bz2" "$base/gvisor.tar.bz2"
-curl -fsSLo "$tmp/gvisor.tar.bz2.sha512" "$base/gvisor.tar.bz2.sha512"
+curl -fsSL --retry 5 --retry-max-time 120 -o "$tmp/gvisor.tar.bz2" "$base/gvisor.tar.bz2"
+curl -fsSL --retry 5 --retry-max-time 120 -o "$tmp/gvisor.tar.bz2.sha512" "$base/gvisor.tar.bz2.sha512"
 (cd "$tmp" && sha512sum -c gvisor.tar.bz2.sha512)
 
 qs_install_gvisor "$tmp/gvisor.tar.bz2" "$dir" "$want"

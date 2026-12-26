@@ -158,9 +158,9 @@ wait_crds() {
 prereqs() {
   step "before: Gateway API's and prometheus-operator's CRDs, the namespace, Postgres"
   # k3s's Traefik may own them already (its CRD chart): the floor's fields are taken over, as a platform would.
-  curl -fsSL "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml" |
+  curl -fsSL --retry 5 --retry-max-time 120 "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml" |
     k apply --server-side --force-conflicts -f - >/dev/null
-  curl -fsSL "https://github.com/prometheus-operator/prometheus-operator/releases/download/$PROMETHEUS_OPERATOR/stripped-down-crds.yaml" |
+  curl -fsSL --retry 5 --retry-max-time 120 "https://github.com/prometheus-operator/prometheus-operator/releases/download/$PROMETHEUS_OPERATOR/stripped-down-crds.yaml" |
     k apply --server-side -f - >/dev/null
   wait_crds crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io crd/servicemonitors.monitoring.coreos.com \
     crd/podmonitors.monitoring.coreos.com crd/prometheusrules.monitoring.coreos.com

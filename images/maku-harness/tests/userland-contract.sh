@@ -9,9 +9,9 @@ fail=0
 no() { echo "userland contract: $*" >&2; fail=1; }
 
 # bash, the GNU userland repositories' scripts assume, the archive formats mise and scripts unpack,
-# an HTTP client for scripts behind the run's egress proxy, jq, git, rsync, ripgrep (search) and python3.
+# an HTTP client for scripts behind the run's egress proxy, jq, git, rsync, ripgrep (search), perl and python3.
 for b in bash env ls cp mv rm mkdir mktemp cat head tail cut tr sort uniq wc tee xargs realpath readlink \
-  sha256sum base64 timeout date find grep sed awk diff cmp make tar gzip xz curl jq git rsync rg python3; do
+  sha256sum base64 timeout date find grep sed awk diff cmp make tar gzip xz curl jq git rsync rg perl python3; do
   command -v "$b" >/dev/null 2>&1 || no "$b is missing"
 done
 
@@ -23,6 +23,8 @@ done
 if command -v wget >/dev/null 2>&1; then
   wget --version 2>/dev/null | head -1 | grep -q GNU || no "wget is not GNU's: it bypasses the egress proxy"
 fi
+# hack/docs.sh, a declared check, reads UTF-8 with perl's -CSDA.
+[ "$(printf 'É\n' | perl -CSDA -ne 'print lc' 2>/dev/null)" = é ] || no "perl does not read UTF-8"
 printf 'a1\n' | grep -qP '\d' 2>/dev/null || no "grep -P does not work"
 [ "$(printf '1.10\n1.9\n' | sort -V | head -1)" = 1.9 ] || no "sort -V does not work"
 

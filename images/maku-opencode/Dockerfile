@@ -23,7 +23,7 @@ COPY images/maku-harness/fetch_release.py /tmp/fetch_release.py
 # imports yaml, as the OpenHands image's does.
 RUN set -eux; \
     apk add --no-cache python3 py3-pip git rsync ripgrep ca-certificates tini \
-      bash coreutils findutils grep sed diffutils make tar gzip xz curl wget jq gcompat libstdc++ py3-yaml; \
+      bash coreutils findutils grep sed diffutils make tar gzip xz curl wget jq perl gcompat libstdc++ py3-yaml; \
     case "${TARGETARCH}" in \
       amd64) sum="${GH_SHA256_AMD64}" msum="${MISE_SHA256_AMD64}" march=x64 ;; \
       arm64) sum="${GH_SHA256_ARM64}" msum="${MISE_SHA256_ARM64}" march=arm64 ;; \
