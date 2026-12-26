@@ -91,7 +91,7 @@ func TestInputTrustEnforce(t *testing.T) {
 }
 
 // HR37: on a repository in mode enforce the CI repair names forge_read, since gh's reads are closed
-// to the run; elsewhere it is as before.
+// to the run; elsewhere it names gh for the checks and forge_read for their logs (maku#804).
 func TestCIFailedTextForgeRead(t *testing.T) {
 	for _, enforce := range []bool{false, true} {
 		g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
@@ -112,6 +112,9 @@ func TestCIFailedTextForgeRead(t *testing.T) {
 		text := g.log.queue[len(g.log.queue)-1].Text
 		if got := strings.Contains(text, "Read the failing jobs with forge_read (target checks)"); got != enforce || strings.Contains(text, "gh pr checks") == enforce {
 			t.Fatalf("enforce %v: %q", enforce, text)
+		}
+		if !strings.Contains(text, "forge_read") {
+			t.Fatalf("enforce %v: the logs' tool is not named: %q", enforce, text)
 		}
 	}
 }

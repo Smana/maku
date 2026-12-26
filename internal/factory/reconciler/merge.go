@@ -1392,7 +1392,7 @@ func (r *Reconciler) fixCI(ctx context.Context, cfg *config.Config, t *v1alpha1.
 		}
 	}
 	narrateLater(t, narrate.CIFixing(t, pr.Number, pr.HeadSHA, why, int(t.Status.FixRuns-t.Status.FixRunsBeforeStep), int(r.repo(cfg, t).Merge.FixRuns)))
-	msg := fmt.Sprintf("CI failed on %s: %s. Read the failing jobs with `gh pr checks %d` and fix them on the same branch.",
+	msg := fmt.Sprintf("CI failed on %s: %s. Read the failing jobs with `gh pr checks %d`, and their logs with forge_read (target checks) if you have that tool, and fix them on the same branch.",
 		pr.HeadSHA, strings.Join(names, ", "), pr.Number)
 	if r.auditing(cfg, t) && cfg.Hardening.ModeFor(t.Spec.Repository) == hardening.ModeEnforce { // HR37: no gh reads
 		msg = fmt.Sprintf("CI failed on %s: %s. Read the failing jobs with forge_read (target checks) and fix them on the same branch.",

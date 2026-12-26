@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [Runs read failed CI job logs](#ci-job-logs)
 - [An ended task's cost settles by default](#final-spend)
 - [The preflight checks RunLore's verification](#verification-preflight)
 - [An approval merges after two minutes](#approval-settles)
@@ -119,6 +120,17 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Runs read failed CI job logs {#ci-job-logs}
+
+A run cannot reach the storage GitHub keeps Actions job logs on. `forge_read` with target `checks` now
+returns the last lines of each failed job on the task's pull request for every repository, not only one in
+hardening mode `enforce`.
+
+It needs what `forge_read` already needed: `broker.hardening.forgeRead.audience: agent-factory` on the
+broker, and `api.systemPrincipals` mapping its ServiceAccount to `system:broker` on the factory
+([reads filtered]({{< relref "/docs/concepts/hardening.md#hardening-reads-filtered" >}})). Without them a run
+works as before, without the logs. Upgrade the factory with the broker: an older factory refuses the read.
 
 ## An ended task's cost settles by default {#final-spend}
 

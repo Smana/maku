@@ -29,7 +29,7 @@ const (
 	LabelAllowlistAnnotation = "agents.ogenki.io/label-allowlist"
 	// ForgeAPIAnnotation set to "deny" marks a run of a repository in hardening mode enforce (HR36): it
 	// reads forge text through forge_read alone, and the run-controller gives it no api.github.com
-	// egress. The broker lists forge_read for such a run only.
+	// egress. For any other run forge_read serves the checks alone (maku#804).
 	ForgeAPIAnnotation = "agents.ogenki.io/forge-api"
 	// ForgeAPIDeny is ForgeAPIAnnotation's one value.
 	ForgeAPIDeny = "deny"

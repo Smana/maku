@@ -274,8 +274,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/runs", s.createRun)
-	// HR35: the broker's forge_read; it admits system:broker alone and refuses a repository that is
-	// not in hardening mode enforce, so it reads nothing while H4 is off.
+	// HR35: the broker's forge_read; it admits system:broker alone and, for a repository that
+	// is not in hardening mode enforce, serves the checks only (maku#804).
 	mux.HandleFunc(ForgeReadRoute, s.forgeRead)
 	if s.Readiness != nil {
 		mux.HandleFunc(ReadinessRoute, s.hardeningReadiness)
