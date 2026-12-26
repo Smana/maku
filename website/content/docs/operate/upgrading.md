@@ -43,8 +43,8 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
-- [The preflight checks RunLore's verification](#verification-preflight)
 - [An ended task's cost settles by default](#final-spend)
+- [The preflight checks RunLore's verification](#verification-preflight)
 - [An approval merges after two minutes](#approval-settles)
 - [v0.66.0](#v0660)
 - [v0.66.0-rc.4](#v0660-rc4)
@@ -120,14 +120,6 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## The preflight checks RunLore's verification {#verification-preflight}
-
-This applies only if an entry of `api.internalPrincipals` has `verification: true`. The preflight has a new check,
-`verification`: `helm test` and `maku preflight` now fail when no `webhooks[]` subscriber of the broker has the
-principal's name and takes `room.merged` for each of its repositories, since a merged fix is then never verified.
-Add the subscriber, or set `verification: false`. A repository with no class that sets
-`monitor.verification.within` is a warning. Upgrade the broker first: an older one cannot list its subscribers, which is a warning too.
-
 ## An ended task's cost settles by default {#final-spend}
 
 `facts.finalSpend` is now `true` when the factory's config does not set it. A few minutes after a task's last run ends, the
@@ -138,6 +130,14 @@ To keep the old behaviour, set `facts: {finalSpend: false}`.
 
 After the upgrade the factory also tries once for each task that had already ended. Their cost does not change, a closed
 room drops the post with one log line, and `maku_factory_task_spend_final_seconds` gets one long value for each.
+
+## The preflight checks RunLore's verification {#verification-preflight}
+
+This applies only if an entry of `api.internalPrincipals` has `verification: true`. The preflight has a new check,
+`verification`: `helm test` and `maku preflight` now fail when no `webhooks[]` subscriber of the broker has the
+principal's name and takes `room.merged` for each of its repositories, since a merged fix is then never verified.
+Add the subscriber, or set `verification: false`. A repository with no class that sets
+`monitor.verification.within` is a warning. Upgrade the broker first: an older one cannot list its subscribers, which is a warning too.
 
 ## An approval merges after two minutes {#approval-settles}
 
