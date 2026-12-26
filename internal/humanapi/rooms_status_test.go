@@ -84,6 +84,7 @@ func TestRoomRowStatusIsTheStatusLine(t *testing.T) {
 		{shared: "escalated for a maintainer", task: &v1alpha1.TaskStatus{Phase: "Escalated"}, evs: facts("Escalated", "contract_disputed")},
 		{shared: "idle room", room: "Idle"},
 		{shared: "done and merged", task: &v1alpha1.TaskStatus{Phase: "Done", PR: 189}},
+		{shared: "done, merged by a person", task: &v1alpha1.TaskStatus{Phase: "Done", PR: 189, MergedByHand: true}},
 		{shared: "done with nothing to change", task: &v1alpha1.TaskStatus{Phase: "NoOp"}},
 		{shared: "failed rejected", task: &v1alpha1.TaskStatus{Phase: "Rejected"}},
 		{shared: "failed on the budget", task: &v1alpha1.TaskStatus{Phase: "Rejected"}, evs: facts("Rejected", "budget-task")},

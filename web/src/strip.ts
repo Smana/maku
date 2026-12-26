@@ -168,6 +168,7 @@ function statusOf(i: StripInput, t: number, timed = true): RunStatus {
     state: st?.state || (i.sealed || i.sealedBy ? "stopped" : undefined), phase: st?.phase || i.phase, reasonCode: st?.reasonCode,
     runRole: run?.role, runStartedAt: timed ? run?.startedAt : undefined, runPresent: !!run && (i.running ?? !run.endedAt),
     pr: st?.pr?.number, issue: st?.issue?.number,
+    mergedByHand: !!st?.pr?.mergedBy && !st.pr.mergedBy.endsWith("[bot]") && !st.policy?.mergedHow, // summary.MergedByHand
     mine: i.approvals?.mine ?? 0, others: Math.max(0, (i.approvals?.total ?? 0) - (i.approvals?.mine ?? 0)),
     step: i.summary?.step, now: t,
   });

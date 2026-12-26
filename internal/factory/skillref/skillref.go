@@ -66,6 +66,9 @@ var (
 	pathRE    = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
 	extRE     = regexp.MustCompile(`\.[A-Za-z][A-Za-z0-9]*$`)
 	versionRE = regexp.MustCompile(`^v?(?:[0-9]+|[A-Z])(?:\.(?:[0-9]+|[A-Z]))+(?:[-+][A-Za-z0-9.-]+)?$`)
+	// rootExts are the extensions a missing root file is still reported by.
+	rootExts = []string{".cfg", ".conf", ".css", ".env", ".go", ".html", ".ini", ".java", ".js", ".json", ".jsx", ".lock", ".md", ".mdx",
+		".mjs", ".mod", ".nix", ".proto", ".py", ".rb", ".rs", ".sh", ".sql", ".sum", ".svg", ".tf", ".toml", ".ts", ".tsx", ".txt", ".xml", ".yaml", ".yml"}
 	taskfiles = []string{"Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml"}
 )
 
@@ -138,7 +141,7 @@ func isSkillLocal(p string) bool {
 // (scripts/..., references/..., assets/...) is absent at the repository root, each prefix in
 // skillDirs (such as ".agents/skills/<name>") is checked before reporting it missing. A missing
 // path citation with no file extension whose first segment is absent too, such as the annotation
-// key headlamp/plugin/archive-url, is not a repository path: it has no result.
+// key headlamp/plugin/archive-url, or an identifier such as metadata.namespace, is not a repository path: it has no result.
 func Check(ctx context.Context, src Source, cites []Cite, skillDirs ...string) []Result {
 	var tasks, includes map[string]bool
 	tops := map[string]bool{}
@@ -208,11 +211,15 @@ func Check(ctx context.Context, src Source, cites []Cite, skillDirs ...string) [
 }
 
 // notAPath reports whether p, absent at the head, reads as something other than a repository
-// path: its last segment has no file extension and its first segment is absent as well. tops
+// path: its last segment has no file extension and its first segment is absent as well, or it has no
+// directory and ends in no extension a repository's root file has, as metadata.namespace. tops
 // caches each first segment's presence; a failed read keeps p as a path.
 func notAPath(ctx context.Context, src Source, p string, tops map[string]bool) bool {
 	top, _, _ := strings.Cut(p, "/")
-	if extRE.MatchString(path.Base(p)) || top == p {
+	if top == p {
+		return !strings.HasPrefix(p, ".") && !slices.Contains(rootExts, path.Ext(p))
+	}
+	if extRE.MatchString(path.Base(p)) {
 		return false
 	}
 	present, seen := tops[top]

@@ -27,6 +27,8 @@ func TestParse(t *testing.T) {
 			Frontmatter{Name: "db-migration", Description: "How to add a migration.", Roles: []string{"implementer"}}, nil},
 		{"CRLF frontmatter without trailing newline", "---\r\nname: a\r\ndescription: d\r\n---",
 			Frontmatter{Name: "a", Description: "d"}, nil},
+		{"roles separated by commas", "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: \"implementer, reviewer,tester\"\n---\n",
+			Frontmatter{Name: "a", Description: "d", Roles: []string{"implementer", "reviewer", "tester"}}, nil},
 		{"no frontmatter", "# a skill\n", Frontmatter{}, ErrFrontmatter},
 		{"unclosed frontmatter", "---\nname: a\n", Frontmatter{}, ErrFrontmatter},
 		{"bad name", "---\nname: A_B\ndescription: d\n---\n", Frontmatter{}, ErrFrontmatter},

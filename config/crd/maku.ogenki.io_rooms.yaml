@@ -219,6 +219,10 @@ spec:
                   labelledBy:
                     maxLength: 64
                     type: string
+                  mergedByHand:
+                    description: 'MergedByHand: a person merged the PR, not Maku and
+                      not another App (#942).'
+                    type: boolean
                   phase:
                     maxLength: 32
                     type: string

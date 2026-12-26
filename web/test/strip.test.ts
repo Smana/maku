@@ -106,6 +106,11 @@ describe("the run status line", () => {
     const text = () => h.querySelector(".run-status")?.textContent;
     strip.update(input({ summary: state({ state: "done", phase: "Done" }) }));
     expect(text()).toBe(" Done — merged");
+    const pr = { number: 42, url: "https://github.com/o/r/pull/42" };
+    strip.update(input({ summary: state({ state: "done", phase: "Done", pr: { ...pr, mergedBy: "ada" } }) })); // #942
+    expect(text()).toBe(" Done — merged by hand");
+    strip.update(input({ summary: state({ state: "done", phase: "Done", pr: { ...pr, mergedBy: "renovate[bot]" } }) }));
+    expect(text()).toBe(" Done — merged");
     strip.update(input({ summary: state({ state: "failed", phase: "Rejected", reasonCode: "budget-task" }) }));
     expect(text()).toBe(" Failed — too little task budget left for a run"); // the code, not the prose reason
     strip.update(input({ summary: state({ state: "failed", phase: "Rejected", reasonCode: "ci_red" }) }));

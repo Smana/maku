@@ -19,6 +19,7 @@
   {"name": "escalated for a maintainer", "in": {"state": "waiting_for_human", "phase": "Escalated", "reasonCode": "contract_disputed"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Escalated — a maintainer decides"}},
   {"name": "idle room", "in": {"state": "waiting_for_human", "phase": "Idle"}, "want": {"kind": "waiting", "icon": "⏳", "words": "Waiting — for the next message or run"}},
   {"name": "done and merged", "in": {"state": "done", "phase": "Done", "pr": 189}, "want": {"kind": "done", "icon": "✓", "words": "Done — merged"}},
+  {"name": "done, merged by a person", "in": {"state": "done", "phase": "Done", "pr": 189, "mergedByHand": true}, "want": {"kind": "done", "icon": "✓", "words": "Done — merged by hand"}},
   {"name": "done with nothing to change", "in": {"state": "done", "phase": "NoOp"}, "want": {"kind": "done", "icon": "✓", "words": "Done — nothing to change"}},
   {"name": "failed rejected", "in": {"state": "failed", "phase": "Rejected"}, "want": {"kind": "failed", "icon": "✗", "words": "Failed — rejected"}},
   {"name": "failed reverted", "in": {"state": "failed", "phase": "Reverted"}, "want": {"kind": "failed", "icon": "✗", "words": "Failed — the merge was reverted"}},

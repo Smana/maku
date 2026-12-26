@@ -26,7 +26,7 @@ The band is tinted in the colour of the task's state, and holds what decides whe
 
 | Part | What it says |
 |---|---|
-| **Status line** | Task state in fixed words: `Running — implementer, 13 min`, `Waiting for you — approve a pending action`, `Done — merged` |
+| **Status line** | Task state in fixed words: `Running — implementer, 13 min`, `Waiting for you — approve a pending action`, `Done — merged`, `Done — merged by hand` (a person merged the pull request, not Maku) |
 | **Now** | Latest sentence or running call and age. Press (or `n`) to jump to that row; adds `quiet for N min` when silent, or `Last: …` when idle |
 | **Next** | What waits, who acts, and `Why: …`, for items outside Needs-you cards |
 | **Facts** | Budget meter (dollars and tokens), merge mode (`shadow — a maintainer merges`), `Needs you · N`, `View only`, and **Stop** |

@@ -442,6 +442,7 @@ func (s *Server) chatProjectRoomLive(roomCR *v1alpha1.Room) projectview.Live {
 		Issue: issue,
 		Now:   s.now(),
 	}
+	in.MergedByHand = roomCR.Status.Task != nil && roomCR.Status.Task.MergedByHand
 	if roomCR.Status.Phase == "Closed" || roomCR.Status.Phase == "Sealed" {
 		in.Phase = roomCR.Status.Phase
 	}

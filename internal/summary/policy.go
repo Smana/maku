@@ -5,6 +5,7 @@ package summary
 import (
 	"cmp"
 	"fmt"
+	"strings"
 
 	"github.com/Smana/maku/internal/envelope"
 )
@@ -43,6 +44,13 @@ func PolicyHow(p envelope.PolicyFact) string {
 		s = "The factory never merges this class: a maintainer reviews and merges it."
 	}
 	return s + " " + GatePathRule
+}
+
+// MergedByHand reports whether a person merged the task's pull request: the facts name a login that
+// is no App's, and no ground of the factory's own merge.
+func MergedByHand(f *envelope.TaskFacts) bool {
+	return f != nil && f.PR != nil && f.PR.MergedBy != "" && !strings.HasSuffix(f.PR.MergedBy, "[bot]") &&
+		(f.Policy == nil || f.Policy.MergedHow == "")
 }
 
 // PolicyDecision is the gate's word on the task (D6, merge policies review): "Merged automatically

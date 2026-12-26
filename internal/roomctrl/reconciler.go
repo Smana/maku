@@ -27,6 +27,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/summary"
 )
 
 const (
@@ -202,6 +203,7 @@ func (r *Reconciler) taskStatus(ctx context.Context, room *v1alpha1.Room) (*v1al
 	}
 	if f.PR != nil {
 		t.PRAuthor, t.PRReviewers, t.PR = f.PR.Author, f.PR.Reviewers, int32(f.PR.Number) //nolint:gosec // as above
+		t.MergedByHand = summary.MergedByHand(&f.TaskFacts)
 	}
 	return t, nil
 }

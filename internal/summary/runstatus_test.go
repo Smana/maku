@@ -22,6 +22,7 @@ type statusCase struct {
 		RunPresent   bool   `json:"runPresent"`
 		PR, Issue    int
 		Mine, Others int
+		MergedByHand bool `json:"mergedByHand"`
 		Step         *Step
 		Now          string
 	} `json:"in"`
@@ -41,7 +42,7 @@ func TestStatusLineCases(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			in := StatusIn{State: c.In.State, Phase: c.In.Phase, ReasonCode: c.In.ReasonCode, RunRole: c.In.RunRole,
-				RunPresent: c.In.RunPresent, PR: c.In.PR, Issue: c.In.Issue, Mine: c.In.Mine, Others: c.In.Others, Step: c.In.Step}
+				RunPresent: c.In.RunPresent, PR: c.In.PR, Issue: c.In.Issue, Mine: c.In.Mine, Others: c.In.Others, Step: c.In.Step, MergedByHand: c.In.MergedByHand}
 			in.RunStart, _ = time.Parse(time.RFC3339, c.In.RunStartedAt)
 			in.Now, _ = time.Parse(time.RFC3339, c.In.Now)
 			if got := StatusLine(in); got != c.Want {
@@ -63,6 +64,37 @@ func TestStatusOfReadsTheSummary(t *testing.T) {
 	s.NeedsYou = nil
 	if got := StatusOf(s, run.StartedAt.Add(4*time.Minute)); got.Words != "Running — implementer, 4 min" {
 		t.Errorf("the coarse state is read from the phase: %+v", got)
+	}
+}
+
+// #942: a person merged when the login is no App's and the factory names no ground of its own.
+func TestMergedByHand(t *testing.T) {
+	for name, c := range map[string]struct {
+		by, how string
+		want    bool
+	}{
+		"a maintainer":                 {"ada", "", true},
+		"the factory's merger":         {"maku[bot]", "class", false},
+		"the merger, on an approval":   {"maku[bot]", "approved", false},
+		"another App":                  {"renovate[bot]", "", false},
+		"not known, or not merged":     {"", "", false},
+		"a login beside Maku's ground": {"ada", "approved", false},
+	} {
+		f := &envelope.TaskFacts{Phase: "Done", PR: &envelope.PRFact{Number: 7, MergedBy: c.by}}
+		if c.how != "" {
+			f.Policy = &envelope.PolicyFact{MergedHow: c.how}
+		}
+		if got := MergedByHand(f); got != c.want {
+			t.Errorf("%s: %t, want %t", name, got, c.want)
+		}
+		v := View(State{Facts: f, Pending: map[string]Approval{}}, "r", "u", policy.Subject{}, GitHubStanding{}, 0, time.Now())
+		v.Status.State = StateDone
+		if got := StatusOf(v, time.Now()).Words == "Done — merged by hand"; got != c.want {
+			t.Errorf("%s: the summary's status line: %q", name, StatusOf(v, time.Now()).Words)
+		}
+	}
+	if MergedByHand(nil) || MergedByHand(&envelope.TaskFacts{}) {
+		t.Error("no pull request was merged by hand")
 	}
 }
 

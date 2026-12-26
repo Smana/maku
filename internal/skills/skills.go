@@ -216,7 +216,8 @@ func Parse(text string) (Frontmatter, error) {
 		return Frontmatter{}, fmt.Errorf("%w: description is 1 to %d bytes", ErrFrontmatter, MaxDescription)
 	}
 	var roles []string
-	for _, r := range strings.Fields(raw.Metadata[RolesKey]) {
+	for _, r := range strings.FieldsFunc(raw.Metadata[RolesKey],
+		func(c rune) bool { return c == ',' || unicode.IsSpace(c) }) {
 		if !slices.Contains(RunRoles, r) {
 			return Frontmatter{Name: raw.Name, Description: desc}, fmt.Errorf("%w: a role is none of %s", ErrRoles, strings.Join(RunRoles, ", "))
 		}

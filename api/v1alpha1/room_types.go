@@ -159,6 +159,9 @@ type TaskStatus struct {
 	IssueTitle string `json:"issueTitle,omitempty"`
 	// +optional
 	PR int32 `json:"pr,omitempty"`
+	// MergedByHand: a person merged the PR, not Maku and not another App (#942).
+	// +optional
+	MergedByHand bool `json:"mergedByHand,omitempty"`
 }
 
 func addKnownTypes(scheme *runtime.Scheme) error {

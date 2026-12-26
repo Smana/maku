@@ -105,7 +105,7 @@ func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.Room
 	r := roomRow{ID: room.Name, URL: s.PublicURL + "/r/" + room.Name, Phase: "Closed", Owner: room.Spec.Owner,
 		DataClass: room.Spec.DataClass, LastSeq: row.LastSeq, Repository: room.Spec.Repository, ClosedAt: st.ClosedAt, You: you}
 	r.LastEventAt = st.LastEventAt
-	reason := ""
+	reason, byHand := "", false
 	// The task facts the room page folds, so the row names the issue the page does.
 	if raw, err := s.Log.LastTaskState(ctx, room.Name, roomctrl.ForkSeq(room)); err == nil && raw != nil {
 		var f envelope.TaskFacts
@@ -117,7 +117,7 @@ func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.Room
 			if f.PR != nil {
 				r.PR, r.PRURL = f.PR.Number, prURLOf(r.Repository, f.PR.Number)
 			}
-			reason = summary.ReasonCode(&f)
+			reason, byHand = summary.ReasonCode(&f), summary.MergedByHand(&f)
 		}
 	}
 	r.State = summary.Coarse(r.Task, r.Phase, false)
@@ -125,7 +125,7 @@ func (s *Server) closedRow(ctx context.Context, p authn.Principal, st store.Room
 	if r.State == summary.StateStopped { // only a stop names its closer: no read for the others
 		by = s.closerLogin(ctx, room.Name, row.LastSeq)
 	}
-	if st := summary.ClosedLine(summary.StatusIn{State: r.State, Phase: cmp.Or(r.Task, r.Phase), ReasonCode: reason, PR: r.PR}, by); st.Kind != "" {
+	if st := summary.ClosedLine(summary.StatusIn{State: r.State, Phase: cmp.Or(r.Task, r.Phase), ReasonCode: reason, PR: r.PR, MergedByHand: byHand}, by); st.Kind != "" {
 		r.Status = &rowStatus{Kind: st.Kind, Icon: st.Icon, Text: st.Words}
 	}
 	return r
