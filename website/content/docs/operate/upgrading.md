@@ -43,9 +43,9 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
-- [The old `human.slack*` config is gone](#old-slack-config)
 - [An ended task's cost settles by default](#final-spend)
 - [An approval merges after two minutes](#approval-settles)
+- [The old `human.slack*` config is gone](#old-slack-config)
 - [v0.66.0](#v0660)
 - [v0.66.0-rc.4](#v0660-rc4)
 - [v0.66.0-rc.3](#v0660-rc3)
@@ -120,6 +120,26 @@ a cluster.
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## An ended task's cost settles by default {#final-spend}
+
+`facts.finalSpend` is now `true` when the factory's config does not set it. A few minutes after a task's last run ends, the
+factory prices the runs again and posts the final cost to the room, so the status, the CLI and Slack show what the ledger
+shows. Before, they could stay at a value read during the run. A task with a run the meter cannot price posts no final cost.
+
+To keep the old behaviour, set `facts: {finalSpend: false}`.
+
+After the upgrade the factory also tries once for each task that had already ended. Their cost does not change, a closed
+room drops the post with one log line, and `maku_factory_task_spend_final_seconds` gets one long value for each.
+
+## An approval merges after two minutes {#approval-settles}
+
+With `merge.approveToMerge`, a pull request now merges once a maintainer's approval is two minutes old; until then the task
+waits in `AwaitingCI` with `approval_settling`. GitHub records a push a little after it lands, and the wait lets the gate
+see every commit the approval could have been for. There is no setting for it, and no value to change.
+
+`tasks.maku.ogenki.io` gains `status.runs[].endedAt`, the run's own finish time: upgrade the CRDs first, as always. A push
+after it is no longer taken for the run's, even when the factory was down and saw the end late.
+
 ## The old `human.slack*` config is gone {#old-slack-config}
 
 **Breaking**, for an install that has not moved to `human.chat` yet. The six blocks `human.slackLink`,
@@ -150,26 +170,6 @@ broker:
   `SlackDecisionsSpike` alert never fired on a `human.chat` install. The alert now reads
   `maku_rooms_chat_actions_total{provider="slack", action="decide", result="ok"}`, which counts approvals
   and denials alike. Update your own rules and dashboards the same way.
-
-## An ended task's cost settles by default {#final-spend}
-
-`facts.finalSpend` is now `true` when the factory's config does not set it. A few minutes after a task's last run ends, the
-factory prices the runs again and posts the final cost to the room, so the status, the CLI and Slack show what the ledger
-shows. Before, they could stay at a value read during the run. A task with a run the meter cannot price posts no final cost.
-
-To keep the old behaviour, set `facts: {finalSpend: false}`.
-
-After the upgrade the factory also tries once for each task that had already ended. Their cost does not change, a closed
-room drops the post with one log line, and `maku_factory_task_spend_final_seconds` gets one long value for each.
-
-## An approval merges after two minutes {#approval-settles}
-
-With `merge.approveToMerge`, a pull request now merges once a maintainer's approval is two minutes old; until then the task
-waits in `AwaitingCI` with `approval_settling`. GitHub records a push a little after it lands, and the wait lets the gate
-see every commit the approval could have been for. There is no setting for it, and no value to change.
-
-`tasks.maku.ogenki.io` gains `status.runs[].endedAt`, the run's own finish time: upgrade the CRDs first, as always. A push
-after it is no longer taken for the run's, even when the factory was down and saw the end late.
 
 ## v0.66.0 {#v0660}
 
