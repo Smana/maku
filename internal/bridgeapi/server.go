@@ -177,6 +177,9 @@ type Server struct {
 	// ProjectUpdated enqueues project.updated webhooks when POST /v1/events/project-updated is
 	// called; nil when no webhook subscribers are configured.
 	ProjectUpdated ProjectUpdatedEmitter
+	// WebhookSubscribers is what GET /v1/webhooks lists to OutputClient alone: the configured
+	// subscribers, without their URLs and secrets.
+	WebhookSubscribers []wire.WebhookSubscriber
 	// Lessons serves the factory's repository-lesson routes when learning.enabled is true; nil
 	// answers every lesson route with 404 learning_disabled.
 	Lessons LessonStore
@@ -237,6 +240,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/capabilities/release", s.bounded(maxCapabilityBody, s.capRelease))
 	mux.HandleFunc("POST /v1/events/routine-paused", s.bounded(maxRoutinePausedBody, s.routinePaused))
 	mux.HandleFunc("POST /v1/events/project-updated", s.bounded(maxProjectUpdatedBody, s.projectUpdated))
+	mux.HandleFunc("GET /v1/webhooks", s.bounded(0, s.webhookSubscribers))
 	mux.HandleFunc("POST /v1/lessons", s.bounded(maxLessonBody, s.teachLesson))
 	mux.HandleFunc("POST /v1/skills/pin", s.bounded(maxSkillPinBody, s.pinSkills))
 	mux.HandleFunc("POST /v1/skills/evidence", s.bounded(maxEvidenceBody, s.taskEvidence))

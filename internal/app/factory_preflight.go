@@ -27,6 +27,7 @@ import (
 	"github.com/Smana/maku/internal/install"
 	"github.com/Smana/maku/internal/preflight"
 	"github.com/Smana/maku/internal/version"
+	"github.com/Smana/maku/internal/wire"
 )
 
 // brokerService is the broker's Service when broker.url names none: a route to it reaches the
@@ -87,6 +88,7 @@ type factoryChecks struct {
 	Apps      []appGrants
 	Gate      *gateState
 	Private   *privateCodeTracker
+	Webhooks  func(context.Context) ([]wire.WebhookSubscriber, error) // the broker's subscribers; nil when no broker is wired
 	Kube      client.Reader
 	Namespace string
 	HC        *http.Client
@@ -98,7 +100,7 @@ func (f factoryChecks) source() preflight.Source {
 			id  string
 			run func(context.Context) preflight.Result
 		}{
-			{"apps", f.apps}, {"merge-gate", f.mergeGate}, {"private-code", f.privateCode}, {"exposure", f.exposure}, {"oidc", f.oidc}, {"routines-ui-write", f.routinesUIWrite},
+			{"apps", f.apps}, {"merge-gate", f.mergeGate}, {"private-code", f.privateCode}, {"exposure", f.exposure}, {"oidc", f.oidc}, {"routines-ui-write", f.routinesUIWrite}, {"verification", f.verification},
 		}
 		out := make([]preflight.Result, len(checks))
 		var wg sync.WaitGroup
@@ -394,6 +396,75 @@ func (f factoryChecks) routinesUIWrite(ctx context.Context) preflight.Result {
 		}
 	}
 	return pass("routines.uiWrite is on and no Repository carries Flux or Argo labels")
+}
+
+// verificationEvent is the event that tells an internal principal its fix merged, which starts its
+// verification window.
+const verificationEvent = "room.merged"
+
+// verification (maku#886) says when a merged fix would never be verified: an internal principal
+// with verification: true needs the broker's webhook subscriber of its own name to take the merge
+// event for each of its repositories, and a class there to wait for the verdict. No subscriber
+// fails, since the principal never starts; no waiting class, which a repository may choose, and an
+// unreadable broker warn. Every gap is named, a failure's code first.
+func (f factoryChecks) verification(ctx context.Context) preflight.Result {
+	if f.Live == nil || f.Live() == nil {
+		return skip("no config")
+	}
+	cfg := f.Live()
+	var subs []wire.WebhookSubscriber
+	var subsErr error
+	read := false
+	const missing = "verification_webhook_missing"
+	var gaps []string
+	code := ""
+	gap := func(c, msg string) {
+		if code == "" || c == missing {
+			code = c
+		}
+		gaps = append(gaps, msg)
+	}
+	verifies := 0
+	for _, p := range cfg.API.InternalPrincipals {
+		if !p.Verification {
+			continue
+		}
+		verifies++
+		if !read && f.Webhooks != nil {
+			subs, subsErr = f.Webhooks(ctx)
+			read = true
+		}
+		for _, repo := range p.Repositories {
+			switch {
+			case f.Webhooks == nil || subsErr != nil:
+				gap("verification_webhook_unread", fmt.Sprintf("the broker's webhook subscribers are unreadable, so whether %s hears of a merge on %s is unknown: upgrade the broker with the factory", p.Name, repo))
+			case !toldOfMerges(subs, p.Name, repo):
+				gap(missing, fmt.Sprintf("no webhooks[] subscriber named %s takes %s for %s: add it to the broker's config", p.Name, verificationEvent, repo))
+			}
+			if !cfg.RepositoryFor(repo).AwaitsVerification() {
+				gap("verification_not_monitored", fmt.Sprintf("no class of %s sets monitor.verification.within: %s's verdict is refused there", repo, p.Name))
+			}
+		}
+	}
+	switch {
+	case verifies == 0:
+		return skip("no internal principal has verification: true")
+	case code != "":
+		res := failed(code, strings.Join(gaps, "; ")+" (https://maku.build/docs/operate/factory/#internal-principals-and-factorypublish)")
+		if code != missing {
+			res.Outcome = preflight.Warn
+		}
+		return res
+	}
+	return pass("a merged fix starts its principal's verification")
+}
+
+// toldOfMerges reports whether the subscriber named name takes the merge event for repo.
+func toldOfMerges(subs []wire.WebhookSubscriber, name, repo string) bool {
+	return slices.ContainsFunc(subs, func(s wire.WebhookSubscriber) bool {
+		return s.Name == name && slices.Contains(s.Events, verificationEvent) &&
+			slices.ContainsFunc(s.Repositories, func(r string) bool { return strings.EqualFold(r, repo) })
+	})
 }
 
 // forRepository is maku repo check's source (workflows review WF11): apps, merge-gate and

@@ -82,6 +82,7 @@ that ends, is revoked or is deleted has its streams cut on the watch event.
 | `POST /v1/skills/pin` | The factory | Stores a run's pinned skills from the default branch, strips secrets and stopped skills, and appends `skills_pinned` |
 | `GET /v1/skills/stopped?repository=` | The factory | Lists a repository's stopped skill names, sorted |
 | `POST /v1/skills/evidence` | The factory | Records per-task failing CI checks or merged pull request directories for skill recommendations |
+| `GET /v1/webhooks` | The factory | Lists the broker's webhook subscribers for the factory's `verification` preflight: `{"subscribers": [{name, events, repositories}]}`, never a URL or a secret |
 | `POST /v1/events/project-updated` | System | Enqueues an ID-only `project.updated` webhook when a Project's visible status changes |
 
 ### `POST /v1/bridge/hello`

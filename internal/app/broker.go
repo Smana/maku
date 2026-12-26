@@ -59,6 +59,7 @@ import (
 	"github.com/Smana/maku/internal/tlsreload"
 	"github.com/Smana/maku/internal/version"
 	"github.com/Smana/maku/internal/webhook"
+	"github.com/Smana/maku/internal/wire"
 )
 
 // The broker's listeners and bounds (§9 ports; GP-18 for :8443).
@@ -375,6 +376,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	api.Queue = logStore // the system queue routes (SP3 R9)
 	// The outputs route (hardening HR2): the factory's answers and shadows, from the factory alone.
 	api.OutputClient = fconfig.PrincipalFactory
+	for _, w := range cfg.Webhooks { // the factory's verification preflight reads them (maku#886)
+		api.WebhookSubscribers = append(api.WebhookSubscribers, wire.WebhookSubscriber{Name: w.Name, Events: w.Events, Repositories: w.Repositories})
+	}
 	api.Bundles = st         // a push request's bundle, read by the factory alone (HR22)
 	api.OutputApprovals = st // digest-bound approvals, requested by the factory alone (HR28)
 	api.Drills = st          // drill reports, written and read by the factory alone (HR38)

@@ -69,15 +69,15 @@ bash github/apply-ruleset.sh
 helm test agent-factory -n maku
 ```
 
-The written `README.md` holds these lines with your names.
+The written `README.md` holds these lines, filled in.
 
 ### Flux or Argo CD
 
 `gitops/flux.yaml` holds the two `OCIRepository` sources, the CRD chart's `HelmRelease`, a
-`Kustomization` of `config/agentgateway` with `prune: false`, and the umbrella's `HelmRelease`
+`Kustomization` of `config/agentgateway` with `prune: false`, and the umbrella `HelmRelease`
 (`dependsOn` the CRDs, CRDs `Skip`, `spec.test.enable: true` runs the preflight). `gitops/argocd.yaml`
 holds three `Application`s in sync waves: the CRD chart, agentgateway's CRDs (`Prune=false`), then the
-umbrella (`skipCrds: true`); Argo CD runs no Helm test, so run the preflight by hand. Commit `secrets/`
+umbrella (`skipCrds: true`); Argo CD runs no Helm test, so run it by hand. Commit `secrets/`
 through your Secrets tooling, never as files.
 
 ## Check it: the preflight
@@ -110,6 +110,7 @@ The checks, generated from `internal/preflight`:
 | `private-code` | github | factory | each private repository has privateCode.acknowledged: without it, it is refused new tasks | `private_code_unacknowledged` |  |
 | `models` | models | broker, run-controller | the planner, the classifier and one run alias per listener answer a one-token completion | `model_unreachable`, `model_refused` |  |
 | `knowledge` | runlore | broker | tools/list lists kb_search and kb_get within the timeout | `knowledge_unreachable`, `knowledge_tools_missing` |  |
+| `verification` | runlore | factory | a principal with verification: true hears of merges, and a class awaits its verdict | `verification_webhook_missing` | `verification_not_monitored`, `verification_webhook_unread` |
 | `exposure` | exposure | factory, cli | no route reaches the broker around the proxy; each host resolves and answers | `broker_exposed_around_proxy`, `host_unresolved`, `route_unanswered`, `slack_route_too_wide` |  |
 | `tracing` | observability | run-controller | the collector's OTLP port accepts a run's connection | `collector_unreachable` |  |
 | `routines-ui-write` | cluster | factory | routines.uiWrite off for GitOps repositories | `ui_write_check_failed` | `ui_write_gitops_managed` |
@@ -117,7 +118,7 @@ The checks, generated from `internal/preflight`:
 
 ## Private code
 
-A `Repository` serving private code needs `spec.privateCode.acknowledged: true` (acknowledging code is sent to the configured models, usually SaaS; self-hosted models via agentgateway remain optional):
+A `Repository` serving private code needs `spec.privateCode.acknowledged: true` (its code is sent to the configured models, usually SaaS):
 
 ```yaml
 apiVersion: maku.ogenki.io/v1alpha1
@@ -130,10 +131,10 @@ spec:
 ```
 
 Every 5 minutes the factory reads visibility through the factory App; `private`, `internal` and a
-failed read all count as private code. Without acknowledgement, running tasks finish and new work is
-refused, shown on the `PrivateCode` condition, the `private-code` preflight check and the install
-banner ([private code surfaces]({{< relref "/docs/reference/support.md#private-code-surfaces" >}})). Planning into a private repository also needs the planner's internal route ([private repositories]({{< relref "/docs/install/github-apps.md#private-repositories" >}})). Demo mode and [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) (`publicOnly: true`) remain public-only.
+failed read all count as private code. Without it, running tasks finish and new work is
+refused: see the `PrivateCode` condition, the `private-code` preflight check and the install
+banner ([private code surfaces]({{< relref "/docs/reference/support.md#private-code-surfaces" >}})). Planning into a private repository also needs the planner's internal route ([private repositories]({{< relref "/docs/install/github-apps.md#private-repositories" >}})). Demo mode and [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) remain public-only.
 
 ## Upgrading
 
-See [upgrading]({{< relref "/docs/operate/upgrading.md" >}}) for release-by-release install changes, and [install support and cluster reference]({{< relref "/docs/reference/support.md" >}}) for the support floor and running several installs in one cluster.
+See [upgrading]({{< relref "/docs/operate/upgrading.md" >}}) for changes by release, and [install support and cluster reference]({{< relref "/docs/reference/support.md" >}}) for the support floor and several installs per cluster.

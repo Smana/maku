@@ -113,7 +113,7 @@ with Maku in three ways, each optional and independent of the others:
 | Integration | Direction | Where it is set |
 |---|---|---|
 | Findings become `investigate` tasks | RunLore → the factory | the factory's `runlore` block (`POST /intake/runlore`), or RunLore as an [internal principal]({{< relref "/docs/reference/sponsored-principals.md#internal-principals" >}}) |
-| Room events | the broker → RunLore | a `webhooks[]` subscriber named `runlore` in the broker's config |
+| Room events | the broker → RunLore | a `webhooks[]` subscriber named `runlore` in the broker's config; it needs `room.merged` to verify a fix |
 | The knowledge base for runs | a run → the broker → RunLore | `roomTools.knowledge` in the broker's config, `maku.broker.roomTools.knowledge` in the chart |
 
 The third gives a run `kb_search` and `kb_get` (`triager` role by default) as two more of the broker's [room tools on `:8090`]({{< relref "/docs/reference/api.md#8090--room-tools" >}}). The broker forwards each call to RunLore's MCP endpoint, so a run still talks only to the broker. With `networkPolicies.mode` `cilium` or `kubernetes`, set `broker.roomTools.knowledge.networkPolicy.to` to RunLore's pods (and `networkPolicy.port` if the Service translates `targetPort`):

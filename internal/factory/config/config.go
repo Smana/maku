@@ -584,6 +584,20 @@ func (r *Repository) AnyMonitored() bool {
 	return false
 }
 
+// AwaitsVerification reports whether a class of the repository waits, after a merge, for an internal
+// principal's verdict (monitor.verification).
+func (r *Repository) AwaitsVerification() bool {
+	if r == nil {
+		return false
+	}
+	for _, cl := range r.Classes {
+		if cl.Monitor != nil && cl.Monitor.Verification != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // AnyLive reports whether a class of the repository is live.
 func (r *Repository) AnyLive() bool {
 	if r == nil {

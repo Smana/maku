@@ -1008,7 +1008,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				apps = append(apps, appGrants{Name: "agents", Checker: am})
 			}
 		}
-		pfChecks.Store(&factoryChecks{Live: live.Current, Repos: conns.names, WireErr: conns.wireErr, Apps: apps, Gate: gateRead, Private: privateCode,
+		pfChecks.Store(&factoryChecks{Live: live.Current, Repos: conns.names, WireErr: conns.wireErr, Apps: apps, Gate: gateRead, Private: privateCode, Webhooks: broker.WebhookSubscribers,
 			Kube: mgr.GetAPIReader(), Namespace: ns, HC: httpx.New(preflight.CheckTimeout, nil)})
 	}
 	sched := newRoutineSchedulerWithState(conns.schedule, mgr.GetClient(), mgr.GetAPIReader(), ledgers, routineState, ns, live, startable, stopped, m, log)
