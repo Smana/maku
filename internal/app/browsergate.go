@@ -136,7 +136,7 @@ func serveBrowserGate(ctx context.Context, log *slog.Logger, cfg browserGate, ln
 
 // mkdirFor creates path's directory.
 func mkdirFor(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { //nolint:gosec // G703: the path is the binary's own -count flag
 		return fmt.Errorf("maku-browser-gate: %w", err)
 	}
 	return nil

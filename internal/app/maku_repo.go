@@ -205,6 +205,8 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 	factoryApp := fs.String("factory-app", "", "the factory App's slug")
 	agentsApp := fs.String("agents-app", "", "the agents App's slug")
 	factoryAppID := fs.Int64("factory-app-id", 0, "the factory App's ID, for private Apps: no App is looked up, the install links are derived from the slugs")
+	mergerApp := fs.String("merger-app", "", "the merger App's slug, when the install keeps it apart from the factory App")
+	mergerAppID := fs.Int64("merger-app-id", 0, "the merger App's ID, for private Apps (with --factory-app-id)")
 	force := fs.Bool("force", false, "write into a non-empty --out")
 	pos, err := flags(fs, args)
 	if err != nil {
@@ -219,6 +221,14 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 	}
 	if *factoryAppID < 0 {
 		return fmt.Errorf("repo add: --factory-app-id %d is not an App ID", *factoryAppID)
+	}
+	switch {
+	case *mergerAppID < 0:
+		return fmt.Errorf("repo add: --merger-app-id %d is not an App ID", *mergerAppID)
+	case *mergerAppID > 0 && *mergerApp == "":
+		return errors.New("repo add: --merger-app-id needs --merger-app SLUG")
+	case *mergerApp != "" && *factoryAppID > 0 && *mergerAppID == 0:
+		return errors.New("repo add: with --factory-app-id no App is looked up: pass --merger-app-id ID too (the merger App's settings page shows its App ID)")
 	}
 	if !install.ValidRepository(in.Repository) {
 		return fmt.Errorf("repo add: %q is not owner/name", in.Repository)
@@ -269,6 +279,15 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 	}
 	in.FactoryAppID, in.FactoryLogin = strconv.FormatInt(fa.ID, 10), fa.Slug+"[bot]"
 	in.FactoryInstallURL, in.AgentsInstallURL = fa.HTMLURL+"/installations/new", aa.HTMLURL+"/installations/new"
+	apps, links := "both Apps", []string{in.FactoryInstallURL, in.AgentsInstallURL}
+	if *mergerApp != "" {
+		ma, err := r.mergerApp(ctx, *mergerApp, *mergerAppID)
+		if err != nil {
+			return err
+		}
+		in.MergerAppID, in.MergerLogin, in.MergerInstallURL = strconv.FormatInt(ma.ID, 10), ma.Slug+"[bot]", ma.HTMLURL+"/installations/new"
+		apps, links = "the three Apps", append(links, in.MergerInstallURL)
+	}
 	tree, err := install.RepoTree(in)
 	if err != nil {
 		return err
@@ -276,8 +295,8 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 	if err := install.Write(*out, tree, *force); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(r.Out, "wrote %d files under %s; its README.md lists the steps, in order. Nothing was applied.\nInstall both Apps on %s:\n  %s\n  %s\n",
-		len(tree), *out, in.Repository, in.FactoryInstallURL, in.AgentsInstallURL)
+	_, err = fmt.Fprintf(r.Out, "wrote %d files under %s; its README.md lists the steps, in order. Nothing was applied.\nInstall %s on %s:\n  %s\n",
+		len(tree), *out, apps, in.Repository, strings.Join(links, "\n  "))
 	return err
 }
 
@@ -286,26 +305,48 @@ func (r Maku) repoAdd(ctx context.Context, args []string) error {
 // it a 404 names the flag, since a private App answers exactly as a missing one does (maku#616).
 func (r Maku) repoApps(ctx context.Context, factory, agents string, factoryID int64) (ghApp, ghApp, error) {
 	if factoryID > 0 {
-		at := func(slug string) string { return "https://github.com/apps/" + slug }
-		return ghApp{ID: factoryID, Slug: factory, HTMLURL: at(factory)}, ghApp{Slug: agents, HTMLURL: at(agents)}, nil
+		return appByID(factory, factoryID), appByID(agents, 0), nil
 	}
 	var fa, aa ghApp
 	for _, a := range []struct {
 		slug string
 		dst  *ghApp
 	}{{factory, &fa}, {agents, &aa}} {
-		code, body, err := r.gh()(ctx, "apps/"+a.slug)
-		switch {
-		case err != nil:
-			return fa, aa, fmt.Errorf("repo add: the App %s: %w", a.slug, err)
-		case code == 404:
-			return fa, aa, fmt.Errorf("repo add: the App %s: GET apps/%s: HTTP 404: a private App answers as a missing one: pass --factory-app-id ID (the factory App's settings page shows its App ID)", a.slug, a.slug)
-		case code != 200:
-			return fa, aa, fmt.Errorf("repo add: the App %s: GET apps/%s: HTTP %d: %s", a.slug, a.slug, code, ghMessage(body))
-		}
-		if err := json.Unmarshal(body, a.dst); err != nil {
-			return fa, aa, fmt.Errorf("repo add: the App %s: %w", a.slug, err)
+		var err error
+		if *a.dst, err = r.lookUpApp(ctx, a.slug, "--factory-app-id ID (the factory App's settings page shows its App ID)"); err != nil {
+			return fa, aa, err
 		}
 	}
 	return fa, aa, nil
+}
+
+// mergerApp is the merger App: looked up by slug, or named by id when the Apps are private.
+func (r Maku) mergerApp(ctx context.Context, slug string, id int64) (ghApp, error) {
+	if id > 0 {
+		return appByID(slug, id), nil
+	}
+	return r.lookUpApp(ctx, slug, "--merger-app-id ID (the merger App's settings page shows its App ID)")
+}
+
+// appByID is an App nobody looked up: its install link is github.com's for the slug.
+func appByID(slug string, id int64) ghApp {
+	return ghApp{ID: id, Slug: slug, HTMLURL: "https://github.com/apps/" + slug}
+}
+
+// lookUpApp is GET apps/<slug>; pass names the flag that replaces it for a private App.
+func (r Maku) lookUpApp(ctx context.Context, slug, pass string) (ghApp, error) {
+	var a ghApp
+	code, body, err := r.gh()(ctx, "apps/"+slug)
+	switch {
+	case err != nil:
+		return a, fmt.Errorf("repo add: the App %s: %w", slug, err)
+	case code == 404:
+		return a, fmt.Errorf("repo add: the App %s: GET apps/%s: HTTP 404: a private App answers as a missing one: pass %s", slug, slug, pass)
+	case code != 200:
+		return a, fmt.Errorf("repo add: the App %s: GET apps/%s: HTTP %d: %s", slug, slug, code, ghMessage(body))
+	}
+	if err := json.Unmarshal(body, &a); err != nil {
+		return a, fmt.Errorf("repo add: the App %s: %w", slug, err)
+	}
+	return a, nil
 }

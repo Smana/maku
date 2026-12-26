@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -264,6 +265,32 @@ func TestPreflightFiltersToOneRepository(t *testing.T) {
 	for _, r := range f.forRepository("acme/unknown")(t.Context()) {
 		if r.Outcome != preflight.Fail || r.Code != preflight.Undecided || !strings.Contains(r.Message, "acme/unknown is not served") {
 			t.Errorf("unknown %s: %+v", r.Check, r)
+		}
+	}
+}
+
+// #939: an accepted Repository the factory could not connect to says why, not that nothing names it, and
+// an App that is not installed keeps its own code, so repo check prints its fix.
+func TestPreflightSurfacesTheWiringError(t *testing.T) {
+	wire := map[string]error{
+		"acme/new":   appErr("merger", "", fmt.Errorf("forge: find the App's installation on acme/new: %w", forge.ErrNotInstalled)),
+		"acme/other": errors.New("dial tcp: refused"),
+	}
+	f := factoryChecks{Repos: servedRepos(), WireErr: func(repo string) error { return wire[strings.ToLower(repo)] }}
+	for repo, code := range map[string]string{"acme/new": "app_not_installed", "acme/other": preflight.Undecided} {
+		for _, r := range f.forRepository(repo)(t.Context()) {
+			want := preflight.Undecided
+			if r.Check == "apps" {
+				want = code
+			}
+			if r.Outcome != preflight.Fail || r.Code != want || !strings.Contains(r.Message, "accepted but not connected: "+wire[repo].Error()) {
+				t.Errorf("%s %s: %+v, want %s", repo, r.Check, r, want)
+			}
+		}
+	}
+	for _, r := range f.forRepository("acme/unknown")(t.Context()) {
+		if !strings.Contains(r.Message, "no accepted Repository names it") {
+			t.Errorf("unknown: %+v", r)
 		}
 	}
 }

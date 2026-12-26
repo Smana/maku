@@ -205,6 +205,16 @@ class EvidenceTest(Clone, unittest.TestCase):
         self.assertIn("CHECKS' OUTPUT on " + sha, text)
 
 
+    def test_a_repository_without_workflows_is_said_so(self):
+        self.commit(self.repo, "docs.md")
+        with mock.patch("agent_run.wait_checks", return_value=[]):
+            self.assertIn("the repository has no workflow", agent_run.evidence(self.env, BRIEF)[0])
+            os.makedirs(os.path.join(self.repo, ".github/workflows"))
+            self.commit(self.repo, ".github/workflows/ci.yaml")
+            self.assertNotIn("the repository has no workflow", agent_run.evidence(self.env, BRIEF)[0])
+        self.assertFalse(agent_run.no_workflows(""), "an unknown head claims nothing")
+
+
 class PathFactsTest(Clone, unittest.TestCase):
     def test_a_named_path_is_checked_at_the_head(self):
         os.makedirs(os.path.join(self.repo, "docs"))

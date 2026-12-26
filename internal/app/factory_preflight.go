@@ -83,6 +83,7 @@ func (g *gateState) unread(next func(ctx context.Context, repo string)) func(ctx
 type factoryChecks struct {
 	Live      func() *config.Config
 	Repos     func() []string
+	WireErr   func(repository string) error // the last failure to connect a listed repository; nil hears none
 	Apps      []appGrants
 	Gate      *gateState
 	Private   *privateCodeTracker
@@ -410,10 +411,21 @@ func (f factoryChecks) forRepository(repo string) preflight.Source {
 			}
 		}
 		if served == "" {
+			why, appCode := repo+" is not served by this factory: no accepted Repository names it", preflight.Undecided
+			if f.WireErr != nil {
+				if err := f.WireErr(repo); err != nil {
+					why = repo + " is accepted but not connected: " + err.Error()
+					if errors.Is(err, forge.ErrNotInstalled) {
+						appCode = "app_not_installed"
+					}
+				}
+			}
 			out := make([]preflight.Result, len(ids))
 			for i, id := range ids {
-				out[i] = preflight.Result{Check: id, Outcome: preflight.Fail, Code: preflight.Undecided,
-					Message: repo + " is not served by this factory: no accepted Repository names it"}
+				out[i] = preflight.Result{Check: id, Outcome: preflight.Fail, Code: preflight.Undecided, Message: why}
+				if id == "apps" {
+					out[i].Code = appCode
+				}
 			}
 			return out
 		}

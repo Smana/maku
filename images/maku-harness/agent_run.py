@@ -2136,6 +2136,12 @@ def path_facts(checks: str, sha: str) -> list[tuple[str, str, bool]]:
     return [(p, mode, _git("cat-file", "-e", "%s:%s" % (sha, p)) is not None) for p, mode in named]
 
 
+def no_workflows(sha: str) -> bool:
+    """Whether the head holds no GitHub Actions workflow. Unknown (no head, or git failing) is False."""
+    names = _git("ls-tree", "--name-only", sha, ".github/workflows/") if sha else None
+    return names is not None and not any(n.endswith((".yml", ".yaml")) for n in names.split("\n"))
+
+
 def evidence(env: dict, task: str) -> tuple[str, set[str]]:
     """The judge's user message and the ids it may cite: the acceptance checks, the diff against the
     base and the head's check runs. Redacted: the diff is the agent's."""
@@ -2145,7 +2151,7 @@ def evidence(env: dict, task: str) -> tuple[str, set[str]]:
     diff = _git("diff", "--no-color", "--no-ext-diff", "--no-textconv", merge_base, "HEAD")
     checks = loop_policy.acceptance(task)
     text, offered = loop_policy.judge_input(checks, sha, files, "(diff unavailable)" if diff is None else diff,
-                                            wait_checks(env, sha), path_facts(checks, sha))
+                                            wait_checks(env, sha), path_facts(checks, sha), no_workflows(sha))
     return redact(text), offered  # every part is the agent's: file names, check titles, the diff
 
 

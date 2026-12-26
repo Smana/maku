@@ -32,6 +32,7 @@ type fakeGH struct {
 	repo, rules, protection, fence, newFence ghReply
 	checks, mise, agents                     ghReply // the readiness files: present unless set
 	runs, statuses, statuses2                ghReply // main's head: the check runs named ci (GitHub Actions' unless set), the statuses' two pages
+	rulesets                                 ghReply // the repository's rulesets: none unless set
 	calls                                    *[]string
 }
 
@@ -76,6 +77,10 @@ func (f fakeGH) api(_ context.Context, path string) (int, []byte, error) {
 		return 200, []byte(`{"login":"alice"}`), nil
 	case "apps/acme-factory":
 		return 200, []byte(`{"id":123,"slug":"acme-factory","html_url":"https://github.com/apps/acme-factory"}`), nil
+	case "apps/acme-merger":
+		return 200, []byte(`{"id":125,"slug":"acme-merger","html_url":"https://github.com/apps/acme-merger"}`), nil
+	case "repos/acme/my-service/rulesets":
+		return or(f.rulesets, ghReply{200, `[]`})
 	case "apps/acme-agents":
 		return 200, []byte(`{"id":124,"slug":"acme-agents","html_url":"https://github.com/apps/acme-agents"}`), nil
 	}
@@ -345,5 +350,43 @@ func TestRepoAddPrivateApps(t *testing.T) {
 	}
 	if !strings.Contains(out, "https://github.com/apps/acme-agents/installations/new") {
 		t.Errorf("the output lacks the agents install link:\n%s", out)
+	}
+}
+
+// #939: --merger-app names the third App of an install that keeps the merger apart: its install link is
+// printed, and the ruleset trusts its id. Private Apps are not looked up, so its id is then asked for.
+func TestRepoAddMergerApp(t *testing.T) {
+	gh := fakeGH{rules: ghReply{200, requiredCI}}
+	const link = "https://github.com/apps/acme-merger/installations/new"
+	for name, c := range map[string]struct {
+		args []string
+		id   string // the ruleset's App id; "" when refused
+		says string
+	}{
+		"looked up":                    {[]string{"--merger-app", "acme-merger"}, "125", link},
+		"private Apps, by id":          {[]string{"--merger-app", "acme-merger", "--factory-app-id", "123", "--merger-app-id", "900"}, "900", link},
+		"private Apps without its id":  {[]string{"--merger-app", "acme-merger", "--factory-app-id", "123"}, "", "--merger-app-id"},
+		"an id without the App's slug": {[]string{"--merger-app-id", "900"}, "", "--merger-app SLUG"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "out")
+			out, err := runRepoAddOut(t, gh, append([]string{"acme/my-service", "--out", dir}, c.args...)...)
+			if c.id == "" {
+				if err == nil || !strings.Contains(err.Error(), c.says) {
+					t.Fatalf("got %v, want a refusal naming %q", err, c.says)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, c.says) || !strings.Contains(out, "Install the three Apps") {
+				t.Errorf("the output:\n%s", out)
+			}
+			rs, _ := os.ReadFile(filepath.Join(dir, "github", "ruleset-merge-gate.json"))
+			if !bytes.Contains(rs, []byte(`"integration_id": `+c.id)) {
+				t.Errorf("the ruleset does not trust %s:\n%s", c.id, rs)
+			}
+		})
 	}
 }

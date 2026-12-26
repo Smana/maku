@@ -274,6 +274,10 @@ func Started(t *v1alpha1.Task, s runs.Spec, roomsURL string) Event {
 func TaskCard(t *v1alpha1.Task, cardText string) Event {
 	body := fmt.Sprintf("Maku task `%s`\n\n%s\n\nTo change it, a maintainer applies the label `workflow:<name>` before `factory/ready`.",
 		t.Name, strings.TrimSpace(cardText))
+	if strings.Contains(t.Spec.Text, ".github/workflows/") && t.Spec.Outcome != config.OutcomeReport && t.Spec.Outcome != config.OutcomeReview {
+		body += "\n\nThis issue names `.github/workflows/`: no run can add or change a file under `.github/workflows/`, since GitHub refuses its push. " +
+			"A maintainer commits the workflow; the run does the rest."
+	}
 	return Event{Key: "task-card", Class: ClassChanged, Body: body}
 }
 

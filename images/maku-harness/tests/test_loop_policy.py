@@ -91,6 +91,18 @@ class JudgeInputTest(unittest.TestCase):
         self.assertIn("- check:lint: pending (in_progress)", text)
         self.assertIn("EVIDENCE: acceptance, check:check, check:lint, diff, file:docs/a.md", text)
 
+    def test_no_check_run_is_explained_when_the_repository_has_no_workflow(self):
+        # #941: the judge asked twice for a check run no agent can cause, and the task ended stalled
+        text, _ = lp.judge_input("", "abc", [], "", [], no_workflows=True)
+        self.assertIn("No check run was reported for this head: the repository has no workflow under .github/workflows/", text)
+        self.assertIn("A missing check run is not unfinished work.", text)
+        for runs, none in (([], False), (RUNS, True)):
+            text, _ = lp.judge_input("", "abc", [], "", runs, no_workflows=none)
+            self.assertNotIn("has no workflow", text)
+
+    def test_the_prompt_says_workflow_files_are_a_maintainers(self):
+        self.assertIn("The agent cannot create or change files under .github/workflows/", lp.JUDGE_SYSTEM)
+
     def test_an_unknown_head_and_a_long_diff_are_said_so(self):
         text, offered = lp.judge_input("", "", [], "y" * (lp.DIFF_MAX + 5), None)
         self.assertEqual(offered, {"acceptance", "diff"})

@@ -409,3 +409,46 @@ func TestRepoTreeIsAccepted(t *testing.T) {
 		shippedDocsLinks(t, rc)
 	}
 }
+
+// #939: with a separate merger App, that App posts maku/merge-gate and merges, so the ruleset pins the
+// status to its id, the Repository names its login, and the README lists its install link.
+func TestRepoTreeWithASeparateMergerApp(t *testing.T) {
+	in := publicInputs()
+	in.NoMergeDefaults = true
+	in.FactoryInstallURL, in.AgentsInstallURL = "https://github.com/apps/f/installations/new", "https://github.com/apps/a/installations/new"
+	in.MergerAppID, in.MergerLogin, in.MergerInstallURL = "777", "acme-merger[bot]", "https://github.com/apps/acme-merger/installations/new"
+	tree, err := RepoTree(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := string(tree["github/ruleset-merge-gate.json"])
+	if strings.Count(rs, "777") != 2 || strings.Contains(rs, in.FactoryAppID) {
+		t.Errorf("the ruleset does not trust the merger App alone:\n%s", rs)
+	}
+	if got := string(tree["factory/repository-my-service.yaml"]); !strings.Contains(got, "mergerLogin: acme-merger[bot]") {
+		t.Errorf("the Repository:\n%s", got)
+	}
+	if got := string(tree["README.md"]); !strings.Contains(got, "Install the three Apps") || !strings.Contains(got, in.MergerInstallURL) {
+		t.Errorf("the README:\n%s", got)
+	}
+	in.MergerLogin = "acme-merger"
+	if _, err := RepoTree(in); err == nil {
+		t.Error("a merger login that is no bot's was accepted")
+	}
+}
+
+// #940: a private repository's README says a ruleset needs GitHub Pro or a public repository.
+func TestRepoTreeSaysWhatARulesetNeeds(t *testing.T) {
+	in := publicInputs()
+	const says = "GitHub Free has no rulesets on a private repository"
+	for private, want := range map[bool]bool{false: false, true: true} {
+		in.Private, in.Acknowledged = private, private
+		tree, err := RepoTree(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(tree["README.md"]), says); got != want {
+			t.Errorf("private %t: said %t:\n%s", private, got, tree["README.md"])
+		}
+	}
+}
