@@ -270,6 +270,8 @@ jobs:
           tags: maku-opencode:runsc-contract
       # The OpenCode image runs the same declared checks: bash steps and the tools mise installs on musl.
       - run: images/maku-harness/tests/checks/run.sh maku-opencode:runsc-contract Smana/ai-native-ref golang,pypi "$RUNNER_TEMP/token"
+      # Maven behind the proxy: the wrapper's download, then the resolver's.
+      - run: images/maku-harness/tests/checks/run.sh maku-opencode:runsc-contract Smana/maku-agent-ready-demo npm,node,maven "$RUNNER_TEMP/token"
       - name: OpenCode gVisor (runsc) contract matrix
         env:
           MAKU_OPENCODE_IMAGE: maku-opencode:runsc-contract

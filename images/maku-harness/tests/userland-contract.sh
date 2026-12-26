@@ -19,6 +19,10 @@ done
 for b in grep sed find sort diff xargs tar; do
   "$b" --version 2>/dev/null | head -1 | grep -q GNU || no "$b is not GNU's"
 done
+# Maven's wrapper prefers wget over curl, and busybox's ignores https_proxy: GNU's, or none at all.
+if command -v wget >/dev/null 2>&1; then
+  wget --version 2>/dev/null | head -1 | grep -q GNU || no "wget is not GNU's: it bypasses the egress proxy"
+fi
 printf 'a1\n' | grep -qP '\d' 2>/dev/null || no "grep -P does not work"
 [ "$(printf '1.10\n1.9\n' | sort -V | head -1)" = 1.9 ] || no "sort -V does not work"
 

@@ -23,6 +23,8 @@ declare -A HOSTS=(
   [npm]="registry.npmjs.org"
   [golang]="proxy.golang.org sum.golang.org dl.google.com vuln.go.dev storage.googleapis.com"
   [crates]="index.crates.io static.crates.io"
+  [maven]="repo.maven.apache.org repo1.maven.org plugins.gradle.org plugins-artifacts.gradle.org services.gradle.org downloads.gradle.org mise-java.jdx.dev"
+  [node]="nodejs.org unofficial-builds.nodejs.org"
 )
 
 # Skip only when main has no declaration (404); any other failure is a failure of the suite.
@@ -92,9 +94,10 @@ proxy_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name\").IPAd
 [ -n "$proxy_ip" ] || { echo "FAIL ${repo}: no address for the proxy on $name"; exit 1; }
 rc=0
 docker run --rm --runtime=runsc --network "$name" --read-only --cpus 2 --memory 4g \
-  --tmpfs /tmp:size=2g,mode=1777 --tmpfs /home/openhands:size=2g,uid=10001,gid=10001 \
+  --tmpfs /tmp:exec,size=2g,mode=1777 --tmpfs /home/openhands:exec,size=2g,uid=10001,gid=10001 \
   -v "$name:/workspace" -v "$out:/out" -v "$token:/run/agent/github/token:ro" \
-  -e HOME=/home/openhands -e HTTPS_PROXY="http://$proxy_ip:3128" -e GIT_TOKEN_FILE=/run/agent/github/token \
+  -e HOME=/home/openhands -e HTTPS_PROXY="http://$proxy_ip:3128" -e https_proxy="http://$proxy_ip:3128" \
+  -e MAVEN_OPTS="-Dhttps.proxyHost=$proxy_ip -Dhttps.proxyPort=3128 -Daether.connector.http.useSystemProperties=true" -e GIT_TOKEN_FILE=/run/agent/github/token \
   -e MISE_LOG_LEVEL=debug -e REPO="$repo" \
   --entrypoint bash "$image" -c '
     set -u

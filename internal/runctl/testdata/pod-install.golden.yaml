@@ -59,6 +59,9 @@ spec:
       value: 127.0.0.1,localhost,.svc.cluster.local
     - name: no_proxy
       value: 127.0.0.1,localhost,.svc.cluster.local
+    - name: MAVEN_OPTS
+      value: -Dhttps.proxyHost=egress-proxy.agent-platform.svc.cluster.local -Dhttps.proxyPort=3128
+        -Daether.connector.http.useSystemProperties=true
     - name: EGRESS_INSTALL_CLOSE_URL
       value: http://egress-proxy.agent-platform.svc.cluster.local:3128/v1/close-install
     - name: POD_UID

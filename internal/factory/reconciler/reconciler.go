@@ -443,12 +443,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		err = r.settle(stepCtx, cfg, &t)
 	}
 	err = errors.Join(lerr, err)
-	// CD23: the final spend. The pass that owes it prices the task's runs again — price is
-	// idempotent, a record only ever takes the larger cost — so the fact posted below carries the
-	// figure the meter settled on after the run left its active set.
+	// CD23: the final spend. The pass that owes it reads the task's runs again, their tokens and
+	// their price — a record only ever takes the larger of each — so the fact posted below carries
+	// the figures the meter settled on after the run left its active set.
 	finalSpend := r.spendFinalDue(cfg, &t)
 	if finalSpend {
-		r.price(ctx, &t)
+		if _, _, oerr := r.observe(ctx, &t); oerr != nil {
+			err = errors.Join(err, oerr)
+			r.price(ctx, &t)
+		}
 	}
 	if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.PullRequest != nil && t.Status.PullRequest.ReadyAt == nil {
 		r.recordReady(stepCtx, &t, nil)

@@ -147,6 +147,10 @@ func TestKubernetesModePod(t *testing.T) {
 			t.Errorf("%s = %q", k, env[k])
 		}
 	}
+	// The JVM reads no proxy variable, and Maven's resolver no JVM property unless told to.
+	if want := "-Dhttps.proxyHost=egress-proxy.agent-platform.svc.cluster.local -Dhttps.proxyPort=3128 -Daether.connector.http.useSystemProperties=true"; env["MAVEN_OPTS"] != want {
+		t.Errorf("MAVEN_OPTS = %q, want %q", env["MAVEN_OPTS"], want)
+	}
 	for _, ct := range p.Spec.InitContainers {
 		for _, e := range ct.Env {
 			if strings.Contains(strings.ToLower(e.Name), "proxy") {
