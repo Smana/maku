@@ -46,7 +46,7 @@ func reuseHolds(in ArmInputs, rc *config.Repository, ref *v1alpha1.ApprovalRef) 
 	if in.ReportedHead == "" || in.ReportedHead != in.PR.HeadSHA {
 		return "", "unreadable"
 	}
-	ended := runsEnded(in.Task)
+	ended := pushesEnded(in.Task)
 	if ended.IsZero() || in.HeadPushedAt.IsZero() || in.HeadPushedAt.After(ended) {
 		return "", "unreadable"
 	}
@@ -230,7 +230,7 @@ func (r *Reconciler) reuseBinds(cfg *config.Config, t *v1alpha1.Task) bool {
 
 // bindHeadApproval binds a maintainer's approval of the pull request's current head the first time
 // the gate's own rule (evalApproval: no veto, the approval names the head, the task's runs reported
-// and pushed it, and it came after they ended) reads it as approving that head, wherever no merge
+// and pushed it, and it came after they ended and has settled) reads it as approving that head, wherever no merge
 // call follows: a pass at red or pending CI, before the fix run pushes, or a reviewer's request for
 // changes, before the revision pushes. Bound only at the merge, an approval given there could never
 // carry to the descendant head those runs push: it read approval_stale. The room's report and the
@@ -254,7 +254,7 @@ func (r *Reconciler) bindHeadApproval(ctx context.Context, cfg *config.Config, t
 		r.log().Warn("reported head unreadable: no approval binds", "task.id", t.Name, "head", pr.HeadSHA, "err", err)
 		return
 	}
-	ar := evalApproval(ArmInputs{PR: pr, Task: t, ReportedHead: head, HeadPushedAt: r.headPushedAt(ctx, pr)}, rc)
+	ar := evalApproval(ArmInputs{PR: pr, Task: t, ReportedHead: head, Now: r.Now(), HeadPushedAt: r.headPushedAt(ctx, pr)}, rc)
 	if ar.state != "approved" {
 		return
 	}

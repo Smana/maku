@@ -1919,6 +1919,10 @@ func (in *RunRecord) DeepCopyInto(out *RunRecord) {
 		in, out := &in.Finished, &out.Finished
 		*out = (*in).DeepCopy()
 	}
+	if in.EndedAt != nil {
+		in, out := &in.EndedAt, &out.EndedAt
+		*out = (*in).DeepCopy()
+	}
 	in.Provenance.DeepCopyInto(&out.Provenance)
 	if in.Timings != nil {
 		in, out := &in.Timings, &out.Timings

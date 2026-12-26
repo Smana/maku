@@ -12,7 +12,7 @@ By the end of this chapter you will know why a pull request is waiting for you, 
 it, and how to make sure the commit that merges is the one you read.
 
 **The short version:** approve the pull request once the implementer has stopped, and the merger
-merges the commit you approved within a minute. No agent merges its own work. This needs
+merges the commit you approved two to three minutes later. No agent merges its own work. This needs
 `merge.approveToMerge: true`, which a new install has; without it, approve and merge on GitHub
 yourself.
 
@@ -62,7 +62,10 @@ maku approve <room>
 `maku approve` shows the pull request's head and its evidence, asks you to confirm that exact commit,
 posts the approval with your own `gh` login, and follows the task until it prints `merged` or the
 reason it cannot merge. The factory reads your approval at once: if the reviewer is still running on
-that head, it stops it to save its spend (`approved_early`) and merges.
+that head, it stops it to save its spend (`approved_early`).
+
+The merge itself waits until your approval is two minutes old (`approval_settling`). GitHub records a
+push a little after it lands, and by then the gate can see every commit you could have approved.
 
 Or approve on GitHub's page, which shows the commit you approve, or name the commit with `gh`:
 

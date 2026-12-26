@@ -1178,6 +1178,10 @@ type RunRecord struct {
 	Started *metav1.Time `json:"started,omitempty"`
 	// +optional
 	Finished *metav1.Time `json:"finished,omitempty"`
+	// EndedAt is the run's own finish time, from its AgentRun's status: finished is when the factory
+	// saw the end, which a factory outage delays. Unset when the run reported none.
+	// +optional
+	EndedAt *metav1.Time `json:"endedAt,omitempty"`
 	// What the run ran on (R10), each field filled once as it becomes known.
 	// +optional
 	Provenance RunProvenance `json:"provenance,omitempty"`

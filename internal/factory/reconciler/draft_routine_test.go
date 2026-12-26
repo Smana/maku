@@ -191,6 +191,7 @@ func TestDraftRoutineRunsReviewerAndCIHoldsAndReentersOnReady(t *testing.T) {
 
 	// Next gate pass enters normal MergePolicy evaluation and merges!
 	g.f.SetChecks(12, green("SUCCESS"))
+	g.approvalSettles()
 	got = g.reconcile(t, tk.Name, 1)
 	if got.Status.Phase != v1alpha1.PhaseVerifying && got.Status.Phase != v1alpha1.PhaseAutoMerging && len(g.f.Armed()) == 0 {
 		t.Fatalf("expected normal merge after ready, got %s/%s armed=%v", got.Status.Phase, got.Status.Reason, g.f.Armed())

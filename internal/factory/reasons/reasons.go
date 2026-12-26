@@ -33,6 +33,7 @@ var table = map[string]Words{
 	"agent_finished":              {Short: "the agent finished its work", Long: "the agent finished its work", Next: ""},
 	"agent_stuck":                 {Short: "the agent said it was stuck", Long: "the agent reported that it was stuck", Next: ""},
 	"approval_required":           {Short: "a maintainer approves this change", Long: "it changes a file its policy asks a maintainer to approve", Next: ""},
+	"approval_settling":           {Short: "an approval waits for GitHub's records", Long: "a maintainer approved the head less than two minutes ago, and GitHub records a push a little after it lands", Next: "nothing to do: the pull request merges about two minutes after the approval"},
 	"approval_stale":              {Short: "the approval is of an older head", Long: "a maintainer's approval is of an older head: approve the current one", Next: ""},
 	"approved_early":              {Short: "a maintainer approved before the review ended", Long: "a maintainer approved the head under review, so the reviewer was stopped to save its spend", Next: ""},
 	"audit_pending":               {Short: "an audit of this policy waits for you", Long: "its policy waits for a maintainer's answer on an earlier pull request it asked about", Next: ""},

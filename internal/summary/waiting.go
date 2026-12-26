@@ -190,6 +190,7 @@ var summaryReasonCodes = []string{
 	"changes_requested",
 	"fork_pull_request",
 	"push_unrecorded",
+	"approval_settling",
 	"adopted_head_moved",
 	"adopt_ref_invalid",
 	"adoption_unread",
@@ -356,6 +357,8 @@ func nextStep(f *envelope.TaskFacts) string {
 		return "nothing to do: the task goes on when CI finishes"
 	case "push_unrecorded":
 		return "nothing to do: the task goes on when GitHub records the push, or hands off after 10 minutes"
+	case "approval_settling": // the comment's own words
+		return reasonwords.For(reason).Next
 	case "release_age_pending":
 		return "nothing to do: the task goes on when the release age check passes"
 	case "holdout_pending":

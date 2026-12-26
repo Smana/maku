@@ -281,6 +281,7 @@ func TestAnApprovedAuditMerges(t *testing.T) {
 	pr, _ := g.f.PullRequest(t.Context(), 12)
 	pr.Reviews = append(pr.Reviews, forge.Review{ID: 7, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)})
 	g.f.SetPR(pr)
+	g.approvalSettles()
 	if tk := g.reconcile(t, "3buqdlot", 2); tk.Status.Phase != v1alpha1.PhaseAutoMerging {
 		t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
 	}

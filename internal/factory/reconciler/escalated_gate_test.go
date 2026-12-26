@@ -44,6 +44,7 @@ func TestAnApprovalReturnsAnEscalatedTaskToTheGate(t *testing.T) {
 			pr := gatePR("abc", rid(0))
 			pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
 			g.f.SetPR(pr)
+			g.approvalSettles()
 			g.f.SetChecks(12, green("SUCCESS"))
 			got := g.reconcile(t, "3buqdlot", 1)
 			if got.Status.Phase != v1alpha1.PhaseAwaitingCI || got.Status.Reason != "reentered_approved" ||

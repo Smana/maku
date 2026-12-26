@@ -554,6 +554,7 @@ func TestTheGateReadsTheHeadsPushForAnApproval(t *testing.T) {
 			pr, _ := g.f.PullRequest(t.Context(), 12)
 			pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
 			g.f.SetPR(pr)
+			g.approvalSettles()
 			g.f.SetChecks(12, green("SUCCESS"))
 			c.activity(g)
 			got := g.reconcile(t, "3buqdlot", 1)

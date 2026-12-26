@@ -1523,6 +1523,7 @@ func TestRoutinesClosedLoopDrill(t *testing.T) {
 	)
 	h.fg.SetFileStats(forge.FileStat{Path: ".github/agent-factory/upkeep/r-draft.md"})
 	h.fg.SetPullFiles(12, forge.FilePatch{Path: ".github/agent-factory/upkeep/r-draft.md", Status: "modified"})
+	h.advance(3 * time.Minute) // the approval settles (#304)
 	tkDraft = h.reconcile(tkDraft.Name, 1)
 	if tkDraft.Status.Phase != factoryv1.PhaseAwaitingHuman || tkDraft.Status.Reason != "upkeep_path" || len(h.fg.Armed()) != 0 {
 		t.Fatalf("expected upkeep_path refusal under approveToMerge, got %s/%s armed=%v", tkDraft.Status.Phase, tkDraft.Status.Reason, h.fg.Armed())

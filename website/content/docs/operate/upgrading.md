@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [An approval merges after two minutes](#approval-settles)
 - [v0.66.0](#v0660)
 - [v0.66.0-rc.4](#v0660-rc4)
 - [v0.66.0-rc.3](#v0660-rc3)
@@ -116,6 +117,15 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## An approval merges after two minutes {#approval-settles}
+
+With `merge.approveToMerge`, a pull request now merges once a maintainer's approval is two minutes old; until then the task
+waits in `AwaitingCI` with `approval_settling`. GitHub records a push a little after it lands, and the wait lets the gate
+see every commit the approval could have been for. There is no setting for it, and no value to change.
+
+`tasks.maku.ogenki.io` gains `status.runs[].endedAt`, the run's own finish time: upgrade the CRDs first, as always. A push
+after it is no longer taken for the run's, even when the factory was down and saw the end late.
 
 ## v0.66.0 {#v0660}
 

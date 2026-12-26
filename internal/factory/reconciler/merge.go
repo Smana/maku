@@ -143,7 +143,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		return err
 	}
 	shadowWaited := r.shadowWaited(cfg, t, checks)
-	in := ArmInputs{PR: pr, Checks: checks, Task: t, Cfg: cfg, ArmedToday: today, ClassArmedToday: classToday, Paused: paused,
+	in := ArmInputs{PR: pr, Checks: checks, Task: t, Cfg: cfg, Now: r.Now(), ArmedToday: today, ClassArmedToday: classToday, Paused: paused,
 		NotOwned: r.Owned == nil || !r.Owned(t.Spec.Repository), ShadowWaitOver: shadowWaited >= shadowWaitMax}
 	byDiff := !selectsOne(r.repo(cfg, t).Classes, t)
 	if byDiff { // MR1: every candidate's breaker and day, so the strictest that holds is capped on its own
@@ -373,7 +373,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// MS6: a task decided on its one shadow policy has no other to go to. A release age is a
 		// stability window, not a check that never reported: it keeps its own bound.
 		shadowOver := in.ShadowWaitOver && (d.Reason == "holdout_pending" || d.Reason == reasonProofPending) && !judged.Live
-		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonIntegrationPending && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
+		if t.Status.PhaseSince != nil && (shadowOver || b > 0 && d.Reason != reasonIntegrationPending && d.Reason != reasonApprovalSettling && r.Now().Sub(t.Status.PhaseSince.Time) >= b) {
 			// #182: a check that never reports (a typo in a holdout, a workflow not set up) must not
 			// hold the task silently. Nothing merged: the hand-off says what is missing (MS7).
 			t.Status.PullRequest.HeadSHA = pr.HeadSHA
@@ -1128,7 +1128,8 @@ func (r *Reconciler) factoryCommits(ctx context.Context, t *v1alpha1.Task, head 
 }
 
 // pushRecordGrace is how long after the task's last implementer run finished the gate waits for
-// GitHub's activity to record the run's push; past it, an unrecorded head hands off.
+// GitHub's activity to record the run's push; past it, an unrecorded head hands off. It is also the
+// age an approval must reach before it merges: every push it could have bound to is recorded by then.
 const pushRecordGrace = 2 * time.Minute
 
 // provenance is the gate's last row on an agents pull request, after the evaluator: every move of
@@ -1457,7 +1458,11 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		why = "not_mergeable"
 	case d.Reason == "maintainer_approved":
 		in.PR = current
-		if _, state := approval(in, rc); state != "approved" && state != "reused" {
+		switch _, state := approval(in, rc); state {
+		case "approved", "reused":
+		case "settling": // approved again since the decision
+			why = reasonApprovalSettling
+		default:
 			why = "approval_stale"
 		}
 	}
@@ -1477,7 +1482,8 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		return false, nil
 	}
 	*d = ArmDecision{Verdict: "human", Reason: why, Matched: d.Matched, Rows: d.Rows}
-	if why == "head_moved" {
+	waits := why == "head_moved" || why == reasonApprovalSettling
+	if waits {
 		d.Verdict = "wait"
 	}
 	if gateStatus {
@@ -1486,7 +1492,7 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		}
 	}
 	t.Status.PullRequest.HeadSHA = current.HeadSHA
-	if why == "head_moved" {
+	if waits {
 		r.to(t, v1alpha1.PhaseAwaitingCI, why)
 		return true, nil
 	}

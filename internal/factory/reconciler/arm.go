@@ -45,8 +45,11 @@ type ArmInputs struct {
 	// zero when the activity was not read, could not be, or its newest move is to another commit.
 	// Row 3 reads it only with merge.approveToMerge.
 	HeadPushedAt time.Time
-	Verifiers    []v1alpha1.RunRecord
-	Files        struct{ Base, Head map[string]string }
+	// Now is the pass's clock before it read the branch's activity: an approval's age is held to
+	// pushRecordGrace against it (#304). Zero, as in a fixture, holds no approval back.
+	Now       time.Time `json:",omitzero"`
+	Verifiers []v1alpha1.RunRecord
+	Files     struct{ Base, Head map[string]string }
 	// links is what the diff does to its pages' links, kept for the whole decision (setDiff). nil, as in
 	// a fixture, reads Files each time it is asked.
 	links func() mdlinks.Moves
@@ -348,6 +351,8 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 			return d, true
 		case "unreported":
 			return human("head_unreported", "review")
+		case "settling":
+			return ArmDecision{Verdict: "wait", Reason: reasonApprovalSettling, Matched: "review"}, true
 		case "pushed_after_runs":
 			// No approval can bind to this head: hand it off as a commit not the task's runs',
 			// with the bypass instructions, rather than asking for an approval that cannot count.
@@ -545,8 +550,9 @@ func reviewerModel(t *v1alpha1.Task) string {
 // does not bind to the current head (approvesHead, fail closed), or pushed_after_runs when GitHub
 // recorded the head's push after the task's pushing runs had all ended, or unreported when it
 // names the head but no implementer run reported that head in the room (gmmrmund: that is not an
-// older approval, and only the report returns it); approved when it binds. DecideArm
-// calls it for no other pull request: off, or adopted, today's loop reads.
+// older approval, and only the report returns it); settling when it binds but is younger than
+// pushRecordGrace, so a push it could have bound to may not be recorded yet (#304); approved when
+// it binds. DecideArm calls it for no other pull request: off, or adopted, today's loop reads.
 type approvalResult struct {
 	review forge.Review
 	state  string
@@ -570,7 +576,8 @@ func evalApproval(in ArmInputs, rc *config.Repository) approvalResult {
 		case "CHANGES_REQUESTED":
 			return approvalResult{review: rv, state: "veto"}
 		case "APPROVED":
-			if !approvesHead(approved, in) { // an approval of the head wins, whatever the map's order
+			// An approval of the head wins, whatever the map's order; among them the oldest, the first to settle.
+			if !approvesHead(approved, in) || (approvesHead(rv, in) && rv.At.Before(approved.At)) {
 				approved = rv
 			}
 		}
@@ -578,6 +585,8 @@ func evalApproval(in ArmInputs, rc *config.Repository) approvalResult {
 	switch {
 	case approved.Author == "":
 		return approvalResult{}
+	case approvesHead(approved, in) && in.Now.Before(approved.At.Add(pushRecordGrace)) && !in.Now.IsZero():
+		return approvalResult{review: approved, state: "settling"}
 	case approvesHead(approved, in):
 		return approvalResult{review: approved, state: "approved"}
 	case pushedAfterRuns(in):
@@ -656,8 +665,11 @@ func shownApproval(pr forge.PR, rc *config.Repository, ended time.Time) (forge.R
 	return shown, st
 }
 
+// reasonApprovalSettling: a maintainer's approval binds to the head but is younger than pushRecordGrace.
+const reasonApprovalSettling = "approval_settling"
+
 // approvesHead: rv names the current head, a run of the task reported that head, GitHub recorded
-// its push no later than the end of the task's last pushing run, and rv was submitted more than
+// its push no later than the end of the task's last pushing run (pushesEnded), and rv was submitted more than
 // retrySkew after that end. Any of them unknown approves nothing.
 //
 // A review's commit alone does not bind it. A force push moves a review's commit to an equivalent
@@ -677,7 +689,7 @@ func approvesHead(rv forge.Review, in ArmInputs) bool {
 		return false
 	}
 	ended := runsEnded(in.Task)
-	if ended.IsZero() || in.HeadPushedAt.IsZero() || in.HeadPushedAt.After(ended) {
+	if ended.IsZero() || in.HeadPushedAt.IsZero() || in.HeadPushedAt.After(pushesEnded(in.Task)) {
 		return false
 	}
 	return rv.At.After(ended.Add(retrySkew))
@@ -686,7 +698,7 @@ func approvesHead(rv forge.Review, in ArmInputs) bool {
 // pushedAfterRuns: GitHub recorded the head's push after the task's pushing runs had all ended, so
 // none of them pushed it: a human, or another task's run (the push policy is repository-wide).
 func pushedAfterRuns(in ArmInputs) bool {
-	ended := runsEnded(in.Task)
+	ended := pushesEnded(in.Task)
 	return !ended.IsZero() && in.HeadPushedAt.After(ended)
 }
 
@@ -720,6 +732,25 @@ func (r *Reconciler) headPushedAt(ctx context.Context, pr forge.PR) time.Time {
 // runsEnded is when the last of the task's runs that push (implementers, and testers for their
 // contract commit) ended, as the factory recorded it; zero when none has or one has not ended.
 func runsEnded(t *v1alpha1.Task) time.Time {
+	return lastEnd(t, func(rec v1alpha1.RunRecord) time.Time { return rec.Finished.Time })
+}
+
+// pushesEnded is the latest a push can be one of those runs': the run's own end (EndedAt) plus
+// retrySkew, for the cluster's clock against GitHub's, and never past the factory's stamp, which a
+// factory outage makes late (#304). A run that reported no end has the factory's stamp alone.
+func pushesEnded(t *v1alpha1.Task) time.Time {
+	return lastEnd(t, func(rec v1alpha1.RunRecord) time.Time {
+		if rec.EndedAt != nil {
+			if own := rec.EndedAt.Add(retrySkew); own.Before(rec.Finished.Time) {
+				return own
+			}
+		}
+		return rec.Finished.Time
+	})
+}
+
+// lastEnd is the latest end among the task's pushing runs; zero when none has or one has not ended.
+func lastEnd(t *v1alpha1.Task, end func(v1alpha1.RunRecord) time.Time) time.Time {
 	var last time.Time
 	if t == nil {
 		return last
@@ -731,8 +762,8 @@ func runsEnded(t *v1alpha1.Task) time.Time {
 		if rec.Finished == nil {
 			return time.Time{}
 		}
-		if rec.Finished.After(last) {
-			last = rec.Finished.Time
+		if at := end(rec); at.After(last) {
+			last = at
 		}
 	}
 	return last

@@ -136,6 +136,7 @@ func TestAMergeCountsForThePolicyThatDecided(t *testing.T) {
 						pr.MergedBy = "ogenki-agent-merger[bot]"
 						pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
 						g.f.SetPR(pr)
+						g.approvalSettles()
 					}
 					if tk := g.reconcile(t, "3buqdlot", 1); approved != (tk.Status.PullRequest.MergedHow == "approved") {
 						t.Fatalf("%s %s %+v", tk.Status.Phase, tk.Status.Reason, tk.Status.PullRequest)
@@ -177,6 +178,7 @@ func TestAnApprovalOfAnUnreadDiffNamesNoPolicy(t *testing.T) {
 	}
 	pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
 	g.f.SetPR(pr)
+	g.approvalSettles()
 	if ref := g.reconcile(t, "3buqdlot", 1).Status.PullRequest; ref.MergedHow != "approved" || ref.Policy != v1alpha1.PolicyNone {
 		t.Fatalf("merged %q under %q", ref.MergedHow, ref.Policy)
 	}
@@ -234,6 +236,7 @@ func TestARevertedMergeOpensItsPolicysBreaker(t *testing.T) {
 			pull(t, g, func(pr *forge.PR) {
 				pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
 			})
+			g.approvalSettles()
 		},
 	} {
 		for _, predicted := range []string{"docs-links", "review"} {

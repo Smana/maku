@@ -130,6 +130,7 @@ The room page and `maku status` show the reason and the next step below; the fac
 |---|---|
 | `ci_pending` | A required check (`merge.requiredChecks`) has not finished |
 | `ci_rerun` | A cancelled required check was re-run (at most `merge.checkReruns` per head) |
+| `approval_settling` | A maintainer approved the head less than two minutes ago. GitHub records a push a little after it lands, so the gate waits until every push the approval could have been for is recorded, then merges. Not counted against `merge.awaitingCIFor` |
 | `reentered_policy` | Back from a `policy_pending` or `policy_absent` hand-off: policy-bot now passes the head it was handed off at |
 | `reentered_head_reported` | Back from a `head_unreported` hand-off: the room now reports the head as a commit of the task's run |
 | `reentered_ci_green` | Back from a `ci_cancelled` hand-off, or a `ci_red` escalation: the required checks are now green on the head |
@@ -151,7 +152,7 @@ With `merge.approveToMerge` off, an approval merges nothing and returns nothing 
 gh api repos/<owner>/<name>/pulls/<n>/reviews -f commit_id=<sha> -f event=APPROVE
 ```
 
-An approval counts only once the head has stopped moving. GitHub must have recorded the head's push (its server time, from the branch's activity) no later than the end of the task's last pushing run, and the approval must come more than a minute after that end. Otherwise the gate refuses it with `approval_stale`: the approval came too early, or the push could not be read. A force push moves an existing review onto the new head, so the review's commit alone proves nothing. Approve again once the runs have ended. A head pushed after the runs ended, by a human or by any other run, is not the task's: it hands off as `human_commit_in_pr`, and no approval returns it.
+An approval counts only once the head has stopped moving. GitHub must have recorded the head's push (its server time, from the branch's activity) no later than the end of the task's last pushing run (the run's own finish time, with a minute for clock skew, or the moment the factory saw the end when that is earlier), and the approval must come more than a minute after that end. Otherwise the gate refuses it with `approval_stale`: the approval came too early, or the push could not be read. A force push moves an existing review onto the new head, so the review's commit alone proves nothing. Approve again once the runs have ended. A head pushed after the runs ended, by a human or by any other run, is not the task's: it hands off as `human_commit_in_pr`, and no approval returns it.
 
 | Reason | Why |
 |---|---|

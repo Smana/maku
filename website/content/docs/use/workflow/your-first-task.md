@@ -55,7 +55,7 @@ Filed #N for @you; the factory starts it. Room: https://rooms.example/r/<room>
 **6. Follow in the thread.** It posts when the task starts, needs you, opens a pull request and
 ends. Reply `status`, `needs me` or `the pull request` at any time.
 
-**7. Approve on GitHub.** The merger merges the approved commit within a minute, and the thread
+**7. Approve on GitHub.** The merger merges the approved commit two to three minutes later, and the thread
 says so. More: [Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}).
 
 {{< /tab >}}
