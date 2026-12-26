@@ -79,6 +79,33 @@ func TestReplayYieldsOneIssueAndOneTask(t *testing.T) {
 	}
 }
 
+// #885: a rebuilt cluster holds no Task of an earlier incident while the broker still holds its room,
+// so the same alert must not count itself back to that room's id.
+func TestAnIncidentIDIsNotReusedOnceTheTasksAreGone(t *testing.T) {
+	h, c, _ := runlore(t)
+	first := onlyTaskAfter(t, h, c)
+	if err := c.Delete(t.Context(), &first); err != nil {
+		t.Fatal(err)
+	}
+	h.Now = func() time.Time { return time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC) }
+	if again := onlyTaskAfter(t, h, c); again.Name == first.Name {
+		t.Fatalf("the later incident reuses the task and room id %s", first.Name)
+	}
+}
+
+// onlyTaskAfter sends the finding and returns the one task there is then.
+func onlyTaskAfter(t *testing.T, h *RunLore, c client.Client) v1alpha1.Task {
+	t.Helper()
+	if w := send(h, "s3cret", finding); w.Code != http.StatusCreated {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var l v1alpha1.TaskList
+	if err := c.List(t.Context(), &l); err != nil || len(l.Items) != 1 {
+		t.Fatalf("%d tasks, %v", len(l.Items), err)
+	}
+	return l.Items[0]
+}
+
 func TestBarAuthAndCap(t *testing.T) {
 	h, _, _ := runlore(t)
 	if w := send(h, "wrong", finding); w.Code != http.StatusUnauthorized {

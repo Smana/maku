@@ -25,6 +25,22 @@ func TestNamesArePinned(t *testing.T) {
 	}
 }
 
+// #885: the hour keeps two incidents apart when the earlier one's Task is gone and the count restarts;
+// within it the key is the same on both replicas, so a racing replay loses on AlreadyExists.
+func TestIncidentKey(t *testing.T) {
+	at := time.Date(2026, 12, 3, 14, 5, 0, 0, time.FixedZone("CET", 3600))
+	k := IncidentKey("runlore:A:apps/b", at, 1)
+	if k != "runlore:A:apps/b:2026-12-03T13:gen1" {
+		t.Fatalf("key %q", k)
+	}
+	if IncidentKey("runlore:A:apps/b", at.Add(20*time.Minute).UTC(), 1) != k {
+		t.Fatal("two replicas in one hour disagree")
+	}
+	if IncidentKey("runlore:A:apps/b", at.Add(time.Hour), 1) == k || IncidentKey("runlore:A:apps/b", at, 2) == k {
+		t.Fatal("another hour or another generation shares the key")
+	}
+}
+
 // Run ids and brief nonces are random C2 ids: 40 bits, so two draws differ.
 func TestRandomIsAC2Id(t *testing.T) {
 	c2 := regexp.MustCompile(`^[a-z2-7]{8}$`)

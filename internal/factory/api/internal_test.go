@@ -64,7 +64,7 @@ func TestCreateInternalTask(t *testing.T) {
 		t.Fatalf("%d tasks", len(got))
 	}
 	tk := got[0]
-	want := taskid.Name("api:runlore:" + key + ":gen1")
+	want := taskid.Name(taskid.IncidentKey("api:runlore:"+key, now, 1))
 	if tk.Name != want || tk.Spec.DataClass != "internal" || tk.Spec.Source.Kind != "api" ||
 		tk.Spec.Source.RequestedBy != "system:runlore" || tk.Spec.Source.Key != "api:runlore:"+key ||
 		tk.Labels[finding.LabelSourceKey] != taskid.Name("api:runlore:"+key) || tk.Spec.MaxMicroUSD != 2_000_000 ||
@@ -84,7 +84,7 @@ func TestCreateInternalTask(t *testing.T) {
 
 // R4: once the open task ended, the same key is a new generation.
 func TestInternalTaskNewGenerationAfterDone(t *testing.T) {
-	ended := &factoryv1.Task{ObjectMeta: metav1.ObjectMeta{Name: taskid.Name("api:runlore:" + key + ":gen1"), Namespace: "agent-system",
+	ended := &factoryv1.Task{ObjectMeta: metav1.ObjectMeta{Name: taskid.Name(taskid.IncidentKey("api:runlore:"+key, now, 1)), Namespace: "agent-system",
 		Labels: map[string]string{finding.LabelSourceKey: taskid.Name("api:runlore:" + key)}},
 		Spec:   factoryv1.TaskSpec{Source: factoryv1.Source{Kind: "api", RequestedBy: "system:runlore", Key: "api:runlore:" + key}},
 		Status: factoryv1.TaskStatus{Phase: factoryv1.PhaseDone}}
@@ -92,8 +92,28 @@ func TestInternalTaskNewGenerationAfterDone(t *testing.T) {
 	if w := postTask(s, incident(0.9), key); w.Code != http.StatusCreated {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if _, found, _ := s.existing(t.Context(), taskid.Name("api:runlore:"+key+":gen2")); !found {
+	if _, found, _ := s.existing(t.Context(), taskid.Name(taskid.IncidentKey("api:runlore:"+key, now, 2))); !found {
 		t.Fatal("no gen2")
+	}
+}
+
+// #885: a rebuilt cluster holds no Task of an earlier incident while the broker still holds its room,
+// so the same alert must not count itself back to that room's id.
+func TestInternalTaskIDIsNotReusedOnceTheTasksAreGone(t *testing.T) {
+	s, _ := internalServer(t)
+	if w := postTask(s, incident(0.9), key); w.Code != http.StatusCreated {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	first := tasks(t, s)[0]
+	if err := s.Rooms.Delete(t.Context(), &first); err != nil {
+		t.Fatal(err)
+	}
+	s.Now = func() time.Time { return now.Add(9 * 24 * time.Hour) }
+	if w := postTask(s, incident(0.9), key); w.Code != http.StatusCreated {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got := tasks(t, s); len(got) != 1 || got[0].Name == first.Name {
+		t.Fatalf("the later incident reuses the task and room id %s", first.Name)
 	}
 }
 
