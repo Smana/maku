@@ -610,7 +610,7 @@ func (in *FactorySpec) DeepCopyInto(out *FactorySpec) {
 	}
 	in.Caps.DeepCopyInto(&out.Caps)
 	in.Budgets.DeepCopyInto(&out.Budgets)
-	out.Facts = in.Facts
+	in.Facts.DeepCopyInto(&out.Facts)
 	out.Brief = in.Brief
 	out.Resume = in.Resume
 	out.Scoper = in.Scoper

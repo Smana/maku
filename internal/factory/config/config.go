@@ -1012,9 +1012,9 @@ func (c Caps) UpkeepWIP() int {
 type Facts struct {
 	// FinalSpend is CD23: a terminal task requeues once at its last run's end plus the settle
 	// window plus a margin, prices its runs again, and posts one fact whose dollars it will not
-	// change — the facts key stops bucketing dollars for it. Off by default: it is a new claim
-	// about money, and a room that read it needs the release that writes it.
-	FinalSpend bool `json:"finalSpend,omitempty"`
+	// change — the facts key stops bucketing dollars for it. On unless the file says false (#279):
+	// without it a status keeps the cost of the run's last read, short of its final calls.
+	FinalSpend *bool `json:"finalSpend,omitempty"`
 }
 
 // Brief is what a revision brief quotes from GitHub beyond the room's own log (CD12). A switch here
@@ -2068,6 +2068,9 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	}
 	if c.Caps.UpkeepAwaitingHumanWIP == 0 && c.Caps.AwaitingHumanWIP > 0 {
 		c.Caps.UpkeepAwaitingHumanWIP = max(1, c.Caps.AwaitingHumanWIP/2)
+	}
+	if c.Facts.FinalSpend == nil {
+		c.Facts.FinalSpend = new(true) // a room's cost is the ledger's, not a mid-run value (#279)
 	}
 	c.Ignored = c.Budgets.dropTokenDays()
 	if c.Budgets.FactoryDailyUSD == 0 {

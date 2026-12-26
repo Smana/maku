@@ -766,18 +766,16 @@ func TestPreferRevisionsIsOffByDefault(t *testing.T) {
 	}
 }
 
-// CD23: the final spend is a switch of its own, off unless the file sets facts.finalSpend, and a
+// CD23, #279: an ended task's dollars settle unless the file says facts.finalSpend: false, and a
 // misspelling fails its rollout like any other key.
-func TestFinalSpendIsOffByDefault(t *testing.T) {
-	c, err := Parse([]byte(good))
-	if err != nil || c.Facts.FinalSpend {
-		t.Fatalf("off by default: %+v %v", c.Facts, err)
+func TestFinalSpendIsOnByDefault(t *testing.T) {
+	for file, want := range map[string]bool{"": true, "facts: {}\n": true, "facts: {finalSpend: true}\n": true, "facts: {finalSpend: false}\n": false} {
+		c, err := Parse([]byte(good + file))
+		if err != nil || c.Facts.FinalSpend == nil || *c.Facts.FinalSpend != want {
+			t.Fatalf("%q: %+v %v, want %t", file, c, err, want)
+		}
 	}
-	c, err = Parse([]byte(good + "facts: {finalSpend: true}\n"))
-	if err != nil || !c.Facts.FinalSpend {
-		t.Fatalf("set: %+v %v", c.Facts, err)
-	}
-	if _, err = Parse([]byte(good + "facts: {finalSpend: true}\nfinalSpend: true\n")); err == nil {
+	if _, err := Parse([]byte(good + "facts: {finalSpend: true}\nfinalSpend: true\n")); err == nil {
 		t.Fatal("a switch outside facts must fail the rollout (§4)")
 	}
 }
