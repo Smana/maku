@@ -28,6 +28,9 @@ operator sets, watches and does.
 admission and caps are in USD only. A model with no price is not free: the run is held to its
 token cap instead, and `maku_factory_run_budget_fallbacks_total` counts it (below).
 
+**A price change never charges a run twice.** A live run keeps its price when you remove it from
+`meter.prices`, and a run that ended keeps the prices it ended with.
+
 ## Roll out per-person caps {#per-person}
 
 1. Turn them on in shadow: `budgets.perPerson.enabled: true`, `budgets.enforcePrincipal: false`.
