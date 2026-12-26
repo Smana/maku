@@ -205,7 +205,7 @@ type Server struct {
 	// Needs serves GET /api/needs, needs/v1's human door (CD28; human.needs.enabled, on unless a file
 	// turns it off). Off, /api/needs is a 404 and the App's own door is needs_list on /mcp.
 	Needs bool
-	// SlackLink is the Slack self-serve link (human.slackLink): its two tools for the Slack App and
+	// SlackLink is the Slack self-serve link (human.chat.providers.slack): its two tools for the Slack App and
 	// the /link/slack page. Nil serves neither.
 	SlackLink *SlackLinker
 	// GitHubLink is the GitHub account link (human.githubLink, v4 D8): /link/github and the admin's
@@ -217,21 +217,12 @@ type Server struct {
 	// Grants is human.approvalMemory: the saved approval grants' page and API (merge policy stage
 	// 5). Nil serves neither.
 	Grants GrantStore
-	// SlackDecide is human.slackDecide: the App's one route that records a decision, for forge.push
-	// only (v3.x Slack push approval D2, D13). Nil serves nothing: the path is the mux's 404.
-	SlackDecide *SlackDecider
-	// SlackStop, SlackRetry and SlackAnswer are human.slackStop, human.slackRetry and
-	// human.slackAnswer: POST /api/slack/stops, /retries and /answers for the Slack App (SI6, SI23).
-	// Nil serves nothing: each path is a 404.
-	SlackStop   *SlackActor
-	SlackRetry  *SlackActor
-	SlackAnswer *SlackActor
 	// ChatProof is the broker-authoritative chat proof (v5 §3): every /api/chat/* action route
 	// verifies through it, and POST /api/chat/verify is served when a provider runs a signed
 	// transport. nil serves neither.
 	ChatProof *ChatProof
 	// ChatThreads is the chat thread bindings (/api/chat/threads), ChatLinks the chat links the
-	// repos and action routes resolve a clicker through, and ChatDecide and ChatAct the shared cores
+	// repos and action routes resolve a clicker through, and ChatDecide and ChatAct the cores
 	// behind /api/chat/decisions and /api/chat/{stops,retries,answers,plans,splits,steers,amends}
 	// (v5 §1.2; the loop's four write through Actor and read the Room through ChatAct). Each is served
 	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
@@ -241,10 +232,6 @@ type Server struct {
 	ChatLinks        ChatLinkFinder
 	ChatDecide       *SlackDecider
 	ChatAct          *SlackActor
-	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer, plan, split,
-	// steer, amend): a provider the legacy shim synthesized serves only those whose legacy block is
-	// set, so none of the loop's. nil serves them all.
-	ChatActKinds map[ChatActionKind]bool
 	// ChatAmendCheckWait bounds /api/chat/amends's factory check, and ChatAmendBudget the whole
 	// route from the handler's entry, its mirror included; zero takes DefaultChatAmendCheckWait and
 	// DefaultChatAmendBudget.
@@ -270,7 +257,7 @@ type Server struct {
 	// HandoffStarts records each web start (broker-confirmed handoff): the factory accepts the App's
 	// factory/ready on the filed issue only against that record. Nil refuses web start as unavailable.
 	HandoffStarts HandoffStartRecorder
-	// Intents is human.slackIntents: intent_classify, the Slack App's read-only classification of a
+	// Intents is human.chat.intents: intent_classify, the Slack App's read-only classification of a
 	// thread reply (natural-language intents). Nil is the switch off: the tool is on no list.
 	Intents *IntentClassifier
 	// Coordination is coordination_plan (v4 MR4): listed beside the planner while its mode is not
@@ -503,19 +490,6 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.Grants != nil { // human.approvalMemory (merge policy stage 5): off, every path is a 404
 		s.grantRoutes(mux, index)
-	}
-	if s.SlackDecide != nil {
-		// POST only, one path, no cookie: the route has no CSRF surface because it has none.
-		mux.HandleFunc("POST "+slackDecidePath, s.noMCPApproval(s.slackDecide))
-	}
-	if s.SlackStop != nil {
-		mux.HandleFunc("POST "+slackStopPath, s.slackStop)
-	}
-	if s.SlackRetry != nil {
-		mux.HandleFunc("POST "+slackRetryPath, s.slackRetry)
-	}
-	if s.SlackAnswer != nil {
-		mux.HandleFunc("POST "+slackAnswerPath, s.slackAnswer)
 	}
 	if s.ChatProof != nil && s.ChatProof.edge() {
 		// POST only, no cookie: the provider's signature and the adapter's bearer are its whole surface.

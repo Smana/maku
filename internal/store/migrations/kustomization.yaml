@@ -48,6 +48,7 @@ configMapGenerator:
       - ./20261222140000_chat_multiplayer.sql
       - ./20261223120000_capabilities.sql
       - ./20261224120000_capability_audit_outbox.sql
+      - ./20261226120000_drop_slack_links.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

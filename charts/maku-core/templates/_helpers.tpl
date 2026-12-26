@@ -333,16 +333,15 @@ namespace, port, audiencePrefix, base, tokens}. base is the clients listener's U
 {{- end -}}
 {{- end -}}
 
-{{/* The legacy human.slack* blocks declared in broker.human, as a JSON list of dotted names. */}}
-{{- define "ap.legacySlackBlocks" -}}
+{{/* The human.slack* blocks human.chat replaced (#847): refused here, by name, since the broker's strict
+config loader would only crash-loop on an unknown field. */}}
+{{- define "ap.refuseSlackBlocks" -}}
 {{- $h := .Values.broker.human | default dict -}}
-{{- $set := list -}}
 {{- range $k := list "slackLink" "slackDecide" "slackStop" "slackRetry" "slackAnswer" "slackIntents" -}}
 {{- if and (hasKey $h $k) (not (kindIs "invalid" (index $h $k))) -}}
-{{- $set = append $set (printf "broker.human.%s" $k) -}}
+{{- fail (printf "broker.human.%s was removed: use broker.chat (https://maku.build/docs/operate/upgrading/#old-slack-config)" $k) -}}
 {{- end -}}
 {{- end -}}
-{{- $set | toJson -}}
 {{- end -}}
 
 {{/*
@@ -351,7 +350,7 @@ Consolidated chat config (v5 §7.1, broker.chat -> human.chat), as JSON:
 Falls back to .Values.global.slack when global.slack.enabled is true; explicit broker.chat.* wins.
 Enforces:
 - signingSecret.existingSecret refused under socket, required under events;
-- broker.chat / broker.human.chat refused together with any legacy broker.human.slack* block;
+- the removed broker.human.slack* blocks refused;
 - broker.chat / broker.human.chat refused in mode local;
 - broker.chat.intents.mode YAML 1.1 booleans normalized back to "on"/"off";
 - broker.modelGateway populates intents.{url,apiKeyFile} and (when intents.internal.enabled)
@@ -367,7 +366,7 @@ Enforces:
 {{- end -}}
 {{- $ls := dig "providers" "slack" dict $chat -}}
 {{- $li := $chat.intents | default dict -}}
-{{- $legacy := include "ap.legacySlackBlocks" . | fromJsonArray -}}
+{{- include "ap.refuseSlackBlocks" . -}}
 {{- $humanChatSet := and (hasKey $h "chat") (not (kindIs "invalid" $h.chat)) (not (empty $h.chat)) -}}
 
 {{- $slackEnabled := false -}}
@@ -428,9 +427,6 @@ Enforces:
 {{- $brokerChatActive := or $slackEnabled $intentsActive -}}
 {{- if and $brokerChatActive $humanChatSet -}}
 {{- fail "broker.chat and broker.human.chat: set one or the other, not both" -}}
-{{- end -}}
-{{- if and (gt (len $legacy) 0) (or $brokerChatActive $humanChatSet) -}}
-{{- fail (printf "broker.chat cannot be declared together with legacy %s: use one or the other (human.chat replaces human.slack*)" (join ", " $legacy)) -}}
 {{- end -}}
 {{- if and (eq ($h.mode | default "oidc") "local") (or $brokerChatActive $humanChatSet) -}}
 {{- fail "broker.chat: mode local takes no chat (a chat provider requires mode oidc)" -}}
@@ -504,8 +500,8 @@ true
 {{/*
 The human block as the broker reads it (oidc mode): the values' block, with the model gateway's
 routes filled in where the block leaves both url and apiKeyFile unset (D25: a pair you set wins).
-The planner's only when it is enabled; the classifier's when broker.chat.intents or legacy
-human.slackIntents exists. One of the two set alone fails the render: the gateway's token would
+The planner's only when it is enabled; the classifier's when
+broker.chat.intents exists. One of the two set alone fails the render: the gateway's token would
 go to another endpoint, or another key to the gateway.
 */}}
 {{- define "ap.human" -}}
@@ -546,9 +542,6 @@ go to another endpoint, or another key to the gateway.
 {{- if $pi.enabled -}}
 {{- include "ap.gatewayPair" (dict "block" $pi "key" "broker.human.intake.plan.internal" "url" (printf "%s/clients/planner-internal/v1" $g.base) "token" (printf "%s/planner-internal" $g.tokens)) -}}
 {{- end -}}
-{{- end -}}
-{{- with $h.slackIntents -}}
-{{- include "ap.gatewayPair" (dict "block" . "key" "broker.human.slackIntents" "url" (printf "%s/clients/classifier/v1" $g.base) "token" (printf "%s/classifier" $g.tokens)) -}}
 {{- end -}}
 {{- end -}}
 {{- $sr := include "ap.skillRecommendations" . | fromJson -}}

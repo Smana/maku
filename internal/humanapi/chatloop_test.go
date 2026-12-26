@@ -137,7 +137,6 @@ func newLoop(t *testing.T, transport, phase, reason string, more ...option) loop
 	opts := []option{withSponsored(sponsoredP), chatActsOn(t, rig, loopLinks, tasks, nil),
 		func(s *Server, h *fanout.Hub, v *hubView) {
 			slackDecideRig(t, decides)(s, h, v)
-			s.ChatDecide, s.SlackDecide = s.SlackDecide, nil
 			s.Actor.Log = dedupLog{acts}
 			if phase != "" {
 				v.evs = append(v.evs, needsFacts(roomID, 11, envelope.TaskFacts{Phase: phase, Reason: reason,
@@ -576,20 +575,6 @@ func TestChatLoop_PrivateRoomNeedsAllowPrivateRepos(t *testing.T) {
 	e.acts.mu.Unlock()
 	if n != 0 || len(e.factory.recorded()) != 0 {
 		t.Fatalf("drafts %d, factory calls %d", n, len(e.factory.recorded()))
-	}
-}
-
-// A provider the legacy shim synthesized serves none of the loop routes: an upgrade grants no
-// authority the file did not already give.
-func TestChatLoop_LegacyProviderServesNoLoopRoute(t *testing.T) {
-	legacy := func(s *Server, _ *fanout.Hub, _ *hubView) {
-		s.ChatActKinds = map[ChatActionKind]bool{ChatStop: true, ChatRetry: true, ChatAnswer: true}
-	}
-	e := newLoop(t, config.ChatTransportSocket, "AwaitingHuman", "plan_review", legacy)
-	for _, path := range []string{chatPlanPath, chatSplitPath, chatSteerPath, chatAmendPath} {
-		if got, raw := postAct(t, e.env, path, bearer("slack-app"), mustJSON(t, socketClick("U02", "plan:approve", ""))); got != http.StatusNotFound {
-			t.Fatalf("%s: %d %q", path, got, raw)
-		}
 	}
 }
 

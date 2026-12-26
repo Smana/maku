@@ -30,14 +30,16 @@ maku:
         ttl: 5m
       mcp:
         enabled: true
-        # The Slack App's principal, which slackIntents names (the classifier is on, in shadow).
+        # The Slack App's principal, which chat.providers.slack names (the classifier is on, in shadow).
         sponsored:
           - {name: slack-app, clientIDFile: /etc/e2e/config/sponsored-client-id}
       # Neither block names a url or a key file: modelGateway derives both, the model gateway's
       # clients listener and the broker's projected token per client (plan v4 step 4, Task 12).
-      slackIntents:
-        principal: slack-app
-        teamID: T0E2ETEST
+      chat:
+        providers:
+          slack: {enabled: true, principal: slack-app, workspaceID: T0E2ETEST}
+        intents:
+          mode: shadow
       intake:
         plan:
           enabled: true

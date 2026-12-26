@@ -16,7 +16,7 @@ import (
 	"github.com/Smana/maku/internal/store"
 )
 
-// dmChannel is a Slack DM's channel id: the v5 cockpit's, which every Slack route now accepts.
+// dmChannel is a Slack DM's channel id: the v5 cockpit's.
 const dmChannel = "D01234567"
 
 // chatActsOn serves the chat action routes for system:slack-app on T01ABC over rig's proof: the
@@ -30,12 +30,10 @@ func chatActsOn(t *testing.T, rig *chatRig, links chatLinkTable, tasks TaskActor
 		s.ChatProof, s.ChatLinks = rig.proof, links
 		s.Actor = &Actor{Redactor: testRedactor{}}
 		if tasks != nil {
-			slackActsRig(t, nil, slackGitHub(), tasks, true, false)(s, h, v)
-			s.ChatAct, s.SlackStop = s.SlackStop, nil
+			slackActsRig(t, links, slackGitHub(), tasks)(s, h, v)
 		}
 		if decisions != nil {
 			slackDecideRig(t, slackDecideStore(slackLinks(), slackApprovals(), decisions))(s, h, v)
-			s.ChatDecide, s.SlackDecide = s.SlackDecide, nil
 		}
 		if len(threads) > 0 {
 			s.ChatThreads = threads[0]
@@ -85,42 +83,6 @@ func mustJSON(t *testing.T, v any) string {
 func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 	links := chatLinkTable{"slack/" + slackTeam + "/U02": "own", "slack/" + slackTeam + "/U07": "dana"}
 	roomValue := mustJSON(t, map[string]string{"room": roomID, "by": "U02"})
-
-	t.Run("legacy routes take a DM channel", func(t *testing.T) {
-		ff, tasks := newFakeFactoryActs(t, "stopped")
-		e := setup(t, withSponsored(sponsoredP), slackActsRig(t, &countingLinks{links: slackLinks()}, slackGitHub(), tasks, true, false),
-			slackAnswerRig(t, &countingLinks{links: slackLinks()}, slackGitHub(), tasks, true),
-			slackDecideOn(t, slackLinks(), slackApprovals(), &[]decided{}))
-		stop := actPress(slackTeam, "U02", roomID)
-		stop.Channel = dmChannel
-		if got, res := callAct(t, e, slackStopPath, stop); got != http.StatusOK || res != "stopped" {
-			t.Fatalf("stop from a DM: %d %s", got, res)
-		}
-		ff.mu.Lock()
-		ff.result = "answered"
-		ff.mu.Unlock()
-		ans := answerPress(slackTeam, "U02", roomID, "use task check")
-		ans.Channel = dmChannel
-		if got, res := callAnswer(t, e, ans); got != http.StatusOK || res != "answered" {
-			t.Fatalf("answer from a DM: %d %s", got, res)
-		}
-		// The legacy routes send no proof word: the factory records nothing new for them (R3).
-		for _, c := range ff.recorded() {
-			if c.proof != "" {
-				t.Fatalf("a legacy route sent a proof word: %+v", c)
-			}
-		}
-		dec := press(slackTeam, "U02", ap1, slackBranch, store.ApprovalApproved)
-		dec.Channel = dmChannel
-		if got, res := decide(t, e, dec); got != http.StatusOK || res != store.ApprovalApproved {
-			t.Fatalf("decision from a DM: %d %s", got, res)
-		}
-		// Neither a channel nor a DM: still refused before any read.
-		stop.Channel = "X01234567"
-		if got, res := callAct(t, e, slackStopPath, stop); got != http.StatusBadRequest || res != slackBadRequest {
-			t.Fatalf("unknown channel kind: %d %s", got, res)
-		}
-	})
 
 	t.Run("signed stop runs the proof and binds the room", func(t *testing.T) {
 		ff, tasks := newFakeFactoryActs(t, "stopped")
@@ -266,7 +228,7 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		if got, res := chatPost(t, e, chatDecidePath, at("decide:approve", value, roomID, ap1)); got != http.StatusOK || res != store.ApprovalApproved {
 			t.Fatalf("approve: %d %s", got, res)
 		}
-		// The decided event records the proof word, and the legacy surface's idempotency scope.
+		// The decided event records the proof word, and the surface's idempotency scope.
 		if len(decisions) != 1 || decisions[0].proof != "signed" || decisions[0].originClient != "human:own:slack:"+ap1 {
 			t.Fatalf("decisions = %+v", decisions)
 		}
@@ -283,7 +245,6 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		rig := newChatRig(t, config.ChatTransportEvents, false)
 		digestRig := func(s *Server, h *fanout.Hub, v *hubView) {
 			slackDecideRig(t, slackDecideStore(slackLinks(), aps, &decisions))(s, h, v)
-			s.ChatDecide, s.SlackDecide = s.SlackDecide, nil
 		}
 		e := setup(t, withSponsored(sponsoredP), chatActsOn(t, rig, links, nil, nil), digestRig)
 		value := mustJSON(t, map[string]string{"room": roomID, "approval": apDigest, "branch": slackBranch})

@@ -92,35 +92,11 @@ type RetryResult struct {
 // amendMirrors is POST /v1/tasks/{task}/amends's closed list of mirror outcomes for "amended".
 var amendMirrors = []string{"posted", "duplicate", "pending", "no_issue"}
 
-// StopTask posts onBehalfOf to the factory's POST /v1/tasks/{task}/stops with accessToken.
-func (f Factory) StopTask(ctx context.Context, task, onBehalfOf, accessToken string) (string, error) {
-	return f.actTask(ctx, "stops", task, onBehalfOf, "", accessToken)
-}
-
-// RetryTask posts onBehalfOf to the factory's POST /v1/tasks/{task}/retries with accessToken.
-func (f Factory) RetryTask(ctx context.Context, task, onBehalfOf, accessToken string) (string, error) {
-	res, err := f.RetryTaskDeeper(ctx, task, onBehalfOf, false, accessToken)
-	return res.Result, err
-}
-
-// RetryTaskDeeper posts a sponsored retry (optionally deeper) to POST /v1/tasks/{task}/retries.
-func (f Factory) RetryTaskDeeper(ctx context.Context, task, onBehalfOf string, deeper bool, accessToken string) (RetryResult, error) {
-	return f.postRetry(ctx, task, struct {
-		OnBehalfOf string `json:"onBehalfOf"`
-		Deeper     bool   `json:"deeper,omitempty"`
-	}{OnBehalfOf: onBehalfOf, Deeper: deeper}, accessToken)
-}
-
 // RetryTaskHuman posts a human's own retry (optionally deeper) to POST /v1/tasks/{task}/retries.
 func (f Factory) RetryTaskHuman(ctx context.Context, task string, deeper bool, accessToken string) (RetryResult, error) {
 	return f.postRetry(ctx, task, struct {
 		Deeper bool `json:"deeper,omitempty"`
 	}{Deeper: deeper}, accessToken)
-}
-
-// AnswerTask posts onBehalfOf and text to the factory's POST /v1/tasks/{task}/answers with accessToken.
-func (f Factory) AnswerTask(ctx context.Context, task, onBehalfOf, text, accessToken string) (string, error) {
-	return f.actTask(ctx, "answers", task, onBehalfOf, text, accessToken)
 }
 
 // AnswerTaskHuman posts a human's own answer to the factory's POST /v1/tasks/{task}/answers with accessToken.
@@ -226,13 +202,6 @@ func (f Factory) ChatAct(ctx context.Context, a ChatTaskAct, accessToken string)
 		return RetryResult{}, fmt.Errorf("runrequest: factory answer: unknown mirror %q", res.Mirror)
 	}
 	return res, nil
-}
-
-func (f Factory) actTask(ctx context.Context, subpath, task, onBehalfOf, text, accessToken string) (string, error) {
-	return f.postAct(ctx, subpath, task, struct {
-		OnBehalfOf string `json:"onBehalfOf"`
-		Text       string `json:"text,omitempty"`
-	}{OnBehalfOf: onBehalfOf, Text: text}, accessToken)
 }
 
 func (f Factory) postAct(ctx context.Context, subpath, task string, in any, accessToken string) (string, error) {

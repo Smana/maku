@@ -439,8 +439,6 @@ helm template af . -n maku "${args[@]}" -f "$tmp/gateway.yaml" \
   --set maku.broker.human.intake.plan.enabled=true \
   --set maku.broker.human.intake.plan.internal.enabled=true >/dev/null 2>&1 ||
   { echo "FAIL: umbrella with plannerInternal enabled on an internal-class provider does not render" >&2; fail=1; }
-gwbad 'maku.broker.human.slackIntents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false' \
-  --set maku.broker.human.slackIntents.principal=slack-app
 gwbad 'maku.broker.chat.intents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false' \
   --set maku.broker.human.mode=oidc --set maku.broker.chat.intents.enabled=true
 gwbad 'maku.broker.chat.intents.internal routes through maku-gateway (no internalURL set), but maku-gateway.clients.classifierInternal.enabled is false' \

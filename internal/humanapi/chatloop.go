@@ -438,14 +438,10 @@ func (s *Server) chatFactoryRefusal(ctx context.Context, action string, err erro
 }
 
 // chatLoopAct sends a loop act through Tasks' chat call, whose whole answer (an amendment's mirror
-// included) the loop reads; a TaskActor without one fails closed.
+// included) the loop reads.
 func (a *SlackActor) chatLoopAct(ctx context.Context, act runrequest.ChatTaskAct, token string) (runrequest.RetryResult, error) {
 	if a.Tasks == nil {
 		return runrequest.RetryResult{}, errors.New("no factory client")
 	}
-	ca, ok := a.Tasks.(chatTaskActor)
-	if !ok {
-		return runrequest.RetryResult{}, errors.New("the factory client records no chat proof")
-	}
-	return ca.ChatAct(ctx, act, token)
+	return a.Tasks.ChatAct(ctx, act, token)
 }

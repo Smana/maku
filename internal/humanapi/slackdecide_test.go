@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/ghidentity"
@@ -33,10 +33,9 @@ import (
 // The route's fixtures: the App's workspace, the branch a forge.push approval binds, the run the
 // approvals were requested for, and the ids the cases name.
 const (
-	slackTeam   = "T01ABC"         // human.slackDecide.teamID
+	slackTeam   = "T01ABC"         // the provider's workspaceID
 	slackBranch = "agent/26zfnuxm" // the run's branch: the one thing a forge.push approval binds
 	slackRun    = "7f3cq2xz"       // the run ap1 was requested for
-	slackPath   = "/api/slack/decisions"
 
 	// slackSub is the linked human the actor and four-eyes cases click as: the sub the design pins
 	// its actor, its idempotency scope and its prompter on (D8, D7, OD-16).
@@ -142,13 +141,13 @@ type stored struct {
 	ev       envelope.Event
 }
 
-func (m *memDecides) SlackLink(_ context.Context, team, user string) (string, bool, error) {
+func (m *memDecides) ChatLink(_ context.Context, _, workspace, user string) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.linkErr != nil {
 		return "", false, m.linkErr
 	}
-	sub, ok := m.links[team+"/"+user]
+	sub, ok := m.links[workspace+"/"+user]
 	return sub, ok, nil
 }
 
@@ -377,7 +376,7 @@ func (g *decideGitHub) gate(d *SlackDecider) {
 		}}
 }
 
-// slackDecideOn serves POST /api/slack/decisions as the App: the team T01ABC, the rig's rooms, the
+// slackDecideOn serves POST /api/chat/decisions to the App over Socket Mode: the team T01ABC, the rig's rooms, the
 // rig's GitHub gate, and memLog-backed readings plus a decision log the test inspects.
 func slackDecideOn(t *testing.T, links map[string]string, aps map[string]store.Approval, decisions *[]decided) option {
 	_, opt := slackDecideOnStore(t, links, aps, decisions)
@@ -413,11 +412,23 @@ func slackDecideRig(t *testing.T, st *memDecides) option {
 		if w, ok := s.Runs.(*runwatch.Watcher); ok {
 			w.Upsert(t.Context(), slackRunClaim(slackRun, roomID, slackBranch))
 		}
-		d := &SlackDecider{Store: st, Principal: "system:slack-app", TeamID: slackTeam, Rooms: rooms,
-			Namespace: namespace, Runs: s.Runs, Metrics: s.Metrics, Logger: s.log()}
+		d := &SlackDecider{Store: st, Rooms: rooms, Namespace: namespace, Runs: s.Runs, Metrics: s.Metrics, Logger: s.log()}
 		slackGitHub().gate(d)
-		s.Rooms, s.SlackDecide = rooms, d
+		s.Rooms, s.ChatDecide = rooms, d
+		socketChat(t, s, st)
 	}
+}
+
+// socketChat gives s the App's chat provider over Socket Mode, unsigned decisions allowed, with
+// links as its link table, unless the case brought its own proof.
+func socketChat(t *testing.T, s *Server, links ChatLinkFinder) {
+	t.Helper()
+	if s.ChatProof != nil {
+		return
+	}
+	rig := newChatRig(t, config.ChatTransportSocket, true)
+	rig.proof.Providers[0].WorkspaceID, rig.proof.Metrics = slackTeam, s.Metrics
+	s.ChatProof, s.ChatLinks = rig.proof, links
 }
 
 // slackRoomOwnedBy is room A with sub as its owner and the four-eyes flag the case sets: the
@@ -431,8 +442,8 @@ func slackRoomOwnedBy(t *testing.T, sub string, fourEyes bool) option {
 		room.Spec.Approvals.FourEyes = fourEyes
 		rooms := roomClient(t, room, repoRoom(roomB, "Smana/b"))
 		s.Rooms = rooms
-		if s.SlackDecide != nil {
-			s.SlackDecide.Rooms = rooms
+		if s.ChatDecide != nil {
+			s.ChatDecide.Rooms = rooms
 		}
 	}
 }
@@ -440,7 +451,7 @@ func slackRoomOwnedBy(t *testing.T, sub string, fourEyes bool) option {
 // gateOn replaces the rig's GitHub gate with w's: the readings a case needs, for a sub the shared
 // gate does not know.
 func gateOn(w *decideGitHub) option {
-	return func(s *Server, _ *fanout.Hub, _ *hubView) { w.gate(s.SlackDecide) }
+	return func(s *Server, _ *fanout.Hub, _ *hubView) { w.gate(s.ChatDecide) }
 }
 
 // slackRunClaim is the run an approval binds, as runwatch reads a claim: the room's implementer on
@@ -465,23 +476,29 @@ func slackRoomA() *v1alpha1.Room {
 	return a
 }
 
-// press is a body of §1 as the App sends it: the team, the clicker, the approval, the hint's branch
-// and the decision. Every case names its team, so a peer workspace's click is expressible.
-func press(team, user, ap, branch, decision string) SlackDecision {
-	return SlackDecision{Team: team, User: user, Channel: "C0CC4M8SNVD", MessageTS: "1730822400.123456",
-		ApprovalID: ap, Branch: branch, Decision: decision}
+// press is a decision as the App sends it over Socket Mode: the workspace, the clicker, the approval
+// (in its own room), the hint's branch and the button. Every case names its workspace, so a peer
+// workspace's click is expressible.
+func press(team, user, ap, branch, decision string) ChatActionRequest {
+	room, action := roomID, "decide:"+decision
+	if ap == ap2 {
+		room = roomB
+	}
+	switch decision {
+	case store.ApprovalApproved:
+		action = "decide:approve"
+	case store.ApprovalDenied:
+		action = "decide:deny"
+	}
+	return ChatActionRequest{Provider: "slack", Transport: config.ChatTransportSocket, Room: room, Approval: ap,
+		Branch: branch, Action: action, Workspace: team, User: user, Channel: "C0CC4M8SNVD", Thread: "1730822400.123456"}
 }
 
 // decide posts b as the App and returns the HTTP status and the result code. The answer carries the
 // code and nothing else, on every path.
-func decide(t *testing.T, e env, b SlackDecision) (int, string) {
+func decide(t *testing.T, e env, b ChatActionRequest) (int, string) {
 	t.Helper()
-	body, err := json.Marshal(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, raw := postDecide(t, e, bearer("slack-app"), string(body))
-	return answerOf(t, status, raw)
+	return chatPost(t, e, chatDecidePath, b)
 }
 
 // answerOf is the route's one-key answer: the status and the code, and nothing else in the body.
@@ -499,26 +516,6 @@ func answerOf(t *testing.T, status int, raw string) (int, string) {
 		t.Fatalf("%d: no result code: %q", status, raw)
 	}
 	return status, result
-}
-
-// postDecide posts body to the route with h: the status and the raw body.
-func postDecide(t *testing.T, e env, h http.Header, body string) (int, string) {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.ts.URL+slackDecidePath, strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = h.Clone()
-	if req.Header.Get("Content-Type") == "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	r, err := e.ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = r.Body.Close() }()
-	raw, _ := io.ReadAll(r.Body)
-	return r.StatusCode, string(raw)
 }
 
 // ack reads the connection's ack, past its state frame and replay.
@@ -539,11 +536,11 @@ func TestSlackDecideRefusals(t *testing.T) {
 	var decisions []decided
 	e := setup(t, withSponsored(sponsoredP), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions))
 	for name, c := range map[string]struct {
-		body   SlackDecision
+		body   ChatActionRequest
 		status int
 		result string
 	}{
-		"a peer workspace":          {press("T02PEER", "U02", ap1, slackBranch, "approved"), 200, "not_permitted"},
+		"a peer workspace":          {press("T02PEER", "U02", ap1, slackBranch, "approved"), 403, "not_permitted"},
 		"an unlinked user":          {press(slackTeam, "U03", ap1, slackBranch, "approved"), 200, "not_linked"},
 		"an account with no GitHub": {press(slackTeam, "U04", ap1, slackBranch, "approved"), 200, "not_linked"},
 		"no such approval":          {press(slackTeam, "U02", apMissing, slackBranch, "approved"), 200, "not_found"},
@@ -553,7 +550,7 @@ func TestSlackDecideRefusals(t *testing.T) {
 		// detail, and never as a decision.
 		"the account cannot be read":    {press(slackTeam, "U05", ap1, slackBranch, "approved"), 200, "link_unverified"},
 		"the permission cannot be read": {press(slackTeam, "U06", ap1, slackBranch, "approved"), 200, "link_unverified"},
-		"a malformed decision":          {press(slackTeam, "U02", ap1, slackBranch, "maybe"), 400, "bad_request"},
+		"a malformed decision":          {press(slackTeam, "U02", ap1, slackBranch, "maybe"), 403, "action_mismatch"},
 		"a bad approval id":             {press(slackTeam, "U02", "not-a-ulid", slackBranch, "approved"), 400, "bad_request"},
 		"a bad branch shape":            {press(slackTeam, "U02", ap1, "main", "approved"), 400, "bad_request"},
 	} {
@@ -574,7 +571,7 @@ func TestSlackDecideRefusals(t *testing.T) {
 // the Room CR is refused here (D15) and may still decide on the room page.
 func TestSlackDecideNeedsBothStandings(t *testing.T) {
 	for name, c := range map[string]struct {
-		body   SlackDecision
+		body   ChatActionRequest
 		result string
 	}{
 		"an approver without repository write": {press(slackTeam, "U07", ap1, slackBranch, "approved"), "repository_permission"},
@@ -594,7 +591,7 @@ func TestSlackDecideNeedsBothStandings(t *testing.T) {
 				}
 				return
 			}
-			want := []decided{{by: "human:own", decision: "approved", originClient: "human:own:slack:" + ap1, seq: 1}}
+			want := []decided{{by: "human:own", decision: "approved", originClient: "human:own:slack:" + ap1, seq: 1, proof: "unsigned"}}
 			if !slices.Equal(decisions, want) {
 				t.Fatalf("the store got %+v, want %+v", decisions, want)
 			}
@@ -636,7 +633,7 @@ func factoryRoomA(t *testing.T) option {
 			{Principal: "github:dana", Role: "watcher", Approver: true},
 		}
 		rooms := roomClient(t, room, repoRoom(roomB, "Smana/b"))
-		s.Rooms, s.SlackDecide.Rooms = rooms, rooms
+		s.Rooms, s.ChatDecide.Rooms = rooms, rooms
 	}
 }
 
@@ -678,7 +675,7 @@ func TestSlackDecideFactoryRoomGitHubApprover(t *testing.T) {
 // decides nothing.
 func TestSlackDecideBinding(t *testing.T) {
 	for name, c := range map[string]struct {
-		body   SlackDecision
+		body   ChatActionRequest
 		result string
 	}{
 		"the run's branch":            {press(slackTeam, "U02", ap1, slackBranch, "approved"), "approved"},
@@ -718,7 +715,7 @@ func TestSlackDecideDigestBound(t *testing.T) {
 		return a
 	}
 	for name, c := range map[string]struct {
-		body   SlackDecision
+		body   ChatActionRequest
 		result string
 	}{
 		"the binding, the run ended":         {press(slackTeam, "U02", ended, slackBranch, "approved"), "approved"},
@@ -956,14 +953,14 @@ func TestSlackDecideClasses(t *testing.T) {
 	}
 }
 
-// D14: off, the path is the mux's 404, as /mcp is when MCP is false.
+// Without a chat provider the path is the mux's 404, as /mcp is when MCP is false.
 func TestSlackDecideOff(t *testing.T) {
 	e := setup(t, withSponsored(sponsoredP))
 	body, err := json.Marshal(press(slackTeam, "U02", ap1, slackBranch, "approved"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, raw := postDecide(t, e, bearer("slack-app"), string(body)); got != http.StatusNotFound {
+	if got, raw := postAct(t, e, chatDecidePath, bearer("slack-app"), string(body)); got != http.StatusNotFound {
 		t.Fatalf("off: %d %q", got, raw)
 	}
 }
@@ -1001,7 +998,7 @@ func TestSlackDecideUnavailable(t *testing.T) {
 		st := slackDecideStore(slackLinks(), slackApprovals(), &decisions)
 		e := setup(t, withSponsored(sponsoredP), slackDecideRig(t, st),
 			func(s *Server, _ *fanout.Hub, _ *hubView) {
-				s.Rooms, s.SlackDecide.Rooms = brokenRooms{}, brokenRooms{}
+				s.Rooms, s.ChatDecide.Rooms = brokenRooms{}, brokenRooms{}
 			})
 		if got, result := decide(t, e, press(slackTeam, "U02", ap1, slackBranch, "approved")); got != http.StatusServiceUnavailable || result != "unavailable" {
 			t.Fatalf("%d %s, want 503 unavailable", got, result)
@@ -1018,17 +1015,13 @@ func TestSlackDecideUnavailable(t *testing.T) {
 			body  string
 			ctype string
 		}{
-			// §1's cap is 4 KiB, and a body over it never reaches the decoder whole.
-			"a 5 KiB body":      {body: string(good) + strings.Repeat(" ", 5<<10), ctype: "application/json"},
-			"a text/plain body": {body: string(good), ctype: "text/plain"},
-			"a body with an unknown key": {body: `{"team":"` + slackTeam + `","user":"U02","channel":"C0CC4M8SNVD",` +
-				`"messageTS":"1730822400.123456","approvalId":"` + ap1 + `","branch":"` + slackBranch + `",` +
-				`"decision":"approved","reason":"x"}`, ctype: "application/json"},
+			"a text/plain body":          {body: string(good), ctype: "text/plain"},
+			"a body with an unknown key": {body: strings.TrimSuffix(string(good), "}") + `,"reason":"x"}`, ctype: "application/json"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				h := bearer("slack-app")
 				h.Set("Content-Type", c.ctype)
-				status, raw := postDecide(t, e, h, c.body)
+				status, raw := postAct(t, e, chatDecidePath, h, c.body)
 				if got, result := answerOf(t, status, raw); got != http.StatusBadRequest || result != "bad_request" {
 					t.Fatalf("%d %s, want 400 bad_request", got, result)
 				}
@@ -1052,13 +1045,12 @@ func TestSlackDecideUnavailable(t *testing.T) {
 		if len(decisions) != 1 {
 			t.Fatalf("the store recorded %+v, want one decision", decisions)
 		}
-		// The counter is the answer, per code: rooms_slack_decisions_total{result, decision}, the
-		// decision empty when the answer carried none ([operations](../docs/operations.md)). A
-		// replayed click counts as the decision it answered with, and one decision is in the log.
+		// The counter is the answer's outcome. A replayed click counts as the decision it answered
+		// with, and one decision is in the log.
 		body := scrape(t, e)
 		for _, want := range []string{
-			`maku_rooms_slack_decisions_total{decision="approved",result="approved"} 5`,
-			`maku_rooms_slack_decisions_total{decision="",result="rate_limited"} 1`,
+			`maku_rooms_chat_actions_total{action="decide",proof="unsigned",provider="slack",result="ok"} 5`,
+			`maku_rooms_chat_actions_total{action="decide",proof="unsigned",provider="slack",result="refused"} 1`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("the counter holds no %s:\n%s", want, body)
@@ -1131,7 +1123,7 @@ func TestSlackDecideRepoCaseInsensitiveBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var decisions []decided
 			e := setup(t, withSponsored(sponsoredP), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions))
-			got, _ := e.srv.SlackDecide.decideAs(t.Context(), slackDecision{
+			got := e.srv.ChatDecide.decideAs(t.Context(), slackDecision{
 				sub: "own", surface: "chat:slack", room: roomID,
 				approvalID: ap1, branch: slackBranch, decision: store.ApprovalApproved,
 				proof: envelope.ProofSigned, shown: tc.shown, bind: true,

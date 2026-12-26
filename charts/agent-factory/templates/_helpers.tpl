@@ -334,9 +334,6 @@ to serve that client: otherwise every plan or classification would answer 404. *
 {{- if and $hci (not $hci.url) (not (has "classifier" $served)) -}}
 {{- fail "maku.broker.human.chat.intents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false: give the classifier its provider and model there" -}}
 {{- end -}}
-{{- if and $human.slackIntents (not $human.slackIntents.url) (not (has "classifier" $served)) -}}
-{{- fail "maku.broker.human.slackIntents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false: give the classifier its provider and model there" -}}
-{{- end -}}
 {{- end -}}
 {{- end }}
 

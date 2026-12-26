@@ -508,8 +508,8 @@ func TestDecideAsSkipsCanWriteForUnlistedFactoryRoomUser(t *testing.T) {
 	var decisions []decided
 	e := setup(t, withSponsored(sponsoredP), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions), factoryRoomA(t),
 		func(s *Server, _ *fanout.Hub, _ *hubView) {
-			orig := s.SlackDecide.Access.Perm
-			s.SlackDecide.Access.Perm = func(ctx context.Context, owner, repo, login string) (string, error) {
+			orig := s.ChatDecide.Access.Perm
+			s.ChatDecide.Access.Perm = func(ctx context.Context, owner, repo, login string) (string, error) {
 				permCalls++
 				return orig(ctx, owner, repo, login)
 			}

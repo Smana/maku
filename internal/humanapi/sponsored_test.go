@@ -257,7 +257,7 @@ func TestSponsoredTokenElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, raw := postDecide(t, e, header("own"), string(body)); code != http.StatusForbidden || strings.Contains(raw, `"result"`) {
+	if code, raw := postAct(t, e, chatDecidePath, header("own"), string(body)); code != http.StatusForbidden || strings.Contains(raw, `"result"`) {
 		t.Fatalf("a human on the App's route: %d %q", code, raw)
 	}
 	off := setup(t, mcpOn)
@@ -271,14 +271,13 @@ func TestSponsoredTokenElsewhere(t *testing.T) {
 func TestSlackDecideIsTheAppsOnly(t *testing.T) {
 	var decisions []decided
 	e := setup(t, withSponsored(sponsoredP, otherBot), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions))
-	body := `{"team":"` + slackTeam + `","user":"U02","channel":"C0CC4M8SNVD","messageTS":"1730822400.123456",` +
-		`"approvalId":"` + ap1 + `","branch":"` + slackBranch + `","decision":"approved"}`
+	body := mustJSON(t, press(slackTeam, "U02", ap1, slackBranch, "approved"))
 	for name, h := range map[string]http.Header{
 		"another sponsored principal": bearer("other-bot"),
 		"a human's web session":       header("own"),
 		"a human's maku token":        viaRoomctl("own"),
 	} {
-		code, out := postDecide(t, e, h, body)
+		code, out := postAct(t, e, chatDecidePath, h, body)
 		if code != http.StatusForbidden || strings.Contains(out, `"result"`) {
 			t.Errorf("%s: %d %q", name, code, out)
 		}

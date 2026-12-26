@@ -98,7 +98,7 @@ func serve(t *testing.T, h http.Handler, method, path, bearer, body string) (int
 	return rec.Code, rec.Body.String()
 }
 
-// nativeChat is a file with only human.chat: no human.slack* block at all.
+// nativeChat is a file with human.chat.
 func nativeChat(intents *config.ChatIntentsConfig) config.Config {
 	cfg := config.Config{Human: config.HumanConfig{Chat: config.ChatConfig{Intents: intents,
 		Providers: config.ChatProviders{Slack: &config.ChatSlackConfig{Enabled: true, Principal: "slack-app", WorkspaceID: "T01ABC",
@@ -109,9 +109,8 @@ func nativeChat(intents *config.ChatIntentsConfig) config.Config {
 
 // Final review I1 + D7: a native human.chat install serves the self-serve link from its provider
 // (with linkRepository), so a linked user's onBehalfOf resolves on /v1/tasks and the act routes
-// instead of answering not_linked. Legacy human.chat.intents / human.slackIntents remain accepted
-// in config for one release cycle, emit a structured startup deprecation warning, leave
-// humans.Intents nil, and never list intent_classify on /mcp.
+// instead of answering not_linked. human.chat.intents stays accepted, with a startup deprecation
+// warning; it leaves humans.Intents nil and never lists intent_classify on /mcp.
 func TestBroker_NativeHumanChatServesLinksAndRetiresClassifier(t *testing.T) {
 	t.Run("what a native file serves", func(t *testing.T) {
 		cfg := nativeChat(&config.ChatIntentsConfig{URL: "http://gw/v1", APIKeyFile: "/k", PerUserPerHour: 7})
@@ -160,16 +159,6 @@ func TestBroker_NativeHumanChatServesLinksAndRetiresClassifier(t *testing.T) {
 		if !ok || l.principal != "slack-app" || l.team != "T01ABC" || l.repository != "Smana/links" {
 			t.Fatalf("native link = %+v %v", l, ok)
 		}
-		legacy := config.Config{Human: config.HumanConfig{SlackLink: &config.SlackLinkConfig{Principal: "app", TeamID: "T02XYZ", Repository: "Smana/a"}}}
-		legacy.ApplyDefaults()
-		if l, ok := chatLink(legacy); !ok || l.principal != "app" || l.team != "T02XYZ" || l.repository != "Smana/a" {
-			t.Fatalf("legacy link = %+v %v", l, ok)
-		}
-		stopOnly := config.Config{Human: config.HumanConfig{SlackStop: &config.SlackDecideConfig{Principal: "app", TeamID: "T02XYZ"}}}
-		stopOnly.ApplyDefaults()
-		if l, ok := chatLink(stopOnly); ok {
-			t.Fatalf("a synthesized provider granted a link: %+v", l)
-		}
 		off := nativeChat(nil)
 		off.Human.Chat.Providers.Slack.Enabled = false
 		if _, ok := chatLink(off); ok {
@@ -187,17 +176,6 @@ func TestBroker_NativeHumanChatServesLinksAndRetiresClassifier(t *testing.T) {
 				name:    "native human.chat.intents",
 				cfg:     nativeChat(&config.ChatIntentsConfig{URL: "http://gw/v1", APIKeyFile: "/k", Mode: config.ChatIntentsOn}),
 				wantKey: "human.chat.intents",
-			},
-			{
-				name: "legacy human.slackIntents",
-				cfg: func() config.Config {
-					c := config.Config{Human: config.HumanConfig{SlackIntents: &config.SlackIntentsConfig{
-						Principal: "app", TeamID: "T02XYZ", URL: "http://gw/v1", APIKeyFile: "/k",
-					}}}
-					c.ApplyDefaults()
-					return c
-				}(),
-				wantKey: "human.slackIntents",
 			},
 			{
 				name:    "absent intents emits no warning",

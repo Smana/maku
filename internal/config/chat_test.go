@@ -97,78 +97,25 @@ func TestConfig_HumanChat_TransportValidation(t *testing.T) {
 	}
 }
 
-func TestConfig_HumanChat_LegacyDeprecationShim(t *testing.T) {
-	t.Run("slackLink and the lifecycle blocks synthesize the provider", func(t *testing.T) {
-		body := chatBase + "  slackLink:\n    principal: slack-intake\n    teamID: T01ABC\n    repository: Smana/ai-native-ref\n" +
-			"  slackDecide:\n    principal: slack-intake\n    teamID: T01ABC\n" +
-			"  slackStop:\n    principal: slack-intake\n    teamID: T01ABC\n" +
-			"  slackRetry:\n    principal: slack-intake\n    teamID: T01ABC\n" +
-			"  slackAnswer:\n    principal: slack-intake\n    teamID: T01ABC\n" +
-			"  slackIntents:\n    principal: slack-intake\n    teamID: T01ABC\n    url: http://gw/clients/classifier/v1\n    apiKeyFile: /k\n    dailyCalls: 7\n"
-		c, err := Load(write(t, valid+body+chatFactory))
-		if err != nil {
-			t.Fatal(err)
+// The six human.slack* blocks human.chat replaced are gone: each is an unknown key, so a file that
+// still has one stops the broker at startup, with or without human.chat beside it.
+func TestConfig_LegacySlackBlocksAreRefused(t *testing.T) {
+	for _, key := range []string{"slackLink", "slackDecide", "slackStop", "slackRetry", "slackAnswer", "slackIntents"} {
+		block := "  " + key + ":\n    principal: slack-intake\n    teamID: T01ABC\n"
+		for name, body := range map[string]string{"alone": chatBase + block, "beside human.chat": chatSlack("") + block} {
+			t.Run(key+" "+name, func(t *testing.T) {
+				_, err := Load(write(t, valid+body+chatFactory))
+				if err == nil || !strings.Contains(err.Error(), "unknown field") || !strings.Contains(err.Error(), key) {
+					t.Fatalf("got %v, want an unknown field %s", err, key)
+				}
+			})
 		}
-		s := c.Human.Chat.Providers.Slack
-		if s == nil || !s.Enabled || s.Principal != "slack-intake" || s.WorkspaceID != "T01ABC" || s.LinkRepository != "Smana/ai-native-ref" ||
-			s.Transport != ChatTransportSocket || s.AllowPrivateRepos || s.AllowUnsignedDecisions {
-			t.Fatalf("synthesized: %+v", s)
-		}
-		if in, ok := c.ChatIntents(); !ok || in.URL != "http://gw/clients/classifier/v1" || in.DailyCalls != 7 {
-			t.Fatalf("intents: %+v %v", in, ok)
-		}
-		if !slices.Contains(c.Warnings, legacyChatWarning) {
-			t.Fatalf("a deprecation warning, got %v", c.Warnings)
-		}
-		// Native human.chat is served in full now: the warning says when to move (with an App that
-		// calls /api/chat/*, since a human.chat file serves no /api/slack/* route), and that the
-		// legacy blocks keep working until then.
-		for _, want := range []string{"move to human.chat", "/api/chat/*", "keep working"} {
-			if !strings.Contains(legacyChatWarning, want) {
-				t.Fatalf("the warning does not say %q: %q", want, legacyChatWarning)
-			}
-		}
-		if slices.Contains(c.EffectiveUnsafe(), UnsafeChatUnsignedDeputy) {
-			t.Fatal("legacy routes never consult the synthesized provider: a legacy slackDecide install raises no banner")
-		}
-		if c.Human.SlackDecide == nil || c.Human.SlackLink == nil {
-			t.Fatal("the legacy blocks stay: the legacy routes keep working as today")
-		}
-	})
-	t.Run("no slackDecide, no unsigned decisions", func(t *testing.T) {
-		c, err := Load(write(t, valid+slackLink+chatFactory))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if s := c.Human.Chat.Providers.Slack; s == nil || s.AllowUnsignedDecisions {
-			t.Fatalf("%+v", s)
-		}
-		if len(c.EffectiveUnsafe()) != 0 {
-			t.Fatalf("%v", c.EffectiveUnsafe())
-		}
-	})
-	t.Run("nothing legacy, nothing synthesized, no warning", func(t *testing.T) {
-		c, err := Load(write(t, valid))
-		if err != nil || c.Human.Chat.Providers.Slack != nil || len(c.Warnings) != 0 {
-			t.Fatalf("%+v %v %v", c.Human.Chat, c.Warnings, err)
-		}
-	})
-	t.Run("both is a conflict", func(t *testing.T) {
-		body := chatSlack("") + "  slackStop:\n    principal: slack-intake\n    teamID: T01ABC\n"
-		_, err := Load(write(t, valid+body+chatFactory))
-		if err == nil || !strings.Contains(err.Error(), "human.chat.providers.slack") || !strings.Contains(err.Error(), "human.slackStop") {
-			t.Fatalf("got %v", err)
-		}
-	})
-	t.Run("validating twice is stable", func(t *testing.T) {
-		c, err := Load(write(t, valid+slackLink+chatFactory))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Validate(); err != nil {
-			t.Fatalf("a synthesized provider is not a declared one: %v", err)
-		}
-	})
+	}
+	// No block, no provider made up and no warning.
+	c, err := Load(write(t, valid))
+	if err != nil || c.Human.Chat.Providers.Slack != nil || len(c.Warnings) != 0 {
+		t.Fatalf("%+v %v %v", c.Human.Chat, c.Warnings, err)
+	}
 }
 
 func TestConfig_HumanChat_IntentsInternalURL(t *testing.T) {
@@ -199,42 +146,6 @@ func TestConfig_HumanChat_ModeLocalRefused(t *testing.T) {
 	_, err := Load(write(t, "publicURL: http://localhost:8080\nrunIssuers:\n  - issuer: https://i\n    jwksURL: https://i/k\n    subPattern: '^system:serviceaccount:agents:run-([a-z2-7]{8})$'\nhuman:\n  mode: local\n  chat:\n    providers:\n      slack: {enabled: true}\n"))
 	if err == nil || !strings.Contains(err.Error(), "human.chat") {
 		t.Fatalf("got %v", err)
-	}
-}
-
-// The deprecation warning is the load's, appended once by ApplyDefaults when it synthesizes the
-// provider: validating again, or defaulting again, adds no second copy.
-func TestConfig_HumanChat_LegacyWarningOncePerLoad(t *testing.T) {
-	c, err := Load(write(t, valid+slackLink+chatFactory))
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := func() int {
-		n := 0
-		for _, w := range c.Warnings {
-			if w == legacyChatWarning {
-				n++
-			}
-		}
-		return n
-	}
-	if count() != 1 {
-		t.Fatalf("after Load: %v", c.Warnings)
-	}
-	for range 2 {
-		if err := c.Validate(); err != nil {
-			t.Fatal(err)
-		}
-		c.ApplyDefaults()
-	}
-	if count() != 1 {
-		t.Fatalf("after Validate and ApplyDefaults again: %v", c.Warnings)
-	}
-	// Defaulting is what warns, with no Validate behind it.
-	c.Warnings, c.chatSynthesized, c.Human.Chat = nil, false, ChatConfig{}
-	c.ApplyDefaults()
-	if count() != 1 {
-		t.Fatalf("ApplyDefaults alone: %v", c.Warnings)
 	}
 }
 

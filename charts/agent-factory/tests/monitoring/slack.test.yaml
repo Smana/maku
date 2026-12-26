@@ -7,7 +7,7 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
-      - {series: 'maku_rooms_slack_decisions_total{namespace="maku", pod="room-broker-0", result="approved", decision="approve"}', values: '0x10 5x40'}
+      - {series: 'maku_rooms_chat_actions_total{namespace="maku", pod="room-broker-0", provider="slack", action="decide", proof="signed", result="ok"}', values: '0x10 5x40'}
     alert_rule_test:
       - {eval_time: 10m, alertname: SlackDecisionsSpike, exp_alerts: []}
       - {eval_time: 15m, alertname: SlackDecisionsSpike, exp_alerts: []}
@@ -15,11 +15,18 @@ tests:
   # Six in ten minutes fires, and resolves once the burst has aged out.
   - interval: 1m
     input_series:
-      - {series: 'maku_rooms_slack_decisions_total{namespace="maku", pod="room-broker-0", result="approved", decision="approve"}', values: '0x10 6x40'}
+      - {series: 'maku_rooms_chat_actions_total{namespace="maku", pod="room-broker-0", provider="slack", action="decide", proof="signed", result="ok"}', values: '0x10 6x40'}
     alert_rule_test:
       - {eval_time: 10m, alertname: SlackDecisionsSpike, exp_alerts: []}
       - {eval_time: 15m, alertname: SlackDecisionsSpike, exp_alerts: [{exp_labels: {severity: warning}}]}
       - {eval_time: 22m, alertname: SlackDecisionsSpike, exp_alerts: []}
+  # Refused presses, and Slack's other acts, are not recorded decisions.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_rooms_chat_actions_total{namespace="maku", pod="room-broker-0", provider="slack", action="decide", proof="signed", result="refused"}', values: '0x10 6x40'}
+      - {series: 'maku_rooms_chat_actions_total{namespace="maku", pod="room-broker-0", provider="slack", action="stop", proof="signed", result="ok"}', values: '0x10 6x40'}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: SlackDecisionsSpike, exp_alerts: []}
   # A card update failing: one route's errors hold the alert pending for the hour, so a single
   # flapping card never pages, and an hour of them does.
   - interval: 1m

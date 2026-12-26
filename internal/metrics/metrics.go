@@ -205,10 +205,6 @@ type Set struct {
 	// ApproveFlows is rooms_approve_flows_total{surface, outcome}: exact-head GitHub PR approval
 	// flows from the room page or Slack, by surface (web, slack) and closed outcome.
 	ApproveFlows metric.Int64Counter
-	// SlackDecisions is rooms_slack_decisions_total{result, decision}: the one route the Slack App
-	// decides through, by the closed code it answered with and the decision it recorded (empty when
-	// it recorded none).
-	SlackDecisions metric.Int64Counter
 	// needsList is needs_list_total{surface,principal,outcome}, counted by NeedsList: the needs/v1 lists
 	// served, by the door they came through (GET /api/needs or the needs_list tool), the caller and what
 	// became of them. Served as maku_needs_list_total (MakuName's needs_ case).
@@ -363,9 +359,6 @@ func New(meter metric.Meter) (*Set, error) {
 	s.GitHubLinks, err = meter.Int64Counter("rooms_github_links_total", metric.WithDescription("GitHub account link steps and refusals, by outcome."))
 	check(err)
 	s.ApproveFlows, err = meter.Int64Counter("rooms_approve_flows_total", metric.WithDescription("Exact-head GitHub PR approval flows, by surface and outcome."))
-	check(err)
-	s.SlackDecisions, err = meter.Int64Counter("rooms_slack_decisions_total",
-		metric.WithDescription("Slack decisions on forge.push approvals, by the closed result code and the decision."))
 	check(err)
 	if s.slack, err = NewSlackProposals(meter); err != nil {
 		check(fmt.Errorf("slack proposals: %w", err))

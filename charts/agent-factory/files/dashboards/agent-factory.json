@@ -1319,8 +1319,8 @@
           "targets": [
             {
               "refId": "A",
-              "legendFormat": "{{outcome}}",
-              "expr": "sum by (outcome) (increase(maku_rooms_slack_decisions_total[$__rate_interval]))"
+              "legendFormat": "{{result}}",
+              "expr": "sum by (result) (increase(maku_rooms_chat_actions_total{provider=\"slack\", action=\"decide\"}[$__rate_interval]))"
             }
           ]
         },

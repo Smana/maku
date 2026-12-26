@@ -46,7 +46,7 @@ type SlackLinkStore interface {
 	UnlinkChat(ctx context.Context, provider, workspace, user, sub string) (bool, error)
 }
 
-// SlackLinker is human.slackLink: who may mint codes (the chat App's sponsored principal,
+// SlackLinker is the chat link: who may mint codes (the chat App's sponsored principal,
 // system:<name>), for which workspace, and the repository whose installation names a login.
 // TeamID is the Slack workspace; Workspaces names the workspace of each other provider that
 // links (a provider absent from it has no link page), so provider "slack" is TeamID alone.
@@ -97,7 +97,6 @@ const (
 )
 
 var (
-	slackTeamRE = regexp.MustCompile(`^T[A-Z0-9]{2,20}$`)
 	slackUserRE = regexp.MustCompile(`^[UW][A-Z0-9]{2,20}$`)
 	// linkCodeRE is a code as minted: 16 random bytes in lowercase base32, unpadded.
 	linkCodeRE = regexp.MustCompile(`^[a-z2-7]{26}$`)

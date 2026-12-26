@@ -444,7 +444,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		humans.Grants = st
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
 	}
-	slackAndChatRoutes(humans, cfg, st, mgr.GetClient(), ns, m, log)
+	chatRoutes(humans, cfg, st, mgr.GetClient(), ns, m, log)
 	wireChatIntents(cfg, humans, log)
 	if v := coordinationViews(cfg, mgr.GetAPIReader(), ns); v != nil {
 		humans.CoordinationViews = v
@@ -695,61 +695,23 @@ func catalogueCache(cfg config.Config, m *metrics.Set) *humanapi.CatalogueCache 
 	return humanapi.NewCatalogueCache(runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, reads, nil)
 }
 
-// slackAndChatRoutes wires the App's legacy /api/slack/* routes and the v5 /api/chat/* routes. The
-// legacy routes come from the legacy human.slack* blocks only, one route per block (v5 §1.2, C3): a
-// file that declares human.chat natively has none of those blocks (Validate refuses both together),
-// so its /api/slack/* paths are the mux's 404 and an events install serves no unproofed decision
-// route. The chat routes come from human.chat's providers, the legacy shim's synthesized one
-// included.
-func slackAndChatRoutes(humans *humanapi.Server, cfg config.Config, st *store.Store, rooms client.Reader, ns string,
+// chatRoutes wires the /api/chat/* routes from human.chat's providers (v5 §1.2); with none enabled,
+// every path is the mux's 404.
+func chatRoutes(humans *humanapi.Server, cfg config.Config, st *store.Store, rooms client.Reader, ns string,
 	m *metrics.Set, log *slog.Logger) {
-	if l := cfg.Human.SlackDecide; l != nil { // the App's one deciding route (v3.x Slack push approval D14)
-		humans.SlackDecide = &humanapi.SlackDecider{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs,
-			Metrics: m, Logger: log,
-			OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
-		// Groups stays zero on purpose (D15): standing is the Room CR's alone, never a ZITADEL grant the
-		// broker would have to hold a token for.
-	}
-	if l := cfg.Human.SlackStop; l != nil {
-		humans.SlackStop = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access,
-			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-	}
-	if l := cfg.Human.SlackRetry; l != nil {
-		humans.SlackRetry = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access,
-			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-	}
-	if l := cfg.Human.SlackAnswer; l != nil {
-		humans.SlackAnswer = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access,
-			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-	}
 	if p := chatProof(cfg, st, m, log); p != nil { // v5 chat: the broker-authoritative proof, and /api/chat/verify under events
 		humans.ChatProof = p
-		// The chat routes (v5 §1.2): the thread bindings, the links a clicker resolves through, and the
-		// same decide and act cores the legacy /api/slack/* routes run. Groups stays zero (D15).
+		// The thread bindings, the links a clicker resolves through, and the decide and act cores.
+		// Groups stays zero (D15): standing is the Room CR's alone, never an identity provider's grant
+		// the broker would have to hold a token for.
 		humans.ChatThreads, humans.ChatLinks = st, st
 		humans.ChatCommentDedup, humans.ChatProjectCards = st, st
-		// A provider the legacy shim synthesized serves only the act routes whose legacy block is set
-		// (final review I2): an upgrade grants no authority the file did not already give.
-		synth := cfg.ChatSynthesized()
-		if !synth || cfg.Human.SlackDecide != nil {
-			humans.ChatDecide = &humanapi.SlackDecider{Store: st, Rooms: rooms, Namespace: ns,
-				Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs, Metrics: m, Logger: log,
-				OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
-		}
-		humans.ChatAct = &humanapi.SlackActor{Store: st, Rooms: rooms, Namespace: ns,
+		humans.ChatDecide = &humanapi.SlackDecider{Store: st, Rooms: rooms, Namespace: ns,
+			Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs, Metrics: m, Logger: log,
+			OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
+		humans.ChatAct = &humanapi.SlackActor{Rooms: rooms, Namespace: ns,
 			Identity: humans.Identity, Access: humans.Access,
 			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-		if synth {
-			// The conversational loop's routes (plan, split, steer, amend) have no legacy block, so a
-			// synthesized provider serves none of them.
-			humans.ChatActKinds = map[humanapi.ChatActionKind]bool{humanapi.ChatStop: cfg.Human.SlackStop != nil,
-				humanapi.ChatRetry: cfg.Human.SlackRetry != nil, humanapi.ChatAnswer: cfg.Human.SlackAnswer != nil,
-				humanapi.ChatPlan: false, humanapi.ChatSplit: false, humanapi.ChatSteer: false, humanapi.ChatAmend: false}
-		}
 	}
 }
 
@@ -796,19 +758,12 @@ func wireChatLink(cfg config.Config, humans *humanapi.Server, api *bridgeapi.Ser
 	}
 }
 
-// wireChatIntents logs a structured startup deprecation warning when legacy Tier-1 classifier
-// keys (human.slackIntents or human.chat.intents) are present in config (D7). Tier-1 intent
-// classification is retired: humans.Intents stays nil and zero model gateway calls are made.
+// wireChatIntents logs a structured startup deprecation warning when human.chat.intents is present in
+// config (D7). Tier-1 intent classification is retired: humans.Intents stays nil and zero model
+// gateway calls are made.
 func wireChatIntents(cfg config.Config, humans *humanapi.Server, log *slog.Logger) {
 	humans.Intents = nil
-	if log == nil {
-		return
-	}
-	switch {
-	case cfg.Human.SlackIntents != nil:
-		log.Warn("human.slackIntents is deprecated and ignored: Tier-1 intent classification is retired (D7); remove human.slackIntents from broker config",
-			"key", "human.slackIntents")
-	case cfg.Human.Chat.Intents != nil:
+	if log != nil && cfg.Human.Chat.Intents != nil {
 		log.Warn("human.chat.intents is deprecated and ignored: Tier-1 intent classification is retired (D7); remove human.chat.intents from broker config",
 			"key", "human.chat.intents")
 	}
@@ -818,14 +773,10 @@ func wireChatIntents(cfg config.Config, humans *humanapi.Server, log *slog.Logge
 // the link page's repository.
 type chatLinkConfig struct{ principal, team, repository string }
 
-// chatLink is the self-serve link: human.slackLink when the file has it, else a native
-// human.chat.providers.slack (final review I1), so a native install's onBehalfOf resolves instead of
-// answering not_linked. A provider the legacy shim synthesized grants no link its file did not set.
+// chatLink is the self-serve link an enabled human.chat.providers.slack serves (final review I1), so
+// a linked user's onBehalfOf resolves.
 func chatLink(cfg config.Config) (chatLinkConfig, bool) {
-	if l := cfg.Human.SlackLink; l != nil {
-		return chatLinkConfig{principal: l.Principal, team: l.TeamID, repository: l.Repository}, true
-	}
-	if s := cfg.Human.Chat.Providers.Slack; s != nil && s.Enabled && !cfg.ChatSynthesized() {
+	if s := cfg.Human.Chat.Providers.Slack; s != nil && s.Enabled {
 		return chatLinkConfig{principal: s.Principal, team: s.WorkspaceID, repository: s.LinkRepository}, true
 	}
 	return chatLinkConfig{}, false
@@ -1082,9 +1033,6 @@ func configuredRepositories(cfg config.Config) []string {
 	}
 	for _, sp := range cfg.Human.MCP.Sponsored {
 		add(sp.Repositories...)
-	}
-	if cfg.Human.SlackLink != nil {
-		add(cfg.Human.SlackLink.Repository)
 	}
 	if s := cfg.Human.Chat.Providers.Slack; s != nil {
 		add(s.LinkRepository)

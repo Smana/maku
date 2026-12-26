@@ -35,9 +35,7 @@ func slackCode(c ChatCode) SlackCode {
 	return SlackCode{Team: c.Workspace, User: c.User, Handle: c.Handle, Name: c.Name, Expires: c.Expires}
 }
 
-// The methods below are thin wrappers over chatlinks.go with provider "slack", kept until the
-// Slack callers move to the chat routes. slack_links itself is no longer read or written, except
-// that an unlink also deletes its row there (see UnlinkChat).
+// The methods below are thin wrappers over chatlinks.go with provider "slack".
 
 // MintSlackCode is MintChatCode for provider "slack".
 func (s *Store) MintSlackCode(ctx context.Context, codeSHA256 []byte, c SlackCode, now time.Time) error {
