@@ -250,6 +250,7 @@ var table = map[string]Words{
 	"skill_security":                {Short: "a skill security finding", Long: "the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head> <reason>", Next: "read the scan comment, then override with /factory skill-override <head> <reason> or push a fix"},
 	"verdict_missing":               {Short: "it recorded no verdict", Long: "it recorded no verdict", Next: ""},
 	"unchecked_change":              {Short: "a changed file is not prose", Long: "it changes a file that is not prose, and nothing checks what the change means", Next: ""},
+	"uncommitted_no_pr":             {Short: "edited, never committed: work lost", Long: "the agent edited files but never committed them, so its work was lost with the sandbox and no pull request was opened", Next: ""},
 	"verdict_stale":                 {Short: "the review verdict is for an older head", Long: "the reviewer's approval was not for the pull request's current head", Next: "a maintainer reviews the current head, or the factory asks for a new review"},
 	"waiting_active_tasks":          {Short: "waiting for other tasks to finish", Long: "the factory's cap on active tasks is reached", Next: ""},
 	"waiting_broker_permission":     {Short: "waiting for the broker's permission", Long: "the broker does not let the factory write to rooms yet", Next: ""},

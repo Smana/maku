@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 HERE = os.path.join(TESTS_DIR, "..")
@@ -149,6 +150,39 @@ class RealServerRecoveryTest(unittest.TestCase):
             self.assertTrue(any("after resume" in t for t in texts), texts)
         finally:
             d2.stop(timeout=5)
+
+    def _background_run(self, command: str) -> tuple[opencode_driver.OpenCodeDriver, str, ScriptedLLMServer]:
+        """A session whose agent starts command in the background and ends its turn; the third reply answers its result."""
+        tmp = tempfile.mkdtemp(prefix="oc-background-")
+        llm = ScriptedLLMServer([
+            {"tool_call": {"id": "call_bg_1", "name": "shell",
+                           "arguments": {"command": command, "description": "long suite", "background": True}}},
+            {"text": "I'll continue once it reports."},
+            {"text": "resumed"},
+        ])
+        llm.start()
+        self.addCleanup(llm.stop)
+        d, env = self._make_driver(tmp, llm.base_url)
+        d.start()
+        self.addCleanup(d.stop, 5)
+        d.wait_ready(deadline_s=30)
+        return d, d.create_conversation(ConversationRequest(env=env, task="run the suite", rules="brief")), llm
+
+    def test_a_turn_that_ends_on_a_background_command_is_resumed_with_its_result(self):
+        """#1179: the conversation is not finished while a command the agent started still runs."""
+        d, cid, llm = self._background_run("sleep 3; echo SUITE-GREEN")
+        self.assertEqual(self._wait_status(d, cid, {"finished", "error", "idle", "paused"}), "finished")
+        self.assertEqual(len(llm.requests), 3, "the run ended before the agent read the command's result")
+        self.assertIn("SUITE-GREEN", str(llm.requests[2]["messages"][-1]))
+        self.assertIsNone(d.jobs_since)
+
+    def test_a_background_command_that_never_ends_is_stopped_and_the_agent_told(self):
+        """A server left running holds the run for JOB_WAIT_S at most: then the agent gets its turn back."""
+        with mock.patch.object(opencode_driver, "JOB_WAIT_S", 2):
+            d, cid, llm = self._background_run("sleep 600")
+            self.assertEqual(self._wait_status(d, cid, {"finished", "error", "idle", "paused"}), "finished")
+        self.assertEqual(len(llm.requests), 3)
+        self.assertIn("background-result", str(llm.requests[2]["messages"][-1]))
 
 
 if __name__ == "__main__":
