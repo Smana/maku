@@ -967,6 +967,12 @@ CHECKS_RULES = {
                    "Do not run the whole suite yourself before pushing; `agent-checks --step NAME` runs one step when you want to test a fix. "
                    "It runs the CI's fast subset; the CI stays the judge.",
 }
+# What an implementer or a tester is told when the install phase left a declared tool uninstalled (#1175):
+# mise refused golangci-lint, its attestation unverifiable behind the proxy, so a test's one style finding
+# reached CI alone and the task stopped as contract_disputed. The agent is told, not left to find out.
+TOOL_MISSING_RULE = ("The install phase could not install %s, so nothing in the sandbox reports what it would: a lint or style "
+                     "error in your changes shows in CI alone. Match the style of the code around yours; do not build the tool "
+                     "from source to see it, and do not change a test or a check to make up for it.")
 # RC9: the final run is skipped when the pod has less than the declaration's budget plus this left.
 CHECKS_MARGIN_S = 120
 KILL_WAIT_S = 5
@@ -1007,10 +1013,21 @@ def declared(env: dict):
     return None
 
 
-def checks_rules(env: dict, decl) -> str:
-    """The rule appended to the platform rules (RC4), for the roles that run the checks."""
-    rule = CHECKS_RULES.get(env.get("ROLE", "")) if decl else None
-    return "\nRepository checks:\n- %s\n" % rule if rule else ""
+def checks_rules(env: dict, decl, missing=()) -> str:
+    """The rule appended to the platform rules (RC4), for the roles that run the checks; and, for an
+    implementer or a tester whose install phase left a declared tool uninstalled, the line naming it
+    (#1175). missing is what install_toolchain returned: only the declaration's own tools are named,
+    never agent-checks' hook or prefetch entries."""
+    if not decl:
+        return ""
+    lines = []
+    if rule := CHECKS_RULES.get(env.get("ROLE", "")):
+        lines.append("- %s" % rule)
+    if env.get("ROLE", "") in ("implementer", "tester"):
+        gone = [t for t in decl.get("tools", []) if t in missing]
+        if gone:
+            lines.append("- " + TOOL_MISSING_RULE % ", ".join(gone))
+    return "\nRepository checks:\n%s\n" % "\n".join(lines) if lines else ""
 
 
 def _end(span, error: str | None) -> None:
@@ -1024,11 +1041,12 @@ def _end(span, error: str | None) -> None:
     span.end()
 
 
-def install_toolchain(start_span=None) -> None:
+def install_toolchain(start_span=None) -> list[str]:
     """agent-checks --install in the foreground, right after the clone and before the agent starts: the
     pinned toolchain, then pre-commit's hook environments, while the run's install hosts are open
     (GitHub egress tightening). Bounded by INSTALL_PHASE_S; an incomplete install never fails the run,
-    its steps then say which tool is missing."""
+    its steps then say which tool is missing. Returns what agent-checks' last line names as missing:
+    the declared tools among them go into the run's rules (checks_rules), [] when all installed."""
     ac = checks_module()
     os.makedirs(CHECKS_DIR, exist_ok=True)
     path = os.path.join(CHECKS_DIR, "install-phase.log")
@@ -1044,7 +1062,19 @@ def install_toolchain(start_span=None) -> None:
         _end(span, error)
     with open(path, errors="replace") as log:
         said = [line.strip() for line in log if line.startswith("agent-checks: toolchain ")]
-    print("agent-run install phase: %s" % (said[-1] if said else "agent-checks said nothing (%s)" % path), flush=True)
+    last = said[-1] if said else ""
+    print("agent-run install phase: %s" % (last or "agent-checks said nothing (%s)" % path), flush=True)
+    return missing_tools(last)
+
+
+INCOMPLETE = "agent-checks: toolchain incomplete: "
+
+
+def missing_tools(line: str) -> list[str]:
+    """The names agent-checks' `toolchain incomplete:` line lists, [] for any other line or none."""
+    if not line.startswith(INCOMPLETE):
+        return []
+    return [name.strip() for name in line[len(INCOMPLETE):].split(",") if name.strip()]
 
 
 class EgressInstallOpen(Exception):
@@ -3025,11 +3055,12 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 -- no base reads as no contract and no hold; the run goes on
                 print("agent-run: contract base not read: %s" % _short(exc, 200), file=sys.stderr, flush=True)
         # The install phase, before the agent: the toolchain, then the install hosts closed for good.
+        missing: list[str] = []  # the declared tools the install phase left out, named in the rules
         if decl:
             _update_substrate_status(env, phase="installing")
             with timer.phase("install"):
                 try:
-                    install_toolchain(child_spans(provider, span))
+                    missing = install_toolchain(child_spans(provider, span))
                 except Exception as exc:  # noqa: BLE001 -- the run goes on without the toolchain
                     print("agent-run: toolchain install not started: %s" % exc, file=sys.stderr, flush=True)
         try:
@@ -3053,7 +3084,7 @@ def main() -> int:
             conv_req = ConversationRequest(
                 env=env,
                 task=search_task(task, search),
-                rules=(r.read() + skills_rules + checks_rules(env, decl) + contract_rules(env, contract, tests) + search_rules(search)
+                rules=(r.read() + skills_rules + checks_rules(env, decl, missing) + contract_rules(env, contract, tests) + search_rules(search)
                        + browser_tools.browser_rules(env)),
                 span=span,
                 search=search,

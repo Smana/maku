@@ -59,6 +59,31 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(agent_run.checks_rules({"ROLE": "tester"}, DECL), "")
         self.assertEqual(agent_run.checks_rules({"ROLE": "implementer"}, None), "")
 
+    # #1175: the install phase left golangci-lint out (mise could not verify its attestation behind
+    # the proxy): the implementer and the tester are told, by name; a reviewer is not, nor is a role
+    # told of a name the declaration does not list (hooks, prefetch).
+    def test_a_declared_tool_the_install_phase_left_out_is_named_to_the_implementer_and_the_tester(self):
+        decl = {**DECL, "tools": ["golangci-lint", "go"]}
+        missing = ["golangci-lint", "pre-commit hooks", "prefetch"]
+        for role in ("implementer", "tester"):
+            rules = agent_run.checks_rules({"ROLE": role}, decl, missing)
+            self.assertIn("Repository checks:\n", rules)
+            self.assertIn(agent_run.TOOL_MISSING_RULE % "golangci-lint", rules, role)
+            self.assertNotIn("pre-commit hooks", rules)
+            self.assertNotIn("prefetch", rules)
+        self.assertEqual(agent_run.checks_rules({"ROLE": "reviewer"}, decl, missing), "")
+        self.assertEqual(agent_run.checks_rules({"ROLE": "tester"}, decl), "")
+        self.assertEqual(agent_run.checks_rules({"ROLE": "implementer"}, decl, []), agent_run.checks_rules({"ROLE": "implementer"}, decl))
+        self.assertEqual(agent_run.checks_rules({"ROLE": "tester"}, decl, ["pre-commit hooks"]), "")
+        two = agent_run.checks_rules({"ROLE": "tester"}, decl, ["go", "golangci-lint"])
+        self.assertIn(agent_run.TOOL_MISSING_RULE % "golangci-lint, go", two)
+        self.assertTrue(agent_run.checks_rules({"ROLE": "implementer"}, decl, missing).startswith("\nRepository checks:\n- When you finish"))
+
+    def test_the_toolchain_line_is_parsed_into_names(self):
+        self.assertEqual(agent_run.missing_tools("agent-checks: toolchain incomplete: golangci-lint, pre-commit hooks"), ["golangci-lint", "pre-commit hooks"])
+        for line in ("", "agent-checks: toolchain ready", "agent-checks: installing go@1.27.5", "toolchain incomplete: go"):
+            self.assertEqual(agent_run.missing_tools(line), [], line)
+
     def test_nothing_is_declared_without_the_switch(self):
         with mock.patch.object(agent_run, "checks_module") as module:
             self.assertIsNone(agent_run.declared({}))
@@ -177,6 +202,17 @@ class FinalChecksTest(ChecksRig):
             with self.assertRaises(OSError):
                 agent_run.install_toolchain(spans.append)
         self.assertEqual(spans, [])
+
+    def test_the_install_phase_returns_what_agent_checks_said_is_missing(self):
+        tool = os.path.join(self.tmp, "agent-checks")
+        for said, ret in (("agent-checks: toolchain incomplete: golangci-lint, pre-commit hooks", 1), ("agent-checks: toolchain ready", 0)):
+            with self.subTest(said=said), open(tool, "w") as f:
+                f.write("#!%s\nimport sys\nprint('%s', flush=True)\nsys.exit(%d)\n" % (sys.executable, said, ret))
+            self.assertEqual(agent_run.install_toolchain(), ["golangci-lint", "pre-commit hooks"] if ret else [])
+        with open(os.path.join(self.state, "install-phase.log"), "w") as f:
+            f.write("noise\n")
+        with mock.patch.object(agent_run, "CHECKS_TOOL", "/bin/true"):
+            self.assertEqual(agent_run.install_toolchain(), [])
 
     def test_a_malformed_result_is_unreadable_not_an_exception(self):
         for bad in ([], {"head": self.head, "steps": "x"}, {"head": self.head, "steps": [{"name": "suites"}]},
@@ -301,7 +337,7 @@ class FinalChecksTest(ChecksRig):
 
 
 class MainChecksTest(unittest.TestCase):
-    def _main(self, env, poll=0, decl=DECL):
+    def _main(self, env, poll=0, decl=DECL, missing=None):
         with tempfile.TemporaryDirectory() as d:
             task = os.path.join(d, "task.md")
             open(task, "w").write("rules")
@@ -322,6 +358,8 @@ class MainChecksTest(unittest.TestCase):
                     mock.patch("agent_run.stop", return_value="stopped"), \
                     mock.patch("agent_run.timed"):
                 module.return_value.declaration.return_value = ("base", "blob", decl)
+                if missing is not None:
+                    pre.return_value = missing  # else a MagicMock, whose names are nobody's
                 agent_run.main()
         return pre, final, build.call_args.args[2]
 
@@ -330,6 +368,18 @@ class MainChecksTest(unittest.TestCase):
         pre.assert_called_once()
         self.assertTrue(rules.startswith("rules\nRepository checks:\n- When you finish"))
         self.assertEqual(final.call_args.args[1], {**DECL, "pin": ("base", "blob")})
+
+    # #1175: what the install phase left out reaches the implementer's rules (the tester's are
+    # checks_rules' own, above: main's tester path pushes, which this rig's git cannot).
+    def test_the_rules_name_a_tool_the_install_phase_left_out(self):
+        decl = {**DECL, "tools": ["golangci-lint"]}
+        _, _, rules = self._main({"AGENT_CHECKS": "1"}, decl=decl, missing=["golangci-lint"])
+        self.assertTrue(rules.startswith("rules\nRepository checks:\n- When you finish"))
+        self.assertTrue(rules.endswith("\n- " + agent_run.TOOL_MISSING_RULE % "golangci-lint" + "\n"))
+        _, _, rules = self._main({"AGENT_CHECKS": "1"}, decl=decl, missing=[])
+        self.assertNotIn("could not install", rules)
+        _, _, rules = self._main({"AGENT_CHECKS": "1"}, decl=decl)
+        self.assertNotIn("could not install", rules)  # a MagicMock's names are nobody's: nothing is claimed
 
     def test_without_the_switch_nothing_changes(self):
         pre, final, rules = self._main({})

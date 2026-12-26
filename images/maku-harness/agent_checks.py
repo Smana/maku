@@ -14,7 +14,8 @@ gate: the sandbox is the agent's to change, and the CI stays the only judge of a
                               install phase, before the agent starts
 
 After agent-run closes the install phase (STATE/install-closed: the run's egress no longer reaches
-GitHub's release hosts), nothing installs: a tool missing then is named, and CI checks it.
+GitHub's release hosts, nor sigstore's TUF repository, which mise verifies a release's attestation
+through), nothing installs: a tool missing then is named, the run's rules say so, and CI checks it.
 """
 import argparse
 import collections
