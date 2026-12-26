@@ -1180,7 +1180,7 @@ func lastRunEnd(t *v1alpha1.Task) (time.Time, bool) {
 // settle window, plus a margin. false for a task that never ran — there is nothing to settle — or
 // when facts.finalSpend is off.
 func (r *Reconciler) spendFinalAt(cfg *config.Config, t *v1alpha1.Task) (time.Time, bool) {
-	if !cfg.Facts.FinalSpend || !v1alpha1.TerminalPhase(t.Status.Phase) {
+	if cfg.Facts.FinalSpend == nil || !*cfg.Facts.FinalSpend || !v1alpha1.TerminalPhase(t.Status.Phase) {
 		return time.Time{}, false
 	}
 	end, ok := lastRunEnd(t)

@@ -72,7 +72,7 @@ func finalFacts(g *rig) []envelope.TaskFacts {
 func TestAFinalSpendLandsOnce(t *testing.T) {
 	end := now
 	g := newRig(t, aSettled(end, 0))
-	g.r.Cfg.Current().Facts.FinalSpend = true
+	g.r.Cfg.Current().Facts.FinalSpend = new(true)
 	factsPosted(t, g)
 	// One timed requeue, at the instant itself: not the poll interval, not a shorter one.
 	res, err := g.r.Reconcile(t.Context(), reqFor("3buqdlot"))
@@ -123,7 +123,7 @@ func TestAFinalSpendLandsOnce(t *testing.T) {
 func TestAFinalSpendTheRoomRefusedIsCountedOnItsRetry(t *testing.T) {
 	end := now
 	g := newRig(t, aSettled(end, 0))
-	g.r.Cfg.Current().Facts.FinalSpend = true
+	g.r.Cfg.Current().Facts.FinalSpend = new(true)
 	factsPosted(t, g)
 	g.r.Costs = fakeCosts{rid(0): {MicroUSD: 420_000}}
 	g.r.Now = func() time.Time { return end.Add(3 * time.Minute) }
@@ -171,7 +171,7 @@ func TestAFinalSpendsConflictedWriteCountsItOnce(t *testing.T) {
 	g := newRig(t)
 	g.c, g.r.Client = c, c
 	seeingMeter(t, c)
-	g.r.Cfg.Current().Facts.FinalSpend = true
+	g.r.Cfg.Current().Facts.FinalSpend = new(true)
 	factsPosted(t, g) // the room's ledger before the final fact: seq 1, posted
 	g.r.Costs = fakeCosts{rid(0): {MicroUSD: 420_000}}
 	g.r.Now = func() time.Time { return end.Add(3 * time.Minute) }
@@ -196,7 +196,7 @@ func TestAFinalSpendsConflictedWriteCountsItOnce(t *testing.T) {
 	}
 }
 
-// The switch is off by default: a terminal task's dollars are not re-priced and nothing is claimed.
+// With the switch off a terminal task's dollars are not re-priced and nothing is claimed.
 func TestWithoutTheSwitchAFinalSpendNeverLands(t *testing.T) {
 	end := now
 	g := newRig(t, aSettled(end, 0))
@@ -219,7 +219,7 @@ func TestATaskWithoutRunsNeverRequeuesForSpend(t *testing.T) {
 	tk := aSettled(now, 0)
 	tk.Status.Runs = nil
 	g := newRig(t, tk)
-	g.r.Cfg.Current().Facts.FinalSpend = true
+	g.r.Cfg.Current().Facts.FinalSpend = new(true)
 	g.r.Costs = fakeCosts{}
 	res, err := g.r.Reconcile(t.Context(), reqFor("3buqdlot"))
 	if err != nil || res.RequeueAfter != 0 {
@@ -239,7 +239,7 @@ func TestATaskWithoutRunsNeverRequeuesForSpend(t *testing.T) {
 func TestAWhyOnlyCostIsNeverAFinalFigure(t *testing.T) {
 	end := now
 	g := newRig(t, aSettled(end, 0))
-	g.r.Cfg.Current().Facts.FinalSpend = true
+	g.r.Cfg.Current().Facts.FinalSpend = new(true)
 	factsPosted(t, g)
 	g.r.Costs = fakeCosts{rid(0): {Why: meter.FallbackUnpriced}}
 	g.r.Now = func() time.Time { return end.Add(3 * time.Minute) }
@@ -301,7 +301,7 @@ func TestTheRoomStaysOpenForTheFinalSpend(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			end := now
 			g := newRig(t, aEnded(phase, end))
-			g.r.Cfg.Current().Facts.FinalSpend = true
+			g.r.Cfg.Current().Facts.FinalSpend = new(true)
 			factsPosted(t, g)
 			withRoom(t, g)
 			// The pass that settles the usage would close the room; the instant is still ahead of it.
@@ -334,7 +334,7 @@ func TestTheRoomStaysOpenForTheFinalSpend(t *testing.T) {
 	t.Run("unpriced", func(t *testing.T) {
 		end := now
 		g := newRig(t, aSettled(end, 1_500)) // tokens, no dollars: the meter priced none of them
-		g.r.Cfg.Current().Facts.FinalSpend = true
+		g.r.Cfg.Current().Facts.FinalSpend = new(true)
 		factsPosted(t, g)
 		withRoom(t, g)
 		g.r.Now = func() time.Time { return end.Add(g.r.settleWindow(g.r.Cfg.Current()) + spendFinalMargin) }
