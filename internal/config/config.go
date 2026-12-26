@@ -806,8 +806,8 @@ type RoomToolsConfig struct {
 	// served output_push.
 	PushRepositories []string `json:"pushRepositories,omitempty"`
 	// ForgeReadTokenFile is the broker's projected ServiceAccount token for the factory's system
-	// audience (hardening H4, HR35): set, :8090 serves forge_read to a run annotated forge-api: deny,
-	// read and filtered by the factory at factoryURL. Empty by default: forge_read is not served.
+	// audience (hardening H4, HR35): set, :8090 serves forge_read, read and
+	// filtered by the factory at factoryURL: checks for any repository, threads in mode enforce. Empty by default: forge_read is not served.
 	ForgeReadTokenFile string `json:"forgeReadTokenFile,omitempty"`
 	// Knowledge is a knowledge MCP endpoint, RunLore's (EX11, owner ruling R5): :8090 forwards
 	// kb_search and kb_get to it for the roles it names. Absent, no knowledge tool is served.
