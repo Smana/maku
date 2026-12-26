@@ -43,7 +43,7 @@ FROM base AS codex
 # runs the model's commands in the user's own shell: bash, never BusyBox ash.
 RUN set -eux; \
     apk add --no-cache python3 py3-pip git rsync ripgrep ca-certificates tini \
-      bash coreutils findutils grep sed diffutils make tar gzip xz curl jq gcompat libstdc++ py3-yaml; \
+      bash coreutils findutils grep sed diffutils make tar gzip xz curl wget jq gcompat libstdc++ py3-yaml; \
     addgroup -g 10001 -S agent; \
     adduser -u 10001 -S -G agent -h /home/openhands -s /bin/bash agent; \
     mkdir -p /workspace /opt/agent/bin /etc/agent/git-hooks; \

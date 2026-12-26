@@ -69,6 +69,9 @@ spec:
       value: 127.0.0.1,localhost,.svc.cluster.local
     - name: no_proxy
       value: 127.0.0.1,localhost,.svc.cluster.local
+    - name: MAVEN_OPTS
+      value: -Dhttps.proxyHost=egress-proxy.maku.svc.cluster.local -Dhttps.proxyPort=3128
+        -Daether.connector.http.useSystemProperties=true
     image: ghcr.io/smana/maku-harness:v0.16.0
     livenessProbe:
       exec:

@@ -3,8 +3,10 @@
 package runctl
 
 import (
+	"fmt"
 	"maps"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
@@ -113,12 +115,19 @@ func KubeNetworkPolicy(r *v1alpha1.AgentRun, c Config, m Model, runID string) *n
 
 // proxyEnv is a kubernetes-mode harness's proxy variables, both cases: git and curl read the lower,
 // Python's libraries either. NO_PROXY keeps loopback (the bridge) and in-cluster Services direct.
+// The JVM reads none of them: MAVEN_OPTS names the proxy, and has Maven's resolver read the JVM's
+// properties, which it ignores by default.
 func proxyEnv(c Config) []corev1.EnvVar {
 	noProxy := strings.Join([]string{"127.0.0.1", "localhost", ".svc." + c.clusterDomain()}, ",")
-	return []corev1.EnvVar{
+	env := []corev1.EnvVar{
 		{Name: "HTTPS_PROXY", Value: c.EgressProxy.URL}, {Name: "https_proxy", Value: c.EgressProxy.URL},
 		{Name: "NO_PROXY", Value: noProxy}, {Name: "no_proxy", Value: noProxy},
 	}
+	if u, err := url.Parse(c.EgressProxy.URL); err == nil && u.Port() != "" {
+		env = append(env, corev1.EnvVar{Name: "MAVEN_OPTS", Value: fmt.Sprintf(
+			"-Dhttps.proxyHost=%s -Dhttps.proxyPort=%s -Daether.connector.http.useSystemProperties=true", u.Hostname(), u.Port())})
+	}
+	return env
 }
 
 // installEnv is a kubernetes-mode check run's harness's close of its install set: the proxy's

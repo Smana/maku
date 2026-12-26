@@ -21,6 +21,7 @@ import (
 	roomv1 "github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/meter"
+	"github.com/Smana/maku/internal/factory/runs"
 )
 
 // TaskSpendFinal is CD23's one number: how long the dollars took to settle, from the last run's end
@@ -114,6 +115,28 @@ func TestAFinalSpendLandsOnce(t *testing.T) {
 	}
 	if posted := finalFacts(g); len(posted) != 1 || len(g.log.factsSeqs) != 1 {
 		t.Fatalf("a second final fact: %d posted, calls %v", len(posted), g.log.factsSeqs)
+	}
+}
+
+// The final fact carries the tokens its runs' claims show, beside the dollars: a reviewer's last
+// reading can land after the last pass that observed the claims (aws-0, xhekt6oj: 179,866 of 236,644).
+func TestAFinalSpendCarriesTheFinalTokens(t *testing.T) {
+	end := now
+	tk := aSettled(end, 100_000)
+	tk.Spec.Budget.TaskTokens = 3_000_000
+	tk.Status.Runs[0].CostMicroUSD, tk.Status.Usage = 300_000, v1alpha1.Usage{Tokens: 100_000, CostMicroUSD: 300_000}
+	g := newRig(t, tk)
+	g.r.Cfg.Current().Facts.FinalSpend = new(true)
+	factsPosted(t, g)
+	g.runs.runs[rid(0)] = runs.Run{ID: rid(0), Role: "implementer", Phase: "Succeeded", Tokens: 156_778}
+	g.r.Costs = fakeCosts{rid(0): {MicroUSD: 420_000}}
+	g.r.Now = func() time.Time { return end.Add(3 * time.Minute) }
+	if _, err := g.r.Reconcile(t.Context(), reqFor("3buqdlot")); err != nil {
+		t.Fatal(err)
+	}
+	got := finalFacts(g)
+	if len(got) != 1 || got[0].Budget == nil || got[0].Budget.UsedTokens != 156_778 || got[0].Spend.UsedMicroUSD != 420_000 {
+		t.Fatalf("final facts %+v, want one with 156,778 tokens and $0.42", got)
 	}
 }
 

@@ -969,7 +969,7 @@ func WaitingForApproval(t *v1alpha1.Task, reason string) Event {
 	}
 	body := fmt.Sprintf("Agent factory task `%s` waits for a maintainer's review: %s.", t.Name, why)
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		body += "\n\nTo merge: approve this pull request (a GitHub review by a maintainer). The merger merges the approved head within a minute, or says why not." + parked(t, reason)
+		body += "\n\nTo merge: approve this pull request (a GitHub review by a maintainer). The merger merges the approved head two to three minutes after the approval, or says why not." + parked(t, reason)
 	}
 	return Event{Key: "human-" + reason + "-" + fmt.Sprint(len(t.Status.Runs)), Class: ClassNeedsYou, Body: body}
 }

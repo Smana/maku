@@ -652,6 +652,10 @@ func TestTheHandOffNamesTheOneAction(t *testing.T) {
 	if got := WaitingForApproval(tk, "class_unarmed").Body; !strings.Contains(got, "To merge: approve this pull request") || strings.Contains(got, "--admin") {
 		t.Fatalf("%q", got)
 	}
+	// An approval settles for two minutes before it merges (#304).
+	if got := WaitingForApproval(tk, "class_unarmed").Body; strings.Contains(got, "within a minute") || !strings.Contains(got, "two to three minutes after the approval") {
+		t.Fatalf("%q", got)
+	}
 	// The reason says approve too: under approveToMerge no maintainer merges by hand.
 	if got := WaitingForApproval(tk, "class_unarmed").Body; strings.Contains(got, "reviews and merges it") ||
 		!strings.Contains(got, "it merges once a maintainer approves the current commit") {
