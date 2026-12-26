@@ -828,6 +828,7 @@ func (s *Server) statusIn(room *v1alpha1.Room, row roomRow, web policy.Subject, 
 		}
 	}
 	in.Others = max(0, int(room.Status.PendingApprovals)-expired-in.Mine)
+	in.MergedByHand = room.Status.Task != nil && room.Status.Task.MergedByHand
 	// The page's run is the factory's facts' run while an agent is in the room, so a room without a
 	// task has none. runwatch's live Running claim stands in for both: its start can differ from the
 	// facts' by the seconds the factory takes to record it.

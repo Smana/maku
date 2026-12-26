@@ -25,7 +25,7 @@ metadata:
 ---
 ```
 
-The roles are `implementer`, `tester` and `reviewer`. A skill without `maku-roles` stays your
+The roles are `implementer`, `tester` and `reviewer`, separated by spaces or commas. A skill without `maku-roles` stays your
 developers' own: no run sees it. Merge the change to the default branch; the next run of a listed
 role is offered the skill.
 

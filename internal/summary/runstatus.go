@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy/matrix"
 )
 
@@ -78,7 +79,8 @@ type StatusIn struct {
 	RunStart     time.Time // zero when unknown
 	RunPresent   bool      // an agent is present now
 	PR, Issue    int
-	Mine, Others int // live approvals the viewer may decide, and those only others may
+	MergedByHand bool // a person merged the pull request, not Maku and not another App
+	Mine, Others int  // live approvals the viewer may decide, and those only others may
 	Step         *Step
 	Now          time.Time
 }
@@ -123,6 +125,8 @@ func StatusLine(in StatusIn) RunStatus {
 	switch {
 	case in.State == StateDone && in.Phase == "NoOp":
 		return s(KindDone, "✓", "Done — nothing to change")
+	case in.State == StateDone && in.PR > 0 && in.MergedByHand:
+		return s(KindDone, "✓", "Done — merged by hand")
 	case in.State == StateDone && in.PR > 0:
 		return s(KindDone, "✓", "Done — merged")
 	case in.State == StateDone:
@@ -197,6 +201,11 @@ func StatusOf(s Summary, now time.Time) RunStatus {
 	}
 	if s.Status.PR != nil {
 		in.PR = s.Status.PR.Number
+		f := envelope.TaskFacts{PR: s.Status.PR}
+		if p := s.Status.Policy; p != nil {
+			f.Policy = &p.PolicyFact
+		}
+		in.MergedByHand = MergedByHand(&f)
 	}
 	if s.Status.Issue != nil {
 		in.Issue = s.Status.Issue.Number

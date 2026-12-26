@@ -16,6 +16,7 @@ export interface StatusIn {
   reasonCode?: string; // the factory's raw code (the summary's reasonCode), never the prose reason
   runRole?: string; runStartedAt?: string; runPresent?: boolean;
   pr?: number; issue?: number;
+  mergedByHand?: boolean; // a person merged the pull request, not Maku and not another App
   mine?: number; others?: number; // live approvals the viewer may decide, and those only others may
   step?: { kind: string; label?: string; approve?: boolean } | null; // approve: an approval settles the PR
   now?: number; // ms since the epoch
@@ -44,7 +45,7 @@ export function statusLine(i: StatusIn): RunStatus {
     return s("failed", "✗", w ? `Failed — ${w}` : "Failed");
   };
   const mine = i.mine ?? 0, others = i.others ?? 0, pr = i.pr ?? 0, issue = i.issue ?? 0;
-  if (i.state === "done") return s("done", "✓", i.phase === "NoOp" ? "Done — nothing to change" : pr > 0 ? "Done — merged" : "Done");
+  if (i.state === "done") return s("done", "✓", i.phase === "NoOp" ? "Done — nothing to change" : pr > 0 ? (i.mergedByHand ? "Done — merged by hand" : "Done — merged") : "Done");
   if (i.state === "failed") return fail();
   if (i.state === "stopped" || i.phase === "Closed" || i.phase === "Sealed") {
     const w = i.reasonCode && Object.hasOwn(STOPS, i.reasonCode) ? STOPS[i.reasonCode] : ""; // #644

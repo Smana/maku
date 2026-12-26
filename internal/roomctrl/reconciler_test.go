@@ -689,6 +689,8 @@ func TestTaskStatus(t *testing.T) {
 			&v1alpha1.TaskStatus{Phase: "AwaitingHuman", IssueAuthor: "dev1", LabelledBy: "dev1", PRAuthor: "bot", PRReviewers: []string{"dev2"}, Issue: 1, IssueTitle: "fix it", PR: 1}},
 		{"the highest seq wins, whatever the order", []seqPayload{taskEvent(9, later), taskEvent(2, first)}, nil,
 			&v1alpha1.TaskStatus{Phase: "Merged", PRAuthor: "bot", PR: 1}},
+		{"a person's merge is projected", []seqPayload{taskEvent(2, envelope.TaskFacts{Phase: "Done", PR: &envelope.PRFact{Number: 1, MergedBy: "ada"}})}, nil,
+			&v1alpha1.TaskStatus{Phase: "Done", PR: 1, MergedByHand: true}},
 		{"no facts leaves it nil", nil, nil, nil},
 		{"an undecodable payload leaves the last status", []seqPayload{{3, json.RawMessage(`{"kind":"task","phase":7}`)}}, prior, prior},
 		{"another kind leaves the last status", []seqPayload{{3, envelope.StatePayload("run_phase", map[string]any{"phase": "Failed"})}}, prior, prior},

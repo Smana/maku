@@ -178,11 +178,13 @@ func TestAClosedRowSaysHowItEnded(t *testing.T) {
 	for _, c := range []struct {
 		name, phase, reason, sealed, want, wantPR string
 		pr                                        int
+		mergedBy                                  string
 	}{
-		{"stopped by a person on a spent budget", "Escalated", "budget-task", "closed by human:dev1", "Stopped by @dev1, budget spent", "", 0},
-		{"stopped by the factory", "Stopped", "cancelled", "room deleted", "Stopped — cancelled", "", 0},
-		{"stopped by a person whose login is not known here", "Escalated", "ci_red", "closed by human:gone", "Stopped — CI stayed red", "", 0},
-		{"done, whoever closed the room", "Done", "", "closed by human:dev1", "Done — merged", "https://github.com/Smana/a/pull/7", 7},
+		{"stopped by a person on a spent budget", "Escalated", "budget-task", "closed by human:dev1", "Stopped by @dev1, budget spent", "", 0, ""},
+		{"stopped by the factory", "Stopped", "cancelled", "room deleted", "Stopped — cancelled", "", 0, ""},
+		{"stopped by a person whose login is not known here", "Escalated", "ci_red", "closed by human:gone", "Stopped — CI stayed red", "", 0, ""},
+		{"done, whoever closed the room", "Done", "", "closed by human:dev1", "Done — merged", "https://github.com/Smana/a/pull/7", 7, ""},
+		{"done, merged by a person", "Done", "", "closed by human:dev1", "Done — merged by hand", "https://github.com/Smana/a/pull/7", 7, "ada"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := world(map[string][]string{"Smana/a": {"dev1"}})
@@ -191,7 +193,7 @@ func TestAClosedRowSaysHowItEnded(t *testing.T) {
 			facts := envelope.TaskFacts{Phase: c.phase, Reason: c.reason,
 				Issue: &envelope.IssueFact{Number: 2740, URL: "https://github.com/Smana/a/issues/2740"}}
 			if c.pr > 0 {
-				facts.PR = &envelope.PRFact{Number: c.pr, URL: "https://github.com/Smana/a/pull/7"}
+				facts.PR = &envelope.PRFact{Number: 7, URL: "https://github.com/Smana/a/pull/7", MergedBy: c.mergedBy}
 			}
 			e.log.mu.Lock()
 			e.log.evs[0].Payload = envelope.TaskStatePayload(facts)
