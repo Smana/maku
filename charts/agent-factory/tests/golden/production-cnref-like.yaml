@@ -423,6 +423,13 @@ data:
     human:
       access:
         ttl: 5m
+      chat:
+        providers:
+          slack:
+            enabled: true
+            linkRepository: Smana/ai-native-ref
+            principal: slack-app
+            workspaceID: T07J97G2K2P
       clientIDFile: /etc/room-broker/oidc/web-client-id
       dashboards:
       - label: Room metrics
@@ -463,13 +470,6 @@ data:
       preset: zitadel
       projectIDFile: /etc/room-broker/oidc/project-id
       roomctlClientIDFile: /etc/room-broker/oidc/cli-client-id
-      slackDecide:
-        principal: slack-app
-        teamID: T07J97G2K2P
-      slackLink:
-        principal: slack-app
-        repository: Smana/ai-native-ref
-        teamID: T07J97G2K2P
     roomTools:
       enabled: true
     suspend:
@@ -1325,7 +1325,7 @@ spec:
         app.kubernetes.io/version: "0.0.0"
       annotations:
         # The broker reads its config once at start: a changed config must roll the pods.
-        checksum/config: ad9d003375cea44cf314b5ed85288d3fde9952887aac15793a2e5ef3613bb626
+        checksum/config: c3dc6f400538ff8a333035ef7cc16447f44d6e918f3f5597ae5c637670e10d30
     spec:
       # No runtimeClassName, ever: kubectl port-forward, local mode's only way in, cannot reach a runsc pod.
       serviceAccountName: room-broker
@@ -4700,10 +4700,10 @@ spec:
         - alert: SlackDecisionsSpike
           annotations:
             dashboard: /d/agent-factory?viewPanel=48
-            description: 'The metric carries only {result, decision}, so this aggregate stands in for a per-person clause: six approvals in ten minutes from anywhere is already worth reading. Take the broker''s ''slack decision'' lines for those decisions (team, approval, user, result, decision) and the room log for the approvals they closed. An unexpected burst is the shape of a compromised App pod casting decisions as linked humans. Check the rooms'' policies too: no forge.push approval should be decided from Slack in an unattended room.'
+            description: 'The metric counts an approval and a denial alike and names no person, so this aggregate stands in for a per-person clause: six decisions in ten minutes from anywhere is already worth reading. Take the broker''s ''slack decision'' lines for those decisions (team, approval, user, result, decision) and the room log for the approvals they closed. An unexpected burst is the shape of a compromised App pod casting decisions as linked humans. Check the rooms'' policies too: no forge.push approval should be decided from Slack in an unattended room.'
             runbook_url: https://maku.build/docs/operate/failures/#slack-alerts
-            summary: More than five forge.push approvals were decided from Slack in ten minutes
-          expr: sum(increase(maku_rooms_slack_decisions_total{result="approved"}[10m])) > 5
+            summary: More than five forge.push decisions were recorded from Slack in ten minutes
+          expr: sum(increase(maku_rooms_chat_actions_total{provider="slack", action="decide", result="ok"}[10m])) > 5
           labels:
             severity: warning
         - alert: SlackCardUpdatesFailing

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -31,15 +30,7 @@ const (
 	ChatIntentsOff    = "off"
 )
 
-// legacyChatWarning is the deprecation sentence a legacy human.slack* file earns. The broker serves
-// native human.chat in full (the link page, the classifier and every chat route), but a human.chat
-// file serves no /api/slack/* route, so the move goes with a Slack App that calls /api/chat/*.
-const legacyChatWarning = "human.slackLink, slackDecide, slackStop, slackRetry, slackAnswer and slackIntents are deprecated: " +
-	"move to human.chat together with a Slack App that calls /api/chat/* (a human.chat file serves no /api/slack/* route); " +
-	"until then these blocks keep working"
-
-// ChatConfig is human.chat: every chat provider and the Tier-1 intent classifier they share. It
-// replaces the six human.slack* blocks, which stay accepted for one release (see applyLegacyChat).
+// ChatConfig is human.chat: every chat provider and the Tier-1 intent classifier they share.
 type ChatConfig struct {
 	// Intents enables intent_classify for all chat providers. Absent, classification is off.
 	Intents   *ChatIntentsConfig `json:"intents,omitempty"`
@@ -91,8 +82,7 @@ type ChatIntentsConfig struct {
 	RetentionDays      int      `json:"retentionDays,omitempty"`
 }
 
-// withDefaults fills only the absent values, as SlackIntentsConfig's does, so a negative stays
-// negative and is refused. Mode defaults to on (the block exists to classify). YAML 1.1 reads a
+// withDefaults fills only the absent values, so a negative stays negative and is refused. Mode defaults to on (the block exists to classify). YAML 1.1 reads a
 // bare on or off as a boolean, which the decode hands over as "true" or "false": the switch means
 // what the operator wrote, so it is read back as on or off before it is checked.
 func (c ChatIntentsConfig) withDefaults() ChatIntentsConfig {
@@ -144,120 +134,27 @@ func (c Config) EffectiveUnsafe() []string {
 	return out
 }
 
-// legacySlackBlocks names the human.slack* blocks a file sets, in the order the docs list them.
-func (h HumanConfig) legacySlackBlocks() []string {
-	var set []string
-	for _, b := range []struct {
-		name string
-		set  bool
-	}{
-		{"human.slackLink", h.SlackLink != nil},
-		{"human.slackDecide", h.SlackDecide != nil},
-		{"human.slackStop", h.SlackStop != nil},
-		{"human.slackRetry", h.SlackRetry != nil},
-		{"human.slackAnswer", h.SlackAnswer != nil},
-		{"human.slackIntents", h.SlackIntents != nil},
-	} {
-		if b.set {
-			set = append(set, b.name)
-		}
-	}
-	return set
-}
-
-// ChatSynthesized reports whether human.chat.providers.slack was built by the legacy shim from the
-// human.slack* blocks rather than declared: such a provider serves an /api/chat/* act route only
-// where the matching legacy block is set.
-func (c Config) ChatSynthesized() bool { return c.chatSynthesized }
-
-// chatDeclared reports whether the file itself sets anything under human.chat, as opposed to a
-// provider the legacy shim synthesized.
+// chatDeclared reports whether the file sets anything under human.chat.
 func (c Config) chatDeclared() bool {
-	return !c.chatSynthesized && (c.Human.Chat.Providers.Slack != nil || c.Human.Chat.Intents != nil)
+	return c.Human.Chat.Providers.Slack != nil || c.Human.Chat.Intents != nil
 }
 
-// applyChatDefaults fills a declared provider's transport and, when the file sets no human.chat but
-// does set a legacy human.slack* block, synthesizes human.chat from it (the one-release shim). The
-// legacy blocks stay as they are: the legacy routes keep working from them, the synthesized
-// provider is additive. The shim's transport is always socket (no legacy block carries a signing
-// secret), allowPrivateRepos false and allowUnsignedDecisions false: the legacy /api/slack/*
-// routes never consult the synthesized provider, so a legacy slackDecide install keeps deciding
-// as before and raises no chat_unsigned_deputy banner.
+// applyChatDefaults fills a declared provider's transport.
 func (c *Config) applyChatDefaults() {
-	h := &c.Human
-	if len(h.legacySlackBlocks()) > 0 && h.Chat.Providers.Slack == nil && h.Chat.Intents == nil {
-		c.chatSynthesized = true
-		var principal, team string
-		for _, p := range []struct{ principal, team string }{
-			legacyPair(h.SlackLink), legacyPair(h.SlackDecide), legacyPair(h.SlackStop),
-			legacyPair(h.SlackRetry), legacyPair(h.SlackAnswer),
-		} {
-			if principal == "" && p.principal != "" {
-				principal, team = p.principal, p.team
-			}
-		}
-		if i := h.SlackIntents; i != nil && principal == "" {
-			principal, team = i.Principal, i.TeamID
-		}
-		s := &ChatSlackConfig{
-			Enabled: true, Principal: principal, WorkspaceID: team,
-			Transport: ChatTransportSocket,
-		}
-		if l := h.SlackLink; l != nil {
-			s.LinkRepository = l.Repository
-		}
-		h.Chat.Providers.Slack = s
-		// Once per load: a provider is synthesized only while human.chat is empty, so a second
-		// ApplyDefaults finds it set and adds nothing.
-		c.Warnings = append(c.Warnings, legacyChatWarning)
-		if i := h.SlackIntents; i != nil {
-			h.Chat.Intents = &ChatIntentsConfig{
-				URL: i.URL, APIKeyFile: i.APIKeyFile, MinConfidence: i.MinConfidence, ConfirmTTL: i.ConfirmTTL,
-				MaxInputChars: i.MaxInputChars, DailyCalls: i.DailyCalls, PerUserPerHour: i.PerUserPerHour,
-				RetentionDays: i.RetentionDays,
-			}
-		}
-	}
-	if s := h.Chat.Providers.Slack; s != nil && s.Transport == "" {
+	if s := c.Human.Chat.Providers.Slack; s != nil && s.Transport == "" {
 		s.Transport = ChatTransportSocket
 	}
 }
 
-// legacyPair is a legacy block's principal and team, empty when the block is unset.
-func legacyPair[T interface {
-	*SlackLinkConfig | *SlackDecideConfig
-}](b T) (p struct{ principal, team string }) {
-	switch v := any(b).(type) {
-	case *SlackLinkConfig:
-		if v != nil {
-			p.principal, p.team = v.Principal, v.TeamID
-		}
-	case *SlackDecideConfig:
-		if v != nil {
-			p.principal, p.team = v.Principal, v.TeamID
-		}
-	}
-	return p
-}
-
-// validateChat checks what the file declares under human.chat, and the conflict with the legacy
-// blocks. A synthesized provider is not re-checked: the legacy validation already covered its
-// source, and its errors would name a block the file does not have.
+// validateChat checks what the file declares under human.chat.
 func (c *Config) validateChat() []error {
 	h := c.Human
 	var errs []error
-	if c.chatSynthesized {
-		return nil
-	}
 	if h.EffectiveMode() == HumanModeLocal {
 		if c.chatDeclared() {
 			errs = append(errs, errors.New("human.chat: mode local takes no chat: a chat provider names a sponsored principal and a GitHub link, neither of which mode local has"))
 		}
 		return errs
-	}
-	if legacy := h.legacySlackBlocks(); len(legacy) > 0 && c.chatDeclared() {
-		errs = append(errs, fmt.Errorf("human.chat.providers.slack: declared together with %s: use one or the other, human.chat replaces the human.slack* blocks",
-			strings.Join(legacy, ", ")))
 	}
 	if s := h.Chat.Providers.Slack; s != nil && s.Enabled {
 		errs = append(errs, s.validate(h)...)

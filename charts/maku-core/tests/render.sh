@@ -368,28 +368,6 @@ kn0="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set b
 out="$kn0"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .roomTools.knowledge.url == "http://runlore.runlore.svc.cluster.local:8080/mcp"' 'mode none: the endpoint needs no peers'
 
-# human.slackIntents (natural-language intents, SI3): rendered verbatim with the block, off when unset
-ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.slackIntents == null)' 'slackIntents is off unless the values set it'
-si="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false \
-  --set broker.factoryURL=https://agent-factory.agent-system.svc:8082 \
-  --set broker.human.roomctlClientIDFile=/r --set broker.human.mcp.enabled=true \
-  --set 'broker.human.mcp.sponsored[0].name=slack-app' --set 'broker.human.mcp.sponsored[0].clientIDFile=/s' \
-  --set broker.human.slackIntents.principal=slack-app --set broker.human.slackIntents.teamID=T01ABC \
-  --set broker.human.slackIntents.url=http://gw.ai.svc:8080/v1 --set broker.human.slackIntents.apiKeyFile=/etc/classifier/key)"
-out="$si"
-ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.slackIntents.principal == "slack-app" and .human.slackIntents.apiKeyFile == "/etc/classifier/key")' 'slackIntents reaches the broker config'
-sa="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false \
-  --set broker.factoryURL=https://agent-factory.agent-system.svc:8082 \
-  --set broker.human.roomctlClientIDFile=/r --set broker.human.mcp.enabled=true \
-  --set broker.human.access.ttl=5m --set broker.githubLink.existingSecret=room-broker-github-link \
-  --set 'broker.human.mcp.sponsored[0].name=slack-app' --set 'broker.human.mcp.sponsored[0].clientIDFile=/s' \
-  --set broker.human.slackStop.principal=slack-app --set broker.human.slackStop.teamID=T01ABC \
-  --set broker.human.slackRetry.principal=slack-app --set broker.human.slackRetry.teamID=T01ABC \
-  --set broker.human.slackAnswer.principal=slack-app --set broker.human.slackAnswer.teamID=T01ABC)"
-out="$sa"
-ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.slackStop.principal == "slack-app" and .human.slackRetry.teamID == "T01ABC" and .human.slackAnswer.teamID == "T01ABC")' 'slackStop, slackRetry and slackAnswer reach the broker config'
-bad '/broker/human/slackStop/teamID' --set broker.human.slackStop.principal=slack-app --set broker.human.slackStop.teamID=bad
-
 # broker.modelGateway (plan v4 step 4, GW8): the planner and the classifier call the model gateway's
 # clients listener, each with its own projected token. The chart fills url and apiKeyFile only where
 # the verbatim human block leaves them unset: a block's own url or key file wins (D25).
@@ -398,13 +376,14 @@ mgplan=(--set broker.factoryURL=https://agent-factory.agent-system.svc:8082
   --set broker.human.roomctlClientIDFile=/r --set broker.human.mcp.enabled=true --set broker.human.access.ttl=5m --set broker.githubLink.existingSecret=room-broker-github-link
   --set broker.human.intake.plan.enabled=true --set 'broker.human.intake.plan.repositories={owner/repo}')
 mgsi=(--set 'broker.human.mcp.sponsored[0].name=slack-app' --set 'broker.human.mcp.sponsored[0].clientIDFile=/s'
-  --set broker.human.slackIntents.principal=slack-app --set broker.human.slackIntents.teamID=T01ABC)
+  --set broker.human.chat.providers.slack.enabled=true --set broker.human.chat.providers.slack.principal=slack-app
+  --set broker.human.chat.providers.slack.workspaceID=T01ABC --set broker.human.chat.intents.mode=shadow)
 brokercfg() { yq 'select(.metadata.name=="room-broker-config") | .data."config.yaml"' - <<<"$1"; }
 mgp="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false "${mgplan[@]}" \
   --set broker.modelGateway.service=model-gateway)"
 out="$mgp"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.intake.plan.url == "http://model-gateway.agent-system.svc.corp.local:8082/clients/planner/v1" and .human.intake.plan.apiKeyFile == "/var/run/secrets/maku/model-gateway/planner")' 'modelGateway: the planner gets the clients listener URL and its token file'
-ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.slackIntents == null)' 'modelGateway: an absent slackIntents stays absent'
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.chat == null)' 'modelGateway: an absent chat block stays absent'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience + "@" + (.expirationSeconds | tostring)) | join(",")) == "planner=maku-gateway.client.planner@3600,classifier=maku-gateway.client.classifier@3600"' 'modelGateway: one projected token per client, 3600 s, read at use'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.containers[0].volumeMounts[] | select(.name == "model-gateway") | (.mountPath == "/var/run/secrets/maku/model-gateway" and .readOnly == true)' 'modelGateway: the tokens are mounted read-only'
 ykind CiliumNetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.toEndpoints[0].matchLabels."gateway.networking.k8s.io/gateway-name" == "model-gateway") | (.toEndpoints[0].matchLabels."io.kubernetes.pod.namespace" == "agent-system" and (.toPorts[0].ports | map(.port) | join(",")) == "8082")' 'modelGateway: the broker CNP reaches the gateway pods on the clients port'
@@ -419,10 +398,10 @@ mgs="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${mgplan[@]
   --set broker.modelGateway.service=model-gateway --set broker.modelGateway.namespace=gateways --set broker.modelGateway.port=9082 \
   --set broker.modelGateway.audiencePrefix=mgw --set networkPolicies.mode=kubernetes)"
 out="$mgs"
-ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.slackIntents.url == "http://model-gateway.gateways.svc.corp.local:9082/clients/classifier/v1" and .human.slackIntents.apiKeyFile == "/var/run/secrets/maku/model-gateway/classifier" and .human.intake.plan.url == "http://model-gateway.gateways.svc.corp.local:9082/clients/planner/v1")' 'modelGateway: an existing slackIntents gets the classifier route; namespace and port follow the values'
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.chat.intents.url == "http://model-gateway.gateways.svc.corp.local:9082/clients/classifier/v1" and .human.chat.intents.apiKeyFile == "/var/run/secrets/maku/model-gateway/classifier" and .human.intake.plan.url == "http://model-gateway.gateways.svc.corp.local:9082/clients/planner/v1")' 'modelGateway: an existing human.chat.intents gets the classifier route; namespace and port follow the values'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken.audience) | join(",")) == "mgw.client.planner,mgw.client.classifier"' 'modelGateway: the audiences follow audiencePrefix'
 ykind NetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.to[0].podSelector.matchLabels."gateway.networking.k8s.io/gateway-name" == "model-gateway") | (.to[0].namespaceSelector.matchLabels."kubernetes.io/metadata.name" == "gateways" and (.ports | map(.port) | join(",")) == "9082")' 'modelGateway: the broker NetworkPolicy reaches the gateway pods on the clients port'
-brokercfg "$mgs" >"$mgtmp/slackintents-gateway.yaml"
+brokercfg "$mgs" >"$mgtmp/chatintents-gateway.yaml"
 # unset modelGateway: no volume, no egress, no derived key
 out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false "${mgplan[@]}" \
   --set broker.human.intake.plan.url=http://gw.ai.svc:8080/v1 --set broker.human.intake.plan.apiKeyFile=/k)"
@@ -453,8 +432,8 @@ mgpi="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runCo
 out="$mgpi"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.intake.plan.internal.url == "http://model-gateway.agent-system.svc.corp.local:8082/clients/planner-internal/v1" and .human.intake.plan.internal.apiKeyFile == "/var/run/secrets/maku/model-gateway/planner-internal")' 'modelGateway: internal planner gets /clients/planner-internal/v1 and its projected token (v5 P0-T1)'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience + "@" + (.expirationSeconds | tostring)) | join(",")) == "planner=maku-gateway.client.planner@3600,planner-internal=maku-gateway.client.planner-internal@3600,classifier=maku-gateway.client.classifier@3600"' 'modelGateway: internal planner mounts its own projected token only when enabled'
-mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
-  --set broker.human.slackIntents.url=https://api.openai.com/v1
+mgbad 'broker.human.chat.intents.url and broker.human.chat.intents.apiKeyFile: set both or neither' "${mgsi[@]}" \
+  --set broker.human.chat.intents.url=https://api.openai.com/v1
 # human.skillRecommendations (Find more, D40): an empty block takes the recommender route and token;
 # a url alone fails the render; the internal twin's token is projected only when it is enabled.
 mgbad 'broker.human.skillRecommendations.url and broker.human.skillRecommendations.apiKeyFile: set both or neither' \
@@ -469,8 +448,8 @@ brokercfg "$mgrec" >"$mgtmp/recommender-gateway.yaml"
 go run ./tests/loadconfig broker "$mgtmp/recommender-gateway.yaml" || fail=1
 brokercfg "$localrec" >"$mgtmp/recommender-local.yaml"
 go run ./tests/loadconfig broker "$mgtmp/recommender-local.yaml" || fail=1
-mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
-  --set broker.human.slackIntents.apiKeyFile=/etc/classifier/key
+mgbad 'broker.human.chat.intents.url and broker.human.chat.intents.apiKeyFile: set both or neither' "${mgsi[@]}" \
+  --set broker.human.chat.intents.apiKeyFile=/etc/classifier/key
 
 # sandbox (D18): the keys map onto the run-controller's. No sandbox key: the config is the old one,
 # byte for byte (runtimeClassName: gvisor, now sandbox.runtimeClassName's default), plus the
@@ -886,12 +865,8 @@ bad 'broker.githubLink.existingSecret: mode local has no GitHub account to link'
 yq 'select(.metadata.name=="room-broker-config") | .data."config.yaml"' - <<<"$gl" >"$tmp/githublink.yaml"
 go run ./tests/loadconfig broker "$tmp/githublink.yaml" || fail=1
 go run ./tests/loadconfig broker "$tmp/quickstart.yaml" "$tmp/production.yaml" "$tmp/forwarded.yaml" "$tmp/factory-ca.yaml" "$tmp/factory-insecure.yaml" "$tmp/unsafe.yaml" || fail=1
-yq 'select(.metadata.name=="room-broker-config") | .data."config.yaml"' - <<<"$si" >"$tmp/slackintents.yaml"
-go run ./tests/loadconfig broker-slackintents "$tmp/slackintents.yaml" || fail=1
-yq 'select(.metadata.name=="room-broker-config") | .data."config.yaml"' - <<<"$sa" >"$tmp/slackacts.yaml"
-go run ./tests/loadconfig broker-slackacts "$tmp/slackacts.yaml" || fail=1
 go run ./tests/loadconfig broker-planner-gateway "$mgtmp/planner-gateway.yaml" || fail=1
-go run ./tests/loadconfig broker-slackintents-gateway "$mgtmp/slackintents-gateway.yaml" || fail=1
+go run ./tests/loadconfig broker "$mgtmp/chatintents-gateway.yaml" || fail=1
 go run ./tests/loadconfig broker-roomtools-off "$tmp/quickstart.yaml" || fail=1
 go run ./tests/loadconfig broker-roomtools-on "$tmp/production.yaml" || fail=1
 yq 'select(.metadata.name=="room-broker-config") | .data."config.yaml"' - <<<"$rt" >"$tmp/roomtools-tokenreview.yaml"
@@ -1092,7 +1067,7 @@ fi
 
 # First-class chat (v5 Phase 4 Task 2): consolidated broker.chat -> human.chat, broker-only
 # signing-secret under transport events, allowUnsignedDecisions -> EffectiveUnsafe() (never
-# install.unsafe), legacy human.slack* deprecation + conflict refusal, bare mode=on quoting,
+# install.unsafe), the removed human.slack* blocks refused, bare mode=on quoting,
 # modelGateway internal classifier token, and global.slack fallback.
 chatbase=(--set runController.enabled=false
   --set broker.factoryURL=https://agent-factory.agent-system.svc:8082
@@ -1152,25 +1127,12 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 brokercfg "$cuns" >"$tmp/chat-unsigned.yaml"
 go run ./tests/loadconfig broker-chat-unsigned "$tmp/chat-unsigned.yaml" || fail=1
 
-# 4. Legacy human.slack* alone: loads with deprecation warning, synthesized socket provider, no
-# chat_unsigned_deputy, and NOTES.txt carries deprecation notice; legacy + broker.chat fails render.
-cleg="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
-  --set broker.human.slackDecide.principal=slack-intake --set broker.human.slackDecide.teamID=T0123ABCD)" || { echo 'FAIL: legacy human.slackDecide does not render' >&2; fail=1; cleg=''; }
-brokercfg "$cleg" >"$tmp/chat-legacy.yaml"
-go run ./tests/loadconfig broker-chat-legacy "$tmp/chat-legacy.yaml" || fail=1
-cleg_notes="$(helm install ap . --dry-run=client -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
-  --set broker.human.slackDecide.principal=slack-intake --set broker.human.slackDecide.teamID=T0123ABCD)" || { echo 'FAIL: legacy NOTES.txt does not render' >&2; fail=1; cleg_notes=''; }
-grep -qF 'DEPRECATION WARNING' <<<"$cleg_notes" || { echo "FAIL: legacy NOTES.txt lacks deprecation warning (got: $cleg_notes)" >&2; fail=1; }
-grep -qF 'broker.chat' <<<"$cleg_notes" || { echo "FAIL: legacy NOTES.txt does not mention broker.chat (got: $cleg_notes)" >&2; fail=1; }
-cnat_notes="$(helm install ap . --dry-run=client -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
-  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD)" || { echo 'FAIL: native chat NOTES.txt dry-run failed' >&2; fail=1; cnat_notes=''; }
-! grep -qF 'DEPRECATION WARNING' <<<"$cnat_notes" || { echo "FAIL: native broker.chat must not emit deprecation warning" >&2; fail=1; }
-chatbad 'cannot be declared together with legacy' \
-  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
-  --set broker.human.slackStop.principal=slack-intake --set broker.human.slackStop.teamID=T0123ABCD
-chatbad 'cannot be declared together with legacy' \
-  --set broker.human.chat.providers.slack.enabled=true --set broker.human.chat.providers.slack.principal=slack-intake --set broker.human.chat.providers.slack.workspaceID=T0123ABCD \
-  --set broker.human.slackStop.principal=slack-intake --set broker.human.slackStop.teamID=T0123ABCD
+# 4. The human.slack* blocks human.chat replaced are gone (#847): each one alone fails the render and
+# names itself, broker.chat and the upgrade note, instead of crash-looping the broker on an unknown field.
+for k in slackLink slackDecide slackStop slackRetry slackAnswer slackIntents; do
+  chatbad "broker.human.$k was removed: use broker.chat (https://maku.build/docs/operate/upgrading/#old-slack-config)" \
+    --set "broker.human.$k.principal=slack-intake" --set "broker.human.$k.teamID=T0123ABCD"
+done
 
 # 5. Bare --set broker.chat.intents.mode=on AND YAML 1.1 bare `mode: on` both quote and load as "on".
 cmode="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \

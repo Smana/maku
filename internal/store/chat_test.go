@@ -27,7 +27,7 @@ func chatRetention(t *testing.T, dsn string) *Store {
 // The migration copies slack_links into chat_links as provider slack and leaves both legacy
 // tables in place for one release (ruling R1 reversed): replicas of the previous release keep
 // minting and redeeming codes in slack_link_codes during the rolling update. slack_link_codes is
-// not copied: its codes live 10 minutes. The next minor's cleanup migration drops both.
+// not copied: its codes live 10 minutes. drop_slack_links drops both later.
 func TestChatSeamMigrationCopiesSlackLinks(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	files, err := migrations.Files()
@@ -65,46 +65,36 @@ func TestChatSeamMigrationCopiesSlackLinks(t *testing.T) {
 	}
 }
 
-// An unlink on the new broker also removes the user's legacy slack_links row (v5 §1.1): the next
-// minor's cleanup migration copies slack_links into chat_links once more, and a stale row would
-// bring back a link its user or an admin removed after the upgrade.
-func TestStore_UnlinkChat_RemovesTheLegacySlackRow(t *testing.T) {
-	ctx := t.Context()
-	s, _, _, super := open(t)
-	seed := func(team, user, sub string) {
-		t.Helper()
-		exec(t, super, `INSERT INTO slack_links (team_id, user_id, handle, display_name, sub, linked_at)
-			VALUES ('`+team+`', '`+user+`', 'h', 'N', '`+sub+`', now()) ON CONFLICT DO NOTHING`)
-		exec(t, super, `INSERT INTO chat_links (provider, workspace_id, user_id, sub, linked_at, updated_at)
-			VALUES ('slack', '`+team+`', '`+user+`', '`+sub+`', now(), now()) ON CONFLICT DO NOTHING`)
+// The cleanup migration copies slack_links into chat_links once more, for a link someone completed
+// on a previous release's replica during the rolling update, then drops both legacy tables. A chat
+// user already in chat_links keeps the row there: that is the one the broker has read since.
+func TestSlackLinkTablesAreDroppedAfterALastCopy(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	files, err := migrations.Files()
+	if err != nil {
+		t.Fatal(err)
 	}
-	legacy := func(team, user string) string {
-		return query(t, super, `SELECT count(*)::text FROM slack_links WHERE team_id = '`+team+`' AND user_id = '`+user+`'`)
+	drop := slices.IndexFunc(files, func(f migrations.File) bool { return strings.HasSuffix(f.Name, "_drop_slack_links.sql") })
+	if drop < 0 {
+		t.Fatal("no drop_slack_links migration")
 	}
-	seed("T01ABC", "U01", "dana")
-	seed("T01ABC", "U02", "dana")
-	seed("T01ABC", "U03", "eve")
-
-	// Another account's unlink removes neither row.
-	if gone, err := s.UnlinkChat(ctx, "slack", "T01ABC", "U03", "dana"); err != nil || gone || legacy("T01ABC", "U03") != "1" {
-		t.Fatalf("another account's: %v %v, legacy %s", gone, err, legacy("T01ABC", "U03"))
+	dsn := emptyOwnedDB(t)
+	if _, err := migrate(t.Context(), dsn, files[:drop], log); err != nil {
+		t.Fatal(err)
 	}
-	// The account's own, and the chat user's own (sub ""), remove both.
-	if gone, err := s.UnlinkChat(ctx, "slack", "T01ABC", "U01", "dana"); err != nil || !gone || legacy("T01ABC", "U01") != "0" {
-		t.Fatalf("account unlink: %v %v, legacy %s", gone, err, legacy("T01ABC", "U01"))
+	exec(t, dsn, `INSERT INTO slack_links (team_id, user_id, handle, display_name, sub, linked_at) VALUES
+		('T01ABC', 'U01', 'dana', 'Dana', 'zsub1', '2026-11-01T10:00:00Z'), ('T01ABC', 'U02', '', '', 'stale', '2026-11-01T10:00:00Z')`)
+	exec(t, dsn, `INSERT INTO chat_links (provider, workspace_id, user_id, sub, linked_at, updated_at)
+		VALUES ('slack', 'T01ABC', 'U02', 'current', now(), now())`)
+	if _, err := migrate(t.Context(), dsn, files[:drop+1], log); err != nil {
+		t.Fatal(err)
 	}
-	if gone, err := s.UnlinkSlack(ctx, "T01ABC", "U02", ""); err != nil || !gone || legacy("T01ABC", "U02") != "0" {
-		t.Fatalf("user unlink: %v %v, legacy %s", gone, err, legacy("T01ABC", "U02"))
+	if got := query(t, dsn, `SELECT string_agg(provider || '/' || workspace_id || '/' || user_id || '/' || sub || '/' || handle || '/' || display_name, ' ' ORDER BY user_id)
+		FROM chat_links`); got != "slack/T01ABC/U01/zsub1/dana/Dana slack/T01ABC/U02/current//" {
+		t.Fatalf("links: %q", got)
 	}
-	// A link made on an old replica during the rolling update lives in slack_links only: unlinking
-	// it on the new broker removes it too.
-	exec(t, super, `INSERT INTO slack_links (team_id, user_id, handle, display_name, sub, linked_at) VALUES ('T01ABC', 'U04', '', '', 'eve', now())`)
-	if gone, err := s.UnlinkChat(ctx, "slack", "T01ABC", "U04", "eve"); err != nil || !gone || legacy("T01ABC", "U04") != "0" {
-		t.Fatalf("legacy-only unlink: %v %v, legacy %s", gone, err, legacy("T01ABC", "U04"))
-	}
-	// Another provider never touches slack_links.
-	if _, err := s.UnlinkChat(ctx, "teams", "T01ABC", "U03", ""); err != nil || legacy("T01ABC", "U03") != "1" {
-		t.Fatalf("teams unlink touched slack_links: %v %s", err, legacy("T01ABC", "U03"))
+	if got := query(t, dsn, `SELECT count(*)::text FROM pg_tables WHERE tablename IN ('slack_links', 'slack_link_codes')`); got != "0" {
+		t.Fatalf("%s legacy tables left", got)
 	}
 }
 

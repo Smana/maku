@@ -25,8 +25,7 @@ import (
 // and the conversational loop's plan, split, steer and amend (chatloop.go), for any configured chat
 // provider. Each verifies its request through ChatProof first, then binds
 // the request's room and target to the signed button value, redacts its text, resolves the clicker
-// through chat_links, and only then runs the same core the legacy /api/slack/* route runs: one
-// business logic, two request shapes.
+// through chat_links, and only then runs the decide or act core.
 
 // The routes, registered only when a chat provider is enabled.
 const (
@@ -117,9 +116,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 		kind ChatActionKind
 	}{{chatStopPath, ChatStop}, {chatRetryPath, ChatRetry}, {chatAnswerPath, ChatAnswer},
 		{chatPlanPath, ChatPlan}, {chatSplitPath, ChatSplit}, {chatSteerPath, ChatSteer}, {chatAmendPath, ChatAmend}} {
-		if s.ChatActKinds == nil || s.ChatActKinds[r.kind] {
-			mux.HandleFunc("POST "+r.path, s.chatActRoute(r.kind))
-		}
+		mux.HandleFunc("POST "+r.path, s.chatActRoute(r.kind))
 	}
 }
 
@@ -217,7 +214,7 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 		ans = s.chatLoop(ctx, p, chatLoopAct{kind: kind, human: human, onBehalfOf: onBehalfOf, req: req, va: va,
 			start: start})
 	case ChatDecide:
-		ans.Result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
+		ans.Result = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
 			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va),
 			shown: va.BoundText, bind: va.Signed})
 	case ChatAnswer:
@@ -412,7 +409,7 @@ func (s *Server) chatSecretFree(ctx context.Context, text string) string {
 
 // chatActStatus is a result's status: 400 for a malformed or secret-bearing request, 403 for a
 // request bound to another target or action, 429 over the limiter, 503 for the one retryable code,
-// and 200 for every closed refusal, as the legacy routes answer.
+// and 200 for every closed refusal.
 func chatActStatus(result string) int {
 	switch result {
 	case slackBadRequest, chatSecretDetected, chatTextHashMismatch:

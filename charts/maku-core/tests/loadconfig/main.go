@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command loadconfig loads each file through a component's real config loader:
-// `loadconfig broker|broker-parity|slack-app|broker-roomtools-on|broker-roomtools-off|broker-roomtools-tokenreview|broker-tracing|broker-slackintents|broker-planner-gateway|broker-slackintents-gateway|run-controller|run-controller-gateway|run-controller-tracing|run-controller-cluster-tools FILE...`. render.sh feeds
+// `loadconfig broker|broker-parity|slack-app|broker-roomtools-on|broker-roomtools-off|broker-roomtools-tokenreview|broker-tracing|broker-planner-gateway|run-controller|run-controller-gateway|run-controller-tracing|run-controller-cluster-tools FILE...`. render.sh feeds
 // it the chart's rendered config.yaml, so a template edit the component would refuse — or a roomTools
 // switch that disagrees with the values — fails chart:check, not a rollout.
 package main
@@ -19,7 +19,7 @@ import (
 
 func main() {
 	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: loadconfig broker|broker-parity|slack-app|broker-roomtools-on|broker-roomtools-off|broker-roomtools-tokenreview|broker-tracing|broker-slackintents|broker-planner-gateway|broker-slackintents-gateway|run-controller|run-controller-gateway|run-controller-tracing|run-controller-cluster-tools FILE...")
+		fmt.Fprintln(os.Stderr, "usage: loadconfig broker|broker-parity|slack-app|broker-roomtools-on|broker-roomtools-off|broker-roomtools-tokenreview|broker-tracing|broker-planner-gateway|run-controller|run-controller-gateway|run-controller-tracing|run-controller-cluster-tools FILE...")
 		os.Exit(2)
 	}
 	var load func(string) error
@@ -95,48 +95,15 @@ func main() {
 			}
 			return nil
 		}
-	case "broker-slackintents":
-		// human.slackIntents is the classifier's switch: the rendered block must decode to an on switch.
-		load = func(p string) error {
-			c, err := config.Load(p)
-			if err != nil {
-				return err
-			}
-			if _, on := c.SlackIntents(); !on {
-				return fmt.Errorf("slackIntents is off, want on")
-			}
-			return nil
-		}
-	case "broker-slackacts":
-		load = func(p string) error {
-			c, err := config.Load(p)
-			if err != nil {
-				return err
-			}
-			if c.Human.SlackStop == nil || c.Human.SlackRetry == nil || c.Human.SlackAnswer == nil {
-				return fmt.Errorf("slackStop=%+v slackRetry=%+v slackAnswer=%+v, want all on", c.Human.SlackStop, c.Human.SlackRetry, c.Human.SlackAnswer)
-			}
-			return nil
-		}
-	case "broker-planner-gateway", "broker-slackintents-gateway":
+	case "broker-planner-gateway":
 		// broker.modelGateway (GW8): the derived route and token file decode to the clients listener's
-		// planner route (and, with slackIntents, the classifier's) and the projected token.
+		// planner route and the projected token.
 		load = func(p string) error {
 			c, err := config.Load(p)
 			if err != nil {
 				return err
 			}
-			if err := gatewayRoute("human.intake.plan", c.Human.Intake.Plan.URL, c.Human.Intake.Plan.APIKeyFile, "planner"); err != nil {
-				return err
-			}
-			if os.Args[1] == "broker-planner-gateway" {
-				return nil
-			}
-			si, on := c.SlackIntents()
-			if !on {
-				return fmt.Errorf("slackIntents is off, want on")
-			}
-			return gatewayRoute("human.slackIntents", si.URL, si.APIKeyFile, "classifier")
+			return gatewayRoute("human.intake.plan", c.Human.Intake.Plan.URL, c.Human.Intake.Plan.APIKeyFile, "planner")
 		}
 	case "broker-chat-socket":
 		// Consolidated human.chat in Socket Mode: enabled, socket transport, no signing secret, no
@@ -147,8 +114,8 @@ func main() {
 				return err
 			}
 			s := c.Human.Chat.Providers.Slack
-			if s == nil || !s.Enabled || c.ChatSynthesized() {
-				return fmt.Errorf("chat.providers.slack = %+v (synthesized=%v), want native enabled", s, c.ChatSynthesized())
+			if s == nil || !s.Enabled {
+				return fmt.Errorf("chat.providers.slack = %+v, want enabled", s)
 			}
 			if s.Transport != config.ChatTransportSocket || s.SigningSecretFile != "" {
 				return fmt.Errorf("transport=%q signingSecretFile=%q, want socket and empty", s.Transport, s.SigningSecretFile)
@@ -169,8 +136,8 @@ func main() {
 				return err
 			}
 			s := c.Human.Chat.Providers.Slack
-			if s == nil || !s.Enabled || c.ChatSynthesized() {
-				return fmt.Errorf("chat.providers.slack = %+v (synthesized=%v), want native enabled", s, c.ChatSynthesized())
+			if s == nil || !s.Enabled {
+				return fmt.Errorf("chat.providers.slack = %+v, want enabled", s)
 			}
 			if s.Transport != config.ChatTransportEvents || !strings.HasPrefix(s.SigningSecretFile, "/etc/room-broker/chat-slack/") {
 				return fmt.Errorf("transport=%q signingSecretFile=%q, want events and /etc/room-broker/chat-slack/*", s.Transport, s.SigningSecretFile)
@@ -197,25 +164,6 @@ func main() {
 			}
 			if !slices.Contains(c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy) {
 				return fmt.Errorf("EffectiveUnsafe %v missing %s", c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy)
-			}
-			return nil
-		}
-	case "broker-chat-legacy":
-		// Legacy human.slack* alone: loads with deprecation warning, synthesized socket provider, no chat_unsigned_deputy.
-		load = func(p string) error {
-			c, err := config.Load(p)
-			if err != nil {
-				return err
-			}
-			s := c.Human.Chat.Providers.Slack
-			if !c.ChatSynthesized() || s == nil || s.Transport != config.ChatTransportSocket {
-				return fmt.Errorf("synthesized=%v slack=%+v, want synthesized socket provider", c.ChatSynthesized(), s)
-			}
-			if slices.Contains(c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy) {
-				return fmt.Errorf("EffectiveUnsafe %v unexpectedly contains %s", c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy)
-			}
-			if len(c.Warnings) == 0 || !strings.Contains(strings.ToLower(c.Warnings[0]), "deprecated") {
-				return fmt.Errorf("warnings = %v, want deprecation warning", c.Warnings)
 			}
 			return nil
 		}

@@ -79,11 +79,8 @@ broker:
     # sponsored[].repositories bounds chat project reads and coordination children (empty fails closed).
     # projects: {enabled: true} serves the Projects view (docs/concepts/projects.md) in either
     # mode. Under the umbrella chart, global.projects.label turns it on; false here wins.
-    # Deprecated (use broker.chat below; removed in the next minor):
-    # slackLink / slackDecide / slackStop / slackRetry / slackAnswer / slackIntents.
   # Consolidated chat providers (human.chat).
-  # Replaces the six deprecated human.slack* blocks; declaring both broker.chat and any
-  # human.slack* block fails the render. Under the umbrella chart, .Values.global.slack fills
+  # The six human.slack* blocks it replaced are gone, and one still set fails the render. Under the umbrella chart, .Values.global.slack fills
   # unset providers.slack fields when global.slack.enabled is true; explicit values here win.
   # chat.intents is deprecated and ignored at runtime (startup warning only): Slack threads stay
   # silent unless @maku is mentioned or a button/modal is submitted.
@@ -307,7 +304,7 @@ broker:
   # Slack intent classifier and the skill recommender (Find more) call it with a projected ServiceAccount token each (audience
   # <audiencePrefix>.client.planner, .client.classifier and .client.recommender, 3600 s, read at use), never a static key.
   # Set service (the Gateway's name: maku-gateway's `name`, model-gateway) to turn it on. The chart
-  # then fills human.intake.plan's url and apiKeyFile, and an existing human.slackIntents block's,
+  # then fills human.intake.plan's url and apiKeyFile, and an existing human.chat.intents block's,
   # (and human.skillRecommendations', and its internal's, which also gets a projected token) when the
   # block sets neither: a block that sets both keeps them, and one set alone fails the
   # render. namespace "" is the release namespace.

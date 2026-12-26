@@ -54,7 +54,7 @@ type Usage struct {
 // file read at use, the audited egress client and a deadline. It holds no state and shares nothing
 // with the planner's client but httpx: a planner change must not move the classifier.
 type Model struct {
-	// URL is the gateway's base route (`human.slackIntents.url`); the call is appended to it.
+	// URL is the gateway's base route (`human.chat.intents.url`); the call is appended to it.
 	URL string
 	// Alias is the one model alias the classifier may name.
 	Alias string

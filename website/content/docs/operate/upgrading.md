@@ -43,6 +43,7 @@ a cluster.
 
 - [Stable releases](#stable-releases)
 - [How an upgrade runs](#upgrade-flow)
+- [The old `human.slack*` config is gone](#old-slack-config)
 - [An ended task's cost settles by default](#final-spend)
 - [An approval merges after two minutes](#approval-settles)
 - [v0.66.0](#v0660)
@@ -118,6 +119,37 @@ a cluster.
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## The old `human.slack*` config is gone {#old-slack-config}
+
+**Breaking**, for an install that has not moved to `human.chat` yet. The six blocks `human.slackLink`,
+`slackDecide`, `slackStop`, `slackRetry`, `slackAnswer` and `slackIntents` are removed, with the
+`/api/slack/*` routes they served. The `maku-core` chart refuses to render with one of them set, and a broker
+config that carries one fails startup. Move before you upgrade:
+
+```yaml
+broker:
+  human:
+    slackLink: null        # and slackDecide, slackStop, slackRetry, slackAnswer, slackIntents
+  chat:
+    providers:
+      slack:
+        enabled: true
+        principal: slack-app          # was slack*.principal
+        workspaceID: T0123ABCD        # was slack*.teamID
+        linkRepository: owner/repo    # was slackLink.repository
+        transport: socket             # or events, with signingSecret
+        allowUnsignedDecisions: true  # Socket Mode only, to keep approving from Slack
+```
+
+- **The Slack App.** It must be from v0.59 or later, which calls `/api/chat/*`. An older one gets `404`.
+- **The database.** A migration copies `slack_links` into `chat_links` once more, then drops `slack_links`
+  and `slack_link_codes`. No link is lost. While the broker pods roll, and after a rollback to v0.66, an
+  unlink from Slack fails on the old broker, because it still deletes from the dropped table; everything else works.
+- **The metric.** `maku_rooms_slack_decisions_total` is gone: only the old route counted it, so the
+  `SlackDecisionsSpike` alert never fired on a `human.chat` install. The alert now reads
+  `maku_rooms_chat_actions_total{provider="slack", action="decide", result="ok"}`, which counts approvals
+  and denials alike. Update your own rules and dashboards the same way.
 
 ## An ended task's cost settles by default {#final-spend}
 
@@ -806,14 +838,13 @@ App. The chat changes have their own sections, which also belong to this release
 **Slack v5 upgrade order:**
 
 1. **CRDs and platform `AgentRun` XRD.** Upgrade `agent-factory-crds` first. If you run on a custom or Crossplane `AgentRun` XRD, ensure the XRD accepts the new `agents.ogenki.io/charged-sponsor` annotation (beside `agents.ogenki.io/charged-to`) so the factory can stamp the sponsoring chat principal on linked human runs.
-2. **Broker and factory.** Upgrade the factory (`maku-factory`, or the `agent-factory` umbrella) before or with the broker (the `maku` chart): `/api/chat/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and split routes send a `proof` word an older factory refuses. During this step, existing `human.slack*` blocks and `/api/slack/*` routes continue serving the previous `maku-slack` release while the broker runs the `chat_seam`, `chat_threads_per_room` and `amendment_index` migrations (`slack_links` and `slack_link_codes` stay untouched for the rolling-update window and are re-copied and dropped in the next minor release).
+2. **Broker and factory.** Upgrade the factory (`maku-factory`, or the `agent-factory` umbrella) before or with the broker (the `maku` chart): `/api/chat/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and split routes send a `proof` word an older factory refuses. The broker runs the `chat_seam`, `chat_threads_per_room` and `amendment_index` migrations.
 3. **Slack App manifest and secrets.** Update the Slack App manifest with the new DM/App Home scopes and app-level token (`connections:write` for Socket Mode `xapp-…`, plus bot scopes `app_mentions:read`, `chat:write`, `im:history`, `im:read`, `im:write`, `channels:history`, `groups:history`, `pins:write`, `reactions:write`, `users:read`, and events `message.im`, `app_home_opened`; drop `reaction_added` and `reactions:read`), and add `app-token` to `slackSecret` (Socket Mode) or move `signing-secret` to `maku-broker` (Events API).
-4. **`human.chat` and `maku-slack` together.** Switch the broker configuration from the six `human.slack*` blocks to `human.chat` and upgrade `maku-slack` in the same step (matching `transport: socket` or `transport: events`): a native `human.chat` broker serves no `/api/slack/*` routes (`404`), and the legacy `human.slack*` blocks and `/api/slack/*` routes are removed in the next minor release.
+4. **`human.chat` and `maku-slack` together.** Switch the broker configuration from the six `human.slack*` blocks to `human.chat` and upgrade `maku-slack` in the same step (matching `transport: socket` or `transport: events`): a `human.chat` broker serves no `/api/slack/*` route (`404`). The old blocks are [gone](#old-slack-config) since.
 
-The broker serves four more chat action routes to a natively configured chat provider:
+The broker serves four more chat action routes to a chat provider:
 [`/api/chat/plans`, `/splits`, `/steers` and `/amends`]({{< relref "/docs/reference/api.md#post-apichatplans-splits-steers-and-amends" >}}).
-A provider the legacy `human.slack*` shim synthesized serves none of them. Upgrade the factory before
-or with the broker: `/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and
+Upgrade the factory before or with the broker: `/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and
 split routes send a `proof` word an older factory refuses.
 
 - **Amenders are prompters.** A human who amends a room's task is counted among the prompters of
@@ -903,41 +934,19 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
   `chat_threads` by room: a thread hosts several rooms, and each room's row adds its end line, done
   mention and coordination marker. Every existing row is kept. `GET /api/chat/threads?channel&thread`
   now answers `{"threads": [...]}`, every room of the thread, and an empty list rather than `404`.
-- **The legacy tables stay for one release.** `slack_links` and `slack_link_codes` are left in
-  place and no longer read. An unlink on the new broker deletes the user's `slack_links` row as well
-  as the `chat_links` one. The next minor's cleanup migration copies `slack_links` into `chat_links`
-  once more (`ON CONFLICT DO NOTHING`), then drops both, so it brings back no link removed after the
-  upgrade.
-- **During the rolling update.** The chart migrates in an init container, so replicas of the
-  previous release keep serving while the new ones start, against the legacy tables. A link someone
-  completes on an old replica in that window lands in `slack_links` only: the new broker answers
-  that user `not_linked` until they link again, or until the cleanup migration copies it. An unlink
-  made on an old replica in that window is not honoured by the new broker, which still holds the
-  copied link: the user unlinks again. A link code minted before the upgrade is not copied (a code
-  lives 10 minutes): ask the App for a new one.
-- **Rolling back.** The previous release reads `slack_links`, which is intact, so every link made
-  before the upgrade survives a rollback. Links made after the upgrade live in `chat_links` only
-  and are lost by it: those users link again.
-- **Config.** The `human.slack*` blocks still load for this one-release window (removed in the next
-  minor release, along with the legacy `/api/slack/*` routes and the cleanup migration that re-copies
-  and drops `slack_links` and `slack_link_codes`): the broker builds `human.chat.providers.slack`
-  from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
-  warning at start. The broker now serves a native `human.chat` block in full: the link page (with
-  `providers.slack.linkRepository`), the link lookup the factory resolves `onBehalfOf` through, and
-  `intent_classify` from `human.chat.intents` (its `mode`, `internalURL` and caps). Move to
-  `human.chat` together with a Slack App that calls `/api/chat/*`: a `human.chat` file serves no
-  `/api/slack/*` route, so a Slack App that still calls those answers 404. Until you move, the
-  `human.slack*` blocks keep working. A file that declares `human.chat` as well is refused. Quote
-  `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
-  `on`, and `off` as `off`.
+- **The old tables and blocks.** `slack_links`, `slack_link_codes` and the `human.slack*` blocks stayed for
+  one release and are [gone](#old-slack-config) since. A link code minted before the upgrade is not
+  copied (a code lives 10 minutes): ask the App for a new one.
+- **Config.** `human.chat` serves the link page (with `providers.slack.linkRepository`) and the link lookup
+  the factory resolves `onBehalfOf` through. Quote `human.chat.intents.mode` (`"on"`): a bare `on` is
+  a YAML boolean, which the broker reads back as `on`, and `off` as `off`.
 - **The data class of an API filing is derived.** `POST /v1/tasks` no longer reads `dataClass`:
-  every caller's task, a machine principal's and the legacy Slack App's included, takes the
+  every caller's task, a machine principal's included, takes the
   repository's GitHub visibility, `internal` for a private or internal repository. On a private
   repository with `spec.privateCode.acknowledged`, such filings now land `internal`: give the
   factory an internal model route (an internal tier model or gateway) before upgrading, or they
   cannot run. While the factory has not read a repository's visibility, a filing is refused
-  `503 access_unverified` rather than filed public. A legacy `human.slack*` install files no
-  private repository from Slack (the synthesized provider has no `allowPrivateRepos`, Lock 3).
+  `503 access_unverified` rather than filed public.
   Label-sourced intake (the trigger label, and schedules or routines that name no class) still
   takes `defaults.dataClass`, so on such a repository a labelled issue and an API filing can carry
   different classes; a later release aligns them.

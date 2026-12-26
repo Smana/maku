@@ -1,17 +1,17 @@
 # The Slack decision path's alerts (group maku-slack), ported from ai-native-ref's
 # vmrule-agent-factory.yaml at 1529b3b; rendered with slack.enabled. Both are aggregates by necessity:
-# maku_rooms_slack_decisions_total carries {result, decision} and maku_slack_app_requests_total
-# {route, outcome}, no user, principal, room or approval (unbounded, and a privacy problem). Each
+# maku_rooms_chat_actions_total carries {provider, action, proof, result} and
+# maku_slack_app_requests_total {route, outcome}, no user, principal, room or approval (unbounded, and a privacy problem). Each
 # description says what the logs answer instead.
 name: maku-slack
 rules:
   - alert: SlackDecisionsSpike
-    expr: sum(increase(maku_rooms_slack_decisions_total{result="approved"}[10m])) > 5
+    expr: sum(increase(maku_rooms_chat_actions_total{provider="slack", action="decide", result="ok"}[10m])) > 5
     labels:
       severity: warning
     annotations:
-      summary: "More than five forge.push approvals were decided from Slack in ten minutes"
-      description: "The metric carries only {result, decision}, so this aggregate stands in for a per-person clause: six approvals in ten minutes from anywhere is already worth reading. Take the broker's 'slack decision' lines for those decisions (team, approval, user, result, decision) and the room log for the approvals they closed. An unexpected burst is the shape of a compromised App pod casting decisions as linked humans. Check the rooms' policies too: no forge.push approval should be decided from Slack in an unattended room."
+      summary: "More than five forge.push decisions were recorded from Slack in ten minutes"
+      description: "The metric counts an approval and a denial alike and names no person, so this aggregate stands in for a per-person clause: six decisions in ten minutes from anywhere is already worth reading. Take the broker's 'slack decision' lines for those decisions (team, approval, user, result, decision) and the room log for the approvals they closed. An unexpected burst is the shape of a compromised App pod casting decisions as linked humans. Check the rooms' policies too: no forge.push approval should be decided from Slack in an unattended room."
       runbook_url: "__DOCS__/operate/failures/#slack-alerts"
       dashboard: "/d/agent-factory?viewPanel=48"
   - alert: SlackCardUpdatesFailing

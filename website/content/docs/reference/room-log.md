@@ -241,6 +241,7 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 | `20261220130000_skill_recommendations.sql` | Adds `skill_rec_dismissals`, `skill_rec_passes`, `skill_rec_results` and `skill_rec_cards` (the latter two cascading from `skill_rec_passes`), closed-form evidence validator `skill_rec_evidence_ok`, and RLS: `SELECT, INSERT` for `rooms_broker`; `SELECT (pass_id, at), DELETE` on `skill_rec_passes` for `rooms_retention` past 90 days |
 | `20261220140000_forked_from_index.sql` | Adds partial index `events_forked_from` on `events (room_id, seq)` where `type = 'state_changed' AND payload->>'kind' = 'forked_from'` (`CONCURRENTLY`, outside a transaction) so `SkillOutcomes` finds a forked room's fork point without walking its full log |
 | `20261221120000_task_evidence_detail.sql` | Adds nullable `detail` (1–200 bytes, failing check summary) and `pr` (`> 0`, pull request number) columns to `task_evidence`; existing table grants cover both |
+| `20261226120000_drop_slack_links.sql` | Copies `slack_links` into `chat_links` once more (`ON CONFLICT DO NOTHING`), then drops `slack_links` and `slack_link_codes`, which nothing reads since `chat_seam` |
 
 **`atlas.sum` must match the directory.** It is a checksum of every migration file and of their
 order. Atlas refuses to apply a directory whose files do not match it, which catches a migration

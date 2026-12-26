@@ -408,7 +408,7 @@ type IntentResult struct {
 	Reason     string  `json:"reason"`
 }
 
-// IntentClassify is that tool's one call. ErrUnknownTool is a broker without human.slackIntents, and a
+// IntentClassify is that tool's one call. ErrUnknownTool is a broker that lists no intent_classify, and a
 // Refused is one of the closed words (not_linked, capped, ...): the caller branches on neither more than
 // to fall back to today's line.
 func (b Broker) IntentClassify(ctx context.Context, in IntentRequest) (IntentResult, error) {

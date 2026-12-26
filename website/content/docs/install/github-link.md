@@ -95,7 +95,7 @@ most hourly). A linked account is active while `now - last_seen_at ≤ activeWin
 
 - A human presenting a token is active by construction: the request refreshes the link first, and
   the IdP stops minting tokens for a deactivated user.
-- The Slack App acting for a linked human (`slackDecide`, the factory's self-serve sponsor) is refused
+- The Slack App acting for a linked human (an approval, a stop or a retry, the factory's self-serve sponsor) is refused
   `not_linked` once that human has not signed in within the window.
 - The factory reads the broker's verdict (`active` in `GET /v1/links/github`), so one window rules both.
 

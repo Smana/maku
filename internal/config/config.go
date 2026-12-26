@@ -123,9 +123,6 @@ type HumanConfig struct {
 	// Dashboards are the room page's links out, such as Grafana's, filled with the room's ids.
 	// None by default: the page then shows no group at all.
 	Dashboards []DashboardConfig `json:"dashboards,omitempty"`
-	// SlackLink turns on the Slack self-serve link: the Slack App mints one-time codes, and a
-	// signed-in human confirms one on /link/slack. Off unless set.
-	SlackLink *SlackLinkConfig `json:"slackLink,omitempty"`
 	// GitHubLink turns on the GitHub account link (v4 D8): each human links their GitHub account once,
 	// through GitHub's OAuth flow, on /link/github. Off unless set.
 	GitHubLink *GitHubLinkConfig `json:"githubLink,omitempty"`
@@ -133,27 +130,10 @@ type HumanConfig struct {
 	// whose only user permission is pull_requests: write, posting one review on the exact head shown
 	// and revoking the user token at once. Off unless set; requires human.githubLink.
 	GitHubApprove *GitHubApproveConfig `json:"githubApprove,omitempty"`
-	// SlackDecide turns on POST /api/slack/decisions: the Slack App's Approve/Deny buttons decide a
-	// forge.push approval. Off unless set: the path is then the mux's 404.
-	SlackDecide *SlackDecideConfig `json:"slackDecide,omitempty"`
-	// SlackStop turns on POST /api/slack/stops: a confirmed Slack stop ends a queued or running task.
-	// Off unless set: the path is then the mux's 404.
-	SlackStop *SlackDecideConfig `json:"slackStop,omitempty"`
-	// SlackRetry turns on POST /api/slack/retries: a confirmed Slack retry re-queues an escalated task.
-	// Off unless set: the path is then the mux's 404.
-	SlackRetry *SlackDecideConfig `json:"slackRetry,omitempty"`
-	// SlackAnswer turns on POST /api/slack/answers: a confirmed Slack answer writes a decision record
-	// to the issue's ## Decisions section and, for a maintainer, restarts the task. Off unless set.
-	SlackAnswer *SlackDecideConfig `json:"slackAnswer,omitempty"`
-	// SlackIntents serves intent_classify, the Slack App's read-only classification of a thread reply
-	// (natural-language intents, SI3). Off unless set: the tool is then on no list.
-	SlackIntents *SlackIntentsConfig `json:"slackIntents,omitempty"`
 	// SkillRecommendations is Find more's route to the model gateway, its model and its daily cap
 	// (run skills plan 4, D40). Off unless set: rule cards still show, there is no Find more.
 	SkillRecommendations *SkillRecommendationsConfig `json:"skillRecommendations,omitempty"`
-	// Chat consolidates the six human.slack* blocks above (v5 first-class chat): one provider
-	// block plus the shared intent classifier. Declaring it together with any legacy block is
-	// refused; a file with only the legacy blocks gets a provider synthesized, with a warning.
+	// Chat is the chat providers the broker serves (v5 first-class chat).
 	Chat ChatConfig `json:"chat,omitzero"`
 	// Intake is the governed planner (v3.x conversational intake, CD5, CD17, CD18). Off unless the
 	// block turns it on: no block, no tool on any list.
@@ -499,15 +479,6 @@ func (h HumanConfig) EffectiveGroups() GroupsConfig {
 	return h.Groups
 }
 
-// SlackLinkConfig is human.slackLink: the sponsored principal (one of human.mcp.sponsored, the
-// Slack App) that may mint link codes, the one Slack workspace a code may be for, and the
-// repository whose GitHub App installation names the account's login on the page.
-type SlackLinkConfig struct {
-	Principal  string `json:"principal"`
-	TeamID     string `json:"teamID"`
-	Repository string `json:"repository"`
-}
-
 // GitHubLinkConfig is human.githubLink: the OAuth client the link runs GitHub's web flow with (the
 // factory App's, or an OAuth App's; its callback URL is <publicURL>/link/github/callback), read at
 // use from the two files, GitHub's site, and how long a link stays active without its human signing
@@ -581,23 +552,8 @@ func (a GitHubApproveConfig) validate(publicURL string, hasLink bool) []error {
 // slackTeamRE is a Slack workspace id, as the App's.
 var slackTeamRE = regexp.MustCompile(`^T[A-Z0-9]{2,20}$`)
 
-// SlackDecideConfig is human.slackDecide: the sponsored principal (the Slack App) that may post a
-// decision, and the one Slack workspace whose clicks are this broker's (v3.x Slack push approval
-// D14). On, it serves POST /api/slack/decisions; off, the path is a 404. The class it decides is a
-// constant (D13), so it is not configurable here.
-type SlackDecideConfig struct {
-	Principal string `json:"principal"`
-	TeamID    string `json:"teamID"`
-}
-
-// The classifier's one alias and its defaults (SI3, SI13, SI18, SI19). The alias is a constant as
-// PlanModel is: the gateway serves it to the `classifier` client, and any other alias is a different,
-// unreviewed spend.
+// The classifier's defaults (SI13, SI18, SI19).
 const (
-	// ClassifyModel is the one alias intent_classify may name.
-	ClassifyModel = "tier-light"
-	// DefaultClassifyDeadline bounds the one call; a reply is waiting in a thread.
-	DefaultClassifyDeadline = 5 * time.Second
 	// DefaultMinConfidence is SI18's threshold: under it a classification is unknown.
 	DefaultMinConfidence = 0.7
 	// DefaultConfirmTTL is SI18's lifetime of a confirm message.
@@ -611,116 +567,6 @@ const (
 	// DefaultIntentRetentionDays is SI19's retention of an opted-in channel's replies.
 	DefaultIntentRetentionDays = 30
 )
-
-// SlackIntentsConfig is human.slackIntents: the sponsored principal (the Slack App) that may ask for
-// a classification, the one workspace whose users are classified, the route to the gateway and the
-// bounds of the call (SI3, SI12, SI13, SI18, SI19). On, it serves intent_classify; off, no list names
-// it.
-type SlackIntentsConfig struct {
-	Principal string `json:"principal"`
-	TeamID    string `json:"teamID"`
-	// URL is the model gateway's in-cluster route (agentgateway, `maku-gateway`: its clients
-	// listener's /clients/classifier/v1), and APIKeyFile the `classifier` client's bearer (the
-	// broker's projected token), read at use so a rotation needs no restart.
-	URL        string `json:"url"`
-	APIKeyFile string `json:"apiKeyFile"`
-	// Model is the pinned alias, and the only value it may hold; empty takes ClassifyModel.
-	Model    string   `json:"model,omitempty"`
-	Deadline Duration `json:"deadline,omitzero"`
-	// MinConfidence, ConfirmTTL and MaxInputChars are SI18's tunable thresholds.
-	MinConfidence float64  `json:"minConfidence,omitempty"`
-	ConfirmTTL    Duration `json:"confirmTTL,omitzero"`
-	MaxInputChars int      `json:"maxInputChars,omitempty"`
-	// DailyCalls and PerUserPerHour are SI13's caps on the App's own budget.
-	DailyCalls     int `json:"dailyCalls,omitempty"`
-	PerUserPerHour int `json:"perUserPerHour,omitempty"`
-	// RetentionDays is how long an opted-in channel's replies are kept (SI19).
-	RetentionDays int `json:"retentionDays,omitempty"`
-}
-
-// withDefaults fills what a file may leave out; only the absent value is defaulted, so a typo such as
-// `confirmTTL: 0s`-by-omission never hides and a negative stays negative and is refused.
-func (c SlackIntentsConfig) withDefaults() SlackIntentsConfig {
-	if c.Model == "" {
-		c.Model = ClassifyModel
-	}
-	if c.Deadline.Duration == 0 {
-		c.Deadline.Duration = DefaultClassifyDeadline
-	}
-	if c.MinConfidence == 0 {
-		c.MinConfidence = DefaultMinConfidence
-	}
-	if c.ConfirmTTL.Duration == 0 {
-		c.ConfirmTTL.Duration = DefaultConfirmTTL
-	}
-	if c.MaxInputChars == 0 {
-		c.MaxInputChars = DefaultMaxInputChars
-	}
-	if c.DailyCalls == 0 {
-		c.DailyCalls = DefaultIntentDailyCalls
-	}
-	if c.PerUserPerHour == 0 {
-		c.PerUserPerHour = DefaultIntentPerUserPerHour
-	}
-	if c.RetentionDays == 0 {
-		c.RetentionDays = DefaultIntentRetentionDays
-	}
-	return c
-}
-
-// SlackIntents is human.slackIntents with its defaults applied, and whether the block is set.
-func (c Config) SlackIntents() (SlackIntentsConfig, bool) {
-	if c.Human.SlackIntents == nil {
-		return SlackIntentsConfig{}, false
-	}
-	return c.Human.SlackIntents.withDefaults(), true
-}
-
-// validate reports every problem in the block at once, reading the defaulted values. sponsored is
-// the names human.mcp.sponsored declares.
-func (c SlackIntentsConfig) validate(sponsored []SponsoredConfig) []error {
-	c = c.withDefaults()
-	var errs []error
-	if !slices.ContainsFunc(sponsored, func(sp SponsoredConfig) bool { return sp.Name == c.Principal }) {
-		errs = append(errs, fmt.Errorf("human.slackIntents.principal: %q is not one of human.mcp.sponsored", c.Principal))
-	}
-	if !slackTeamRE.MatchString(c.TeamID) {
-		errs = append(errs, fmt.Errorf("human.slackIntents.teamID: %q is not a Slack workspace id", c.TeamID))
-	}
-	if c.URL == "" {
-		errs = append(errs, errors.New("human.slackIntents.url: is required: the route is named, never guessed"))
-	} else if u, err := url.Parse(c.URL); err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		errs = append(errs, fmt.Errorf("human.slackIntents.url: %q must be an absolute http(s)://host[:port]/ URL with no userinfo", c.URL))
-	}
-	if c.APIKeyFile == "" {
-		errs = append(errs, errors.New("human.slackIntents.apiKeyFile: is required: a classifier with no key would 401 every call"))
-	}
-	if c.Model != ClassifyModel {
-		errs = append(errs, fmt.Errorf("human.slackIntents.model: %q is not %s, the one alias the gateway serves this client", c.Model, ClassifyModel))
-	}
-	if c.Deadline.Duration <= 0 || c.Deadline.Duration > DefaultPlanDeadline {
-		errs = append(errs, fmt.Errorf("human.slackIntents.deadline: %s must be above 0 and at most %s", c.Deadline.Duration, DefaultPlanDeadline))
-	}
-	if c.MinConfidence <= 0 || c.MinConfidence > 1 {
-		errs = append(errs, fmt.Errorf("human.slackIntents.minConfidence: %g must be above 0 and at most 1", c.MinConfidence))
-	}
-	if c.ConfirmTTL.Duration < time.Minute || c.ConfirmTTL.Duration > time.Hour {
-		errs = append(errs, fmt.Errorf("human.slackIntents.confirmTTL: %s must be between 1m and 1h", c.ConfirmTTL.Duration))
-	}
-	if c.MaxInputChars < 200 {
-		errs = append(errs, fmt.Errorf("human.slackIntents.maxInputChars: %d must be at least 200", c.MaxInputChars))
-	}
-	if c.DailyCalls < 1 {
-		errs = append(errs, fmt.Errorf("human.slackIntents.dailyCalls: %d must be at least 1", c.DailyCalls))
-	}
-	if c.PerUserPerHour < 1 {
-		errs = append(errs, fmt.Errorf("human.slackIntents.perUserPerHour: %d must be at least 1", c.PerUserPerHour))
-	}
-	if c.RetentionDays < 1 {
-		errs = append(errs, fmt.Errorf("human.slackIntents.retentionDays: %d must be at least 1", c.RetentionDays))
-	}
-	return errs
-}
 
 // NeedsConfig switches the human listener's needs route (CD28). An absent block is on: needs/v1 is a
 // read-only list, which the spec ships on with its release, and only an explicit false closes the door.
@@ -1058,9 +904,6 @@ type Config struct {
 	// Warnings are sentences about a file that loads and that the next minor refuses (WF13), for
 	// the binary to log: Load has no logger.
 	Warnings []string `json:"-"`
-	// chatSynthesized records that ApplyDefaults built human.chat from the legacy human.slack*
-	// blocks, so Validate can tell that provider from one the file declares.
-	chatSynthesized bool
 	// FactoryCAFile is the PEM CA that signs the factory's api certificate, read on every run
 	// request so a rotation needs no restart (S-1). Empty: the system roots.
 	FactoryCAFile string `json:"factoryCAFile,omitempty"`
@@ -1605,14 +1448,8 @@ func (h HumanConfig) validate(system []string) []error {
 			{"human.rolesClaim", h.RolesClaim != "", "the local user's groups are fixed"},
 			{"human.scopes", len(h.Scopes) > 0, "there is no IdP to ask"},
 			{"human.access", h.Access != nil, "the local user is an admin, and D7 gates members only"},
-			{"human.slackLink", h.SlackLink != nil, "a link code names a sponsored principal and a GitHub link, neither of which mode local has"},
 			{"human.githubLink", h.GitHubLink != nil, "the local user is an admin with no GitHub account to link"},
 			{"human.githubApprove", h.GitHubApprove != nil, "the local user is an admin with no GitHub account to approve as"},
-			{"human.slackDecide", h.SlackDecide != nil, "a decision names a sponsored principal and a GitHub link, neither of which mode local has"},
-			{"human.slackStop", h.SlackStop != nil, "a stop names a sponsored principal and a GitHub link, neither of which mode local has"},
-			{"human.slackRetry", h.SlackRetry != nil, "a retry names a sponsored principal and a GitHub link, neither of which mode local has"},
-			{"human.slackAnswer", h.SlackAnswer != nil, "an answer names a sponsored principal and a GitHub link, neither of which mode local has"},
-			{"human.slackIntents", h.SlackIntents != nil, "a classification names a sponsored principal and a Slack link, neither of which mode local has"},
 		} {
 			if f.refused {
 				errs = append(errs, fmt.Errorf("%s: mode local takes no %s: %s", f.name, strings.TrimPrefix(f.name, "human."), f.why))
@@ -1733,48 +1570,6 @@ func (h HumanConfig) validate(system []string) []error {
 		excepted[key] = true
 	}
 	errs = append(errs, validateDashboards(h.Dashboards)...)
-	if l := h.SlackLink; l != nil {
-		if !slices.ContainsFunc(h.MCP.Sponsored, func(sp SponsoredConfig) bool { return sp.Name == l.Principal }) {
-			errs = append(errs, fmt.Errorf("human.slackLink.principal: %q is not one of human.mcp.sponsored", l.Principal))
-		}
-		if !slackTeamRE.MatchString(l.TeamID) {
-			errs = append(errs, fmt.Errorf("human.slackLink.teamID: %q is not a Slack workspace id", l.TeamID))
-		}
-		if !repositoryRE.MatchString(l.Repository) {
-			errs = append(errs, fmt.Errorf("human.slackLink.repository: %q is not owner/name", l.Repository))
-		}
-		if h.Access == nil {
-			errs = append(errs, errors.New("human.slackLink needs human.access: a link is to the account's GitHub link"))
-		}
-	}
-	// D14, SI6: each Slack acting switch names what the route resolves a click through — a declared
-	// sponsored principal and the GitHub check that turns the linked human into a login.
-	for _, sr := range []struct {
-		name string
-		cfg  *SlackDecideConfig
-		why  string
-	}{
-		{"human.slackDecide", h.SlackDecide, "a decision is the linked human's room standing and repository write"},
-		{"human.slackStop", h.SlackStop, "a stop requires the linked human's repository write"},
-		{"human.slackRetry", h.SlackRetry, "a retry requires the linked human's repository write"},
-		{"human.slackAnswer", h.SlackAnswer, "an answer resolves the linked human's GitHub login"},
-	} {
-		if sr.cfg == nil {
-			continue
-		}
-		if !slices.ContainsFunc(h.MCP.Sponsored, func(sp SponsoredConfig) bool { return sp.Name == sr.cfg.Principal }) {
-			errs = append(errs, fmt.Errorf("%s.principal: %q is not one of human.mcp.sponsored", sr.name, sr.cfg.Principal))
-		}
-		if !slackTeamRE.MatchString(sr.cfg.TeamID) {
-			errs = append(errs, fmt.Errorf("%s.teamID: %q is not a Slack workspace id", sr.name, sr.cfg.TeamID))
-		}
-		if h.Access == nil {
-			errs = append(errs, fmt.Errorf("%s needs human.access: %s", sr.name, sr.why))
-		}
-	}
-	if i := h.SlackIntents; i != nil {
-		errs = append(errs, i.validate(h.MCP.Sponsored)...)
-	}
 	if r := h.SkillRecommendations; r != nil {
 		errs = append(errs, r.validate()...)
 	}
