@@ -57,7 +57,7 @@ containerdConfigPatches:
 YAML
   kind create cluster --name "$NAME" --image "$KIND_NODE" --config "$work/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 0s >/dev/null
   step "Calico $CALICO_VERSION, then the RuntimeClass gvisor (handler runsc)"
-  curl -fsSL "https://raw.githubusercontent.com/projectcalico/calico/$CALICO_VERSION/manifests/calico.yaml" | k apply -f - >/dev/null
+  curl -fsSL --retry 5 --retry-max-time 120 "https://raw.githubusercontent.com/projectcalico/calico/$CALICO_VERSION/manifests/calico.yaml" | k apply -f - >/dev/null
   k -n kube-system rollout status ds/calico-node --timeout=300s >/dev/null
   k wait --for=condition=Ready node --all --timeout=180s >/dev/null
   k apply -f - >/dev/null <<'YAML'

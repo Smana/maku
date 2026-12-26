@@ -25,7 +25,7 @@ argo() { k -n argocd "$@"; }
 gitops_up() {
   step "Argo CD $ARGOCD_VERSION"
   k create namespace argocd >/dev/null
-  curl -fsSL "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/install.yaml" |
+  curl -fsSL --retry 5 --retry-max-time 120 "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/install.yaml" |
     argo apply --server-side --force-conflicts -f - >/dev/null
   for d in argocd-repo-server argocd-redis argocd-server; do
     argo rollout status "deploy/$d" --timeout=300s >/dev/null || die "Argo CD's $d is not Ready"
