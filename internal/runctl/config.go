@@ -460,8 +460,12 @@ type InstallEgress struct {
 
 // defaultInstallHosts are GitHub's release asset hosts, new then old assets. raw.githubusercontent.com
 // is in no set: M1's install-phase raw calls were LiteLLM's price map at boot, which the harness images
-// now read from their bundled copy (gcp-0 drill, 2026-11-27).
-var defaultInstallHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+// now read from their bundled copy (gcp-0 drill, 2026-11-27). The last is Sigstore's root of trust:
+// mise verifies an attested release (golangci-lint, trivy, cosign) against it, and installs nothing
+// when it cannot (#1175).
+var defaultInstallHosts = []string{
+	"release-assets.githubusercontent.com", "objects.githubusercontent.com", "tuf-repo-cdn.sigstore.dev",
+}
 
 // installProfileHosts are hosts the install alone reaches, for a run that requests the profile: mise
 // resolves a Java version from metadata at mise-java.jdx.dev, a host the maven profile's wrappers never

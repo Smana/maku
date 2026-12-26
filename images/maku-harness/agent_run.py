@@ -969,6 +969,8 @@ CHECKS_RULES = {
 }
 # RC9: the final run is skipped when the pod has less than the declaration's budget plus this left.
 CHECKS_MARGIN_S = 120
+# A name agent-checks reports missing: a tool's, or its own "pre-commit hooks".
+TOOL_NAME = re.compile(r"pre-commit hooks|[A-Za-z0-9@][A-Za-z0-9@:._/+-]{0,99}")
 KILL_WAIT_S = 5
 NOTE_MAX = 280
 CHECKS_SKIPS = {"deadline", "no result", "unreadable result"}
@@ -1007,10 +1009,18 @@ def declared(env: dict):
     return None
 
 
-def checks_rules(env: dict, decl) -> str:
-    """The rule appended to the platform rules (RC4), for the roles that run the checks."""
-    rule = CHECKS_RULES.get(env.get("ROLE", "")) if decl else None
-    return "\nRepository checks:\n- %s\n" % rule if rule else ""
+def checks_rules(env: dict, decl, missing=()) -> str:
+    """The rules appended to the platform rules (RC4): how the checks run, for the role that runs them,
+    and what the install phase could not install, for the roles that write code."""
+    if not decl:
+        return ""
+    role = env.get("ROLE", "")
+    rules = [CHECKS_RULES[role]] if role in CHECKS_RULES else []
+    names = [m for m in missing or () if TOOL_NAME.fullmatch(m)]
+    if names and role in ("implementer", "tester"):
+        rules.append("These declared tools did not install: %s. The steps that need them do not run here, and CI runs them: "
+                     "do not try to install or build them, and take extra care with what they check." % ", ".join(names))
+    return "\nRepository checks:\n%s" % "".join("- %s\n" % r for r in rules) if rules else ""
 
 
 def _end(span, error: str | None) -> None:
@@ -1024,11 +1034,11 @@ def _end(span, error: str | None) -> None:
     span.end()
 
 
-def install_toolchain(start_span=None) -> None:
+def install_toolchain(start_span=None) -> list:
     """agent-checks --install in the foreground, right after the clone and before the agent starts: the
     pinned toolchain, then pre-commit's hook environments, while the run's install hosts are open
     (GitHub egress tightening). Bounded by INSTALL_PHASE_S; an incomplete install never fails the run,
-    its steps then say which tool is missing."""
+    its steps then say which tool is missing, and so do the agent's rules, from the names returned."""
     ac = checks_module()
     os.makedirs(CHECKS_DIR, exist_ok=True)
     path = os.path.join(CHECKS_DIR, "install-phase.log")
@@ -1045,6 +1055,8 @@ def install_toolchain(start_span=None) -> None:
     with open(path, errors="replace") as log:
         said = [line.strip() for line in log if line.startswith("agent-checks: toolchain ")]
     print("agent-run install phase: %s" % (said[-1] if said else "agent-checks said nothing (%s)" % path), flush=True)
+    head, _, names = (said[-1] if said else "").partition("toolchain incomplete: ")
+    return names.split(", ") if head and names else []
 
 
 class EgressInstallOpen(Exception):
@@ -3025,11 +3037,12 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 -- no base reads as no contract and no hold; the run goes on
                 print("agent-run: contract base not read: %s" % _short(exc, 200), file=sys.stderr, flush=True)
         # The install phase, before the agent: the toolchain, then the install hosts closed for good.
+        missing = []
         if decl:
             _update_substrate_status(env, phase="installing")
             with timer.phase("install"):
                 try:
-                    install_toolchain(child_spans(provider, span))
+                    missing = install_toolchain(child_spans(provider, span))
                 except Exception as exc:  # noqa: BLE001 -- the run goes on without the toolchain
                     print("agent-run: toolchain install not started: %s" % exc, file=sys.stderr, flush=True)
         try:
@@ -3053,7 +3066,7 @@ def main() -> int:
             conv_req = ConversationRequest(
                 env=env,
                 task=search_task(task, search),
-                rules=(r.read() + skills_rules + checks_rules(env, decl) + contract_rules(env, contract, tests) + search_rules(search)
+                rules=(r.read() + skills_rules + checks_rules(env, decl, missing) + contract_rules(env, contract, tests) + search_rules(search)
                        + browser_tools.browser_rules(env)),
                 span=span,
                 search=search,
