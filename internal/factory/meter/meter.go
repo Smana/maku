@@ -383,6 +383,8 @@ type reading struct {
 	usd      int64
 	usdKnown bool
 	models   map[string]mono // the USD by served model: usd is their sum plus the account's base
+	// prices is what each served model was last priced at while the run was live (#1176): pricesFor.
+	prices map[string]config.Price
 }
 
 // account is a run as the day ledgers count it (truthful costs TC6): total is its priced cost, or
@@ -394,6 +396,7 @@ type reading struct {
 // the lift and does not charge the run's pre-switch cost again.
 type account struct {
 	total, settled, base int64
+	refSettled           int64            // the reference cost of tokens settled at a price this meter never saw (#1176): unpriced measures leave it out
 	known                bool             // settled was read from the ledgers
 	measured             bool             // base is fixed: the run was measured once since
 	doubt                string           // the day of a charge whose write reported an error: it may have landed
@@ -455,6 +458,35 @@ func (m *Meter) total(r runs.Run, raw int64, seen bool) int64 {
 	prev.raw, prev.total = raw, t
 	m.last[r.ID] = prev
 	return t
+}
+
+// pricesFor is what the run is priced at this tick: the config's prices, except that a model which
+// already priced the run keeps its price when the config drops it, and any price once the run ended
+// (#1176). A config change never charges again what the ledgers already hold.
+func (m *Meter) pricesFor(r runs.Run, prices map[string]config.Price, u Usage) map[string]config.Price {
+	if m.last == nil {
+		m.last = map[string]reading{}
+	}
+	e := m.last[r.ID]
+	out := map[string]config.Price{}
+	for name := range u.byModel() {
+		name = cmp.Or(name, r.Model)
+		p, ok := prices[name]
+		if kept, had := e.prices[name]; had && (!ok || runs.Terminal(r.Phase)) {
+			p, ok = kept, true
+		}
+		if ok {
+			out[name] = p
+		}
+	}
+	if len(out) > 0 {
+		if e.prices == nil {
+			e.prices = map[string]config.Price{}
+		}
+		maps.Copy(e.prices, out)
+		m.last[r.ID] = e
+	}
+	return out
 }
 
 // spend is a run's monotonic priced cost from its raw cost by served model, as total is for
@@ -592,8 +624,9 @@ func (m *Meter) resolve(ctx context.Context) error {
 // which lifts v to what earlier meters settled: the larger of the two, as total starts tokens at
 // the annotation (TC6). A run first seen ended and annotated is charged nothing more when nothing
 // is settled for it, since the token ledgers charged it before the switch to USD, or when it began
-// before the oldest retained ledger, since a pruned day holds some of its charge (TC9). A priced v
-// is also the run's USD total, for its cap and its cost.
+// before the oldest retained ledger, since a pruned day holds some of its charge (TC9). An unpriced
+// run with something settled is charged only the tokens past its annotation: those up to it are
+// settled, perhaps at a price since removed (#1176). A priced v is also the run's USD total, for its cap and its cost.
 func (m *Meter) measure(r runs.Run, v int64, priced bool) int64 {
 	a := m.accounts[r.ID]
 	if a.known && !a.measured {
@@ -601,9 +634,14 @@ func (m *Meter) measure(r runs.Run, v int64, priced bool) int64 {
 		if runs.Terminal(r.Phase) && r.Tokens > 0 &&
 			(a.settled == 0 || r.Created.UTC().Format(ledger.DayLayout) < m.retainedFrom()) {
 			a.lift = max(0, v-a.settled)
+		} else if !priced && a.settled > 0 {
+			a.refSettled = max(0, a.base+config.RefMicroUSD(r.Tokens)-a.settled)
 		}
 	}
 	a.total = a.base + v
+	if !priced {
+		a.total -= a.refSettled
+	}
 	if m.accounts == nil {
 		m.accounts = map[string]account{}
 	}
@@ -843,7 +881,7 @@ func (m *Meter) Tick(ctx context.Context) error {
 		case !u.Typed:
 			why = FallbackUntyped
 		default:
-			raw, model := runCosts(in.prices, r.Model, u)
+			raw, model := runCosts(m.pricesFor(r, in.prices, u), r.Model, u)
 			if model != "" {
 				why = FallbackUnpriced
 				m.unpriced(ctx, r, model)
