@@ -154,6 +154,36 @@ func TestInstallSetOpenUntilClosed(t *testing.T) {
 	}
 }
 
+// A release's attestation is verified through sigstore's TUF repository during the install (#1175):
+// the host is allowed with the install set and refused, install_closed, once the harness closes it.
+func TestInstallSetClosesSigstoreWithThePhase(t *testing.T) {
+	const host = "tuf-repo-cdn.sigstore.dev:443"
+	x := NewIndex()
+	x.Upsert(installPod("run-abcdefgh", "127.0.0.1", "uid-1", func(p *corev1.Pod) {
+		p.Annotations[InstallAnnotation] = releaseHost + "," + host
+	}))
+	c, cl, rs := newClock(t0), &fakeCloser{}, &reasons{n: map[string]int{}}
+	f := installProxy(t, x, c, cl, rs)
+	if r, _, _ := connect(t, f.url, http.MethodConnect, host); r.StatusCode != http.StatusOK {
+		t.Fatalf("an open install set allows %s: %d", host, r.StatusCode)
+	}
+	if !strings.Contains(f.log.String(), "allow run=abcdefgh "+host) || !strings.Contains(f.log.String(), "phase=install") {
+		t.Fatalf("the allow is logged in the install phase: %s", f.log.String())
+	}
+	if code := closeInstall(t, f.url, uidBody("uid-1")); code != http.StatusOK {
+		t.Fatalf("close: %d", code)
+	}
+	if r, _, _ := connect(t, f.url, http.MethodConnect, host); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("after the close %s is refused: %d", host, r.StatusCode)
+	}
+	if !strings.Contains(f.log.String(), "refuse run=abcdefgh "+host) || !strings.Contains(f.log.String(), "reason=install_closed") {
+		t.Fatalf("the refusal carries reason install_closed: %s", f.log.String())
+	}
+	if rs.get(ReasonInstallClosed) != 1 {
+		t.Fatalf("an install_closed refusal is counted: %v", rs.n)
+	}
+}
+
 func TestInstallSetClosesAtTheDeadline(t *testing.T) {
 	x := NewIndex()
 	x.Upsert(installPod("run-abcdefgh", "127.0.0.1", "uid-1"))

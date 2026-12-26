@@ -458,10 +458,13 @@ type InstallEgress struct {
 	WindowSeconds int `json:"windowSeconds,omitempty"`
 }
 
-// defaultInstallHosts are GitHub's release asset hosts, new then old assets. raw.githubusercontent.com
+// defaultInstallHosts are GitHub's release asset hosts, new then old assets, then sigstore's TUF
+// repository: mise verifies the attestation a release carries (golangci-lint's, among others) through
+// the trust root it fetches from there, and refuses the tool when the host is refused (#1175). The
+// verification stays on; only the host joins the set, and closes with it. raw.githubusercontent.com
 // is in no set: M1's install-phase raw calls were LiteLLM's price map at boot, which the harness images
 // now read from their bundled copy (gcp-0 drill, 2026-11-27).
-var defaultInstallHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+var defaultInstallHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com", "tuf-repo-cdn.sigstore.dev"}
 
 // installProfileHosts are hosts the install alone reaches, for a run that requests the profile: mise
 // resolves a Java version from metadata at mise-java.jdx.dev, a host the maven profile's wrappers never

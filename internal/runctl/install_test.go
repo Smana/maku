@@ -16,6 +16,13 @@ import (
 
 var releaseHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
+// sigstoreHost serves the TUF repository mise verifies a release's attestation against (#1175): the
+// install set's third default host, closed with the others.
+const sigstoreHost = "tuf-repo-cdn.sigstore.dev"
+
+// installHosts are the default install hosts: the release hosts, then sigstore's.
+var installHosts = append(slices.Clone(releaseHosts), sigstoreHost)
+
 func checksRun(mut ...func(*v1alpha1.AgentRun)) *v1alpha1.AgentRun {
 	return run("run-abcdefgh", append([]func(*v1alpha1.AgentRun){func(r *v1alpha1.AgentRun) { r.Spec.Loop.Checks = true }}, mut...)...)
 }
@@ -27,7 +34,7 @@ func TestDefaultGithubProfileIsGitAndTheAPI(t *testing.T) {
 	if got := c.EgressProfiles["github"].Hosts; !slices.Equal(got, []string{"github.com", "api.github.com"}) {
 		t.Fatalf("github profile %v", got)
 	}
-	if !slices.Equal(c.InstallEgress.Hosts, releaseHosts) {
+	if !slices.Equal(c.InstallEgress.Hosts, installHosts) {
 		t.Fatalf("install hosts %v", c.InstallEgress.Hosts)
 	}
 	if !slices.Equal(c.InstallEgress.HookProfiles, []string{"pypi", "npm", "crates"}) || c.InstallEgress.WindowSeconds != 1200 {
@@ -36,7 +43,7 @@ func TestDefaultGithubProfileIsGitAndTheAPI(t *testing.T) {
 	if w := c.Warnings(); len(w) != 0 {
 		t.Fatalf("the defaults warn of nothing: %v", w)
 	}
-	for _, h := range append(slices.Clone(releaseHosts), "codeload.github.com", "raw.githubusercontent.com") {
+	for _, h := range append(slices.Clone(installHosts), "codeload.github.com", "raw.githubusercontent.com") {
 		if slices.Contains(c.FQDNs(checksRun()), h) {
 			t.Errorf("%s is not in a run's set", h)
 		}
@@ -54,7 +61,7 @@ func TestInstallFQDNs(t *testing.T) {
 		t.Fatalf("a run without checks installs nothing, so it has no install set: %v", got)
 	}
 	got := c.InstallFQDNs(checksRun())
-	want := append(slices.Clone(releaseHosts), "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "index.crates.io", "static.crates.io")
+	want := append(slices.Clone(installHosts), "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "index.crates.io", "static.crates.io")
 	if !slices.Equal(got, want) {
 		t.Fatalf("a check run's install set: %v, want %v", got, want)
 	}
@@ -118,10 +125,10 @@ func ctrEnv(ctr corev1.Container) map[string]corev1.EnvVar {
 func TestKubernetesPodCarriesTheInstallSet(t *testing.T) {
 	c := kubeConfig(t)
 	p := Pod(checksRun(), c, testModel, "abcdefgh")
-	if got := p.Annotations[EgressInstallAnnotation]; !strings.HasPrefix(got, "release-assets.githubusercontent.com:443,objects.githubusercontent.com:443,pypi.org:443") {
+	if got := p.Annotations[EgressInstallAnnotation]; !strings.HasPrefix(got, "release-assets.githubusercontent.com:443,objects.githubusercontent.com:443,"+sigstoreHost+":443,pypi.org:443") {
 		t.Fatalf("install annotation %q", got)
 	}
-	for _, h := range releaseHosts {
+	for _, h := range installHosts {
 		if strings.Contains(p.Annotations[EgressAnnotation], h) {
 			t.Fatalf("the run set leaves out %s: %q", h, p.Annotations[EgressAnnotation])
 		}
@@ -206,13 +213,13 @@ func fqdnRules(u *unstructured.Unstructured) []string {
 func TestCiliumModeKeepsTheInstallSetOpen(t *testing.T) {
 	c := testConfig(t)
 	got := fqdnRules(NetworkPolicy(checksRun(), c, testModel, "abcdefgh"))
-	for _, h := range releaseHosts {
+	for _, h := range installHosts {
 		if !slices.Contains(got, h) {
 			t.Errorf("a check run's CNP opens %s: %v", h, got)
 		}
 	}
 	plain := fqdnRules(NetworkPolicy(run("run-abcdefgh"), c, testModel, "abcdefgh"))
-	for _, h := range releaseHosts {
+	for _, h := range installHosts {
 		if slices.Contains(plain, h) {
 			t.Errorf("a run without checks reaches no %s: %v", h, plain)
 		}
@@ -264,6 +271,37 @@ func TestInstallSetCarriesMiseJavaHostOnlyForMaven(t *testing.T) {
 	}
 	if !slices.Contains(c.InstallFQDNs(checksRun(prof("maven"))), host) {
 		t.Errorf("an hosts override drops %s", host)
+	}
+}
+
+// mise verifies a release's attestation through sigstore's TUF repository, whatever the tool: the
+// host is in every check run's install set (a repository need not request a profile for it), in no
+// run's whole-run set, and in no run without checks (#1175).
+func TestInstallSetCarriesSigstoreForEveryCheckRun(t *testing.T) {
+	c := testConfig(t)
+	prof := func(ps ...v1alpha1.AgentRunEgressProfile) func(*v1alpha1.AgentRun) {
+		return func(r *v1alpha1.AgentRun) { r.Spec.Egress.Profiles = ps }
+	}
+	for name, r := range map[string]*v1alpha1.AgentRun{
+		"no profile":        checksRun(),
+		"golang":            checksRun(prof("golang")),
+		"pypi":              checksRun(prof("pypi")),
+		"no checks":         run("run-abcdefgh"),
+		"no checks, golang": run("run-abcdefgh", prof("golang")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := r.Spec.Loop.Checks
+			if got := slices.Contains(c.InstallFQDNs(r), sigstoreHost); got != want {
+				t.Errorf("install set holds %s: %v, want %v", sigstoreHost, got, want)
+			}
+			if slices.Contains(c.FQDNs(r), sigstoreHost) {
+				t.Errorf("%s must never be open for the whole run", sigstoreHost)
+			}
+		})
+	}
+	kc := kubeConfig(t)
+	if p := Pod(checksRun(prof("golang")), kc, testModel, "abcdefgh"); !strings.Contains(p.Annotations[EgressInstallAnnotation], sigstoreHost+":443") {
+		t.Errorf("the pod's egress-install names %s: %q", sigstoreHost, p.Annotations[EgressInstallAnnotation])
 	}
 }
 
