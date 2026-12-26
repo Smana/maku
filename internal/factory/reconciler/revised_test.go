@@ -241,6 +241,7 @@ func TestRevisionAfterRequestChangesReachesGateAndApproves(t *testing.T) {
 		if got.Status.Phase != v1alpha1.PhaseAwaitingCI || got.Status.Reason != "reentered_approved" {
 			t.Fatalf("expected reentered_approved, got %s %q", got.Status.Phase, got.Status.Reason)
 		}
+		g.approvalSettles()
 		got = g.reconcile(t, "3buqdlot", 1)
 		if got.Status.Phase != v1alpha1.PhaseAutoMerging || len(g.f.Armed()) != 1 || g.f.Armed()[0] != "PR_12 "+headAfter {
 			t.Fatalf("expected AutoMerging on %s, got %s %q armed=%v", headAfter, got.Status.Phase, got.Status.Reason, g.f.Armed())

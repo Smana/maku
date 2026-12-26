@@ -858,6 +858,7 @@ func TestAnApprovedMergeIsAHumanMergeTheMergerMade(t *testing.T) {
 	if !slices.Contains(g.metrics.recorded, "wait AwaitingHuman no_policy_matched docs-links 600") {
 		t.Fatalf("AM9: the wait carries the hand-off's reason and the class: %q", g.metrics.recorded)
 	}
+	g.approvalSettles()
 	got = g.reconcile(t, "3buqdlot", 1)
 	if got.Status.Phase != v1alpha1.PhaseAutoMerging || got.Status.PullRequest.MergedHow != "approved" ||
 		got.Status.PullRequest.ApprovedBy != "Smana" || got.Status.PullRequest.ArmedAt != nil {
@@ -1048,6 +1049,7 @@ func TestALiftedRequestForChangesReturnsOnTheApproval(t *testing.T) {
 			}
 			pr.Reviews = append(pr.Reviews, forge.Review{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)})
 			g.f.SetPR(pr)
+			g.approvalSettles()
 			got := g.reconcile(t, "3buqdlot", 1)
 			if back := got.Status.Phase == v1alpha1.PhaseAwaitingCI && got.Status.Reason == "reentered_approved"; back != tc.back {
 				t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
@@ -1196,6 +1198,7 @@ func TestAnApprovalMergesAPatchTooLargeToRead(t *testing.T) {
 	pr, _ := g.f.PullRequest(t.Context(), 12)
 	pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
 	g.f.SetPR(pr)
+	g.approvalSettles()
 	if got = g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAwaitingCI || got.Status.Reason != "reentered_approved" {
 		t.Fatalf("return: %s %s", got.Status.Phase, got.Status.Reason)
 	}
@@ -1228,6 +1231,7 @@ func TestAnApprovalMergesAHeadWithAnUnreadableFile(t *testing.T) {
 	pr, _ := g.f.PullRequest(t.Context(), 12)
 	pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
 	g.f.SetPR(pr)
+	g.approvalSettles()
 	if got = g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAwaitingCI || got.Status.Reason != "reentered_approved" {
 		t.Fatalf("return: %s %s", got.Status.Phase, got.Status.Reason)
 	}
@@ -1253,6 +1257,7 @@ func TestAnApprovalOfAShadowHandOffReturnsIt(t *testing.T) {
 	pr, _ := g.f.PullRequest(t.Context(), 12)
 	pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
 	g.f.SetPR(pr)
+	g.approvalSettles()
 	if got = g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAwaitingCI || got.Status.Reason != "reentered_approved" {
 		t.Fatalf("return: %s %s", got.Status.Phase, got.Status.Reason)
 	}
@@ -1312,6 +1317,7 @@ func TestAnApprovedMergeSurvivesAConflictingWrite(t *testing.T) {
 	if got := g.reconcile(t, "3buqdlot", 1); got.Status.Reason != "reentered_approved" {
 		t.Fatalf("return: %s %s", got.Status.Phase, got.Status.Reason)
 	}
+	g.approvalSettles()
 	raced := false
 	g.r.Merger = racingMerger{Merger: g.f, g: g, race: func(string) {
 		raced = true

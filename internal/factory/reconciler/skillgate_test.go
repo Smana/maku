@@ -93,6 +93,7 @@ func TestNoArmSkipsTheDiffOfASkillChange(t *testing.T) {
 			if c.approved { // the approval is there at the first decision: front arms on it
 				repo.Merge.ApproveToMerge = true // policy-bot stays on: mergeRig's default
 				approve(g, t, 77, "abc")
+				g.approvalSettles()
 			} else {
 				g.patch(t, func(tk *v1alpha1.Task) { // the one-policy path on the unbounded revert class
 					tk.Spec.PredictedClass, tk.Spec.Template = "revert", "pair"
@@ -167,6 +168,7 @@ func TestAnApprovedPatchTooLargeIsReadOnItsFileList(t *testing.T) {
 			g.f.FailPullFiles(12, c.err)
 			g.f.SetChecks(12, green("SUCCESS"))
 			approve(g, t, 77, "abc")
+			g.approvalSettles()
 			tk := g.reconcile(t, "3buqdlot", 1)
 			if len(g.f.Armed()) != 0 || tk.Status.Reason != c.reason {
 				t.Fatalf("%s/%s armed %v, want held as %s", tk.Status.Phase, tk.Status.Reason, g.f.Armed(), c.reason)
@@ -197,6 +199,7 @@ func TestAnApprovedHeadWithAnUnreadableFileIsReadOnItsFileList(t *testing.T) {
 			g.f.SetPullFiles(12, c.files...)
 			g.f.SetChecks(12, green("SUCCESS"))
 			approve(g, t, 77, "abc")
+			g.approvalSettles()
 			tk := g.reconcile(t, "3buqdlot", 1)
 			if armed := len(g.f.Armed()) != 0 || tk.Status.Phase == v1alpha1.PhaseAutoMerging; armed != c.armed {
 				t.Fatalf("armed=%v (%s/%s %v), want %v", armed, tk.Status.Phase, tk.Status.Reason, g.f.Armed(), c.armed)

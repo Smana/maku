@@ -244,6 +244,7 @@ func TestAnApprovalWithApproveToMergeOnStillMerges(t *testing.T) {
 	if got := g.reconcile(t, "3buqdlot", 1); got.Status.Reason != "reentered_approved" {
 		t.Fatalf("return: %s %s", got.Status.Phase, got.Status.Reason)
 	}
+	g.approvalSettles()
 	if got := g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAutoMerging || count(g, "approved by @Smana at commit") != 0 {
 		t.Fatalf("merges: %s %s %q", got.Status.Phase, got.Status.Reason, g.f.Comments(7))
 	}

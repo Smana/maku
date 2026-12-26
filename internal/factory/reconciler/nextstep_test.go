@@ -29,7 +29,7 @@ func TestTheNextStepOfARefusalClearsIt(t *testing.T) {
 		repo(g).Classes["deps-patch"] = cl
 		return approves(g, true)
 	}
-	approve12 := func(t *testing.T, g *rig) { approve(g, t, 77, "abc") }
+	approve12 := func(t *testing.T, g *rig) { approve(g, t, 77, "abc"); g.approvalSettles() }
 	approve30 := func(_ *testing.T, g *rig) {
 		g.editPR(func(p *forge.PR) {
 			p.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: p.HeadSHA, At: now.Add(time.Minute)}}
@@ -357,6 +357,7 @@ func TestTheRoomAsksForAnApprovalThatMerges(t *testing.T) {
 				t.Fatalf("%s, asks for an approval: %t", tk.Status.Reason, f.MergeByApproval)
 			}
 			approve(g, t, 77, "abc")
+			g.approvalSettles()
 			if g.reconcile(t, "3buqdlot", 3); len(g.f.Armed()) != 1 {
 				t.Fatalf("the approval merges nothing: %v", g.f.Armed())
 			}
