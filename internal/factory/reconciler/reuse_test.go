@@ -157,6 +157,15 @@ func TestApprovalReuseDecideArmRules(t *testing.T) {
 			wantDetail:  "ci_fix_paths",
 			wantOutcome: "ci_fix_paths",
 		},
+		"the new head pushed after the run's own end, before the factory saw it": {
+			mutate: func(in *ArmInputs, _ *config.Config) { // #304 R2
+				for i := range in.Task.Status.Runs {
+					in.Task.Status.Runs[i].EndedAt = &metav1.Time{Time: in.HeadPushedAt.Add(-retrySkew - time.Second)}
+				}
+			},
+			wantVerdict: "human",
+			wantReason:  "human_commit_in_pr",
+		},
 		"max_lines exceeded": {
 			mutate: func(in *ArmInputs, _ *config.Config) {
 				in.Reuse.Delta = []forge.FileStat{{Path: "pkg/a.go", Status: "modified", Additions: 25, Deletions: 16}}
@@ -285,7 +294,7 @@ func TestApprovalReuseDecideArmRules(t *testing.T) {
 		"dismissed bound approval stops reuse": {
 			mutate: func(in *ArmInputs, _ *config.Config) {
 				in.PR.Reviews = append(in.PR.Reviews,
-					forge.Review{ID: 78, Author: "Smana", State: "DISMISSED", Commit: reuseHeadA, At: now.Add(-1 * time.Minute)},
+					forge.Review{ID: 78, Author: "Smana", State: "DISMISSED", Commit: reuseHeadA, At: now.Add(-pushRecordGrace)},
 					forge.Review{ID: 79, Author: "octocat", State: "APPROVED", Commit: reuseHeadA, At: now.Add(-4 * time.Minute)},
 				)
 			},
@@ -457,7 +466,7 @@ func TestReconcilerApprovalReuseBindsOnFreshApproval(t *testing.T) {
 	g.log.handoff(rid(0), reuseHeadA)
 	pr := gatePR(reuseHeadA, rid(0))
 	pr.Reviews = []forge.Review{
-		{ID: 77, Author: "Smana", State: "APPROVED", Commit: reuseHeadA, At: now.Add(-1 * time.Minute)},
+		{ID: 77, Author: "Smana", State: "APPROVED", Commit: reuseHeadA, At: now.Add(-pushRecordGrace)},
 	}
 	g.f.SetPR(pr)
 	g.f.SetChecks(12, green("SUCCESS"))

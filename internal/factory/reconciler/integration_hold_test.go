@@ -209,6 +209,7 @@ func TestIntegrationHoldCoversEveryArmAndStaleHead(t *testing.T) {
 		if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseAwaitingCI || tk.Status.Reason != "reentered_approved" {
 			t.Fatalf("return: %s/%s", tk.Status.Phase, tk.Status.Reason)
 		}
+		g.approvalSettles()
 		heldForIntegration(t, g, merges, g.reconcile(t, "3buqdlot", 1))
 		g.pass(t, parent.Name, headH1)
 		tk := g.reconcile(t, "3buqdlot", 1)

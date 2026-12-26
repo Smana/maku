@@ -58,7 +58,7 @@ Start an issue body with these lines and label it `factory/ready` (maintainers o
 | Nothing, when it conflicts with main | A rebase run, one of the task's CI fix runs, rebases the branch onto main; with none left, it waits for you |
 | Read the body | **What changed**, **Why**, **How it was verified**, **What was left out**; and **Try it** (the `maku checkout` line and the room's link) where the factory publishes the pull request |
 | Read the **Evidence** comment | The sandbox checks and screenshots of the current head, kept in sync |
-| Approve, from the web page | The commit you approved merges within a minute |
+| Approve, from the web page | The commit you approved merges two to three minutes later |
 | `maku approve <room>` | Shows the head and its evidence, approves exactly that commit with your `gh`, follows it until it merges |
 | `gh api repos/<owner>/<repo>/pulls/<n>/reviews -f commit_id=<sha> -f event=APPROVE` | Approves exactly the commit you read |
 | `/factory skill-override <40-hex-sha> <why>` | Comment on a PR held as `skill_security`: clears the scan hold for that exact head commit ([security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})) |

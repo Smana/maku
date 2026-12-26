@@ -900,6 +900,9 @@ func (r *Reconciler) closeRuns(ctx context.Context, t *v1alpha1.Task, gone, reas
 			continue
 		}
 		rec.Finished = &now
+		if ok {
+			rec.EndedAt = ownEnd(x)
+		}
 		switch {
 		case runs.Terminal(rec.Phase):
 		case ok && runs.Terminal(x.Phase):
@@ -1010,13 +1013,22 @@ func (r *Reconciler) roomReason(ctx context.Context, t *v1alpha1.Task) (string, 
 	return end.Reason, ok
 }
 
+// ownEnd is the finish time the run's own status reports, nil without one.
+func ownEnd(run runs.Run) *metav1.Time {
+	if run.Finished.IsZero() {
+		return nil
+	}
+	at := metav1.NewTime(run.Finished)
+	return &at
+}
+
 // finished returns the run's end reason once the room has recorded it, or after runEndGrace
 // without it ("" while waiting).
 func (r *Reconciler) finished(ctx context.Context, t *v1alpha1.Task, run runs.Run) string {
 	cur := current(t)
 	if cur.Finished == nil {
 		now := metav1.NewTime(r.Now())
-		cur.Finished = &now
+		cur.Finished, cur.EndedAt = &now, ownEnd(run)
 		// What the run could read up to its end (UH7): comments posted while it ran count too.
 		r.recordInputTrust(ctx, r.Cfg.Current(), t, cur.Trigger)
 		r.recordRunTimings(ctx, t, cur, run)

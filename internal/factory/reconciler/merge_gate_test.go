@@ -245,6 +245,7 @@ func TestAnApprovedMergeIsJudgedByEveryShadowPolicy(t *testing.T) {
 			pr, _ := g.f.PullRequest(t.Context(), 12)
 			pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
 			g.f.SetPR(pr)
+			g.approvalSettles()
 			tk := g.reconcile(t, "3buqdlot", 1)
 			if tk.Status.Phase != v1alpha1.PhaseAutoMerging || tk.Status.PullRequest.MergedHow != "approved" || !slices.Equal(g.f.Armed(), []string{"PR_12 abc"}) {
 				t.Fatalf("the approval merges it: %s %s, merged %q", tk.Status.Phase, tk.Status.Reason, g.f.Armed())
@@ -289,6 +290,7 @@ func TestAnApprovalThatMergesNothingRecordsNoShadowPolicy(t *testing.T) {
 			pr, _ := g.f.PullRequest(t.Context(), 12)
 			pr.Reviews = []forge.Review{{ID: 1, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
 			g.f.SetPR(pr)
+			g.approvalSettles()
 			tc.before(g)
 			tk := g.reconcile(t, "3buqdlot", 1)
 			if tk.Status.Reason != tc.reason || tk.Status.PullRequest.MergedHow != "" {

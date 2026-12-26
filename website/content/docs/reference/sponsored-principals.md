@@ -121,8 +121,8 @@ request's `maxCostUSD`. Triage forces `investigate` for any task whose `requeste
 principal, never from the body. The gates run in this order: the request's own checks, the verdict
 and `minConfidence` (`202`), the dedup (`200`; a duplicate is answered before the caps, so a replay
 never reads as a refusal), `dailyTasks`, `maxOpenTasks`, the day. The dedup key is
-`api:<name>:<Idempotency-Key>`; the task name carries a generation, so a key whose task ended starts
-a new one. The public issue is the same stub `/intake/runlore` files, from the same code
+`api:<name>:<Idempotency-Key>`; the task name carries the UTC hour and a generation, so a key whose task ended starts
+a new one, and an incident never takes an earlier one's room on a rebuilt cluster. The public issue is the same stub `/intake/runlore` files, from the same code
 (`internal/factory/finding`).
 
 ![Internal principals. RunLore; factory; maintainer; alt; investigate: the triager's proposal stays in the room; RunLore to factory: POST /v1/tasks (incident, internal); factory to RunLore: 201 task, stub issue (factory/proposed); maintainer to factory: label the stub factory/publish; factory to maintainer: new issue (no trigger label, class:‹c›), status.published recorded; and 1 more](/images/diagrams/docs-reference-sponsored-principals-internal-principals.svg)

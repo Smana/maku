@@ -199,7 +199,7 @@ func (h *RunLore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // intake dedups the finding while a task for its key is open (SC-9), holds OD-9's daily cap,
-// then creates the task before the issue: the task's name is the key's hash, so a replay racing
+// then creates the task before the issue: the task's name is the incident key's hash, so a replay racing
 // on the other replica loses on AlreadyExists and opens no second issue.
 func (h *RunLore) intake(ctx context.Context, cfg *config.Config, f Finding) (int, any, error) {
 	gh, ok := h.Forges(cfg.RunLoreRepository())
@@ -236,7 +236,7 @@ func (h *RunLore) intake(ctx context.Context, cfg *config.Config, f Finding) (in
 	if len(text) > cfg.Caps.MaxTextBytes && cfg.Caps.MaxTextBytes > 0 {
 		text = strings.ToValidUTF8(text[:max(cfg.Caps.MaxTextBytes-64, 0)], "") + "\n[finding truncated by the factory]"
 	}
-	name := taskid.Name(fmt.Sprintf("%s:gen%d", key, len(same.Items)+1))
+	name := taskid.Name(taskid.IncidentKey(key, h.Now(), len(same.Items)+1))
 	t := &v1alpha1.Task{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: h.Namespace,
 			Labels: map[string]string{LabelSourceKey: group},

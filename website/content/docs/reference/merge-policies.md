@@ -1372,7 +1372,7 @@ maintainer's approval was bound to head `A`, the gate carries it to a descendant
 every deterministic rule holds.
 
 An approval binds to `A` the first time the gate's approval rule reads it as approving `A`: no
-maintainer's veto, `A` reported and pushed by the task's runs, the approval given after they ended.
+maintainer's veto, `A` reported and pushed by the task's runs, the approval given after they ended and two minutes old.
 That happens wherever it is given: while CI is red or pending on `A` (so the CI fix run's head can
 carry it), when the reviewer asks for changes on `A` (so the revision's head can), or at the merge
 call. `status.pullRequest.approval.boundAt` records when.

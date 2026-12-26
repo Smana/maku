@@ -3055,6 +3055,12 @@ spec:
                         their own rate, as the meter priced it.
                       format: int64
                       type: integer
+                    endedAt:
+                      description: |-
+                        EndedAt is the run's own finish time, from its AgentRun's status: finished is when the factory
+                        saw the end, which a factory outage delays. Unset when the run reported none.
+                      format: date-time
+                      type: string
                     finished:
                       format: date-time
                       type: string

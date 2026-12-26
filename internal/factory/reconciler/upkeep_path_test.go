@@ -213,6 +213,7 @@ func TestUpkeepPathReconcilerPass2DiffAndByHand(t *testing.T) {
 			pr, _ := g.f.PullRequest(t.Context(), 12)
 			pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now}}
 			g.f.SetPR(pr)
+			g.approvalSettles()
 			checks := green("SUCCESS")
 			if policyBot {
 				checks.Statuses = append(checks.Statuses, forge.Status{Context: "policy-bot: main", State: "SUCCESS", Creator: rc.Merge.PolicyBotLogin})
