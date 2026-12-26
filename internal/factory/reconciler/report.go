@@ -22,7 +22,6 @@ import (
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/factory/taskid"
-	"github.com/Smana/maku/internal/intake"
 )
 
 // Outcome end reasons and commands for phases F4 and F5.
@@ -32,17 +31,6 @@ const (
 	cmdFix               = "/factory fix"
 	maxFixSnapshotBytes  = 65536
 )
-
-// reviewPRNumber returns the pull request number targeted by a review task: first from source.ref
-// (owner/name#<n>), else from the first GitHub pull request URL in spec.text.
-func reviewPRNumber(t *v1alpha1.Task) int {
-	if i := strings.LastIndex(t.Spec.Source.Ref, "#"); i >= 0 {
-		if n, err := strconv.Atoi(t.Spec.Source.Ref[i+1:]); err == nil && n > 0 {
-			return n
-		}
-	}
-	return intake.ReviewPRNumber(t.Spec.Text)
-}
 
 // lastHandoffSummary returns the Summary of the newest valid Handoff event in evs.
 func lastHandoffSummary(evs []envelope.Event) string {

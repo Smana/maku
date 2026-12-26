@@ -556,7 +556,7 @@ type ProfileStatus struct {
 	// +optional
 	Harness string `json:"harness,omitempty"`
 	// Model is the gateway alias frozen at triage for ModelRoles: a maintainer's model:<alias> label
-	// (Gemini plan A7, the implementer and the reviewer), or evaluation.treatmentModel for a
+	// (Gemini plan A7: the implementer and the reviewer, or a review's reviewer or a report's triager), or evaluation.treatmentModel for a
 	// treatment task (A8, evaluation.treatmentRoles). Empty: every role keeps its own model.
 	// +kubebuilder:validation:MaxLength=64
 	// +optional

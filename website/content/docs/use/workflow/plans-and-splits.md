@@ -100,6 +100,9 @@ reviewer on one gateway alias, such as `model:mistral-standard`. An unknown alia
 (`model_unknown`); an alias that sends code to an outside provider needs a public task
 (`model_public_only`).
 
+On a [review or a report](#outcomes) the label moves its one run. For a review, put it on the pull
+request before `factory/review`. A `harness:<name>` label works the same way.
+
 ## Review and report tasks {#outcomes}
 
 Your platform turns these on too: `review` and `report` in the factory's `outcomes`.

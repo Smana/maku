@@ -473,8 +473,10 @@ func TestAReportOnAPublicRepositoryKeepsItsDataClass(t *testing.T) {
 	tk := issueTask()
 	tk.Spec.DataClass = "public"
 	tk.Spec.Outcome = config.OutcomeReport
+	f := forgetest.NewFake()
+	f.SetIssue(forge.Issue{Number: 7}) // its labels are read for a model or a harness pin (#797)
 	d, err := Classify{C: &fakeC7{resp: C7Response{Tier: "standard", Classifier: "static", Fallback: "none"}},
-		Forge: forgetest.NewFake()}.Triage(t.Context(), cfg, tk)
+		Forge: f}.Triage(t.Context(), cfg, tk)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -113,7 +113,7 @@ func ResolveHarnessPin(cfg *config.Config, repo string, labels []LabelPin, field
 
 // ResolveModelPin checks a model:<alias> label (Gemini plan A7): one alias, applied by a maintainer,
 // an alias the factory knows, and a provider alias on a public task only. An honoured pin puts the
-// task's implementer and reviewer runs on the alias; a refused one runs the task as if unpinned.
+// task's PinnedRoles on the alias; a refused one runs the task as if unpinned.
 func ResolveModelPin(cfg *config.Config, repo string, labels []LabelPin, dataClass string) Pin {
 	names := make([]string, 0, len(labels))
 	for _, l := range labels {

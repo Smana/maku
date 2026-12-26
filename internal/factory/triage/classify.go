@@ -8,17 +8,21 @@ import (
 	"fmt"
 	"hash/fnv"
 	"regexp"
+	"strconv"
 	"strings"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/intake"
 )
 
-// ClassForge is the part of the forge triage reads: an issue's labels, and who applied them.
+// ClassForge is the part of the forge triage reads: an issue's or a reviewed pull request's labels,
+// and who applied them.
 // (The forge package exports no interface; each consumer declares its own.)
 type ClassForge interface {
 	Issue(ctx context.Context, number int) (forge.Issue, error)
+	PullRequest(ctx context.Context, number int) (forge.PR, error)
 	LabelEvents(ctx context.Context, number int, label string) ([]forge.LabelEvent, error)
 }
 
@@ -206,24 +210,29 @@ const LegacyLabelNote = "the `class:` and `profile:` labels are no longer read; 
 // pin is t's pinned workflow and harness as ResolvePin / ResolveHarnessPin judge them (P5, P6):
 // workflow:<name> and harness:<name> labels on its issue with each one's last applier, and the
 // intake's profile/harness with the sponsor login the factory resolved. modelLabels are its
-// model:<alias> labels, which ResolveModelPin judges against the task's data class.
+// model:<alias> labels, which ResolveModelPin judges against the task's data class. A review's labels
+// are its pull request's, and neither a review nor a report has a workflow to pin.
 func (c Classify) pin(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, outcome string) (pin, harnessPin Pin, modelLabels []LabelPin, legacy bool, err error) {
-	if Investigates(cfg, t) || t.Spec.Source.Kind == "schedule" || t.Spec.Source.Kind == v1alpha1.SourceKindRoutine || outcome == config.OutcomeReport || outcome == config.OutcomeReview {
+	if Investigates(cfg, t) || t.Spec.Source.Kind == "schedule" || t.Spec.Source.Kind == v1alpha1.SourceKindRoutine {
 		return Pin{}, Pin{}, nil, false, nil
 	}
 	var wfLabels, harnessLabels []LabelPin
-	if gh := c.forge(t); t.Spec.Issue != 0 && gh != nil {
-		iss, err := gh.Issue(ctx, t.Spec.Issue)
+	number := t.Spec.Issue
+	if outcome == config.OutcomeReview {
+		number = ReviewPR(t)
+	}
+	if gh := c.forge(t); number > 0 && gh != nil {
+		labels, err := labelsOf(ctx, gh, number, outcome == config.OutcomeReview)
 		if err != nil {
 			return Pin{}, Pin{}, nil, false, err
 		}
-		for _, l := range iss.Labels {
+		for _, l := range labels {
 			if strings.HasPrefix(l, "class:") || strings.HasPrefix(l, "profile:") {
 				legacy = true
 				continue
 			}
 			if name, ok := strings.CutPrefix(l, "workflow:"); ok && profileName.MatchString(name) {
-				evs, err := gh.LabelEvents(ctx, t.Spec.Issue, l)
+				evs, err := gh.LabelEvents(ctx, number, l)
 				if err != nil {
 					return Pin{}, Pin{}, nil, false, err
 				}
@@ -235,7 +244,7 @@ func (c Classify) pin(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
 				continue
 			}
 			if name, ok := strings.CutPrefix(l, "harness:"); ok && profileName.MatchString(name) {
-				evs, err := gh.LabelEvents(ctx, t.Spec.Issue, l)
+				evs, err := gh.LabelEvents(ctx, number, l)
 				if err != nil {
 					return Pin{}, Pin{}, nil, false, err
 				}
@@ -247,7 +256,7 @@ func (c Classify) pin(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
 				continue
 			}
 			if name, ok := strings.CutPrefix(l, "model:"); ok && profileName.MatchString(name) {
-				evs, err := gh.LabelEvents(ctx, t.Spec.Issue, l)
+				evs, err := gh.LabelEvents(ctx, number, l)
 				if err != nil {
 					return Pin{}, Pin{}, nil, false, err
 				}
@@ -263,9 +272,46 @@ func (c Classify) pin(ctx context.Context, cfg *config.Config, t *v1alpha1.Task,
 	if in := t.Spec.Intake; in != nil {
 		field, harnessField, login = in.Profile, in.Harness, in.Login
 	}
+	if outcome == config.OutcomeReport || outcome == config.OutcomeReview { // one run, no workflow to pin (#797)
+		return Pin{}, ResolveHarnessPin(cfg, t.Spec.Repository, harnessLabels, harnessField, login), modelLabels, false, nil
+	}
 	return ResolvePin(cfg, t.Spec.Repository, wfLabels, field, login),
 		ResolveHarnessPin(cfg, t.Spec.Repository, harnessLabels, harnessField, login),
 		modelLabels, legacy, nil
+}
+
+// labelsOf are the labels of issue number, or of pull request number when pull is set: GitHub answers
+// neither's read with the other.
+func labelsOf(ctx context.Context, gh ClassForge, number int, pull bool) ([]string, error) {
+	if pull {
+		pr, err := gh.PullRequest(ctx, number)
+		return pr.Labels, err
+	}
+	iss, err := gh.Issue(ctx, number)
+	return iss.Labels, err
+}
+
+// ReviewPR is the pull request number a review task targets: first from source.ref (owner/name#<n>),
+// else from the first GitHub pull request URL in spec.text; 0 when neither names one.
+func ReviewPR(t *v1alpha1.Task) int {
+	if i := strings.LastIndex(t.Spec.Source.Ref, "#"); i >= 0 {
+		if n, err := strconv.Atoi(t.Spec.Source.Ref[i+1:]); err == nil && n > 0 {
+			return n
+		}
+	}
+	return intake.ReviewPRNumber(t.Spec.Text)
+}
+
+// PinnedRoles are the roles a model:<alias> label moves on a task of outcome: the one run a review or
+// a report has, else the implementer and the reviewer.
+func PinnedRoles(outcome string) []string {
+	switch outcome {
+	case config.OutcomeReview:
+		return []string{"reviewer"}
+	case config.OutcomeReport:
+		return []string{"triager"}
+	}
+	return []string{"implementer", "reviewer"}
 }
 
 // oracle reports whether class is an oracle class of t's repository; none when it is not served.

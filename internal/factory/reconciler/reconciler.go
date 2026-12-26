@@ -1355,7 +1355,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	}
 	t.Spec.Budget = triage.Ceiling(d.Budget, t.Spec.MaxMicroUSD) // F4: a task without a ceiling keeps its class budget, byte for byte
 	if cfg.ReviewsOnly(d.Template) || d.Outcome == config.OutcomeReview {
-		n := reviewPRNumber(t)
+		n := triage.ReviewPR(t)
 		if n <= 0 {
 			return r.end(ctx, cfg, t, v1alpha1.PhaseRejected, "review_ref_invalid")
 		}
@@ -1401,6 +1401,11 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	t.Status.Classification = &d.Classification
 	r.recordSizeDecision(ctx, cfg, t, d.Pin)
 	t.Status.Profile = profile
+	if profile == nil && (d.ModelPin.Honoured() || d.HarnessPin.Honoured()) {
+		// #797: a pinned review or report keeps its pin. The profile stays unresolved, so no step-up
+		// applies to it, and its cohort is labeled, so no evaluation counts it.
+		t.Status.Profile = r.floorProfile(cfg, t, d)
+	}
 	r.notePin(ctx, cfg, t, d)
 	for i, n := range d.Notes {
 		narrateLater(t, narrate.TriageNote(i, n))
@@ -1516,7 +1521,7 @@ func (r *Reconciler) floorProfile(cfg *config.Config, t *v1alpha1.Task, d triage
 	model, modelRoles, modelSource := "", []string(nil), ""
 	switch e := cfg.Evaluation; {
 	case d.ModelPin.Honoured():
-		model, modelRoles, modelSource = d.ModelPin.Name, []string{"implementer", "reviewer"}, v1alpha1.ModelSourceLabel
+		model, modelRoles, modelSource = d.ModelPin.Name, triage.PinnedRoles(d.Outcome), v1alpha1.ModelSourceLabel
 	case cohort == triage.CohortTreatment && e.TreatmentModel != "" && (!config.PublicOnly(e.TreatmentModel) || d.DataClass == "public"):
 		// The measurement's one variable (Gemini plan A8): the model of treatmentRoles, frozen here.
 		model, modelRoles, modelSource = e.TreatmentModel, slices.Clone(e.ModelRoles()), v1alpha1.ModelSourceTreatment
