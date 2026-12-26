@@ -25,7 +25,8 @@ possible. Without them, a run still opens a pull request, but nothing in the san
 
 The platform team grants the registries on the repository's `Repository` object
 ([`checks`]({{< relref "/docs/reference/config.md" >}})); your files never name a host. GitHub's
-release downloads and any install-only allow-lists (`terraform`, `opentofu`, `jsdelivr`, or
+release downloads, Sigstore's root of trust (`tuf-repo-cdn.sigstore.dev`, which verifies a tool
+whose release is attested) and any install-only allow-lists (`terraform`, `opentofu`, `jsdelivr`, or
 operator-defined chart host sets) are open only while the sandbox installs your pinned tools and runs
 `prefetch`, before the agent starts (with `maven`, so is `mise-java.jdx.dev`, where mise looks up
 Java versions): a tool or artefact the agent tries to download later is refused, so pin tools in

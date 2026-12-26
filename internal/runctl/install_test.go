@@ -16,6 +16,10 @@ import (
 
 var releaseHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
+// installHosts is the default install set: the release hosts, and the root of trust mise verifies a
+// release's attestation against (#1175).
+var installHosts = append(slices.Clone(releaseHosts), "tuf-repo-cdn.sigstore.dev")
+
 func checksRun(mut ...func(*v1alpha1.AgentRun)) *v1alpha1.AgentRun {
 	return run("run-abcdefgh", append([]func(*v1alpha1.AgentRun){func(r *v1alpha1.AgentRun) { r.Spec.Loop.Checks = true }}, mut...)...)
 }
@@ -27,7 +31,7 @@ func TestDefaultGithubProfileIsGitAndTheAPI(t *testing.T) {
 	if got := c.EgressProfiles["github"].Hosts; !slices.Equal(got, []string{"github.com", "api.github.com"}) {
 		t.Fatalf("github profile %v", got)
 	}
-	if !slices.Equal(c.InstallEgress.Hosts, releaseHosts) {
+	if !slices.Equal(c.InstallEgress.Hosts, installHosts) {
 		t.Fatalf("install hosts %v", c.InstallEgress.Hosts)
 	}
 	if !slices.Equal(c.InstallEgress.HookProfiles, []string{"pypi", "npm", "crates"}) || c.InstallEgress.WindowSeconds != 1200 {
@@ -36,7 +40,7 @@ func TestDefaultGithubProfileIsGitAndTheAPI(t *testing.T) {
 	if w := c.Warnings(); len(w) != 0 {
 		t.Fatalf("the defaults warn of nothing: %v", w)
 	}
-	for _, h := range append(slices.Clone(releaseHosts), "codeload.github.com", "raw.githubusercontent.com") {
+	for _, h := range append(slices.Clone(installHosts), "codeload.github.com", "raw.githubusercontent.com") {
 		if slices.Contains(c.FQDNs(checksRun()), h) {
 			t.Errorf("%s is not in a run's set", h)
 		}
@@ -54,7 +58,7 @@ func TestInstallFQDNs(t *testing.T) {
 		t.Fatalf("a run without checks installs nothing, so it has no install set: %v", got)
 	}
 	got := c.InstallFQDNs(checksRun())
-	want := append(slices.Clone(releaseHosts), "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "index.crates.io", "static.crates.io")
+	want := append(slices.Clone(installHosts), "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "index.crates.io", "static.crates.io")
 	if !slices.Equal(got, want) {
 		t.Fatalf("a check run's install set: %v, want %v", got, want)
 	}
@@ -118,7 +122,7 @@ func ctrEnv(ctr corev1.Container) map[string]corev1.EnvVar {
 func TestKubernetesPodCarriesTheInstallSet(t *testing.T) {
 	c := kubeConfig(t)
 	p := Pod(checksRun(), c, testModel, "abcdefgh")
-	if got := p.Annotations[EgressInstallAnnotation]; !strings.HasPrefix(got, "release-assets.githubusercontent.com:443,objects.githubusercontent.com:443,pypi.org:443") {
+	if got := p.Annotations[EgressInstallAnnotation]; !strings.HasPrefix(got, "release-assets.githubusercontent.com:443,objects.githubusercontent.com:443,tuf-repo-cdn.sigstore.dev:443,pypi.org:443") {
 		t.Fatalf("install annotation %q", got)
 	}
 	for _, h := range releaseHosts {
