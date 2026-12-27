@@ -242,9 +242,11 @@ type PR struct {
 	// Additions and Deletions are the pull request's line counts from GraphQL.
 	Additions int
 	Deletions int
-	Labels    []string
-	Reviews   []Review
-	Comments  []Comment
+	// ChangedFiles is how many files it changes, from GraphQL.
+	ChangedFiles int
+	Labels       []string
+	Reviews      []Review
+	Comments     []Comment
 }
 
 // ChangedLines is the pull request's total changed lines (additions plus deletions).

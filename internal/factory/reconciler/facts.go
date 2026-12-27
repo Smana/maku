@@ -19,6 +19,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/issuebody"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/summary"
@@ -98,6 +99,9 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 	if t.Spec.Budget.TaskTokens > 0 {
 		f.Budget = &envelope.BudgetFact{UsedTokens: chargedTokens(t), LimitTokens: t.Spec.Budget.TaskTokens}
 	}
+	if t.Spec.Text != "" {
+		f.Request = &envelope.RequestFact{Scope: !issuebody.ParseScope(t.Spec.Text).Empty(), Acceptance: issuebody.Acceptance(t.Spec.Text) != ""}
+	}
 	if t.Spec.Issue > 0 {
 		f.Issue = &envelope.IssueFact{Number: t.Spec.Issue,
 			URL:   fmt.Sprintf("https://github.com/%s/issues/%d", t.Spec.Repository, t.Spec.Issue),
@@ -107,7 +111,8 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 		}
 	}
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
-		f.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL, Author: pr.Author, Reviewers: pr.Reviewers}
+		f.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL, Author: pr.Author, Reviewers: pr.Reviewers,
+			HumanCommits: pr.HumanCommits || pr.Edited, ChangedFiles: pr.ChangedFiles}
 		if pr.HeadSHA != "" && envelope.ValidCommit(pr.HeadSHA) {
 			f.PR.Head = pr.HeadSHA
 		}
@@ -246,6 +251,7 @@ func factsKey(f envelope.TaskFacts) string {
 	if ended {
 		f.Plan, f.Parent, f.Policy = nil, nil, nil
 		f.Source, f.Routine = "", ""
+		f.Request = nil
 		if f.Profile != nil {
 			p := *f.Profile
 			p.Description = ""

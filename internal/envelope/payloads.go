@@ -611,10 +611,12 @@ const MaxProgressNote = 280
 // TaskFacts are what the factory knows about a room's task, written as state_changed{kind:task}
 // so the room summary depends on the room log alone.
 type TaskFacts struct {
-	Phase  string      `json:"phase"`
-	Reason string      `json:"reason,omitempty"`
-	Run    *RunFact    `json:"run,omitempty"`
-	Budget *BudgetFact `json:"budget,omitempty"`
+	Phase  string `json:"phase"`
+	Reason string `json:"reason,omitempty"`
+	// Request is what the request said beside its text, which never enters the facts. Nil: not known.
+	Request *RequestFact `json:"request,omitempty"`
+	Run     *RunFact     `json:"run,omitempty"`
+	Budget  *BudgetFact  `json:"budget,omitempty"`
 	// Spend is the task's dollars, beside Budget's tokens (BudgetFact is unchanged).
 	Spend *SpendFact `json:"spend,omitempty"`
 	// SpendFinal is CD23: the Spend beside it is the task's last figure — priced again after the
@@ -889,6 +891,12 @@ type IssueFact struct {
 	LabelledBy string `json:"labelledBy,omitempty"`
 }
 
+// RequestFact is which parts of a good request a task's own had.
+type RequestFact struct {
+	Scope      bool `json:"scope,omitempty"`      // it says what to touch, or what to leave alone
+	Acceptance bool `json:"acceptance,omitempty"` // it says how to check the result
+}
+
 // PRFact is a GitHub pull request linked to a task.
 type PRFact struct {
 	Number     int      `json:"number"`
@@ -909,6 +917,11 @@ type PRFact struct {
 	// MergedBy is who merged it, a GitHub login; the factory's own merger is "<slug>[bot]", and the
 	// policy facts' mergedHow says on what ground it merged. Empty: not merged, or not known.
 	MergedBy string `json:"mergedBy,omitempty"`
+	// HumanCommits: a person pushed a commit of their own to it, or updated its branch, which GitHub
+	// does not tell apart.
+	HumanCommits bool `json:"humanCommits,omitempty"`
+	// ChangedFiles is how many files it changes, 0 when not known.
+	ChangedFiles int `json:"changedFiles,omitempty"`
 }
 
 // Why a shown approval is stale (PRFact.ApprovalStale): it is of an older commit than the head, or
@@ -998,6 +1011,8 @@ func (f TaskFacts) Validate() error {
 		return fmt.Errorf("task facts: runs are at most %d, got %d", MaxRuns, len(f.Runs))
 	case f.Issue != nil && !githubURL.MatchString(f.Issue.URL):
 		return errors.New("task facts: the issue URL is a github.com issue")
+	case f.PR != nil && f.PR.ChangedFiles < 0:
+		return errors.New("task facts: changedFiles is not negative")
 	case f.PR != nil && !githubURL.MatchString(f.PR.URL):
 		return errors.New("task facts: the PR URL is a github.com pull request")
 	case f.PR != nil && !ValidCommit(f.PR.Head):

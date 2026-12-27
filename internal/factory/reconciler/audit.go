@@ -563,6 +563,9 @@ func (r *Reconciler) settleEnded(ctx context.Context, cfg *config.Config, t *v1a
 	if pr.State == "OPEN" {
 		return nil
 	}
+	if ref := t.Status.PullRequest; ref != nil && ref.Number == pr.Number {
+		ref.ChangedFiles = pr.ChangedFiles
+	}
 	rc := r.repo(cfg, t)
 	class, err := r.askedUnder(ctx, rc, pr, "")
 	if err == nil && class != "" {

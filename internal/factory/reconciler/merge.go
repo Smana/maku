@@ -1029,26 +1029,32 @@ func (r *Reconciler) factoryMade(ctx context.Context, t *v1alpha1.Task, head str
 // nobody's push; a record not yet written is not waited for, the pull request being merged. What
 // cannot be proven the factory's is a human's. An adopted pull request has no run to claim its
 // commits and is left as it is. The read is the evaluation's (R39): a task it does not count, with
-// no profile and no mark from a parent with one, completes as on main, reading nothing.
+// no profile and no mark from a parent with one, completes whatever the read says. Its answer goes to
+// Edited, which only the room's facts carry.
 func (r *Reconciler) mergedHumanCommits(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) error {
 	ref := t.Status.PullRequest
-	if ref.HumanCommits || adoptedTask(t) {
+	if ref.HumanCommits || ref.Edited || adoptedTask(t) {
 		return nil
 	}
+	human, err := r.humanCommits(ctx, cfg, t, pr)
 	if !evaluated(t) {
+		if err != nil {
+			r.log().Warn("cannot tell whether a person changed the pull request", "task.id", t.Name, "pr", pr.Number, "err", err)
+		}
+		ref.Edited = human && err == nil
 		return nil
 	}
+	ref.HumanCommits = human && err == nil
+	return err
+}
+
+func (r *Reconciler) humanCommits(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) (bool, error) {
 	made, err := r.factoryMade(ctx, t, pr.HeadSHA)
 	if err != nil || !made {
-		ref.HumanCommits = err == nil
-		return err
+		return !made, err
 	}
 	pushed, err := r.pushedUntilDeleted(ctx, "agent/"+t.Name, []string{cfg.AgentsLogin}, pr.HeadSHA)
-	if err != nil {
-		return err
-	}
-	ref.HumanCommits = pushed != pushFactory
-	return nil
+	return pushed != pushFactory, err
 }
 
 // evaluated: t's outcome is counted by the team evaluation, under its own profile or, for a split's

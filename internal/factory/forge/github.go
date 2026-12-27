@@ -1278,6 +1278,7 @@ func (g *GitHub) PullRequest(ctx context.Context, number int) (PR, error) {
 				IsDraft          bool `graphql:"isDraft"`
 				Additions        int
 				Deletions        int
+				ChangedFiles     int
 				BaseRefName      string
 				HeadRefName      string
 				HeadRefOid       string
@@ -1346,7 +1347,7 @@ func (g *GitHub) PullRequest(ctx context.Context, number int) (PR, error) {
 		BaseRef: p.BaseRefName, HeadRef: p.HeadRefName, HeadSHA: p.HeadRefOid, CrossRepository: p.IsCrossRepo,
 		ReviewsTruncated: p.Reviews.PageInfo.HasPreviousPage, LabelsTruncated: p.Labels.PageInfo.HasNextPage,
 		MergedBy: p.MergedBy.login(), AutoMerge: p.AutoMergeRequest != nil,
-		Additions: p.Additions, Deletions: p.Deletions}
+		Additions: p.Additions, Deletions: p.Deletions, ChangedFiles: p.ChangedFiles}
 	if p.MergeCommit != nil {
 		out.MergeCommitSHA = p.MergeCommit.Oid
 	}

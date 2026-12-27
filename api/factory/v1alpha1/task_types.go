@@ -1444,6 +1444,14 @@ type PullRequestRef struct {
 	// HumanCommits is never cleared: one human commit makes the merge merged_human, not accepted.
 	// +optional
 	HumanCommits bool `json:"humanCommits,omitempty"`
+	// Edited is HumanCommits for a merge the evaluation does not count: read at best effort for the
+	// room's facts alone, never for an outcome.
+	// +optional
+	Edited bool `json:"edited,omitempty"`
+	// ChangedFiles is how many files the pull request changed when it ended.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	ChangedFiles int `json:"changedFiles,omitempty"`
 	// MergedHow says who judged the merge the merger made (human path AM1): "class", the class's
 	// own conditions (AutoMerged), or "approved", a maintainer's approval of the head, named in
 	// ApprovedBy. Empty for a merge the merger did not make.
