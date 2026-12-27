@@ -171,7 +171,7 @@ describe("the repository page", () => {
     await mountSettings(app, "/policies/Smana/cloud-native-ref",
       fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page() }));
     const primary = [...app.querySelectorAll("nav.primary-nav a")].map((a) => a.getAttribute("href"));
-    expect(primary).toEqual(["/", "/projects", "/routines", "/policies", "/learning"]);
+    expect(primary).toEqual(["/", "/projects", "/routines", "/policies"]);
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/policies");
     expect(app.querySelector(".page-header a.system-link")?.getAttribute("href")).toBe("/system");
     const nav = [...app.querySelectorAll("nav.section-nav a")].map((a) => a.getAttribute("href"));
@@ -191,7 +191,7 @@ describe("the repository page", () => {
     expect(await current("/system")).toEqual([]);
     expect(document.title).toBe("System \u00b7 Maku");
     expect(await current("/policies")).toEqual(["Repositories"]);
-    expect(document.title).toBe("Policies \u00b7 Maku");
+    expect(document.title).toBe("Repositories \u00b7 Maku");
     expect(await current("/policies/Smana/cloud-native-ref")).toEqual(["Repositories"]);
     expect(document.title).toBe("Smana/cloud-native-ref \u00b7 Maku");
   });
@@ -203,16 +203,23 @@ describe("the repository page", () => {
     expect(main.id).toBe("main");
     expect(document.body.querySelector("a.skip-link")?.getAttribute("href")).toBe("#main");
     expect(app.querySelector("header.page-header h1")?.textContent).toBe("Approval memory");
-    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Policies");
+    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Repositories");
     expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/policies/approval-memory");
     expect(main.parentElement).toBe(app);
 
     const noAM = document.createElement("div");
-    settingsFrame(noAM, "Policies", "/policies", undefined, fakeFetch({
+    settingsFrame(noAM, "Repositories", "/policies", undefined, fakeFetch({
       "/api/install": { unsafe: [], capabilities: { routines: true, policies: true, approvalMemory: false, learning: false } },
     }));
     await settle();
     expect(noAM.querySelector<HTMLAnchorElement>('nav.section-nav a[href="/policies/approval-memory"]')?.hidden).toBe(true);
+
+    const withSkills = document.createElement("div");
+    settingsFrame(withSkills, "Approval memory", "/policies/approval-memory", undefined,
+      fakeFetch({ "/api/install": { unsafe: [], capabilities: { policies: false, approvalMemory: true, skills: true } } }));
+    await settle();
+    expect(withSkills.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Repositories");
+    expect(withSkills.querySelector<HTMLAnchorElement>('nav.section-nav a[href="/policies"]')?.hidden).toBe(false);
 
     const routinesApp = document.createElement("div");
     settingsFrame(routinesApp, "Routines", "/routines");

@@ -161,7 +161,7 @@ describe("the Rooms list's chrome", () => {
     expect(listed.children[2].matches("main#main.rooms-main")).toBe(true);
   });
 
-  it.each(["view", "projects", "lessons", "settings", "policy-page", "routines", "routine-catalog", "routine-detail", "routine-editor", "approval-memory"])(
+  it.each(["view", "projects", "settings", "policy-page", "routines", "routine-catalog", "routine-detail", "routine-editor", "approval-memory"])(
     "%s.ts builds no header of its own", (page) => {
       const src = readFileSync(join(__dirname, `../src/${page}.ts`), "utf8");
       expect(src).not.toMatch(/mountBrand|mountPrimaryNav|mountSystemLink|mountThemeButton|ensureSkipLink|document\.title = [`"]|"page-header"/);

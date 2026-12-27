@@ -25,6 +25,7 @@ import { loadingSkeleton } from "./states";
 import { type StateTone, statePill, toneOf } from "./badges";
 import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
 import type { NavSection } from "./settingslink";
+import { canonicalRepository } from "./repository";
 import { approvalRuleHref, repoPath } from "./summary";
 import type { ThemeController } from "./theme";
 
@@ -139,6 +140,17 @@ export interface RepositoryPage {
   recentUnavailable?: boolean;
 }
 
+// learningHref is where an address of the old Learning page leads: the Skills tab of the repository it
+// names, with its skill, else the repositories.
+export function learningHref(search: string): string {
+  const q = new URLSearchParams(search);
+  const repo = canonicalRepository(q.get("repo"));
+  if (!/^[^/]+\/[^/]+$/.test(repo)) return "/policies";
+  const to = new URLSearchParams({ tab: "skills" });
+  if (q.get("skill")) to.set("skill", q.get("skill")!);
+  return `/policies/${repoPath(repo)}?${to}`;
+}
+
 // canonicalPath maps old addresses (/settings*, the Evidence page) to the page that took their place, or null.
 export function canonicalPath(path: string): string | null {
   if (path === "/settings") return "/system";
@@ -198,7 +210,7 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
   const isRoutinesSection = current.startsWith("/routines");
   const tabs = isRoutinesSection ? ROUTINE_TABS : POLICY_TABS;
   const nav = el("nav", undefined, "section-nav");
-  nav.setAttribute("aria-label", isRoutinesSection ? "Routines" : "Policies");
+  nav.setAttribute("aria-label", isRoutinesSection ? "Routines" : "Repositories");
   const links = new Map<string, HTMLAnchorElement>();
   for (const [href, label] of tabs) {
     const a = link(href, label);
@@ -214,7 +226,7 @@ export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLEle
       if (am && current !== "/policies/approval-memory" && caps.approvalMemory === false) {
         am.hidden = true;
       }
-      if (caps.policies === false && current === "/policies/approval-memory") {
+      if (caps.policies === false && !caps.skills && current === "/policies/approval-memory") {
         const repos = links.get("/policies");
         if (repos) repos.hidden = true;
       }
@@ -523,7 +535,7 @@ function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: 
 
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get, { intro: INTROS.decisions,
-    crumbs: [{ label: "Policies", href: "/policies" }, { label: repository, href: `/policies/${repoPath(repository)}` }, { label: `PR #${pr}` }] });
+    crumbs: [{ label: "Repositories", href: "/policies" }, { label: repository, href: `/policies/${repoPath(repository)}` }, { label: `PR #${pr}` }] });
   main.replaceChildren(loadingSkeleton("Loading decision timeline", 2));
   try {
     const t = await read<Timeline>(`/api/policy/repositories/${repository}/decisions/${pr}`, get);

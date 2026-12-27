@@ -2700,6 +2700,8 @@ button.secondary:hover { color: var(--foreground); }
 .remember-error { margin: 0; font-size: var(--text-small); color: var(--destructive-text); }
 .remember-error:empty { display: none; }
 .remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }
+.repo-skills-index { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; max-width: 64ch; }
+.repo-skills-index a { display: inline-flex; align-items: center; min-height: var(--hit); font-weight: 500; }
 .skills-heading code { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
 .skills-list { display: grid; gap: 12px; }
 .skill-row { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }

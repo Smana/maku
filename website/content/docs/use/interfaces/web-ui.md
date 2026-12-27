@@ -1,7 +1,7 @@
 ---
 title: "Web UI"
 weight: 10
-description: "Sign in, find your rooms, start a task with New task, follow projects, run upkeep routines, read merge policies and their evidence, manage lessons and skills, and check the install on System."
+description: "Sign in, find your rooms, start a task with New task, follow projects, run upkeep routines, read merge policies and their evidence, manage run skills, and check the install on System."
 diataxis: how-to
 aliases:
   - /docs/web-ui/
@@ -33,15 +33,14 @@ Every page carries the same header:
 | **Rooms** | `/`: every room you can read, and **New task** | Always |
 | **Projects** | `/projects`: features grouped under an umbrella issue | When projects are on |
 | **Routines** | `/routines`: scheduled and triggered upkeep | When routines are on |
-| **Policies** | `/policies`: merge policies, their evidence, approval memory | When policy pages or approval memory are on |
-| **Learning** | `/learning`: repository lessons and run skills | When lessons or skills are on |
+| **Repositories** | `/policies`: merge policies, their evidence, approval memory, and run skills | When policies, approval memory, or skills are on |
 | System gear | `/system`: versions, environment, linked accounts | Always |
 
 On a phone, a bar at the foot of the page holds **Rooms** (with how many things need you),
-**Routines**, **Policies** and **More**, which opens the other links and the theme.
+**Routines**, **Repositories** and **More**, which opens the other links and the theme.
 Inside a room the bar steps aside for the composer, and **Rooms** at the top leads back.
 
-Old `/settings…` bookmarks redirect to **Policies** or **System**. The theme button cycles Day,
+Old `/settings…` bookmarks redirect to **Repositories** or **System**. The theme button cycles Day,
 Night and your system's setting.
 
 ## Rooms {#the-room-list}
@@ -115,26 +114,22 @@ started nothing. Maintainers
 press **Run now**, **Pause**, **Resume** or **Configure**:
 [Manage routines in the web UI]({{< relref "/docs/use/automation/routines-web-ui.md" >}}).
 
-## Policies {#policies}
+## Repositories {#policies}
 
-Two tabs, for repository maintainers and reviewers:
+Up to two tabs, for repository maintainers and reviewers:
 
 | Tab | Shows |
 |---|---|
-| **Repositories** | One row per repository, the policy nearest to live first: live and shadow policies, pull requests merged on their own and after approval, the next step. A row opens to each policy's evidence. A repository's own page has three tabs: its policies in plain words, its recent decisions, and edits |
+| **Repositories** | One row per repository, the policy nearest to live first: live and shadow policies, pull requests merged on their own and after approval, the next step. A row opens to each policy's evidence. A repository's own page has four tabs: its policies in plain words (**Policies**), its recent decisions (**Decisions**), policy edits (**Edit**), and [run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}) (**Skills**) |
 | **Approval memory** | Saved approval rules: preview, create, renew, revoke, export |
 
 {{< themed-img light="/images/web-ui/policy-repository-1280-light.png" dark="/images/web-ui/policy-repository-1280-dark.png" width="1280" height="971" alt="One repository's page on its Policies tab, beside Decisions and Edit: each policy in plain words with its mode, progress and next step." >}}
 
-How to read and act on them: [The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}}).
-
-## Learning {#learning}
-
-`/learning` has two tabs for one repository at a time. **Lessons** teaches, edits, stops, resumes
-and codifies [repository lessons]({{< relref "/docs/use/learning/lessons.md" >}}). **Skills** lists the
-[run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}) on the default
-branch with how often runs were offered and loaded each, and any recommended skill to draft. With
-only skills turned on, `/learning` opens on **Skills**.
+How to read and act on policies: [The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}}).
+On the **Skills** tab, you see the default branch's run skills with how often runs were offered and
+loaded each, stop or resume a skill, and draft recommended skills. When an install enables only
+skills, **Repositories** lists repositories and opens straight onto **Skills**; old `/learning`
+bookmarks redirect to the repository's **Skills** tab.
 
 ## System {#settings-and-environment}
 

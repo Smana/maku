@@ -86,7 +86,7 @@ Provider-agnostic chat core (`internal/chat`) with App Home, DM intake, thread r
 {{< /status-row >}}
 
 {{< status-row title="Web UI & CLI developer workflow" state="live" tag="v0.66.0" >}}
-Responsive **Rooms** (grouped list, mobile navigation, Cloud checks rows, live follow), **Projects**, **Routines** (schedule view), **Policies** (tabbed status and evidence), **Learning**, and **System** views under CSP, paired with `.github/maku.yaml`, `maku-core` charts, `maku approve`, `maku why`, `maku repo lint`, auto-rebase on PR conflicts, and `maku resume --local`.
+Responsive **Rooms** (grouped list, mobile navigation, Cloud checks rows, live follow), **Projects**, **Routines** (schedule view), **Repositories** (policies, evidence, approval memory, and run skills), and **System** views under CSP, paired with `.github/maku.yaml`, `maku-core` charts, `maku approve`, `maku why`, `maku repo lint`, auto-rebase on PR conflicts, and `maku resume --local`.
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -192,7 +192,7 @@ Teach rules via `/factory remember`, **Remember this**, `/learning`, or `maku le
 {{< /status-row >}}
 
 {{< status-row title="Run skills, recommendations & SkillSpector scans" state="live" tag="v0.60.0" >}}
-`.agents/skills/` playbooks pin to the default branch at run start, track 30-day outcomes on `/learning`, generate recommendations (`skill: generate`, `skill: remove`), and run zero-network SkillSpector security scans (`maku/skill-scan`).
+`.agents/skills/` playbooks pin to the default branch at run start, track 30-day outcomes on each repository's **Skills** tab, generate recommendations (`skill: generate`, `skill: remove`), and run zero-network SkillSpector security scans (`maku/skill-scan`).
 {{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}}) · [Security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { mountApprovalMemory } from "../src/approval-memory";
-import { mountLessonsPage } from "../src/lessons";
 import { readQuery, syncQuery } from "../src/query";
 import { mountRoutineCatalog } from "../src/routine-catalog";
 import { mountSettings } from "../src/settings";
@@ -47,16 +46,5 @@ describe("a page's filters come back with its address", () => {
     expect(app.querySelector<HTMLSelectElement>('select[name="targetRepository"]')?.value).toBe("acme/web");
     expect([...app.querySelectorAll<HTMLElement>(".routine-catalog-list > *")].map((c) => c.hidden)).toEqual([false, true]);
     expect(location.search).toBe("?repo=acme%2Fweb&q=links");
-  });
-
-  it("learning", async () => {
-    history.replaceState(null, "", "/learning?repo=acme/web&state=suspended");
-    const app = document.createElement("div");
-    await mountLessonsPage(app, answers({ "/api/lessons": { enabled: true, lessons: [], viewer: {} }, "/api/handoffs/repositories": { repositories: ["acme/web"] } }));
-    const state = app.querySelector<HTMLSelectElement>('select[name="state"]')!;
-    expect(state.value).toBe("suspended");
-    state.value = "all";
-    state.dispatchEvent(new Event("change"));
-    expect(location.search).toBe("?repo=acme%2Fweb");
   });
 });

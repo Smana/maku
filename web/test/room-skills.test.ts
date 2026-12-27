@@ -33,7 +33,7 @@ describe("mountRoomSkills", () => {
     expect(host.querySelector(".room-lessons-header h3.room-lessons-title")?.textContent).toBe("Run skills"); // under Run setup's h2
     const manage = host.querySelector<HTMLAnchorElement>(".room-lessons-header a.room-lessons-manage");
     expect(manage?.textContent).toBe("Manage skills");
-    expect(manage?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills");
+    expect(manage?.getAttribute("href")).toBe("/policies/Smana/maku?tab=skills");
     // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
     const stops = host.querySelectorAll('button[data-act="stop-skill"]');
     expect(stops).toHaveLength(1);

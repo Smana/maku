@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The Skills tab of /learning: the default branch's run skills with what runs were offered and
+// The Skills tab of a repository's page: the default branch's run skills with what runs were offered and
 // loaded, a skill's detail, the maintainer's stop, and above them the Recommended section
 // (skill-recs.ts). Its only outcome is the broker's 30-day counts line (D41): no score, cost or
 // rate; and no editor (D37). Every untrusted string enters the DOM as text.
@@ -17,6 +17,7 @@ import { personOf } from "./person";
 import { markdown } from "./render";
 import { renderRecommended } from "./skill-recs";
 import { actOnSkill, fetchRecommendations, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
+import { repoPath } from "./summary";
 
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
@@ -59,7 +60,7 @@ function skillHead(heading: HTMLElement, s: SkillView): HTMLElement {
   return head;
 }
 
-// learningErrorCard is a failed load on /learning: a card naming what failed, the broker's
+// learningErrorCard is a failed load of the tab: a card naming what failed, the broker's
 // message, and Retry, in place of the content it could not load.
 export function learningErrorCard(title: string, message: string, onRetry: () => void): HTMLElement {
   const card = el("section", { className: "lessons-empty lessons-error" });
@@ -147,7 +148,7 @@ function sideHeading(text: string): HTMLElement {
 // state card comes first, the instructions next, the files and runs last.
 function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, setNotice: Notify, reload: () => void): Node[] {
   const s = d.skill;
-  const crumb = breadcrumb([["All skills", `/learning?${new URLSearchParams({ repo, tab: "skills" })}`], [s.name]]);
+  const crumb = breadcrumb([["All skills", `/policies/${repoPath(repo)}?tab=skills`], [s.name]]);
   crumb.querySelector("a")?.prepend(icon("back"));
   const head = el("header", { className: "skill-detail-head" });
   head.append(skillHead(el("h2", { textContent: s.name }), s));
@@ -286,7 +287,7 @@ function stopControls(repo: string, s: SkillView, viewer: SkillViewer, get: type
 }
 
 function skillLink(repo: string, name: string): string {
-  return `/learning?${new URLSearchParams({ repo, tab: "skills", skill: name })}`;
+  return `/policies/${repoPath(repo)}?${new URLSearchParams({ tab: "skills", skill: name })}`;
 }
 
 // draws numbers each host's latest renderSkillsTab call.
