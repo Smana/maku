@@ -95,6 +95,11 @@ MCP rate limits return as structured tool results, and `maku start --plan <id>` 
 {{< status-refs >}}[API reference]({{< relref "/docs/reference/api.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Recommendations, stage 1 (tips & bell)" state="shipped" tag="experimental" >}}
+One optional question under an ended task where someone had to redo work, one tip from the built-in catalogue, one line at the next start (web, `maku start` and MCP), and a header bell once you have a tip. On by default with no model calls; turn off via `human.recommendations.enabled: false`.
+{{< status-refs >}}[Recommendations]({{< relref "/docs/use/recommendations.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< status-row title="Laptop quickstart (`task demo`)" state="shipped" >}}
 Spins up the full issue-to-PR loop locally on kind or k3d in ~15 minutes; additional outside-user fresh-laptop checks remain.
 {{< status-refs >}}[Quickstart]({{< relref "/docs/get-started/quickstart.md" >}}){{< /status-refs >}}

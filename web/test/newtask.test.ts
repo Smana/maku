@@ -625,3 +625,140 @@ describe("from the request to its room", () => {
     expect([line.textContent!.trim(), line.querySelector("a")!.getAttribute("href")]).toEqual(["Open the room of #7", "/r/k2p9rt4v"]);
   });
 });
+
+describe("recommendations tip line", () => {
+  const settle = () => new Promise((r) => setTimeout(r));
+  async function plannedWithTip(tip?: object) {
+    const calls: { url: string; body: unknown }[] = [];
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url: String(url), body });
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      if (url.endsWith("/check")) return jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "acme/web", title: "fix", body: "b", ...(tip ? { tip } : {}) });
+      if (url === "/api/advice/tips") return new Response(null, { status: 204 });
+      return jsonResp({ enabled: false, lessons: [] });
+    });
+    const form = newTaskForm(get as unknown as typeof fetch, ["acme/web"]);
+    document.body.replaceChildren(form);
+    const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
+    text.value = "Fix login";
+    text.dispatchEvent(new Event("input"));
+    form.querySelector("form")!.requestSubmit();
+    await vi.waitFor(() => expect(form.querySelector('[data-act="start-task"]')).not.toBeNull());
+    return { form, calls };
+  }
+  async function opened(opts: { draft?: string; repos?: string[]; advice?: object }) {
+    if (opts.draft) sessionStorage.setItem(draftKey, JSON.stringify({ text: opts.draft }));
+    const calls: { url: string; body: unknown }[] = [];
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url: String(url), body });
+      if (String(url).includes("/api/install")) return jsonResp({ unsafe: [], version: "t", capabilities: { recommendations: true } });
+      if (String(url) === "/api/advice") return jsonResp(opts.advice ?? { ask: true, start: true, tips: [] });
+      if (String(url) === "/api/advice/tips") return new Response(null, { status: 204 });
+      if (String(url) === "/api/handoffs") return jsonResp({ id: "h1", ready: true, repository: "acme/web" });
+      if (String(url).endsWith("/check")) return jsonResp({ id: "h1", hash: "x", canStart: true, linked: true, repository: "acme/web", title: "fix", body: "b" });
+      return jsonResp({ enabled: false, lessons: [] });
+    });
+    const form = newTaskForm(get as unknown as typeof fetch, opts.repos ?? ["acme/web"]);
+    document.body.replaceChildren(form);
+    restoreTaskPlan(form);
+    await settle();
+    await settle();
+    return { form, calls };
+  }
+
+  it("the plan shows the tip using startLine, and Add completes the request", async () => {
+    const { form, calls } = await plannedWithTip({
+      repository: "acme/web", entry: "scope", pain: "off_course",
+      line: "Next time, say what to leave alone: a path or a feature.",
+      startLine: "Last time this went off course. Say what to leave alone: a path or a feature.",
+      insert: "Leave alone: ",
+    });
+    const tipText = form.querySelector(".new-task-tip")!.textContent!;
+    expect(tipText).toContain("Last time this went off course. Say what to leave alone: a path or a feature.");
+    expect(tipText).not.toContain("Next time");
+    form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
+    const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
+    expect(text.value.endsWith("\nLeave alone: ")).toBe(true);
+    expect(document.activeElement).toBe(text);
+    expect(calls.at(-1)!.body).toMatchObject({ act: "used", entry: "scope" });
+  });
+
+  it("an atStart tip shows as soon as its repository is selected, before planning, and counts shown once", async () => {
+    const { form, calls } = await opened({
+      advice: {
+        ask: true, start: true,
+        tips: [{
+          repository: "acme/web", entry: "scope", pain: "off_course",
+          line: "Next time, say what to leave alone: a path or a feature.",
+          startLine: "Last time this went off course. Say what to leave alone: a path or a feature.",
+          insert: "Leave alone: ", state: "open", kept: false, atStart: true,
+        }],
+      },
+      repos: ["acme/api", "acme/web"],
+    });
+    const repo = form.querySelector<HTMLSelectElement>("select[name=repository]")!;
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+    repo.value = "acme/web";
+    repo.dispatchEvent(new Event("change"));
+    await settle();
+    expect(form.querySelector(".new-task-tip")?.textContent).toContain("Last time this went off course. Say what to leave alone");
+    expect(calls.filter((c) => c.url === "/api/advice/tips").map((c) => c.body)).toEqual([
+      { repository: "acme/web", entry: "scope", act: "shown" },
+    ]);
+    form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
+    expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("Leave alone: ");
+    expect(calls.filter((c) => c.url === "/api/advice/tips").map((c) => c.body)).toEqual([
+      { repository: "acme/web", entry: "scope", act: "shown" },
+      { repository: "acme/web", entry: "scope", act: "used" },
+    ]);
+  });
+
+  it("no tip, no line", async () => {
+    const { form } = await plannedWithTip();
+    expect(form.querySelector(".new-task-tip")).toBeNull();
+  });
+
+  it("a kept tip prefills only the matching selected repository, with no leading newline, and is marked used on submit", async () => {
+    const { form, calls } = await opened({
+      advice: { ask: true, start: true, tips: [{ repository: "acme/web", entry: "scope", pain: "off_course", line: "…", insert: "Leave alone: ", state: "open", kept: true }] },
+      repos: ["acme/api", "acme/web"],
+    });
+    const repo = form.querySelector<HTMLSelectElement>("select[name=repository]")!;
+    const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
+    expect(repo.value).toBe("");
+    expect(text.value).toBe("");
+    repo.value = "acme/web";
+    repo.dispatchEvent(new Event("change"));
+    expect(repo.value).toBe("acme/web");
+    expect(text.value).toBe("Leave alone: ");
+    expect(calls.filter((c) => c.url === "/api/advice/tips")).toHaveLength(0);
+    repo.value = "acme/api";
+    repo.dispatchEvent(new Event("change"));
+    expect(text.value).toBe("");
+    repo.value = "acme/web";
+    repo.dispatchEvent(new Event("change"));
+    text.value = "Leave alone: billing\nFix login";
+    text.dispatchEvent(new Event("input"));
+    form.querySelector("form")!.requestSubmit();
+    await settle();
+    expect(calls.find((c) => c.url === "/api/advice/tips")?.body).toMatchObject({ act: "used", entry: "scope" });
+  });
+
+  it("Add into an empty textarea inserts no leading newline", async () => {
+    const { form } = await plannedWithTip({ repository: "acme/web", entry: "scope", pain: "off_course", line: "…", insert: "Leave alone: " });
+    const text = form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!;
+    text.value = "";
+    form.querySelector<HTMLButtonElement>("[data-act=tip-add]")!.click();
+    expect(text.value).toBe("Leave alone: ");
+  });
+
+  it("a draft is never overwritten by a kept tip", async () => {
+    const { form } = await opened({
+      draft: "Fix the footer",
+      advice: { ask: true, start: true, tips: [{ repository: "acme/web", entry: "scope", insert: "Leave alone: ", state: "open", kept: true }] },
+    });
+    expect(form.querySelector<HTMLTextAreaElement>("textarea[name=text]")!.value).toBe("Fix the footer");
+  });
+});
