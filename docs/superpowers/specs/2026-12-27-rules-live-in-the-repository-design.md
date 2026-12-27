@@ -125,8 +125,13 @@ broker, with the person's own token, on the route that opens a lesson's pull req
 | Step | Room and CLI |
 |---|---|
 | `POST /api/rules` on the broker | `{repository, text, roomID?, seq?}`; checks the room is readable and on that repository |
-| `POST /v1/rules` on the factory | `{repository, text, source?}`; checks write access again, then the text, then opens or extends the pull request |
-| `GET /api/rooms/{id}` | Gains `canTeach`, which `GET /api/rooms/{id}/lessons` gave |
+| `POST /v1/rules` on the factory | `{repository, text, roomID?, seq?, ref?}`; checks write access again, then the text, then opens or extends the pull request |
+| `GET /api/rooms/{id}/rules` on the broker | `{repository, canTeach}`: whether this viewer gets the button. It replaces `GET /api/rooms/{id}/lessons` |
+
+`ref` is the room's issue number, which the broker reads from the task's facts: L2's `(#42)`. The factory builds the link to the room from its own
+`roomsURL`, so no caller can put a link of their choice in the pull request.
+
+Both answers carry `message`, the one sentence of L6, so the room, the CLI and GitHub never word it differently.
 
 There is no switch to turn on. A repository whose GitHub App connection cannot write answers that, as codify does today.
 
