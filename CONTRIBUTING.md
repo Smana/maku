@@ -69,6 +69,13 @@ operator, as the database owner, from the `atlas-db-migrations` ConfigMap.
    security (see the security rules in AGENTS.md).
 5. `task test` applies the whole directory to a real PostgreSQL and runs the store tests.
 
+## Add a tip
+
+The recommendations catalogue lives in `internal/advice/catalogue/`, one YAML file per entry in
+file order (prefix with a two-digit number such as `90-`). Each file declares `id`, `pain`,
+`when`, `line` (at most 120 plain characters), optional `insert` (at most 60 plain characters)
+and an `https://` `source`. Verify with `go test ./internal/advice`.
+
 ## Releases
 
 | Trigger | What ships |

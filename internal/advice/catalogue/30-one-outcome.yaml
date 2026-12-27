@@ -1,0 +1,6 @@
+id: one-outcome
+pain: off_course
+when: always
+line: "Next time, describe one result, and how you would see it."
+insert: "Result: "
+source: https://maku.build/docs/use/workflow/writing-a-good-task/
