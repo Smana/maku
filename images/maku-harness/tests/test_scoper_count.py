@@ -177,6 +177,7 @@ class MainTest(unittest.TestCase):
             with mock.patch.dict(os.environ, env, clear=True), \
                     mock.patch("agent_run.subprocess.Popen"), mock.patch("agent_run.wait_ready"), \
                     mock.patch("agent_run.persisted", return_value=False), mock.patch("agent_run.clone", return_value=False), \
+                    mock.patch("agent_run.guidance.leave_out_patterns", return_value=()), \
                     mock.patch("agent_run.build_request", return_value={}), \
                     mock.patch("agent_run.http", return_value={"id": "c1"}), \
                     mock.patch("agent_run.scoper_poll", return_value=result) as poll, \

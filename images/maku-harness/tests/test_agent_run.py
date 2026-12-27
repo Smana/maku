@@ -1292,6 +1292,7 @@ DRIVER = (
     "agent_run.AGENT_SERVER = 'http://127.0.0.1:' + sys.argv[1]\n"
     "agent_run.SERVER_CMD = [sys.executable, '-c', sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[4]]\n"
     "agent_run.clone = lambda env, start_span=None: None\n"
+    "agent_run.guidance.leave_out_patterns = lambda repo, env: ()\n"  # no clone to shape
     "agent_run.build_request = lambda env, task, rules, span=None, search=False: {}\n"
     "agent_run.POLL_INTERVAL_S = 0.2\n"
     "agent_run.FLUSH_WAIT_S = 0\n"
@@ -1304,6 +1305,7 @@ DISRUPTION_DRIVER = (
     "agent_run.AGENT_SERVER = 'http://127.0.0.1:' + sys.argv[1]\n"
     "agent_run.SERVER_CMD = [sys.executable, '-c', sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[4]]\n"
     "agent_run.clone = lambda env, start_span=None: None\n"
+    "agent_run.guidance.leave_out_patterns = lambda repo, env: ()\n"  # no clone to shape
     "agent_run.build_request = lambda env, task, rules, span=None, search=False: {}\n"
     "agent_run.POLL_INTERVAL_S = 0.2\n"
     "agent_run.CHECKPOINT_S = float(sys.argv[6])\n"

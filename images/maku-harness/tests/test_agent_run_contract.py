@@ -590,7 +590,8 @@ class MainContractTest(unittest.TestCase):
             stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
             stack.enter_context(mock.patch("agent_run.LOOP_STATE", os.path.join(d, "loop.json")))
             for name, kw in {"subprocess.Popen": {}, "wait_ready": {}, "persisted": {"return_value": resumed},
-                             "clone": {"return_value": False}, "declared": {"return_value": decl},
+                             "clone": {"return_value": False}, "guidance.leave_out_patterns": {"return_value": ()},
+                             "declared": {"return_value": decl},
                              "install_toolchain": {}, "close_install": {}, "start_base": {"return_value": "b"},
                              "load_contract": {"return_value": contract}, "build_request": {"return_value": {}},
                              "head": {"return_value": "h0"}, "http": {"return_value": {"id": "c1"}},
