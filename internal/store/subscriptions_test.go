@@ -164,6 +164,12 @@ func TestSubscriptionRetentionAndPurge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := s.AnswerAdvice(ctx, "human:alice", expiredRoom, "off_course"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerAdvice(ctx, "human:alice", room, "not_done"); err != nil {
+		t.Fatal(err)
+	}
 	forge(t, super, `UPDATE rooms SET closed_at = now() - interval '2 days' WHERE room_id IN ('expiredx', 'expiredy')`)
 
 	r, err := Open(ctx, retention, RoleRetention)
@@ -196,6 +202,12 @@ func TestSubscriptionRetentionAndPurge(t *testing.T) {
 	purgedRooms, _, err := r.PurgeExpired(ctx)
 	if err != nil || purgedRooms != 2 {
 		t.Fatalf("PurgeExpired = (%d, %v), want 2 rooms", purgedRooms, err)
+	}
+	if _, asked, err := s.AdviceAnswer(ctx, "human:alice", expiredRoom); err != nil || asked {
+		t.Fatalf("expired room advice answer after purge = (%v, %v), want false", asked, err)
+	}
+	if got, asked, err := s.AdviceAnswer(ctx, "human:alice", room); err != nil || !asked || got.Answer != "not_done" {
+		t.Fatalf("live room advice answer after purge = (%+v, %v, %v), want not_done", got, asked, err)
 	}
 	expiredSubs, err := s.SubscribersOf(ctx, TargetRoom, expiredRoom)
 	if err != nil || len(expiredSubs) != 0 {

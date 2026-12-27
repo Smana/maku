@@ -81,11 +81,12 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 			return 0, err
 		}
 	}
-	// output_bundles, run_screenshots, skill_pins, task_evidence and team_mentions
-	// likewise, from 20261113120000_output_bundles.sql, 20261126120000_run_screenshots.sql,
-	// 20261212120000_run_skills.sql, 20261220120000_task_evidence.sql and
-	// 20261222130000_team_mentions.sql.
-	for _, table := range []string{"output_bundles", "run_screenshots", "skill_pins", "task_evidence", "team_mentions"} {
+	// output_bundles, run_screenshots, skill_pins, task_evidence, team_mentions
+	// and advice_answers likewise, from 20261113120000_output_bundles.sql,
+	// 20261126120000_run_screenshots.sql, 20261212120000_run_skills.sql,
+	// 20261220120000_task_evidence.sql, 20261222130000_team_mentions.sql and
+	// 20261227214818_advice.sql.
+	for _, table := range []string{"output_bundles", "run_screenshots", "skill_pins", "task_evidence", "team_mentions", "advice_answers"} {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
 			return 0, err

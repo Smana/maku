@@ -184,6 +184,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	purgedTips, err := st.PurgeTips(ctx, now)
+	log.Info("purged expired advice tips", "tips", purgedTips)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	purgedCaps, err := st.PurgeExpiredCapabilities(ctx)
 	log.Info("purged expired capabilities", "capabilities", purgedCaps)
 	if err != nil {
