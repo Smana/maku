@@ -54,15 +54,20 @@ def keeps_checkout(env: dict) -> bool:
     return env.get(CHECKOUT_ENV) == "1"
 
 
-def leave_out(repo: str, env: dict) -> None:
+def leave_out(repo: str, env: dict, extra: tuple[str, ...] = ()) -> None:
     """Leaves .agents/skills/ out of the clone's working tree, so a run reads skills only as skill_load
-    serves them: trial 1's scoper read SKILL.md from its clone and copied it into its plan. Idempotent,
-    for a resumed pod's clone; best effort: a failure is logged and the run goes on."""
-    if keeps_checkout(env):
+    serves them: trial 1's scoper read SKILL.md from its clone and copied it into its plan. extra are
+    guidance's patterns, set in the same call because git keeps one list. Idempotent, for a resumed
+    pod's clone. Best effort for the skills: a failure is logged and the run goes on. With extra it
+    raises: that run would take its instructions from the change it judges."""
+    skills = () if keeps_checkout(env) else SPARSE_PATTERNS[1:]
+    if not skills and not extra:
         return
     try:
-        _git(repo, "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS, timeout=SPARSE_TIMEOUT_S)
-    except Exception as exc:  # noqa: BLE001 -- best effort: the run never fails for its checkout's shape
+        _git(repo, "sparse-checkout", "set", "--no-cone", SPARSE_PATTERNS[0], *skills, *extra, timeout=SPARSE_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001 -- best effort: the run never fails for its skills' checkout
+        if extra:
+            raise
         detail = getattr(exc, "stderr", None) or str(exc)
         if isinstance(detail, bytes):
             detail = detail.decode("utf-8", "replace")

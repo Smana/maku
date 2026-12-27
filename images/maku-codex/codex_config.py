@@ -61,6 +61,8 @@ def config_toml(model: str, base_url: str, token_file: str, catalog_path: str, m
         "check_for_update_on_startup = false",
         # A login shell reads /etc/profile, and Alpine's resets PATH: the run's own tools would be gone.
         "allow_login_shell = false",
+        # The merged AGENTS.md comes in the rules (guidance.py), never the checkout's copy.
+        "project_doc_max_bytes = 0",
         "",
         "[analytics]",
         "enabled = false",

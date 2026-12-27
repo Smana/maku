@@ -281,15 +281,25 @@ class MainResumeTest(unittest.TestCase):
                     mock.patch("agent_run.persisted", return_value=persisted), \
                     mock.patch("agent_run.clone", return_value=False) as clone, \
                     mock.patch("agent_run.skills_boot.leave_out") as leave_out, \
-                    mock.patch("agent_run.build_request", return_value={"x": 1}), \
+                    mock.patch("agent_run.build_request", return_value={"x": 1}) as build_request, \
                     mock.patch("agent_run.http", return_value={"id": "c1"}) as http, \
                     mock.patch("agent_run.poll", return_value=0), \
                     mock.patch("agent_run.StepLog"), \
                     mock.patch("agent_run.stop", return_value="stopped"), \
                     mock.patch("agent_run.timed"):
                 self.assertEqual(agent_run.main(), 0)
-        self.leave_out = leave_out
+        self.leave_out, self.build_request = leave_out, build_request
         return clone, http
+
+    def test_the_merged_guidance_closes_the_rules_and_shapes_the_checkout(self):
+        for left_out in ((), ("!AGENTS.md",)):
+            with self.subTest(left_out=left_out), \
+                    mock.patch("agent_run.guidance.leave_out_patterns", return_value=left_out), \
+                    mock.patch("agent_run.guidance.rules_block", return_value="\nGUIDANCE") as block:
+                self._main(False)
+                self.assertEqual(self.leave_out.call_args.args[2], left_out)
+                block.assert_called_once_with(agent_run.REPO_DIR, left_out=bool(left_out))
+                self.assertTrue(self.build_request.call_args.args[2].endswith("\nGUIDANCE"))
 
     def test_a_resumed_run_skips_the_clone_and_sends_nothing_but_the_start(self):
         # The conversation waits on a call's approval: a message would reject that call

@@ -74,6 +74,7 @@ COPY --chmod=0755 \
     images/maku-harness/coordination_integration.py \
     images/maku-harness/browser_tools.py \
     images/maku-harness/skills_boot.py \
+    images/maku-harness/guidance.py \
     /opt/agent/
 COPY --chmod=0755 \
     images/maku-opencode/config.py \
@@ -98,6 +99,8 @@ ENV AGENT_HARNESS=opencode
 ENV HOME=/workspace/.opencode/home
 ENV OPENCODE_CONFIG_DIR=/workspace/.opencode/config
 ENV OPENCODE_DISABLE_CLAUDE_CODE=1
+# The run's configuration is Maku's alone: guidance.py hands the merged AGENTS.md over in the rules.
+ENV OPENCODE_DISABLE_PROJECT_CONFIG=1
 # No boot fetches the run's egress refuses: OpenCode's model catalog (models.opencode.ai, also set by
 # the driver) and LiteLLM's price map, should any Python here load it.
 ENV OPENCODE_DISABLE_MODELS_FETCH=true

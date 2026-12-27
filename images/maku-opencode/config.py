@@ -1,6 +1,7 @@
 """OpenCode V2 workspace layout and config file writing helpers."""
 import json
 import os
+import re
 import secrets
 import tempfile
 
@@ -70,7 +71,10 @@ def ensure_server_password(path: str = PASSWORD_FILE) -> str:
 
 
 def write_config(config_dir: str, cfg: dict) -> str:
-    """Write opencode.jsonc atomically inside config_dir."""
+    """Write opencode.jsonc atomically inside config_dir. OpenCode replaces {env:NAME} and {file:path} in the
+    raw text before it parses it, and Maku's config uses neither: the brace is written as a JSON escape,
+    so rules that quote one arrive as written and never carry a variable or a file into the prompt."""
     path = os.path.join(config_dir, "opencode.jsonc")
-    atomic_write(path, json.dumps(cfg, indent=2, sort_keys=True) + "\n", mode=0o600)
+    text = re.sub(r"\{(?=(?:env|file):)", r"\\u007b", json.dumps(cfg, indent=2, sort_keys=True))
+    atomic_write(path, text + "\n", mode=0o600)
     return path

@@ -143,6 +143,8 @@ class OpenCodeDriver(HarnessDriver):
         out["XDG_CACHE_HOME"] = self.paths["cache"]
         out["OPENCODE_CONFIG_DIR"] = self.paths["config"]
         out["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
+        # The run's configuration is Maku's alone; the merged AGENTS.md comes in the rules (guidance.py).
+        out["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
         # The model catalog is the run's own provider; models.opencode.ai is on no run's allow-list.
         out["OPENCODE_DISABLE_MODELS_FETCH"] = "true"
         out["OPENCODE_SERVER_PASSWORD"] = self.password

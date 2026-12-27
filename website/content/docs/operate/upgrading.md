@@ -46,6 +46,7 @@ a cluster.
 - [Runs read failed CI job logs](#ci-job-logs)
 - [An ended task's cost settles by default](#final-spend)
 - [The preflight checks RunLore's verification](#verification-preflight)
+- [Every run follows the merged AGENTS.md](#merged-guidance)
 - [An approval merges after two minutes](#approval-settles)
 - [The old `human.slack*` config is gone](#old-slack-config)
 - [v0.66.0](#v0660)
@@ -151,6 +152,18 @@ This applies only if an entry of `api.internalPrincipals` has `verification: tru
 principal's name and takes `room.merged` for each of its repositories, since a merged fix is then never verified.
 Add the subscriber, or set `verification: false`. A repository with no class that sets
 `monitor.verification.within` is a warning. Upgrade the broker first: an older one cannot list its subscribers, which is a warning too.
+
+## Every run follows the merged AGENTS.md {#merged-guidance}
+
+Nothing to change. Every run now gets the repository's `AGENTS.md` in its rules, as merged on the default branch, up to
+32 KiB. OpenHands runs did not get it before; OpenCode and Codex runs read the copy in their checkout. With no `AGENTS.md`,
+runs get `CLAUDE.md`.
+
+- **A change to `AGENTS.md` applies once it is merged**, not to the pull request that carries it.
+- **OpenCode runs ignore a repository's `opencode.json` and `.opencode/`.** Move what an agent must know into `AGENTS.md`.
+- **Both are protected paths now**, beside `.claude/` and `.cursor/`.
+
+Upgrade the harness images with the factory: the change is in the images.
 
 ## An approval merges after two minutes {#approval-settles}
 

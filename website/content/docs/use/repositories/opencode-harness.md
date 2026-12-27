@@ -81,7 +81,8 @@ A plain `/factory retry` keeps the task's frozen cohort and harness unchanged.
 
 ## Provider, security, and tracing contract
 
-- **Role permissions:** `implementer`, `reviewer`, `tester`, and `triager` receive least-privilege OpenCode V2 permission rules generated per run (`update: "disable"`, `share: "disabled"`, `OPENCODE_DISABLE_CLAUDE_CODE=1`, no subagents/skills/webfetch/websearch/external directories).
+- **Role permissions:** `implementer`, `reviewer`, `tester`, and `triager` receive least-privilege OpenCode V2 permission rules generated per run (`update: "disable"`, `share: "disabled"`, `OPENCODE_DISABLE_CLAUDE_CODE=1`, `OPENCODE_DISABLE_PROJECT_CONFIG=1`, no subagents/skills/webfetch/websearch/external directories).
+- **Configuration:** a run's OpenCode configuration is Maku's alone. A repository's `opencode.json` and `.opencode/` are not read; its merged `AGENTS.md` comes in the rules ([Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})).
 - **Providers & effort:** OpenAI-compatible provider config maps Maku's logical aliases (`agent-default`, `tier-light`, `tier-standard`, `tier-frontier`, `kimi-frontier`, `mistral-standard`, `mistral-light`, plus the run's own alias, such as `gemini-standard`) with `low`/`medium`/`high` effort variants (`reasoning_effort`). Internal runs set `compatibility.cacheFormat: "anthropic"`; public runs omit it.
 - **Rotating MCP credentials:** a loopback credential proxy re-reads `MCP_TOKEN_FILE` on every call, strips redirects, and forwards W3C `traceparent`.
 - **Loop guard & search:** Maku's own `loop_guard` detects stuck sessions and interrupts owned shell jobs; bounded synchronous search uses an independent read-only `search` session.

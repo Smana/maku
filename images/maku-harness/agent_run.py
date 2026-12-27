@@ -35,6 +35,7 @@ from harness_driver import HarnessDriver
 from harness_types import ConversationRequest, EventPage
 import loop_policy
 import openhands_driver
+import guidance
 import skills_boot
 
 AGENT_SERVER = "http://127.0.0.1:8000"
@@ -3053,7 +3054,8 @@ def main() -> int:
         if not resumed:
             with timer.phase("clone"):
                 resumed = clone(env, start_span=child_spans(provider, span))
-        skills_boot.leave_out(REPO_DIR, env)  # a resumed pod's clone too: it is idempotent
+        left_out = guidance.leave_out_patterns(REPO_DIR, env)
+        skills_boot.leave_out(REPO_DIR, env, left_out)  # a resumed pod's clone too: it is idempotent
         disable_push(env)
         skills_rules = run_skills(env)
         decl = declared(env)
@@ -3094,7 +3096,7 @@ def main() -> int:
                 env=env,
                 task=search_task(task, search),
                 rules=(r.read() + skills_rules + checks_rules(env, decl, missing) + contract_rules(env, contract, tests) + search_rules(search)
-                       + browser_tools.browser_rules(env)),
+                       + browser_tools.browser_rules(env) + guidance.rules_block(REPO_DIR, left_out=bool(left_out))),
                 span=span,
                 search=search,
                 resumed=resumed,

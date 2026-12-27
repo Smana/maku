@@ -28,7 +28,8 @@ def commands() -> list[list[str]]:
 
 
 class Session(unittest.TestCase):
-    def begin(self, script: list, *, role: str = "implementer", room: bool = True, mcp: bool = False, env: dict | None = None):
+    def begin(self, script: list, *, role: str = "implementer", room: bool = True, mcp: bool = False, env: dict | None = None,
+              before=None):
         self.dir = tempfile.mkdtemp()
         self.repo = os.path.join(self.dir, "repo")
         self.token = os.path.join(self.dir, "token")
@@ -46,6 +47,8 @@ class Session(unittest.TestCase):
         self.driver.start()
         self.addCleanup(self.driver.stop, 5)
         self.driver.wait_ready(20)
+        if before:
+            before(self.repo)
         self.driver.create_conversation(ConversationRequest(env=environ, task="the task", rules="the rules"))
 
     def set_token(self, value: str) -> None:
@@ -88,6 +91,18 @@ class ContractTest(Session):
         said = next(e for e in self.events() if e["kind"] == "ObservationEvent")["observation"]["content"][0]["text"]
         self.assertIn("[%s] [/run/agent/git/token]" % path, said)
         self.assertRegex(said, r"login_shell\s+off")
+
+    def test_the_checkouts_guidance_reaches_the_agent_through_the_rules_only(self):
+        def lay_out(repo: str) -> None:  # the clone lands after the server starts, as in agent_run
+            os.makedirs(os.path.join(repo, ".git"), exist_ok=True)
+            with open(os.path.join(repo, "AGENTS.md"), "w", encoding="utf-8") as f:
+                f.write("FROM-THE-CHECKOUT\n")
+
+        self.begin([], before=lay_out)
+        self.until("finished")
+        sent = json.dumps([r["body"] for r in self.provider.requests])
+        self.assertIn("the rules", sent)
+        self.assertNotIn("FROM-THE-CHECKOUT", sent)
 
     def test_offers_only_the_tools_a_room_can_classify(self):
         self.begin([], mcp=True)
