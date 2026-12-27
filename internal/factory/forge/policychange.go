@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/google/go-github/v92/github"
@@ -13,6 +14,12 @@ import (
 
 // ErrBranchExists means a policy-change branch is already present and can be updated safely.
 var ErrBranchExists = errors.New("forge: the policy-change branch exists")
+
+// IsConflict reports whether err is GitHub's answer to a write on a file that changed since it was read.
+func IsConflict(err error) bool {
+	var ge *github.ErrorResponse
+	return errors.As(err, &ge) && ge.Response != nil && ge.Response.StatusCode == http.StatusConflict
+}
 
 // BranchFile reads path at ref with the blob SHA needed for an optimistic update.
 func (g *GitHub) BranchFile(ctx context.Context, path, ref string) (string, string, bool, error) {

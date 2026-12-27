@@ -205,6 +205,8 @@ type Server struct {
 	// Codify opens steering-note pull requests for lessons (teach-first learning slice 2); nil
 	// serves no codify route (404).
 	Codify CodifyService
+	// Rules proposes a rule on a repository's AGENTS.md; nil serves no rules route (404).
+	Rules RuleService
 	// Capabilities serves the isolated cloud capability actions and pending reviews for web humans;
 	// nil serves 404 on capability actions and an empty pending list.
 	Capabilities *CapabilityBackend
@@ -341,6 +343,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /v1/policy/wrong", gate(s.promotionOn, s.policyWrong))
 		mux.HandleFunc("GET /v1/policy/promotion", gate(s.promotionOn, s.policyPromotionStatus))
 		mux.HandleFunc("GET /v1/policy/decisions", gate(s.promotionOn, s.policyDecisions))
+	}
+	if s.Rules != nil {
+		mux.HandleFunc("POST /v1/rules", s.proposeRule)
 	}
 	if s.Codify != nil {
 		mux.HandleFunc("POST /v1/lessons/codify", s.codifyLesson)

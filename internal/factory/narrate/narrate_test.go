@@ -26,6 +26,7 @@ import (
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/meaning"
 	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/factory/rulebook"
 	"github.com/Smana/maku/internal/factory/runs"
 	summ "github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/wire"
@@ -1010,9 +1011,9 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"StepUpOffered":            {StepUpOffered(tk, "standard", "careful", "budget-run", 13_600_000, "pinned"), ClassNeedsYou},
 		"CoordinationIncident":     {CoordinationIncident("parent01", "child-a", 19), ClassChanged},
 		"RoleFindings":             {RoleFindings(tk, "security-reviewer", "r2", "comment", "no findings"), ClassChanged},
-		"LessonLearned":            {LessonLearned(tk, 99, rooms.Lesson{ID: "L-1", Number: 1, Class: "docs", Text: "Run checks"}), ClassChanged},
-		"LessonForgotten":          {LessonForgotten(tk, 100, rooms.Lesson{ID: "L-1", Number: 1, Text: "Run checks"}), ClassChanged},
-		"LessonRefused":            {LessonRefused(tk, 101, "alice", "Write the lesson text after `/factory remember`."), ClassNeedsYou},
+		"RuleProposed":             {RuleProposed(99, rulebook.Result{Status: rulebook.Proposed, File: "AGENTS.md", Text: "Run checks", Number: 57}), ClassChanged},
+		"RuleForget":               {RuleForget(100, "o/r"), ClassChanged},
+		"RuleRefused":              {RuleRefused(101, "alice", "Write the rule after `/factory remember`."), ClassNeedsYou},
 		"Audit":                    {Audit(tk, "docs", 5, false), ClassNeedsYou},
 		"AuditReminder":            {AuditReminder(tk, []string{"smana"}, now, false), ClassNeedsYou},
 		"AuditPendingReminder":     {AuditPendingReminder(tk, []string{"smana"}, now, "docs", 0, false), ClassNeedsYou},

@@ -275,6 +275,8 @@ type Reconciler struct {
 	// Evidence takes task evidence for skill recommendations; nil posts none.
 	Evidence EvidenceSink
 	Lessons  LessonClient
+	// Rules proposes what `/factory remember` teaches; nil reads no such command.
+	Rules RuleProposer
 	// SkillRequests reads the lessons a skill request codifies and marks them on its pull request
 	// (skills design D11); nil reads none.
 	SkillRequests SkillRequestClient
@@ -344,7 +346,7 @@ type Reconciler struct {
 	auditStates   sync.Map // the last auditRead of each policy, by auditKey: what audit_pending waits on
 	mon           monitorCache
 	held          heldScans
-	lessonScans   lessonScans
+	ruleScans     ruleScans
 	prEvidence    prEvidenceCache
 	diffs         diffCache // the diffs of the heads whose tasks wait on a check
 	recallTimeout time.Duration
@@ -403,7 +405,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	// maintainer's factory/revert its action, and a monitored merge its verdict, even after the
 	// task itself has ended.
 	watchWait := r.revertable(cfg, &t) || r.revertPending(&t) || r.monitorDue(cfg, &t) || r.noopRetryable(&t) || r.reportFixable(&t)
-	lessonWait := r.Lessons != nil && lessonWindowOpen(&t, r.Now())
+	ruleWait := r.Rules != nil && ruleWindowOpen(&t, r.Now())
 	var closeDue bool
 	var closeWait time.Duration
 	if ended {
@@ -412,7 +414,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, rerr
 		}
 	}
-	if ended && !watchWait && !lessonWait && len(t.Status.Outbox) == 0 && !r.spanDue(&t) && !r.settling(&t) && !r.factsDueCtx(ctx, cfg, &t) && !r.spendFinalDue(cfg, &t) && !r.statusCommentDueCtx(ctx, cfg, &t) && !closeDue && t.Status.LatestSnapshotTag == nil {
+	if ended && !watchWait && !ruleWait && len(t.Status.Outbox) == 0 && !r.spanDue(&t) && !r.settling(&t) && !r.factsDueCtx(ctx, cfg, &t) && !r.spendFinalDue(cfg, &t) && !r.statusCommentDueCtx(ctx, cfg, &t) && !closeDue && t.Status.LatestSnapshotTag == nil {
 		left := closeWait
 		// CD23's one timed requeue: the instant a terminal task's dollars are final, never a poll.
 		// Only an instant still ahead is scheduled — past it the pass below owes the fact, and
@@ -429,8 +431,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	fx := &effects{}
 	stepCtx := context.WithValue(ctx, effectsKey{}, fx)
 	var lerr error
-	if lessonWait {
-		_, lerr = r.lessonCommands(stepCtx, cfg, &t)
+	if ruleWait {
+		_, lerr = r.ruleCommands(stepCtx, cfg, &t)
 	}
 	switch {
 	case !ended, watchWait:
@@ -463,7 +465,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		r.capOutbox(&t)
 		if uerr := r.Client.Status().Update(ctx, &t); uerr != nil {
 			r.mon.forget(t.Name) // the pass was not recorded: its retry must not wait out the throttle
-			r.lessonScans.forget(t.Name)
+			r.ruleScans.forget(t.Name)
 			if err == nil && apierrors.IsConflict(uerr) {
 				// #452: the task changed under the pass: an expected retry, not an error. Nothing
 				// was recorded, so the replay re-reads the task and decides again.
@@ -551,25 +553,25 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 				closeLeft = wait
 			}
 		}
-		var lessonRequeue time.Duration
-		if r.Lessons != nil && lessonWindowOpen(&t, r.Now()) {
-			lessonRequeue = lessonTerminalPoll
+		var ruleRequeue time.Duration
+		if r.Rules != nil && ruleWindowOpen(&t, r.Now()) {
+			ruleRequeue = rulePoll
 		}
 		// The revert watch polls: a revert PR merges, closes or stalls on GitHub's clock, not ours.
 		if err == nil && (r.revertable(cfg, &t) || r.revertPending(&t) || r.reportFixable(&t)) {
-			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(cfg.Poll.Tasks.Duration, spanWait), finalWait), lessonRequeue)}, nil
+			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(cfg.Poll.Tasks.Duration, spanWait), finalWait), ruleRequeue)}, nil
 		}
 		if err == nil && r.settling(&t) {
 			wait := r.settleLeft(cfg, &t) // for the settle, at its window, unless a merge under watch is due sooner
 			if r.monitorDue(cfg, &t) {
 				wait = min(wait, monitorEvery)
 			}
-			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(wait, spanWait), finalWait), lessonRequeue)}, nil
+			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(wait, spanWait), finalWait), ruleRequeue)}, nil
 		}
 		if err == nil && r.monitorDue(cfg, &t) && (closeLeft <= 0 || closeLeft > monitorEvery) {
-			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(monitorEvery, spanWait), finalWait), lessonRequeue)}, nil // a merge under watch is read on its own clock
+			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(monitorEvery, spanWait), finalWait), ruleRequeue)}, nil // a merge under watch is read on its own clock
 		}
-		return ctrl.Result{RequeueAfter: soonest(soonest(soonest(closeLeft, spanWait), finalWait), lessonRequeue)}, err // closeLeft: the revert window or a driving person (#56)
+		return ctrl.Result{RequeueAfter: soonest(soonest(soonest(closeLeft, spanWait), finalWait), ruleRequeue)}, err // closeLeft: the revert window or a driving person (#56)
 	}
 	if err != nil {
 		return ctrl.Result{}, err

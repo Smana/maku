@@ -66,6 +66,7 @@ import (
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/factory/rulebook"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/skillpin"
 	"github.com/Smana/maku/internal/factory/stages"
@@ -910,6 +911,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		}}, Promotions: promotions}
 	}
 	apiSrv.Redact = redactor
+	// One service for both doors: per-repository locks serialize in-process; retries handle cross-replica races.
+	rules := &rulebook.Service{Git: conns.rulesGit, Redact: redactor}
+	apiSrv.Rules, rec.Rules = rules, rules // the manager has not started: rec reads it from its first pass
 	codifyGit := func(repo string) (promote.Git, bool) { return conns.writeGit(repo) }
 	apiSrv.Codify = &codify.Service{Git: codifyGit}
 	proposal := func(ctx context.Context, t *factoryv1.Task) (string, error) {

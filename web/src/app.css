@@ -2694,6 +2694,9 @@ button.secondary:hover { color: var(--foreground); }
 .remember-this { font-size: var(--text-small); padding: 0 6px; }
 .remember-editor { display: grid; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
 .remember-field { display: grid; gap: 4px; font-size: var(--text-small); }
+.remember-count { font-size: var(--text-small); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.remember-count[data-over] { color: var(--destructive-text); font-weight: 700; }
+.remember-editor .hint { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
 .remember-error { margin: 0; font-size: var(--text-small); color: var(--destructive-text); }
 .remember-error:empty { display: none; }
 .remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }

@@ -1,112 +1,76 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { rememberAction } from "../src/chat";
 import type { RoomEvent } from "../src/conn";
+import { fetchRoomRules } from "../src/rules-api";
 
-function steeringEvent(seq = 12, kind = "human"): RoomEvent {
+function said(kind = "human", delivery = "steering"): RoomEvent {
   return {
-    v: 1,
-    id: `ev-${seq}`,
-    seq,
-    roomId: "3kq7x2ma",
-    actor: { kind, id: `${kind}:bob` },
-    type: "message",
-    origin: "web",
-    ts: "2026-12-01T10:00:00Z",
-    redactions: [],
-    payload: { kind: "chat", delivery: "steering", text: "Always run task check first." },
+    v: 1, id: "ev-12", seq: 12, roomId: "3kq7x2ma", actor: { kind, id: `${kind}:bob` }, type: "message", origin: "web",
+    ts: "2026-12-27T10:00:00Z", redactions: [], payload: { kind: "chat", delivery, text: "Always run task check first." },
   };
 }
 
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const can = { canTeach: true, repository: "Smana/maku" };
+const press = (act: string) => document.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`)!.click();
+
+afterEach(() => document.body.replaceChildren());
+
 describe("rememberAction", () => {
-  it("returns Remember this only on human steering messages when viewer canTeach", () => {
-    const ev = steeringEvent();
-    expect(rememberAction(ev, "3kq7x2ma", { canTeach: false })).toBeNull();
-    expect(rememberAction(steeringEvent(12, "agent"), "3kq7x2ma", { canTeach: true })).toBeNull();
-    expect(
-      rememberAction(
-        { ...ev, payload: { kind: "chat", delivery: "none", text: "hello" } },
-        "3kq7x2ma",
-        { canTeach: true },
-      ),
-    ).toBeNull();
-
-    const btn = rememberAction(ev, "3kq7x2ma", { canTeach: true, repository: "Smana/maku", class: "docs" });
-    expect(btn).not.toBeNull();
-    expect(btn?.textContent).toBe("Remember this");
+  it("is offered on a person's message to a run, to a viewer who can write", () => {
+    expect(rememberAction(said(), "3kq7x2ma", can)?.textContent).toBe("Remember this");
+    expect(rememberAction(said(), "3kq7x2ma", { ...can, canTeach: false })).toBeNull();
+    expect(rememberAction(said("agent"), "3kq7x2ma", can)).toBeNull();
+    expect(rememberAction(said("human", "none"), "3kq7x2ma", can)).toBeNull();
   });
 
-  it("moves focus to confirm on open, returns focus to Remember this on cancel, and posts {repository, text, class, roomID, seq}", async () => {
-    const posts: { url: string; body: unknown }[] = [];
-    const get = vi.fn(async (url: string, init?: RequestInit) => {
-      posts.push({ url, body: JSON.parse(String(init?.body)) });
-      return new Response(
-        JSON.stringify({
-          lesson: {
-            id: "L-12",
-            number: 12,
-            version: 1,
-            state: "active",
-            text: "Always run task check first.",
-            class: "docs",
-            paths: [],
-            taughtBy: "bob",
-            source: "/r/3kq7x2ma#12",
-            recallCount: 0,
-            lastRecalledAt: null,
-            notRelevantCount: 0,
-            createdAt: "2026-12-01T10:00:00Z",
-            updatedAt: "2026-12-01T10:00:00Z",
-          },
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } },
-      );
-    });
-
-    const host = document.createElement("div");
-    document.body.append(host);
-    try {
-      const btn = rememberAction(steeringEvent(12), "3kq7x2ma", {
-        canTeach: true,
-        repository: "Smana/maku",
-        class: "docs",
-        get: get as unknown as typeof fetch,
-      })!;
-      host.append(btn);
-
-      // Open editor -> focus moves to confirm button.
-      btn.click();
-      const confirmBtn = host.querySelector<HTMLButtonElement>('button[data-act="remember-confirm"]')!;
-      const cancelBtn = host.querySelector<HTMLButtonElement>('button[data-act="remember-cancel"]')!;
-      expect(confirmBtn).not.toBeNull();
-      expect(document.activeElement).toBe(confirmBtn);
-
-      // Cancel -> editor closes and focus returns to Remember this.
-      cancelBtn.click();
-      expect(host.querySelector('button[data-act="remember-confirm"]')).toBeNull();
-      expect(document.activeElement).toBe(btn);
-
-      // Reopen and confirm -> posts exact payload and shows acknowledgment.
-      btn.click();
-      const confirmAgain = host.querySelector<HTMLButtonElement>('button[data-act="remember-confirm"]')!;
-      confirmAgain.click();
-
-      await vi.waitFor(() => expect(posts).toHaveLength(1));
-      expect(posts[0]).toEqual({
-        url: "/api/lessons",
-        body: {
-          repository: "Smana/maku",
-          text: "Always run task check first.",
-          class: "docs",
-          roomID: "3kq7x2ma",
-          seq: 12,
-        },
-      });
-      await vi.waitFor(() => expect(host.querySelector(".remember-ack")?.textContent).toContain("L-12"));
-      expect(host.querySelector(".remember-ack")?.textContent).toContain("Always run task check first.");
-    } finally {
-      host.remove();
-    }
+  it("says where the text goes, posts the edited rule and links its pull request", async () => {
+    const get = vi.fn(async () => json({ status: "proposed", message: "Proposed in #57.", url: "https://github.com/Smana/maku/pull/57" }));
+    document.body.append(rememberAction(said(), "3kq7x2ma", { ...can, get: get as unknown as typeof fetch })!);
+    press("remember");
+    const text = document.querySelector("textarea")!;
+    expect(document.activeElement).toBe(text);
+    expect(document.querySelector(".hint")?.textContent).toBe("Opens a pull request on Smana/maku, visible to everyone who can read it.");
+    const count = document.querySelector(".remember-count")!;
+    expect(count.textContent).toBe("28 / 500 bytes");
+    text.value = "Run é";
+    text.dispatchEvent(new Event("input"));
+    expect(count.textContent).toBe("6 / 500 bytes");
+    text.value = "Run task check.";
+    text.dispatchEvent(new Event("input"));
+    expect(count.textContent).toBe("15 / 500 bytes");
+    press("remember-confirm");
+    await vi.waitFor(() => expect(document.querySelector(".remember-ack")?.textContent).toContain("Proposed in #57."));
+    const [url, init] = get.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/rules");
+    expect(JSON.parse(String(init.body))).toEqual({ repository: "Smana/maku", text: "Run task check.", roomID: "3kq7x2ma", seq: 12 });
+    expect(document.querySelector<HTMLAnchorElement>(".remember-ack a")?.href).toBe("https://github.com/Smana/maku/pull/57");
+    expect(document.querySelector("form")).toBeNull();
   });
+
+  it("links the open pull request when the rule was already proposed", async () => {
+    const get = vi.fn(async () => json({ status: "already_proposed", message: "Already proposed in #57.", url: "https://github.com/Smana/maku/pull/57" }));
+    document.body.append(rememberAction(said(), "3kq7x2ma", { ...can, get: get as unknown as typeof fetch })!);
+    press("remember");
+    press("remember-confirm");
+    await vi.waitFor(() => expect(document.querySelector(".remember-ack")?.textContent).toContain("Already proposed in #57."));
+    expect(document.querySelector<HTMLAnchorElement>(".remember-ack a")?.href).toBe("https://github.com/Smana/maku/pull/57");
+  });
+
+  it("keeps the text and shows the reason when it is refused", async () => {
+    const get = vi.fn(async () => json({ code: "text_has_secret", message: "No secrets." }, 422));
+    document.body.append(rememberAction(said(), "3kq7x2ma", { ...can, get: get as unknown as typeof fetch })!);
+    press("remember");
+    press("remember-confirm");
+    await vi.waitFor(() => expect(document.querySelector(".remember-error")?.textContent).toBe("No secrets."));
+    expect(document.querySelector("textarea")?.disabled).toBe(false);
+    press("remember-cancel");
+    expect(document.activeElement?.textContent).toBe("Remember this");
+  });
+});
+
+it("a room whose rules cannot be read offers no gesture", async () => {
+  expect(await fetchRoomRules("3kq7x2ma", (async () => json({}, 503)) as typeof fetch)).toEqual({ repository: "", canTeach: false });
 });

@@ -35,6 +35,7 @@ import { mountRailPane } from "./railpane";
 import { mountTranscriptView } from "./transcript-view";
 import { mountCoordinationPanel } from "./coordination";
 import { mountCapabilities } from "./room-capabilities";
+import { fetchRoomRules } from "./rules-api";
 import { mountRoomLessons } from "./room-lessons";
 import { mountRoomSkills } from "./room-skills";
 import { mountRunSetup } from "./run-setup";
@@ -481,7 +482,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // that throws keeps the blocks, shows its error, and counts as not shown, so the next
   // refresh tries again.
   const steeringEvents = new Map<number, RoomEvent>();
-  const rememberCtx = { canTeach: false, repository: "", class: "", get: o.get };
+  const rememberCtx = { canTeach: false, repository: "", get: o.get };
   const attachRemember = (ev: RoomEvent) => {
     if (!rememberCtx.canTeach) return;
     const msg = main.querySelector<HTMLElement>(`.view-chat [data-seq="${ev.seq}"]`);
@@ -492,9 +493,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const btn = rememberAction(ev, id, rememberCtx);
     if (btn) tools.prepend(btn);
   };
-  const roomLessons = mountRoomLessons(setup.lessons, id, o.get, (data) => {
-    rememberCtx.canTeach = data.enabled && !!data.viewer?.canTeach;
-    rememberCtx.repository = data.repository ?? "";
+  const roomLessons = mountRoomLessons(setup.lessons, id, o.get);
+  void fetchRoomRules(id, o.get).then((rules) => {
+    Object.assign(rememberCtx, rules);
     for (const sev of steeringEvents.values()) attachRemember(sev);
   });
 
@@ -515,7 +516,6 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       const key = JSON.stringify(sum);
       if (key !== shown) {
         summary = sum; // first: a controls group mounted by a render below, or the next tick, reads it
-        rememberCtx.class = sum.status.policy?.class ?? "";
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);

@@ -14,7 +14,6 @@ import { providerText } from "./refusals";
 import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
 import { askedText, decisionNodes } from "./decision";
-import { teachLesson } from "./lessons-api";
 import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
 import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
@@ -26,6 +25,7 @@ import { personName, personNodes } from "./person";
 import type { Pulse } from "./liveness";
 import { terminal, type Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
+import { proposeRule } from "./rules-api";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
@@ -39,121 +39,87 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
 export interface RememberContext {
   canTeach?: boolean;
   repository?: string;
-  class?: string;
   get?: typeof fetch;
 }
 
-// rememberAction returns a "Remember this" button for human steering messages when the viewer
-// has write access to teach repository lessons; clicking it opens an inline editor that posts
-// {repository, text, class, roomID, seq} to /api/lessons.
+// rememberAction returns a "Remember this" button for a person's message to a run, when the viewer can
+// write to the repository. It opens the text to edit and proposes it as a rule of AGENTS.md: the pull
+// request can be more public than the room, so the editor says where the text goes first.
 export function rememberAction(ev: RoomEvent, roomID: string, ctx?: RememberContext): HTMLButtonElement | null {
-  if (ev.type !== "message" || ev.actor?.kind !== "human" || ev.payload?.delivery !== "steering") {
-    return null;
-  }
-  if (!ctx?.canTeach) {
-    return null;
-  }
+  if (ev.type !== "message" || ev.actor?.kind !== "human" || ev.payload?.delivery !== "steering") return null;
+  const repository = ctx?.repository ?? "";
+  if (!ctx?.canTeach || !repository) return null;
 
   const btn = el("button", "remember-this", "Remember this") as HTMLButtonElement;
   btn.type = "button";
   btn.dataset.act = "remember";
-
   let editor: HTMLFormElement | null = null;
 
   btn.onclick = () => {
-    if (editor && editor.isConnected) {
-      editor.querySelector<HTMLButtonElement>('button[data-act="remember-confirm"]')?.focus();
+    if (editor?.isConnected) {
+      editor.querySelector<HTMLTextAreaElement>("textarea")?.focus();
       return;
     }
-
     const hostRow = btn.closest(".row, .msg");
+    const place = (n: HTMLElement) => { if (hostRow) hostRow.append(n); else btn.after(n); };
     const form = el("form", "remember-editor") as HTMLFormElement;
     editor = form;
 
-    const textLabel = el("label", "remember-field");
-    textLabel.append(el("span", "", "Lesson"));
-    const textInput = document.createElement("textarea");
-    textInput.name = "text";
-    textInput.rows = 2;
-    textInput.maxLength = 500;
-    textInput.value = String(ev.payload?.text ?? "").trim();
-    textLabel.append(textInput);
+    const label = el("label", "remember-field");
+    const text = document.createElement("textarea");
+    text.name = "text";
+    text.rows = 2;
+    text.maxLength = 500;
+    text.required = true;
+    text.value = String(ev.payload?.text ?? "").trim();
+    const count = el("span", "remember-count");
+    count.id = `remember-count-${ev.seq}`;
+    const encoder = new TextEncoder();
+    const updateCount = () => {
+      const bytes = encoder.encode(text.value).length;
+      count.textContent = `${bytes} / 500 bytes`;
+      count.toggleAttribute("data-over", bytes > 500);
+    };
+    updateCount();
+    text.setAttribute("aria-describedby", count.id);
+    text.addEventListener("input", updateCount);
+    label.append(el("span", "", "Rule"), text, count);
+    const where = el("p", "hint", `Opens a pull request on ${repository}, visible to everyone who can read it.`);
+    const error = el("p", "remember-error");
+    error.setAttribute("role", "alert");
 
-    const classLabel = el("label", "remember-field");
-    classLabel.append(el("span", "", "Policy"));
-    const classInput = document.createElement("input");
-    classInput.type = "text";
-    classInput.name = "class";
-    classInput.placeholder = "All tasks (optional)";
-    classInput.value = ctx.class ?? "";
-    classLabel.append(classInput);
-
-    const errLine = el("p", "remember-error");
-    errLine.setAttribute("role", "alert");
-
+    const propose = el("button", "primary", "Propose the rule") as HTMLButtonElement;
+    propose.type = "submit";
+    propose.dataset.act = "remember-confirm";
+    const cancel = el("button", "", "Cancel") as HTMLButtonElement;
+    cancel.type = "button";
+    cancel.dataset.act = "remember-cancel";
     const actions = el("div", "remember-actions");
-    const confirmBtn = el("button", "primary remember-confirm", "Confirm") as HTMLButtonElement;
-    confirmBtn.type = "submit";
-    confirmBtn.dataset.act = "remember-confirm";
-    const cancelBtn = el("button", "remember-cancel", "Cancel") as HTMLButtonElement;
-    cancelBtn.type = "button";
-    cancelBtn.dataset.act = "remember-cancel";
-    actions.append(confirmBtn, cancelBtn);
+    actions.append(propose, cancel);
+    form.append(label, where, error, actions);
 
-    form.append(textLabel, classLabel, errLine, actions);
-
-    const setBusy = (on: boolean) => {
-      textInput.disabled = on;
-      classInput.disabled = on;
-      confirmBtn.disabled = on;
-      cancelBtn.disabled = on;
+    const busy = (on: boolean) => { for (const c of [text, propose, cancel]) c.disabled = on; };
+    cancel.onclick = () => { form.remove(); editor = null; btn.focus(); };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (propose.disabled) return;
+      busy(true);
+      error.textContent = "";
+      proposeRule({ repository, text: text.value, roomID, seq: ev.seq }, ctx.get ?? fetch).then((res) => {
+        form.remove();
+        editor = null;
+        const ack = el("p", "remember-ack", res.message);
+        ack.setAttribute("role", "status");
+        if (res.url) ack.append(" ", outLink("Open the pull request", res.url));
+        place(ack);
+      }, (err) => {
+        busy(false);
+        error.textContent = err instanceof Error ? err.message : String(err);
+      });
     };
-
-    cancelBtn.onclick = () => {
-      form.remove();
-      editor = null;
-      btn.focus();
-    };
-
-    form.onsubmit = (submitEv) => {
-      submitEv.preventDefault();
-      if (confirmBtn.disabled) return;
-      setBusy(true);
-      errLine.textContent = "";
-      void teachLesson(
-        {
-          repository: ctx.repository ?? "",
-          text: textInput.value,
-          class: classInput.value.trim(),
-          roomID,
-          seq: ev.seq,
-        },
-        ctx.get ?? fetch,
-      )
-        .then((lesson) => {
-          form.remove();
-          editor = null;
-          const scope = lesson.class ? `${lesson.class} tasks` : "all tasks";
-          const ack = el(
-            "p",
-            "remember-ack",
-            `Learned ${lesson.id} for ${scope}: "${lesson.text}". Used from the next run.`,
-          );
-          ack.setAttribute("role", "status");
-          if (hostRow) hostRow.append(ack);
-          else btn.after(ack);
-        })
-        .catch((err) => {
-          setBusy(false);
-          errLine.textContent = err instanceof Error ? err.message : String(err);
-        });
-    };
-
-    if (hostRow) hostRow.append(form);
-    else btn.after(form);
-    confirmBtn.focus();
+    place(form);
+    text.focus();
   };
-
   return btn;
 }
 
