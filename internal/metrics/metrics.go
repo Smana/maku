@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Smana/maku/internal/advice"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
@@ -35,6 +34,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+
+	"github.com/Smana/maku/internal/advice"
 )
 
 // scope names the instrumentation scope; WithoutScopeInfo keeps it off the series.

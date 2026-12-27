@@ -142,19 +142,12 @@ With [cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}) on, a matc
 
 ## MCP guardrails {#mcp-guardrails}
 
-The humans' MCP server (`POST /mcp`, reached through `maku mcp` or a direct connection) is the path
-a local coding agent uses, so it is bounded as an agent's path:
+The humans' MCP server (`POST /mcp`, via `maku mcp` or direct connection) is bounded:
 
-- **Only two clients drive it for a person:** the `maku` CLI's token and the direct connection's
-  OAuth token; any other token is refused (`mcp_needs_maku`). A sponsored principal's token is the third
-  door, bound to its own repositories and caps.
-- **It never decides.** No tool approves, steers a live run, or moves the driver token. `steer`
-  answers with a one-time link that a person opens and sends from the web UI.
-- **Bounded:** one JSON-RPC message of at most 128 KiB per request, and 10 requests a second (burst
-  20) per principal; a refused tool call answers as a [BlockResult]({{< relref "/docs/concepts/glossary.md#blockresult" >}}),
-  so the agent shows the reason instead of retrying.
-- **Every call is observed:** one span and one count per tool call (`maku_mcp_*`), carrying the
-  tool and its outcome, never its arguments.
+- **Callers:** `maku` CLI or direct OAuth tokens (`mcp_needs_maku` otherwise), plus sponsored principals scoped to their repositories and caps.
+- **No decisions:** no tool approves, steers a live run, or moves the driver token (`steer` returns a one-time web link).
+- **Limits:** 128 KiB JSON-RPC messages, 10 req/s (burst 20) per principal; refusals return a [BlockResult]({{< relref "/docs/concepts/glossary.md#blockresult" >}}).
+- **Observed:** one span and count per call (`maku_mcp_*`), tool and outcome only, never arguments.
 
 ## The opt-in browser
 
@@ -189,6 +182,10 @@ Repositories progress through four stages before coordination's `execute` admits
 ## Isolated cloud capabilities
 
 With [isolated cloud capabilities]({{< relref "/docs/install/external-capabilities.md" >}}), cloud credentials and API egress stay outside the runs namespace. Eligible humans run bounded checks (`database.health`, `logs.read`, `infra.plan`, `integration.test`) only from a same-origin web room using single-use HMAC previews bound to actor, task, room, commit SHA (for code checks), and digests; CLI/MCP tokens, sponsored principals, and agents are refused. Sensitive checks require `review` or `independent_review`; allowlisted system principals can trigger only pre-authorized read-only checks via `POST /v1/capability-events`. Over SPIFFE-verified mTLS with 10-second leases, the factory logs grants to `capability_audit_outbox` and appends only bounded `capability_finding` events (`health-status-v1`, `log-summary-v1`, `plan-summary-v1`, `test-summary-v1`).
+
+## Recommendations
+
+Three per-person tables live in the broker database: `advice_answers` (deleted with the room), `advice_tips` (deleted after 90 days idle; dismissing clears `room_id`), and `advice_prefs` (kept). Routes answer the caller only and refuse sponsored callers; nothing reaches GitHub, logs, traces or metric labels. An operator with database access can read these rows.
 
 ## Reporting a vulnerability
 

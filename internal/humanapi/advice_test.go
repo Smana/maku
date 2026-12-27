@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/advice"
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/store"
@@ -282,5 +283,35 @@ func TestAdviceOffServesNothing(t *testing.T) {
 	}
 	if code, body := doReq(t, e, http.MethodGet, "/api/install", "", header("dev1")); code != http.StatusOK || !strings.Contains(body, `"recommendations":false`) {
 		t.Fatalf("install recommendations capability: %d %s", code, body)
+	}
+}
+
+func TestTheNextStartShowsTheTipOnce(t *testing.T) {
+	st := newFakeAdvice()
+	st.offer(store.Tip{Principal: "human:dev1", Repository: "acme/web", Entry: "scope", Pain: "off_course", RoomID: roomID, State: "open", Fresh: true})
+	s := &Server{Advice: st, AdviceEntries: mustCatalogue(t)}
+	p := authn.Principal{ID: "human:dev1", Kind: envelope.ActorHuman}
+	if got := s.startTip(t.Context(), p, "acme/other"); got != nil {
+		t.Fatalf("another repository: %+v", got)
+	}
+	if got := s.startTip(t.Context(), p, "Acme/Web"); got == nil || got.Entry != "scope" {
+		t.Fatalf("the next start: %+v", got)
+	}
+	if got := s.startTip(t.Context(), p, "acme/web"); got != nil {
+		t.Fatalf("shown twice: %+v", got)
+	}
+	p.Sponsored = true
+	if got := s.startTip(t.Context(), p, "acme/web"); got != nil {
+		t.Fatalf("a sponsored caller: %+v", got)
+	}
+}
+
+func TestStartTipLine(t *testing.T) {
+	if got := startTipLine(nil); got != "" {
+		t.Fatalf("nil tip: %q", got)
+	}
+	got := startTipLine(&adviceTip{Pain: advice.OffCourse, Line: "Say what to leave alone."})
+	if got != "\n\nLast time this went off course. Say what to leave alone." {
+		t.Fatalf("got %q", got)
 	}
 }

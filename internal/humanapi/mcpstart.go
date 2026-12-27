@@ -144,5 +144,6 @@ func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planC
 		}
 		props["workflow"] = map[string]any{"type": "string", "title": "Workflow", "enum": names}
 	}
-	return inputRequired{requests: map[string]any{formConfirm: formRequest("File and start this plan on "+draft.Repository+"?\n\n"+text, []string{"start"}, props)}}, nil
+	tip := startTipLine(s.startTip(ctx, p, draft.Repository))
+	return inputRequired{requests: map[string]any{formConfirm: formRequest("File and start this plan on "+draft.Repository+"?\n\n"+text+tip, []string{"start"}, props)}}, nil
 }

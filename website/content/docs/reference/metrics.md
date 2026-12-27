@@ -78,6 +78,9 @@ Prometheus metric series exported by the broker, its MCP servers, the Slack adap
 | `maku_rooms_skill_recommendation_dismissals_total` | counter | `rule` | Maintainer dismissals of skill recommendations (`ci_check`, `remove_unloaded`, `remove_worse`, `model`, `other`). No repository, key or evidence label |
 | `maku_rooms_skill_recommendation_passes_total` | counter | `outcome` | **Find more** skill recommendation passes (`ok`, `empty`, `rate_limited`, `private`, `timeout`, `invalid`, `unavailable`, `other`). No repository or model text label |
 | `maku_rooms_skill_recommendation_tokens_total` | counter | `kind` | **Find more** model tokens spent (`prompt`, `completion`), recorded only when positive |
+| `maku_rooms_advice_questions_total` | counter | — | Stage-1 recommendations questions asked for ended tasks. No repository or person label |
+| `maku_rooms_advice_answers_total` | counter | `answer` | Stage-1 recommendations answers (`off_course`, `not_done`, `hard_to_review`, `other`, `closed`). No repository or person label |
+| `maku_rooms_advice_tips_total` | counter | `entry`, `result` | Stage-1 recommendations tips by catalogue entry id (`other` outside the built-in set) and result (`offered`, `shown`, `kept`, `used`, `dismissed`). No repository or person label |
 
 
 ### MCP server metrics

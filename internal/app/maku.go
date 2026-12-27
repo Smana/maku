@@ -1504,6 +1504,9 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	if outcomeNote != "" {
 		_, _ = fmt.Fprintln(r.Out, maku.SafeText(outcomeNote))
 	}
+	if tip := maku.HandoffTip(checked); tip != "" {
+		_, _ = fmt.Fprintln(r.Out, tip)
+	}
 	whole := maku.HandoffWholePlan(checked)
 	if n := maku.HandoffPlanIssues(checked); n > 1 {
 		if whole {

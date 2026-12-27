@@ -393,3 +393,58 @@ func (s *Server) adviceDown(w http.ResponseWriter, r *http.Request, err error) {
 	s.log().WarnContext(r.Context(), "recommendations unavailable", errAttr(err))
 	http.Error(w, "recommendations unavailable", http.StatusServiceUnavailable)
 }
+
+// startTip is the tip p sees when they start on repository, counted as shown; nil when there is none. A
+// failure costs the tip, never the start.
+func (s *Server) startTip(ctx context.Context, p authn.Principal, repository string) *adviceTip {
+	if s.Advice == nil || p.Sponsored || p.Kind != envelope.ActorHuman {
+		return nil
+	}
+	prefs, err := s.Advice.AdvicePrefs(ctx, p.ID)
+	if err != nil || !prefs.Start {
+		return nil
+	}
+	tips, err := s.Advice.Tips(ctx, p.ID)
+	if err != nil {
+		return nil
+	}
+	repository = strings.ToLower(repository)
+	slices.SortStableFunc(tips, func(a, b store.Tip) int { // the one they kept comes first
+		switch {
+		case a.Kept == b.Kept:
+			return 0
+		case a.Kept:
+			return -1
+		}
+		return 1
+	})
+	for _, t := range tips {
+		view := s.tipView(t)
+		if t.Repository != repository || !t.AtStart() || view == nil {
+			continue
+		}
+		if ok, err := s.Advice.ActOnTip(ctx, p.ID, repository, t.Entry, "shown"); err != nil || !ok {
+			return nil
+		}
+		s.Metrics.AdviceTip(ctx, t.Entry, "shown")
+		return view
+	}
+	return nil
+}
+
+// startTipLine formats a tip for the MCP start form message, or "" without one.
+func startTipLine(t *adviceTip) string {
+	if t == nil {
+		return ""
+	}
+	words := map[string]string{
+		advice.OffCourse:    "went off course",
+		advice.NotDone:      "was not really done",
+		advice.HardToReview: "was hard to review",
+		advice.Stopped:      "stopped before the end",
+	}[t.Pain]
+	if words == "" {
+		return ""
+	}
+	return "\n\nLast time this " + words + ". " + t.Line
+}

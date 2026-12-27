@@ -996,6 +996,11 @@ type HandoffResponse struct {
 	Body       string           `json:"body,omitempty"`
 	// Project is the maku project the handoff files into; absent when it names none.
 	Project *HandoffProject `json:"project,omitempty"`
+	// Tip is one thing to try, from the last task that went badly on this repository.
+	Tip *struct {
+		Pain string `json:"pain"`
+		Line string `json:"line"`
+	} `json:"tip,omitempty"`
 }
 
 // HandoffWorkflowChoice describes one workflow offered by the catalogue for a handoff plan.
@@ -1035,6 +1040,11 @@ type HandoffCheckResponse struct {
 	WholePlans bool `json:"wholePlans,omitempty"`
 	// Project is the maku project the handoff files into; absent when it names none.
 	Project *HandoffProject `json:"project,omitempty"`
+	// Tip is one thing to try, from the last task that went badly on this repository.
+	Tip *struct {
+		Pain string `json:"pain"`
+		Line string `json:"line"`
+	} `json:"tip,omitempty"`
 }
 
 // HandoffStartRequest is the body of POST /api/handoffs/{id}/start.
@@ -1150,6 +1160,21 @@ func (c Client) HandoffStart(ctx context.Context, id string, req HandoffStartReq
 	var out HandoffStartResponse
 	err := c.postHandoff(ctx, "start", "/api/handoffs/"+url.PathEscape(id)+"/start", req, &out)
 	return out, err
+}
+
+var painWords = map[string]string{
+	"off_course":     "went off course",
+	"not_done":       "was not really done",
+	"hard_to_review": "was hard to review",
+	"stopped":        "stopped before the end",
+}
+
+// HandoffTip is the tip's one line for a terminal or a form, "" without one.
+func HandoffTip(checked HandoffCheckResponse) string {
+	if checked.Tip == nil || painWords[checked.Tip.Pain] == "" {
+		return ""
+	}
+	return fmt.Sprintf("Last time this %s. %s", painWords[checked.Tip.Pain], SafeText(checked.Tip.Line))
 }
 
 // HandoffCard builds the workflow card for a checked handoff response.
